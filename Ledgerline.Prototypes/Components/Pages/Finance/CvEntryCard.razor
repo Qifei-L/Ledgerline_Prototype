@@ -52,7 +52,7 @@
             </FastTab>
             <FastTab Title="@($"明细分录（{dtl.Count}）")" Wide="true" Tip="明细客户 / 供应商分类账分录：只追加；撤销核销追加相反的一行，两行都标「已撤销」。">
                 <MudSimpleTable Dense="true" Hover="true">
-                    <thead><tr><th>#</th><th>过账日期</th><th>分录类型</th><th>单据号</th><th style="text-align:right">金额</th><th style="text-align:right">金额（本位币）</th><th>核销到</th><th>核销</th><th>科目</th><th>已撤销</th></tr></thead>
+                    <thead><tr><th>#</th><th>过账日期</th><th>分录类型</th><th>单据号</th><th style="text-align:right">金额</th><th style="text-align:right">金额（本位币）</th><th>对方分录</th><th>对方单据</th><th>核销</th><th>科目</th><th>已撤销</th></tr></thead>
                     <tbody>
                         @foreach (var x in dtl)
                         {
@@ -60,6 +60,7 @@
                                 <td>@x.No</td><td>@Ui.D(x.Date)</td><td>@x.Type.Text()</td><td>@x.DocNo</td>
                                 <td style="text-align:right">@Ui.Amt(Gl, e.Currency, x.Amount)</td><td style="text-align:right">@Ui.Amt(x.AmountLcy)</td>
                                 <td>@if (x.AppliedEntryNo != 0) { <MudLink Href="@Ui.EntryLink(side, x.AppliedEntryNo)">#@x.AppliedEntryNo</MudLink> }</td>
+                                <td>@if (x.AppliedEntryNo != 0 && Gl.CvOrNull(side, x.AppliedEntryNo) is { } other) { @other.DocType.Text() @(" ") @Ui.Link(Ui.DocHref(Gl, other.DocNo, other.DocId) ?? Ui.EntryLink(side, other.No), other.DocNo) }</td>
                                 <td>@(x.ApplicationNo == 0 ? "" : $"#{x.ApplicationNo}")</td>
                                 <td>@(x.OffsetAccountId == 0 ? "" : Gl.M.AccLabel(x.OffsetAccountId))</td><td>@(x.Unapplied ? "是" : "")</td>
                             </tr>

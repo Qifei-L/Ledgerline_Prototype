@@ -26,6 +26,10 @@
     readonly Dictionary<CvSide, List<DataCol<DtlEntry>>> _cols = new();
     List<DataCol<DtlEntry>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);
 
+    /// The counterpart of an application (or of the discount / gain / loss it brought): its document type and number.
+    string OtherDoc(CvSide side, DtlEntry x) => x.AppliedEntryNo != 0 && Gl.CvOrNull(side, x.AppliedEntryNo) is { } o ? $"{o.DocType.Text()} {o.DocNo}".Trim() : "";
+    string? OtherHref(CvSide side, DtlEntry x) => x.AppliedEntryNo != 0 && Gl.CvOrNull(side, x.AppliedEntryNo) is { } o ? Ui.DocHref(Gl, o.DocNo, o.DocId) ?? Ui.EntryLink(side, o.No) : null;
+
     List<DataCol<DtlEntry>> Cols(CvSide side) =>
     [
         DataCol<DtlEntry>.Int("no", "序号", x => x.No),
@@ -38,7 +42,8 @@
         DataCol<DtlEntry>.Text("currency", "币种", x => x.Currency, MinWidth: 46),
         DataCol<DtlEntry>.Number("amount", "金额", x => x.Amount, Format: "N2"),
         DataCol<DtlEntry>.Money("lcy", "金额（本位币）", x => x.AmountLcy),
-        DataCol<DtlEntry>.Int("applied", "已核销分录号", x => x.AppliedEntryNo, BlankZero: true, Href: x => x.AppliedEntryNo == 0 ? null : Ui.EntryLink(side, x.AppliedEntryNo)),
+        DataCol<DtlEntry>.Int("applied", "对方分录", x => x.AppliedEntryNo, BlankZero: true, Href: x => x.AppliedEntryNo == 0 ? null : Ui.EntryLink(side, x.AppliedEntryNo)),
+        DataCol<DtlEntry>.Text("appliedDoc", "对方单据", x => OtherDoc(side, x), MinWidth: 120, Href: x => OtherHref(side, x)),
         DataCol<DtlEntry>.Int("app", "核销号", x => x.ApplicationNo, BlankZero: true),
         DataCol<DtlEntry>.Text("unapplied", "已撤销", x => x.Unapplied ? "是" : "", MinWidth: 50),
         DataCol<DtlEntry>.Int("unappliedBy", "撤销分录号", x => x.UnappliedByNo, BlankZero: true, Default: false),

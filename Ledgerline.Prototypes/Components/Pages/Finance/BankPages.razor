@@ -50,6 +50,12 @@ else
 
     string ContactName(int id) => Gl.M.ContactById(id) is { } c ? c.Name : "";
 
+    // A bank entry posted with a customer / vendor payment: the contact from that ledger entry, and what the payment was applied to.
+    string PartyName(BankEntry e) => Gl.CvOfBank(e) is { Count: > 0 } cv ? string.Join("；", cv.Select(x => ContactName(x.ContactId)).Distinct()) : ContactName(e.ContactId);
+    string? PartyHref(BankEntry e) => Gl.CvOfBank(e) is { Count: > 0 } cv && cv.Select(x => (x.Side, x.ContactId)).Distinct().Count() == 1
+        ? $"{Ui.PartyPath(cv[0].Side)}/{cv[0].ContactId}" : null;
+    string AppliedText(BankEntry e) => string.Join("；", Gl.CvOfBank(e).Select(x => AppliedUi.Text(Gl, x)).Where(t => t != ""));
+
     static string Status(BankEntry e) => e.Reversed ? "已冲销" : e.StatementStatus switch
     {
         BankStmtStatus.Closed => "已对账", BankStmtStatus.Applied => "已匹配", _ => e.Open ? "未对账" : "无需对账"
@@ -69,7 +75,8 @@ else
         DataCol<BankEntry>.Text("status", "对账单状态", e => Status(e), MinWidth: 70),
         DataCol<BankEntry>.Text("stmt", "对账单号", e => e.StatementNo, MinWidth: 80, Href: e => e.StatementNo == "" ? null : $"/bank/reconciliations/{Uri.EscapeDataString(e.Bank)}/{Uri.EscapeDataString(e.StatementNo)}"),
         DataCol<BankEntry>.Int("stmtLine", "对账单行号", e => e.StatementLineNo, BlankZero: true, Default: false),
-        DataCol<BankEntry>.Text("contact", "往来方", e => ContactName(e.ContactId), Default: false),
+        DataCol<BankEntry>.Text("contact", "往来方", e => PartyName(e), MinWidth: 120, Href: PartyHref),
+        DataCol<BankEntry>.Text("applied", "核销到", e => AppliedText(e), MinWidth: 180, MaxWidth: 360, Cell: e => AppliedUi.Cell(Gl, Gl.CvOfBank(e))),
         DataCol<BankEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false),
     ];
     List<DataCol<BankEntry>>? _ent;

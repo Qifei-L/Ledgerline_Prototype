@@ -14,10 +14,12 @@
         }
     </MudSelect>
     <MudSwitch T="bool" Value="@(Open == true)" ValueChanged="@(v => Go(Contact ?? 0, v ? true : null))" Label="只看未结清" Color="Color.Primary" />
+    <MudSwitch T="bool" @bind-Value="_unappliedPay" Label="@(side == CvSide.Customer ? "只看未核销完的收款" : "只看未核销完的付款")" Color="Color.Primary" />
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
 </ActionBar>
 @{
     var rows = Gl.CvOf(side).Where(e => (Contact == null || e.ContactId == Contact) && (Open == null || e.Open == Open)
+        && (!_unappliedPay || (e.DocType is CvDocType.Payment or CvDocType.Refund && e.Remaining != 0))
         && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)).OrderByDescending(e => e.No).ToList();
 }
 <DataTable T="CvEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-entries")" RowHref="@(e => Ui.EntryLink(side, e.No))"
@@ -30,6 +32,7 @@
     [SupplyParameterFromQuery(Name = "contact")] public int? Contact { get; set; }
     [SupplyParameterFromQuery(Name = "open")] public bool? Open { get; set; }
     DateTime? _from, _to;
+    bool _unappliedPay;
 
     void Go(int contact, bool? open)
     {
@@ -54,6 +57,7 @@
         DataCol<CvEntry>.Number("amount", "原始金额", e => e.Amount, Format: "N2"),
         DataCol<CvEntry>.Number("remaining", "剩余金额", e => e.Remaining, Format: "N2"),
         DataCol<CvEntry>.Money("amountLcy", "原始金额（本位币）", e => e.AmountLcy, MinWidth: 110, Default: false),
+        DataCol<CvEntry>.Text("applied", "核销情况", e => AppliedUi.Text(Gl, e), MinWidth: 180, MaxWidth: 360, Cell: e => AppliedUi.Cell(Gl, e)),
         DataCol<CvEntry>.Money("remainingLcy", "剩余金额（本位币）", e => e.RemainingLcy, MinWidth: 110),
         DataCol<CvEntry>.Date("due", "到期日", e => e.DueDate),
         DataCol<CvEntry>.Date("discDate", "付款折扣日期", e => e.PmtDiscDate, Default: false),
