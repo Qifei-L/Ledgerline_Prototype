@@ -84,6 +84,7 @@ public static class PageMap
         new("设置", "收付款", "/setup/bank-groups", "银行账户过账组", "Bank Account Posting Groups", "银行账户过账组 → 总账科目", Icons.Material.Outlined.AccountBalanceWallet),
         new("设置", "过账设置", "/setup/vendor-groups", "供应商过账组", "Vendor Posting Groups", "供应商过账组 → 应付账款科目", Icons.Material.Outlined.LocalShipping),
         new("设置", "往来与仓库", "/settings/contacts", "客户 / 供应商", "Customers / Vendors", "客户和供应商卡片：一般业务、增值税业务过账组和客户/供应商过账组", Icons.Material.Outlined.People),
+        new("设置", "往来与仓库", "/setup/party-lookups", "客户 / 供应商代码表", "Salespeople, Payment Methods, Shipment Methods, ...", "销售员/采购员、付款方式、运输方式、承运商、价格组、折扣组、责任中心、语言、国家/地区等，客户和供应商卡片上选用", Icons.Material.Outlined.ListAlt),
         new("设置", "往来与仓库", "/settings/locations", "仓库", "Locations", "每个仓库一行，负库存有提示", Icons.Material.Outlined.Store),
     ];
 

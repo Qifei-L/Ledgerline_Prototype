@@ -8,62 +8,14 @@
 {
     var cust = side == CvSide.Customer;
     var s = Gl.Stats(side, c.Id, asOf);
-    var groupCode = cust ? c.CustomerGroup : c.VendorGroup;
-    var group = (cust ? Gl.M.CustomerGroups : Gl.M.VendorGroups).FirstOrDefault(g => g.Code == groupCode);
     var open = Gl.CvOf(side).Where(e => e.ContactId == c.Id && e.Open).OrderBy(e => e.DueDate).ToList();
     // 剩余（本位币） only adds something for a foreign-currency contact (or an FCY entry); for an LCY contact it repeats 剩余金额.
     var showLcy = c.Currency != "" || open.Any(e => e.Currency != "");
     var aging = Gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == c.Id);
-    var terms = Gl.M.PaymentTermsList.FirstOrDefault(t => t.Code == c.PaymentTerms);
     <PageTitle>@c.Name</PageTitle>
-    <CardPage Title="@c.Name" En="@(cust ? "Customer Card" : "Vendor Card")">
+    <CardPage Title="@($"{(cust ? c.Cust.No : c.Vend.No)} · {c.Name}")" En="@(cust ? "Customer Card" : "Vendor Card")">
         <ChildContent>
-            <FastTab Title="常规">
-                <Field Label="名称" Value="@c.Name" Importance="Importance.Promoted" />
-                <Field Label="余额（本位币）" Numeric="true" Importance="Importance.Promoted" Summary="@Ui.Amt(s.Balance)">
-                    <MudLink Href="@($"{Ui.Root(side)}/entries?contact={c.Id}")" Typo="Typo.inherit">@Ui.Amt(s.Balance)</MudLink>
-                </Field>
-                <Field Label="逾期余额（本位币）" Value="@Ui.Amt(s.BalanceDue)" Numeric="true" Tip="到期日早于工作日期的剩余金额" />
-                @if (cust)
-                {
-                    <Field Label="信用额度（本位币）" Value="@(c.CreditLimit == 0 ? "（不限）" : Ui.Amt(c.CreditLimit))" Numeric="true"
-                           Tip="只显示，不拦截过账（系统不做内控）" />
-                }
-                <Field Label="增值税登记号" Value="@c.VatRegNo" Importance="Importance.Additional" />
-                <Field Label="国家" Value="@c.Country" Importance="Importance.Additional" />
-            </FastTab>
-            <FastTab Title="开票 / 过账" Tip="过账时用来查过账设置的组；应收应付科目来自客户 / 供应商过账组。">
-                <Field Label="一般业务过账组"><MudLink Href="/setup/general" Typo="Typo.inherit">@c.GenBus</MudLink></Field>
-                <Field Label="增值税业务过账组"><MudLink Href="/setup/vat" Typo="Typo.inherit">@c.VatBus</MudLink></Field>
-                <Field Label="@(cust ? "客户过账组" : "供应商过账组")" Importance="Importance.Promoted" Summary="@groupCode">
-                    <MudLink Href="/setup/payment-terms" Typo="Typo.inherit">@groupCode</MudLink>
-                </Field>
-                <Field Label="@(cust ? "应收账款科目" : "应付账款科目")" Value="@(group == null ? "" : Gl.M.AccLabel(group.AccountId))" />
-                @if (c.WhtBus != "") { <Field Label="预扣税业务过账组" Value="@c.WhtBus" /> }
-            </FastTab>
-            <FastTab Title="付款" Tip="币种、付款条件、核销方法；客户还有催款条件和财务费用条件。">
-                <Field Label="币种" Value="@(c.Currency == "" ? $"本位币（{Gl.Company.Currency}）" : c.Currency)" Importance="Importance.Promoted" />
-                <Field Label="付款条件" Importance="Importance.Promoted" Summary="@c.PaymentTerms">
-                    @if (terms == null) { <span>（没有：到期日 = 单据日期）</span> }
-                    else { <span>@terms.Code：到期 @terms.DueDateCalc@(terms.DiscountPct != 0 ? $"，{terms.DiscountDateCalc} 内付款折扣 {terms.DiscountPct:0.##}%" : "")</span> }
-                </Field>
-                <Field Label="核销方法" Value="@(c.ApplyToOldest ? "核销到最早（Apply to Oldest）" : "手动（Manual）")"
-                       Tip="核销到最早：没有指定核销对象的付款过账时自动核销到最早的未结清分录" />
-                @if (cust)
-                {
-                    <Field Label="催款条件" Value="@(c.ReminderTerms == "" ? "（无）" : c.ReminderTerms)" />
-                    <Field Label="财务费用条件" Value="@(c.FinChargeTerms == "" ? "（无）" : c.FinChargeTerms)" />
-                }
-                @if (group != null)
-                {
-                    <Field Label="付款折扣科目" Value="@($"借 {Gl.M.Code(group.PmtDiscDebitAccId) ?? "（未设）"} / 贷 {Gl.M.Code(group.PmtDiscCreditAccId) ?? "（未设）"}")" Importance="Importance.Additional" />
-                    <Field Label="付款容差科目" Value="@($"借 {Gl.M.Code(group.PmtTolDebitAccId) ?? "（未设）"} / 贷 {Gl.M.Code(group.PmtTolCreditAccId) ?? "（未设）"}")" Importance="Importance.Additional" />
-                    @if (cust)
-                    {
-                        <Field Label="利息 / 附加费科目" Value="@($"{Gl.M.Code(group.InterestAccId) ?? "（未设）"} / {Gl.M.Code(group.AddFeeAccId) ?? "（未设）"}")" Importance="Importance.Additional" />
-                    }
-                }
-            </FastTab>
+            <PartyCardFields C="c" Side="side" S="s" />
             <FastTab Title="@($"未结清分录（{open.Count}）")" Wide="true" Tip="剩余金额不为 0 的分录，按到期日排；点分录号看明细和核销。">
                 <MudSimpleTable Dense="true" Hover="true">
                     <thead><tr><th>分录</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>到期日</th><th>币种</th><th style="text-align:right">原始金额</th><th style="text-align:right">剩余金额</th>@if (showLcy) { <th style="text-align:right">剩余（本位币）</th> }<th style="text-align:right">逾期天数</th><th>核销情况</th></tr></thead>
@@ -89,6 +41,7 @@
                     <MudLink Href="@($"{Ui.Root(side)}/aging")" Typo="Typo.caption">账龄</MudLink>
                 </div>
             </FastTab>
+            <PartyCardLists C="c" Side="side" />
         </ChildContent>
         <FactBoxes>
             <CardFactBox Title="@(cust ? "客户统计" : "供应商统计")" Tip="@($"本位币，截至工作日期 {asOf:yyyy-MM-dd}")">

@@ -20,6 +20,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapGlApi();
 app.MapFinanceApi();
+app.MapPartyCardApi();
 app.MapUiApi();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();

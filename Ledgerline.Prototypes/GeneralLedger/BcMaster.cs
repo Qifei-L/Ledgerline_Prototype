@@ -167,6 +167,39 @@ public class Contact
     public decimal CreditLimit { get; set; }
     /// 核销方法 (Application Method): false = 手动 (Manual), true = 核销到最早 (Apply to Oldest).
     public bool ApplyToOldest { get; set; }
+    // ---------- the rest of the card (stored and shown; posting does not read them yet) ----------
+    public string Name2 { get; set; } = "";
+    /// 搜索名称 (Search Name): blank = the name.
+    public string SearchName { get; set; } = "";
+    public string Address { get; set; } = "";
+    public string Address2 { get; set; } = "";
+    public string City { get; set; } = "";
+    public string PostCode { get; set; } = "";
+    /// 省/州 (County / State).
+    public string County { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Mobile { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Fax { get; set; } = "";
+    public string HomePage { get; set; } = "";
+    /// 语言代码 (Language Code) and 格式区域 (Format Region, e.g. zh-CN): the language and number / date format of printed documents.
+    public string Language { get; set; } = "";
+    public string FormatRegion { get; set; } = "";
+    /// 主要联系人编号 (Primary Contact No.): one of People.
+    public string PrimaryContactNo { get; set; } = "";
+    /// EORI 号 (Economic Operators Registration and Identification) and GLN (Global Location Number).
+    public string Eori { get; set; } = "";
+    public string Gln { get; set; } = "";
+    /// 隐私冻结 (Privacy Blocked).
+    public bool PrivacyBlocked { get; set; }
+    /// 上次修改日期 (Last Date Modified).
+    public DateTime? LastModified { get; set; }
+    /// 客户卡片 / 供应商卡片 fields of each side.
+    public PartySide Cust { get; set; } = new();
+    public PartySide Vend { get; set; } = new();
+    /// 联系人 (contact persons) and the value posting rules of the default dimensions.
+    public List<PartyPerson> People { get; set; } = new();
+    public List<PartyDimRule> DimRules { get; set; } = new();
 }
 
 /// 一般过账设置 row: gen. bus × gen. prod → sales, COGS, purchase, inventory adjustment.
@@ -395,6 +428,19 @@ public class BcMaster
     public List<GroupCode> VatStatementTemplates { get; set; } = new();
     public List<VatStatementName> VatStatementNames { get; set; } = new();
     public List<VatStatementLine> VatStatementLines { get; set; } = new();
+    /// Lookup tables of the customer / vendor cards (starter data per company).
+    public List<Salesperson> Salespeople { get; set; } = new();
+    public List<PaymentMethod> PaymentMethods { get; set; } = new();
+    public List<GroupCode> ShipmentMethods { get; set; } = new();
+    public List<ShippingAgent> ShippingAgents { get; set; } = new();
+    public List<GroupCode> CustomerPriceGroups { get; set; } = new();
+    public List<GroupCode> CustomerDiscGroups { get; set; } = new();
+    public List<GroupCode> ResponsibilityCenters { get; set; } = new();
+    public List<GroupCode> Languages { get; set; } = new();
+    public List<GroupCode> Countries { get; set; } = new();
+    public List<GroupCode> ServiceZones { get; set; } = new();
+    public List<GroupCode> DocSendingProfiles { get; set; } = new();
+    public List<GroupCode> BaseCalendars { get; set; } = new();
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
     /// Bulk generation: no row per field (one summary row is logged instead).

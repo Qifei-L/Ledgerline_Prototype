@@ -178,6 +178,10 @@ public static class GlOps
         m.Log("往来方", c.Name, "增值税登记号", isNew || oldReg == "" ? null : oldReg, c.VatRegNo == "" ? null : c.VatRegNo, isNew ? "新增" : "修改");
         c.IsCustomer = r.Customer ?? c.CustomerGroup != null;
         c.IsVendor = r.Vendor ?? c.VendorGroup != null;
+        // A customer / vendor gets the next number of its side the first time it becomes one.
+        if (c.IsCustomer && c.Cust.No == "") c.Cust.No = PartyCardOps.NextNo(m, true);
+        if (c.IsVendor && c.Vend.No == "") c.Vend.No = PartyCardOps.NextNo(m, false);
+        c.LastModified = (m.Clock ?? DateTime.Now).Date;
         var t = isNew ? "新增" : "修改";
         m.Log("往来方", c.Name, "一般业务过账组", isNew ? null : before.GenBus, c.GenBus, t);
         m.Log("往来方", c.Name, "增值税业务过账组", isNew ? null : before.VatBus, c.VatBus, t);

@@ -40,9 +40,9 @@ public class GlSnapshot
     public List<ReminderDoc> Reminders { get; set; } = new();
     public List<ReminderDoc> FinChargeMemos { get; set; } = new();
     public List<ExchAdjRegister> ExchAdjRegisters { get; set; } = new();
-    /// Book format: a book saved before customer / vendor / bank ledgers existed is rebuilt from the starter data.
+    /// Book format: a book saved by an older format (before customer / vendor / bank ledgers, before the full customer / vendor cards) is rebuilt from the starter data.
     public int Format { get; set; }
-    public const int CurrentFormat = 2;
+    public const int CurrentFormat = 3;
 }
 
 /// Saves the open company's book after every write, and loads it at startup. Each company is its own file
@@ -84,7 +84,7 @@ public static class GlStore
         {
             var s = JsonSerializer.Deserialize<GlSnapshot>(File.ReadAllText(FilePath), Options);
             if (s == null || s.M.Accounts.Count == 0) return false;
-            if (s.Format < GlSnapshot.CurrentFormat) { Console.WriteLine($"{FilePath} 是旧格式（没有客户/供应商/银行分类账），按初始数据重建。"); return false; }
+            if (s.Format < GlSnapshot.CurrentFormat) { Console.WriteLine($"{FilePath} 是旧格式，按初始数据重建。"); return false; }
             gl.FromSnapshot(s);
             return true;
         }

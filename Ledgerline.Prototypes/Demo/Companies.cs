@@ -19,10 +19,10 @@ public static class Companies
 
     public static readonly List<CompanyDef> All =
     [
-        new("DEMO", "演示公司（中国）", "CN", "CNY", 2, 15, "", BcMaster.Basic, DemoBook.Load, new(2026, 11, 1), new(2026, 11, 30)),
-        new("TH", "暹罗贸易有限公司（泰国）", "TH", "THB", 2, 15, "", ThaiBook.Basic, ThaiBook.Load, From, To),
-        new("VN", "西贡贸易服务有限公司（越南）", "VN", "VND", 0, 20, "", VietnamBook.Basic, VietnamBook.Load, From, To),
-        new("KH", "金边贸易有限公司（柬埔寨）", "KH", "USD", 2, 20, "KHR", CambodiaBook.Basic, CambodiaBook.Load, From, To),
+        new("DEMO", "演示公司（中国）", "CN", "CNY", 2, 15, "", BcMaster.Basic, gl => { DemoBook.Load(gl); PartyCards.Fill(gl); }, new(2026, 11, 1), new(2026, 11, 30)),
+        new("TH", "暹罗贸易有限公司（泰国）", "TH", "THB", 2, 15, "", ThaiBook.Basic, gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); }, From, To),
+        new("VN", "西贡贸易服务有限公司（越南）", "VN", "VND", 0, 20, "", VietnamBook.Basic, gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); }, From, To),
+        new("KH", "金边贸易有限公司（柬埔寨）", "KH", "USD", 2, 20, "KHR", CambodiaBook.Basic, gl => { CambodiaBook.Load(gl); PartyCards.Fill(gl); }, From, To),
     ];
 
     public static CompanyDef Find(string code) =>

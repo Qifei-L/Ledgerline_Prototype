@@ -2,7 +2,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// Local JSON API for receivables, payables, bank and currencies. Same rules as GlApi: one lock, errors as { "error": "..." },
 /// every write saves the book.
-public static class FinanceApi
+public static partial class FinanceApi
 {
     static IResult Do(GlBook gl, Func<object> f)
     {

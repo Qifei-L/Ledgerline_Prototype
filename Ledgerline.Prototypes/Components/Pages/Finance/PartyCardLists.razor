@@ -1,0 +1,84 @@
+@* The related lists of a customer / vendor card: 收货地址 / 订单地址, 银行账户, 联系人, 默认维度. *@
+@inject GlBook Gl
+
+@{
+    var cust = Side == CvSide.Customer; var s = cust ? C.Cust : C.Vend;
+    var dims = Gl.ContactDims.GetValueOrDefault(C.Id);
+    var dimRows = new[] { ("部门", dims.Dept), ("项目", dims.Project) }
+        .Select(d => new DimRow(d.Item1, d.Item2 ?? "", C.DimRules.FirstOrDefault(r => r.Dimension == d.Item1)?.ValuePosting.Text() ?? ""))
+        .Where(d => d.Value != "" || d.Rule != "").ToList();
+    var people = C.People.Select(p => new PersonRow(p, p.No == C.PrimaryContactNo)).ToList();
+    var banks = s.BankAccounts.Select(b => new BankRow(b, b.Code == s.PreferredBankAccount)).ToList();
+}
+<FastTab Title="@($"{(cust ? "收货地址" : "订单地址")}（{s.Addresses.Count}）")" Wide="true" Expanded="false">
+    <DataTable T="PartyAddress" Items="s.Addresses" Columns="AddrCols(cust)" PageKey="@(cust ? "party-shipto" : "party-orderaddr")"
+               Paging="false" Search="false" MaxHeight="320px" Empty="@(cust ? "没有收货地址" : "没有订单地址")" />
+</FastTab>
+<FastTab Title="@($"{(cust ? "客户银行账户" : "供应商银行账户")}（{banks.Count}）")" Wide="true" Expanded="false">
+    <DataTable T="BankRow" Items="banks" Columns="BankCols" PageKey="party-banks" Paging="false" Search="false" MaxHeight="320px" Empty="没有银行账户" />
+</FastTab>
+<FastTab Title="@($"联系人（{people.Count}）")" Wide="true" Expanded="false">
+    <DataTable T="PersonRow" Items="people" Columns="PersonCols" PageKey="party-people" Paging="false" Search="false" MaxHeight="320px" Empty="没有联系人" />
+</FastTab>
+<FastTab Title="@($"默认维度（{dimRows.Count}）")" Wide="true" Expanded="false"
+         Tip="维度值是过账时带到分录上的默认值；维度值过账规则目前只记录，过账时不检查。">
+    <DataTable T="DimRow" Items="dimRows" Columns="DimCols" PageKey="party-dims" Paging="false" Search="false" MaxHeight="240px" Empty="没有默认维度" />
+</FastTab>
+
+@code {
+    [Parameter, EditorRequired] public Contact C { get; set; } = null!;
+    [Parameter] public CvSide Side { get; set; }
+
+    record DimRow(string Dimension, string Value, string Rule);
+    record PersonRow(PartyPerson P, bool Primary);
+    record BankRow(PartyBankAccount B, bool Preferred);
+
+    readonly Dictionary<bool, List<DataCol<PartyAddress>>> _addr = new();
+    List<DataCol<PartyAddress>> AddrCols(bool cust) => _addr.TryGetValue(cust, out var c) ? c : _addr[cust] =
+    [
+        DataCol<PartyAddress>.Text("code", "代码", a => a.Code),
+        DataCol<PartyAddress>.Text("name", "名称", a => a.Name, MinWidth: 160),
+        DataCol<PartyAddress>.Text("address", "地址", a => a.Address, MinWidth: 180),
+        DataCol<PartyAddress>.Text("address2", "地址 2", a => a.Address2, Default: false),
+        DataCol<PartyAddress>.Text("city", "城市", a => a.City),
+        DataCol<PartyAddress>.Text("postCode", "邮政编码", a => a.PostCode),
+        DataCol<PartyAddress>.Text("county", "省/州", a => a.County, Default: false),
+        DataCol<PartyAddress>.Text("country", "国家/地区", a => a.Country),
+        DataCol<PartyAddress>.Text("contact", "联系人", a => a.Contact),
+        DataCol<PartyAddress>.Text("phone", "电话", a => a.Phone),
+        DataCol<PartyAddress>.Text("location", "仓库代码", a => a.LocationCode, Default: cust),
+        DataCol<PartyAddress>.Text("shipment", "运输方式", a => a.ShipmentMethod, Default: cust),
+    ];
+
+    static readonly List<DataCol<BankRow>> BankCols =
+    [
+        DataCol<BankRow>.Text("code", "代码", r => r.B.Code),
+        DataCol<BankRow>.Text("name", "名称", r => r.B.Name, MinWidth: 180),
+        DataCol<BankRow>.Text("no", "银行账号", r => r.B.BankAccountNo, MinWidth: 150),
+        DataCol<BankRow>.Text("iban", "IBAN", r => r.B.Iban, MinWidth: 150),
+        DataCol<BankRow>.Text("swift", "SWIFT 代码", r => r.B.SwiftCode),
+        DataCol<BankRow>.Text("branch", "银行分行号", r => r.B.BankBranchNo, Default: false),
+        DataCol<BankRow>.Text("city", "城市", r => r.B.City, Default: false),
+        DataCol<BankRow>.Text("country", "国家/地区", r => r.B.Country, Default: false),
+        DataCol<BankRow>.Text("currency", "币种", r => r.B.Currency),
+        DataCol<BankRow>.Text("preferred", "首选", r => r.Preferred ? "是" : ""),
+    ];
+
+    static readonly List<DataCol<PersonRow>> PersonCols =
+    [
+        DataCol<PersonRow>.Text("no", "编号", r => r.P.No),
+        DataCol<PersonRow>.Text("name", "姓名", r => r.P.Name, MinWidth: 120),
+        DataCol<PersonRow>.Text("title", "职务", r => r.P.JobTitle, MinWidth: 120),
+        DataCol<PersonRow>.Text("phone", "电话", r => r.P.Phone),
+        DataCol<PersonRow>.Text("mobile", "手机", r => r.P.Mobile),
+        DataCol<PersonRow>.Text("email", "电子邮件", r => r.P.Email, MinWidth: 180),
+        DataCol<PersonRow>.Text("primary", "主要联系人", r => r.Primary ? "是" : ""),
+    ];
+
+    static readonly List<DataCol<DimRow>> DimCols =
+    [
+        DataCol<DimRow>.Text("dim", "维度", r => r.Dimension),
+        DataCol<DimRow>.Text("value", "维度值", r => r.Value),
+        DataCol<DimRow>.Text("rule", "维度值过账", r => r.Rule),
+    ];
+}
