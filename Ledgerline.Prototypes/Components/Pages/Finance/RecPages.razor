@@ -38,31 +38,35 @@ else if (Gl.BankRecs.FirstOrDefault(r => r.Bank == Bank && r.StatementNo == No) 
             <FastTab Title="@($"对账单行（{rec.Lines.Count}）")" Wide="true" Tip="@(pay ? "每行匹配到客户 / 供应商的未结清分录（或总账科目、已过账的银行分录）；过账时每行过一张付款并核销。" : "每行匹配到一条或几条未对账的银行分类账分录；差额为 0 才算匹配。")">
                 <MudSimpleTable Dense="true" Hover="true">
                     <thead>
-                        <tr><th>行号</th><th>交易日期</th><th>说明</th><th>参考号</th><th>相关方</th><th style="text-align:right">对账单金额</th>
-                            @if (pay) { <th>账户</th><th>核销到</th><th>置信度</th><th>匹配规则</th> } else { <th>匹配的银行分录</th> }
-                            <th style="text-align:right">差额</th></tr>
+                        <tr><th>行号</th><th>交易日期</th><th style="text-align:right">对账单金额</th>
+                            @if (pay) { <th>核销到</th> } else { <th>匹配的银行分录</th> }
+                            <th style="text-align:right">差额</th><th>说明</th><th>参考号</th><th>相关方</th>
+                            @if (pay) { <th>账户</th><th>置信度</th><th>匹配规则</th> }</tr>
                     </thead>
                     <tbody>
                         @foreach (var l in rec.Lines)
                         {
                             var diff = Gl.LineDifference(rec, l);
                             <tr>
-                                <td>@l.LineNo</td><td>@Ui.D(l.Date)</td><td>@l.Description</td><td>@l.Reference</td><td>@l.Name</td>
-                                <td style="text-align:right">@Ui.Amt(Gl, b.Currency, l.Amount)</td>
+                                <td>@l.LineNo</td><td style="white-space:nowrap">@Ui.D(l.Date)</td>
+                                <td style="text-align:right;white-space:nowrap">@Ui.Amt(Gl, b.Currency, l.Amount)</td>
                                 @if (pay)
                                 {
-                                    <td>@AccountText(l)</td>
                                     <td>@foreach (var n in l.AppliesTo) { var side = l.AccountType == "vendor" ? CvSide.Vendor : CvSide.Customer; var e = Gl.Cv(side, n); <MudLink Href="@Ui.EntryLink(side, n)" Class="mr-2">@e.DocNo</MudLink> }</td>
-                                    <td>@l.Confidence</td><td>@l.MatchRule</td>
                                 }
                                 else
                                 {
-                                    <td>@foreach (var n in l.BankEntryNos) { var e = Gl.BankEntries[n - 1]; <span class="mr-2">#@n @e.DocNo @Ui.D(e.Date)</span> }</td>
+                                    <td>@foreach (var n in l.BankEntryNos) { var e = Gl.BankEntries[n - 1]; <span class="mr-2" style="white-space:nowrap">#@n @e.DocNo @Ui.D(e.Date)</span> }</td>
                                 }
-                                <td style="text-align:right;@(diff != 0 ? "color:var(--mud-palette-error)" : "")">@(diff == 0 ? "" : Ui.Amt(Gl, b.Currency, diff))</td>
+                                <td style="text-align:right;white-space:nowrap;@(diff != 0 ? "color:var(--mud-palette-error)" : "")">@(diff == 0 ? "" : Ui.Amt(Gl, b.Currency, diff))</td>
+                                <td class="ll-cut" title="@l.Description">@l.Description</td><td class="ll-cut" title="@l.Reference">@l.Reference</td><td class="ll-cut" title="@l.Name">@l.Name</td>
+                                @if (pay)
+                                {
+                                    <td class="ll-cut" title="@AccountText(l)">@AccountText(l)</td><td>@l.Confidence</td><td>@l.MatchRule</td>
+                                }
                             </tr>
                         }
-                        <tr style="font-weight:600"><td colspan="5">合计</td><td style="text-align:right">@Ui.Amt(Gl, b.Currency, total)</td><td colspan="@(pay ? 5 : 2)"></td></tr>
+                        <tr style="font-weight:600"><td colspan="2">合计</td><td style="text-align:right;white-space:nowrap">@Ui.Amt(Gl, b.Currency, total)</td><td colspan="@(pay ? 8 : 5)"></td></tr>
                     </tbody>
                 </MudSimpleTable>
                 @if (!rec.Posted)
@@ -79,7 +83,7 @@ else if (Gl.BankRecs.FirstOrDefault(r => r.Bank == Bank && r.StatementNo == No) 
                         <tbody>
                             @foreach (var e in openEntries)
                             {
-                                <tr><td>@e.No</td><td>@Ui.D(e.Date)</td><td>@Ui.Link(Ui.DocHref(Gl, e.DocNo, e.DocId), e.DocNo)</td><td>@e.Description</td><td style="text-align:right">@Ui.Amt(Gl, b.Currency, e.Amount)</td></tr>
+                                <tr><td>@e.No</td><td>@Ui.D(e.Date)</td><td>@Ui.Link(Ui.DocHref(Gl, e.DocNo, e.DocId), e.DocNo)</td><td class="ll-cut" title="@e.Description">@e.Description</td><td style="text-align:right;white-space:nowrap">@Ui.Amt(Gl, b.Currency, e.Amount)</td></tr>
                             }
                             @if (openEntries.Count == 0) { <tr><td colspan="5" class="mud-text-secondary">没有</td></tr> }
                         </tbody>

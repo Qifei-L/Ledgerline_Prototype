@@ -111,8 +111,15 @@ public static class PageMap
     {
         if (Page(path) is { } p) return (p, null);
         foreach (var (prefix, parent, label) in Details)
-            if (path.StartsWith(prefix)) return (Page(parent), $"{label} #{path[prefix.Length..]}");
+            if (path.StartsWith(prefix)) return (Page(parent), DetailLabel(label, path[prefix.Length..]));
         return (null, null);
+    }
+
+    /// The record's key from the path, decoded ("中行美元户/2026-11" → "中行美元户 2026-11"): a number shows as "客户 #41", a code as itself.
+    static string DetailLabel(string label, string rest)
+    {
+        var key = string.Join(" ", rest.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString));
+        return key.All(char.IsDigit) ? $"{label} #{key}" : key;
     }
 
     public static string ModuleHome(string module) => All.First(x => x.Module == module).Path;

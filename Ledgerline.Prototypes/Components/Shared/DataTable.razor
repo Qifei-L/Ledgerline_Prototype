@@ -292,7 +292,7 @@
         <span class="ll-dt-group"><b>@c.Title：@(key == "" ? "（空）" : key)</b><span class="n">@rows.Count 行</span>
             @foreach (var s in Columns.Where(x => x.Sum && Visible.Contains(x.Key)))
             {
-                <span class="n">@s.Title <span class="ll-num">@s.FormatTotal(rows.Sum(s.Num))</span></span>
+                <span class="n">@s.Title <span class="ll-num">@s.TotalOf(rows)</span></span>
             }
         </span>
     };
@@ -300,12 +300,12 @@
     RenderFragment<FooterContext<T>> FooterOf(DataCol<T> c) => _ => __builder => { @TotalText(c) };
 
     /// Footer: all rows after filters and search, not just this page.
-    string TotalText(DataCol<T> c) => c.FormatTotal((_grid?.FilteredItems ?? _items ?? []).Sum(c.Num));
+    string TotalText(DataCol<T> c) => c.TotalOf(_grid?.FilteredItems ?? _items ?? []);
 
     AggregateDefinition<T> Total(DataCol<T> c) => new()
     {
         Type = AggregateType.Custom,
-        CustomAggregate = rows => c.FormatTotal(rows.Sum(c.Num))
+        CustomAggregate = rows => c.TotalOf(rows)
     };
 
     // ---------- search, paging, rows ----------

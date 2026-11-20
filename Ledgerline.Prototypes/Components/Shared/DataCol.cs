@@ -29,6 +29,8 @@ public class DataCol<T>
     public Func<T, RenderFragment>? Cell { get; init; }
     /// Money / Number: total in the footer row (and per group).
     public bool Sum { get; init; }
+    /// An amount in each row's own currency (a bank or document currency): the total shows only when all rows share one currency, else blank.
+    public Func<T, string>? SumCurrency { get; init; }
     /// Money / Number: show nothing for zero (debit/credit style).
     public bool BlankZero { get; init; }
     /// Number: .NET format; Money uses the company's amount decimals.
@@ -71,6 +73,14 @@ public class DataCol<T>
 
     public string FormatTotal(decimal v) => v.ToString(Kind == ColKind.Int ? "N0" : NumberFormat);
 
+    /// The total of the rows; blank when the column is in each row's own currency and the rows mix currencies.
+    public string TotalOf(IEnumerable<T> rows)
+    {
+        var list = rows as IList<T> ?? rows.ToList();
+        if (SumCurrency != null && list.Select(SumCurrency).Distinct().Skip(1).Any()) return "";
+        return FormatTotal(list.Sum(Num));
+    }
+
     public static DataCol<T> Text(string key, string title, Expression<Func<T, string?>> value, bool Default = true, Func<T, string?>? Href = null,
         Func<T, RenderFragment>? Cell = null, int MinWidth = 0, int MaxWidth = 320, bool Sortable = true, bool Filterable = true, Func<T, string?>? CellClass = null) =>
         new() { Key = key, Title = title, Kind = ColKind.Text, TextExpr = value, Default = Default, Href = Href, Cell = Cell, MinWidth = MinWidth,
@@ -84,9 +94,10 @@ public class DataCol<T>
 
     /// A quantity, price or rate: right-aligned with its own format; not totalled unless Sum: true.
     public static DataCol<T> Number(string key, string title, Expression<Func<T, decimal>> value, string? Format = null, bool Default = true, bool Sum = false,
-        bool BlankZero = false, Func<T, string?>? Href = null, Func<T, RenderFragment>? Cell = null, int MinWidth = 72, bool Sortable = true, bool Filterable = true) =>
+        bool BlankZero = false, Func<T, string?>? Href = null, Func<T, RenderFragment>? Cell = null, int MinWidth = 72, bool Sortable = true, bool Filterable = true,
+        Func<T, string>? SumCurrency = null) =>
         new() { Key = key, Title = title, Kind = ColKind.Number, NumExpr = value, Format = Format, Default = Default, Sum = Sum, BlankZero = BlankZero, Href = Href,
-            Cell = Cell, MinWidth = MinWidth, Sortable = Sortable, Filterable = Filterable };
+            Cell = Cell, MinWidth = MinWidth, Sortable = Sortable, Filterable = Filterable, SumCurrency = SumCurrency };
 
     /// An entry or line number, a count.
     public static DataCol<T> Int(string key, string title, Expression<Func<T, int>> value, bool Default = true, bool Sum = false, bool BlankZero = false,

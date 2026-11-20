@@ -255,6 +255,8 @@ h1:focus {
 .ll-f.add { display: none; }
 .ll-ft.more .ll-f.add { display: flex; }
 .ll-f-note { color: var(--ll-muted); font-size: 0.78rem; margin-left: 6px; }
+/* A long text cell in a simple table: one line, cut with "…", full text in the tooltip. */
+.ll-cut { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .ll-fbpane { min-width: 0; }
 .ll-fb { padding: 0 0 14px; margin-bottom: 12px; border-bottom: 1px solid var(--ll-border); font-size: 0.82rem; }

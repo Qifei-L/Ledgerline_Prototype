@@ -70,7 +70,7 @@ else
         DataCol<BankEntry>.Text("docNo", "单据号", e => e.DocNo, MinWidth: 100, Href: e => Ui.DocHref(Gl, e.DocNo, e.DocId)),
         DataCol<BankEntry>.Text("desc", "描述", e => e.Description, MinWidth: 180, MaxWidth: 320),
         DataCol<BankEntry>.Text("currency", "币种", e => e.Currency, MinWidth: 46),
-        DataCol<BankEntry>.Number("amount", "金额", e => e.Amount, Format: "N2", Sum: true),
+        DataCol<BankEntry>.Number("amount", "金额", e => e.Amount, Format: "N2", Sum: true, SumCurrency: e => e.Currency),
         DataCol<BankEntry>.Money("lcy", "金额（本位币）", e => e.AmountLcy),
         DataCol<BankEntry>.Text("status", "对账单状态", e => Status(e), MinWidth: 70),
         DataCol<BankEntry>.Text("stmt", "对账单号", e => e.StatementNo, MinWidth: 80, Href: e => e.StatementNo == "" ? null : $"/bank/reconciliations/{Uri.EscapeDataString(e.Bank)}/{Uri.EscapeDataString(e.StatementNo)}"),

@@ -126,7 +126,7 @@ else
         DataCol<JournalLine>.Text("account", "科目", l => Acc(l.AccType, l.AccNo), MinWidth: 160, Href: l => AccHref(l.AccType, l.AccNo)),
         DataCol<JournalLine>.Text("desc", "描述", l => l.Description, MinWidth: 160, MaxWidth: 300),
         DataCol<JournalLine>.Text("currency", "币种", l => l.Currency, MinWidth: 46),
-        DataCol<JournalLine>.Number("amount", "金额", l => l.Amount, Format: "N2", Sum: true),
+        DataCol<JournalLine>.Number("amount", "金额", l => l.Amount, Format: "N2", Sum: true, SumCurrency: l => l.Currency),
         DataCol<JournalLine>.Text("bal", "对方科目", l => l.HasBal ? Acc(l.BalType!.Value, l.BalNo) : "", MinWidth: 120, Href: l => l.HasBal ? AccHref(l.BalType!.Value, l.BalNo) : null),
         DataCol<JournalLine>.Text("applies", "核销到", l => AppliesTo(l), MinWidth: 140),
         DataCol<JournalLine>.Date("due", "到期日", l => l.DueDate, Default: false),
