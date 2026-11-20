@@ -1,5 +1,7 @@
 @inject GlBook Gl
 
+@{ var all = Entries as IList<GlEntry> ?? Entries.ToList(); }
+<Pager Total="all.Count" @bind-Page="_page" />
 <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
     <thead>
         <tr>
@@ -10,7 +12,7 @@
         </tr>
     </thead>
     <tbody>
-        @foreach (var e in Entries)
+        @foreach (var e in Pager.Of(all, _page))
         {
             <tr>
                 <td>@e.No</td>
@@ -31,4 +33,5 @@
 @code {
     [Parameter] public IEnumerable<GlEntry> Entries { get; set; } = [];
     [Parameter] public bool Wide { get; set; } = true;
+    int _page = 1;
 }

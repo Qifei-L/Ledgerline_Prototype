@@ -37,6 +37,36 @@ public static class GlApi
         location = e.LocationId == 0 ? null : gl.M.LocName(e.LocationId), memo = e.Memo, source = e.Source, register = e.RegisterNo
     };
 
+    /// Post through the domain and report how long it took and how much was appended.
+    static object Timed(GlBook gl, Func<GlDoc> post)
+    {
+        var e0 = gl.Entries.Count; var v0 = gl.Values.Count;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var d = post();
+        return new { ms = sw.ElapsedMilliseconds, glEntriesAppended = gl.Entries.Count - e0, valueEntriesAppended = gl.Values.Count - v0, document = DocOut(gl, d) };
+    }
+
+    /// A document for the editable inventory prototype, from the same request shape.
+    static Doc InvDoc(Book b, DocReq r)
+    {
+        var kind = r.Type switch
+        {
+            "purchase" => DocKind.Purchase, "sale" => DocKind.Sale, "adjustment" => DocKind.Adjustment, "transfer" => DocKind.Transfer,
+            _ => throw new ArgumentException($"单据类型看不懂：{r.Type}")
+        };
+        var d = new Doc { Kind = kind, Date = r.Date, LocationId = b.Locations.FirstOrDefault()?.Id ?? 0 };
+        d.No = b.NextNo(kind switch { DocKind.Purchase => "PB", DocKind.Sale => "SI", DocKind.Transfer => "TR", _ => "ADJ" });
+        if (r.Location != null) d.LocationId = GlOps.Named(b.Locations, l => l.Name, r.Location, "仓库").Id;
+        if (r.ToLocation != null) d.ToLocationId = GlOps.Named(b.Locations, l => l.Name, r.ToLocation, "仓库").Id;
+        if (r.Contact != null) d.ContactId = GlOps.Named(b.Contacts, c => c.Name, r.Contact, "往来方").Id;
+        foreach (var l in r.Lines)
+        {
+            var item = GlOps.FindItem(b, l.Item ?? throw new ArgumentException("行要有商品"));
+            d.Lines.Add(new DocLine { ItemId = item.Id, Qty = l.Qty, Price = l.Price, TaxCodeId = b.DefaultTaxCode(item, b.ContactById(d.ContactId)) });
+        }
+        return d;
+    }
+
     public static void MapGlApi(this WebApplication app)
     {
         var api = app.MapGroup("/api");
@@ -47,27 +77,57 @@ public static class GlApi
             gl.Reset(r?.Empty ?? false);
             return new { book = r?.Empty == true ? "空账（只有基础设置）" : "演示账簿" };
         }));
-        api.MapPost("/accounts", (GlBook gl, AccountReq r) => Do(gl, () => GlOps.AddAccount(gl, r).Label));
-        api.MapPost("/locations", (GlBook gl, LocationReq r) => Do(gl, () => GlOps.AddLocation(gl, r).Name));
-        api.MapPost("/contacts", (GlBook gl, ContactReq r) => Do(gl, () => GlOps.AddContact(gl, r).Name));
-        api.MapPost("/buckets", (GlBook gl, BucketReq r) => Do(gl, () => GlOps.PutBucket(gl, r).Name));
+        api.MapPost("/accounts", (GlBook gl, AccountReq r) => Do(gl, () => GlOps.AddAccount(gl.M, r).Label));
+        api.MapPost("/locations", (GlBook gl, LocationReq r) => Do(gl, () => GlOps.AddLocation(gl.M, r).Name));
+        api.MapPost("/contacts", (GlBook gl, ContactReq r) => Do(gl, () => GlOps.AddContact(gl.M, r).Name));
+        api.MapPost("/buckets", (GlBook gl, BucketReq r) => Do(gl, () => GlOps.PutBucket(gl.M, r).Name));
         api.MapPost("/items", (GlBook gl, ItemReq r) => Do(gl, () =>
         {
-            var i = GlOps.AddItem(gl, r);
+            var i = GlOps.AddItem(gl.M, r);
             return new { item = i.Name, buckets = Enum.GetValues<BucketKind>().ToDictionary(k => k.Text(), k => gl.M.ItemBucket(i, k)?.Name) };
         }));
         api.MapPut("/items/{name}/buckets", (GlBook gl, string name, BucketNames r) => Do(gl, () =>
         {
-            var i = GlOps.FindItem(gl, name);
-            GlOps.SetBuckets(gl, i, r);
+            var i = GlOps.FindItem(gl.M, name);
+            GlOps.SetBuckets(gl.M, i, r);
             return new { item = i.Name, buckets = Enum.GetValues<BucketKind>().ToDictionary(k => k.Text(), k => gl.M.ItemBucket(i, k)?.Name), note = "只影响以后过账" };
         }));
-        api.MapPost("/documents", (GlBook gl, DocReq r) => Do(gl, () => DocOut(gl, GlOps.Post(gl, r))));
-        api.MapPost("/documents/{no}/reverse", (GlBook gl, string no, ReverseReq? r) => Do(gl, () => DocOut(gl, GlOps.Reverse(gl, no, r))));
+        api.MapPost("/documents", (GlBook gl, DocReq r) => Do(gl, () => Timed(gl, () => GlOps.Post(gl, r))));
+        api.MapPost("/documents/{no}/reverse", (GlBook gl, string no, ReverseReq? r) => Do(gl, () => Timed(gl, () => GlOps.Reverse(gl, no, r))));
         api.MapPost("/adjust-cost", (GlBook gl) => Do(gl, () =>
         {
+            var e0 = gl.Entries.Count;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             var n = gl.AdjustCost();
-            return new { adjusted = n, register = n == 0 ? (int?)null : gl.Registers.Last().No };
+            return new { ms = sw.ElapsedMilliseconds, valueEntriesAppended = n, glEntriesAppended = gl.Entries.Count - e0, register = n == 0 ? (int?)null : gl.Registers.Last().No };
+        }));
+
+        // ---------- bulk and the editable model ----------
+        api.MapPost("/bulk", (GlBook gl, Book inv, BulkReq? r) => Do(gl, () =>
+        {
+            r ??= new BulkReq();
+            var docs = Bulk.Generate(r);
+            var model = r.Model ?? "both";
+            object? g = null, i = null;
+            if (model is "both" or "gl") g = Bulk.LoadGl(gl, r, docs);
+            if (model is "both" or "inv") lock (inv) i = Bulk.LoadInv(inv, r, docs);
+            return new { gl = g, inv = i };
+        }));
+        api.MapPost("/inv/documents", (GlBook gl, Book inv, DocReq r) => Do(gl, () =>
+        {
+            lock (inv)
+            {
+                var d = InvDoc(inv, r);
+                return new { no = d.No, result = Bulk.TimedInv(inv, () => inv.SaveDoc(d)) };
+            }
+        }));
+        api.MapDelete("/inv/documents/{no}", (GlBook gl, Book inv, string no) => Do(gl, () =>
+        {
+            lock (inv)
+            {
+                var d = inv.Docs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到单据：{no}");
+                return new { no, result = Bulk.TimedInv(inv, () => inv.DeleteDoc(d.Id)) };
+            }
         }));
         api.MapPut("/periods", (GlBook gl, PeriodReq r) => Do(gl, () =>
         {
@@ -93,7 +153,7 @@ public static class GlApi
         }));
         api.MapGet("/item-ledger", (GlBook gl, string item) => Do(gl, () =>
         {
-            var i = GlOps.FindItem(gl, item);
+            var i = GlOps.FindItem(gl.M, item);
             return new
             {
                 item = i.Name, qty = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id),

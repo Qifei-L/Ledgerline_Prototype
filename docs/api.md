@@ -48,6 +48,22 @@ curl -X POST $B/adjust-cost
 curl -X PUT $B/periods -H 'Content-Type: application/json' -d '{"from":"2026-11-16","to":"2026-11-30"}'
 ```
 
+## 批量造数和计时
+
+```bash
+# 生成一批单据，同时放进两个模型（model 可以是 both / gl / inv）
+# 采购约 40%、销售约 50%、调拨和调整约 10%；约 2% 的单据晚录（倒填），所以有的销售会先出现负库存
+curl -X POST $B/bulk -H 'Content-Type: application/json' -d '{"items":10,"documents":10000,"from":"2026-01-01","to":"2026-11-30","seed":42}'
+```
+
+- `POST /documents`、`/documents/{no}/reverse` 和 `/adjust-cost` 的返回带 `ms`，以及追加了多少条总账分录（`glEntriesAppended`）和价值分录（`valueEntriesAppended`）。
+- 下面两个接口操作"存货"原型（可改可删、往后重算），返回 `ms`，以及被重算改写的移动条数和单据张数：
+
+```bash
+curl -X POST   $B/inv/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-01-05","contact":"供应商01","location":"主仓库","lines":[{"item":"商品01","qty":50,"price":100}]}'
+curl -X DELETE $B/inv/documents/SI-001
+```
+
 ## 读取
 
 ```bash

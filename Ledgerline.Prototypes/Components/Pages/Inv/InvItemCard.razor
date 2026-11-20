@@ -7,12 +7,14 @@
     <Card Title="@item.Name">
         <ChildContent>
             <MudExpansionPanel Text="台账" Expanded="true">
+                @{ var moves = Book.Movements.Where(m => m.ItemId == Id).ToList(); }
+                <Pager Total="moves.Count" @bind-Page="_page" />
                 <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
                     <thead>
                         <tr><th>日期</th><th>单据</th><th>仓库</th><th style="text-align:right">数量</th><th style="text-align:right">金额</th><th style="text-align:right">余值转成本</th><th style="text-align:right">结存数量</th><th style="text-align:right">结存价值</th><th style="text-align:right">单位成本</th></tr>
                     </thead>
                     <tbody>
-                        @foreach (var m in Book.Movements.Where(m => m.ItemId == Id))
+                        @foreach (var m in Pager.Of(moves, _page))
                         {
                             <tr style="@(m.RunQty < 0 ? "color:var(--mud-palette-error)" : "")">
                                 <td>@m.Date.ToString("MM-dd")</td>
@@ -62,6 +64,7 @@
 
 @code {
     [Parameter] public int Id { get; set; }
+    int _page = 1;
 
     string Value(Item i, BucketKind k, int key) => k switch
     {

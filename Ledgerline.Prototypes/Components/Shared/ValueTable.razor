@@ -1,11 +1,13 @@
 @inject GlBook Gl
 
+@{ var all = Values as IList<ValueEntry> ?? Values.ToList(); }
+<Pager Total="all.Count" @bind-Page="_page" />
 <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
     <thead>
         <tr><th>序号</th><th>商品分类账</th><th>过账日期</th><th>成本日期</th><th>单据</th><th style="text-align:right">金额</th><th>存货科目</th><th>对方科目</th><th></th></tr>
     </thead>
     <tbody>
-        @foreach (var v in Values)
+        @foreach (var v in Pager.Of(all, _page))
         {
             <tr style="@(v.IsAdjustment ? "background:var(--mud-palette-warning-lighten)" : "")">
                 <td>@v.No</td>
@@ -24,4 +26,5 @@
 
 @code {
     [Parameter] public IEnumerable<ValueEntry> Values { get; set; } = [];
+    int _page = 1;
 }

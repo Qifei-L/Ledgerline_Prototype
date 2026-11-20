@@ -49,12 +49,12 @@
                 </MudSimpleTable>
             </MudExpansionPanel>
             <MudExpansionPanel Text="过账" Expanded="true">
-                <GlEntryTable Entries="Gl.Entries.Where(e => e.DocId == d.Id)" Wide="false" />
+                <GlEntryTable Entries="Gl.Entries.Where(e => e.DocId == d.Id).ToList()" Wide="false" />
                 @{ var iles = Gl.Iles.Where(i => i.DocId == d.Id).Select(i => i.No).ToHashSet(); }
                 @if (iles.Count > 0)
                 {
                     <MudText Typo="Typo.subtitle2" Class="mt-3">价值分录（含后来的成本调整）</MudText>
-                    <ValueTable Values="Gl.Values.Where(v => iles.Contains(v.IleNo))" />
+                    <ValueTable Values="Gl.Values.Where(v => iles.Contains(v.IleNo)).ToList()" />
                 }
             </MudExpansionPanel>
         </ChildContent>

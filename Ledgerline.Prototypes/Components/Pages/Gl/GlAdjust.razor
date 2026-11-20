@@ -5,11 +5,13 @@
 <ActionBar Title="总账" Links="ActionBar.Gl" />
 
 <MudText Typo="Typo.subtitle1" Class="mb-1">待调整</MudText>
+@{ var pending = Gl.PendingAdjustments(); }
+<Pager Total="pending.Count" @bind-Page="_page" />
 <MudPaper Elevation="1" Class="mb-4">
     <MudSimpleTable Dense="true" Hover="true">
         <thead><tr><th>商品分类账</th><th>单据</th><th>商品</th><th>成本日期</th><th>将过账日期</th><th>存货科目</th><th>对方科目</th><th style="text-align:right">差额</th></tr></thead>
         <tbody>
-            @foreach (var p in Gl.PendingAdjustments())
+            @foreach (var p in Pager.Of(pending, _page))
             {
                 <tr>
                     <td>@p.Ile.No</td><td>@p.Ile.DocNo</td><td>@Gl.M.ItemById(p.Ile.ItemId)?.Name</td>
@@ -25,5 +27,9 @@
 
 <MudText Typo="Typo.subtitle1" Class="mb-1">已追加的调整</MudText>
 <MudPaper Elevation="1">
-    <ValueTable Values="Gl.Values.Where(v => v.IsAdjustment)" />
+    <ValueTable Values="Gl.Values.Where(v => v.IsAdjustment).ToList()" />
 </MudPaper>
+
+@code {
+    int _page = 1;
+}

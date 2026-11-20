@@ -3,13 +3,14 @@
 
 <PageTitle>过账记录</PageTitle>
 <ActionBar Title="总账" Links="ActionBar.Gl" />
+<Pager Total="Gl.Registers.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
         <thead><tr><th>记录</th><th>内容</th><th>分录起</th><th>分录止</th><th style="text-align:right">条数</th><th style="text-align:right">借方合计</th></tr></thead>
         <tbody>
-            @foreach (var r in Gl.Registers)
+            @foreach (var r in Pager.Of(Gl.Registers, _page))
             {
-                var es = Gl.Entries.Where(e => e.RegisterNo == r.No).ToList();
+                var es = Gl.Entries.Skip(r.From - 1).Take(Math.Max(0, r.To - r.From + 1)).ToList();
                 <tr>
                     <td>#@r.No</td><td>@r.What</td><td>@r.From</td><td>@r.To</td>
                     <td style="text-align:right">@es.Count</td>
@@ -19,3 +20,7 @@
         </tbody>
     </MudSimpleTable>
 </MudPaper>
+
+@code {
+    int _page = 1;
+}

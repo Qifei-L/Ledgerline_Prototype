@@ -6,11 +6,13 @@
 <ActionBar Title="存货" Links="ActionBar.Inv">
     <MudTextField @bind-Value="_q" Placeholder="筛选" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:200px" />
 </ActionBar>
+@{ var rows = Book.Docs.Where(Match).OrderBy(d => d.Date).ThenBy(d => d.Seq).ToList(); }
+<Pager Total="rows.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
         <thead><tr><th>日期</th><th>编号</th><th>类型</th><th>往来方 / 仓库</th><th>内容</th></tr></thead>
         <tbody>
-            @foreach (var d in Book.Docs.Where(Match).OrderBy(d => d.Date).ThenBy(d => d.Seq))
+            @foreach (var d in Pager.Of(rows, _page))
             {
                 <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/inv/doc/{d.Id}"))">
                     <td>@d.Date.ToString("yyyy-MM-dd")</td>
@@ -26,6 +28,7 @@
 
 @code {
     string _q = "";
+    int _page = 1;
 
     bool Match(Doc d) => _q == "" || d.No.Contains(_q, StringComparison.OrdinalIgnoreCase) || d.Kind.Text().Contains(_q);
 

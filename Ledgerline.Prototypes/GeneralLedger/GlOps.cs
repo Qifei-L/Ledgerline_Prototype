@@ -47,26 +47,25 @@ public static class GlOps
     }
 
     // ---------- master data ----------
-    public static Account AddAccount(GlBook gl, AccountReq r)
+    public static Account AddAccount(Book m, AccountReq r)
     {
-        if (gl.M.Accounts.Any(a => a.Code == r.Code)) throw new ArgumentException($"科目 {r.Code} 已有");
-        var a = new Account { Id = gl.M.NextId(), Code = r.Code, Name = r.Name };
-        gl.M.Accounts.Add(a);
+        if (m.Accounts.Any(a => a.Code == r.Code)) throw new ArgumentException($"科目 {r.Code} 已有");
+        var a = new Account { Id = m.NextId(), Code = r.Code, Name = r.Name };
+        m.Accounts.Add(a);
         return a;
     }
 
-    public static NamedRow AddLocation(GlBook gl, LocationReq r)
+    public static NamedRow AddLocation(Book m, LocationReq r)
     {
-        if (gl.M.Locations.Any(l => l.Name == r.Name)) throw new ArgumentException($"仓库 {r.Name} 已有");
-        var l = new NamedRow { Id = gl.M.NextId(), Name = r.Name };
-        gl.M.Locations.Add(l);
+        if (m.Locations.Any(l => l.Name == r.Name)) throw new ArgumentException($"仓库 {r.Name} 已有");
+        var l = new NamedRow { Id = m.NextId(), Name = r.Name };
+        m.Locations.Add(l);
         return l;
     }
 
     /// Posting / tax groups are created on first use.
-    public static Contact AddContact(GlBook gl, ContactReq r)
+    public static Contact AddContact(Book m, ContactReq r)
     {
-        var m = gl.M;
         if (m.Contacts.Any(c => c.Name == r.Name)) throw new ArgumentException($"往来方 {r.Name} 已有");
         var c = new Contact
         {
@@ -79,9 +78,8 @@ public static class GlOps
     }
 
     /// Creates the bucket, or replaces its settings when the name exists (affects new postings only).
-    public static Bucket PutBucket(GlBook gl, BucketReq r)
+    public static Bucket PutBucket(Book m, BucketReq r)
     {
-        var m = gl.M;
         var k = Kind(r.Kind);
         var b = m.Buckets.FirstOrDefault(x => x.Kind == k && x.Name == r.Name);
         if (b == null) m.Buckets.Add(b = new Bucket { Id = m.NextId(), Kind = k, Name = r.Name });
@@ -116,9 +114,8 @@ public static class GlOps
     }
 
     /// New item: category (created under the root if new), buckets pre-filled from the rules, then any named ones.
-    public static Item AddItem(GlBook gl, ItemReq r)
+    public static Item AddItem(Book m, ItemReq r)
     {
-        var m = gl.M;
         if (m.Items.Any(i => i.Name == r.Name)) throw new ArgumentException($"商品 {r.Name} 已有");
         var item = new Item { Id = m.NextId(), Name = r.Name, Unit = r.Unit ?? "件" };
         var root = m.Root(m.CategoryGroupId);
@@ -126,18 +123,18 @@ public static class GlOps
             : m.Nodes.FirstOrDefault(n => n.GroupId == root.GroupId && n.Name == r.Category) ?? m.AddNode(root.Id, r.Category);
         item.SingleTags[m.CategoryGroupId] = node.Id;
         m.Prefill(item, Enum.GetValues<BucketKind>());
-        SetBuckets(gl, item, r.Buckets);
+        SetBuckets(m, item, r.Buckets);
         m.Items.Add(item);
         return item;
     }
 
     /// Change an item's buckets: affects new postings only; nothing posted moves.
-    public static void SetBuckets(GlBook gl, Item item, BucketNames? n)
+    public static void SetBuckets(Book m, Item item, BucketNames? n)
     {
         if (n == null) return;
         void Set(BucketKind k, string? name)
         {
-            if (name != null) item.Buckets[k] = Find(gl.M.Buckets.Where(b => b.Kind == k), b => b.Name, name, $"{k.Text()}桶").Id;
+            if (name != null) item.Buckets[k] = Find(m.Buckets.Where(b => b.Kind == k), b => b.Name, name, $"{k.Text()}桶").Id;
         }
         Set(BucketKind.Costing, n.Costing);
         Set(BucketKind.ItemPosting, n.Posting);
@@ -145,7 +142,8 @@ public static class GlOps
         Set(BucketKind.Tax, n.Tax);
     }
 
-    public static Item FindItem(GlBook gl, string name) => Find(gl.M.Items, i => i.Name, name, "商品");
+    public static Item FindItem(Book m, string name) => Find(m.Items, i => i.Name, name, "商品");
+    public static T Named<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) => Find(list, name, key, what);
 
     // ---------- documents ----------
     public static GlDoc Post(GlBook gl, DocReq r)
@@ -170,7 +168,7 @@ public static class GlOps
                 d.Lines.Add(new GlLine { AccountId = Acc(m, l.Account ?? throw new ArgumentException("凭证行要有科目")), Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "" });
                 continue;
             }
-            var item = FindItem(gl, l.Item ?? throw new ArgumentException("行要有商品"));
+            var item = FindItem(m, l.Item ?? throw new ArgumentException("行要有商品"));
             if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException("数量要大于 0");
             d.Lines.Add(new GlLine
             {

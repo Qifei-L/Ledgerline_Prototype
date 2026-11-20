@@ -17,6 +17,9 @@ public class GlBook
     public DateTime AllowFrom { get; set; }
     public DateTime AllowTo { get; set; }
     int _id = 1;
+    readonly Dictionary<GlKind, int> _seq = new();
+    /// Each item's ledger entries in (date, entry no.) order, kept sorted on insert.
+    readonly Dictionary<int, List<Ile>> _byItem = new();
 
     public GlBook() => Reset(false);
 
@@ -26,9 +29,16 @@ public class GlBook
 
     string NextNo(GlKind k)
     {
-        var p = k.Prefix() + "-";
-        var n = Docs.Where(d => d.Kind == k).Select(d => int.TryParse(d.No[p.Length..], out var x) ? x : 0).DefaultIfEmpty(0).Max() + 1;
-        return $"{p}{n:000}";
+        var n = _seq[k] = _seq.GetValueOrDefault(k) + 1;
+        return $"{k.Prefix()}-{n:000}";
+    }
+
+    void Index(Ile e)
+    {
+        if (!_byItem.TryGetValue(e.ItemId, out var list)) _byItem[e.ItemId] = list = new();
+        var i = list.Count;
+        while (i > 0 && (list[i - 1].Date > e.Date)) i--;
+        list.Insert(i, e);
     }
 
     public GlDoc NewDoc(GlKind k, DateTime date) =>
@@ -115,7 +125,7 @@ public class GlBook
                     gross -= net + taxAmt;
                     break;
                 case GlKind.PurchaseCreditMemo:
-                    var src = Iles.First(x => x.No == ol!.IleNo);
+                    var src = Iles[ol!.IleNo - 1];
                     ile.Qty = -l.Qty; ile.ApplyFromIle = src.No; ile.InvAccountId = src.InvAccountId;
                     ile.OffsetAccountId = M.Cogs(item, 0, At.Max).Id;
                     Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"税码 {tax?.Code}（原 {orig!.No}）"), -taxAmt, $"{item.Name} 冲进项税");
@@ -147,7 +157,8 @@ public class GlBook
 
         // Inventory value: purchases at their invoiced amount; everything else at the cost the replay gives now.
         Iles.AddRange(newIles);
-        var exp = Replay();
+        foreach (var e in newIles) Index(e);
+        var exp = Replay(newIles.Select(e => e.ItemId).Distinct());
         foreach (var ile in newIles)
         {
             var parts = ile.FixedAmount is decimal f
@@ -197,14 +208,19 @@ public class GlBook
     /// What every item ledger entry's cost should be, per inventory account, replaying by posting date.
     /// Cost: moving average within each account's pool; outbound drains the oldest account's pool first,
     /// so stock received into an old account is relieved from that account.
-    public Dictionary<(int Ile, int Acc), decimal> Replay()
+    public Dictionary<(int Ile, int Acc), decimal> Replay(IEnumerable<int>? itemIds = null)
     {
         var exp = new Dictionary<(int Ile, int Acc), decimal>();
-        var byNo = Iles.ToDictionary(i => i.No);
-        decimal Total(int no) => exp.Where(kv => kv.Key.Ile == no).Sum(kv => kv.Value);
-        void Add(int no, int acc, decimal v) => exp[(no, acc)] = exp.GetValueOrDefault((no, acc)) + v;
+        var totals = new Dictionary<int, decimal>();
+        decimal Total(int no) => totals.GetValueOrDefault(no);
+        void Add(int no, int acc, decimal v)
+        {
+            exp[(no, acc)] = exp.GetValueOrDefault((no, acc)) + v;
+            totals[no] = totals.GetValueOrDefault(no) + v;
+        }
+        bool Get(int no, out Ile e) { e = no >= 1 && no <= Iles.Count ? Iles[no - 1] : null!; return e != null; }
 
-        foreach (var g in Iles.OrderBy(i => i.Date).ThenBy(i => i.No).GroupBy(i => i.ItemId))
+        foreach (var g in (itemIds ?? _byItem.Keys).Select(id => _byItem.GetValueOrDefault(id) ?? []))
         {
             var pools = new List<Pool>();
             decimal lastUnit = 0;
@@ -222,7 +238,7 @@ public class GlBook
                 {
                     decimal amount;
                     if (e.FixedAmount is decimal f) amount = f;
-                    else if (e.ApplyFromIle != 0 && byNo.TryGetValue(e.ApplyFromIle, out var from) && from.Qty != 0)
+                    else if (e.ApplyFromIle != 0 && Get(e.ApplyFromIle, out var from) && from.Qty != 0)
                         amount = Money.Round(e.Qty * Total(from.No) / from.Qty);
                     else amount = Money.Round(e.Qty * avg);
                     var p = P(e.InvAccountId);
@@ -234,7 +250,7 @@ public class GlBook
                 else
                 {
                     var remaining = -e.Qty;
-                    if (e.ApplyFromIle != 0 && byNo.TryGetValue(e.ApplyFromIle, out var inb) && inb.Qty != 0)
+                    if (e.ApplyFromIle != 0 && Get(e.ApplyFromIle, out var inb) && inb.Qty != 0)
                     {
                         var p = P(inb.InvAccountId);
                         var cost = Money.Round(remaining * Total(inb.No) / inb.Qty);
@@ -276,7 +292,7 @@ public class GlBook
         {
             var diff = exp.GetValueOrDefault(key) - act.GetValueOrDefault(key);
             if (diff == 0) continue;
-            var ile = Iles.First(i => i.No == key.Item1);
+            var ile = Iles[key.Item1 - 1];
             list.Add(new(ile, key.Item2, diff, InRange(ile.Date) ? ile.Date : AllowFrom));
         }
         return list;
@@ -330,7 +346,8 @@ public class GlBook
     public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.Where(e => e.Date <= asOf)
         .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
 
-    public decimal ItemQty(int itemId) => Iles.Where(i => i.ItemId == itemId).Sum(i => i.Qty);
+    public decimal ItemQty(int itemId) => _byItem.GetValueOrDefault(itemId)?.Sum(i => i.Qty) ?? 0;
+    public IReadOnlyList<Ile> ItemIles(int itemId) => _byItem.GetValueOrDefault(itemId) ?? [];
     public decimal ItemValue(int itemId) => Values.Where(v => v.ItemId == itemId).Sum(v => v.Amount);
     public Dictionary<int, decimal> ItemValueByAccount(int itemId) => Values.Where(v => v.ItemId == itemId)
         .GroupBy(v => v.InvAccountId).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
@@ -344,6 +361,7 @@ public class GlBook
         M.ResetEmpty();
         M.EnableInventory();
         Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear();
+        _seq.Clear(); _byItem.Clear();
         _id = 1;
         AllowFrom = new DateTime(2026, 11, 1);
         AllowTo = new DateTime(2026, 11, 30);

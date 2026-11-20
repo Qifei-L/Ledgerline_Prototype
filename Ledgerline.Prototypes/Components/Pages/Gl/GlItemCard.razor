@@ -7,10 +7,12 @@
     <Card Title="@item.Name">
         <ChildContent>
             <MudExpansionPanel Text="商品分类账" Expanded="true">
+                @{ var iles = Gl.ItemIles(Id); var cost = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount)); }
+                <Pager Total="iles.Count" @bind-Page="_page" />
                 <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
                     <thead><tr><th>序号</th><th>过账日期</th><th>单据</th><th>仓库</th><th style="text-align:right">数量</th><th style="text-align:right">成本（含调整）</th><th>入库时的存货科目</th></tr></thead>
                     <tbody>
-                        @foreach (var e in Gl.Iles.Where(e => e.ItemId == Id))
+                        @foreach (var e in Pager.Of(iles, _page))
                         {
                             <tr>
                                 <td>@e.No</td>
@@ -18,7 +20,7 @@
                                 <td><MudLink Href="@($"/gl/doc/{e.DocId}")">@e.DocNo</MudLink></td>
                                 <td>@Gl.M.LocName(e.LocationId)</td>
                                 <td style="text-align:right">@e.Qty.ToString("0.###")</td>
-                                <td style="text-align:right">@Gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.Amount).ToString("N2")</td>
+                                <td style="text-align:right">@cost.GetValueOrDefault(e.No).ToString("N2")</td>
                                 <td>@Gl.M.AccLabel(e.InvAccountId)</td>
                             </tr>
                         }
@@ -26,7 +28,7 @@
                 </MudSimpleTable>
             </MudExpansionPanel>
             <MudExpansionPanel Text="价值分录" Expanded="true">
-                <ValueTable Values="Gl.Values.Where(v => v.ItemId == Id)" />
+                <ValueTable Values="Gl.Values.Where(v => v.ItemId == Id).ToList()" />
             </MudExpansionPanel>
         </ChildContent>
         <FactBox>
@@ -50,4 +52,5 @@
 
 @code {
     [Parameter] public int Id { get; set; }
+    int _page = 1;
 }

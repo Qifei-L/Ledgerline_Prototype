@@ -11,24 +11,24 @@ public static class DemoBook
     public static void Load(GlBook gl)
     {
         // Warehouses, customers and a supplier
-        GlOps.AddLocation(gl, new("主仓库"));
-        GlOps.AddLocation(gl, new("寄售仓"));
-        GlOps.AddContact(gl, new("华东机械", "国内", "国内一般"));
-        GlOps.AddContact(gl, new("Pacific Trading", "出口", "出口"));
-        GlOps.AddContact(gl, new("上海钢材供应", "国内", "国内一般"));
+        GlOps.AddLocation(gl.M, new("主仓库"));
+        GlOps.AddLocation(gl.M, new("寄售仓"));
+        GlOps.AddContact(gl.M, new("华东机械", "国内", "国内一般"));
+        GlOps.AddContact(gl.M, new("Pacific Trading", "出口", "出口"));
+        GlOps.AddContact(gl.M, new("上海钢材供应", "国内", "国内一般"));
 
         // Starter buckets get their export / consignment cells; specific buckets for steel and precious metal
-        GlOps.PutBucket(gl, new("posting", "一般存货", null, null, null, null, null, null, null, [new("出口", "600102", null, null, null, null, null)]));
-        GlOps.PutBucket(gl, new("inventory", "库存商品", null, null, null, null, null, null, null, [new("寄售仓", null, null, null, null, "1406", null)]));
-        GlOps.PutBucket(gl, new("tax", "一般 13%", null, null, null, null, null, null, null, [new("出口", null, null, null, null, null, "EXP0")]));
-        GlOps.PutBucket(gl, new("posting", "钢材", null, "600103", "640103", "1401", "1901", null, null, [new("出口", "600102", null, null, null, null, null)]));
-        GlOps.PutBucket(gl, new("inventory", "原材料", null, null, null, null, null, "1403", null, [new("寄售仓", null, null, null, null, "1406", null)]));
-        GlOps.PutBucket(gl, new("costing", "贵金属先进先出", "fifo", null, null, null, null, null, null, null));
+        GlOps.PutBucket(gl.M, new("posting", "一般存货", null, null, null, null, null, null, null, [new("出口", "600102", null, null, null, null, null)]));
+        GlOps.PutBucket(gl.M, new("inventory", "库存商品", null, null, null, null, null, null, null, [new("寄售仓", null, null, null, null, "1406", null)]));
+        GlOps.PutBucket(gl.M, new("tax", "一般 13%", null, null, null, null, null, null, null, [new("出口", null, null, null, null, null, "EXP0")]));
+        GlOps.PutBucket(gl.M, new("posting", "钢材", null, "600103", "640103", "1401", "1901", null, null, [new("出口", "600102", null, null, null, null, null)]));
+        GlOps.PutBucket(gl.M, new("inventory", "原材料", null, null, null, null, null, "1403", null, [new("寄售仓", null, null, null, null, "1406", null)]));
+        GlOps.PutBucket(gl.M, new("costing", "贵金属先进先出", "fifo", null, null, null, null, null, null, null));
 
         // Items in different buckets
-        GlOps.AddItem(gl, new("热轧钢板", "吨", "钢材", new(null, "钢材", "原材料", null)));
-        GlOps.AddItem(gl, new("白银锭", "克", "贵金属", new("贵金属先进先出", null, "原材料", null)));
-        GlOps.AddItem(gl, new("精密轴承", "件", "成品", null));
+        GlOps.AddItem(gl.M, new("热轧钢板", "吨", "钢材", new(null, "钢材", "原材料", null)));
+        GlOps.AddItem(gl.M, new("白银锭", "克", "贵金属", new("贵金属先进先出", null, "原材料", null)));
+        GlOps.AddItem(gl.M, new("精密轴承", "件", "成品", null));
 
         // Postings
         GlOps.Post(gl, new("purchase", D("11-02"), "上海钢材供应", "主仓库", null, [L("热轧钢板", 10, 4200)]));
