@@ -2,27 +2,233 @@
 @inject GlBook Gl
 
 <PageTitle>商品</PageTitle>
-<ActionBar />
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead>
-            <tr>
-                <th>商品</th><th>类型</th><th>商品类别</th><th>计价方法</th><th>一般产品过账组</th><th>存货过账组</th><th>增值税产品过账组</th><th style="text-align:right">单价</th><th>冻结</th>
-                <th style="text-align:right">数量</th><th style="text-align:right">价值</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var i in Gl.M.Items)
-            {
-                <tr>
-                    <td><MudLink Href="@($"/gl/items/{i.Id}")">@i.Name</MudLink></td>
-                    <td>@i.Type.Text()</td><td>@i.Category</td><td>@i.Costing.Text()</td><td>@i.GenProd</td><td>@i.InvGroup</td><td>@i.VatProd</td>
-                    <td style="text-align:right">@Gl.EffectivePrice(i).ToString("N2")</td>
-                    <td>@(i.Blocked ? "冻结" : i.SalesBlocked && i.PurchaseBlocked ? "销售、采购" : i.SalesBlocked ? "销售" : i.PurchaseBlocked ? "采购" : "")</td>
-                    <td style="text-align:right">@Gl.ItemQty(i.Id).ToString("0.###") @i.Unit</td>
-                    <td style="text-align:right">@Gl.ItemValue(i.Id).ToString("N2")</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<ActionBar>
+    <MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" />
+</ActionBar>
+
+@{
+    var values = Gl.ItemValues();
+    var filtered = _f.Apply(Gl);
+    var set = Analysis.For(Gl, "items");
+    var rows = _drill.Count == 0 ? filtered : Analysis.Drill(filtered, set, _drill);
+}
+
+@* Views: built-in and saved *@
+<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2">
+    <MudText Typo="Typo.caption">视图：</MudText>
+    @foreach (var (name, filters) in ItemFilter.Predefined)
+    {
+        var fl = filters; var n = name;
+        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="@(_view == n ? Variant.Filled : Variant.Outlined)" OnClick="@(() => UseView(n, fl))">@n</MudChip>
+    }
+    @foreach (var v in Gl.Views.Where(v => v.Page == "items").ToList())
+    {
+        var vv = v;
+        <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="@(_view == vv.Name ? Variant.Filled : Variant.Outlined)"
+                 OnClick="@(() => UseView(vv.Name, vv.Filters))" OnClose="@(() => DeleteView(vv.Name))">@vv.Name</MudChip>
+    }
+    <MudSpacer />
+    <MudTextField @bind-Value="_viewName" Placeholder="视图名称" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:150px" />
+    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SaveView" Disabled="@string.IsNullOrWhiteSpace(_viewName)">把当前筛选存为视图</MudButton>
+</MudStack>
+@if (_msg != null) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_msg</MudAlert> }
+
+<MudGrid Spacing="2">
+    @* Filter pane *@
+    <MudItem xs="12" md="3" lg="2">
+        <MudPaper Elevation="1" Class="pa-2">
+            <MudTextField T="string" Value="_f.Search" ValueChanged="@(v => { _f.Search = v; Changed(); })" Placeholder="搜索编号或名称" Immediate="true" DebounceInterval="150"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true" />
+            <div class="ll-zone-title mt-2">商品类别</div>
+            <div class="ll-tree">
+                <div class="@(_f.Category == null ? "on" : "")" @onclick="@(() => { _f.Category = null; Changed(); })">全部类别<span class="n">@Gl.M.Items.Count</span></div>
+                @{ var counts = CategoryCounts(); var hideBelow = int.MaxValue; }
+                @foreach (var (c, depth) in Gl.M.CategoryTree())
+                {
+                    if (depth > hideBelow) continue;
+                    hideBelow = int.MaxValue;
+                    var hasKids = Gl.M.Categories.Any(x => x.Parent == c.Code);
+                    var open = _open.Contains(c.Code);
+                    if (hasKids && !open) hideBelow = depth;
+                    var cat = c.Code;
+                    <div class="@(_f.Category == cat ? "on" : "")" style="padding-left:@(depth * 14 + 4)px" @onclick="@(() => { _f.Category = cat; Changed(); })">
+                        <span class="tg" @onclick="@(() => ToggleCat(cat))" @onclick:stopPropagation="true">@(hasKids ? (open ? "▾" : "▸") : "")</span>@cat<span class="n">@counts.GetValueOrDefault(cat)</span>
+                    </div>
+                }
+            </div>
+            @Pick("类型", _f.Type, v => _f.Type = v, ["库存", "服务", "非库存"])
+            @Pick("冻结", _f.Blocked, v => _f.Blocked = v, ["any", "none", "blocked", "sales", "purchase"], BlockedText)
+            @Pick("有库存", _f.HasStock?.ToString().ToLowerInvariant(), v => _f.HasStock = v == null ? null : v == "true", ["true", "false"], v => v == "true" ? "有" : "没有")
+            @Pick("计价方法", _f.Costing, v => _f.Costing = v, Enum.GetValues<CostingMethod>().Select(c => c.Text()).ToArray())
+            @Pick("一般产品过账组", _f.GenProd, v => _f.GenProd = v, Gl.M.GenProdGroups.Select(g => g.Code).ToArray())
+            @Pick("存货过账组", _f.InvGroup, v => _f.InvGroup = v, Gl.M.InvGroups.Select(g => g.Code).ToArray())
+            @Pick("增值税产品过账组", _f.VatProd, v => _f.VatProd = v, Gl.M.VatProdGroups.Select(g => g.Code).ToArray())
+            @if (!_f.IsEmpty) { <MudButton Size="Size.Small" Variant="Variant.Text" Class="mt-2" OnClick="@(() => UseView("全部", new()))">清除筛选</MudButton> }
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="9" lg="10">
+        <DrillBar Drill="_drill" OnChange="StateHasChanged" />
+        @if (_analysis)
+        {
+            <AnalysisMode Page="items" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="DrillTo" />
+        }
+        else
+        {
+            var sorted = Sort(rows, values);
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+                <MudText Typo="Typo.caption">共 @sorted.Count.ToString("N0") 个商品（滚动加载）</MudText>
+                <MudSpacer />
+                <MudMenu Label="选择列" Size="Size.Small" Variant="Variant.Outlined" EndIcon="@Icons.Material.Filled.ArrowDropDown" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    @foreach (var col in Cols)
+                    {
+                        var k = col.Key;
+                        <MudMenuItem AutoClose="false" OnClick="@(() => ToggleCol(k))">@(_shown.Contains(k) ? "☑" : "☐") @col.Title</MudMenuItem>
+                    }
+                </MudMenu>
+            </MudStack>
+            <div class="ll-grid-wrap">
+                <table class="ll-grid">
+                    <thead>
+                        <tr>
+                            @foreach (var col in Cols.Where(c => _shown.Contains(c.Key)))
+                            {
+                                var k = col.Key;
+                                <th class="@(col.Right ? "r" : "")" @onclick="@(() => SortBy(k))">@col.Title @(_sort == k ? (_desc ? "↓" : "↑") : "")</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <Virtualize Items="sorted" ItemSize="30" OverscanCount="20" Context="i" SpacerElement="tr">
+                            <tr>
+                                @foreach (var col in Cols.Where(c => _shown.Contains(c.Key)))
+                                {
+                                    @if (col.Key == "name")
+                                    {
+                                        <td title="@i.Name"><a href="@($"/gl/items/{i.Id}")" style="color:var(--ll-accent);text-decoration:none">@i.Name</a></td>
+                                    }
+                                    else
+                                    {
+                                        <td class="@(col.Right ? "r" : "")">@col.Text(i, values)</td>
+                                    }
+                                }
+                            </tr>
+                        </Virtualize>
+                    </tbody>
+                </table>
+            </div>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    ItemFilter _f = new();
+    Dictionary<string, List<string>> _drill = new();
+    bool _analysis;
+    string? _view = "全部", _viewName, _msg;
+    string _sort = "no";
+    bool _desc;
+    readonly HashSet<string> _open = new();
+    HashSet<string> _shown = new();
+
+    record Col(string Key, string Title, bool Right, bool Default, Func<Item, Dictionary<int, decimal>, string> Text, Func<Item, Dictionary<int, decimal>, IComparable> Key2);
+
+    List<Col> Cols = null!;
+
+    protected override void OnInitialized()
+    {
+        decimal Q(Item i) => Gl.ItemQty(i.Id);
+        Cols =
+        [
+            new("no", "编号", false, true, (i, _) => i.No, (i, _) => i.No),
+            new("name", "名称", false, true, (i, _) => i.Name, (i, _) => i.Name),
+            new("type", "类型", false, true, (i, _) => i.Type.Text(), (i, _) => i.Type.Text()),
+            new("category", "商品类别", false, true, (i, _) => i.Category ?? "", (i, _) => i.Category ?? ""),
+            new("unit", "基本计量单位", false, true, (i, _) => i.Unit, (i, _) => i.Unit),
+            new("costing", "计价方法", false, false, (i, _) => i.Costing.Text(), (i, _) => i.Costing.Text()),
+            new("genProd", "一般产品过账组", false, false, (i, _) => i.GenProd, (i, _) => i.GenProd),
+            new("invGroup", "存货过账组", false, false, (i, _) => i.InvGroup, (i, _) => i.InvGroup),
+            new("vatProd", "增值税产品过账组", false, false, (i, _) => i.VatProd, (i, _) => i.VatProd),
+            new("tracking", "追踪代码", false, false, (i, _) => i.Tracking == TrackingCode.None ? "" : i.Tracking.Text(), (i, _) => i.Tracking.Text()),
+            new("price", "单价", true, true, (i, _) => i.UnitPrice.ToString("N2"), (i, _) => i.UnitPrice),
+            new("cost", "单位成本", true, false, (i, _) => Gl.UnitCost(i).ToString("N2"), (i, _) => Gl.UnitCost(i)),
+            new("qty", "库存数量", true, true, (i, _) => Q(i) == 0 ? "" : Q(i).ToString("#,0.###"), (i, _) => Q(i)),
+            new("value", "库存价值", true, true, (i, v) => v.GetValueOrDefault(i.Id) == 0 ? "" : v.GetValueOrDefault(i.Id).ToString("N2"), (i, v) => v.GetValueOrDefault(i.Id)),
+            new("blocked", "冻结", false, true, (i, _) => ItemFilter.BlockText(i) == "否" ? "" : ItemFilter.BlockText(i), (i, _) => ItemFilter.BlockText(i)),
+        ];
+        _shown = Cols.Where(c => c.Default).Select(c => c.Key).ToHashSet();
+        foreach (var c in Gl.M.Categories.Where(c => c.Parent == null)) _open.Add(c.Code);
+    }
+
+    static readonly AnaLayout DefaultLayout = new()
+    {
+        Rows = ["一级类别", "二级类别"],
+        Values = [new() { Field = "编号", Agg = "count" }, new() { Field = "库存数量", Agg = "sum" }, new() { Field = "库存价值", Agg = "sum" }]
+    };
+
+    static string BlockedText(string v) => v switch { "any" => "任一冻结", "none" => "未冻结", "blocked" => "冻结", "sales" => "销售冻结", _ => "采购冻结" };
+
+    RenderFragment Pick(string label, string? value, Action<string?> set, string[] options, Func<string, string>? text = null) => __builder =>
+    {
+        <MudSelect T="string" Value="value" ValueChanged="@(v => { set(v); Changed(); })" Label="@label" Clearable="true" Dense="true" Margin="Margin.Dense" Class="mt-1">
+            @foreach (var o in options) { <MudSelectItem T="string" Value="o">@(text?.Invoke(o) ?? o)</MudSelectItem> }
+        </MudSelect>
+    };
+
+    void Changed() { _view = null; _msg = null; }
+
+    void UseView(string name, Dictionary<string, string> filters)
+    {
+        _f = ItemFilter.From(filters);
+        _view = name;
+        _drill.Clear();
+        _msg = null;
+    }
+
+    void SaveView()
+    {
+        lock (Gl)
+        {
+            try { _view = Gl.SaveView("items", _viewName!, _f.ToDict()).Name; GlStore.Save(Gl); _viewName = null; }
+            catch (ArgumentException e) { _msg = e.Message; }
+        }
+    }
+
+    void DeleteView(string name)
+    {
+        lock (Gl) { Gl.Views.RemoveAll(v => v.Page == "items" && v.Name == name); GlStore.Save(Gl); }
+        if (_view == name) _view = null;
+    }
+
+    void ToggleCat(string code) { if (!_open.Remove(code)) _open.Add(code); }
+    void ToggleCol(string key) { if (!_shown.Remove(key)) _shown.Add(key); }
+
+    void SortBy(string key)
+    {
+        if (_sort == key) _desc = !_desc;
+        else { _sort = key; _desc = false; }
+    }
+
+    List<Item> Sort(List<Item> rows, Dictionary<int, decimal> values)
+    {
+        var col = Cols.First(c => c.Key == _sort);
+        var s = rows.OrderBy(i => col.Key2(i, values));
+        return (_desc ? s.Reverse() : s).ToList();
+    }
+
+    /// Items per category including everything below it.
+    Dictionary<string, int> CategoryCounts()
+    {
+        var direct = Gl.M.Items.Where(i => i.Category != null).GroupBy(i => i.Category!).ToDictionary(g => g.Key, g => g.Count());
+        var total = new Dictionary<string, int>();
+        foreach (var (code, n) in direct)
+            foreach (var c in Gl.M.CategoryPath(code)) total[c] = total.GetValueOrDefault(c) + n;
+        return total;
+    }
+
+    void DrillTo(Dictionary<string, List<string>> d)
+    {
+        foreach (var (k, v) in d) _drill[k] = v;
+        _analysis = false;
+    }
+}

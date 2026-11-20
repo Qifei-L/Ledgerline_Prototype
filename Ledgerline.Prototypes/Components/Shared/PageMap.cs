@@ -31,10 +31,10 @@ public static class PageMap
         new("总账", "工具", "/gl/navigate", "查找分录", "Find Entries", "输入单据号，看它在各个账里的分录条数", Icons.Material.Outlined.ManageSearch),
         new("总账", "工具", "/gl/change-log", "变更日志", "Change Log Entries", "谁在什么时候改了哪张主数据或设置的哪个字段；过账分录不记", Icons.Material.Outlined.ManageHistory),
         // 存货
-        new("存货", "资料", "/gl/items", "商品", "Items", "商品卡片：类别、计价方法和三个过账组直接写在商品上", Icons.Material.Outlined.Inventory2),
+        new("存货", "资料", "/gl/items", "商品", "Items", "商品清单：左边类别树和筛选，视图可保存；分析模式按类别、类型等分组汇总，点数字看明细", Icons.Material.Outlined.Inventory2),
         new("存货", "资料", "/items/categories", "商品类别", "Item Categories", "只用来分类和筛选，不决定过账科目", Icons.Material.Outlined.FolderOpen),
         new("存货", "资料", "/items/templates", "商品模板", "Item Templates", "新建商品时预先填好类别、计价方法和过账组", Icons.Material.Outlined.ContentCopy),
-        new("存货", "账簿", "/gl/ile", "商品分类账", "Item Ledger Entries", "每次数量进出一行", Icons.Material.Outlined.SwapVert),
+        new("存货", "账簿", "/gl/ile", "商品分类账", "Item Ledger Entries", "每次数量进出一行；分析模式可按月份、类别、仓库汇总", Icons.Material.Outlined.SwapVert),
         new("存货", "账簿", "/gl/values", "价值分录", "Value Entries", "每笔成本金额一行，含调整", Icons.Material.Outlined.Paid),
         new("存货", "期末", "/gl/adjust", "调整成本", "Adjust Cost", "补算晚录、倒填单据造成的成本差额，追加调整分录", Icons.Material.Outlined.Tune),
         // 设置

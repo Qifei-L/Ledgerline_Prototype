@@ -1,0 +1,23 @@
+@* Filters that came from an analysis cell: one chip per field; close a chip to drop it. *@
+@if (Drill.Count > 0)
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2">
+        <MudText Typo="Typo.caption">分析钻取：</MudText>
+        @foreach (var (field, values) in Drill)
+        {
+            var f = field;
+            <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Outlined" OnClose="@(() => Remove(f))">
+                @field = @string.Join(" | ", values.Take(4))@(values.Count > 4 ? "…" : "")
+            </MudChip>
+        }
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="Clear">全部清除</MudButton>
+    </MudStack>
+}
+
+@code {
+    [Parameter] public Dictionary<string, List<string>> Drill { get; set; } = new();
+    [Parameter] public EventCallback OnChange { get; set; }
+
+    Task Remove(string f) { Drill.Remove(f); return OnChange.InvokeAsync(); }
+    Task Clear() { Drill.Clear(); return OnChange.InvokeAsync(); }
+}

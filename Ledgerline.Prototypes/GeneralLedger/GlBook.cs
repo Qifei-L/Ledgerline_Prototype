@@ -40,6 +40,9 @@ public partial class GlBook
         _id = Docs.Select(d => d.Id).DefaultIfEmpty(0).Max() + 1;
         _lastTxn = Entries.Select(e => e.TransactionNo).DefaultIfEmpty(0).Max();
         _seq.Clear();
+        _version++;
+        // Older books: give items without a number one, in creation order.
+        for (var i = 0; i < M.Items.Count; i++) if (M.Items[i].No == "") M.Items[i].No = (10001 + i).ToString();
         foreach (var d in Docs)
             if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
         _byItem.Clear();
@@ -122,6 +125,7 @@ public partial class GlBook
             Values.RemoveRange(mark.Item4, Values.Count - mark.Item4);
             Registers.RemoveRange(mark.Item5, Registers.Count - mark.Item5);
             d.Posted = false;
+            _version++;
             return e.Message;
         }
     }
@@ -488,7 +492,20 @@ public partial class GlBook
 
     public decimal ItemQty(int itemId) => _byItem.GetValueOrDefault(itemId)?.Sum(i => i.Qty) ?? 0;
     public IReadOnlyList<Ile> ItemIles(int itemId) => _byItem.GetValueOrDefault(itemId) ?? [];
-    public decimal ItemValue(int itemId) => Values.Where(v => v.ItemId == itemId).Sum(v => v.Amount);
+    public decimal ItemValue(int itemId) => ItemValues().GetValueOrDefault(itemId);
+
+    // Stock value per item, recomputed when value entries change (count, or a rollback / reset / load).
+    Dictionary<int, decimal>? _valueByItem;
+    (int, int) _valueKey = (-1, -1);
+    int _version;
+    public Dictionary<int, decimal> ItemValues()
+    {
+        if (_valueByItem != null && _valueKey == (Values.Count, _version)) return _valueByItem;
+        var d = new Dictionary<int, decimal>();
+        foreach (var v in Values) d[v.ItemId] = d.GetValueOrDefault(v.ItemId) + v.Amount;
+        _valueKey = (Values.Count, _version);
+        return _valueByItem = d;
+    }
     public Dictionary<int, decimal> ItemValueByAccount(int itemId) => Values.Where(v => v.ItemId == itemId)
         .GroupBy(v => v.InvAccountId).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
 
@@ -499,8 +516,8 @@ public partial class GlBook
         // Basic setup only: the chart of accounts (setup tables start empty).
         M = BcMaster.Basic();
         Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear();
-        _seq.Clear(); _byItem.Clear(); _lastTxn = 0;
-        Batches.Clear(); PostedJournals.Clear();
+        _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
+        Batches.Clear(); PostedJournals.Clear(); Views.Clear(); Analyses.Clear();
         ResetFeatures();
         _id = 1;
         AllowFrom = new DateTime(2026, 11, 1);

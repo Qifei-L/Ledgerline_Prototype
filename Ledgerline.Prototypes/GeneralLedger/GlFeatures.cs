@@ -208,9 +208,10 @@ public partial class GlBook
     public HashSet<int> CancelledDocs()
     {
         var set = new HashSet<int>();
+        var fixesOf = Docs.Where(x => x.Posted && x.AppliesToDocId != 0).ToLookup(x => x.AppliesToDocId);
         foreach (var o in Docs.Where(d => d.Posted && d.AppliesToDocId == 0))
         {
-            var fixes = Docs.Where(x => x.Posted && x.AppliesToDocId == o.Id).ToList();
+            var fixes = fixesOf[o.Id].ToList();
             if (fixes.Count == 0) continue;
             var full = o.Kind == GlKind.Journal || o.Lines.Select((l, i) =>
                 fixes.SelectMany(f => f.Lines).Where(x => x.OrigLine == i).Sum(x => Math.Abs(x.Qty)) >= Math.Abs(l.Qty)).All(b => b);

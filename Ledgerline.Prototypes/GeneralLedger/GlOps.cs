@@ -165,8 +165,8 @@ public static class GlOps
     /// New item: the template (if given) fills the fields first; fields in the request override it.
     public static Item AddItem(BcMaster m, ItemReq r)
     {
-        if (m.Items.Any(i => i.Name == r.Name)) throw new ArgumentException($"商品 {r.Name} 已有");
-        var item = new Item { Id = m.NextId(), Name = r.Name, Unit = r.Unit ?? "件" };
+        if (m.ItemByName(r.Name) != null) throw new ArgumentException($"商品 {r.Name} 已有");
+        var item = new Item { Id = m.NextId(), No = m.NextItemNo(), Name = r.Name, Unit = r.Unit ?? "件" };
         if (r.Template != null)
         {
             var t = m.Templates.FirstOrDefault(x => x.Code == r.Template) ?? throw new ArgumentException($"找不到商品模板：{r.Template}");
@@ -222,7 +222,8 @@ public static class GlOps
         m.Log("商品", item.Name, "追踪代码", isNew ? null : beforeTracking.Text(), item.Tracking.Text(), t);
     }
 
-    public static Item FindItem(BcMaster m, string name) => Find(m.Items, i => i.Name, name, "商品");
+    public static Item FindItem(BcMaster m, string name) =>
+        m.ItemByName(name) ?? m.Items.FirstOrDefault(i => i.No == name) ?? Find(m.Items, i => i.Name, name, "商品");
 
     // ---------- posting setups (one row per exact combination) ----------
     public static GeneralSetup PutGeneralSetup(BcMaster m, GeneralSetupReq r)

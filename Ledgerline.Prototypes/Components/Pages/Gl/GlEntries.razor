@@ -2,7 +2,7 @@
 @inject GlBook Gl
 
 <PageTitle>总账分录</PageTitle>
-<ActionBar Title="总账分录" En="General Ledger Entries" Links="ActionBar.Gl" />
+<ActionBar Title="总账分录" En="General Ledger Entries"><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
 <MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap">
     <MudTextField @bind-Value="Account" Label="科目（1122 / 6000..6999 / 1122|2202）" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:260px" Clearable="true" />
     <MudDatePicker Date="From" DateChanged="@(d => From = d)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
@@ -17,11 +17,23 @@
         @foreach (var c in Gl.M.ReasonCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
     </MudSelect>
 </MudStack>
-@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Entries.Where(Match).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)).ToList(); }
-<MudText Typo="Typo.body2" Class="mb-1">借方 @rows.Sum(e => e.Debit).ToString("N2")　贷方 @rows.Sum(e => e.Credit).ToString("N2")　净额 @rows.Sum(e => e.Debit - e.Credit).ToString("N2")</MudText>
-<MudPaper Elevation="1">
-    <GlEntryTable Entries="rows" />
-</MudPaper>
+@{
+    var cancelled = Gl.CancelledDocs();
+    var set = Analysis.For(Gl, "gl-entries");
+    var rows = Analysis.Drill(Gl.Entries.Where(Match).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)), set, _drill);
+}
+<DrillBar Drill="_drill" OnChange="StateHasChanged" />
+@if (_analysis)
+{
+    <AnalysisMode Page="gl-entries" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="@(d => { foreach (var (k, v) in d) _drill[k] = v; _analysis = false; })" />
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mb-1">借方 @rows.Sum(e => e.Debit).ToString("N2")　贷方 @rows.Sum(e => e.Credit).ToString("N2")　净额 @rows.Sum(e => e.Debit - e.Credit).ToString("N2")</MudText>
+    <MudPaper Elevation="1">
+        <GlEntryTable Entries="rows" />
+    </MudPaper>
+}
 
 @code {
     [SupplyParameterFromQuery(Name = "account")] public string? Account { get; set; }
@@ -34,6 +46,12 @@
     [SupplyParameterFromQuery(Name = "closing")] public bool? Closing { get; set; }
     [SupplyParameterFromQuery(Name = "source")] public string? SourceCode { get; set; }
     [SupplyParameterFromQuery(Name = "reason")] public string? ReasonCode { get; set; }
+    bool _analysis;
+    Dictionary<string, List<string>> _drill = new();
+    static readonly AnaLayout DefaultLayout = new()
+    {
+        Rows = ["一级科目", "科目"], Columns = ["年"], Values = [new() { Field = "净额", Agg = "sum" }]
+    };
 
     /// "（空）" filters for entries without that dimension.
     static bool DimMatch(string? value, string? filter) =>

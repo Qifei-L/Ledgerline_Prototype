@@ -97,6 +97,15 @@ public static class GlApi
         customerPostingGroup = c.CustomerGroup, vendorPostingGroup = c.VendorGroup
     };
 
+    static Dictionary<string, string> ViewFilters(GlBook gl, string page, string name) =>
+        ItemFilter.Predefined.FirstOrDefault(p => p.Name == name).Filters
+        ?? gl.Views.FirstOrDefault(v => v.Page == page && v.Name == name)?.Filters
+        ?? throw new ArgumentException($"没有视图：{name}");
+
+    static object ViewsOf(GlBook gl, string page) =>
+        (page == "items" ? ItemFilter.Predefined.Select(p => new { name = p.Name, predefined = true, filters = p.Filters }) : [])
+        .Concat(gl.Views.Where(v => v.Page == page).Select(v => new { name = v.Name, predefined = false, filters = v.Filters })).ToList();
+
     public static void MapGlApi(this WebApplication app)
     {
         var api = app.MapGroup("/api");
@@ -217,6 +226,86 @@ public static class GlApi
             valueEntries = gl.Values.Count(v => v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc),
             contactEntries = gl.Entries.Count(e => e.DocNo == doc && gl.M.PartyAccounts().Contains(e.AccountId))
         }));
+
+        // ---------- many items, list views, analysis mode ----------
+        api.MapPost("/bulk-items", (GlBook gl, BulkItemsReq? r) =>
+        {
+            lock (gl)
+            {
+                var res = Do(gl, () => BulkItems.Run(gl, r ?? new BulkItemsReq()));
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                GlStore.Save(gl);
+                Console.WriteLine($"bulk-items: saved in {sw.ElapsedMilliseconds} ms");
+                return res;
+            }
+        });
+        api.MapGet("/items", (GlBook gl, string? search, string? category, string? type, string? blocked, bool? hasStock, string? costing,
+            string? genProd, string? invGroup, string? vatProd, string? view, string? sort, bool? desc, int? page, int? pageSize) => Do(gl, () =>
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var f = view != null ? ItemFilter.From(ViewFilters(gl, "items", view)) : new ItemFilter
+            {
+                Search = search, Category = category, Type = type, Blocked = blocked, HasStock = hasStock, Costing = costing,
+                GenProd = genProd, InvGroup = invGroup, VatProd = vatProd
+            };
+            var rows = f.Apply(gl);
+            var values = gl.ItemValues();
+            IEnumerable<Item> sorted = sort switch
+            {
+                null or "no" => rows.OrderBy(i => i.No),
+                "name" => rows.OrderBy(i => i.Name, StringComparer.Ordinal),
+                "price" => rows.OrderBy(i => i.UnitPrice),
+                "inventory" => rows.OrderBy(i => gl.ItemQty(i.Id)),
+                "value" => rows.OrderBy(i => values.GetValueOrDefault(i.Id)),
+                "category" => rows.OrderBy(i => i.Category),
+                _ => throw new ArgumentException($"排序字段看不懂：{sort}（no / name / price / inventory / value / category）")
+            };
+            if (desc == true) sorted = sorted.Reverse();
+            var size = Math.Clamp(pageSize ?? 100, 1, 1000);
+            var p = Math.Max(1, page ?? 1);
+            return new
+            {
+                total = rows.Count, page = p, pageSize = size, filters = f.ToDict(), ms = sw.ElapsedMilliseconds,
+                items = sorted.Skip((p - 1) * size).Take(size).Select(i => new
+                {
+                    no = i.No, item = i.Name, type = i.Type.Text(), category = i.Category, baseUnit = i.Unit, costingMethod = i.Costing.Text(),
+                    genProdPostingGroup = i.GenProd, inventoryPostingGroup = i.InvGroup, vatProdPostingGroup = i.VatProd,
+                    unitPrice = i.UnitPrice, blocked = ItemFilter.BlockText(i), trackingCode = i.Tracking.Text(),
+                    inventory = gl.ItemQty(i.Id), value = values.GetValueOrDefault(i.Id)
+                }).ToList()
+            };
+        }));
+        api.MapGet("/views", (GlBook gl, string? page) => Do(gl, () => ViewsOf(gl, page ?? "items")));
+        api.MapPost("/views", (GlBook gl, ViewReq r) => W(gl, () => gl.SaveView(r.Page ?? "items", r.Name, r.Filters ?? new())));
+        api.MapDelete("/views/{page}/{name}", (GlBook gl, string page, string name) => W(gl, () => new { deleted = gl.Views.RemoveAll(v => v.Page == page && v.Name == name) }));
+        api.MapGet("/analysis/fields", (GlBook gl, string page) => Do(gl, () =>
+            Analysis.For(gl, page).Fields.Select(f => new { name = f.Name, numeric = f.Numeric }).ToList()));
+        api.MapPost("/analysis", (GlBook gl, AnalysisReq r) => Do(gl, () =>
+        {
+            var set = Analysis.For(gl, r.Page);
+            var layout = r.Saved != null
+                ? (gl.Analyses.FirstOrDefault(a => a.Page == r.Page && a.Name == r.Saved) ?? throw new ArgumentException($"没有保存的分析：{r.Saved}")).Layout
+                : r.Layout ?? new AnaLayout();
+            var res = Analysis.Pivot(Analysis.RowsOf(gl, r.Page, r.Filters), set, layout);
+            var vals = layout.Values.Count > 0 ? layout.Values : [new AnaValue { Field = set.Fields[0].Name, Agg = "count" }];
+            object Cells(Acc[]? a) => vals.Select((v, k) => a?[k].Get(v.Agg)).ToList();
+            return new
+            {
+                ms = res.Ms, rowsIn = res.RowCount, layout,
+                values = vals.Select(v => $"{v.Field}（{Analysis.AggText(v.Agg)}）"),
+                columns = res.ColumnKeys, columnsCut = res.ColumnsCut,
+                groups = res.Nodes.Count, groupsShown = Math.Min(res.Nodes.Count, 2000),
+                rows = res.Nodes.Take(2000).Select(n => new
+                {
+                    path = n.Path, depth = n.Depth,
+                    cells = res.ColumnKeys.ToDictionary(c => c, c => Cells(n.Cells.GetValueOrDefault(c))),
+                    total = Cells(n.Cells.GetValueOrDefault(""))
+                })
+            };
+        }));
+        api.MapGet("/analyses", (GlBook gl, string? page) => Do(gl, () => gl.Analyses.Where(a => page == null || a.Page == page).ToList()));
+        api.MapPost("/analyses", (GlBook gl, SaveAnalysisReq r) => W(gl, () => gl.SaveAnalysis(r.Page, r.Name, r.Layout)));
+        api.MapDelete("/analyses/{page}/{name}", (GlBook gl, string page, string name) => W(gl, () => new { deleted = gl.Analyses.RemoveAll(a => a.Page == page && a.Name == name) }));
 
         // ---------- bulk ----------
         api.MapPost("/bulk", (GlBook gl, BulkReq? r) => W(gl, () =>

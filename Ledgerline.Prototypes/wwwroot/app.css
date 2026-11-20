@@ -149,3 +149,37 @@ h1:focus {
     .ll-tab { padding: 0 8px; }
     .ll-search { display: none; }
 }
+
+/* ---------- analysis mode ---------- */
+.ll-zone-title { font-weight: 600; margin: 8px 0 2px; font-size: 0.78rem; }
+.ll-zone { min-height: 34px; border: 1px dashed #c8c8d4; border-radius: 4px; padding: 3px; display: flex; flex-wrap: wrap; gap: 3px; align-content: flex-start; }
+.ll-zone-fields { max-height: 220px; overflow-y: auto; }
+.ll-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; background: #eef0f6; cursor: grab; font-size: 0.76rem; user-select: none; }
+.ll-chip.num { background: #e8f3ec; }
+.ll-chip .x { cursor: pointer; color: #888; font-weight: 600; }
+.ll-chip .x:hover { color: #c00; }
+.ll-pivot { border-collapse: collapse; font-size: 0.8rem; width: max-content; min-width: 100%; }
+.ll-pivot th, .ll-pivot td { border-bottom: 1px solid #ececf2; padding: 3px 8px; white-space: nowrap; }
+.ll-pivot thead th { position: sticky; top: 0; background: #f6f6fa; font-weight: 600; z-index: 1; }
+.ll-pivot thead tr:nth-child(2) th { top: 25px; }
+.ll-pivot .r { text-align: right; }
+.ll-pivot .c { text-align: center; }
+.ll-pivot tr.group td { font-weight: 500; background: #fafafc; }
+.ll-pivot tr.total td { font-weight: 700; border-top: 2px solid #ccc; background: #f3f3f8; }
+.ll-pivot .tg { cursor: pointer; display: inline-block; width: 14px; color: var(--ll-accent); }
+.ll-pivot a.cell { cursor: pointer; color: inherit; text-decoration: none; }
+.ll-pivot a.cell:hover { color: var(--ll-accent); text-decoration: underline; }
+
+/* ---------- big list (virtual scrolling) ---------- */
+.ll-grid-wrap { height: 68vh; overflow: auto; border: 1px solid var(--ll-border); border-radius: 4px; background: #fff; }
+.ll-grid { border-collapse: collapse; font-size: 0.8rem; width: max-content; min-width: 100%; }
+.ll-grid th { position: sticky; top: 0; background: #f6f6fa; font-weight: 600; text-align: left; padding: 6px 8px; cursor: pointer; white-space: nowrap; z-index: 1; border-bottom: 1px solid #ddd; }
+.ll-grid td { height: 30px; padding: 0 8px; white-space: nowrap; border-bottom: 1px solid #f0f0f4; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.ll-grid tr:hover td { background: #f7f7fb; }
+.ll-grid .r { text-align: right; }
+.ll-tree { font-size: 0.8rem; max-height: 46vh; overflow-y: auto; }
+.ll-tree div { padding: 2px 4px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
+.ll-tree div:hover { background: #f0f0f5; }
+.ll-tree div.on { background: var(--ll-accent-soft); color: var(--ll-accent); font-weight: 600; }
+.ll-tree .tg { display: inline-block; width: 14px; color: #888; }
+.ll-tree .n { color: #999; margin-left: 4px; font-size: 0.72rem; }

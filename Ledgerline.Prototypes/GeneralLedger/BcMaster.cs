@@ -76,6 +76,8 @@ public class Location
 public class Item
 {
     public int Id { get; set; }
+    /// 编号 (No.): 10001, 10002, ... in the order items were created.
+    public string No { get; set; } = "";
     public string Name { get; set; } = "";
     public string Unit { get; set; } = "件";
     public string? Category { get; set; }
@@ -204,11 +206,13 @@ public class BcMaster
     public List<ChangeLogEntry> ChangeLog { get; set; } = new();
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
+    /// Bulk generation: no row per field (one summary row is logged instead).
+    [System.Text.Json.Serialization.JsonIgnore] public bool Quiet { get; set; }
 
     /// Log a changed field (nothing when the value didn't change). Posting entries are never logged.
     public void Log(string table, string record, string field, string? old, string? @new, string type = "修改")
     {
-        if (old == @new) return;
+        if (old == @new || Quiet) return;
         if (old == null && type == "修改") type = "新增";
         ChangeLog.Add(new ChangeLogEntry
         {
@@ -224,7 +228,48 @@ public class BcMaster
     public Account? Acc(int id) => Accounts.FirstOrDefault(a => a.Id == id);
     public string AccLabel(int id) => Acc(id)?.Label ?? "（未设）";
     public int AccByCode(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
-    public Item? ItemById(int id) => Items.FirstOrDefault(i => i.Id == id);
+    // Item lookups by id and exact name; rebuilt when the item list grows (items are only ever added).
+    Dictionary<int, Item>? _itemById;
+    Dictionary<string, Item>? _itemByName;
+    int _itemIdxCount = -1;
+    void ItemIndex()
+    {
+        if (_itemIdxCount == Items.Count && _itemById != null) return;
+        // Items are only appended: index just the new ones (a shorter list means a new book: start over).
+        if (_itemById == null || _itemIdxCount > Items.Count) { _itemById = new(); _itemByName = new(); _itemIdxCount = 0; }
+        for (var k = _itemIdxCount; k < Items.Count; k++) { _itemById[Items[k].Id] = Items[k]; _itemByName!.TryAdd(Items[k].Name, Items[k]); }
+        _itemIdxCount = Items.Count;
+    }
+    public Item? ItemById(int id) { ItemIndex(); return _itemById!.GetValueOrDefault(id); }
+    public Item? ItemByName(string name) { ItemIndex(); return _itemByName!.GetValueOrDefault(name); }
+    public string NextItemNo() => (10001 + Items.Count).ToString();
+
+    /// A category and everything under it.
+    public HashSet<string> CategoryAndBelow(string code)
+    {
+        var set = new HashSet<string> { code };
+        var added = true;
+        while (added)
+        {
+            added = false;
+            foreach (var c in Categories)
+                if (c.Parent != null && set.Contains(c.Parent) && set.Add(c.Code)) added = true;
+        }
+        return set;
+    }
+
+    /// Root-to-leaf path of a category ("原材料", "黑色金属", ...).
+    public List<string> CategoryPath(string? code)
+    {
+        var path = new List<string>();
+        var guard = 0;
+        while (code != null && guard++ < 20)
+        {
+            path.Insert(0, code);
+            code = Categories.FirstOrDefault(c => c.Code == code)?.Parent;
+        }
+        return path;
+    }
     public Contact? ContactById(int id) => Contacts.FirstOrDefault(c => c.Id == id);
     public string LocName(int id) => Locations.FirstOrDefault(l => l.Id == id)?.Name ?? "";
     public VatSetup? Tax(int id) => VatSetups.FirstOrDefault(v => v.Id == id);

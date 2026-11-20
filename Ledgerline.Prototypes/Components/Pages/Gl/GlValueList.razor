@@ -2,17 +2,32 @@
 @inject GlBook Gl
 
 <PageTitle>价值分录</PageTitle>
-<ActionBar />
+<ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
 @{
     var iles = Doc == null ? null : Gl.Iles.Where(e => e.DocNo == Doc).Select(e => e.No).ToHashSet();
     var cancelled = Gl.CancelledDocs();
-    var rows = Gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || v.DocNo == Doc) && (Item == null || v.ItemId == Item)).Where(v => Gl.ShowReversed || !Gl.Hidden(v, cancelled)).ToList();
+    var set = Analysis.For(Gl, "values");
+    var rows = Analysis.Drill(Gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || v.DocNo == Doc) && (Item == null || v.ItemId == Item)).Where(v => Gl.ShowReversed || !Gl.Hidden(v, cancelled)), set, _drill);
 }
-<MudPaper Elevation="1">
-    <ValueTable Values="rows" />
-</MudPaper>
+<DrillBar Drill="_drill" OnChange="StateHasChanged" />
+@if (_analysis)
+{
+    <AnalysisMode Page="values" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="@(d => { foreach (var (k, v) in d) _drill[k] = v; _analysis = false; })" />
+}
+else
+{
+    <MudPaper Elevation="1">
+        <ValueTable Values="rows" />
+    </MudPaper>
+}
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
+    bool _analysis;
+    Dictionary<string, List<string>> _drill = new();
+    static readonly AnaLayout DefaultLayout = new()
+    {
+        Rows = ["一级类别"], Columns = ["调整"], Values = [new() { Field = "金额", Agg = "sum" }]
+    };
 }

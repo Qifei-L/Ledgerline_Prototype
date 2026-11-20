@@ -118,6 +118,43 @@ curl "$B/navigate?doc=SI-001&date=2026-11-20"
 curl "$B/change-log?table=一般过账设置&from=2025-01-01"
 ```
 
+## 一万个商品、列表视图、分析模式
+
+```bash
+# 往当前账簿里加 1 万个商品（演示商品不动）：约 60 个多级类别，库存/服务/非库存混合，
+# 不同计价方法、过账组、增值税组、单位，少量冻结，部分按批号/序列号追踪；
+# 再给其中一部分（movers，默认 15% 的库存商品）过采购和销售，日期默认是允许过账期间到今天。
+curl -X POST $B/bulk-items -H 'Content-Type: application/json' -d '{"count":10000,"seed":7}'
+# 返回 itemsAdded、categoriesAdded、documents、masterMs（建类别和商品）、postMs（过账）
+
+# 商品列表：服务器分页、搜索（编号或名称包含）、类别（含下级）、类型、冻结、有库存、计价方法、过账组，排序
+curl "$B/items?search=6204&category=轴承&hasStock=true&sort=value&desc=true&page=1&pageSize=100"
+#   blocked = any / none / blocked / sales / purchase；sort = no / name / price / inventory / value / category
+curl "$B/items?view=有库存"                    # 按视图（预设或保存的）筛选
+
+# 视图：预设 全部 / 有库存 / 已冻结 / 服务，加上保存的
+curl "$B/views?page=items"
+curl -X POST $B/views -H 'Content-Type: application/json' -d '{"page":"items","name":"电子有库存","filters":{"category":"电子","hasStock":"true"}}'
+curl -X DELETE "$B/views/items/电子有库存"
+
+# 分析模式（page = items / ile / values / gl-entries）：服务器分组汇总
+curl "$B/analysis/fields?page=ile"              # 可用字段，numeric=true 的可以求和/平均/最小/最大
+curl -X POST $B/analysis -H 'Content-Type: application/json' -d '{
+  "page":"items", "filters":{"hasStock":"true"},
+  "layout":{"rows":["一级类别","二级类别"], "columns":["类型"],
+            "values":[{"field":"编号","agg":"count"},{"field":"库存价值","agg":"sum"}],
+            "filters":[{"field":"计价方法","values":["先进先出 (FIFO)"]}]}}'
+#   agg = sum / count / avg / min / max；rows 每一级都有小计，第一行是合计；列最多 60 个，其余并入"（其他）"
+# 保存成分析标签，以后按名字算
+curl -X POST $B/analyses -H 'Content-Type: application/json' -d '{"page":"items","name":"类别库存","layout":{"rows":["一级类别"],"values":[{"field":"库存价值","agg":"sum"}]}}'
+curl -X POST $B/analysis -H 'Content-Type: application/json' -d '{"page":"items","saved":"类别库存"}'
+curl "$B/analyses?page=items"; curl -X DELETE "$B/analyses/items/类别库存"
+```
+
+页面上：商品列表左边是类别树和筛选，右边是虚拟滚动的表格（选择列、点表头排序）；打开"分析模式"后，
+把右侧字段拖到 筛选 / 行 / 列 / 值，每次改动都在服务器重算；行可以展开折叠；点任一数字回到列表，
+看组成它的那些行（上方显示钻取条件，可逐个去掉）。商品分类账、价值分录、总账分录三个列表也有分析模式。
+
 ## 批量造数和计时
 
 ```bash

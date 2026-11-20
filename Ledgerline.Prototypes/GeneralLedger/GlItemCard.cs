@@ -18,10 +18,20 @@ public partial class GlBook
     }
 
     /// 最近直接成本: the price on the most recent purchase invoice line (by posting date, then entry order).
-    public decimal LastDirectCost(Item i) => Docs
-        .Where(d => d.Posted && d.Kind == GlKind.PurchaseInvoice)
-        .SelectMany(d => d.Lines.Where(l => l.ItemId == i.Id).Select(l => (d.Date, d.RegisterNo, l.Price)))
-        .OrderBy(x => x.Date).ThenBy(x => x.RegisterNo).LastOrDefault().Price;
+    public decimal LastDirectCost(Item i) => LastDirectCosts().GetValueOrDefault(i.Id);
+
+    // Last purchase price per item, recomputed when documents change.
+    Dictionary<int, decimal>? _lastCost;
+    (int, int, int) _lastCostKey = (-1, -1, -1);
+    public Dictionary<int, decimal> LastDirectCosts()
+    {
+        if (_lastCost != null && _lastCostKey == (Docs.Count, Registers.Count, _version)) return _lastCost;
+        var d = new Dictionary<int, decimal>();
+        foreach (var doc in Docs.Where(x => x.Posted && x.Kind == GlKind.PurchaseInvoice).OrderBy(x => x.Date).ThenBy(x => x.RegisterNo))
+            foreach (var l in doc.Lines) d[l.ItemId] = l.Price;
+        _lastCostKey = (Docs.Count, Registers.Count, _version);
+        return _lastCost = d;
+    }
 
     /// 成本已调整: no pending cost adjustment for this item.
     public bool CostAdjusted(Item i) => PendingAdjustments().All(p => p.Ile.ItemId != i.Id);

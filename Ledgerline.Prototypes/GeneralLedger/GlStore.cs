@@ -26,6 +26,8 @@ public class GlSnapshot
     public List<string> Notes { get; set; } = new();
     public List<JournalBatch> Batches { get; set; } = new();
     public List<PostedJournalLine> PostedJournals { get; set; } = new();
+    public List<SavedView> Views { get; set; } = new();
+    public List<SavedAnalysis> Analyses { get; set; } = new();
 }
 
 /// Saves the whole book to data/book.json after every write, and loads it at startup.
@@ -74,7 +76,7 @@ public partial class GlBook
         ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Recurring = RecurringLines, Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
-        Batches = Batches, PostedJournals = PostedJournals
+        Batches = Batches, PostedJournals = PostedJournals, Views = Views, Analyses = Analyses
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -96,6 +98,8 @@ public partial class GlBook
         Notes.Clear(); Notes.AddRange(s.Notes);
         Batches.Clear(); Batches.AddRange(s.Batches);
         PostedJournals.Clear(); PostedJournals.AddRange(s.PostedJournals);
+        Views.Clear(); Views.AddRange(s.Views ?? []);
+        Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
         RestoreCounters();
     }
 }

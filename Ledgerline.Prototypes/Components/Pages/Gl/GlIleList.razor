@@ -2,8 +2,18 @@
 @inject GlBook Gl
 
 <PageTitle>商品分类账</PageTitle>
-<ActionBar />
-@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Iles.Where(e => (Doc == null || e.DocNo == Doc) && (Item == null || e.ItemId == Item)).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)).ToList(); }
+<ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
+@{
+    var cancelled = Gl.CancelledDocs();
+    var set = Analysis.For(Gl, "ile");
+    var rows = Analysis.Drill(Gl.Iles.Where(e => (Doc == null || e.DocNo == Doc) && (Item == null || e.ItemId == Item)).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)), set, _drill);
+}
+<DrillBar Drill="_drill" OnChange="StateHasChanged" />
+@if (_analysis)
+{
+    <AnalysisMode Page="ile" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="@(d => { foreach (var (k, v) in d) _drill[k] = v; _analysis = false; _page = 1; })" />
+    return;
+}
 <Pager Total="rows.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
@@ -30,4 +40,11 @@
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
     int _page = 1;
+    bool _analysis;
+    Dictionary<string, List<string>> _drill = new();
+    static readonly AnaLayout DefaultLayout = new()
+    {
+        Rows = ["一级类别", "商品类别"], Columns = ["入库/出库"],
+        Values = [new() { Field = "数量", Agg = "sum" }, new() { Field = "成本金额", Agg = "sum" }]
+    };
 }
