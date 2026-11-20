@@ -16,7 +16,15 @@
     _template = cur.Template; _name = cur.Name;
     var (from, to) = Range();
     List<VatStmtRow>? rows = null; string? err = null;
-    try { rows = Gl.CalcStatement(cur.Template, cur.Name, from, to, _sel); } catch (ArgumentException e) { err = e.Message; }
+    ReturnConv? conv = null;
+    try
+    {
+        conv = _fx ? Gl.ReturnConversion(to) : null;
+        rows = Gl.CalcStatement(cur.Template, cur.Name, from, to, _sel, conv);
+    }
+    catch (ArgumentException e) { err = e.Message; }
+    var fmt = conv != null && conv.Decimals == 0 ? "N0" : "N2";
+    var hasFx = Gl.Company.ReturnCurrency != "" && Gl.Company.ReturnCurrency != Gl.Company.Currency;
     var sel = _sel;
 }
 <MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
@@ -33,9 +41,11 @@
         <MudSelectItem T="string" Value="@("all")">全部</MudSelectItem>
     </MudSelect>
     <MudSwitch T="bool" @bind-Value="_showAll" Label="显示不打印的行和设置列" Color="Color.Primary" />
+    @if (hasFx) { <MudSwitch T="bool" @bind-Value="_fx" Label="@($"用申报币种 {Gl.Company.ReturnCurrency}")" Color="Color.Primary" /> }
 </MudStack>
 <MudText Typo="Typo.caption" Class="d-block mb-2">
-    @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd")，按增值税日期取分录；分录金额带总账方向（销项是负数），"按相反符号计算"的行把它翻成正数。"科目汇总"行看总账发生额，不分已结未结。
+    @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd")，按增值税日期取分录；分录金额带总账方向（销项是负数），"按相反符号计算"的行把它翻成正数。"科目汇总"行看总账发生额，不分已结未结。"标签汇总"行加带这些标签的增值税分录和预扣税分录；"公式"行按别的行算（max(0, …) 把应纳和留抵分开）；"上期结转"取上一期已提交申报的某一栏。
+    @if (conv != null) { <span>金额是 @conv.Currency：每条分录 × @conv.Rate.ToString("0.####")（@conv.Source @conv.RateDate.ToString("yyyy-MM-dd")）舍入后再汇总。</span> }
 </MudText>
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
 @if (rows != null)
@@ -48,7 +58,7 @@
                     <th>行号</th><th>说明</th>
                     @if (_showAll)
                     {
-                        <th>类型</th><th>过账类型</th><th>业务组</th><th>产品组</th><th>金额类型</th><th>科目汇总 / 行合计</th><th>相反符号</th><th>打印</th>
+                        <th>类型</th><th>过账类型</th><th>业务组 / 标签</th><th>产品组</th><th>金额类型</th><th>科目汇总 / 行合计 / 公式</th><th>相反符号</th><th>打印</th>
                     }
                     <th>栏号</th><th style="text-align:right">金额</th>
                 </tr>
@@ -57,17 +67,17 @@
                 @foreach (var r in rows.Where(r => _showAll || r.Line.Print))
                 {
                     var l = r.Line;
-                    var bold = l.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Description;
+                    var bold = l.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Description or VatStmtLineType.Formula;
                     <tr style="@((l.Print ? "" : "color:#999;") + (bold ? "font-weight:600" : ""))">
                         <td>@l.RowNo</td><td>@l.Description</td>
                         @if (_showAll)
                         {
                             <td>@l.Type.Text()</td>
                             <td>@l.PostingType?.Text()</td>
-                            <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatBus == "" ? "（不限）" : l.VatBus) : "")</td>
+                            <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatBus == "" ? "（不限）" : l.VatBus) : l.Type == VatStmtLineType.TagTotaling ? l.Tags : "")</td>
                             <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatProd == "" ? "（不限）" : l.VatProd) : "")</td>
-                            <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? l.AmountType.Text() : "")</td>
-                            <td>@(l.Type == VatStmtLineType.AccountTotaling ? l.AccountTotaling : l.RowTotaling)</td>
+                            <td>@(l.Type is VatStmtLineType.VatEntryTotaling or VatStmtLineType.TagTotaling ? l.AmountType.Text() : "")</td>
+                            <td>@(l.Type switch { VatStmtLineType.AccountTotaling => l.AccountTotaling, VatStmtLineType.Formula => l.Formula, VatStmtLineType.CarryForward => $"上期第 {l.CarryBox} 栏", _ => l.RowTotaling })</td>
                             <td>@(l.CalcOpposite ? "是" : "")</td><td>@(l.Print ? "是" : "否")</td>
                         }
                         <td>@l.BoxNo</td>
@@ -76,11 +86,12 @@
                             {
                                 @if (l.Type == VatStmtLineType.AccountTotaling)
                                 {
-                                    <MudLink Href="@($"/gl/entries?account={Uri.EscapeDataString(l.AccountTotaling)}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}")">@a.ToString("N2")</MudLink>
+                                    <MudLink Href="@($"/gl/entries?account={Uri.EscapeDataString(l.AccountTotaling)}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}")">@a.ToString(fmt)</MudLink>
                                 }
+                                else if (l.Type == VatStmtLineType.CarryForward) { @a.ToString(fmt) }
                                 else
                                 {
-                                    <MudLink Href="@($"/tax/entries?template={Uri.EscapeDataString(l.Template)}&name={Uri.EscapeDataString(l.Statement)}&line={l.LineNo}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&sel={sel}")">@a.ToString("N2")</MudLink>
+                                    <MudLink Href="@($"/tax/entries?template={Uri.EscapeDataString(l.Template)}&name={Uri.EscapeDataString(l.Statement)}&line={l.LineNo}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&sel={sel}")">@a.ToString(fmt)</MudLink>
                                 }
                             }
                         </td>
@@ -95,7 +106,7 @@
 @code {
     string? _template, _name;
     string _period = "", _sel = "all";
-    bool _showAll;
+    bool _showAll, _fx;
 
     protected override void OnInitialized()
     {

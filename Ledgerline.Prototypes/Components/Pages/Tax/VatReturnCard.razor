@@ -15,6 +15,7 @@
                         <tr><td style="width:180px">申报期间</td><td><MudLink Href="/tax/periods">@r.PeriodNo</MudLink>（@r.Start.ToString("yyyy-MM-dd") ~ @r.End.ToString("yyyy-MM-dd")，期间状态 @p?.Status.Text()）</td></tr>
                         <tr><td>增值税报表</td><td><MudLink Href="/tax/statement">@r.Template / @r.Statement</MudLink></td></tr>
                         <tr><td>包含的分录</td><td>@Pages.Tax.VatEntries.SelText(r.Selection)</td></tr>
+                        <tr><td>申报币种</td><td>@(r.Currency == "" ? Gl.Company.Currency : r.Currency)@if (r.RateDate != null) { <span>（1 @Gl.Company.Currency = @r.Rate.ToString("0.####") @r.Currency，@r.RateSource @r.RateDate?.ToString("yyyy-MM-dd")；每条分录换算后舍入，再汇总）</span> }</td></tr>
                         <tr><td>状态</td><td>@Steps(r.Status)</td></tr>
                         <tr><td>建议行时间</td><td>@r.SuggestedAt?.ToString("yyyy-MM-dd HH:mm")</td></tr>
                         <tr><td>发布时间</td><td>@r.ReleasedAt?.ToString("yyyy-MM-dd HH:mm")</td></tr>
@@ -31,21 +32,24 @@
                 else
                 {
                     <MudSimpleTable Dense="true" Hover="true">
-                        <thead><tr><th style="width:60px">栏号</th><th style="width:60px">行号</th><th>说明</th><th style="text-align:right">金额</th></tr></thead>
+                        <thead><tr><th style="width:60px">栏号</th><th style="width:60px">行号</th><th>说明</th><th style="text-align:right">金额（@(r.Currency == "" ? Gl.Company.Currency : r.Currency)）</th>
+                            @if (r.RateDate != null) { <th style="text-align:right">金额（@Gl.Company.Currency）</th> }</tr></thead>
                         <tbody>
                             @foreach (var l in r.Lines)
                             {
                                 var sl = lines.FirstOrDefault(x => x.BoxNo == l.BoxNo);
-                                var bold = sl?.Type == VatStmtLineType.RowTotaling;
+                                var bold = sl?.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Formula;
+                                var fmt = r.RateDate != null ? "N0" : "N2";
                                 <tr style="@(bold ? "font-weight:600" : "")">
                                     <td>@l.BoxNo</td><td>@l.RowNo</td><td>@l.Description</td>
                                     <td style="text-align:right">
                                         @if (sl != null && sl.Type != VatStmtLineType.AccountTotaling)
                                         {
-                                            <MudLink Href="@($"/tax/entries?template={Uri.EscapeDataString(r.Template)}&name={Uri.EscapeDataString(r.Statement)}&line={sl.LineNo}&from={r.Start:yyyy-MM-dd}&to={r.End:yyyy-MM-dd}&sel={r.Selection}")">@l.Amount.ToString("N2")</MudLink>
+                                            <MudLink Href="@($"/tax/entries?template={Uri.EscapeDataString(r.Template)}&name={Uri.EscapeDataString(r.Statement)}&line={sl.LineNo}&from={r.Start:yyyy-MM-dd}&to={r.End:yyyy-MM-dd}&sel={r.Selection}")">@l.Amount.ToString(fmt)</MudLink>
                                         }
-                                        else { @l.Amount.ToString("N2") }
+                                        else { @l.Amount.ToString(fmt) }
                                     </td>
+                                    @if (r.RateDate != null) { <td style="text-align:right;color:#666">@l.AmountLcy.ToString("N2")</td> }
                                 </tr>
                             }
                         </tbody>

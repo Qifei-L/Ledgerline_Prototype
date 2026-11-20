@@ -10,7 +10,7 @@ public record ItemReq(string Name, string? Unit = null, string? Template = null,
     bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null, string? WhtProdPostingGroup = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null,
-    string? Country = null, string? FiscalPosition = null, string? WhtBusPostingGroup = null);
+    string? Country = null, string? WhtBusPostingGroup = null);
 public record LocationReq(string Name);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
@@ -18,14 +18,25 @@ public record TemplateReq(string Code, string? Category = null, string? CostingM
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null);
 public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory);
+/// A VAT posting setup row. Either give the repartition lines, or BC's shorthand (salesVat, purchaseVat, reverseChargeVat,
+/// nonDeductiblePercent, salesTags, purchaseTags, ...) and the lines are made from it.
 public record VatSetupReq(string? VatBusPostingGroup, string? VatProdPostingGroup, decimal Percent, string? SalesVat = null, string? PurchaseVat = null,
     string? VatIdentifier = null, string? CalcType = null, string? ReverseChargeVat = null, decimal? NonDeductiblePercent = null,
-    string? VatClause = null, bool? Blocked = null);
+    string? VatClause = null, bool? Blocked = null, List<TaxRepReq>? Repartition = null, List<string>? SalesTags = null, List<string>? PurchaseTags = null,
+    List<string>? ReverseChargeTags = null, List<string>? NonDeductibleTags = null, bool? PriceIncluded = null, bool? Division = null,
+    string? Unrealized = null, string? UnrealizedSalesAccount = null, string? UnrealizedPurchaseAccount = null, string? TaxPaymentForm = null);
+/// One repartition line: use = sale / purchase, doc = invoice / credit-memo, % of the tax, account (blank = the line's own account),
+/// nonDeductible, unrealized, tags.
+public record TaxRepReq(string Use, decimal Percent = 100, string? Account = null, List<string>? Tags = null, string? Doc = null,
+    bool NonDeductible = false, bool Unrealized = false);
+public record ReturnCurrencyReq(string? Currency = null, int? Decimals = null, string? RateSource = null, List<ReturnRateReq>? Rates = null);
+public record ReturnRateReq(DateTime Date, decimal Rate, string? Currency = null, string? Source = null);
+public record TaxCalcReq(string? VatBusPostingGroup, string? VatProdPostingGroup, string Use, decimal Amount, string? Doc = null, bool AmountIncludesTax = false);
 public record VatSettingsReq(bool? UseVatDate = null, decimal? MaxVatDifference = null, string? SettlementAccount = null);
 public record GroupReq(string Kind, string Code, string? Description);
 public record VatStmtLineReq(string? RowNo, string? Description, string Type, string? AccountTotaling = null, string? PostingType = null,
     string? VatBusPostingGroup = null, string? VatProdPostingGroup = null, string? AmountType = null, string? RowTotaling = null,
-    bool CalcOppositeSign = false, bool Print = true, string? BoxNo = null);
+    bool CalcOppositeSign = false, bool Print = true, string? BoxNo = null, string? Tags = null, string? Formula = null, string? CarryBox = null);
 public record VatStatementReq(string? Description, List<VatStmtLineReq> Lines);
 public record VatPeriodsReq(int Year);
 public record VatReturnReq(string Period, string? Template = null, string? Statement = null);
@@ -39,10 +50,10 @@ public record CloseYearReq(int Year, string? Account);
 public record BudgetReq(string Account, string Month, decimal Amount, string? Dept = null);
 public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo,
     string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null,
-    string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null, List<string>? Taxes = null,
+    string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null,
     string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
-    string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null, string? TaxModel = null, string? FiscalPosition = null);
+    string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
@@ -160,12 +171,6 @@ public static class GlOps
         if (r.CustomerPostingGroup != null) c.CustomerGroup = r.CustomerPostingGroup;
         if (r.VendorPostingGroup != null) c.VendorGroup = r.VendorPostingGroup;
         if (r.Country != null) { m.Log("往来方", c.Name, "国家", c.Country == "" ? null : c.Country, r.Country); c.Country = r.Country; }
-        if (r.FiscalPosition != null)
-        {
-            if (r.FiscalPosition != "" && m.Odoo.FiscalPositions.All(f => f.Name != r.FiscalPosition)) throw new ArgumentException($"找不到财政位置：{r.FiscalPosition}");
-            m.Log("往来方", c.Name, "财政位置", c.FiscalPosition == "" ? null : c.FiscalPosition, r.FiscalPosition == "" ? null : r.FiscalPosition);
-            c.FiscalPosition = r.FiscalPosition;
-        }
         var oldReg = c.VatRegNo;
         if (r.VatRegistrationNo != null) c.VatRegNo = r.VatRegistrationNo;
         m.Log("往来方", c.Name, "增值税登记号", isNew || oldReg == "" ? null : oldReg, c.VatRegNo == "" ? null : c.VatRegNo, isNew ? "新增" : "修改");
@@ -293,38 +298,97 @@ public static class GlOps
         return s;
     }
 
+    public static List<TaxRep> Reps(BcMaster m, List<TaxRepReq> reps) => reps.Select(x => new TaxRep
+    {
+        Use = TaxText.ParseUse(x.Use), Doc = TaxText.ParseDoc(x.Doc), Percent = x.Percent, AccountId = Acc(m, x.Account),
+        NonDeductible = x.NonDeductible, Unrealized = x.Unrealized, Tags = x.Tags ?? []
+    }).ToList();
+
+    public static string RepText(BcMaster m, List<TaxRep> reps) => string.Join("；", reps.Select(x =>
+        $"{x.Use.Text()}{x.Doc.Text()} {x.Percent:0.##}% → {(x.AccountId == 0 ? "本行科目" : m.Code(x.AccountId))}{(x.IsNonDeductible ? " 不可抵扣" : "")}{(x.Unrealized ? " 未实现" : "")}{(x.Tags.Count > 0 ? " [" + string.Join(",", x.Tags) + "]" : "")}"));
+
+    /// Create or change a VAT posting setup row. The repartition lines are the truth; BC's account fields are a shorthand that writes them.
     public static VatSetup PutVatSetup(BcMaster m, VatSetupReq r)
     {
         string bus = Group(m.VatBusGroups, r.VatBusPostingGroup), prod = Group(m.VatProdGroups, r.VatProdPostingGroup);
         var v = m.VatSetups.FirstOrDefault(x => x.VatBus == bus && x.VatProd == prod);
         var isNew = v == null;
         if (v == null) m.VatSetups.Add(v = new VatSetup { Id = m.NextId(), VatBus = bus, VatProd = prod });
-        var before = (v.Rate, v.OutputAccountId, v.InputAccountId, v.Identifier, v.CalcType, v.ReverseChargeAccountId, v.NonDeductiblePercent, v.Clause, v.Blocked);
+        var before = (v.Rate, v.Identifier, v.CalcType, v.Clause, v.Blocked, Reps: RepText(m, v.Repartition), v.Unrealized, v.PriceIncluded);
         v.Rate = r.Percent / 100;
-        if (r.SalesVat != null) v.OutputAccountId = Acc(m, r.SalesVat);
-        if (r.PurchaseVat != null) v.InputAccountId = Acc(m, r.PurchaseVat);
         if (r.VatIdentifier != null) v.Identifier = r.VatIdentifier;
         if (r.CalcType != null) v.CalcType = r.CalcType switch
         {
             "normal" or "普通" => VatCalcType.Normal, "reverse-charge" or "反向征收" => VatCalcType.ReverseCharge, "full" or "full-vat" or "全额税" => VatCalcType.FullVat,
             _ => throw new ArgumentException($"计算类型看不懂：{r.CalcType}（normal / reverse-charge / full）")
         };
-        if (r.ReverseChargeVat != null) v.ReverseChargeAccountId = Acc(m, r.ReverseChargeVat);
-        if (r.NonDeductiblePercent is { } nd) v.NonDeductiblePercent = nd < 0 || nd > 100 ? throw new ArgumentException("不可抵扣 % 要在 0 ~ 100") : nd;
+        if (r.PriceIncluded is { } pi) v.PriceIncluded = pi;
+        if (r.Division is { } dv) v.Division = dv;
+        if (r.Unrealized != null) v.Unrealized = TaxText.ParseUnrealized(r.Unrealized);
+        if (r.UnrealizedSalesAccount != null) v.UnrealizedSalesAccountId = Acc(m, r.UnrealizedSalesAccount);
+        if (r.UnrealizedPurchaseAccount != null) v.UnrealizedPurchAccountId = Acc(m, r.UnrealizedPurchaseAccount);
+        if (r.TaxPaymentForm != null) v.TaxPaymentForm = r.TaxPaymentForm;
+        if (r.Repartition != null) v.Repartition = Reps(m, r.Repartition);
+        else if (r.SalesVat != null || r.PurchaseVat != null || isNew)
+        {
+            // BC's shorthand: sales VAT 100% → 销项税科目; purchase VAT → 进项税科目 less 不可抵扣 % (into the line's cost);
+            // reverse charge: +100% 进项税科目, −100% 反向征收科目.
+            var nd = r.NonDeductiblePercent ?? v.NonDeductiblePercent;
+            if (nd < 0 || nd > 100) throw new ArgumentException("不可抵扣 % 要在 0 ~ 100");
+            int sales = r.SalesVat != null ? Acc(m, r.SalesVat) : v.SalesAccountId, purch = r.PurchaseVat != null ? Acc(m, r.PurchaseVat) : v.PurchaseAccountId;
+            var rc = r.ReverseChargeVat != null ? Acc(m, r.ReverseChargeVat) : v.ReverseChargeAccountId;
+            if (v.CalcType == VatCalcType.ReverseCharge && rc == 0) throw new ArgumentException("反向征收要填反向征收科目（reverseChargeVat）");
+            var reps = new List<TaxRep> { new() { Use = TaxUse.Sale, AccountId = sales, Tags = r.SalesTags ?? [] } };
+            if (nd < 100 || v.CalcType != VatCalcType.Normal)
+                reps.Add(new() { Use = TaxUse.Purchase, Percent = v.CalcType == VatCalcType.Normal ? 100 - nd : 100, AccountId = purch, Tags = r.PurchaseTags ?? [] });
+            if (nd > 0 && v.CalcType == VatCalcType.Normal)
+                reps.Add(new() { Use = TaxUse.Purchase, Percent = nd, AccountId = 0, NonDeductible = true, Tags = r.NonDeductibleTags ?? [] });
+            if (v.CalcType == VatCalcType.ReverseCharge) reps.Add(new() { Use = TaxUse.Purchase, Percent = -100, AccountId = rc, Tags = r.ReverseChargeTags ?? [] });
+            v.Repartition = reps;
+        }
+        foreach (var x in v.Repartition)
+        {
+            if (x.Use == TaxUse.Sale && x.AccountId == 0 && v.Rate != 0) throw new ArgumentException($"增值税过账设置 {v.Code}：销售的分配行要有科目");
+            if (x.Unrealized && v.Unrealized == UnrealizedType.None) throw new ArgumentException($"增值税过账设置 {v.Code}：分配行标了未实现，但未实现增值税类型是「无」");
+        }
+        if (v.Unrealized != UnrealizedType.None && v.Repartition.Any(x => x.Unrealized && x.Use == TaxUse.Purchase) && v.UnrealizedPurchAccountId == 0)
+            throw new ArgumentException($"增值税过账设置 {v.Code}：要填采购未实现增值税科目（unrealizedPurchaseAccount）");
+        if (v.Unrealized != UnrealizedType.None && v.Repartition.Any(x => x.Unrealized && x.Use == TaxUse.Sale) && v.UnrealizedSalesAccountId == 0)
+            throw new ArgumentException($"增值税过账设置 {v.Code}：要填销售未实现增值税科目（unrealizedSalesAccount）");
+        if (v.Unrealized == UnrealizedType.TaxPayment && v.TaxPaymentForm == "") throw new ArgumentException($"增值税过账设置 {v.Code}：缴税时实现要填缴税单据（taxPaymentForm）");
         if (r.VatClause != null) v.Clause = r.VatClause;
         if (r.Blocked is { } b) v.Blocked = b;
-        if (v.CalcType == VatCalcType.ReverseCharge && v.ReverseChargeAccountId == 0) throw new ArgumentException("反向征收要填反向征收科目（reverseChargeVat）");
         var rec = $"{bus} × {prod}"; var t = isNew ? "新增" : "修改";
         m.Log("增值税过账设置", rec, "税率", isNew ? null : before.Rate.ToString("P0"), v.Rate.ToString("P0"), t);
-        m.Log("增值税过账设置", rec, "销项税科目", m.Code(before.OutputAccountId), m.Code(v.OutputAccountId), t);
-        m.Log("增值税过账设置", rec, "进项税科目", m.Code(before.InputAccountId), m.Code(v.InputAccountId), t);
         m.Log("增值税过账设置", rec, "增值税标识", before.Identifier == "" ? null : before.Identifier, v.Identifier == "" ? null : v.Identifier, t);
         m.Log("增值税过账设置", rec, "计算类型", isNew ? null : before.CalcType.Text(), v.CalcType.Text(), t);
-        m.Log("增值税过账设置", rec, "反向征收科目", m.Code(before.ReverseChargeAccountId), m.Code(v.ReverseChargeAccountId), t);
-        m.Log("增值税过账设置", rec, "不可抵扣 %", before.NonDeductiblePercent == 0 ? null : before.NonDeductiblePercent.ToString("0.##"), v.NonDeductiblePercent == 0 ? null : v.NonDeductiblePercent.ToString("0.##"), t);
+        m.Log("增值税过账设置", rec, "价格含税", before.PriceIncluded ? "是" : null, v.PriceIncluded ? (v.Division ? "是（倒算）" : "是") : null, t);
+        m.Log("增值税过账设置", rec, "分配行", before.Reps == "" ? null : before.Reps, RepText(m, v.Repartition), t);
+        m.Log("增值税过账设置", rec, "未实现增值税类型", isNew || before.Unrealized == UnrealizedType.None ? null : before.Unrealized.Text(),
+            v.Unrealized == UnrealizedType.None ? null : v.Unrealized.Text(), t);
         m.Log("增值税过账设置", rec, "增值税条款", before.Clause == "" ? null : before.Clause, v.Clause == "" ? null : v.Clause, t);
         m.Log("增值税过账设置", rec, "冻结", before.Blocked ? "是" : null, v.Blocked ? "是" : null, t);
         return v;
+    }
+
+    /// 申报币种 and its rates (e.g. KHR at the NBC month-end rate).
+    public static CompanyInfo SetReturnCurrency(BcMaster m, ReturnCurrencyReq r)
+    {
+        var c = m.Company;
+        if (r.Currency != null) { m.Log("公司信息", c.Code, "申报币种", c.ReturnCurrency == "" ? null : c.ReturnCurrency, r.Currency); c.ReturnCurrency = r.Currency; }
+        if (r.Decimals is { } d) c.ReturnCurrencyDecimals = d is < 0 or > 4 ? throw new ArgumentException("申报币种小数位要在 0 ~ 4") : d;
+        if (r.RateSource != null) { m.Log("公司信息", c.Code, "申报汇率来源", c.ReturnRateSource == "" ? null : c.ReturnRateSource, r.RateSource); c.ReturnRateSource = r.RateSource; }
+        foreach (var x in r.Rates ?? [])
+        {
+            if (x.Rate <= 0) throw new ArgumentException("汇率要大于 0");
+            var cur = x.Currency ?? c.ReturnCurrency;
+            var src = x.Source ?? c.ReturnRateSource;
+            m.ReturnRates.RemoveAll(y => y.Currency == cur && y.Date == x.Date && y.Source == src);
+            m.ReturnRates.Add(new ReturnRate { Currency = cur, Date = x.Date, Rate = x.Rate, Source = src });
+            m.Log("申报汇率", $"{cur} {x.Date:yyyy-MM-dd}", "汇率", null, $"1 {c.Currency} = {x.Rate} {cur}（{src}）", "新增");
+        }
+        m.ReturnRates.Sort((a, b) => a.Date.CompareTo(b.Date));
+        return c;
     }
 
     /// 增值税业务 / 产品过账组 (and the other posting groups): code and description.
@@ -366,7 +430,9 @@ public static class GlOps
             {
                 "account" or "科目汇总" => VatStmtLineType.AccountTotaling, "vat-entry" or "增值税分录汇总" => VatStmtLineType.VatEntryTotaling,
                 "row" or "行合计" => VatStmtLineType.RowTotaling, "description" or "说明" => VatStmtLineType.Description,
-                _ => throw new ArgumentException($"行类型看不懂：{l.Type}（account / vat-entry / row / description）")
+                "tag" or "标签汇总" => VatStmtLineType.TagTotaling, "formula" or "公式" => VatStmtLineType.Formula,
+                "carry-forward" or "上期结转" => VatStmtLineType.CarryForward,
+                _ => throw new ArgumentException($"行类型看不懂：{l.Type}（account / vat-entry / tag / row / formula / carry-forward / description）")
             },
             AccountTotaling = l.AccountTotaling ?? "", PostingType = VatText.ParsePostingType(l.PostingType),
             VatBus = l.VatBusPostingGroup ?? "", VatProd = l.VatProdPostingGroup ?? "",
@@ -376,7 +442,8 @@ public static class GlOps
                 "non-deductible" or "不可抵扣税额" => VatAmountType.NonDeductible,
                 _ => throw new ArgumentException($"金额类型看不懂：{l.AmountType}（base / amount / non-deductible）")
             },
-            RowTotaling = l.RowTotaling ?? "", CalcOpposite = l.CalcOppositeSign, Print = l.Print, BoxNo = l.BoxNo ?? ""
+            RowTotaling = l.RowTotaling ?? "", CalcOpposite = l.CalcOppositeSign, Print = l.Print, BoxNo = l.BoxNo ?? "",
+            Tags = l.Tags ?? "", Formula = l.Formula ?? "", CarryBox = l.CarryBox ?? ""
         }).ToList();
         m.VatStatementLines.RemoveAll(x => x.Template == template && x.Statement == name);
         m.VatStatementLines.AddRange(lines);
@@ -406,8 +473,14 @@ public static class GlOps
         if (w == null) m.WhtSetups.Add(w = new WhtSetup { WhtBus = bus, WhtProd = prod });
         var before = w.Percent;
         w.Percent = r.Percent;
-        if (r.PayableAccount != null) w.PayableAccountId = Acc(m, r.PayableAccount);
-        if (r.PrepaidAccount != null) w.PrepaidAccountId = Acc(m, r.PrepaidAccount);
+        if (r.Repartition != null) w.Repartition = Reps(m, r.Repartition);
+        else if (r.PayableAccount != null || r.PrepaidAccount != null)
+        {
+            // Shorthand: what we withhold 100% -> 应付预扣税科目; what is withheld from us 100% -> 预付预扣税科目.
+            w.Repartition = [];
+            if (r.PayableAccount != null) w.Repartition.Add(new TaxRep { Use = TaxUse.Purchase, AccountId = Acc(m, r.PayableAccount), Tags = r.PayableTags ?? [] });
+            if (r.PrepaidAccount != null) w.Repartition.Add(new TaxRep { Use = TaxUse.Sale, AccountId = Acc(m, r.PrepaidAccount), Tags = r.PrepaidTags ?? [] });
+        }
         if (r.RevenueType != null) w.RevenueType = r.RevenueType;
         if (r.ReturnForm != null) w.ReturnForm = r.ReturnForm;
         m.Log("预扣税过账设置", $"{bus} × {prod}", "预扣税 %", isNew ? null : before.ToString("0.##"), w.Percent.ToString("0.##"), isNew ? "新增" : "修改");
@@ -418,14 +491,6 @@ public static class GlOps
     public static GlDoc Post(GlBook gl, DocReq r)
     {
         var m = gl.M;
-        if (r.TaxModel == "odoo")
-        {
-            // Odoo taxes: sale / purchase becomes a customer invoice / vendor bill whose entries carry tax tags (no stock movement).
-            var type = r.Type switch { "sale" => "out_invoice", "purchase" => "in_invoice", _ => r.Type };
-            var inv = gl.PostOdooInvoice(new OInvoiceReq(type, r.Date, r.Contact ?? throw new ArgumentException("往来方必填"),
-                r.Lines.Select(l => new OLineReq(l.Memo, l.Item, l.Account, l.Qty, l.Price, l.Taxes)).ToList(), null, r.FiscalPosition));
-            return gl.Doc(inv.DocId)!;
-        }
         var kind = r.Type switch
         {
             "purchase" => GlKind.PurchaseInvoice, "sale" => GlKind.SalesInvoice, "adjustment" => GlKind.Adjustment,

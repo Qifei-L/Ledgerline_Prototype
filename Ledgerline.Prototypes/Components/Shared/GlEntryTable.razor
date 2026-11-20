@@ -37,7 +37,6 @@
         new("reversal", "冲销", e => e.ReversedByNo != 0 ? $"被 #{e.ReversedByNo} 冲" : e.ReversalOfNo != 0 ? $"冲 #{e.ReversalOfNo}" : "", Default: false),
         new("register", "过账记录", e => $"#{e.RegisterNo}", Default: false, Cell: e => Link($"/gl/entries?register={e.RegisterNo}", $"#{e.RegisterNo}")),
         new("transaction", "交易号", e => e.TransactionNo.ToString(), Num: true, Default: false),
-        new("tags", "税务标签（Odoo）", e => e.Tags == null ? "" : string.Join(" ", e.Tags), Default: false, MinWidth: 90),
     ];
     List<GridCol<GlEntry>>? _cols;
 

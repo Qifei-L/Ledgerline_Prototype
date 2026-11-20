@@ -90,8 +90,6 @@ public static class DemoBook
         Year2026(gl);
         for (var m = 1; m <= 10; m++) VatMonth(gl, 2026, m);
         Period(gl, D(2026, 11, 1), D(2026, 12, 31), D(2026, 11, 2));
-        // Odoo-style invoices (their own tax accounts and tags) for the Odoo tax report.
-        OdooDemo.Post(gl);
         // November is the open VAT period: a return with suggested lines, not released yet.
         gl.M.Clock = D(2026, 11, 20).AddHours(17);
         gl.SuggestReturnLines(gl.CreateVatReturn("2026-11").No);
@@ -218,8 +216,16 @@ public static class DemoBook
 
         // Monthly office rent, allocated 60% 销售部 / 40% 管理部
         GlOps.AddRecurring(gl, new("办公室租金", "6602", "2241", 1500, Allocations: [new("6602", 60, "销售部", null), new("6602", 40, "管理部", null)]));
-        // Odoo's tax configuration, after the contacts (it sets their countries).
-        OdooDemo.Seed(m);
+        // Two more VAT posting setup rows that show the repartition lines (nothing is posted on them, so the returns don't change;
+        // try them on 税务 › 税额试算): purchase VAT 60% creditable / 40% into the cost, and sales VAT realized when the customer pays.
+        GlOps.PutGroup(m, new("vat-prod", "13%部分抵扣", "13%，进项 60% 可抵扣、40% 计入成本"));
+        GlOps.PutGroup(m, new("vat-prod", "13%收款时", "13%，销项税收款时实现（收付实现制）"));
+        GlOps.PutVatSetup(m, new("国内一般", "13%部分抵扣", 13, VatIdentifier: "VAT13P",
+            Repartition: [new("sale", 100, "222101"), new("purchase", 60, "222102"), new("purchase", 40, null, NonDeductible: true)],
+            VatClause: "兼用于免税项目的购进，进项税按 60% 抵扣"));
+        GlOps.PutVatSetup(m, new("国内一般", "13%收款时", 13, VatIdentifier: "VAT13C",
+            Repartition: [new("sale", 100, "222101", Unrealized: true), new("purchase", 100, "222102")],
+            Unrealized: "payment", UnrealizedSalesAccount: "222105", VatClause: "销项税在收款时实现"));
     }
 
     /// A W1-style VAT statement: sales base and VAT by rate, export, reverse charge on both sides, purchase VAT, non-deductible VAT,

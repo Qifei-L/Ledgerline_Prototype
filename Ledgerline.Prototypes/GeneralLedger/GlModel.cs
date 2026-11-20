@@ -51,6 +51,8 @@ public class GlLine
     public string? WhtProd { get; set; }
 
     // Recorded at posting
+    /// 不含税金额: the line amount excluding tax, as the tax engine worked it out (WHT is calculated on it).
+    public decimal NetAmount { get; set; }
     public int IleNo { get; set; }
     public int SalesAccountId { get; set; }
     public int CogsAccountId { get; set; }
@@ -124,8 +126,6 @@ public class GlEntry
     public string? VatBus { get; set; }
     public string? VatProd { get; set; }
     public decimal VatAmount { get; set; }
-    /// Odoo tax tags ("+11", "-31"): the Odoo tax report sums them.
-    public List<string>? Tags { get; set; }
 }
 
 /// One posting batch and the entry numbers it appended.

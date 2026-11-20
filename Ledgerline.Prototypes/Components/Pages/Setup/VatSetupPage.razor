@@ -4,9 +4,12 @@
 <PageTitle>增值税过账设置</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">
-    开票时，用往来方的「增值税业务过账组」和商品的「增值税产品过账组」精确找一行，得到税率、计算类型和科目。
-    普通：税额加在行金额上；反向征收：买方自己同时记销项和进项（供应商不收税）；全额税：整笔金额都是税（如海关进口增值税）。
-    不可抵扣 % 的那部分进项税计入成本（费用或存货）。
+    开票时，用往来方的「增值税业务过账组」和商品（或单据行）的「增值税产品过账组」精确找一行，得到税率和计算类型；
+    这一行的<b>分配行</b>决定税额去哪儿：每条分配行取税额的百分之几记到一个科目（空 = 本行科目，即计入成本、不可抵扣），带报表标签。
+    销售 / 采购、发票 / 贷项通知单各有自己的分配行（贷项通知单没有就用发票的）。
+    普通：税额加在行金额上；反向征收：采购 +100% 进项、−100% 应交（供应商不收税）；全额税：整笔金额都是税（如海关进口增值税）；
+    价格含税：行金额里已含税（倒算：税 = 金额 × 税率）。未实现增值税：分配行先记未实现科目，收付款时或缴税时（如 PP36）再转到正式科目。
+    <MudLink Href="/tax/calculator">税额试算</MudLink>可以看任何一行算出来的结果。
 </MudText>
 <MudPaper Elevation="1">
     <div style="overflow-x:auto">
@@ -14,7 +17,7 @@
         <thead>
             <tr>
                 <th>增值税业务过账组</th><th>增值税产品过账组</th><th>增值税标识</th><th style="text-align:right">增值税 %</th><th>计算类型</th>
-                <th>销项税科目</th><th>进项税科目</th><th>反向征收科目</th><th style="text-align:right">不可抵扣 %</th><th>增值税条款</th><th>冻结</th>
+                <th>分配行（用途 单据 % → 科目 [标签]）</th><th>未实现增值税</th><th>增值税条款</th><th>冻结</th>
                 <th style="text-align:right">分录</th>
             </tr>
         </thead>
@@ -23,10 +26,16 @@
             {
                 var n = Gl.VatEntries.Count(e => e.VatSetupId == v.Id);
                 <tr style="@(v.Blocked ? "opacity:0.5" : "")">
-                    <td>@v.VatBus</td><td>@v.VatProd</td><td>@v.Identifier</td><td style="text-align:right">@((v.Rate * 100).ToString("0.##"))</td><td>@v.CalcType.Text()</td>
-                    <td>@Gl.M.AccLabel(v.OutputAccountId)</td><td>@Gl.M.AccLabel(v.InputAccountId)</td>
-                    <td>@(v.ReverseChargeAccountId == 0 ? "" : Gl.M.AccLabel(v.ReverseChargeAccountId))</td>
-                    <td style="text-align:right">@(v.NonDeductiblePercent == 0 ? "" : v.NonDeductiblePercent.ToString("0.##"))</td>
+                    <td>@v.VatBus</td><td>@v.VatProd</td><td>@v.Identifier</td><td style="text-align:right">@((v.Rate * 100).ToString("0.##"))</td>
+                    <td>@v.CalcType.Text()@(v.PriceIncluded ? (v.Division ? "，含税（倒算）" : "，含税") : "")</td>
+                    <td style="white-space:normal;min-width:320px">
+                        @foreach (var x in v.Repartition)
+                        {
+                            <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? "贷项" : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(x.AccountId))@(x.IsNonDeductible ? "（不可抵扣）" : "")@(x.Unrealized ? "（未实现）" : "")
+                                @if (x.Tags.Count > 0) { <span style="color:#666"> [@string.Join(", ", x.Tags)]</span> }</div>
+                        }
+                    </td>
+                    <td>@(v.Unrealized == UnrealizedType.None ? "" : $"{v.Unrealized.Text()}{(v.TaxPaymentForm == "" ? "" : $"（{v.TaxPaymentForm}）")}，{Gl.M.AccLabel(v.UnrealizedPurchAccountId != 0 ? v.UnrealizedPurchAccountId : v.UnrealizedSalesAccountId)}")</td>
                     <td>@v.Clause</td><td>@(v.Blocked ? "是" : "")</td>
                     <td style="text-align:right">@if (n > 0) { <MudLink Href="@($"/tax/entries?bus={Uri.EscapeDataString(v.VatBus)}&prod={Uri.EscapeDataString(v.VatProd)}")">@n</MudLink> }</td>
                 </tr>

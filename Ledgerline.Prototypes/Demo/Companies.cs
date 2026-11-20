@@ -2,8 +2,8 @@ using Ledgerline.Prototypes.GeneralLedger;
 
 namespace Ledgerline.Prototypes.Demo;
 
-/// One company in the database (BC: one company per country). Its starter data (chart, posting setup, VAT and WHT setup,
-/// Odoo taxes, and a sample month of documents) is written when the company is first opened or reset.
+/// One company in the database (BC: one company per country). Its starter data (chart, posting setup, VAT and WHT setup with
+/// repartition lines and tags, statements, and a sample month of documents) is written when the company is first opened or reset.
 public record CompanyDef(string Code, string Name, string Country, string Currency, int Decimals, int VatDueDay, string ReturnCurrency,
     Func<BcMaster> Basic, Action<GlBook> Seed, DateTime AllowFrom, DateTime AllowTo)
 {
@@ -39,14 +39,8 @@ static class Kit
 
     public static LineReq L(string item, decimal qty, decimal price, string? vatProd = null) =>
         new(item, qty, price, null, null, 0, 0, null, VatProdPostingGroup: vatProd);
-    /// An Odoo-model line: item (its account comes from the general posting setup) and the Odoo taxes.
-    public static LineReq O(string item, decimal qty, decimal price, params string[] taxes) =>
-        new(item, qty, price, null, null, 0, 0, null, Taxes: taxes.ToList());
-
     public static GlDoc Bc(GlBook gl, string type, DateTime date, string contact, params LineReq[] lines) =>
         GlOps.Post(gl, new DocReq(type, date, contact, null, null, lines.ToList()));
-    public static GlDoc Odoo(GlBook gl, string type, DateTime date, string contact, params LineReq[] lines) =>
-        GlOps.Post(gl, new DocReq(type, date, contact, null, null, lines.ToList(), TaxModel: "odoo"));
     public static GlDoc Pay(GlBook gl, GlDoc invoice, DateTime date, string? bank = null) => gl.PostWhtPayment(new(invoice.No, date, bank));
 
     public static void Groups(BcMaster m, string kind, params (string Code, string Desc)[] groups)
@@ -54,22 +48,11 @@ static class Kit
         foreach (var (code, desc) in groups) GlOps.PutGroup(m, new(kind, code, desc));
     }
 
-    public static ORep B(params string[] tags) => new() { Type = "base", Percent = 100, Tags = tags.ToList() };
-    public static ORep T(BcMaster m, string? acc, decimal pct, params string[] tags) =>
-        new() { Type = "tax", Percent = pct, AccountId = acc == null ? null : m.AccByCode(acc), Tags = tags.ToList() };
-    /// An Odoo tax whose refund repartition mirrors the invoice one with "−" tags.
-    public static OTax Tax(OdooConfig c, string name, OTaxUse use, decimal amount, string group, ORep[] invoice, OAmountType type = OAmountType.Percent, bool priceInclude = false)
-    {
-        static string Neg(string t) => t.StartsWith('+') ? "-" + t[1..] : t;
-        var refund = invoice.Select(r => new ORep { Type = r.Type, Percent = r.Percent, AccountId = r.AccountId, Tags = r.Tags.Select(Neg).ToList() }).ToList();
-        var t = new OTax
-        {
-            Id = c.Taxes.Count + 1, Sequence = (c.Taxes.Count + 1) * 10, Name = name, Use = use, Type = type, Amount = amount, PriceInclude = priceInclude,
-            TaxGroup = group, InvoiceLabel = name, Invoice = invoice.ToList(), Refund = refund
-        };
-        c.Taxes.Add(t);
-        return t;
-    }
+    // Repartition lines: sale share → account; purchase share → account (null = into the line's cost: non-deductible);
+    // a purchase share that waits on the unrealized account.
+    public static TaxRepReq Sale(string acc, params string[] tags) => new("sale", 100, acc, tags.ToList());
+    public static TaxRepReq Buy(decimal pct, string? acc, params string[] tags) => new("purchase", pct, acc, tags.ToList(), NonDeductible: acc == null);
+    public static TaxRepReq BuyLater(decimal pct, string acc, params string[] tags) => new("purchase", pct, acc, tags.ToList(), Unrealized: true);
 
     // VAT statement lines
     public static VatStmtLineReq V(string row, string desc, string type, string? bus, string? prod, string amount, string box = "", bool print = true) =>
@@ -78,6 +61,13 @@ static class Kit
     public static VatStmtLineReq Row(string row, string desc, string totaling, string box = "", bool opp = false, bool print = true) =>
         new(row, desc, "row", RowTotaling: totaling, CalcOppositeSign: opp, Print: print, BoxNo: box);
     public static VatStmtLineReq Text(string desc) => new(null, desc, "description");
+    /// 标签汇总: VAT (and WHT) entries carrying the tags; sales lines flip the sign.
+    public static VatStmtLineReq Tag(string row, string desc, string tags, string amount, string? type, string box = "", bool print = true) =>
+        new(row, desc, "tag", PostingType: type, AmountType: amount, CalcOppositeSign: type == "sale", Print: print, BoxNo: box, Tags: tags);
+    public static VatStmtLineReq F(string row, string desc, string formula, string box = "", bool print = true) =>
+        new(row, desc, "formula", Print: print, BoxNo: box, Formula: formula);
+    public static VatStmtLineReq Carry(string row, string desc, string fromBox, string box = "") =>
+        new(row, desc, "carry-forward", BoxNo: box, CarryBox: fromBox);
 
     /// The month's VAT return: created and lines suggested, left open (release / submit are the owner's clicks).
     public static void OpenReturn(GlBook gl, string period)

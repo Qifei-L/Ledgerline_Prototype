@@ -1,0 +1,74 @@
+@page "/tax/calculator"
+@inject GlBook Gl
+
+<PageTitle>税额试算</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    选增值税过账设置的一行（业务组 × 产品组）、销售或采购、发票或贷项通知单和行金额，看税引擎算出的税基、税额和每条分配行：
+    记到哪个科目、写成哪一边的增值税分录、带什么标签、是不是先记未实现科目。和单据过账用的是同一个计算（API：POST /api/vat/compute）。
+</MudText>
+<MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
+    <MudSelect T="int" @bind-Value="_setupId" Label="增值税过账设置" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
+        @foreach (var v in Gl.M.VatSetups) { <MudSelectItem T="int" Value="v.Id">@v.Code @v.CalcType.Text()</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="TaxUse" @bind-Value="_use" Label="用途" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
+        <MudSelectItem T="TaxUse" Value="TaxUse.Sale">销售</MudSelectItem>
+        <MudSelectItem T="TaxUse" Value="TaxUse.Purchase">采购</MudSelectItem>
+    </MudSelect>
+    <MudSelect T="TaxDoc" @bind-Value="_doc" Label="单据" Dense="true" Margin="Margin.Dense" Style="max-width:140px">
+        <MudSelectItem T="TaxDoc" Value="TaxDoc.Invoice">发票</MudSelectItem>
+        <MudSelectItem T="TaxDoc" Value="TaxDoc.CreditMemo">贷项通知单</MudSelectItem>
+    </MudSelect>
+    <MudNumericField T="decimal" @bind-Value="_amount" Label="行金额" Dense="true" Margin="Margin.Dense" Style="max-width:160px" />
+    <MudSwitch T="bool" @bind-Value="_incl" Label="金额含税（日记账行）" Color="Color.Primary" />
+</MudStack>
+@{
+    var s = Gl.M.Tax(_setupId) ?? Gl.M.VatSetups.FirstOrDefault();
+    TaxCalc? c = null; string? err = null;
+    if (s != null) { try { c = TaxEngine.Compute(s, _use, _doc, Money.Round(_amount), _incl); } catch (ArgumentException e) { err = e.Message; } }
+}
+@if (s == null) { <MudAlert Severity="Severity.Info" Dense="true">这家公司还没有增值税过账设置。</MudAlert> }
+@if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
+@if (s != null && c != null)
+{
+    <MudPaper Class="pa-3 mb-2" Elevation="1">
+        <MudSimpleTable Dense="true" Class="ll-kvt">
+            <tbody>
+                <tr><td style="width:180px">设置行</td><td>@s.Code（@s.CalcType.Text()@(s.PriceIncluded ? (s.Division ? "，价格含税·倒算" : "，价格含税") : "")）@s.Clause</td></tr>
+                <tr><td>税基</td><td>@c.Base.ToString("N2")</td></tr>
+                <tr><td>税额</td><td>@c.Tax.ToString("N2")</td></tr>
+                <tr><td>对方收 / 付的税</td><td>@c.Charged.ToString("N2")（反向征收的 +100% / −100% 互相抵消）</td></tr>
+                <tr><td>计入本行成本</td><td>@c.IntoLine.ToString("N2")</td></tr>
+                <tr><td>未实现增值税</td><td>@s.Unrealized.Text()@(s.TaxPaymentForm == "" ? "" : $"（{s.TaxPaymentForm}）")</td></tr>
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+    <MudPaper Elevation="1">
+        <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.82rem">
+            <thead><tr><th>分配行</th><th style="text-align:right">%</th><th>增值税分录类型</th><th style="text-align:right">税基</th><th style="text-align:right">税额</th><th>科目</th><th>先记</th><th>标签</th></tr></thead>
+            <tbody>
+                @foreach (var p in c.Parts)
+                {
+                    <tr>
+                        <td>@(p.Index + 1)</td><td style="text-align:right">@p.Rep.Percent.ToString("0.##")</td><td>@p.EntryType.Text()</td>
+                        <td style="text-align:right">@p.Base.ToString("N2")</td><td style="text-align:right">@p.Amount.ToString("N2")</td>
+                        <td>@(p.Rep.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(p.Rep.AccountId))@(p.Rep.IsNonDeductible ? "（不可抵扣）" : "")</td>
+                        <td>@(s.Unrealized != UnrealizedType.None && p.Rep.Unrealized ? Gl.M.AccLabel(_use == TaxUse.Sale ? s.UnrealizedSalesAccountId : s.UnrealizedPurchAccountId) : "")</td>
+                        <td>@string.Join(", ", p.Rep.Tags)</td>
+                    </tr>
+                }
+                @if (c.Parts.Count == 0) { <tr><td colspan="8">这一行没有@(_use.Text())的分配行：只写一条带税基的增值税分录</td></tr> }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+}
+
+@code {
+    int _setupId;
+    TaxUse _use = TaxUse.Sale;
+    TaxDoc _doc = TaxDoc.Invoice;
+    decimal _amount = 10000;
+    bool _incl;
+
+    protected override void OnInitialized() => _setupId = Gl.M.VatSetups.FirstOrDefault()?.Id ?? 0;
+}

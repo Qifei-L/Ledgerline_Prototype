@@ -67,7 +67,7 @@
             @foreach (var w in Gl.M.WhtSetups)
             {
                 <tr><td>@w.WhtBus</td><td>@w.WhtProd</td><td style="text-align:right">@w.Percent.ToString("0.##")</td>
-                    <td>@(w.PayableAccountId == 0 ? "" : Gl.M.AccLabel(w.PayableAccountId))</td><td>@(w.PrepaidAccountId == 0 ? "" : Gl.M.AccLabel(w.PrepaidAccountId))</td>
+                    <td>@(w.PayableAccountId == 0 ? "" : Gl.M.AccLabel(w.PayableAccountId))@TagText(w, TaxUse.Purchase)</td><td>@(w.PrepaidAccountId == 0 ? "" : Gl.M.AccLabel(w.PrepaidAccountId))@TagText(w, TaxUse.Sale)</td>
                     <td>@w.RevenueType</td><td>@w.ReturnForm</td></tr>
             }
             @if (Gl.M.WhtSetups.Count == 0) { <tr><td colspan="7">这家公司没有设预扣税（PUT /api/setup/wht）</td></tr> }
@@ -76,6 +76,7 @@
 </MudPaper>
 
 @code {
+    static string TagText(WhtSetup w, TaxUse u) => w.Repartition.FirstOrDefault(r => r.Use == u) is { Tags.Count: > 0 } r ? $" [{string.Join(", ", r.Tags)}]" : "";
     DateTime? _from, _to;
     string? _form;
 

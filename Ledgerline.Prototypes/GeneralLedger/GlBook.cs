@@ -160,12 +160,16 @@ public partial class GlBook
             var item = M.ItemById(l.ItemId)!;
             CheckBlocked(item, d.Kind);
             var tax = M.Tax(l.TaxCodeId);
-            var net = Money.Round(Math.Abs(l.Qty) * l.Price);
+            var amount = Money.Round(Math.Abs(l.Qty) * l.Price);
+            // The tax engine decides the net amount (a price-included row peels the tax off; a full-VAT line has none).
+            var calc = LineTax(d, tax, amount);
+            var net = NetOf(calc, amount);
+            l.NetAmount = net;
             var ol = orig != null && l.OrigLine >= 0 ? orig.Lines[l.OrigLine] : null;
             if (item.Type != ItemType.Inventory)
             {
                 // 服务 / 非库存: straight to the general posting setup accounts; no stock, no item ledger, no COGS.
-                PostNonStock(d, l, item, contact, ol, orig, tax, net, ref gross);
+                PostNonStock(d, l, item, contact, ol, orig, tax, calc, net, ref gross);
                 continue;
             }
             var inv = M.Inventory(item, d.LocationId);
@@ -180,7 +184,7 @@ public partial class GlBook
                 case GlKind.PurchaseInvoice:
                 {
                     // Non-deductible VAT is part of the cost: it goes into the inventory value with the net amount.
-                    var (vat, nd) = PostLineVat(d, l, item, tax, net, orig);
+                    var (vat, nd) = PostLineVat(d, l, item, tax, calc, inv.Id);
                     ile.Qty = l.Qty; ile.FixedAmount = net + nd;
                     ile.OffsetAccountId = M.Cogs(item, contact).Id;
                     gross -= net + vat;
@@ -192,7 +196,7 @@ public partial class GlBook
                     l.SalesAccountId = s.Id; l.SalesSource = s.Source; l.CogsAccountId = c.Id; l.CogsSource = c.Source;
                     ile.Qty = -l.Qty; ile.OffsetAccountId = c.Id;
                     Gl(d, d.Date, s, -net, $"{item.Name} 收入", 0, item.Id, l);
-                    var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                    var (vat, _) = PostLineVat(d, l, item, tax, calc, s.Id);
                     gross += net + vat;
                     break;
                 }
@@ -203,7 +207,7 @@ public partial class GlBook
                     l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
                     ile.Qty = l.Qty; ile.ApplyFromIle = ol.IleNo; ile.OffsetAccountId = ol.CogsAccountId;
                     Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
-                    var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                    var (vat, _) = PostLineVat(d, l, item, tax, calc, l.SalesAccountId);
                     gross -= net + vat;
                     break;
                 }
@@ -212,7 +216,7 @@ public partial class GlBook
                     var src = Iles[ol!.IleNo - 1];
                     ile.Qty = -l.Qty; ile.ApplyFromIle = src.No; ile.InvAccountId = src.InvAccountId;
                     ile.OffsetAccountId = M.Cogs(item, contact).Id;
-                    var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                    var (vat, _) = PostLineVat(d, l, item, tax, calc, src.InvAccountId);
                     gross += net + vat;
                     break;
                 }
@@ -271,16 +275,16 @@ public partial class GlBook
         return null;
     }
 
-    void PostNonStock(GlDoc d, GlLine l, Item item, Contact? contact, GlLine? ol, GlDoc? orig, VatSetup? tax, decimal net, ref decimal gross)
+    void PostNonStock(GlDoc d, GlLine l, Item item, Contact? contact, GlLine? ol, GlDoc? orig, VatSetup? tax, TaxCalc? calc, decimal net, ref decimal gross)
     {
         var what = item.Type.Text();
         // 全额税: the whole line amount is VAT, nothing goes to purchases / revenue.
-        var full = tax?.CalcType == VatCalcType.FullVat;
+        var full = calc?.FullVat == true;
         switch (d.Kind)
         {
             case GlKind.PurchaseInvoice:
             {
-                var (vat, nd) = PostLineVat(d, l, item, tax, net, orig);
+                var (vat, nd) = PostLineVat(d, l, item, tax, calc, full ? 0 : M.Purchase(item, contact).Id);
                 if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, $"{item.Name} 采购（{what}）{(nd != 0 ? "，含不可抵扣进项税" : "")}", 0, item.Id, l);
                 gross -= net + vat;
                 break;
@@ -293,7 +297,7 @@ public partial class GlBook
                     l.SalesAccountId = s.Id; l.SalesSource = s.Source;
                     Gl(d, d.Date, s, -net, $"{item.Name} 收入（{what}）", 0, item.Id, l);
                 }
-                var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                var (vat, _) = PostLineVat(d, l, item, tax, calc, l.SalesAccountId);
                 gross += net + vat;
                 break;
             }
@@ -301,13 +305,13 @@ public partial class GlBook
             {
                 l.SalesAccountId = ol!.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
                 if (!full) Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
-                var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                var (vat, _) = PostLineVat(d, l, item, tax, calc, l.SalesAccountId);
                 gross -= net + vat;
                 break;
             }
             case GlKind.PurchaseCreditMemo:
             {
-                var (vat, nd) = PostLineVat(d, l, item, tax, net, orig);
+                var (vat, nd) = PostLineVat(d, l, item, tax, calc, full ? 0 : M.Purchase(item, contact).Id);
                 if (!full) Gl(d, d.Date, M.Purchase(item, contact), -(net + nd), $"{item.Name} 冲采购", 0, item.Id, l);
                 gross += net + vat;
                 break;

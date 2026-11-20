@@ -21,8 +21,11 @@ public class CompanyInfo
     public int AmountDecimals { get; set; } = 2;
     /// 增值税申报截止日: day of the month after the period.
     public int VatDueDay { get; set; } = 15;
-    /// 申报币种 (the currency the tax return is filed in, if not the LCY) — shown only; the prototype does not convert.
+    /// 申报币种 (the currency the tax return is filed in, if not the LCY), its decimals, and where its rate comes from:
+    /// the rate dated the period's last day (or the last one before it) from that source, kept in 申报汇率.
     public string ReturnCurrency { get; set; } = "";
+    public int ReturnCurrencyDecimals { get; set; } = 2;
+    public string ReturnRateSource { get; set; } = "";
 }
 
 /// An account (or VAT setup) with where it came from: which setup table and which row.
@@ -147,9 +150,8 @@ public class Contact
     public string? VendorGroup { get; set; }
     /// 增值税登记号 (纳税人识别号).
     public string VatRegNo { get; set; } = "";
-    /// Odoo: 国家 (two-letter code) and 财政位置 (blank = picked automatically).
+    /// 国家 (two-letter code).
     public string Country { get; set; } = "";
-    public string FiscalPosition { get; set; } = "";
     /// 预扣税业务过账组 (WHT Business Posting Group, BC APAC localization).
     public string WhtBus { get; set; } = "";
 }
@@ -186,7 +188,7 @@ public static class VatCalcTypeText
     };
 }
 
-/// 增值税过账设置 row: VAT bus × VAT prod → VAT % and accounts.
+/// 增值税过账设置 row: VAT bus × VAT prod → VAT %, calculation type and the repartition lines (where the tax goes, with tags).
 public class VatSetup
 {
     public int Id { get; set; }
@@ -196,18 +198,43 @@ public class VatSetup
     public string Identifier { get; set; } = "";
     public decimal Rate { get; set; }
     public VatCalcType CalcType { get; set; }
-    /// 销项税科目
-    public int OutputAccountId { get; set; }
-    /// 进项税科目
-    public int InputAccountId { get; set; }
-    /// 反向征收科目: the VAT the buyer owes on a reverse-charge purchase.
-    public int ReverseChargeAccountId { get; set; }
-    /// 不可抵扣 %: share of purchase VAT that can't be reclaimed; it goes to the cost (expense or inventory).
-    public decimal NonDeductiblePercent { get; set; }
+    /// 价格含税: the line amount includes the tax (the tax is peeled off); 倒算 (division): tax = amount × rate.
+    public bool PriceIncluded { get; set; }
+    public bool Division { get; set; }
+    /// 分配行: sales / purchase × invoice / credit memo lines, each a % of the tax → account, with report tags.
+    public List<TaxRep> Repartition { get; set; } = new();
+    /// 未实现增值税类型 and the accounts the tax waits on until it is realized.
+    public UnrealizedType Unrealized { get; set; }
+    public int UnrealizedSalesAccountId { get; set; }
+    public int UnrealizedPurchAccountId { get; set; }
+    /// 缴税单据 (e.g. PP36): the tax-payment document that realizes a 缴税时实现 row.
+    public string TaxPaymentForm { get; set; } = "";
     /// 增值税条款: the legal text printed on documents (e.g. why 0%).
     public string Clause { get; set; } = "";
     public bool Blocked { get; set; }
     public string Code => $"{(VatBus == "" ? "（空）" : VatBus)} × {(VatProd == "" ? "（空）" : VatProd)} {Rate:P0}";
+
+    /// The repartition lines for a document: its own lines, else the invoice lines (a credit memo's amounts carry the opposite sign).
+    public List<TaxRep> Reps(TaxUse use, TaxDoc doc)
+    {
+        var own = Repartition.Where(r => r.Use == use && r.Doc == doc).ToList();
+        return own.Count > 0 || doc == TaxDoc.Invoice ? own : Repartition.Where(r => r.Use == use && r.Doc == TaxDoc.Invoice).ToList();
+    }
+
+    /// BC's 销项税科目 / 进项税科目 / 反向征收科目 / 不可抵扣 %, read off the invoice repartition lines (display only).
+    public int SalesAccountId => Reps(TaxUse.Sale, TaxDoc.Invoice).FirstOrDefault(r => r.Percent > 0)?.AccountId ?? 0;
+    public int PurchaseAccountId => Reps(TaxUse.Purchase, TaxDoc.Invoice).FirstOrDefault(r => r.Percent > 0 && !r.IsNonDeductible)?.AccountId ?? 0;
+    public int ReverseChargeAccountId => Reps(TaxUse.Purchase, TaxDoc.Invoice).FirstOrDefault(r => r.Percent < 0)?.AccountId ?? 0;
+    public decimal NonDeductiblePercent => Reps(TaxUse.Purchase, TaxDoc.Invoice).Where(r => r.IsNonDeductible).Sum(r => r.Percent);
+}
+
+/// 申报汇率 (rate for the return currency): 1 LCY = Rate units of the return currency on Date, from Source (e.g. NBC).
+public class ReturnRate
+{
+    public string Currency { get; set; } = "";
+    public DateTime Date { get; set; }
+    public decimal Rate { get; set; }
+    public string Source { get; set; } = "";
 }
 
 /// 总账设置里的增值税字段.
@@ -224,7 +251,7 @@ public class VatSettings
 }
 
 /// 增值税报表模板 / 名称 / 行 (VAT Statement Template, Name, Line).
-public enum VatStmtLineType { AccountTotaling, VatEntryTotaling, RowTotaling, Description }
+public enum VatStmtLineType { AccountTotaling, VatEntryTotaling, RowTotaling, Description, TagTotaling, Formula, CarryForward }
 public enum VatAmountType { Base, Amount, NonDeductible }
 
 public static class VatStmtText
@@ -232,7 +259,8 @@ public static class VatStmtText
     public static string Text(this VatStmtLineType t) => t switch
     {
         VatStmtLineType.AccountTotaling => "科目汇总", VatStmtLineType.VatEntryTotaling => "增值税分录汇总",
-        VatStmtLineType.RowTotaling => "行合计", _ => "说明"
+        VatStmtLineType.RowTotaling => "行合计", VatStmtLineType.TagTotaling => "标签汇总", VatStmtLineType.Formula => "公式",
+        VatStmtLineType.CarryForward => "上期结转", _ => "说明"
     };
     public static string Text(this VatAmountType t) => t switch { VatAmountType.Base => "税基", VatAmountType.NonDeductible => "不可抵扣税额", _ => "税额" };
 }
@@ -262,6 +290,12 @@ public class VatStatementLine
     public VatAmountType AmountType { get; set; } = VatAmountType.Amount;
     /// 行合计: row filter (50|60|70, 10..40).
     public string RowTotaling { get; set; } = "";
+    /// 标签汇总: tag filter (4|5): adds up the VAT entries (and WHT entries) carrying one of the tags.
+    public string Tags { get; set; } = "";
+    /// 公式: rows in brackets, numbers, + − × ÷, parentheses, max(a, b), min(a, b): "max(0, [50] - [70])", "[10] * 0.01".
+    public string Formula { get; set; } = "";
+    /// 上期结转: the amount of this box on the previous period's submitted return (e.g. excess credit carried forward).
+    public string CarryBox { get; set; } = "";
     /// 按相反符号计算: entries carry the G/L sign (sales VAT is negative); flip it to show a positive amount.
     public bool CalcOpposite { get; set; }
     /// 打印: show the line on the statement.
@@ -324,8 +358,8 @@ public class BcMaster
     public List<GroupCode> WhtBusGroups { get; set; } = new();
     public List<GroupCode> WhtProdGroups { get; set; } = new();
     public List<WhtSetup> WhtSetups { get; set; } = new();
-    /// Odoo's tax configuration (compared with BC's VAT on the 税务 › Odoo 税 pages).
-    public OdooConfig Odoo { get; set; } = new();
+    /// 申报汇率: rates for a return filed in another currency (Cambodia: KHR at the NBC month-end rate).
+    public List<ReturnRate> ReturnRates { get; set; } = new();
     public List<GroupCode> VatStatementTemplates { get; set; } = new();
     public List<VatStatementName> VatStatementNames { get; set; } = new();
     public List<VatStatementLine> VatStatementLines { get; set; } = new();
@@ -483,8 +517,7 @@ public class BcMaster
             ("1002", "银行存款"), ("1122", "应收账款"), ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
             ("1901", "待处理财产损溢"), ("2202", "应付账款"), ("2211", "应付职工薪酬"), ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
             ("222103", "应交税费—未交增值税"), ("222104", "应交税费—代扣代缴增值税"),
-            ("222111", "应交税费—销项税额（Odoo）"), ("222112", "应交税费—进项税额（Odoo）"), ("222114", "应交税费—代扣代缴（Odoo）"),
-            ("222115", "应交税费—待转销项税额（Odoo 收付实现制）"),
+            ("222105", "应交税费—待转销项税额（收款时实现）"),
             ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
             ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"), ("600104", "服务收入"),
             ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),
