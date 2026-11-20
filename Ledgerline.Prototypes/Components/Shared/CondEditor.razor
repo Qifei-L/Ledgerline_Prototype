@@ -1,0 +1,24 @@
+@* Conditions joined by AND: is / is not a node (optionally including sub-nodes). *@
+@inject Book Book
+
+@foreach (var c in Conds)
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center">
+        <MudSelect T="bool" Value="c.Negate" ValueChanged="@(v => { c.Negate = v; Changed.InvokeAsync(); })" Style="max-width:90px" ToStringFunc="@(v => v ? "不是" : "是")">
+            <MudSelectItem T="bool" Value="false">是</MudSelectItem>
+            <MudSelectItem T="bool" Value="true">不是</MudSelectItem>
+        </MudSelect>
+        <IdSelect Value="c.NodeId" ValueChanged="@(v => { c.NodeId = v; Changed.InvokeAsync(); })" Options="_options" BlankText="" Style="min-width:260px" />
+        <MudCheckBox T="bool" Value="c.IncludeSub" ValueChanged="@(v => { c.IncludeSub = v; Changed.InvokeAsync(); })" Label="含下级" />
+        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => { Conds.Remove(c); Changed.InvokeAsync(); })" />
+    </MudStack>
+}
+<MudButton Size="Size.Small" OnClick="@(() => { Conds.Add(new Cond()); Changed.InvokeAsync(); })">加条件（且）</MudButton>
+
+@code {
+    [Parameter, EditorRequired] public List<Cond> Conds { get; set; } = new();
+    [Parameter] public EventCallback Changed { get; set; }
+    List<(int, string)> _options = new();
+
+    protected override void OnParametersSet() => _options = Book.AllNodeOptions();
+}

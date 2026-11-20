@@ -1,16 +1,10 @@
 namespace Ledgerline.Prototypes.InventoryBuckets;
 
-public record Overlap(Item Item, List<Bucket> Buckets);
-public record Coverage(List<Item> Gaps, List<Overlap> Overlaps)
-{
-    public bool Ok => Gaps.Count == 0 && Overlaps.Count == 0;
-}
-
-/// Filter buckets: per kind, each item must match exactly one bucket.
-/// Inside the matched bucket, a matching row wins, else the bucket's own defaults.
+/// Items store their own four buckets; posting reads only those.
+/// Conditions are used by the bulk-assign tool and to pre-fill new items from the ordered rules.
 public partial class Book
 {
-    // ---------- filters ----------
+    // ---------- conditions ----------
     /// Item has node N (or a node under N when includeSub), in N's tag group.
     public bool Has(Item item, int nodeId, bool includeSub)
     {
@@ -22,8 +16,8 @@ public partial class Book
         return mine.Any(id => id == nodeId || (includeSub && Ancestors(id).Any(a => a.Id == nodeId)));
     }
 
-    public bool Matches(Item item, Bucket b) =>
-        b.Conditions.Count > 0 && b.Conditions.All(c => Has(item, c.NodeId, c.IncludeSub) != c.Negate);
+    public bool Matches(Item item, List<Cond> conds) =>
+        conds.Count > 0 && conds.All(c => Has(item, c.NodeId, c.IncludeSub) != c.Negate);
 
     public string CondText(Cond c)
     {
@@ -33,55 +27,41 @@ public partial class Book
         return $"{Group(n.GroupId)?.Name} {(c.Negate ? "不是" : "是")} {n.Name}{sub}";
     }
 
-    public string FilterText(Bucket b) =>
-        b.Conditions.Count == 0 ? "（没有条件）" : string.Join(" 且 ", b.Conditions.Select(CondText));
+    public string CondsText(List<Cond> conds) =>
+        conds.Count == 0 ? "（没有条件）" : string.Join(" 且 ", conds.Select(CondText));
 
-    /// Every node of every tag group, for the condition builder.
     public List<(int Id, string Name)> AllNodeOptions() =>
         Groups.SelectMany(g => Flatten(g.Id).Select(x => (x.Node.Id, $"{g.Name}：{new string('　', x.Depth)}{x.Node.Name}"))).ToList();
 
-    public List<Bucket> MatchingBuckets(Item item, BucketKind kind, IEnumerable<Bucket>? set = null) =>
-        (set ?? Buckets).Where(b => b.Kind == kind && Matches(item, b)).ToList();
-
-    /// Gaps and overlaps for one kind, if the buckets of that kind were exactly `set`.
-    public Coverage Check(BucketKind kind, IEnumerable<Bucket> set)
+    /// Pre-fill the given kinds from the rules: first matching rule of each kind wins; none = left empty.
+    public void Prefill(Item item, IEnumerable<BucketKind> kinds)
     {
-        var list = set.Where(b => b.Kind == kind).ToList();
-        var gaps = new List<Item>();
-        var overlaps = new List<Overlap>();
-        foreach (var item in Items)
+        foreach (var k in kinds)
         {
-            var m = list.Where(b => Matches(item, b)).ToList();
-            if (m.Count == 0) gaps.Add(item);
-            else if (m.Count > 1) overlaps.Add(new(item, m));
+            var rule = PrefillRule(item, k);
+            if (rule != null) item.Buckets[k] = rule.BucketId;
+            else item.Buckets.Remove(k);
         }
-        return new(gaps, overlaps);
     }
 
-    /// Problems for one item (draft), per kind: "② 商品过账组：没有筛选器选中" etc.
-    public List<string> ItemProblems(Item item)
-    {
-        var list = new List<string>();
-        if (!InventoryEnabled) return list;
-        foreach (var k in Enum.GetValues<BucketKind>())
-        {
-            var m = MatchingBuckets(item, k);
-            if (m.Count == 0) list.Add($"{k.Text()}：没有筛选器选中");
-            else if (m.Count > 1) list.Add($"{k.Text()}：同时被 {string.Join("、", m.Select(b => b.Name))} 选中");
-        }
-        return list;
-    }
+    public AssignRule? PrefillRule(Item item, BucketKind k) =>
+        Rules.FirstOrDefault(r => r.Kind == k && Matches(item, r.Conditions));
 
     // ---------- resolution ----------
+    public Bucket? ItemBucket(Item item, BucketKind kind) => BucketById(item.Buckets.GetValueOrDefault(kind));
+
     public BucketResolution Resolve(Item item, BucketKind kind, int keyId)
     {
-        var m = MatchingBuckets(item, kind);
-        if (m.Count != 1) return new(null, m, null, "");
-        var b = m[0];
+        var b = ItemBucket(item, kind);
+        if (b == null) return new(null, null, "");
         var row = keyId == 0 ? null : b.Rows.FirstOrDefault(r => r.KeyId == keyId);
         var rowText = kind == BucketKind.Costing ? "" : row != null ? KeyName(kind, keyId) : "默认";
-        return new(b, m, row, rowText);
+        return new(b, row, rowText);
     }
+
+    /// Problems for one item: any of its four buckets missing.
+    public List<string> ItemProblems(Item item) =>
+        !InventoryEnabled ? [] : Enum.GetValues<BucketKind>().Where(k => ItemBucket(item, k) == null).Select(k => $"{item.Name}：{k.Text()}没选").ToList();
 
     static int Pick(int rowValue, int bucketValue) => rowValue != 0 ? rowValue : bucketValue;
 
@@ -91,7 +71,7 @@ public partial class Book
         return r.Bucket == null ? 0 : Pick(r.Row == null ? 0 : row(r.Row), bucket(r.Bucket));
     }
 
-    public CostingMethod Costing(Item item) => Resolve(item, BucketKind.Costing, 0).Bucket?.Method ?? CostingMethod.None;
+    public CostingMethod Costing(Item item) => ItemBucket(item, BucketKind.Costing)?.Method ?? CostingMethod.None;
     public int SalesAccount(Item i, int bpg) => Field(i, BucketKind.ItemPosting, bpg, r => r.SalesAccountId, b => b.SalesAccountId);
     public int CogsAccount(Item i, int bpg) => Field(i, BucketKind.ItemPosting, bpg, r => r.CogsAccountId, b => b.CogsAccountId);
     public int PurchaseAccount(Item i, int bpg) => Field(i, BucketKind.ItemPosting, bpg, r => r.PurchaseAccountId, b => b.PurchaseAccountId);
@@ -99,7 +79,6 @@ public partial class Book
     public int InventoryAccount(Item i, int loc) => Field(i, BucketKind.InventoryPosting, loc, r => r.InventoryAccountId, b => b.InventoryAccountId);
     public int DefaultTaxCode(Item i, Contact? c) => Field(i, BucketKind.Tax, c?.BusinessTaxGroupId ?? 0, r => r.TaxCodeId, b => b.TaxCodeId);
 
-    /// The setting a bucket shows in lists.
     public string KeySetting(Bucket b) => b.Kind switch
     {
         BucketKind.Costing => b.Method.Text(),
@@ -108,4 +87,13 @@ public partial class Book
         BucketKind.Tax => TaxLabel(b.TaxCodeId),
         _ => ""
     };
+
+    /// Why a bucket can't be deleted, or null.
+    public string? BucketDeleteBlocker(Bucket b)
+    {
+        var n = Items.Count(i => i.Buckets.GetValueOrDefault(b.Kind) == b.Id);
+        if (n > 0) return $"{n} 个商品在用";
+        if (Rules.Any(r => r.BucketId == b.Id)) return "分配规则在用";
+        return null;
+    }
 }

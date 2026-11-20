@@ -18,7 +18,7 @@
     void Enable()
     {
         var err = Book.EnableInventory();
-        Snackbar.Add(err ?? "已启用：建好了商品类别树和四个覆盖全部商品的桶", err == null ? Severity.Success : Severity.Error);
+        Snackbar.Add(err ?? "已启用：建好了商品类别树、每种一个桶和对应的分配规则", err == null ? Severity.Success : Severity.Error);
     }
     void Empty() { Book.ResetEmpty(); Snackbar.Add("已清空", Severity.Info); }
     void Demo() { Book.SeedDemo(); Snackbar.Add("已重置为演示账簿", Severity.Info); }

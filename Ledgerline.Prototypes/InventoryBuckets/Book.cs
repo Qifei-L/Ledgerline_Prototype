@@ -14,6 +14,7 @@ public partial class Book
     public List<Contact> Contacts { get; } = new();
     public List<TaxCode> TaxCodes { get; } = new();
     public List<Bucket> Buckets { get; } = new();
+    public List<AssignRule> Rules { get; } = new();
     public List<Item> Items { get; } = new();
     public List<Doc> Docs { get; } = new();
     public int ReceivableAccountId { get; set; }
@@ -114,7 +115,7 @@ public partial class Book
         if (n.ParentId == null) return "根节点不能删";
         if (Children(n.Id).Any()) return "有子节点";
         if (Items.Any(i => i.SingleTags.ContainsValue(n.Id) || i.MultiTags.Contains(n.Id))) return "有商品在用";
-        if (Buckets.Any(b => b.Conditions.Any(c => c.NodeId == n.Id))) return "桶的筛选条件在用";
+        if (Rules.Any(r => r.Conditions.Any(c => c.NodeId == n.Id))) return "分配规则在用";
         return null;
     }
 
@@ -125,6 +126,10 @@ public partial class Book
         foreach (var g in Groups.Where(g => !g.MultiSelect && g.Required))
             if (!item.SingleTags.TryGetValue(g.Id, out var nid) || nid == 0)
                 return $"必填标签组「{g.Name}」没选";
+        if (InventoryEnabled)
+            foreach (var k in Enum.GetValues<BucketKind>())
+                if (BucketById(item.Buckets.GetValueOrDefault(k)) == null)
+                    return $"{k.Text()}没选";
         return null;
     }
 }

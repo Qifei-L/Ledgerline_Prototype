@@ -85,8 +85,8 @@ public class TaxCode
     public string Label => $"{Code} {Name}";
 }
 
-/// A bucket (posting group): a filter over items plus one kind of setting.
-/// Per kind, every item must match exactly one bucket's filter.
+/// A bucket (posting group): a name, one kind of setting, and optional rows.
+/// Items record which bucket of each kind they use.
 public class Bucket
 {
     public int Id { get; set; }
@@ -103,8 +103,6 @@ public class Bucket
     public int InventoryAccountId { get; set; }
     // ④ default
     public int TaxCodeId { get; set; }
-    /// Filter: all conditions must hold (AND). Must have at least one.
-    public List<Cond> Conditions { get; set; } = new();
     /// Optional rows inside the bucket: ② per business posting group, ③ per location, ④ per business tax group.
     public List<BucketRow> Rows { get; set; } = new();
 
@@ -113,7 +111,6 @@ public class Bucket
         Id = Id, Kind = Kind, Name = Name, Method = Method,
         SalesAccountId = SalesAccountId, CogsAccountId = CogsAccountId, PurchaseAccountId = PurchaseAccountId,
         AdjustmentAccountId = AdjustmentAccountId, InventoryAccountId = InventoryAccountId, TaxCodeId = TaxCodeId,
-        Conditions = Conditions.Select(c => c.Copy()).ToList(),
         Rows = Rows.Select(r => new BucketRow
         {
             KeyId = r.KeyId, SalesAccountId = r.SalesAccountId, CogsAccountId = r.CogsAccountId,
@@ -130,6 +127,17 @@ public class Cond
     public int NodeId { get; set; }
     public bool IncludeSub { get; set; } = true;
     public Cond Copy() => new() { Negate = Negate, NodeId = NodeId, IncludeSub = IncludeSub };
+}
+
+/// Saved filter: "items matching these conditions get bucket B of this kind".
+/// Applied only on demand (bulk assign) or to pre-fill new items; list order = priority.
+public class AssignRule
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public BucketKind Kind { get; set; }
+    public int BucketId { get; set; }
+    public List<Cond> Conditions { get; set; } = new();
 }
 
 /// One row inside a bucket. A field left 0 falls back to the bucket's own default.
@@ -153,12 +161,15 @@ public class Item
     public Dictionary<int, int> SingleTags { get; set; } = new();
     /// Multi-select tags (search / filter only).
     public HashSet<int> MultiTags { get; set; } = new();
+    /// The item's own four buckets (kind -> bucket id). Posting reads only these.
+    public Dictionary<BucketKind, int> Buckets { get; set; } = new();
 
     public Item Copy() => new()
     {
         Id = Id, Name = Name, Unit = Unit,
         SingleTags = new Dictionary<int, int>(SingleTags),
-        MultiTags = new HashSet<int>(MultiTags)
+        MultiTags = new HashSet<int>(MultiTags),
+        Buckets = new Dictionary<BucketKind, int>(Buckets)
     };
 }
 
@@ -248,5 +259,5 @@ public class JournalLine
 
 public record Step(string Text, bool Hit);
 
-/// Bucket matched (exactly one, else Matches shows the problem) -> row used.
-public record BucketResolution(Bucket? Bucket, List<Bucket> Matches, BucketRow? Row, string RowText);
+/// The item's bucket of one kind -> row used.
+public record BucketResolution(Bucket? Bucket, BucketRow? Row, string RowText);

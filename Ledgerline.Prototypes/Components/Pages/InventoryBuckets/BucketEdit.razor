@@ -7,139 +7,43 @@
 <PageTitle>@_b.Kind.Text()</PageTitle>
 <MudText Typo="Typo.h5" Class="mb-2">@_b.Kind.Text()：@(_isNew ? "新建" : _b.Name)</MudText>
 
-<MudTabs @bind-ActivePanelIndex="_step" Elevation="1" Rounded="true" TabPanelsClass="pa-4">
-    <MudTabPanel Text="1. 名称和设置">
-        <MudTextField @bind-Value="_b.Name" Label="名称" Style="max-width:300px" Class="mb-2" />
-        <BucketFields B="_b" />
-        <MudStack Row="true" Class="mt-4">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Next">下一步</MudButton>
-            <MudButton OnClick="@(() => Nav.NavigateTo($"/buckets?kind={_b.Kind}"))">取消</MudButton>
-        </MudStack>
-    </MudTabPanel>
-
-    <MudTabPanel Text="2. 条件">
-        @foreach (var c in _b.Conditions)
-        {
-            <MudStack Row="true" AlignItems="AlignItems.Center">
-                <MudSelect T="bool" @bind-Value="c.Negate" Style="max-width:90px" ToStringFunc="@(v => v ? "不是" : "是")">
-                    <MudSelectItem T="bool" Value="false">是</MudSelectItem>
-                    <MudSelectItem T="bool" Value="true">不是</MudSelectItem>
-                </MudSelect>
-                <IdSelect @bind-Value="c.NodeId" Options="_nodeOptions" BlankText="" Style="min-width:260px" />
-                <MudCheckBox @bind-Value="c.IncludeSub" Label="含下级" />
-                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _b.Conditions.Remove(c))" />
-            </MudStack>
-        }
-        <MudButton Size="Size.Small" OnClick="@(() => _b.Conditions.Add(new Cond()))">加条件（且）</MudButton>
-
-        @{ var matched = Book.Items.Where(i => Book.Matches(i, _b)).ToList(); var cov = Cov(); var overlapIds = cov.Overlaps.Select(o => o.Item.Id).ToHashSet(); }
-        <MudText Typo="Typo.subtitle2" Class="mt-4">选中的商品（@matched.Count）</MudText>
-        <div>
-            @foreach (var i in matched)
-            {
-                <MudChip T="string" Size="Size.Small" Color="@(overlapIds.Contains(i.Id) ? Color.Error : Color.Default)">@i.Name</MudChip>
-            }
-        </div>
-
-        @if (cov.Overlaps.Count > 0)
-        {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">
-                重叠：@foreach (var o in cov.Overlaps) { <div>@o.Item.Name 同时被 @string.Join("、", o.Buckets.Select(b => b.Name)) 选中</div> }
-            </MudAlert>
-            @if (_b.Conditions.Count == 1 && _b.Conditions[0].NodeId != 0)
-            {
-                @foreach (var other in cov.Overlaps.SelectMany(o => o.Buckets).Where(b => b.Id != _b.Id).DistinctBy(b => b.Id))
-                {
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-1 mr-1" OnClick="@(() => _exclude.Add(other.Id))">
-                        保存时给「@other.Name」加上：@Book.CondText(Negated(_b.Conditions[0]))
-                    </MudButton>
-                }
-            }
-        }
-        @if (cov.Gaps.Count > 0)
-        {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">没被任何筛选器选中：@string.Join("、", cov.Gaps.Select(i => i.Name))</MudAlert>
-        }
-        @if (_exclude.Count > 0)
-        {
-            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
-                保存时同时修改：@string.Join("、", _exclude.Select(id => Book.BucketById(id)?.Name))
-                <MudButton Size="Size.Small" OnClick="@(() => _exclude.Clear())">撤销</MudButton>
-            </MudAlert>
-        }
-
-        <MudStack Row="true" Class="mt-4">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="!cov.Ok || _b.Conditions.Count == 0" OnClick="Save">保存</MudButton>
-            <MudButton OnClick="@(() => _step = 0)">上一步</MudButton>
-            @if (!_isNew) { <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton> }
-        </MudStack>
-    </MudTabPanel>
-</MudTabs>
+<MudPaper Class="pa-4" Style="max-width:900px">
+    <MudTextField @bind-Value="_b.Name" Label="名称" Style="max-width:300px" Class="mb-2" />
+    <BucketFields B="_b" />
+    <MudStack Row="true" Class="mt-4">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">保存</MudButton>
+        <MudButton OnClick="Back">取消</MudButton>
+        @if (!_isNew) { <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton> }
+    </MudStack>
+</MudPaper>
 
 @code {
     [Parameter] public string? Kind { get; set; }
     [Parameter] public int Id { get; set; }
     Bucket _b = new();
     bool _isNew;
-    int _step;
-    HashSet<int> _exclude = new();
-    List<(int, string)> _nodeOptions = new();
 
     protected override void OnParametersSet()
     {
         _isNew = Kind != null;
-        _b = _isNew
-            ? new Bucket { Kind = Enum.Parse<BucketKind>(Kind!), Conditions = [new Cond { NodeId = Book.Root(Book.CategoryGroupId).Id }] }
-            : Book.BucketById(Id)?.Copy() ?? new Bucket();
-        _nodeOptions = Book.AllNodeOptions();
+        _b = _isNew ? new Bucket { Kind = Enum.Parse<BucketKind>(Kind!) } : Book.BucketById(Id)?.Copy() ?? new Bucket();
     }
 
-    static Cond Negated(Cond c) => new() { NodeId = c.NodeId, IncludeSub = c.IncludeSub, Negate = !c.Negate };
-
-    /// The kind's buckets as they would be after this save.
-    List<Bucket> Candidate(bool withDraft = true)
-    {
-        var list = Book.Buckets.Where(b => b.Kind == _b.Kind && b.Id != _b.Id).Select(b =>
-        {
-            if (!_exclude.Contains(b.Id) || _b.Conditions.Count != 1) return b;
-            var copy = b.Copy();
-            copy.Conditions.Add(Negated(_b.Conditions[0]));
-            return copy;
-        }).ToList();
-        if (withDraft) list.Add(_b);
-        return list;
-    }
-
-    Coverage Cov() => Book.Check(_b.Kind, Candidate());
-
-    void Next()
-    {
-        if (BucketFields.Blocker(_b) is { } why) { Snackbar.Add(why, Severity.Error); return; }
-        _step = 1;
-    }
+    void Back() => Nav.NavigateTo($"/buckets?kind={_b.Kind}");
 
     void Save()
     {
-        if (BucketFields.Blocker(_b) is { } why) { Snackbar.Add(why, Severity.Error); _step = 0; return; }
-        if (!Cov().Ok) { Snackbar.Add("有重叠或遗漏，不能保存", Severity.Error); return; }
-        if (_b.Conditions.Count == 1)
-            foreach (var id in _exclude)
-                Book.BucketById(id)?.Conditions.Add(Negated(_b.Conditions[0]));
+        if (BucketFields.Blocker(_b) is { } why) { Snackbar.Add(why, Severity.Error); return; }
         if (_isNew) { _b.Id = Book.NextId(); Book.Buckets.Add(_b); }
         else Book.Buckets[Book.Buckets.FindIndex(b => b.Id == _b.Id)] = _b;
-        Snackbar.Add($"已保存「{_b.Name}」", Severity.Success);
-        Nav.NavigateTo($"/buckets?kind={_b.Kind}");
+        Snackbar.Add("已保存；只影响以后的单据", Severity.Success);
+        Back();
     }
 
     void Delete()
     {
-        var cov = Book.Check(_b.Kind, Candidate(withDraft: false));
-        if (!cov.Ok)
-        {
-            Snackbar.Add($"不能删：这些商品会没有{_b.Kind.Text()}：{string.Join("、", cov.Gaps.Select(i => i.Name))}", Severity.Error);
-            return;
-        }
+        if (Book.BucketDeleteBlocker(_b) is { } why) { Snackbar.Add($"不能删：{why}", Severity.Error); return; }
         Book.Buckets.RemoveAll(b => b.Id == _b.Id);
-        Nav.NavigateTo($"/buckets?kind={_b.Kind}");
+        Back();
     }
 }

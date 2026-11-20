@@ -8,7 +8,7 @@ public partial class Book
         InventoryEnabled = false;
         Accounts.Clear(); Groups.Clear(); Nodes.Clear(); BucketGroup.Clear();
         BusinessPostingGroups.Clear(); BusinessTaxGroups.Clear(); Locations.Clear(); Contacts.Clear();
-        TaxCodes.Clear(); Buckets.Clear();
+        TaxCodes.Clear(); Buckets.Clear(); Rules.Clear();
         Items.Clear(); Docs.Clear(); Movements = new();
         _nextId = 1; _nextSeq = 1;
 
@@ -31,8 +31,8 @@ public partial class Book
             OutputAccountId = AccByCode("222101"), InputAccountId = AccByCode("222102") });
     }
 
-    /// "Enable inventory": the item-category tree, plus one bucket of each kind whose filter
-    /// matches every item (category is 一般存货, including sub-nodes). All of it is data.
+    /// "Enable inventory": the item-category tree, one bucket of each kind, and one rule per kind
+    /// that matches every item and assigns that bucket. All of it is data.
     public string? EnableInventory()
     {
         if (InventoryEnabled) return "库存已经启用";
@@ -42,13 +42,21 @@ public partial class Book
         AddNode(root.Id, "贵金属");
         AddNode(root.Id, "成品");
         foreach (var k in Enum.GetValues<BucketKind>()) BucketGroup[k] = g.Id;
-        List<Cond> All() => [new Cond { NodeId = root.Id }];
         int Acc(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? 0;
-        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.Costing, Name = "移动加权平均", Method = CostingMethod.MovingAverage, Conditions = All() });
-        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.ItemPosting, Name = "一般存货", Conditions = All(),
-            SalesAccountId = Acc("600101"), CogsAccountId = Acc("640101"), PurchaseAccountId = Acc("1401"), AdjustmentAccountId = Acc("1901") });
-        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.InventoryPosting, Name = "库存商品", Conditions = All(), InventoryAccountId = Acc("1405") });
-        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.Tax, Name = "一般 13%", Conditions = All(), TaxCodeId = TaxCodes.FirstOrDefault()?.Id ?? 0 });
+        // One bucket of each kind, and one rule per kind matching every item (category is 一般存货 incl. sub-nodes).
+        var made = new[]
+        {
+            new Bucket { Id = NextId(), Kind = BucketKind.Costing, Name = "移动加权平均", Method = CostingMethod.MovingAverage },
+            new Bucket { Id = NextId(), Kind = BucketKind.ItemPosting, Name = "一般存货",
+                SalesAccountId = Acc("600101"), CogsAccountId = Acc("640101"), PurchaseAccountId = Acc("1401"), AdjustmentAccountId = Acc("1901") },
+            new Bucket { Id = NextId(), Kind = BucketKind.InventoryPosting, Name = "库存商品", InventoryAccountId = Acc("1405") },
+            new Bucket { Id = NextId(), Kind = BucketKind.Tax, Name = "一般 13%", TaxCodeId = TaxCodes.FirstOrDefault()?.Id ?? 0 },
+        };
+        foreach (var b in made)
+        {
+            Buckets.Add(b);
+            Rules.Add(new AssignRule { Id = NextId(), Name = $"全部商品 → {b.Name}", Kind = b.Kind, BucketId = b.Id, Conditions = [new Cond { NodeId = root.Id }] });
+        }
         InventoryEnabled = true;
         return null;
     }
@@ -82,37 +90,34 @@ public partial class Book
         var consign = new NamedRow { Id = NextId(), Name = "寄售仓（客户处）" };
         Locations.AddRange([main, consign]);
 
-        // Narrow the enable-time buckets and add the specific ones (what the accountant would do).
+        // Specific buckets, and rules ahead of the general ones so new items pre-fill to them.
         int steelNode = NodeByName("钢材").Id, metal = NodeByName("贵金属").Id, finished = NodeByName("成品").Id;
         int vat13 = TaxCodes.First(t => t.Code == "VAT13").Id, exp0 = TaxCodes.First(t => t.Code == "EXP0").Id;
-        Cond Is(int n) => new() { NodeId = n };
-        Cond Not(int n) => new() { NodeId = n, Negate = true };
-
-        BucketByName(BucketKind.Costing, "移动加权平均").Conditions.Add(Not(metal));
-        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.Costing, Name = "贵金属先进先出", Method = CostingMethod.Fifo, Conditions = [Is(metal)] });
-
-        var general = BucketByName(BucketKind.ItemPosting, "一般存货");
-        general.Conditions.Add(Not(steelNode));
-        general.Rows.Add(new BucketRow { KeyId = export.Id, SalesAccountId = AccByCode("600102") });
-        Buckets.Add(new Bucket
+        var fifo = new Bucket { Id = NextId(), Kind = BucketKind.Costing, Name = "贵金属先进先出", Method = CostingMethod.Fifo };
+        var steelPosting = new Bucket
         {
-            Id = NextId(), Kind = BucketKind.ItemPosting, Name = "钢材", Conditions = [Is(steelNode)],
+            Id = NextId(), Kind = BucketKind.ItemPosting, Name = "钢材",
             SalesAccountId = AccByCode("600103"), CogsAccountId = AccByCode("640103"),
             PurchaseAccountId = AccByCode("1401"), AdjustmentAccountId = AccByCode("1901"),
             Rows = [new BucketRow { KeyId = export.Id, SalesAccountId = AccByCode("600102") }]
-        });
-
-        var goods = BucketByName(BucketKind.InventoryPosting, "库存商品");
-        goods.Conditions = [Is(finished)];
-        goods.Rows.Add(new BucketRow { KeyId = consign.Id, InventoryAccountId = AccByCode("1406") });
-        Buckets.Add(new Bucket
+        };
+        var rawInv = new Bucket
         {
             Id = NextId(), Kind = BucketKind.InventoryPosting, Name = "原材料", InventoryAccountId = AccByCode("1403"),
-            Conditions = [Is(Root(CategoryGroupId).Id), Not(finished)],
             Rows = [new BucketRow { KeyId = consign.Id, InventoryAccountId = AccByCode("1406") }]
-        });
-
-        BucketByName(BucketKind.Tax, "一般 13%").Rows.Add(new BucketRow { KeyId = taxExport.Id, TaxCodeId = exp0 });
+        };
+        Buckets.AddRange([fifo, steelPosting, rawInv]);
+        Buckets.First(b => b.Name == "一般存货").Rows.Add(new BucketRow { KeyId = export.Id, SalesAccountId = AccByCode("600102") });
+        Buckets.First(b => b.Name == "库存商品").Rows.Add(new BucketRow { KeyId = consign.Id, InventoryAccountId = AccByCode("1406") });
+        Buckets.First(b => b.Name == "一般 13%").Rows.Add(new BucketRow { KeyId = taxExport.Id, TaxCodeId = exp0 });
+        AssignRule R(string name, Bucket b, int node) => new() { Id = NextId(), Name = name, Kind = b.Kind, BucketId = b.Id, Conditions = [new Cond { NodeId = node }] };
+        Rules.InsertRange(0,
+        [
+            R("钢材 → ② 钢材", steelPosting, steelNode),
+            R("钢材 → ③ 原材料", rawInv, steelNode),
+            R("贵金属 → ③ 原材料", rawInv, metal),
+            R("贵金属 → ① 先进先出", fifo, metal),
+        ]);
 
         // Contacts
         var cust = new Contact { Id = NextId(), Name = "华东机械有限公司", IsCustomer = true, BusinessPostingGroupId = domestic.Id, BusinessTaxGroupId = taxDomestic.Id };
@@ -128,6 +133,7 @@ public partial class Book
             it.SingleTags[tagGroup] = NodeByName(node).Id;
             if (brandNode != null) it.SingleTags[brand.Id] = NodeByName(brandNode).Id;
             foreach (var f in features) it.MultiTags.Add(NodeByName(f).Id);
+            Prefill(it, Enum.GetValues<BucketKind>());
             Items.Add(it);
             return it;
         }
