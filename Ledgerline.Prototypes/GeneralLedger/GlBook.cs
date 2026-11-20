@@ -113,7 +113,7 @@ public partial class GlBook
         var orig = d.AppliesToDocId == 0 ? null : Doc(d.AppliesToDocId);
         if (d.AppliesToDocId != 0 && (orig == null || !orig.Posted)) return "原单据不存在或没过账";
 
-        var mark = (Docs.Count, Entries.Count, Iles.Count, Values.Count, Registers.Count);
+        var mark = (Docs.Count, Entries.Count, Iles.Count, Values.Count, Registers.Count, VatEntries.Count);
         try { return PostCore(d, orig); }
         catch (ArgumentException e)
         {
@@ -124,6 +124,7 @@ public partial class GlBook
             Iles.RemoveRange(mark.Item3, Iles.Count - mark.Item3);
             Values.RemoveRange(mark.Item4, Values.Count - mark.Item4);
             Registers.RemoveRange(mark.Item5, Registers.Count - mark.Item5);
+            VatEntries.RemoveRange(mark.Item6, VatEntries.Count - mark.Item6);
             d.Posted = false;
             _version++;
             return e.Message;
@@ -140,6 +141,8 @@ public partial class GlBook
 
     string? PostCore(GlDoc d, GlDoc? orig)
     {
+        if (d.VatDate != null && d.VatDate != d.Date && !M.Vat.UseVatDate) throw new ArgumentException("总账设置没有开「使用增值税日期」，增值税日期只能等于过账日期");
+        if (d.Lines.Any(l => l.TaxCodeId != 0)) CheckVatPeriod(d.VatDate ?? d.Date);
         if (!Docs.Contains(d)) Docs.Add(d);
         var reg = Open($"过账 {d.No}", SourceCodeOf(d));
         d.RegisterNo = reg.No;
@@ -158,12 +161,11 @@ public partial class GlBook
             CheckBlocked(item, d.Kind);
             var tax = M.Tax(l.TaxCodeId);
             var net = Money.Round(Math.Abs(l.Qty) * l.Price);
-            var taxAmt = Money.Round(net * (tax?.Rate ?? 0));
             var ol = orig != null && l.OrigLine >= 0 ? orig.Lines[l.OrigLine] : null;
             if (item.Type != ItemType.Inventory)
             {
                 // 服务 / 非库存: straight to the general posting setup accounts; no stock, no item ledger, no COGS.
-                PostNonStock(d, l, item, contact, ol, orig, tax, net, taxAmt, ref gross);
+                PostNonStock(d, l, item, contact, ol, orig, tax, net, ref gross);
                 continue;
             }
             var inv = M.Inventory(item, d.LocationId);
@@ -176,35 +178,44 @@ public partial class GlBook
             switch (d.Kind)
             {
                 case GlKind.PurchaseInvoice:
-                    ile.Qty = l.Qty; ile.FixedAmount = net;
+                {
+                    // Non-deductible VAT is part of the cost: it goes into the inventory value with the net amount.
+                    var (vat, nd) = PostLineVat(d, l, item, tax, net, orig);
+                    ile.Qty = l.Qty; ile.FixedAmount = net + nd;
                     ile.OffsetAccountId = M.Cogs(item, contact).Id;
-                    Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"增值税过账设置 {tax?.Code}"), taxAmt, $"{item.Name} 进项税", 0, item.Id, l);
-                    gross -= net + taxAmt;
+                    gross -= net + vat;
                     break;
+                }
                 case GlKind.SalesInvoice:
+                {
                     var s = M.Sales(item, contact); var c = M.Cogs(item, contact);
                     l.SalesAccountId = s.Id; l.SalesSource = s.Source; l.CogsAccountId = c.Id; l.CogsSource = c.Source;
                     ile.Qty = -l.Qty; ile.OffsetAccountId = c.Id;
                     Gl(d, d.Date, s, -net, $"{item.Name} 收入", 0, item.Id, l);
-                    Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"增值税过账设置 {tax?.Code}"), -taxAmt, $"{item.Name} 销项税", 0, item.Id, l);
-                    gross += net + taxAmt;
+                    var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                    gross += net + vat;
                     break;
+                }
                 case GlKind.SalesCreditMemo:
+                {
                     // Revenue, tax and COGS go back exactly where the original line posted them.
                     l.SalesAccountId = ol!.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
                     l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
                     ile.Qty = l.Qty; ile.ApplyFromIle = ol.IleNo; ile.OffsetAccountId = ol.CogsAccountId;
                     Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
-                    Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"增值税过账设置 {tax?.Code}（原 {orig.No}）"), taxAmt, $"{item.Name} 冲销项税", 0, item.Id, l);
-                    gross -= net + taxAmt;
+                    var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                    gross -= net + vat;
                     break;
+                }
                 case GlKind.PurchaseCreditMemo:
+                {
                     var src = Iles[ol!.IleNo - 1];
                     ile.Qty = -l.Qty; ile.ApplyFromIle = src.No; ile.InvAccountId = src.InvAccountId;
                     ile.OffsetAccountId = M.Cogs(item, contact).Id;
-                    Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"增值税过账设置 {tax?.Code}（原 {orig!.No}）"), -taxAmt, $"{item.Name} 冲进项税", 0, item.Id, l);
-                    gross += net + taxAmt;
+                    var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                    gross += net + vat;
                     break;
+                }
                 case GlKind.Transfer:
                     // Two entries: out of one location, into the other at the same cost.
                     ile.Qty = -l.Qty;
@@ -260,34 +271,47 @@ public partial class GlBook
         return null;
     }
 
-    void PostNonStock(GlDoc d, GlLine l, Item item, Contact? contact, GlLine? ol, GlDoc? orig, VatSetup? tax, decimal net, decimal taxAmt, ref decimal gross)
+    void PostNonStock(GlDoc d, GlLine l, Item item, Contact? contact, GlLine? ol, GlDoc? orig, VatSetup? tax, decimal net, ref decimal gross)
     {
         var what = item.Type.Text();
+        // 全额税: the whole line amount is VAT, nothing goes to purchases / revenue.
+        var full = tax?.CalcType == VatCalcType.FullVat;
         switch (d.Kind)
         {
             case GlKind.PurchaseInvoice:
-                Gl(d, d.Date, M.Purchase(item, contact), net, $"{item.Name} 采购（{what}）", 0, item.Id, l);
-                Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"增值税过账设置 {tax?.Code}"), taxAmt, $"{item.Name} 进项税", 0, item.Id, l);
-                gross -= net + taxAmt;
+            {
+                var (vat, nd) = PostLineVat(d, l, item, tax, net, orig);
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, $"{item.Name} 采购（{what}）{(nd != 0 ? "，含不可抵扣进项税" : "")}", 0, item.Id, l);
+                gross -= net + vat;
                 break;
+            }
             case GlKind.SalesInvoice:
-                var s = M.Sales(item, contact);
-                l.SalesAccountId = s.Id; l.SalesSource = s.Source;
-                Gl(d, d.Date, s, -net, $"{item.Name} 收入（{what}）", 0, item.Id, l);
-                Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"增值税过账设置 {tax?.Code}"), -taxAmt, $"{item.Name} 销项税", 0, item.Id, l);
-                gross += net + taxAmt;
+            {
+                if (!full)
+                {
+                    var s = M.Sales(item, contact);
+                    l.SalesAccountId = s.Id; l.SalesSource = s.Source;
+                    Gl(d, d.Date, s, -net, $"{item.Name} 收入（{what}）", 0, item.Id, l);
+                }
+                var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                gross += net + vat;
                 break;
+            }
             case GlKind.SalesCreditMemo:
+            {
                 l.SalesAccountId = ol!.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
-                Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
-                Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"增值税过账设置 {tax?.Code}（原 {orig.No}）"), taxAmt, $"{item.Name} 冲销项税", 0, item.Id, l);
-                gross -= net + taxAmt;
+                if (!full) Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
+                var (vat, _) = PostLineVat(d, l, item, tax, net, orig);
+                gross -= net + vat;
                 break;
+            }
             case GlKind.PurchaseCreditMemo:
-                Gl(d, d.Date, M.Purchase(item, contact), -net, $"{item.Name} 冲采购", 0, item.Id, l);
-                Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"增值税过账设置 {tax?.Code}（原 {orig!.No}）"), -taxAmt, $"{item.Name} 冲进项税", 0, item.Id, l);
-                gross += net + taxAmt;
+            {
+                var (vat, nd) = PostLineVat(d, l, item, tax, net, orig);
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), -(net + nd), $"{item.Name} 冲采购", 0, item.Id, l);
+                gross += net + vat;
                 break;
+            }
             default:
                 throw new ArgumentException($"{item.Name} 是{what}商品，不能做库存调整或调拨");
         }
@@ -518,6 +542,7 @@ public partial class GlBook
         Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Batches.Clear(); PostedJournals.Clear(); Views.Clear(); Analyses.Clear();
+        VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear();
         ResetFeatures();
         _id = 1;
         AllowFrom = new DateTime(2026, 11, 1);

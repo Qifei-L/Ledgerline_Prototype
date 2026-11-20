@@ -1,0 +1,42 @@
+@* VAT entries: G/L sign (sales VAT negative), totals on top. *@
+@inject GlBook Gl
+
+@{ var all = Entries as IList<VatEntry> ?? Entries.ToList(); }
+<MudText Typo="Typo.body2" Class="mb-1">
+    @all.Count 条　税基 @all.Sum(v => v.Base).ToString("N2")　税额 @all.Sum(v => v.Amount).ToString("N2")
+    @if (all.Any(v => v.NonDeductible != 0)) { <span>　不可抵扣 @all.Sum(v => v.NonDeductible).ToString("N2")</span> }
+</MudText>
+<Pager Total="all.Count" @bind-Page="_page" />
+<div style="overflow-x:auto">
+<MudSimpleTable Dense="true" Hover="true" Style="font-size:0.8rem;white-space:nowrap">
+    <thead>
+        <tr>
+            <th>序号</th><th>过账日期</th><th>增值税日期</th><th>单据类型</th><th>单据号</th><th>类型</th>
+            <th style="text-align:right">税基</th><th style="text-align:right">税额</th><th style="text-align:right">不可抵扣</th>
+            <th>业务组</th><th>产品组</th><th>标识</th><th>计算类型</th><th>开票客户 / 付款供应商</th><th>税号</th><th>科目</th><th>已结</th><th>结算分录号</th><th>冲销</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var v in Pager.Of(all, _page))
+        {
+            <tr style="@(v.Type == VatEntryType.Settlement ? "background:#f3f3f8" : v.Reversed ? "text-decoration:line-through;opacity:0.6" : "")">
+                <td>@v.No</td><td>@v.PostingDate.ToString("yyyy-MM-dd")</td><td>@v.VatDate.ToString("yyyy-MM-dd")</td><td>@v.DocType</td>
+                <td>@if (v.DocId != 0) { <MudLink Href="@($"/gl/doc/{v.DocId}")">@v.DocNo</MudLink> } else { <MudLink Href="@($"/gl/entries?register={v.RegisterNo}")">@v.DocNo</MudLink> }</td>
+                <td>@v.Type.Text()</td>
+                <td style="text-align:right">@v.Base.ToString("N2")</td><td style="text-align:right">@v.Amount.ToString("N2")</td>
+                <td style="text-align:right">@(v.NonDeductible == 0 ? "" : v.NonDeductible.ToString("N2"))</td>
+                <td>@v.VatBus</td><td>@v.VatProd</td><td>@v.Identifier</td><td>@v.CalcType.Text()</td>
+                <td>@Gl.M.ContactById(v.ContactId)?.Name</td><td>@v.VatRegNo</td><td>@Gl.M.AccLabel(v.AccountId)</td>
+                <td>@(v.Closed ? "是" : "")</td>
+                <td>@if (v.ClosedByNo != 0 && v.ClosedByNo != v.No) { <MudLink Href="@($"/tax/entries?no={v.ClosedByNo}")">#@v.ClosedByNo</MudLink> }</td>
+                <td>@(v.ReversalOfNo != 0 ? $"冲 #{v.ReversalOfNo}" : v.ReversedByNo != 0 ? $"被 #{v.ReversedByNo} 冲" : "")</td>
+            </tr>
+        }
+    </tbody>
+</MudSimpleTable>
+</div>
+
+@code {
+    [Parameter] public IEnumerable<VatEntry> Entries { get; set; } = [];
+    int _page = 1;
+}

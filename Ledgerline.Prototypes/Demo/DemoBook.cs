@@ -22,20 +22,39 @@ public static class DemoBook
     }
 
     static JournalLineReq JL(DateTime d, string type, string no, decimal amount, string desc, string? balType = null, string? bal = null,
-        string? docType = null, string? dept = null, string? reason = null) =>
-        new(d, docType, null, null, type, no, desc, amount, balType, bal, dept, null, reason);
+        string? docType = null, string? dept = null, string? reason = null, string? postingType = null, string? vatBus = null, string? vatProd = null) =>
+        new(d, docType, null, null, type, no, desc, amount, balType, bal, dept, null, reason, postingType, vatBus, vatProd);
+
+    /// One month of VAT: return created, lines suggested, released, submitted (simulated), then the settlement posted on the last day.
+    static void VatMonth(GlBook gl, int y, int m)
+    {
+        var keep = gl.M.Clock;
+        var p = gl.VatPeriod($"{y}-{m:00}");
+        gl.M.Clock = p.End.AddDays(8).AddHours(10);
+        var r = gl.CreateVatReturn(p.No);
+        gl.SuggestReturnLines(r.No);
+        gl.ReleaseReturn(r.No);
+        gl.M.Clock = p.End.AddDays(10).AddHours(16);
+        gl.SubmitReturn(r.No);
+        if (gl.VatEntries.Any(v => !v.Closed && v.Type != VatEntryType.Settlement && v.VatDate >= p.Start && v.VatDate <= p.End))
+            gl.SettleVat(p.Start, p.End, p.End, null, true);
+        else p.Status = VatPeriodStatus.Closed;
+        gl.M.Clock = keep;
+    }
 
     public static void Load(GlBook gl)
     {
         gl.M.Clock = D(2024, 1, 2).AddHours(9);
         Master(gl);
         Period(gl, D(2024, 1, 1), D(2026, 12, 31), D(2024, 1, 2));
+        foreach (var y in new[] { 2024, 2025, 2026 }) gl.CreateVatPeriods(y);
 
         // ---------- 2024 ----------
         Year(gl, 2024, 0m);
         gl.M.Clock = D(2024, 6, 15).AddHours(10);
         GlOps.RenameAccount(gl.M, "6602", "管理费用—综合");
         gl.AdjustCost();
+        for (var m = 1; m <= 12; m++) VatMonth(gl, 2024, m);
         gl.CloseYear(2024, gl.RetainedEarningsId);
         Period(gl, D(2025, 1, 1), null, D(2025, 1, 10));
 
@@ -52,6 +71,7 @@ public static class DemoBook
         // Adjust Cost is NOT run before the year is closed, so the sale's cost difference is still pending.
         GlOps.Post(gl, new("sale", D(2025, 12, 5), "华东机械", "主仓库", null, [L("白银锭", 800, 7.5m)]));
         GlOps.Post(gl, new("purchase", D(2025, 12, 1), "上海钢材供应", "主仓库", null, [T("白银锭", 1000, 6.5m, "AG202512", D(2028, 12, 1))]));
+        for (var m = 1; m <= 12; m++) VatMonth(gl, 2025, m);
         gl.CloseYear(2025, gl.RetainedEarningsId);
         Period(gl, D(2026, 1, 1), null, D(2026, 1, 5));
 
@@ -68,7 +88,11 @@ public static class DemoBook
         // ---------- 2026 ----------
         for (var m = 1; m <= 10; m++) gl.RunRecurring(D(2026, m, 1));
         Year2026(gl);
+        for (var m = 1; m <= 10; m++) VatMonth(gl, 2026, m);
         Period(gl, D(2026, 11, 1), D(2026, 12, 31), D(2026, 11, 2));
+        // November is the open VAT period: a return with suggested lines, not released yet.
+        gl.M.Clock = D(2026, 11, 20).AddHours(17);
+        gl.SuggestReturnLines(gl.CreateVatReturn("2026-11").No);
 
         // An open "计提" batch: a balanced accrual, a line with a balancing account, and one unbalanced document.
         var nov = D(2026, 11, 30);
@@ -87,6 +111,8 @@ public static class DemoBook
         catch (ArgumentException e) { gl.Notes.Add($"白银锭设了销售冻结，再开销售发票被拒绝：{e.Message}"); }
         gl.Notes.Add("精密仪器按序列号追踪、个别计价：三台进价 12,000 / 12,500 / 13,000，2026-11-21 卖出 SN-002，销售成本正好 12,500。白银锭按批号+到期日追踪，销售时没写批号就按到期日最早的批号出（FEFO）。");
         gl.Notes.Add("2026-11-18 的销售发票 SI 里有一行安装服务（服务）和一行精密轴承（库存）：服务只有收入和税，没有存货和销售成本；单价都是从商品卡片带过来的。");
+        gl.Notes.Add("增值税：2024-01 到 2026-10 每月都已申报（已提交）并过账增值税结算，期间已关；2026-11 是开着的期间，申报已建议行、还没发布。");
+        gl.Notes.Add("2026-11 的增值税特例：11-07 境外软件服务（反向征收，同时记销项和进项）、11-09 员工福利品（进项税 100% 不可抵扣，计入管理费用）、11-15 日记账里的设备维护费（含 6% 税，过账时拆出进项税）、11-16 海关进口增值税（全额税）。");
 
         gl.M.Clock = null;
         gl.Notes.Add("2024、2025 年已结转损益（C 日期 12-31），2026 年还没结。允许过账期间 2026-11-01 ~ 2026-12-31。");
@@ -106,6 +132,7 @@ public static class DemoBook
         GlOps.PutPartyGroup(m, m.CustomerGroups, new("国内客户", "1122"));
         GlOps.PutPartyGroup(m, m.CustomerGroups, new("国外客户", "1122"));
         GlOps.PutPartyGroup(m, m.VendorGroups, new("国内供应商", "2202"));
+        GlOps.PutPartyGroup(m, m.VendorGroups, new("国外供应商", "2202"));
 
         // General posting setup: gen. bus × gen. prod (blank bus = item journals such as adjustments)
         foreach (var (bus, sales) in new[] { ("国内", (string?)null), ("出口", "600102"), ("", null) })
@@ -125,8 +152,22 @@ public static class DemoBook
         GlOps.PutInventorySetup(m, new("寄售仓", "库存商品", "1406"));
 
         // VAT posting setup: VAT bus × VAT prod → VAT % and accounts
-        GlOps.PutVatSetup(m, new("国内一般", "13%", 13, "222101", "222102"));
-        GlOps.PutVatSetup(m, new("出口", "13%", 0, "222101", "222102"));
+        GlOps.PutVatSetup(m, new("国内一般", "13%", 13, "222101", "222102", VatIdentifier: "VAT13"));
+        GlOps.PutVatSetup(m, new("出口", "13%", 0, "222101", "222102", VatIdentifier: "EXP0", VatClause: "出口货物适用增值税零税率"));
+        // Reverse charge (foreign vendor), non-deductible (staff welfare), full VAT (import VAT paid to customs)
+        GlOps.PutVatSetup(m, new("境外", "6%", 6, "222101", "222102", VatIdentifier: "RC6", CalcType: "reverse-charge", ReverseChargeVat: "222104",
+            VatClause: "境外单位提供的服务，由购买方代扣代缴增值税"));
+        GlOps.PutVatSetup(m, new("国内一般", "不可抵扣13%", 13, "222101", "222102", VatIdentifier: "VAT13ND", NonDeductiblePercent: 100,
+            VatClause: "用于集体福利的购进货物，进项税额不得抵扣"));
+        GlOps.PutVatSetup(m, new("海关", "全额", 13, "222101", "222102", VatIdentifier: "IMPVAT", CalcType: "full"));
+        foreach (var (kind, code, desc) in new[]
+        {
+            ("vat-bus", "国内一般", "境内一般纳税人"), ("vat-bus", "出口", "出口（零税率）"), ("vat-bus", "境外", "境外供应商（反向征收）"), ("vat-bus", "海关", "海关进口环节"),
+            ("vat-prod", "13%", "一般货物 13%"), ("vat-prod", "6%", "现代服务 6%"), ("vat-prod", "不可抵扣13%", "集体福利用货物（进项不可抵扣）"), ("vat-prod", "全额", "整笔金额都是增值税"),
+        })
+            GlOps.PutGroup(m, new(kind, code, desc));
+        GlOps.SetVatSettings(m, new(UseVatDate: true, MaxVatDifference: 0, SettlementAccount: "222103"));
+        VatStatement(m);
 
         // Item categories (classification only) and item templates
         GlOps.AddCategory(m, new("原材料", null));
@@ -138,9 +179,10 @@ public static class DemoBook
         GlOps.PutTemplate(m, new("成品", "成品", "average", "成品", "库存商品", "13%"));
 
         // Customers and a vendor
-        GlOps.AddContact(m, new("华东机械", GenBusPostingGroup: "国内", VatBusPostingGroup: "国内一般", CustomerPostingGroup: "国内客户"));
-        GlOps.AddContact(m, new("Pacific Trading", GenBusPostingGroup: "出口", VatBusPostingGroup: "出口", CustomerPostingGroup: "国外客户"));
-        GlOps.AddContact(m, new("上海钢材供应", GenBusPostingGroup: "国内", VatBusPostingGroup: "国内一般", VendorPostingGroup: "国内供应商"));
+        GlOps.AddContact(m, new("华东机械", GenBusPostingGroup: "国内", VatBusPostingGroup: "国内一般", CustomerPostingGroup: "国内客户", VatRegistrationNo: "91310115DEMO00001X"));
+        GlOps.AddContact(m, new("Pacific Trading", GenBusPostingGroup: "出口", VatBusPostingGroup: "出口", CustomerPostingGroup: "国外客户", VatRegistrationNo: "SG-DEMO-0002"));
+        GlOps.AddContact(m, new("上海钢材供应", GenBusPostingGroup: "国内", VatBusPostingGroup: "国内一般", VendorPostingGroup: "国内供应商", VatRegistrationNo: "91310112DEMO00003Y"));
+        GlOps.AddContact(m, new("Global Soft Ltd", GenBusPostingGroup: "境外", VatBusPostingGroup: "境外", VendorPostingGroup: "国外供应商", VatRegistrationNo: "GB-DEMO-0004"));
         GlOps.SetDefaultDims(gl, new("contact", "华东机械", "销售部", "项目A"));
         GlOps.SetDefaultDims(gl, new("contact", "Pacific Trading", "销售部", "项目B"));
         GlOps.SetDefaultDims(gl, new("contact", "上海钢材供应", "采购部", null));
@@ -164,11 +206,50 @@ public static class DemoBook
         GlOps.PutVatSetup(m, new("出口", "6%", 0, "222101", "222102"));
         GlOps.AddItem(m, new("安装服务", "次", Type: "service", GenProdPostingGroup: "服务", VatProdPostingGroup: "6%", UnitPrice: 2000, PriceProfitCalc: "none"));
         GlOps.AddItem(m, new("包装材料", "箱", Type: "non-inventory", GenProdPostingGroup: "辅料", VatProdPostingGroup: "13%"));
+        // A foreign service (reverse charge) and staff-welfare goods (VAT not deductible)
+        GlOps.PutGeneralSetup(m, new("境外", "服务", "600104", null, "6602", null));
+        GlOps.PutGeneralSetup(m, new("国内", "福利", "600101", null, "6602", null));
+        GlOps.AddItem(m, new("境外软件服务", "年", Type: "service", GenProdPostingGroup: "服务", VatProdPostingGroup: "6%"));
+        GlOps.AddItem(m, new("员工福利品", "箱", Type: "non-inventory", GenProdPostingGroup: "福利", VatProdPostingGroup: "不可抵扣13%"));
         GlOps.SetDefaultDims(gl, new("item", "热轧钢板", null, "项目A"));
         GlOps.SetDefaultDims(gl, new("account", "6602", "管理部", null));
 
         // Monthly office rent, allocated 60% 销售部 / 40% 管理部
         GlOps.AddRecurring(gl, new("办公室租金", "6602", "2241", 1500, Allocations: [new("6602", 60, "销售部", null), new("6602", 40, "管理部", null)]));
+    }
+
+    /// A W1-style VAT statement: sales base and VAT by rate, export, reverse charge on both sides, purchase VAT, non-deductible VAT,
+    /// net VAT payable, and a check against the VAT accounts in the G/L.
+    static void VatStatement(BcMaster m)
+    {
+        VatStmtLineReq V(string row, string desc, string type, string? bus, string? prod, string amount, bool opp, string box) =>
+            new(row, desc, "vat-entry", PostingType: type, VatBusPostingGroup: bus, VatProdPostingGroup: prod, AmountType: amount, CalcOppositeSign: opp, BoxNo: box);
+        VatStmtLineReq Row(string row, string desc, string totaling, string box = "", bool opp = false, bool print = true) =>
+            new(row, desc, "row", RowTotaling: totaling, CalcOppositeSign: opp, Print: print, BoxNo: box);
+        VatStmtLineReq Text(string desc) => new(null, desc, "description");
+        GlOps.PutVatStatement(m, "VAT", "DEFAULT", new("标准增值税报表（按月）",
+        [
+            Text("一、销项"),
+            V("10", "销售额 — 国内 13%", "sale", "国内一般", "13%", "base", true, "1"),
+            V("20", "销售额 — 国内 6%", "sale", "国内一般", "6%", "base", true, "2"),
+            V("30", "出口销售额（零税率）", "sale", "出口", null, "base", true, "3"),
+            V("40", "销项税额 13%", "sale", "国内一般", "13%", "amount", true, "4"),
+            V("50", "销项税额 6%", "sale", "国内一般", "6%", "amount", true, "5"),
+            V("60", "反向征收应交税额（境外服务）", "sale", "境外", null, "amount", true, "6"),
+            Row("70", "应交税额合计", "40..60", "7"),
+            Text("二、进项"),
+            V("80", "采购额（税基）", "purchase", null, null, "base", false, "8"),
+            V("90", "进项税额 13%", "purchase", "国内一般", "13%", "amount", false, "9"),
+            V("100", "进项税额 6%", "purchase", "国内一般", "6%", "amount", false, "10"),
+            V("110", "反向征收可抵扣进项", "purchase", "境外", null, "amount", false, "11"),
+            V("120", "海关进口增值税", "purchase", "海关", null, "amount", false, "12"),
+            Row("130", "可抵扣进项合计", "90..120", "13"),
+            V("140", "不可抵扣进项税额（计入成本）", "purchase", null, null, "non-deductible", false, "14"),
+            Text("三、应纳税额"),
+            Row("150", "可抵扣进项（取负数，供下一行相加）", "130", opp: true, print: false),
+            Row("160", "应纳税额（应交 − 可抵扣）", "70|150", "15"),
+            new("170", "核对：总账应交税费科目（222101..222104）净额", "account", AccountTotaling: "222101..222104", CalcOppositeSign: true),
+        ]));
     }
 
     /// A small, ordinary year: about 25 documents. Prices move a little each year.
@@ -212,6 +293,20 @@ public static class DemoBook
     /// 2026 so far: the November story (backdated bill, wrong invoice, transfers, silver sold before bought, reversals, budget).
     static void Year2026(GlBook gl)
     {
+        // January to October: a monthly installation service and packaging purchase (so every VAT return has something)
+        for (var m = 1; m <= 10; m++)
+        {
+            GlOps.Post(gl, new("purchase", D(2026, m, 6), "上海钢材供应", "主仓库", null, [L("包装材料", 20 + m * 5, 5)]));
+            GlOps.Post(gl, new("sale", D(2026, m, 25), "华东机械", "主仓库", null, [L("安装服务", 1 + m % 3)]));
+        }
+        // November VAT cases: reverse charge, non-deductible, a journal with VAT, import VAT (full VAT)
+        GlOps.Post(gl, new("purchase", D(2026, 11, 7), "Global Soft Ltd", "主仓库", null, [L("境外软件服务", 1, 30000)]));
+        GlOps.Post(gl, new("purchase", D(2026, 11, 9), "上海钢材供应", "主仓库", null, [L("员工福利品", 50, 200)]));
+        gl.AddJournalLine("增值税", JL(D(2026, 11, 15), "gl", "6602", 1060, "设备维护服务费（含 6% 增值税）", "bank", "工行", "发票", "管理部",
+            postingType: "purchase", vatBus: "国内一般", vatProd: "6%"));
+        gl.AddJournalLine("增值税", JL(D(2026, 11, 16), "gl", "222102", 13000, "海关进口增值税专用缴款书", "bank", "工行", "付款",
+            postingType: "purchase", vatBus: "海关", vatProd: "全额"));
+        gl.PostJournal("增值税");
         GlOps.Post(gl, new("purchase", D(2026, 11, 2), "上海钢材供应", "主仓库", null, [L("热轧钢板", 10, 4200)]));
         GlOps.Post(gl, new("purchase", D(2026, 11, 1), "上海钢材供应", "主仓库", null, [L("精密轴承", 100, 80)]));
         GlOps.Post(gl, new("sale", D(2026, 11, 20), "华东机械", "主仓库", null, [L("热轧钢板", 5, 5000)]));

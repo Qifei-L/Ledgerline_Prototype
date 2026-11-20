@@ -13,6 +13,10 @@
             <tr><td>显示已冲销</td><td>@(Gl.ShowReversed ? "开：列表显示成对冲销的分录和单据（画删除线）" : "关：列表隐藏成对冲销的分录和单据")</td></tr>
             <tr><td>冲销默认</td><td>@(Gl.CorrectionDefault ? "红字（更正）：同一方向记负数，不虚增发生额" : "反方向：借记的冲成贷记")</td></tr>
             <tr><td>银行账户</td><td>@string.Join("；", Gl.M.BankAccounts.Select(b => $"{b.Code} → {Gl.M.AccLabel(b.AccountId)}"))</td></tr>
+            <tr><td>增值税舍入</td><td>@Gl.M.Vat.Rounding</td></tr>
+            <tr><td>最大增值税差额</td><td>@Gl.M.Vat.MaxVatDifference.ToString("N2")</td></tr>
+            <tr><td>使用增值税日期</td><td>@(Gl.M.Vat.UseVatDate ? "是" : "否")</td></tr>
+            <tr><td>增值税结算科目</td><td>@Gl.M.AccLabel(Gl.M.Vat.SettlementAccountId)</td></tr>
         </tbody>
     </MudSimpleTable>
 </MudPaper>

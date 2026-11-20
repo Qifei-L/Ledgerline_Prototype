@@ -56,6 +56,12 @@
                     <MudText Typo="Typo.subtitle2" Class="mt-3">价值分录（含后来的成本调整）</MudText>
                     <ValueTable Values="Gl.Values.Where(v => iles.Contains(v.IleNo)).ToList()" />
                 }
+                @{ var vat = Gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).ToList(); }
+                @if (vat.Count > 0)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-3">增值税分录</MudText>
+                    <VatEntryTable Entries="vat" />
+                }
             </MudExpansionPanel>
         </ChildContent>
         <FactBox>

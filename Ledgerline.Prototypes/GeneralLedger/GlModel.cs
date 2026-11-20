@@ -81,6 +81,8 @@ public class GlDoc
     public string? ReasonCode { get; set; }
     /// 更正 (Correction): post on the same side with negative amounts (red ink).
     public bool Correction { get; set; }
+    /// 增值税日期 (VAT Date): which VAT return period the document's VAT belongs to; blank = the posting date.
+    public DateTime? VatDate { get; set; }
 }
 
 /// G/L entry: appended at posting, never changed.
@@ -115,6 +117,11 @@ public class GlEntry
     public string? ReasonCode { get; set; }
     /// 更正: red-ink entry (negative amount on the same side).
     public bool Correction { get; set; }
+    /// General journal lines with VAT: 过账类型, VAT groups and the VAT amount split off this line.
+    public VatEntryType? GenPostingType { get; set; }
+    public string? VatBus { get; set; }
+    public string? VatProd { get; set; }
+    public decimal VatAmount { get; set; }
 }
 
 /// One posting batch and the entry numbers it appended.

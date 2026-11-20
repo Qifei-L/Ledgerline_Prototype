@@ -9,7 +9,7 @@ public record ItemReq(string Name, string? Unit = null, string? Template = null,
     decimal? StandardCost = null, decimal? IndirectCostPercent = null,
     bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
-    string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null);
+    string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null);
 public record LocationReq(string Name);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
 public record CategoryReq(string Code, string? Parent);
@@ -17,7 +17,18 @@ public record TemplateReq(string Code, string? Category = null, string? CostingM
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null);
 public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory);
-public record VatSetupReq(string? VatBusPostingGroup, string? VatProdPostingGroup, decimal Percent, string? SalesVat = null, string? PurchaseVat = null);
+public record VatSetupReq(string? VatBusPostingGroup, string? VatProdPostingGroup, decimal Percent, string? SalesVat = null, string? PurchaseVat = null,
+    string? VatIdentifier = null, string? CalcType = null, string? ReverseChargeVat = null, decimal? NonDeductiblePercent = null,
+    string? VatClause = null, bool? Blocked = null);
+public record VatSettingsReq(bool? UseVatDate = null, decimal? MaxVatDifference = null, string? SettlementAccount = null);
+public record GroupReq(string Kind, string Code, string? Description);
+public record VatStmtLineReq(string? RowNo, string? Description, string Type, string? AccountTotaling = null, string? PostingType = null,
+    string? VatBusPostingGroup = null, string? VatProdPostingGroup = null, string? AmountType = null, string? RowTotaling = null,
+    bool CalcOppositeSign = false, bool Print = true, string? BoxNo = null);
+public record VatStatementReq(string? Description, List<VatStmtLineReq> Lines);
+public record VatPeriodsReq(int Year);
+public record VatReturnReq(string Period, string? Template = null, string? Statement = null);
+public record VatSettleReq(DateTime From, DateTime To, DateTime? PostingDate = null, string? DocNo = null, bool Post = false);
 public record PartyGroupReq(string Code, string Account);
 public record AllocReq(string Account, decimal Percent, string? Dept, string? Project);
 public record DimDefaultReq(string Table, string Key, string? Dept, string? Project);
@@ -29,7 +40,7 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null,
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
-    string? Dept = null, string? Project = null, string? ReasonCode = null);
+    string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
@@ -141,6 +152,9 @@ public static class GlOps
         if (r.VatBusPostingGroup != null) c.VatBus = Group(m.VatBusGroups, r.VatBusPostingGroup);
         if (r.CustomerPostingGroup != null) c.CustomerGroup = r.CustomerPostingGroup;
         if (r.VendorPostingGroup != null) c.VendorGroup = r.VendorPostingGroup;
+        var oldReg = c.VatRegNo;
+        if (r.VatRegistrationNo != null) c.VatRegNo = r.VatRegistrationNo;
+        m.Log("往来方", c.Name, "增值税登记号", isNew || oldReg == "" ? null : oldReg, c.VatRegNo == "" ? null : c.VatRegNo, isNew ? "新增" : "修改");
         c.IsCustomer = r.Customer ?? c.CustomerGroup != null;
         c.IsVendor = r.Vendor ?? c.VendorGroup != null;
         var t = isNew ? "新增" : "修改";
@@ -266,15 +280,88 @@ public static class GlOps
         var v = m.VatSetups.FirstOrDefault(x => x.VatBus == bus && x.VatProd == prod);
         var isNew = v == null;
         if (v == null) m.VatSetups.Add(v = new VatSetup { Id = m.NextId(), VatBus = bus, VatProd = prod });
-        var before = (v.Rate, v.OutputAccountId, v.InputAccountId);
+        var before = (v.Rate, v.OutputAccountId, v.InputAccountId, v.Identifier, v.CalcType, v.ReverseChargeAccountId, v.NonDeductiblePercent, v.Clause, v.Blocked);
         v.Rate = r.Percent / 100;
         if (r.SalesVat != null) v.OutputAccountId = Acc(m, r.SalesVat);
         if (r.PurchaseVat != null) v.InputAccountId = Acc(m, r.PurchaseVat);
+        if (r.VatIdentifier != null) v.Identifier = r.VatIdentifier;
+        if (r.CalcType != null) v.CalcType = r.CalcType switch
+        {
+            "normal" or "普通" => VatCalcType.Normal, "reverse-charge" or "反向征收" => VatCalcType.ReverseCharge, "full" or "full-vat" or "全额税" => VatCalcType.FullVat,
+            _ => throw new ArgumentException($"计算类型看不懂：{r.CalcType}（normal / reverse-charge / full）")
+        };
+        if (r.ReverseChargeVat != null) v.ReverseChargeAccountId = Acc(m, r.ReverseChargeVat);
+        if (r.NonDeductiblePercent is { } nd) v.NonDeductiblePercent = nd < 0 || nd > 100 ? throw new ArgumentException("不可抵扣 % 要在 0 ~ 100") : nd;
+        if (r.VatClause != null) v.Clause = r.VatClause;
+        if (r.Blocked is { } b) v.Blocked = b;
+        if (v.CalcType == VatCalcType.ReverseCharge && v.ReverseChargeAccountId == 0) throw new ArgumentException("反向征收要填反向征收科目（reverseChargeVat）");
         var rec = $"{bus} × {prod}"; var t = isNew ? "新增" : "修改";
         m.Log("增值税过账设置", rec, "税率", isNew ? null : before.Rate.ToString("P0"), v.Rate.ToString("P0"), t);
         m.Log("增值税过账设置", rec, "销项税科目", m.Code(before.OutputAccountId), m.Code(v.OutputAccountId), t);
         m.Log("增值税过账设置", rec, "进项税科目", m.Code(before.InputAccountId), m.Code(v.InputAccountId), t);
+        m.Log("增值税过账设置", rec, "增值税标识", before.Identifier == "" ? null : before.Identifier, v.Identifier == "" ? null : v.Identifier, t);
+        m.Log("增值税过账设置", rec, "计算类型", isNew ? null : before.CalcType.Text(), v.CalcType.Text(), t);
+        m.Log("增值税过账设置", rec, "反向征收科目", m.Code(before.ReverseChargeAccountId), m.Code(v.ReverseChargeAccountId), t);
+        m.Log("增值税过账设置", rec, "不可抵扣 %", before.NonDeductiblePercent == 0 ? null : before.NonDeductiblePercent.ToString("0.##"), v.NonDeductiblePercent == 0 ? null : v.NonDeductiblePercent.ToString("0.##"), t);
+        m.Log("增值税过账设置", rec, "增值税条款", before.Clause == "" ? null : before.Clause, v.Clause == "" ? null : v.Clause, t);
+        m.Log("增值税过账设置", rec, "冻结", before.Blocked ? "是" : null, v.Blocked ? "是" : null, t);
         return v;
+    }
+
+    /// 增值税业务 / 产品过账组 (and the other posting groups): code and description.
+    public static GroupCode PutGroup(BcMaster m, GroupReq r)
+    {
+        var list = r.Kind switch
+        {
+            "vat-bus" or "增值税业务过账组" => m.VatBusGroups, "vat-prod" or "增值税产品过账组" => m.VatProdGroups,
+            "gen-bus" or "一般业务过账组" => m.GenBusGroups, "gen-prod" or "一般产品过账组" => m.GenProdGroups, "inventory" or "存货过账组" => m.InvGroups,
+            _ => throw new ArgumentException($"kind 看不懂：{r.Kind}（vat-bus / vat-prod / gen-bus / gen-prod / inventory）")
+        };
+        Group(list, r.Code);
+        var g = list.First(x => x.Code == r.Code);
+        if (r.Description != null) { m.Log("过账组", r.Code, "说明", g.Description == "" ? null : g.Description, r.Description); g.Description = r.Description; }
+        return g;
+    }
+
+    public static VatSettings SetVatSettings(BcMaster m, VatSettingsReq r)
+    {
+        var v = m.Vat;
+        if (r.UseVatDate is { } u) { m.Log("总账设置", "总账设置", "使用增值税日期", v.UseVatDate ? "是" : "否", u ? "是" : "否"); v.UseVatDate = u; }
+        if (r.MaxVatDifference is { } d) { m.Log("总账设置", "总账设置", "最大增值税差额", v.MaxVatDifference.ToString("N2"), d.ToString("N2")); v.MaxVatDifference = d; }
+        if (r.SettlementAccount != null) { var a = Acc(m, r.SettlementAccount); m.Log("总账设置", "总账设置", "增值税结算科目", m.Code(v.SettlementAccountId), m.Code(a)); v.SettlementAccountId = a; }
+        return v;
+    }
+
+    /// Create or replace a VAT statement (template / name) and all its lines.
+    public static List<VatStatementLine> PutVatStatement(BcMaster m, string template, string name, VatStatementReq r)
+    {
+        if (m.VatStatementTemplates.All(t => t.Code != template)) m.VatStatementTemplates.Add(new GroupCode { Code = template, Description = template == "VAT" ? "增值税报表" : template });
+        var n = m.VatStatementNames.FirstOrDefault(x => x.Template == template && x.Name == name);
+        if (n == null) m.VatStatementNames.Add(n = new VatStatementName { Template = template, Name = name });
+        if (r.Description != null) n.Description = r.Description;
+        var lines = r.Lines.Select((l, i) => new VatStatementLine
+        {
+            Template = template, Statement = name, LineNo = (i + 1) * 10000, RowNo = l.RowNo ?? "", Description = l.Description ?? "",
+            Type = l.Type switch
+            {
+                "account" or "科目汇总" => VatStmtLineType.AccountTotaling, "vat-entry" or "增值税分录汇总" => VatStmtLineType.VatEntryTotaling,
+                "row" or "行合计" => VatStmtLineType.RowTotaling, "description" or "说明" => VatStmtLineType.Description,
+                _ => throw new ArgumentException($"行类型看不懂：{l.Type}（account / vat-entry / row / description）")
+            },
+            AccountTotaling = l.AccountTotaling ?? "", PostingType = VatText.ParsePostingType(l.PostingType),
+            VatBus = l.VatBusPostingGroup ?? "", VatProd = l.VatProdPostingGroup ?? "",
+            AmountType = l.AmountType switch
+            {
+                null or "amount" or "税额" => VatAmountType.Amount, "base" or "税基" => VatAmountType.Base,
+                "non-deductible" or "不可抵扣税额" => VatAmountType.NonDeductible,
+                _ => throw new ArgumentException($"金额类型看不懂：{l.AmountType}（base / amount / non-deductible）")
+            },
+            RowTotaling = l.RowTotaling ?? "", CalcOpposite = l.CalcOppositeSign, Print = l.Print, BoxNo = l.BoxNo ?? ""
+        }).ToList();
+        m.VatStatementLines.RemoveAll(x => x.Template == template && x.Statement == name);
+        m.VatStatementLines.AddRange(lines);
+        m.Log("增值税报表", $"{template} / {name}", "行", null, $"{lines.Count} 行", "修改");
+        return lines;
     }
 
     public static PartyGroup PutPartyGroup(BcMaster m, List<PartyGroup> list, PartyGroupReq r)
@@ -299,7 +386,7 @@ public static class GlOps
             _ => throw new ArgumentException($"单据类型看不懂：{r.Type}（purchase / sale / adjustment / transfer / manual）")
         };
         var d = gl.NewDoc(kind, r.Date);
-        d.Dept = r.Dept; d.Project = r.Project;
+        d.Dept = r.Dept; d.Project = r.Project; d.VatDate = r.VatDate;
         if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
         d.ReasonCode = r.ReasonCode;
         if (r.Location != null) d.LocationId = Find(m.Locations, l => l.Name, r.Location, "仓库").Id;

@@ -1,0 +1,23 @@
+@page "/tax/periods"
+@inject GlBook Gl
+
+<PageTitle>增值税申报期间</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">状态：开 → 已提交（申报提交后）→ 已关（过账增值税结算后）。已关期间里的增值税日期不能再过账。</MudText>
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>期间</th><th>开始</th><th>结束</th><th>到期日</th><th>状态</th><th>增值税申报</th><th style="text-align:right">未结分录</th></tr></thead>
+        <tbody>
+            @foreach (var p in Gl.VatPeriods.OrderByDescending(p => p.Start))
+            {
+                var open = Gl.VatEntries.Count(v => !v.Closed && v.Type != VatEntryType.Settlement && v.VatDate >= p.Start && v.VatDate <= p.End);
+                <tr>
+                    <td>@p.No</td><td>@p.Start.ToString("yyyy-MM-dd")</td><td>@p.End.ToString("yyyy-MM-dd")</td><td>@p.Due.ToString("yyyy-MM-dd")</td>
+                    <td><MudChip T="string" Size="Size.Small" Color="@(p.Status == VatPeriodStatus.Closed ? Color.Default : p.Status == VatPeriodStatus.Submitted ? Color.Info : Color.Success)">@p.Status.Text()</MudChip></td>
+                    <td>@if (p.ReturnNo != null) { <MudLink Href="@($"/tax/returns/{p.ReturnNo}")">@p.ReturnNo</MudLink> }</td>
+                    <td style="text-align:right">@if (open > 0) { <MudLink Href="@($"/tax/entries?from={p.Start:yyyy-MM-dd}&to={p.End:yyyy-MM-dd}&closed=false")">@open</MudLink> }</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

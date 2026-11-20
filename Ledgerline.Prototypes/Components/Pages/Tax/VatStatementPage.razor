@@ -1,0 +1,113 @@
+@page "/tax/statement"
+@inject GlBook Gl
+
+<PageTitle>增值税报表</PageTitle>
+<ActionBar />
+@{
+    var names = Gl.M.VatStatementNames;
+    var cur = names.FirstOrDefault(n => n.Template == _template && n.Name == _name) ?? names.FirstOrDefault();
+}
+@if (cur == null)
+{
+    <MudAlert Severity="Severity.Info" Dense="true">还没有增值税报表（用 API 建：PUT /api/vat/statements/VAT/DEFAULT）。</MudAlert>
+    return;
+}
+@{
+    _template = cur.Template; _name = cur.Name;
+    var (from, to) = Range();
+    List<VatStmtRow>? rows = null; string? err = null;
+    try { rows = Gl.CalcStatement(cur.Template, cur.Name, from, to, _sel); } catch (ArgumentException e) { err = e.Message; }
+    var sel = _sel;
+}
+<MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
+    <MudSelect T="string" Value="@($"{cur.Template}/{cur.Name}")" ValueChanged="@(v => { var p = v.Split('/'); _template = p[0]; _name = p[1]; })" Label="模板 / 名称" Dense="true" Margin="Margin.Dense" Style="max-width:240px">
+        @foreach (var n in names) { <MudSelectItem T="string" Value="@($"{n.Template}/{n.Name}")">@n.Template / @n.Name　@n.Description</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="string" @bind-Value="_period" Label="期间" Dense="true" Margin="Margin.Dense" Style="max-width:160px">
+        @foreach (var p in Gl.VatPeriods.OrderByDescending(p => p.Start)) { <MudSelectItem T="string" Value="p.No">@p.No（@p.Status.Text()）</MudSelectItem> }
+        @foreach (var y in Gl.VatPeriods.Select(p => p.Start.Year).Distinct().OrderByDescending(y => y)) { <MudSelectItem T="string" Value="@y.ToString()">@y 全年</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="string" @bind-Value="_sel" Label="分录" Dense="true" Margin="Margin.Dense" Style="max-width:120px">
+        <MudSelectItem T="string" Value="@("open")">未结</MudSelectItem>
+        <MudSelectItem T="string" Value="@("closed")">已结</MudSelectItem>
+        <MudSelectItem T="string" Value="@("all")">全部</MudSelectItem>
+    </MudSelect>
+    <MudSwitch T="bool" @bind-Value="_showAll" Label="显示不打印的行和设置列" Color="Color.Primary" />
+</MudStack>
+<MudText Typo="Typo.caption" Class="d-block mb-2">
+    @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd")，按增值税日期取分录；分录金额带总账方向（销项是负数），"按相反符号计算"的行把它翻成正数。"科目汇总"行看总账发生额，不分已结未结。
+</MudText>
+@if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
+@if (rows != null)
+{
+    <MudPaper Elevation="1">
+        <div style="overflow-x:auto">
+        <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.82rem">
+            <thead>
+                <tr>
+                    <th>行号</th><th>说明</th>
+                    @if (_showAll)
+                    {
+                        <th>类型</th><th>过账类型</th><th>业务组</th><th>产品组</th><th>金额类型</th><th>科目汇总 / 行合计</th><th>相反符号</th><th>打印</th>
+                    }
+                    <th>栏号</th><th style="text-align:right">金额</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in rows.Where(r => _showAll || r.Line.Print))
+                {
+                    var l = r.Line;
+                    var bold = l.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Description;
+                    <tr style="@((l.Print ? "" : "color:#999;") + (bold ? "font-weight:600" : ""))">
+                        <td>@l.RowNo</td><td>@l.Description</td>
+                        @if (_showAll)
+                        {
+                            <td>@l.Type.Text()</td>
+                            <td>@l.PostingType?.Text()</td>
+                            <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatBus == "" ? "（不限）" : l.VatBus) : "")</td>
+                            <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatProd == "" ? "（不限）" : l.VatProd) : "")</td>
+                            <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? l.AmountType.Text() : "")</td>
+                            <td>@(l.Type == VatStmtLineType.AccountTotaling ? l.AccountTotaling : l.RowTotaling)</td>
+                            <td>@(l.CalcOpposite ? "是" : "")</td><td>@(l.Print ? "是" : "否")</td>
+                        }
+                        <td>@l.BoxNo</td>
+                        <td style="text-align:right">
+                            @if (r.Amount is decimal a)
+                            {
+                                @if (l.Type == VatStmtLineType.AccountTotaling)
+                                {
+                                    <MudLink Href="@($"/gl/entries?account={Uri.EscapeDataString(l.AccountTotaling)}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}")">@a.ToString("N2")</MudLink>
+                                }
+                                else
+                                {
+                                    <MudLink Href="@($"/tax/entries?template={Uri.EscapeDataString(l.Template)}&name={Uri.EscapeDataString(l.Statement)}&line={l.LineNo}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&sel={sel}")">@a.ToString("N2")</MudLink>
+                                }
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+        </div>
+    </MudPaper>
+}
+
+@code {
+    string? _template, _name;
+    string _period = "", _sel = "all";
+    bool _showAll;
+
+    protected override void OnInitialized()
+    {
+        // The open period by default (the first one not closed), else the latest.
+        _period = (Gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && Gl.VatEntries.Any(v => v.VatDate >= p.Start && v.VatDate <= p.End))
+            ?? Gl.VatPeriods.LastOrDefault())?.No ?? DateTime.Today.Year.ToString();
+    }
+
+    (DateTime, DateTime) Range()
+    {
+        if (int.TryParse(_period, out var y)) return (new DateTime(y, 1, 1), new DateTime(y, 12, 31));
+        var p = Gl.VatPeriods.FirstOrDefault(x => x.No == _period);
+        return p == null ? (DateTime.Today, DateTime.Today) : (p.Start, p.End);
+    }
+}

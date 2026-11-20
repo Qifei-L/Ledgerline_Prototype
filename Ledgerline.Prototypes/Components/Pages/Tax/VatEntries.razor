@@ -1,0 +1,68 @@
+@page "/tax/entries"
+@inject GlBook Gl
+
+<PageTitle>增值税分录</PageTitle>
+<ActionBar />
+<MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
+    <MudDatePicker Date="From" DateChanged="@(d => From = d)" Label="增值税日期从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
+    <MudDatePicker Date="To" DateChanged="@(d => To = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
+    <MudSelect T="string" @bind-Value="Type" Label="类型" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
+        @foreach (var t in new[] { "销售", "采购", "结算" }) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="string" @bind-Value="Bus" Label="业务组" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:130px">
+        @foreach (var g in Gl.M.VatBusGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="string" @bind-Value="Prod" Label="产品组" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:130px">
+        @foreach (var g in Gl.M.VatProdGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="string" @bind-Value="Closed" Label="已结" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
+        <MudSelectItem T="string" Value="@("false")">未结</MudSelectItem><MudSelectItem T="string" Value="@("true")">已结</MudSelectItem>
+    </MudSelect>
+    <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:130px" Clearable="true" />
+</MudStack>
+@if (_drill != null)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@_drill</MudAlert>
+}
+<MudPaper Elevation="1">
+    <VatEntryTable Entries="Rows()" />
+</MudPaper>
+
+@code {
+    [SupplyParameterFromQuery(Name = "from")] public DateTime? From { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public DateTime? To { get; set; }
+    [SupplyParameterFromQuery(Name = "type")] public string? Type { get; set; }
+    [SupplyParameterFromQuery(Name = "bus")] public string? Bus { get; set; }
+    [SupplyParameterFromQuery(Name = "prod")] public string? Prod { get; set; }
+    [SupplyParameterFromQuery(Name = "closed")] public string? Closed { get; set; }
+    [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
+    [SupplyParameterFromQuery(Name = "no")] public int? No { get; set; }
+    // Drill-down from a VAT statement line or a return box
+    [SupplyParameterFromQuery(Name = "template")] public string? Template { get; set; }
+    [SupplyParameterFromQuery(Name = "name")] public string? Name { get; set; }
+    [SupplyParameterFromQuery(Name = "line")] public int? Line { get; set; }
+    [SupplyParameterFromQuery(Name = "sel")] public string? Sel { get; set; }
+    string? _drill;
+
+    List<VatEntry> Rows()
+    {
+        IEnumerable<VatEntry> rows = Gl.VatEntries;
+        _drill = null;
+        if (Template != null && Name != null && Line != null && From != null && To != null)
+        {
+            var l = Gl.StatementLines(Template, Name).FirstOrDefault(x => x.LineNo == Line);
+            _drill = $"增值税报表 {Template} / {Name} 第 {l?.RowNo} 行「{l?.Description}」在 {From:yyyy-MM-dd} ~ {To:yyyy-MM-dd}（{SelText(Sel)}）的增值税分录";
+            try { rows = Gl.DrillStatement(Template, Name, Line.Value, From.Value, To.Value, Sel ?? "all"); }
+            catch (ArgumentException e) { _drill = e.Message; rows = []; }
+            return rows.ToList();
+        }
+        return rows.Where(v => (No == null || v.No == No)
+                && (From == null || v.VatDate >= From) && (To == null || v.VatDate <= To)
+                && (Type == null || v.Type.Text() == Type) && (Bus == null || v.VatBus == Bus) && (Prod == null || v.VatProd == Prod)
+                && (Closed == null || v.Closed == (Closed == "true"))
+                && (string.IsNullOrWhiteSpace(Doc) || v.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+    }
+
+    public static string SelText(string? s) => s switch { "open" => "未结", "closed" => "已结", _ => "全部" };
+}

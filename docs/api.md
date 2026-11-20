@@ -118,6 +118,57 @@ curl "$B/navigate?doc=SI-001&date=2026-11-20"
 curl "$B/change-log?table=一般过账设置&from=2025-01-01"
 ```
 
+## 增值税（BC W1 原版做法）
+
+```bash
+# 设置
+curl $B/vat/setup                                   # 总账设置里的增值税字段、业务组/产品组、增值税过账设置
+curl -X PUT $B/vat/settings -H 'Content-Type: application/json' -d '{"useVatDate":true,"maxVatDifference":0,"settlementAccount":"222103"}'
+curl -X PUT $B/posting-groups -H 'Content-Type: application/json' -d '{"kind":"vat-bus","code":"境外","description":"境外供应商（反向征收）"}'
+#   kind = vat-bus / vat-prod / gen-bus / gen-prod / inventory
+# 增值税过账设置：calcType = normal / reverse-charge / full；反向征收要给 reverseChargeVat；nonDeductiblePercent 0~100
+curl -X PUT $B/setup/vat -H 'Content-Type: application/json' -d '{"vatBusPostingGroup":"境外","vatProdPostingGroup":"6%","percent":6,
+  "salesVat":"222101","purchaseVat":"222102","reverseChargeVat":"222104","calcType":"reverse-charge","vatIdentifier":"RC6",
+  "vatClause":"境外单位提供的服务，由购买方代扣代缴增值税","blocked":false}'
+curl -X PUT $B/contacts/华东机械 -H 'Content-Type: application/json' -d '{"name":"华东机械","vatRegistrationNo":"91310115DEMO00001X"}'
+
+# 过账时自动写增值税分录：采购/销售发票、贷项、带过账类型的日记账行；冲销日记账交易时增值税分录一起冲
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-11-19","vatDate":"2026-11-18","contact":"上海钢材供应","location":"主仓库","lines":[{"item":"包装材料","qty":10,"price":5}]}'
+# 日记账行：金额含税，过账时拆出税额（genPostingType = sale / purchase，只用于总账科目行）
+curl -X POST $B/journals/默认/lines -H 'Content-Type: application/json' -d '{"date":"2026-11-20","accountType":"gl","accountNo":"6602","amount":1060,
+  "description":"维修费（含税）","balAccountType":"bank","balAccountNo":"工行","genPostingType":"purchase","vatBusPostingGroup":"国内一般","vatProdPostingGroup":"6%"}'
+# 已关的申报期间里的增值税日期：拒绝过账
+
+# 增值税分录（金额带总账方向：销项负数、进项正数）
+curl "$B/vat/entries?from=2026-11-01&to=2026-11-30&type=销售&vatBus=国内一般&closed=false"   # 也可 vatProd=、doc=
+
+# 增值税报表：模板/名称/行；行类型 account / vat-entry / row / description
+curl $B/vat/statements
+curl -X PUT $B/vat/statements/VAT/DEFAULT -H 'Content-Type: application/json' -d '{"description":"标准增值税报表","lines":[
+  {"rowNo":"40","description":"销项税额 13%","type":"vat-entry","postingType":"sale","vatBusPostingGroup":"国内一般","vatProdPostingGroup":"13%","amountType":"amount","calcOppositeSign":true,"boxNo":"4"},
+  {"rowNo":"70","description":"应交税额合计","type":"row","rowTotaling":"40..60","boxNo":"7"},
+  {"rowNo":"170","description":"核对","type":"account","accountTotaling":"222101..222104","calcOppositeSign":true}]}'
+#   业务组/产品组留空 = 不限；amountType = base / amount / non-deductible；print=false 的行不打印（给合计用）
+curl "$B/vat/statements/VAT/DEFAULT/preview?from=2026-11-01&to=2026-11-30&selection=open"     # selection = open / closed / all
+curl "$B/vat/statements/VAT/DEFAULT/lines/50000/entries?from=2026-11-01&to=2026-11-30"         # 钻取到增值税分录
+
+# 申报期间（按月）和增值税申报：未结 → 已发布 → 已提交（模拟）
+curl -X POST $B/vat/periods -H 'Content-Type: application/json' -d '{"year":2027}'
+curl $B/vat/periods                                   # 状态：开 / 已提交 / 已关
+curl -X POST $B/vat/returns -H 'Content-Type: application/json' -d '{"period":"2026-12"}'
+curl -X POST $B/vat/returns/VATR-2026-12/suggest      # 建议行：报表里有栏号的行
+curl -X POST $B/vat/returns/VATR-2026-12/release      # 也可 reopen
+curl -X POST $B/vat/returns/VATR-2026-12/submit       # 不发送到任何地方，只改状态
+curl $B/vat/returns/VATR-2026-11; curl $B/vat/returns/VATR-2026-11/boxes/15/entries
+
+# 计算并过账增值税结算：post=false 只测算；post=true 结平各增值税科目，差额记到增值税结算科目，分录标已结，期间变已关
+curl -X POST $B/vat/settlement -H 'Content-Type: application/json' -d '{"from":"2026-11-01","to":"2026-11-30","postingDate":"2026-11-30","post":false}'
+curl $B/vat/settlements                               # 每次结算的过账记录和总账分录
+```
+
+演示账簿：2024-01 到 2026-10 每月已申报（已提交）并结算，期间已关；2026-11 开着，申报已建议行。
+11 月有反向征收（境外软件服务）、不可抵扣（员工福利品）、日记账带税（设备维护费）和全额税（海关进口增值税）。
+
 ## 一万个商品、列表视图、分析模式
 
 ```bash

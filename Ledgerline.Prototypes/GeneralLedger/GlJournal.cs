@@ -45,6 +45,10 @@ public class JournalLine
     public string? Dept { get; set; }
     public string? Project { get; set; }
     public string? ReasonCode { get; set; }
+    /// 过账类型 and VAT groups: the amount includes VAT, which posting splits off (G/L account lines only).
+    public VatEntryType? GenPostingType { get; set; }
+    public string? VatBus { get; set; }
+    public string? VatProd { get; set; }
 
     public bool HasBal => !string.IsNullOrEmpty(BalNo);
 }
@@ -68,7 +72,8 @@ public class PostedJournalLine : JournalLine
 
 public record JournalLineReq(DateTime Date, string? DocType = null, string? DocNo = null, string? ExtDocNo = null,
     string? AccountType = null, string AccountNo = "", string? Description = null, decimal Amount = 0,
-    string? BalAccountType = null, string? BalAccountNo = null, string? Dept = null, string? Project = null, string? ReasonCode = null);
+    string? BalAccountType = null, string? BalAccountNo = null, string? Dept = null, string? Project = null, string? ReasonCode = null,
+    string? GenPostingType = null, string? VatBusPostingGroup = null, string? VatProdPostingGroup = null);
 
 public partial class GlBook
 {
@@ -104,9 +109,15 @@ public partial class GlBook
             LineNo = (b.LastLineNo += 10000), Date = r.Date, DocType = r.DocType ?? "", ExtDocNo = r.ExtDocNo,
             AccType = JnlAccTypeText.Parse(r.AccountType), AccNo = r.AccountNo, Description = r.Description ?? "", Amount = r.Amount,
             BalType = r.BalAccountNo == null ? null : JnlAccTypeText.Parse(r.BalAccountType), BalNo = r.BalAccountNo,
-            Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode
+            Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
+            GenPostingType = VatText.ParsePostingType(r.GenPostingType), VatBus = r.VatBusPostingGroup, VatProd = r.VatProdPostingGroup
         };
         if (r.ReasonCode != null && M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        if (l.GenPostingType != null)
+        {
+            if (l.AccType != JnlAccType.GL) throw new ArgumentException("只有总账科目行能带过账类型和增值税组");
+            M.VatRow(l.VatBus ?? "", l.VatProd ?? "");
+        }
         Resolve(l.AccType, l.AccNo); // fail early on an unknown account
         if (l.HasBal) Resolve(l.BalType!.Value, l.BalNo!);
         if (!string.IsNullOrWhiteSpace(r.DocNo)) l.DocNo = r.DocNo;
@@ -161,6 +172,8 @@ public partial class GlBook
         }
         foreach (var d in b.Lines.Select(l => l.Date).Distinct())
             if (!InRange(d)) errors.Add($"过账日期 {d:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}");
+        foreach (var d in b.Lines.Where(l => l.GenPostingType != null).Select(l => l.Date).Distinct())
+            try { CheckVatPeriod(d); } catch (ArgumentException e) { errors.Add(e.Message); }
         return errors;
     }
 
@@ -169,11 +182,25 @@ public partial class GlBook
     {
         var b = Batch(batch);
         var preview = new List<GlEntry>();
+        _vatDrafts.Clear();
         foreach (var g in b.Lines.GroupBy(l => (l.DocNo, l.Date)))
             foreach (var l in g)
             {
                 var (acc, cid) = Resolve(l.AccType, l.AccNo);
-                preview.Add(Draft(l, acc, cid, l.Amount, l.Description));
+                if (l.GenPostingType is { } pt)
+                {
+                    // Amount including VAT: base to the line's account, VAT to the VAT accounts (BC splits it at posting).
+                    var v = M.VatRow(l.VatBus ?? "", l.VatProd ?? "");
+                    var (gls, vats) = SplitJournalVat(acc, l.Amount, pt, v, l.Description);
+                    var first = true;
+                    foreach (var (a, amt, memo) in gls)
+                    {
+                        var e = Draft(l, a, cid, amt, memo);
+                        if (first) { e.GenPostingType = pt; e.VatBus = v.VatBus; e.VatProd = v.VatProd; e.VatAmount = vats.Sum(x => x.Type == pt ? x.Amount + x.NonDeductible : 0); _vatDrafts[e] = vats; first = false; }
+                        preview.Add(e);
+                    }
+                }
+                else preview.Add(Draft(l, acc, cid, l.Amount, l.Description));
                 if (l.HasBal)
                 {
                     var (bal, bcid) = Resolve(l.BalType!.Value, l.BalNo!);
@@ -189,6 +216,9 @@ public partial class GlBook
             SourceCode = "GENJNL", ReasonCode = l.ReasonCode
         };
     }
+
+    /// VAT entries to write for a previewed journal line (keyed by its first G/L draft).
+    readonly Dictionary<GlEntry, List<VatDraft>> _vatDrafts = new(ReferenceEqualityComparer.Instance);
 
     /// Post the batch: one register for the batch, one transaction per document; then the batch is emptied.
     public GlRegister PostJournal(string batch)
@@ -212,7 +242,17 @@ public partial class GlBook
                 var line = d.Lines[^1];
                 var before = Entries.Count;
                 Gl(d, d.Date, new Cell(e.AccountId, e.Source), e.Debit - e.Credit, e.Memo, 0, 0, line);
-                if (Entries.Count > before) Entries[^1].ContactId = e.ContactId;
+                if (Entries.Count > before)
+                {
+                    var posted = Entries[^1];
+                    posted.ContactId = e.ContactId;
+                    posted.GenPostingType = e.GenPostingType; posted.VatBus = e.VatBus; posted.VatProd = e.VatProd; posted.VatAmount = e.VatAmount;
+                }
+                if (_vatDrafts.TryGetValue(e, out var vats))
+                {
+                    var docType = b.Lines.FirstOrDefault(x => x.DocNo == d.No && x.Date == d.Date)?.DocType is { Length: > 0 } t ? t : "日记账";
+                    foreach (var v in vats) AddVatEntry(d, docType, v);
+                }
             }
             Docs.Add(d);
         }
@@ -221,7 +261,7 @@ public partial class GlBook
             {
                 Batch = batch, RegisterNo = reg.No, LineNo = l.LineNo, Date = l.Date, DocType = l.DocType, DocNo = l.DocNo, ExtDocNo = l.ExtDocNo,
                 AccType = l.AccType, AccNo = l.AccNo, Description = l.Description, Amount = l.Amount, BalType = l.BalType, BalNo = l.BalNo,
-                Dept = l.Dept, Project = l.Project, ReasonCode = l.ReasonCode
+                Dept = l.Dept, Project = l.Project, ReasonCode = l.ReasonCode, GenPostingType = l.GenPostingType, VatBus = l.VatBus, VatProd = l.VatProd
             });
         b.Lines.Clear();
         Close();

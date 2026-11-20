@@ -8,7 +8,7 @@ public record PageInfo(string Module, string Group, string Path, string Name, st
 /// Every page, in menu order. Titles, breadcrumbs, the side menu and the home index all read this.
 public static class PageMap
 {
-    public static readonly string[] Modules = ["总账", "存货", "设置"];
+    public static readonly string[] Modules = ["总账", "存货", "税务", "设置"];
 
     public static readonly List<PageInfo> All =
     [
@@ -37,6 +37,14 @@ public static class PageMap
         new("存货", "账簿", "/gl/ile", "商品分类账", "Item Ledger Entries", "每次数量进出一行；分析模式可按月份、类别、仓库汇总", Icons.Material.Outlined.SwapVert),
         new("存货", "账簿", "/gl/values", "价值分录", "Value Entries", "每笔成本金额一行，含调整", Icons.Material.Outlined.Paid),
         new("存货", "期末", "/gl/adjust", "调整成本", "Adjust Cost", "补算晚录、倒填单据造成的成本差额，追加调整分录", Icons.Material.Outlined.Tune),
+        // 税务 (VAT, BC W1)
+        new("税务", "账簿", "/tax/entries", "增值税分录", "VAT Entries", "每次带税的过账写一条（只追加）；销项是负数、进项是正数；结算后标为已结", Icons.Material.Outlined.ReceiptLong),
+        new("税务", "报表", "/tax/statement", "增值税报表", "VAT Statement", "按报表行汇总增值税分录或科目，选期间和已结/未结，点金额看分录", Icons.Material.Outlined.Summarize),
+        new("税务", "申报", "/tax/returns", "增值税申报", "VAT Returns", "每期一张：建议行 → 发布 → 提交（模拟）；每栏金额可以钻取", Icons.Material.Outlined.AssignmentTurnedIn),
+        new("税务", "申报", "/tax/periods", "增值税申报期间", "VAT Return Periods", "按月的申报期间：开、已提交、已关；已关的期间不能再过账", Icons.Material.Outlined.DateRange),
+        new("税务", "期末", "/tax/settlement", "计算并过账增值税结算", "Calc. and Post VAT Settlement", "结掉一个期间的增值税分录，销项减进项记到增值税结算科目", Icons.Material.Outlined.PlaylistAddCheck),
+        new("税务", "设置", "/tax/setup", "增值税设置", "VAT Setup", "总账设置里的增值税字段，增值税业务过账组和产品过账组", Icons.Material.Outlined.Settings),
+        new("税务", "设置", "/setup/vat", "增值税过账设置", "VAT Posting Setup", "增值税业务组 × 产品组 → 标识、税率、计算类型、科目、不可抵扣 %、条款", Icons.Material.Outlined.Percent),
         // 设置
         new("设置", "总账", "/settings/period", "总账设置", "General Ledger Setup", "允许过账期间、未分配利润科目、显示已冲销、冲销默认红字或反方向", Icons.Material.Outlined.Settings),
         new("设置", "总账", "/settings/dimensions", "维度", "Dimensions", "部门、项目两个全局维度：用到的值和默认维度", Icons.Material.Outlined.Label),
@@ -44,7 +52,7 @@ public static class PageMap
         new("设置", "总账", "/setup/reason-codes", "原因代码", "Reason Codes", "单据或日记账行写上为什么，带到分录上", Icons.Material.Outlined.HelpOutline),
         new("设置", "过账设置", "/setup/general", "一般过账设置", "General Posting Setup", "一般业务过账组 × 一般产品过账组 → 销售、成本、采购、存货调整科目", Icons.Material.Outlined.GridOn),
         new("设置", "过账设置", "/setup/inventory", "存货过账设置", "Inventory Posting Setup", "仓库 × 存货过账组 → 存货科目", Icons.Material.Outlined.Warehouse),
-        new("设置", "过账设置", "/setup/vat", "增值税过账设置", "VAT Posting Setup", "增值税业务过账组 × 增值税产品过账组 → 税率和销项、进项税科目", Icons.Material.Outlined.Percent),
+
         new("设置", "过账设置", "/setup/customer-groups", "客户过账组", "Customer Posting Groups", "客户过账组 → 应收账款科目", Icons.Material.Outlined.PersonOutline),
         new("设置", "过账设置", "/setup/vendor-groups", "供应商过账组", "Vendor Posting Groups", "供应商过账组 → 应付账款科目", Icons.Material.Outlined.LocalShipping),
         new("设置", "往来与仓库", "/settings/contacts", "客户 / 供应商", "Customers / Vendors", "客户和供应商卡片：一般业务、增值税业务过账组和客户/供应商过账组", Icons.Material.Outlined.People),
@@ -55,6 +63,7 @@ public static class PageMap
     static readonly (string Prefix, string Parent, string Label)[] Details =
     [
         ("/gl/doc/", "/gl", "单据"), ("/gl/items/", "/gl/items", "商品"), ("/gl/tracking/", "/gl/items", "批号/序列号 · 商品"),
+        ("/tax/returns/", "/tax/returns", "申报"),
     ];
 
     public static string PathOf(string uri)

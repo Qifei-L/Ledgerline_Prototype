@@ -1,0 +1,23 @@
+@page "/tax/returns"
+@inject GlBook Gl
+
+<PageTitle>增值税申报</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">每个申报期间一张。状态：未结（可"建议行"）→ 已发布 → 已提交（模拟提交，不发送到任何地方）。</MudText>
+<MudPaper Elevation="1" Style="max-width:1000px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>编号</th><th>期间</th><th>报表</th><th>状态</th><th>建议行时间</th><th>提交时间</th><th style="text-align:right">应纳税额</th></tr></thead>
+        <tbody>
+            @foreach (var r in Gl.VatReturns.OrderByDescending(r => r.Start))
+            {
+                var last = r.Lines.LastOrDefault();
+                <tr>
+                    <td><MudLink Href="@($"/tax/returns/{r.No}")">@r.No</MudLink></td><td>@r.PeriodNo</td><td>@r.Template / @r.Statement</td>
+                    <td><MudChip T="string" Size="Size.Small" Color="@(r.Status == VatReturnStatus.Submitted ? Color.Default : r.Status == VatReturnStatus.Released ? Color.Info : Color.Success)">@r.Status.Text()</MudChip></td>
+                    <td>@r.SuggestedAt?.ToString("yyyy-MM-dd HH:mm")</td><td>@r.SubmittedAt?.ToString("yyyy-MM-dd HH:mm")</td>
+                    <td style="text-align:right">@last?.Amount.ToString("N2")</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

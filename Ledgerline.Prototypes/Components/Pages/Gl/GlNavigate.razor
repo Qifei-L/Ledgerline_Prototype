@@ -51,6 +51,7 @@
                     <tr><td>客户 / 供应商分录（应收、应付）</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={q}&account={partyFilter}{date}")">@party.Count</MudLink></td></tr>
                     <tr><td>商品分类账</td><td style="text-align:right"><MudLink Href="@($"/gl/ile?doc={q}")">@iles.Count</MudLink></td></tr>
                     <tr><td>价值分录</td><td style="text-align:right"><MudLink Href="@($"/gl/values?doc={q}")">@values.Count</MudLink></td></tr>
+                    <tr><td>增值税分录</td><td style="text-align:right"><MudLink Href="@($"/tax/entries?doc={q}")">@Gl.VatEntries.Count(v => v.DocNo == docNo && (Date == null || v.PostingDate == Date))</MudLink></td></tr>
                     <tr><td>过账记录</td><td style="text-align:right">@foreach (var r in gl.Select(e => e.RegisterNo).Distinct()) { <MudLink Href="@($"/gl/entries?register={r}")" Class="ml-1">#@r</MudLink> }</td></tr>
                 </tbody>
             </MudSimpleTable>

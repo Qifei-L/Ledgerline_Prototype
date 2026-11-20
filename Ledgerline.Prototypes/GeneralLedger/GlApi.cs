@@ -31,7 +31,8 @@ public static class GlApi
         contact = gl.M.ContactById(d.ContactId)?.Name, location = d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
         toLocation = d.ToLocationId == 0 ? null : gl.M.LocName(d.ToLocationId),
         corrects = d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId)?.No, correctedBy = gl.CorrectedBy(d)?.No,
-        register = d.RegisterNo,
+        register = d.RegisterNo, vatDate = (d.VatDate ?? d.Date).ToString("yyyy-MM-dd"),
+        vatEntries = gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => VatOut(gl, v)),
         lines = d.Lines.Select(l => new
         {
             item = gl.M.ItemById(l.ItemId)?.Name, qty = l.Qty, price = l.Price, tax = gl.M.Tax(l.TaxCodeId)?.Code,
@@ -45,7 +46,64 @@ public static class GlApi
     {
         lineNo = l.LineNo, date = l.Date.ToString("yyyy-MM-dd"), docType = l.DocType, docNo = l.DocNo, extDocNo = l.ExtDocNo,
         accountType = l.AccType.Text(), accountNo = l.AccNo, description = l.Description, amount = l.Amount,
-        balAccountType = l.BalType?.Text(), balAccountNo = l.BalNo, dept = l.Dept, project = l.Project, reasonCode = l.ReasonCode
+        balAccountType = l.BalType?.Text(), balAccountNo = l.BalNo, dept = l.Dept, project = l.Project, reasonCode = l.ReasonCode,
+        genPostingType = l.GenPostingType?.Text(), vatBusPostingGroup = l.VatBus, vatProdPostingGroup = l.VatProd
+    };
+
+    static object VatOut(GlBook gl, VatEntry v) => new
+    {
+        no = v.No, postingDate = v.PostingDate.ToString("yyyy-MM-dd"), vatDate = v.VatDate.ToString("yyyy-MM-dd"), docType = v.DocType, docNo = v.DocNo,
+        type = v.Type.Text(), @base = v.Base, amount = v.Amount, nonDeductibleAmount = v.NonDeductible,
+        vatBusPostingGroup = v.VatBus, vatProdPostingGroup = v.VatProd, vatIdentifier = v.Identifier, calcType = v.CalcType.Text(),
+        billToPayTo = gl.M.ContactById(v.ContactId)?.Name, vatRegistrationNo = v.VatRegNo, account = gl.M.AccLabel(v.AccountId),
+        closed = v.Closed, closedByEntryNo = v.ClosedByNo == 0 ? (int?)null : v.ClosedByNo,
+        reversed = v.Reversed, reversalOf = v.ReversalOfNo == 0 ? (int?)null : v.ReversalOfNo, transaction = v.TransactionNo
+    };
+
+    static object VatSetupOut(GlBook gl, VatSetup v) => new
+    {
+        vatBusPostingGroup = v.VatBus, vatProdPostingGroup = v.VatProd, vatIdentifier = v.Identifier, percent = v.Rate * 100,
+        calcType = v.CalcType.Text(), salesVat = gl.M.Code(v.OutputAccountId), purchaseVat = gl.M.Code(v.InputAccountId),
+        reverseChargeVat = gl.M.Code(v.ReverseChargeAccountId), nonDeductiblePercent = v.NonDeductiblePercent, vatClause = v.Clause, blocked = v.Blocked
+    };
+
+    static object VatSettingsOut(GlBook gl) => new
+    {
+        vatRounding = gl.M.Vat.Rounding, maxVatDifference = gl.M.Vat.MaxVatDifference, useVatDate = gl.M.Vat.UseVatDate,
+        vatSettlementAccount = gl.M.AccLabel(gl.M.Vat.SettlementAccountId)
+    };
+
+    static object StmtLineOut(VatStatementLine l, decimal? amount = null, bool withAmount = false) => new
+    {
+        lineNo = l.LineNo, rowNo = l.RowNo, description = l.Description, type = l.Type.Text(), accountTotaling = l.AccountTotaling,
+        postingType = l.PostingType?.Text(), vatBusPostingGroup = l.VatBus, vatProdPostingGroup = l.VatProd, amountType = l.AmountType.Text(),
+        rowTotaling = l.RowTotaling, calcOppositeSign = l.CalcOpposite, print = l.Print, boxNo = l.BoxNo,
+        amount = withAmount ? amount : null
+    };
+
+    static object ReturnOut(GlBook gl, VatReturn r) => new
+    {
+        no = r.No, period = r.PeriodNo, start = r.Start.ToString("yyyy-MM-dd"), end = r.End.ToString("yyyy-MM-dd"),
+        statement = $"{r.Template} / {r.Statement}", selection = r.Selection, status = r.Status.Text(),
+        suggestedAt = r.SuggestedAt?.ToString("yyyy-MM-dd HH:mm"), releasedAt = r.ReleasedAt?.ToString("yyyy-MM-dd HH:mm"), submittedAt = r.SubmittedAt?.ToString("yyyy-MM-dd HH:mm"),
+        lines = r.Lines.Select(l => new { boxNo = l.BoxNo, rowNo = l.RowNo, description = l.Description, amount = l.Amount })
+    };
+
+    static object PeriodOut(VatReturnPeriod p) => new
+    {
+        no = p.No, start = p.Start.ToString("yyyy-MM-dd"), end = p.End.ToString("yyyy-MM-dd"), due = p.Due.ToString("yyyy-MM-dd"),
+        status = p.Status.Text(), vatReturn = p.ReturnNo
+    };
+
+    static object SettleOut(GlBook gl, SettleResult s) => new
+    {
+        docNo = s.DocNo, posted = s.Register != null, netVatPayable = s.NetPayable,
+        lines = s.Lines.Select(x => new
+        {
+            account = gl.M.AccLabel(x.AccountId), vatBusPostingGroup = x.VatBus, vatProdPostingGroup = x.VatProd, type = x.Type.Text(),
+            calcType = x.Calc.Text(), @base = x.Base, amount = x.Amount, entries = x.Count
+        }),
+        register = s.Register == null ? null : RegOut(gl, s.Register)
     };
 
     static object Settings(GlBook gl) => new
@@ -66,6 +124,7 @@ public static class GlApi
         location = e.LocationId == 0 ? null : gl.M.LocName(e.LocationId), memo = e.Memo, source = e.Source, register = e.RegisterNo,
         dept = e.Dept, project = e.Project, transaction = e.TransactionNo,
         sourceCode = e.SourceCode, reasonCode = e.ReasonCode, correction = e.Correction,
+        genPostingType = e.GenPostingType?.Text(), vatBusPostingGroup = e.VatBus, vatProdPostingGroup = e.VatProd, vatAmount = e.VatAmount == 0 ? (decimal?)null : e.VatAmount,
         reversedBy = e.ReversedByNo == 0 ? (int?)null : e.ReversedByNo, reversalOf = e.ReversalOfNo == 0 ? (int?)null : e.ReversalOfNo,
         closing = e.Closing
     };
@@ -94,7 +153,7 @@ public static class GlApi
     static object ContactOut(Contact c) => new
     {
         name = c.Name, customer = c.IsCustomer, vendor = c.IsVendor, genBusPostingGroup = c.GenBus, vatBusPostingGroup = c.VatBus,
-        customerPostingGroup = c.CustomerGroup, vendorPostingGroup = c.VendorGroup
+        customerPostingGroup = c.CustomerGroup, vendorPostingGroup = c.VendorGroup, vatRegistrationNo = c.VatRegNo
     };
 
     static Dictionary<string, string> ViewFilters(GlBook gl, string page, string name) =>
@@ -149,7 +208,8 @@ public static class GlApi
         // Posting setup tables (one row per exact combination; PUT creates or replaces the row)
         api.MapPut("/setup/general", (GlBook gl, GeneralSetupReq r) => W(gl, () => { GlOps.PutGeneralSetup(gl.M, r); return gl.M.GeneralSetups.Count; }));
         api.MapPut("/setup/inventory", (GlBook gl, InventorySetupReq r) => W(gl, () => { GlOps.PutInventorySetup(gl.M, r); return gl.M.InventorySetups.Count; }));
-        api.MapPut("/setup/vat", (GlBook gl, VatSetupReq r) => W(gl, () => GlOps.PutVatSetup(gl.M, r).Code));
+        api.MapPut("/setup/vat", (GlBook gl, VatSetupReq r) => W(gl, () => VatSetupOut(gl, GlOps.PutVatSetup(gl.M, r))));
+        api.MapPut("/posting-groups", (GlBook gl, GroupReq r) => W(gl, () => GlOps.PutGroup(gl.M, r)));
         api.MapPut("/setup/customer-groups", (GlBook gl, PartyGroupReq r) => W(gl, () => GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code));
         api.MapPut("/setup/vendor-groups", (GlBook gl, PartyGroupReq r) => W(gl, () => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code));
         api.MapPost("/documents", (GlBook gl, DocReq r) => W(gl, () => Timed(gl, () => GlOps.Post(gl, r))));
@@ -224,8 +284,56 @@ public static class GlApi
             glEntries = gl.Entries.Count(e => e.DocNo == doc && (date == null || e.Date == date)),
             itemLedgerEntries = gl.Iles.Count(e => e.DocNo == doc && (date == null || e.Date == date)),
             valueEntries = gl.Values.Count(v => v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc),
-            contactEntries = gl.Entries.Count(e => e.DocNo == doc && gl.M.PartyAccounts().Contains(e.AccountId))
+            contactEntries = gl.Entries.Count(e => e.DocNo == doc && gl.M.PartyAccounts().Contains(e.AccountId)),
+            vatEntries = gl.VatEntries.Count(v => v.DocNo == doc && (date == null || v.PostingDate == date))
         }));
+
+        // ---------- 增值税 (VAT) ----------
+        api.MapGet("/vat/setup", (GlBook gl) => Do(gl, () => new
+        {
+            settings = VatSettingsOut(gl), vatBusPostingGroups = gl.M.VatBusGroups, vatProdPostingGroups = gl.M.VatProdGroups,
+            vatPostingSetup = gl.M.VatSetups.Select(v => VatSetupOut(gl, v))
+        }));
+        api.MapPut("/vat/settings", (GlBook gl, VatSettingsReq r) => W(gl, () => { GlOps.SetVatSettings(gl.M, r); return VatSettingsOut(gl); }));
+        api.MapGet("/vat/entries", (GlBook gl, DateTime? from, DateTime? to, string? type, string? vatBus, string? vatProd, bool? closed, string? doc) => Do(gl, () =>
+            gl.VatEntries.Where(v => (from == null || v.VatDate >= from) && (to == null || v.VatDate <= to))
+                .Where(v => (type == null || v.Type.Text() == type || v.Type.ToString().Equals(type, StringComparison.OrdinalIgnoreCase))
+                    && (vatBus == null || v.VatBus == vatBus) && (vatProd == null || v.VatProd == vatProd)
+                    && (closed == null || v.Closed == closed) && (doc == null || v.DocNo == doc))
+                .Select(v => VatOut(gl, v)).ToList()));
+        api.MapGet("/vat/statements", (GlBook gl) => Do(gl, () => gl.M.VatStatementNames.Select(n => new
+        {
+            template = n.Template, name = n.Name, description = n.Description, lines = gl.StatementLines(n.Template, n.Name).Select(l => StmtLineOut(l))
+        }).ToList()));
+        api.MapPut("/vat/statements/{template}/{name}", (GlBook gl, string template, string name, VatStatementReq r) => W(gl, () =>
+            GlOps.PutVatStatement(gl.M, template, name, r).Select(l => StmtLineOut(l)).ToList()));
+        api.MapGet("/vat/statements/{template}/{name}/preview", (GlBook gl, string template, string name, DateTime from, DateTime to, string? selection) => Do(gl, () => new
+        {
+            template, name, from = from.ToString("yyyy-MM-dd"), to = to.ToString("yyyy-MM-dd"), selection = selection ?? "all",
+            lines = gl.CalcStatement(template, name, from, to, selection ?? "all").Select(x => StmtLineOut(x.Line, x.Amount, true))
+        }));
+        api.MapGet("/vat/statements/{template}/{name}/lines/{lineNo:int}/entries", (GlBook gl, string template, string name, int lineNo, DateTime from, DateTime to, string? selection) =>
+            Do(gl, () => gl.DrillStatement(template, name, lineNo, from, to, selection ?? "all").Select(v => VatOut(gl, v)).ToList()));
+        api.MapGet("/vat/periods", (GlBook gl) => Do(gl, () => gl.VatPeriods.Select(PeriodOut).ToList()));
+        api.MapPost("/vat/periods", (GlBook gl, VatPeriodsReq r) => W(gl, () => gl.CreateVatPeriods(r.Year).Select(PeriodOut).ToList()));
+        api.MapGet("/vat/returns", (GlBook gl) => Do(gl, () => gl.VatReturns.Select(r => ReturnOut(gl, r)).ToList()));
+        api.MapGet("/vat/returns/{no}", (GlBook gl, string no) => Do(gl, () => ReturnOut(gl, gl.Return(no))));
+        api.MapPost("/vat/returns", (GlBook gl, VatReturnReq r) => W(gl, () => ReturnOut(gl, gl.CreateVatReturn(r.Period, r.Template, r.Statement))));
+        api.MapPost("/vat/returns/{no}/{action}", (GlBook gl, string no, string action) => W(gl, () => ReturnOut(gl, action switch
+        {
+            "suggest" => gl.SuggestReturnLines(no), "release" => gl.ReleaseReturn(no), "reopen" => gl.ReopenReturn(no), "submit" => gl.SubmitReturn(no),
+            _ => throw new ArgumentException($"动作看不懂：{action}（suggest / release / reopen / submit）")
+        })));
+        api.MapGet("/vat/returns/{no}/boxes/{box}/entries", (GlBook gl, string no, string box) => Do(gl, () =>
+        {
+            var r = gl.Return(no);
+            var line = gl.StatementLines(r.Template, r.Statement).FirstOrDefault(l => l.BoxNo == box) ?? throw new ArgumentException($"没有栏号 {box}");
+            return gl.DrillStatement(r.Template, r.Statement, line.LineNo, r.Start, r.End, r.Selection).Select(v => VatOut(gl, v)).ToList();
+        }));
+        api.MapPost("/vat/settlement", (GlBook gl, VatSettleReq r) =>
+            r.Post ? W(gl, () => SettleOut(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, true)))
+                   : Do(gl, () => SettleOut(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, false))));
+        api.MapGet("/vat/settlements", (GlBook gl) => Do(gl, () => gl.Registers.Where(x => x.SourceCode == "VATSTMT").Select(x => RegOut(gl, x)).ToList()));
 
         // ---------- many items, list views, analysis mode ----------
         api.MapPost("/bulk-items", (GlBook gl, BulkItemsReq? r) =>

@@ -1,0 +1,80 @@
+@page "/tax/settlement"
+@inject GlBook Gl
+
+<PageTitle>计算并过账增值税结算</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    把一个期间的未结增值税分录结掉：每个增值税科目结平，差额（销项 − 进项）记到总账设置里的增值税结算科目 @Gl.M.AccLabel(Gl.M.Vat.SettlementAccountId)；分录标为"已结"，期间变成"已关"。
+    下面先看测算（不过账）；真正过账用 API：POST /api/vat/settlement（post=true）。
+</MudText>
+<MudStack Row="true" Spacing="2" Class="mb-2" AlignItems="AlignItems.End">
+    <MudSelect T="string" @bind-Value="_period" Label="期间" Dense="true" Margin="Margin.Dense" Style="max-width:180px">
+        @foreach (var p in Gl.VatPeriods.OrderByDescending(p => p.Start)) { <MudSelectItem T="string" Value="p.No">@p.No（@p.Status.Text()）</MudSelectItem> }
+    </MudSelect>
+</MudStack>
+@if (Gl.VatPeriods.FirstOrDefault(p => p.No == _period) is { } per)
+{
+    var s = Gl.SettleVat(per.Start, per.End, per.End, null, false);
+    <MudText Typo="Typo.subtitle1" Class="mb-1">测算：@per.No 的未结分录</MudText>
+    @if (s.Lines.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4" Style="max-width:900px">这个期间没有未结的增值税分录@(per.Status == VatPeriodStatus.Closed ? "（已经结算过，见下面的结算记录）" : "")。</MudAlert>
+    }
+    else
+    {
+        <MudPaper Elevation="1" Class="mb-4" Style="max-width:1000px">
+            <MudSimpleTable Dense="true" Hover="true">
+                <thead><tr><th>科目</th><th>业务组</th><th>产品组</th><th>类型</th><th>计算类型</th><th style="text-align:right">分录数</th><th style="text-align:right">税基</th><th style="text-align:right">税额</th><th style="text-align:right">结算时记</th></tr></thead>
+                <tbody>
+                    @foreach (var l in s.Lines)
+                    {
+                        <tr>
+                            <td>@Gl.M.AccLabel(l.AccountId)</td><td>@l.VatBus</td><td>@l.VatProd</td><td>@l.Type.Text()</td><td>@l.Calc.Text()</td>
+                            <td style="text-align:right"><MudLink Href="@($"/tax/entries?from={per.Start:yyyy-MM-dd}&to={per.End:yyyy-MM-dd}&closed=false&bus={Uri.EscapeDataString(l.VatBus)}&prod={Uri.EscapeDataString(l.VatProd)}&type={l.Type.Text()}")">@l.Count</MudLink></td>
+                            <td style="text-align:right">@l.Base.ToString("N2")</td><td style="text-align:right">@l.Amount.ToString("N2")</td>
+                            <td style="text-align:right">@(l.Amount > 0 ? "贷 " : "借 ")@Math.Abs(l.Amount).ToString("N2")</td>
+                        </tr>
+                    }
+                    <tr style="font-weight:600">
+                        <td colspan="8">@Gl.M.AccLabel(Gl.M.Vat.SettlementAccountId)：@(s.NetPayable >= 0 ? "应交增值税" : "留抵（可退）")</td>
+                        <td style="text-align:right">@(s.NetPayable >= 0 ? "贷 " : "借 ")@Math.Abs(s.NetPayable).ToString("N2")</td>
+                    </tr>
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
+}
+
+<MudText Typo="Typo.subtitle1" Class="mb-1">已过账的结算</MudText>
+@{ var regs = Gl.Registers.Where(x => x.SourceCode == "VATSTMT").OrderByDescending(x => x.No).ToList(); }
+<MudPaper Elevation="1" Style="max-width:1000px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>过账记录</th><th>说明</th><th>单据号</th><th>过账日期</th><th style="text-align:right">结算科目</th><th style="text-align:right">分录</th></tr></thead>
+        <tbody>
+            @foreach (var r in regs)
+            {
+                var es = Gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList();
+                var settle = es.Where(e => e.AccountId == Gl.M.Vat.SettlementAccountId).Sum(e => e.Credit - e.Debit);
+                var reg = r;
+                <tr>
+                    <td><MudLink Href="@($"/gl/entries?register={r.No}")">#@r.No</MudLink></td><td>@r.What</td><td>@es.FirstOrDefault()?.DocNo</td>
+                    <td>@es.FirstOrDefault()?.Date.ToString("yyyy-MM-dd")</td>
+                    <td style="text-align:right">@(settle >= 0 ? "贷 " : "借 ")@Math.Abs(settle).ToString("N2")</td>
+                    <td style="text-align:right"><MudLink OnClick="@(() => _shown = _shown == reg.No ? 0 : reg.No)">@es.Count 条 @(_shown == r.No ? "▾" : "▸")</MudLink></td>
+                </tr>
+                @if (_shown == r.No)
+                {
+                    <tr><td colspan="6"><GlEntryTable Entries="es" Wide="false" /></td></tr>
+                }
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    string _period = "";
+    int _shown;
+
+    protected override void OnInitialized() =>
+        _period = (Gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed) ?? Gl.VatPeriods.LastOrDefault())?.No ?? "";
+}

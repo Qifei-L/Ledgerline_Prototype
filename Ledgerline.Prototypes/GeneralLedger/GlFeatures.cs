@@ -182,6 +182,8 @@ public partial class GlBook
             throw new ArgumentException("只有凭证（日记账）过的分录能冲销；销售、采购单据要开贷项，成本调整不能冲");
         foreach (var dt in es.Select(x => x.Date).Distinct())
             if (!InRange(dt)) throw new ArgumentException($"{dt:yyyy-MM-dd} 不在允许过账期间，不能按原日期冲销");
+        var txns = es.Select(x => x.TransactionNo).ToHashSet();
+        CheckVatReversible(txns);
         var reg = Open(what, "REVERSAL");
         foreach (var x in es)
         {
@@ -199,6 +201,7 @@ public partial class GlBook
             x.Reversed = true;
             x.ReversedByNo = Entries.Count;
         }
+        ReverseVat(txns);
         Close();
         return reg;
     }

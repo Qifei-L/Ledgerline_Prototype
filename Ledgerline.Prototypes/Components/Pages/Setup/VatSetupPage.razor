@@ -4,20 +4,35 @@
 <PageTitle>增值税过账设置</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">
-    开票时，用往来方的「增值税业务过账组」和商品的「增值税产品过账组」精确找一行，得到税率和销项、进项税科目。出口客户这一行税率是 0。
+    开票时，用往来方的「增值税业务过账组」和商品的「增值税产品过账组」精确找一行，得到税率、计算类型和科目。
+    普通：税额加在行金额上；反向征收：买方自己同时记销项和进项（供应商不收税）；全额税：整笔金额都是税（如海关进口增值税）。
+    不可抵扣 % 的那部分进项税计入成本（费用或存货）。
 </MudText>
-<MudPaper Elevation="1" Style="max-width:900px">
-    <MudSimpleTable Dense="true" Hover="true" Bordered="true">
-        <thead><tr><th>增值税业务过账组</th><th>增值税产品过账组</th><th style="text-align:right">税率</th><th>销项税科目</th><th>进项税科目</th></tr></thead>
+<MudPaper Elevation="1">
+    <div style="overflow-x:auto">
+    <MudSimpleTable Dense="true" Hover="true" Bordered="true" Style="font-size:0.82rem;white-space:nowrap">
+        <thead>
+            <tr>
+                <th>增值税业务过账组</th><th>增值税产品过账组</th><th>增值税标识</th><th style="text-align:right">增值税 %</th><th>计算类型</th>
+                <th>销项税科目</th><th>进项税科目</th><th>反向征收科目</th><th style="text-align:right">不可抵扣 %</th><th>增值税条款</th><th>冻结</th>
+                <th style="text-align:right">分录</th>
+            </tr>
+        </thead>
         <tbody>
             @foreach (var v in Gl.M.VatSetups)
             {
-                <tr>
-                    <td>@v.VatBus</td><td>@v.VatProd</td><td style="text-align:right">@v.Rate.ToString("P0")</td>
+                var n = Gl.VatEntries.Count(e => e.VatSetupId == v.Id);
+                <tr style="@(v.Blocked ? "opacity:0.5" : "")">
+                    <td>@v.VatBus</td><td>@v.VatProd</td><td>@v.Identifier</td><td style="text-align:right">@((v.Rate * 100).ToString("0.##"))</td><td>@v.CalcType.Text()</td>
                     <td>@Gl.M.AccLabel(v.OutputAccountId)</td><td>@Gl.M.AccLabel(v.InputAccountId)</td>
+                    <td>@(v.ReverseChargeAccountId == 0 ? "" : Gl.M.AccLabel(v.ReverseChargeAccountId))</td>
+                    <td style="text-align:right">@(v.NonDeductiblePercent == 0 ? "" : v.NonDeductiblePercent.ToString("0.##"))</td>
+                    <td>@v.Clause</td><td>@(v.Blocked ? "是" : "")</td>
+                    <td style="text-align:right">@if (n > 0) { <MudLink Href="@($"/tax/entries?bus={Uri.EscapeDataString(v.VatBus)}&prod={Uri.EscapeDataString(v.VatProd)}")">@n</MudLink> }</td>
                 </tr>
             }
         </tbody>
     </MudSimpleTable>
+    </div>
 </MudPaper>
 <GroupLists Lists="@([("增值税业务过账组", Gl.M.VatBusGroups), ("增值税产品过账组", Gl.M.VatProdGroups)])" />

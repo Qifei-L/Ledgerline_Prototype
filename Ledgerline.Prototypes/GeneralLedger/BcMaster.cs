@@ -123,6 +123,8 @@ public class Contact
     public string VatBus { get; set; } = "";
     public string? CustomerGroup { get; set; }
     public string? VendorGroup { get; set; }
+    /// 增值税登记号 (纳税人识别号).
+    public string VatRegNo { get; set; } = "";
 }
 
 /// 一般过账设置 row: gen. bus × gen. prod → sales, COGS, purchase, inventory adjustment.
@@ -144,16 +146,101 @@ public class InventorySetup
     public int InventoryAccountId { get; set; }
 }
 
+/// 计算类型 (VAT Calculation Type).
+/// 普通: VAT on top of the line amount. 反向征收: the buyer accounts for the VAT (sales and purchase VAT at once).
+/// 全额税: the whole line amount is VAT (e.g. import VAT paid to customs).
+public enum VatCalcType { Normal, ReverseCharge, FullVat }
+
+public static class VatCalcTypeText
+{
+    public static string Text(this VatCalcType t) => t switch
+    {
+        VatCalcType.ReverseCharge => "反向征收", VatCalcType.FullVat => "全额税", _ => "普通"
+    };
+}
+
 /// 增值税过账设置 row: VAT bus × VAT prod → VAT % and accounts.
 public class VatSetup
 {
     public int Id { get; set; }
     public string VatBus { get; set; } = "";
     public string VatProd { get; set; } = "";
+    /// 增值税标识: groups rows with the same meaning on reports (VAT13, EXP0, ...).
+    public string Identifier { get; set; } = "";
     public decimal Rate { get; set; }
+    public VatCalcType CalcType { get; set; }
+    /// 销项税科目
     public int OutputAccountId { get; set; }
+    /// 进项税科目
     public int InputAccountId { get; set; }
+    /// 反向征收科目: the VAT the buyer owes on a reverse-charge purchase.
+    public int ReverseChargeAccountId { get; set; }
+    /// 不可抵扣 %: share of purchase VAT that can't be reclaimed; it goes to the cost (expense or inventory).
+    public decimal NonDeductiblePercent { get; set; }
+    /// 增值税条款: the legal text printed on documents (e.g. why 0%).
+    public string Clause { get; set; } = "";
+    public bool Blocked { get; set; }
     public string Code => $"{(VatBus == "" ? "（空）" : VatBus)} × {(VatProd == "" ? "（空）" : VatProd)} {Rate:P0}";
+}
+
+/// 总账设置里的增值税字段.
+public class VatSettings
+{
+    /// 增值税舍入: always to 0.01, half away from zero (Money.Round); shown, not configurable.
+    public string Rounding => "0.01，四舍五入（半数远离零）";
+    /// 最大增值税差额: how far a user may change a calculated VAT amount. This prototype doesn't let anyone change it.
+    public decimal MaxVatDifference { get; set; }
+    /// 使用增值税日期: documents may carry a VAT date different from the posting date.
+    public bool UseVatDate { get; set; }
+    /// 增值税结算科目: the net VAT payable / receivable after settlement.
+    public int SettlementAccountId { get; set; }
+}
+
+/// 增值税报表模板 / 名称 / 行 (VAT Statement Template, Name, Line).
+public enum VatStmtLineType { AccountTotaling, VatEntryTotaling, RowTotaling, Description }
+public enum VatAmountType { Base, Amount, NonDeductible }
+
+public static class VatStmtText
+{
+    public static string Text(this VatStmtLineType t) => t switch
+    {
+        VatStmtLineType.AccountTotaling => "科目汇总", VatStmtLineType.VatEntryTotaling => "增值税分录汇总",
+        VatStmtLineType.RowTotaling => "行合计", _ => "说明"
+    };
+    public static string Text(this VatAmountType t) => t switch { VatAmountType.Base => "税基", VatAmountType.NonDeductible => "不可抵扣税额", _ => "税额" };
+}
+
+public class VatStatementName
+{
+    public string Template { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+}
+
+public class VatStatementLine
+{
+    public string Template { get; set; } = "";
+    public string Statement { get; set; } = "";
+    public int LineNo { get; set; }
+    /// 行号: what 行合计 lines refer to.
+    public string RowNo { get; set; } = "";
+    public string Description { get; set; } = "";
+    public VatStmtLineType Type { get; set; }
+    /// 科目汇总: account filter (222101|222102, 222101..222104).
+    public string AccountTotaling { get; set; } = "";
+    /// 增值税分录汇总: 过账类型 (销售 / 采购), 业务组, 产品组 (blank = any), 金额类型.
+    public VatEntryType? PostingType { get; set; }
+    public string VatBus { get; set; } = "";
+    public string VatProd { get; set; } = "";
+    public VatAmountType AmountType { get; set; } = VatAmountType.Amount;
+    /// 行合计: row filter (50|60|70, 10..40).
+    public string RowTotaling { get; set; } = "";
+    /// 按相反符号计算: entries carry the G/L sign (sales VAT is negative); flip it to show a positive amount.
+    public bool CalcOpposite { get; set; }
+    /// 打印: show the line on the statement.
+    public bool Print { get; set; } = true;
+    /// 栏号: the box on the VAT return this line fills.
+    public string BoxNo { get; set; } = "";
 }
 
 /// 客户过账组 / 供应商过账组: the receivables or payables account.
@@ -204,6 +291,10 @@ public class BcMaster
     public List<GroupCode> SourceCodes { get; set; } = new();
     public List<GroupCode> ReasonCodes { get; set; } = new();
     public List<ChangeLogEntry> ChangeLog { get; set; } = new();
+    public VatSettings Vat { get; set; } = new();
+    public List<GroupCode> VatStatementTemplates { get; set; } = new();
+    public List<VatStatementName> VatStatementNames { get; set; } = new();
+    public List<VatStatementLine> VatStatementLines { get; set; } = new();
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
     /// Bulk generation: no row per field (one summary row is logged instead).
@@ -301,9 +392,15 @@ public class BcMaster
         return new(row.InventoryAccountId, $"存货过账设置 {B(loc)} × {B(i.InvGroup)}");
     }
 
-    public VatSetup VatRow(Item i, Contact? c) =>
-        VatSetups.FirstOrDefault(v => v.VatBus == (c?.VatBus ?? "") && v.VatProd == i.VatProd)
-        ?? throw new ArgumentException($"缺少增值税过账设置：{B(c?.VatBus ?? "")} × {B(i.VatProd)}");
+    public VatSetup VatRow(Item i, Contact? c) => VatRow(c?.VatBus ?? "", i.VatProd);
+
+    public VatSetup VatRow(string bus, string prod)
+    {
+        var v = VatSetups.FirstOrDefault(v => v.VatBus == bus && v.VatProd == prod)
+            ?? throw new ArgumentException($"缺少增值税过账设置：{B(bus)} × {B(prod)}");
+        if (v.Blocked) throw new ArgumentException($"增值税过账设置 {B(bus)} × {B(prod)} 已冻结");
+        return v;
+    }
 
     public Cell Receivables(Contact c)
     {
@@ -344,6 +441,7 @@ public class BcMaster
         {
             ("1002", "银行存款"), ("1122", "应收账款"), ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
             ("1901", "待处理财产损溢"), ("2202", "应付账款"), ("2211", "应付职工薪酬"), ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
+            ("222103", "应交税费—未交增值税"), ("222104", "应交税费—代扣代缴增值税"),
             ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
             ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"), ("600104", "服务收入"),
             ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),
@@ -352,7 +450,7 @@ public class BcMaster
         foreach (var (code, d) in new[]
         {
             ("SALES", "销售"), ("PURCHASES", "采购"), ("GENJNL", "一般日记账"), ("RECURRING", "定期日记账"), ("ADJCOST", "调整成本"),
-            ("REVERSAL", "冲销"), ("CLOSEINC", "结转损益"), ("TRANSFER", "调拨"), ("INVTADJ", "库存调整"),
+            ("REVERSAL", "冲销"), ("CLOSEINC", "结转损益"), ("TRANSFER", "调拨"), ("INVTADJ", "库存调整"), ("VATSTMT", "增值税结算"),
         })
             m.SourceCodes.Add(new GroupCode { Code = code, Description = d });
         foreach (var (code, d) in new[] { ("CORRECT", "更正"), ("ACCRUAL", "计提"), ("RETURN", "退货"), ("WRITEOFF", "核销") })
