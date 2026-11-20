@@ -6,8 +6,8 @@
 }
 else
 {
-    <MudSimpleTable Dense="true" Bordered="true" Style="max-width:900px">
-        <thead><tr><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th><th>摘要</th></tr></thead>
+    <MudSimpleTable Dense="true" Bordered="true" Style="max-width:1100px">
+        <thead><tr><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th><th>摘要</th><th>来源</th></tr></thead>
         <tbody>
             @foreach (var l in Result.Lines)
             {
@@ -16,13 +16,14 @@ else
                     <td style="text-align:right">@(l.Debit == 0 ? "" : l.Debit.ToString("N2"))</td>
                     <td style="text-align:right">@(l.Credit == 0 ? "" : l.Credit.ToString("N2"))</td>
                     <td>@l.Memo</td>
+                    <td class="mud-text-secondary" style="font-size:0.8rem">@l.Source</td>
                 </tr>
             }
             <tr style="font-weight:600">
                 <td>合计</td>
                 <td style="text-align:right">@Result.Lines.Sum(l => l.Debit).ToString("N2")</td>
                 <td style="text-align:right">@Result.Lines.Sum(l => l.Credit).ToString("N2")</td>
-                <td></td>
+                <td></td><td></td>
             </tr>
         </tbody>
     </MudSimpleTable>

@@ -13,15 +13,16 @@
         <MudSelect T="BucketKind" Value="_kind" ValueChanged="KindChanged" Label="种类" ToStringFunc="@(k => k.Text())" Style="max-width:220px">
             @foreach (var k in Enum.GetValues<BucketKind>()) { <MudSelectItem T="BucketKind" Value="k">@k.Text()</MudSelectItem> }
         </MudSelect>
-        <IdSelect Label="分配到" @bind-Value="_bucketId" Options="Book.Buckets.Where(b => b.Kind == _kind).Select(b => (b.Id, b.Name))" BlankText="" Style="max-width:260px" />
+        <IdSelect Label="分配到" @bind-Value="_bucketId" Options="Book.Buckets.Where(b => b.Kind == _kind).Select(b => (b.Id, Book.Current(b.Id)?.Name ?? b.Name))" BlankText="" Style="max-width:260px" />
+        <MudDatePicker Label="生效日期" Date="_eff" DateChanged="@(d => _eff = d ?? _eff)" DateFormat="yyyy-MM-dd" Style="max-width:180px" />
     </MudStack>
 </MudPaper>
 
 @{
     var matched = Book.Items.Where(i => Book.Matches(i, _conds)).ToList();
     var target = Book.BucketById(_bucketId);
-    var changes = target == null ? [] : matched.Where(i => i.Buckets.GetValueOrDefault(_kind) != _bucketId).ToList();
-    var already = target == null ? [] : matched.Where(i => i.Buckets.GetValueOrDefault(_kind) == _bucketId).ToList();
+    var changes = target == null ? [] : matched.Where(i => Book.BucketIdAt(i, _kind, At.Max) != _bucketId).ToList();
+    var already = target == null ? [] : matched.Where(i => Book.BucketIdAt(i, _kind, At.Max) == _bucketId).ToList();
 }
 <MudPaper Class="pa-4 mb-4" Style="max-width:1000px">
     <MudText Typo="Typo.subtitle2">选中 @matched.Count 个商品</MudText>
@@ -51,9 +52,13 @@
         {
             <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="Apply">确认</MudButton>
             <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
-            <MudText Typo="Typo.caption">只影响以后的单据。</MudText>
+            <MudText Typo="Typo.caption">会生成一张过账组变更单，@_eff.ToString("yyyy-MM-dd") 起生效。</MudText>
         }
     </MudStack>
+    @if (_confirm && changes.Count > 0)
+    {
+        <JournalView Result="Book.Preview(Book.ItemChangeDoc(_eff, _kind, _bucketId, changes.Select(i => i.Id)))" />
+    }
 </MudPaper>
 
 <MudPaper Class="pa-4" Style="max-width:1000px">
@@ -72,6 +77,7 @@
     int _bucketId;
     string _name = "";
     bool _confirm;
+    DateTime _eff = DateTime.Today;
 
     protected override void OnParametersSet()
     {
@@ -94,14 +100,11 @@
 
     void Apply()
     {
-        var n = 0;
-        foreach (var i in Book.Items.Where(i => Book.Matches(i, _conds) && i.Buckets.GetValueOrDefault(_kind) != _bucketId))
-        {
-            i.Buckets[_kind] = _bucketId;
-            n++;
-        }
+        var ids = Book.Items.Where(i => Book.Matches(i, _conds) && Book.BucketIdAt(i, _kind, At.Max) != _bucketId).Select(i => i.Id).ToList();
+        var doc = Book.ItemChangeDoc(_eff, _kind, _bucketId, ids);
+        Book.SaveDoc(doc);
         _confirm = false;
-        Snackbar.Add($"已分配 {n} 个商品", Severity.Success);
+        Snackbar.Add($"已生成变更单 {doc.No}：{ids.Count} 个商品", Severity.Success);
     }
 
     void SaveRule()

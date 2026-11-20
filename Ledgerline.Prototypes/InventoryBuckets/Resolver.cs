@@ -1,11 +1,10 @@
 namespace Ledgerline.Prototypes.InventoryBuckets;
 
-/// Items store their own four buckets; posting reads only those.
-/// Conditions are used by the bulk-assign tool and to pre-fill new items from the ordered rules.
+/// Items store their own four buckets, with a dated history kept by bucket change documents.
+/// Buckets keep dated versions of their settings the same way. Every document resolves by its own date.
 public partial class Book
 {
-    // ---------- conditions ----------
-    /// Item has node N (or a node under N when includeSub), in N's tag group.
+    // ---------- conditions (bulk assign, pre-fill rules) ----------
     public bool Has(Item item, int nodeId, bool includeSub)
     {
         var n = Node(nodeId);
@@ -33,7 +32,7 @@ public partial class Book
     public List<(int Id, string Name)> AllNodeOptions() =>
         Groups.SelectMany(g => Flatten(g.Id).Select(x => (x.Node.Id, $"{g.Name}：{new string('　', x.Depth)}{x.Node.Name}"))).ToList();
 
-    /// Pre-fill the given kinds from the rules: first matching rule of each kind wins; none = left empty.
+    /// Pre-fill a new item's starting buckets: first matching rule of each kind wins; none = left empty.
     public void Prefill(Item item, IEnumerable<BucketKind> kinds)
     {
         foreach (var k in kinds)
@@ -47,37 +46,79 @@ public partial class Book
     public AssignRule? PrefillRule(Item item, BucketKind k) =>
         Rules.FirstOrDefault(r => r.Kind == k && Matches(item, r.Conditions));
 
-    // ---------- resolution ----------
-    public Bucket? ItemBucket(Item item, BucketKind kind) => BucketById(item.Buckets.GetValueOrDefault(kind));
+    // ---------- dated history ----------
+    IEnumerable<Doc> ChangesBefore(At at) => Docs.Where(d => d.Kind == DocKind.BucketChange && d.At.Before(at))
+        .OrderBy(d => d.Date).ThenBy(d => d.Seq);
 
-    public BucketResolution Resolve(Item item, BucketKind kind, int keyId)
+    /// Which bucket of this kind the item uses at this point.
+    public int BucketIdAt(Item item, BucketKind k, At at)
     {
-        var b = ItemBucket(item, kind);
-        if (b == null) return new(null, null, "");
-        var row = keyId == 0 ? null : b.Rows.FirstOrDefault(r => r.KeyId == keyId);
-        var rowText = kind == BucketKind.Costing ? "" : row != null ? KeyName(kind, keyId) : "默认";
-        return new(b, row, rowText);
+        var id = item.Buckets.GetValueOrDefault(k);
+        foreach (var d in ChangesBefore(at))
+            if (!d.IsSettingChange && d.ChangeKind == k && d.Lines.Any(l => l.ItemId == item.Id)) id = d.TargetBucketId;
+        return id;
+    }
+
+    /// The bucket's settings (name, defaults, cells) in force at this point.
+    public Bucket? VersionAt(int bucketId, At at)
+    {
+        var v = BucketById(bucketId);
+        if (v == null) return null;
+        foreach (var d in ChangesBefore(at))
+            if (d.Versions.FirstOrDefault(x => x.Id == bucketId) is { } snap) v = snap;
+        return v;
+    }
+
+    public Bucket? ItemBucket(Item item, BucketKind k, At at) => VersionAt(BucketIdAt(item, k, at), at);
+    /// Current = after every change document, including future-dated ones.
+    public Bucket? ItemBucket(Item item, BucketKind k) => ItemBucket(item, k, At.Max);
+    public Bucket? Current(int bucketId) => VersionAt(bucketId, At.Max);
+
+    /// A bucket is "used" once any item starts in it or moves into it; then its settings change only by document.
+    public bool BucketUsed(int bucketId) =>
+        Items.Any(i => i.Buckets.ContainsValue(bucketId)) ||
+        Docs.Any(d => d.Kind == DocKind.BucketChange && (d.TargetBucketId == bucketId || d.Versions.Any(v => v.Id == bucketId)));
+
+    // ---------- cells ----------
+    static string Mark(BucketKind k) => k switch
+    {
+        BucketKind.Costing => "①", BucketKind.ItemPosting => "②", BucketKind.InventoryPosting => "③", _ => "④"
+    };
+
+    /// Cell of a bucket version: the column's value if set, else the row default.
+    public Cell CellOf(Bucket? b, int key, Func<BucketRow, int> row, Func<Bucket, int> def, string what = "")
+    {
+        if (b == null) return new(0, "（没有桶）");
+        var r = key == 0 ? null : b.Rows.FirstOrDefault(x => x.KeyId == key);
+        var rv = r == null ? 0 : row(r);
+        return rv != 0
+            ? new(rv, $"{Mark(b.Kind)} {b.Name} / {KeyName(b.Kind, key)}{what}")
+            : new(def(b), $"{Mark(b.Kind)} {b.Name} / 默认{what}");
+    }
+
+    public Cell Sales(Item i, int bpg, At at) => CellOf(ItemBucket(i, BucketKind.ItemPosting, at), bpg, r => r.SalesAccountId, b => b.SalesAccountId, "·销售");
+    public Cell Cogs(Item i, int bpg, At at) => CellOf(ItemBucket(i, BucketKind.ItemPosting, at), bpg, r => r.CogsAccountId, b => b.CogsAccountId, "·成本");
+    public Cell Adjustment(Item i, int bpg, At at) => CellOf(ItemBucket(i, BucketKind.ItemPosting, at), bpg, r => r.AdjustmentAccountId, b => b.AdjustmentAccountId, "·调整");
+    public Cell Inventory(Item i, int loc, At at) => CellOf(ItemBucket(i, BucketKind.InventoryPosting, at), loc, r => r.InventoryAccountId, b => b.InventoryAccountId);
+    public Cell InventoryOf(Bucket? b, int loc) => CellOf(b, loc, r => r.InventoryAccountId, x => x.InventoryAccountId);
+    public Cell TaxCell(Item i, int btg, At at) => CellOf(ItemBucket(i, BucketKind.Tax, at), btg, r => r.TaxCodeId, b => b.TaxCodeId);
+
+    // Current-value shortcuts for screens.
+    public int SalesAccount(Item i, int bpg) => Sales(i, bpg, At.Max).Id;
+    public int CogsAccount(Item i, int bpg) => Cogs(i, bpg, At.Max).Id;
+    public int InventoryAccount(Item i, int loc) => Inventory(i, loc, At.Max).Id;
+    public int DefaultTaxCode(Item i, Contact? c) => TaxCell(i, c?.BusinessTaxGroupId ?? 0, At.Max).Id;
+    public int DefaultTaxCode(Item i, Contact? c, At at) => TaxCell(i, c?.BusinessTaxGroupId ?? 0, at).Id;
+
+    public string RowText(Item item, BucketKind k, int key)
+    {
+        var b = ItemBucket(item, k);
+        return b == null ? "" : key != 0 && b.Rows.Any(r => r.KeyId == key) ? KeyName(k, key) : "默认";
     }
 
     /// Problems for one item: any of its four buckets missing.
     public List<string> ItemProblems(Item item) =>
         !InventoryEnabled ? [] : Enum.GetValues<BucketKind>().Where(k => ItemBucket(item, k) == null).Select(k => $"{item.Name}：{k.Text()}没选").ToList();
-
-    static int Pick(int rowValue, int bucketValue) => rowValue != 0 ? rowValue : bucketValue;
-
-    int Field(Item item, BucketKind kind, int key, Func<BucketRow, int> row, Func<Bucket, int> bucket)
-    {
-        var r = Resolve(item, kind, key);
-        return r.Bucket == null ? 0 : Pick(r.Row == null ? 0 : row(r.Row), bucket(r.Bucket));
-    }
-
-    public CostingMethod Costing(Item item) => ItemBucket(item, BucketKind.Costing)?.Method ?? CostingMethod.None;
-    public int SalesAccount(Item i, int bpg) => Field(i, BucketKind.ItemPosting, bpg, r => r.SalesAccountId, b => b.SalesAccountId);
-    public int CogsAccount(Item i, int bpg) => Field(i, BucketKind.ItemPosting, bpg, r => r.CogsAccountId, b => b.CogsAccountId);
-    public int PurchaseAccount(Item i, int bpg) => Field(i, BucketKind.ItemPosting, bpg, r => r.PurchaseAccountId, b => b.PurchaseAccountId);
-    public int AdjustmentAccount(Item i, int bpg) => Field(i, BucketKind.ItemPosting, bpg, r => r.AdjustmentAccountId, b => b.AdjustmentAccountId);
-    public int InventoryAccount(Item i, int loc) => Field(i, BucketKind.InventoryPosting, loc, r => r.InventoryAccountId, b => b.InventoryAccountId);
-    public int DefaultTaxCode(Item i, Contact? c) => Field(i, BucketKind.Tax, c?.BusinessTaxGroupId ?? 0, r => r.TaxCodeId, b => b.TaxCodeId);
 
     public string KeySetting(Bucket b) => b.Kind switch
     {
@@ -88,11 +129,9 @@ public partial class Book
         _ => ""
     };
 
-    /// Why a bucket can't be deleted, or null.
     public string? BucketDeleteBlocker(Bucket b)
     {
-        var n = Items.Count(i => i.Buckets.GetValueOrDefault(b.Kind) == b.Id);
-        if (n > 0) return $"{n} 个商品在用";
+        if (BucketUsed(b.Id)) return "有商品用过它";
         if (Rules.Any(r => r.BucketId == b.Id)) return "分配规则在用";
         return null;
     }

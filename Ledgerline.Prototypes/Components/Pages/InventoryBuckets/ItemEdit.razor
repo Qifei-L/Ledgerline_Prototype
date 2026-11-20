@@ -32,10 +32,10 @@
         <MudDivider Class="my-3" />
         @foreach (var k in Enum.GetValues<BucketKind>())
         {
-            var b = Book.ItemBucket(_draft, k);
+            var b = Book.Current(Target(k));
             <MudStack Row="true" AlignItems="AlignItems.Center">
-                <IdSelect Label="@k.Text()" Value="@_draft.Buckets.GetValueOrDefault(k)" ValueChanged="@(v => SetBucket(k, v))"
-                          Options="Book.Buckets.Where(x => x.Kind == k).Select(x => (x.Id, x.Name))" BlankText="" Style="max-width:260px" />
+                <IdSelect Label="@k.Text()" Value="@Target(k)" ValueChanged="@(v => SetBucket(k, v))"
+                          Options="Book.Buckets.Where(x => x.Kind == k).Select(x => (x.Id, Book.Current(x.Id)?.Name ?? x.Name))" BlankText="" Style="max-width:260px" />
                 @if (b != null)
                 {
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
@@ -49,6 +49,17 @@
                 @if (Moved(k) is { } from) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">从 @from 改为 @b?.Name</MudChip> }
             </MudStack>
         }
+        @if (!_isNew && Enum.GetValues<BucketKind>().Any(k => Moved(k) != null))
+        {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-2">
+                <MudDatePicker Label="生效日期" Date="_eff" DateChanged="@(d => _eff = d ?? _eff)" DateFormat="yyyy-MM-dd" Style="max-width:180px" />
+                <MudText Typo="Typo.body2">保存时生成过账组变更单；③ 变了且有库存会出转移分录。</MudText>
+            </MudStack>
+            @foreach (var d in PendingDocs())
+            {
+                <JournalView Result="Book.Preview(d)" />
+            }
+        }
         <MudExpansionPanels Elevation="0" Class="mt-2">
             <MudExpansionPanel Text="明细">
                 @foreach (var k in Enum.GetValues<BucketKind>().Where(k => k != BucketKind.Costing))
@@ -58,7 +69,7 @@
                         <tbody>
                             @foreach (var (id, name) in Book.KeyOptions(k).Append((0, "（没有）")))
                             {
-                                <tr><td style="width:160px">@name</td><td>@Value(k, id)</td><td class="mud-text-secondary">行：@Book.Resolve(_draft, k, id).RowText</td></tr>
+                                <tr><td style="width:160px">@name</td><td>@Value(k, id)</td><td class="mud-text-secondary">@Book.RowText(_draft, k, id)</td></tr>
                             }
                         </tbody>
                     </MudSimpleTable>
@@ -84,14 +95,23 @@
     Item? _saved;
     bool _isNew;
     HashSet<BucketKind> _touched = new();
+    /// Existing items: the bucket picked per kind; differences become a change document.
+    Dictionary<BucketKind, int> _target = new();
+    DateTime _eff = DateTime.Today;
 
     protected override void OnParametersSet()
     {
         _saved = Book.ItemById(Id);
         _isNew = _saved == null;
         _draft = _saved?.Copy() ?? new Item { Unit = "件" };
+        _target = _saved == null ? new() : Enum.GetValues<BucketKind>().ToDictionary(k => k, k => Book.BucketIdAt(_saved, k, At.Max));
         _touched.Clear();
     }
+
+    int Target(BucketKind k) => _isNew ? _draft.Buckets.GetValueOrDefault(k) : _target.GetValueOrDefault(k);
+
+    List<Doc> PendingDocs() => Enum.GetValues<BucketKind>().Where(k => Moved(k) != null && _target[k] != 0)
+        .Select(k => Book.ItemChangeDoc(_eff, k, _target[k], [_saved!.Id])).ToList();
 
     string Value(BucketKind k, int key) => k switch
     {
@@ -105,7 +125,7 @@
     {
         if (_saved == null) return null;
         var before = Book.ItemBucket(_saved, k);
-        return before != null && before.Id != _draft.Buckets.GetValueOrDefault(k) ? before.Name : null;
+        return before != null && before.Id != Target(k) ? before.Name : null;
     }
 
     /// New items: re-run pre-fill for kinds the user hasn't picked by hand.
@@ -129,6 +149,7 @@
     void SetBucket(BucketKind k, int id)
     {
         _touched.Add(k);
+        if (!_isNew) { _target[k] = id; return; }
         if (id == 0) _draft.Buckets.Remove(k); else _draft.Buckets[k] = id;
     }
 
@@ -143,11 +164,14 @@
     void Save()
     {
         if (Book.ItemSaveBlocker(_draft) is { } why) { Snackbar.Add($"不能保存：{why}", Severity.Error); return; }
-        var changed = Enum.GetValues<BucketKind>().Any(k => Moved(k) != null);
+        if (!_isNew && _target.Values.Any(v => v == 0)) { Snackbar.Add("不能保存：四个桶都要选", Severity.Error); return; }
+        var docs = _isNew ? [] : PendingDocs();
         var i = Book.Items.FindIndex(x => x.Id == _draft.Id);
         if (i >= 0) Book.Items[i] = _draft.Copy();
         else { _draft.Id = Book.NextId(); Book.Items.Add(_draft.Copy()); }
-        Snackbar.Add(changed ? "已保存；换了桶，只影响以后的单据" : "已保存", Severity.Success);
+        // Existing items never change buckets directly: each change is a dated document.
+        foreach (var d in docs) Book.SaveDoc(d);
+        Snackbar.Add(docs.Count == 0 ? "已保存" : $"已保存，生成 {docs.Count} 张过账组变更单（{_eff:yyyy-MM-dd} 起）", Severity.Success);
         if (Id == _draft.Id) OnParametersSet(); else Nav.NavigateTo($"/items/{_draft.Id}");
     }
 }

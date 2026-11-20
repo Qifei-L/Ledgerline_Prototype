@@ -152,8 +152,16 @@ public partial class Book
         D(DocKind.Purchase, 2, supp.Id, main.Id, 0, L(steel, 10, 4200, vat13));
         D(DocKind.Sale, 20, cust.Id, main.Id, 0, L(steel, 5, 5000, vat13));
         D(DocKind.Purchase, 8, supp.Id, main.Id, 0, L(steel, 10, 4500, vat13));     // backdated
-        D(DocKind.Transfer, 21, 0, main.Id, consign.Id, L(steel, 2, 0, 0));          // 1403 -> 1403: no journal
+        D(DocKind.Transfer, 21, 0, main.Id, consign.Id, L(steel, 2, 0, 0));          // 1403 -> 1406
         D(DocKind.Adjustment, 25, 0, main.Id, 0, L(steel, -0.5m, 0, 0));
+        // A return of 1 t against the 11-20 invoice: lines copied from it.
+        var si = Docs.First(d => d.Kind == DocKind.Sale && d.Date.Day == 20);
+        SaveDoc(new Doc
+        {
+            Kind = DocKind.SalesReturn, No = "SR-001", Date = new DateTime(2026, 11, 22), OriginalDocId = si.Id,
+            ContactId = si.ContactId, LocationId = si.LocationId,
+            Lines = [new DocLine { ItemId = steel.Id, Qty = 1, Price = si.Lines[0].Price, TaxCodeId = si.Lines[0].TaxCodeId, OriginalLine = 0 }]
+        });
 
         // Silver: sold before bought (negative stock), then a backdated purchase fixes the cost.
         D(DocKind.Sale, 5, custEx.Id, main.Id, 0, L(silver, 1000, 7.2m, exp0));

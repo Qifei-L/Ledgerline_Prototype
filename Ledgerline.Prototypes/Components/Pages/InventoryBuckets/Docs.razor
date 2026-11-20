@@ -6,7 +6,7 @@
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
     <MudText Typo="Typo.h5">单据</MudText>
     <MudSpacer />
-    @foreach (var k in Enum.GetValues<DocKind>())
+    @foreach (var k in Enum.GetValues<DocKind>().Where(k => k != DocKind.BucketChange))
     {
         <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => Nav.NavigateTo($"/docs/new/{k}"))">新@(k.Text())</MudButton>
     }
@@ -26,7 +26,7 @@
                         @(Book.ContactById(d.ContactId)?.Name)
                         @Book.LocName(d.LocationId)@(d.Kind == DocKind.Transfer ? $" → {Book.LocName(d.ToLocationId)}" : "")
                     </td>
-                    <td>@string.Join("；", d.Lines.Select(l => $"{Book.ItemById(l.ItemId)?.Name} {l.Qty:0.###}"))</td>
+                    <td>@Summary(d)</td>
                     <td>
                         <MudButton Size="Size.Small" OnClick="@(() => Nav.NavigateTo($"/docs/{d.Id}"))">打开</MudButton>
                         <MudButton Size="Size.Small" OnClick="@(() => _open = _open == d.Id ? 0 : d.Id)">@(_open == d.Id ? "收起分录" : "看分录")</MudButton>
@@ -43,4 +43,10 @@
 
 @code {
     int _open;
+
+    string Summary(Doc d) => d.Kind != DocKind.BucketChange
+        ? string.Join("；", d.Lines.Select(l => $"{Book.ItemById(l.ItemId)?.Name} {l.Qty:0.###}"))
+        : d.IsSettingChange
+            ? "改桶设置：" + string.Join("、", d.Versions.Select(v => v.Name))
+            : $"{d.ChangeKind.Text()} → {Book.Current(d.TargetBucketId)?.Name}：" + string.Join("、", d.Lines.Select(l => Book.ItemById(l.ItemId)?.Name));
 }

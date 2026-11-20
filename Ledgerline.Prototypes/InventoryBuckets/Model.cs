@@ -173,7 +173,7 @@ public class Item
     };
 }
 
-public enum DocKind { Purchase, Sale, Transfer, Adjustment }
+public enum DocKind { Purchase, Sale, SalesReturn, Transfer, Adjustment, BucketChange }
 
 public static class DocKindText
 {
@@ -183,6 +183,8 @@ public static class DocKindText
         DocKind.Sale => "销售发票",
         DocKind.Transfer => "仓库调拨",
         DocKind.Adjustment => "库存调整",
+        DocKind.SalesReturn => "销售退货",
+        DocKind.BucketChange => "过账组变更单",
         _ => "?"
     };
 }
@@ -199,13 +201,33 @@ public class Doc
     public int LocationId { get; set; }
     public int ToLocationId { get; set; }
     public List<DocLine> Lines { get; set; } = new();
+    /// Sales return: the invoice it returns.
+    public int OriginalDocId { get; set; }
+    /// Bucket change, items: the kind and the bucket the listed items move to.
+    public BucketKind ChangeKind { get; set; }
+    public int TargetBucketId { get; set; }
+    /// Bucket change, settings: new versions of buckets (name, defaults, cells) from this date.
+    public List<Bucket> Versions { get; set; } = new();
+    public bool IsSettingChange => Versions.Count > 0;
+
+    /// Position in time: date, then creation order. Unsaved drafts sort last on their date.
+    public At At => new(Date, Seq == 0 ? int.MaxValue : Seq);
 
     public Doc Copy() => new()
     {
         Id = Id, Seq = Seq, Kind = Kind, No = No, Date = Date, ContactId = ContactId,
         LocationId = LocationId, ToLocationId = ToLocationId,
-        Lines = Lines.Select(l => l.Copy()).ToList()
+        Lines = Lines.Select(l => l.Copy()).ToList(),
+        OriginalDocId = OriginalDocId, ChangeKind = ChangeKind, TargetBucketId = TargetBucketId,
+        Versions = Versions.Select(v => v.Copy()).ToList()
     };
+}
+
+/// A point in time for resolving dated history.
+public readonly record struct At(DateTime Date, int Seq)
+{
+    public bool Before(At o) => Date < o.Date || (Date == o.Date && Seq < o.Seq);
+    public static At Max => new(DateTime.MaxValue, int.MaxValue);
 }
 
 public class DocLine
@@ -216,13 +238,11 @@ public class DocLine
     /// Unit price excl. tax (purchase / sale).
     public decimal Price { get; set; }
     public int TaxCodeId { get; set; }
-    /// Accounts resolved from buckets when the document was saved. Later bucket changes don't touch them.
-    public Frozen? Frozen { get; set; }
+    /// Sales return: index of the line on the original invoice.
+    public int OriginalLine { get; set; } = -1;
 
-    public DocLine Copy() => new() { ItemId = ItemId, Qty = Qty, Price = Price, TaxCodeId = TaxCodeId, Frozen = Frozen };
+    public DocLine Copy() => new() { ItemId = ItemId, Qty = Qty, Price = Price, TaxCodeId = TaxCodeId, OriginalLine = OriginalLine };
 }
-
-public record Frozen(int Sales, int Cogs, int Adjustment, int Inventory, int InventoryTo, string Buckets);
 
 /// One stock movement, derived from a document line. Cost fields filled by replay.
 public class Movement
@@ -240,6 +260,10 @@ public class Movement
     public decimal? InAmount { get; set; }
     /// Transfer legs move quantity between locations but not total value.
     public bool IsTransferLeg { get; set; }
+    /// Sales return: comes back at the cost the original sale line went out at.
+    public int ReturnOfDocId { get; set; }
+    public int ReturnOfLine { get; set; }
+    public At At => new(Date, Seq);
 
     // Filled by replay
     public decimal Cost { get; set; }          // value of this movement (+ in, − out)
@@ -255,7 +279,12 @@ public class JournalLine
     public decimal Debit { get; set; }
     public decimal Credit { get; set; }
     public string Memo { get; set; } = "";
+    /// Where the account came from: bucket (name at that date) and grid cell.
+    public string Source { get; set; } = "";
 }
+
+/// An account (or tax code) with the bucket and cell it came from.
+public record Cell(int Id, string Source);
 
 public record Step(string Text, bool Hit);
 

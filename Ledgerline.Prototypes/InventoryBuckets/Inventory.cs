@@ -3,6 +3,7 @@ namespace Ledgerline.Prototypes.InventoryBuckets;
 public record JournalResult(List<JournalLine> Lines, List<string> Notes);
 
 /// Inventory core: movements from documents, moving-average replay, journals.
+/// Accounts are resolved by each document's own date from the dated bucket history.
 public partial class Book
 {
     /// Current movements, rebuilt from documents by Recalc().
@@ -10,23 +11,8 @@ public partial class Book
 
     public void Recalc() => Movements = Replay(Docs);
 
-    /// Accounts this line would post to with today's buckets.
-    public Frozen Freeze(Doc d, DocLine l)
-    {
-        var item = ItemById(l.ItemId);
-        if (item == null) return new(0, 0, 0, 0, 0, "");
-        var bpg = ContactById(d.ContactId)?.BusinessPostingGroupId ?? 0;
-        var names = string.Join(" ", new[] { BucketKind.ItemPosting, BucketKind.InventoryPosting }
-            .Select(k => Resolve(item, k, 0).Bucket?.Name ?? "?"));
-        return new(SalesAccount(item, bpg), CogsAccount(item, bpg), AdjustmentAccount(item, bpg),
-            InventoryAccount(item, d.LocationId), InventoryAccount(item, d.ToLocationId), names);
-    }
-
     public void SaveDoc(Doc draft)
     {
-        // Accounts are fixed at save time: later bucket changes affect future documents only.
-        // Lines keep their accounts on edit unless the editor cleared them (item, contact or location changed).
-        foreach (var l in draft.Lines) l.Frozen ??= Freeze(draft, l);
         var i = Docs.FindIndex(d => d.Id == draft.Id);
         if (i >= 0) Docs[i] = draft;
         else
@@ -44,6 +30,27 @@ public partial class Book
         Recalc();
     }
 
+    /// Draft change document: move items to a bucket from a date.
+    public Doc ItemChangeDoc(DateTime date, BucketKind kind, int targetBucketId, IEnumerable<int> itemIds) => new()
+    {
+        Kind = DocKind.BucketChange, No = NextNo("BC"), Date = date, ChangeKind = kind, TargetBucketId = targetBucketId,
+        Lines = itemIds.Select(id => new DocLine { ItemId = id, Qty = 0 }).ToList()
+    };
+
+    /// Draft change document: new settings for buckets from a date.
+    public Doc SettingChangeDoc(DateTime date, IEnumerable<Bucket> versions)
+    {
+        var vs = versions.Select(v => v.Copy()).ToList();
+        return new() { Kind = DocKind.BucketChange, No = NextNo("BC"), Date = date, ChangeKind = vs.FirstOrDefault()?.Kind ?? BucketKind.Costing, Versions = vs };
+    }
+
+    public string NextNo(string prefix)
+    {
+        var next = Docs.Select(d => d.No.StartsWith(prefix + "-") && int.TryParse(d.No[(prefix.Length + 1)..], out var n) ? n : 0)
+            .DefaultIfEmpty(0).Max() + 1;
+        return $"{prefix}-{next:000}";
+    }
+
     /// Quantity is never stored: sum movements.
     public decimal Qty(int itemId, int locationId) =>
         Movements.Where(m => m.ItemId == itemId && m.LocationId == locationId).Sum(m => m.Qty);
@@ -54,7 +61,7 @@ public partial class Book
         Movements.Where(m => m.ItemId == itemId).LastOrDefault()?.RunValue ?? 0m;
 
     // ---------- movements ----------
-    static IEnumerable<Movement> MovementsOf(Doc d)
+    IEnumerable<Movement> MovementsOf(Doc d)
     {
         for (var i = 0; i < d.Lines.Count; i++)
         {
@@ -75,6 +82,11 @@ public partial class Book
                 case DocKind.Sale:
                     yield return M(d.LocationId, -l.Qty);
                     break;
+                case DocKind.SalesReturn:
+                    var r = M(d.LocationId, l.Qty);
+                    r.ReturnOfDocId = d.OriginalDocId; r.ReturnOfLine = l.OriginalLine;
+                    yield return r;
+                    break;
                 case DocKind.Transfer:
                     var o = M(d.LocationId, -l.Qty); o.IsTransferLeg = true; yield return o;
                     var n = M(d.ToLocationId, l.Qty); n.IsTransferLeg = true; yield return n;
@@ -82,15 +94,18 @@ public partial class Book
                 case DocKind.Adjustment:
                     yield return M(d.LocationId, l.Qty);
                     break;
+                case DocKind.BucketChange:
+                    break;
             }
         }
     }
 
     /// Replay every item from scratch: date, then creation order, then line.
-    public static List<Movement> Replay(IEnumerable<Doc> docs)
+    public List<Movement> Replay(IEnumerable<Doc> docs)
     {
         var all = docs.SelectMany(MovementsOf)
             .OrderBy(m => m.Date).ThenBy(m => m.Seq).ThenBy(m => m.LineNo).ToList();
+        var outUnit = new Dictionary<(int, int), decimal>();
         foreach (var itemMoves in all.GroupBy(m => m.ItemId))
         {
             decimal q = 0, v = 0, lastUnit = 0;
@@ -105,8 +120,10 @@ public partial class Book
                 }
                 else if (m.Qty > 0)
                 {
-                    // 2. Inbound: document amount, or current average for adjustments.
-                    var amount = m.InAmount ?? Money.Round(m.Qty * unit);
+                    // 2. Inbound: document amount; a return comes back at the cost it went out at;
+                    //    an adjustment at the current average.
+                    var returnUnit = m.ReturnOfDocId != 0 && outUnit.TryGetValue((m.ReturnOfDocId, m.ReturnOfLine), out var u) ? u : unit;
+                    var amount = m.InAmount ?? Money.Round(m.Qty * returnUnit);
                     q += m.Qty; v += amount; m.Cost = amount;
                 }
                 else
@@ -115,6 +132,7 @@ public partial class Book
                     var outQty = -m.Qty;
                     var cost = q > 0 && outQty == q ? v : Money.Round(outQty * unit);
                     q -= outQty; v -= cost; m.Cost = -cost;
+                    outUnit[(m.DocId, m.LineNo)] = cost / outQty;
                 }
                 // 4. Quantity 0 but value left: residual goes to COGS.
                 if (q == 0 && v != 0) { m.Residual = v; v = 0; }
@@ -134,26 +152,32 @@ public partial class Book
     public JournalResult Preview(Doc draft)
     {
         var copy = draft.Copy();
-        if (copy.Id == 0) { copy.Id = -1; copy.Seq = int.MaxValue; }
-        var docs = Docs.Where(d => d.Id != copy.Id).Append(copy);
-        return Journal(copy, Replay(docs));
+        if (copy.Id == 0) copy.Id = -1;
+        var docs = Docs.Where(d => d.Id != copy.Id).Append(copy).ToList();
+        // A draft change document must also count in the history while previewing.
+        var saved = Docs.ToList();
+        Docs.Clear(); Docs.AddRange(docs);
+        try { return Journal(copy, Replay(docs)); }
+        finally { Docs.Clear(); Docs.AddRange(saved); }
     }
 
-    static void Post(List<JournalLine> lines, int acc, decimal debitMinusCredit, string memo)
+    static void Post(List<JournalLine> lines, Cell acc, decimal debitMinusCredit, string memo)
     {
         if (debitMinusCredit == 0) return;
         lines.Add(debitMinusCredit > 0
-            ? new JournalLine { AccountId = acc, Debit = debitMinusCredit, Memo = memo }
-            : new JournalLine { AccountId = acc, Credit = -debitMinusCredit, Memo = memo });
+            ? new JournalLine { AccountId = acc.Id, Debit = debitMinusCredit, Memo = memo, Source = acc.Source }
+            : new JournalLine { AccountId = acc.Id, Credit = -debitMinusCredit, Memo = memo, Source = acc.Source });
     }
 
     JournalResult Journal(Doc d, List<Movement> moves)
     {
+        if (d.Kind == DocKind.BucketChange) return ChangeJournal(d, moves);
         var lines = new List<JournalLine>();
         var notes = new List<string>();
-        var contact = ContactById(d.ContactId);
-        var bpg = contact?.BusinessPostingGroupId ?? 0;
+        var at = d.At;
+        var bpg = ContactById(d.ContactId)?.BusinessPostingGroupId ?? 0;
         var mine = moves.Where(m => m.DocId == d.Id).ToList();
+        var original = d.Kind == DocKind.SalesReturn ? Docs.FirstOrDefault(x => x.Id == d.OriginalDocId) : null;
         decimal gross = 0;
 
         for (var i = 0; i < d.Lines.Count; i++)
@@ -161,33 +185,46 @@ public partial class Book
             var l = d.Lines[i];
             var item = ItemById(l.ItemId);
             if (item == null || l.Qty == 0) continue;
-            var tag = $"{item.Name}";
-            var acc = l.Frozen ?? Freeze(d, l);
+            var tag = item.Name;
             var lineMoves = mine.Where(m => m.LineNo == i).ToList();
             var cost = lineMoves.Sum(m => m.IsTransferLeg ? (m.Qty > 0 ? m.Cost : 0) : -m.Cost);
             var tax = Tax(l.TaxCodeId);
             var net = Money.Round(l.Qty * l.Price);
             var taxAmt = Money.Round(net * (tax?.Rate ?? 0));
+            var taxSrc = new Cell(0, $"税码 {tax?.Code}");
             switch (d.Kind)
             {
                 case DocKind.Purchase:
                     // Perpetual inventory: goods go straight to the inventory account.
-                    Post(lines, acc.Inventory, net, $"{tag} 入库");
-                    Post(lines, tax?.InputAccountId ?? 0, taxAmt, $"{tag} 进项税 {tax?.Code}");
+                    Post(lines, Inventory(item, d.LocationId, at), net, $"{tag} 入库");
+                    Post(lines, taxSrc with { Id = tax?.InputAccountId ?? 0 }, taxAmt, $"{tag} 进项税");
                     gross += net + taxAmt;
                     break;
                 case DocKind.Sale:
-                    Post(lines, acc.Sales, -net, $"{tag} 收入");
-                    Post(lines, tax?.OutputAccountId ?? 0, -taxAmt, $"{tag} 销项税 {tax?.Code}");
-                    Post(lines, acc.Cogs, cost, $"{tag} 销售成本");
-                    Post(lines, acc.Inventory, -cost, $"{tag} 出库");
+                    Post(lines, Sales(item, bpg, at), -net, $"{tag} 收入");
+                    Post(lines, taxSrc with { Id = tax?.OutputAccountId ?? 0 }, -taxAmt, $"{tag} 销项税");
+                    Post(lines, Cogs(item, bpg, at), cost, $"{tag} 销售成本");
+                    Post(lines, Inventory(item, d.LocationId, at), -cost, $"{tag} 出库");
+                    gross += net + taxAmt;
+                    break;
+                case DocKind.SalesReturn:
+                    // Revenue, COGS and tax reverse exactly where the original invoice line posted them.
+                    var oat = original?.At ?? at;
+                    var obpg = ContactById(original?.ContactId ?? 0)?.BusinessPostingGroupId ?? 0;
+                    var src = $"（原发票 {original?.No}）";
+                    var s = Sales(item, obpg, oat); var c = Cogs(item, obpg, oat);
+                    Post(lines, s with { Source = s.Source + src }, net, $"{tag} 退货冲收入");
+                    Post(lines, new Cell(tax?.OutputAccountId ?? 0, $"税码 {tax?.Code}{src}"), taxAmt, $"{tag} 冲销项税");
+                    var back = -cost; // value coming back into stock, at the cost it went out at
+                    Post(lines, Inventory(item, d.LocationId, at), back, $"{tag} 退回入库");
+                    Post(lines, c with { Source = c.Source + src }, -back, $"{tag} 冲销售成本");
                     gross += net + taxAmt;
                     break;
                 case DocKind.Transfer:
-                    var from = acc.Inventory;
-                    var to = acc.InventoryTo;
-                    if (from == to)
-                        notes.Add($"{tag}：两个仓库存货科目相同（{AccLabel(from)}），只动数量，不出分录。");
+                    var from = Inventory(item, d.LocationId, at);
+                    var to = Inventory(item, d.ToLocationId, at);
+                    if (from.Id == to.Id)
+                        notes.Add($"{tag}：两个仓库存货科目相同（{AccLabel(from.Id)}），只动数量，不出分录。");
                     else
                     {
                         Post(lines, to, cost, $"{tag} 调入 {LocName(d.ToLocationId)}");
@@ -195,25 +232,79 @@ public partial class Book
                     }
                     break;
                 case DocKind.Adjustment:
-                    var adj = acc.Adjustment;
                     var value = -cost; // signed: + for gain
-                    Post(lines, acc.Inventory, value, $"{tag} 调整");
-                    Post(lines, adj, -value, $"{tag} 调整");
+                    Post(lines, Inventory(item, d.LocationId, at), value, $"{tag} 调整");
+                    Post(lines, Adjustment(item, 0, at), -value, $"{tag} 调整");
                     break;
             }
         }
-        if (d.Kind == DocKind.Purchase) Post(lines, PayableAccountId, -gross, "应付");
-        if (d.Kind == DocKind.Sale && gross != 0) lines.Insert(0, new JournalLine { AccountId = ReceivableAccountId, Debit = gross, Memo = "应收" });
+        var arap = new Cell(0, "往来科目");
+        if (d.Kind == DocKind.Purchase) Post(lines, arap with { Id = PayableAccountId }, -gross, "应付");
+        if (d.Kind == DocKind.Sale && gross != 0) lines.Insert(0, new JournalLine { AccountId = ReceivableAccountId, Debit = gross, Memo = "应收", Source = arap.Source });
+        if (d.Kind == DocKind.SalesReturn) Post(lines, arap with { Id = ReceivableAccountId }, -gross, "冲应收");
 
         // Residual when quantity returns to zero with value left.
         foreach (var m in mine.Where(m => m.Residual != 0))
         {
             var item = ItemById(m.ItemId)!;
-            var line = d.Lines[m.LineNo];
-            var lacc = line.Frozen ?? Freeze(d, line);
-            Post(lines, lacc.Cogs, m.Residual, $"{item.Name} 数量归零余值");
-            Post(lines, lacc.Inventory, -m.Residual, $"{item.Name} 数量归零余值");
+            Post(lines, Cogs(item, bpg, at), m.Residual, $"{item.Name} 数量归零余值");
+            Post(lines, Inventory(item, m.LocationId, at), -m.Residual, $"{item.Name} 数量归零余值");
             notes.Add($"{item.Name}：数量回到 0 但还剩价值 {m.Residual:N2}，转入销售成本。");
+        }
+        return new(lines, notes);
+    }
+
+    /// Items affected by a change document, with their bucket before and after it.
+    public List<(Item Item, Bucket? Old, Bucket? New)> Affected(Doc d)
+    {
+        var at = d.At;
+        if (!d.IsSettingChange)
+            return d.Lines.Select(l => ItemById(l.ItemId)).OfType<Item>()
+                .Select(i => (i, ItemBucket(i, d.ChangeKind, at), VersionAt(d.TargetBucketId, at))).ToList();
+        return d.Versions.SelectMany(v => Items.Where(i => BucketIdAt(i, v.Kind, at) == v.Id)
+            .Select(i => (i, VersionAt(v.Id, at), (Bucket?)v))).ToList();
+    }
+
+    /// Inventory value booked per location for an item before a point (what sits in each location's account).
+    public Dictionary<int, decimal> BookedByLocation(int itemId, At at, List<Movement> moves) =>
+        moves.Where(m => m.ItemId == itemId && m.At.Before(at)).GroupBy(m => m.LocationId)
+            .ToDictionary(g => g.Key, g => g.Sum(m => m.Cost - m.Residual));
+
+    JournalResult ChangeJournal(Doc d, List<Movement> moves)
+    {
+        var lines = new List<JournalLine>();
+        var notes = new List<string>();
+        foreach (var (item, oldB, newB) in Affected(d))
+        {
+            if (newB == null) continue;
+            var label = $"{item.Name}：{oldB?.Name ?? "（无）"} → {newB.Name}";
+            switch (newB.Kind)
+            {
+                case BucketKind.InventoryPosting:
+                    // Move the stock's booked value, per location, from the old account to the new one.
+                    var moved = false;
+                    foreach (var (loc, amount) in BookedByLocation(item.Id, d.At, moves))
+                    {
+                        var from = InventoryOf(oldB, loc);
+                        var to = InventoryOf(newB, loc);
+                        if (from.Id == to.Id || amount == 0) continue;
+                        Post(lines, to, amount, $"{item.Name} {LocName(loc)} 转入");
+                        Post(lines, from, -amount, $"{item.Name} {LocName(loc)} 转出");
+                        moved = true;
+                    }
+                    if (!moved) notes.Add($"{label}，没有要转的存货余额。");
+                    break;
+                case BucketKind.Costing:
+                    var ms = moves.Where(m => m.ItemId == item.Id && m.At.Before(d.At)).ToList();
+                    var q = ms.Sum(m => m.Qty);
+                    var v = ms.LastOrDefault()?.RunValue ?? 0;
+                    notes.Add(oldB?.Method == newB.Method ? $"{label}，计价方法不变。"
+                        : $"{label}：{oldB?.Method.Text()} → {newB.Method.Text()}；当前 {q:0.###} 件、价值 {v:N2} 作为一个期初批次（只显示）。");
+                    break;
+                default:
+                    notes.Add($"{label}，从 {d.Date:yyyy-MM-dd} 起生效，不出分录。");
+                    break;
+            }
         }
         return new(lines, notes);
     }

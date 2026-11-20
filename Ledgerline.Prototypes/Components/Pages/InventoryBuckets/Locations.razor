@@ -6,19 +6,25 @@
 
 <MudPaper Class="pa-4" Style="max-width:900px">
     <MudSimpleTable Dense="true" Bordered="true">
-        <thead><tr><th>名称</th><th>库存（按商品，数量由移动汇总，不存）</th></tr></thead>
+        <thead><tr><th>名称</th><th>库存</th></tr></thead>
         <tbody>
             @foreach (var l in Book.Locations)
             {
                 <tr>
-                    <td><MudTextField @bind-Value="l.Name" Margin="Margin.Dense" /></td>
+                    <td><MudTextField @bind-Value="l.Name" /></td>
                     <td>
                         @foreach (var it in Book.Items)
                         {
                             var q = Book.Qty(it.Id, l.Id);
                             if (q != 0)
                             {
-                                <div style="font-size:0.85rem">@it.Name：@q.ToString("0.###") @it.Unit</div>
+                                <div style="font-size:0.85rem">
+                                    @it.Name：@q.ToString("0.###") @it.Unit
+                                    @if (NegativeOwnAccount(it, l.Id))
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Warning">负库存，科目 @Book.AccLabel(Book.InventoryAccount(it, l.Id)) 为负</MudChip>
+                                    }
+                                </div>
                             }
                         }
                     </td>
@@ -27,5 +33,11 @@
         </tbody>
     </MudSimpleTable>
     <MudButton Size="Size.Small" OnClick="@(() => Book.Locations.Add(new NamedRow { Id = Book.NextId(), Name = "新仓库" }))">加仓库</MudButton>
-    <MudText Typo="Typo.caption" Class="d-block">寄售仓没有特别标记：它有自己的存货科目，只是因为矩阵③里有"根 + 寄售仓"这个格子。</MudText>
 </MudPaper>
+
+@code {
+    /// Warn only: negative here while this location's inventory account differs from another location's.
+    bool NegativeOwnAccount(Item it, int loc) =>
+        Book.Qty(it.Id, loc) < 0 &&
+        Book.Locations.Any(o => o.Id != loc && Book.InventoryAccount(it, o.Id) != Book.InventoryAccount(it, loc));
+}
