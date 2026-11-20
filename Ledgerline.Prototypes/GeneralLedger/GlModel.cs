@@ -41,6 +41,10 @@ public class GlLine
     public string? Dept { get; set; }
     public string? Project { get; set; }
     public string? ReasonCode { get; set; }
+    /// Item tracking for this line (one lot or serial per line).
+    public string? LotNo { get; set; }
+    public string? SerialNo { get; set; }
+    public DateTime? Expiry { get; set; }
     /// Correction documents: index of the line they correct on the original document.
     public int OrigLine { get; set; } = -1;
 
@@ -142,6 +146,10 @@ public class Ile
     /// Where cost differences go: COGS (sales) or the adjustment account.
     public int OffsetAccountId { get; set; }
     public string SourceCode { get; set; } = "";
+    /// 追踪: lot / serial (and the lot's expiry) this entry moved.
+    public string? LotNo { get; set; }
+    public string? SerialNo { get; set; }
+    public DateTime? Expiry { get; set; }
 }
 
 /// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.

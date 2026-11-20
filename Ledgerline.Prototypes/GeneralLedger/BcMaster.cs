@@ -9,11 +9,39 @@ public static class Money
 /// An account (or VAT setup) with where it came from: which setup table and which row.
 public record Cell(int Id, string Source);
 
-public enum CostingMethod { Average, Fifo }
+public enum CostingMethod { Average, Fifo, Standard, Specific }
 
 public static class CostingMethodText
 {
-    public static string Text(this CostingMethod m) => m == CostingMethod.Fifo ? "先进先出 (FIFO)" : "移动平均 (Average)";
+    public static string Text(this CostingMethod m) => m switch
+    {
+        CostingMethod.Fifo => "先进先出 (FIFO)", CostingMethod.Standard => "标准 (Standard)", CostingMethod.Specific => "个别计价 (Specific)",
+        _ => "移动平均 (Average)"
+    };
+}
+
+/// 类型: only 库存 items keep stock (item ledger, value entries, COGS).
+public enum ItemType { Inventory, Service, NonInventory }
+
+/// 追踪代码: what each item ledger entry must carry.
+public enum TrackingCode { None, Lot, Serial, LotExpiry }
+
+/// 价格/利润计算: which of price and profit % is derived from the other.
+public enum PriceProfitCalc { ProfitFromPrice, PriceFromProfit, None }
+
+public static class ItemEnumText
+{
+    public static string Text(this TrackingCode t) => t switch
+    {
+        TrackingCode.Lot => "批号", TrackingCode.Serial => "序列号", TrackingCode.LotExpiry => "批号+到期日", _ => "无"
+    };
+    public static bool UsesLot(this TrackingCode t) => t is TrackingCode.Lot or TrackingCode.LotExpiry;
+
+    public static string Text(this ItemType t) => t switch { ItemType.Service => "服务", ItemType.NonInventory => "非库存", _ => "库存" };
+    public static string Text(this PriceProfitCalc c) => c switch
+    {
+        PriceProfitCalc.ProfitFromPrice => "利润=价格−成本", PriceProfitCalc.PriceFromProfit => "价格=成本+利润", _ => "不计算"
+    };
 }
 
 public class Account
@@ -55,6 +83,20 @@ public class Item
     public string GenProd { get; set; } = "";
     public string InvGroup { get; set; } = "";
     public string VatProd { get; set; } = "";
+    public ItemType Type { get; set; }
+    // 成本
+    public decimal StandardCost { get; set; }
+    /// 间接成本 %: shown on the card only (not added to inventory value in this prototype).
+    public decimal IndirectCostPercent { get; set; }
+    // 价格
+    public decimal UnitPrice { get; set; }
+    public decimal ProfitPercent { get; set; }
+    public PriceProfitCalc PriceCalc { get; set; }
+    // 冻结
+    public bool Blocked { get; set; }
+    public bool SalesBlocked { get; set; }
+    public bool PurchaseBlocked { get; set; }
+    public TrackingCode Tracking { get; set; }
 }
 
 /// 商品模板 (Item Template): pre-fills a new item's fields.
@@ -203,6 +245,7 @@ public class BcMaster
 
     public Cell Sales(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.SalesAccountId, "销售");
     public Cell Cogs(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.CogsAccountId, "销售成本");
+    public Cell Purchase(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.PurchaseAccountId, "采购");
     public Cell InvAdj(Item i) => GenCell("", i.GenProd, g => g.InvAdjAccountId, "存货调整");
 
     public Cell Inventory(Item i, int locationId)
@@ -257,7 +300,7 @@ public class BcMaster
             ("1002", "银行存款"), ("1122", "应收账款"), ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
             ("1901", "待处理财产损溢"), ("2202", "应付账款"), ("2211", "应付职工薪酬"), ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
             ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
-            ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"),
+            ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"), ("600104", "服务收入"),
             ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),
         })
             m.Accounts.Add(new Account { Id = m.NextId(), Code = code, Name = name });

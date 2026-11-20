@@ -1,0 +1,6 @@
+@* One-line explanation at the top of a card section. *@
+<MudText Typo="Typo.caption" Class="d-block mb-2 mud-text-secondary">@ChildContent</MudText>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

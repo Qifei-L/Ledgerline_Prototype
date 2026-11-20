@@ -14,6 +14,8 @@
         {
             <MudPaper Class="pa-3" Elevation="1">@FactBox</MudPaper>
         }
+        @* Several FactBoxes, each bringing its own box (see FactBoxPart). *@
+        @FactBoxes
     </MudItem>
 </MudGrid>
 
@@ -22,4 +24,5 @@
     [Parameter] public string? En { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? FactBox { get; set; }
+    [Parameter] public RenderFragment? FactBoxes { get; set; }
 }

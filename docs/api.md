@@ -27,6 +27,17 @@ curl -X POST $B/item-templates  -H 'Content-Type: application/json' -d '{"code":
 # 商品：给 template 就先按模板填，请求里的字段再覆盖
 curl -X POST $B/items -H 'Content-Type: application/json' -d '{"name":"热轧钢板","unit":"吨","template":"钢材"}'
 curl -X PUT  $B/items/热轧钢板 -H 'Content-Type: application/json' -d '{"inventoryPostingGroup":"库存商品"}'   # 只影响以后过账
+curl $B/items/热轧钢板                                                          # 商品卡片：成本、价格、冻结、追踪、库存
+# 商品卡片的其他字段：
+#   type = inventory / service / non-inventory（只有 inventory 有库存、商品分类账和销售成本）
+#   costingMethod = average / fifo / standard / specific（specific = 个别计价，成本跟着批号/序列号走）
+#   trackingCode = none / lot / serial / lot-expiry
+#   unitPrice, profitPercent, priceProfitCalc = profit=price-cost / price=cost+profit / none
+#   standardCost, indirectCostPercent（这两个只显示）
+#   blocked, salesBlocked, purchaseBlocked, baseUnit
+curl -X POST $B/items -H 'Content-Type: application/json' -d '{"name":"安装服务","baseUnit":"次","type":"service","genProdPostingGroup":"服务","vatProdPostingGroup":"6%","unitPrice":2000}'
+curl -X POST $B/items -H 'Content-Type: application/json' -d '{"name":"精密仪器","baseUnit":"台","template":"成品","costingMethod":"specific","trackingCode":"serial","unitPrice":18000}'
+curl -X PUT  $B/items/白银锭 -H 'Content-Type: application/json' -d '{"salesBlocked":true}'     # 之后开销售发票：商品 白银锭 已冻结销售
 
 # 客户 / 供应商
 curl -X POST $B/contacts -H 'Content-Type: application/json' -d '{"name":"华东机械","genBusPostingGroup":"国内","vatBusPostingGroup":"国内一般","customerPostingGroup":"国内客户"}'
@@ -50,6 +61,12 @@ curl -X PUT $B/setup/vendor-groups   -H 'Content-Type: application/json' -d '{"c
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-11-03","contact":"上海钢材供应","location":"主仓库","lines":[{"item":"钢板","qty":10,"price":3000}]}'
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"sale","date":"2026-11-20","contact":"华东机械","location":"主仓库","reasonCode":"RETURN","lines":[{"item":"钢板","qty":5,"price":5000}]}'
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"transfer","date":"2026-11-21","location":"主仓库","toLocation":"寄售仓","lines":[{"item":"钢板","qty":2}]}'
+
+# 销售行不写单价（price=0）就按商品卡片带出单价
+# 追踪：采购要写明批号/序列号（lot、serial、expiry，或 tracking 列表）；出库时序列号要写，批号不写就按到期日最早的出（FEFO）
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-11-04","contact":"上海钢材供应","location":"主仓库","lines":[{"item":"白银锭","qty":2000,"price":5.8,"lot":"AG202611","expiry":"2029-11-03"}]}'
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-11-04","contact":"上海钢材供应","location":"主仓库","lines":[{"item":"精密仪器","qty":2,"price":12000,"tracking":[{"serial":"SN-101","qty":1},{"serial":"SN-102","qty":1}]}]}'
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"sale","date":"2026-11-21","contact":"华东机械","location":"主仓库","lines":[{"item":"精密仪器","qty":1,"price":18000,"serial":"SN-101"}]}'
 
 # 冲销 / 开贷项：correction=true 记红字（同方向负数），不写就用总账设置里的默认
 curl -X POST $B/documents/SI-002/reverse -H 'Content-Type: application/json' -d '{"date":"2026-11-14","correction":true,"reasonCode":"CORRECT"}'
@@ -94,7 +111,7 @@ curl -X PUT  $B/settings -H 'Content-Type: application/json' -d '{"showReversed"
 curl "$B/gl-entries?account=6000..6999&from=2026-11-01&to=2026-11-30&dept=销售部"   # 也可 doc=、project=
 curl "$B/trial-balance?asOf=2026-11-30"
 curl "$B/chart?from=2026-01-01&to=2026-12-31"
-curl "$B/item-ledger?item=钢板"
+curl "$B/item-ledger?item=钢板"                         # 每条带 lotNo、serialNo、expiry
 curl "$B/documents"; curl "$B/documents/SI-001"
 curl "$B/registers"                                  # 每个过账记录带 sourceCode
 curl "$B/navigate?doc=SI-001&date=2026-11-20"

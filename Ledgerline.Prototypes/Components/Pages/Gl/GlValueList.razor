@@ -6,7 +6,7 @@
 @{
     var iles = Doc == null ? null : Gl.Iles.Where(e => e.DocNo == Doc).Select(e => e.No).ToHashSet();
     var cancelled = Gl.CancelledDocs();
-    var rows = Gl.Values.Where(v => iles == null || iles.Contains(v.IleNo) || v.DocNo == Doc).Where(v => Gl.ShowReversed || !Gl.Hidden(v, cancelled)).ToList();
+    var rows = Gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || v.DocNo == Doc) && (Item == null || v.ItemId == Item)).Where(v => Gl.ShowReversed || !Gl.Hidden(v, cancelled)).ToList();
 }
 <MudPaper Elevation="1">
     <ValueTable Values="rows" />
@@ -14,4 +14,5 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
+    [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
 }

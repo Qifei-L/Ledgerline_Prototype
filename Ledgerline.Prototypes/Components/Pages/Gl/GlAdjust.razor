@@ -5,7 +5,8 @@
 <ActionBar Title="总账" Links="ActionBar.Gl" />
 
 <MudText Typo="Typo.subtitle1" Class="mb-1">待调整</MudText>
-@{ var pending = Gl.PendingAdjustments(); }
+@{ var pending = Gl.PendingAdjustments().Where(p => Item == null || p.Ile.ItemId == Item).ToList(); }
+@if (Item != null) { <MudText Typo="Typo.body2" Class="mb-1">只看：@Gl.M.ItemById(Item.Value)?.Name　<MudLink Href="/gl/adjust">看全部</MudLink></MudText> }
 <Pager Total="pending.Count" @bind-Page="_page" />
 <MudPaper Elevation="1" Class="mb-4">
     <MudSimpleTable Dense="true" Hover="true">
@@ -27,9 +28,10 @@
 
 <MudText Typo="Typo.subtitle1" Class="mb-1">已追加的调整</MudText>
 <MudPaper Elevation="1">
-    <ValueTable Values="Gl.Values.Where(v => v.IsAdjustment).ToList()" />
+    <ValueTable Values="Gl.Values.Where(v => v.IsAdjustment && (Item == null || v.ItemId == Item)).ToList()" />
 </MudPaper>
 
 @code {
+    [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
     int _page = 1;
 }

@@ -35,6 +35,7 @@ public static class GlApi
         lines = d.Lines.Select(l => new
         {
             item = gl.M.ItemById(l.ItemId)?.Name, qty = l.Qty, price = l.Price, tax = gl.M.Tax(l.TaxCodeId)?.Code,
+            lotNo = l.LotNo, serialNo = l.SerialNo, expiry = l.Expiry?.ToString("yyyy-MM-dd"),
             account = l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), debit = l.Debit, credit = l.Credit
         }),
         entries = gl.Entries.Where(e => e.DocId == d.Id).Select(e => EntryOut(gl, e))
@@ -80,8 +81,14 @@ public static class GlApi
 
     static object ItemOut(GlBook gl, Item i) => new
     {
-        item = i.Name, unit = i.Unit, category = i.Category, costingMethod = i.Costing.Text(),
-        genProdPostingGroup = i.GenProd, inventoryPostingGroup = i.InvGroup, vatProdPostingGroup = i.VatProd
+        item = i.Name, type = i.Type.Text(), baseUnit = i.Unit, category = i.Category, costingMethod = i.Costing.Text(),
+        genProdPostingGroup = i.GenProd, inventoryPostingGroup = i.InvGroup, vatProdPostingGroup = i.VatProd,
+        unitCost = gl.UnitCost(i), lastDirectCost = gl.LastDirectCost(i), standardCost = i.StandardCost, indirectCostPercent = i.IndirectCostPercent,
+        costIsAdjusted = gl.CostAdjusted(i),
+        unitPrice = i.UnitPrice, profitPercent = gl.ShownProfitPercent(i), priceProfitCalc = i.PriceCalc.Text(), priceForSales = gl.EffectivePrice(i),
+        blocked = i.Blocked, salesBlocked = i.SalesBlocked, purchaseBlocked = i.PurchaseBlocked, trackingCode = i.Tracking.Text(),
+        tracking = gl.OnHand(i.Id).Select(x => new { lot = x.Lot, serial = x.Serial, location = gl.M.LocName(x.Location), qty = x.Qty, expiry = x.Expiry?.ToString("yyyy-MM-dd") }),
+        inventory = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id)
     };
 
     static object ContactOut(Contact c) => new
@@ -123,6 +130,7 @@ public static class GlApi
             if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
             return ItemOut(gl, i);
         }));
+        api.MapGet("/items/{name}", (GlBook gl, string name) => Do(gl, () => ItemOut(gl, GlOps.FindItem(gl.M, name))));
         api.MapPut("/items/{name}", (GlBook gl, string name, ItemReq r) => W(gl, () =>
         {
             var i = GlOps.FindItem(gl.M, name);
@@ -250,6 +258,7 @@ public static class GlApi
                 entries = gl.Iles.Where(e => e.ItemId == i.Id).Select(e => new
                 {
                     no = e.No, date = e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, location = gl.M.LocName(e.LocationId), qty = e.Qty,
+                    lotNo = e.LotNo, serialNo = e.SerialNo, expiry = e.Expiry?.ToString("yyyy-MM-dd"),
                     account = gl.M.AccLabel(e.InvAccountId),
                     values = gl.Values.Where(v => v.IleNo == e.No).Select(v => new
                     {

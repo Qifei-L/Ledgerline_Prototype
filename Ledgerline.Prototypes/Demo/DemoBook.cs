@@ -8,6 +8,9 @@ public static class DemoBook
 {
     static DateTime D(int y, int m, int d) => new(y, m, d);
     static LineReq L(string item, decimal qty, decimal price = 0) => new(item, qty, price, null, null, 0, 0, null);
+    /// A line with item tracking: a lot (with expiry) or a serial.
+    static LineReq T(string item, decimal qty, decimal price, string? lot = null, DateTime? expiry = null, string? serial = null) =>
+        new(item, qty, price, null, null, 0, 0, null, Lot: lot, Serial: serial, Expiry: expiry);
     static LineReq J(string acc, decimal debit, decimal credit, string memo, List<AllocReq>? alloc = null) =>
         new(null, 0, 0, null, acc, debit, credit, memo, Allocations: alloc);
 
@@ -48,7 +51,7 @@ public static class DemoBook
         // Late in December: sell silver, then enter a purchase dated before the sale.
         // Adjust Cost is NOT run before the year is closed, so the sale's cost difference is still pending.
         GlOps.Post(gl, new("sale", D(2025, 12, 5), "华东机械", "主仓库", null, [L("白银锭", 800, 7.5m)]));
-        GlOps.Post(gl, new("purchase", D(2025, 12, 1), "上海钢材供应", "主仓库", null, [L("白银锭", 1000, 6.5m)]));
+        GlOps.Post(gl, new("purchase", D(2025, 12, 1), "上海钢材供应", "主仓库", null, [T("白银锭", 1000, 6.5m, "AG202512", D(2028, 12, 1))]));
         gl.CloseYear(2025, gl.RetainedEarningsId);
         Period(gl, D(2026, 1, 1), null, D(2026, 1, 5));
 
@@ -76,6 +79,14 @@ public static class DemoBook
         gl.AddJournalLine("计提", JL(nov, "gl", "6602", 1000, "11 月水费预提", dept: "管理部"));
         gl.AddJournalLine("计提", JL(nov, "gl", "2241", -900, "11 月水费预提"));
         gl.Batch("期初", create: true);
+
+        // Silver is blocked for sales: a new sale is refused.
+        gl.M.Clock = D(2026, 11, 19).AddHours(16);
+        GlOps.SetItem(gl.M, GlOps.FindItem(gl.M, "白银锭"), new("白银锭", SalesBlocked: true));
+        try { GlOps.Post(gl, new("sale", D(2026, 11, 20), "Pacific Trading", "主仓库", null, [L("白银锭", 100, 7.2m)])); }
+        catch (ArgumentException e) { gl.Notes.Add($"白银锭设了销售冻结，再开销售发票被拒绝：{e.Message}"); }
+        gl.Notes.Add("精密仪器按序列号追踪、个别计价：三台进价 12,000 / 12,500 / 13,000，2026-11-21 卖出 SN-002，销售成本正好 12,500。白银锭按批号+到期日追踪，销售时没写批号就按到期日最早的批号出（FEFO）。");
+        gl.Notes.Add("2026-11-18 的销售发票 SI 里有一行安装服务（服务）和一行精密轴承（库存）：服务只有收入和税，没有存货和销售成本；单价都是从商品卡片带过来的。");
 
         gl.M.Clock = null;
         gl.Notes.Add("2024、2025 年已结转损益（C 日期 12-31），2026 年还没结。允许过账期间 2026-11-01 ~ 2026-12-31。");
@@ -138,6 +149,21 @@ public static class DemoBook
         GlOps.AddItem(m, new("热轧钢板", "吨", Template: "钢材"));
         GlOps.AddItem(m, new("白银锭", "克", Template: "贵金属"));
         GlOps.AddItem(m, new("精密轴承", "件", Template: "成品"));
+        // Price and cost fields on the item cards
+        GlOps.SetItem(m, GlOps.FindItem(m, "热轧钢板"), new("热轧钢板", PriceProfitCalc: "price=cost+profit", ProfitPercent: 15, IndirectCostPercent: 2));
+        GlOps.SetItem(m, GlOps.FindItem(m, "白银锭"), new("白银锭", UnitPrice: 7.2m, ProfitPercent: 20, PriceProfitCalc: "none", TrackingCode: "lot-expiry"));
+        // Serial-tracked, specific costing: each unit keeps its own cost
+        GlOps.AddItem(m, new("精密仪器", "台", Template: "成品", CostingMethod: "specific", TrackingCode: "serial", UnitPrice: 18000, PriceProfitCalc: "none"));
+        GlOps.SetItem(m, GlOps.FindItem(m, "精密轴承"), new("精密轴承", UnitPrice: 150, PriceProfitCalc: "profit=price-cost", StandardCost: 80));
+
+        // A service and a non-inventory item: they post straight to the general posting setup accounts, without stock or COGS
+        GlOps.PutGeneralSetup(m, new("国内", "服务", "600104", null, "6601", null));
+        GlOps.PutGeneralSetup(m, new("出口", "服务", "600104", null, "6601", null));
+        GlOps.PutGeneralSetup(m, new("国内", "辅料", "600101", null, "6601", null));
+        GlOps.PutVatSetup(m, new("国内一般", "6%", 6, "222101", "222102"));
+        GlOps.PutVatSetup(m, new("出口", "6%", 0, "222101", "222102"));
+        GlOps.AddItem(m, new("安装服务", "次", Type: "service", GenProdPostingGroup: "服务", VatProdPostingGroup: "6%", UnitPrice: 2000, PriceProfitCalc: "none"));
+        GlOps.AddItem(m, new("包装材料", "箱", Type: "non-inventory", GenProdPostingGroup: "辅料", VatProdPostingGroup: "13%"));
         GlOps.SetDefaultDims(gl, new("item", "热轧钢板", null, "项目A"));
         GlOps.SetDefaultDims(gl, new("account", "6602", "管理部", null));
 
@@ -151,7 +177,7 @@ public static class DemoBook
         for (var m = 1; m <= 12; m++) gl.RunRecurring(D(y, m, 1));
         GlOps.Post(gl, new("purchase", D(y, 1, 10), "上海钢材供应", "主仓库", null, [L("热轧钢板", 20, 4000 + up)]));
         GlOps.Post(gl, new("purchase", D(y, 1, 12), "上海钢材供应", "主仓库", null, [L("精密轴承", 200, 78)]));
-        GlOps.Post(gl, new("purchase", D(y, 1, 15), "上海钢材供应", "主仓库", null, [L("白银锭", 3000, 5.5m + up / 1000)]));
+        GlOps.Post(gl, new("purchase", D(y, 1, 15), "上海钢材供应", "主仓库", null, [T("白银锭", 3000, 5.5m + up / 1000, $"AG{y}01", D(y + 3, 1, 15))]));
         GlOps.Post(gl, new("sale", D(y, 3, 20), "华东机械", "主仓库", null, [L("热轧钢板", 8, 5600 + up)]));
         GlOps.Post(gl, new("sale", D(y, 4, 15), "华东机械", "主仓库", null, [L("精密轴承", 60, 140)]));
         GlOps.Post(gl, new("sale", D(y, 5, 10), "Pacific Trading", "主仓库", null, [L("白银锭", 1000, 7m)]));
@@ -196,8 +222,15 @@ public static class DemoBook
         GlOps.Reverse(gl, wrong.No, new(D(2026, 11, 14)));
         GlOps.Post(gl, new("sale", D(2026, 11, 14), "华东机械", "主仓库", null, [L("精密轴承", 50, 150)]));
         GlOps.Post(gl, new("sale", D(2026, 11, 5), "Pacific Trading", "主仓库", null, [L("白银锭", 1000, 7.2m)]));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 3), "上海钢材供应", "主仓库", null, [L("白银锭", 2000, 5.8m)]));   // left for Adjust Cost
+        GlOps.Post(gl, new("purchase", D(2026, 11, 3), "上海钢材供应", "主仓库", null, [T("白银锭", 2000, 5.8m, "AG202611", D(2029, 11, 3))]));   // left for Adjust Cost
+        // Three serial numbers bought at different prices; selling SN-002 costs exactly its own 12,500.
+        GlOps.Post(gl, new("purchase", D(2026, 11, 4), "上海钢材供应", "主仓库", null,
+            [T("精密仪器", 1, 12000, serial: "SN-001"), T("精密仪器", 1, 12500, serial: "SN-002"), T("精密仪器", 1, 13000, serial: "SN-003")]));
+        GlOps.Post(gl, new("sale", D(2026, 11, 21), "华东机械", "主仓库", null, [T("精密仪器", 1, 18000, serial: "SN-002")]));
         gl.RunRecurring(D(2026, 11, 1));
+        // Non-inventory purchase and a service sale: compare their entries with a stock item's (no inventory, no COGS)
+        GlOps.Post(gl, new("purchase", D(2026, 11, 6), "上海钢材供应", "主仓库", null, [L("包装材料", 100, 5)]));
+        GlOps.Post(gl, new("sale", D(2026, 11, 18), "华东机械", "主仓库", null, [L("安装服务", 1), L("精密轴承", 2)]));   // prices from the item cards
         GlOps.Post(gl, new("manual", D(2026, 11, 10), null, null, null,
         [
             J("6602", 3000, 0, "电费", [new("6602", 50, "销售部", null), new("6602", 30, "采购部", null), new("6602", 20, "管理部", null)]),

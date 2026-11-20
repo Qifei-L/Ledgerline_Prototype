@@ -7,7 +7,7 @@
     <MudTextField @bind-Value="_q" Placeholder="筛选" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:200px" />
 </ActionBar>
 
-@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Docs.Where(d => d.Posted && Match(d) && (Gl.ShowReversed || !cancelled.Contains(d.Id))).OrderBy(d => d.RegisterNo).ToList(); }
+@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Docs.Where(d => d.Posted && Match(d) && (Item == null || d.Lines.Any(l => l.ItemId == Item)) && (Gl.ShowReversed || !cancelled.Contains(d.Id))).OrderBy(d => d.RegisterNo).ToList(); }
 <Pager Total="rows.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
@@ -32,6 +32,7 @@
 @code {
     string _q = "";
     int _page = 1;
+    [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
 
     bool Match(GlDoc d) => _q == "" || d.No.Contains(_q, StringComparison.OrdinalIgnoreCase) || d.Kind.Text().Contains(_q)
         || (Gl.M.ContactById(d.ContactId)?.Name.Contains(_q) ?? false);

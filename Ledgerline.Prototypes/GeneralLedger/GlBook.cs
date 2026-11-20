@@ -110,6 +110,32 @@ public partial class GlBook
         var orig = d.AppliesToDocId == 0 ? null : Doc(d.AppliesToDocId);
         if (d.AppliesToDocId != 0 && (orig == null || !orig.Posted)) return "原单据不存在或没过账";
 
+        var mark = (Docs.Count, Entries.Count, Iles.Count, Values.Count, Registers.Count);
+        try { return PostCore(d, orig); }
+        catch (ArgumentException e)
+        {
+            // Nothing half-posted stays behind: cut every list back to where it was.
+            if (Docs.Count > mark.Item1) Docs.RemoveRange(mark.Item1, Docs.Count - mark.Item1);
+            Entries.RemoveRange(mark.Item2, Entries.Count - mark.Item2);
+            foreach (var list in _byItem.Values) list.RemoveAll(x => x.No > mark.Item3);
+            Iles.RemoveRange(mark.Item3, Iles.Count - mark.Item3);
+            Values.RemoveRange(mark.Item4, Values.Count - mark.Item4);
+            Registers.RemoveRange(mark.Item5, Registers.Count - mark.Item5);
+            d.Posted = false;
+            return e.Message;
+        }
+    }
+
+    /// Blocked items can't be bought or sold (BC's 冻结 / 销售冻结 / 采购冻结).
+    static void CheckBlocked(Item item, GlKind kind)
+    {
+        if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
+        if (item.SalesBlocked && kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo) throw new ArgumentException($"商品 {item.Name} 已冻结销售");
+        if (item.PurchaseBlocked && kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo) throw new ArgumentException($"商品 {item.Name} 已冻结采购");
+    }
+
+    string? PostCore(GlDoc d, GlDoc? orig)
+    {
         if (!Docs.Contains(d)) Docs.Add(d);
         var reg = Open($"过账 {d.No}", SourceCodeOf(d));
         d.RegisterNo = reg.No;
@@ -125,15 +151,23 @@ public partial class GlBook
                 continue;
             }
             var item = M.ItemById(l.ItemId)!;
+            CheckBlocked(item, d.Kind);
             var tax = M.Tax(l.TaxCodeId);
             var net = Money.Round(Math.Abs(l.Qty) * l.Price);
             var taxAmt = Money.Round(net * (tax?.Rate ?? 0));
-            var inv = M.Inventory(item, d.LocationId);
             var ol = orig != null && l.OrigLine >= 0 ? orig.Lines[l.OrigLine] : null;
+            if (item.Type != ItemType.Inventory)
+            {
+                // 服务 / 非库存: straight to the general posting setup accounts; no stock, no item ledger, no COGS.
+                PostNonStock(d, l, item, contact, ol, orig, tax, net, taxAmt, ref gross);
+                continue;
+            }
+            var inv = M.Inventory(item, d.LocationId);
             var ile = new Ile
             {
                 No = Iles.Count + newIles.Count + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id,
-                LocationId = d.LocationId, InvAccountId = inv.Id, SourceCode = reg.SourceCode
+                LocationId = d.LocationId, InvAccountId = inv.Id, SourceCode = reg.SourceCode,
+                LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
             };
             switch (d.Kind)
             {
@@ -173,7 +207,8 @@ public partial class GlBook
                     var into = new Ile
                     {
                         No = ile.No + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id, LocationId = d.ToLocationId,
-                        Qty = l.Qty, ApplyFromIle = ile.No, InvAccountId = M.Inventory(item, d.ToLocationId).Id, SourceCode = reg.SourceCode
+                        Qty = l.Qty, ApplyFromIle = ile.No, InvAccountId = M.Inventory(item, d.ToLocationId).Id, SourceCode = reg.SourceCode,
+                        LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
                     };
                     l.IleNo = ile.No;
                     newIles.Add(ile);
@@ -211,7 +246,7 @@ public partial class GlBook
             }
         }
         // A vendor return at a cost different from its price: the difference goes to COGS so the entry balances.
-        if (d.Kind == GlKind.PurchaseCreditMemo)
+        if (d.Kind == GlKind.PurchaseCreditMemo && newIles.Count > 0)
         {
             var diff = Entries.Where(e => e.RegisterNo == reg.No).Sum(e => e.Debit - e.Credit);
             if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, "差额"), -diff, "退货成本差额");
@@ -219,6 +254,39 @@ public partial class GlBook
         d.Posted = true;
         Close();
         return null;
+    }
+
+    void PostNonStock(GlDoc d, GlLine l, Item item, Contact? contact, GlLine? ol, GlDoc? orig, VatSetup? tax, decimal net, decimal taxAmt, ref decimal gross)
+    {
+        var what = item.Type.Text();
+        switch (d.Kind)
+        {
+            case GlKind.PurchaseInvoice:
+                Gl(d, d.Date, M.Purchase(item, contact), net, $"{item.Name} 采购（{what}）", 0, item.Id, l);
+                Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"增值税过账设置 {tax?.Code}"), taxAmt, $"{item.Name} 进项税", 0, item.Id, l);
+                gross -= net + taxAmt;
+                break;
+            case GlKind.SalesInvoice:
+                var s = M.Sales(item, contact);
+                l.SalesAccountId = s.Id; l.SalesSource = s.Source;
+                Gl(d, d.Date, s, -net, $"{item.Name} 收入（{what}）", 0, item.Id, l);
+                Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"增值税过账设置 {tax?.Code}"), -taxAmt, $"{item.Name} 销项税", 0, item.Id, l);
+                gross += net + taxAmt;
+                break;
+            case GlKind.SalesCreditMemo:
+                l.SalesAccountId = ol!.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
+                Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
+                Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"增值税过账设置 {tax?.Code}（原 {orig.No}）"), taxAmt, $"{item.Name} 冲销项税", 0, item.Id, l);
+                gross -= net + taxAmt;
+                break;
+            case GlKind.PurchaseCreditMemo:
+                Gl(d, d.Date, M.Purchase(item, contact), -net, $"{item.Name} 冲采购", 0, item.Id, l);
+                Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"增值税过账设置 {tax?.Code}（原 {orig!.No}）"), -taxAmt, $"{item.Name} 冲进项税", 0, item.Id, l);
+                gross += net + taxAmt;
+                break;
+            default:
+                throw new ArgumentException($"{item.Name} 是{what}商品，不能做库存调整或调拨");
+        }
     }
 
     void AddValue(GlDoc d, Ile ile, DateTime date, int acc, int offset, decimal amount, bool adj) => Values.Add(new ValueEntry
@@ -259,9 +327,12 @@ public partial class GlBook
             totals[no] = totals.GetValueOrDefault(no) + v;
         }
         bool Get(int no, out Ile e) { e = no >= 1 && no <= Iles.Count ? Iles[no - 1] : null!; return e != null; }
+        GetIle getIle = Get;
 
-        foreach (var g in (itemIds ?? _byItem.Keys).Select(id => _byItem.GetValueOrDefault(id) ?? []))
+        foreach (var id in itemIds ?? _byItem.Keys)
         {
+            var g = _byItem.GetValueOrDefault(id) ?? [];
+            if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, Total, getIle); continue; }
             var pools = new List<Pool>();
             decimal lastUnit = 0;
             Pool P(int acc)
@@ -320,6 +391,34 @@ public partial class GlBook
         return exp;
     }
 
+    /// 个别计价: every lot / serial is its own cost bucket; outbound takes the cost of the same lot / serial.
+    static void ReplaySpecific(IEnumerable<Ile> g, Action<int, int, decimal> add, Func<int, decimal> total, GetIle get)
+    {
+        var buckets = new Dictionary<string, (decimal Qty, decimal Value, int Acc)>();
+        foreach (var e in g)
+        {
+            var key = e.SerialNo ?? e.LotNo ?? "";
+            (decimal Qty, decimal Value, int Acc) b = buckets.GetValueOrDefault(key, (0m, 0m, e.InvAccountId));
+            if (e.Qty > 0)
+            {
+                var amount = e.FixedAmount
+                    ?? (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var from) && from.Qty != 0 ? Money.Round(e.Qty * total(from.No) / from.Qty) : 0m);
+                b = (b.Qty + e.Qty, b.Value + amount, e.InvAccountId);
+                add(e.No, e.InvAccountId, amount);
+            }
+            else
+            {
+                var take = -e.Qty;
+                var cost = b.Qty > 0 && take >= b.Qty ? b.Value : b.Qty > 0 ? Money.Round(take * b.Value / b.Qty) : 0m;
+                b = (b.Qty - take, b.Value - cost, b.Acc);
+                add(e.No, b.Acc, -cost);
+            }
+            buckets[key] = b;
+        }
+    }
+
+    delegate bool GetIle(int no, out Ile e);
+
     public record Pending(Ile Ile, int Acc, decimal Diff, DateTime Date);
 
     /// Differences between what entries should cost and what was posted.
@@ -375,7 +474,8 @@ public partial class GlBook
         d.Lines = orig.Lines.Select((l, i) => new GlLine
         {
             ItemId = l.ItemId, Qty = kind == GlKind.Adjustment ? -l.Qty : l.Qty, Price = l.Price, TaxCodeId = l.TaxCodeId,
-            AccountId = l.AccountId, Debit = l.Credit, Credit = l.Debit, Memo = "冲销 " + orig.No, OrigLine = i
+            AccountId = l.AccountId, Debit = l.Credit, Credit = l.Debit, Memo = "冲销 " + orig.No, OrigLine = i,
+            LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
         }).ToList();
         return d;
     }

@@ -3,11 +3,11 @@
 
 <PageTitle>商品分类账</PageTitle>
 <ActionBar />
-@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Iles.Where(e => Doc == null || e.DocNo == Doc).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)).ToList(); }
+@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Iles.Where(e => (Doc == null || e.DocNo == Doc) && (Item == null || e.ItemId == Item)).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)).ToList(); }
 <Pager Total="rows.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-        <thead><tr><th>序号</th><th>过账日期</th><th>单据</th><th>商品</th><th>仓库</th><th style="text-align:right">数量</th><th>存货科目</th><th>来源代码</th></tr></thead>
+        <thead><tr><th>序号</th><th>过账日期</th><th>单据</th><th>商品</th><th>仓库</th><th style="text-align:right">数量</th><th>批号</th><th>序列号</th><th>到期日</th><th>存货科目</th><th>来源代码</th></tr></thead>
         <tbody>
             @foreach (var e in Pager.Of(rows, _page))
             {
@@ -17,6 +17,7 @@
                     <td><MudLink Href="@($"/gl/items/{e.ItemId}")">@Gl.M.ItemById(e.ItemId)?.Name</MudLink></td>
                     <td>@Gl.M.LocName(e.LocationId)</td>
                     <td style="text-align:right">@e.Qty.ToString("0.###")</td>
+                    <td>@e.LotNo</td><td>@e.SerialNo</td><td>@e.Expiry?.ToString("yyyy-MM-dd")</td>
                     <td>@Gl.M.AccLabel(e.InvAccountId)</td>
                     <td>@e.SourceCode</td>
                 </tr>
@@ -27,5 +28,6 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
+    [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
     int _page = 1;
 }

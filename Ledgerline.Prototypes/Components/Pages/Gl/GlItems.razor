@@ -7,7 +7,7 @@
     <MudSimpleTable Dense="true" Hover="true">
         <thead>
             <tr>
-                <th>商品</th><th>商品类别</th><th>计价方法</th><th>一般产品过账组</th><th>存货过账组</th><th>增值税产品过账组</th>
+                <th>商品</th><th>类型</th><th>商品类别</th><th>计价方法</th><th>一般产品过账组</th><th>存货过账组</th><th>增值税产品过账组</th><th style="text-align:right">单价</th><th>冻结</th>
                 <th style="text-align:right">数量</th><th style="text-align:right">价值</th>
             </tr>
         </thead>
@@ -16,7 +16,9 @@
             {
                 <tr>
                     <td><MudLink Href="@($"/gl/items/{i.Id}")">@i.Name</MudLink></td>
-                    <td>@i.Category</td><td>@i.Costing.Text()</td><td>@i.GenProd</td><td>@i.InvGroup</td><td>@i.VatProd</td>
+                    <td>@i.Type.Text()</td><td>@i.Category</td><td>@i.Costing.Text()</td><td>@i.GenProd</td><td>@i.InvGroup</td><td>@i.VatProd</td>
+                    <td style="text-align:right">@Gl.EffectivePrice(i).ToString("N2")</td>
+                    <td>@(i.Blocked ? "冻结" : i.SalesBlocked && i.PurchaseBlocked ? "销售、采购" : i.SalesBlocked ? "销售" : i.PurchaseBlocked ? "采购" : "")</td>
                     <td style="text-align:right">@Gl.ItemQty(i.Id).ToString("0.###") @i.Unit</td>
                     <td style="text-align:right">@Gl.ItemValue(i.Id).ToString("N2")</td>
                 </tr>

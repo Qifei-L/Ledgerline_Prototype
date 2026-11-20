@@ -4,7 +4,10 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // Field names follow Business Central (genProdPostingGroup, inventoryPostingGroup, vatProdPostingGroup, ...).
 public record ItemReq(string Name, string? Unit = null, string? Template = null, string? Category = null, string? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null,
-    string? Dept = null, string? Project = null);
+    string? Dept = null, string? Project = null,
+    string? Type = null, decimal? UnitPrice = null, decimal? ProfitPercent = null, string? PriceProfitCalc = null,
+    decimal? StandardCost = null, decimal? IndirectCostPercent = null,
+    bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null);
 public record LocationReq(string Name);
@@ -23,7 +26,8 @@ public record RunRecurringReq(DateTime Date);
 public record CloseYearReq(int Year, string? Account);
 public record BudgetReq(string Account, string Month, decimal Amount, string? Dept = null);
 public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo,
-    string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null);
+    string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null,
+    string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
     string? Dept = null, string? Project = null, string? ReasonCode = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
@@ -52,7 +56,35 @@ public static class GlOps
         return code;
     }
 
-    static CostingMethod Costing(string? s) => s is "fifo" or "FIFO" or "先进先出" ? CostingMethod.Fifo : CostingMethod.Average;
+    static CostingMethod Costing(string? s) => s switch
+    {
+        "fifo" or "FIFO" or "先进先出" => CostingMethod.Fifo,
+        "standard" or "标准" => CostingMethod.Standard,
+        "specific" or "个别计价" => CostingMethod.Specific,
+        _ => CostingMethod.Average
+    };
+
+    static TrackingCode ParseTracking(string s) => s switch
+    {
+        "none" or "无" => TrackingCode.None, "lot" or "批号" => TrackingCode.Lot, "serial" or "序列号" => TrackingCode.Serial,
+        "lot-expiry" or "批号+到期日" => TrackingCode.LotExpiry,
+        _ => throw new ArgumentException($"追踪代码看不懂：{s}（none / lot / serial / lot-expiry）")
+    };
+
+    static ItemType ParseType(string s) => s switch
+    {
+        "inventory" or "库存" => ItemType.Inventory, "service" or "服务" => ItemType.Service,
+        "non-inventory" or "noninventory" or "非库存" => ItemType.NonInventory,
+        _ => throw new ArgumentException($"商品类型看不懂：{s}（inventory / service / non-inventory）")
+    };
+
+    static PriceProfitCalc ParseCalc(string s) => s switch
+    {
+        "profit=price-cost" or "利润=价格−成本" or "利润=价格-成本" => PriceProfitCalc.ProfitFromPrice,
+        "price=cost+profit" or "价格=成本+利润" => PriceProfitCalc.PriceFromProfit,
+        "none" or "不计算" => PriceProfitCalc.None,
+        _ => throw new ArgumentException($"价格/利润计算看不懂：{s}（profit=price-cost / price=cost+profit / none）")
+    };
 
     // ---------- master data ----------
     public static Account AddAccount(BcMaster m, AccountReq r)
@@ -149,6 +181,19 @@ public static class GlOps
     public static void SetItem(BcMaster m, Item item, ItemReq r, bool isNew = false)
     {
         var before = (item.Category, item.Costing, item.GenProd, item.InvGroup, item.VatProd);
+        var before2 = (item.Type, item.UnitPrice, item.ProfitPercent, item.PriceCalc, item.StandardCost, item.IndirectCostPercent, item.Blocked, item.SalesBlocked, item.PurchaseBlocked, item.Unit);
+        var beforeTracking = item.Tracking;
+        if (r.TrackingCode != null) item.Tracking = ParseTracking(r.TrackingCode);
+        if (r.Type != null) item.Type = ParseType(r.Type);
+        if (r.UnitPrice is { } up) item.UnitPrice = up;
+        if (r.ProfitPercent is { } pp) item.ProfitPercent = pp;
+        if (r.PriceProfitCalc != null) item.PriceCalc = ParseCalc(r.PriceProfitCalc);
+        if (r.StandardCost is { } sc) item.StandardCost = sc;
+        if (r.IndirectCostPercent is { } ic) item.IndirectCostPercent = ic;
+        if (r.Blocked is { } b1) item.Blocked = b1;
+        if (r.SalesBlocked is { } b2) item.SalesBlocked = b2;
+        if (r.PurchaseBlocked is { } b3) item.PurchaseBlocked = b3;
+        if (r.BaseUnit != null) item.Unit = r.BaseUnit;
         if (r.Category != null && m.Categories.All(c => c.Code != r.Category)) throw new ArgumentException($"找不到商品类别：{r.Category}");
         if (r.Unit != null) item.Unit = r.Unit;
         if (r.Category != null) item.Category = r.Category;
@@ -162,6 +207,19 @@ public static class GlOps
         m.Log("商品", item.Name, "一般产品过账组", isNew ? null : before.GenProd, item.GenProd, t);
         m.Log("商品", item.Name, "存货过账组", isNew ? null : before.InvGroup, item.InvGroup, t);
         m.Log("商品", item.Name, "增值税产品过账组", isNew ? null : before.VatProd, item.VatProd, t);
+        string? N(decimal v) => v == 0 ? null : v.ToString("0.####");
+        string? Yes(bool v) => v ? "是" : null;
+        m.Log("商品", item.Name, "类型", isNew ? null : before2.Type.Text(), item.Type.Text(), t);
+        m.Log("商品", item.Name, "单价", N(before2.UnitPrice), N(item.UnitPrice), t);
+        m.Log("商品", item.Name, "利润率 %", N(before2.ProfitPercent), N(item.ProfitPercent), t);
+        m.Log("商品", item.Name, "价格/利润计算", isNew ? null : before2.PriceCalc.Text(), item.PriceCalc.Text(), t);
+        m.Log("商品", item.Name, "标准成本", N(before2.StandardCost), N(item.StandardCost), t);
+        m.Log("商品", item.Name, "间接成本 %", N(before2.IndirectCostPercent), N(item.IndirectCostPercent), t);
+        m.Log("商品", item.Name, "冻结", Yes(before2.Blocked), Yes(item.Blocked), t);
+        m.Log("商品", item.Name, "销售冻结", Yes(before2.SalesBlocked), Yes(item.SalesBlocked), t);
+        m.Log("商品", item.Name, "采购冻结", Yes(before2.PurchaseBlocked), Yes(item.PurchaseBlocked), t);
+        m.Log("商品", item.Name, "基本计量单位", isNew ? null : before2.Unit, item.Unit, t);
+        m.Log("商品", item.Name, "追踪代码", isNew ? null : beforeTracking.Text(), item.Tracking.Text(), t);
     }
 
     public static Item FindItem(BcMaster m, string name) => Find(m.Items, i => i.Name, name, "商品");
@@ -272,12 +330,19 @@ public static class GlOps
             }
             var item = FindItem(m, l.Item ?? throw new ArgumentException("行要有商品"));
             if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException("数量要大于 0");
-            d.Lines.Add(new GlLine
-            {
-                ItemId = item.Id, Qty = l.Qty, Price = l.Price, Dept = l.Dept, Project = l.Project,
-                // VAT comes from the VAT posting setup: the contact's VAT bus. group × the item's VAT prod. group.
-                TaxCodeId = kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice ? m.VatRow(item, m.ContactById(d.ContactId)).Id : 0
-            });
+            // Item tracking: one document line per lot / serial.
+            var inbound = kind == GlKind.PurchaseInvoice || (kind == GlKind.Adjustment && l.Qty > 0);
+            var given = l.Tracking ?? (l.Lot != null || l.Serial != null ? [new TrackReq(l.Lot, l.Serial, l.Expiry, Math.Abs(l.Qty))] : null);
+            var parts = item.Type == ItemType.Inventory ? gl.TrackingParts(item, l.Qty, inbound, d.LocationId, given) : [new TrackPart(l.Qty, null, null, null)];
+            foreach (var part in parts)
+                d.Lines.Add(new GlLine
+                {
+                    // A sales line without a price takes the item's unit price (per its price/profit calculation).
+                    ItemId = item.Id, Qty = part.Qty, Price = l.Price == 0 && kind == GlKind.SalesInvoice ? gl.EffectivePrice(item) : l.Price,
+                    Dept = l.Dept, Project = l.Project, LotNo = part.Lot, SerialNo = part.Serial, Expiry = part.Expiry,
+                    // VAT comes from the VAT posting setup: the contact's VAT bus. group × the item's VAT prod. group.
+                    TaxCodeId = kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice ? m.VatRow(item, m.ContactById(d.ContactId)).Id : 0
+                });
         }
         return Posted(gl, d);
     }

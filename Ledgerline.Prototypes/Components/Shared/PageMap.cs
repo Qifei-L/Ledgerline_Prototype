@@ -54,7 +54,7 @@ public static class PageMap
     /// Detail pages: path prefix → (list page path, label for the record).
     static readonly (string Prefix, string Parent, string Label)[] Details =
     [
-        ("/gl/doc/", "/gl", "单据"), ("/gl/items/", "/gl/items", "商品"),
+        ("/gl/doc/", "/gl", "单据"), ("/gl/items/", "/gl/items", "商品"), ("/gl/tracking/", "/gl/items", "批号/序列号 · 商品"),
     ];
 
     public static string PathOf(string uri)
