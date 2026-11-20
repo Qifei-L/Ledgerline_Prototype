@@ -125,6 +125,10 @@ h1:focus {
 .ll-mini .ll-item { justify-content: center; margin: 1px 4px; padding: 8px 0; }
 .ll-mini .ll-item span { display: none; }
 
+/* Collapsed to icons: a narrow rail, and the content follows it. */
+.ll-drawer.mud-drawer-mini.mud-drawer--closed { width: 56px !important; }
+.mud-drawer-close-mini-md-left .mud-main-content { margin-left: 56px !important; }
+
 .ll-crumbs { font-size: 0.78rem; color: var(--ll-muted); margin: 6px 0 2px; }
 .ll-crumbs a { color: var(--ll-muted); text-decoration: none; }
 .ll-crumbs a:hover { color: var(--ll-accent); }
@@ -133,6 +137,12 @@ h1:focus {
 .ll-title { font-size: 1.45rem; font-weight: 500; line-height: 1.3; }
 .ll-title-en { font-size: 0.82rem; color: var(--ll-muted); margin-left: 10px; }
 .ll-desc { font-size: 0.8rem; color: var(--ll-muted); margin: 2px 0 12px; }
+
+/* Below the md breakpoint the menu becomes an overlay: the content uses the full width. */
+@media (max-width: 959.98px) {
+    .mud-layout .mud-main-content { margin-left: 0 !important; }
+    .ll-crumbs, .ll-title { word-break: break-all; }
+}
 
 @media (max-width: 700px) {
     .ll-brand { margin-right: 10px; font-size: 0.95rem; }
