@@ -3,25 +3,46 @@
 
 <PageTitle>仓库</PageTitle>
 <ActionBar />
-<MudPaper Elevation="1" Style="max-width:900px">
+@{
+    // Quantity per (location, item), one pass over the item ledger.
+    var qty = Gl.Iles.GroupBy(e => (e.LocationId, e.ItemId)).Select(g => (g.Key.LocationId, g.Key.ItemId, Qty: g.Sum(e => e.Qty))).Where(x => x.Qty != 0).ToList();
+    var negative = qty.Where(x => x.Qty < 0).OrderBy(x => x.LocationId).ToList();
+}
+<MudPaper Elevation="1" Style="max-width:900px" Class="mb-4">
     <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>名称</th><th>库存</th></tr></thead>
+        <thead><tr><th>名称</th><th style="text-align:right">有库存的商品</th><th style="text-align:right">负库存的商品</th><th>商品分类账</th></tr></thead>
         <tbody>
             @foreach (var l in Gl.M.Locations)
             {
+                var neg = negative.Count(x => x.LocationId == l.Id);
                 <tr>
                     <td>@l.Name</td>
-                    <td>
-                        @foreach (var it in Gl.M.Items)
-                        {
-                            var q = Gl.ItemIles(it.Id).Where(e => e.LocationId == l.Id).Sum(e => e.Qty);
-                            if (q == 0) continue;
-                            <span class="mr-3"><MudLink Href="@($"/gl/items/{it.Id}")">@it.Name</MudLink> @q.ToString("0.###") @it.Unit</span>
-                            @if (q < 0) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">负库存</MudChip> }
-                        }
-                    </td>
+                    <td style="text-align:right">@qty.Count(x => x.LocationId == l.Id && x.Qty > 0).ToString("N0")</td>
+                    <td style="text-align:right">@if (neg > 0) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">负库存 @neg</MudChip> }</td>
+                    <td><MudLink Href="@($"/gl/ile?location={l.Id}")">分录</MudLink></td>
                 </tr>
             }
         </tbody>
     </MudSimpleTable>
 </MudPaper>
+@if (negative.Count > 0)
+{
+    <MudText Typo="Typo.subtitle1" Class="mb-1">负库存</MudText>
+    <Pager Total="negative.Count" @bind-Page="_page" />
+    <MudPaper Elevation="1" Style="max-width:900px">
+        <MudSimpleTable Dense="true" Hover="true">
+            <thead><tr><th>仓库</th><th>商品</th><th style="text-align:right">数量</th></tr></thead>
+            <tbody>
+                @foreach (var x in Pager.Of(negative, _page))
+                {
+                    var it = Gl.M.ItemById(x.ItemId);
+                    <tr><td>@Gl.M.LocName(x.LocationId)</td><td><MudLink Href="@($"/gl/items/{x.ItemId}")">@it?.Name</MudLink></td><td style="text-align:right">@x.Qty.ToString("0.###") @it?.Unit</td></tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+}
+
+@code {
+    int _page = 1;
+}

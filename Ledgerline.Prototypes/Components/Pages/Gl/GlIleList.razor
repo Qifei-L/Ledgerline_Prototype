@@ -6,7 +6,7 @@
 @{
     var cancelled = Gl.CancelledDocs();
     var set = Analysis.For(Gl, "ile");
-    var rows = Analysis.Drill(Gl.Iles.Where(e => (Doc == null || e.DocNo == Doc) && (Item == null || e.ItemId == Item)).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)), set, _drill);
+    var rows = Analysis.Drill(Gl.Iles.Where(e => (Doc == null || e.DocNo == Doc) && (Item == null || e.ItemId == Item) && (Location == null || e.LocationId == Location)).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)), set, _drill);
 }
 <DrillBar Drill="_drill" OnChange="StateHasChanged" />
 @if (_analysis)
@@ -39,6 +39,7 @@
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
+    [SupplyParameterFromQuery(Name = "location")] public int? Location { get; set; }
     int _page = 1;
     bool _analysis;
     Dictionary<string, List<string>> _drill = new();

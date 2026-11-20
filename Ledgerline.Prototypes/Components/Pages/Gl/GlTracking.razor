@@ -13,14 +13,17 @@
     </div>
 
     <MudText Typo="Typo.subtitle1" Class="mb-1">在库</MudText>
+    var onHand = Gl.OnHand(Id);
+    var costByKey = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => (Gl.Iles[v.IleNo - 1].SerialNo ?? Gl.Iles[v.IleNo - 1].LotNo, Gl.Iles[v.IleNo - 1].LocationId)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+    <Pager Total="onHand.Count" @bind-Page="_hand" />
     <MudPaper Elevation="1" Class="mb-4" Style="max-width:900px">
         <MudSimpleTable Dense="true" Hover="true">
             <thead><tr><th>@(item.Tracking == TrackingCode.Serial ? "序列号" : "批号")</th><th>仓库</th><th style="text-align:right">剩余数量</th><th>到期日</th><th style="text-align:right">成本</th></tr></thead>
             <tbody>
-                @foreach (var x in Gl.OnHand(Id))
+                @foreach (var x in Pager.Of(onHand, _hand))
                 {
                     var key = x.Serial ?? x.Lot;
-                    var lotCost = Gl.Values.Where(v => v.ItemId == Id && Gl.Iles[v.IleNo - 1] is var e && (e.SerialNo ?? e.LotNo) == key && e.LocationId == x.Location).Sum(v => v.Amount);
+                    var lotCost = costByKey.GetValueOrDefault((key, x.Location));
                     <tr>
                         <td>@key</td><td>@Gl.M.LocName(x.Location)</td><td style="text-align:right">@x.Qty.ToString("0.###")</td>
                         <td>@x.Expiry?.ToString("yyyy-MM-dd")</td><td style="text-align:right">@lotCost.ToString("N2")</td>
@@ -55,5 +58,5 @@
 
 @code {
     [Parameter] public int Id { get; set; }
-    int _page = 1;
+    int _page = 1, _hand = 1;
 }

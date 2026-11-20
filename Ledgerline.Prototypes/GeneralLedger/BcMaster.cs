@@ -63,6 +63,7 @@ public class GroupCode
 public class ItemCategory
 {
     public string Code { get; set; } = "";
+    public string Description { get; set; } = "";
     public string? Parent { get; set; }
 }
 
@@ -334,6 +335,16 @@ public class BcMaster
     public Item? ItemById(int id) { ItemIndex(); return _itemById!.GetValueOrDefault(id); }
     public Item? ItemByName(string name) { ItemIndex(); return _itemByName!.GetValueOrDefault(name); }
     public string NextItemNo() => (10001 + Items.Count).ToString();
+
+    /// Items directly in each category, and including everything below it.
+    public (Dictionary<string, int> Direct, Dictionary<string, int> Total) CategoryCounts()
+    {
+        var direct = Items.Where(i => i.Category != null).GroupBy(i => i.Category!).ToDictionary(g => g.Key, g => g.Count());
+        var total = new Dictionary<string, int>();
+        foreach (var (code, n) in direct)
+            foreach (var c in CategoryPath(code)) total[c] = total.GetValueOrDefault(c) + n;
+        return (direct, total);
+    }
 
     /// A category and everything under it.
     public HashSet<string> CategoryAndBelow(string code)

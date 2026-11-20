@@ -191,6 +191,15 @@ public static class GlApi
             return ContactOut(c);
         }));
         api.MapPost("/item-categories", (GlBook gl, CategoryReq r) => W(gl, () => GlOps.AddCategory(gl.M, r).Code));
+        api.MapGet("/item-categories", (GlBook gl) => Do(gl, () =>
+        {
+            var (direct, total) = gl.M.CategoryCounts();
+            return gl.M.CategoryTree().Select(x => new
+            {
+                code = x.Cat.Code, description = x.Cat.Description, parent = x.Cat.Parent, level = x.Depth,
+                items = direct.GetValueOrDefault(x.Cat.Code), itemsIncludingChildren = total.GetValueOrDefault(x.Cat.Code)
+            }).ToList();
+        }));
         api.MapPost("/item-templates", (GlBook gl, TemplateReq r) => W(gl, () => GlOps.PutTemplate(gl.M, r).Code));
         api.MapPost("/items", (GlBook gl, ItemReq r) => W(gl, () =>
         {

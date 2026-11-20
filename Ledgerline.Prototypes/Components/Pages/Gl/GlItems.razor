@@ -135,8 +135,17 @@
 
     List<Col> Cols = null!;
 
+    /// /gl/items?category=X: the category and everything under it (from the 商品类别 page).
+    [SupplyParameterFromQuery(Name = "category")] public string? CategoryParam { get; set; }
+
     protected override void OnInitialized()
     {
+        if (CategoryParam != null)
+        {
+            _f.Category = CategoryParam;
+            _view = null;
+            foreach (var c in Gl.M.CategoryPath(CategoryParam)) _open.Add(c);
+        }
         decimal Q(Item i) => Gl.ItemQty(i.Id);
         Cols =
         [
@@ -217,14 +226,7 @@
     }
 
     /// Items per category including everything below it.
-    Dictionary<string, int> CategoryCounts()
-    {
-        var direct = Gl.M.Items.Where(i => i.Category != null).GroupBy(i => i.Category!).ToDictionary(g => g.Key, g => g.Count());
-        var total = new Dictionary<string, int>();
-        foreach (var (code, n) in direct)
-            foreach (var c in Gl.M.CategoryPath(code)) total[c] = total.GetValueOrDefault(c) + n;
-        return total;
-    }
+    Dictionary<string, int> CategoryCounts() => Gl.M.CategoryCounts().Total;
 
     void DrillTo(Dictionary<string, List<string>> d)
     {

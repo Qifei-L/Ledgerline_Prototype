@@ -21,7 +21,8 @@ curl -X POST $B/reset -H 'Content-Type: application/json' -d '{"empty":true}'   
 curl -X POST $B/accounts  -H 'Content-Type: application/json' -d '{"code":"6700","name":"其他费用","type":"posting","dept":"管理部"}'
 curl -X PUT  $B/accounts/6700 -H 'Content-Type: application/json' -d '{"name":"其他费用—杂项"}'
 curl -X POST $B/locations -H 'Content-Type: application/json' -d '{"name":"主仓库"}'
-curl -X POST $B/item-categories -H 'Content-Type: application/json' -d '{"code":"钢材","parent":"原材料"}'
+curl -X POST $B/item-categories -H 'Content-Type: application/json' -d '{"code":"钢材","parent":"原材料","description":"板材、型材等钢材"}'
+curl $B/item-categories          # 类别树：code、description、parent、level、items（本级）、itemsIncludingChildren（含下级）
 curl -X POST $B/item-templates  -H 'Content-Type: application/json' -d '{"code":"钢材","category":"钢材","costingMethod":"average","genProdPostingGroup":"钢材","inventoryPostingGroup":"原材料","vatProdPostingGroup":"13%"}'
 
 # 商品：给 template 就先按模板填，请求里的字段再覆盖

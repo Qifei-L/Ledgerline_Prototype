@@ -170,10 +170,10 @@ public static class DemoBook
         VatStatement(m);
 
         // Item categories (classification only) and item templates
-        GlOps.AddCategory(m, new("原材料", null));
-        GlOps.AddCategory(m, new("钢材", "原材料"));
-        GlOps.AddCategory(m, new("贵金属", "原材料"));
-        GlOps.AddCategory(m, new("成品", null));
+        GlOps.AddCategory(m, new("原材料", null, "生产用原材料"));
+        GlOps.AddCategory(m, new("钢材", "原材料", "板材、型材等钢材"));
+        GlOps.AddCategory(m, new("贵金属", "原材料", "金、银等贵金属"));
+        GlOps.AddCategory(m, new("成品", null, "可直接销售的成品"));
         GlOps.PutTemplate(m, new("钢材", "钢材", "average", "钢材", "原材料", "13%"));
         GlOps.PutTemplate(m, new("贵金属", "贵金属", "fifo", "贵金属", "原材料", "13%"));
         GlOps.PutTemplate(m, new("成品", "成品", "average", "成品", "库存商品", "13%"));

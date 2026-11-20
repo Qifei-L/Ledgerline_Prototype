@@ -12,7 +12,7 @@ public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null);
 public record LocationReq(string Name);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
-public record CategoryReq(string Code, string? Parent);
+public record CategoryReq(string Code, string? Parent, string? Description = null);
 public record TemplateReq(string Code, string? Category = null, string? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null);
@@ -128,7 +128,7 @@ public static class GlOps
     {
         if (m.Categories.Any(c => c.Code == r.Code)) throw new ArgumentException($"商品类别 {r.Code} 已有");
         if (r.Parent != null && m.Categories.All(c => c.Code != r.Parent)) throw new ArgumentException($"找不到上级类别：{r.Parent}");
-        var c = new ItemCategory { Code = r.Code, Parent = r.Parent };
+        var c = new ItemCategory { Code = r.Code, Parent = r.Parent, Description = r.Description ?? "" };
         m.Categories.Add(c);
         m.Log("商品类别", c.Code, "上级", null, c.Parent ?? "（无）", "新增");
         return c;

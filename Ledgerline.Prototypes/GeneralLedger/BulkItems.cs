@@ -141,7 +141,7 @@ public static class BulkItems
         foreach (var leaf in Leaves)
             for (var i = 0; i < leaf.Path.Length; i++)
                 if (m.Categories.All(c => c.Code != leaf.Path[i]))
-                    GlOps.AddCategory(m, new(leaf.Path[i], i == 0 ? null : leaf.Path[i - 1]));
+                    GlOps.AddCategory(m, new(leaf.Path[i], i == 0 ? null : leaf.Path[i - 1], string.Join(" › ", leaf.Path.Take(i + 1))));
     }
 
     record Plan(Item Item, Leaf Leaf, decimal Cost);
