@@ -10,6 +10,7 @@
             <tr><td style="width:160px">允许过账从</td><td>@Gl.AllowFrom.ToString("yyyy-MM-dd")</td></tr>
             <tr><td>允许过账到</td><td>@Gl.AllowTo.ToString("yyyy-MM-dd")</td></tr>
             <tr><td>未分配利润科目</td><td>@Gl.M.AccLabel(Gl.RetainedEarningsId)</td></tr>
+            <tr><td>显示已冲销</td><td>@(Gl.ShowReversed ? "开：列表显示成对冲销的分录和单据（画删除线）" : "关：列表隐藏成对冲销的分录和单据")</td></tr>
         </tbody>
     </MudSimpleTable>
 </MudPaper>

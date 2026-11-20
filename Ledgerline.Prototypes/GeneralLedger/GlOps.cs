@@ -24,6 +24,7 @@ public record DocReq(string Type, DateTime Date, string? Contact, string? Locati
 public record ReverseReq(DateTime? Date);
 public record PeriodReq(DateTime? From, DateTime? To);
 public record ResetReq(bool Empty);
+public record SettingsReq(bool? ShowReversed);
 
 /// Name-based operations on the G/L book, shared by the API and the demo seed. Errors throw ArgumentException.
 public static class GlOps

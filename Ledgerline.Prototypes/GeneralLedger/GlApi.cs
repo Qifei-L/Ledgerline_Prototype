@@ -30,6 +30,11 @@ public static class GlApi
         entries = gl.Entries.Where(e => e.DocId == d.Id).Select(e => EntryOut(gl, e))
     };
 
+    static object Settings(GlBook gl) => new
+    {
+        showReversed = gl.ShowReversed, allowFrom = gl.AllowFrom.ToString("yyyy-MM-dd"), allowTo = gl.AllowTo.ToString("yyyy-MM-dd")
+    };
+
     static object RegOut(GlBook gl, GlRegister r) => new
     {
         register = r.No, what = r.What, from = r.From, to = r.To,
@@ -115,6 +120,13 @@ public static class GlApi
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var n = gl.AdjustCost();
             return new { ms = sw.ElapsedMilliseconds, valueEntriesAppended = n, glEntriesAppended = gl.Entries.Count - e0, register = n == 0 ? (int?)null : gl.Registers.Last().No };
+        }));
+
+        api.MapGet("/settings", (GlBook gl) => Do(gl, () => Settings(gl)));
+        api.MapPut("/settings", (GlBook gl, SettingsReq r) => Do(gl, () =>
+        {
+            if (r.ShowReversed is { } v) gl.ShowReversed = v;
+            return Settings(gl);
         }));
 
         // ---------- Business Central G/L features ----------

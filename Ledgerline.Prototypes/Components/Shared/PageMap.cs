@@ -27,7 +27,7 @@ public static class PageMap
         new("存货", "/inv", "单据（可改模型）", "Documents (editable model)", "对照用：可改可删、往后重算的原型", "对照"),
         new("存货", "/inv/items", "商品（可改模型）", "Items (editable model)", "对照用：商品和台账", "对照"),
         new("存货", "/inv/buckets", "桶（可改模型）", "Posting Groups (editable model)", "对照用：桶的格子表和分配规则", "对照"),
-        new("设置", "/settings/period", "过账期间", "General Ledger Setup", "允许过账的起止日期"),
+        new("设置", "/settings/period", "总账设置", "General Ledger Setup", "允许过账期间、未分配利润科目、显示已冲销"),
         new("设置", "/settings/contacts", "往来方", "Customers / Vendors", "每个往来方一行，带过账组和默认维度"),
         new("设置", "/settings/locations", "仓库", "Locations", "每个仓库一行，负库存有提示"),
         new("设置", "/settings/dimensions", "维度", "Dimensions", "部门、项目两个全局维度的值和默认维度"),

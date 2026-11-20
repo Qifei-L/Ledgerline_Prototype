@@ -44,6 +44,10 @@ curl -X POST $B/documents/SI-002/reverse -H 'Content-Type: application/json' -d 
 # 调整成本：只追加，不改原来的分录
 curl -X POST $B/adjust-cost
 
+# 设置：显示已冲销（默认开；关掉后列表隐藏成对冲销的分录和单据）
+curl $B/settings
+curl -X PUT $B/settings -H 'Content-Type: application/json' -d '{"showReversed":false}'
+
 # 允许过账期间
 curl -X PUT $B/periods -H 'Content-Type: application/json' -d '{"from":"2026-11-16","to":"2026-11-30"}'
 ```

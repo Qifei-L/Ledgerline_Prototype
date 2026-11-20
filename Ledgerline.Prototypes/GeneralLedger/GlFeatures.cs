@@ -50,6 +50,8 @@ public partial class GlBook
     public Dictionary<int, (string? Dept, string? Project)> ContactDims { get; } = new();
     public List<Recurring> RecurringLines { get; } = new();
     public List<BudgetEntry> Budget { get; } = new();
+    /// Lists show reversed pairs (struck through) when on; hide them when off.
+    public bool ShowReversed { get; set; }
     public int RetainedEarningsId => M.AccByCode("4104");
 
     public AccInfo InfoOf(int accId) => Info.TryGetValue(accId, out var i) ? i : Info[accId] = new AccInfo
@@ -61,6 +63,8 @@ public partial class GlBook
     void ResetFeatures()
     {
         Info.Clear(); ItemDims.Clear(); ContactDims.Clear(); RecurringLines.Clear(); Budget.Clear();
+        // Setup data: show reversed pairs by default.
+        ShowReversed = true;
         foreach (var (code, name) in new[] { ("1002", "银行存款"), ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"), ("6602", "管理费用") })
             M.Accounts.Add(new Account { Id = M.NextId(), Code = code, Name = name });
         void Total(string code, string name, AccType t, string totaling = "")
