@@ -35,9 +35,9 @@ public static class BucketKindText
     public static string Text(this BucketKind b) => b switch
     {
         BucketKind.Costing => "① 计价方法",
-        BucketKind.ItemPosting => "② 商品过账组 × 业务过账组",
-        BucketKind.InventoryPosting => "③ 存货过账组 × 仓库",
-        BucketKind.Tax => "④ 税组 × 业务税组",
+        BucketKind.ItemPosting => "② 商品过账组",
+        BucketKind.InventoryPosting => "③ 存货过账组",
+        BucketKind.Tax => "④ 税组",
         _ => "?"
     };
 }
@@ -56,8 +56,8 @@ public class TagNode
     public int GroupId { get; set; }
     public int? ParentId { get; set; }
     public string Name { get; set; } = "";
-    /// Bucket ①: None = inherit from nearest ancestor.
-    public CostingMethod Costing { get; set; }
+    /// Buckets assigned on this node, at most one per kind. Missing = inherit from parent.
+    public Dictionary<BucketKind, int> Assigned { get; set; } = new();
 }
 
 public class NamedRow
@@ -87,33 +87,37 @@ public class TaxCode
     public string Label => $"{Code} {Name}";
 }
 
-/// Matrix ②. OtherId = business posting group, 0 = blank ("any").
-public class ItemPostingCell
+/// A bucket (posting group): a standalone object holding one kind of setting.
+/// Assigned to category nodes; the nearest assigned node up the tree wins.
+public class Bucket
 {
     public int Id { get; set; }
-    public int NodeId { get; set; }
-    public int OtherId { get; set; }
+    public BucketKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    // ①
+    public CostingMethod Method { get; set; } = CostingMethod.MovingAverage;
+    // ② defaults
     public int SalesAccountId { get; set; }
     public int CogsAccountId { get; set; }
     public int PurchaseAccountId { get; set; }
     public int AdjustmentAccountId { get; set; }
-}
-
-/// Matrix ③. OtherId = location, 0 = blank.
-public class InventoryPostingCell
-{
-    public int Id { get; set; }
-    public int NodeId { get; set; }
-    public int OtherId { get; set; }
+    // ③ default
     public int InventoryAccountId { get; set; }
+    // ④ default
+    public int TaxCodeId { get; set; }
+    /// Optional rows inside the bucket: ② per business posting group, ③ per location, ④ per business tax group.
+    public List<BucketRow> Rows { get; set; } = new();
 }
 
-/// Matrix ④. OtherId = business tax group, 0 = blank.
-public class TaxCell
+/// One row inside a bucket. A field left 0 falls back to the bucket's own default.
+public class BucketRow
 {
-    public int Id { get; set; }
-    public int NodeId { get; set; }
-    public int OtherId { get; set; }
+    public int KeyId { get; set; }
+    public int SalesAccountId { get; set; }
+    public int CogsAccountId { get; set; }
+    public int PurchaseAccountId { get; set; }
+    public int AdjustmentAccountId { get; set; }
+    public int InventoryAccountId { get; set; }
     public int TaxCodeId { get; set; }
 }
 
@@ -217,4 +221,5 @@ public class JournalLine
 
 public record Step(string Text, bool Hit);
 
-public record Resolution<T>(T? Value, string Source, List<Step> Steps);
+/// Category node -> bucket -> row used.
+public record BucketResolution(TagNode? Node, Bucket? Bucket, BucketRow? Row, string RowText, List<Step> Steps);

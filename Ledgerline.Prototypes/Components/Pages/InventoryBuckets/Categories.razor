@@ -1,0 +1,64 @@
+@page "/categories"
+@inject Book Book
+
+<PageTitle>商品类别与桶</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-2">商品类别与桶</MudText>
+
+@if (!Book.InventoryEnabled)
+{
+    <MudAlert Severity="Severity.Warning">库存还没启用，先去"启用库存"。</MudAlert>
+}
+else
+{
+    @if (Book.RootMissing() is { Count: > 0 } missing)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-2">根类别还缺：@string.Join("、", missing.Select(k => k.Text()))。缺齐之前单据不能保存。</MudAlert>
+    }
+    <MudText Typo="Typo.body2" Class="mb-2">
+        每格上面一行是"本节点挂的桶"（可以改，或摘掉改为继承）；下面一行是"生效的桶"，以及它是本节点的、继承的，还是覆盖了上级的。
+    </MudText>
+    <MudPaper Class="pa-2">
+        <MudSimpleTable Dense="true" Bordered="true">
+            <thead>
+                <tr>
+                    <th>类别</th>
+                    @foreach (var k in Kinds) { <th><MudLink Href="@($"/buckets/{k}")">@k.Text()</MudLink></th> }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var (n, depth) in Book.Flatten(Book.CategoryGroupId))
+                {
+                    <tr>
+                        <td style="padding-left:@(depth * 24 + 8)px">@n.Name</td>
+                        @foreach (var k in Kinds)
+                        {
+                            var eff = Book.FindBucket(n.Id, k);
+                            var parentEff = n.ParentId is int p ? Book.FindBucket(p, k).Bucket : null;
+                            <td style="min-width:200px">
+                                <IdSelect Value="@n.Assigned.GetValueOrDefault(k)" ValueChanged="@(v => Assign(n, k, v))"
+                                          Options="Book.Buckets.Where(b => b.Kind == k).Select(b => (b.Id, b.Name))"
+                                          BlankText="@(n.ParentId == null ? "（没挂）" : "（不挂，继承上级）")" />
+                                <div style="font-size:0.8rem">
+                                    生效：<b>@(eff.Bucket?.Name ?? "无")</b>
+                                    @if (eff.Bucket != null && eff.Node!.Id != n.Id) { <span class="mud-text-secondary">（继承自 @eff.Node.Name）</span> }
+                                    else if (eff.Bucket != null && parentEff != null && parentEff.Id != eff.Bucket.Id) { <span style="color:var(--mud-palette-warning)">（覆盖了上级的「@parentEff.Name」）</span> }
+                                    else if (eff.Bucket != null) { <span class="mud-text-secondary">（本节点）</span> }
+                                </div>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+    <MudText Typo="Typo.caption">库存核心只算移动加权平均；① 桶设成先进先出只显示，不改变成本算法。</MudText>
+}
+
+@code {
+    BucketKind[] Kinds => Enum.GetValues<BucketKind>();
+
+    void Assign(TagNode n, BucketKind k, int bucketId)
+    {
+        if (bucketId == 0) n.Assigned.Remove(k); else n.Assigned[k] = bucketId;
+    }
+}

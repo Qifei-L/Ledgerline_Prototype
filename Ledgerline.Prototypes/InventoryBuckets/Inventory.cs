@@ -161,10 +161,9 @@ public partial class Book
                     gross += net + taxAmt;
                     break;
                 case DocKind.Sale:
-                    var ip = ItemPosting(item, bpg);
-                    Post(lines, ip?.SalesAccountId ?? 0, -net, $"{tag} 收入");
+                    Post(lines, SalesAccount(item, bpg), -net, $"{tag} 收入");
                     Post(lines, tax?.OutputAccountId ?? 0, -taxAmt, $"{tag} 销项税 {tax?.Code}");
-                    Post(lines, ip?.CogsAccountId ?? 0, cost, $"{tag} 销售成本");
+                    Post(lines, CogsAccount(item, bpg), cost, $"{tag} 销售成本");
                     Post(lines, InventoryAccount(item, d.LocationId), -cost, $"{tag} 出库");
                     gross += net + taxAmt;
                     break;
@@ -180,7 +179,7 @@ public partial class Book
                     }
                     break;
                 case DocKind.Adjustment:
-                    var adj = ItemPosting(item, 0)?.AdjustmentAccountId ?? 0;
+                    var adj = AdjustmentAccount(item, 0);
                     var value = -cost; // signed: + for gain
                     Post(lines, InventoryAccount(item, d.LocationId), value, $"{tag} 调整");
                     Post(lines, adj, -value, $"{tag} 调整");
@@ -194,7 +193,7 @@ public partial class Book
         foreach (var m in mine.Where(m => m.Residual != 0))
         {
             var item = ItemById(m.ItemId)!;
-            var cogs = ItemPosting(item, bpg)?.CogsAccountId ?? 0;
+            var cogs = CogsAccount(item, bpg);
             Post(lines, cogs, m.Residual, $"{item.Name} 数量归零余值");
             Post(lines, InventoryAccount(item, m.LocationId), -m.Residual, $"{item.Name} 数量归零余值");
             notes.Add($"{item.Name}：数量回到 0 但还剩价值 {m.Residual:N2}，转入销售成本。");

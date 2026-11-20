@@ -8,7 +8,7 @@ public partial class Book
         InventoryEnabled = false;
         Accounts.Clear(); Groups.Clear(); Nodes.Clear(); BucketGroup.Clear();
         BusinessPostingGroups.Clear(); BusinessTaxGroups.Clear(); Locations.Clear(); Contacts.Clear();
-        TaxCodes.Clear(); ItemPostingCells.Clear(); InventoryPostingCells.Clear(); TaxCells.Clear();
+        TaxCodes.Clear(); Buckets.Clear();
         Items.Clear(); Docs.Clear(); Movements = new();
         _nextId = 1; _nextSeq = 1;
 
@@ -18,8 +18,8 @@ public partial class Book
             ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
             ("1901", "待处理财产损溢"),
             ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
-            ("600101", "主营业务收入—国内"), ("600102", "主营业务收入—出口"),
-            ("6051", "其他业务收入"), ("6401", "主营业务成本"), ("6402", "其他业务成本"),
+            ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"),
+            ("640101", "存货成本"), ("640103", "钢材成本"),
         })
             Accounts.Add(new Account { Id = NextId(), Code = code, Name = name });
 
@@ -31,30 +31,24 @@ public partial class Book
             OutputAccountId = AccByCode("222101"), InputAccountId = AccByCode("222102") });
     }
 
-    /// "Enable inventory": bucket tag group, four buckets on the root, root + blank cells.
+    /// "Enable inventory": only the item-category tree. Buckets are created by the accountant
+    /// with the wizard; until the root has one of each kind, documents can't be saved.
     public string? EnableInventory()
     {
         if (InventoryEnabled) return "库存已经启用";
-        var g = AddGroup("类型", multi: false, required: true);
+        var g = AddGroup("商品类别", multi: false, required: true, rootName: "一般存货");
         var root = Root(g.Id);
-        var raw = AddNode(root.Id, "原材料");
-        AddNode(raw.Id, "钢材");
-        AddNode(raw.Id, "贵金属");
+        AddNode(root.Id, "钢材");
+        AddNode(root.Id, "贵金属");
         AddNode(root.Id, "成品");
-
         foreach (var b in Enum.GetValues<BucketKind>()) BucketGroup[b] = g.Id;
-        root.Costing = CostingMethod.MovingAverage;
-        ItemPostingCells.Add(new ItemPostingCell
-        {
-            Id = NextId(), NodeId = root.Id, OtherId = 0,
-            SalesAccountId = AccByCode("600101"), CogsAccountId = AccByCode("6401"),
-            PurchaseAccountId = AccByCode("1401"), AdjustmentAccountId = AccByCode("1901")
-        });
-        InventoryPostingCells.Add(new InventoryPostingCell { Id = NextId(), NodeId = root.Id, InventoryAccountId = AccByCode("1405") });
-        TaxCells.Add(new TaxCell { Id = NextId(), NodeId = root.Id, TaxCodeId = TaxCodes.First(t => t.Code == "VAT13").Id });
         InventoryEnabled = true;
         return null;
     }
+
+    /// Bucket kinds the category root still lacks.
+    public List<BucketKind> RootMissing() => !InventoryEnabled ? Enum.GetValues<BucketKind>().ToList()
+        : Enum.GetValues<BucketKind>().Where(k => !Root(CategoryGroupId).Assigned.ContainsKey(k)).ToList();
 
     TagNode NodeByName(string name) => Nodes.First(n => n.Name == name);
 
@@ -83,25 +77,35 @@ public partial class Book
         var consign = new NamedRow { Id = NextId(), Name = "寄售仓（客户处）" };
         Locations.AddRange([main, consign]);
 
-        // Bucket overrides
-        var root = Root(BucketGroup[BucketKind.Costing]);
-        var raw = NodeByName("原材料");
-        NodeByName("贵金属").Costing = CostingMethod.Fifo;
-        ItemPostingCells.Add(new ItemPostingCell
+        // Buckets, created the same way the wizard does (step 1: name + accounts; step 2: nodes).
+        int root = Root(CategoryGroupId).Id, steelNode = NodeByName("钢材").Id, metalNode = NodeByName("贵金属").Id;
+        int vat13 = TaxCodes.First(t => t.Code == "VAT13").Id, exp0 = TaxCodes.First(t => t.Code == "EXP0").Id;
+        CreateBucket(new Bucket { Kind = BucketKind.Costing, Name = "移动加权平均", Method = CostingMethod.MovingAverage }, [root]);
+        CreateBucket(new Bucket { Kind = BucketKind.Costing, Name = "贵金属先进先出", Method = CostingMethod.Fifo }, [metalNode]);
+        CreateBucket(new Bucket
         {
-            Id = NextId(), NodeId = root.Id, OtherId = export.Id,
-            SalesAccountId = AccByCode("600102"), CogsAccountId = AccByCode("6401"),
-            PurchaseAccountId = AccByCode("1401"), AdjustmentAccountId = AccByCode("1901")
-        });
-        ItemPostingCells.Add(new ItemPostingCell
+            Kind = BucketKind.ItemPosting, Name = "一般存货",
+            SalesAccountId = AccByCode("600101"), CogsAccountId = AccByCode("640101"),
+            PurchaseAccountId = AccByCode("1401"), AdjustmentAccountId = AccByCode("1901"),
+            Rows = [new BucketRow { KeyId = export.Id, SalesAccountId = AccByCode("600102") }]
+        }, [root]);
+        CreateBucket(new Bucket
         {
-            Id = NextId(), NodeId = raw.Id, OtherId = 0,
-            SalesAccountId = AccByCode("6051"), CogsAccountId = AccByCode("6402"),
+            Kind = BucketKind.ItemPosting, Name = "钢材",
+            SalesAccountId = AccByCode("600103"), CogsAccountId = AccByCode("640103"),
             PurchaseAccountId = AccByCode("1401"), AdjustmentAccountId = AccByCode("1901")
-        });
-        InventoryPostingCells.Add(new InventoryPostingCell { Id = NextId(), NodeId = root.Id, OtherId = consign.Id, InventoryAccountId = AccByCode("1406") });
-        InventoryPostingCells.Add(new InventoryPostingCell { Id = NextId(), NodeId = raw.Id, OtherId = 0, InventoryAccountId = AccByCode("1403") });
-        TaxCells.Add(new TaxCell { Id = NextId(), NodeId = root.Id, OtherId = taxExport.Id, TaxCodeId = TaxCodes.First(t => t.Code == "EXP0").Id });
+        }, [steelNode]);
+        CreateBucket(new Bucket
+        {
+            Kind = BucketKind.InventoryPosting, Name = "库存商品", InventoryAccountId = AccByCode("1405"),
+            Rows = [new BucketRow { KeyId = consign.Id, InventoryAccountId = AccByCode("1406") }]
+        }, [root]);
+        CreateBucket(new Bucket { Kind = BucketKind.InventoryPosting, Name = "原材料", InventoryAccountId = AccByCode("1403") }, [steelNode, metalNode]);
+        CreateBucket(new Bucket
+        {
+            Kind = BucketKind.Tax, Name = "一般 13%", TaxCodeId = vat13,
+            Rows = [new BucketRow { KeyId = taxExport.Id, TaxCodeId = exp0 }]
+        }, [root]);
 
         // Contacts
         var cust = new Contact { Id = NextId(), Name = "华东机械有限公司", IsCustomer = true, BusinessPostingGroupId = domestic.Id, BusinessTaxGroupId = taxDomestic.Id };
@@ -110,7 +114,7 @@ public partial class Book
         Contacts.AddRange([cust, custEx, supp]);
 
         // Items
-        var tagGroup = BucketGroup[BucketKind.Costing];
+        var tagGroup = CategoryGroupId;
         Item NewItem(string name, string unit, string node, string? brandNode, params string[] features)
         {
             var it = new Item { Id = NextId(), Name = name, Unit = unit };
@@ -125,7 +129,6 @@ public partial class Book
         var bearing = NewItem("精密轴承", "件", "成品", "自有品牌", "易碎");
 
         // Documents (creation order matters for same-day ties and for the backdated cases)
-        int vat13 = TaxCodes.First(t => t.Code == "VAT13").Id, exp0 = TaxCodes.First(t => t.Code == "EXP0").Id;
         var n = 0;
         void D(DocKind k, int day, int contact, int loc, int toLoc, params DocLine[] lines) =>
             SaveDoc(new Doc { Kind = k, No = $"{k switch { DocKind.Purchase => "PB", DocKind.Sale => "SI", DocKind.Transfer => "TR", _ => "ADJ" }}-{++n:000}",

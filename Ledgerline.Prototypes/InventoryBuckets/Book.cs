@@ -13,9 +13,7 @@ public partial class Book
     public List<NamedRow> Locations { get; } = new();
     public List<Contact> Contacts { get; } = new();
     public List<TaxCode> TaxCodes { get; } = new();
-    public List<ItemPostingCell> ItemPostingCells { get; } = new();
-    public List<InventoryPostingCell> InventoryPostingCells { get; } = new();
-    public List<TaxCell> TaxCells { get; } = new();
+    public List<Bucket> Buckets { get; } = new();
     public List<Item> Items { get; } = new();
     public List<Doc> Docs { get; } = new();
     public int ReceivableAccountId { get; set; }
@@ -77,12 +75,28 @@ public partial class Book
             .Select(x => (x.Node.Id, new string('　', x.Depth) + x.Node.Name)).ToList();
 
     public bool IsBucketGroup(int groupId) => BucketGroup.Values.Contains(groupId);
+    public int CategoryGroupId => BucketGroup.GetValueOrDefault(BucketKind.Costing);
+    public Bucket? BucketById(int id) => Buckets.FirstOrDefault(b => b.Id == id);
+    public string KeyName(BucketKind k, int keyId) => k switch
+    {
+        BucketKind.ItemPosting => BpgName(keyId),
+        BucketKind.InventoryPosting => LocName(keyId),
+        BucketKind.Tax => BtgName(keyId),
+        _ => ""
+    };
+    public List<(int Id, string Name)> KeyOptions(BucketKind k) => (k switch
+    {
+        BucketKind.ItemPosting => BusinessPostingGroups,
+        BucketKind.InventoryPosting => Locations,
+        BucketKind.Tax => BusinessTaxGroups,
+        _ => new List<NamedRow>()
+    }).Select(r => (r.Id, r.Name)).ToList();
 
-    public TagGroup AddGroup(string name, bool multi, bool required)
+    public TagGroup AddGroup(string name, bool multi, bool required, string? rootName = null)
     {
         var g = new TagGroup { Id = NextId(), Name = name, MultiSelect = multi, Required = required };
         Groups.Add(g);
-        Nodes.Add(new TagNode { Id = NextId(), GroupId = g.Id, Name = "全部" + name });
+        Nodes.Add(new TagNode { Id = NextId(), GroupId = g.Id, Name = rootName ?? "全部" + name });
         return g;
     }
 
@@ -100,8 +114,7 @@ public partial class Book
         if (n.ParentId == null) return "根节点不能删";
         if (Children(n.Id).Any()) return "有子节点";
         if (Items.Any(i => i.SingleTags.ContainsValue(n.Id) || i.MultiTags.Contains(n.Id))) return "有商品在用";
-        if (ItemPostingCells.Any(c => c.NodeId == n.Id) || InventoryPostingCells.Any(c => c.NodeId == n.Id)
-            || TaxCells.Any(c => c.NodeId == n.Id)) return "矩阵里有它的格子";
+        if (n.Assigned.Count > 0) return "上面挂着桶";
         return null;
     }
 

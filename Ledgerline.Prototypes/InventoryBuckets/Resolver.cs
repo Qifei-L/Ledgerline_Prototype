@@ -1,68 +1,83 @@
 namespace Ledgerline.Prototypes.InventoryBuckets;
 
-/// Bucket resolution: tag node + exact dimension, then tag node + blank, then up the tree.
+/// Resolution: the category tree picks the bucket (nearest assigned node wins);
+/// inside the bucket, a matching row wins, else the bucket's own defaults.
 public partial class Book
 {
-    public int ItemNode(Item item, BucketKind bucket)
-    {
-        if (!BucketGroup.TryGetValue(bucket, out var gid)) return 0;
-        return item.SingleTags.TryGetValue(gid, out var nid) ? nid : 0;
-    }
+    public int ItemNode(Item item) => item.SingleTags.GetValueOrDefault(CategoryGroupId);
 
-    public Resolution<CostingMethod> ResolveCosting(Item item)
-    {
-        var nodeId = ItemNode(item, BucketKind.Costing);
-        if (nodeId == 0) return new(CostingMethod.None, "商品没有这个标签组的标签", new());
-        return ResolveCostingNode(nodeId);
-    }
-
-    public Resolution<CostingMethod> ResolveCostingNode(int nodeId)
+    /// Nearest node (self first) with a bucket of this kind.
+    public (TagNode? Node, Bucket? Bucket, List<Step> Steps) FindBucket(int nodeId, BucketKind kind)
     {
         var steps = new List<Step>();
         foreach (var n in Ancestors(nodeId))
         {
-            var hit = n.Costing != CostingMethod.None;
-            steps.Add(new($"{n.Name}：{(hit ? n.Costing.Text() : "未设")}", hit));
-            if (hit) return new(n.Costing, $"节点「{n.Name}」", steps);
+            var b = n.Assigned.TryGetValue(kind, out var bid) ? BucketById(bid) : null;
+            steps.Add(new($"{n.Name}：{b?.Name ?? "没挂"}", b != null));
+            if (b != null) return (n, b, steps);
         }
-        return new(CostingMethod.None, "根节点没设（不应发生）", steps);
+        return (null, null, steps);
     }
 
-    Resolution<T> ResolveMatrix<T>(int nodeId, int otherId, List<T> cells,
-        Func<T, int> nodeOf, Func<T, int> otherOf, Func<int, string> otherName) where T : class
+    public BucketResolution Resolve(Item item, BucketKind kind, int keyId)
     {
-        var steps = new List<Step>();
-        if (nodeId == 0) return new(null, "商品没有这个标签组的标签", steps);
-        foreach (var n in Ancestors(nodeId))
-        {
-            var tries = otherId == 0 ? new[] { 0 } : new[] { otherId, 0 };
-            foreach (var o in tries)
-            {
-                var cell = cells.FirstOrDefault(c => nodeOf(c) == n.Id && otherOf(c) == o);
-                steps.Add(new($"{n.Name} + {otherName(o)}", cell != null));
-                if (cell != null) return new(cell, $"格子「{n.Name} + {otherName(o)}」", steps);
-            }
-        }
-        return new(null, "根+空白格子没设（不应发生）", steps);
+        var nodeId = ItemNode(item);
+        if (nodeId == 0) return new(null, null, null, "", [new("商品没选类别", false)]);
+        var (node, bucket, steps) = FindBucket(nodeId, kind);
+        if (bucket == null) return new(null, null, null, "", steps);
+        var row = keyId == 0 ? null : bucket.Rows.FirstOrDefault(r => r.KeyId == keyId);
+        var rowText = kind == BucketKind.Costing ? "" : row != null ? $"行「{KeyName(kind, keyId)}」" : "桶默认";
+        return new(node, bucket, row, rowText, steps);
     }
 
-    public Resolution<ItemPostingCell> ResolveItemPosting(Item item, int businessPostingGroupId) =>
-        ResolveMatrix(ItemNode(item, BucketKind.ItemPosting), businessPostingGroupId, ItemPostingCells,
-            c => c.NodeId, c => c.OtherId, BpgName);
+    static int Pick(int rowValue, int bucketValue) => rowValue != 0 ? rowValue : bucketValue;
 
-    public Resolution<InventoryPostingCell> ResolveInventoryPosting(Item item, int locationId) =>
-        ResolveMatrix(ItemNode(item, BucketKind.InventoryPosting), locationId, InventoryPostingCells,
-            c => c.NodeId, c => c.OtherId, LocName);
+    public CostingMethod Costing(Item item) => Resolve(item, BucketKind.Costing, 0).Bucket?.Method ?? CostingMethod.None;
 
-    public Resolution<TaxCell> ResolveTax(Item item, int businessTaxGroupId) =>
-        ResolveMatrix(ItemNode(item, BucketKind.Tax), businessTaxGroupId, TaxCells,
-            c => c.NodeId, c => c.OtherId, BtgName);
+    public int SalesAccount(Item item, int bpg)
+    {
+        var r = Resolve(item, BucketKind.ItemPosting, bpg);
+        return r.Bucket == null ? 0 : Pick(r.Row?.SalesAccountId ?? 0, r.Bucket.SalesAccountId);
+    }
 
-    public int InventoryAccount(Item item, int locationId) =>
-        ResolveInventoryPosting(item, locationId).Value?.InventoryAccountId ?? 0;
+    public int CogsAccount(Item item, int bpg)
+    {
+        var r = Resolve(item, BucketKind.ItemPosting, bpg);
+        return r.Bucket == null ? 0 : Pick(r.Row?.CogsAccountId ?? 0, r.Bucket.CogsAccountId);
+    }
 
-    public ItemPostingCell? ItemPosting(Item item, int bpgId) => ResolveItemPosting(item, bpgId).Value;
+    public int PurchaseAccount(Item item, int bpg)
+    {
+        var r = Resolve(item, BucketKind.ItemPosting, bpg);
+        return r.Bucket == null ? 0 : Pick(r.Row?.PurchaseAccountId ?? 0, r.Bucket.PurchaseAccountId);
+    }
 
-    public int DefaultTaxCode(Item item, Contact? contact) =>
-        ResolveTax(item, contact?.BusinessTaxGroupId ?? 0).Value?.TaxCodeId ?? 0;
+    public int AdjustmentAccount(Item item, int bpg)
+    {
+        var r = Resolve(item, BucketKind.ItemPosting, bpg);
+        return r.Bucket == null ? 0 : Pick(r.Row?.AdjustmentAccountId ?? 0, r.Bucket.AdjustmentAccountId);
+    }
+
+    public int InventoryAccount(Item item, int locationId)
+    {
+        var r = Resolve(item, BucketKind.InventoryPosting, locationId);
+        return r.Bucket == null ? 0 : Pick(r.Row?.InventoryAccountId ?? 0, r.Bucket.InventoryAccountId);
+    }
+
+    public int DefaultTaxCode(Item item, Contact? contact)
+    {
+        var r = Resolve(item, BucketKind.Tax, contact?.BusinessTaxGroupId ?? 0);
+        return r.Bucket == null ? 0 : Pick(r.Row?.TaxCodeId ?? 0, r.Bucket.TaxCodeId);
+    }
+
+    /// Wizard finish: create the bucket and assign it to the chosen nodes (replacing what was there).
+    public void CreateBucket(Bucket b, IEnumerable<int> nodeIds)
+    {
+        b.Id = NextId();
+        Buckets.Add(b);
+        foreach (var nid in nodeIds)
+            if (Node(nid) is { } n) n.Assigned[b.Kind] = b.Id;
+    }
+
+    public List<TagNode> NodesWith(Bucket b) => Nodes.Where(n => n.Assigned.GetValueOrDefault(b.Kind) == b.Id).ToList();
 }

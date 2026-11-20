@@ -36,55 +36,56 @@
 
 @if (Book.InventoryEnabled)
 {
-    <MudText Typo="Typo.h6">解析（按当前表单即时算）</MudText>
-    <MudText Typo="Typo.caption" Class="d-block mb-2">绿色 ✓ 是命中的节点或格子，灰色 ✗ 是试过但没有的。</MudText>
+    <MudText Typo="Typo.h6">解析（按当前表单即时算）：商品类别 → 桶 → 用到的行</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mb-2">先沿类别树往上找最近挂了这类桶的节点（绿 ✓），再在桶里找匹配的行；没有就用桶默认。</MudText>
     <MudPaper Class="pa-4 mb-3">
-        @{ var c = Book.ResolveCosting(_draft); }
-        <MudText><b>① 计价方法：</b>@c.Value.Text() <MudText Typo="Typo.caption" Inline="true">← @c.Source</MudText></MudText>
-        <Steps Items="c.Steps" />
+        @{ var c = Book.Resolve(_draft, BucketKind.Costing, 0); }
+        <MudText><b>① 计价方法：</b>@(c.Bucket?.Method.Text() ?? "无")</MudText>
+        <Path R="c" />
     </MudPaper>
     <MudPaper Class="pa-4 mb-3">
-        <MudText><b>② 商品过账组 × 业务过账组</b></MudText>
+        <MudText><b>② 商品过账组</b>（按往来方的业务过账组）</MudText>
         <MudSimpleTable Dense="true">
-            <thead><tr><th>业务过账组</th><th>收入</th><th>销售成本</th><th>采购</th><th>库存调整</th><th>来源</th></tr></thead>
+            <thead><tr><th>业务过账组</th><th>销售</th><th>销售成本</th><th>采购</th><th>库存调整</th><th>路径</th></tr></thead>
             <tbody>
                 @foreach (var (id, name) in Bpgs)
                 {
-                    var r = Book.ResolveItemPosting(_draft, id);
+                    var r = Book.Resolve(_draft, BucketKind.ItemPosting, id);
                     <tr>
                         <td>@name</td>
-                        <td>@Book.AccLabel(r.Value?.SalesAccountId ?? 0)</td>
-                        <td>@Book.AccLabel(r.Value?.CogsAccountId ?? 0)</td>
-                        <td>@Book.AccLabel(r.Value?.PurchaseAccountId ?? 0)</td>
-                        <td>@Book.AccLabel(r.Value?.AdjustmentAccountId ?? 0)</td>
-                        <td><Steps Items="r.Steps" /></td>
+                        <td>@Book.AccLabel(Book.SalesAccount(_draft, id))</td>
+                        <td>@Book.AccLabel(Book.CogsAccount(_draft, id))</td>
+                        <td>@Book.AccLabel(Book.PurchaseAccount(_draft, id))</td>
+                        <td>@Book.AccLabel(Book.AdjustmentAccount(_draft, id))</td>
+                        <td><Path R="r" /></td>
                     </tr>
                 }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
     <MudPaper Class="pa-4 mb-3">
-        <MudText><b>③ 存货过账组 × 仓库</b></MudText>
+        <MudText><b>③ 存货过账组</b>（按仓库）</MudText>
         <MudSimpleTable Dense="true">
-            <thead><tr><th>仓库</th><th>存货科目</th><th>来源</th></tr></thead>
+            <thead><tr><th>仓库</th><th>存货科目</th><th>路径</th></tr></thead>
             <tbody>
                 @foreach (var (id, name) in Locs)
                 {
-                    var r = Book.ResolveInventoryPosting(_draft, id);
-                    <tr><td>@name</td><td>@Book.AccLabel(r.Value?.InventoryAccountId ?? 0)</td><td><Steps Items="r.Steps" /></td></tr>
+                    var r = Book.Resolve(_draft, BucketKind.InventoryPosting, id);
+                    <tr><td>@name</td><td>@Book.AccLabel(Book.InventoryAccount(_draft, id))</td><td><Path R="r" /></td></tr>
                 }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
     <MudPaper Class="pa-4 mb-3">
-        <MudText><b>④ 税组 × 业务税组（只预填）</b></MudText>
+        <MudText><b>④ 税组</b>（按往来方的业务税组，只预填）</MudText>
         <MudSimpleTable Dense="true">
-            <thead><tr><th>业务税组</th><th>默认税码</th><th>来源</th></tr></thead>
+            <thead><tr><th>业务税组</th><th>默认税码</th><th>路径</th></tr></thead>
             <tbody>
                 @foreach (var (id, name) in Btgs)
                 {
-                    var r = Book.ResolveTax(_draft, id);
-                    <tr><td>@name</td><td>@Book.TaxLabel(r.Value?.TaxCodeId ?? 0)</td><td><Steps Items="r.Steps" /></td></tr>
+                    var r = Book.Resolve(_draft, BucketKind.Tax, id);
+                    var tc = Book.DefaultTaxCode(_draft, new Contact { BusinessTaxGroupId = id });
+                    <tr><td>@name</td><td>@Book.TaxLabel(tc)</td><td><Path R="r" /></td></tr>
                 }
             </tbody>
         </MudSimpleTable>

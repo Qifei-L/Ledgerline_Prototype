@@ -1,0 +1,40 @@
+@* The bucket's own fields (defaults), by kind. *@
+@inject Book Book
+
+@switch (B.Kind)
+{
+    case BucketKind.Costing:
+        <MudSelect T="CostingMethod" @bind-Value="B.Method" Label="计价方法" Margin="Margin.Dense" ToStringFunc="@(m => m.Text())" Style="max-width:240px">
+            <MudSelectItem T="CostingMethod" Value="CostingMethod.MovingAverage">移动加权平均</MudSelectItem>
+            <MudSelectItem T="CostingMethod" Value="CostingMethod.Fifo">先进先出</MudSelectItem>
+        </MudSelect>
+        break;
+    case BucketKind.ItemPosting:
+        <MudStack Row="true" Wrap="Wrap.Wrap">
+            <IdSelect Label="销售（收入）" @bind-Value="B.SalesAccountId" Options="Accounts" BlankText="（未选）" Style="min-width:200px" />
+            <IdSelect Label="销售成本" @bind-Value="B.CogsAccountId" Options="Accounts" BlankText="（未选）" Style="min-width:200px" />
+            <IdSelect Label="采购" @bind-Value="B.PurchaseAccountId" Options="Accounts" BlankText="（未选）" Style="min-width:200px" />
+            <IdSelect Label="库存调整" @bind-Value="B.AdjustmentAccountId" Options="Accounts" BlankText="（未选）" Style="min-width:200px" />
+        </MudStack>
+        break;
+    case BucketKind.InventoryPosting:
+        <IdSelect Label="存货科目" @bind-Value="B.InventoryAccountId" Options="Accounts" BlankText="（未选）" Style="max-width:300px" />
+        break;
+    case BucketKind.Tax:
+        <IdSelect Label="默认税码（只预填）" @bind-Value="B.TaxCodeId" Options="Book.TaxCodes.Select(t => (t.Id, t.Label))" BlankText="（未选）" Style="max-width:300px" />
+        break;
+}
+
+@code {
+    [Parameter, EditorRequired] public Bucket B { get; set; } = new();
+    List<(int, string)> Accounts => Book.Accounts.Select(a => (a.Id, a.Label)).ToList();
+
+    public static string? Blocker(Bucket b) => b.Kind switch
+    {
+        _ when string.IsNullOrWhiteSpace(b.Name) => "名称必填",
+        BucketKind.ItemPosting when b.SalesAccountId == 0 || b.CogsAccountId == 0 => "销售和销售成本科目必填",
+        BucketKind.InventoryPosting when b.InventoryAccountId == 0 => "存货科目必填",
+        BucketKind.Tax when b.TaxCodeId == 0 => "税码必填",
+        _ => null
+    };
+}

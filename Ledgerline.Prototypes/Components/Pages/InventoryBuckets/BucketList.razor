@@ -1,0 +1,94 @@
+@page "/buckets/{Kind}"
+@inject Book Book
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@K.Text()</PageTitle>
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+    <MudText Typo="Typo.h5">@K.Text()</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="!Book.InventoryEnabled" OnClick="@(() => Nav.NavigateTo($"/buckets/{K}/new"))">新建（向导）</MudButton>
+</MudStack>
+<MudText Typo="Typo.body2" Class="mb-3">
+    桶是独立的对象：有名字和自己的设置，挂到商品类别节点上。商品从自己的类别往上找，最近一个挂了这类桶的节点说了算。
+    @if (K != BucketKind.Costing)
+    {
+        <span>桶里可以加行（按@(KeyLabel)）；没有匹配的行就用桶自己的默认值；行里没填的栏也用桶默认。</span>
+    }
+</MudText>
+
+@if (!Book.InventoryEnabled)
+{
+    <MudAlert Severity="Severity.Warning">库存还没启用，先去"启用库存"。</MudAlert>
+}
+
+@foreach (var b in Book.Buckets.Where(b => b.Kind == K))
+{
+    var nodes = Book.NodesWith(b);
+    <MudPaper Class="pa-4 mb-3">
+        <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudTextField @bind-Value="b.Name" Label="名称" Margin="Margin.Dense" Style="max-width:240px" />
+            <MudText Typo="Typo.body2">挂在：<b>@(nodes.Count == 0 ? "（没挂）" : string.Join("、", nodes.Select(n => Book.NodePath(n.Id))))</b></MudText>
+            <MudSpacer />
+            <MudButton Size="Size.Small" Color="Color.Error" Disabled="nodes.Count > 0" OnClick="@(() => Book.Buckets.Remove(b))">删（先从节点上摘掉）</MudButton>
+        </MudStack>
+        <BucketFields B="b" />
+        @if (K != BucketKind.Costing)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-3">桶里的行（按@(KeyLabel)）</MudText>
+            <MudSimpleTable Dense="true">
+                <thead>
+                    <tr>
+                        <th>@KeyLabel</th>
+                        @if (K == BucketKind.ItemPosting) { <th>销售</th><th>销售成本</th><th>采购</th><th>库存调整</th> }
+                        @if (K == BucketKind.InventoryPosting) { <th>存货科目</th> }
+                        @if (K == BucketKind.Tax) { <th>税码</th> }
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in b.Rows)
+                    {
+                        <tr>
+                            <td>@Book.KeyName(K, r.KeyId)</td>
+                            @if (K == BucketKind.ItemPosting)
+                            {
+                                <td><IdSelect @bind-Value="r.SalesAccountId" Options="Accounts" BlankText="（用桶默认）" /></td>
+                                <td><IdSelect @bind-Value="r.CogsAccountId" Options="Accounts" BlankText="（用桶默认）" /></td>
+                                <td><IdSelect @bind-Value="r.PurchaseAccountId" Options="Accounts" BlankText="（用桶默认）" /></td>
+                                <td><IdSelect @bind-Value="r.AdjustmentAccountId" Options="Accounts" BlankText="（用桶默认）" /></td>
+                            }
+                            @if (K == BucketKind.InventoryPosting)
+                            {
+                                <td><IdSelect @bind-Value="r.InventoryAccountId" Options="Accounts" BlankText="（用桶默认）" /></td>
+                            }
+                            @if (K == BucketKind.Tax)
+                            {
+                                <td><IdSelect @bind-Value="r.TaxCodeId" Options="Book.TaxCodes.Select(t => (t.Id, t.Label))" BlankText="（用桶默认）" /></td>
+                            }
+                            <td><MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => b.Rows.Remove(r))">删行</MudButton></td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Style="max-width:500px">
+                <IdSelect Label="@($"加一行：{KeyLabel}")" Value="0" ValueChanged="@(v => AddRow(b, v))"
+                          Options="Book.KeyOptions(K).Where(o => b.Rows.All(r => r.KeyId != o.Id))" BlankText="（选一个就加）" />
+            </MudStack>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public string Kind { get; set; } = "";
+    BucketKind K => Enum.TryParse<BucketKind>(Kind, out var k) ? k : BucketKind.Costing;
+    List<(int, string)> Accounts => Book.Accounts.Select(a => (a.Id, a.Label)).ToList();
+    string KeyLabel => K switch { BucketKind.ItemPosting => "业务过账组", BucketKind.InventoryPosting => "仓库", BucketKind.Tax => "业务税组", _ => "" };
+
+    void AddRow(Bucket b, int keyId)
+    {
+        if (keyId == 0) return;
+        b.Rows.Add(new BucketRow { KeyId = keyId });
+        Snackbar.Add("已加行；行里没填的栏用桶默认", Severity.Info);
+    }
+}

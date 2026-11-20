@@ -116,6 +116,7 @@
 
     string? Blocker()
     {
+        if (Book.RootMissing() is { Count: > 0 } missing) return $"根类别还缺桶：{string.Join("、", missing.Select(k => k.Text()))}";
         if (HasContact && _draft.ContactId == 0) return "往来方必填";
         if (_draft.LocationId == 0) return "仓库必填";
         if (_draft.Kind == DocKind.Transfer && (_draft.ToLocationId == 0 || _draft.ToLocationId == _draft.LocationId)) return "调入仓库必填，且不能和调出相同";

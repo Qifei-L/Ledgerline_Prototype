@@ -7,7 +7,7 @@
 
 <MudLayout>
     <MudAppBar Elevation="1" Dense="true">
-        <MudText Typo="Typo.h6">Ledgerline 原型 · 商品标签与四个桶</MudText>
+        <MudText Typo="Typo.h6">Ledgerline 原型 · 商品类别与四种桶</MudText>
     </MudAppBar>
     <MudDrawer @bind-Open="_open" ClipMode="DrawerClipMode.Always" Elevation="1" Variant="@DrawerVariant.Persistent">
         <MudNavMenu>
@@ -15,8 +15,11 @@
             <MudNavLink Href="/setup">启用库存 / 基础资料</MudNavLink>
             <MudNavGroup Title="标签与桶" Expanded="true">
                 <MudNavLink Href="/tags">标签组与树</MudNavLink>
-                <MudNavLink Href="/buckets">四个桶（按节点）</MudNavLink>
-                <MudNavLink Href="/matrices">三个矩阵</MudNavLink>
+                <MudNavLink Href="/categories">商品类别与桶</MudNavLink>
+                <MudNavLink Href="/buckets/Costing">① 计价方法</MudNavLink>
+                <MudNavLink Href="/buckets/ItemPosting">② 商品过账组</MudNavLink>
+                <MudNavLink Href="/buckets/InventoryPosting">③ 存货过账组</MudNavLink>
+                <MudNavLink Href="/buckets/Tax">④ 税组</MudNavLink>
             </MudNavGroup>
             <MudNavGroup Title="主数据" Expanded="true">
                 <MudNavLink Href="/contacts">往来方</MudNavLink>
