@@ -29,12 +29,12 @@
 .ll-dt-empty { display: block; padding: 10px 4px; color: var(--ll-muted); }
 
 /* Row states pages ask for through RowClass. */
-.ll-dt tr.strike > td { text-decoration: line-through; opacity: 0.6; }
-.ll-dt tr.hl > td { background: #fff8e6; }
-.ll-dt tr.b > td { font-weight: 600; }
-.ll-dt tr.muted > td { color: var(--ll-muted); }
-.ll-dt td.b { font-weight: 600; }
-.ll-dt td.muted { color: var(--ll-muted); }
+.ll-dt .mud-table-root .mud-table-body tr.strike > td { text-decoration: line-through; opacity: 0.6; }
+.ll-dt .mud-table-root .mud-table-body tr.hl > td { background: #fff8e6; }
+.ll-dt .mud-table-root .mud-table-body tr.b > td { font-weight: 600; }
+.ll-dt .mud-table-root .mud-table-body tr.muted > td { color: var(--ll-muted); }
+.ll-dt .mud-table-root .mud-table-body td.b { font-weight: 600; }
+.ll-dt .mud-table-root .mud-table-body td.muted { color: var(--ll-muted); }
 
 /* Hierarchy (detail) arrow column and the detail panel. */
 .ll-dt .mud-table-body .mud-table-cell:has(> .mud-icon-button) { width: 30px; padding: 0 0 0 4px; }

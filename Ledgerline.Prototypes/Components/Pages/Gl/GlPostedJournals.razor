@@ -4,27 +4,28 @@
 <PageTitle>已过账日记账</PageTitle>
 <ActionBar />
 @{ var rows = Gl.PostedJournals.AsEnumerable().Reverse().ToList(); }
-<LedgerGrid T="PostedJournalLine" Rows="rows" Columns="Cols" PageKey="posted-journals" />
+<DataTable T="PostedJournalLine" Items="rows" Columns="Cols" PageKey="posted-journals" ShowDetail="true" Groupable="true" />
 
 @code {
-    List<GridCol<PostedJournalLine>> Cols =>
+    List<DataCol<PostedJournalLine>> Cols => _cols ??=
     [
-        new("date", "过账日期", l => l.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
-        new("doc", "单据号", l => l.DocNo, MinWidth: 90, Cell: l => Link($"/gl/navigate?doc={Uri.EscapeDataString(l.DocNo)}&date={l.Date:yyyy-MM-dd}", l.DocNo)),
-        new("account", "科目", l => Acc(l.AccType, l.AccNo), MinWidth: 160, MaxWidth: 240),
-        new("desc", "描述", l => l.Description, MinWidth: 160, MaxWidth: 320),
-        new("amount", "金额", l => l.Amount.ToString("N2"), Num: true, MinWidth: 100),
-        new("bal", "对方科目", l => l.HasBal ? Acc(l.BalType!.Value, l.BalNo) : "", MinWidth: 130, MaxWidth: 220),
-        new("batch", "批", l => l.Batch),
-        new("register", "过账记录", l => $"#{l.RegisterNo}", Default: false, Cell: l => Link($"/gl/entries?register={l.RegisterNo}", $"#{l.RegisterNo}")),
-        new("docType", "凭证类型", l => l.DocType, Default: false),
-        new("dept", "部门", l => l.Dept ?? "", Default: false),
-        new("project", "项目", l => l.Project ?? "", Default: false),
-        new("reason", "原因代码", l => l.ReasonCode ?? "", Default: false),
-        new("vat", "过账类型 / 增值税组", l => l.GenPostingType == null ? "" : $"{l.GenPostingType?.Text()} {l.VatBus} × {l.VatProd}", Default: false, MinWidth: 140),
+        DataCol<PostedJournalLine>.Date("date", "过账日期", l => l.Date),
+        DataCol<PostedJournalLine>.Text("doc", "单据号", l => l.DocNo, MinWidth: 90, Href: l => $"/gl/navigate?doc={Uri.EscapeDataString(l.DocNo)}&date={l.Date:yyyy-MM-dd}"),
+        DataCol<PostedJournalLine>.Text("account", "科目", l => Acc(l.AccType, l.AccNo), MinWidth: 160, MaxWidth: 240),
+        DataCol<PostedJournalLine>.Text("desc", "描述", l => l.Description, MinWidth: 160),
+        DataCol<PostedJournalLine>.Money("amount", "金额", l => l.Amount, Sum: false),
+        DataCol<PostedJournalLine>.Text("bal", "对方科目", l => l.HasBal ? Acc(l.BalType!.Value, l.BalNo) : "", MinWidth: 130, MaxWidth: 220),
+        DataCol<PostedJournalLine>.Text("batch", "批", l => l.Batch),
+        DataCol<PostedJournalLine>.Int("register", "过账记录", l => l.RegisterNo, Default: false, Format: "'#'0", Href: l => $"/gl/entries?register={l.RegisterNo}"),
+        DataCol<PostedJournalLine>.Text("docType", "凭证类型", l => l.DocType, Default: false),
+        DataCol<PostedJournalLine>.Text("dept", "部门", l => l.Dept ?? "", Default: false),
+        DataCol<PostedJournalLine>.Text("project", "项目", l => l.Project ?? "", Default: false),
+        DataCol<PostedJournalLine>.Text("reason", "原因代码", l => l.ReasonCode ?? "", Default: false),
+        DataCol<PostedJournalLine>.Text("vat", "过账类型 / 增值税组", l => PostingGroups(l), Default: false, MinWidth: 140),
     ];
+    List<DataCol<PostedJournalLine>>? _cols;
 
-    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
+    static string PostingGroups(PostedJournalLine l) => l.GenPostingType == null ? "" : $"{l.GenPostingType?.Text()} {l.VatBus} × {l.VatProd}";
 
     /// "6601 销售费用" for a G/L account; "客户 华东机械", "银行 工行" for the others.
     string Acc(JnlAccType t, string? no) => string.IsNullOrEmpty(no) ? "" : t == JnlAccType.GL

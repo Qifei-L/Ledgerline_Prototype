@@ -4,17 +4,16 @@
 <PageTitle>客户过账组</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">客户卡片上选一个客户过账组；开票时应收账款记到这一组的应收科目。</MudText>
-<MudPaper Elevation="1" Style="max-width:600px">
-    <MudSimpleTable Dense="true" Hover="true" Bordered="true">
-        <thead><tr><th>客户过账组</th><th>应收账款科目</th><th>客户</th></tr></thead>
-        <tbody>
-            @foreach (var g in Gl.M.CustomerGroups)
-            {
-                <tr>
-                    <td>@g.Code</td><td>@Gl.M.AccLabel(g.AccountId)</td>
-                    <td>@string.Join("、", Gl.M.Contacts.Where(c => c.CustomerGroup == g.Code).Select(c => c.Name))</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<DataTable T="PartyGroup" Items="Gl.M.CustomerGroups" Columns="Cols" PageKey="customer-groups" Style="max-width:700px" />
+
+@code {
+    string Members(string code) => string.Join("、", Gl.M.Contacts.Where(c => c.CustomerGroup == code).Select(c => c.Name));
+
+    List<DataCol<PartyGroup>> Cols => _cols ??=
+    [
+        DataCol<PartyGroup>.Text("code", "客户过账组", g => g.Code),
+        DataCol<PartyGroup>.Text("account", "应收账款科目", g => Gl.M.AccLabel(g.AccountId), MinWidth: 160),
+        DataCol<PartyGroup>.Text("members", "客户", g => Members(g.Code), MinWidth: 200),
+    ];
+    List<DataCol<PartyGroup>>? _cols;
+}

@@ -4,20 +4,26 @@
 <PageTitle>增值税申报</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">每个申报期间一张。状态：未结（可"建议行"）→ 已发布 → 已提交（模拟提交，不发送到任何地方）。</MudText>
-<MudPaper Elevation="1" Style="max-width:1000px">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>编号</th><th>期间</th><th>报表</th><th>状态</th><th>建议行时间</th><th>提交时间</th><th style="text-align:right">应纳税额</th></tr></thead>
-        <tbody>
-            @foreach (var r in Gl.VatReturns.OrderByDescending(r => r.Start))
-            {
-                var last = r.Lines.LastOrDefault();
-                <tr>
-                    <td><MudLink Href="@($"/tax/returns/{r.No}")">@r.No</MudLink></td><td>@r.PeriodNo</td><td>@r.Template / @r.Statement</td>
-                    <td><MudChip T="string" Size="Size.Small" Color="@(r.Status == VatReturnStatus.Submitted ? Color.Default : r.Status == VatReturnStatus.Released ? Color.Info : Color.Success)">@r.Status.Text()</MudChip></td>
-                    <td>@r.SuggestedAt?.ToString("yyyy-MM-dd HH:mm")</td><td>@r.SubmittedAt?.ToString("yyyy-MM-dd HH:mm")</td>
-                    <td style="text-align:right">@last?.Amount.ToString("N2")</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<DataTable T="VatReturn" Items="@(Gl.VatReturns.OrderByDescending(r => r.Start).ToList())" Columns="Cols" PageKey="vat-returns" Style="max-width:1000px"
+           RowHref="@(r => $"/tax/returns/{r.No}")" />
+
+@code {
+    static RenderFragment Status(VatReturn r) => __builder =>
+    {
+        <MudChip T="string" Size="Size.Small" Color="@(r.Status == VatReturnStatus.Submitted ? Color.Default : r.Status == VatReturnStatus.Released ? Color.Info : Color.Success)">@r.Status.Text()</MudChip>
+    };
+
+    static decimal Payable(VatReturn r) => r.Lines.Count == 0 ? 0 : r.Lines[^1].Amount;
+    static string Time(DateTime? t) => t?.ToString("yyyy-MM-dd HH:mm") ?? "";
+
+    static readonly List<DataCol<VatReturn>> Cols =
+    [
+        DataCol<VatReturn>.Text("no", "编号", r => r.No, Href: r => $"/tax/returns/{r.No}"),
+        DataCol<VatReturn>.Text("period", "期间", r => r.PeriodNo),
+        DataCol<VatReturn>.Text("statement", "报表", r => r.Template + " / " + r.Statement),
+        DataCol<VatReturn>.Text("status", "状态", r => r.Status.Text(), Cell: Status),
+        DataCol<VatReturn>.Text("suggested", "建议行时间", r => Time(r.SuggestedAt), MinWidth: 128),
+        DataCol<VatReturn>.Text("submitted", "提交时间", r => Time(r.SubmittedAt), MinWidth: 128),
+        DataCol<VatReturn>.Money("payable", "应纳税额", r => Payable(r), Sum: false, BlankZero: true),
+    ];
+}

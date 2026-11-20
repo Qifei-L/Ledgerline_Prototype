@@ -7,29 +7,26 @@
 <MudText Typo="Typo.subtitle1" Class="mb-1">待调整</MudText>
 @{ var pending = Gl.PendingAdjustments().Where(p => Item == null || p.Ile.ItemId == Item).ToList(); }
 @if (Item != null) { <MudText Typo="Typo.body2" Class="mb-1">只看：@Gl.M.ItemById(Item.Value)?.Name　<MudLink Href="/gl/adjust">看全部</MudLink></MudText> }
-<LedgerGrid T="GlBook.Pending" Rows="pending" Columns="Cols" PageKey="adjust-pending" Summary="@Totals(pending)" />
+<DataTable T="GlBook.Pending" Items="pending" Columns="Cols" PageKey="adjust-pending" MaxHeight="50vh" />
 
 <MudText Typo="Typo.subtitle1" Class="mb-1 mt-4">已追加的调整</MudText>
 <ValueTable Values="Gl.Values.Where(v => v.IsAdjustment && (Item == null || v.ItemId == Item)).ToList()" PageKey="adjust-done" />
 
 @code {
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
-    int _page = 1;
 
-    static RenderFragment Totals(List<GlBook.Pending> rows) => __builder => { <span>差额合计 <b class="ll-num">@rows.Sum(p => p.Diff).ToString("N2")</b></span> };
+    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
 
-    List<GridCol<GlBook.Pending>> Cols => _cols ??=
+    List<DataCol<GlBook.Pending>> Cols => _cols ??=
     [
-        new("ile", "商品分类账", p => p.Ile.No.ToString(), Num: true, MinWidth: 80),
-        new("doc", "单据", p => p.Ile.DocNo, MinWidth: 90, Cell: p => Link($"/gl/doc/{p.Ile.DocId}", p.Ile.DocNo)),
-        new("item", "商品", p => Gl.M.ItemById(p.Ile.ItemId)?.Name ?? "", MinWidth: 160, Cell: p => Link($"/gl/items/{p.Ile.ItemId}", Gl.M.ItemById(p.Ile.ItemId)?.Name ?? "")),
-        new("costDate", "成本日期", p => p.Ile.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
-        new("postDate", "将过账日期", p => p.Date.ToString("yyyy-MM-dd") + (p.Date != p.Ile.Date ? "（期间外，挪到这天）" : ""), MinWidth: 92),
-        new("inv", "存货科目", p => Gl.M.AccLabel(p.Acc), MinWidth: 140),
-        new("offset", "对方科目", p => Gl.M.AccLabel(p.Ile.OffsetAccountId), MinWidth: 140),
-        new("diff", "差额", p => p.Diff.ToString("N2"), Num: true, MinWidth: 100),
+        DataCol<GlBook.Pending>.Int("ile", "商品分类账", p => p.Ile.No, MinWidth: 80),
+        DataCol<GlBook.Pending>.Text("doc", "单据", p => p.Ile.DocNo, MinWidth: 90, Href: p => $"/gl/doc/{p.Ile.DocId}"),
+        DataCol<GlBook.Pending>.Text("item", "商品", p => ItemName(p.Ile.ItemId), MinWidth: 160, Href: p => $"/gl/items/{p.Ile.ItemId}"),
+        DataCol<GlBook.Pending>.Date("costDate", "成本日期", p => p.Ile.Date),
+        DataCol<GlBook.Pending>.Text("postDate", "将过账日期", p => p.Date.ToString("yyyy-MM-dd") + (p.Date != p.Ile.Date ? "（期间外，挪到这天）" : ""), MinWidth: 92),
+        DataCol<GlBook.Pending>.Text("inv", "存货科目", p => Gl.M.AccLabel(p.Acc), MinWidth: 140),
+        DataCol<GlBook.Pending>.Text("offset", "对方科目", p => Gl.M.AccLabel(p.Ile.OffsetAccountId), MinWidth: 140),
+        DataCol<GlBook.Pending>.Money("diff", "差额", p => p.Diff),
     ];
-    List<GridCol<GlBook.Pending>>? _cols;
-
-    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
+    List<DataCol<GlBook.Pending>>? _cols;
 }

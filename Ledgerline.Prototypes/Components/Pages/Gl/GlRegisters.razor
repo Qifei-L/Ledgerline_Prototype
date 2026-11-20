@@ -9,7 +9,7 @@
     var regs = Gl.Registers.Where(r => Gl.ShowReversed || r.To < r.From ||
         !Gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).All(e => Gl.Hidden(e, cancelled))).ToList();
 }
-<LedgerGrid T="GlRegister" Rows="regs" Columns="Cols" PageKey="registers" />
+<DataTable T="GlRegister" Items="regs" Columns="Cols" PageKey="registers" RowHref="@(r => $"/gl/entries?register={r.No}")" />
 
 @code {
     List<GlEntry> Es(GlRegister r) => Gl.Entries.Skip(r.From - 1).Take(Math.Max(0, r.To - r.From + 1)).ToList();
@@ -22,18 +22,16 @@
         return string.Join("，", by.Concat(of));
     }
 
-    List<GridCol<GlRegister>> Cols => _cols ??=
+    List<DataCol<GlRegister>> Cols => _cols ??=
     [
-        new("no", "记录", r => $"#{r.No}", MinWidth: 60, Cell: r => Link($"/gl/entries?register={r.No}", $"#{r.No}")),
-        new("source", "来源代码", r => r.SourceCode, MinWidth: 80),
-        new("what", "内容", r => r.What, MinWidth: 200, MaxWidth: 360),
-        new("count", "条数", r => Math.Max(0, r.To - r.From + 1).ToString(), Num: true, MinWidth: 56),
-        new("debit", "借方合计", r => Es(r).Sum(e => e.Debit).ToString("N2"), Num: true, MinWidth: 110),
-        new("reversal", "冲销", Reversal, MinWidth: 90),
-        new("from", "分录起", r => r.From.ToString(), Num: true, Default: false),
-        new("to", "分录止", r => r.To.ToString(), Num: true, Default: false),
+        DataCol<GlRegister>.Int("no", "记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}"),
+        DataCol<GlRegister>.Text("source", "来源代码", r => r.SourceCode, MinWidth: 80),
+        DataCol<GlRegister>.Text("what", "内容", r => r.What, MinWidth: 200, MaxWidth: 360),
+        DataCol<GlRegister>.Int("count", "条数", r => Math.Max(0, r.To - r.From + 1), Sum: true),
+        DataCol<GlRegister>.Money("debit", "借方合计", r => Es(r).Sum(e => e.Debit), MinWidth: 110),
+        DataCol<GlRegister>.Text("reversal", "冲销", r => Reversal(r), MinWidth: 90),
+        DataCol<GlRegister>.Int("from", "分录起", r => r.From, Default: false),
+        DataCol<GlRegister>.Int("to", "分录止", r => r.To, Default: false),
     ];
-    List<GridCol<GlRegister>>? _cols;
-
-    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
+    List<DataCol<GlRegister>>? _cols;
 }

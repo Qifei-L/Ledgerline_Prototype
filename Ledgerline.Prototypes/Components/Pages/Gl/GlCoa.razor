@@ -13,37 +13,40 @@
     decimal Sum(Dictionary<int, decimal> d, Account a, AccInfo i) => i.Type == AccType.Posting ? d.GetValueOrDefault(a.Id)
         : i.Type is AccType.EndTotal or AccType.Total ? Gl.M.Accounts.Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, i.Totaling)).Sum(x => d.GetValueOrDefault(x.Id)) : 0;
 }
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead>
-            <tr><th>编号</th><th>名称</th><th>类型</th><th>合计范围</th><th>默认维度</th><th style="text-align:right">借方发生额</th><th style="text-align:right">贷方发生额</th><th style="text-align:right">本期净额</th><th style="text-align:right">余额</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var (a, info, indent) in Gl.Chart())
-            {
-                var (n, b) = Gl.Amounts(a, f, t, _closing, net, bal);
-                var bold = info.Type != AccType.Posting;
-                var filter = info.Type == AccType.Posting ? a.Code : info.Totaling;
-                <tr style="@(bold ? "font-weight:600" : "")">
-                    <td>@a.Code</td>
-                    <td style="padding-left:@(indent * 20 + 8)px">@a.Name</td>
-                    <td>@info.Type.Text()</td>
-                    <td>@info.Totaling</td>
-                    <td class="mud-text-secondary">@Dims(info)</td>
-                    <td style="text-align:right">@(Sum(dr, a, info) is var d1 && d1 != 0 ? d1.ToString("N2") : "")</td>
-                    <td style="text-align:right">@(Sum(cr, a, info) is var c1 && c1 != 0 ? c1.ToString("N2") : "")</td>
-                    <td style="text-align:right">@if (filter != "" && n != 0) { <MudLink Href="@Drill(filter, true)">@n.ToString("N2")</MudLink> }</td>
-                    <td style="text-align:right">@if (filter != "" && b != 0) { <MudLink Href="@Drill(filter, false)">@b.ToString("N2")</MudLink> }</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+@{
+    var rows = Gl.Chart().Select(x =>
+    {
+        var (a, info, indent) = x;
+        var (n, b) = Gl.Amounts(a, f, t, _closing, net, bal);
+        return new CoaRow(a.Code, a.Name, indent, info.Type != AccType.Posting, info.Type.Text(), info.Totaling, Dims(info),
+            Sum(dr, a, info), Sum(cr, a, info), n, b, info.Type == AccType.Posting ? a.Code : info.Totaling);
+    }).ToList();
+}
+<DataTable T="CoaRow" Items="rows" Columns="Cols" PageKey="coa" PageSize="200" Totals="false" RowClass="@(r => r.Total ? "b" : null)" />
 
 @code {
     // Default: the current fiscal year.
     DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1), _to = new DateTime(DateTime.Today.Year, 12, 31);
     bool _closing;
+
+    record CoaRow(string Code, string Name, int Indent, bool Total, string Type, string Totaling, string Dims,
+        decimal Debit, decimal Credit, decimal Net, decimal Balance, string Filter);
+
+    static RenderFragment Indented(CoaRow r) => __builder => { <span style="padding-left:@(r.Indent * 20)px">@r.Name</span> };
+
+    List<DataCol<CoaRow>> Cols => _cols ??=
+    [
+        DataCol<CoaRow>.Text("code", "编号", r => r.Code),
+        DataCol<CoaRow>.Text("name", "名称", r => r.Name, MinWidth: 180, Cell: Indented),
+        DataCol<CoaRow>.Text("type", "类型", r => r.Type),
+        DataCol<CoaRow>.Text("totaling", "合计范围", r => r.Totaling),
+        DataCol<CoaRow>.Text("dims", "默认维度", r => r.Dims, CellClass: r => "muted"),
+        DataCol<CoaRow>.Money("debit", "借方发生额", r => r.Debit, BlankZero: true),
+        DataCol<CoaRow>.Money("credit", "贷方发生额", r => r.Credit, BlankZero: true),
+        DataCol<CoaRow>.Money("net", "本期净额", r => r.Net, BlankZero: true, Href: r => r.Filter == "" ? null : Drill(r.Filter, true)),
+        DataCol<CoaRow>.Money("balance", "余额", r => r.Balance, BlankZero: true, Href: r => r.Filter == "" ? null : Drill(r.Filter, false)),
+    ];
+    List<DataCol<CoaRow>>? _cols;
 
     static string Dims(AccInfo i) => string.Join(" ", new[] { i.Dept, i.Project }.Where(x => x != null));
 

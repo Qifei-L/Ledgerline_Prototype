@@ -27,40 +27,47 @@
     <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _open.Clear())">全部折叠</MudButton>
     <MudText Typo="Typo.caption">共 @Gl.M.Categories.Count 个类别，@Gl.M.Items.Count.ToString("N0") 个商品，其中 @Gl.M.Items.Count(i => i.Category == null).ToString("N0") 个没有类别</MudText>
 </MudStack>
-<MudPaper Elevation="1" Style="max-width:1100px">
-    <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-        <thead><tr><th>代码</th><th>说明</th><th>上级类别</th><th style="text-align:right">商品数（本级）</th><th style="text-align:right">商品数（含下级）</th></tr></thead>
-        <tbody>
-            @{ var hideBelow = int.MaxValue; var shown = 0; }
-            @foreach (var (c, depth) in tree)
-            {
-                if (show != null && !show.Contains(c.Code)) continue;
-                if (depth > hideBelow) continue;
-                hideBelow = int.MaxValue;
-                var hasKids = kids.Contains(c.Code);
-                var open = show != null || _open.Contains(c.Code);
-                if (hasKids && !open) hideBelow = depth;
-                var cat = c.Code;
-                shown++;
-                <tr>
-                    <td style="padding-left:@(depth * 20 + 8)px;white-space:nowrap">
-                        <span style="display:inline-block;width:16px;cursor:pointer;color:var(--ll-accent)" @onclick="@(() => Toggle(cat))">@(hasKids ? (open ? "▾" : "▸") : "")</span>
-                        <MudLink Href="@($"/gl/items?category={Uri.EscapeDataString(cat)}")">@cat</MudLink>
-                    </td>
-                    <td>@c.Description</td>
-                    <td>@c.Parent</td>
-                    <td style="text-align:right">@direct.GetValueOrDefault(cat).ToString("N0")</td>
-                    <td style="text-align:right">@total.GetValueOrDefault(cat).ToString("N0")</td>
-                </tr>
-            }
-            @if (shown == 0) { <tr><td colspan="5">没有匹配的类别</td></tr> }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+@{
+    // The rows the tree shows right now (collapsed branches and search misses left out).
+    var rows = new List<CatRow>();
+    var hideBelow = int.MaxValue;
+    foreach (var (c, depth) in tree)
+    {
+        if (show != null && !show.Contains(c.Code)) continue;
+        if (depth > hideBelow) continue;
+        hideBelow = int.MaxValue;
+        var hasKids = kids.Contains(c.Code);
+        var open = show != null || _open.Contains(c.Code);
+        if (hasKids && !open) hideBelow = depth;
+        rows.Add(new CatRow(c.Code, c.Description, c.Parent ?? "", depth, hasKids, open, direct.GetValueOrDefault(c.Code), total.GetValueOrDefault(c.Code)));
+    }
+}
+<DataTable T="CatRow" Items="rows" Columns="Cols" PageKey="categories" Search="false" Sortable="false" Paging="false" Totals="false"
+           Empty="没有匹配的类别" Style="max-width:1100px" />
 
 @code {
     string? _search;
     readonly HashSet<string> _open = new();
+
+    record CatRow(string Code, string Description, string Parent, int Depth, bool HasKids, bool Open, int Direct, int Total);
+
+    RenderFragment TreeCell(CatRow c) => __builder =>
+    {
+        <span style="padding-left:@(c.Depth * 20)px;white-space:nowrap">
+            <span style="display:inline-block;width:16px;cursor:pointer;color:var(--ll-accent)" @onclick="@(() => Toggle(c.Code))">@(c.HasKids ? (c.Open ? "▾" : "▸") : "")</span>
+            <MudLink Href="@($"/gl/items?category={Uri.EscapeDataString(c.Code)}")">@c.Code</MudLink>
+        </span>
+    };
+
+    List<DataCol<CatRow>> Cols => _cols ??=
+    [
+        DataCol<CatRow>.Text("code", "代码", c => c.Code, Cell: TreeCell, MinWidth: 160),
+        DataCol<CatRow>.Text("desc", "说明", c => c.Description, MinWidth: 160),
+        DataCol<CatRow>.Text("parent", "上级类别", c => c.Parent),
+        DataCol<CatRow>.Int("direct", "商品数（本级）", c => c.Direct, Format: "N0"),
+        DataCol<CatRow>.Int("total", "商品数（含下级）", c => c.Total, Format: "N0"),
+    ];
+    List<DataCol<CatRow>>? _cols;
 
     void Toggle(string code) { if (!_open.Remove(code)) _open.Add(code); }
 }

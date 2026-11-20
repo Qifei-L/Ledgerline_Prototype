@@ -6,27 +6,19 @@
     <DateField Label="截至" @bind-Value="_asOf" Required="true" />
 </ActionBar>
 @{ var bal = Gl.Balances(_asOf ?? DateTime.MaxValue).Where(kv => kv.Value != 0).OrderBy(kv => Gl.M.Acc(kv.Key)?.Code).ToList(); }
-<MudPaper Elevation="1" Style="max-width:700px">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>科目</th><th style="text-align:right">借方余额</th><th style="text-align:right">贷方余额</th></tr></thead>
-        <tbody>
-            @foreach (var (acc, v) in bal)
-            {
-                <tr>
-                    <td>@Gl.M.AccLabel(acc)</td>
-                    <td style="text-align:right">@(v > 0 ? v.ToString("N2") : "")</td>
-                    <td style="text-align:right">@(v < 0 ? (-v).ToString("N2") : "")</td>
-                </tr>
-            }
-            <tr style="font-weight:600">
-                <td>合计</td>
-                <td style="text-align:right">@bal.Where(x => x.Value > 0).Sum(x => x.Value).ToString("N2")</td>
-                <td style="text-align:right">@bal.Where(x => x.Value < 0).Sum(x => -x.Value).ToString("N2")</td>
-            </tr>
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<DataTable T="TbRow" Items="@(bal.Select(x => new TbRow(x.Key, x.Value)).ToList())" Columns="Cols" PageKey="tb" PageSize="200" Style="max-width:760px"
+           RowHref="@(r => $"/gl/entries?account={Gl.M.Acc(r.Acc)?.Code}&to={_asOf ?? DateTime.Today:yyyy-MM-dd}")" />
 
 @code {
+    record TbRow(int Acc, decimal Balance);
+
+    List<DataCol<TbRow>> Cols => _cols ??=
+    [
+        DataCol<TbRow>.Text("account", "科目", r => Gl.M.AccLabel(r.Acc), MinWidth: 220),
+        DataCol<TbRow>.Money("debit", "借方余额", r => r.Balance > 0 ? r.Balance : 0, BlankZero: true),
+        DataCol<TbRow>.Money("credit", "贷方余额", r => r.Balance < 0 ? -r.Balance : 0, BlankZero: true),
+    ];
+    List<DataCol<TbRow>>? _cols;
+
     DateTime? _asOf = DateTime.Today;
 }

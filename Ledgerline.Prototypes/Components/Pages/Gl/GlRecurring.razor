@@ -7,35 +7,34 @@
     <MudButton OnClick="Preview" Disabled="@(_date == null)" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">预览过账</MudButton>
 </ActionBar>
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>名称</th><th>借方科目</th><th>对方科目</th><th style="text-align:right">金额</th><th>频率</th><th>分摊</th><th>已运行</th></tr></thead>
-        <tbody>
-            @foreach (var r in Gl.RecurringLines)
-            {
-                <tr>
-                    <td>@r.Name</td>
-                    <td>@Gl.M.AccLabel(r.AccountId)</td>
-                    <td>@Gl.M.AccLabel(r.BalAccountId)</td>
-                    <td style="text-align:right">@r.Amount.ToString("N2")</td>
-                    <td>每月</td>
-                    <td>@string.Join("；", r.Allocations.Select(a => $"{a.Account} {a.Percent}% {a.Dept} {a.Project}".Trim()))</td>
-                    <td>
-                        @foreach (var (date, no) in r.Runs)
-                        {
-                            var d = Gl.Doc(no);
-                            <div>@date.ToString("yyyy-MM-dd") <MudLink Href="@($"/gl/doc/{d?.Id}")">@no</MudLink></div>
-                        }
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<DataTable T="Recurring" Items="Gl.RecurringLines" Columns="Cols" PageKey="recurring" />
 
 @code {
     DateTime? _date;
     PostingPreview? _preview;
+
+    static string Allocations(Recurring r) => string.Join("；", r.Allocations.Select(a => $"{a.Account} {a.Percent}% {a.Dept} {a.Project}".Trim()));
+
+    RenderFragment Runs(Recurring r) => __builder =>
+    {
+        @foreach (var (date, no) in r.Runs)
+        {
+            var d = Gl.Doc(no);
+            <span class="mr-2">@date.ToString("yyyy-MM-dd") <MudLink Href="@($"/gl/doc/{d?.Id}")">@no</MudLink></span>
+        }
+    };
+
+    List<DataCol<Recurring>> Cols => _cols ??=
+    [
+        DataCol<Recurring>.Text("name", "名称", r => r.Name, MinWidth: 140),
+        DataCol<Recurring>.Text("account", "借方科目", r => Gl.M.AccLabel(r.AccountId), MinWidth: 150),
+        DataCol<Recurring>.Text("bal", "对方科目", r => Gl.M.AccLabel(r.BalAccountId), MinWidth: 150),
+        DataCol<Recurring>.Money("amount", "金额", r => r.Amount),
+        DataCol<Recurring>.Text("freq", "频率", r => "每月"),
+        DataCol<Recurring>.Text("alloc", "分摊", r => Allocations(r), MinWidth: 200),
+        DataCol<Recurring>.Int("runs", "已运行", r => r.Runs.Count, Cell: Runs, MinWidth: 200),
+    ];
+    List<DataCol<Recurring>>? _cols;
 
     /// Default run date: the month after the latest run, kept inside the allowed posting period.
     protected override void OnInitialized()

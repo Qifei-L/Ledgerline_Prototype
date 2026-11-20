@@ -15,48 +15,43 @@
     <MudText Typo="Typo.subtitle1" Class="mb-1">在库</MudText>
     var onHand = Gl.OnHand(Id);
     var costByKey = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => (Gl.Iles[v.IleNo - 1].SerialNo ?? Gl.Iles[v.IleNo - 1].LotNo, Gl.Iles[v.IleNo - 1].LocationId)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-    <Pager Total="onHand.Count" @bind-Page="_hand" />
-    <MudPaper Elevation="1" Class="mb-4" Style="max-width:900px">
-        <MudSimpleTable Dense="true" Hover="true">
-            <thead><tr><th>@(item.Tracking == TrackingCode.Serial ? "序列号" : "批号")</th><th>仓库</th><th style="text-align:right">剩余数量</th><th>到期日</th><th style="text-align:right">成本</th></tr></thead>
-            <tbody>
-                @foreach (var x in Pager.Of(onHand, _hand))
-                {
-                    var key = x.Serial ?? x.Lot;
-                    var lotCost = costByKey.GetValueOrDefault((key, x.Location));
-                    <tr>
-                        <td>@key</td><td>@Gl.M.LocName(x.Location)</td><td style="text-align:right">@x.Qty.ToString("0.###")</td>
-                        <td>@x.Expiry?.ToString("yyyy-MM-dd")</td><td style="text-align:right">@lotCost.ToString("N2")</td>
-                    </tr>
-                }
-            </tbody>
-        </MudSimpleTable>
-    </MudPaper>
+    var lots = onHand.Select(x => new Lot(x.Serial ?? x.Lot ?? "", x.Location, x.Qty, x.Expiry, costByKey.GetValueOrDefault((x.Serial ?? x.Lot, x.Location)))).ToList();
+    <DataTable T="Lot" Items="lots" Columns="LotCols(item)" PageKey="tracking-onhand" MaxHeight="50vh" Class="mb-4" Style="max-width:900px" />
 
     <MudText Typo="Typo.subtitle1" Class="mb-1">全部追踪分录</MudText>
     var rows = Gl.ItemIles(Id).Where(e => e.LotNo != null || e.SerialNo != null).ToList();
     var cost = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-    <Pager Total="rows.Count" @bind-Page="_page" />
-    <MudPaper Elevation="1">
-        <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-            <thead><tr><th>序号</th><th>过账日期</th><th>单据</th><th>仓库</th><th>批号</th><th>序列号</th><th>到期日</th><th style="text-align:right">数量</th><th style="text-align:right">成本</th></tr></thead>
-            <tbody>
-                @foreach (var e in Pager.Of(rows, _page))
-                {
-                    <tr>
-                        <td>@e.No</td><td>@e.Date.ToString("yyyy-MM-dd")</td>
-                        <td><MudLink Href="@($"/gl/doc/{e.DocId}")">@e.DocNo</MudLink></td>
-                        <td>@Gl.M.LocName(e.LocationId)</td><td>@e.LotNo</td><td>@e.SerialNo</td><td>@e.Expiry?.ToString("yyyy-MM-dd")</td>
-                        <td style="text-align:right">@e.Qty.ToString("0.###")</td>
-                        <td style="text-align:right">@cost.GetValueOrDefault(e.No).ToString("N2")</td>
-                    </tr>
-                }
-            </tbody>
-        </MudSimpleTable>
-    </MudPaper>
+    _cost = cost;
+    <DataTable T="Ile" Items="rows" Columns="Cols" PageKey="tracking-entries" />
 }
 
 @code {
     [Parameter] public int Id { get; set; }
-    int _page = 1, _hand = 1;
+    Dictionary<int, decimal> _cost = new();
+
+    record Lot(string Key, int Location, decimal Qty, DateTime? Expiry, decimal Cost);
+
+    List<DataCol<Lot>>? _lotCols;
+    List<DataCol<Lot>> LotCols(Item item) => _lotCols ??=
+    [
+        DataCol<Lot>.Text("key", item.Tracking == TrackingCode.Serial ? "序列号" : "批号", x => x.Key),
+        DataCol<Lot>.Text("location", "仓库", x => Gl.M.LocName(x.Location)),
+        DataCol<Lot>.Number("qty", "剩余数量", x => x.Qty, Format: "#,0.###", Sum: true),
+        DataCol<Lot>.Date("expiry", "到期日", x => x.Expiry),
+        DataCol<Lot>.Money("cost", "成本", x => x.Cost),
+    ];
+
+    List<DataCol<Ile>> Cols => _cols ??=
+    [
+        DataCol<Ile>.Int("no", "序号", e => e.No),
+        DataCol<Ile>.Date("date", "过账日期", e => e.Date),
+        DataCol<Ile>.Text("doc", "单据", e => e.DocNo, Href: e => $"/gl/doc/{e.DocId}"),
+        DataCol<Ile>.Text("location", "仓库", e => Gl.M.LocName(e.LocationId)),
+        DataCol<Ile>.Text("lot", "批号", e => e.LotNo ?? ""),
+        DataCol<Ile>.Text("serial", "序列号", e => e.SerialNo ?? ""),
+        DataCol<Ile>.Date("expiry", "到期日", e => e.Expiry),
+        DataCol<Ile>.Number("qty", "数量", e => e.Qty, Format: "#,0.###"),
+        DataCol<Ile>.Money("cost", "成本", e => _cost.GetValueOrDefault(e.No)),
+    ];
+    List<DataCol<Ile>>? _cols;
 }

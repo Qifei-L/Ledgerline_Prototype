@@ -43,19 +43,17 @@
                 <MudText><b>@docNo</b>　@string.Join("、", gl.Select(e => (e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd")).Distinct())（没有单据卡片：成本调整或结转）</MudText>
             }
         </MudPaper>
-        <MudPaper Elevation="1" Style="max-width:600px">
-            <MudSimpleTable Dense="true" Hover="true">
-                <thead><tr><th>相关表</th><th style="text-align:right">条数</th></tr></thead>
-                <tbody>
-                    <tr><td>总账分录</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={q}{date}")">@gl.Count</MudLink></td></tr>
-                    <tr><td>客户 / 供应商分录（应收、应付）</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={q}&account={partyFilter}{date}")">@party.Count</MudLink></td></tr>
-                    <tr><td>商品分类账</td><td style="text-align:right"><MudLink Href="@($"/gl/ile?doc={q}")">@iles.Count</MudLink></td></tr>
-                    <tr><td>价值分录</td><td style="text-align:right"><MudLink Href="@($"/gl/values?doc={q}")">@values.Count</MudLink></td></tr>
-                    <tr><td>增值税分录</td><td style="text-align:right"><MudLink Href="@($"/tax/entries?doc={q}")">@Gl.VatEntries.Count(v => v.DocNo == docNo && (Date == null || v.PostingDate == Date))</MudLink></td></tr>
-                    <tr><td>过账记录</td><td style="text-align:right">@foreach (var r in gl.Select(e => e.RegisterNo).Distinct()) { <MudLink Href="@($"/gl/entries?register={r}")" Class="ml-1">#@r</MudLink> }</td></tr>
-                </tbody>
-            </MudSimpleTable>
-        </MudPaper>
+        var related = new List<Related>
+        {
+            new("总账分录", gl.Count, $"/gl/entries?doc={q}{date}"),
+            new("客户 / 供应商分录（应收、应付）", party.Count, $"/gl/entries?doc={q}&account={partyFilter}{date}"),
+            new("商品分类账", iles.Count, $"/gl/ile?doc={q}"),
+            new("价值分录", values.Count, $"/gl/values?doc={q}"),
+            new("增值税分录", Gl.VatEntries.Count(v => v.DocNo == docNo && (Date == null || v.PostingDate == Date)), $"/tax/entries?doc={q}"),
+        };
+        <DataTable T="Related" Items="related" Columns="RelatedCols" ShowToolbar="false" Paging="false" MaxHeight="none" Style="max-width:600px" Class="mb-3"
+                   RowHref="@(x => x.Href)" />
+        <MudText Typo="Typo.body2">过账记录：@foreach (var r in gl.Select(e => e.RegisterNo).Distinct()) { <MudLink Href="@($"/gl/entries?register={r}")" Class="ml-1">#@r</MudLink> }</MudText>
     }
 }
 
@@ -63,6 +61,13 @@
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     [SupplyParameterFromQuery(Name = "date")] public DateTime? Date { get; set; }
     string _doc = "";
+
+    record Related(string Table, int Count, string Href);
+    static readonly List<DataCol<Related>> RelatedCols =
+    [
+        DataCol<Related>.Text("table", "相关表", x => x.Table, MinWidth: 200),
+        DataCol<Related>.Int("count", "条数", x => x.Count, Href: x => x.Href),
+    ];
     DateTime? _date;
 
     protected override void OnParametersSet()

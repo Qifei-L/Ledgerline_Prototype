@@ -15,7 +15,7 @@
     return;
 }
 @{ _cost = Gl.Values.GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount)); }
-<LedgerGrid T="Ile" Rows="rows" Columns="Cols" PageKey="ile" Summary="@Totals(rows)" />
+<DataTable T="Ile" Items="rows" Columns="Cols" PageKey="ile" Toolbar="@Totals(rows)" ShowDetail="true" Groupable="true" PageSize="100" />
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
@@ -31,24 +31,25 @@
         <span>出库 <b class="ll-num">@rows.Where(e => e.Qty < 0).Sum(e => -e.Qty).ToString("#,0.###")</b></span>
     };
 
-    List<GridCol<Ile>> Cols => _cols ??=
-    [
-        new("no", "序号", e => e.No.ToString(), Num: true, MinWidth: 56),
-        new("date", "过账日期", e => e.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
-        new("doc", "单据", e => e.DocNo, MinWidth: 90, Cell: e => Link($"/gl/doc/{e.DocId}", e.DocNo)),
-        new("item", "商品", e => Gl.M.ItemById(e.ItemId)?.Name ?? "", MinWidth: 160, MaxWidth: 300, Cell: e => Link($"/gl/items/{e.ItemId}", Gl.M.ItemById(e.ItemId)?.Name ?? "")),
-        new("location", "仓库", e => Gl.M.LocName(e.LocationId)),
-        new("qty", "数量", e => e.Qty.ToString("#,0.###"), Num: true, MinWidth: 80),
-        new("cost", "成本金额", e => _cost.GetValueOrDefault(e.No).ToString("N2"), Num: true, MinWidth: 100),
-        new("lot", "批号", e => e.LotNo ?? "", Default: false),
-        new("serial", "序列号", e => e.SerialNo ?? "", Default: false),
-        new("expiry", "到期日", e => e.Expiry?.ToString("yyyy-MM-dd") ?? "", Default: false, MinWidth: 92),
-        new("inv", "存货科目", e => Gl.M.AccLabel(e.InvAccountId), Default: false, MinWidth: 140),
-        new("sourceCode", "来源代码", e => e.SourceCode, Default: false),
-    ];
-    List<GridCol<Ile>>? _cols;
+    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
 
-    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
+    List<DataCol<Ile>> Cols => _cols ??=
+    [
+        DataCol<Ile>.Int("no", "序号", e => e.No),
+        DataCol<Ile>.Date("date", "过账日期", e => e.Date),
+        DataCol<Ile>.Text("doc", "单据", e => e.DocNo, MinWidth: 90, Href: e => $"/gl/doc/{e.DocId}"),
+        DataCol<Ile>.Text("item", "商品", e => ItemName(e.ItemId), MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
+        DataCol<Ile>.Text("location", "仓库", e => Gl.M.LocName(e.LocationId)),
+        DataCol<Ile>.Number("qty", "数量", e => e.Qty, Format: "#,0.###"),
+        DataCol<Ile>.Money("cost", "成本金额", e => _cost.GetValueOrDefault(e.No)),
+        DataCol<Ile>.Text("lot", "批号", e => e.LotNo ?? "", Default: false),
+        DataCol<Ile>.Text("serial", "序列号", e => e.SerialNo ?? "", Default: false),
+        DataCol<Ile>.Date("expiry", "到期日", e => e.Expiry, Default: false),
+        DataCol<Ile>.Text("inv", "存货科目", e => Gl.M.AccLabel(e.InvAccountId), Default: false, MinWidth: 140),
+        DataCol<Ile>.Text("sourceCode", "来源代码", e => e.SourceCode, Default: false),
+    ];
+    List<DataCol<Ile>>? _cols;
+
     Dictionary<string, List<string>> _drill = new();
     static readonly AnaLayout DefaultLayout = new()
     {

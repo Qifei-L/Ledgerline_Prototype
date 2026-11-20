@@ -24,7 +24,7 @@
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@foreach (var e in errors) { <div>@e</div> }</MudAlert>
     }
     @if (batch.Lines.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">这个批是空的（过账以后会清空）。</MudText> }
-    <LedgerGrid T="JournalLine" Rows="batch.Lines" Columns="Cols" PageKey="journal" Summary="@Totals(unbalanced)" />
+    <DataTable T="JournalLine" Items="batch.Lines" Columns="Cols" PageKey="journal" Toolbar="@Totals(unbalanced)" ShowDetail="true" />
     <MudText Typo="Typo.caption" Class="mt-1 d-block">金额为正是借方、为负是贷方；有对方科目的行自己配平，不计入余额。</MudText>
 }
 else
@@ -48,26 +48,29 @@ else
         ? Gl.M.Accounts.FirstOrDefault(a => a.Code == no)?.Label ?? no
         : $"{t.Text()} {no}";
 
-    List<GridCol<JournalLine>> Cols => _cols ??=
+    static string PostingGroups(JournalLine l) => l.GenPostingType == null ? "" : $"{l.GenPostingType?.Text()} {l.VatBus} × {l.VatProd}";
+    static string BalType(JournalLine l) => l.BalType?.Text() ?? "";
+
+    List<DataCol<JournalLine>> Cols => _cols ??=
     [
-        new("line", "行号", l => l.LineNo.ToString(), Num: true, MinWidth: 64),
-        new("date", "过账日期", l => l.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
-        new("doc", "单据号", l => l.DocNo, MinWidth: 90),
-        new("account", "科目", l => Acc(l.AccType, l.AccNo), MinWidth: 160, MaxWidth: 240),
-        new("desc", "描述", l => l.Description, MinWidth: 180, MaxWidth: 340),
-        new("amount", "金额", l => l.Amount.ToString("N2"), Num: true, MinWidth: 100),
-        new("bal", "对方科目", l => l.HasBal ? Acc(l.BalType!.Value, l.BalNo) : "", MinWidth: 130, MaxWidth: 220),
-        new("dept", "部门", l => l.Dept ?? ""),
-        new("running", "余额", l => _running.GetValueOrDefault(l.LineNo).ToString("N2"), Num: true, MinWidth: 100),
-        new("docType", "凭证类型", l => l.DocType, Default: false),
-        new("ext", "外部单据号", l => l.ExtDocNo ?? "", Default: false),
-        new("accType", "科目类型", l => l.AccType.Text(), Default: false),
-        new("accNo", "科目号", l => l.AccNo, Default: false),
-        new("balType", "对方科目类型", l => l.BalType?.Text() ?? "", Default: false),
-        new("balNo", "对方科目号", l => l.BalNo ?? "", Default: false),
-        new("project", "项目", l => l.Project ?? "", Default: false),
-        new("reason", "原因代码", l => l.ReasonCode ?? "", Default: false),
-        new("vat", "过账类型 / 增值税组", l => l.GenPostingType == null ? "" : $"{l.GenPostingType?.Text()} {l.VatBus} × {l.VatProd}", Default: false, MinWidth: 140),
+        DataCol<JournalLine>.Int("line", "行号", l => l.LineNo, MinWidth: 64),
+        DataCol<JournalLine>.Date("date", "过账日期", l => l.Date),
+        DataCol<JournalLine>.Text("doc", "单据号", l => l.DocNo, MinWidth: 90),
+        DataCol<JournalLine>.Text("account", "科目", l => Acc(l.AccType, l.AccNo), MinWidth: 160, MaxWidth: 240),
+        DataCol<JournalLine>.Text("desc", "描述", l => l.Description, MinWidth: 180, MaxWidth: 340),
+        DataCol<JournalLine>.Money("amount", "金额", l => l.Amount),
+        DataCol<JournalLine>.Text("bal", "对方科目", l => l.HasBal ? Acc(l.BalType!.Value, l.BalNo) : "", MinWidth: 130, MaxWidth: 220),
+        DataCol<JournalLine>.Text("dept", "部门", l => l.Dept ?? ""),
+        DataCol<JournalLine>.Money("running", "余额", l => _running.GetValueOrDefault(l.LineNo), Sum: false),
+        DataCol<JournalLine>.Text("docType", "凭证类型", l => l.DocType, Default: false),
+        DataCol<JournalLine>.Text("ext", "外部单据号", l => l.ExtDocNo ?? "", Default: false),
+        DataCol<JournalLine>.Text("accType", "科目类型", l => l.AccType.Text(), Default: false),
+        DataCol<JournalLine>.Text("accNo", "科目号", l => l.AccNo, Default: false),
+        DataCol<JournalLine>.Text("balType", "对方科目类型", l => BalType(l), Default: false),
+        DataCol<JournalLine>.Text("balNo", "对方科目号", l => l.BalNo ?? "", Default: false),
+        DataCol<JournalLine>.Text("project", "项目", l => l.Project ?? "", Default: false),
+        DataCol<JournalLine>.Text("reason", "原因代码", l => l.ReasonCode ?? "", Default: false),
+        DataCol<JournalLine>.Text("vat", "过账类型 / 增值税组", l => PostingGroups(l), Default: false, MinWidth: 140),
     ];
-    List<GridCol<JournalLine>>? _cols;
+    List<DataCol<JournalLine>>? _cols;
 }

@@ -14,23 +14,22 @@
         .Where(c => (_from == null || c.Time >= _from) && (_to == null || c.Time < _to.Value.AddDays(1)))
         .OrderByDescending(c => c.Time).ThenByDescending(c => c.No).ToList();
 }
-<LedgerGrid T="ChangeLogEntry" Rows="rows" Columns="Cols" PageKey="change-log" />
+<DataTable T="ChangeLogEntry" Items="rows" Columns="Cols" PageKey="change-log" Groupable="true" PageSize="100" />
 
 @code {
     string? _table, _record;
     DateTime? _from, _to;
-    int _page = 1;
 
-    static readonly List<GridCol<ChangeLogEntry>> Cols =
+    static readonly List<DataCol<ChangeLogEntry>> Cols =
     [
-        new("time", "时间", c => c.Time.ToString("yyyy-MM-dd HH:mm"), MinWidth: 128),
-        new("type", "类型", c => c.Type, MinWidth: 44),
-        new("table", "表", c => c.Table, MinWidth: 100),
-        new("record", "记录", c => c.Record, MinWidth: 140, MaxWidth: 260),
-        new("field", "字段", c => c.Field, MinWidth: 100),
-        new("old", "原值", c => c.Old ?? "", MinWidth: 100, MaxWidth: 220),
-        new("new", "新值", c => c.New ?? "", MinWidth: 100, MaxWidth: 220),
-        new("user", "用户", c => c.User, Default: false),
-        new("no", "序号", c => c.No.ToString(), Num: true, Default: false),
+        DataCol<ChangeLogEntry>.Text("time", "时间", c => c.Time.ToString("yyyy-MM-dd HH:mm"), MinWidth: 128),
+        DataCol<ChangeLogEntry>.Text("type", "类型", c => c.Type, MinWidth: 44),
+        DataCol<ChangeLogEntry>.Text("table", "表", c => c.Table, MinWidth: 100),
+        DataCol<ChangeLogEntry>.Text("record", "记录", c => c.Record, MinWidth: 140, MaxWidth: 260),
+        DataCol<ChangeLogEntry>.Text("field", "字段", c => c.Field, MinWidth: 100),
+        DataCol<ChangeLogEntry>.Text("old", "原值", c => c.Old ?? "", MinWidth: 100, MaxWidth: 220),
+        DataCol<ChangeLogEntry>.Text("new", "新值", c => c.New ?? "", MinWidth: 100, MaxWidth: 220),
+        DataCol<ChangeLogEntry>.Text("user", "用户", c => c.User, Default: false),
+        DataCol<ChangeLogEntry>.Int("no", "序号", c => c.No, Default: false),
     ];
 }

@@ -3,26 +3,25 @@
 
 <PageTitle>客户 / 供应商</PageTitle>
 <ActionBar />
-<MudPaper Elevation="1" Style="max-width:1100px">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead>
-            <tr><th>名称</th><th>类型</th><th>一般业务过账组</th><th>增值税业务过账组</th><th>客户过账组</th><th>供应商过账组</th><th>部门</th><th>项目</th><th></th></tr>
-        </thead>
-        <tbody>
-            @foreach (var c in Gl.M.Contacts)
-            {
-                var d = Gl.ContactDims.GetValueOrDefault(c.Id);
-                <tr>
-                    <td>@c.Name</td>
-                    <td>@string.Join(" / ", new[] { c.IsCustomer ? "客户" : null, c.IsVendor ? "供应商" : null }.Where(x => x != null))</td>
-                    <td><MudLink Href="/setup/general">@c.GenBus</MudLink></td>
-                    <td><MudLink Href="/setup/vat">@c.VatBus</MudLink></td>
-                    <td><MudLink Href="/setup/customer-groups">@c.CustomerGroup</MudLink></td>
-                    <td><MudLink Href="/setup/vendor-groups">@c.VendorGroup</MudLink></td>
-                    <td>@d.Dept</td><td>@d.Project</td>
-                    <td><MudLink Href="@($"/gl/entries?account={string.Join("|", Gl.M.PartyAccounts().Select(a => Gl.M.Acc(a)!.Code))}")" Typo="Typo.caption">往来分录</MudLink></td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<DataTable T="Contact" Items="Gl.M.Contacts" Columns="Cols" PageKey="contacts" Groupable="true" Style="max-width:1100px" />
+
+@code {
+    static string Kind(Contact c) => string.Join(" / ", new[] { c.IsCustomer ? "客户" : null, c.IsVendor ? "供应商" : null }.Where(x => x != null));
+    string Dept(int id) => Gl.ContactDims.GetValueOrDefault(id).Dept ?? "";
+    string Project(int id) => Gl.ContactDims.GetValueOrDefault(id).Project ?? "";
+    string PartyEntries => $"/gl/entries?account={string.Join("|", Gl.M.PartyAccounts().Select(a => Gl.M.Acc(a)!.Code))}";
+
+    List<DataCol<Contact>> Cols => _cols ??=
+    [
+        DataCol<Contact>.Text("name", "名称", c => c.Name, MinWidth: 140),
+        DataCol<Contact>.Text("kind", "类型", c => Kind(c)),
+        DataCol<Contact>.Text("genBus", "一般业务过账组", c => c.GenBus, Href: c => "/setup/general"),
+        DataCol<Contact>.Text("vatBus", "增值税业务过账组", c => c.VatBus, Href: c => "/setup/vat"),
+        DataCol<Contact>.Text("customerGroup", "客户过账组", c => c.CustomerGroup, Href: c => "/setup/customer-groups"),
+        DataCol<Contact>.Text("vendorGroup", "供应商过账组", c => c.VendorGroup, Href: c => "/setup/vendor-groups"),
+        DataCol<Contact>.Text("dept", "部门", c => Dept(c.Id)),
+        DataCol<Contact>.Text("project", "项目", c => Project(c.Id)),
+        DataCol<Contact>.Text("entries", "", c => "往来分录", Href: c => PartyEntries, Sortable: false, Filterable: false),
+    ];
+    List<DataCol<Contact>>? _cols;
+}

@@ -15,35 +15,14 @@
                 @if (Gl.CorrectedBy(d) is { } by) { <Field Label="被冲" Summary="@by.No"><MudLink Href="@($"/gl/doc/{by.Id}")" Typo="Typo.inherit">@by.No</MudLink></Field> }
             </FastTab>
             <FastTab Title="行" Wide="true">
-                <MudSimpleTable Dense="true" Class="ll-kvt">
-                    @if (d.Kind == GlKind.Journal)
-                    {
-                        <thead><tr><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th><th>摘要</th></tr></thead>
-                        <tbody>
-                            @foreach (var l in d.Lines)
-                            {
-                                <tr><td>@Gl.M.AccLabel(l.AccountId)</td><td style="text-align:right">@l.Debit.ToString("N2")</td><td style="text-align:right">@l.Credit.ToString("N2")</td><td>@l.Memo</td></tr>
-                            }
-                        </tbody>
-                    }
-                    else
-                    {
-                        <thead><tr><th>商品</th><th style="text-align:right">数量</th><th style="text-align:right">单价</th><th>税码</th><th>收入科目</th><th>成本科目</th></tr></thead>
-                        <tbody>
-                            @foreach (var l in d.Lines)
-                            {
-                                <tr>
-                                    <td>@Gl.M.ItemById(l.ItemId)?.Name</td>
-                                    <td style="text-align:right">@l.Qty.ToString("0.###")</td>
-                                    <td style="text-align:right">@l.Price.ToString("N2")</td>
-                                    <td>@Gl.M.Tax(l.TaxCodeId)?.Code</td>
-                                    <td>@(l.SalesAccountId == 0 ? "" : Gl.M.AccLabel(l.SalesAccountId))</td>
-                                    <td>@(l.CogsAccountId == 0 ? "" : Gl.M.AccLabel(l.CogsAccountId))</td>
-                                </tr>
-                            }
-                        </tbody>
-                    }
-                </MudSimpleTable>
+                @if (d.Kind == GlKind.Journal)
+                {
+                    <DataTable T="GlLine" Items="d.Lines" Columns="JournalCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
+                }
+                else
+                {
+                    <DataTable T="GlLine" Items="d.Lines" Columns="ItemCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
+                }
             </FastTab>
             <FastTab Title="过账" Wide="true">
                 <GlEntryTable Entries="Gl.Entries.Where(e => e.DocId == d.Id).ToList()" Wide="false" />
@@ -91,4 +70,27 @@ else
 @code {
     PostingPreview? _preview;
     [Parameter] public int Id { get; set; }
+
+    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
+    string TaxCode(int id) => Gl.M.Tax(id)?.Code ?? "";
+
+    List<DataCol<GlLine>> JournalCols => _jc ??=
+    [
+        DataCol<GlLine>.Text("account", "科目", l => Gl.M.AccLabel(l.AccountId), MinWidth: 160),
+        DataCol<GlLine>.Money("debit", "借方", l => l.Debit),
+        DataCol<GlLine>.Money("credit", "贷方", l => l.Credit),
+        DataCol<GlLine>.Text("memo", "摘要", l => l.Memo),
+    ];
+    List<DataCol<GlLine>>? _jc;
+
+    List<DataCol<GlLine>> ItemCols => _ic ??=
+    [
+        DataCol<GlLine>.Text("item", "商品", l => ItemName(l.ItemId), MinWidth: 150, Href: l => $"/gl/items/{l.ItemId}"),
+        DataCol<GlLine>.Number("qty", "数量", l => l.Qty, Format: "#,0.###"),
+        DataCol<GlLine>.Money("price", "单价", l => l.Price, Sum: false),
+        DataCol<GlLine>.Text("tax", "税码", l => TaxCode(l.TaxCodeId)),
+        DataCol<GlLine>.Text("sales", "收入科目", l => l.SalesAccountId == 0 ? "" : Gl.M.AccLabel(l.SalesAccountId)),
+        DataCol<GlLine>.Text("cogs", "成本科目", l => l.CogsAccountId == 0 ? "" : Gl.M.AccLabel(l.CogsAccountId)),
+    ];
+    List<DataCol<GlLine>>? _ic;
 }

@@ -3,43 +3,31 @@
 @inject NavigationManager Nav
 
 <PageTitle>已过账单据</PageTitle>
-<ActionBar Title="总账" Links="ActionBar.Gl">
-    <MudTextField @bind-Value="_q" Placeholder="筛选" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:200px" />
-</ActionBar>
+<ActionBar Title="总账" Links="ActionBar.Gl" />
 
-@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Docs.Where(d => d.Posted && Match(d) && (Item == null || d.Lines.Any(l => l.ItemId == Item)) && (Gl.ShowReversed || !cancelled.Contains(d.Id))).OrderBy(d => d.RegisterNo).ToList(); }
-<Pager Total="rows.Count" @bind-Page="_page" />
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>编号</th><th>类型</th><th>过账日期</th><th>往来方</th><th style="text-align:right">金额</th><th>状态</th><th>记录</th></tr></thead>
-        <tbody>
-            @foreach (var d in Pager.Of(rows, _page))
-            {
-                <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/gl/doc/{d.Id}"))">
-                    <td><MudLink Href="@($"/gl/doc/{d.Id}")">@d.No</MudLink></td>
-                    <td>@d.Kind.Text()</td>
-                    <td>@d.Date.ToString("yyyy-MM-dd")</td>
-                    <td>@Gl.M.ContactById(d.ContactId)?.Name</td>
-                    <td style="text-align:right">@Amount(d).ToString("N2")</td>
-                    <td>@Status(d)</td>
-                    <td>#@d.RegisterNo</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Docs.Where(d => d.Posted && (Item == null || d.Lines.Any(l => l.ItemId == Item)) && (Gl.ShowReversed || !cancelled.Contains(d.Id))).OrderBy(d => d.RegisterNo).ToList(); }
+<DataTable T="GlDoc" Items="rows" Columns="Cols" PageKey="docs" Groupable="true" RowHref="@(d => $"/gl/doc/{d.Id}")" />
 
 @code {
-    string _q = "";
-    int _page = 1;
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
-
-    bool Match(GlDoc d) => _q == "" || d.No.Contains(_q, StringComparison.OrdinalIgnoreCase) || d.Kind.Text().Contains(_q)
-        || (Gl.M.ContactById(d.ContactId)?.Name.Contains(_q) ?? false);
 
     static decimal Amount(GlDoc d) => d.Kind == GlKind.Journal
         ? d.Lines.Sum(l => l.Debit)
         : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price));
+
+    string ContactName(int id) => Gl.M.ContactById(id)?.Name ?? "";
+
+    List<DataCol<GlDoc>> Cols => _cols ??=
+    [
+        DataCol<GlDoc>.Text("no", "编号", d => d.No, Href: d => $"/gl/doc/{d.Id}"),
+        DataCol<GlDoc>.Text("kind", "类型", d => d.Kind.Text()),
+        DataCol<GlDoc>.Date("date", "过账日期", d => d.Date),
+        DataCol<GlDoc>.Text("contact", "往来方", d => ContactName(d.ContactId), MinWidth: 120),
+        DataCol<GlDoc>.Money("amount", "金额", d => Amount(d), Sum: false),
+        DataCol<GlDoc>.Text("status", "状态", d => Status(d)),
+        DataCol<GlDoc>.Int("register", "记录", d => d.RegisterNo, Format: "'#'0", Href: d => $"/gl/entries?register={d.RegisterNo}"),
+    ];
+    List<DataCol<GlDoc>>? _cols;
 
     string Status(GlDoc d)
     {
