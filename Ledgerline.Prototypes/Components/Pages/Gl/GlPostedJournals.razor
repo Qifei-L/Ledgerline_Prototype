@@ -11,10 +11,10 @@
     [
         new("date", "过账日期", l => l.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
         new("doc", "单据号", l => l.DocNo, MinWidth: 90, Cell: l => Link($"/gl/navigate?doc={Uri.EscapeDataString(l.DocNo)}&date={l.Date:yyyy-MM-dd}", l.DocNo)),
-        new("account", "科目", l => $"{l.AccType.Text()} {l.AccNo}", MinWidth: 130),
+        new("account", "科目", l => Acc(l.AccType, l.AccNo), MinWidth: 160, MaxWidth: 240),
         new("desc", "描述", l => l.Description, MinWidth: 160, MaxWidth: 320),
         new("amount", "金额", l => l.Amount.ToString("N2"), Num: true, MinWidth: 100),
-        new("bal", "对方科目", l => l.HasBal ? $"{l.BalType?.Text()} {l.BalNo}" : "", MinWidth: 110),
+        new("bal", "对方科目", l => l.HasBal ? Acc(l.BalType!.Value, l.BalNo) : "", MinWidth: 130, MaxWidth: 220),
         new("batch", "批", l => l.Batch),
         new("register", "过账记录", l => $"#{l.RegisterNo}", Default: false, Cell: l => Link($"/gl/entries?register={l.RegisterNo}", $"#{l.RegisterNo}")),
         new("docType", "凭证类型", l => l.DocType, Default: false),
@@ -25,4 +25,9 @@
     ];
 
     static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
+
+    /// "6601 销售费用" for a G/L account; "客户 华东机械", "银行 工行" for the others.
+    string Acc(JnlAccType t, string? no) => string.IsNullOrEmpty(no) ? "" : t == JnlAccType.GL
+        ? Gl.M.Accounts.FirstOrDefault(a => a.Code == no)?.Label ?? no
+        : $"{t.Text()} {no}";
 }

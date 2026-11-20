@@ -7,7 +7,7 @@
     <Card Title="@($"{d.Kind.Text()} {d.No}")" En="Posted Document">
         <ChildContent>
             <MudExpansionPanel Text="常规" Expanded="true">
-                <MudSimpleTable Dense="true">
+                <MudSimpleTable Dense="true" Class="ll-kvt">
                     <tbody>
                         <tr><td style="width:140px">过账日期</td><td>@d.Date.ToString("yyyy-MM-dd")</td></tr>
                         @if (d.ContactId != 0) { <tr><td>往来方</td><td>@Gl.M.ContactById(d.ContactId)?.Name</td></tr> }
@@ -18,7 +18,7 @@
                 </MudSimpleTable>
             </MudExpansionPanel>
             <MudExpansionPanel Text="行" Expanded="true">
-                <MudSimpleTable Dense="true">
+                <MudSimpleTable Dense="true" Class="ll-kvt">
                     @if (d.Kind == GlKind.Journal)
                     {
                         <thead><tr><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th><th>摘要</th></tr></thead>

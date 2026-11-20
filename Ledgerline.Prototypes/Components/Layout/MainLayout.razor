@@ -18,7 +18,7 @@
         @if (module != null)
         {
             <MudIconButton Icon="@(_open ? Icons.Material.Outlined.MenuOpen : Icons.Material.Outlined.Menu)" Size="Size.Small" Class="mr-2"
-                           OnClick="@(() => _open = !_open)" aria-label="收起或展开菜单" />
+                           OnClick="@(() => { _open = !_open; _overlay = !_overlay; })" aria-label="收起或展开菜单" />
         }
         <a href="/" class="ll-brand">Ledgerline 原型</a>
         <nav class="ll-tabs">
@@ -38,50 +38,51 @@
 
     @if (module != null)
     {
-        <MudDrawer @bind-Open="_open" Variant="@DrawerVariant.Mini" ClipMode="DrawerClipMode.Always" Elevation="0"
-                   Width="220px" MiniWidth="56px" Class="@($"ll-drawer {(_open ? "" : "ll-mini")}")">
-            <nav class="ll-nav">
+        @* Our own fixed side menu (no drawer transitions): 220px, or a 56px icon rail; an overlay on narrow screens. *@
+        <aside class="ll-side @(_open ? "" : "rail") @(_overlay ? "show" : "")">
+            @* Both menus are rendered; CSS shows the full one, or the icon rail when collapsed on a wide screen. *@
+            <nav class="ll-nav nav-full">
                 @foreach (var g in PageMap.All.Where(x => x.Module == module).GroupBy(x => x.Group))
                 {
-                    if (_open)
+                    // Groups fold; the one with the current page opens by default; the choice is remembered per module.
+                    var open = OpenGroups(module).Contains(g.Key);
+                    var grp = g.Key;
+                    <button type="button" class="ll-group" @onclick="@(() => ToggleGroup(module, grp))" aria-expanded="@(open ? "true" : "false")">
+                        <span>@g.Key</span>
+                        <MudIcon Icon="@(open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Class="chev" />
+                    </button>
+                    @if (open)
                     {
-                        // Groups fold; the one with the current page opens by default; the choice is remembered per module.
-                        var open = OpenGroups(module).Contains(g.Key);
-                        var grp = g.Key;
-                        <button type="button" class="ll-group" @onclick="@(() => ToggleGroup(module, grp))" aria-expanded="@(open ? "true" : "false")">
-                            <span>@g.Key</span>
-                            <MudIcon Icon="@(open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Class="chev" />
-                        </button>
-                        @if (open)
-                        {
-                            @foreach (var p in g)
-                            {
-                                <a href="@p.Path" class="ll-item @(p == cur ? "active" : "")">
-                                    <MudIcon Icon="@p.Icon" />
-                                    <span>@p.Name</span>
-                                </a>
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // Icon rail: every page, a thin line between groups, the name as a tooltip.
-                        <div class="ll-rail-sep"></div>
                         @foreach (var p in g)
                         {
-                            <MudTooltip Text="@p.Name" Placement="Placement.Right" Arrow="true" RootStyle="display:block">
-                                <a href="@p.Path" class="ll-item @(p == cur ? "active" : "")" aria-label="@p.Name">
-                                    <MudIcon Icon="@p.Icon" />
-                                </a>
-                            </MudTooltip>
+                            <a href="@p.Path" class="ll-item @(p == cur ? "active" : "")">
+                                <MudIcon Icon="@p.Icon" />
+                                <span>@p.Name</span>
+                            </a>
                         }
                     }
                 }
             </nav>
-        </MudDrawer>
+            <nav class="ll-nav nav-rail">
+                @foreach (var g in PageMap.All.Where(x => x.Module == module).GroupBy(x => x.Group))
+                {
+                    // Icon rail: every page, a thin line between groups, the name as a tooltip.
+                    <div class="ll-rail-sep"></div>
+                    @foreach (var p in g)
+                    {
+                        <MudTooltip Text="@p.Name" Placement="Placement.Right" Arrow="true" RootStyle="display:block">
+                            <a href="@p.Path" class="ll-item @(p == cur ? "active" : "")" aria-label="@p.Name">
+                                <MudIcon Icon="@p.Icon" />
+                            </a>
+                        </MudTooltip>
+                    }
+                }
+            </nav>
+        </aside>
+        @if (_overlay) { <div class="ll-side-scrim" @onclick="@(() => _overlay = false)"></div> }
     }
 
-    <MudMainContent>
+    <MudMainContent Class="@(module == null ? "" : _open ? "ll-main" : "ll-main rail")">
         <div class="ll-content">
             <div class="ll-crumbs">
                 <a href="/">首页</a>
@@ -119,8 +120,11 @@
         OpenActiveGroup();
     }
 
+    bool _overlay;
+
     void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
+        _overlay = false;
         OpenActiveGroup();
         InvokeAsync(StateHasChanged);
     }

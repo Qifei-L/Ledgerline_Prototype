@@ -7,31 +7,29 @@
 <MudText Typo="Typo.subtitle1" Class="mb-1">待调整</MudText>
 @{ var pending = Gl.PendingAdjustments().Where(p => Item == null || p.Ile.ItemId == Item).ToList(); }
 @if (Item != null) { <MudText Typo="Typo.body2" Class="mb-1">只看：@Gl.M.ItemById(Item.Value)?.Name　<MudLink Href="/gl/adjust">看全部</MudLink></MudText> }
-<Pager Total="pending.Count" @bind-Page="_page" />
-<MudPaper Elevation="1" Class="mb-4">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>商品分类账</th><th>单据</th><th>商品</th><th>成本日期</th><th>将过账日期</th><th>存货科目</th><th>对方科目</th><th style="text-align:right">差额</th></tr></thead>
-        <tbody>
-            @foreach (var p in Pager.Of(pending, _page))
-            {
-                <tr>
-                    <td>@p.Ile.No</td><td><MudLink Href="@($"/gl/doc/{p.Ile.DocId}")">@p.Ile.DocNo</MudLink></td><td><MudLink Href="@($"/gl/items/{p.Ile.ItemId}")">@Gl.M.ItemById(p.Ile.ItemId)?.Name</MudLink></td>
-                    <td>@p.Ile.Date.ToString("MM-dd")</td>
-                    <td style="@(p.Date != p.Ile.Date ? "color:var(--mud-palette-warning)" : "")">@p.Date.ToString("MM-dd")</td>
-                    <td>@Gl.M.AccLabel(p.Acc)</td><td>@Gl.M.AccLabel(p.Ile.OffsetAccountId)</td>
-                    <td style="text-align:right">@p.Diff.ToString("N2")</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<LedgerGrid T="GlBook.Pending" Rows="pending" Columns="Cols" PageKey="adjust-pending" Summary="@Totals(pending)" />
 
-<MudText Typo="Typo.subtitle1" Class="mb-1">已追加的调整</MudText>
-<MudPaper Elevation="1">
-    <ValueTable Values="Gl.Values.Where(v => v.IsAdjustment && (Item == null || v.ItemId == Item)).ToList()" />
-</MudPaper>
+<MudText Typo="Typo.subtitle1" Class="mb-1 mt-4">已追加的调整</MudText>
+<ValueTable Values="Gl.Values.Where(v => v.IsAdjustment && (Item == null || v.ItemId == Item)).ToList()" PageKey="adjust-done" />
 
 @code {
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
     int _page = 1;
+
+    static RenderFragment Totals(List<GlBook.Pending> rows) => __builder => { <span>差额合计 <b class="ll-num">@rows.Sum(p => p.Diff).ToString("N2")</b></span> };
+
+    List<GridCol<GlBook.Pending>> Cols => _cols ??=
+    [
+        new("ile", "商品分类账", p => p.Ile.No.ToString(), Num: true, MinWidth: 80),
+        new("doc", "单据", p => p.Ile.DocNo, MinWidth: 90, Cell: p => Link($"/gl/doc/{p.Ile.DocId}", p.Ile.DocNo)),
+        new("item", "商品", p => Gl.M.ItemById(p.Ile.ItemId)?.Name ?? "", MinWidth: 160, Cell: p => Link($"/gl/items/{p.Ile.ItemId}", Gl.M.ItemById(p.Ile.ItemId)?.Name ?? "")),
+        new("costDate", "成本日期", p => p.Ile.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
+        new("postDate", "将过账日期", p => p.Date.ToString("yyyy-MM-dd") + (p.Date != p.Ile.Date ? "（期间外，挪到这天）" : ""), MinWidth: 92),
+        new("inv", "存货科目", p => Gl.M.AccLabel(p.Acc), MinWidth: 140),
+        new("offset", "对方科目", p => Gl.M.AccLabel(p.Ile.OffsetAccountId), MinWidth: 140),
+        new("diff", "差额", p => p.Diff.ToString("N2"), Num: true, MinWidth: 100),
+    ];
+    List<GridCol<GlBook.Pending>>? _cols;
+
+    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
 }

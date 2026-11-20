@@ -10,7 +10,7 @@
         <ChildContent>
             <MudExpansionPanel Text="常规" Expanded="true">
                 <Hint>商品是什么：类型决定它管不管库存；冻结后不能再买卖。</Hint>
-                <MudSimpleTable Dense="true">
+                <MudSimpleTable Dense="true" Class="ll-kvt">
                     <tbody>
                         <tr><td style="width:180px">类型</td><td>@item.Type.Text()</td></tr>
                         <tr><td>基本计量单位</td><td>@item.Unit</td></tr>
@@ -27,7 +27,7 @@
                 <Hint>只有"库存"类型的商品才有数量、商品分类账和价值分录。</Hint>
                 @if (stock)
                 {
-                    <MudSimpleTable Dense="true">
+                    <MudSimpleTable Dense="true" Class="ll-kvt">
                         <tbody>
                             <tr><td style="width:180px">库存数量</td><td><MudLink Href="@($"/gl/ile?item={Id}")">@Gl.ItemQty(Id).ToString("0.###") @item.Unit</MudLink></td></tr>
                             @foreach (var l in Gl.M.Locations)
@@ -51,7 +51,7 @@
 
             <MudExpansionPanel Text="成本与过账" Expanded="true">
                 <Hint>成本怎么算，以及过账时拿哪几个过账组去查过账设置。</Hint>
-                <MudSimpleTable Dense="true">
+                <MudSimpleTable Dense="true" Class="ll-kvt">
                     <tbody>
                         <tr><td style="width:180px">计价方法</td><td>@item.Costing.Text()</td></tr>
                         <tr><td>单位成本</td><td>@Gl.UnitCost(item).ToString("N4") <span class="mud-text-secondary">（@(stock ? "当前库存价值 ÷ 数量" : "最近直接成本")）</span></td></tr>
@@ -75,7 +75,7 @@
 
             <MudExpansionPanel Text="价格与销售" Expanded="true">
                 <Hint>销售单据没写单价时，按这里带出单价；利润率按"价格/利润计算"推出来。</Hint>
-                <MudSimpleTable Dense="true">
+                <MudSimpleTable Dense="true" Class="ll-kvt">
                     <tbody>
                         <tr><td style="width:180px">单价</td><td>@item.UnitPrice.ToString("N2")</td></tr>
                         <tr><td>利润率 %</td><td>@Gl.ShownProfitPercent(item).ToString("0.##")</td></tr>
@@ -98,7 +98,7 @@
                 </div>
             </FactBoxPart>
             <FactBoxPart Title="可用量">
-                <MudSimpleTable Dense="true" Style="font-size:0.82rem">
+                <MudSimpleTable Dense="true" Class="ll-kvt" Style="font-size:0.82rem">
                     <tbody>
                         @foreach (var l in Gl.M.Locations)
                         {
@@ -113,7 +113,7 @@
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">本原型没有订单，订单数量都是 0。</MudText>
             </FactBoxPart>
             <FactBoxPart Title="统计">
-                <MudSimpleTable Dense="true" Style="font-size:0.82rem">
+                <MudSimpleTable Dense="true" Class="ll-kvt" Style="font-size:0.82rem">
                     <thead><tr><th></th><th style="text-align:right">@year 年</th><th style="text-align:right">全部</th></tr></thead>
                     <tbody>
                         <tr><td>销售额</td><td style="text-align:right">@thisYear.Sales.ToString("N2")</td><td style="text-align:right">@all.Sales.ToString("N2")</td></tr>

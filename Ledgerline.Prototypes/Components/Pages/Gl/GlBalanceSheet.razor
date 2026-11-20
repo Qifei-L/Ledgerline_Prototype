@@ -22,7 +22,7 @@
 <MudGrid Spacing="3">
     <MudItem xs="12" md="6">
         <MudPaper Elevation="1">
-            <MudSimpleTable Dense="true">
+            <MudSimpleTable Dense="true" Class="ll-kvt">
                 <tbody>
                     <tr style="font-weight:600"><td>资产</td><td></td></tr>
                     @foreach (var (acc, v) in assets) { <tr><td style="padding-left:24px">@Gl.M.AccLabel(acc)</td><td style="text-align:right"><MudLink Href="@Drill(acc, asOf)">@v.ToString("N2")</MudLink></td></tr> }
@@ -33,7 +33,7 @@
     </MudItem>
     <MudItem xs="12" md="6">
         <MudPaper Elevation="1">
-            <MudSimpleTable Dense="true">
+            <MudSimpleTable Dense="true" Class="ll-kvt">
                 <tbody>
                     <tr style="font-weight:600"><td>负债</td><td></td></tr>
                     @foreach (var (acc, v) in liabilities) { <tr><td style="padding-left:24px">@Gl.M.AccLabel(acc)</td><td style="text-align:right"><MudLink Href="@Drill(acc, asOf)">@v.ToString("N2")</MudLink></td></tr> }

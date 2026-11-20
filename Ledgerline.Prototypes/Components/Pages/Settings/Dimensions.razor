@@ -6,7 +6,7 @@
 <MudGrid>
     <MudItem xs="12" md="4">
         <MudText Typo="Typo.subtitle1">全局维度的值（分录里用到的）</MudText>
-        <MudSimpleTable Dense="true">
+        <MudSimpleTable Dense="true" Class="ll-kvt">
             <thead><tr><th>维度</th><th>值</th><th style="text-align:right">分录</th></tr></thead>
             <tbody>
                 @foreach (var (dim, values) in new[] { ("部门", Gl.Entries.GroupBy(e => e.Dept)), ("项目", Gl.Entries.GroupBy(e => e.Project)) })
@@ -24,7 +24,7 @@
     </MudItem>
     <MudItem xs="12" md="8">
         <MudText Typo="Typo.subtitle1">默认维度（过账时带到分录上：行 → 单据 → 往来方 → 商品 → 科目）</MudText>
-        <MudSimpleTable Dense="true">
+        <MudSimpleTable Dense="true" Class="ll-kvt">
             <thead><tr><th>对象</th><th>名称</th><th>部门</th><th>项目</th></tr></thead>
             <tbody>
                 @foreach (var (id, d) in Gl.ContactDims) { <tr><td>往来方</td><td>@Gl.M.ContactById(id)?.Name</td><td>@d.Dept</td><td>@d.Project</td></tr> }

@@ -82,23 +82,31 @@ h1:focus {
 
 .ll-search .mud-input-root { font-size: 0.85rem; }
 
-/* Side menu: 220px, white with a right border; folding groups; 34px items; an icon rail when collapsed. */
-.ll-drawer.mud-drawer { border-right: 1px solid var(--ll-border); background: #ffffff; }
-.ll-drawer .mud-drawer-content { overflow-y: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.ll-drawer .mud-drawer-content:hover { scrollbar-color: #c9c9d4 transparent; }
-.ll-drawer .mud-drawer-content::-webkit-scrollbar { width: 6px; }
-.ll-drawer .mud-drawer-content::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
-.ll-drawer .mud-drawer-content:hover::-webkit-scrollbar-thumb { background: #c9c9d4; }
+/* Side menu: our own fixed aside under the app bar. 220px, white with a right border; folding groups; 34px items;
+   a 56px icon rail when collapsed. Vertical scroll only (never sideways), with a slim scrollbar shown on hover. */
+.ll-side {
+    position: fixed; top: 52px; left: 0; bottom: 0; z-index: 1100;
+    width: 220px; box-sizing: border-box;
+    background: #ffffff; border-right: 1px solid var(--ll-border);
+    overflow-x: hidden; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: transparent transparent;
+}
+.ll-side:hover { scrollbar-color: #c9c9d4 transparent; }
+.ll-side::-webkit-scrollbar { width: 6px; }
+.ll-side::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+.ll-side:hover::-webkit-scrollbar-thumb { background: #c9c9d4; }
+.ll-side.rail { width: 56px; }
 .ll-nav { padding: 6px 0 16px; }
+.ll-nav *, .ll-side { box-sizing: border-box; }
 
 .ll-group {
     display: flex; align-items: center; justify-content: space-between; width: 100%;
-    height: 28px; margin-top: 4px; padding: 0 12px 0 20px;
-    background: none; border: 0; cursor: pointer;
-    font-size: 0.68rem; font-weight: 600; letter-spacing: 0.08em; color: #8a8a99; text-transform: uppercase; white-space: nowrap;
+    height: 28px; margin: 4px 0 0; padding: 0 12px 0 20px;
+    background: none; border: 0; cursor: pointer; text-align: left;
+    font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; color: #8a8a99; white-space: nowrap;
 }
 .ll-group:hover { color: #44444f; }
-.ll-group .chev { font-size: 16px; opacity: 0.7; }
+.ll-group .chev { font-size: 16px; opacity: 0.7; flex: none; }
 
 .ll-item {
     position: relative; display: flex; align-items: center; gap: 10px;
@@ -113,11 +121,25 @@ h1:focus {
 
 .ll-rail-sep { height: 1px; margin: 6px 12px; background: var(--ll-border); }
 .ll-rail-sep:first-child { display: none; }
-.ll-mini .ll-item { justify-content: center; margin: 1px 6px; padding: 0; }
+.nav-rail .ll-item { justify-content: center; margin: 1px 8px; padding: 0; }
 
-/* Collapsed to icons: a narrow rail, and the content follows it. */
-.ll-drawer.mud-drawer-mini.mud-drawer--closed { width: 56px !important; }
-.mud-drawer-close-mini-md-left .mud-main-content { margin-left: 56px !important; }
+.ll-main.mud-main-content { margin-left: 220px; }
+.ll-main.rail.mud-main-content { margin-left: 56px; }
+.ll-side-scrim { display: none; }
+.ll-side .nav-rail { display: none; }
+.ll-side.rail .nav-full { display: none; }
+.ll-side.rail .nav-rail { display: block; }
+
+/* Narrow screens: the menu is hidden and opens over the content from the menu button. */
+@media (max-width: 959.98px) {
+    .ll-side { display: none; width: 240px; }
+    .ll-side.show { display: block; box-shadow: 4px 0 16px rgba(0,0,0,0.15); }
+    .ll-side.rail.show { width: 240px; }
+    .ll-side.rail .nav-full { display: block; }
+    .ll-side.rail .nav-rail { display: none; }
+    .ll-side-scrim { display: block; position: fixed; inset: 52px 0 0 0; z-index: 1099; background: rgba(0,0,0,0.2); }
+    .ll-main.mud-main-content, .ll-main.rail.mud-main-content { margin-left: 0; }
+}
 
 /* Content: a clear gutter from the menu and the same padding on every page. */
 .ll-content { padding: 6px 28px 32px 28px; min-width: 0; }
@@ -133,7 +155,6 @@ h1:focus {
 
 /* Below the md breakpoint the menu becomes an overlay: the content uses the full width. */
 @media (max-width: 959.98px) {
-    .mud-layout .mud-main-content { margin-left: 0 !important; }
     .ll-content { padding: 6px 16px 24px; }
     .ll-crumbs, .ll-title { word-break: break-all; }
 }
@@ -204,3 +225,14 @@ h1:focus {
 .ll-kv .k { color: var(--ll-muted); flex: none; min-width: 64px; }
 .ll-kv .v { word-break: break-all; }
 .mud-main-content { min-width: 0; }
+
+/* ---------- every other table (MudSimpleTable): compact, one line per row ---------- */
+/* Key/value tables on cards (class ll-kvt) keep wrapping; everything else is a compact list. */
+.mud-simple-table .mud-table-container { overflow-x: auto; }
+.mud-simple-table:not(.ll-kvt) table { font-size: 0.8rem; }
+.mud-simple-table:not(.ll-kvt) table th { white-space: nowrap; font-weight: 600; background: #f6f6fa; }
+.mud-simple-table:not(.ll-kvt) table td { white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+.mud-simple-table.mud-table-dense:not(.ll-kvt) table th,
+.mud-simple-table.mud-table-dense:not(.ll-kvt) table td { padding: 6px 10px; height: 34px; }
+.mud-simple-table table td[style*="text-align:right"] { font-variant-numeric: tabular-nums; font-family: "Roboto Mono", Consolas, "Courier New", monospace; }
+.mud-simple-table.ll-kvt table td { padding: 5px 10px; font-size: 0.85rem; }

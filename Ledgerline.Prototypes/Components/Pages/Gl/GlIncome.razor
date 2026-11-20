@@ -18,7 +18,7 @@
     var closing = Gl.Entries.Any(e => e.Closing && e.Date.Year == _year);
 }
 <MudPaper Elevation="1" Style="max-width:700px">
-    <MudSimpleTable Dense="true">
+    <MudSimpleTable Dense="true" Class="ll-kvt">
         <tbody>
             @foreach (var (name, prefix, sign) in sections)
             {

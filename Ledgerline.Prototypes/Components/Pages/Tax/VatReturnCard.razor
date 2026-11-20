@@ -10,7 +10,7 @@
         <ChildContent>
             <MudExpansionPanel Text="常规" Expanded="true">
                 <Hint>申报对应一个期间；"建议行"按增值税报表里有栏号的行计算金额；发布后才能提交，提交是模拟的。</Hint>
-                <MudSimpleTable Dense="true">
+                <MudSimpleTable Dense="true" Class="ll-kvt">
                     <tbody>
                         <tr><td style="width:180px">申报期间</td><td><MudLink Href="/tax/periods">@r.PeriodNo</MudLink>（@r.Start.ToString("yyyy-MM-dd") ~ @r.End.ToString("yyyy-MM-dd")，期间状态 @p?.Status.Text()）</td></tr>
                         <tr><td>增值税报表</td><td><MudLink Href="/tax/statement">@r.Template / @r.Statement</MudLink></td></tr>

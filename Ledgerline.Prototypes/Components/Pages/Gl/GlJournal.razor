@@ -13,37 +13,17 @@
 @if (Gl.Batches.FirstOrDefault(b => b.Name == BatchName) is { } batch)
 {
     var errors = Gl.JournalErrors(batch);
+    // 余额: running total of the lines without a balancing account.
     decimal running = 0;
+    _running = batch.Lines.ToDictionary(l => l.LineNo, l => l.HasBal ? running : running += l.Amount);
+    var unbalanced = GlBook.Unbalanced(batch.Lines);
     @if (batch.Lines.Count > 0 && errors.Count > 0)
     {
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@foreach (var e in errors) { <div>@e</div> }</MudAlert>
     }
-    <MudPaper Elevation="1">
-        <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-            <thead>
-                <tr>
-                    <th>行号</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>外部单据号</th><th>科目类型</th><th>科目号</th><th>描述</th>
-                    <th style="text-align:right">金额</th><th>对方科目类型</th><th>对方科目</th><th>部门</th><th>项目</th><th>原因代码</th>
-                    <th style="text-align:right">余额</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var l in batch.Lines)
-                {
-                    if (!l.HasBal) running += l.Amount;
-                    <tr>
-                        <td>@l.LineNo</td><td>@l.Date.ToString("yyyy-MM-dd")</td><td>@l.DocType</td><td>@l.DocNo</td><td>@l.ExtDocNo</td>
-                        <td>@l.AccType.Text()</td><td>@l.AccNo</td><td>@l.Description</td>
-                        <td style="text-align:right">@l.Amount.ToString("N2")</td>
-                        <td>@l.BalType?.Text()</td><td>@l.BalNo</td><td>@l.Dept</td><td>@l.Project</td><td>@l.ReasonCode</td>
-                        <td style="text-align:right">@running.ToString("N2")</td>
-                    </tr>
-                }
-                @if (batch.Lines.Count == 0) { <tr><td colspan="15" class="mud-text-secondary">（这个批是空的：过账以后会清空）</td></tr> }
-            </tbody>
-        </MudSimpleTable>
-    </MudPaper>
-    <MudText Typo="Typo.body2" Class="mt-2">合计余额 <b style="@(GlBook.Unbalanced(batch.Lines) != 0 ? "color:var(--mud-palette-error)" : "")">@GlBook.Unbalanced(batch.Lines).ToString("N2")</b>　（金额为正是借方、为负是贷方；有对方科目的行自己配平，不计入余额）</MudText>
+    @if (batch.Lines.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">这个批是空的（过账以后会清空）。</MudText> }
+    <LedgerGrid T="JournalLine" Rows="batch.Lines" Columns="Cols" PageKey="journal" Summary="@Totals(unbalanced)" />
+    <MudText Typo="Typo.caption" Class="mt-1 d-block">金额为正是借方、为负是贷方；有对方科目的行自己配平，不计入余额。</MudText>
 }
 else
 {
@@ -53,4 +33,38 @@ else
 @code {
     [SupplyParameterFromQuery(Name = "batch")] public string? Batch { get; set; }
     string BatchName => Batch ?? Gl.Batches.FirstOrDefault(b => b.Lines.Count > 0)?.Name ?? Gl.Batches.FirstOrDefault()?.Name ?? "";
+    Dictionary<int, decimal> _running = new();
+
+    static RenderFragment Totals(decimal unbalanced) => __builder =>
+    {
+        <span>合计余额 <b class="ll-num" style="@(unbalanced != 0 ? "color:var(--mud-palette-error)" : "")">@unbalanced.ToString("N2")</b></span>
+    };
+
+    /// "6601 销售费用" for a G/L account; "客户 华东机械", "银行 工行" for the others.
+    string Acc(JnlAccType t, string? no) => string.IsNullOrEmpty(no) ? "" : t == JnlAccType.GL
+        ? Gl.M.Accounts.FirstOrDefault(a => a.Code == no)?.Label ?? no
+        : $"{t.Text()} {no}";
+
+    List<GridCol<JournalLine>> Cols => _cols ??=
+    [
+        new("line", "行号", l => l.LineNo.ToString(), Num: true, MinWidth: 64),
+        new("date", "过账日期", l => l.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
+        new("doc", "单据号", l => l.DocNo, MinWidth: 90),
+        new("account", "科目", l => Acc(l.AccType, l.AccNo), MinWidth: 160, MaxWidth: 240),
+        new("desc", "描述", l => l.Description, MinWidth: 180, MaxWidth: 340),
+        new("amount", "金额", l => l.Amount.ToString("N2"), Num: true, MinWidth: 100),
+        new("bal", "对方科目", l => l.HasBal ? Acc(l.BalType!.Value, l.BalNo) : "", MinWidth: 130, MaxWidth: 220),
+        new("dept", "部门", l => l.Dept ?? ""),
+        new("running", "余额", l => _running.GetValueOrDefault(l.LineNo).ToString("N2"), Num: true, MinWidth: 100),
+        new("docType", "凭证类型", l => l.DocType, Default: false),
+        new("ext", "外部单据号", l => l.ExtDocNo ?? "", Default: false),
+        new("accType", "科目类型", l => l.AccType.Text(), Default: false),
+        new("accNo", "科目号", l => l.AccNo, Default: false),
+        new("balType", "对方科目类型", l => l.BalType?.Text() ?? "", Default: false),
+        new("balNo", "对方科目号", l => l.BalNo ?? "", Default: false),
+        new("project", "项目", l => l.Project ?? "", Default: false),
+        new("reason", "原因代码", l => l.ReasonCode ?? "", Default: false),
+        new("vat", "过账类型 / 增值税组", l => l.GenPostingType == null ? "" : $"{l.GenPostingType?.Text()} {l.VatBus} × {l.VatProd}", Default: false, MinWidth: 140),
+    ];
+    List<GridCol<JournalLine>>? _cols;
 }
