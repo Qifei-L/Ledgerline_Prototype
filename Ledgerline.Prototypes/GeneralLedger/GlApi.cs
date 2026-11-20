@@ -28,6 +28,9 @@ public static class GlApi
     static object DocOut(GlBook gl, GlDoc d) => new
     {
         no = d.No, type = d.Kind.Text(), date = d.Date.ToString("yyyy-MM-dd"),
+        currency = d.Currency == "" ? null : d.Currency, currencyRate = d.Currency == "" ? (decimal?)null : d.Rate, dueDate = d.DueDate?.ToString("yyyy-MM-dd"),
+        pmtDiscountDate = d.PmtDiscDate?.ToString("yyyy-MM-dd"), pmtDiscountPercent = d.PmtDiscPct, externalDocumentNo = d.ExtDocNo == "" ? null : d.ExtDocNo,
+        ledgerEntries = gl.CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No).Select(e => FinanceApi.CvOut(gl, e)),
         contact = gl.M.ContactById(d.ContactId)?.Name, location = d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
         toLocation = d.ToLocationId == 0 ? null : gl.M.LocName(d.ToLocationId),
         corrects = d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId)?.No, correctedBy = gl.CorrectedBy(d)?.No,
@@ -47,7 +50,8 @@ public static class GlApi
         lineNo = l.LineNo, date = l.Date.ToString("yyyy-MM-dd"), docType = l.DocType, docNo = l.DocNo, extDocNo = l.ExtDocNo,
         accountType = l.AccType.Text(), accountNo = l.AccNo, description = l.Description, amount = l.Amount,
         balAccountType = l.BalType?.Text(), balAccountNo = l.BalNo, dept = l.Dept, project = l.Project, reasonCode = l.ReasonCode,
-        genPostingType = l.GenPostingType?.Text(), vatBusPostingGroup = l.VatBus, vatProdPostingGroup = l.VatProd
+        genPostingType = l.GenPostingType?.Text(), vatBusPostingGroup = l.VatBus, vatProdPostingGroup = l.VatProd,
+        currency = l.Currency == "" ? null : l.Currency, appliesToDocNo = l.AppliesToDocNo, appliesToEntries = l.AppliesToEntries, dueDate = l.DueDate?.ToString("yyyy-MM-dd")
     };
 
     static object VatOut(GlBook gl, VatEntry v) => new
@@ -186,7 +190,9 @@ public static class GlApi
     {
         name = c.Name, customer = c.IsCustomer, vendor = c.IsVendor, genBusPostingGroup = c.GenBus, vatBusPostingGroup = c.VatBus,
         customerPostingGroup = c.CustomerGroup, vendorPostingGroup = c.VendorGroup, vatRegistrationNo = c.VatRegNo, country = c.Country,
-        whtBusPostingGroup = c.WhtBus
+        whtBusPostingGroup = c.WhtBus, currencyCode = c.Currency == "" ? null : c.Currency, paymentTermsCode = c.PaymentTerms == "" ? null : c.PaymentTerms,
+        reminderTermsCode = c.ReminderTerms == "" ? null : c.ReminderTerms, finChargeTermsCode = c.FinChargeTerms == "" ? null : c.FinChargeTerms,
+        creditLimit = c.CreditLimit, applicationMethod = c.ApplyToOldest ? "apply-to-oldest" : "manual"
     };
 
     static object CompanyOut(CompanyInfo c) => new
@@ -337,7 +343,7 @@ public static class GlApi
             var b = gl.Batch(batch);
             return new
             {
-                template = GlBook.JournalTemplate, batch = b.Name, lines = b.Lines.Select(JnlOut),
+                template = b.Template, batch = b.Name, lines = b.Lines.Select(JnlOut),
                 totalBalance = GlBook.Unbalanced(b.Lines), errors = gl.JournalErrors(b)
             };
         }));

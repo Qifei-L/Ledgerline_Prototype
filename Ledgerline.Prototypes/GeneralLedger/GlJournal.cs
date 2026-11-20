@@ -19,11 +19,21 @@ public static class JnlAccTypeText
     };
 }
 
-/// 银行账户: a bank account card that posts to a G/L account.
+/// 银行账户 (Bank Account card): posts to the G/L account of its 银行账户过账组; a foreign-currency bank keeps its ledger in that currency.
 public class BankAccount
 {
     public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// 银行账号 (Bank Account No.).
+    public string BankAccountNo { get; set; } = "";
+    /// 币种: blank = LCY.
+    public string Currency { get; set; } = "";
+    /// 银行账户过账组 (Bank Acc. Posting Group); AccountId is its G/L account.
+    public string PostingGroup { get; set; } = "";
     public int AccountId { get; set; }
+    /// 上次对账单号 / 上次对账单余额 (Last Statement No., Balance Last Statement).
+    public string LastStatementNo { get; set; } = "";
+    public decimal BalanceLastStatement { get; set; }
 }
 
 /// One unposted line in a general journal batch.
@@ -49,6 +59,13 @@ public class JournalLine
     public VatEntryType? GenPostingType { get; set; }
     public string? VatBus { get; set; }
     public string? VatProd { get; set; }
+    /// 币种 (blank = LCY): the amount is in this currency; the G/L gets it at the posting date's rate.
+    public string Currency { get; set; } = "";
+    /// 核销到单据号 / 核销到分录 (Applies-to Doc. No., Applies-to ID: the marked entries).
+    public string? AppliesToDocNo { get; set; }
+    public List<int> AppliesToEntries { get; set; } = new();
+    /// 到期日 for an invoice line (blank = from the customer's / vendor's payment terms).
+    public DateTime? DueDate { get; set; }
 
     public bool HasBal => !string.IsNullOrEmpty(BalNo);
 }
@@ -57,6 +74,8 @@ public class JournalLine
 public class JournalBatch
 {
     public string Name { get; set; } = "";
+    /// 日记账模板: 一般 / 收款 / 付款 / 采购 / 销售 (General, Cash Receipts, Payments, Purchases, Sales).
+    public string Template { get; set; } = "一般";
     public string Prefix { get; set; } = "GJ";
     public int LastNo { get; set; }
     public int LastLineNo { get; set; }
@@ -73,7 +92,9 @@ public class PostedJournalLine : JournalLine
 public record JournalLineReq(DateTime Date, string? DocType = null, string? DocNo = null, string? ExtDocNo = null,
     string? AccountType = null, string AccountNo = "", string? Description = null, decimal Amount = 0,
     string? BalAccountType = null, string? BalAccountNo = null, string? Dept = null, string? Project = null, string? ReasonCode = null,
-    string? GenPostingType = null, string? VatBusPostingGroup = null, string? VatProdPostingGroup = null);
+    string? GenPostingType = null, string? VatBusPostingGroup = null, string? VatProdPostingGroup = null,
+    string? CurrencyCode = null, string? AppliesToDocNo = null, List<int>? AppliesToEntries = null, DateTime? DueDate = null);
+public record BatchReq(string? Template = null);
 
 public partial class GlBook
 {
@@ -81,23 +102,34 @@ public partial class GlBook
     public List<JournalBatch> Batches { get; } = new();
     public List<PostedJournalLine> PostedJournals { get; } = new();
 
-    public JournalBatch Batch(string name, bool create = false)
+    public static readonly string[] Templates = ["一般", "收款", "付款", "采购", "销售"];
+
+    static (string Prefix, string Source) TemplateInfo(string t) => t switch
+    {
+        "收款" => ("CR", "CASHRECJNL"), "付款" => ("PV", "PAYMENTJNL"), "采购" => ("PJ", "PURCHJNL"), "销售" => ("SJ", "SALESJNL"), _ => ("GJ", "GENJNL")
+    };
+
+    public JournalBatch Batch(string name, bool create = false, string? template = null)
     {
         var b = Batches.FirstOrDefault(x => x.Name == name);
         if (b == null)
         {
             if (!create) throw new ArgumentException($"没有日记账批：{name}");
-            Batches.Add(b = new JournalBatch { Name = name, Prefix = "GJ" });
+            var t = template ?? "一般";
+            if (!Templates.Contains(t)) throw new ArgumentException($"日记账模板看不懂：{t}（{string.Join(" / ", Templates)}）");
+            Batches.Add(b = new JournalBatch { Name = name, Template = t, Prefix = TemplateInfo(t).Prefix });
         }
+        else if (template != null && template != b.Template) throw new ArgumentException($"日记账批 {name} 属于模板 {b.Template}");
         return b;
     }
 
-    /// Next number from the shared "GJ" series (all batches share it, as a BC number series can).
-    string NextJournalNo()
+    /// Next number from the template's series (all batches of a template share it, as a BC number series can).
+    string NextJournalNo(JournalBatch of)
     {
-        var used = Batches.Select(b => b.LastNo).DefaultIfEmpty(0).Max();
-        foreach (var b in Batches) b.LastNo = used + 1;
-        return $"GJ{used + 1:00000}";
+        var same = Batches.Where(b => b.Template == of.Template).ToList();
+        var used = same.Select(b => b.LastNo).DefaultIfEmpty(0).Max();
+        foreach (var b in same) b.LastNo = used + 1;
+        return $"{TemplateInfo(of.Template).Prefix}{used + 1:00000}";
     }
 
     /// Add a line. Without a document no.: keep the previous line's number while that document is still unbalanced, else the next number.
@@ -110,8 +142,17 @@ public partial class GlBook
             AccType = JnlAccTypeText.Parse(r.AccountType), AccNo = r.AccountNo, Description = r.Description ?? "", Amount = r.Amount,
             BalType = r.BalAccountNo == null ? null : JnlAccTypeText.Parse(r.BalAccountType), BalNo = r.BalAccountNo,
             Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
-            GenPostingType = VatText.ParsePostingType(r.GenPostingType), VatBus = r.VatBusPostingGroup, VatProd = r.VatProdPostingGroup
+            GenPostingType = VatText.ParsePostingType(r.GenPostingType), VatBus = r.VatBusPostingGroup, VatProd = r.VatProdPostingGroup,
+            Currency = r.CurrencyCode ?? "", AppliesToDocNo = r.AppliesToDocNo, AppliesToEntries = r.AppliesToEntries ?? [], DueDate = r.DueDate
         };
+        if (l.Currency != "")
+        {
+            Cur(l.Currency);
+            if (l.GenPostingType != null) throw new ArgumentException("外币行不能带过账类型和增值税组（本原型只在本位币日记账里拆增值税）");
+        }
+        // A customer / vendor line without a currency takes the card's.
+        if (r.CurrencyCode == null && l.AccType is JnlAccType.Customer or JnlAccType.Vendor)
+            l.Currency = M.Contacts.FirstOrDefault(x => x.Name == l.AccNo)?.Currency ?? "";
         if (r.ReasonCode != null && M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
         if (l.GenPostingType != null)
         {
@@ -124,7 +165,7 @@ public partial class GlBook
         else
         {
             var last = b.Lines.LastOrDefault();
-            l.DocNo = last != null && Unbalanced(b.Lines.Where(x => x.DocNo == last.DocNo && x.Date == last.Date)) != 0 ? last.DocNo : NextJournalNo();
+            l.DocNo = last != null && Unbalanced(b.Lines.Where(x => x.DocNo == last.DocNo && x.Date == last.Date)) != 0 ? last.DocNo : NextJournalNo(b);
         }
         b.Lines.Add(l);
         return l;
@@ -177,15 +218,24 @@ public partial class GlBook
         return errors;
     }
 
-    /// The G/L entries the batch would create (numbers not assigned). Throws if it can't post.
+    /// What a draft G/L entry came from: its journal line, whether it is the balancing account, and its amount in the line's currency.
+    record DraftInfo(JournalLine Line, bool Bal, JnlAccType Type, string No, decimal Amount);
+    readonly Dictionary<GlEntry, DraftInfo> _draftInfo = new(ReferenceEqualityComparer.Instance);
+
+    /// The G/L entries the batch would create (numbers not assigned), in LCY. Throws if it can't post.
     public List<GlEntry> PreviewJournal(string batch)
     {
         var b = Batch(batch);
         var preview = new List<GlEntry>();
         _vatDrafts.Clear();
+        _draftInfo.Clear();
+        var src = TemplateInfo(b.Template).Source;
         foreach (var g in b.Lines.GroupBy(l => (l.DocNo, l.Date)))
             foreach (var l in g)
             {
+                var rate = RateAt(l.Currency, l.Date);
+                var lcy = ToLcy(l.Amount, rate);
+                CheckCurrency(l.AccType, l.AccNo, l.Currency);
                 var (acc, cid) = Resolve(l.AccType, l.AccNo);
                 if (l.GenPostingType is { } pt)
                 {
@@ -195,53 +245,82 @@ public partial class GlBook
                     var first = true;
                     foreach (var (a, amt, memo) in gls)
                     {
-                        var e = Draft(l, a, cid, amt, memo);
+                        var e = Draft(l, a, cid, amt, memo, src);
                         if (first) { e.GenPostingType = pt; e.VatBus = v.VatBus; e.VatProd = v.VatProd; e.VatAmount = vats.Sum(x => x.Type == pt ? x.Amount + x.NonDeductible : 0); _vatDrafts[e] = vats; first = false; }
                         preview.Add(e);
                     }
                 }
-                else preview.Add(Draft(l, acc, cid, l.Amount, l.Description));
+                else
+                {
+                    var e = Draft(l, acc, cid, lcy, l.Description, src);
+                    _draftInfo[e] = new DraftInfo(l, false, l.AccType, l.AccNo, l.Amount);
+                    preview.Add(e);
+                }
                 if (l.HasBal)
                 {
+                    CheckCurrency(l.BalType!.Value, l.BalNo!, l.Currency);
                     var (bal, bcid) = Resolve(l.BalType!.Value, l.BalNo!);
-                    preview.Add(Draft(l, bal, bcid, -l.Amount, l.Description));
+                    var e = Draft(l, bal, bcid, -lcy, l.Description, src);
+                    _draftInfo[e] = new DraftInfo(l, true, l.BalType.Value, l.BalNo!, -l.Amount);
+                    preview.Add(e);
                 }
             }
         return preview;
 
-        static GlEntry Draft(JournalLine l, Cell acc, int contact, decimal dmc, string memo) => new()
+        static GlEntry Draft(JournalLine l, Cell acc, int contact, decimal dmc, string memo, string src) => new()
         {
             Date = l.Date, DocNo = l.DocNo, AccountId = acc.Id, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,
             ContactId = contact, Memo = memo, Source = acc.Source, Dept = l.Dept, Project = l.Project,
-            SourceCode = "GENJNL", ReasonCode = l.ReasonCode
+            SourceCode = src, ReasonCode = l.ReasonCode
         };
+    }
+
+    /// A foreign-currency line: a bank account must be in that currency or in LCY; G/L accounts take the LCY amount.
+    void CheckCurrency(JnlAccType t, string no, string currency)
+    {
+        if (t != JnlAccType.Bank) return;
+        var b = Bank(no);
+        if (b.Currency != "" && b.Currency != currency) throw new ArgumentException($"银行账户 {b.Code} 是 {b.Currency} 户，日记账行是 {Show(currency)}");
     }
 
     /// VAT entries to write for a previewed journal line (keyed by its first G/L draft).
     readonly Dictionary<GlEntry, List<VatDraft>> _vatDrafts = new(ReferenceEqualityComparer.Instance);
 
-    /// Post the batch: one register for the batch, one transaction per document; then the batch is emptied.
-    public GlRegister PostJournal(string batch)
+    /// Post the batch: one register for the batch, one transaction per document; customer / vendor lines write their ledger entries
+    /// and apply (applies-to doc. no., applies-to entries, or apply-to-oldest); bank lines write bank ledger entries. Then the batch is emptied.
+    public GlRegister PostJournal(string batch) => Atomic(() =>
     {
         var b = Batch(batch);
         if (JournalErrors(b) is { Count: > 0 } errs) throw new ArgumentException(string.Join("；", errs));
         var drafts = PreviewJournal(batch);
-        var reg = Open($"过账日记账 {JournalTemplate}/{batch}", "GENJNL");
+        var info = new Dictionary<GlEntry, DraftInfo>(_draftInfo, ReferenceEqualityComparer.Instance);
+        var (_, src) = TemplateInfo(b.Template);
+        var reg = Open($"过账日记账 {b.Template}/{batch}", src);
         foreach (var g in b.Lines.GroupBy(l => (l.DocNo, l.Date)))
         {
             var d = new GlDoc
             {
                 Id = _id++, Kind = GlKind.Journal, No = g.Key.DocNo, Date = g.Key.Date, Posted = true, RegisterNo = reg.No,
-                Origin = $"一般日记账 {JournalTemplate}/{batch}",
+                Origin = $"{b.Template}日记账 {b.Template}/{batch}",
                 ContactId = drafts.FirstOrDefault(x => x.DocNo == g.Key.DocNo && x.Date == g.Key.Date && x.ContactId != 0)?.ContactId ?? 0
             };
+            Docs.Add(d);
             NewTransaction();
+            var parties = new List<(CvEntry E, JournalLine L)>();
             foreach (var e in drafts.Where(x => x.DocNo == g.Key.DocNo && x.Date == g.Key.Date))
             {
                 d.Lines.Add(new GlLine { AccountId = e.AccountId, Debit = e.Debit, Credit = e.Credit, Memo = e.Memo, Dept = e.Dept, Project = e.Project, ReasonCode = e.ReasonCode });
                 var line = d.Lines[^1];
                 var before = Entries.Count;
+                info.TryGetValue(e, out var di);
+                if (di is { Type: JnlAccType.Bank })
+                {
+                    var bank = Bank(di.No);
+                    _bankCtx = (bank.Code, bank.Currency == "" ? e.Debit - e.Credit : di.Amount, di.Line.DocType);
+                    line.BankCode = bank.Code; line.BankAmount = _bankCtx.Value.Amount;
+                }
                 Gl(d, d.Date, new Cell(e.AccountId, e.Source), e.Debit - e.Credit, e.Memo, 0, 0, line);
+                _bankCtx = null;
                 if (Entries.Count > before)
                 {
                     var posted = Entries[^1];
@@ -253,18 +332,56 @@ public partial class GlBook
                     var docType = b.Lines.FirstOrDefault(x => x.DocNo == d.No && x.Date == d.Date)?.DocType is { Length: > 0 } t ? t : "日记账";
                     foreach (var v in vats) AddVatEntry(d, docType, v);
                 }
+                if (di is { Type: JnlAccType.Customer or JnlAccType.Vendor })
+                {
+                    var side = di.Type == JnlAccType.Customer ? CvSide.Customer : CvSide.Vendor;
+                    var c = M.Contacts.First(x => x.Name == di.No);
+                    (d.Currency, d.Rate) = (di.Line.Currency, RateAt(di.Line.Currency, d.Date));
+                    d.ExtDocNo = di.Line.ExtDocNo ?? "";
+                    var type = CvText.ParseDocType(di.Line.DocType);
+                    var (due, discDate, pct) = DueDates(c, d.Date, type, di.Line.DueDate);
+                    var control = side == CvSide.Customer ? M.Receivables(c) : M.Payables(c);
+                    parties.Add((NewCv(side, d, c, type, di.Amount, e.Debit - e.Credit, control, di.Line.Description, due, discDate, pct), di.Line));
+                }
             }
-            Docs.Add(d);
+            // Applications, after every line of the document has its entry.
+            foreach (var (n, l) in parties)
+            {
+                if (!n.Open) continue;
+                var c = M.ContactById(n.ContactId)!;
+                var targets = l.AppliesToEntries.Count > 0 ? l.AppliesToEntries.Select(no => Cv(n.Side, no)).ToList()
+                    : l.AppliesToDocNo is { Length: > 0 } adn ? CvEntries.Where(x => x.Side == n.Side && x.ContactId == n.ContactId && x.DocNo == adn && x.Open && x != n).ToList()
+                    : c.ApplyToOldest && n.DocType is CvDocType.Payment or CvDocType.CreditMemo or CvDocType.Refund
+                        ? CvEntries.Where(x => x.Side == n.Side && x.ContactId == n.ContactId && x.Open && x.Currency == n.Currency && x != n
+                            && Math.Sign(x.Remaining) == -Math.Sign(n.Remaining) && x.Date <= d.Date).ToList()
+                    : [];
+                if (l.AppliesToDocNo is { Length: > 0 } && targets.Count == 0) throw new ArgumentException($"核销到单据号 {l.AppliesToDocNo}：{c.Name} 没有这张未结清的单据");
+                if (targets.Count > 0) ApplySet(d, n, targets.Select(x => new ApplyTarget(x)).ToList(), d.Date, NextApplicationNo());
+            }
+            (d.Currency, d.Rate) = ("", 1);
         }
+        var saved = b.Lines.ToList();
         foreach (var l in b.Lines)
             PostedJournals.Add(new PostedJournalLine
             {
                 Batch = batch, RegisterNo = reg.No, LineNo = l.LineNo, Date = l.Date, DocType = l.DocType, DocNo = l.DocNo, ExtDocNo = l.ExtDocNo,
                 AccType = l.AccType, AccNo = l.AccNo, Description = l.Description, Amount = l.Amount, BalType = l.BalType, BalNo = l.BalNo,
-                Dept = l.Dept, Project = l.Project, ReasonCode = l.ReasonCode, GenPostingType = l.GenPostingType, VatBus = l.VatBus, VatProd = l.VatProd
+                Dept = l.Dept, Project = l.Project, ReasonCode = l.ReasonCode, GenPostingType = l.GenPostingType, VatBus = l.VatBus, VatProd = l.VatProd,
+                Currency = l.Currency, AppliesToDocNo = l.AppliesToDocNo, AppliesToEntries = l.AppliesToEntries
             });
         b.Lines.Clear();
+        OnUndo(() => { b.Lines.Clear(); b.Lines.AddRange(saved); });
         Close();
         return reg;
+    });
+
+    /// 到期日 / 付款折扣日期 / 折扣 % for an invoice from the contact's payment terms (a given due date wins); others are due at once.
+    public (DateTime Due, DateTime? DiscDate, decimal Pct) DueDates(Contact c, DateTime date, CvDocType type, DateTime? given = null)
+    {
+        if (type is not (CvDocType.Invoice or CvDocType.FinanceChargeMemo or CvDocType.Reminder)) return (given ?? date, null, 0);
+        var t = Terms(c.PaymentTerms);
+        if (t == null) return (given ?? date, null, 0);
+        var disc = t.DiscountPct != 0 ? DateFormula.Calc(t.DiscountDateCalc, date) : (DateTime?)null;
+        return (given ?? DateFormula.Calc(t.DueDateCalc, date), type == CvDocType.Invoice ? disc : null, type == CvDocType.Invoice ? t.DiscountPct : 0);
     }
 }
