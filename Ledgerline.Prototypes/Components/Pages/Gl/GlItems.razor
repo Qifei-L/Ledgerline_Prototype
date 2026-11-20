@@ -75,48 +75,10 @@
         }
         else
         {
-            var sorted = Sort(rows, values);
-            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
-                <MudText Typo="Typo.caption">共 @sorted.Count.ToString("N0") 个商品（滚动加载）</MudText>
-                <MudSpacer />
-                <MudMenu Label="选择列" Size="Size.Small" Variant="Variant.Outlined" EndIcon="@Icons.Material.Filled.ArrowDropDown" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                    @foreach (var col in Cols)
-                    {
-                        var k = col.Key;
-                        <MudMenuItem AutoClose="false" OnClick="@(() => ToggleCol(k))">@(_shown.Contains(k) ? "☑" : "☐") @col.Title</MudMenuItem>
-                    }
-                </MudMenu>
-            </MudStack>
-            <div class="ll-grid-wrap">
-                <table class="ll-grid">
-                    <thead>
-                        <tr>
-                            @foreach (var col in Cols.Where(c => _shown.Contains(c.Key)))
-                            {
-                                var k = col.Key;
-                                <th class="@(col.Right ? "r" : "")" @onclick="@(() => SortBy(k))">@col.Title @(_sort == k ? (_desc ? "↓" : "↑") : "")</th>
-                            }
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <Virtualize Items="sorted" ItemSize="30" OverscanCount="20" Context="i" SpacerElement="tr">
-                            <tr>
-                                @foreach (var col in Cols.Where(c => _shown.Contains(c.Key)))
-                                {
-                                    @if (col.Key == "name")
-                                    {
-                                        <td title="@i.Name"><a href="@($"/gl/items/{i.Id}")" style="color:var(--ll-accent);text-decoration:none">@i.Name</a></td>
-                                    }
-                                    else
-                                    {
-                                        <td class="@(col.Right ? "r" : "")">@col.Text(i, values)</td>
-                                    }
-                                }
-                            </tr>
-                        </Virtualize>
-                    </tbody>
-                </table>
-            </div>
+            _rows = rows;
+            _values = values;
+            _sig = Signature();
+            <DataTable @ref="_table" T="Item" ServerData="LoadItems" Columns="Cols" PageKey="items" PageSize="100" RowHref="@(i => $"/gl/items/{i.Id}")" />
         }
     </MudItem>
 </MudGrid>
@@ -126,14 +88,11 @@
     Dictionary<string, List<string>> _drill = new();
     bool _analysis;
     string? _view = "全部", _viewName, _msg;
-    string _sort = "no";
-    bool _desc;
     readonly HashSet<string> _open = new();
-    HashSet<string> _shown = new();
-
-    record Col(string Key, string Title, bool Right, bool Default, Func<Item, Dictionary<int, decimal>, string> Text, Func<Item, Dictionary<int, decimal>, IComparable> Key2);
-
-    List<Col> Cols = null!;
+    DataTable<Item>? _table;
+    List<Item> _rows = [];
+    Dictionary<int, decimal> _values = new();
+    string _sig = "", _loaded = "";
 
     /// /gl/items?category=X: the category and everything under it (from the 商品类别 page).
     [SupplyParameterFromQuery(Name = "category")] public string? CategoryParam { get; set; }
@@ -146,26 +105,6 @@
             _view = null;
             foreach (var c in Gl.M.CategoryPath(CategoryParam)) _open.Add(c);
         }
-        decimal Q(Item i) => Gl.ItemQty(i.Id);
-        Cols =
-        [
-            new("no", "编号", false, true, (i, _) => i.No, (i, _) => i.No),
-            new("name", "名称", false, true, (i, _) => i.Name, (i, _) => i.Name),
-            new("type", "类型", false, true, (i, _) => i.Type.Text(), (i, _) => i.Type.Text()),
-            new("category", "商品类别", false, true, (i, _) => i.Category ?? "", (i, _) => i.Category ?? ""),
-            new("unit", "基本计量单位", false, true, (i, _) => i.Unit, (i, _) => i.Unit),
-            new("costing", "计价方法", false, false, (i, _) => i.Costing.Text(), (i, _) => i.Costing.Text()),
-            new("genProd", "一般产品过账组", false, false, (i, _) => i.GenProd, (i, _) => i.GenProd),
-            new("invGroup", "存货过账组", false, false, (i, _) => i.InvGroup, (i, _) => i.InvGroup),
-            new("vatProd", "增值税产品过账组", false, false, (i, _) => i.VatProd, (i, _) => i.VatProd),
-            new("tracking", "追踪代码", false, false, (i, _) => i.Tracking == TrackingCode.None ? "" : i.Tracking.Text(), (i, _) => i.Tracking.Text()),
-            new("price", "单价", true, true, (i, _) => i.UnitPrice.ToString("N2"), (i, _) => i.UnitPrice),
-            new("cost", "单位成本", true, false, (i, _) => Gl.UnitCost(i).ToString("N2"), (i, _) => Gl.UnitCost(i)),
-            new("qty", "库存数量", true, true, (i, _) => Q(i) == 0 ? "" : Q(i).ToString("#,0.###"), (i, _) => Q(i)),
-            new("value", "库存价值", true, true, (i, v) => v.GetValueOrDefault(i.Id) == 0 ? "" : v.GetValueOrDefault(i.Id).ToString("N2"), (i, v) => v.GetValueOrDefault(i.Id)),
-            new("blocked", "冻结", false, true, (i, _) => ItemFilter.BlockText(i) == "否" ? "" : ItemFilter.BlockText(i), (i, _) => ItemFilter.BlockText(i)),
-        ];
-        _shown = Cols.Where(c => c.Default).Select(c => c.Key).ToHashSet();
         foreach (var c in Gl.M.Categories.Where(c => c.Parent == null)) _open.Add(c.Code);
     }
 
@@ -210,19 +149,42 @@
     }
 
     void ToggleCat(string code) { if (!_open.Remove(code)) _open.Add(code); }
-    void ToggleCol(string key) { if (!_shown.Remove(key)) _shown.Add(key); }
+    static string Blocked(Item i) => ItemFilter.BlockText(i) == "否" ? "" : ItemFilter.BlockText(i);
+    static string Tracking(Item i) => i.Tracking == TrackingCode.None ? "" : i.Tracking.Text();
 
-    void SortBy(string key)
+    List<DataCol<Item>> Cols => _cols ??=
+    [
+        DataCol<Item>.Text("no", "编号", i => i.No),
+        DataCol<Item>.Text("name", "名称", i => i.Name, MinWidth: 160, Href: i => $"/gl/items/{i.Id}"),
+        DataCol<Item>.Text("type", "类型", i => i.Type.Text()),
+        DataCol<Item>.Text("category", "商品类别", i => i.Category ?? ""),
+        DataCol<Item>.Text("unit", "基本计量单位", i => i.Unit),
+        DataCol<Item>.Text("costing", "计价方法", i => i.Costing.Text(), Default: false),
+        DataCol<Item>.Text("genProd", "一般产品过账组", i => i.GenProd, Default: false),
+        DataCol<Item>.Text("invGroup", "存货过账组", i => i.InvGroup, Default: false),
+        DataCol<Item>.Text("vatProd", "增值税产品过账组", i => i.VatProd, Default: false),
+        DataCol<Item>.Text("tracking", "追踪代码", i => Tracking(i), Default: false),
+        DataCol<Item>.Money("price", "单价", i => i.UnitPrice, Sum: false),
+        DataCol<Item>.Money("cost", "单位成本", i => Gl.UnitCost(i), Sum: false, Default: false),
+        DataCol<Item>.Number("qty", "库存数量", i => Gl.ItemQty(i.Id), Format: "#,0.###", BlankZero: true),
+        DataCol<Item>.Money("value", "库存价值", i => _values.GetValueOrDefault(i.Id), Sum: false, BlankZero: true),
+        DataCol<Item>.Text("blocked", "冻结", i => Blocked(i)),
+    ];
+    List<DataCol<Item>>? _cols;
+
+    /// One page from the filtered items (the same filter as GET /api/items), with the grid's column filters, search and sort.
+    Task<GridData<Item>> LoadItems(GridState<Item> state, string? search)
     {
-        if (_sort == key) _desc = !_desc;
-        else { _sort = key; _desc = false; }
+        _loaded = _sig;
+        return Task.FromResult(DataQuery.Page(_rows, state, search, Cols));
     }
 
-    List<Item> Sort(List<Item> rows, Dictionary<int, decimal> values)
+    string Signature() => string.Join(";", _f.ToDict().Select(kv => kv.Key + "=" + kv.Value)) + "|" + string.Join(";", _drill.Select(kv => kv.Key + "=" + string.Join(",", kv.Value)));
+
+    /// The filter pane or a drill changed the items: reload the page of the grid.
+    protected override async Task OnAfterRenderAsync(bool first)
     {
-        var col = Cols.First(c => c.Key == _sort);
-        var s = rows.OrderBy(i => col.Key2(i, values));
-        return (_desc ? s.Reverse() : s).ToList();
+        if (_table != null && _sig != _loaded) { _loaded = _sig; await _table.ReloadAsync(); }
     }
 
     /// Items per category including everything below it.

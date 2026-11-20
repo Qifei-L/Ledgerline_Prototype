@@ -43,24 +43,9 @@
             </tbody>
         </MudSimpleTable>
     </MudPaper>
-    <MudPaper Elevation="1">
-        <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.82rem">
-            <thead><tr><th>分配行</th><th style="text-align:right">%</th><th>增值税分录类型</th><th style="text-align:right">税基</th><th style="text-align:right">税额</th><th>科目</th><th>先记</th><th>标签</th></tr></thead>
-            <tbody>
-                @foreach (var p in c.Parts)
-                {
-                    <tr>
-                        <td>@(p.Index + 1)</td><td style="text-align:right">@p.Rep.Percent.ToString("0.##")</td><td>@p.EntryType.Text()</td>
-                        <td style="text-align:right">@p.Base.ToString("N2")</td><td style="text-align:right">@p.Amount.ToString("N2")</td>
-                        <td>@(p.Rep.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(p.Rep.AccountId))@(p.Rep.IsNonDeductible ? "（不可抵扣）" : "")</td>
-                        <td>@(s.Unrealized != UnrealizedType.None && p.Rep.Unrealized ? Gl.M.AccLabel(_use == TaxUse.Sale ? s.UnrealizedSalesAccountId : s.UnrealizedPurchAccountId) : "")</td>
-                        <td>@string.Join(", ", p.Rep.Tags)</td>
-                    </tr>
-                }
-                @if (c.Parts.Count == 0) { <tr><td colspan="8">这一行没有@(_use.Text())的分配行：只写一条带税基的增值税分录</td></tr> }
-            </tbody>
-        </MudSimpleTable>
-    </MudPaper>
+    _setup = s;
+    <DataTable T="TaxPart" Items="c.Parts" Columns="PartCols" PageKey="vat-calc-parts" Search="false" Paging="false" MaxHeight="none"
+               Empty="@($"这一行没有{_use.Text()}的分配行：只写一条带税基的增值税分录")" />
 }
 
 @code {
@@ -69,6 +54,24 @@
     TaxDoc _doc = TaxDoc.Invoice;
     decimal _amount = 10000;
     bool _incl;
+    VatSetup? _setup;
+
+    string Account(TaxPart p) => (p.Rep.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(p.Rep.AccountId)) + (p.Rep.IsNonDeductible ? "（不可抵扣）" : "");
+    string Unrealized(TaxPart p) => _setup != null && _setup.Unrealized != UnrealizedType.None && p.Rep.Unrealized
+        ? Gl.M.AccLabel(_use == TaxUse.Sale ? _setup.UnrealizedSalesAccountId : _setup.UnrealizedPurchAccountId) : "";
+
+    List<DataCol<TaxPart>> PartCols => _partCols ??=
+    [
+        DataCol<TaxPart>.Int("index", "分配行", p => p.Index + 1),
+        DataCol<TaxPart>.Number("pct", "%", p => p.Rep.Percent, Format: "0.##"),
+        DataCol<TaxPart>.Text("type", "增值税分录类型", p => p.EntryType.Text()),
+        DataCol<TaxPart>.Money("base", "税基", p => p.Base),
+        DataCol<TaxPart>.Money("amount", "税额", p => p.Amount),
+        DataCol<TaxPart>.Text("account", "科目", p => Account(p), MinWidth: 160),
+        DataCol<TaxPart>.Text("unrealized", "先记", p => Unrealized(p)),
+        DataCol<TaxPart>.Text("tags", "标签", p => string.Join(", ", p.Rep.Tags)),
+    ];
+    List<DataCol<TaxPart>>? _partCols;
 
     protected override void OnInitialized() => _setupId = Gl.M.VatSetups.FirstOrDefault()?.Id ?? 0;
 }

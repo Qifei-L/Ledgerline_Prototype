@@ -31,29 +31,9 @@
                 }
                 else
                 {
-                    <MudSimpleTable Dense="true" Hover="true">
-                        <thead><tr><th style="width:60px">栏号</th><th style="width:60px">行号</th><th>说明</th><th style="text-align:right">金额（@(r.Currency == "" ? Gl.Company.Currency : r.Currency)）</th>
-                            @if (r.RateDate != null) { <th style="text-align:right">金额（@Gl.Company.Currency）</th> }</tr></thead>
-                        <tbody>
-                            @foreach (var l in r.Lines)
-                            {
-                                var sl = lines.FirstOrDefault(x => x.BoxNo == l.BoxNo);
-                                var bold = sl?.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Formula;
-                                var fmt = r.RateDate != null ? "N0" : "N2";
-                                <tr style="@(bold ? "font-weight:600" : "")">
-                                    <td>@l.BoxNo</td><td>@l.RowNo</td><td>@l.Description</td>
-                                    <td style="text-align:right">
-                                        @if (sl != null && sl.Type != VatStmtLineType.AccountTotaling)
-                                        {
-                                            <MudLink Href="@($"/tax/entries?template={Uri.EscapeDataString(r.Template)}&name={Uri.EscapeDataString(r.Statement)}&line={sl.LineNo}&from={r.Start:yyyy-MM-dd}&to={r.End:yyyy-MM-dd}&sel={r.Selection}")">@l.Amount.ToString(fmt)</MudLink>
-                                        }
-                                        else { @l.Amount.ToString(fmt) }
-                                    </td>
-                                    @if (r.RateDate != null) { <td style="text-align:right;color:#666">@l.AmountLcy.ToString("N2")</td> }
-                                </tr>
-                            }
-                        </tbody>
-                    </MudSimpleTable>
+                    _ret = r; _lines = lines;
+                    <DataTable T="VatReturnLine" Items="r.Lines" Columns="LineCols(r)" PageKey="vat-return-lines" Paging="false" Totals="false" MaxHeight="none"
+                               RowClass="@(l => IsTotal(l) ? "b" : null)" />
                 }
             </MudExpansionPanel>
         </ChildContent>
@@ -75,6 +55,40 @@ else
 
 @code {
     [Parameter] public string No { get; set; } = "";
+
+    VatReturn? _ret;
+    List<VatStatementLine> _lines = [];
+    string _colSig = "";
+    List<DataCol<VatReturnLine>> _cols = [];
+
+    VatStatementLine? Stmt(VatReturnLine l) => _lines.FirstOrDefault(x => x.BoxNo == l.BoxNo);
+    bool IsTotal(VatReturnLine l) => Stmt(l)?.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Formula;
+
+    /// Drill to the VAT entries behind a box (not for account-totaling lines).
+    string? EntriesHref(VatReturnLine l) => _ret != null && Stmt(l) is { } sl && sl.Type != VatStmtLineType.AccountTotaling
+        ? $"/tax/entries?template={Uri.EscapeDataString(_ret.Template)}&name={Uri.EscapeDataString(_ret.Statement)}&line={sl.LineNo}&from={_ret.Start:yyyy-MM-dd}&to={_ret.End:yyyy-MM-dd}&sel={_ret.Selection}"
+        : null;
+
+    /// Amount in the return currency (whole units when filed in another currency), plus the books' currency when they differ.
+    List<DataCol<VatReturnLine>> LineCols(VatReturn r)
+    {
+        var cur = r.Currency == "" ? Gl.Company.Currency : r.Currency;
+        var sig = $"{cur}|{r.RateDate != null}";
+        if (sig == _colSig) return _cols;
+        _colSig = sig;
+        var cols = new List<DataCol<VatReturnLine>>
+        {
+            DataCol<VatReturnLine>.Text("box", "栏号", l => l.BoxNo, MinWidth: 60),
+            DataCol<VatReturnLine>.Text("row", "行号", l => l.RowNo, MinWidth: 60),
+            DataCol<VatReturnLine>.Text("desc", "说明", l => l.Description, MinWidth: 220),
+            r.RateDate != null
+                ? DataCol<VatReturnLine>.Number("amount", $"金额（{cur}）", l => l.Amount, Format: "N0", Href: EntriesHref)
+                : DataCol<VatReturnLine>.Money("amount", $"金额（{cur}）", l => l.Amount, Sum: false, Href: EntriesHref),
+        };
+        if (r.RateDate != null)
+            cols.Add(DataCol<VatReturnLine>.Money("lcy", $"金额（{Gl.Company.Currency}）", l => l.AmountLcy, Sum: false, CellClass: l => "muted"));
+        return _cols = cols;
+    }
 
     static RenderFragment Steps(VatReturnStatus s) => __builder =>
     {

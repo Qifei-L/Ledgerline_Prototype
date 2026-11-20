@@ -32,18 +32,26 @@
     @foreach (var (title, list) in new[] { ("增值税业务过账组", Gl.M.VatBusGroups), ("增值税产品过账组", Gl.M.VatProdGroups) })
     {
         <MudItem xs="12" md="6">
-            <MudPaper Elevation="1">
-                <MudSimpleTable Dense="true" Hover="true">
-                    <thead><tr><th colspan="3">@title</th></tr><tr><th>代码</th><th>说明</th><th style="text-align:right">设置行</th></tr></thead>
-                    <tbody>
-                        @foreach (var g in list)
-                        {
-                            var n = title.StartsWith("增值税业务") ? Gl.M.VatSetups.Count(v => v.VatBus == g.Code) : Gl.M.VatSetups.Count(v => v.VatProd == g.Code);
-                            <tr><td>@g.Code</td><td>@g.Description</td><td style="text-align:right">@n</td></tr>
-                        }
-                    </tbody>
-                </MudSimpleTable>
-            </MudPaper>
+            <MudText Typo="Typo.subtitle2" Class="mb-1">@title</MudText>
+            <DataTable T="GroupCode" Items="list" Columns="@(title.StartsWith("增值税业务") ? BusCols : ProdCols)" PageKey="@(title.StartsWith("增值税业务") ? "vat-bus-groups" : "vat-prod-groups")" />
         </MudItem>
     }
 </MudGrid>
+
+@code {
+    List<DataCol<GroupCode>> BusCols => _bus ??=
+    [
+        DataCol<GroupCode>.Text("code", "代码", g => g.Code),
+        DataCol<GroupCode>.Text("desc", "说明", g => g.Description, MinWidth: 160),
+        DataCol<GroupCode>.Int("setups", "设置行", g => Gl.M.VatSetups.Count(v => v.VatBus == g.Code), Href: g => "/setup/vat"),
+    ];
+    List<DataCol<GroupCode>>? _bus;
+
+    List<DataCol<GroupCode>> ProdCols => _prod ??=
+    [
+        DataCol<GroupCode>.Text("code", "代码", g => g.Code),
+        DataCol<GroupCode>.Text("desc", "说明", g => g.Description, MinWidth: 160),
+        DataCol<GroupCode>.Int("setups", "设置行", g => Gl.M.VatSetups.Count(v => v.VatProd == g.Code), Href: g => "/setup/vat"),
+    ];
+    List<DataCol<GroupCode>>? _prod;
+}

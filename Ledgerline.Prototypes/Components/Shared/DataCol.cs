@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Ledgerline.Prototypes.GeneralLedger;
 using Microsoft.AspNetCore.Components;
+using MudBlazor;
 
 namespace Ledgerline.Prototypes.Components.Shared;
 
@@ -98,4 +99,31 @@ public class DataCol<T>
         Func<T, RenderFragment>? Cell = null, int MinWidth = 92, bool Sortable = true, bool Filterable = true) =>
         new() { Key = key, Title = title, Kind = ColKind.Date, DateExpr = value, Default = Default, Href = Href, Cell = Cell, MinWidth = MinWidth,
             Sortable = Sortable, Filterable = Filterable };
+}
+
+/// ServerData over an in-process source: the grid's column filters, the quick search, the sort and one page.
+public static class DataQuery
+{
+    public static GridData<T> Page<T>(IEnumerable<T> rows, GridState<T> state, string? search, IReadOnlyList<DataCol<T>> cols)
+    {
+        // 1. Column filters as the grid would apply them.
+        var options = new MudBlazor.FilterOptions { FilterCaseSensitivity = DataGridFilterCaseSensitivity.CaseInsensitive };
+        foreach (var f in state.FilterDefinitions)
+            if (f is FilterDefinition<T> fd) rows = rows.Where(fd.GenerateFilterFunction(options));
+        // 2. Quick search over every column's text.
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim();
+            rows = rows.Where(r => cols.Any(c => c.Text(r).Contains(s, StringComparison.OrdinalIgnoreCase)));
+        }
+        var list = rows.ToList();
+        // 3. Sort, then the page.
+        IOrderedEnumerable<T>? sorted = null;
+        foreach (var d in state.SortDefinitions.OrderBy(d => d.Index))
+            sorted = sorted == null
+                ? (d.Descending ? list.OrderByDescending(d.SortFunc) : list.OrderBy(d.SortFunc))
+                : (d.Descending ? sorted.ThenByDescending(d.SortFunc) : sorted.ThenBy(d.SortFunc));
+        IEnumerable<T> ordered = sorted ?? (IEnumerable<T>)list;
+        return new GridData<T> { TotalItems = list.Count, Items = ordered.Skip(state.Page * state.PageSize).Take(state.PageSize).ToList() };
+    }
 }

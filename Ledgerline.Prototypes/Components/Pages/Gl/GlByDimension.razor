@@ -19,39 +19,23 @@
     var cols = Columns(from, to);
     var cells = Cells(cols, from, to);
 }
-<div style="overflow-x:auto">
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true" Bordered="true" Style="font-size:0.82rem">
-        <thead>
-            <tr><th>编号</th><th>名称</th>@foreach (var c in cols) { <th style="text-align:right">@c.Label</th> }<th style="text-align:right">合计</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var (a, info, indent) in Gl.Chart())
-            {
-                if (info.Type is AccType.Heading or AccType.BeginTotal)
-                {
-                    <tr style="font-weight:600"><td>@a.Code</td><td colspan="@(cols.Count + 2)" style="padding-left:@(indent * 16 + 8)px">@a.Name</td></tr>
-                    continue;
-                }
-                var accs = info.Type == AccType.Posting ? [a.Id] : Gl.M.Accounts.Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, info.Totaling)).Select(x => x.Id).ToList();
-                var row = cols.Select(c => accs.Sum(id => cells.GetValueOrDefault((id, c.Key)))).ToList();
-                if (info.Type == AccType.Posting && row.All(v => v == 0)) continue;
-                var filter = info.Type == AccType.Posting ? a.Code : info.Totaling;
-                <tr style="@(info.Type != AccType.Posting ? "font-weight:600" : "")">
-                    <td>@a.Code</td>
-                    <td style="padding-left:@(indent * 16 + 8)px">@a.Name</td>
-                    @for (var i = 0; i < cols.Count; i++)
-                    {
-                        var v = row[i];
-                        <td style="text-align:right">@if (v != 0) { <MudLink Href="@Drill(filter, cols[i], from, to)" Typo="Typo.body2">@v.ToString("N2")</MudLink> }</td>
-                    }
-                    <td style="text-align:right">@row.Sum().ToString("N2")</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
-</div>
+@{
+    var rows = new List<DimRow>();
+    foreach (var (a, info, indent) in Gl.Chart())
+    {
+        if (info.Type is AccType.Heading or AccType.BeginTotal)
+        {
+            rows.Add(new DimRow(a.Code, a.Name, indent, true, "", new decimal[cols.Count]));
+            continue;
+        }
+        var accs = info.Type == AccType.Posting ? [a.Id] : Gl.M.Accounts.Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, info.Totaling)).Select(x => x.Id).ToList();
+        var row = cols.Select(c => accs.Sum(id => cells.GetValueOrDefault((id, c.Key)))).ToArray();
+        if (info.Type == AccType.Posting && row.All(v => v == 0)) continue;
+        rows.Add(new DimRow(a.Code, a.Name, indent, info.Type != AccType.Posting, info.Type == AccType.Posting ? a.Code : info.Totaling, row));
+    }
+    _cols = cols; _range = (from, to);
+}
+<DataTable T="DimRow" Items="rows" Columns="GridCols(cols)" Sortable="false" Totals="false" PageSize="200" RowClass="@(r => r.Total ? "b" : null)" />
 
 @code {
     string _dim = "部门";
@@ -59,6 +43,36 @@
     DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1), _to = new DateTime(DateTime.Today.Year, 12, 31);
 
     record Col(string Key, string Label, string? Value, int Month);
+    record DimRow(string Code, string Name, int Indent, bool Total, string Filter, decimal[] Values);
+
+    List<Col> _cols = [];
+    (DateTime From, DateTime To) _range;
+    string _colSig = "";
+    List<DataCol<DimRow>> _gridCols = [];
+
+    static RenderFragment Indented(DimRow r) => __builder => { <span style="padding-left:@(r.Indent * 16)px">@r.Name</span> };
+
+    /// One amount column per department, project or month, plus 合计; rebuilt only when those change.
+    List<DataCol<DimRow>> GridCols(List<Col> cols)
+    {
+        var sig = string.Join("|", cols.Select(c => c.Key));
+        if (sig == _colSig) return _gridCols;
+        _colSig = sig;
+        var list = new List<DataCol<DimRow>>
+        {
+            DataCol<DimRow>.Text("code", "编号", r => r.Code),
+            DataCol<DimRow>.Text("name", "名称", r => r.Name, MinWidth: 160, Cell: Indented),
+        };
+        for (var i = 0; i < cols.Count; i++)
+        {
+            var n = i;
+            var c = cols[i];
+            list.Add(DataCol<DimRow>.Money(c.Key, c.Label, r => r.Values[n], Sum: false, BlankZero: true,
+                Href: r => r.Filter == "" ? null : Drill(r.Filter, _cols[n], _range.From, _range.To)));
+        }
+        list.Add(DataCol<DimRow>.Money("total", "合计", r => r.Values.Sum(), Sum: false, BlankZero: true, CellClass: r => "b"));
+        return _gridCols = list;
+    }
 
     List<Col> Columns(DateTime from, DateTime to)
     {

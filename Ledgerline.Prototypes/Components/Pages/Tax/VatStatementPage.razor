@@ -50,63 +50,72 @@
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
 @if (rows != null)
 {
-    <MudPaper Elevation="1">
-        <div style="overflow-x:auto">
-        <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.82rem">
-            <thead>
-                <tr>
-                    <th>行号</th><th>说明</th>
-                    @if (_showAll)
-                    {
-                        <th>类型</th><th>过账类型</th><th>业务组 / 标签</th><th>产品组</th><th>金额类型</th><th>科目汇总 / 行合计 / 公式</th><th>相反符号</th><th>打印</th>
-                    }
-                    <th>栏号</th><th style="text-align:right">金额</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var r in rows.Where(r => _showAll || r.Line.Print))
-                {
-                    var l = r.Line;
-                    var bold = l.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Description or VatStmtLineType.Formula;
-                    <tr style="@((l.Print ? "" : "color:#999;") + (bold ? "font-weight:600" : ""))">
-                        <td>@l.RowNo</td><td>@l.Description</td>
-                        @if (_showAll)
-                        {
-                            <td>@l.Type.Text()</td>
-                            <td>@l.PostingType?.Text()</td>
-                            <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatBus == "" ? "（不限）" : l.VatBus) : l.Type == VatStmtLineType.TagTotaling ? l.Tags : "")</td>
-                            <td>@(l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatProd == "" ? "（不限）" : l.VatProd) : "")</td>
-                            <td>@(l.Type is VatStmtLineType.VatEntryTotaling or VatStmtLineType.TagTotaling ? l.AmountType.Text() : "")</td>
-                            <td>@(l.Type switch { VatStmtLineType.AccountTotaling => l.AccountTotaling, VatStmtLineType.Formula => l.Formula, VatStmtLineType.CarryForward => $"上期第 {l.CarryBox} 栏", _ => l.RowTotaling })</td>
-                            <td>@(l.CalcOpposite ? "是" : "")</td><td>@(l.Print ? "是" : "否")</td>
-                        }
-                        <td>@l.BoxNo</td>
-                        <td style="text-align:right">
-                            @if (r.Amount is decimal a)
-                            {
-                                @if (l.Type == VatStmtLineType.AccountTotaling)
-                                {
-                                    <MudLink Href="@($"/gl/entries?account={Uri.EscapeDataString(l.AccountTotaling)}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}")">@a.ToString(fmt)</MudLink>
-                                }
-                                else if (l.Type == VatStmtLineType.CarryForward) { @a.ToString(fmt) }
-                                else
-                                {
-                                    <MudLink Href="@($"/tax/entries?template={Uri.EscapeDataString(l.Template)}&name={Uri.EscapeDataString(l.Statement)}&line={l.LineNo}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&sel={sel}")">@a.ToString(fmt)</MudLink>
-                                }
-                            }
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </MudSimpleTable>
-        </div>
-    </MudPaper>
+    _fmt = fmt; _from = from; _to = to;
+    <DataTable @key="_showAll" T="VatStmtRow" Items="@(rows.Where(r => _showAll || r.Line.Print).ToList())" Columns="StmtCols(_showAll)" Sortable="false"
+               Totals="false" Paging="false" RowClass="@RowCss" />
 }
 
 @code {
     string? _template, _name;
     string _period = "", _sel = "all";
     bool _showAll, _fx;
+    string _fmt = "N2";
+    DateTime _from, _to;
+
+    static string? RowCss(VatStmtRow r) =>
+        ((r.Line.Print ? "" : "muted ") + (r.Line.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Description or VatStmtLineType.Formula ? "b" : "")).Trim() is { Length: > 0 } c ? c : null;
+
+    static string Bus(VatStatementLine l) => l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatBus == "" ? "（不限）" : l.VatBus) : l.Type == VatStmtLineType.TagTotaling ? l.Tags : "";
+    static string Prod(VatStatementLine l) => l.Type == VatStmtLineType.VatEntryTotaling ? (l.VatProd == "" ? "（不限）" : l.VatProd) : "";
+    static string AmountType(VatStatementLine l) => l.Type is VatStmtLineType.VatEntryTotaling or VatStmtLineType.TagTotaling ? l.AmountType.Text() : "";
+    static string Totaling(VatStatementLine l) => l.Type switch { VatStmtLineType.AccountTotaling => l.AccountTotaling, VatStmtLineType.Formula => l.Formula, VatStmtLineType.CarryForward => $"上期第 {l.CarryBox} 栏", _ => l.RowTotaling };
+    static string PostingType(VatStatementLine l) => l.PostingType?.Text() ?? "";
+
+    /// The amount links to its G/L entries (account totaling) or VAT entries; carried-forward amounts stay plain.
+    string? AmountHref(VatStmtRow r)
+    {
+        var l = r.Line;
+        if (r.Amount == null || l.Type == VatStmtLineType.CarryForward) return null;
+        return l.Type == VatStmtLineType.AccountTotaling
+            ? $"/gl/entries?account={Uri.EscapeDataString(l.AccountTotaling)}&from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}"
+            : $"/tax/entries?template={Uri.EscapeDataString(l.Template)}&name={Uri.EscapeDataString(l.Statement)}&line={l.LineNo}&from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}&sel={_sel}";
+    }
+
+    RenderFragment AmountCell(VatStmtRow r) => __builder =>
+    {
+        if (r.Amount is decimal a)
+        {
+            var href = AmountHref(r);
+            if (href != null) { <a class="ll-dt-link" href="@href">@a.ToString(_fmt)</a> } else { @a.ToString(_fmt) }
+        }
+    };
+
+    List<DataCol<VatStmtRow>> StmtCols(bool all)
+    {
+        var cols = new List<DataCol<VatStmtRow>>
+        {
+            DataCol<VatStmtRow>.Text("row", "行号", r => r.Line.RowNo),
+            DataCol<VatStmtRow>.Text("desc", "说明", r => r.Line.Description, MinWidth: 200),
+        };
+        if (all)
+        {
+            cols.AddRange(
+            [
+                DataCol<VatStmtRow>.Text("type", "类型", r => r.Line.Type.Text()),
+                DataCol<VatStmtRow>.Text("postingType", "过账类型", r => PostingType(r.Line)),
+                DataCol<VatStmtRow>.Text("bus", "业务组 / 标签", r => Bus(r.Line)),
+                DataCol<VatStmtRow>.Text("prod", "产品组", r => Prod(r.Line)),
+                DataCol<VatStmtRow>.Text("amountType", "金额类型", r => AmountType(r.Line)),
+                DataCol<VatStmtRow>.Text("totaling", "科目汇总 / 行合计 / 公式", r => Totaling(r.Line), MinWidth: 160),
+                DataCol<VatStmtRow>.Text("opposite", "相反符号", r => r.Line.CalcOpposite ? "是" : ""),
+                DataCol<VatStmtRow>.Text("print", "打印", r => r.Line.Print ? "是" : "否"),
+            ]);
+        }
+        cols.Add(DataCol<VatStmtRow>.Text("box", "栏号", r => r.Line.BoxNo));
+        cols.Add(DataCol<VatStmtRow>.Money("amount", "金额", r => r.Amount ?? 0, Sum: false, Cell: AmountCell));
+        return all ? (_allCols ??= cols) : (_printCols ??= cols);
+    }
+    List<DataCol<VatStmtRow>>? _allCols, _printCols;
 
     protected override void OnInitialized()
     {

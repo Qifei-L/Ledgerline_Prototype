@@ -185,13 +185,7 @@ h1:focus {
 .ll-pivot a.cell { cursor: pointer; color: inherit; text-decoration: none; }
 .ll-pivot a.cell:hover { color: var(--ll-accent); text-decoration: underline; }
 
-/* ---------- big list (virtual scrolling) ---------- */
-.ll-grid-wrap { height: 68vh; overflow: auto; border: 1px solid var(--ll-border); border-radius: 4px; background: #fff; }
-.ll-grid { border-collapse: collapse; font-size: 0.8rem; width: max-content; min-width: 100%; }
-.ll-grid th { position: sticky; top: 0; background: #f6f6fa; font-weight: 600; text-align: left; padding: 6px 8px; cursor: pointer; white-space: nowrap; z-index: 1; border-bottom: 1px solid #ddd; }
-.ll-grid td { height: 30px; padding: 0 8px; white-space: nowrap; border-bottom: 1px solid #f0f0f4; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
-.ll-grid tr:hover td { background: #f7f7fb; }
-.ll-grid .r { text-align: right; }
+/* ---------- item category tree ---------- */
 .ll-tree { font-size: 0.8rem; max-height: 46vh; overflow-y: auto; }
 .ll-tree div { padding: 2px 4px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
 .ll-tree div:hover { background: #f0f0f5; }
@@ -199,27 +193,11 @@ h1:focus {
 .ll-tree .tg { display: inline-block; width: 14px; color: #888; }
 .ll-tree .n { color: #999; margin-left: 4px; font-size: 0.72rem; }
 
-/* ---------- entry lists (LedgerGrid) ---------- */
+/* ---------- list filters ---------- */
 .ll-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 4px; }
 .ll-filters > * { flex: none; }
 .ll-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 6px; }
 .ll-num { font-variant-numeric: tabular-nums; font-family: "Roboto Mono", Consolas, "Courier New", monospace; font-weight: 500; }
-.ll-lg-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 36px; padding: 2px 4px; font-size: 0.8rem; }
-.ll-lg-bar .sum { display: flex; gap: 16px; flex-wrap: wrap; flex: 1 1 auto; }
-.ll-lg-bar .cnt { color: var(--ll-muted); white-space: nowrap; }
-.ll-lg-wrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--ll-border); border-radius: 4px; background: #fff; }
-.ll-lg { border-collapse: collapse; font-size: 0.8rem; width: 100%; }
-.ll-lg th { background: #f6f6fa; font-weight: 600; text-align: left; padding: 7px 8px; white-space: nowrap; border-bottom: 1px solid #ddd; }
-.ll-lg td { height: 36px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid #f0f0f4; }
-.ll-lg .num { text-align: right; font-variant-numeric: tabular-nums; font-family: "Roboto Mono", Consolas, "Courier New", monospace; }
-.ll-lg th.num { font-family: inherit; }
-.ll-lg .arr { width: 22px; min-width: 22px; padding: 0 0 0 8px; color: #aaa; }
-.ll-lg tr.row { cursor: pointer; }
-.ll-lg tr.row:hover td { background: #f7f7fb; }
-.ll-lg tr.open td { background: var(--ll-accent-soft); }
-.ll-lg tr.strike td { text-decoration: line-through; opacity: 0.6; }
-.ll-lg tr.hl td { background: #fff8e6; }
-.ll-lg tr.detail td { white-space: normal; height: auto; padding: 8px 12px 10px 30px; background: #fbfbfd; max-width: none; }
 .ll-kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 3px 18px; }
 .ll-kv > div { display: flex; gap: 8px; min-width: 0; }
 .ll-kv .k { color: var(--ll-muted); flex: none; min-width: 64px; }

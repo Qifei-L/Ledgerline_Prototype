@@ -11,37 +11,41 @@
     价格含税：行金额里已含税（倒算：税 = 金额 × 税率）。未实现增值税：分配行先记未实现科目，收付款时或缴税时（如 PP36）再转到正式科目。
     <MudLink Href="/tax/calculator">税额试算</MudLink>可以看任何一行算出来的结果。
 </MudText>
-<MudPaper Elevation="1">
-    <div style="overflow-x:auto">
-    <MudSimpleTable Dense="true" Hover="true" Bordered="true" Style="font-size:0.82rem;white-space:nowrap">
-        <thead>
-            <tr>
-                <th>增值税业务过账组</th><th>增值税产品过账组</th><th>增值税标识</th><th style="text-align:right">增值税 %</th><th>计算类型</th>
-                <th>分配行（用途 单据 % → 科目 [标签]）</th><th>未实现增值税</th><th>增值税条款</th><th>冻结</th>
-                <th style="text-align:right">分录</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var v in Gl.M.VatSetups)
-            {
-                var n = Gl.VatEntries.Count(e => e.VatSetupId == v.Id);
-                <tr style="@(v.Blocked ? "opacity:0.5" : "")">
-                    <td>@v.VatBus</td><td>@v.VatProd</td><td>@v.Identifier</td><td style="text-align:right">@((v.Rate * 100).ToString("0.##"))</td>
-                    <td>@v.CalcType.Text()@(v.PriceIncluded ? (v.Division ? "，含税（倒算）" : "，含税") : "")</td>
-                    <td style="white-space:normal;min-width:320px">
-                        @foreach (var x in v.Repartition)
-                        {
-                            <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? "贷项" : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(x.AccountId))@(x.IsNonDeductible ? "（不可抵扣）" : "")@(x.Unrealized ? "（未实现）" : "")
-                                @if (x.Tags.Count > 0) { <span style="color:#666"> [@string.Join(", ", x.Tags)]</span> }</div>
-                        }
-                    </td>
-                    <td>@(v.Unrealized == UnrealizedType.None ? "" : $"{v.Unrealized.Text()}{(v.TaxPaymentForm == "" ? "" : $"（{v.TaxPaymentForm}）")}，{Gl.M.AccLabel(v.UnrealizedPurchAccountId != 0 ? v.UnrealizedPurchAccountId : v.UnrealizedSalesAccountId)}")</td>
-                    <td>@v.Clause</td><td>@(v.Blocked ? "是" : "")</td>
-                    <td style="text-align:right">@if (n > 0) { <MudLink Href="@($"/tax/entries?bus={Uri.EscapeDataString(v.VatBus)}&prod={Uri.EscapeDataString(v.VatProd)}")">@n</MudLink> }</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-    </div>
-</MudPaper>
+<DataTable T="VatSetup" Items="Gl.M.VatSetups" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(v => v.Blocked ? "muted" : null)" />
 <GroupLists Lists="@([("增值税业务过账组", Gl.M.VatBusGroups), ("增值税产品过账组", Gl.M.VatProdGroups)])" />
+
+@code {
+    static string Calc(VatSetup v) => v.CalcType.Text() + (v.PriceIncluded ? (v.Division ? "，含税（倒算）" : "，含税") : "");
+    string Unrealized(VatSetup v) => v.Unrealized == UnrealizedType.None ? ""
+        : $"{v.Unrealized.Text()}{(v.TaxPaymentForm == "" ? "" : $"（{v.TaxPaymentForm}）")}，{Gl.M.AccLabel(v.UnrealizedPurchAccountId != 0 ? v.UnrealizedPurchAccountId : v.UnrealizedSalesAccountId)}";
+    string RepText(VatSetup v) => string.Join("；", v.Repartition.Select(x =>
+        $"{x.Use.Text()}{(x.Doc == TaxDoc.CreditMemo ? "贷项" : "")} {x.Percent:0.##}% → {(x.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(x.AccountId))}{(x.IsNonDeductible ? "（不可抵扣）" : "")}{(x.Unrealized ? "（未实现）" : "")}{(x.Tags.Count > 0 ? $" [{string.Join(", ", x.Tags)}]" : "")}"));
+
+    /// One repartition line per row inside the cell, tags in grey.
+    RenderFragment Repartition(VatSetup v) => __builder =>
+    {
+        <div style="white-space:normal;min-width:320px">
+            @foreach (var x in v.Repartition)
+            {
+                <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? "贷项" : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(x.AccountId))@(x.IsNonDeductible ? "（不可抵扣）" : "")@(x.Unrealized ? "（未实现）" : "")
+                    @if (x.Tags.Count > 0) { <span style="color:#666"> [@string.Join(", ", x.Tags)]</span> }</div>
+            }
+        </div>
+    };
+
+    List<DataCol<VatSetup>> Cols => _cols ??=
+    [
+        DataCol<VatSetup>.Text("bus", "增值税业务过账组", v => v.VatBus),
+        DataCol<VatSetup>.Text("prod", "增值税产品过账组", v => v.VatProd),
+        DataCol<VatSetup>.Text("ident", "增值税标识", v => v.Identifier),
+        DataCol<VatSetup>.Number("rate", "增值税 %", v => v.Rate * 100, Format: "0.##"),
+        DataCol<VatSetup>.Text("calc", "计算类型", v => Calc(v)),
+        DataCol<VatSetup>.Text("rep", "分配行（用途 单据 % → 科目 [标签]）", v => RepText(v), Cell: Repartition, MinWidth: 320, MaxWidth: 640),
+        DataCol<VatSetup>.Text("unrealized", "未实现增值税", v => Unrealized(v)),
+        DataCol<VatSetup>.Text("clause", "增值税条款", v => v.Clause),
+        DataCol<VatSetup>.Text("blocked", "冻结", v => v.Blocked ? "是" : ""),
+        DataCol<VatSetup>.Int("entries", "分录", v => Gl.VatEntries.Count(e => e.VatSetupId == v.Id), BlankZero: true,
+            Href: v => $"/tax/entries?bus={Uri.EscapeDataString(v.VatBus)}&prod={Uri.EscapeDataString(v.VatProd)}"),
+    ];
+    List<DataCol<VatSetup>>? _cols;
+}

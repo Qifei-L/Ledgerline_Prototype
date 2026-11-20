@@ -1,16 +1,16 @@
 @* The one list/table of the app: MudDataGrid with our standard settings. Pages declare columns (DataCol) and data;
    everything else is set here: dense rows, sticky header and footer, horizontal scroll inside the table, sort by header click,
    per-column filter, quick search, column chooser (remembered per page in the book when PageKey is set), optional grouping,
-   totals for Sum columns, paging (client, or server through ServerData) or virtualization, row click to a card or a detail panel. *@
+   totals for Sum columns, paging (client, or server through ServerData), row click to a card or a detail panel. *@
 @typeparam T
 @inject GlBook Gl
 @inject NavigationManager Nav
 
 <MudDataGrid @ref="_grid" T="T" Items="@(ServerData == null ? _items : null)" ServerData="@(ServerData == null ? null : LoadServer)"
              Dense="true" Hover="true" FixedHeader="true" FixedFooter="true" HorizontalScrollbar="true" Elevation="0"
-             Filterable="@Filterable" FilterMode="DataGridFilterMode.ColumnFilterMenu" SortMode="@(Sortable ? SortMode.Single : SortMode.None)"
+             Filterable="@Filterable" FilterMode="DataGridFilterMode.ColumnFilterMenu" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" SortMode="@(Sortable ? SortMode.Single : SortMode.None)"
              Groupable="@Groupable" GroupExpanded="true" QuickFilter="@(ServerData == null && Search ? QuickFilter : null)"
-             RowsPerPage="@_rowsPerPage" Virtualize="@Virtualize" ItemSize="33" RowClick="RowClicked" RowClassFunc="RowCss"
+             RowsPerPage="@_rowsPerPage" RowClick="RowClicked" RowClassFunc="RowCss" ChildRowContent="@(Detail != null || ShowDetail ? DetailRow : null)"
              ShowMenuIcon="false" ExpandSingleRow="true" Breakpoint="Breakpoint.None" Class="@($"ll-dt {(Clickable ? "ll-dt-click" : "")} {Class}")" Style="@($"--ll-dt-max:{MaxHeight};{Style}")">
     <ToolBarContent>
         @if (ShowToolbar)
@@ -105,29 +105,10 @@
             }
         }
     </Columns>
-    <ChildRowContent>
-        @if (Detail != null || ShowDetail)
-        {
-            <div class="ll-dt-detail">
-                @if (ShowDetail)
-                {
-                    <div class="ll-kv">
-                        @foreach (var c in Columns)
-                        {
-                            var t = c.Text(context.Item);
-                            if (string.IsNullOrEmpty(t)) continue;
-                            <div><span class="k">@c.Title</span><span class="v">@CellOf(c, context.Item)</span></div>
-                        }
-                    </div>
-                }
-                @if (Detail != null) { <div class="mt-1">@Detail(context.Item)</div> }
-            </div>
-        }
-    </ChildRowContent>
     <NoRecordsContent><span class="ll-dt-empty">@Empty</span></NoRecordsContent>
     <LoadingContent><span class="ll-dt-empty">加载中…</span></LoadingContent>
     <PagerContent>
-        @if (!Virtualize && Paging)
+        @if (Paging)
         {
             var total = Count();
             var pages = Math.Max(1, (total + _rowsPerPage - 1) / _rowsPerPage);
@@ -182,8 +163,6 @@
     [Parameter] public bool Totals { get; set; } = true;
     [Parameter] public bool Paging { get; set; } = true;
     [Parameter] public int PageSize { get; set; } = 50;
-    /// Render only the visible rows instead of paging (long client lists).
-    [Parameter] public bool Virtualize { get; set; }
     /// Tallest the table gets before it scrolls inside (header stays put).
     [Parameter] public string MaxHeight { get; set; } = "calc(100vh - 220px)";
     [Parameter] public string Empty { get; set; } = "无数据";
@@ -204,7 +183,7 @@
     protected override void OnParametersSet()
     {
         _items = Items;
-        if (_rowsPerPage == 0) _rowsPerPage = Virtualize || !Paging ? int.MaxValue / 2 : PageSize;
+        if (_rowsPerPage == 0) _rowsPerPage = !Paging ? 100000 : PageSize;
         if (!_groupSet) { _groupBy = GroupBy; _groupSet = true; }
     }
 
@@ -255,6 +234,26 @@
         if (on) _groupBy = key;
         else if (_groupBy == key) _groupBy = null;
     }
+
+    // ---------- detail panel ----------
+    RenderFragment<CellContext<T>> DetailRow => context => __builder =>
+    {
+        var row = context.Item;
+            <div class="ll-dt-detail">
+                @if (ShowDetail)
+                {
+                    <div class="ll-kv">
+                        @foreach (var c in Columns)
+                        {
+                            var t = c.Text(row);
+                            if (string.IsNullOrEmpty(t)) continue;
+                            <div><span class="k">@c.Title</span><span class="v">@CellOf(c, row)</span></div>
+                        }
+                    </div>
+                }
+                @if (Detail != null) { <div class="mt-1">@Detail(row)</div> }
+            </div>
+    };
 
     // ---------- cells ----------
     RenderFragment CellOf(DataCol<T> c, T row) => __builder =>
