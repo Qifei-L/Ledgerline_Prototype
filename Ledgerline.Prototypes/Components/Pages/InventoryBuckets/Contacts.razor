@@ -1,0 +1,48 @@
+@page "/contacts"
+@inject Book Book
+
+<PageTitle>往来方</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-2">往来方</MudText>
+
+<MudPaper Class="pa-4 mb-4">
+    <MudSimpleTable Dense="true" Bordered="true">
+        <thead><tr><th>名称</th><th>客户</th><th>供应商</th><th>业务过账组（矩阵②）</th><th>业务税组（矩阵④）</th></tr></thead>
+        <tbody>
+            @foreach (var c in Book.Contacts)
+            {
+                <tr>
+                    <td><MudTextField @bind-Value="c.Name" Margin="Margin.Dense" /></td>
+                    <td><MudCheckBox @bind-Value="c.IsCustomer" /></td>
+                    <td><MudCheckBox @bind-Value="c.IsSupplier" /></td>
+                    <td><IdSelect @bind-Value="c.BusinessPostingGroupId" Options="Book.BusinessPostingGroups.Select(x => (x.Id, x.Name))" BlankText="（没选）" /></td>
+                    <td><IdSelect @bind-Value="c.BusinessTaxGroupId" Options="Book.BusinessTaxGroups.Select(x => (x.Id, x.Name))" BlankText="（没选）" /></td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+    <MudButton Size="Size.Small" OnClick="@(() => Book.Contacts.Add(new Contact { Id = Book.NextId(), Name = "新往来方", IsCustomer = true }))">加往来方</MudButton>
+    <MudText Typo="Typo.caption" Class="d-block">往来方没选业务过账组 / 业务税组时，查矩阵按"空白"查。</MudText>
+</MudPaper>
+
+<MudGrid>
+    <MudItem xs="12" md="6">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6">业务过账组</MudText>
+            @foreach (var r in Book.BusinessPostingGroups)
+            {
+                <MudTextField @bind-Value="r.Name" Margin="Margin.Dense" />
+            }
+            <MudButton Size="Size.Small" OnClick="@(() => Book.BusinessPostingGroups.Add(new NamedRow { Id = Book.NextId(), Name = "新业务过账组" }))">加</MudButton>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="6">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6">业务税组</MudText>
+            @foreach (var r in Book.BusinessTaxGroups)
+            {
+                <MudTextField @bind-Value="r.Name" Margin="Margin.Dense" />
+            }
+            <MudButton Size="Size.Small" OnClick="@(() => Book.BusinessTaxGroups.Add(new NamedRow { Id = Book.NextId(), Name = "新业务税组" }))">加</MudButton>
+        </MudPaper>
+    </MudItem>
+</MudGrid>

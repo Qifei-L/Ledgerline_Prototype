@@ -1,0 +1,121 @@
+@page "/items/{Id:int}"
+@inject Book Book
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>商品</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-2">@(Id == 0 ? "新商品" : _draft.Name)</MudText>
+
+<MudPaper Class="pa-4 mb-4" Style="max-width:900px">
+    <MudStack Row="true">
+        <MudTextField @bind-Value="_draft.Name" Label="名称" Margin="Margin.Dense" />
+        <MudTextField @bind-Value="_draft.Unit" Label="单位" Margin="Margin.Dense" Style="max-width:120px" />
+    </MudStack>
+    @foreach (var g in Book.Groups.Where(g => !g.MultiSelect))
+    {
+        <IdSelect Label="@($"{g.Name}{(g.Required ? "（必填）" : "（选填）")}")" Value="@_draft.SingleTags.GetValueOrDefault(g.Id)"
+                  ValueChanged="@(v => SetTag(g.Id, v))" Options="Book.NodeOptions(g.Id, includeRoot: false)" BlankText="（不选）" Style="max-width:360px" />
+    }
+    @foreach (var g in Book.Groups.Where(g => g.MultiSelect))
+    {
+        <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudText Typo="Typo.body2">@g.Name（多选，只用于筛选）：</MudText>
+            @foreach (var (n, _) in Book.Flatten(g.Id).Where(x => x.Node.ParentId != null))
+            {
+                <MudCheckBox T="bool" Value="_draft.MultiTags.Contains(n.Id)" ValueChanged="@(v => ToggleMulti(n.Id, v))" Label="@n.Name" />
+            }
+        </MudStack>
+    }
+    <MudStack Row="true" Class="mt-2">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">保存</MudButton>
+        <MudButton Variant="Variant.Text" OnClick="@(() => Nav.NavigateTo("/items"))">返回列表</MudButton>
+        @if (Id != 0) { <MudButton Variant="Variant.Text" OnClick="@(() => Nav.NavigateTo($"/items/{Id}/ledger"))">台账</MudButton> }
+    </MudStack>
+    @if (Book.ItemSaveBlocker(_draft) is { } why) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">不能保存：@why</MudAlert> }
+</MudPaper>
+
+@if (Book.InventoryEnabled)
+{
+    <MudText Typo="Typo.h6">解析（按当前表单即时算）</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mb-2">绿色 ✓ 是命中的节点或格子，灰色 ✗ 是试过但没有的。</MudText>
+    <MudPaper Class="pa-4 mb-3">
+        @{ var c = Book.ResolveCosting(_draft); }
+        <MudText><b>① 计价方法：</b>@c.Value.Text() <MudText Typo="Typo.caption" Inline="true">← @c.Source</MudText></MudText>
+        <Steps Items="c.Steps" />
+    </MudPaper>
+    <MudPaper Class="pa-4 mb-3">
+        <MudText><b>② 商品过账组 × 业务过账组</b></MudText>
+        <MudSimpleTable Dense="true">
+            <thead><tr><th>业务过账组</th><th>收入</th><th>销售成本</th><th>采购</th><th>库存调整</th><th>来源</th></tr></thead>
+            <tbody>
+                @foreach (var (id, name) in Bpgs)
+                {
+                    var r = Book.ResolveItemPosting(_draft, id);
+                    <tr>
+                        <td>@name</td>
+                        <td>@Book.AccLabel(r.Value?.SalesAccountId ?? 0)</td>
+                        <td>@Book.AccLabel(r.Value?.CogsAccountId ?? 0)</td>
+                        <td>@Book.AccLabel(r.Value?.PurchaseAccountId ?? 0)</td>
+                        <td>@Book.AccLabel(r.Value?.AdjustmentAccountId ?? 0)</td>
+                        <td><Steps Items="r.Steps" /></td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+    <MudPaper Class="pa-4 mb-3">
+        <MudText><b>③ 存货过账组 × 仓库</b></MudText>
+        <MudSimpleTable Dense="true">
+            <thead><tr><th>仓库</th><th>存货科目</th><th>来源</th></tr></thead>
+            <tbody>
+                @foreach (var (id, name) in Locs)
+                {
+                    var r = Book.ResolveInventoryPosting(_draft, id);
+                    <tr><td>@name</td><td>@Book.AccLabel(r.Value?.InventoryAccountId ?? 0)</td><td><Steps Items="r.Steps" /></td></tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+    <MudPaper Class="pa-4 mb-3">
+        <MudText><b>④ 税组 × 业务税组（只预填）</b></MudText>
+        <MudSimpleTable Dense="true">
+            <thead><tr><th>业务税组</th><th>默认税码</th><th>来源</th></tr></thead>
+            <tbody>
+                @foreach (var (id, name) in Btgs)
+                {
+                    var r = Book.ResolveTax(_draft, id);
+                    <tr><td>@name</td><td>@Book.TaxLabel(r.Value?.TaxCodeId ?? 0)</td><td><Steps Items="r.Steps" /></td></tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    Item _draft = new();
+
+    IEnumerable<(int, string)> Bpgs => Book.BusinessPostingGroups.Select(x => (x.Id, x.Name)).Append((0, "（往来方没选）"));
+    IEnumerable<(int, string)> Locs => Book.Locations.Select(x => (x.Id, x.Name));
+    IEnumerable<(int, string)> Btgs => Book.BusinessTaxGroups.Select(x => (x.Id, x.Name)).Append((0, "（往来方没选）"));
+
+    protected override void OnParametersSet() =>
+        _draft = Book.ItemById(Id)?.Copy() ?? new Item { Unit = "件" };
+
+    void SetTag(int groupId, int nodeId)
+    {
+        if (nodeId == 0) _draft.SingleTags.Remove(groupId); else _draft.SingleTags[groupId] = nodeId;
+    }
+
+    void ToggleMulti(int id, bool on) { if (on) _draft.MultiTags.Add(id); else _draft.MultiTags.Remove(id); }
+
+    void Save()
+    {
+        if (Book.ItemSaveBlocker(_draft) is { } why) { Snackbar.Add($"不能保存：{why}", Severity.Error); return; }
+        var i = Book.Items.FindIndex(x => x.Id == _draft.Id);
+        if (i >= 0) Book.Items[i] = _draft.Copy();
+        else { _draft.Id = Book.NextId(); Book.Items.Add(_draft.Copy()); }
+        Snackbar.Add("已保存", Severity.Success);
+        Nav.NavigateTo($"/items/{_draft.Id}");
+    }
+}

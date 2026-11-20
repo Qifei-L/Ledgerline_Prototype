@@ -1,0 +1,144 @@
+@page "/docs/new/{Kind}"
+@page "/docs/{Id:int}"
+@inject Book Book
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@_draft.Kind.Text()</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-2">@_draft.Kind.Text() @(_draft.Id == 0 ? "（新）" : _draft.No)</MudText>
+
+<MudPaper Class="pa-4 mb-4">
+    <MudStack Row="true" Style="max-width:1000px">
+        <MudTextField @bind-Value="_draft.No" Label="编号" Margin="Margin.Dense" Style="max-width:140px" />
+        <MudDatePicker Label="日期" Date="_draft.Date" DateChanged="@(d => _draft.Date = d ?? _draft.Date)" DateFormat="yyyy-MM-dd" Margin="Margin.Dense" Style="max-width:180px" />
+        @if (HasContact)
+        {
+            <IdSelect Label="@(_draft.Kind == DocKind.Sale ? "客户" : "供应商")" Value="_draft.ContactId" ValueChanged="ContactChanged"
+                      Options="Contacts" BlankText="（没选）" />
+        }
+        <IdSelect Label="@(_draft.Kind == DocKind.Transfer ? "调出仓库" : "仓库")" @bind-Value="_draft.LocationId" Options="Locs" BlankText="（没选）" />
+        @if (_draft.Kind == DocKind.Transfer)
+        {
+            <IdSelect Label="调入仓库" @bind-Value="_draft.ToLocationId" Options="Locs" BlankText="（没选）" />
+        }
+    </MudStack>
+
+    <MudSimpleTable Dense="true" Class="mt-3">
+        <thead>
+            <tr>
+                <th>商品</th><th>数量@(_draft.Kind == DocKind.Adjustment ? "（正=盘盈，负=盘亏）" : "")</th>
+                @if (HasPrice) { <th>不含税单价</th><th>税码（来自矩阵④预填，可改）</th><th style="text-align:right">金额</th> }
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var l in _draft.Lines)
+            {
+                var item = Book.ItemById(l.ItemId);
+                var deflt = item == null ? 0 : Book.DefaultTaxCode(item, Book.ContactById(_draft.ContactId));
+                <tr>
+                    <td style="min-width:200px"><IdSelect Value="l.ItemId" ValueChanged="@(v => ItemChanged(l, v))" Options="ItemsOpt" BlankText="（没选）" /></td>
+                    <td><MudNumericField @bind-Value="l.Qty" Margin="Margin.Dense" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
+                    @if (HasPrice)
+                    {
+                        <td><MudNumericField @bind-Value="l.Price" Margin="Margin.Dense" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
+                        <td style="min-width:220px">
+                            <IdSelect @bind-Value="l.TaxCodeId" Options="Book.TaxCodes.Select(t => (t.Id, t.Label))" BlankText="（没选）" />
+                            @if (deflt != l.TaxCodeId) { <MudText Typo="Typo.caption" Color="Color.Warning">已手改，默认是 @Book.TaxLabel(deflt)</MudText> }
+                        </td>
+                        <td style="text-align:right">@Money.Round(l.Qty * l.Price).ToString("N2")</td>
+                    }
+                    <td><MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => _draft.Lines.Remove(l))">删行</MudButton></td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+    <MudButton Size="Size.Small" OnClick="@(() => _draft.Lines.Add(new DocLine()))">加行</MudButton>
+
+    <MudStack Row="true" Class="mt-3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">保存</MudButton>
+        @if (_draft.Id != 0)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="Delete">删除单据</MudButton>
+        }
+        <MudButton Variant="Variant.Text" OnClick="@(() => Nav.NavigateTo("/docs"))">返回列表</MudButton>
+    </MudStack>
+</MudPaper>
+
+<MudText Typo="Typo.h6">@(_draft.Id == 0 ? "保存后会出的分录（预览）" : "分录（按当前表单重放后的结果）")</MudText>
+<JournalView Result="Book.Preview(_draft)" />
+
+@if (_draft.Id != 0)
+{
+    <MudText Typo="Typo.caption" Class="d-block mt-2">改了日期、数量或价格，没保存前上面就是预览；保存后，同一商品后面的单据成本也会跟着变，去商品台账看。</MudText>
+}
+
+@code {
+    [Parameter] public string? Kind { get; set; }
+    [Parameter] public int Id { get; set; }
+    Doc _draft = new();
+
+    bool HasContact => _draft.Kind is DocKind.Purchase or DocKind.Sale;
+    bool HasPrice => HasContact;
+    IEnumerable<(int, string)> Contacts => Book.Contacts
+        .Where(c => _draft.Kind == DocKind.Sale ? c.IsCustomer : c.IsSupplier).Select(c => (c.Id, c.Name));
+    IEnumerable<(int, string)> Locs => Book.Locations.Select(l => (l.Id, l.Name));
+    IEnumerable<(int, string)> ItemsOpt => Book.Items.Select(i => (i.Id, i.Name));
+
+    protected override void OnParametersSet()
+    {
+        if (Kind != null && Enum.TryParse<DocKind>(Kind, out var k))
+        {
+            var prefix = k switch { DocKind.Purchase => "PB", DocKind.Sale => "SI", DocKind.Transfer => "TR", _ => "ADJ" };
+            _draft = new Doc
+            {
+                Kind = k, No = $"{prefix}-{Book.Docs.Count + 1:000}", Date = DateTime.Today,
+                LocationId = Book.Locations.FirstOrDefault()?.Id ?? 0, Lines = [new DocLine()]
+            };
+        }
+        else _draft = Book.Docs.FirstOrDefault(d => d.Id == Id)?.Copy() ?? new Doc();
+    }
+
+    void ItemChanged(DocLine l, int itemId)
+    {
+        l.ItemId = itemId;
+        // Tax code is only pre-filled from matrix ④.
+        if (Book.ItemById(itemId) is { } item) l.TaxCodeId = Book.DefaultTaxCode(item, Book.ContactById(_draft.ContactId));
+    }
+
+    void ContactChanged(int contactId)
+    {
+        _draft.ContactId = contactId;
+        // Changing the contact re-fills every line's tax code (overwrites manual changes).
+        foreach (var l in _draft.Lines)
+            if (Book.ItemById(l.ItemId) is { } item) l.TaxCodeId = Book.DefaultTaxCode(item, Book.ContactById(contactId));
+    }
+
+    string? Blocker()
+    {
+        if (HasContact && _draft.ContactId == 0) return "往来方必填";
+        if (_draft.LocationId == 0) return "仓库必填";
+        if (_draft.Kind == DocKind.Transfer && (_draft.ToLocationId == 0 || _draft.ToLocationId == _draft.LocationId)) return "调入仓库必填，且不能和调出相同";
+        if (_draft.Lines.Count == 0) return "至少一行";
+        if (_draft.Lines.Any(l => l.ItemId == 0)) return "每行都要选商品";
+        if (_draft.Kind != DocKind.Adjustment && _draft.Lines.Any(l => l.Qty <= 0)) return "数量要大于 0";
+        if (HasPrice && _draft.Lines.Any(l => l.TaxCodeId == 0)) return "税码必填";
+        return null;
+    }
+
+    void Save()
+    {
+        if (Blocker() is { } why) { Snackbar.Add($"不能保存：{why}", Severity.Error); return; }
+        var copy = _draft.Copy();
+        Book.SaveDoc(copy);
+        Snackbar.Add("已保存，成本已从头重算", Severity.Success);
+        Nav.NavigateTo($"/docs/{copy.Id}");
+    }
+
+    void Delete()
+    {
+        Book.DeleteDoc(_draft.Id);
+        Snackbar.Add("已删除，成本已从头重算", Severity.Info);
+        Nav.NavigateTo("/docs");
+    }
+}

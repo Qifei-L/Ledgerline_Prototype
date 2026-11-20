@@ -1,0 +1,47 @@
+@inherits LayoutComponentBase
+
+<MudThemeProvider />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1" Dense="true">
+        <MudText Typo="Typo.h6">Ledgerline 原型 · 商品标签与四个桶</MudText>
+    </MudAppBar>
+    <MudDrawer @bind-Open="_open" ClipMode="DrawerClipMode.Always" Elevation="1" Variant="@DrawerVariant.Persistent">
+        <MudNavMenu>
+            <MudNavLink Href="/" Match="NavLinkMatch.All">说明</MudNavLink>
+            <MudNavLink Href="/setup">启用库存 / 基础资料</MudNavLink>
+            <MudNavGroup Title="标签与桶" Expanded="true">
+                <MudNavLink Href="/tags">标签组与树</MudNavLink>
+                <MudNavLink Href="/buckets">四个桶（按节点）</MudNavLink>
+                <MudNavLink Href="/matrices">三个矩阵</MudNavLink>
+            </MudNavGroup>
+            <MudNavGroup Title="主数据" Expanded="true">
+                <MudNavLink Href="/contacts">往来方</MudNavLink>
+                <MudNavLink Href="/locations">仓库</MudNavLink>
+                <MudNavLink Href="/items">商品</MudNavLink>
+            </MudNavGroup>
+            <MudNavGroup Title="单据" Expanded="true">
+                <MudNavLink Href="/docs">全部单据</MudNavLink>
+                <MudNavLink Href="/docs/new/Purchase">新采购发票</MudNavLink>
+                <MudNavLink Href="/docs/new/Sale">新销售发票</MudNavLink>
+                <MudNavLink Href="/docs/new/Transfer">新仓库调拨</MudNavLink>
+                <MudNavLink Href="/docs/new/Adjustment">新库存调整</MudNavLink>
+            </MudNavGroup>
+        </MudNavMenu>
+    </MudDrawer>
+    <MudMainContent Class="pa-4">
+        @Body
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui" data-nosnippet>
+    出错了。<a href="." class="reload">重新加载</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    bool _open = true;
+}

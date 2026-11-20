@@ -1,0 +1,37 @@
+@inject Book Book
+
+@if (Result.Lines.Count == 0)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">（没有分录行）</MudText>
+}
+else
+{
+    <MudSimpleTable Dense="true" Bordered="true" Style="max-width:900px">
+        <thead><tr><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th><th>摘要</th></tr></thead>
+        <tbody>
+            @foreach (var l in Result.Lines)
+            {
+                <tr>
+                    <td>@Book.AccLabel(l.AccountId)</td>
+                    <td style="text-align:right">@(l.Debit == 0 ? "" : l.Debit.ToString("N2"))</td>
+                    <td style="text-align:right">@(l.Credit == 0 ? "" : l.Credit.ToString("N2"))</td>
+                    <td>@l.Memo</td>
+                </tr>
+            }
+            <tr style="font-weight:600">
+                <td>合计</td>
+                <td style="text-align:right">@Result.Lines.Sum(l => l.Debit).ToString("N2")</td>
+                <td style="text-align:right">@Result.Lines.Sum(l => l.Credit).ToString("N2")</td>
+                <td></td>
+            </tr>
+        </tbody>
+    </MudSimpleTable>
+}
+@foreach (var n in Result.Notes)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-1" Style="max-width:900px">@n</MudAlert>
+}
+
+@code {
+    [Parameter, EditorRequired] public JournalResult Result { get; set; } = new([], []);
+}
