@@ -7,8 +7,7 @@
         @foreach (var t in Gl.M.ChangeLog.Select(c => c.Table).Distinct()) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
     </MudSelect>
     <MudTextField @bind-Value="_record" Label="记录" Immediate="true" Dense="true" Margin="Margin.Dense" Clearable="true" Style="max-width:160px" />
-    <MudDatePicker Date="_from" DateChanged="@(d => _from = d)" Label="从" DateFormat="yyyy-MM-dd" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:150px" />
-    <MudDatePicker Date="_to" DateChanged="@(d => _to = d)" Label="到" DateFormat="yyyy-MM-dd" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:150px" />
+    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
 </ActionBar>
 @{
     var rows = Gl.M.ChangeLog.Where(c => (_table == null || c.Table == _table) && (string.IsNullOrWhiteSpace(_record) || c.Record.Contains(_record.Trim())))

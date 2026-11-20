@@ -8,8 +8,7 @@
         <MudSelectItem T="string" Value="@("项目")">项目</MudSelectItem>
         <MudSelectItem T="string" Value="@("期间")">按期间（月）</MudSelectItem>
     </MudSelect>
-    <MudDatePicker Date="_from" DateChanged="@(d => _from = d ?? _from)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" />
-    <MudDatePicker Date="_to" DateChanged="@(d => _to = d ?? _to)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" />
+    <DateRangeFilter @bind-From="_from" @bind-To="_to" Required="true" />
     <MudSelect T="bool" @bind-Value="_balance" Label="显示" Dense="true" Margin="Margin.Dense" Style="max-width:110px" ToStringFunc="@(b => b ? "余额" : "发生额")">
         <MudSelectItem T="bool" Value="false">发生额</MudSelectItem>
         <MudSelectItem T="bool" Value="true">余额</MudSelectItem>

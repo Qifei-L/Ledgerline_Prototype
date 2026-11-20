@@ -3,7 +3,7 @@
 
 <PageTitle>定期日记账</PageTitle>
 <ActionBar Title="定期日记账" En="Recurring General Journal" Links="ActionBar.Gl">
-    <MudDatePicker Date="_date" DateChanged="@(d => _date = d)" Label="运行日期" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" />
+    <DateField Label="运行日期" @bind-Value="_date" />
     <MudButton OnClick="Preview" Disabled="@(_date == null)" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">预览过账</MudButton>
 </ActionBar>
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />

@@ -3,7 +3,7 @@
 
 <PageTitle>试算平衡</PageTitle>
 <ActionBar Title="总账" Links="ActionBar.Gl">
-    <MudDatePicker Date="_asOf" DateChanged="@(d => _asOf = d ?? _asOf)" Label="截至" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:160px" />
+    <DateField Label="截至" @bind-Value="_asOf" Required="true" />
 </ActionBar>
 @{ var bal = Gl.Balances(_asOf ?? DateTime.MaxValue).Where(kv => kv.Value != 0).OrderBy(kv => Gl.M.Acc(kv.Key)?.Code).ToList(); }
 <MudPaper Elevation="1" Style="max-width:700px">

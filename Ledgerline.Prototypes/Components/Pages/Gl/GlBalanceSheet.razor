@@ -3,7 +3,7 @@
 
 <PageTitle>资产负债表</PageTitle>
 <ActionBar>
-    <MudDatePicker Date="_asOf" DateChanged="@(d => _asOf = d ?? _asOf)" Label="截至" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:160px" />
+    <DateField Label="截至" @bind-Value="_asOf" Required="true" />
 </ActionBar>
 @{
     var asOf = _asOf ?? DateTime.Today;

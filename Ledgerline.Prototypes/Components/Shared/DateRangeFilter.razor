@@ -1,0 +1,54 @@
+@* A 从/到 date filter with BC-style quick periods: 本月, 上月, 本季, 本年, 上年, 全部, 自定义.
+   A quick period shows its dates as text; 自定义 shows the two date fields. *@
+
+<div class="ll-range">
+    <MudSelect T="DateInput.Period" Value="_period" ValueChanged="Choose" Label="@Label" Margin="Margin.Dense"
+               ToStringFunc="DateInput.Name" Style="@($"width:{(Label.Length > 4 ? 130 : 96)}px")">
+        @foreach (var p in Enum.GetValues<DateInput.Period>().Where(p => p != DateInput.Period.All || !Required))
+        {
+            <MudSelectItem T="DateInput.Period" Value="p">@DateInput.Name(p)</MudSelectItem>
+        }
+    </MudSelect>
+    @if (_period == DateInput.Period.Custom)
+    {
+        <DateField Label="从" Value="From" ValueChanged="SetFrom" Required="Required" />
+        <DateField Label="到" Value="To" ValueChanged="SetTo" Required="Required" />
+    }
+    else
+    {
+        <span class="ll-range-text">@(From == null && To == null ? "所有日期" : $"{DateInput.Format(From)} ~ {DateInput.Format(To)}")</span>
+    }
+</div>
+
+@code {
+    [Parameter] public DateTime? From { get; set; }
+    [Parameter] public EventCallback<DateTime?> FromChanged { get; set; }
+    [Parameter] public DateTime? To { get; set; }
+    [Parameter] public EventCallback<DateTime?> ToChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "期间";
+    /// <summary>Both dates are always needed: no 全部, and the fields cannot be cleared.</summary>
+    [Parameter] public bool Required { get; set; }
+
+    DateInput.Period _period;
+    (DateTime?, DateTime?) _seen = (DateTime.MinValue, DateTime.MinValue);
+
+    protected override void OnParametersSet()
+    {
+        // A range set from outside (a drill-down link, a chip removed) picks its matching quick period.
+        if (_seen == (From, To)) return;
+        _seen = (From, To);
+        if (_period != DateInput.Period.Custom || _seen == (null, null)) _period = DateInput.Match(From, To, DateTime.Today);
+    }
+
+    async Task Choose(DateInput.Period p)
+    {
+        _period = p;
+        if (p == DateInput.Period.Custom) return;
+        var (f, t) = DateInput.Range(p, DateTime.Today);
+        await SetFrom(f);
+        await SetTo(t);
+    }
+
+    async Task SetFrom(DateTime? d) { From = d; _seen = (From, To); await FromChanged.InvokeAsync(d); }
+    async Task SetTo(DateTime? d) { To = d; _seen = (From, To); await ToChanged.InvokeAsync(d); }
+}

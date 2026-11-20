@@ -290,3 +290,10 @@ h1:focus {
 .ll-fr.head { font-size: 0.75rem; color: var(--ll-muted); }
 .ll-fb-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 0.78rem; }
 .ll-fb-note { margin-top: 4px; font-size: 0.75rem; color: var(--ll-muted); }
+
+/* ---------- date fields (DateField / DateRangeFilter) ---------- */
+.ll-date { flex: none; }
+.mud-picker-popover .mud-picker-calendar-header-transition { text-transform: none; }
+.mud-picker-popover .mud-picker-actions { padding: 0 8px 6px; gap: 4px; }
+.ll-range { display: inline-flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; }
+.ll-range-text { font-size: 0.8rem; color: var(--ll-muted); white-space: nowrap; padding-bottom: 7px; font-variant-numeric: tabular-nums; }

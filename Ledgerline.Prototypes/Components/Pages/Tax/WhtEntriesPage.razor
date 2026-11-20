@@ -8,8 +8,7 @@
     付款（POST /api/wht/payments）时按发票各行不含税金额计算：付给供应商的扣下来记应付预扣税并编凭证号；客户扣我们的记预付预扣税（抵企业所得税）。
 </MudText>
 <div class="ll-filters">
-    <MudDatePicker Date="_from" DateChanged="@(d => _from = d)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" />
-    <MudDatePicker Date="_to" DateChanged="@(d => _to = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" />
+    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
     <MudSelect T="string" @bind-Value="_form" Label="申报表" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:140px">
         @foreach (var f in Gl.M.WhtSetups.Select(w => w.ReturnForm).Distinct()) { <MudSelectItem T="string" Value="f">@f</MudSelectItem> }
     </MudSelect>

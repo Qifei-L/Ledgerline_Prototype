@@ -6,8 +6,7 @@
 @* Key filters in one row; the rest behind 更多筛选. *@
 <div class="ll-filters">
     <MudTextField @bind-Value="Account" Label="科目" Placeholder="1122 / 6000..6999 / 1122|2202" Immediate="true" DebounceInterval="250" Dense="true" Margin="Margin.Dense" Style="width:230px" Clearable="true" />
-    <MudDatePicker Date="From" DateChanged="@(d => From = d)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" Clearable="true" />
-    <MudDatePicker Date="To" DateChanged="@(d => To = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" Clearable="true" />
+    <DateRangeFilter @bind-From="From" @bind-To="To" />
     <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Dense="true" Margin="Margin.Dense" Style="width:130px" Clearable="true" />
     <MudButton Size="Size.Small" Variant="Variant.Text" EndIcon="@(_more ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" OnClick="@(() => _more = !_more)">更多筛选</MudButton>
 </div>

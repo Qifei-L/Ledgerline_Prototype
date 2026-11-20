@@ -3,8 +3,7 @@
 
 <PageTitle>科目表</PageTitle>
 <ActionBar Title="科目表" En="Chart of Accounts" Links="ActionBar.Gl">
-    <MudDatePicker Date="_from" DateChanged="@(d => _from = d)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
-    <MudDatePicker Date="_to" DateChanged="@(d => _to = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
+    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
     <MudCheckBox @bind-Value="_closing" Label="发生额含结转（C 日期）" Dense="true" />
 </ActionBar>
 @{
