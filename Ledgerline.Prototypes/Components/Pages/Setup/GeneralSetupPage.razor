@@ -1,0 +1,28 @@
+@page "/setup/general"
+@inject GlBook Gl
+
+<PageTitle>一般过账设置</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    过账时，用往来方的「一般业务过账组」和商品的「一般产品过账组」精确找一行；空的组也是一行（库存调整等没有往来方的用空业务组）。找不到就报错，不会往上找。
+</MudText>
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true" Bordered="true">
+        <thead><tr><th>一般业务过账组</th><th>一般产品过账组</th><th>销售科目</th><th>销售成本科目</th><th>采购科目</th><th>存货调整科目</th></tr></thead>
+        <tbody>
+            @foreach (var g in Gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd))
+            {
+                <tr>
+                    <td>@B(g.GenBus)</td><td>@B(g.GenProd)</td>
+                    <td>@Acc(g.SalesAccountId)</td><td>@Acc(g.CogsAccountId)</td><td>@Acc(g.PurchaseAccountId)</td><td>@Acc(g.InvAdjAccountId)</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<GroupLists Lists="@([("一般业务过账组", Gl.M.GenBusGroups), ("一般产品过账组", Gl.M.GenProdGroups)])" />
+
+@code {
+    static string B(string s) => s == "" ? "（空）" : s;
+    string Acc(int id) => id == 0 ? "" : Gl.M.AccLabel(id);
+}

@@ -10,11 +10,14 @@
 @{
     DateTime f = _from ?? DateTime.MinValue, t = _to ?? DateTime.MaxValue;
     var (net, bal) = Gl.Sums(f, t, _closing);
+    var (dr, cr) = Gl.Turnover(f, t, _closing);
+    decimal Sum(Dictionary<int, decimal> d, Account a, AccInfo i) => i.Type == AccType.Posting ? d.GetValueOrDefault(a.Id)
+        : i.Type is AccType.EndTotal or AccType.Total ? Gl.M.Accounts.Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, i.Totaling)).Sum(x => d.GetValueOrDefault(x.Id)) : 0;
 }
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
         <thead>
-            <tr><th>编号</th><th>名称</th><th>类型</th><th>合计范围</th><th>默认维度</th><th style="text-align:right">本期发生</th><th style="text-align:right">余额</th></tr>
+            <tr><th>编号</th><th>名称</th><th>类型</th><th>合计范围</th><th>默认维度</th><th style="text-align:right">借方发生额</th><th style="text-align:right">贷方发生额</th><th style="text-align:right">本期净额</th><th style="text-align:right">余额</th></tr>
         </thead>
         <tbody>
             @foreach (var (a, info, indent) in Gl.Chart())
@@ -28,6 +31,8 @@
                     <td>@info.Type.Text()</td>
                     <td>@info.Totaling</td>
                     <td class="mud-text-secondary">@Dims(info)</td>
+                    <td style="text-align:right">@(Sum(dr, a, info) is var d1 && d1 != 0 ? d1.ToString("N2") : "")</td>
+                    <td style="text-align:right">@(Sum(cr, a, info) is var c1 && c1 != 0 ? c1.ToString("N2") : "")</td>
                     <td style="text-align:right">@if (filter != "" && n != 0) { <MudLink Href="@Drill(filter, true)">@n.ToString("N2")</MudLink> }</td>
                     <td style="text-align:right">@if (filter != "" && b != 0) { <MudLink Href="@Drill(filter, false)">@b.ToString("N2")</MudLink> }</td>
                 </tr>

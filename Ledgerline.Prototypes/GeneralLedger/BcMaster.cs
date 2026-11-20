@@ -1,0 +1,275 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+/// The only rounding helper: half away from zero, 2 decimals.
+public static class Money
+{
+    public static decimal Round(decimal v) => Math.Round(v, 2, MidpointRounding.AwayFromZero);
+}
+
+/// An account (or VAT setup) with where it came from: which setup table and which row.
+public record Cell(int Id, string Source);
+
+public enum CostingMethod { Average, Fifo }
+
+public static class CostingMethodText
+{
+    public static string Text(this CostingMethod m) => m == CostingMethod.Fifo ? "先进先出 (FIFO)" : "移动平均 (Average)";
+}
+
+public class Account
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Label => $"{Code} {Name}";
+}
+
+/// A posting group code (一般业务/一般产品/存货/增值税业务/增值税产品过账组).
+public class GroupCode
+{
+    public string Code { get; set; } = "";
+    public string Description { get; set; } = "";
+}
+
+/// 商品类别 (Item Category): classification only, hierarchical; it posts nothing.
+public class ItemCategory
+{
+    public string Code { get; set; } = "";
+    public string? Parent { get; set; }
+}
+
+public class Location
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
+/// 商品卡片 (Item Card): the posting groups are fields on the item itself.
+public class Item
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Unit { get; set; } = "件";
+    public string? Category { get; set; }
+    public CostingMethod Costing { get; set; }
+    public string GenProd { get; set; } = "";
+    public string InvGroup { get; set; } = "";
+    public string VatProd { get; set; } = "";
+}
+
+/// 商品模板 (Item Template): pre-fills a new item's fields.
+public class ItemTemplate
+{
+    public string Code { get; set; } = "";
+    public string? Category { get; set; }
+    public CostingMethod Costing { get; set; }
+    public string GenProd { get; set; } = "";
+    public string InvGroup { get; set; } = "";
+    public string VatProd { get; set; } = "";
+}
+
+/// 客户 / 供应商卡片: business posting groups and the customer/vendor posting group.
+public class Contact
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public bool IsCustomer { get; set; }
+    public bool IsVendor { get; set; }
+    public string GenBus { get; set; } = "";
+    public string VatBus { get; set; } = "";
+    public string? CustomerGroup { get; set; }
+    public string? VendorGroup { get; set; }
+}
+
+/// 一般过账设置 row: gen. bus × gen. prod → sales, COGS, purchase, inventory adjustment.
+public class GeneralSetup
+{
+    public string GenBus { get; set; } = "";
+    public string GenProd { get; set; } = "";
+    public int SalesAccountId { get; set; }
+    public int CogsAccountId { get; set; }
+    public int PurchaseAccountId { get; set; }
+    public int InvAdjAccountId { get; set; }
+}
+
+/// 存货过账设置 row: location × inventory posting group → inventory account.
+public class InventorySetup
+{
+    public string Location { get; set; } = "";
+    public string InvGroup { get; set; } = "";
+    public int InventoryAccountId { get; set; }
+}
+
+/// 增值税过账设置 row: VAT bus × VAT prod → VAT % and accounts.
+public class VatSetup
+{
+    public int Id { get; set; }
+    public string VatBus { get; set; } = "";
+    public string VatProd { get; set; } = "";
+    public decimal Rate { get; set; }
+    public int OutputAccountId { get; set; }
+    public int InputAccountId { get; set; }
+    public string Code => $"{(VatBus == "" ? "（空）" : VatBus)} × {(VatProd == "" ? "（空）" : VatProd)} {Rate:P0}";
+}
+
+/// 客户过账组 / 供应商过账组: the receivables or payables account.
+public class PartyGroup
+{
+    public string Code { get; set; } = "";
+    public int AccountId { get; set; }
+}
+
+/// 变更日志 row: one changed field of master data or setup.
+public class ChangeLogEntry
+{
+    public int No { get; set; }
+    public DateTime Time { get; set; }
+    public string User { get; set; } = "演示用户";
+    public string Table { get; set; } = "";
+    public string Record { get; set; } = "";
+    public string Field { get; set; } = "";
+    public string? Old { get; set; }
+    public string? New { get; set; }
+    /// 新增 / 修改 / 删除
+    public string Type { get; set; } = "";
+}
+
+/// Business Central master data and setup tables. Lookups are exact matches on the combination:
+/// a blank group is its own row; a missing row is an error at posting.
+public class BcMaster
+{
+    public int NextIdValue { get; set; } = 1;
+    public List<Account> Accounts { get; set; } = new();
+    public List<GroupCode> GenBusGroups { get; set; } = new();
+    public List<GroupCode> GenProdGroups { get; set; } = new();
+    public List<GroupCode> InvGroups { get; set; } = new();
+    public List<GroupCode> VatBusGroups { get; set; } = new();
+    public List<GroupCode> VatProdGroups { get; set; } = new();
+    public List<ItemCategory> Categories { get; set; } = new();
+    public List<Location> Locations { get; set; } = new();
+    public List<Item> Items { get; set; } = new();
+    public List<ItemTemplate> Templates { get; set; } = new();
+    public List<Contact> Contacts { get; set; } = new();
+    public List<GeneralSetup> GeneralSetups { get; set; } = new();
+    public List<InventorySetup> InventorySetups { get; set; } = new();
+    public List<VatSetup> VatSetups { get; set; } = new();
+    public List<PartyGroup> CustomerGroups { get; set; } = new();
+    public List<PartyGroup> VendorGroups { get; set; } = new();
+    public List<BankAccount> BankAccounts { get; set; } = new();
+    /// 来源代码 (Source Codes) and 原因代码 (Reason Codes).
+    public List<GroupCode> SourceCodes { get; set; } = new();
+    public List<GroupCode> ReasonCodes { get; set; } = new();
+    public List<ChangeLogEntry> ChangeLog { get; set; } = new();
+    /// Demo only: the time stamp to use for change log rows while seeding history.
+    public DateTime? Clock { get; set; }
+
+    /// Log a changed field (nothing when the value didn't change). Posting entries are never logged.
+    public void Log(string table, string record, string field, string? old, string? @new, string type = "修改")
+    {
+        if (old == @new) return;
+        if (old == null && type == "修改") type = "新增";
+        ChangeLog.Add(new ChangeLogEntry
+        {
+            No = ChangeLog.Count + 1, Time = Clock ?? DateTime.Now, Table = table, Record = record, Field = field, Old = old, New = @new, Type = type
+        });
+    }
+
+    public string? Code(int accountId) => accountId == 0 ? null : Acc(accountId)?.Code;
+
+    public int NextId() => NextIdValue++;
+
+    // ---------- lookups ----------
+    public Account? Acc(int id) => Accounts.FirstOrDefault(a => a.Id == id);
+    public string AccLabel(int id) => Acc(id)?.Label ?? "（未设）";
+    public int AccByCode(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
+    public Item? ItemById(int id) => Items.FirstOrDefault(i => i.Id == id);
+    public Contact? ContactById(int id) => Contacts.FirstOrDefault(c => c.Id == id);
+    public string LocName(int id) => Locations.FirstOrDefault(l => l.Id == id)?.Name ?? "";
+    public VatSetup? Tax(int id) => VatSetups.FirstOrDefault(v => v.Id == id);
+
+    static string B(string s) => s == "" ? "（空）" : s;
+
+    // ---------- posting setup (exact match, no fallback) ----------
+    public GeneralSetup GeneralRow(string genBus, string genProd) =>
+        GeneralSetups.FirstOrDefault(g => g.GenBus == genBus && g.GenProd == genProd)
+        ?? throw new ArgumentException($"缺少一般过账设置：{B(genBus)} × {B(genProd)}");
+
+    Cell GenCell(string bus, string prod, Func<GeneralSetup, int> f, string what)
+    {
+        var id = f(GeneralRow(bus, prod));
+        if (id == 0) throw new ArgumentException($"一般过账设置 {B(bus)} × {B(prod)} 没有填{what}科目");
+        return new(id, $"一般过账设置 {B(bus)} × {B(prod)} · {what}");
+    }
+
+    public Cell Sales(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.SalesAccountId, "销售");
+    public Cell Cogs(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.CogsAccountId, "销售成本");
+    public Cell InvAdj(Item i) => GenCell("", i.GenProd, g => g.InvAdjAccountId, "存货调整");
+
+    public Cell Inventory(Item i, int locationId)
+    {
+        var loc = LocName(locationId);
+        var row = InventorySetups.FirstOrDefault(x => x.Location == loc && x.InvGroup == i.InvGroup)
+            ?? throw new ArgumentException($"缺少存货过账设置：{B(loc)} × {B(i.InvGroup)}");
+        return new(row.InventoryAccountId, $"存货过账设置 {B(loc)} × {B(i.InvGroup)}");
+    }
+
+    public VatSetup VatRow(Item i, Contact? c) =>
+        VatSetups.FirstOrDefault(v => v.VatBus == (c?.VatBus ?? "") && v.VatProd == i.VatProd)
+        ?? throw new ArgumentException($"缺少增值税过账设置：{B(c?.VatBus ?? "")} × {B(i.VatProd)}");
+
+    public Cell Receivables(Contact c)
+    {
+        var g = CustomerGroups.FirstOrDefault(x => x.Code == c.CustomerGroup) ?? throw new ArgumentException($"{c.Name} 没有客户过账组");
+        return new(g.AccountId, $"客户过账组 {g.Code}");
+    }
+
+    public Cell Payables(Contact c)
+    {
+        var g = VendorGroups.FirstOrDefault(x => x.Code == c.VendorGroup) ?? throw new ArgumentException($"{c.Name} 没有供应商过账组");
+        return new(g.AccountId, $"供应商过账组 {g.Code}");
+    }
+
+    /// Receivables and payables accounts, for "customer / vendor entries".
+    public HashSet<int> PartyAccounts() => CustomerGroups.Select(g => g.AccountId).Concat(VendorGroups.Select(g => g.AccountId)).ToHashSet();
+
+    // ---------- category tree ----------
+    public List<(ItemCategory Cat, int Depth)> CategoryTree()
+    {
+        var list = new List<(ItemCategory, int)>();
+        void Walk(string? parent, int d)
+        {
+            foreach (var c in Categories.Where(x => x.Parent == parent).OrderBy(x => x.Code))
+            {
+                list.Add((c, d));
+                Walk(c.Code, d + 1);
+            }
+        }
+        Walk(null, 0);
+        return list;
+    }
+
+    /// Basic setup: chart of accounts only (setup tables start empty).
+    public static BcMaster Basic()
+    {
+        var m = new BcMaster();
+        foreach (var (code, name) in new[]
+        {
+            ("1002", "银行存款"), ("1122", "应收账款"), ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
+            ("1901", "待处理财产损溢"), ("2202", "应付账款"), ("2211", "应付职工薪酬"), ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
+            ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
+            ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"),
+            ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),
+        })
+            m.Accounts.Add(new Account { Id = m.NextId(), Code = code, Name = name });
+        foreach (var (code, d) in new[]
+        {
+            ("SALES", "销售"), ("PURCHASES", "采购"), ("GENJNL", "一般日记账"), ("RECURRING", "定期日记账"), ("ADJCOST", "调整成本"),
+            ("REVERSAL", "冲销"), ("CLOSEINC", "结转损益"), ("TRANSFER", "调拨"), ("INVTADJ", "库存调整"),
+        })
+            m.SourceCodes.Add(new GroupCode { Code = code, Description = d });
+        foreach (var (code, d) in new[] { ("CORRECT", "更正"), ("ACCRUAL", "计提"), ("RETURN", "退货"), ("WRITEOFF", "核销") })
+            m.ReasonCodes.Add(new GroupCode { Code = code, Description = d });
+        m.BankAccounts.Add(new BankAccount { Code = "工行", AccountId = m.AccByCode("1002") });
+        return m;
+    }
+}

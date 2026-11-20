@@ -1,0 +1,21 @@
+@page "/setup/reason-codes"
+@inject GlBook Gl
+
+<PageTitle>原因代码</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">单据或日记账行上写一个原因代码（为什么做这笔），过账时带到它生成的每条分录上。</MudText>
+<MudPaper Elevation="1" Style="max-width:600px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>代码</th><th>说明</th><th style="text-align:right">总账分录</th></tr></thead>
+        <tbody>
+            @foreach (var c in Gl.M.ReasonCodes)
+            {
+                var n = Gl.Entries.Count(e => e.ReasonCode == c.Code);
+                <tr>
+                    <td>@c.Code</td><td>@c.Description</td>
+                    <td style="text-align:right"><MudLink Href="@($"/gl/entries?reason={c.Code}")">@n</MudLink></td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

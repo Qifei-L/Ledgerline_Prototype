@@ -1,0 +1,56 @@
+@page "/gl/journal"
+@inject GlBook Gl
+@inject NavigationManager Nav
+
+<PageTitle>一般日记账</PageTitle>
+<ActionBar>
+    <MudSelect T="string" Value="BatchName" ValueChanged="@(b => Nav.NavigateTo($"/gl/journal?batch={Uri.EscapeDataString(b)}"))" Label="日记账批" Dense="true" Margin="Margin.Dense" Style="max-width:180px">
+        @foreach (var b in Gl.Batches) { <MudSelectItem T="string" Value="b.Name">@GlBook.JournalTemplate / @b.Name（@b.Lines.Count 行）</MudSelectItem> }
+    </MudSelect>
+    <MudButton Href="@($"/gl/journal/preview?batch={Uri.EscapeDataString(BatchName)}")" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">预览过账</MudButton>
+</ActionBar>
+
+@if (Gl.Batches.FirstOrDefault(b => b.Name == BatchName) is { } batch)
+{
+    var errors = Gl.JournalErrors(batch);
+    decimal running = 0;
+    @if (batch.Lines.Count > 0 && errors.Count > 0)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@foreach (var e in errors) { <div>@e</div> }</MudAlert>
+    }
+    <MudPaper Elevation="1">
+        <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
+            <thead>
+                <tr>
+                    <th>行号</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>外部单据号</th><th>科目类型</th><th>科目号</th><th>描述</th>
+                    <th style="text-align:right">金额</th><th>对方科目类型</th><th>对方科目</th><th>部门</th><th>项目</th><th>原因代码</th>
+                    <th style="text-align:right">余额</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var l in batch.Lines)
+                {
+                    if (!l.HasBal) running += l.Amount;
+                    <tr>
+                        <td>@l.LineNo</td><td>@l.Date.ToString("yyyy-MM-dd")</td><td>@l.DocType</td><td>@l.DocNo</td><td>@l.ExtDocNo</td>
+                        <td>@l.AccType.Text()</td><td>@l.AccNo</td><td>@l.Description</td>
+                        <td style="text-align:right">@l.Amount.ToString("N2")</td>
+                        <td>@l.BalType?.Text()</td><td>@l.BalNo</td><td>@l.Dept</td><td>@l.Project</td><td>@l.ReasonCode</td>
+                        <td style="text-align:right">@running.ToString("N2")</td>
+                    </tr>
+                }
+                @if (batch.Lines.Count == 0) { <tr><td colspan="15" class="mud-text-secondary">（这个批是空的：过账以后会清空）</td></tr> }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+    <MudText Typo="Typo.body2" Class="mt-2">合计余额 <b style="@(GlBook.Unbalanced(batch.Lines) != 0 ? "color:var(--mud-palette-error)" : "")">@GlBook.Unbalanced(batch.Lines).ToString("N2")</b>　（金额为正是借方、为负是贷方；有对方科目的行自己配平，不计入余额）</MudText>
+}
+else
+{
+    <MudText>没有日记账批。</MudText>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "batch")] public string? Batch { get; set; }
+    string BatchName => Batch ?? Gl.Batches.FirstOrDefault(b => b.Lines.Count > 0)?.Name ?? Gl.Batches.FirstOrDefault()?.Name ?? "";
+}

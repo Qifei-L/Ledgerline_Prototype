@@ -8,7 +8,7 @@
             <th>序号</th><th>过账日期</th><th>单据</th><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th>
             <th>部门</th><th>项目</th>
             @if (Wide) { <th>往来方</th><th>仓库</th> }
-            <th>摘要</th><th>来源</th><th>冲销</th>
+            <th>摘要</th><th>来源代码</th><th>原因代码</th><th>更正</th><th>来源</th><th>冲销</th>
             @if (Wide) { <th>记录</th> }
             <th></th>
         </tr>
@@ -26,6 +26,8 @@
                 <td>@e.Dept</td><td>@e.Project</td>
                 @if (Wide) { <td>@Gl.M.ContactById(e.ContactId)?.Name</td><td>@(e.LocationId == 0 ? "" : Gl.M.LocName(e.LocationId))</td> }
                 <td>@e.Memo</td>
+                <td>@e.SourceCode</td><td>@e.ReasonCode</td>
+                <td>@(e.Correction ? "更正" : "")</td>
                 <td class="mud-text-secondary">@e.Source</td>
                 <td>
                     @if (e.ReversedByNo != 0) { <span>被 #@e.ReversedByNo 冲</span> }

@@ -1,21 +1,24 @@
 @page "/gl/items"
 @inject GlBook Gl
-@inject NavigationManager Nav
 
 <PageTitle>商品</PageTitle>
-<ActionBar Title="总账" Links="ActionBar.Gl" />
+<ActionBar />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>商品</th><th style="text-align:right">数量</th><th style="text-align:right">价值</th><th>按存货科目的价值</th><th>③ 现在的桶</th></tr></thead>
+        <thead>
+            <tr>
+                <th>商品</th><th>商品类别</th><th>计价方法</th><th>一般产品过账组</th><th>存货过账组</th><th>增值税产品过账组</th>
+                <th style="text-align:right">数量</th><th style="text-align:right">价值</th>
+            </tr>
+        </thead>
         <tbody>
             @foreach (var i in Gl.M.Items)
             {
-                <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/gl/items/{i.Id}"))">
+                <tr>
                     <td><MudLink Href="@($"/gl/items/{i.Id}")">@i.Name</MudLink></td>
+                    <td>@i.Category</td><td>@i.Costing.Text()</td><td>@i.GenProd</td><td>@i.InvGroup</td><td>@i.VatProd</td>
                     <td style="text-align:right">@Gl.ItemQty(i.Id).ToString("0.###") @i.Unit</td>
                     <td style="text-align:right">@Gl.ItemValue(i.Id).ToString("N2")</td>
-                    <td>@string.Join("；", Gl.ItemValueByAccount(i.Id).Where(kv => kv.Value != 0).Select(kv => $"{Gl.M.Acc(kv.Key)?.Code} {kv.Value:N2}"))</td>
-                    <td>@Gl.M.ItemBucket(i, BucketKind.InventoryPosting)?.Name</td>
                 </tr>
             }
         </tbody>

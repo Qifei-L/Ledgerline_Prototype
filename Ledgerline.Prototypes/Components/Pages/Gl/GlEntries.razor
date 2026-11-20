@@ -10,6 +10,12 @@
     <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:140px" Clearable="true" />
     <MudTextField @bind-Value="Dept" Label="部门" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:120px" Clearable="true" />
     <MudTextField @bind-Value="Project" Label="项目" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:120px" Clearable="true" />
+    <MudSelect T="string" @bind-Value="SourceCode" Label="来源代码" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:140px">
+        @foreach (var c in Gl.M.SourceCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="string" @bind-Value="ReasonCode" Label="原因代码" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:140px">
+        @foreach (var c in Gl.M.ReasonCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
+    </MudSelect>
 </MudStack>
 @{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Entries.Where(Match).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)).ToList(); }
 <MudText Typo="Typo.body2" Class="mb-1">借方 @rows.Sum(e => e.Debit).ToString("N2")　贷方 @rows.Sum(e => e.Credit).ToString("N2")　净额 @rows.Sum(e => e.Debit - e.Credit).ToString("N2")</MudText>
@@ -26,14 +32,20 @@
     [SupplyParameterFromQuery(Name = "project")] public string? Project { get; set; }
     [SupplyParameterFromQuery(Name = "register")] public int? Register { get; set; }
     [SupplyParameterFromQuery(Name = "closing")] public bool? Closing { get; set; }
+    [SupplyParameterFromQuery(Name = "source")] public string? SourceCode { get; set; }
+    [SupplyParameterFromQuery(Name = "reason")] public string? ReasonCode { get; set; }
+
+    /// "（空）" filters for entries without that dimension.
+    static bool DimMatch(string? value, string? filter) =>
+        string.IsNullOrWhiteSpace(filter) || (filter.Trim() == "（空）" ? value == null : value == filter.Trim());
 
 
     bool Match(GlEntry e) =>
         (string.IsNullOrWhiteSpace(Account) || Gl.AccountMatches(e, Account.Trim())) &&
         (From == null || e.Date >= From) && (To == null || e.Date <= To) &&
         (string.IsNullOrWhiteSpace(Doc) || e.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)) &&
-        (string.IsNullOrWhiteSpace(Dept) || e.Dept == Dept.Trim()) &&
-        (string.IsNullOrWhiteSpace(Project) || e.Project == Project.Trim()) &&
+        DimMatch(e.Dept, Dept) && DimMatch(e.Project, Project) &&
+        (SourceCode == null || e.SourceCode == SourceCode) && (ReasonCode == null || e.ReasonCode == ReasonCode) &&
         (Register == null || e.RegisterNo == Register) &&
         (Closing != false || !e.Closing);
 }

@@ -1,0 +1,16 @@
+@page "/items/categories"
+@inject GlBook Gl
+
+<PageTitle>商品类别</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">商品类别是一棵树，只用来分类、筛选和统计；过账科目由商品上的过账组决定，不看类别。</MudText>
+<MudPaper Class="pa-4" Elevation="1" Style="max-width:600px">
+    @foreach (var (c, depth) in Gl.M.CategoryTree())
+    {
+        var items = Gl.M.Items.Where(i => i.Category == c.Code).ToList();
+        <div style="padding-left:@(depth * 22)px;line-height:2">
+            <b>@c.Code</b>
+            @foreach (var i in items) { <MudLink Href="@($"/gl/items/{i.Id}")" Class="ml-2" Typo="Typo.body2">@i.Name</MudLink> }
+        </div>
+    }
+</MudPaper>

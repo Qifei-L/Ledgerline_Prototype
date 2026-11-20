@@ -1,0 +1,20 @@
+@page "/setup/vendor-groups"
+@inject GlBook Gl
+
+<PageTitle>供应商过账组</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">供应商卡片上选一个供应商过账组；收到采购发票时应付账款记到这一组的应付科目。</MudText>
+<MudPaper Elevation="1" Style="max-width:600px">
+    <MudSimpleTable Dense="true" Hover="true" Bordered="true">
+        <thead><tr><th>供应商过账组</th><th>应付账款科目</th><th>供应商</th></tr></thead>
+        <tbody>
+            @foreach (var g in Gl.M.VendorGroups)
+            {
+                <tr>
+                    <td>@g.Code</td><td>@Gl.M.AccLabel(g.AccountId)</td>
+                    <td>@string.Join("、", Gl.M.Contacts.Where(c => c.VendorGroup == g.Code).Select(c => c.Name))</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

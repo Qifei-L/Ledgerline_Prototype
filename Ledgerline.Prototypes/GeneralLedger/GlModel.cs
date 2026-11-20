@@ -40,6 +40,7 @@ public class GlLine
     /// Dimensions given on the line (override defaults).
     public string? Dept { get; set; }
     public string? Project { get; set; }
+    public string? ReasonCode { get; set; }
     /// Correction documents: index of the line they correct on the original document.
     public int OrigLine { get; set; } = -1;
 
@@ -72,6 +73,10 @@ public class GlDoc
     public string? Project { get; set; }
     /// Where a journal came from: "", "定期日记账 …", "分摊".
     public string Origin { get; set; } = "";
+    /// 原因代码 (Reason Code), carried onto every entry.
+    public string? ReasonCode { get; set; }
+    /// 更正 (Correction): post on the same side with negative amounts (red ink).
+    public bool Correction { get; set; }
 }
 
 /// G/L entry: appended at posting, never changed.
@@ -101,6 +106,11 @@ public class GlEntry
     public int ReversalOfNo { get; set; }
     /// Year-end closing entry, dated on the closing date ("C" date).
     public bool Closing { get; set; }
+    /// 来源代码 (Source Code): which posting process made it.
+    public string SourceCode { get; set; } = "";
+    public string? ReasonCode { get; set; }
+    /// 更正: red-ink entry (negative amount on the same side).
+    public bool Correction { get; set; }
 }
 
 /// One posting batch and the entry numbers it appended.
@@ -110,6 +120,7 @@ public class GlRegister
     public string What { get; set; } = "";
     public int From { get; set; }
     public int To { get; set; }
+    public string SourceCode { get; set; } = "";
 }
 
 /// Item ledger entry: quantity movement, appended at posting.
@@ -130,6 +141,7 @@ public class Ile
     public int InvAccountId { get; set; }
     /// Where cost differences go: COGS (sales) or the adjustment account.
     public int OffsetAccountId { get; set; }
+    public string SourceCode { get; set; } = "";
 }
 
 /// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.
@@ -146,4 +158,5 @@ public class ValueEntry
     public bool IsAdjustment { get; set; }
     /// The date the cost belongs to (the item ledger entry's date).
     public DateTime ValuationDate { get; set; }
+    public string SourceCode { get; set; } = "";
 }

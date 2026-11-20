@@ -32,11 +32,13 @@
             </MudExpansionPanel>
         </ChildContent>
         <FactBox>
-            <MudText Typo="Typo.subtitle2">现在的四个桶</MudText>
-            @foreach (var k in Enum.GetValues<BucketKind>())
-            {
-                <MudText Typo="Typo.body2">@k.Text()：@Gl.M.ItemBucket(item, k)?.Name</MudText>
-            }
+            <MudText Typo="Typo.subtitle2">商品卡片</MudText>
+            <MudText Typo="Typo.caption" Class="d-block mud-text-secondary mb-1">过账组写在商品上；过账时拿它们去查过账设置。</MudText>
+            <MudText Typo="Typo.body2">商品类别：@item.Category</MudText>
+            <MudText Typo="Typo.body2">计价方法：@item.Costing.Text()</MudText>
+            <MudText Typo="Typo.body2">一般产品过账组：<MudLink Href="/setup/general">@item.GenProd</MudLink></MudText>
+            <MudText Typo="Typo.body2">存货过账组：<MudLink Href="/setup/inventory">@item.InvGroup</MudLink></MudText>
+            <MudText Typo="Typo.body2">增值税产品过账组：<MudLink Href="/setup/vat">@item.VatProd</MudLink></MudText>
             <MudDivider Class="my-2" />
             <MudText Typo="Typo.body2">数量 <b>@Gl.ItemQty(Id).ToString("0.###")</b> @item.Unit</MudText>
             <MudText Typo="Typo.body2">价值 <b>@Gl.ItemValue(Id).ToString("N2")</b></MudText>

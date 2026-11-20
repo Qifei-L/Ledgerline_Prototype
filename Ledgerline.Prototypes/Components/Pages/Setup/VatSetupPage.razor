@@ -1,0 +1,23 @@
+@page "/setup/vat"
+@inject GlBook Gl
+
+<PageTitle>增值税过账设置</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    开票时，用往来方的「增值税业务过账组」和商品的「增值税产品过账组」精确找一行，得到税率和销项、进项税科目。出口客户这一行税率是 0。
+</MudText>
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true" Bordered="true">
+        <thead><tr><th>增值税业务过账组</th><th>增值税产品过账组</th><th style="text-align:right">税率</th><th>销项税科目</th><th>进项税科目</th></tr></thead>
+        <tbody>
+            @foreach (var v in Gl.M.VatSetups)
+            {
+                <tr>
+                    <td>@v.VatBus</td><td>@v.VatProd</td><td style="text-align:right">@v.Rate.ToString("P0")</td>
+                    <td>@Gl.M.AccLabel(v.OutputAccountId)</td><td>@Gl.M.AccLabel(v.InputAccountId)</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<GroupLists Lists="@([("增值税业务过账组", Gl.M.VatBusGroups), ("增值税产品过账组", Gl.M.VatProdGroups)])" />

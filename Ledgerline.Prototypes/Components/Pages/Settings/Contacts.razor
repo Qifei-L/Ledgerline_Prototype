@@ -1,19 +1,26 @@
 @page "/settings/contacts"
 @inject GlBook Gl
 
-<PageTitle>往来方</PageTitle>
+<PageTitle>客户 / 供应商</PageTitle>
 <ActionBar />
-<MudPaper Elevation="1" Style="max-width:900px">
+<MudPaper Elevation="1" Style="max-width:1100px">
     <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>名称</th><th>业务过账组</th><th>业务税组</th><th>部门</th><th>项目</th><th></th></tr></thead>
+        <thead>
+            <tr><th>名称</th><th>类型</th><th>一般业务过账组</th><th>增值税业务过账组</th><th>客户过账组</th><th>供应商过账组</th><th>部门</th><th>项目</th><th></th></tr>
+        </thead>
         <tbody>
             @foreach (var c in Gl.M.Contacts)
             {
                 var d = Gl.ContactDims.GetValueOrDefault(c.Id);
                 <tr>
-                    <td>@c.Name</td><td>@Gl.M.BpgName(c.BusinessPostingGroupId)</td><td>@Gl.M.BtgName(c.BusinessTaxGroupId)</td>
+                    <td>@c.Name</td>
+                    <td>@string.Join(" / ", new[] { c.IsCustomer ? "客户" : null, c.IsVendor ? "供应商" : null }.Where(x => x != null))</td>
+                    <td><MudLink Href="/setup/general">@c.GenBus</MudLink></td>
+                    <td><MudLink Href="/setup/vat">@c.VatBus</MudLink></td>
+                    <td><MudLink Href="/setup/customer-groups">@c.CustomerGroup</MudLink></td>
+                    <td><MudLink Href="/setup/vendor-groups">@c.VendorGroup</MudLink></td>
                     <td>@d.Dept</td><td>@d.Project</td>
-                    <td><MudLink Href="@($"/gl/entries?account=1122|2202")" Typo="Typo.caption">往来分录</MudLink></td>
+                    <td><MudLink Href="@($"/gl/entries?account={string.Join("|", Gl.M.PartyAccounts().Select(a => Gl.M.Acc(a)!.Code))}")" Typo="Typo.caption">往来分录</MudLink></td>
                 </tr>
             }
         </tbody>

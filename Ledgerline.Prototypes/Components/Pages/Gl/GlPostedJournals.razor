@@ -1,0 +1,32 @@
+@page "/gl/posted-journals"
+@inject GlBook Gl
+
+<PageTitle>已过账日记账</PageTitle>
+<ActionBar />
+@{ var rows = Gl.PostedJournals.AsEnumerable().Reverse().ToList(); }
+<Pager Total="rows.Count" @bind-Page="_page" />
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
+        <thead>
+            <tr><th>批</th><th>过账记录</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>科目类型</th><th>科目号</th><th>描述</th><th style="text-align:right">金额</th><th>对方科目</th><th>部门</th><th>原因代码</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var l in Pager.Of(rows, _page))
+            {
+                <tr>
+                    <td>@l.Batch</td>
+                    <td><MudLink Href="@($"/gl/entries?register={l.RegisterNo}")">#@l.RegisterNo</MudLink></td>
+                    <td>@l.Date.ToString("yyyy-MM-dd")</td><td>@l.DocType</td>
+                    <td><MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(l.DocNo)}&date={l.Date:yyyy-MM-dd}")">@l.DocNo</MudLink></td>
+                    <td>@l.AccType.Text()</td><td>@l.AccNo</td><td>@l.Description</td>
+                    <td style="text-align:right">@l.Amount.ToString("N2")</td>
+                    <td>@(l.HasBal ? $"{l.BalType?.Text()} {l.BalNo}" : "")</td><td>@l.Dept</td><td>@l.ReasonCode</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    int _page = 1;
+}

@@ -1,14 +1,16 @@
-@* Page title from the page map: Chinese name, BC English name in small type, a one-line description; filters on the right. *@
+@* Page title from the page map: Chinese name large, BC English name small beside it, a one-line description under it; filters on the right. *@
 @inject NavigationManager Nav
 
 @{ var info = PageMap.Page(PageMap.PathOf(Nav.Uri)); }
-<MudStack Row="true" AlignItems="AlignItems.End" Class="mb-1" Spacing="2" Wrap="Wrap.Wrap">
-    <MudText Typo="Typo.h5">@(info?.Name ?? Title)</MudText>
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">@(info?.En ?? En)</MudText>
+<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap" Class="mt-1">
+    <div>
+        <span class="ll-title">@(info?.Name ?? Title)</span>
+        <span class="ll-title-en">@(info?.En ?? En)</span>
+    </div>
     <MudSpacer />
     @ChildContent
 </MudStack>
-@if (info != null) { <MudText Typo="Typo.caption" Class="d-block mb-3 mud-text-secondary">@info.What</MudText> }
+@if (info != null) { <div class="ll-desc">@info.What</div> } else { <div class="mb-3"></div> }
 
 @code {
     [Parameter] public string Title { get; set; } = "";

@@ -1,0 +1,20 @@
+@page "/setup/inventory"
+@inject GlBook Gl
+
+<PageTitle>存货过账设置</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    过账时，用单据的仓库和商品的「存货过账组」精确找一行，得到存货科目。仓库为空也是一行。同一种商品放在寄售仓，就可以记到另一个存货科目。
+</MudText>
+<MudPaper Elevation="1" Style="max-width:800px">
+    <MudSimpleTable Dense="true" Hover="true" Bordered="true">
+        <thead><tr><th>仓库</th><th>存货过账组</th><th>存货科目</th></tr></thead>
+        <tbody>
+            @foreach (var s in Gl.M.InventorySetups.OrderBy(x => x.Location).ThenBy(x => x.InvGroup))
+            {
+                <tr><td>@(s.Location == "" ? "（空）" : s.Location)</td><td>@s.InvGroup</td><td>@Gl.M.AccLabel(s.InventoryAccountId)</td></tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<GroupLists Lists="@([("存货过账组", Gl.M.InvGroups)])" />

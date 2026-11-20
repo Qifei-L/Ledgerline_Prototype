@@ -1,0 +1,17 @@
+@page "/items/templates"
+@inject GlBook Gl
+
+<PageTitle>商品模板</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">新建商品时选一个模板（API 里传 template），类别、计价方法和三个过账组就先填好，之后还能在商品上改。</MudText>
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true" Bordered="true">
+        <thead><tr><th>模板</th><th>商品类别</th><th>计价方法</th><th>一般产品过账组</th><th>存货过账组</th><th>增值税产品过账组</th></tr></thead>
+        <tbody>
+            @foreach (var t in Gl.M.Templates)
+            {
+                <tr><td>@t.Code</td><td>@t.Category</td><td>@t.Costing.Text()</td><td>@t.GenProd</td><td>@t.InvGroup</td><td>@t.VatProd</td></tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

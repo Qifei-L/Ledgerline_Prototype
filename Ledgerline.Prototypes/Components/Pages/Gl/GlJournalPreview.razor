@@ -1,0 +1,47 @@
+@page "/gl/journal/preview"
+@inject GlBook Gl
+@inject NavigationManager Nav
+
+<PageTitle>预览过账</PageTitle>
+<ActionBar>
+    <MudSelect T="string" Value="BatchName" ValueChanged="@(b => Nav.NavigateTo($"/gl/journal/preview?batch={Uri.EscapeDataString(b)}"))" Label="日记账批" Dense="true" Margin="Margin.Dense" Style="max-width:180px">
+        @foreach (var b in Gl.Batches) { <MudSelectItem T="string" Value="b.Name">@GlBook.JournalTemplate / @b.Name</MudSelectItem> }
+    </MudSelect>
+</ActionBar>
+@if (Gl.Batches.FirstOrDefault(b => b.Name == BatchName) is { } batch)
+{
+    var errors = Gl.JournalErrors(batch);
+    List<GlEntry>? preview = null;
+    string? failed = null;
+    try { preview = Gl.PreviewJournal(batch.Name); } catch (ArgumentException e) { failed = e.Message; }
+    @if (errors.Count > 0)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">过账会被拒绝：@foreach (var e in errors) { <div>@e</div> }</MudAlert>
+    }
+    @if (failed != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@failed</MudAlert> }
+    @if (preview != null)
+    {
+        <MudText Typo="Typo.body2" Class="mb-1">将生成 @preview.Count 条总账分录（还没有分录号），借方 @preview.Sum(e => e.Debit).ToString("N2")，贷方 @preview.Sum(e => e.Credit).ToString("N2")。</MudText>
+        <MudPaper Elevation="1">
+            <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
+                <thead><tr><th>过账日期</th><th>单据号</th><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th><th>部门</th><th>项目</th><th>原因代码</th><th>描述</th><th>来源</th></tr></thead>
+                <tbody>
+                    @foreach (var e in preview)
+                    {
+                        <tr>
+                            <td>@e.Date.ToString("yyyy-MM-dd")</td><td>@e.DocNo</td><td>@Gl.M.AccLabel(e.AccountId)</td>
+                            <td style="text-align:right">@(e.Debit == 0 ? "" : e.Debit.ToString("N2"))</td>
+                            <td style="text-align:right">@(e.Credit == 0 ? "" : e.Credit.ToString("N2"))</td>
+                            <td>@e.Dept</td><td>@e.Project</td><td>@e.ReasonCode</td><td>@e.Memo</td><td class="mud-text-secondary">@e.Source</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "batch")] public string? Batch { get; set; }
+    string BatchName => Batch ?? Gl.Batches.FirstOrDefault(b => b.Lines.Count > 0)?.Name ?? Gl.Batches.FirstOrDefault()?.Name ?? "";
+}

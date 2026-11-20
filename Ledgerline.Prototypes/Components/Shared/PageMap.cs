@@ -1,7 +1,9 @@
+using MudBlazor;
+
 namespace Ledgerline.Prototypes.Components.Shared;
 
-/// One page in the menu: module, path, Chinese name, BC English name, what it lists.
-public record PageInfo(string Module, string Path, string Name, string En, string What, string? Group = null);
+/// One page in the menu: module, section, path, Chinese name, BC English name, what it is (one line), icon.
+public record PageInfo(string Module, string Group, string Path, string Name, string En, string What, string Icon);
 
 /// Every page, in menu order. Titles, breadcrumbs, the side menu and the home index all read this.
 public static class PageMap
@@ -10,37 +12,49 @@ public static class PageMap
 
     public static readonly List<PageInfo> All =
     [
-        new("总账", "/gl/coa", "科目表", "Chart of Accounts", "每个科目一行，带本期发生额和余额；点金额看分录"),
-        new("总账", "/gl/entries", "总账分录", "General Ledger Entries", "每条总账分录一行，可按科目、日期、单据、维度筛选"),
-        new("总账", "/gl/registers", "过账记录", "G/L Registers", "每过一次账一行，记分录号范围"),
-        new("总账", "/gl", "已过账单据", "Posted Documents", "每张已过账的单据一行"),
-        new("总账", "/gl/tb", "试算平衡", "Trial Balance", "每个有余额的科目一行，截至某日"),
-        new("总账", "/gl/income", "利润表", "Income Statement", "某一年的收入、成本、费用和净利润（不含结转分录）"),
-        new("总账", "/gl/balance", "资产负债表", "Balance Sheet", "截至某日的资产、负债和所有者权益（含结转分录）"),
-        new("总账", "/gl/navigate", "查找分录", "Find Entries", "一张单据在各个账里的分录条数"),
-        new("总账", "/gl/budget", "预算", "G/L Budget", "每个有预算的科目一行，预算对实际"),
-        new("总账", "/gl/recurring", "定期日记账", "Recurring General Journal", "每条定期分录一行，含分摊和运行记录"),
-        new("总账", "/gl/close", "结转损益", "Close Income Statement", "年末结转的过账记录和分录"),
-        new("存货", "/gl/items", "商品", "Items", "每个商品一行，带数量、价值和存货科目"),
-        new("存货", "/gl/ile", "商品分类账", "Item Ledger Entries", "每次数量进出一行"),
-        new("存货", "/gl/values", "价值分录", "Value Entries", "每笔成本金额一行，含调整"),
-        new("存货", "/gl/adjust", "调整成本", "Adjust Cost", "待调整的成本差额和已追加的调整"),
-        new("存货", "/gl/buckets", "桶", "Posting Groups", "四种桶的格子表"),
-        new("存货", "/inv", "单据（可改模型）", "Documents (editable model)", "对照用：可改可删、往后重算的原型", "对照"),
-        new("存货", "/inv/items", "商品（可改模型）", "Items (editable model)", "对照用：商品和台账", "对照"),
-        new("存货", "/inv/buckets", "桶（可改模型）", "Posting Groups (editable model)", "对照用：桶的格子表和分配规则", "对照"),
-        new("设置", "/settings/period", "总账设置", "General Ledger Setup", "允许过账期间、未分配利润科目、显示已冲销"),
-        new("设置", "/settings/contacts", "往来方", "Customers / Vendors", "每个往来方一行，带过账组和默认维度"),
-        new("设置", "/settings/locations", "仓库", "Locations", "每个仓库一行，负库存有提示"),
-        new("设置", "/settings/dimensions", "维度", "Dimensions", "部门、项目两个全局维度的值和默认维度"),
-        new("设置", "/settings/categories", "商品类别", "Item Categories", "商品类别树和标签"),
+        // 总账
+        new("总账", "账簿", "/gl/coa", "科目表", "Chart of Accounts", "科目清单和层级；按日期看借方、贷方发生额和余额，点金额看分录", Icons.Material.Outlined.AccountTree),
+        new("总账", "账簿", "/gl/entries", "总账分录", "General Ledger Entries", "每条总账分录一行（只追加、不修改），可按科目、日期、单据、维度、来源代码、原因代码筛选", Icons.Material.Outlined.ListAlt),
+        new("总账", "账簿", "/gl/registers", "过账记录", "G/L Registers", "每过一次账一行，记分录号范围和来源代码", Icons.Material.Outlined.History),
+        new("总账", "账簿", "/gl", "已过账单据", "Posted Documents", "每张已过账的单据一行；过账后只能用贷项或冲销更正", Icons.Material.Outlined.Description),
+        new("总账", "日记账", "/gl/journal", "一般日记账", "General Journal", "没过账的日记账行，按批放；借贷按单据号和日期配平才能过账", Icons.Material.Outlined.EditNote),
+        new("总账", "日记账", "/gl/journal/preview", "预览过账", "Preview Posting", "看日记账批会生成哪些总账分录，不真的过账", Icons.Material.Outlined.Visibility),
+        new("总账", "日记账", "/gl/posted-journals", "已过账日记账", "Posted General Journals", "过账后的日记账行，只读历史", Icons.Material.Outlined.Inventory),
+        new("总账", "报表", "/gl/tb", "试算平衡", "Trial Balance", "每个有余额的科目一行，截至某日", Icons.Material.Outlined.Balance),
+        new("总账", "报表", "/gl/income", "利润表", "Income Statement", "某一年的收入、成本、费用和净利润（不含结转分录）", Icons.Material.Outlined.TrendingUp),
+        new("总账", "报表", "/gl/balance", "资产负债表", "Balance Sheet", "截至某日的资产、负债和所有者权益（含结转分录）", Icons.Material.Outlined.AccountBalance),
+        new("总账", "报表", "/gl/by-dimension", "按维度看余额", "G/L Balance by Dimension", "行是科目，列是部门、项目或月份；每格可点进分录", Icons.Material.Outlined.TableChart),
+        new("总账", "报表", "/gl/budget-matrix", "余额 / 预算", "G/L Balance/Budget", "行是科目，列是月份；每月看实际、预算和差额", Icons.Material.Outlined.CompareArrows),
+        new("总账", "报表", "/gl/budget", "预算", "G/L Budget", "每个有预算的科目一行，预算对实际", Icons.Material.Outlined.PieChartOutline),
+        new("总账", "期末", "/gl/recurring", "定期日记账", "Recurring General Journal", "每月自动过的分录（如房租），含分摊和运行记录", Icons.Material.Outlined.EventRepeat),
+        new("总账", "期末", "/gl/close", "结转损益", "Close Income Statement", "每年把损益科目结平、转入未分配利润（C 日期）", Icons.Material.Outlined.Lock),
+        new("总账", "工具", "/gl/navigate", "查找分录", "Find Entries", "输入单据号，看它在各个账里的分录条数", Icons.Material.Outlined.ManageSearch),
+        new("总账", "工具", "/gl/change-log", "变更日志", "Change Log Entries", "谁在什么时候改了哪张主数据或设置的哪个字段；过账分录不记", Icons.Material.Outlined.ManageHistory),
+        // 存货
+        new("存货", "资料", "/gl/items", "商品", "Items", "商品卡片：类别、计价方法和三个过账组直接写在商品上", Icons.Material.Outlined.Inventory2),
+        new("存货", "资料", "/items/categories", "商品类别", "Item Categories", "只用来分类和筛选，不决定过账科目", Icons.Material.Outlined.FolderOpen),
+        new("存货", "资料", "/items/templates", "商品模板", "Item Templates", "新建商品时预先填好类别、计价方法和过账组", Icons.Material.Outlined.ContentCopy),
+        new("存货", "账簿", "/gl/ile", "商品分类账", "Item Ledger Entries", "每次数量进出一行", Icons.Material.Outlined.SwapVert),
+        new("存货", "账簿", "/gl/values", "价值分录", "Value Entries", "每笔成本金额一行，含调整", Icons.Material.Outlined.Paid),
+        new("存货", "期末", "/gl/adjust", "调整成本", "Adjust Cost", "补算晚录、倒填单据造成的成本差额，追加调整分录", Icons.Material.Outlined.Tune),
+        // 设置
+        new("设置", "总账", "/settings/period", "总账设置", "General Ledger Setup", "允许过账期间、未分配利润科目、显示已冲销、冲销默认红字或反方向", Icons.Material.Outlined.Settings),
+        new("设置", "总账", "/settings/dimensions", "维度", "Dimensions", "部门、项目两个全局维度：用到的值和默认维度", Icons.Material.Outlined.Label),
+        new("设置", "总账", "/setup/source-codes", "来源代码", "Source Code Setup", "每条分录记下是哪个过账流程产生的", Icons.Material.Outlined.Code),
+        new("设置", "总账", "/setup/reason-codes", "原因代码", "Reason Codes", "单据或日记账行写上为什么，带到分录上", Icons.Material.Outlined.HelpOutline),
+        new("设置", "过账设置", "/setup/general", "一般过账设置", "General Posting Setup", "一般业务过账组 × 一般产品过账组 → 销售、成本、采购、存货调整科目", Icons.Material.Outlined.GridOn),
+        new("设置", "过账设置", "/setup/inventory", "存货过账设置", "Inventory Posting Setup", "仓库 × 存货过账组 → 存货科目", Icons.Material.Outlined.Warehouse),
+        new("设置", "过账设置", "/setup/vat", "增值税过账设置", "VAT Posting Setup", "增值税业务过账组 × 增值税产品过账组 → 税率和销项、进项税科目", Icons.Material.Outlined.Percent),
+        new("设置", "过账设置", "/setup/customer-groups", "客户过账组", "Customer Posting Groups", "客户过账组 → 应收账款科目", Icons.Material.Outlined.PersonOutline),
+        new("设置", "过账设置", "/setup/vendor-groups", "供应商过账组", "Vendor Posting Groups", "供应商过账组 → 应付账款科目", Icons.Material.Outlined.LocalShipping),
+        new("设置", "往来与仓库", "/settings/contacts", "客户 / 供应商", "Customers / Vendors", "客户和供应商卡片：一般业务、增值税业务过账组和客户/供应商过账组", Icons.Material.Outlined.People),
+        new("设置", "往来与仓库", "/settings/locations", "仓库", "Locations", "每个仓库一行，负库存有提示", Icons.Material.Outlined.Store),
     ];
 
     /// Detail pages: path prefix → (list page path, label for the record).
     static readonly (string Prefix, string Parent, string Label)[] Details =
     [
         ("/gl/doc/", "/gl", "单据"), ("/gl/items/", "/gl/items", "商品"),
-        ("/inv/doc/", "/inv", "单据"), ("/inv/items/", "/inv/items", "商品"),
     ];
 
     public static string PathOf(string uri)
@@ -49,7 +63,8 @@ public static class PageMap
         return p == "" ? "/" : p;
     }
 
-    public static PageInfo? Page(string path) => All.FirstOrDefault(x => x.Path == path);
+    public static PageInfo? Page(string path) =>
+        All.FirstOrDefault(x => x.Path == path) ?? (path == "/settings" ? All.First(x => x.Path == "/settings/period") : null);
 
     /// The page itself, or the list page a detail page belongs to, plus the detail label.
     public static (PageInfo? Page, string? Detail) Resolve(string path)

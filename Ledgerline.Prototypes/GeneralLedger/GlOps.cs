@@ -1,30 +1,36 @@
-using Ledgerline.Prototypes.InventoryBuckets;
-
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// Requests use names, not ids: item name, account code, bucket name, location name.
-public record ItemReq(string Name, string? Unit, string? Category, BucketNames? Buckets, string? Dept = null, string? Project = null);
-public record BucketNames(string? Costing, string? Posting, string? Inventory, string? Tax);
-public record ContactReq(string Name, string? PostingGroup, string? TaxGroup, string? Dept = null, string? Project = null);
+// Requests use names and codes, not ids: item name, account code, group code, location name.
+// Field names follow Business Central (genProdPostingGroup, inventoryPostingGroup, vatProdPostingGroup, ...).
+public record ItemReq(string Name, string? Unit = null, string? Template = null, string? Category = null, string? CostingMethod = null,
+    string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null,
+    string? Dept = null, string? Project = null);
+public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
+    string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null);
 public record LocationReq(string Name);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
+public record CategoryReq(string Code, string? Parent);
+public record TemplateReq(string Code, string? Category = null, string? CostingMethod = null,
+    string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
+public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null);
+public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory);
+public record VatSetupReq(string? VatBusPostingGroup, string? VatProdPostingGroup, decimal Percent, string? SalesVat = null, string? PurchaseVat = null);
+public record PartyGroupReq(string Code, string Account);
 public record AllocReq(string Account, decimal Percent, string? Dept, string? Project);
 public record DimDefaultReq(string Table, string Key, string? Dept, string? Project);
 public record RecurringReq(string Name, string Account, string BalAccount, decimal Amount, string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null);
 public record RunRecurringReq(DateTime Date);
 public record CloseYearReq(int Year, string? Account);
-public record BudgetReq(string Account, string Month, decimal Amount);
-public record BucketRowReq(string Key, string? Sales, string? Cogs, string? Purchase, string? Adjustment, string? Inventory, string? Tax);
-public record BucketReq(string Kind, string Name, string? Method, string? Sales, string? Cogs, string? Purchase, string? Adjustment,
-    string? Inventory, string? Tax, List<BucketRowReq>? Rows);
+public record BudgetReq(string Account, string Month, decimal Amount, string? Dept = null);
 public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo,
     string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
-    string? Dept = null, string? Project = null);
-public record ReverseReq(DateTime? Date);
+    string? Dept = null, string? Project = null, string? ReasonCode = null);
+public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
+public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
 public record ResetReq(bool Empty);
-public record SettingsReq(bool? ShowReversed);
+public record SettingsReq(bool? ShowReversed, bool? CorrectionDefault = null);
 
 /// Name-based operations on the G/L book, shared by the API and the demo seed. Errors throw ArgumentException.
 public static class GlOps
@@ -33,126 +39,195 @@ public static class GlOps
         list.FirstOrDefault(x => name(x) == key) ?? list.FirstOrDefault(x => name(x).Contains(key))
         ?? throw new ArgumentException($"找不到{what}：{key}");
 
-    public static BucketKind Kind(string s) => s switch
-    {
-        "costing" or "①" or "计价方法" => BucketKind.Costing,
-        "posting" or "②" or "商品过账组" => BucketKind.ItemPosting,
-        "inventory" or "③" or "存货过账组" => BucketKind.InventoryPosting,
-        "tax" or "④" or "税组" => BucketKind.Tax,
-        _ => throw new ArgumentException($"桶种类看不懂：{s}（costing / posting / inventory / tax）")
-    };
+    public static T Named<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) => Find(list, name, key, what);
 
-    static int Acc(Book m, string? code) => code == null ? 0
+    static int Acc(BcMaster m, string? code) => code == null ? 0
         : m.Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
 
-    static int TaxCode(Book m, string? code) => code == null ? 0
-        : m.TaxCodes.FirstOrDefault(t => t.Code == code)?.Id ?? throw new ArgumentException($"找不到税码：{code}");
-
-    static NamedRow Group(List<NamedRow> list, Book m, string name)
+    /// Group codes are created on first use; null or "" is the blank group.
+    static string Group(List<GroupCode> list, string? code)
     {
-        var g = list.FirstOrDefault(x => x.Name == name);
-        if (g == null) list.Add(g = new NamedRow { Id = m.NextId(), Name = name });
-        return g;
+        if (string.IsNullOrEmpty(code)) return "";
+        if (list.All(g => g.Code != code)) list.Add(new GroupCode { Code = code });
+        return code;
     }
 
+    static CostingMethod Costing(string? s) => s is "fifo" or "FIFO" or "先进先出" ? CostingMethod.Fifo : CostingMethod.Average;
+
     // ---------- master data ----------
-    public static Account AddAccount(Book m, AccountReq r)
+    public static Account AddAccount(BcMaster m, AccountReq r)
     {
         if (m.Accounts.Any(a => a.Code == r.Code)) throw new ArgumentException($"科目 {r.Code} 已有");
         var a = new Account { Id = m.NextId(), Code = r.Code, Name = r.Name };
         m.Accounts.Add(a);
+        m.Log("科目", a.Code, "名称", null, a.Name, "新增");
         return a;
     }
 
-    public static NamedRow AddLocation(Book m, LocationReq r)
+    public static Account RenameAccount(BcMaster m, string code, string name)
+    {
+        var a = m.Accounts.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到科目：{code}");
+        m.Log("科目", a.Code, "名称", a.Name, name);
+        a.Name = name;
+        return a;
+    }
+
+    public static Location AddLocation(BcMaster m, LocationReq r)
     {
         if (m.Locations.Any(l => l.Name == r.Name)) throw new ArgumentException($"仓库 {r.Name} 已有");
-        var l = new NamedRow { Id = m.NextId(), Name = r.Name };
+        var l = new Location { Id = m.NextId(), Name = r.Name };
         m.Locations.Add(l);
+        m.Log("仓库", l.Name, "名称", null, l.Name, "新增");
         return l;
     }
 
-    /// Posting / tax groups are created on first use.
-    public static Contact AddContact(Book m, ContactReq r)
+    public static ItemCategory AddCategory(BcMaster m, CategoryReq r)
+    {
+        if (m.Categories.Any(c => c.Code == r.Code)) throw new ArgumentException($"商品类别 {r.Code} 已有");
+        if (r.Parent != null && m.Categories.All(c => c.Code != r.Parent)) throw new ArgumentException($"找不到上级类别：{r.Parent}");
+        var c = new ItemCategory { Code = r.Code, Parent = r.Parent };
+        m.Categories.Add(c);
+        m.Log("商品类别", c.Code, "上级", null, c.Parent ?? "（无）", "新增");
+        return c;
+    }
+
+    public static Contact AddContact(BcMaster m, ContactReq r)
     {
         if (m.Contacts.Any(c => c.Name == r.Name)) throw new ArgumentException($"往来方 {r.Name} 已有");
-        var c = new Contact
-        {
-            Id = m.NextId(), Name = r.Name, IsCustomer = true, IsSupplier = true,
-            BusinessPostingGroupId = r.PostingGroup == null ? 0 : Group(m.BusinessPostingGroups, m, r.PostingGroup).Id,
-            BusinessTaxGroupId = r.TaxGroup == null ? 0 : Group(m.BusinessTaxGroups, m, r.TaxGroup).Id
-        };
+        var c = new Contact { Id = m.NextId(), Name = r.Name };
+        SetContact(m, c, r, isNew: true);
         m.Contacts.Add(c);
         return c;
     }
 
-    /// Creates the bucket, or replaces its settings when the name exists (affects new postings only).
-    public static Bucket PutBucket(Book m, BucketReq r)
+    public static void SetContact(BcMaster m, Contact c, ContactReq r, bool isNew = false)
     {
-        var k = Kind(r.Kind);
-        var b = m.Buckets.FirstOrDefault(x => x.Kind == k && x.Name == r.Name);
-        if (b == null) m.Buckets.Add(b = new Bucket { Id = m.NextId(), Kind = k, Name = r.Name });
-        if (r.Method != null) b.Method = r.Method is "fifo" or "先进先出" ? CostingMethod.Fifo : CostingMethod.MovingAverage;
-        if (r.Sales != null) b.SalesAccountId = Acc(m, r.Sales);
-        if (r.Cogs != null) b.CogsAccountId = Acc(m, r.Cogs);
-        if (r.Purchase != null) b.PurchaseAccountId = Acc(m, r.Purchase);
-        if (r.Adjustment != null) b.AdjustmentAccountId = Acc(m, r.Adjustment);
-        if (r.Inventory != null) b.InventoryAccountId = Acc(m, r.Inventory);
-        if (r.Tax != null) b.TaxCodeId = TaxCode(m, r.Tax);
-        if (r.Rows != null)
-        {
-            b.Rows.Clear();
-            foreach (var row in r.Rows)
-            {
-                var key = k switch
-                {
-                    BucketKind.ItemPosting => Group(m.BusinessPostingGroups, m, row.Key).Id,
-                    BucketKind.Tax => Group(m.BusinessTaxGroups, m, row.Key).Id,
-                    BucketKind.InventoryPosting => Find(m.Locations, l => l.Name, row.Key, "仓库").Id,
-                    _ => throw new ArgumentException("计价方法桶没有行")
-                };
-                b.Rows.Add(new BucketRow
-                {
-                    KeyId = key, SalesAccountId = Acc(m, row.Sales), CogsAccountId = Acc(m, row.Cogs),
-                    PurchaseAccountId = Acc(m, row.Purchase), AdjustmentAccountId = Acc(m, row.Adjustment),
-                    InventoryAccountId = Acc(m, row.Inventory), TaxCodeId = TaxCode(m, row.Tax)
-                });
-            }
-        }
-        return b;
+        var before = (c.GenBus, c.VatBus, c.CustomerGroup, c.VendorGroup);
+        if (r.CustomerPostingGroup != null && m.CustomerGroups.All(g => g.Code != r.CustomerPostingGroup)) throw new ArgumentException($"找不到客户过账组：{r.CustomerPostingGroup}");
+        if (r.VendorPostingGroup != null && m.VendorGroups.All(g => g.Code != r.VendorPostingGroup)) throw new ArgumentException($"找不到供应商过账组：{r.VendorPostingGroup}");
+        if (r.GenBusPostingGroup != null) c.GenBus = Group(m.GenBusGroups, r.GenBusPostingGroup);
+        if (r.VatBusPostingGroup != null) c.VatBus = Group(m.VatBusGroups, r.VatBusPostingGroup);
+        if (r.CustomerPostingGroup != null) c.CustomerGroup = r.CustomerPostingGroup;
+        if (r.VendorPostingGroup != null) c.VendorGroup = r.VendorPostingGroup;
+        c.IsCustomer = r.Customer ?? c.CustomerGroup != null;
+        c.IsVendor = r.Vendor ?? c.VendorGroup != null;
+        var t = isNew ? "新增" : "修改";
+        m.Log("往来方", c.Name, "一般业务过账组", isNew ? null : before.GenBus, c.GenBus, t);
+        m.Log("往来方", c.Name, "增值税业务过账组", isNew ? null : before.VatBus, c.VatBus, t);
+        m.Log("往来方", c.Name, "客户过账组", isNew ? null : before.CustomerGroup, c.CustomerGroup, t);
+        m.Log("往来方", c.Name, "供应商过账组", isNew ? null : before.VendorGroup, c.VendorGroup, t);
     }
 
-    /// New item: category (created under the root if new), buckets pre-filled from the rules, then any named ones.
-    public static Item AddItem(Book m, ItemReq r)
+    public static ItemTemplate PutTemplate(BcMaster m, TemplateReq r)
+    {
+        var t = m.Templates.FirstOrDefault(x => x.Code == r.Code);
+        if (t == null) { m.Templates.Add(t = new ItemTemplate { Code = r.Code }); m.Log("商品模板", t.Code, "代码", null, t.Code, "新增"); }
+        if (r.Category != null) t.Category = r.Category;
+        if (r.CostingMethod != null) t.Costing = Costing(r.CostingMethod);
+        if (r.GenProdPostingGroup != null) t.GenProd = Group(m.GenProdGroups, r.GenProdPostingGroup);
+        if (r.InventoryPostingGroup != null) t.InvGroup = Group(m.InvGroups, r.InventoryPostingGroup);
+        if (r.VatProdPostingGroup != null) t.VatProd = Group(m.VatProdGroups, r.VatProdPostingGroup);
+        return t;
+    }
+
+    /// New item: the template (if given) fills the fields first; fields in the request override it.
+    public static Item AddItem(BcMaster m, ItemReq r)
     {
         if (m.Items.Any(i => i.Name == r.Name)) throw new ArgumentException($"商品 {r.Name} 已有");
         var item = new Item { Id = m.NextId(), Name = r.Name, Unit = r.Unit ?? "件" };
-        var root = m.Root(m.CategoryGroupId);
-        var node = r.Category == null ? root
-            : m.Nodes.FirstOrDefault(n => n.GroupId == root.GroupId && n.Name == r.Category) ?? m.AddNode(root.Id, r.Category);
-        item.SingleTags[m.CategoryGroupId] = node.Id;
-        m.Prefill(item, Enum.GetValues<BucketKind>());
-        SetBuckets(m, item, r.Buckets);
+        if (r.Template != null)
+        {
+            var t = m.Templates.FirstOrDefault(x => x.Code == r.Template) ?? throw new ArgumentException($"找不到商品模板：{r.Template}");
+            item.Category = t.Category; item.Costing = t.Costing; item.GenProd = t.GenProd; item.InvGroup = t.InvGroup; item.VatProd = t.VatProd;
+        }
+        SetItem(m, item, r, isNew: true);
         m.Items.Add(item);
         return item;
     }
 
-    /// Change an item's buckets: affects new postings only; nothing posted moves.
-    public static void SetBuckets(Book m, Item item, BucketNames? n)
+    /// Change item card fields: affects new postings only; nothing posted moves.
+    public static void SetItem(BcMaster m, Item item, ItemReq r, bool isNew = false)
     {
-        if (n == null) return;
-        void Set(BucketKind k, string? name)
-        {
-            if (name != null) item.Buckets[k] = Find(m.Buckets.Where(b => b.Kind == k), b => b.Name, name, $"{k.Text()}桶").Id;
-        }
-        Set(BucketKind.Costing, n.Costing);
-        Set(BucketKind.ItemPosting, n.Posting);
-        Set(BucketKind.InventoryPosting, n.Inventory);
-        Set(BucketKind.Tax, n.Tax);
+        var before = (item.Category, item.Costing, item.GenProd, item.InvGroup, item.VatProd);
+        if (r.Category != null && m.Categories.All(c => c.Code != r.Category)) throw new ArgumentException($"找不到商品类别：{r.Category}");
+        if (r.Unit != null) item.Unit = r.Unit;
+        if (r.Category != null) item.Category = r.Category;
+        if (r.CostingMethod != null) item.Costing = Costing(r.CostingMethod);
+        if (r.GenProdPostingGroup != null) item.GenProd = Group(m.GenProdGroups, r.GenProdPostingGroup);
+        if (r.InventoryPostingGroup != null) item.InvGroup = Group(m.InvGroups, r.InventoryPostingGroup);
+        if (r.VatProdPostingGroup != null) item.VatProd = Group(m.VatProdGroups, r.VatProdPostingGroup);
+        var t = isNew ? "新增" : "修改";
+        m.Log("商品", item.Name, "商品类别", isNew ? null : before.Category, item.Category, t);
+        m.Log("商品", item.Name, "计价方法", isNew ? null : before.Costing.Text(), item.Costing.Text(), t);
+        m.Log("商品", item.Name, "一般产品过账组", isNew ? null : before.GenProd, item.GenProd, t);
+        m.Log("商品", item.Name, "存货过账组", isNew ? null : before.InvGroup, item.InvGroup, t);
+        m.Log("商品", item.Name, "增值税产品过账组", isNew ? null : before.VatProd, item.VatProd, t);
     }
 
-    public static Item FindItem(Book m, string name) => Find(m.Items, i => i.Name, name, "商品");
-    public static T Named<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) => Find(list, name, key, what);
+    public static Item FindItem(BcMaster m, string name) => Find(m.Items, i => i.Name, name, "商品");
+
+    // ---------- posting setups (one row per exact combination) ----------
+    public static GeneralSetup PutGeneralSetup(BcMaster m, GeneralSetupReq r)
+    {
+        string bus = Group(m.GenBusGroups, r.GenBusPostingGroup), prod = Group(m.GenProdGroups, r.GenProdPostingGroup);
+        var g = m.GeneralSetups.FirstOrDefault(x => x.GenBus == bus && x.GenProd == prod);
+        var isNew = g == null;
+        if (g == null) m.GeneralSetups.Add(g = new GeneralSetup { GenBus = bus, GenProd = prod });
+        var before = (g.SalesAccountId, g.CogsAccountId, g.PurchaseAccountId, g.InvAdjAccountId);
+        if (r.Sales != null) g.SalesAccountId = Acc(m, r.Sales);
+        if (r.Cogs != null) g.CogsAccountId = Acc(m, r.Cogs);
+        if (r.Purchase != null) g.PurchaseAccountId = Acc(m, r.Purchase);
+        if (r.InventoryAdjustment != null) g.InvAdjAccountId = Acc(m, r.InventoryAdjustment);
+        var rec = $"{(bus == "" ? "（空）" : bus)} × {(prod == "" ? "（空）" : prod)}";
+        var t = isNew ? "新增" : "修改";
+        m.Log("一般过账设置", rec, "销售科目", m.Code(before.SalesAccountId), m.Code(g.SalesAccountId), t);
+        m.Log("一般过账设置", rec, "销售成本科目", m.Code(before.CogsAccountId), m.Code(g.CogsAccountId), t);
+        m.Log("一般过账设置", rec, "采购科目", m.Code(before.PurchaseAccountId), m.Code(g.PurchaseAccountId), t);
+        m.Log("一般过账设置", rec, "存货调整科目", m.Code(before.InvAdjAccountId), m.Code(g.InvAdjAccountId), t);
+        return g;
+    }
+
+    public static InventorySetup PutInventorySetup(BcMaster m, InventorySetupReq r)
+    {
+        var loc = r.Location ?? "";
+        if (loc != "" && m.Locations.All(l => l.Name != loc)) throw new ArgumentException($"找不到仓库：{loc}");
+        var grp = Group(m.InvGroups, r.InventoryPostingGroup);
+        var s = m.InventorySetups.FirstOrDefault(x => x.Location == loc && x.InvGroup == grp);
+        var isNew = s == null;
+        if (s == null) m.InventorySetups.Add(s = new InventorySetup { Location = loc, InvGroup = grp });
+        var old = s.InventoryAccountId;
+        s.InventoryAccountId = Acc(m, r.Inventory);
+        m.Log("存货过账设置", $"{(loc == "" ? "（空）" : loc)} × {grp}", "存货科目", m.Code(old), m.Code(s.InventoryAccountId), isNew ? "新增" : "修改");
+        return s;
+    }
+
+    public static VatSetup PutVatSetup(BcMaster m, VatSetupReq r)
+    {
+        string bus = Group(m.VatBusGroups, r.VatBusPostingGroup), prod = Group(m.VatProdGroups, r.VatProdPostingGroup);
+        var v = m.VatSetups.FirstOrDefault(x => x.VatBus == bus && x.VatProd == prod);
+        var isNew = v == null;
+        if (v == null) m.VatSetups.Add(v = new VatSetup { Id = m.NextId(), VatBus = bus, VatProd = prod });
+        var before = (v.Rate, v.OutputAccountId, v.InputAccountId);
+        v.Rate = r.Percent / 100;
+        if (r.SalesVat != null) v.OutputAccountId = Acc(m, r.SalesVat);
+        if (r.PurchaseVat != null) v.InputAccountId = Acc(m, r.PurchaseVat);
+        var rec = $"{bus} × {prod}"; var t = isNew ? "新增" : "修改";
+        m.Log("增值税过账设置", rec, "税率", isNew ? null : before.Rate.ToString("P0"), v.Rate.ToString("P0"), t);
+        m.Log("增值税过账设置", rec, "销项税科目", m.Code(before.OutputAccountId), m.Code(v.OutputAccountId), t);
+        m.Log("增值税过账设置", rec, "进项税科目", m.Code(before.InputAccountId), m.Code(v.InputAccountId), t);
+        return v;
+    }
+
+    public static PartyGroup PutPartyGroup(BcMaster m, List<PartyGroup> list, PartyGroupReq r)
+    {
+        var g = list.FirstOrDefault(x => x.Code == r.Code);
+        var isNew = g == null;
+        if (g == null) list.Add(g = new PartyGroup { Code = r.Code });
+        var old = g.AccountId;
+        g.AccountId = Acc(m, r.Account);
+        m.Log(list == m.CustomerGroups ? "客户过账组" : "供应商过账组", g.Code, list == m.CustomerGroups ? "应收科目" : "应付科目", m.Code(old), m.Code(g.AccountId), isNew ? "新增" : "修改");
+        return g;
+    }
 
     // ---------- documents ----------
     public static GlDoc Post(GlBook gl, DocReq r)
@@ -166,6 +241,8 @@ public static class GlOps
         };
         var d = gl.NewDoc(kind, r.Date);
         d.Dept = r.Dept; d.Project = r.Project;
+        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        d.ReasonCode = r.ReasonCode;
         if (r.Location != null) d.LocationId = Find(m.Locations, l => l.Name, r.Location, "仓库").Id;
         if (r.ToLocation != null) d.ToLocationId = Find(m.Locations, l => l.Name, r.ToLocation, "仓库").Id;
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice)
@@ -198,7 +275,8 @@ public static class GlOps
             d.Lines.Add(new GlLine
             {
                 ItemId = item.Id, Qty = l.Qty, Price = l.Price, Dept = l.Dept, Project = l.Project,
-                TaxCodeId = l.Tax != null ? TaxCode(m, l.Tax) : m.DefaultTaxCode(item, m.ContactById(d.ContactId))
+                // VAT comes from the VAT posting setup: the contact's VAT bus. group × the item's VAT prod. group.
+                TaxCodeId = kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice ? m.VatRow(item, m.ContactById(d.ContactId)).Id : 0
             });
         }
         return Posted(gl, d);
@@ -210,7 +288,11 @@ public static class GlOps
         var orig = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (orig.AppliesToDocId != 0) throw new ArgumentException($"{no} 本身是冲销单");
         if (gl.CorrectedBy(orig) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 冲过");
-        return Posted(gl, gl.Correction(orig, r?.Date ?? orig.Date));
+        if (r?.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        var d = gl.Correction(orig, r?.Date ?? orig.Date);
+        d.Correction = r?.Correction ?? gl.CorrectionDefault;
+        d.ReasonCode = r?.ReasonCode;
+        return Posted(gl, d);
     }
 
     static GlDoc Posted(GlBook gl, GlDoc d)
@@ -232,6 +314,7 @@ public static class GlOps
         };
         i.Totaling = r.Totaling ?? "";
         i.Dept = r.Dept; i.Project = r.Project;
+        gl.M.Log("科目", a.Code, "类型", null, i.Type.Text(), "新增");
         return a;
     }
 
@@ -241,11 +324,17 @@ public static class GlOps
         switch (r.Table)
         {
             case "account":
-                var i = gl.InfoOf(Acc(m, r.Key)); i.Dept = r.Dept; i.Project = r.Project; break;
+                var i = gl.InfoOf(Acc(m, r.Key));
+                m.Log("默认维度", $"科目 {r.Key}", "部门", i.Dept, r.Dept); m.Log("默认维度", $"科目 {r.Key}", "项目", i.Project, r.Project);
+                i.Dept = r.Dept; i.Project = r.Project; break;
             case "item":
-                gl.ItemDims[FindItem(m, r.Key).Id] = (r.Dept, r.Project); break;
+                var it = FindItem(m, r.Key); var od = gl.ItemDims.GetValueOrDefault(it.Id);
+                m.Log("默认维度", $"商品 {it.Name}", "部门", od.Dept, r.Dept); m.Log("默认维度", $"商品 {it.Name}", "项目", od.Project, r.Project);
+                gl.ItemDims[it.Id] = (r.Dept, r.Project); break;
             case "contact":
-                gl.ContactDims[Find(m.Contacts, c => c.Name, r.Key, "往来方").Id] = (r.Dept, r.Project); break;
+                var c = Find(m.Contacts, x => x.Name, r.Key, "往来方"); var oc = gl.ContactDims.GetValueOrDefault(c.Id);
+                m.Log("默认维度", $"往来方 {c.Name}", "部门", oc.Dept, r.Dept); m.Log("默认维度", $"往来方 {c.Name}", "项目", oc.Project, r.Project);
+                gl.ContactDims[c.Id] = (r.Dept, r.Project); break;
             default: throw new ArgumentException("table 用 account / item / contact");
         }
         return $"{r.Key}：部门 {r.Dept ?? "-"}，项目 {r.Project ?? "-"}";
@@ -265,12 +354,24 @@ public static class GlOps
         return rec;
     }
 
-    public static void SetBudget(GlBook gl, BudgetReq r) =>
-        gl.SetBudget(Acc(gl.M, r.Account), DateTime.Parse(r.Month + "-01"), r.Amount);
+    public static void SetBudget(GlBook gl, BudgetReq r)
+    {
+        var acc = Acc(gl.M, r.Account);
+        var month = DateTime.Parse(r.Month + "-01");
+        var old = gl.Budget.FirstOrDefault(b => b.AccountId == acc && b.Month == month && b.Dept == r.Dept);
+        gl.M.Log("预算", $"{r.Account} {r.Month}{(r.Dept == null ? "" : " " + r.Dept)}", "金额", old?.Amount.ToString("N2"), r.Amount.ToString("N2"), old == null ? "新增" : "修改");
+        gl.SetBudget(acc, month, r.Amount, r.Dept);
+    }
 
     public static void SetPeriod(GlBook gl, PeriodReq r)
     {
-        if (r.From is { } f) gl.AllowFrom = f;
-        if (r.To is { } t) gl.AllowTo = t;
+        if (r.From is { } f) { gl.M.Log("总账设置", "总账设置", "允许过账从", gl.AllowFrom.ToString("yyyy-MM-dd"), f.ToString("yyyy-MM-dd")); gl.AllowFrom = f; }
+        if (r.To is { } t) { gl.M.Log("总账设置", "总账设置", "允许过账到", gl.AllowTo.ToString("yyyy-MM-dd"), t.ToString("yyyy-MM-dd")); gl.AllowTo = t; }
+    }
+
+    public static void SetSettings(GlBook gl, SettingsReq r)
+    {
+        if (r.ShowReversed is { } v) { gl.M.Log("总账设置", "总账设置", "显示已冲销", gl.ShowReversed ? "开" : "关", v ? "开" : "关"); gl.ShowReversed = v; }
+        if (r.CorrectionDefault is { } c) { gl.M.Log("总账设置", "总账设置", "冲销默认", gl.CorrectionDefault ? "红字" : "反方向", c ? "红字" : "反方向"); gl.CorrectionDefault = c; }
     }
 }

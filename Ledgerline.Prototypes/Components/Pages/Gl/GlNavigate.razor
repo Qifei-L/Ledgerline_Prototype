@@ -18,7 +18,9 @@
     var iles = Gl.Iles.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).ToList();
     var ileNos = iles.Select(e => e.No).ToHashSet();
     var values = Gl.Values.Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && (Date == null || v.Date == Date))).ToList();
-    var party = gl.Where(e => e.AccountId == Gl.M.ReceivableAccountId || e.AccountId == Gl.M.PayableAccountId).ToList();
+    var partyAccs = Gl.M.PartyAccounts();
+    var party = gl.Where(e => partyAccs.Contains(e.AccountId)).ToList();
+    var partyFilter = string.Join("|", partyAccs.Select(a => Gl.M.Acc(a)!.Code));
     var date = Date == null ? "" : $"&from={Date:yyyy-MM-dd}&to={Date:yyyy-MM-dd}";
     var q = Uri.EscapeDataString(docNo);
 
@@ -46,7 +48,7 @@
                 <thead><tr><th>相关表</th><th style="text-align:right">条数</th></tr></thead>
                 <tbody>
                     <tr><td>总账分录</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={q}{date}")">@gl.Count</MudLink></td></tr>
-                    <tr><td>客户 / 供应商分录（应收、应付）</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={q}&account=1122|2202{date}")">@party.Count</MudLink></td></tr>
+                    <tr><td>客户 / 供应商分录（应收、应付）</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={q}&account={partyFilter}{date}")">@party.Count</MudLink></td></tr>
                     <tr><td>商品分类账</td><td style="text-align:right"><MudLink Href="@($"/gl/ile?doc={q}")">@iles.Count</MudLink></td></tr>
                     <tr><td>价值分录</td><td style="text-align:right"><MudLink Href="@($"/gl/values?doc={q}")">@values.Count</MudLink></td></tr>
                     <tr><td>过账记录</td><td style="text-align:right">@foreach (var r in gl.Select(e => e.RegisterNo).Distinct()) { <MudLink Href="@($"/gl/entries?register={r}")" Class="ml-1">#@r</MudLink> }</td></tr>

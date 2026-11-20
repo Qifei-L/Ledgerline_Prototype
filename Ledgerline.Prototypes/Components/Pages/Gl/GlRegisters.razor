@@ -12,7 +12,7 @@
 <Pager Total="regs.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>记录</th><th>内容</th><th>分录起</th><th>分录止</th><th style="text-align:right">条数</th><th style="text-align:right">借方合计</th><th>冲销</th></tr></thead>
+        <thead><tr><th>记录</th><th>来源代码</th><th>内容</th><th>分录起</th><th>分录止</th><th style="text-align:right">条数</th><th style="text-align:right">借方合计</th><th>冲销</th></tr></thead>
         <tbody>
             @foreach (var r in Pager.Of(regs, _page))
             {
@@ -21,7 +21,7 @@
                 var of = es.Where(e => e.ReversalOfNo != 0).Select(e => Gl.Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().ToList();
                 <tr>
                     <td><MudLink Href="@($"/gl/entries?register={r.No}")">#@r.No</MudLink></td>
-                    <td>@r.What</td><td>@r.From</td><td>@r.To</td>
+                    <td>@r.SourceCode</td><td>@r.What</td><td>@r.From</td><td>@r.To</td>
                     <td style="text-align:right">@es.Count</td>
                     <td style="text-align:right">@es.Sum(e => e.Debit).ToString("N2")</td>
                     <td>

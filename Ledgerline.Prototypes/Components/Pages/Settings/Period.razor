@@ -2,15 +2,17 @@
 @page "/settings"
 @inject GlBook Gl
 
-<PageTitle>过账期间</PageTitle>
+<PageTitle>总账设置</PageTitle>
 <ActionBar />
-<MudPaper Class="pa-4" Elevation="1" Style="max-width:500px">
+<MudPaper Class="pa-4" Elevation="1" Style="max-width:640px">
     <MudSimpleTable Dense="true">
         <tbody>
-            <tr><td style="width:160px">允许过账从</td><td>@Gl.AllowFrom.ToString("yyyy-MM-dd")</td></tr>
+            <tr><td style="width:180px">允许过账从</td><td>@Gl.AllowFrom.ToString("yyyy-MM-dd")</td></tr>
             <tr><td>允许过账到</td><td>@Gl.AllowTo.ToString("yyyy-MM-dd")</td></tr>
             <tr><td>未分配利润科目</td><td>@Gl.M.AccLabel(Gl.RetainedEarningsId)</td></tr>
             <tr><td>显示已冲销</td><td>@(Gl.ShowReversed ? "开：列表显示成对冲销的分录和单据（画删除线）" : "关：列表隐藏成对冲销的分录和单据")</td></tr>
+            <tr><td>冲销默认</td><td>@(Gl.CorrectionDefault ? "红字（更正）：同一方向记负数，不虚增发生额" : "反方向：借记的冲成贷记")</td></tr>
+            <tr><td>银行账户</td><td>@string.Join("；", Gl.M.BankAccounts.Select(b => $"{b.Code} → {Gl.M.AccLabel(b.AccountId)}"))</td></tr>
         </tbody>
     </MudSimpleTable>
 </MudPaper>
