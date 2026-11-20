@@ -1,0 +1,753 @@
+import { LineEdit, ComboBox, ListView, ScrollView } from "std-widgets.slint";
+
+export struct ItemRow {
+    no: string,
+    name: string,
+    category: string,
+    kind: string,
+    unit: string,
+    unit-cost: string,
+    unit-price: string,
+    qty: string,
+    value: string,
+    costing: string,
+    blocked: bool,
+    src-index: int,
+}
+
+export struct Field {
+    label: string,
+    value: string,
+    numeric: bool,
+    more: bool,
+}
+
+export struct TabData {
+    title: string,
+    summary: string,
+    left: [Field],
+    right: [Field],
+    has-more: bool,
+}
+
+export struct StatRow {
+    label: string,
+    a: string,
+    b: string,
+}
+
+export struct CardData {
+    no: string,
+    name: string,
+    blocked: bool,
+    tabs: [TabData],
+    avail: [Field],
+    stats: [StatRow],
+}
+
+global Theme {
+    out property <color> topbar: #16324a;
+    out property <color> topbar-text: #ffffff;
+    out property <color> topbar-muted: #b8c7d6;
+    out property <color> accent: #0f6cbd;
+    out property <color> page-bg: #f3f4f6;
+    out property <color> surface: #ffffff;
+    out property <color> nav-bg: #f7f8fa;
+    out property <color> line: #e3e5e8;
+    out property <color> text: #1f2328;
+    out property <color> muted: #667085;
+    out property <color> hover: #f1f5fa;
+    out property <color> selected: #dcebfa;
+    out property <color> header-bg: #f7f8fa;
+    out property <color> danger: #b42318;
+}
+
+global Cols {
+    out property <length> no: 96px;
+    out property <length> name-min: 220px;
+    out property <length> category: 96px;
+    out property <length> kind: 72px;
+    out property <length> unit: 64px;
+    out property <length> cost: 104px;
+    out property <length> price: 104px;
+    out property <length> qty: 96px;
+    out property <length> value: 128px;
+    out property <length> costing: 96px;
+    out property <length> blocked: 64px;
+    out property <length> row-h: 28px;
+}
+
+component Cell inherits Rectangle {
+    in property <string> text;
+    in property <bool> right: false;
+    in property <color> fg: Theme.text;
+    Text {
+        x: 8px;
+        width: root.width - 16px;
+        height: root.height;
+        text: root.text;
+        color: root.fg;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component HeaderCell inherits Rectangle {
+    in property <string> text;
+    in property <int> col-id;
+    in property <int> sort-col;
+    in property <bool> sort-asc;
+    in property <bool> right: false;
+    callback clicked(int);
+    background: ta.has-hover ? #eceff3 : transparent;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked(root.col-id);
+        }
+    }
+    Text {
+        x: 8px;
+        width: root.width - 16px;
+        height: root.height;
+        text: root.sort-col != root.col-id ? root.text : root.right ? (root.sort-asc ? "▲ " : "▼ ") + root.text : root.text + (root.sort-asc ? " ▲" : " ▼");
+        color: root.sort-col == root.col-id ? Theme.text : Theme.muted;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component ItemRowView inherits Rectangle {
+    in property <ItemRow> item;
+    in property <bool> is-selected;
+    callback select();
+    callback open();
+    height: Cols.row-h;
+    background: root.is-selected ? Theme.selected : ta.has-hover ? Theme.hover : Theme.surface;
+    ta := TouchArea {
+        clicked => {
+            root.select();
+        }
+        double-clicked => {
+            root.open();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 12px;
+        Cell { width: Cols.no; text: root.item.no; fg: Theme.accent; }
+        Cell { min-width: Cols.name-min; horizontal-stretch: 1; text: root.item.name; }
+        Cell { width: Cols.category; text: root.item.category; }
+        Cell { width: Cols.kind; text: root.item.kind; }
+        Cell { width: Cols.unit; text: root.item.unit; }
+        Cell { width: Cols.cost; text: root.item.unit-cost; right: true; }
+        Cell { width: Cols.price; text: root.item.unit-price; right: true; }
+        Cell { width: Cols.qty; text: root.item.qty; right: true; }
+        Cell { width: Cols.value; text: root.item.value; right: true; }
+        Cell { width: Cols.costing; text: root.item.costing; }
+        Cell { width: Cols.blocked; text: root.item.blocked ? "是" : ""; fg: Theme.danger; }
+    }
+    Rectangle {
+        y: root.height - 1px;
+        height: 1px;
+        background: #eef0f2;
+    }
+}
+
+component ItemListPage inherits Rectangle {
+    in property <[ItemRow]> rows;
+    in property <string> count-text;
+    in property <string> status-text;
+    in property <int> sort-col;
+    in property <bool> sort-asc;
+    in-out property <int> selected: -1;
+    in-out property <length> scroll-y <=> lv.content-y;
+    callback search-changed(string);
+    callback type-changed(int);
+    callback sort-clicked(int);
+    callback open-card(int);
+    background: Theme.surface;
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 12px;
+            Text {
+                text: "商品";
+                font-size: 20px;
+                font-weight: 600;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.count-text;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            LineEdit {
+                width: 260px;
+                placeholder-text: "搜索编号或名称";
+                edited(t) => {
+                    root.search-changed(t);
+                }
+            }
+            ComboBox {
+                width: 130px;
+                model: ["全部类型", "库存", "服务", "非库存"];
+                current-index: 0;
+                selected(v) => {
+                    root.type-changed(self.current-index);
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.line; }
+        Rectangle {
+            height: 32px;
+            background: Theme.header-bg;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 12px;
+                HeaderCell { width: Cols.no; text: "编号"; col-id: 0; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { min-width: Cols.name-min; horizontal-stretch: 1; text: "名称"; col-id: 1; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.category; text: "商品分类"; col-id: 2; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.kind; text: "类型"; col-id: 3; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.unit; text: "单位"; col-id: 4; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.cost; text: "单位成本"; right: true; col-id: 5; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.price; text: "单价"; right: true; col-id: 6; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.qty; text: "库存数量"; right: true; col-id: 7; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.value; text: "库存价值"; right: true; col-id: 8; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.costing; text: "计价方法"; col-id: 9; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+                HeaderCell { width: Cols.blocked; text: "已冻结"; col-id: 10; sort-col: root.sort-col; sort-asc: root.sort-asc; clicked(c) => { root.sort-clicked(c); } }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+
+        lv := ListView {
+            vertical-stretch: 1;
+            for row[i] in root.rows: ItemRowView {
+                item: row;
+                is-selected: i == root.selected;
+                select => {
+                    root.selected = i;
+                }
+                open => {
+                    root.selected = i;
+                    root.open-card(row.src-index);
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.line; }
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-top: 5px;
+            padding-bottom: 5px;
+            Text {
+                text: root.status-text;
+                color: Theme.muted;
+                font-size: 12px;
+            }
+        }
+    }
+}
+
+component FieldRow inherits Rectangle {
+    in property <Field> field;
+    in property <length> label-w: 136px;
+    in property <length> value-w: 200px;
+    Text {
+        x: 0;
+        width: root.label-w;
+        height: root.height;
+        text: root.field.label;
+        color: Theme.muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: root.label-w + 12px;
+        width: root.value-w;
+        height: root.height;
+        text: root.field.value;
+        color: Theme.text;
+        horizontal-alignment: root.field.numeric ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: root.label-w + 12px;
+        y: root.height - 3px;
+        width: root.value-w;
+        height: 1px;
+        background: #eceef1;
+    }
+}
+
+component FastTab inherits Rectangle {
+    in property <TabData> tab;
+    in-out property <bool> expanded: true;
+    in-out property <bool> show-more: false;
+    VerticalLayout {
+        Rectangle {
+            height: 42px;
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.expanded = !root.expanded;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: 14px;
+                    Path {
+                        width: 10px;
+                        height: 10px;
+                        viewbox-width: 10;
+                        viewbox-height: 10;
+                        commands: root.expanded ? "M 1 3 L 5 7 L 9 3" : "M 3 1 L 7 5 L 3 9";
+                        stroke: Theme.accent;
+                        stroke-width: 1.6px;
+                        fill: transparent;
+                    }
+                }
+                Text {
+                    text: root.tab.title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: ta.has-hover ? Theme.accent : Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                if !root.expanded: Text {
+                    text: root.tab.summary;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.expanded: HorizontalLayout {
+            padding-left: 22px;
+            padding-bottom: 6px;
+            spacing: 56px;
+            alignment: start;
+            VerticalLayout {
+                alignment: start;
+                for f in root.tab.left: FieldRow {
+                    field: f;
+                    width: 348px;
+                    height: (f.more && !root.show-more) ? 0px : 28px;
+                    visible: !(f.more && !root.show-more);
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                for f in root.tab.right: FieldRow {
+                    field: f;
+                    width: 348px;
+                    height: (f.more && !root.show-more) ? 0px : 28px;
+                    visible: !(f.more && !root.show-more);
+                }
+            }
+        }
+        if root.expanded && root.tab.has-more: HorizontalLayout {
+            padding-left: 22px;
+            padding-bottom: 10px;
+            alignment: start;
+            Rectangle {
+                width: more-text.preferred-width;
+                height: 22px;
+                more-text := Text {
+                    text: root.show-more ? "显示更少" : "显示更多";
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.show-more = !root.show-more;
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+    }
+}
+
+component FactBox inherits Rectangle {
+    in property <CardData> card;
+    width: 320px;
+    background: Theme.nav-bg;
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.line;
+    }
+    VerticalLayout {
+        padding: 16px;
+        padding-left: 20px;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: "可用量";
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text;
+            height: 30px;
+            vertical-alignment: center;
+        }
+        for f in root.card.avail: HorizontalLayout {
+            height: 24px;
+            Text {
+                text: f.label;
+                color: Theme.muted;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Text {
+                text: f.value;
+                color: Theme.text;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle { height: 14px; }
+        Text {
+            text: "统计";
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text;
+            height: 30px;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            height: 24px;
+            Rectangle { horizontal-stretch: 1; }
+            Text { width: 96px; text: "2026"; color: Theme.muted; font-weight: 600; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
+            Text { width: 96px; text: "全部"; color: Theme.muted; font-weight: 600; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
+        }
+        for s in root.card.stats: HorizontalLayout {
+            height: 24px;
+            Text { text: s.label; color: Theme.muted; horizontal-stretch: 1; vertical-alignment: center; }
+            Text { width: 96px; text: s.a; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
+            Text { width: 96px; text: s.b; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
+        }
+    }
+}
+
+component CardPage inherits Rectangle {
+    in property <CardData> card;
+    callback back();
+    background: Theme.surface;
+    VerticalLayout {
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 16px;
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 12px;
+                Rectangle {
+                    width: 32px;
+                    border-radius: 4px;
+                    background: back-ta.has-hover ? Theme.hover : transparent;
+                    Text {
+                        text: "←";
+                        font-size: 18px;
+                        color: Theme.accent;
+                    }
+                    back-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.back();
+                        }
+                    }
+                }
+                Text {
+                    text: "商品卡片";
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.card.no + "  " + root.card.name;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                if root.card.blocked: Rectangle {
+                    width: tag.preferred-width + 16px;
+                    border-radius: 3px;
+                    background: #fde8e7;
+                    tag := Text {
+                        text: "已冻结";
+                        color: Theme.danger;
+                        font-size: 12px;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            sv := ScrollView {
+                horizontal-stretch: 1;
+                content-width: self.visible-width;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    width: sv.visible-width;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 8px;
+                    padding-bottom: 24px;
+                    alignment: start;
+                    for t in root.card.tabs: FastTab {
+                        tab: t;
+                    }
+                }
+            }
+            FactBox {
+                card: root.card;
+            }
+        }
+    }
+}
+
+component ModuleTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    width: t.preferred-width + 28px;
+    background: ta.has-hover && !root.selected ? #ffffff14 : transparent;
+    t := Text {
+        text: root.text;
+        color: root.selected ? Theme.topbar-text : Theme.topbar-muted;
+        font-size: 14px;
+        font-weight: root.selected ? 600 : 400;
+    }
+    Rectangle {
+        x: 8px;
+        y: root.height - 3px;
+        width: root.width - 16px;
+        height: 3px;
+        background: root.selected ? #5fb3f9 : transparent;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 32px;
+    border-radius: 4px;
+    background: root.selected ? Theme.selected : ta.has-hover ? Theme.hover : transparent;
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: 18px;
+        border-radius: 2px;
+        background: root.selected ? Theme.accent : transparent;
+    }
+    Text {
+        x: 14px;
+        height: root.height;
+        text: root.text;
+        color: root.selected ? Theme.text : #374151;
+        font-weight: root.selected ? 600 : 400;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Placeholder inherits Rectangle {
+    background: Theme.surface;
+    Text {
+        text: "此演示只实现了 存货 › 商品";
+        color: Theme.muted;
+        font-size: 14px;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Ledgerline — Slint 演示（合成数据）";
+    preferred-width: 1440px;
+    preferred-height: 880px;
+    min-width: 1000px;
+    min-height: 600px;
+    default-font-family: "Microsoft YaHei UI";
+    default-font-size: 13px;
+    background: Theme.page-bg;
+
+    in property <[ItemRow]> rows;
+    in property <string> count-text;
+    in property <string> status-text;
+    in-out property <int> sort-col: 0;
+    in-out property <bool> sort-asc: true;
+    in-out property <int> selected <=> list.selected;
+    in-out property <length> list-scroll-y <=> list.scroll-y;
+    in-out property <int> module: 1;
+    in-out property <int> nav-item: 0;
+    in-out property <bool> nav-collapsed: false;
+    in-out property <bool> card-open: false;
+    in property <CardData> card;
+
+    callback search-changed(string);
+    callback type-changed(int);
+    callback sort-clicked(int);
+    callback open-card(int);
+
+    property <[string]> nav-items: root.module == 0 ? ["科目表", "日记账", "试算平衡表", "会计期间"] : root.module == 1 ? ["商品", "商品分类", "仓库", "库存调整", "库存估值", "计价设置"] : root.module == 2 ? ["税码", "税务申报", "税务设置"] : ["公司信息", "用户", "编号规则"];
+    property <string> module-name: root.module == 0 ? "总账" : root.module == 1 ? "存货" : root.module == 2 ? "税务" : "设置";
+    property <bool> on-items: root.module == 1 && root.nav-item == 0;
+
+    VerticalLayout {
+        Rectangle {
+            height: 44px;
+            background: Theme.topbar;
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 16px;
+                spacing: 4px;
+                Rectangle {
+                    width: 40px;
+                    background: hta.has-hover ? #ffffff1f : transparent;
+                    for k in [0, 1, 2]: Rectangle {
+                        x: 12px;
+                        y: parent.height / 2 - 6px + k * 5px;
+                        width: 16px;
+                        height: 2px;
+                        background: Theme.topbar-text;
+                    }
+                    hta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.nav-collapsed = !root.nav-collapsed;
+                        }
+                    }
+                }
+                Text {
+                    text: "Ledgerline";
+                    color: Theme.topbar-text;
+                    font-size: 15px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Rectangle { width: 24px; }
+                for m[i] in ["总账", "存货", "税务", "设置"]: ModuleTab {
+                    text: m;
+                    selected: root.module == i;
+                    clicked => {
+                        root.module = i;
+                        root.nav-item = 0;
+                        root.card-open = false;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: "演示公司（合成数据）";
+                    color: Theme.topbar-muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                width: root.nav-collapsed ? 0px : 200px;
+                animate width { duration: 150ms; easing: ease-out; }
+                clip: true;
+                background: Theme.nav-bg;
+                VerticalLayout {
+                    x: 0;
+                    width: 200px;
+                    padding: 8px;
+                    spacing: 2px;
+                    alignment: start;
+                    Text {
+                        height: 32px;
+                        text: root.module-name;
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    for n[i] in root.nav-items: NavItem {
+                        text: n;
+                        selected: root.nav-item == i;
+                        clicked => {
+                            root.nav-item = i;
+                            root.card-open = false;
+                        }
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.line;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                list := ItemListPage {
+                    width: parent.width;
+                    height: parent.height;
+                    rows: root.rows;
+                    count-text: root.count-text;
+                    status-text: root.status-text;
+                    sort-col: root.sort-col;
+                    sort-asc: root.sort-asc;
+                    search-changed(t) => {
+                        root.search-changed(t);
+                    }
+                    type-changed(k) => {
+                        root.type-changed(k);
+                    }
+                    sort-clicked(c) => {
+                        root.sort-clicked(c);
+                    }
+                    open-card(idx) => {
+                        root.open-card(idx);
+                    }
+                }
+                if root.on-items && root.card-open: CardPage {
+                    width: parent.width;
+                    height: parent.height;
+                    card: root.card;
+                    back => {
+                        root.card-open = false;
+                    }
+                }
+                if !root.on-items: Placeholder {
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+        }
+    }
+}
