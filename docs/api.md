@@ -5,14 +5,25 @@
 - 请求和返回都是 JSON。出错时返回 `400` 和 `{ "error": "中文说明" }`。
 - 能用名字的地方都用名字或代码：商品名（可以只写一部分，如"钢板"）、科目代码、过账组代码、仓库名、往来方名。
 - 写入以后，页面右上角点刷新就能看到。
-- **数据会保存**：每次写入后整本账存到 `Ledgerline.Prototypes/data/book.json`；重启时先读这个文件，没有才载入演示账簿。
+- **数据会保存**：每次写入后整本账存到 `data/` 下当前公司的文件（演示公司 `book.json`，其他公司 `book-TH.json` 等；`company.txt` 记打开的是哪家）；重启时先读这个文件，没有才载入这家公司的初始数据。
+- **公司**：一个库里有几家公司（BC 的做法：一个国家一家公司），各有自己的科目表、过账设置、增值税和预扣税设置、Odoo 税和单据。所有接口都作用于当前打开的公司。
 - **Windows 上的中文**：在 Git Bash 里直接把中文写进 `-d '…'` 会变成 `???`。中文请求体先存成 UTF-8 文件，再用 `--data-binary @文件` 发；URL 里的中文要先编码（例如 `计提` 写成 `%E8%AE%A1%E6%8F%90`）。下面的例子为了好读直接写中文。
+
+## 公司
+
+```bash
+curl $B/companies            # DEMO 演示公司（中国，CNY）、TH 泰国（THB）、VN 越南（VND，金额 0 位小数）、KH 柬埔寨（账用 USD，申报用 KHR）
+curl $B/company              # 当前公司：code、name、country、currency、amountDecimals、vatDueDay、returnCurrency
+curl -X POST $B/companies/TH/open   # 切换：先存当前公司，再打开 TH；第一次打开时写入它的初始数据（设置 + 2026-10 一个月的单据）
+```
+
+金额按公司的小数位舍入（半数远离零）：VND 是 0 位，其他 2 位。增值税申报期间的到期日按公司（TH 15 日，VN、KH 20 日）。
 
 ## 重置
 
 ```bash
-curl -X POST $B/reset -H 'Content-Type: application/json' -d '{}'               # 演示账簿（Demo/DemoBook.cs，2024–2026 三年）
-curl -X POST $B/reset -H 'Content-Type: application/json' -d '{"empty":true}'   # 只有科目表、来源代码、原因代码、银行账户
+curl -X POST $B/reset -H 'Content-Type: application/json' -d '{}'               # 当前公司回到初始数据（DEMO：Demo/DemoBook.cs 2024–2026 三年；TH / VN / KH：Demo/ThaiBook.cs 等）
+curl -X POST $B/reset -H 'Content-Type: application/json' -d '{"empty":true}'   # 当前公司只留科目表、来源代码、原因代码、银行账户
 ```
 
 ## 主数据（字段名照 BC）
@@ -43,6 +54,9 @@ curl -X PUT  $B/items/白银锭 -H 'Content-Type: application/json' -d '{"salesB
 # 客户 / 供应商
 curl -X POST $B/contacts -H 'Content-Type: application/json' -d '{"name":"华东机械","genBusPostingGroup":"国内","vatBusPostingGroup":"国内一般","customerPostingGroup":"国内客户"}'
 curl -X PUT  $B/contacts/华东机械 -H 'Content-Type: application/json' -d '{"vatBusPostingGroup":"出口"}'
+# 预扣税业务过账组（往来方）和预扣税产品过账组（商品），见下面「预扣税」
+curl -X PUT  $B/contacts/Krungthep%20Media%20Co.,%20Ltd. -H 'Content-Type: application/json' -d '{"whtBusPostingGroup":"公司"}'
+curl -X PUT  $B/items/广告服务 -H 'Content-Type: application/json' -d '{"whtProdPostingGroup":"广告"}'
 ```
 
 ## 过账设置（每个组合一行，精确匹配；空组也是一行；缺了过账时报错）
@@ -68,6 +82,9 @@ curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"trans
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-11-04","contact":"上海钢材供应","location":"主仓库","lines":[{"item":"白银锭","qty":2000,"price":5.8,"lot":"AG202611","expiry":"2029-11-03"}]}'
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-11-04","contact":"上海钢材供应","location":"主仓库","lines":[{"item":"精密仪器","qty":2,"price":12000,"tracking":[{"serial":"SN-101","qty":1},{"serial":"SN-102","qty":1}]}]}'
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"sale","date":"2026-11-21","contact":"华东机械","location":"主仓库","lines":[{"item":"精密仪器","qty":1,"price":18000,"serial":"SN-101"}]}'
+
+# 行上可以改增值税产品过账组（BC 发票行上也能改）和预扣税产品过账组，例如越南现金付款 ≥ 500 万的进项不可抵扣
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-10-16","contact":"Cửa hàng Văn phòng phẩm Hồng Hà","lines":[{"item":"办公用品","qty":1,"price":6123457,"vatProdPostingGroup":"8%-ND"}]}'
 
 # 冲销 / 开贷项：correction=true 记红字（同方向负数），不写就用总账设置里的默认
 curl -X POST $B/documents/SI-002/reverse -H 'Content-Type: application/json' -d '{"date":"2026-11-14","correction":true,"reasonCode":"CORRECT"}'
@@ -205,6 +222,26 @@ curl "$B/gl-entries?tag=11"                           # 带 +11 或 −11 的分
 ```
 
 Odoo 发票用单独的税科目（222111 / 222112 / 222114 / 222115），BC 的增值税报表和核对行不受影响。
+
+## 预扣税（BC 亚太本地化的做法）
+
+BC 标准版没有预扣税。做法和增值税一样：往来方的预扣税业务过账组 × 商品（或单据行）的预扣税产品过账组 → 预扣税过账设置。
+付款时才算：按发票各行不含税金额 × 税率。付给供应商时扣下来记应付预扣税、编凭证号（如泰国 50 ทวิ）；客户扣我们的记预付预扣税，申报表一栏写「被代扣」。
+
+```bash
+curl -X PUT $B/posting-groups -H 'Content-Type: application/json' -d '{"kind":"wht-bus","code":"公司","description":"泰国法人（PND53）"}'   # kind = wht-bus / wht-prod
+curl -X PUT $B/setup/wht -H 'Content-Type: application/json' -d '{"whtBusPostingGroup":"公司","whtProdPostingGroup":"广告","percent":2,
+  "payableAccount":"222122","prepaidAccount":"1221","revenueType":"广告费 2%","returnForm":"PND53"}'
+curl $B/wht/setup
+
+# 付清一张已过账的采购发票（或收清一张销售发票），按行扣预扣税；bank 不写就用第一个银行账户。一张发票只能这样付一次
+curl -X POST $B/wht/payments -H 'Content-Type: application/json' -d '{"invoice":"PI-005","date":"2026-10-25","bank":"Bangkok Bank"}'
+
+curl "$B/wht/entries?form=PND53&from=2026-10-01&to=2026-10-31"   # 预扣税分录：所得额、税率、税额、科目、凭证号
+curl "$B/wht/report?from=2026-10-01&to=2026-10-31"              # 按申报表、收入类型、税率汇总（lines），和每张申报表的合计（totals）
+```
+
+Odoo 那边的做法是发票上的负数税（例如 `-3%`，分配到应付预扣税科目，带 PND53 的标签），发票过账时就扣，看税务报表（按标签）。
 
 ## 一万个商品、列表视图、分析模式
 

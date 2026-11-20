@@ -534,20 +534,37 @@ public partial class GlBook
         .GroupBy(v => v.InvAccountId).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
 
     // ---------- demo ----------
-    /// Back to the demo book (Demo/DemoBook.cs), or to the basic setup only.
+    /// The open company (BC: one company per country; each has its own setup and entries).
+    public CompanyInfo Company => M.Company;
+
+    /// Switch to another company: the open one is saved, the other is loaded from its file, or created from its starter data.
+    public void OpenCompany(string code)
+    {
+        var def = Demo.Companies.Find(code);
+        if (def.Code == M.Company.Code && def.Code == GlStore.Current) return;
+        GlStore.Save(this);
+        GlStore.Current = def.Code;
+        if (!GlStore.TryLoad(this)) Reset(false);
+        GlStore.Save(this);
+    }
+
+    /// Back to the open company's starter book (Demo/DemoBook.cs for the default company, Demo/*Book.cs for the others),
+    /// or to its basic setup only (chart of accounts; setup tables empty).
     public void Reset(bool empty)
     {
-        // Basic setup only: the chart of accounts (setup tables start empty).
-        M = BcMaster.Basic();
+        var def = Demo.Companies.Find(GlStore.Current);
+        M = def.Basic();
+        M.Company = def.Info();
+        Money.Decimals = M.Company.AmountDecimals;
         Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Batches.Clear(); PostedJournals.Clear(); Views.Clear(); Analyses.Clear();
-        VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear();
+        VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.Clear();
         ResetFeatures();
         _id = 1;
-        AllowFrom = new DateTime(2026, 11, 1);
-        AllowTo = new DateTime(2026, 11, 30);
-        if (!empty) Demo.DemoBook.Load(this);
+        AllowFrom = def.AllowFrom;
+        AllowTo = def.AllowTo;
+        if (!empty) def.Seed(this);
     }
 
 }

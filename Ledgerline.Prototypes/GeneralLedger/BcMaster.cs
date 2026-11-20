@@ -1,9 +1,28 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// The only rounding helper: half away from zero, 2 decimals.
+/// The only rounding helper: half away from zero, to the open company's amount decimals
+/// (BC: 总账设置 · 金额舍入精度; 2 for CNY/THB/USD, 0 for VND). Set when a company is opened.
 public static class Money
 {
-    public static decimal Round(decimal v) => Math.Round(v, 2, MidpointRounding.AwayFromZero);
+    public static int Decimals { get; set; } = 2;
+    public static decimal Round(decimal v) => Math.Round(v, Decimals, MidpointRounding.AwayFromZero);
+}
+
+/// 公司信息 (Company Information) plus the 总账设置 fields that differ per country.
+public class CompanyInfo
+{
+    public string Code { get; set; } = "DEMO";
+    public string Name { get; set; } = "演示公司（中国）";
+    /// Two-letter country code.
+    public string Country { get; set; } = "CN";
+    /// 本位币 (LCY Code).
+    public string Currency { get; set; } = "CNY";
+    /// 金额小数位: amounts round to this many decimals.
+    public int AmountDecimals { get; set; } = 2;
+    /// 增值税申报截止日: day of the month after the period.
+    public int VatDueDay { get; set; } = 15;
+    /// 申报币种 (the currency the tax return is filed in, if not the LCY) — shown only; the prototype does not convert.
+    public string ReturnCurrency { get; set; } = "";
 }
 
 /// An account (or VAT setup) with where it came from: which setup table and which row.
@@ -100,6 +119,8 @@ public class Item
     public bool SalesBlocked { get; set; }
     public bool PurchaseBlocked { get; set; }
     public TrackingCode Tracking { get; set; }
+    /// 预扣税产品过账组 (WHT Product Posting Group, BC APAC localization).
+    public string WhtProd { get; set; } = "";
 }
 
 /// 商品模板 (Item Template): pre-fills a new item's fields.
@@ -129,6 +150,8 @@ public class Contact
     /// Odoo: 国家 (two-letter code) and 财政位置 (blank = picked automatically).
     public string Country { get; set; } = "";
     public string FiscalPosition { get; set; } = "";
+    /// 预扣税业务过账组 (WHT Business Posting Group, BC APAC localization).
+    public string WhtBus { get; set; } = "";
 }
 
 /// 一般过账设置 row: gen. bus × gen. prod → sales, COGS, purchase, inventory adjustment.
@@ -296,6 +319,11 @@ public class BcMaster
     public List<GroupCode> ReasonCodes { get; set; } = new();
     public List<ChangeLogEntry> ChangeLog { get; set; } = new();
     public VatSettings Vat { get; set; } = new();
+    public CompanyInfo Company { get; set; } = new();
+    /// 预扣税 (WHT): groups and posting setup (BC APAC localization style).
+    public List<GroupCode> WhtBusGroups { get; set; } = new();
+    public List<GroupCode> WhtProdGroups { get; set; } = new();
+    public List<WhtSetup> WhtSetups { get; set; } = new();
     /// Odoo's tax configuration (compared with BC's VAT on the 税务 › Odoo 税 pages).
     public OdooConfig Odoo { get; set; } = new();
     public List<GroupCode> VatStatementTemplates { get; set; } = new();
@@ -450,10 +478,7 @@ public class BcMaster
     }
 
     /// Basic setup: chart of accounts only (setup tables start empty).
-    public static BcMaster Basic()
-    {
-        var m = new BcMaster();
-        foreach (var (code, name) in new[]
+    public static BcMaster Basic() => Basic(new()
         {
             ("1002", "银行存款"), ("1122", "应收账款"), ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
             ("1901", "待处理财产损溢"), ("2202", "应付账款"), ("2211", "应付职工薪酬"), ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
@@ -463,7 +488,13 @@ public class BcMaster
             ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
             ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"), ("600104", "服务收入"),
             ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),
-        })
+        }, "工行");
+
+    /// A chart of accounts plus the source codes, reason codes and one bank account every company starts with.
+    public static BcMaster Basic(List<(string Code, string Name)> chart, string bank)
+    {
+        var m = new BcMaster();
+        foreach (var (code, name) in chart)
             m.Accounts.Add(new Account { Id = m.NextId(), Code = code, Name = name });
         foreach (var (code, d) in new[]
         {
@@ -473,7 +504,7 @@ public class BcMaster
             m.SourceCodes.Add(new GroupCode { Code = code, Description = d });
         foreach (var (code, d) in new[] { ("CORRECT", "更正"), ("ACCRUAL", "计提"), ("RETURN", "退货"), ("WRITEOFF", "核销") })
             m.ReasonCodes.Add(new GroupCode { Code = code, Description = d });
-        m.BankAccounts.Add(new BankAccount { Code = "工行", AccountId = m.AccByCode("1002") });
+        m.BankAccounts.Add(new BankAccount { Code = bank, AccountId = m.AccByCode("1002") });
         return m;
     }
 }

@@ -28,6 +28,16 @@
             }
         </nav>
         <MudSpacer />
+        @* 公司 (BC: one company per country): switching saves this company's book and opens the other one, for every open page. *@
+        <div class="mr-2" style="width:230px">
+            <MudSelect T="string" Value="@Gl.Company.Code" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
+                       AdornmentIcon="@Icons.Material.Outlined.Business" aria-label="公司">
+                @foreach (var c in Ledgerline.Prototypes.Demo.Companies.All)
+                {
+                    <MudSelectItem T="string" Value="@c.Code">@c.Name · @c.Currency</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
         <div class="ll-search mr-2" style="width:180px">
             <MudTextField T="string" @bind-Value="_search" Placeholder="单据号，回车查找" Variant="Variant.Outlined" Margin="Margin.Dense"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" IconSize="Size.Small"
@@ -144,6 +154,12 @@
             Gl.ColumnPrefs["nav:" + module] = PageMap.All.Where(x => x.Module == module).Select(x => x.Group).Distinct().Where(open.Contains).ToList();
             GlStore.Save(Gl);
         }
+    }
+
+    void SwitchCompany(string code)
+    {
+        lock (Gl) { Gl.OpenCompany(code); }
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
     }
 
     void ToggleGroup(string module, string group)

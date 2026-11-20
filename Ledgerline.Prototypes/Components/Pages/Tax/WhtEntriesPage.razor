@@ -1,0 +1,89 @@
+@page "/tax/wht"
+@inject GlBook Gl
+
+<PageTitle>预扣税分录</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    BC 标准版（W1）没有预扣税；亚太本地化的做法和增值税一样：往来方上的预扣税业务过账组 × 商品或行上的预扣税产品过账组 → 预扣税过账设置（税率、科目、收入类型、申报表）。
+    付款（POST /api/wht/payments）时按发票各行不含税金额计算：付给供应商的扣下来记应付预扣税并编凭证号；客户扣我们的记预付预扣税（抵企业所得税）。
+</MudText>
+<div class="ll-filters">
+    <MudDatePicker Date="_from" DateChanged="@(d => _from = d)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" />
+    <MudDatePicker Date="_to" DateChanged="@(d => _to = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" />
+    <MudSelect T="string" @bind-Value="_form" Label="申报表" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:140px">
+        @foreach (var f in Gl.M.WhtSetups.Select(w => w.ReturnForm).Distinct()) { <MudSelectItem T="string" Value="f">@f</MudSelectItem> }
+    </MudSelect>
+</div>
+@{
+    DateTime from = _from ?? DateTime.MinValue, to = _to ?? DateTime.MaxValue;
+    var lines = Gl.WhtReport(_form, from, to);
+    var rows = Gl.WhtIn(_form, from, to).ToList();
+}
+<MudText Typo="Typo.subtitle2" Class="mt-2 mb-1">按申报表汇总</MudText>
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>申报表</th><th>收入类型</th><th style="text-align:right">税率 %</th><th style="text-align:right">条数</th><th style="text-align:right">所得额</th><th style="text-align:right">预扣税额</th></tr></thead>
+        <tbody>
+            @foreach (var g in lines.GroupBy(l => l.ReturnForm))
+            {
+                @foreach (var l in g)
+                {
+                    <tr><td>@l.ReturnForm</td><td>@l.RevenueType</td><td style="text-align:right">@l.Percent.ToString("0.##")</td><td style="text-align:right">@l.Count</td>
+                        <td style="text-align:right">@l.Base.ToString("N2")</td><td style="text-align:right">@l.Amount.ToString("N2")</td></tr>
+                }
+                <tr style="font-weight:600"><td>@g.Key 合计</td><td></td><td></td><td style="text-align:right">@g.Sum(x => x.Count)</td>
+                    <td style="text-align:right">@g.Sum(x => x.Base).ToString("N2")</td><td style="text-align:right">@g.Sum(x => x.Amount).ToString("N2")</td></tr>
+            }
+            @if (lines.Count == 0) { <tr><td colspan="6">这段时间没有预扣税分录</td></tr> }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税分录（WHT Entries）</MudText>
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>#</th><th>日期</th><th>类型</th><th>付款单</th><th>发票</th><th>往来方</th><th>税号</th><th>申报表</th><th>收入类型</th>
+            <th style="text-align:right">所得额</th><th style="text-align:right">%</th><th style="text-align:right">税额</th><th>科目</th><th>凭证号</th></tr></thead>
+        <tbody>
+            @foreach (var w in rows)
+            {
+                <tr>
+                    <td>@w.No</td><td>@w.Date.ToString("yyyy-MM-dd")</td><td>@w.Type.Text()</td>
+                    <td><MudLink Href="@($"/gl/doc/{Gl.Doc(w.DocNo)?.Id}")">@w.DocNo</MudLink></td><td><MudLink Href="@($"/gl/doc/{Gl.Doc(w.InvoiceNo)?.Id}")">@w.InvoiceNo</MudLink></td>
+                    <td>@Gl.M.ContactById(w.ContactId)?.Name</td><td>@w.VatRegNo</td><td>@w.ReturnForm</td><td>@w.RevenueType</td>
+                    <td style="text-align:right">@w.Base.ToString("N2")</td><td style="text-align:right">@w.Percent.ToString("0.##")</td><td style="text-align:right">@w.Amount.ToString("N2")</td>
+                    <td>@Gl.M.AccLabel(w.AccountId)</td><td>@w.CertificateNo</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税过账设置（WHT Posting Setup）</MudText>
+<MudPaper Elevation="1" Style="max-width:1000px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>业务组</th><th>产品组</th><th style="text-align:right">%</th><th>应付预扣税科目</th><th>预付预扣税科目</th><th>收入类型</th><th>申报表</th></tr></thead>
+        <tbody>
+            @foreach (var w in Gl.M.WhtSetups)
+            {
+                <tr><td>@w.WhtBus</td><td>@w.WhtProd</td><td style="text-align:right">@w.Percent.ToString("0.##")</td>
+                    <td>@(w.PayableAccountId == 0 ? "" : Gl.M.AccLabel(w.PayableAccountId))</td><td>@(w.PrepaidAccountId == 0 ? "" : Gl.M.AccLabel(w.PrepaidAccountId))</td>
+                    <td>@w.RevenueType</td><td>@w.ReturnForm</td></tr>
+            }
+            @if (Gl.M.WhtSetups.Count == 0) { <tr><td colspan="7">这家公司没有设预扣税（PUT /api/setup/wht）</td></tr> }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    DateTime? _from, _to;
+    string? _form;
+
+    protected override void OnInitialized()
+    {
+        // The latest month that has WHT entries, else the first allowed month.
+        var last = Gl.WhtEntries.Select(w => (DateTime?)w.Date).Max() ?? Gl.AllowFrom;
+        _from = new DateTime(last.Year, last.Month, 1);
+        _to = _from.Value.AddMonths(1).AddDays(-1);
+    }
+}

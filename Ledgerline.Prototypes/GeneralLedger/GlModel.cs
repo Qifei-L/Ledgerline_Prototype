@@ -47,6 +47,8 @@ public class GlLine
     public DateTime? Expiry { get; set; }
     /// Correction documents: index of the line they correct on the original document.
     public int OrigLine { get; set; } = -1;
+    /// 预扣税产品过账组 for this line (calculated when the invoice is paid).
+    public string? WhtProd { get; set; }
 
     // Recorded at posting
     public int IleNo { get; set; }

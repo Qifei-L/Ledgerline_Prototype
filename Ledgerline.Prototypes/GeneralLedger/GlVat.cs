@@ -340,7 +340,7 @@ public partial class GlBook
             var no = $"{year}-{m:00}";
             if (VatPeriods.Any(p => p.No == no)) continue;
             var start = new DateTime(year, m, 1);
-            var p = new VatReturnPeriod { No = no, Start = start, End = start.AddMonths(1).AddDays(-1), Due = start.AddMonths(1).AddDays(14) };
+            var p = new VatReturnPeriod { No = no, Start = start, End = start.AddMonths(1).AddDays(-1), Due = start.AddMonths(1).AddDays(M.Company.VatDueDay - 1) };
             VatPeriods.Add(p);
             made.Add(p);
         }

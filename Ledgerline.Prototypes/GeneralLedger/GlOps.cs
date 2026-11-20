@@ -7,10 +7,10 @@ public record ItemReq(string Name, string? Unit = null, string? Template = null,
     string? Dept = null, string? Project = null,
     string? Type = null, decimal? UnitPrice = null, decimal? ProfitPercent = null, string? PriceProfitCalc = null,
     decimal? StandardCost = null, decimal? IndirectCostPercent = null,
-    bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null);
+    bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null, string? WhtProdPostingGroup = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null,
-    string? Country = null, string? FiscalPosition = null);
+    string? Country = null, string? FiscalPosition = null, string? WhtBusPostingGroup = null);
 public record LocationReq(string Name);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
@@ -39,7 +39,8 @@ public record CloseYearReq(int Year, string? Account);
 public record BudgetReq(string Account, string Month, decimal Amount, string? Dept = null);
 public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo,
     string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null,
-    string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null, List<string>? Taxes = null);
+    string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null, List<string>? Taxes = null,
+    string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
     string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null, string? TaxModel = null, string? FiscalPosition = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
@@ -151,6 +152,11 @@ public static class GlOps
         if (r.VendorPostingGroup != null && m.VendorGroups.All(g => g.Code != r.VendorPostingGroup)) throw new ArgumentException($"找不到供应商过账组：{r.VendorPostingGroup}");
         if (r.GenBusPostingGroup != null) c.GenBus = Group(m.GenBusGroups, r.GenBusPostingGroup);
         if (r.VatBusPostingGroup != null) c.VatBus = Group(m.VatBusGroups, r.VatBusPostingGroup);
+        if (r.WhtBusPostingGroup != null)
+        {
+            m.Log("往来方", c.Name, "预扣税业务过账组", c.WhtBus == "" ? null : c.WhtBus, r.WhtBusPostingGroup == "" ? null : r.WhtBusPostingGroup, isNew ? "新增" : "修改");
+            c.WhtBus = Group(m.WhtBusGroups, r.WhtBusPostingGroup);
+        }
         if (r.CustomerPostingGroup != null) c.CustomerGroup = r.CustomerPostingGroup;
         if (r.VendorPostingGroup != null) c.VendorGroup = r.VendorPostingGroup;
         if (r.Country != null) { m.Log("往来方", c.Name, "国家", c.Country == "" ? null : c.Country, r.Country); c.Country = r.Country; }
@@ -223,6 +229,11 @@ public static class GlOps
         if (r.GenProdPostingGroup != null) item.GenProd = Group(m.GenProdGroups, r.GenProdPostingGroup);
         if (r.InventoryPostingGroup != null) item.InvGroup = Group(m.InvGroups, r.InventoryPostingGroup);
         if (r.VatProdPostingGroup != null) item.VatProd = Group(m.VatProdGroups, r.VatProdPostingGroup);
+        if (r.WhtProdPostingGroup != null)
+        {
+            m.Log("商品", item.Name, "预扣税产品过账组", item.WhtProd == "" ? null : item.WhtProd, r.WhtProdPostingGroup == "" ? null : r.WhtProdPostingGroup, isNew ? "新增" : "修改");
+            item.WhtProd = Group(m.WhtProdGroups, r.WhtProdPostingGroup);
+        }
         var t = isNew ? "新增" : "修改";
         m.Log("商品", item.Name, "商品类别", isNew ? null : before.Category, item.Category, t);
         m.Log("商品", item.Name, "计价方法", isNew ? null : before.Costing.Text(), item.Costing.Text(), t);
@@ -323,7 +334,8 @@ public static class GlOps
         {
             "vat-bus" or "增值税业务过账组" => m.VatBusGroups, "vat-prod" or "增值税产品过账组" => m.VatProdGroups,
             "gen-bus" or "一般业务过账组" => m.GenBusGroups, "gen-prod" or "一般产品过账组" => m.GenProdGroups, "inventory" or "存货过账组" => m.InvGroups,
-            _ => throw new ArgumentException($"kind 看不懂：{r.Kind}（vat-bus / vat-prod / gen-bus / gen-prod / inventory）")
+            "wht-bus" or "预扣税业务过账组" => m.WhtBusGroups, "wht-prod" or "预扣税产品过账组" => m.WhtProdGroups,
+            _ => throw new ArgumentException($"kind 看不懂：{r.Kind}（vat-bus / vat-prod / gen-bus / gen-prod / inventory / wht-bus / wht-prod）")
         };
         Group(list, r.Code);
         var g = list.First(x => x.Code == r.Code);
@@ -381,6 +393,25 @@ public static class GlOps
         g.AccountId = Acc(m, r.Account);
         m.Log(list == m.CustomerGroups ? "客户过账组" : "供应商过账组", g.Code, list == m.CustomerGroups ? "应收科目" : "应付科目", m.Code(old), m.Code(g.AccountId), isNew ? "新增" : "修改");
         return g;
+    }
+
+    /// 预扣税过账设置 row (WHT bus × WHT prod): create or replace.
+    public static WhtSetup PutWhtSetup(BcMaster m, WhtSetupReq r)
+    {
+        string bus = Group(m.WhtBusGroups, r.WhtBusPostingGroup), prod = Group(m.WhtProdGroups, r.WhtProdPostingGroup);
+        if (bus == "" || prod == "") throw new ArgumentException("预扣税过账设置要有业务组和产品组");
+        if (r.Percent < 0 || r.Percent > 100) throw new ArgumentException("预扣税 % 要在 0 ~ 100");
+        var w = m.WhtSetups.FirstOrDefault(x => x.WhtBus == bus && x.WhtProd == prod);
+        var isNew = w == null;
+        if (w == null) m.WhtSetups.Add(w = new WhtSetup { WhtBus = bus, WhtProd = prod });
+        var before = w.Percent;
+        w.Percent = r.Percent;
+        if (r.PayableAccount != null) w.PayableAccountId = Acc(m, r.PayableAccount);
+        if (r.PrepaidAccount != null) w.PrepaidAccountId = Acc(m, r.PrepaidAccount);
+        if (r.RevenueType != null) w.RevenueType = r.RevenueType;
+        if (r.ReturnForm != null) w.ReturnForm = r.ReturnForm;
+        m.Log("预扣税过账设置", $"{bus} × {prod}", "预扣税 %", isNew ? null : before.ToString("0.##"), w.Percent.ToString("0.##"), isNew ? "新增" : "修改");
+        return w;
     }
 
     // ---------- documents ----------
@@ -444,8 +475,13 @@ public static class GlOps
                     // A sales line without a price takes the item's unit price (per its price/profit calculation).
                     ItemId = item.Id, Qty = part.Qty, Price = l.Price == 0 && kind == GlKind.SalesInvoice ? gl.EffectivePrice(item) : l.Price,
                     Dept = l.Dept, Project = l.Project, LotNo = part.Lot, SerialNo = part.Serial, Expiry = part.Expiry,
-                    // VAT comes from the VAT posting setup: the contact's VAT bus. group × the item's VAT prod. group.
-                    TaxCodeId = kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice ? m.VatRow(item, m.ContactById(d.ContactId)).Id : 0
+                    // VAT comes from the VAT posting setup: the contact's VAT bus. group × the item's VAT prod. group
+                    // (the line may change the VAT prod. group, as in BC).
+                    TaxCodeId = kind is not (GlKind.PurchaseInvoice or GlKind.SalesInvoice) ? 0
+                        : l.VatProdPostingGroup != null ? m.VatRow(m.ContactById(d.ContactId)?.VatBus ?? "", l.VatProdPostingGroup).Id
+                        : m.VatRow(item, m.ContactById(d.ContactId)).Id,
+                    // WHT prod. group: the line's, else the item's; WHT itself is calculated at payment.
+                    WhtProd = l.WhtProdPostingGroup ?? (item.WhtProd == "" ? null : item.WhtProd)
                 });
         }
         return Posted(gl, d);

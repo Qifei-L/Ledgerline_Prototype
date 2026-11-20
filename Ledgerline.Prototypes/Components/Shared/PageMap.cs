@@ -43,6 +43,7 @@ public static class PageMap
         new("税务", "申报", "/tax/returns", "增值税申报", "VAT Returns", "每期一张：建议行 → 发布 → 提交（模拟）；每栏金额可以钻取", Icons.Material.Outlined.AssignmentTurnedIn),
         new("税务", "申报", "/tax/periods", "增值税申报期间", "VAT Return Periods", "按月的申报期间：开、已提交、已关；已关的期间不能再过账", Icons.Material.Outlined.DateRange),
         new("税务", "期末", "/tax/settlement", "计算并过账增值税结算", "Calc. and Post VAT Settlement", "结掉一个期间的增值税分录，销项减进项记到增值税结算科目", Icons.Material.Outlined.PlaylistAddCheck),
+        new("税务", "预扣税", "/tax/wht", "预扣税分录", "WHT Entries", "付款时按预扣税过账设置扣的税（BC 亚太本地化的做法）：按申报表和收入类型汇总，每条带凭证号；下面是预扣税过账设置", Icons.Material.Outlined.RequestQuote),
         new("税务", "Odoo 税", "/odoo/taxes", "税（Odoo）", "Taxes", "Odoo 的做法：每个税一条，带发票和退款两张分配表，分配行决定科目和税务标签", Icons.Material.Outlined.Receipt),
         new("税务", "Odoo 税", "/odoo/fiscal-positions", "财政位置", "Fiscal Positions", "按往来方把税 A 换成税 B、科目 X 换成科目 Y；可以按国家和有无税号自动套用", Icons.Material.Outlined.Public),
         new("税务", "Odoo 税", "/odoo/report", "税务报表（按标签）", "Tax Report", "每栏是若干税务标签的合计：+标签加、−标签减；点金额看带这个标签的分录", Icons.Material.Outlined.Assessment),

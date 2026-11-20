@@ -32,12 +32,26 @@ public class GlSnapshot
     public List<VatEntry> VatEntries { get; set; } = new();
     public List<VatReturnPeriod> VatPeriods { get; set; } = new();
     public List<VatReturn> VatReturns { get; set; } = new();
+    public List<WhtEntry> WhtEntries { get; set; } = new();
 }
 
-/// Saves the whole book to data/book.json after every write, and loads it at startup.
+/// Saves the open company's book after every write, and loads it at startup. Each company is its own file
+/// (the default company keeps data/book.json; the others data/book-TH.json, ...); data/company.txt says which one is open.
 public static class GlStore
 {
-    public static string FilePath { get; } = Path.Combine(Directory.GetCurrentDirectory(), "data", "book.json");
+    static readonly string Dir = Path.Combine(Directory.GetCurrentDirectory(), "data");
+    static string CurrentFile => Path.Combine(Dir, "company.txt");
+    static string? _current;
+
+    /// The open company's code.
+    public static string Current
+    {
+        get => _current ??= File.Exists(CurrentFile) ? File.ReadAllText(CurrentFile).Trim() is { Length: > 0 } c ? c : "DEMO" : "DEMO";
+        set { _current = value; Directory.CreateDirectory(Dir); File.WriteAllText(CurrentFile, value); }
+    }
+
+    public static string FileOf(string code) => Path.Combine(Dir, code == "DEMO" ? "book.json" : $"book-{code}.json");
+    public static string FilePath => FileOf(Current);
 
     static readonly JsonSerializerOptions Options = new()
     {
@@ -81,7 +95,7 @@ public partial class GlBook
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Recurring = RecurringLines, Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Batches = Batches, PostedJournals = PostedJournals, Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns
+        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -109,6 +123,8 @@ public partial class GlBook
         VatEntries.Clear(); VatEntries.AddRange(s.VatEntries ?? []);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
+        WhtEntries.Clear(); WhtEntries.AddRange(s.WhtEntries ?? []);
+        Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();
     }
 }

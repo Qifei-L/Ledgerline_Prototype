@@ -35,7 +35,7 @@ public static class GlApi
         vatEntries = gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => VatOut(gl, v)),
         lines = d.Lines.Select(l => new
         {
-            item = gl.M.ItemById(l.ItemId)?.Name, qty = l.Qty, price = l.Price, tax = gl.M.Tax(l.TaxCodeId)?.Code,
+            item = gl.M.ItemById(l.ItemId)?.Name, qty = l.Qty, price = l.Price, tax = gl.M.Tax(l.TaxCodeId)?.Code, whtProdPostingGroup = l.WhtProd,
             lotNo = l.LotNo, serialNo = l.SerialNo, expiry = l.Expiry?.ToString("yyyy-MM-dd"),
             account = l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), debit = l.Debit, credit = l.Credit
         }),
@@ -170,7 +170,7 @@ public static class GlApi
     static object ItemOut(GlBook gl, Item i) => new
     {
         item = i.Name, type = i.Type.Text(), baseUnit = i.Unit, category = i.Category, costingMethod = i.Costing.Text(),
-        genProdPostingGroup = i.GenProd, inventoryPostingGroup = i.InvGroup, vatProdPostingGroup = i.VatProd,
+        genProdPostingGroup = i.GenProd, inventoryPostingGroup = i.InvGroup, vatProdPostingGroup = i.VatProd, whtProdPostingGroup = i.WhtProd,
         unitCost = gl.UnitCost(i), lastDirectCost = gl.LastDirectCost(i), standardCost = i.StandardCost, indirectCostPercent = i.IndirectCostPercent,
         costIsAdjusted = gl.CostAdjusted(i),
         unitPrice = i.UnitPrice, profitPercent = gl.ShownProfitPercent(i), priceProfitCalc = i.PriceCalc.Text(), priceForSales = gl.EffectivePrice(i),
@@ -182,7 +182,28 @@ public static class GlApi
     static object ContactOut(Contact c) => new
     {
         name = c.Name, customer = c.IsCustomer, vendor = c.IsVendor, genBusPostingGroup = c.GenBus, vatBusPostingGroup = c.VatBus,
-        customerPostingGroup = c.CustomerGroup, vendorPostingGroup = c.VendorGroup, vatRegistrationNo = c.VatRegNo, country = c.Country, fiscalPosition = c.FiscalPosition
+        customerPostingGroup = c.CustomerGroup, vendorPostingGroup = c.VendorGroup, vatRegistrationNo = c.VatRegNo, country = c.Country, fiscalPosition = c.FiscalPosition,
+        whtBusPostingGroup = c.WhtBus
+    };
+
+    static object CompanyOut(CompanyInfo c) => new
+    {
+        code = c.Code, name = c.Name, country = c.Country, currency = c.Currency, amountDecimals = c.AmountDecimals, vatDueDay = c.VatDueDay,
+        returnCurrency = c.ReturnCurrency == "" ? c.Currency : c.ReturnCurrency
+    };
+
+    static object WhtSetupOut(GlBook gl, WhtSetup w) => new
+    {
+        whtBusPostingGroup = w.WhtBus, whtProdPostingGroup = w.WhtProd, percent = w.Percent, payableAccount = gl.M.Code(w.PayableAccountId),
+        prepaidAccount = gl.M.Code(w.PrepaidAccountId), revenueType = w.RevenueType, returnForm = w.ReturnForm
+    };
+
+    static object WhtOut(GlBook gl, WhtEntry w) => new
+    {
+        no = w.No, date = w.Date.ToString("yyyy-MM-dd"), type = w.Type.Text(), doc = w.DocNo, invoice = w.InvoiceNo, contact = gl.M.ContactById(w.ContactId)?.Name,
+        vatRegistrationNo = w.VatRegNo, whtBusPostingGroup = w.WhtBus, whtProdPostingGroup = w.WhtProd, returnForm = w.ReturnForm, revenueType = w.RevenueType,
+        @base = w.Base, percent = w.Percent, amount = w.Amount, account = gl.M.AccLabel(w.AccountId), certificateNo = w.CertificateNo == "" ? null : w.CertificateNo,
+        transaction = w.TransactionNo
     };
 
     static Dictionary<string, string> ViewFilters(GlBook gl, string page, string name) =>
@@ -198,11 +219,36 @@ public static class GlApi
     {
         var api = app.MapGroup("/api");
 
+        // ---------- companies (BC: one company per country) ----------
+        api.MapGet("/companies", (GlBook gl) => Do(gl, () => Demo.Companies.All.Select(c => new
+        {
+            code = c.Code, name = c.Name, country = c.Country, currency = c.Currency, amountDecimals = c.Decimals,
+            open = c.Code == gl.Company.Code, created = c.Code == gl.Company.Code || Demo.Companies.Exists(c.Code)
+        }).ToList()));
+        api.MapGet("/company", (GlBook gl) => Do(gl, () => CompanyOut(gl.Company)));
+        api.MapPost("/companies/{code}/open", (GlBook gl, string code) => W(gl, () => { gl.OpenCompany(code); return CompanyOut(gl.Company); }));
+
+        // ---------- 预扣税 (WHT, BC Asia-Pacific style) ----------
+        api.MapGet("/wht/setup", (GlBook gl) => Do(gl, () => new
+        {
+            whtBusPostingGroups = gl.M.WhtBusGroups, whtProdPostingGroups = gl.M.WhtProdGroups, whtPostingSetup = gl.M.WhtSetups.Select(w => WhtSetupOut(gl, w))
+        }));
+        api.MapPut("/setup/wht", (GlBook gl, WhtSetupReq r) => W(gl, () => WhtSetupOut(gl, GlOps.PutWhtSetup(gl.M, r))));
+        api.MapPost("/wht/payments", (GlBook gl, WhtPaymentReq r) => W(gl, () => Timed(gl, () => gl.PostWhtPayment(r))));
+        api.MapGet("/wht/entries", (GlBook gl, string? form, DateTime? from, DateTime? to) => Do(gl, () =>
+            gl.WhtIn(form, from ?? DateTime.MinValue, to ?? DateTime.MaxValue).Select(w => WhtOut(gl, w)).ToList()));
+        api.MapGet("/wht/report", (GlBook gl, string? form, DateTime from, DateTime to) => Do(gl, () => new
+        {
+            from = from.ToString("yyyy-MM-dd"), to = to.ToString("yyyy-MM-dd"), form,
+            lines = gl.WhtReport(form, from, to),
+            totals = gl.WhtIn(form, from, to).GroupBy(w => w.ReturnForm).Select(g => new { returnForm = g.Key, count = g.Count(), @base = g.Sum(x => x.Base), amount = g.Sum(x => x.Amount) })
+        }));
+
         // ---------- write ----------
         api.MapPost("/reset", (GlBook gl, ResetReq? r) => W(gl, () =>
         {
             gl.Reset(r?.Empty ?? false);
-            return new { book = r?.Empty == true ? "空账（只有基础设置）" : "演示账簿" };
+            return new { company = gl.Company.Code, book = r?.Empty == true ? "空账（只有基础设置）" : "演示账簿" };
         }));
         api.MapPost("/accounts", (GlBook gl, AccountReq r) => W(gl, () => GlOps.AddGlAccount(gl, r).Label));
         api.MapPut("/accounts/{code}", (GlBook gl, string code, RenameReq r) => W(gl, () => GlOps.RenameAccount(gl.M, code, r.Name).Label));
