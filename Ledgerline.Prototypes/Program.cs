@@ -5,6 +5,8 @@ using Ledgerline.Prototypes.GeneralLedger;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddMudServices();
+// Chinese text for MudBlazor's own chrome (data grid, pagers).
+builder.Services.AddTransient<MudBlazor.MudLocalizer, Ledgerline.Prototypes.Components.Shared.ZhMudLocalizer>();
 // One in-memory book for everyone; restarting the app reseeds it.
 
 // The append-only G/L, fed through the local API below.

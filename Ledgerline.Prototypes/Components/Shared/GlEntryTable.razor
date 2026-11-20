@@ -1,8 +1,8 @@
-@* G/L entries in a LedgerGrid. Defaults: 序号, 过账日期, 单据, 科目, 摘要, 借方, 贷方, 部门; the rest in the column chooser and the detail panel. *@
+@* G/L entries in a DataTable. Defaults: 序号, 过账日期, 单据, 科目, 摘要, 借方, 贷方, 部门; the rest in the column chooser and the detail panel. *@
 @inject GlBook Gl
 
-<LedgerGrid T="GlEntry" Rows="_rows" Columns="Cols" PageKey="@PageKey" Summary="Summary" Detail="DetailOf"
-            RowClass="@(e => e.Reversed ? "strike" : "")" />
+<DataTable T="GlEntry" Items="_rows" Columns="Cols" PageKey="@PageKey" Toolbar="Summary" ShowDetail="true" Detail="DetailOf"
+           RowClass="@(e => e.Reversed ? "strike" : null)" Groupable="true" PageSize="100" MaxHeight="@MaxHeight" />
 
 @code {
     [Parameter] public IEnumerable<GlEntry> Entries { get; set; } = [];
@@ -10,37 +10,36 @@
     [Parameter] public bool Wide { get; set; } = true;
     [Parameter] public string PageKey { get; set; } = "gl-entries";
     [Parameter] public RenderFragment? Summary { get; set; }
+    [Parameter] public string MaxHeight { get; set; } = "calc(100vh - 220px)";
 
     IList<GlEntry> _rows = [];
     protected override void OnParametersSet() => _rows = Entries as IList<GlEntry> ?? Entries.ToList();
 
-    static string N(decimal v) => v == 0 ? "" : v.ToString("N2");
-
-    List<GridCol<GlEntry>> Cols => _cols ??=
+    List<DataCol<GlEntry>> Cols => _cols ??=
     [
-        new("no", "序号", e => e.No.ToString(), Num: true, MinWidth: 56),
-        new("date", "过账日期", e => (e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
-        new("doc", "单据", e => e.DocNo, MinWidth: 90, Cell: e => e.DocId != 0 ? Link($"/gl/doc/{e.DocId}", e.DocNo) : Text(e.DocNo)),
-        new("account", "科目", e => Gl.M.AccLabel(e.AccountId), MinWidth: 170, MaxWidth: 260),
-        new("memo", "摘要", e => e.Memo, MinWidth: 160, MaxWidth: 320),
-        new("debit", "借方", e => N(e.Debit), Num: true, MinWidth: 100),
-        new("credit", "贷方", e => N(e.Credit), Num: true, MinWidth: 100),
-        new("dept", "部门", e => e.Dept ?? "", MinWidth: 70),
-        new("project", "项目", e => e.Project ?? "", Default: false),
-        new("contact", "往来方", e => Gl.M.ContactById(e.ContactId)?.Name ?? "", Default: false, MinWidth: 100),
-        new("location", "仓库", e => e.LocationId == 0 ? "" : Gl.M.LocName(e.LocationId), Default: false),
-        new("sourceCode", "来源代码", e => e.SourceCode, Default: false),
-        new("reason", "原因代码", e => e.ReasonCode ?? "", Default: false),
-        new("correction", "更正", e => e.Correction ? "更正" : "", Default: false, MinWidth: 50),
-        new("vat", "增值税额", e => N(e.VatAmount), Num: true, Default: false),
-        new("source", "来源", e => e.Source, Default: false, MinWidth: 160, MaxWidth: 300),
-        new("reversal", "冲销", e => e.ReversedByNo != 0 ? $"被 #{e.ReversedByNo} 冲" : e.ReversalOfNo != 0 ? $"冲 #{e.ReversalOfNo}" : "", Default: false),
-        new("register", "过账记录", e => $"#{e.RegisterNo}", Default: false, Cell: e => Link($"/gl/entries?register={e.RegisterNo}", $"#{e.RegisterNo}")),
-        new("transaction", "交易号", e => e.TransactionNo.ToString(), Num: true, Default: false),
+        DataCol<GlEntry>.Int("no", "序号", e => e.No),
+        DataCol<GlEntry>.Date("date", "过账日期", e => e.Date, Cell: e => Text((e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd"))),
+        DataCol<GlEntry>.Text("doc", "单据", e => e.DocNo, MinWidth: 90, Href: e => e.DocId != 0 ? $"/gl/doc/{e.DocId}" : null),
+        DataCol<GlEntry>.Text("account", "科目", e => Gl.M.AccLabel(e.AccountId), MinWidth: 170, MaxWidth: 260),
+        DataCol<GlEntry>.Text("memo", "摘要", e => e.Memo, MinWidth: 160),
+        DataCol<GlEntry>.Money("debit", "借方", e => e.Debit, BlankZero: true),
+        DataCol<GlEntry>.Money("credit", "贷方", e => e.Credit, BlankZero: true),
+        DataCol<GlEntry>.Text("dept", "部门", e => e.Dept ?? ""),
+        DataCol<GlEntry>.Text("project", "项目", e => e.Project ?? "", Default: false),
+        DataCol<GlEntry>.Text("contact", "往来方", e => ContactName(e.ContactId), Default: false, MinWidth: 100),
+        DataCol<GlEntry>.Text("location", "仓库", e => e.LocationId == 0 ? "" : Gl.M.LocName(e.LocationId), Default: false),
+        DataCol<GlEntry>.Text("sourceCode", "来源代码", e => e.SourceCode, Default: false),
+        DataCol<GlEntry>.Text("reason", "原因代码", e => e.ReasonCode ?? "", Default: false),
+        DataCol<GlEntry>.Text("correction", "更正", e => e.Correction ? "更正" : "", Default: false),
+        DataCol<GlEntry>.Money("vat", "增值税额", e => e.VatAmount, Default: false, BlankZero: true),
+        DataCol<GlEntry>.Text("source", "来源", e => e.Source, Default: false, MinWidth: 160),
+        DataCol<GlEntry>.Text("reversal", "冲销", e => e.ReversedByNo != 0 ? "被 #" + e.ReversedByNo + " 冲" : e.ReversalOfNo != 0 ? "冲 #" + e.ReversalOfNo : "", Default: false),
+        DataCol<GlEntry>.Int("register", "过账记录", e => e.RegisterNo, Default: false, Format: "'#'0", Href: e => $"/gl/entries?register={e.RegisterNo}"),
+        DataCol<GlEntry>.Int("transaction", "交易号", e => e.TransactionNo, Default: false),
     ];
-    List<GridCol<GlEntry>>? _cols;
+    List<DataCol<GlEntry>>? _cols;
 
-    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
+    string ContactName(int id) => Gl.M.ContactById(id)?.Name ?? "";
     static RenderFragment Text(string text) => __builder => { @text };
 
     RenderFragment<GlEntry> DetailOf => e => __builder =>
