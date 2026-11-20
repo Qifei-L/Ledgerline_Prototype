@@ -5,13 +5,15 @@
 mod ai;
 mod chat;
 mod dates;
+mod desc;
 mod http;
 mod num;
 mod snap;
 mod table;
+mod view;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::rc::Rc;
@@ -20,7 +22,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, RenderingState, SharedString, Timer, VecModel};
 
-use table::{Key, LocalRow, LocalTable, PagedModel, Row};
+use table::{PagedModel, Row};
 
 slint::include_modules!();
 
@@ -30,12 +32,9 @@ struct App {
     ui: slint::Weak<AppWindow>,
     api: Rc<RefCell<String>>,
     dec: Rc<Cell<u32>>,
+    lcy: String,
     items_query: Rc<RefCell<String>>,
-    gl_query: Rc<RefCell<String>>,
     items: Rc<PagedModel>,
-    gl: Rc<PagedModel>,
-    chart: LocalTable,
-    tb: LocalTable,
     category_codes: Vec<String>,
     columns: Vec<(&'static str, Rc<VecModel<ColumnDef>>)>,
     last_open: (Instant, String),
@@ -52,29 +51,38 @@ fn app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.borrow_mut().as_mut().map(f))
 }
 
-fn win() -> Option<AppWindow> {
+pub(crate) fn win() -> Option<AppWindow> {
     app(|a| a.ui.upgrade()).flatten()
 }
 
-fn api() -> String {
+pub(crate) fn api() -> String {
     app(|a| a.api.borrow().clone()).unwrap_or_default()
 }
 
-fn dec() -> u32 {
+pub(crate) fn api_rc() -> Rc<RefCell<String>> {
+    app(|a| a.api.clone()).unwrap_or_default()
+}
+
+pub(crate) fn dec() -> u32 {
     app(|a| a.dec.get()).unwrap_or(2)
+}
+
+/// The company's local currency code.
+pub(crate) fn lcy() -> String {
+    app(|a| a.lcy.clone()).unwrap_or_default()
 }
 
 // ---------- background calls ----------
 
 /// Run `job` on a worker thread; `done` runs back on the UI thread.
-fn run_bg<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + Send + 'static) {
+pub(crate) fn run_bg<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + Send + 'static) {
     std::thread::spawn(move || {
         let r = job();
         let _ = slint::invoke_from_event_loop(move || done(r));
     });
 }
 
-fn busy(delta: i32) {
+pub(crate) fn busy(delta: i32) {
     let n = app(|a| {
         a.busy = (a.busy as i32 + delta).max(0) as u32;
         a.busy
@@ -85,7 +93,7 @@ fn busy(delta: i32) {
     }
 }
 
-fn status(text: String, error: bool) {
+pub(crate) fn status(text: String, error: bool) {
     if error {
         log_line(&format!("ERROR {}", text));
     }
@@ -97,11 +105,11 @@ fn status(text: String, error: bool) {
 }
 
 /// Mark that the next rendered frame shows `label`; the frame time is logged.
-fn mark_render(label: String) {
+pub(crate) fn mark_render(label: String) {
     RENDER_MARK.with(|m| *m.borrow_mut() = Some((Instant::now(), label)));
 }
 
-fn log_line(s: &str) {
+pub(crate) fn log_line(s: &str) {
     let path = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("metrics.log")))
@@ -112,7 +120,7 @@ fn log_line(s: &str) {
     }
 }
 
-fn ms(d: Duration) -> f64 {
+pub(crate) fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
@@ -138,28 +146,7 @@ fn q(params: &[(&str, String)]) -> String {
         .join("&")
 }
 
-/// Split "1001 库存现金" into ("1001", "库存现金").
-fn split_label(label: &str) -> (String, String) {
-    match label.split_once(' ') {
-        Some((c, n)) => (c.to_string(), n.to_string()),
-        None => (label.to_string(), String::new()),
-    }
-}
-
-// ---------- paged pages: items and G/L entries ----------
-
-#[derive(Clone, Copy)]
-enum Paged {
-    Items,
-    Gl,
-}
-
-fn paged_model(p: Paged) -> Option<Rc<PagedModel>> {
-    app(|a| match p {
-        Paged::Items => a.items.clone(),
-        Paged::Gl => a.gl.clone(),
-    })
-}
+// ---------- the native items page (server-paged) ----------
 
 fn item_row(v: &Value, d: u32) -> Row {
     let blocked = s(v, "blocked");
@@ -181,37 +168,13 @@ fn item_row(v: &Value, d: u32) -> Row {
         muted: false,
         bold: false,
         indent: 0,
+        links: Vec::new(),
+        raw: Default::default(),
     }
 }
 
-fn gl_row(v: &Value, d: u32) -> Row {
-    let (_, name) = split_label(&s(v, "account"));
-    let reversed = v.get("reversed").and_then(|b| b.as_bool()).unwrap_or(false);
-    Row {
-        cells: vec![
-            s(v, "no").into(),
-            s(v, "date").into(),
-            s(v, "doc").into(),
-            s(v, "accountCode").into(),
-            name.into(),
-            s(v, "memo").into(),
-            num::fmt_nz(amt(v, "debit"), d).into(),
-            num::fmt_nz(amt(v, "credit"), d).into(),
-            s(v, "contact").into(),
-            s(v, "dept").into(),
-            s(v, "project").into(),
-            s(v, "transaction").into(),
-        ],
-        key: s(v, "doc"),
-        aux: s(v, "date"),
-        muted: reversed,
-        bold: false,
-        indent: 0,
-    }
-}
-
-/// The fetch function a paged model calls for page `p` (0-based) of generation `gen`.
-fn make_fetch(kind: Paged, api: Rc<RefCell<String>>, query: Rc<RefCell<String>>, dec: Rc<Cell<u32>>, page_size: usize) -> table::Fetch {
+/// The items list asks for page `p` (0-based) of generation `gen`.
+fn make_fetch(api: Rc<RefCell<String>>, query: Rc<RefCell<String>>, dec: Rc<Cell<u32>>, page_size: usize) -> table::Fetch {
     Box::new(move |gen, p| {
         let base = api.borrow().clone();
         let path = format!("{}&page={}&pageSize={}", query.borrow(), p + 1, page_size);
@@ -221,80 +184,43 @@ fn make_fetch(kind: Paged, api: Rc<RefCell<String>>, query: Rc<RefCell<String>>,
             move || {
                 let r = http::get(&base, &path)?;
                 let t = Instant::now();
-                let rows: Vec<Row> = r.json.get("items").and_then(|x| x.as_array()).map(|a| a.iter().map(|v| match kind {
-                    Paged::Items => item_row(v, d),
-                    Paged::Gl => gl_row(v, d),
-                }).collect()).unwrap_or_default();
+                let rows: Vec<Row> = r.json.get("items").and_then(|x| x.as_array()).map(|a| a.iter().map(|v| item_row(v, d)).collect()).unwrap_or_default();
                 Ok::<_, String>((r, rows, ms(t.elapsed())))
             },
             move |res| {
                 busy(-1);
-                page_done(kind, gen, p, res);
+                page_done(gen, p, res);
             },
         );
     })
 }
 
-fn page_done(kind: Paged, gen: u64, p: usize, res: Result<(http::Reply, Vec<Row>, f64), String>) {
-    let Some(model) = paged_model(kind) else { return };
+fn items_model() -> Option<Rc<PagedModel>> {
+    app(|a| a.items.clone())
+}
+
+fn page_done(gen: u64, p: usize, res: Result<(http::Reply, Vec<Row>, f64), String>) {
+    let Some(model) = items_model() else { return };
     let Some(ui) = win() else { return };
-    let what = match kind {
-        Paged::Items => "商品",
-        Paged::Gl => "总账分录",
-    };
+    let st = ui.global::<ItemsState>();
     match res {
         Err(e) => {
             model.failed(gen, p);
-            set_loading(&ui, kind, false);
-            let hint = if e.contains("HTTP 404") { "（这个 API 还没有此接口：请把原型更新到最新 main 并重启）" } else { "" };
-            status(format!("{}：{}{}", what, e, hint), true);
+            st.set_loading(false);
+            status(format!("商品：{}", e), true);
         }
         Ok((r, rows, convert_ms)) => {
             let total = r.json.get("total").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
             let n = rows.len();
-            let t = Instant::now();
             if !model.arrived(gen, p, total, rows) {
                 return;
             }
-            let notify_ms = ms(t.elapsed());
-            set_loading(&ui, kind, false);
-            let server_ms = s(&r.json, "ms");
-            let line = format!(
-                "{} 第 {} 页 {} 行：{:.0} ms（服务器 {} ms，{} {} KB，转换 {:.1} ms）",
-                what,
-                p + 1,
-                n,
-                r.ms,
-                server_ms,
-                if r.msgpack { "MessagePack" } else { "JSON" },
-                r.bytes / 1024,
-                convert_ms
-            );
-            log_line(&format!("{} [notify {:.2} ms]", line, notify_ms));
-            mark_render(format!("{} page {}", what, p + 1));
-            status(line, false);
-            let count = format!("共 {} 条", total);
-            match kind {
-                Paged::Items => ui.global::<ItemsState>().set_count_text(count.into()),
-                Paged::Gl => {
-                    let g = ui.global::<GlState>();
-                    g.set_count_text(count.into());
-                    let d = dec();
-                    let mut totals: Vec<SharedString> = vec![SharedString::new(); 12];
-                    totals[5] = "合计".into();
-                    totals[6] = num::fmt(amt(&r.json, "totalDebit"), d).into();
-                    totals[7] = num::fmt(amt(&r.json, "totalCredit"), d).into();
-                    g.set_totals(ModelRc::new(VecModel::from(totals)));
-                }
-            }
+            st.set_loading(false);
+            log_line(&format!("商品 第 {} 页 {} 行：{:.0} ms（服务器 {} ms，{} KB，转换 {:.1} ms）", p + 1, n, r.ms, s(&r.json, "ms"), r.bytes / 1024, convert_ms));
+            mark_render(format!("items page {}", p + 1));
+            status(format!("商品：{} 行 · {:.0} ms", total, r.ms), false);
+            st.set_count_text(format!("共 {} 条", total).into());
         }
-    }
-}
-
-fn set_loading(ui: &AppWindow, kind: Paged, on: bool) {
-    match kind {
-        Paged::Items => ui.global::<ItemsState>().set_loading(on),
-        Paged::Gl => ui.global::<GlState>().set_loading(on),
     }
 }
 
@@ -345,42 +271,6 @@ fn reload_items() {
     let model = app(|a| {
         *a.items_query.borrow_mut() = query;
         a.items.clone()
-    });
-    if let Some(m) = model {
-        m.reload();
-    }
-}
-
-fn reload_gl() {
-    let Some(ui) = win() else { return };
-    let g = ui.global::<GlState>();
-    let sort = match g.get_sort_col() {
-        1 => "date",
-        2 => "doc",
-        3 => "account",
-        6 => "debit",
-        7 => "credit",
-        _ => "no",
-    };
-    let query = format!(
-        "/api/ui/gl-entries?{}",
-        q(&[
-            ("from", g.get_from().to_string()),
-            ("to", g.get_to().to_string()),
-            ("account", g.get_account().trim().to_string()),
-            ("doc", g.get_doc().trim().to_string()),
-            ("search", g.get_search().trim().to_string()),
-            ("sort", sort.into()),
-            ("desc", if g.get_sort_asc() { String::new() } else { "true".into() }),
-        ])
-    );
-    g.set_loading(true);
-    g.set_selected(-1);
-    g.set_scroll_y(0.0);
-    g.set_totals(ModelRc::default());
-    let model = app(|a| {
-        *a.gl_query.borrow_mut() = query;
-        a.gl.clone()
     });
     if let Some(m) = model {
         m.reload();
@@ -547,7 +437,7 @@ fn build_item_card(no: &str, it: &Value, led: &Value, d: u32) -> CardData {
 }
 
 /// A double-click on a link cell must not open the same thing twice.
-fn first_open(key: &str) -> bool {
+pub(crate) fn first_open(key: &str) -> bool {
     app(|a| {
         let again = a.last_open.1 == key && a.last_open.0.elapsed() < Duration::from_millis(600);
         a.last_open = (Instant::now(), key.to_string());
@@ -557,7 +447,7 @@ fn first_open(key: &str) -> bool {
 }
 
 fn open_item(i: i32) {
-    let Some(model) = paged_model(Paged::Items) else { return };
+    let Some(model) = items_model() else { return };
     let Some(row) = model.row(i.max(0) as usize) else { return };
     if !first_open(&format!("item:{}", row.key)) {
         return;
@@ -599,191 +489,6 @@ fn open_item(i: i32) {
     );
 }
 
-// ---------- chart of accounts ----------
-
-fn reload_chart() {
-    let Some(ui) = win() else { return };
-    let c = ui.global::<ChartState>();
-    let path = format!("/api/chart?{}", q(&[("from", c.get_from().to_string()), ("to", c.get_to().to_string())]));
-    c.set_loading(true);
-    let (base, d) = (api(), dec());
-    busy(1);
-    run_bg(
-        move || http::get(&base, &path),
-        move |res| {
-            busy(-1);
-            let Some(ui) = win() else { return };
-            let c = ui.global::<ChartState>();
-            c.set_loading(false);
-            match res {
-                Err(e) => status(format!("科目表：{}", e), true),
-                Ok(r) => {
-                    let t = Instant::now();
-                    let rows: Vec<LocalRow> = r.json.as_array().map(|a| a.iter().map(|v| chart_row(v, d)).collect()).unwrap_or_default();
-                    let n = rows.len();
-                    app(|a| {
-                        a.chart.all = rows;
-                        a.chart.query = c.get_search().to_string();
-                        a.chart.apply();
-                    });
-                    c.set_count_text(format!("{} 个科目", n).into());
-                    let line = format!("科目表 {} 行：{:.0} ms（{} KB），组装 {:.1} ms", n, r.ms, r.bytes / 1024, ms(t.elapsed()));
-                    log_line(&line);
-                    mark_render("chart".into());
-                    status(line, false);
-                }
-            }
-        },
-    );
-}
-
-fn chart_row(v: &Value, d: u32) -> LocalRow {
-    let (code, name, typ, tot) = (s(v, "code"), s(v, "name"), s(v, "type"), s(v, "totaling"));
-    let (net, bal) = (amt(v, "netChange"), amt(v, "balance"));
-    let posting = typ == "过账";
-    LocalRow {
-        search: format!("{} {}", code, name).to_lowercase(),
-        keys: vec![Key::Text(code.clone()), Key::Text(name.clone()), Key::Text(typ.clone()), Key::Text(tot.clone()), Key::Num(net), Key::Num(bal)],
-        row: Row {
-            cells: vec![code.clone().into(), name.into(), typ.into(), tot.clone().into(), num::fmt_nz(net, d).into(), num::fmt_nz(bal, d).into()],
-            key: code,
-            aux: tot,
-            bold: !posting,
-            muted: false,
-            indent: v.get("indent").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
-        },
-    }
-}
-
-// ---------- trial balance ----------
-
-fn reload_tb() {
-    let Some(ui) = win() else { return };
-    let t = ui.global::<TbState>();
-    let path = format!("/api/trial-balance?{}", q(&[("asOf", t.get_as_of().to_string())]));
-    t.set_loading(true);
-    let (base, d) = (api(), dec());
-    busy(1);
-    run_bg(
-        move || http::get(&base, &path),
-        move |res| {
-            busy(-1);
-            let Some(ui) = win() else { return };
-            let t = ui.global::<TbState>();
-            t.set_loading(false);
-            match res {
-                Err(e) => status(format!("试算平衡：{}", e), true),
-                Ok(r) => {
-                    let t0 = Instant::now();
-                    let rows: Vec<LocalRow> = r
-                        .json
-                        .get("accounts")
-                        .and_then(|x| x.as_array())
-                        .map(|a| {
-                            a.iter()
-                                .map(|v| {
-                                    let (code, name) = split_label(&s(v, "account"));
-                                    let (dr, cr) = (amt(v, "debit"), amt(v, "credit"));
-                                    LocalRow {
-                                        search: format!("{} {}", code, name).to_lowercase(),
-                                        keys: vec![Key::Text(code.clone()), Key::Text(name.clone()), Key::Num(dr), Key::Num(cr)],
-                                        row: Row {
-                                            cells: vec![code.clone().into(), name.into(), num::fmt_nz(dr, d).into(), num::fmt_nz(cr, d).into()],
-                                            key: code,
-                                            ..Default::default()
-                                        },
-                                    }
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    let n = rows.len();
-                    app(|a| {
-                        a.tb.all = rows;
-                        a.tb.query = t.get_search().to_string();
-                        a.tb.apply();
-                    });
-                    let (td, tc) = (amt(&r.json, "totalDebit"), amt(&r.json, "totalCredit"));
-                    let totals: Vec<SharedString> = vec!["".into(), if td == tc { "合计（借贷平衡）".into() } else { "合计（借贷不平）".into() }, num::fmt(td, d).into(), num::fmt(tc, d).into()];
-                    t.set_totals(ModelRc::new(VecModel::from(totals)));
-                    t.set_count_text(format!("{} 个有余额的科目", n).into());
-                    let line = format!("试算平衡 {} 行：{:.0} ms（{} KB），组装 {:.1} ms", n, r.ms, r.bytes / 1024, ms(t0.elapsed()));
-                    log_line(&line);
-                    mark_render("trial balance".into());
-                    status(line, false);
-                }
-            }
-        },
-    );
-}
-
-// ---------- navigation between pages ----------
-
-fn show_page(ui: &AppWindow, module: i32, id: &str, title: &str, en: &str) {
-    let sh = ui.global::<Shell>();
-    sh.set_module(module);
-    sh.set_page(id.into());
-    sh.set_page_title(title.into());
-    sh.set_page_en(en.into());
-    app(|a| a.loaded.insert(id.to_string()));
-}
-
-/// Open G/L entries for an account (code or range) over a period.
-fn gl_for_account(account: String, preset: i32, from: String, to: String) {
-    let Some(ui) = win() else { return };
-    let g = ui.global::<GlState>();
-    g.set_account(account.into());
-    g.set_doc("".into());
-    g.set_search("".into());
-    g.set_preset(preset);
-    g.set_from(from.into());
-    g.set_to(to.into());
-    g.set_nav_open(false);
-    show_page(&ui, 1, "gl.entries", "总账分录", "General Ledger Entries");
-    reload_gl();
-}
-
-fn navigate_doc(i: i32) {
-    let Some(model) = paged_model(Paged::Gl) else { return };
-    let Some(row) = model.row(i.max(0) as usize) else { return };
-    if !first_open(&format!("nav:{}:{}", row.key, i)) {
-        return;
-    }
-    let Some(ui) = win() else { return };
-    let g = ui.global::<GlState>();
-    g.set_nav_open(true);
-    g.set_nav_loading(true);
-    g.set_nav_doc(row.key.clone().into());
-    g.set_nav_date(row.aux.clone().into());
-    g.set_nav_rows(ModelRc::default());
-    let base = api();
-    let path = format!("/api/navigate?{}", q(&[("doc", row.key.clone()), ("date", row.aux.clone())]));
-    busy(1);
-    run_bg(
-        move || http::get(&base, &path),
-        move |res| {
-            busy(-1);
-            let Some(ui) = win() else { return };
-            let g = ui.global::<GlState>();
-            g.set_nav_loading(false);
-            match res {
-                Err(e) => status(format!("查找分录：{}", e), true),
-                Ok(r) => {
-                    let rows = vec![
-                        fact("总账分录", s(&r.json, "glEntries"), String::new()),
-                        fact("商品分类账分录", s(&r.json, "itemLedgerEntries"), String::new()),
-                        fact("价值分录", s(&r.json, "valueEntries"), String::new()),
-                        fact("往来分录", s(&r.json, "contactEntries"), String::new()),
-                        fact("增值税分录", s(&r.json, "vatEntries"), String::new()),
-                    ];
-                    g.set_nav_rows(ModelRc::new(VecModel::from(rows)));
-                    status(format!("查找分录 {}：{:.0} ms", s(&r.json, "doc"), r.ms), false);
-                }
-            }
-        },
-    );
-}
-
 // ---------- companies ----------
 
 fn load_companies(then_reload: bool) {
@@ -803,17 +508,20 @@ fn load_companies(then_reload: bool) {
                     sh.set_companies(ModelRc::new(VecModel::from(companies)));
                     if let Some(open) = list.iter().find(|c| c.get("open").and_then(|b| b.as_bool()).unwrap_or(false)) {
                         let d = open.get("amountDecimals").and_then(|x| x.as_u64()).unwrap_or(2) as u32;
-                        app(|a| a.dec.set(d));
+                        let cur = s(open, "currency");
+                        app(|a| {
+                            a.dec.set(d);
+                            a.lcy = cur.clone();
+                        });
                         sh.set_company_code(s(open, "code").into());
                         sh.set_company_name(s(open, "name").into());
-                        sh.set_right_text(format!("{} · {} · {} 位小数 · {}", s(open, "code"), s(open, "currency"), d, api()).into());
+                        sh.set_right_text(format!("{} · 本位币 {} · 金额 {} 位小数", s(open, "code"), cur, d).into());
                     }
                     log_line(&format!("companies: {:.0} ms", r.ms));
                     if then_reload {
                         app(|a| a.loaded.clear());
                         load_categories();
-                        let page = sh.get_page().to_string();
-                        page_shown(&page);
+                        view::refresh();
                     }
                 }
             }
@@ -836,7 +544,6 @@ fn open_company(code: String) {
                     if let Some(ui) = win() {
                         ui.global::<ItemsState>().set_card_open(false);
                         ui.global::<ItemsState>().set_category_index(0);
-                        ui.global::<GlState>().set_nav_open(false);
                     }
                     load_companies(true);
                 }
@@ -868,18 +575,11 @@ fn load_categories() {
     );
 }
 
-/// First visit of a page (per company) loads its data.
-fn page_shown(id: &str) {
+/// A native page became visible: the first visit (per company) loads its data.
+pub(crate) fn page_shown(id: &str) {
     let first = app(|a| a.loaded.insert(id.to_string())).unwrap_or(false);
-    if !first {
-        return;
-    }
-    match id {
-        "inv.items" => reload_items(),
-        "gl.chart" => reload_chart(),
-        "gl.entries" => reload_gl(),
-        "gl.tb" => reload_tb(),
-        _ => {}
+    if first && id == "inv.items" {
+        reload_items();
     }
 }
 
@@ -902,38 +602,23 @@ fn main() -> Result<(), slint::PlatformError> {
     let api = Rc::new(RefCell::new(api_base.clone()));
     let dec = Rc::new(Cell::new(2u32));
     let items_query = Rc::new(RefCell::new(String::new()));
-    let gl_query = Rc::new(RefCell::new(String::new()));
     let items = PagedModel::new(200);
-    items.set_fetch(make_fetch(Paged::Items, api.clone(), items_query.clone(), dec.clone(), 200));
-    let gl = PagedModel::new(200);
-    gl.set_fetch(make_fetch(Paged::Gl, api.clone(), gl_query.clone(), dec.clone(), 200));
-    let chart = LocalTable::new();
-    let tb = LocalTable::new();
+    items.set_fetch(make_fetch(api.clone(), items_query.clone(), dec.clone(), 200));
     let columns = column_specs();
     for (id, m) in &columns {
-        let rc = ModelRc::from(m.clone());
-        match *id {
-            "items" => ui.global::<ItemsState>().set_columns(rc),
-            "gl" => ui.global::<GlState>().set_columns(rc),
-            "chart" => ui.global::<ChartState>().set_columns(rc),
-            _ => ui.global::<TbState>().set_columns(rc),
+        if *id == "items" {
+            ui.global::<ItemsState>().set_columns(ModelRc::from(m.clone()));
         }
     }
     ui.global::<ItemsState>().set_rows(ModelRc::from(items.clone()));
-    ui.global::<GlState>().set_rows(ModelRc::from(gl.clone()));
-    ui.global::<ChartState>().set_rows(ModelRc::from(chart.model.clone()));
-    ui.global::<TbState>().set_rows(ModelRc::from(tb.model.clone()));
     APP.with(|a| {
         *a.borrow_mut() = Some(App {
             ui: ui.as_weak(),
             api,
             dec,
+            lcy: String::new(),
             items_query,
-            gl_query,
             items,
-            gl,
-            chart,
-            tb,
             category_codes: Vec::new(),
             columns: columns.clone(),
             last_open: (Instant::now() - Duration::from_secs(5), String::new()),
@@ -954,14 +639,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let (from, to) = dates::preset(i, work);
         DateRange { from: from.into(), to: to.into() }
     });
-    let (yf, yt) = dates::preset(3, work);
-    ui.global::<ChartState>().set_from(yf.clone().into());
-    ui.global::<ChartState>().set_to(yt.clone().into());
-    ui.global::<GlState>().set_from(yf.into());
-    ui.global::<GlState>().set_to(yt.into());
 
-    // 3. Callbacks.
+    // 3. Callbacks: tables, menu and described pages, company switch, the native items page.
     wire_tables(&ui);
+    view::init(&ui);
     ui.global::<Shell>().on_page_shown(|id| page_shown(&id));
     ui.global::<Shell>().on_open_company(|code| open_company(code.to_string()));
 
@@ -982,107 +663,6 @@ fn main() -> Result<(), slint::PlatformError> {
             reload_items();
         });
     }
-
-    let g = ui.global::<GlState>();
-    g.on_reload(reload_gl);
-    g.on_open(navigate_doc);
-    {
-        let w = ui.as_weak();
-        g.on_sort_clicked(move |c, _add| {
-            let Some(ui) = w.upgrade() else { return };
-            let g = ui.global::<GlState>();
-            if g.get_sort_col() == c {
-                g.set_sort_asc(!g.get_sort_asc());
-            } else {
-                g.set_sort_col(c);
-                g.set_sort_asc(true);
-            }
-            reload_gl();
-        });
-        let w = ui.as_weak();
-        g.on_show_doc_only(move || {
-            let Some(ui) = w.upgrade() else { return };
-            let g = ui.global::<GlState>();
-            g.set_doc(g.get_nav_doc());
-            g.set_account("".into());
-            g.set_search("".into());
-            g.set_preset(5);
-            g.set_from("".into());
-            g.set_to("".into());
-            reload_gl();
-        });
-    }
-
-    let c = ui.global::<ChartState>();
-    c.on_reload(reload_chart);
-    {
-        let w = ui.as_weak();
-        c.on_refilter(move || {
-            let Some(ui) = w.upgrade() else { return };
-            let q = ui.global::<ChartState>().get_search().to_string();
-            app(|a| {
-                a.chart.query = q;
-                a.chart.apply();
-            });
-        });
-        let w = ui.as_weak();
-        c.on_sort_clicked(move |col, add| {
-            let Some(ui) = w.upgrade() else { return };
-            let (sc, asc) = app(|a| {
-                a.chart.toggle_sort(col, add);
-                (a.chart.sort_col, a.chart.asc)
-            })
-            .unwrap_or((-1, true));
-            let c = ui.global::<ChartState>();
-            c.set_sort_col(sc);
-            c.set_sort_asc(asc);
-        });
-        let w = ui.as_weak();
-        c.on_open(move |i| {
-            let Some(ui) = w.upgrade() else { return };
-            let Some((code, tot)) = app(|a| a.chart.row(i.max(0) as usize).map(|r| (r.key.clone(), r.aux.clone()))).flatten() else { return };
-            let c = ui.global::<ChartState>();
-            let account = if tot.is_empty() { code } else { tot };
-            gl_for_account(account, c.get_preset(), c.get_from().to_string(), c.get_to().to_string());
-        });
-    }
-
-    let t = ui.global::<TbState>();
-    t.on_reload(reload_tb);
-    {
-        let w = ui.as_weak();
-        t.on_refilter(move || {
-            let Some(ui) = w.upgrade() else { return };
-            let q = ui.global::<TbState>().get_search().to_string();
-            app(|a| {
-                a.tb.query = q;
-                a.tb.apply();
-            });
-        });
-        let w = ui.as_weak();
-        t.on_sort_clicked(move |col, add| {
-            let Some(ui) = w.upgrade() else { return };
-            let (sc, asc) = app(|a| {
-                a.tb.toggle_sort(col, add);
-                (a.tb.sort_col, a.tb.asc)
-            })
-            .unwrap_or((-1, true));
-            let t = ui.global::<TbState>();
-            t.set_sort_col(sc);
-            t.set_sort_asc(asc);
-        });
-        let w = ui.as_weak();
-        t.on_open(move |i| {
-            let Some(ui) = w.upgrade() else { return };
-            let Some(code) = app(|a| a.tb.row(i.max(0) as usize).map(|r| r.key.clone())).flatten() else { return };
-            let as_of = ui.global::<TbState>().get_as_of().to_string();
-            gl_for_account(code, 6, String::new(), as_of);
-        });
-    }
-    app(|a| {
-        a.tb.sort_col = 0;
-        a.tb.asc = true;
-    });
 
     // 4. Frame timing: first frame, and the first frame after each data load.
     {
@@ -1107,7 +687,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     }
 
-    // 5. Initial load: companies, categories, then the start page.
+    // 5. Initial load: companies and categories (the menu loads in view::init).
     load_companies(false);
     load_categories();
 
@@ -1122,77 +702,23 @@ fn main() -> Result<(), slint::PlatformError> {
     if args.iter().any(|a| a == "--bench") {
         bench(&ui);
     }
+    // --size 1280x800: the window's logical size (layout checks).
+    let size = arg_value(&args, "--size").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))));
+    if let Some((w, h)) = size {
+        ui.window().set_size(slint::LogicalSize::new(w, h));
+    }
     if let Some(dir) = arg_value(&args, "--shots") {
-        shots(&ui, dir);
+        if size.map(|(w, _)| w < 1400.0).unwrap_or(false) {
+            shots_narrow(&ui, dir);
+        } else {
+            shots(&ui, dir);
+        }
     }
 
     ui.run()
 }
 
-// ---------- measurement run (--bench): walks the pages on a timer, logs to metrics.log ----------
-
-fn bench(ui: &AppWindow) {
-    let steps: Vec<(u64, Box<dyn Fn(&AppWindow)>)> = vec![
-        (300, Box::new(|ui: &AppWindow| {
-            show_page(ui, 2, "inv.items", "商品", "Items");
-            reload_items();
-        })),
-        (2500, Box::new(|ui: &AppWindow| {
-            // Jump to the end of the 10k list: forces the last pages to load.
-            let n = ui.global::<ItemsState>().get_rows().row_count();
-            log_line(&format!("bench: items rows={}", n));
-            ui.global::<ItemsState>().set_scroll_y(-(n as f32 * 26.0 - 400.0).max(0.0));
-        })),
-        (1500, Box::new(|ui: &AppWindow| {
-            ui.global::<ItemsState>().set_scroll_y(-(5000.0 * 26.0));
-        })),
-        (1500, Box::new(|ui: &AppWindow| {
-            ui.global::<ItemsState>().set_sort_col(8);
-            ui.global::<ItemsState>().set_sort_asc(false);
-            reload_items();
-        })),
-        (1500, Box::new(|_ui: &AppWindow| open_item(0))),
-        (1500, Box::new(|ui: &AppWindow| {
-            ui.global::<ItemsState>().set_card_open(false);
-            gl_for_account(String::new(), 5, String::new(), String::new());
-        })),
-        (2000, Box::new(|ui: &AppWindow| {
-            let n = ui.global::<GlState>().get_rows().row_count();
-            log_line(&format!("bench: gl rows={}", n));
-            ui.global::<GlState>().set_scroll_y(-(n as f32 * 26.0 / 2.0));
-        })),
-        (1500, Box::new(|ui: &AppWindow| {
-            ui.global::<GlState>().set_sort_col(6);
-            ui.global::<GlState>().set_sort_asc(false);
-            reload_gl();
-        })),
-        (1500, Box::new(|_ui: &AppWindow| navigate_doc(0))),
-        (1500, Box::new(|ui: &AppWindow| {
-            show_page(ui, 1, "gl.chart", "科目表", "Chart of Accounts");
-            reload_chart();
-        })),
-        (1500, Box::new(|ui: &AppWindow| {
-            show_page(ui, 1, "gl.tb", "试算平衡", "Trial Balance");
-            reload_tb();
-        })),
-        (1500, Box::new(|_ui: &AppWindow| log_line("bench: done"))),
-    ];
-    let w = ui.as_weak();
-    let steps = Rc::new(steps);
-    fn run(w: slint::Weak<AppWindow>, steps: Rc<Vec<(u64, Box<dyn Fn(&AppWindow)>)>>, i: usize) {
-        let Some((delay, _)) = steps.get(i) else { return };
-        let delay = *delay;
-        Timer::single_shot(Duration::from_millis(delay), move || {
-            if let Some(ui) = w.upgrade() {
-                (steps[i].1)(&ui);
-            }
-            run(w, steps, i + 1);
-        });
-    }
-    run(w, steps, 0);
-}
-
-// ---------- screenshots (--shots <dir>): visit the pages, save PNGs, quit ----------
+// ---------- scripted runs: --bench (timings to metrics.log) and --shots <dir> (PNGs), both quit at the end ----------
 
 type Step = (u64, Box<dyn Fn(&AppWindow)>);
 
@@ -1209,6 +735,53 @@ fn run_steps(ui: &AppWindow, steps: Vec<Step>) {
     run(ui.as_weak(), Rc::new(steps), 0);
 }
 
+fn p(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+fn bench(ui: &AppWindow) {
+    let mut steps: Vec<Step> = Vec::new();
+    let mut add = |delay: u64, f: Box<dyn Fn(&AppWindow)>| steps.push((delay, f));
+    add(1500, Box::new(|_| view::open("gl.chart", p(&[]))));
+    add(1500, Box::new(|_| view::open("gl.entries", p(&[]))));
+    add(1500, Box::new(|ui| {
+        let n = ui.global::<PageState>().get_rows().row_count();
+        log_line(&format!("bench: gl entries rows={}", n));
+        ui.global::<PageState>().set_scroll_y(-(n as f32 * 26.0 / 2.0));
+    }));
+    // Back restores the list: same rows, same scroll position.
+    add(800, Box::new(|ui| {
+        log_line(&format!("bench: gl entries scroll before card = {:.0}", ui.global::<PageState>().get_scroll_y()));
+        view::open("doc.trade", p(&[("no", "SI-001")]));
+    }));
+    add(1500, Box::new(|_| view::back()));
+    add(1500, Box::new(|ui| log_line(&format!("bench: gl entries scroll after back = {:.0}", ui.global::<PageState>().get_scroll_y()))));
+    // Cut-off text shows in full on hover.
+    add(100, Box::new(|_| view::open("ar.entries", p(&[]))));
+    add(1500, Box::new(|ui| {
+        for x in [300.0, 520.0, 600.0, 700.0] {
+            view::hover("page", 6, x, 0.0, 0.0);
+            let t = ui.global::<Tip>();
+            log_line(&format!("bench: hover x={} shown={} text={}", x, t.get_shown(), t.get_text()));
+        }
+        view::unhover();
+    }));
+    add(1500, Box::new(|_| view::open("ar.customers", p(&[]))));
+    add(1500, Box::new(|_| view::open("customer.card", p(&[("no", "C00010")]))));
+    add(1500, Box::new(|_| view::open("doc.trade", p(&[("no", "SI-001")]))));
+    add(1500, Box::new(|_| view::open("doc.journal", p(&[("no", "JV-001")]))));
+    add(1500, Box::new(|_| view::open("gl.navigate", p(&[("doc", "SI-001")]))));
+    add(1500, Box::new(|_| view::open("ar.aging", p(&[]))));
+    add(1500, Box::new(|_| view::open("gl.chart", p(&[]))));
+    add(1500, Box::new(|_| view::back()));
+    add(1500, Box::new(|_| view::back()));
+    add(1500, Box::new(|_| log_line("bench: done")));
+    add(500, Box::new(|_| {
+        let _ = slint::quit_event_loop();
+    }));
+    run_steps(ui, steps);
+}
+
 fn shot(ui: &AppWindow, dir: &str, name: &str) {
     let path = format!("{}/{}.png", dir, name);
     if let Err(e) = snap::save(ui, &path) {
@@ -1216,145 +789,102 @@ fn shot(ui: &AppWindow, dir: &str, name: &str) {
     }
 }
 
+/// Screenshots of the described pages (run with --size 1440x900 and SLINT_SCALE_FACTOR=1 for 1:1 pixels).
 fn shots(ui: &AppWindow, dir: String) {
     let d = Rc::new(dir);
     let mut steps: Vec<Step> = Vec::new();
     let mut add = |delay: u64, f: Box<dyn Fn(&AppWindow)>| steps.push((delay, f));
-    add(800, Box::new(|ui| ui.global::<ChatState>().invoke_send("本年试算平衡是否平衡？列出余额最大的科目。".into())));
+    let pages: Vec<(&str, &str, Vec<(&str, &str)>)> = vec![
+        ("1-chart-of-accounts", "gl.chart", vec![]),
+        ("2-gl-entries", "gl.entries", vec![]),
+        ("3-customers", "ar.customers", vec![]),
+        ("4-customer-card", "customer.card", vec![("no", "C00010")]),
+        ("5-sales-invoice", "doc.trade", vec![("no", "SI-001")]),
+        ("6-journal", "doc.journal", vec![("no", "CR00002")]),
+        ("7-find-entries", "gl.navigate", vec![("doc", "SI-001")]),
+        ("8-aged-receivables", "ar.aging", vec![]),
+        ("9-trial-balance", "gl.tb", vec![]),
+        ("10-customer-entries", "ar.entries", vec![("customer", "C00010")]),
+    ];
+    add(2500, Box::new(|_| {}));
     let x = d.clone();
-    add(4000, Box::new(move |ui| shot(ui, &x, "0-chat")));
-    add(100, Box::new(|ui| {
-        show_page(ui, 2, "inv.items", "商品", "Items");
-        reload_items();
-    }));
-    let x = d.clone();
-    add(2000, Box::new(move |ui| shot(ui, &x, "1-items")));
-    add(100, Box::new(|ui| {
-        let t = ui.global::<Tables>();
-        t.invoke_select("items".into(), 8, false, false);
-        t.invoke_select("items".into(), 10, true, false);
-        t.invoke_select("items".into(), 14, true, true);
-        let txt = t.invoke_copy_text("items".into());
-        log_line(&format!("copy-text items: {} lines, first: {}", txt.lines().count(), txt.lines().nth(1).unwrap_or("")));
-    }));
-    let x = d.clone();
-    add(400, Box::new(move |ui| shot(ui, &x, "1b-items-selected")));
-    add(100, Box::new(|_| open_item(0)));
-    let x = d.clone();
-    add(1500, Box::new(move |ui| shot(ui, &x, "2-item-card")));
-    add(100, Box::new(|ui| {
-        ui.global::<ItemsState>().set_card_open(false);
-        gl_for_account(String::new(), 5, String::new(), String::new());
-    }));
-    add(1500, Box::new(|_| navigate_doc(2)));
-    let x = d.clone();
-    add(1500, Box::new(move |ui| shot(ui, &x, "3-gl-entries")));
-    add(100, Box::new(|ui| {
-        show_page(ui, 1, "gl.chart", "科目表", "Chart of Accounts");
-        reload_chart();
-    }));
-    let x = d.clone();
-    add(1500, Box::new(move |ui| shot(ui, &x, "4-chart")));
-    add(100, Box::new(|ui| {
-        show_page(ui, 1, "gl.tb", "试算平衡", "Trial Balance");
-        reload_tb();
-    }));
-    let x = d.clone();
-    add(1500, Box::new(move |ui| shot(ui, &x, "5-trial-balance")));
+    add(100, Box::new(move |ui| shot(ui, &x, "0-ai-home")));
+    for (name, page, params) in pages {
+        let params = p(&params);
+        add(100, Box::new(move |_| view::open(page, params.clone())));
+        let x = d.clone();
+        add(1800, Box::new(move |ui| shot(ui, &x, name)));
+    }
     add(100, Box::new(|_| {
         let _ = slint::quit_event_loop();
     }));
     run_steps(ui, steps);
 }
 
-// ---------- shared table behaviour: columns, selection, copy, resize ----------
+/// The 1280px rule: in a narrower window the amounts stay on screen (run with --size 1280x800).
+fn shots_narrow(ui: &AppWindow, dir: String) {
+    let d = Rc::new(dir);
+    let mut steps: Vec<Step> = Vec::new();
+    let mut add = |delay: u64, f: Box<dyn Fn(&AppWindow)>| steps.push((delay, f));
+    add(2500, Box::new(|_| {}));
+    for (name, page, params) in [("11-gl-entries-1280", "gl.entries", vec![]), ("12-customer-entries-1280", "ar.entries", vec![]), ("13-customers-1280", "ar.customers", vec![]), ("14-sales-invoice-1280", "doc.trade", vec![("no", "SI-001")])] {
+        let params = p(&params);
+        add(100, Box::new(move |_| view::open(page, params.clone())));
+        let x = d.clone();
+        add(1800, Box::new(move |ui| shot(ui, &x, name)));
+    }
+    add(100, Box::new(|_| {
+        let _ = slint::quit_event_loop();
+    }));
+    run_steps(ui, steps);
+}
 
-fn col(title: &str, width: f32, numeric: bool, sortable: bool, link: bool, stretch: bool) -> ColumnDef {
-    ColumnDef { title: title.into(), width, numeric, sortable, link, stretch }
+// ---------- shared table behaviour: selection, copy, resize, hover (described pages are handled in view.rs) ----------
+
+fn col(title: &str, width: f32, numeric: bool, sortable: bool, link: bool, stretch: bool, src: i32) -> ColumnDef {
+    ColumnDef { title: title.into(), width, numeric, sortable, link, stretch, src, hint: SharedString::new() }
 }
 
 fn column_specs() -> Vec<(&'static str, Rc<VecModel<ColumnDef>>)> {
     let m = |v: Vec<ColumnDef>| Rc::new(VecModel::from(v));
-    vec![
-        ("items", m(vec![
-            col("编号", 86.0, false, true, true, false),
-            col("名称", 200.0, false, true, false, true),
-            col("类型", 64.0, false, false, false, false),
-            col("商品分类", 110.0, false, true, false, false),
-            col("单位", 52.0, false, false, false, false),
-            col("计价方法", 128.0, false, false, false, false),
-            col("单价", 104.0, true, true, false, false),
-            col("库存", 96.0, true, true, false, false),
-            col("库存价值", 124.0, true, true, false, false),
-            col("冻结", 92.0, false, false, false, false),
-        ])),
-        ("gl", m(vec![
-            col("分录号", 70.0, true, true, false, false),
-            col("过账日期", 88.0, false, true, false, false),
-            col("单据号", 86.0, false, true, true, false),
-            col("科目编号", 76.0, false, true, false, false),
-            col("科目名称", 130.0, false, false, false, true),
-            col("说明", 150.0, false, false, false, true),
-            col("借方金额", 128.0, true, true, false, false),
-            col("贷方金额", 128.0, true, true, false, false),
-            col("往来方", 96.0, false, false, false, false),
-            col("部门", 64.0, false, false, false, false),
-            col("项目", 64.0, false, false, false, false),
-            col("交易号", 60.0, true, false, false, false),
-        ])),
-        ("chart", m(vec![
-            col("编号", 90.0, false, true, false, false),
-            col("名称", 240.0, false, true, false, true),
-            col("科目类型", 80.0, false, true, false, false),
-            col("合计范围", 150.0, false, true, false, false),
-            col("本期净变动", 150.0, true, true, false, false),
-            col("余额", 150.0, true, true, false, false),
-        ])),
-        ("tb", m(vec![
-            col("科目编号", 100.0, false, true, false, false),
-            col("科目名称", 260.0, false, true, false, true),
-            col("借方余额", 170.0, true, true, false, false),
-            col("贷方余额", 170.0, true, true, false, false),
-        ])),
-    ]
+    vec![("items", m(vec![
+        col("编号", 86.0, false, true, true, false, 0),
+        col("名称", 200.0, false, true, false, true, 1),
+        col("类型", 64.0, false, false, false, false, 2),
+        col("商品分类", 110.0, false, true, false, false, 3),
+        col("单位", 52.0, false, false, false, false, 4),
+        col("计价方法", 128.0, false, false, false, false, 5),
+        col("单价", 104.0, true, true, false, false, 6),
+        col("库存", 96.0, true, true, false, false, 7),
+        col("库存价值", 124.0, true, true, false, false, 8),
+        col("冻结", 92.0, false, false, false, false, 9),
+    ]))]
 }
 
 fn columns_of(id: &str) -> Option<Rc<VecModel<ColumnDef>>> {
     app(|a| a.columns.iter().find(|(k, _)| *k == id).map(|(_, m)| m.clone())).flatten()
 }
 
-/// The selected rows of a table (only rows already loaded for server-paged lists), plus how many were not loaded.
-fn selected_rows(id: &str) -> (Vec<Row>, usize) {
-    let paged = match id {
-        "items" => paged_model(Paged::Items),
-        "gl" => paged_model(Paged::Gl),
-        _ => None,
-    };
-    if let Some(m) = paged {
-        let sel: Vec<usize> = m.sel.borrow().set.iter().copied().collect();
-        let rows: Vec<Row> = sel.iter().filter_map(|i| m.row(*i)).collect();
-        let missing = sel.len() - rows.len();
-        return (rows, missing);
-    }
-    let rows = app(|a| {
-        let t = if id == "chart" { &a.chart } else { &a.tb };
-        t.sel.set.iter().filter_map(|i| t.row(*i).cloned()).collect::<Vec<_>>()
-    })
-    .unwrap_or_default();
-    (rows, 0)
+/// The selected item rows (only rows already loaded), plus how many were not loaded.
+fn selected_items() -> (Vec<Row>, usize) {
+    let Some(m) = items_model() else { return (Vec::new(), 0) };
+    let sel: Vec<usize> = m.sel.borrow().set.iter().copied().collect();
+    let rows: Vec<Row> = sel.iter().filter_map(|i| m.row(*i)).collect();
+    let missing = sel.len() - rows.len();
+    (rows, missing)
 }
 
-/// Status bar: how many rows are selected and the totals of their numeric columns.
-fn selection_status(id: &str) {
-    let Some(cols) = columns_of(id) else { return };
-    let (rows, missing) = selected_rows(id);
+/// Status bar: how many item rows are selected and the totals of their amount columns.
+fn selection_status() {
+    let Some(cols) = columns_of("items") else { return };
+    let (rows, missing) = selected_items();
     if rows.len() < 2 && missing == 0 {
         return;
     }
     let d = dec();
     let mut parts = vec![format!("已选 {} 行", rows.len() + missing)];
     for (j, c) in cols.iter().enumerate() {
-        if !c.numeric || c.title.contains("号") {
+        if !c.numeric {
             continue;
         }
         let sum: i128 = rows.iter().filter_map(|r| r.cells.get(j)).map(|v| num::parse(&v.replace(',', ""))).sum();
@@ -1370,53 +900,36 @@ fn wire_tables(ui: &AppWindow) {
     let t = ui.global::<Tables>();
     t.on_select(|id, i, ctrl, shift| {
         let i = i.max(0) as usize;
-        match id.as_str() {
-            "items" => {
-                if let Some(m) = paged_model(Paged::Items) {
-                    m.select(i, ctrl, shift)
-                }
+        if view::manages(&id) {
+            view::select(&id, i, ctrl, shift);
+        } else if id == "items" {
+            if let Some(m) = items_model() {
+                m.select(i, ctrl, shift);
             }
-            "gl" => {
-                if let Some(m) = paged_model(Paged::Gl) {
-                    m.select(i, ctrl, shift)
-                }
-            }
-            "chart" => {
-                app(|a| a.chart.select(i, ctrl, shift));
-            }
-            "tb" => {
-                app(|a| a.tb.select(i, ctrl, shift));
-            }
-            _ => return,
+            selection_status();
         }
-        selection_status(&id);
     });
     t.on_select_all(|id| {
-        match id.as_str() {
-            "items" => {
-                if let Some(m) = paged_model(Paged::Items) {
-                    m.select_all()
-                }
+        if view::manages(&id) {
+            view::select_all(&id);
+        } else if id == "items" {
+            if let Some(m) = items_model() {
+                m.select_all();
             }
-            "gl" => {
-                if let Some(m) = paged_model(Paged::Gl) {
-                    m.select_all()
-                }
-            }
-            "chart" => {
-                app(|a| a.chart.select_all());
-            }
-            "tb" => {
-                app(|a| a.tb.select_all());
-            }
-            _ => return,
+            selection_status();
         }
-        selection_status(&id);
     });
     // Ctrl+C: selected rows as tab-separated text with a header line (pastes into Excel / ONLYOFFICE).
     t.on_copy_text(|id| {
+        if view::manages(&id) {
+            let out = view::copy_text(&id);
+            if !out.is_empty() {
+                status(format!("已复制 {} 行", out.lines().count().saturating_sub(1)), false);
+            }
+            return out.into();
+        }
         let Some(cols) = columns_of(&id) else { return SharedString::new() };
-        let (rows, missing) = selected_rows(&id);
+        let (rows, missing) = selected_items();
         if rows.is_empty() {
             return SharedString::new();
         }
@@ -1430,6 +943,9 @@ fn wire_tables(ui: &AppWindow) {
         out.into()
     });
     t.on_resize(|id, j, w| {
+        if view::manages(&id) {
+            return view::resize(&id, j as usize, w);
+        }
         if let Some(cols) = columns_of(&id) {
             if let Some(mut c) = cols.row_data(j as usize) {
                 c.width = w;
@@ -1437,25 +953,31 @@ fn wire_tables(ui: &AppWindow) {
             }
         }
     });
-    // Double-click on a header edge: fit the column to its title and the rows loaded so far.
+    // Double-click on a header edge: fit the item column to its title and the rows loaded so far.
     t.on_autofit(|id, j| {
         let Some(cols) = columns_of(&id) else { return };
         let j = j as usize;
         let Some(mut c) = cols.row_data(j) else { return };
-        let rows: Vec<Row> = match id.as_str() {
-            "items" => paged_model(Paged::Items).map(|m| m.loaded_rows()).unwrap_or_default(),
-            "gl" => paged_model(Paged::Gl).map(|m| m.loaded_rows()).unwrap_or_default(),
-            "chart" => app(|a| a.chart.all.iter().map(|r| r.row.clone()).collect()).unwrap_or_default(),
-            _ => app(|a| a.tb.all.iter().map(|r| r.row.clone()).collect()).unwrap_or_default(),
-        };
+        let rows: Vec<Row> = items_model().map(|m| m.loaded_rows()).unwrap_or_default();
         let w = |s: &str| s.chars().map(|ch| if ch.is_ascii() { 7.4 } else { 13.4 }).sum::<f32>() + 20.0;
         let mut best = w(&c.title) + 12.0;
         for r in &rows {
             if let Some(v) = r.cells.get(j) {
-                best = best.max(w(v) + if j == 1 { r.indent as f32 * 16.0 } else { 0.0 });
+                best = best.max(w(v));
             }
         }
         c.width = best.clamp(40.0, 600.0);
         cols.set_row_data(j, c);
     });
+    t.on_layout(|id, w| {
+        if view::manages(&id) {
+            view::layout(&id, w);
+        }
+    });
+    t.on_hover(|id, i, x, ax, ay| {
+        if view::manages(&id) {
+            view::hover(&id, i, x, ax, ay);
+        }
+    });
+    t.on_unhover(|_| view::unhover());
 }

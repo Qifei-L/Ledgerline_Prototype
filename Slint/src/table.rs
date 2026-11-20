@@ -18,6 +18,10 @@ pub struct Row {
     pub bold: bool,
     pub muted: bool,
     pub indent: i32,
+    /// Per cell: may it be a link (empty = every cell of a link column).
+    pub links: Vec<bool>,
+    /// The row as the API sent it (for link targets built from row fields).
+    pub raw: std::sync::Arc<serde_json::Value>,
 }
 
 pub fn to_table_row(r: &Row, selected: bool) -> TableRow {
@@ -28,11 +32,12 @@ pub fn to_table_row(r: &Row, selected: bool) -> TableRow {
         muted: r.muted,
         indent: r.indent,
         selected,
+        links: if r.links.is_empty() { ModelRc::default() } else { ModelRc::new(VecModel::from(r.links.clone())) },
     }
 }
 
 fn placeholder(selected: bool) -> TableRow {
-    TableRow { cells: ModelRc::default(), loaded: false, bold: false, muted: true, indent: 0, selected }
+    TableRow { cells: ModelRc::default(), loaded: false, bold: false, muted: true, indent: 0, selected, links: ModelRc::default() }
 }
 
 // ---------- selection (row indexes in the current view) ----------

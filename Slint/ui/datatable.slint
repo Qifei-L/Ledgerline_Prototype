@@ -11,6 +11,10 @@ export struct ColumnDef {
     sortable: bool,
     link: bool,
     stretch: bool,
+    // Index into each row's cells (columns can be hidden or reordered without rebuilding rows).
+    src: int,
+    // Header tooltip (direction of an amount, what BC calls it).
+    hint: string,
 }
 
 export struct TableRow {
@@ -20,6 +24,8 @@ export struct TableRow {
     muted: bool,
     indent: int,
     selected: bool,
+    // Per cell (by src): may this cell be a link? Empty = every cell of a link column.
+    links: [bool],
 }
 
 // Selection, copy and column sizes live in Rust, keyed by the table's id ("items", "gl", ...).
@@ -29,6 +35,19 @@ export global Tables {
     callback copy-text(string) -> string;
     callback resize(string, int, length);
     callback autofit(string, int);
+    // Pointer over row `int` at x (relative to the row) — Rust decides whether the cell's text is cut and shows it in full.
+    callback hover(string, int, length, length, length);
+    callback unhover(string);
+    // The table's width changed: Rust lays out the columns (amounts keep their width, text shrinks, minor columns drop).
+    callback layout(string, length);
+}
+
+// One tooltip for the whole window (cut-off cell text, header and field hints).
+export global Tip {
+    in-out property <bool> shown;
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
 }
 
 component Cell inherits Rectangle {
@@ -69,6 +88,16 @@ component HeaderCell inherits Rectangle {
     background: ta.pressed && root.def.sortable ? #e2e6eb : ta.has-hover && root.def.sortable ? #eceff3 : transparent;
     ta := TouchArea {
         mouse-cursor: root.def.sortable ? MouseCursor.pointer : MouseCursor.default;
+        changed has-hover => {
+            if self.has-hover && root.def.hint != "" {
+                Tip.text = root.def.hint;
+                Tip.x = self.absolute-position.x;
+                Tip.y = self.absolute-position.y + root.height + 2px;
+                Tip.shown = true;
+            } else if !self.has-hover {
+                Tip.shown = false;
+            }
+        }
         pointer-event(e) => {
             if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.def.sortable && self.has-hover {
                 root.clicked(e.modifiers.shift);
@@ -147,6 +176,12 @@ export component DataTable inherits Rectangle {
     callback back();
     callback find();
     background: Theme.surface;
+    changed width => {
+        Tables.layout(root.table-id, root.width);
+    }
+    init => {
+        Tables.layout(root.table-id, root.width);
+    }
 
     public function focus-table() {
         fs.focus();
@@ -312,8 +347,17 @@ export component DataTable inherits Rectangle {
                         height: Theme.row-h;
                         background: r.selected ? (rta.pressed ? #c6dcf4 : Theme.selected) : rta.pressed ? #e4ebf3 : rta.has-hover ? Theme.hover : Theme.surface;
                         rta := TouchArea {
+                            changed has-hover => {
+                                if !self.has-hover {
+                                    Tables.unhover(root.table-id);
+                                }
+                            }
                             pointer-event(e) => {
+                                if e.kind == PointerEventKind.move {
+                                    Tables.hover(root.table-id, i, self.mouse-x, self.absolute-position.x, self.absolute-position.y);
+                                }
                                 if e.kind == PointerEventKind.down {
+                                    Tables.unhover(root.table-id);
                                     if e.button == PointerEventButton.left {
                                         root.selected = i;
                                         fs.focus();
@@ -350,20 +394,20 @@ export component DataTable inherits Rectangle {
                                 vertical-alignment: center;
                             }
                             if r.loaded: HorizontalLayout {
-                                for v[j] in r.cells: Cell {
-                                    min-width: root.columns[j].stretch ? 60px : root.columns[j].width;
-                                    preferred-width: root.columns[j].width;
-                                    max-width: root.columns[j].stretch ? 100000px : root.columns[j].width;
-                                    horizontal-stretch: root.columns[j].stretch ? 1 : 0;
-                                    text: v;
-                                    right: root.columns[j].numeric;
-                                    link: root.columns[j].link;
+                                for c[j] in root.columns: Cell {
+                                    min-width: c.stretch ? 60px : c.width;
+                                    preferred-width: c.width;
+                                    max-width: c.stretch ? 100000px : c.width;
+                                    horizontal-stretch: c.stretch ? 1 : 0;
+                                    text: c.src < r.cells.length ? r.cells[c.src] : "";
+                                    right: c.numeric;
+                                    link: c.link && (r.links.length == 0 || (c.src < r.links.length && r.links[c.src]));
                                     bold: r.bold;
                                     fg: r.muted ? Theme.muted : Theme.text;
-                                    pad-left: j == root.indent-col ? r.indent * 16px : 0px;
+                                    pad-left: c.src == root.indent-col ? r.indent * 16px : 0px;
                                     link-clicked => {
                                         root.selected = i;
-                                        root.link-clicked(i, j);
+                                        root.link-clicked(i, c.src);
                                     }
                                 }
                             }
@@ -379,13 +423,13 @@ export component DataTable inherits Rectangle {
                 HorizontalLayout {
                     padding-left: 6px;
                     padding-right: 14px;
-                    for v[j] in root.totals: Cell {
-                        min-width: root.columns[j].stretch ? 60px : root.columns[j].width;
-                        preferred-width: root.columns[j].width;
-                        max-width: root.columns[j].stretch ? 100000px : root.columns[j].width;
-                        horizontal-stretch: root.columns[j].stretch ? 1 : 0;
-                        text: v;
-                        right: root.columns[j].numeric;
+                    for c[j] in root.columns: Cell {
+                        min-width: c.stretch ? 60px : c.width;
+                        preferred-width: c.width;
+                        max-width: c.stretch ? 100000px : c.width;
+                        horizontal-stretch: c.stretch ? 1 : 0;
+                        text: c.src < root.totals.length ? root.totals[c.src] : "";
+                        right: c.numeric;
                         bold: true;
                     }
                 }

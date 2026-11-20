@@ -1,0 +1,1649 @@
+// Every described page: the menu, history (back / forward with list state), and the five page types
+// (List / Report / Worksheet, Card, Document, Navigate) drawn from a page description plus /api/ui/data/{source}.
+// The rules from the UI audit live here once, so every page gets them:
+// - amounts keep their width; text columns shrink with "…" and show in full on hover; minor columns drop out before an amount would;
+// - numbers right-aligned in company decimals, one minus sign, rates with fixed decimals, a currency code beside own-currency amounts,
+//   own-currency totals only when all rows share one currency;
+// - one period picker, one-line descriptions, the same empty states; links only where the target page exists.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
+
+use crate::desc::{self, Col, Page};
+use crate::table::{Key, LocalRow, LocalTable, PagedModel, Row};
+use crate::{dates, http, num};
+use crate::{AppWindow, ColumnDef, NavEntry, NavGroup, NavModule, PChoice, PFactBox, PField, PFilter, PTab, PTotal, PageState, Shell, Tip};
+
+// ---------- state ----------
+
+#[derive(Clone, Default)]
+struct FVal {
+    value: String,
+    from: String,
+    to: String,
+    preset: i32,
+    on: bool,
+}
+
+/// What a list looked like when we left it (restored on back / forward).
+#[derive(Clone, Default)]
+struct Snap {
+    filters: Vec<FVal>,
+    sort: Option<(usize, bool)>,
+    scroll: f32,
+    selected: i32,
+}
+
+#[derive(Clone)]
+struct Entry {
+    page: String,
+    params: BTreeMap<String, String>,
+    snap: Option<Snap>,
+    title: String,
+}
+
+/// The columns of one table: all of them, which are chosen, which the width forced out, and their laid-out widths.
+struct Spec {
+    cols: Vec<Col>,
+    visible: Vec<bool>,
+    auto_hidden: Vec<bool>,
+    shown: Vec<(usize, f32)>,
+    width: f32,
+    user_w: HashMap<usize, f32>,
+    model: Rc<VecModel<ColumnDef>>,
+    server_sort: bool,
+}
+
+pub struct View {
+    nav: desc::Nav,
+    cache: desc::Cache,
+    history: Vec<Entry>,
+    idx: usize,
+    page: Option<Rc<Page>>,
+    params: BTreeMap<String, String>,
+    filters: Vec<FVal>,
+    record: Rc<Value>,
+    gen: u64,
+    specs: HashMap<String, Spec>,
+    local: LocalTable,
+    lines: LocalTable,
+    preview: LocalTable,
+    paged: Rc<PagedModel>,
+    paged_on: bool,
+    query: Rc<RefCell<String>>,
+    sort: Option<(usize, bool)>,
+    restore: Option<Snap>,
+    prefs: HashMap<String, Vec<bool>>,
+    opened: Instant,
+    list_total: usize,
+    server_totals: Value,
+}
+
+thread_local! {
+    static VIEW: RefCell<Option<View>> = const { RefCell::new(None) };
+}
+
+/// Run `f` on the view state; None when it is busy (a callback arrived while we were updating the UI).
+fn with<R>(f: impl FnOnce(&mut View) -> R) -> Option<R> {
+    VIEW.with(|v| v.try_borrow_mut().ok().and_then(|mut b| b.as_mut().map(f)))
+}
+
+fn ui() -> Option<AppWindow> {
+    crate::win()
+}
+
+fn ps(ui: &AppWindow) -> PageState<'_> {
+    ui.global::<PageState>()
+}
+
+fn vm<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+// ---------- values ----------
+
+fn text_of(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => if *b { "是".into() } else { "否".into() },
+        _ => String::new(),
+    }
+}
+
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Number(n)) => n.to_string().trim_start_matches(['-', '0', '.']).chars().any(|c| c != '0' && c != '.'),
+        Some(_) => true,
+    }
+}
+
+fn is_numeric(kind: &str) -> bool {
+    matches!(kind, "money" | "amount" | "qty" | "unit" | "rate" | "int")
+}
+
+struct Ctx {
+    dec: u32,
+    lcy: String,
+}
+
+fn ctx() -> Ctx {
+    Ctx { dec: crate::dec(), lcy: crate::lcy() }
+}
+
+fn signed(c: &Col, v: &Value) -> i128 {
+    let n = num::of(v);
+    if c.sign == "negate" { -n } else { n }
+}
+
+/// One value as the page shows it (cell, field or FactBox row).
+fn show(c: &Col, row: &Value, cx: &Ctx) -> String {
+    let v = row.get(&c.key).unwrap_or(&Value::Null);
+    let blank = |s: String| if s.is_empty() { c.blank_text.clone() } else { s };
+    if v.is_null() || (v.as_str() == Some("") && is_numeric(&c.kind)) {
+        return c.blank_text.clone();
+    }
+    match c.kind.as_str() {
+        "money" | "amount" => {
+            let n = signed(c, v);
+            if n == 0 && c.blank_zero {
+                return c.blank_text.clone();
+            }
+            let s = num::fmt(n, cx.dec);
+            if c.kind == "amount" {
+                let cur = row.get(&c.currency).map(text_of).filter(|x| !x.is_empty()).unwrap_or_else(|| cx.lcy.clone());
+                format!("{} {}", s, cur)
+            } else {
+                s
+            }
+        }
+        "qty" => num::fmt_flex(signed(c, v), 0),
+        "unit" => num::fmt_flex(signed(c, v), cx.dec),
+        "rate" => num::fmt(signed(c, v), c.decimals.unwrap_or(2)),
+        "int" => {
+            let n = signed(c, v);
+            if n == 0 && c.blank_zero { c.blank_text.clone() } else { num::fmt(n, 0).replace(',', "") }
+        }
+        _ => blank(text_of(v)),
+    }
+}
+
+fn title_of(c: &Col, rec: &Value) -> String {
+    if !c.title_from.is_empty() {
+        if let Some(t) = rec.get(&c.title_from).map(text_of).filter(|t| !t.is_empty()) {
+            return t;
+        }
+    }
+    c.title.clone()
+}
+
+// ---------- links ----------
+
+/// "page?k=v&k=v" — the one way a link travels from a model to `go`.
+fn encode(page: &str, params: &BTreeMap<String, String>) -> String {
+    let q: Vec<String> = params.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{}={}", http::enc(k), http::enc(v))).collect();
+    if q.is_empty() { page.to_string() } else { format!("{}?{}", page, q.join("&")) }
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 3 <= b.len() {
+            if let Some(x) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(x);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn decode(target: &str) -> (String, BTreeMap<String, String>) {
+    let (page, q) = target.split_once('?').unwrap_or((target, ""));
+    let params = q.split('&').filter(|kv| !kv.is_empty()).map(|kv| {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        (pct_decode(k), pct_decode(v))
+    });
+    (page.to_string(), params.collect())
+}
+
+impl View {
+    /// A template value: the row (or record) first, then the page's filters (period gives from / to), then its parameters.
+    fn lookup(&self, key: &str, row: &Value) -> String {
+        if let Some(v) = row.get(key).filter(|v| !v.is_null()) {
+            return text_of(v);
+        }
+        if let Some(p) = &self.page {
+            for (f, val) in p.filters.iter().zip(&self.filters) {
+                match (f.kind.as_str(), key) {
+                    ("period", "from") => return val.from.clone(),
+                    ("period", "to") => return val.to.clone(),
+                    _ if f.key == key => return if f.kind == "toggle" { if val.on { "true".into() } else { String::new() } } else { val.value.clone() },
+                    _ => {}
+                }
+            }
+        }
+        self.params.get(key).cloned().unwrap_or_default()
+    }
+
+    fn fill(&self, tpl: &str, row: &Value) -> String {
+        let mut out = String::new();
+        let mut rest = tpl;
+        while let Some(a) = rest.find('{') {
+            out.push_str(&rest[..a]);
+            let Some(b) = rest[a..].find('}') else { break };
+            out.push_str(&self.lookup(&rest[a + 1..a + b], row));
+            rest = &rest[a + b + 1..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    fn page_exists(&self, id: &str) -> bool {
+        self.nav.pages.contains_key(id) || id == "home.chat" || id == "inv.items"
+    }
+
+    /// The encoded target of a link for this row, or "" when the condition fails or the page does not exist yet.
+    fn target(&self, link: &desc::Link, cond: &str, row: &Value) -> String {
+        if (!cond.is_empty() && !truthy(row.get(cond))) || (!link.cond.is_empty() && !truthy(row.get(&link.cond))) {
+            return String::new();
+        }
+        let page = self.fill(&link.page, row);
+        if page.is_empty() || !self.page_exists(&page) {
+            return String::new();
+        }
+        let params: BTreeMap<String, String> = if !link.params_from.is_empty() {
+            row.get(&link.params_from).and_then(|o| o.as_object()).map(|o| o.iter().map(|(k, v)| (k.clone(), text_of(v))).collect()).unwrap_or_default()
+        } else {
+            link.params.iter().map(|(k, t)| (k.clone(), self.fill(t, row))).collect()
+        };
+        encode(&page, &params)
+    }
+}
+
+// ---------- column layout (the 1280px rule) ----------
+
+fn class_w(c: &Col) -> f32 {
+    match c.width.as_str() {
+        "xs" => 64.0,
+        "s" => 96.0,
+        "m" => 132.0,
+        "l" => 180.0,
+        "xl" => 260.0,
+        _ => if is_numeric(&c.kind) { 132.0 } else { 120.0 },
+    }
+}
+
+fn rigid(c: &Col) -> bool {
+    is_numeric(&c.kind) || c.kind == "date"
+}
+
+impl Spec {
+    fn new(cols: Vec<Col>, visible: Vec<bool>, server_sort: bool) -> Spec {
+        let n = cols.len();
+        Spec { cols, visible, auto_hidden: vec![false; n], shown: Vec::new(), width: 0.0, user_w: HashMap::new(), model: Rc::new(VecModel::default()), server_sort }
+    }
+
+    fn pref(&self, i: usize) -> f32 {
+        self.user_w.get(&i).copied().unwrap_or_else(|| class_w(&self.cols[i]))
+    }
+
+    /// Amounts keep their width; text shrinks to 56px with "…"; when even that does not fit, standard columns drop
+    /// out from the right (then non-promoted numbers) so promoted amounts never leave the screen.
+    fn layout(&mut self, width: f32, rec: &Value) {
+        self.width = width;
+        let avail = (width - 22.0).max(200.0);
+        let mut vis: Vec<usize> = (0..self.cols.len()).filter(|i| self.visible[*i]).collect();
+        self.auto_hidden = vec![false; self.cols.len()];
+        let min_of = |s: &Spec, i: usize| if rigid(&s.cols[i]) || s.user_w.contains_key(&i) { s.pref(i) } else { s.pref(i).min(56.0) };
+        loop {
+            let need: f32 = vis.iter().map(|i| min_of(self, *i)).sum();
+            if need <= avail || vis.len() <= 2 {
+                break;
+            }
+            let pick = |f: &dyn Fn(&Col) -> bool| vis.iter().rposition(|i| f(&self.cols[*i]));
+            let victim = pick(&|c: &Col| c.importance != "promoted" && !is_numeric(&c.kind))
+                .or_else(|| pick(&|c: &Col| c.importance != "promoted"))
+                .or_else(|| vis.iter().enumerate().skip(2).rev().find(|(_, i)| !is_numeric(&self.cols[**i].kind)).map(|(p, _)| p));
+            let Some(p) = victim else { break };
+            self.auto_hidden[vis[p]] = true;
+            vis.remove(p);
+        }
+        let rigid_sum: f32 = vis.iter().filter(|i| rigid(&self.cols[**i]) || self.user_w.contains_key(i)).map(|i| self.pref(*i)).sum();
+        let flex: Vec<usize> = vis.iter().copied().filter(|i| !(rigid(&self.cols[*i]) || self.user_w.contains_key(i))).collect();
+        let pref_sum: f32 = flex.iter().map(|i| self.pref(*i)).sum();
+        let min_sum: f32 = flex.iter().map(|i| min_of(self, *i)).sum();
+        let room = avail - rigid_sum;
+        let mut w: HashMap<usize, f32> = HashMap::new();
+        if room >= pref_sum {
+            // Spare room goes to the text columns, each up to 1.8 × its class width.
+            let growable: Vec<usize> = flex.iter().copied().filter(|i| self.cols[*i].kind == "text").collect();
+            let g_sum: f32 = growable.iter().map(|i| self.pref(*i)).sum();
+            let extra = room - pref_sum;
+            for i in &flex {
+                let p = self.pref(*i);
+                let add = if growable.contains(i) && g_sum > 0.0 { (extra * p / g_sum).min(p * 0.8) } else { 0.0 };
+                w.insert(*i, p + add);
+            }
+        } else {
+            let scale = if pref_sum > min_sum { ((room - min_sum) / (pref_sum - min_sum)).clamp(0.0, 1.0) } else { 0.0 };
+            for i in &flex {
+                let m = min_of(self, *i);
+                w.insert(*i, m + (self.pref(*i) - m) * scale);
+            }
+        }
+        self.shown = vis.iter().map(|i| (*i, w.get(i).copied().unwrap_or_else(|| self.pref(*i)).floor())).collect();
+        let defs: Vec<ColumnDef> = self
+            .shown
+            .iter()
+            .map(|(i, w)| {
+                let c = &self.cols[*i];
+                let sortable = match &c.sort {
+                    Value::Bool(b) => *b,
+                    Value::String(s) => !s.is_empty(),
+                    _ => false,
+                };
+                ColumnDef {
+                    title: title_of(c, rec).into(),
+                    width: *w,
+                    numeric: is_numeric(&c.kind),
+                    sortable: sortable && (!self.server_sort || c.sort.is_string()),
+                    link: c.link.is_some(),
+                    stretch: false,
+                    src: *i as i32,
+                    hint: c.hint.clone().into(),
+                }
+            })
+            .collect();
+        self.model.set_vec(defs);
+    }
+
+    fn choices(&self) -> Vec<PChoice> {
+        self.cols
+            .iter()
+            .enumerate()
+            .map(|(i, c)| PChoice {
+                title: c.title.clone().into(),
+                visible: self.visible[i],
+                note: if self.auto_hidden[i] { "窗口太窄，暂时隐藏".into() } else { SharedString::new() },
+            })
+            .collect()
+    }
+
+    fn visible_index(&self, src: usize) -> i32 {
+        self.shown.iter().position(|(i, _)| *i == src).map(|p| p as i32).unwrap_or(-1)
+    }
+}
+
+// ---------- rows ----------
+
+fn build_row(v: Value, cols: &[Col], style: &desc::RowStyle, view: &View, cx: &Ctx) -> Row {
+    let cells: Vec<SharedString> = cols.iter().map(|c| show(c, &v, cx).into()).collect();
+    let links: Vec<bool> = if cols.iter().any(|c| c.link.is_some()) {
+        cols.iter().map(|c| c.link.as_ref().map(|l| !view.target(l, &c.link_if, &v).is_empty()).unwrap_or(false)).collect()
+    } else {
+        Vec::new()
+    };
+    let flag = |k: &str| !k.is_empty() && truthy(v.get(k));
+    Row {
+        cells,
+        key: String::new(),
+        aux: String::new(),
+        bold: flag(&style.bold),
+        muted: flag(&style.muted),
+        indent: if style.indent.is_empty() { 0 } else { v.get(&style.indent).and_then(|x| x.as_i64()).unwrap_or(0) as i32 },
+        links,
+        raw: Arc::new(v),
+    }
+}
+
+fn local_row(r: Row, cols: &[Col]) -> LocalRow {
+    let keys = cols
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            if is_numeric(&c.kind) {
+                Key::Num(r.raw.get(&c.key).map(|v| signed(c, v)).unwrap_or(i128::MIN))
+            } else {
+                Key::Text(r.cells[i].to_string())
+            }
+        })
+        .collect();
+    let search = cols.iter().enumerate().filter(|(_, c)| !is_numeric(&c.kind)).map(|(i, _)| r.cells[i].as_str()).collect::<Vec<_>>().join(" ").to_lowercase();
+    LocalRow { row: r, keys, search }
+}
+
+/// Totals over the given rows (by column): amounts in their own currency only when every row has the same one.
+fn totals(cols: &[Col], rows: &[&Row], cx: &Ctx, label: &str) -> Vec<SharedString> {
+    let mut out: Vec<SharedString> = vec![SharedString::new(); cols.len()];
+    let mut any = false;
+    for (i, c) in cols.iter().enumerate() {
+        if !c.sum {
+            continue;
+        }
+        any = true;
+        let sum: i128 = rows.iter().filter_map(|r| r.raw.get(&c.key)).map(|v| signed(c, v)).sum();
+        out[i] = match c.kind.as_str() {
+            "amount" => {
+                let curs: std::collections::BTreeSet<String> = rows
+                    .iter()
+                    .filter(|r| r.raw.get(&c.key).map(|v| !v.is_null()).unwrap_or(false))
+                    .map(|r| r.raw.get(&c.currency).map(text_of).filter(|x| !x.is_empty()).unwrap_or_else(|| cx.lcy.clone()))
+                    .collect();
+                match curs.len() {
+                    0 => SharedString::new(),
+                    1 => format!("{} {}", num::fmt(sum, cx.dec), curs.iter().next().cloned().unwrap_or_default()).into(),
+                    _ => "多币种".into(),
+                }
+            }
+            "int" => num::fmt(sum, 0).into(),
+            "qty" => num::fmt_flex(sum, 0).into(),
+            _ => num::fmt(sum, cx.dec).into(),
+        };
+    }
+    if any {
+        if let Some(i) = cols.iter().position(|c| !is_numeric(&c.kind) && c.kind != "date") {
+            out[i] = label.into();
+        }
+    }
+    if any { out } else { Vec::new() }
+}
+
+// ---------- init ----------
+
+pub fn init(ui: &AppWindow) {
+    let api = crate::api_rc();
+    let query = Rc::new(RefCell::new(String::new()));
+    let paged = PagedModel::new(200);
+    {
+        let (api, query) = (api.clone(), query.clone());
+        paged.set_fetch(Box::new(move |gen, p| {
+            let path = format!("{}&page={}&pageSize=200", query.borrow(), p + 1);
+            let base = api.borrow().clone();
+            crate::busy(1);
+            crate::run_bg(move || http::get(&base, &path), move |res| {
+                crate::busy(-1);
+                page_arrived(gen, p, res);
+            });
+        }));
+    }
+    VIEW.with(|v| {
+        *v.borrow_mut() = Some(View {
+            nav: desc::Nav::default(),
+            cache: desc::Cache::default(),
+            history: vec![Entry { page: "home.chat".into(), params: BTreeMap::new(), snap: None, title: "AI 助手".into() }],
+            idx: 0,
+            page: None,
+            params: BTreeMap::new(),
+            filters: Vec::new(),
+            record: Rc::new(Value::Null),
+            gen: 0,
+            specs: HashMap::new(),
+            local: LocalTable::new(),
+            lines: LocalTable::new(),
+            preview: LocalTable::new(),
+            paged,
+            paged_on: false,
+            query,
+            sort: None,
+            restore: None,
+            prefs: HashMap::new(),
+            opened: Instant::now(),
+            list_total: 0,
+            server_totals: Value::Null,
+        })
+    });
+    let s = ps(ui);
+    s.on_go(|t| go(&t));
+    s.on_back(back);
+    s.on_filter_text(|i, v| filter_changed(i as usize, |f| f.value = v.to_string()));
+    s.on_filter_period(|i, p, a, b| {
+        filter_changed(i as usize, |f| {
+            f.preset = p;
+            f.from = a.to_string();
+            f.to = b.to_string();
+        })
+    });
+    s.on_filter_toggle(|i, on| filter_changed(i as usize, |f| f.on = on));
+    s.on_sort_clicked(|t, j, add| sort_clicked(&t, j, add));
+    s.on_open_row(|t, i| open_row(&t, i));
+    s.on_cell_link(|t, i, j| cell_link(&t, i, j as usize));
+    s.on_column_toggled(|j, on| column_toggled(j as usize, on));
+    s.on_action(action);
+    let sh = ui.global::<Shell>();
+    sh.on_nav_go(|id| open(&id, BTreeMap::new()));
+    sh.on_back(back);
+    sh.on_forward(forward);
+    load_nav();
+}
+
+/// The menu: modules, groups and items, plus the current version of every page description.
+pub fn load_nav() {
+    let base = crate::api();
+    let t0 = Instant::now();
+    crate::run_bg(move || http::get(&base, "/api/ui/nav"), move |res| {
+        let Some(ui) = ui() else { return };
+        match res {
+            Err(e) => crate::status(format!("菜单：{}（服务器需要更新到含页面描述的版本）", e), true),
+            Ok(r) => {
+                let nav: desc::Nav = match serde_json::from_value(r.json) {
+                    Ok(n) => n,
+                    Err(e) => return crate::status(format!("菜单读不懂：{}", e), true),
+                };
+                let modules: Vec<NavModule> = nav
+                    .modules
+                    .iter()
+                    .map(|m| NavModule {
+                        title: m.title.clone().into(),
+                        groups: vm(m
+                            .groups
+                            .iter()
+                            .map(|g| NavGroup {
+                                title: g.title.clone().into(),
+                                items: vm(g.items.iter().map(|n| NavEntry { id: n.page.clone().into(), title: n.title.clone().into(), en: n.bc_name.clone().into(), ready: n.ready }).collect()),
+                            })
+                            .collect()),
+                    })
+                    .collect();
+                ui.global::<Shell>().set_modules(vm(modules));
+                let n = nav.pages.len();
+                with(|v| v.nav = nav);
+                crate::log_line(&format!("nav: {:.0} ms, {} page descriptions", crate::ms(t0.elapsed()), n));
+            }
+        }
+    });
+}
+
+// ---------- navigation ----------
+
+pub fn go(target: &str) {
+    let (page, params) = decode(target);
+    open(&page, params);
+}
+
+/// Open a page (pushes history).
+pub fn open(page: &str, params: BTreeMap<String, String>) {
+    let ok = with(|v| {
+        v.snapshot();
+        v.history.truncate(v.idx + 1);
+        v.history.push(Entry { page: page.to_string(), params, snap: None, title: String::new() });
+        v.idx = v.history.len() - 1;
+    });
+    if ok.is_some() {
+        show_current();
+    }
+}
+
+pub fn back() {
+    let moved = with(|v| {
+        if v.idx == 0 {
+            return false;
+        }
+        v.snapshot();
+        v.idx -= 1;
+        true
+    });
+    if moved == Some(true) {
+        show_current();
+    }
+}
+
+pub fn forward() {
+    let moved = with(|v| {
+        if v.idx + 1 >= v.history.len() {
+            return false;
+        }
+        v.snapshot();
+        v.idx += 1;
+        true
+    });
+    if moved == Some(true) {
+        show_current();
+    }
+}
+
+/// Re-show the current page with fresh data (after a company switch).
+pub fn refresh() {
+    with(|v| v.snapshot());
+    show_current();
+}
+
+impl View {
+    fn snapshot(&mut self) {
+        let Some(ui) = ui() else { return };
+        let s = ps(&ui);
+        if let Some(e) = self.history.get_mut(self.idx) {
+            if self.page.as_ref().map(|p| p.id == e.page).unwrap_or(false) {
+                e.snap = Some(Snap { filters: self.filters.clone(), sort: self.sort, scroll: s.get_scroll_y(), selected: s.get_selected() });
+            }
+        }
+    }
+
+    fn module_of(&self, page: &str) -> Option<(usize, String, String)> {
+        for (mi, m) in self.nav.modules.iter().enumerate() {
+            for g in &m.groups {
+                if let Some(n) = g.items.iter().find(|n| n.page == page) {
+                    return Some((mi, m.title.clone(), n.title.clone()));
+                }
+            }
+        }
+        None
+    }
+}
+
+fn show_current() {
+    let Some(ui) = ui() else { return };
+    let Some((entry, can_back, can_fwd)) = with(|v| (v.history[v.idx].clone(), v.idx > 0, v.idx + 1 < v.history.len())) else { return };
+    let sh = ui.global::<Shell>();
+    sh.set_can_back(can_back);
+    sh.set_can_forward(can_fwd);
+    sh.set_badge(SharedString::new());
+    ui.global::<Tip>().set_shown(false);
+    let id = entry.page.clone();
+    // 1. Pages the desktop draws itself.
+    if id == "home.chat" || id == "inv.items" {
+        let (mi, module, title) = with(|v| v.module_of(&id)).flatten().unwrap_or((0, "首页".into(), "AI 助手".into()));
+        sh.set_module(mi as i32);
+        sh.set_page(id.clone().into());
+        sh.set_nav_id(id.clone().into());
+        sh.set_page_title(title.clone().into());
+        sh.set_page_en(if id == "home.chat" { "Copilot".into() } else { "Items".into() });
+        sh.set_crumbs(vm(vec![module.into(), title.into()]));
+        with(|v| v.page = None);
+        crate::page_shown(&id);
+        return;
+    }
+    // 2. Menu items not described yet.
+    if let Some(path) = id.strip_prefix("todo:") {
+        let (mi, module, title) = with(|v| v.module_of(&id)).flatten().unwrap_or((0, String::new(), path.to_string()));
+        sh.set_module(mi as i32);
+        sh.set_page("view".into());
+        sh.set_nav_id(id.clone().into());
+        sh.set_page_title(title.clone().into());
+        sh.set_page_en(SharedString::new());
+        sh.set_crumbs(vm(vec![module.into(), title.into()]));
+        with(|v| v.page = None);
+        let s = ps(&ui);
+        reset(&s);
+        s.set_kind("Todo".into());
+        s.set_message("这一页还在准备中。".into());
+        return;
+    }
+    // 3. A described page: from the cache when the menu says it is current, else from the server.
+    let t0 = Instant::now();
+    let cached = with(|v| {
+        v.opened = t0;
+        let ver = v.nav.pages.get(&id).cloned();
+        v.cache.get(&id, ver.as_deref())
+    })
+    .flatten();
+    match cached {
+        Some(p) => {
+            crate::log_line(&format!("open {}: description from cache", id));
+            render(p, entry);
+        }
+        None => {
+            let base = crate::api();
+            let path = format!("/api/ui/pages/{}", http::enc(&id));
+            ps(&ui).set_loading(true);
+            sh.set_page("view".into());
+            crate::busy(1);
+            crate::run_bg(move || http::get(&base, &path), move |res| {
+                crate::busy(-1);
+                match res.and_then(|r| with(|v| v.cache.put(&r.json)).unwrap_or_else(|| Err("忙".into())).map(|p| (p, r.ms))) {
+                    Err(e) => {
+                        if let Some(ui) = crate::win() {
+                            let s = ps(&ui);
+                            reset(&s);
+                            s.set_kind("Error".into());
+                            s.set_message(format!("打不开这一页：{}", e).into());
+                        }
+                        crate::status(format!("打不开这一页：{}", e), true);
+                    }
+                    Ok((p, ms)) => {
+                        crate::log_line(&format!("open {}: description {:.0} ms", p.id, ms));
+                        // Still the page the user wants?
+                        if with(|v| v.history[v.idx].page == p.id) == Some(true) {
+                            render(p, entry);
+                        }
+                    }
+                }
+            });
+        }
+    }
+}
+
+fn reset(s: &PageState) {
+    s.set_kind(SharedString::new());
+    s.set_description(SharedString::new());
+    s.set_message(SharedString::new());
+    s.set_filters(ModelRc::default());
+    s.set_rows(ModelRc::default());
+    s.set_totals(ModelRc::default());
+    s.set_choices(ModelRc::default());
+    s.set_count_text(SharedString::new());
+    s.set_header_text(SharedString::new());
+    s.set_header_target(SharedString::new());
+    s.set_tabs(ModelRc::default());
+    s.set_factboxes(ModelRc::default());
+    s.set_actions(ModelRc::default());
+    s.set_line_rows(ModelRc::default());
+    s.set_line_totals(ModelRc::default());
+    s.set_doc_totals(ModelRc::default());
+    s.set_preview_open(false);
+    s.set_selected(-1);
+    s.set_scroll_y(0.0);
+    s.set_sort_col(-1);
+    s.set_indent_col(-1);
+}
+
+fn initial_filters(p: &Page, params: &BTreeMap<String, String>) -> Vec<FVal> {
+    let work = dates::work_date();
+    p.filters
+        .iter()
+        .map(|f| {
+            let mut v = FVal::default();
+            match f.kind.as_str() {
+                "period" => {
+                    let names = ["本月", "上月", "本季", "本年", "上年", "全部"];
+                    v.preset = names.iter().position(|n| *n == f.default).unwrap_or(3) as i32;
+                    let (a, b) = dates::preset(v.preset, work);
+                    v.from = a;
+                    v.to = b;
+                    if params.contains_key("from") || params.contains_key("to") {
+                        v.from = params.get("from").cloned().unwrap_or_default();
+                        v.to = params.get("to").cloned().unwrap_or_default();
+                        v.preset = if v.from.is_empty() && v.to.is_empty() { 5 } else { 6 };
+                    }
+                }
+                "toggle" => v.on = params.get(&f.key).map(|x| x == "true").unwrap_or(f.default == "true"),
+                _ => {
+                    v.value = params.get(&f.key).cloned().unwrap_or_else(|| if f.default == "workdate" { work.format("%Y-%m-%d").to_string() } else { f.default.clone() });
+                }
+            }
+            v
+        })
+        .collect()
+}
+
+fn filter_models(p: &Page, vals: &[FVal]) -> Vec<PFilter> {
+    p.filters
+        .iter()
+        .zip(vals)
+        .map(|(f, v)| PFilter {
+            kind: f.kind.clone().into(),
+            title: f.title.clone().into(),
+            value: v.value.clone().into(),
+            from: v.from.clone().into(),
+            to: v.to.clone().into(),
+            preset: v.preset,
+            on: v.on,
+            placeholder: f.placeholder.clone().into(),
+            width: if f.width > 0.0 { f.width } else if f.kind == "search" { 240.0 } else { 120.0 },
+        })
+        .collect()
+}
+
+fn is_list(kind: &str) -> bool {
+    matches!(kind, "List" | "Report" | "Worksheet" | "Navigate")
+}
+
+/// Draw the page skeleton from its description, then load its data.
+fn render(p: Rc<Page>, entry: Entry) {
+    let Some(ui) = ui() else { return };
+    let sh = ui.global::<Shell>();
+    let s = ps(&ui);
+    reset(&s);
+    let filters = match &entry.snap {
+        Some(sn) if sn.filters.len() == p.filters.len() => sn.filters.clone(),
+        _ => initial_filters(&p, &entry.params),
+    };
+    // 1. Where we are: module, menu item, breadcrumb.
+    let (mi, module, nav_id, parent_title) = with(|v| {
+        let own = v.module_of(&p.id);
+        let parent = if p.parent.is_empty() { None } else { v.module_of(&p.parent) };
+        let by_title = v.nav.modules.iter().position(|m| m.title == p.module);
+        // A card opened from a list shows that list (and its module) in the breadcrumb.
+        let prev = if v.idx > 0 { v.history.get(v.idx - 1).filter(|e| !e.title.is_empty() && e.page != p.id) } else { None };
+        let from = if own.is_none() { prev.and_then(|e| v.module_of(&e.page)) } else { None };
+        let (mi, module) = own.as_ref().or(from.as_ref()).or(parent.as_ref()).map(|(i, m, _)| (*i, m.clone())).or_else(|| by_title.map(|i| (i, p.module.clone()))).unwrap_or((0, p.module.clone()));
+        let parent_title = prev.map(|e| e.title.clone()).or_else(|| parent.map(|(_, _, t)| t)).unwrap_or_default();
+        let nav_id = if own.is_some() { p.id.clone() } else { prev.map(|e| e.page.clone()).unwrap_or_else(|| p.parent.clone()) };
+        (mi, module, nav_id, parent_title)
+    })
+    .unwrap_or_default();
+    sh.set_module(mi as i32);
+    sh.set_nav_id(nav_id.into());
+    sh.set_page("view".into());
+    sh.set_page_title(p.title.clone().into());
+    sh.set_page_en(p.bc_name.clone().into());
+    if is_list(&p.kind) {
+        sh.set_crumbs(vm(vec![module.clone().into(), p.title.clone().into()]));
+    } else {
+        sh.set_crumbs(vm(vec![module.clone().into(), parent_title.clone().into(), "…".into()]));
+    }
+    // 2. Page state.
+    s.set_kind(p.kind.clone().into());
+    s.set_description(p.description.clone().into());
+    s.set_empty_text(if p.empty.is_empty() { "没有数据".into() } else { p.empty.clone().into() });
+    s.set_filters(vm(filter_models(&p, &filters)));
+    s.set_open_text(if p.open.is_some() { "打开".into() } else { "选择".into() });
+    let title = if is_list(&p.kind) { p.title.clone() } else { String::new() };
+    let snap = entry.snap.clone();
+    with(|v| {
+        v.page = Some(p.clone());
+        v.params = entry.params.clone();
+        v.filters = filters;
+        v.gen += 1;
+        v.record = Rc::new(Value::Null);
+        v.restore = snap.clone();
+        v.sort = snap.as_ref().and_then(|s| s.sort);
+        if let Some(e) = v.history.get_mut(v.idx) {
+            e.title = title;
+        }
+    });
+    // 3. Columns and data.
+    if is_list(&p.kind) {
+        let server = p.source.paging == "server";
+        let visible = with(|v| v.prefs.get(&p.id).cloned()).flatten().filter(|x| x.len() == p.columns.len()).unwrap_or_else(|| p.columns.iter().map(|c| c.importance != "additional").collect());
+        let mut spec = Spec::new(p.columns.clone(), visible, server);
+        let width = with(|v| v.specs.get("page").map(|s| s.width).unwrap_or(0.0)).unwrap_or(0.0);
+        if width > 0.0 {
+            spec.layout(width, &Value::Null);
+        }
+        s.set_columns(ModelRc::from(spec.model.clone()));
+        s.set_choices(vm(spec.choices()));
+        if let Some(rs) = p.row_style.indent_column.as_str().chars().next().map(|_| p.row_style.indent_column.clone()) {
+            s.set_indent_col(p.columns.iter().position(|c| c.key == rs).map(|x| x as i32).unwrap_or(-1));
+        }
+        with(|v| {
+            v.specs.insert("page".into(), spec);
+        });
+        load_list();
+    } else {
+        s.set_loading(true);
+        load_record();
+    }
+}
+
+// ---------- lists ----------
+
+fn query_of(v: &View) -> String {
+    let Some(p) = &v.page else { return String::new() };
+    let mut q: BTreeMap<String, String> = p.source.params.iter().map(|(k, t)| (k.clone(), v.fill(t, &Value::Null))).collect();
+    let client = p.source.paging != "server";
+    for (f, val) in p.filters.iter().zip(&v.filters) {
+        match f.kind.as_str() {
+            "period" => {
+                q.insert("from".into(), val.from.clone());
+                q.insert("to".into(), val.to.clone());
+            }
+            "toggle" => {
+                q.insert(f.key.clone(), if val.on { "true".into() } else { String::new() });
+            }
+            "search" if client => {}
+            _ => {
+                q.insert(f.key.clone(), val.value.trim().to_string());
+            }
+        }
+    }
+    // Parameters the page was opened with that no filter shows (e.g. a card's number).
+    for (k, val) in &v.params {
+        if !p.filters.iter().any(|f| f.key == *k || (f.kind == "period" && (k == "from" || k == "to"))) {
+            q.entry(k.clone()).or_insert_with(|| val.clone());
+        }
+    }
+    if !client {
+        if let (Some((src, asc)), Some(spec)) = (v.sort, v.specs.get("page")) {
+            if let Some(Value::String(key)) = spec.cols.get(src).map(|c| &c.sort) {
+                q.insert("sort".into(), key.clone());
+                if !asc {
+                    q.insert("desc".into(), "true".into());
+                }
+            }
+        }
+    }
+    let qs: Vec<String> = q.iter().filter(|(_, x)| !x.is_empty()).map(|(k, x)| format!("{}={}", k, http::enc(x))).collect();
+    format!("/api/ui/data/{}?{}", http::enc(&p.source.name), qs.join("&"))
+}
+
+fn load_list() {
+    let Some(ui) = ui() else { return };
+    let Some((path, server, gen, paged)) = with(|v| (query_of(v), v.page.as_ref().map(|p| p.source.paging == "server").unwrap_or(false), v.gen, v.paged.clone())) else { return };
+    let s = ps(&ui);
+    s.set_loading(true);
+    s.set_totals(ModelRc::default());
+    if server {
+        with(|v| {
+            *v.query.borrow_mut() = path;
+            v.paged_on = true;
+            v.server_totals = Value::Null;
+        });
+        s.set_rows(ModelRc::from(paged.clone()));
+        paged.reload();
+        return;
+    }
+    with(|v| v.paged_on = false);
+    let local_model = with(|v| v.local.model.clone());
+    if let Some(m) = local_model {
+        s.set_rows(ModelRc::from(m));
+    }
+    let base = crate::api();
+    crate::busy(1);
+    crate::run_bg(move || http::get(&base, &path), move |res| {
+        crate::busy(-1);
+        list_arrived(gen, res);
+    });
+}
+
+fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
+    let Some(ui) = ui() else { return };
+    if with(|v| v.gen) != Some(gen) {
+        return;
+    }
+    let s = ps(&ui);
+    s.set_loading(false);
+    let r = match res {
+        Ok(r) => r,
+        Err(e) => {
+            s.set_empty_text(format!("读不到数据：{}", e).into());
+            return crate::status(e, true);
+        }
+    };
+    let t = Instant::now();
+    let cx = ctx();
+    let mut json = r.json;
+    let rows_v = match json.get_mut("rows").map(Value::take) {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    let record = json.get("record").cloned().unwrap_or(Value::Null);
+    let restore = with(|v| {
+        let Some(p) = v.page.clone() else { return None };
+        let rows: Vec<LocalRow> = rows_v.into_iter().map(|x| local_row(build_row(x, &p.columns, &p.row_style, v, &cx), &p.columns)).collect();
+        v.local.all = rows;
+        v.local.query = p.filters.iter().zip(&v.filters).find(|(f, _)| f.kind == "search").map(|(_, x)| x.value.clone()).unwrap_or_default();
+        v.local.sort_col = -1;
+        v.local.sort2 = None;
+        if let Some((src, asc)) = v.sort {
+            v.local.sort_col = src as i32;
+            v.local.asc = asc;
+        }
+        v.local.apply();
+        v.record = Rc::new(record.clone());
+        v.restore.take()
+    })
+    .flatten();
+    // Navigate: one line about the document.
+    if let Some(p) = with(|v| v.page.clone()).flatten() {
+        if p.kind == "Navigate" {
+            let text = if p.header.text.is_empty() { String::new() } else { record.get(&p.header.text).map(text_of).unwrap_or_default() };
+            s.set_header_text(text.into());
+            let target = with(|v| p.header.link.as_ref().map(|l| v.target(l, &p.header.link_if, &record)).unwrap_or_default()).unwrap_or_default();
+            s.set_header_target(target.into());
+        }
+    }
+    refresh_local_totals();
+    if let Some(sn) = restore {
+        apply_restore(&s, &sn);
+    }
+    let build = crate::ms(t.elapsed());
+    let (title, n, opened) = with(|v| (v.page.as_ref().map(|p| p.title.clone()).unwrap_or_default(), v.local.all.len(), v.opened)).unwrap_or_else(|| (String::new(), 0, Instant::now()));
+    crate::log_line(&format!("open {}: data {:.0} ms ({} KB {}, server {} ms), build {:.1} ms, total {:.0} ms", title, r.ms, r.bytes / 1024, if r.msgpack { "msgpack" } else { "json" }, json.get("ms").map(text_of).unwrap_or_default(), build, crate::ms(opened.elapsed())));
+    crate::mark_render(format!("{} rows", title));
+    crate::status(format!("{}：{} 行 · {:.0} ms", title, n, crate::ms(opened.elapsed())), false);
+}
+
+fn apply_restore(s: &PageState, sn: &Snap) {
+    let (scroll, sel) = (sn.scroll, sn.selected);
+    let w = ui().map(|u| u.as_weak());
+    // After the rows are laid out.
+    Timer::single_shot(Duration::from_millis(30), move || {
+        if let Some(ui) = w.and_then(|w| w.upgrade()) {
+            let s = ps(&ui);
+            s.set_scroll_y(scroll);
+            s.set_selected(sel);
+        }
+    });
+    let _ = s;
+}
+
+/// Count and totals of what the client list shows now (after search).
+fn refresh_local_totals() {
+    let Some(ui) = ui() else { return };
+    let s = ps(&ui);
+    let cx = ctx();
+    let Some((tot, count, sort_vis, label_text)) = with(|v| {
+        if v.paged_on {
+            return None;
+        }
+        let p = v.page.clone()?;
+        let rows: Vec<&Row> = v.local.view.iter().filter_map(|i| v.local.all.get(*i)).map(|r| &r.row).collect();
+        let label = p.totals_label.as_ref().map(|l| v.fill(&l.text, &Value::Null)).unwrap_or_else(|| "合计".into());
+        let tot = totals(&p.columns, &rows, &cx, &label);
+        let all = v.local.all.len();
+        let count = if rows.len() == all { format!("共 {} 行", all) } else { format!("{} / {} 行", rows.len(), all) };
+        let sort_vis = v.sort.and_then(|(src, asc)| v.specs.get("page").map(|sp| (sp.visible_index(src), asc)));
+        Some((tot, count, sort_vis, p.totals_label.clone()))
+    })
+    .flatten() else { return };
+    let _ = label_text;
+    s.set_totals(vm(tot));
+    s.set_count_text(count.into());
+    if let Some((j, asc)) = sort_vis {
+        s.set_sort_col(j);
+        s.set_sort_asc(asc);
+    }
+}
+
+/// A page of a server-paged list arrived.
+fn page_arrived(gen: u64, p: usize, res: Result<http::Reply, String>) {
+    let Some(ui) = ui() else { return };
+    let s = ps(&ui);
+    let Some(model) = with(|v| v.paged.clone()) else { return };
+    let r = match res {
+        Ok(r) => r,
+        Err(e) => {
+            model.failed(gen, p);
+            s.set_loading(false);
+            return crate::status(e, true);
+        }
+    };
+    let cx = ctx();
+    let mut json = r.json;
+    let total = json.get("total").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+    let rows_v = match json.get_mut("rows").map(Value::take) {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    let Some((rows, first)) = with(|v| {
+        let pg = v.page.clone()?;
+        let rows: Vec<Row> = rows_v.into_iter().map(|x| build_row(x, &pg.columns, &pg.row_style, v, &cx)).collect();
+        let first = v.server_totals.is_null();
+        if first {
+            v.server_totals = json.get("totals").cloned().unwrap_or(Value::Object(Default::default()));
+            v.list_total = total;
+        }
+        Some((rows, first))
+    })
+    .flatten() else { return };
+    if !model.arrived(gen, p, total, rows) {
+        return;
+    }
+    s.set_loading(false);
+    if first {
+        let Some((tot, sort_vis, title, opened, restore)) = with(|v| {
+            let pg = v.page.clone()?;
+            let tv = v.server_totals.clone();
+            let mut out: Vec<SharedString> = vec![SharedString::new(); pg.columns.len()];
+            let mut any = false;
+            for (i, c) in pg.columns.iter().enumerate() {
+                if c.sum {
+                    if let Some(x) = tv.get(&c.key) {
+                        out[i] = show(&Col { blank_zero: false, ..c.clone() }, &tv, &cx).into();
+                        let _ = x;
+                        any = true;
+                    }
+                }
+            }
+            if any {
+                if let Some(i) = pg.columns.iter().position(|c| !is_numeric(&c.kind) && c.kind != "date" && c.kind != "code") {
+                    out[i] = "合计（全部筛选结果）".into();
+                }
+            }
+            let sort_vis = v.sort.and_then(|(src, asc)| v.specs.get("page").map(|sp| (sp.visible_index(src), asc)));
+            Some((if any { out } else { Vec::new() }, sort_vis, pg.title.clone(), v.opened, v.restore.take()))
+        })
+        .flatten() else { return };
+        s.set_totals(vm(tot));
+        s.set_count_text(format!("共 {} 行", total).into());
+        if let Some((j, asc)) = sort_vis {
+            s.set_sort_col(j);
+            s.set_sort_asc(asc);
+        }
+        if let Some(sn) = restore {
+            apply_restore(&s, &sn);
+        }
+        crate::log_line(&format!("open {}: first page {:.0} ms ({} KB, server {} ms), total {:.0} ms", title, r.ms, r.bytes / 1024, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(opened.elapsed())));
+        crate::mark_render(format!("{} first page", title));
+        crate::status(format!("{}：{} 行 · {:.0} ms", title, total, crate::ms(opened.elapsed())), false);
+    }
+}
+
+fn filter_changed(i: usize, f: impl FnOnce(&mut FVal)) {
+    let Some((kind, client)) = with(|v| {
+        let p = v.page.clone()?;
+        let fl = p.filters.get(i)?;
+        let val = v.filters.get_mut(i)?;
+        f(val);
+        Some((fl.kind.clone(), p.source.paging != "server"))
+    })
+    .flatten() else { return };
+    if kind == "search" && client {
+        with(|v| {
+            v.local.query = v.filters[i].value.clone();
+            v.local.apply();
+        });
+        refresh_local_totals();
+        return;
+    }
+    with(|v| v.gen += 1);
+    load_list();
+}
+
+fn sort_clicked(table: &str, j: i32, add: bool) {
+    let Some(ui) = ui() else { return };
+    let s = ps(&ui);
+    let Some(res) = with(|v| {
+        let spec = v.specs.get(table)?;
+        let (src, _) = *spec.shown.get(j.max(0) as usize)?;
+        let server = spec.server_sort;
+        match table {
+            "page" if server => {
+                let asc = match v.sort {
+                    Some((c, a)) if c == src => !a,
+                    _ => true,
+                };
+                v.sort = Some((src, asc));
+                Some((true, j, asc))
+            }
+            "page" => {
+                v.local.toggle_sort(src as i32, add);
+                v.sort = Some((v.local.sort_col as usize, v.local.asc));
+                let j = spec.visible_index(v.local.sort_col as usize);
+                Some((false, j, v.local.asc))
+            }
+            _ => {
+                let t = if table == "lines" { &mut v.lines } else { &mut v.preview };
+                t.toggle_sort(src as i32, add);
+                Some((false, -1, t.asc))
+            }
+        }
+    })
+    .flatten() else { return };
+    let (server, j, asc) = res;
+    if table == "page" {
+        s.set_sort_col(j);
+        s.set_sort_asc(asc);
+        if server {
+            with(|v| v.gen += 1);
+            load_list();
+        } else {
+            refresh_local_totals();
+        }
+    }
+}
+
+fn row_raw(v: &View, table: &str, i: usize) -> Option<Arc<Value>> {
+    match table {
+        "page" if v.paged_on => v.paged.row(i).map(|r| r.raw),
+        "page" => v.local.row(i).map(|r| r.raw.clone()),
+        "lines" => v.lines.row(i).map(|r| r.raw.clone()),
+        _ => v.preview.row(i).map(|r| r.raw.clone()),
+    }
+}
+
+fn open_row(table: &str, i: i32) {
+    if !crate::first_open(&format!("row:{}:{}", table, i)) {
+        return;
+    }
+    let target = with(|v| {
+        let raw = row_raw(v, table, i.max(0) as usize)?;
+        if table == "page" {
+            let p = v.page.clone()?;
+            let link = p.open.as_ref()?;
+            Some(v.target(link, "", &raw))
+        } else {
+            // Lines: the first link of the row.
+            let spec = v.specs.get(table)?;
+            spec.cols.iter().find_map(|c| c.link.as_ref().map(|l| v.target(l, &c.link_if, &raw)).filter(|t| !t.is_empty()))
+        }
+    })
+    .flatten()
+    .unwrap_or_default();
+    if !target.is_empty() {
+        go(&target);
+    }
+}
+
+fn cell_link(table: &str, i: i32, src: usize) {
+    if !crate::first_open(&format!("cell:{}:{}:{}", table, i, src)) {
+        return;
+    }
+    let target = with(|v| {
+        let raw = row_raw(v, table, i.max(0) as usize)?;
+        let c = v.specs.get(table)?.cols.get(src)?.clone();
+        Some(c.link.as_ref().map(|l| v.target(l, &c.link_if, &raw)).unwrap_or_default())
+    })
+    .flatten()
+    .unwrap_or_default();
+    if !target.is_empty() {
+        go(&target);
+    }
+}
+
+fn column_toggled(j: usize, on: bool) {
+    let Some(ui) = ui() else { return };
+    let rec = with(|v| v.record.clone()).unwrap_or_default();
+    let choices = with(|v| {
+        let id = v.page.as_ref().map(|p| p.id.clone())?;
+        let spec = v.specs.get_mut("page")?;
+        *spec.visible.get_mut(j)? = on;
+        let w = spec.width;
+        spec.layout(w, &rec);
+        let vis = spec.visible.clone();
+        let ch = spec.choices();
+        v.prefs.insert(id, vis);
+        Some(ch)
+    })
+    .flatten();
+    if let Some(ch) = choices {
+        ps(&ui).set_choices(vm(ch));
+        refresh_local_totals();
+    }
+}
+
+// ---------- tables: layout and hover (called from main's Tables callbacks) ----------
+
+pub fn manages(table: &str) -> bool {
+    matches!(table, "page" | "lines" | "preview")
+}
+
+pub fn layout(table: &str, width: f32) {
+    let t = table.to_string();
+    let done = with(|v| {
+        let rec = v.record.clone();
+        if let Some(spec) = v.specs.get_mut(&t) {
+            if (spec.width - width).abs() >= 1.0 || spec.shown.is_empty() {
+                spec.layout(width, &rec);
+                return Some(spec.choices());
+            }
+            return None;
+        }
+        // Remember the width for the next page's table.
+        let mut spec = Spec::new(Vec::new(), Vec::new(), false);
+        spec.width = width;
+        v.specs.insert(t.clone(), spec);
+        None
+    });
+    match done {
+        None => {
+            // Busy: try again on the next turn of the event loop.
+            let t = table.to_string();
+            Timer::single_shot(Duration::from_millis(0), move || layout(&t, width));
+        }
+        Some(Some(ch)) if table == "page" => {
+            if let Some(ui) = ui() {
+                ps(&ui).set_choices(vm(ch));
+                refresh_local_totals();
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Cut-off cell text: shown in full in the tooltip while the pointer is over it.
+pub fn hover(table: &str, i: i32, x: f32, ax: f32, ay: f32) {
+    let Some(ui) = ui() else { return };
+    let tip = with(|v| {
+        let spec = v.specs.get(table)?;
+        let mut x0 = 6.0;
+        let (src, w) = spec.shown.iter().find(|(_, w)| {
+            let hit = x >= x0 && x < x0 + *w;
+            if !hit {
+                x0 += *w;
+            }
+            hit
+        })?;
+        let row = match table {
+            "page" if v.paged_on => v.paged.row(i.max(0) as usize),
+            "page" => v.local.row(i.max(0) as usize).cloned(),
+            "lines" => v.lines.row(i.max(0) as usize).cloned(),
+            _ => v.preview.row(i.max(0) as usize).cloned(),
+        }?;
+        let text = row.cells.get(*src)?.to_string();
+        let est: f32 = text.chars().map(|c| if c.is_ascii() { 7.3 } else { 13.3 }).sum::<f32>() + 12.0;
+        if est <= *w - 1.0 {
+            return None;
+        }
+        Some((text, x0))
+    })
+    .flatten();
+    let t = ui.global::<Tip>();
+    match tip {
+        Some((text, x0)) => {
+            t.set_text(text.into());
+            t.set_x(ax + x0);
+            t.set_y(ay + 28.0);
+            t.set_shown(true);
+        }
+        None => t.set_shown(false),
+    }
+}
+
+pub fn unhover() {
+    if let Some(ui) = ui() {
+        ui.global::<Tip>().set_shown(false);
+    }
+}
+
+pub fn resize(table: &str, j: usize, w: f32) {
+    let rec = with(|v| v.record.clone()).unwrap_or_default();
+    with(|v| {
+        if let Some(spec) = v.specs.get_mut(table) {
+            if let Some((src, _)) = spec.shown.get(j).copied() {
+                spec.user_w.insert(src, w.max(40.0));
+                let width = spec.width;
+                spec.layout(width, &rec);
+            }
+        }
+    });
+}
+
+/// Selection, select-all and copy for the managed tables.
+pub fn select(table: &str, i: usize, ctrl: bool, shift: bool) {
+    with(|v| match table {
+        "page" if v.paged_on => v.paged.select(i, ctrl, shift),
+        "page" => v.local.select(i, ctrl, shift),
+        "lines" => v.lines.select(i, ctrl, shift),
+        _ => v.preview.select(i, ctrl, shift),
+    });
+}
+
+pub fn select_all(table: &str) {
+    with(|v| match table {
+        "page" if v.paged_on => v.paged.select_all(),
+        "page" => v.local.select_all(),
+        "lines" => v.lines.select_all(),
+        _ => v.preview.select_all(),
+    });
+}
+
+/// Selected rows as tab-separated text (visible columns, header first).
+pub fn copy_text(table: &str) -> String {
+    with(|v| {
+        let spec = v.specs.get(table)?;
+        let rows: Vec<Row> = match table {
+            "page" if v.paged_on => v.paged.sel.borrow().set.iter().filter_map(|i| v.paged.row(*i)).collect(),
+            "page" => v.local.sel.set.iter().filter_map(|i| v.local.row(*i).cloned()).collect(),
+            "lines" => v.lines.sel.set.iter().filter_map(|i| v.lines.row(*i).cloned()).collect(),
+            _ => v.preview.sel.set.iter().filter_map(|i| v.preview.row(*i).cloned()).collect(),
+        };
+        if rows.is_empty() {
+            return None;
+        }
+        let mut out = spec.shown.iter().map(|(i, _)| spec.cols[*i].title.clone()).collect::<Vec<_>>().join("\t");
+        for r in &rows {
+            out.push_str("\r\n");
+            out.push_str(&spec.shown.iter().map(|(i, _)| r.cells.get(*i).map(|c| c.replace(['\t', '\n'], " ")).unwrap_or_default()).collect::<Vec<_>>().join("\t"));
+        }
+        Some(out)
+    })
+    .flatten()
+    .unwrap_or_default()
+}
+
+// ---------- cards and documents ----------
+
+fn load_record() {
+    let Some((path, gen)) = with(|v| {
+        let p = v.page.clone()?;
+        let q: Vec<String> = p.source.params.iter().map(|(k, t)| (k, v.fill(t, &Value::Null))).filter(|(_, x)| !x.is_empty()).map(|(k, x)| format!("{}={}", k, http::enc(&x))).collect();
+        Some((format!("/api/ui/data/{}?{}", http::enc(&p.source.name), q.join("&")), v.gen))
+    })
+    .flatten() else { return };
+    let base = crate::api();
+    crate::busy(1);
+    crate::run_bg(move || http::get(&base, &path), move |res| {
+        crate::busy(-1);
+        record_arrived(gen, res);
+    });
+}
+
+fn field(c: &Col, rec: &Value, v: &View, cx: &Ctx) -> PField {
+    PField {
+        label: title_of(c, rec).into(),
+        value: show(c, rec, cx).into(),
+        numeric: is_numeric(&c.kind),
+        more: c.importance == "additional",
+        target: c.link.as_ref().map(|l| v.target(l, &c.link_if, rec)).unwrap_or_default().into(),
+        hint: c.hint.clone().into(),
+        strong: c.strong,
+    }
+}
+
+fn empty_value(c: &Col, rec: &Value) -> bool {
+    match rec.get(&c.key) {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s.is_empty(),
+        Some(x) => is_numeric(&c.kind) && num::of(x) == 0,
+    }
+}
+
+fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
+    let Some(ui) = ui() else { return };
+    if with(|v| v.gen) != Some(gen) {
+        return;
+    }
+    let s = ps(&ui);
+    let sh = ui.global::<Shell>();
+    s.set_loading(false);
+    let r = match res {
+        Ok(r) => r,
+        Err(e) => {
+            s.set_kind("Error".into());
+            s.set_message(e.clone().into());
+            return crate::status(e, true);
+        }
+    };
+    let t = Instant::now();
+    let cx = ctx();
+    let mut json = r.json;
+    let rec = json.get_mut("record").map(Value::take).unwrap_or(Value::Null);
+    let lines_v = match json.get_mut("lines").map(Value::take) {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    let Some(p) = with(|v| v.page.clone()).flatten() else { return };
+    // 1. Title "编号 · 名称", caption, badge, breadcrumb.
+    let get = |k: &str| if k.is_empty() { String::new() } else { rec.get(k).map(text_of).unwrap_or_default() };
+    let (no, name) = (get(&p.header.no), get(&p.header.name));
+    let title = [no.clone(), name.clone()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+    let caption = Some(get(&p.header.caption)).filter(|x| !x.is_empty()).unwrap_or_else(|| p.title.clone());
+    let en = Some(get(&p.header.bc_name)).filter(|x| !x.is_empty()).unwrap_or_else(|| p.bc_name.clone());
+    sh.set_page_title(title.clone().into());
+    sh.set_page_en(format!("{}  {}", caption, en).into());
+    sh.set_badge(get(&p.header.badge).into());
+    let crumbs: Vec<SharedString> = sh.get_crumbs().iter().collect();
+    if crumbs.len() == 3 {
+        let parent = if crumbs[1].is_empty() { caption.clone() } else { crumbs[1].to_string() };
+        sh.set_crumbs(vm(vec![crumbs[0].clone(), parent.into(), title.clone().into()]));
+    }
+    // 2. FastTabs, FactBoxes, actions (all from the description).
+    let built = with(|v| {
+        v.record = Rc::new(rec.clone());
+        let tabs: Vec<PTab> = p
+            .tabs
+            .iter()
+            .map(|tab| {
+                let fs: Vec<PField> = tab.fields.iter().filter(|c| !(c.hide_if_empty && empty_value(c, &rec))).map(|c| field(c, &rec, v, &cx)).collect();
+                let summary = tab.fields.iter().filter(|c| c.importance == "promoted" && !empty_value(c, &rec)).map(|c| show(c, &rec, &cx)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+                // Two columns, BC style: the always-shown fields split evenly, then the 显示更多 ones.
+                let (std_f, more_f): (Vec<PField>, Vec<PField>) = fs.iter().cloned().partition(|f| !f.more);
+                let (hs, hm) = (std_f.len().div_ceil(2), more_f.len().div_ceil(2));
+                let left: Vec<PField> = std_f[..hs].iter().chain(more_f[..hm].iter()).cloned().collect();
+                let right: Vec<PField> = std_f[hs..].iter().chain(more_f[hm..].iter()).cloned().collect();
+                PTab {
+                    title: tab.title.clone().into(),
+                    summary: summary.into(),
+                    has_more: fs.iter().any(|f| f.more),
+                    left: vm(left),
+                    right: vm(right),
+                    collapsed: tab.collapsed,
+                }
+            })
+            .collect();
+        let boxes: Vec<PFactBox> = p
+            .factboxes
+            .iter()
+            .map(|b| PFactBox {
+                title: b.title.clone().into(),
+                hint: b.hint.clone().into(),
+                rows: vm(b.rows.iter().filter(|c| !(c.hide_if_empty && empty_value(c, &rec))).map(|c| field(c, &rec, v, &cx)).collect()),
+                note: b.note.clone().into(),
+                links: vm(b
+                    .links
+                    .iter()
+                    .map(|l| PField { value: l.title.clone().into(), target: v.target(&l.link, "", &rec).into(), ..Default::default() })
+                    .filter(|f| !f.target.is_empty())
+                    .collect()),
+            })
+            .collect();
+        let actions: Vec<PField> = p
+            .actions
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.cond.is_empty() || truthy(rec.get(&a.cond)))
+            .map(|(k, a)| PField { label: Some(get(&a.title_from)).filter(|x| !x.is_empty()).unwrap_or_else(|| a.title.clone()).into(), target: k.to_string().into(), ..Default::default() })
+            .collect();
+        // 3. Lines (documents): core columns, columns nobody filled stay hidden, totals.
+        let mut line_rows = 0;
+        let mut doc_totals: Vec<PTotal> = Vec::new();
+        if let Some(lines) = &p.lines {
+            let rows: Vec<Row> = lines_v.iter().cloned().map(|x| build_row(x, &lines.columns, &desc::RowStyle::default(), v, &cx)).collect();
+            let visible: Vec<bool> = lines
+                .columns
+                .iter()
+                .map(|c| c.importance != "additional" && !(c.hide_if_empty && lines_v.iter().all(|x| empty_value(c, x))))
+                .collect();
+            let mut spec = Spec::new(lines.columns.clone(), visible, false);
+            let w = v.specs.get("lines").map(|s| s.width).unwrap_or(0.0);
+            if w > 0.0 {
+                spec.layout(w, &rec);
+            }
+            v.lines.all = rows.into_iter().map(|r| local_row(r, &lines.columns)).collect();
+            v.lines.query.clear();
+            v.lines.sort_col = -1;
+            v.lines.apply();
+            line_rows = v.lines.all.len();
+            let refs: Vec<&Row> = v.lines.all.iter().map(|r| &r.row).collect();
+            let tot = totals(&lines.columns, &refs, &cx, "合计");
+            v.specs.insert("lines".into(), spec);
+            doc_totals = lines
+                .totals
+                .iter()
+                .filter(|c| !empty_value(c, &rec) || rec.get(&c.key).map(|x| !x.is_null()).unwrap_or(false))
+                .map(|c| PTotal { label: c.title.clone().into(), value: show(c, &rec, &cx).into(), strong: c.strong })
+                .collect();
+            return Some((tabs, boxes, actions, Some((lines.title.clone(), tot)), line_rows, doc_totals, v.lines.model.clone()));
+        }
+        Some((tabs, boxes, actions, None, line_rows, doc_totals, v.lines.model.clone()))
+    })
+    .flatten();
+    let Some((tabs, boxes, actions, lines, n_lines, doc_totals, lines_model)) = built else { return };
+    if rec.is_null() {
+        s.set_kind("Error".into());
+        s.set_message(p.empty.clone().into());
+    }
+    s.set_tabs(vm(tabs));
+    s.set_factboxes(vm(boxes));
+    s.set_actions(vm(actions));
+    if let Some((title, tot)) = lines {
+        s.set_lines_title(title.into());
+        if let Some(m) = with(|v| v.specs.get("lines").map(|sp| sp.model.clone())).flatten() {
+            s.set_line_columns(ModelRc::from(m));
+        }
+        s.set_line_rows(ModelRc::from(lines_model));
+        let has_tot = !tot.is_empty();
+        s.set_line_totals(vm(tot));
+        let shown = n_lines.clamp(1, 14) as f32;
+        s.set_lines_height(32.0 + 2.0 + shown * 26.0 + if has_tot { 30.0 } else { 0.0 } + 4.0);
+        s.set_doc_totals(vm(doc_totals));
+    }
+    let opened = with(|v| v.opened).unwrap_or_else(Instant::now);
+    crate::log_line(&format!("open {} {}: data {:.0} ms ({} KB, server {} ms), build {:.1} ms, total {:.0} ms", p.title, title, r.ms, r.bytes / 1024, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(t.elapsed()), crate::ms(opened.elapsed())));
+    crate::mark_render(format!("{} {}", p.title, title));
+    crate::status(format!("{}：{:.0} ms", title, crate::ms(opened.elapsed())), false);
+}
+
+// ---------- actions (preview only) ----------
+
+fn action(k: i32) {
+    let Some(ui) = ui() else { return };
+    let Some((a, path, title)) = with(|v| {
+        let p = v.page.clone()?;
+        let a = p.actions.get(k.max(0) as usize)?.clone();
+        let rec = v.record.clone();
+        let q: Vec<String> = a.source.params.iter().map(|(key, t)| (key, v.fill(t, &rec))).filter(|(_, x)| !x.is_empty()).map(|(key, x)| format!("{}={}", key, http::enc(&x))).collect();
+        let title = Some(rec.get(&a.title_from).map(text_of).unwrap_or_default()).filter(|x| !x.is_empty()).unwrap_or_else(|| a.title.clone());
+        let path = format!("/api/ui/data/{}?{}", http::enc(&a.source.name), q.join("&"));
+        Some((a, path, title))
+    })
+    .flatten() else { return };
+    let s = ps(&ui);
+    s.set_preview_title(format!("{}（只预览，不过账）", title).into());
+    s.set_preview_message("正在计算…".into());
+    s.set_preview_rows(ModelRc::default());
+    s.set_preview_totals(ModelRc::default());
+    s.set_preview_open(true);
+    let base = crate::api();
+    crate::busy(1);
+    crate::run_bg(move || http::get(&base, &path), move |res| {
+        crate::busy(-1);
+        let Some(ui) = crate::win() else { return };
+        let s = ps(&ui);
+        let r = match res {
+            Ok(r) => r,
+            Err(e) => {
+                s.set_preview_message(e.into());
+                return;
+            }
+        };
+        let cx = ctx();
+        let mut json = r.json;
+        let rows_v = match json.get_mut("rows").map(Value::take) {
+            Some(Value::Array(a)) => a,
+            _ => Vec::new(),
+        };
+        let rec = json.get("record").cloned().unwrap_or(Value::Null);
+        let err = rec.get("error").map(text_of).unwrap_or_default();
+        let what = rec.get("what").map(text_of).unwrap_or_default();
+        let made = with(|v| {
+            let rows: Vec<Row> = rows_v.into_iter().map(|x| build_row(x, &a.columns, &desc::RowStyle::default(), v, &cx)).collect();
+            v.preview.all = rows.into_iter().map(|r| local_row(r, &a.columns)).collect();
+            v.preview.query.clear();
+            v.preview.sort_col = -1;
+            v.preview.apply();
+            let refs: Vec<&Row> = v.preview.all.iter().map(|r| &r.row).collect();
+            let tot = totals(&a.columns, &refs, &cx, "合计");
+            let w = v.specs.get("preview").map(|s| s.width).unwrap_or(0.0);
+            let mut spec = Spec::new(a.columns.clone(), vec![true; a.columns.len()], false);
+            if w > 0.0 {
+                spec.layout(w, &Value::Null);
+            }
+            let m = spec.model.clone();
+            v.specs.insert("preview".into(), spec);
+            (tot, m, v.preview.model.clone(), v.preview.all.len())
+        });
+        if let Some((tot, cols, rows, n)) = made {
+            s.set_preview_columns(ModelRc::from(cols));
+            s.set_preview_rows(ModelRc::from(rows));
+            s.set_preview_totals(vm(tot));
+            s.set_preview_message(if !err.is_empty() { format!("不能过账：{}", err) } else { format!("{}：会写 {} 条总账分录。", what, n) }.into());
+        }
+    });
+}

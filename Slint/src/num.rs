@@ -87,11 +87,6 @@ pub fn fmt(v: i128, dec: u32) -> String {
     s
 }
 
-/// Like fmt, but blank for zero (BC shows empty debit/credit cells).
-pub fn fmt_nz(v: i128, dec: u32) -> String {
-    if v == 0 { String::new() } else { fmt(v, dec) }
-}
-
 /// Unit amounts and quantities: at least `min` places, up to 5, trailing zeros trimmed.
 pub fn fmt_flex(v: i128, min: u32) -> String {
     let full = fmt(v, 5);

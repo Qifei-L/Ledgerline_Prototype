@@ -1,0 +1,743 @@
+// One view for every described page: List, Report and Worksheet (a table with filters), Card and Document
+// (FastTabs, lines with totals, FactBoxes) and Navigate (find a document's entries). What to show comes from the
+// server's page description; Rust turns it into the models below.
+import { ScrollView, CheckBox, Button } from "std-widgets.slint";
+import { Theme, Chevron, CloseMark } from "theme.slint";
+import { DataTable, ColumnDef, TableRow, Tip } from "datatable.slint";
+import { DateField, PeriodSelector, FilterBox, LinkButton } from "widgets.slint";
+
+export struct PFilter {
+    kind: string,
+    title: string,
+    value: string,
+    from: string,
+    to: string,
+    preset: int,
+    on: bool,
+    placeholder: string,
+    width: length,
+}
+
+export struct PField {
+    label: string,
+    value: string,
+    numeric: bool,
+    more: bool,
+    // Encoded link target ("" = plain value).
+    target: string,
+    hint: string,
+    strong: bool,
+}
+
+export struct PTab {
+    title: string,
+    summary: string,
+    left: [PField],
+    right: [PField],
+    has-more: bool,
+    collapsed: bool,
+}
+
+export struct PFactBox {
+    title: string,
+    hint: string,
+    rows: [PField],
+    note: string,
+    links: [PField],
+}
+
+export struct PTotal {
+    label: string,
+    value: string,
+    strong: bool,
+}
+
+export struct PChoice {
+    title: string,
+    visible: bool,
+    note: string,
+}
+
+export global PageState {
+    // List | Report | Worksheet | Card | Document | Navigate | Todo | Error
+    in-out property <string> kind;
+    in-out property <string> description;
+    in-out property <bool> loading;
+    in-out property <string> message;
+    // filters and the main table
+    in-out property <[PFilter]> filters;
+    in-out property <[ColumnDef]> columns;
+    in-out property <[TableRow]> rows;
+    in-out property <[string]> totals;
+    in-out property <int> sort-col: -1;
+    in-out property <bool> sort-asc: true;
+    in-out property <int> selected: -1;
+    in-out property <length> scroll-y;
+    in-out property <string> count-text;
+    in-out property <string> empty-text;
+    in-out property <int> indent-col: -1;
+    in-out property <string> open-text: "打开";
+    in-out property <[PChoice]> choices;
+    // Navigate: one line about the document found
+    in-out property <string> header-text;
+    in-out property <string> header-target;
+    // card / document
+    in-out property <string> badge;
+    in-out property <[PTab]> tabs;
+    in-out property <[PFactBox]> factboxes;
+    in-out property <[PField]> actions;
+    in-out property <string> lines-title;
+    in-out property <[ColumnDef]> line-columns;
+    in-out property <[TableRow]> line-rows;
+    in-out property <[string]> line-totals;
+    in-out property <length> lines-height;
+    in-out property <[PTotal]> doc-totals;
+    // preview of an action (e.g. what a correction would post)
+    in-out property <bool> preview-open;
+    in-out property <string> preview-title;
+    in-out property <string> preview-message;
+    in-out property <[ColumnDef]> preview-columns;
+    in-out property <[TableRow]> preview-rows;
+    in-out property <[string]> preview-totals;
+    callback filter-text(int, string);
+    callback filter-period(int, int, string, string);
+    callback filter-toggle(int, bool);
+    callback sort-clicked(string, int, bool);
+    callback open-row(string, int);
+    callback cell-link(string, int, int);
+    callback go(string);
+    callback column-toggled(int, bool);
+    callback action(int);
+    callback back();
+}
+
+component Label inherits Text {
+    color: Theme.muted;
+    vertical-alignment: center;
+    horizontal-stretch: 0;
+}
+
+// A value that opens another page.
+component LinkText inherits Rectangle {
+    in property <string> text;
+    in property <bool> right;
+    in property <bool> strong;
+    callback clicked();
+    t := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: lta.has-hover ? #0b5394 : Theme.accent;
+        font-weight: root.strong ? 600 : 400;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    lta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Shows `hint` in the window tooltip while hovered.
+component HintArea inherits TouchArea {
+    in property <string> hint;
+    changed has-hover => {
+        if self.has-hover && root.hint != "" {
+            Tip.text = root.hint;
+            Tip.x = self.absolute-position.x;
+            Tip.y = self.absolute-position.y + self.height + 2px;
+            Tip.shown = true;
+        } else if !self.has-hover {
+            Tip.shown = false;
+        }
+    }
+}
+
+// ---------- filters ----------
+
+component FilterBar inherits Rectangle {
+    height: 46px;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        for f[i] in PageState.filters: HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            if f.kind == "period": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Label { text: f.title; }
+                PeriodSelector {
+                    preset: f.preset;
+                    from: f.from;
+                    to: f.to;
+                    changed(a, b) => {
+                        PageState.filter-period(i, self.preset, a, b);
+                    }
+                }
+            }
+            if f.kind == "date": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Label { text: f.title; }
+                DateField {
+                    value: f.value;
+                    placeholder: "日期";
+                    changed(d) => {
+                        PageState.filter-text(i, d);
+                    }
+                }
+            }
+            if f.kind == "text": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Label { text: f.title; }
+                FilterBox {
+                    min-width: 80px;
+                    preferred-width: f.width;
+                    max-width: f.width;
+                    value: f.value;
+                    placeholder: f.placeholder;
+                    live: false;
+                    changed(t) => {
+                        PageState.filter-text(i, t);
+                    }
+                }
+            }
+            if f.kind == "search": FilterBox {
+                min-width: 110px;
+                preferred-width: f.width;
+                max-width: f.width;
+                horizontal-stretch: 1;
+                value: f.value;
+                placeholder: f.placeholder;
+                changed(t) => {
+                    PageState.filter-text(i, t);
+                }
+            }
+            if f.kind == "toggle": CheckBox {
+                text: f.title;
+                checked: f.on;
+                toggled => {
+                    PageState.filter-toggle(i, self.checked);
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Label { text: PageState.count-text; }
+        if PageState.choices.length > 0: Rectangle {
+            width: ct.preferred-width + 18px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: cta.has-hover ? Theme.hover : Theme.surface;
+            ct := Text { text: "列…"; color: Theme.text; }
+            cta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    chooser.show();
+                }
+            }
+            chooser := PopupWindow {
+                x: parent.width - 280px;
+                y: parent.height + 4px;
+                width: 280px;
+                close-policy: close-on-click-outside;
+                Rectangle {
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    border-radius: 4px;
+                    drop-shadow-blur: 8px;
+                    drop-shadow-color: #00000030;
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 2px;
+                        Text { text: "显示的列"; font-weight: 600; color: Theme.text; height: 24px; vertical-alignment: center; }
+                        for c[j] in PageState.choices: HorizontalLayout {
+                            height: 26px;
+                            spacing: 6px;
+                            CheckBox {
+                                text: c.title;
+                                checked: c.visible;
+                                toggled => {
+                                    PageState.column-toggled(j, self.checked);
+                                }
+                            }
+                            Text { text: c.note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+}
+
+// ---------- card parts ----------
+
+component FieldRow inherits Rectangle {
+    in property <PField> field;
+    in property <length> label-w: 150px;
+    in property <length> value-w: 210px;
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            width: root.label-w;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.field.label;
+                color: Theme.muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            HintArea { hint: root.field.hint; }
+        }
+        Rectangle {
+            width: root.value-w;
+            if root.field.target == "": TextInput {
+                width: parent.width;
+                height: parent.height;
+                text: root.field.value;
+                read-only: true;
+                single-line: true;
+                color: Theme.text;
+                font-weight: root.field.strong ? 600 : 400;
+                selection-background-color: Theme.selected;
+                horizontal-alignment: root.field.numeric ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                vertical-alignment: center;
+            }
+            if root.field.target != "": LinkText {
+                width: parent.width;
+                height: parent.height;
+                text: root.field.value;
+                right: root.field.numeric;
+                strong: root.field.strong;
+                clicked => {
+                    PageState.go(root.field.target);
+                }
+            }
+            Rectangle {
+                y: parent.height - 3px;
+                height: 1px;
+                background: #eceef1;
+            }
+        }
+    }
+}
+
+component FastTab inherits Rectangle {
+    in property <PTab> tab;
+    in-out property <bool> expanded: !root.tab.collapsed;
+    in-out property <bool> show-more: false;
+    VerticalLayout {
+        Rectangle {
+            height: 42px;
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.expanded = !root.expanded;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: 14px;
+                    Chevron { dir: root.expanded ? 0 : 1; tint: Theme.accent; }
+                }
+                Text {
+                    text: root.tab.title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: ta.has-hover ? Theme.accent : Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.expanded: Text {
+                    text: root.tab.summary;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        if root.expanded: HorizontalLayout {
+            padding-left: 22px;
+            padding-bottom: 6px;
+            spacing: 48px;
+            alignment: start;
+            VerticalLayout {
+                alignment: start;
+                for f in root.tab.left: FieldRow {
+                    field: f;
+                    height: (f.more && !root.show-more) ? 0px : 28px;
+                    visible: !(f.more && !root.show-more);
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                for f in root.tab.right: FieldRow {
+                    field: f;
+                    height: (f.more && !root.show-more) ? 0px : 28px;
+                    visible: !(f.more && !root.show-more);
+                }
+            }
+        }
+        if root.expanded && root.tab.has-more: HorizontalLayout {
+            padding-left: 22px;
+            padding-bottom: 10px;
+            alignment: start;
+            Rectangle {
+                width: more-text.preferred-width;
+                height: 22px;
+                more-text := Text {
+                    text: root.show-more ? "显示更少" : "显示更多";
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.show-more = !root.show-more;
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+    }
+}
+
+component FactBoxView inherits Rectangle {
+    in property <PFactBox> box;
+    in-out property <bool> expanded: true;
+    VerticalLayout {
+        spacing: 2px;
+        Rectangle {
+            height: 30px;
+            fta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.expanded = !root.expanded;
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Rectangle {
+                    width: 12px;
+                    Chevron { dir: root.expanded ? 0 : 1; size: 9px; tint: Theme.muted; }
+                }
+                Text {
+                    text: root.box.title;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: fta.has-hover ? Theme.accent : Theme.text;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.expanded && root.box.hint != "": Text {
+            text: root.box.hint;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        if root.expanded: VerticalLayout {
+            for s in root.box.rows: HorizontalLayout {
+                height: 24px;
+                spacing: 6px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: s.label;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    HintArea { hint: s.hint; }
+                }
+                if s.target == "": Text {
+                    min-width: 110px;
+                    text: s.value;
+                    color: Theme.text;
+                    font-weight: s.strong ? 600 : 400;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                if s.target != "": LinkText {
+                    min-width: 110px;
+                    preferred-width: 110px;
+                    text: s.value;
+                    right: true;
+                    strong: s.strong;
+                    clicked => {
+                        PageState.go(s.target);
+                    }
+                }
+            }
+            for l in root.box.links: HorizontalLayout {
+                height: 24px;
+                LinkText {
+                    text: l.value;
+                    clicked => {
+                        PageState.go(l.target);
+                    }
+                }
+            }
+            if root.box.note != "": Text {
+                text: root.box.note;
+                color: Theme.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle { height: 10px; }
+    }
+}
+
+component CardBody inherits Rectangle {
+    in property <bool> document;
+    HorizontalLayout {
+        sv := ScrollView {
+            horizontal-stretch: 1;
+            content-width: self.visible-width;
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                width: sv.visible-width;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 4px;
+                padding-bottom: 24px;
+                alignment: start;
+                if PageState.actions.length > 0: HorizontalLayout {
+                    height: 40px;
+                    spacing: 8px;
+                    alignment: start;
+                    for a[k] in PageState.actions: Button {
+                        text: a.label;
+                        clicked => {
+                            PageState.action(k);
+                        }
+                    }
+                }
+                for t in PageState.tabs: FastTab {
+                    tab: t;
+                }
+                if root.document: VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        height: 40px;
+                        text: PageState.lines-title;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    DataTable {
+                        height: PageState.lines-height;
+                        table-id: "lines";
+                        columns: PageState.line-columns;
+                        rows: PageState.line-rows;
+                        totals: PageState.line-totals;
+                        empty-text: "没有行";
+                        sort-clicked(c, add) => {
+                            PageState.sort-clicked("lines", c, add);
+                        }
+                        row-activated(i) => {
+                            PageState.open-row("lines", i);
+                        }
+                        link-clicked(i, j) => {
+                            PageState.cell-link("lines", i, j);
+                        }
+                        back => {
+                            PageState.back();
+                        }
+                    }
+                    if PageState.doc-totals.length > 0: HorizontalLayout {
+                        alignment: end;
+                        padding-top: 4px;
+                        VerticalLayout {
+                            width: 360px;
+                            for t in PageState.doc-totals: HorizontalLayout {
+                                height: 28px;
+                                spacing: 12px;
+                                Text { text: t.label; color: t.strong ? Theme.text : Theme.muted; font-weight: t.strong ? 600 : 400; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: t.value; color: Theme.text; font-weight: t.strong ? 600 : 400; horizontal-alignment: right; vertical-alignment: center; min-width: 160px; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if PageState.factboxes.length > 0: Rectangle {
+            width: 340px;
+            background: Theme.nav-bg;
+            Rectangle { x: 0; width: 1px; background: Theme.line; }
+            fsv := ScrollView {
+                x: 1px;
+                width: parent.width - 1px;
+                content-width: self.visible-width;
+                content-height: fbody.preferred-height;
+                fbody := VerticalLayout {
+                    width: fsv.visible-width;
+                    padding: 16px;
+                    padding-left: 20px;
+                    alignment: start;
+                    for b in PageState.factboxes: FactBoxView {
+                        box: b;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- the view ----------
+
+export component PageView inherits Rectangle {
+    background: Theme.surface;
+    // Mouse back (side) button anywhere.
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.back {
+                PageState.back();
+            }
+        }
+    }
+    VerticalLayout {
+        if PageState.description != "": Rectangle {
+            height: 28px;
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                text: PageState.description;
+                color: Theme.muted;
+                font-size: 12px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.row-line; }
+        }
+        if PageState.filters.length > 0 || PageState.choices.length > 0: FilterBar { }
+        if PageState.kind == "Navigate" && PageState.header-text != "": Rectangle {
+            height: 40px;
+            HorizontalLayout {
+                padding-left: 16px;
+                alignment: start;
+                if PageState.header-target == "": Text { text: PageState.header-text; color: Theme.text; font-weight: 600; vertical-alignment: center; }
+                if PageState.header-target != "": LinkText {
+                    width: 600px;
+                    text: PageState.header-text;
+                    strong: true;
+                    clicked => {
+                        PageState.go(PageState.header-target);
+                    }
+                }
+            }
+        }
+        if PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate": DataTable {
+            vertical-stretch: 1;
+            table-id: "page";
+            columns: PageState.columns;
+            rows: PageState.rows;
+            totals: PageState.totals;
+            sort-col: PageState.sort-col;
+            sort-asc: PageState.sort-asc;
+            loading: PageState.loading;
+            selected <=> PageState.selected;
+            scroll-y <=> PageState.scroll-y;
+            empty-text: PageState.empty-text;
+            open-text: PageState.open-text;
+            indent-col: PageState.indent-col;
+            sort-clicked(c, add) => {
+                PageState.sort-clicked("page", c, add);
+            }
+            row-activated(i) => {
+                PageState.open-row("page", i);
+            }
+            link-clicked(i, j) => {
+                PageState.cell-link("page", i, j);
+            }
+            back => {
+                PageState.back();
+            }
+        }
+        if PageState.kind == "Card" || PageState.kind == "Document": CardBody {
+            vertical-stretch: 1;
+            document: PageState.kind == "Document";
+        }
+        if PageState.kind == "Todo" || PageState.kind == "Error" || (PageState.kind == "" && PageState.loading): Rectangle {
+            vertical-stretch: 1;
+            Text {
+                y: 60px;
+                width: parent.width;
+                height: 30px;
+                text: PageState.loading ? "加载中…" : PageState.message;
+                color: PageState.kind == "Error" ? Theme.danger : Theme.muted;
+                horizontal-alignment: center;
+            }
+        }
+        if (PageState.kind == "Card" || PageState.kind == "Document") && PageState.message != "": Rectangle {
+            height: 30px;
+            background: Theme.danger-bg;
+            Text { text: PageState.message; color: Theme.danger; }
+        }
+    }
+    // Preview of what an action would post (nothing is written).
+    if PageState.preview-open: Rectangle {
+        background: #00000040;
+        TouchArea { }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 40px;
+            width: Math.min(parent.width - 80px, 1100px);
+            height: parent.height - 80px;
+            background: Theme.surface;
+            border-radius: 6px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000050;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                HorizontalLayout {
+                    height: 30px;
+                    Text { text: PageState.preview-title; font-size: 16px; font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 30px;
+                        border-radius: 4px;
+                        background: xta.has-hover ? Theme.hover : transparent;
+                        CloseMark { }
+                        xta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                PageState.preview-open = false;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: PageState.preview-message;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                DataTable {
+                    vertical-stretch: 1;
+                    table-id: "preview";
+                    columns: PageState.preview-columns;
+                    rows: PageState.preview-rows;
+                    totals: PageState.preview-totals;
+                    empty-text: "不会写任何分录";
+                }
+            }
+        }
+    }
+}

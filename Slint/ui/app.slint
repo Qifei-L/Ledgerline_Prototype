@@ -1,13 +1,16 @@
-// Shell: module tabs, collapsible nav, company switch, breadcrumb + title, status bar.
-// All data comes from the prototype's local REST API (see src/main.rs).
+// Shell: module tabs and the left menu (both from the server's menu), company switch, back / forward,
+// breadcrumb + title, status bar, one tooltip. Pages come from server descriptions (pageview.slint).
 import { Theme, Chevron, Hamburger } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
 import { StatusBar, DateLogic, DateRange } from "widgets.slint";
-import { ColumnDef, TableRow, Tables } from "datatable.slint";
+import { ColumnDef, TableRow, Tables, Tip } from "datatable.slint";
 import { CardData, TabData, Field, FactBoxData, FactRow } from "card.slint";
 import { ChatPage, ChatState, ChatBlock, ChatMsg } from "chat.slint";
-import { ItemsPage, ItemsState, ChartPage, ChartState, GlEntriesPage, GlState, TrialBalancePage, TbState, PlaceholderPage } from "pages.slint";
+import { ItemsPage, ItemsState } from "pages.slint";
+import { PageView, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice } from "pageview.slint";
+import { BackArrow } from "theme.slint";
 
-export { Tables, ChatState, ChatBlock, ChatMsg, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, ChartState, GlState, TbState }
+export { Tables, Tip, ChatState, ChatBlock, ChatMsg, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice }
 
 export struct Company {
     code: string,
@@ -19,6 +22,17 @@ export struct NavEntry {
     id: string,
     title: string,
     en: string,
+    ready: bool,
+}
+
+export struct NavGroup {
+    title: string,
+    items: [NavEntry],
+}
+
+export struct NavModule {
+    title: string,
+    groups: [NavGroup],
 }
 
 export global Shell {
@@ -29,12 +43,22 @@ export global Shell {
     in-out property <bool> status-error;
     in-out property <bool> busy;
     in-out property <string> right-text;
+    in-out property <[NavModule]> modules: [{ title: "首页", groups: [{ title: "", items: [{ id: "home.chat", title: "AI 助手", en: "Copilot", ready: true }] }] }];
     in-out property <int> module: 0;
+    // "home.chat" and "inv.items" are drawn natively; every described page is "view".
     in-out property <string> page: "home.chat";
+    in-out property <string> nav-id: "home.chat";
     in-out property <string> page-title: "AI 助手";
     in-out property <string> page-en: "Copilot";
+    in-out property <string> badge;
+    in-out property <[string]> crumbs: ["首页", "AI 助手"];
+    in-out property <bool> can-back;
+    in-out property <bool> can-forward;
     callback open-company(string);
     callback page-shown(string);
+    callback nav-go(string);
+    callback back();
+    callback forward();
 }
 
 component ModuleTab inherits Rectangle {
@@ -67,6 +91,7 @@ component ModuleTab inherits Rectangle {
 component NavItem inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
+    in property <bool> ready: true;
     callback clicked();
     height: 32px;
     border-radius: 4px;
@@ -81,10 +106,12 @@ component NavItem inherits Rectangle {
     Text {
         x: 14px;
         height: root.height;
-        text: root.text;
-        color: root.selected ? Theme.text : #374151;
+        width: root.width - 18px;
+        text: root.ready ? root.text : root.text + "（准备中）";
+        color: root.selected ? Theme.text : root.ready ? #374151 : #a0a6ae;
         font-weight: root.selected ? 600 : 400;
         vertical-alignment: center;
+        overflow: elide;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -110,8 +137,31 @@ component Crumb inherits HorizontalLayout {
     }
 }
 
+component NavArrow inherits Rectangle {
+    in property <bool> enabled;
+    in property <bool> forward;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    background: ta.has-hover && root.enabled ? Theme.hover : transparent;
+    BackArrow {
+        x: 6px;
+        y: 6px;
+        tint: root.enabled ? Theme.accent : #c3c8cf;
+        flip: root.forward;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 export component AppWindow inherits Window {
-    title: "Ledgerline — Slint 桌面（原型 API）";
+    title: "Ledgerline";
     preferred-width: 1440px;
     preferred-height: 880px;
     min-width: 1000px;
@@ -121,38 +171,7 @@ export component AppWindow inherits Window {
     background: Theme.page-bg;
 
     in-out property <bool> nav-collapsed: false;
-
-    property <[string]> module-names: ["首页", "总账", "存货", "税务", "设置"];
-    property <[[NavEntry]]> nav-tree: [
-        [
-            { id: "home.chat", title: "AI 助手", en: "Copilot" },
-        ],
-        [
-            { id: "gl.chart", title: "科目表", en: "Chart of Accounts" },
-            { id: "gl.entries", title: "总账分录", en: "General Ledger Entries" },
-            { id: "gl.tb", title: "试算平衡", en: "Trial Balance" },
-        ],
-        [
-            { id: "inv.items", title: "商品", en: "Items" },
-        ],
-        [
-            { id: "tax.vat", title: "增值税分录", en: "VAT Entries" },
-            { id: "tax.returns", title: "增值税申报", en: "VAT Returns" },
-        ],
-        [
-            { id: "setup.company", title: "公司信息", en: "Company Information" },
-        ],
-    ];
-    property <[NavEntry]> nav-items: root.nav-tree[Shell.module];
     property <bool> card-shown: Shell.page == "inv.items" && ItemsState.card-open;
-
-    function go(n: NavEntry) {
-        Shell.page = n.id;
-        Shell.page-title = n.title;
-        Shell.page-en = n.en;
-        ItemsState.card-open = false;
-        Shell.page-shown(n.id);
-    }
 
     VerticalLayout {
         // ---------- top bar ----------
@@ -182,16 +201,18 @@ export component AppWindow inherits Window {
                     vertical-alignment: center;
                 }
                 Rectangle { width: 24px; }
-                for m[i] in root.module-names: ModuleTab {
-                    text: m;
+                for m[i] in Shell.modules: ModuleTab {
+                    text: m.title;
                     selected: Shell.module == i;
                     clicked => {
                         Shell.module = i;
-                        root.go(root.nav-tree[i][0]);
+                        if m.groups.length > 0 && m.groups[0].items.length > 0 {
+                            Shell.nav-go(m.groups[0].items[0].id);
+                        }
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                company-btn := Rectangle {
+                Rectangle {
                     width: cn.preferred-width + 40px;
                     background: cta.pressed ? #ffffff30 : cta.has-hover ? #ffffff1f : transparent;
                     border-radius: 4px;
@@ -222,29 +243,41 @@ export component AppWindow inherits Window {
         HorizontalLayout {
             vertical-stretch: 1;
             Rectangle {
-                width: root.nav-collapsed ? 0px : 200px;
+                width: root.nav-collapsed ? 0px : 210px;
                 animate width { duration: 150ms; easing: ease-out; }
                 clip: true;
                 background: Theme.nav-bg;
-                VerticalLayout {
+                nsv := ScrollView {
                     x: 0;
-                    width: 200px;
-                    padding: 8px;
-                    spacing: 2px;
-                    alignment: start;
-                    Text {
-                        height: 32px;
-                        text: root.module-names[Shell.module];
-                        color: Theme.muted;
-                        font-size: 12px;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                    }
-                    for n in root.nav-items: NavItem {
-                        text: n.title;
-                        selected: Shell.page == n.id;
-                        clicked => {
-                            root.go(n);
+                    width: 210px;
+                    content-width: 209px;
+                    content-height: navcol.preferred-height;
+                    navcol := VerticalLayout {
+                        width: 209px;
+                        padding: 8px;
+                        spacing: 2px;
+                        alignment: start;
+                        if Shell.module < Shell.modules.length: VerticalLayout {
+                            spacing: 2px;
+                            for g in Shell.modules[Shell.module].groups: VerticalLayout {
+                                spacing: 2px;
+                                Text {
+                                    height: g.title == "" ? 4px : 28px;
+                                    text: g.title;
+                                    color: Theme.muted;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    vertical-alignment: bottom;
+                                }
+                                for n in g.items: NavItem {
+                                    text: n.title;
+                                    ready: n.ready;
+                                    selected: Shell.nav-id == n.id;
+                                    clicked => {
+                                        Shell.nav-go(n.id);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -256,37 +289,74 @@ export component AppWindow inherits Window {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                // breadcrumb + title
+                // back / forward, breadcrumb + title
                 Rectangle {
                     height: 58px;
                     background: Theme.surface;
-                    VerticalLayout {
-                        padding-left: 16px;
-                        padding-top: 6px;
-                        padding-bottom: 6px;
-                        HorizontalLayout {
-                            height: 18px;
-                            spacing: 6px;
-                            alignment: start;
-                            Crumb { text: root.module-names[Shell.module]; first: true; }
-                            Crumb { text: Shell.page-title; }
-                            if root.card-shown: Crumb { text: ItemsState.card.no; }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            alignment: start;
-                            Text {
-                                text: root.card-shown ? ItemsState.card.caption : Shell.page-title;
-                                font-size: 20px;
-                                font-weight: 600;
-                                color: Theme.text;
-                                vertical-alignment: center;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        spacing: 2px;
+                        VerticalLayout {
+                            alignment: center;
+                            HorizontalLayout {
+                                spacing: 2px;
+                                NavArrow {
+                                    enabled: Shell.can-back;
+                                    clicked => {
+                                        Shell.back();
+                                    }
+                                }
+                                NavArrow {
+                                    enabled: Shell.can-forward;
+                                    forward: true;
+                                    clicked => {
+                                        Shell.forward();
+                                    }
+                                }
                             }
-                            Text {
-                                text: root.card-shown ? ItemsState.card.caption-en : Shell.page-en;
-                                color: Theme.muted;
-                                font-size: 13px;
-                                vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            padding-left: 8px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            HorizontalLayout {
+                                height: 18px;
+                                spacing: 6px;
+                                alignment: start;
+                                if !root.card-shown: HorizontalLayout {
+                                    spacing: 6px;
+                                    for c[i] in Shell.crumbs: Crumb { text: c; first: i == 0; }
+                                }
+                                if root.card-shown: HorizontalLayout {
+                                    spacing: 6px;
+                                    Crumb { text: "存货"; first: true; }
+                                    Crumb { text: "商品"; }
+                                    Crumb { text: ItemsState.card.no + " · " + ItemsState.card.name; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: start;
+                                Text {
+                                    text: root.card-shown ? ItemsState.card.no + " · " + ItemsState.card.name : Shell.page-title;
+                                    font-size: 20px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.card-shown ? ItemsState.card.caption + "  " + ItemsState.card.caption-en : Shell.page-en;
+                                    color: Theme.muted;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                }
+                                if Shell.badge != "" && !root.card-shown: Rectangle {
+                                    width: tag.preferred-width + 16px;
+                                    border-radius: 3px;
+                                    background: Theme.danger-bg;
+                                    tag := Text { text: Shell.badge; color: Theme.danger; font-size: 12px; }
+                                }
                             }
                         }
                     }
@@ -302,22 +372,9 @@ export component AppWindow inherits Window {
                         width: parent.width;
                         height: parent.height;
                     }
-                    if Shell.page == "gl.chart": ChartPage {
+                    if Shell.page == "view": PageView {
                         width: parent.width;
                         height: parent.height;
-                    }
-                    if Shell.page == "gl.entries": GlEntriesPage {
-                        width: parent.width;
-                        height: parent.height;
-                    }
-                    if Shell.page == "gl.tb": TrialBalancePage {
-                        width: parent.width;
-                        height: parent.height;
-                    }
-                    if Shell.page == "tax.vat" || Shell.page == "tax.returns" || Shell.page == "setup.company": PlaceholderPage {
-                        width: parent.width;
-                        height: parent.height;
-                        title: Shell.page-title;
                     }
                 }
             }
@@ -327,6 +384,27 @@ export component AppWindow inherits Window {
             error: Shell.status-error;
             busy: Shell.busy;
             right-text: Shell.right-text;
+        }
+    }
+
+    // The one tooltip: cut-off cell text, header and field hints.
+    if Tip.shown && Tip.text != "": Rectangle {
+        x: Math.max(4px, Math.min(Tip.x, root.width - self.width - 8px));
+        y: Tip.y + self.height > root.height - 4px ? Tip.y - self.height - 30px : Tip.y;
+        width: Math.min(tipt.preferred-width, 464px) + 16px;
+        height: tipt.preferred-height + 10px;
+        background: #2b2f36;
+        border-radius: 4px;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000040;
+        tipt := Text {
+            x: 8px;
+            y: 5px;
+            width: Math.min(self.preferred-width, 464px);
+            text: Tip.text;
+            color: #ffffff;
+            font-size: 12px;
+            wrap: word-wrap;
         }
     }
 

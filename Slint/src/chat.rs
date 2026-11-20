@@ -321,7 +321,7 @@ fn table_model(head: &[(String, bool)], rows: &[Vec<String>]) -> (ModelRc<Column
         .map(|(i, (t, n))| {
             let numeric = *n || (!rows.is_empty() && rows.iter().all(|r| r.get(i).map(|c| c.is_empty() || looks_numeric(c)).unwrap_or(true)) && rows.iter().any(|r| r.get(i).map(|c| !c.is_empty()).unwrap_or(false)));
             let width = rows.iter().take(200).map(|r| r.get(i).map(|c| w(c)).unwrap_or(0.0)).fold(w(t) + 12.0, f32::max).min(320.0);
-            ColumnDef { title: t.clone().into(), width, numeric, sortable: false, link: false, stretch: i == 1 && head.len() > 2 }
+            ColumnDef { title: t.clone().into(), width, numeric, sortable: false, link: false, stretch: i == 1 && head.len() > 2, src: i as i32, hint: Default::default() }
         })
         .collect();
     let trows: Vec<TableRow> = rows
@@ -333,6 +333,7 @@ fn table_model(head: &[(String, bool)], rows: &[Vec<String>]) -> (ModelRc<Column
             muted: false,
             indent: 0,
             selected: false,
+            links: Default::default(),
         })
         .collect();
     let h = 34.0 + 26.0 * (trows.len().min(12) as f32);

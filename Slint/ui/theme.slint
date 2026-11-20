@@ -65,9 +65,10 @@ export component Hamburger inherits Rectangle {
     Rectangle { y: 10px; height: 2px; background: root.tint; }
 }
 
-// ← back arrow
+// ← back arrow (→ when flipped)
 export component BackArrow inherits Rectangle {
     in property <color> tint: Theme.accent;
+    in property <bool> flip;
     width: 16px;
     height: 16px;
     Path {
@@ -75,7 +76,7 @@ export component BackArrow inherits Rectangle {
         height: 16px;
         viewbox-width: 16;
         viewbox-height: 16;
-        commands: "M 14 8 L 2 8 M 7 3 L 2 8 L 7 13";
+        commands: root.flip ? "M 2 8 L 14 8 M 9 3 L 14 8 L 9 13" : "M 14 8 L 2 8 M 7 3 L 2 8 L 7 13";
         stroke: root.tint;
         stroke-width: 1.8px;
         fill: transparent;
