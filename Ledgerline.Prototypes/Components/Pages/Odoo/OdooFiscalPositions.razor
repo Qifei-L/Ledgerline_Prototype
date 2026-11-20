@@ -1,0 +1,54 @@
+@page "/odoo/fiscal-positions"
+@inject GlBook Gl
+
+<PageTitle>财政位置</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    开票时先找往来方的财政位置（卡片上指定的，或按国家、有无税号自动套用的第一个），再把行上的税和科目按映射替换，然后才算税。
+</MudText>
+<MudGrid Spacing="2">
+    @foreach (var f in Gl.M.Odoo.FiscalPositions)
+    {
+        var users = Gl.M.Contacts.Where(c => OdooEngine.FiscalPosition(Gl.M.Odoo, c, null)?.Name == f.Name).Select(c => c.Name).ToList();
+        <MudItem xs="12" lg="6">
+            <MudPaper Class="pa-3" Elevation="1">
+                <MudText Typo="Typo.subtitle1">@f.Name</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                    @(f.AutoApply ? $"自动套用：国家 {(f.Countries.Count == 0 ? "不限" : string.Join("、", f.Countries))}{(f.VatRequired ? "，且要有税号" : "")}" : "不自动套用：在往来方上指定")
+                    @if (users.Count > 0) { <span>　· 现在套用的往来方：@string.Join("、", users)</span> }
+                </MudText>
+                <MudSimpleTable Dense="true">
+                    <thead><tr><th>税（原）</th><th>→ 税（换成）</th></tr></thead>
+                    <tbody>
+                        @foreach (var x in f.TaxMap) { <tr><td>@x.From</td><td>@(x.To == "" ? "（不收税）" : x.To)</td></tr> }
+                        @if (f.TaxMap.Count == 0) { <tr><td colspan="2" class="mud-text-secondary">没有税映射</td></tr> }
+                    </tbody>
+                </MudSimpleTable>
+                @if (f.AccountMap.Count > 0)
+                {
+                    <MudSimpleTable Dense="true" Class="mt-2">
+                        <thead><tr><th>科目（原）</th><th>→ 科目（换成）</th></tr></thead>
+                        <tbody>
+                            @foreach (var x in f.AccountMap) { <tr><td>@Label(x.From)</td><td>@Label(x.To)</td></tr> }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+<MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">往来方</MudText>
+<MudSimpleTable Dense="true" Hover="true" Style="max-width:900px">
+    <thead><tr><th>往来方</th><th>国家</th><th>税号</th><th>卡片上指定</th><th>实际套用</th></tr></thead>
+    <tbody>
+        @foreach (var c in Gl.M.Contacts)
+        {
+            <tr><td>@c.Name</td><td>@c.Country</td><td>@c.VatRegNo</td><td>@c.FiscalPosition</td><td>@(OdooEngine.FiscalPosition(Gl.M.Odoo, c, null)?.Name ?? "（无）")</td></tr>
+        }
+    </tbody>
+</MudSimpleTable>
+
+@code {
+    string Label(string code) => Gl.M.Accounts.FirstOrDefault(a => a.Code == code)?.Label ?? code;
+}

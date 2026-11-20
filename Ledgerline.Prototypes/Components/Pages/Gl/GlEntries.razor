@@ -61,6 +61,8 @@ else
     [SupplyParameterFromQuery(Name = "closing")] public bool? Closing { get; set; }
     [SupplyParameterFromQuery(Name = "source")] public string? SourceCode { get; set; }
     [SupplyParameterFromQuery(Name = "reason")] public string? ReasonCode { get; set; }
+    /// Odoo tax tag: "11" = both +11 and −11 items; "+11" / "-11" = only that sign.
+    [SupplyParameterFromQuery(Name = "tag")] public string? Tag { get; set; }
     bool _analysis, _more;
     Dictionary<string, List<string>> _drill = new();
     static readonly AnaLayout DefaultLayout = new()
@@ -88,6 +90,7 @@ else
         if (ReasonCode != null) l.Add(($"原因代码 {ReasonCode}", () => ReasonCode = null));
         if (Register != null) l.Add(($"过账记录 #{Register}", () => Register = null));
         if (Closing == false) l.Add(("不含结转分录", () => Closing = null));
+        if (!string.IsNullOrWhiteSpace(Tag)) l.Add(($"税务标签 {Tag}", () => Tag = null));
         return l;
     }
 
@@ -104,5 +107,6 @@ else
         DimMatch(e.Dept, Dept) && DimMatch(e.Project, Project) &&
         (SourceCode == null || e.SourceCode == SourceCode) && (ReasonCode == null || e.ReasonCode == ReasonCode) &&
         (Register == null || e.RegisterNo == Register) &&
-        (Closing != false || !e.Closing);
+        (Closing != false || !e.Closing) &&
+        (string.IsNullOrWhiteSpace(Tag) || (e.Tags != null && e.Tags.Any(t => Tag.Trim()[0] is '+' or '-' ? t == Tag.Trim() : t.TrimStart('+', '-') == Tag.Trim())));
 }

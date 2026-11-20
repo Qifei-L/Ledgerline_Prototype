@@ -1,0 +1,46 @@
+@page "/odoo/report"
+@inject GlBook Gl
+
+<PageTitle>税务报表（按标签）</PageTitle>
+<ActionBar />
+<div class="ll-filters">
+    <MudDatePicker Date="_from" DateChanged="@(d => _from = d)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" />
+    <MudDatePicker Date="_to" DateChanged="@(d => _to = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" />
+</div>
+<MudText Typo="Typo.caption" Class="d-block mb-2">
+    只看带 Odoo 税务标签的分录（BC 的单据没有标签，不算在这里）。每条分录按金额的绝对值计入；标签前是 + 就加，是 − 就减，所以退款用 − 标签冲掉。
+</MudText>
+@{ var rows = Gl.OdooReport(_from ?? DateTime.MinValue, _to ?? DateTime.MaxValue); }
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>栏</th><th>名称</th><th>标签 / 公式</th><th style="text-align:right">金额</th></tr></thead>
+        <tbody>
+            @foreach (var r in rows)
+            {
+                var l = r.Line;
+                <tr style="@(l.Formula != "" ? "font-weight:600" : "")">
+                    <td>@l.Box</td><td>@l.Name</td>
+                    <td>@(l.Formula != "" ? l.Formula : string.Join("、", l.Tags.Split(',').Select(t => $"+{t.Trim()} − −{t.Trim()}")))</td>
+                    <td style="text-align:right">
+                        @if (l.Formula == "")
+                        {
+                            <MudLink Href="@($"/gl/entries?tag={Uri.EscapeDataString(l.Tags.Split(',')[0].Trim())}&from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}")">@r.Amount.ToString("N2")</MudLink>
+                        }
+                        else { @r.Amount.ToString("N2") }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<MudText Typo="Typo.caption" Class="d-block mt-2">点金额打开总账分录，按这个标签筛选（列选择里可以打开"税务标签（Odoo）"列）。</MudText>
+
+@code {
+    DateTime? _from, _to;
+
+    protected override void OnInitialized()
+    {
+        _from = new DateTime(Gl.AllowFrom.Year, Gl.AllowFrom.Month, 1);
+        _to = _from.Value.AddMonths(1).AddDays(-1);
+    }
+}

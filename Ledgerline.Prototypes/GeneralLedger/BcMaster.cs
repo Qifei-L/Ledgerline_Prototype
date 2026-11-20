@@ -126,6 +126,9 @@ public class Contact
     public string? VendorGroup { get; set; }
     /// 增值税登记号 (纳税人识别号).
     public string VatRegNo { get; set; } = "";
+    /// Odoo: 国家 (two-letter code) and 财政位置 (blank = picked automatically).
+    public string Country { get; set; } = "";
+    public string FiscalPosition { get; set; } = "";
 }
 
 /// 一般过账设置 row: gen. bus × gen. prod → sales, COGS, purchase, inventory adjustment.
@@ -293,6 +296,8 @@ public class BcMaster
     public List<GroupCode> ReasonCodes { get; set; } = new();
     public List<ChangeLogEntry> ChangeLog { get; set; } = new();
     public VatSettings Vat { get; set; } = new();
+    /// Odoo's tax configuration (compared with BC's VAT on the 税务 › Odoo 税 pages).
+    public OdooConfig Odoo { get; set; } = new();
     public List<GroupCode> VatStatementTemplates { get; set; } = new();
     public List<VatStatementName> VatStatementNames { get; set; } = new();
     public List<VatStatementLine> VatStatementLines { get; set; } = new();
@@ -453,6 +458,8 @@ public class BcMaster
             ("1002", "银行存款"), ("1122", "应收账款"), ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
             ("1901", "待处理财产损溢"), ("2202", "应付账款"), ("2211", "应付职工薪酬"), ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
             ("222103", "应交税费—未交增值税"), ("222104", "应交税费—代扣代缴增值税"),
+            ("222111", "应交税费—销项税额（Odoo）"), ("222112", "应交税费—进项税额（Odoo）"), ("222114", "应交税费—代扣代缴（Odoo）"),
+            ("222115", "应交税费—待转销项税额（Odoo 收付实现制）"),
             ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
             ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"), ("600104", "服务收入"),
             ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),

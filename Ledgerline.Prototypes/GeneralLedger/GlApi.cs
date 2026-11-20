@@ -50,6 +50,34 @@ public static class GlApi
         genPostingType = l.GenPostingType?.Text(), vatBusPostingGroup = l.VatBus, vatProdPostingGroup = l.VatProd
     };
 
+    static object ORepOut(GlBook gl, ORep p) => new { type = p.Type == "base" ? "基" : "税", percent = p.Percent, account = p.AccountId == null ? "（本行科目）" : gl.M.AccLabel(p.AccountId.Value), tags = p.Tags };
+
+    static object OTaxOut(GlBook gl, OTax t) => new
+    {
+        name = t.Name, sequence = t.Sequence, use = t.Use.Text(), scope = t.Scope, computation = t.Type.Text(), amount = t.Amount,
+        priceInclude = t.PriceInclude, includeBaseAmount = t.IncludeBaseAmount, analyticCost = t.AnalyticCost, taxGroup = t.TaxGroup,
+        invoiceLabel = t.InvoiceLabel, active = t.Active, children = t.Children, cashBasis = t.CashBasis,
+        transitionAccount = t.TransitionAccountId == null ? null : gl.M.AccLabel(t.TransitionAccountId.Value),
+        invoiceRepartition = t.Invoice.Select(p => ORepOut(gl, p)), refundRepartition = t.Refund.Select(p => ORepOut(gl, p))
+    };
+
+    static object OMoveOut(GlBook gl, OMove mv) => new
+    {
+        type = GlBook.OdooTypeText(mv.Type), contact = gl.M.ContactById(mv.ContactId)?.Name, fiscalPosition = mv.FiscalPosition, notes = mv.Notes,
+        lines = mv.Lines.Select(l => new
+        {
+            label = l.Label, account = gl.M.AccLabel(l.AccountId), qty = l.Qty, price = l.Price, taxes = l.Taxes, mappedTaxes = l.Mapped,
+            subtotal = l.Subtotal, total = l.Total,
+            taxResults = l.Results.Select(x => new { tax = x.Tax.Name, @base = x.Base, amount = x.Amount })
+        }),
+        journalItems = mv.Items.Select(i => new
+        {
+            label = i.Label, account = gl.M.AccLabel(i.AccountId), debit = i.Balance > 0 ? i.Balance : 0, credit = i.Balance < 0 ? -i.Balance : 0, tags = i.Tags, kind = i.Kind
+        }),
+        untaxed = mv.Untaxed, tax = mv.Tax, total = mv.Total,
+        cashBasis = mv.CashBasis.Select(p => new { tax = p.Tax, transition = gl.M.AccLabel(p.TransitionAccountId), real = gl.M.AccLabel(p.RealAccountId), amount = p.Amount, tags = p.Tags })
+    };
+
     static object VatOut(GlBook gl, VatEntry v) => new
     {
         no = v.No, postingDate = v.PostingDate.ToString("yyyy-MM-dd"), vatDate = v.VatDate.ToString("yyyy-MM-dd"), docType = v.DocType, docNo = v.DocNo,
@@ -125,6 +153,7 @@ public static class GlApi
         dept = e.Dept, project = e.Project, transaction = e.TransactionNo,
         sourceCode = e.SourceCode, reasonCode = e.ReasonCode, correction = e.Correction,
         genPostingType = e.GenPostingType?.Text(), vatBusPostingGroup = e.VatBus, vatProdPostingGroup = e.VatProd, vatAmount = e.VatAmount == 0 ? (decimal?)null : e.VatAmount,
+        taxTags = e.Tags,
         reversedBy = e.ReversedByNo == 0 ? (int?)null : e.ReversedByNo, reversalOf = e.ReversalOfNo == 0 ? (int?)null : e.ReversalOfNo,
         closing = e.Closing
     };
@@ -153,7 +182,7 @@ public static class GlApi
     static object ContactOut(Contact c) => new
     {
         name = c.Name, customer = c.IsCustomer, vendor = c.IsVendor, genBusPostingGroup = c.GenBus, vatBusPostingGroup = c.VatBus,
-        customerPostingGroup = c.CustomerGroup, vendorPostingGroup = c.VendorGroup, vatRegistrationNo = c.VatRegNo
+        customerPostingGroup = c.CustomerGroup, vendorPostingGroup = c.VendorGroup, vatRegistrationNo = c.VatRegNo, country = c.Country, fiscalPosition = c.FiscalPosition
     };
 
     static Dictionary<string, string> ViewFilters(GlBook gl, string page, string name) =>
@@ -297,6 +326,30 @@ public static class GlApi
             vatEntries = gl.VatEntries.Count(v => v.DocNo == doc && (date == null || v.PostingDate == date))
         }));
 
+        // ---------- Odoo 税 ----------
+        api.MapGet("/odoo/taxes", (GlBook gl) => Do(gl, () => gl.M.Odoo.Taxes.Select(t => OTaxOut(gl, t)).ToList()));
+        api.MapPut("/odoo/taxes", (GlBook gl, OTaxReq r) => W(gl, () => OTaxOut(gl, OdooOps.PutTax(gl.M, r))));
+        api.MapGet("/odoo/fiscal-positions", (GlBook gl) => Do(gl, () => gl.M.Odoo.FiscalPositions));
+        api.MapPut("/odoo/fiscal-positions", (GlBook gl, OFiscalPosition r) => W(gl, () => OdooOps.PutFiscalPosition(gl.M, r)));
+        api.MapGet("/odoo/tax-report", (GlBook gl, DateTime? from, DateTime? to) => Do(gl, () =>
+        {
+            DateTime f = from ?? DateTime.MinValue, t = to ?? DateTime.MaxValue;
+            return gl.OdooReport(f, t).Select(x => new { box = x.Line.Box, name = x.Line.Name, tags = x.Line.Tags, formula = x.Line.Formula, amount = x.Amount }).ToList();
+        }));
+        api.MapPut("/odoo/tax-report", (GlBook gl, List<OReportLine> lines) => W(gl, () => { gl.M.Odoo.Report = lines; return lines.Count; }));
+        api.MapPost("/odoo/compute", (GlBook gl, OInvoiceReq r) => Do(gl, () => OMoveOut(gl, OdooEngine.Build(gl.M, r))));
+        api.MapPost("/odoo/invoices", (GlBook gl, OInvoiceReq r) => W(gl, () =>
+        {
+            var inv = gl.PostOdooInvoice(r);
+            return new { invoice = inv.No, total = inv.Total, document = DocOut(gl, gl.Doc(inv.DocId)!) };
+        }));
+        api.MapGet("/odoo/invoices", (GlBook gl) => Do(gl, () => gl.M.Odoo.Invoices.Select(i => new
+        {
+            no = i.No, type = GlBook.OdooTypeText(i.Type), date = i.Date.ToString("yyyy-MM-dd"), contact = gl.M.ContactById(i.ContactId)?.Name,
+            total = i.Total, paid = i.Paid, cashBasisPending = i.CashBasis.Sum(p => p.Amount - p.Moved)
+        }).ToList()));
+        api.MapPost("/odoo/payments", (GlBook gl, OPaymentReq r) => W(gl, () => DocOut(gl, gl.PostOdooPayment(r))));
+
         // ---------- 增值税 (VAT) ----------
         api.MapGet("/vat/setup", (GlBook gl) => Do(gl, () => new
         {
@@ -437,7 +490,8 @@ public static class GlApi
         }));
 
         // ---------- read ----------
-        api.MapGet("/gl-entries", (GlBook gl, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project) => Do(gl, () => gl.Entries
+        api.MapGet("/gl-entries", (GlBook gl, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project, string? tag) => Do(gl, () => gl.Entries
+            .Where(e => tag == null || (e.Tags != null && e.Tags.Any(t => t.TrimStart('+', '-') == tag.TrimStart('+', '-') && (tag[0] is not ('+' or '-') || t == tag))))
             .Where(e => account == null || gl.AccountMatches(e, account))
             .Where(e => doc == null || e.DocNo == doc)
             .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to))

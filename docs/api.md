@@ -170,6 +170,42 @@ curl $B/vat/settlements                               # 每次结算的过账记
 演示账簿：2024-01 到 2026-10 每月已申报（已提交）并结算，期间已关；2026-11 开着，申报已建议行。
 11 月有反向征收（境外软件服务）、不可抵扣（员工福利品）、日记账带税（设备维护费）和全额税（海关进口增值税）。
 
+## Odoo 税（和 BC 增值税并存）
+
+```bash
+# 税（account.tax）：发票、退款两张分配表；分配行 type = base / tax，account 留空 = 发票行自己的科目，tags 带 +/−
+curl $B/odoo/taxes
+curl -X PUT $B/odoo/taxes -H 'Content-Type: application/json' -d '{"name":"进项税 10%（部分可抵扣）","use":"purchase","computation":"percent","amount":10,
+  "invoiceRepartition":[{"type":"base","tags":["+30"]},{"type":"tax","percent":60,"account":"222112","tags":["+31"]},{"type":"tax","percent":40,"tags":["+32"]}],
+  "refundRepartition":[{"type":"base","tags":["-30"]},{"type":"tax","percent":60,"account":"222112","tags":["-31"]},{"type":"tax","percent":40,"tags":["-32"]}]}'
+#   use = sale / purchase / none；computation = percent / fixed / division / group（group 给 children）
+#   还有 scope、priceInclude、includeBaseAmount、analyticCost、taxGroup、invoiceLabel、active、cashBasis + transitionAccount
+# 财政位置：税 A → 税 B（"" = 不收税），科目 X → 科目 Y；autoApply + countries + vatRequired
+curl $B/odoo/fiscal-positions
+curl -X PUT $B/odoo/fiscal-positions -H 'Content-Type: application/json' -d '{"name":"出口","autoApply":true,"countries":["SG","US"],
+  "taxMap":[{"from":"销项税 10%","to":"零税率（出口）"}],"accountMap":[{"from":"600101","to":"600102"}]}'
+curl -X PUT $B/contacts/华东机械 -H 'Content-Type: application/json' -d '{"name":"华东机械","country":"CN","fiscalPosition":""}'
+
+# 试算（不过账）：type = out_invoice / out_refund / in_invoice / in_refund；priceIncluded=true 按含税价录入
+curl -X POST $B/odoo/compute -H 'Content-Type: application/json' -d '{"type":"out_invoice","contact":"Pacific Trading",
+  "lines":[{"label":"出口设备","account":"600101","qty":5,"price":2000,"taxes":["销项税 10%"]}]}'
+# 过账：分录带税务标签（不动库存）；也可以 POST /api/documents 带 "taxModel":"odoo"，行上给 taxes
+curl -X POST $B/odoo/invoices -H 'Content-Type: application/json' -d '{"type":"out_invoice","date":"2026-11-20","contact":"华东机械",
+  "lines":[{"account":"600104","qty":1,"price":8000,"taxes":["销项税 10%（收付实现制）"]}]}'
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"sale","taxModel":"odoo","date":"2026-11-20","contact":"华东机械",
+  "lines":[{"account":"600104","qty":2,"price":500,"taxes":["销项税 10%"]}]}'
+curl $B/odoo/invoices
+# 收付款：收付实现制的税按付款比例从过渡科目转到正式税科目，这时才打标签
+curl -X POST $B/odoo/payments -H 'Content-Type: application/json' -d '{"invoice":"OINV-005","amount":4400,"date":"2026-11-19"}'
+
+# 税务报表：每栏 = 标签合计（+标签的分录加、−标签的分录减，按金额绝对值）或公式（B11 + B14 - B31）
+curl "$B/odoo/tax-report?from=2026-11-01&to=2026-11-30"
+curl -X PUT $B/odoo/tax-report -H 'Content-Type: application/json' -d '[{"box":"11","name":"销项税额","tags":"11"},{"box":"60","name":"应纳税额","formula":"B11 - B31"}]'
+curl "$B/gl-entries?tag=11"                           # 带 +11 或 −11 的分录；tag=+11 只看 +11；每条分录有 taxTags
+```
+
+Odoo 发票用单独的税科目（222111 / 222112 / 222114 / 222115），BC 的增值税报表和核对行不受影响。
+
 ## 一万个商品、列表视图、分析模式
 
 ```bash

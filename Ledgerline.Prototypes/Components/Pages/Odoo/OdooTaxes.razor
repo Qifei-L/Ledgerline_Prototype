@@ -1,0 +1,61 @@
+@page "/odoo/taxes"
+@inject GlBook Gl
+
+<PageTitle>税（Odoo）</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    点一行看它的发票分配表和退款分配表：「基」行给税基打标签，「税」行把税额按 % 分到科目（空 = 记到发票行自己的科目）并打标签。税组没有分配表，按顺序计算它的子税。
+</MudText>
+<LedgerGrid T="OTax" Rows="Gl.M.Odoo.Taxes" Columns="Cols" PageKey="odoo-taxes" Detail="Reps" RowClass="@(t => t.Active ? "" : "strike")" />
+
+@code {
+    List<GridCol<OTax>> Cols => _cols ??=
+    [
+        new("name", "名称", t => t.Name, MinWidth: 180),
+        new("use", "税种", t => t.Use.Text(), MinWidth: 50),
+        new("scope", "范围", t => t.Scope == "" ? "（不限）" : t.Scope, MinWidth: 60),
+        new("type", "计算方式", t => t.Type.Text(), MinWidth: 90),
+        new("amount", "税率 / 金额", t => t.Type switch { OAmountType.Group => "", OAmountType.Fixed => $"{t.Amount:0.##} 元/件", _ => $"{t.Amount:0.##}%" }, Num: true, MinWidth: 80),
+        new("incl", "价格含税", t => t.PriceInclude ? "是" : "", MinWidth: 60),
+        new("affect", "影响后续税的税基", t => t.IncludeBaseAmount ? "是" : "", MinWidth: 110),
+        new("group", "税组", t => t.TaxGroup, MinWidth: 90),
+        new("label", "发票显示名", t => t.InvoiceLabel, MinWidth: 100),
+        new("cash", "收款时计税", t => t.CashBasis ? $"是（过渡 {Gl.M.Code(t.TransitionAccountId ?? 0)}）" : "", MinWidth: 90),
+        new("children", "子税", t => string.Join(" → ", t.Children), MinWidth: 160, MaxWidth: 320),
+        new("active", "有效", t => t.Active ? "是" : "否", MinWidth: 44),
+        new("analytic", "计入分析成本", t => t.AnalyticCost ? "是" : "", Default: false),
+        new("seq", "顺序", t => t.Sequence.ToString(), Num: true, Default: false),
+    ];
+    List<GridCol<OTax>>? _cols;
+
+    RenderFragment<OTax> Reps => t => __builder =>
+    {
+        if (t.Type == OAmountType.Group)
+        {
+            <MudText Typo="Typo.body2">税组：按顺序计算 @string.Join(" → ", t.Children)；前面的税勾了「影响后续税的税基」，后面的税就在加上它之后的金额上计算。</MudText>
+            return;
+        }
+        <MudGrid Spacing="2">
+            @foreach (var (title, reps) in new[] { ("发票分配表", t.Invoice), ("退款分配表", t.Refund) })
+            {
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.subtitle2">@title</MudText>
+                    <MudSimpleTable Dense="true" Style="background:transparent">
+                        <thead><tr><th>类型</th><th style="text-align:right">%</th><th>科目</th><th>税务标签</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in reps)
+                            {
+                                <tr>
+                                    <td>@(p.Type == "base" ? "基" : "税")</td>
+                                    <td style="text-align:right">@(p.Type == "base" ? "" : p.Percent.ToString("0.##"))</td>
+                                    <td>@(p.Type == "base" ? "" : p.AccountId == null ? "（发票行自己的科目）" : Gl.M.AccLabel(p.AccountId.Value))</td>
+                                    <td>@string.Join("　", p.Tags.Select(Gl.M.Odoo.TagText))</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </MudItem>
+            }
+        </MudGrid>
+    };
+}

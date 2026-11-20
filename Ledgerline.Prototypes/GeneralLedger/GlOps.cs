@@ -9,7 +9,8 @@ public record ItemReq(string Name, string? Unit = null, string? Template = null,
     decimal? StandardCost = null, decimal? IndirectCostPercent = null,
     bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
-    string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null);
+    string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null,
+    string? Country = null, string? FiscalPosition = null);
 public record LocationReq(string Name);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
@@ -38,9 +39,9 @@ public record CloseYearReq(int Year, string? Account);
 public record BudgetReq(string Account, string Month, decimal Amount, string? Dept = null);
 public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo,
     string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null,
-    string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null);
+    string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null, List<string>? Taxes = null);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
-    string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null);
+    string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null, string? TaxModel = null, string? FiscalPosition = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
@@ -152,6 +153,13 @@ public static class GlOps
         if (r.VatBusPostingGroup != null) c.VatBus = Group(m.VatBusGroups, r.VatBusPostingGroup);
         if (r.CustomerPostingGroup != null) c.CustomerGroup = r.CustomerPostingGroup;
         if (r.VendorPostingGroup != null) c.VendorGroup = r.VendorPostingGroup;
+        if (r.Country != null) { m.Log("往来方", c.Name, "国家", c.Country == "" ? null : c.Country, r.Country); c.Country = r.Country; }
+        if (r.FiscalPosition != null)
+        {
+            if (r.FiscalPosition != "" && m.Odoo.FiscalPositions.All(f => f.Name != r.FiscalPosition)) throw new ArgumentException($"找不到财政位置：{r.FiscalPosition}");
+            m.Log("往来方", c.Name, "财政位置", c.FiscalPosition == "" ? null : c.FiscalPosition, r.FiscalPosition == "" ? null : r.FiscalPosition);
+            c.FiscalPosition = r.FiscalPosition;
+        }
         var oldReg = c.VatRegNo;
         if (r.VatRegistrationNo != null) c.VatRegNo = r.VatRegistrationNo;
         m.Log("往来方", c.Name, "增值税登记号", isNew || oldReg == "" ? null : oldReg, c.VatRegNo == "" ? null : c.VatRegNo, isNew ? "新增" : "修改");
@@ -379,6 +387,14 @@ public static class GlOps
     public static GlDoc Post(GlBook gl, DocReq r)
     {
         var m = gl.M;
+        if (r.TaxModel == "odoo")
+        {
+            // Odoo taxes: sale / purchase becomes a customer invoice / vendor bill whose entries carry tax tags (no stock movement).
+            var type = r.Type switch { "sale" => "out_invoice", "purchase" => "in_invoice", _ => r.Type };
+            var inv = gl.PostOdooInvoice(new OInvoiceReq(type, r.Date, r.Contact ?? throw new ArgumentException("往来方必填"),
+                r.Lines.Select(l => new OLineReq(l.Memo, l.Item, l.Account, l.Qty, l.Price, l.Taxes)).ToList(), null, r.FiscalPosition));
+            return gl.Doc(inv.DocId)!;
+        }
         var kind = r.Type switch
         {
             "purchase" => GlKind.PurchaseInvoice, "sale" => GlKind.SalesInvoice, "adjustment" => GlKind.Adjustment,

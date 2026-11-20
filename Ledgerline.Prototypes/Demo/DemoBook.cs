@@ -90,6 +90,8 @@ public static class DemoBook
         Year2026(gl);
         for (var m = 1; m <= 10; m++) VatMonth(gl, 2026, m);
         Period(gl, D(2026, 11, 1), D(2026, 12, 31), D(2026, 11, 2));
+        // Odoo-style invoices (their own tax accounts and tags) for the Odoo tax report.
+        OdooDemo.Post(gl);
         // November is the open VAT period: a return with suggested lines, not released yet.
         gl.M.Clock = D(2026, 11, 20).AddHours(17);
         gl.SuggestReturnLines(gl.CreateVatReturn("2026-11").No);
@@ -216,6 +218,8 @@ public static class DemoBook
 
         // Monthly office rent, allocated 60% 销售部 / 40% 管理部
         GlOps.AddRecurring(gl, new("办公室租金", "6602", "2241", 1500, Allocations: [new("6602", 60, "销售部", null), new("6602", 40, "管理部", null)]));
+        // Odoo's tax configuration, after the contacts (it sets their countries).
+        OdooDemo.Seed(m);
     }
 
     /// A W1-style VAT statement: sales base and VAT by rate, export, reverse charge on both sides, purchase VAT, non-deductible VAT,
