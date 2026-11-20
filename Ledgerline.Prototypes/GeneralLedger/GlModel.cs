@@ -49,6 +49,9 @@ public class GlLine
     public int OrigLine { get; set; } = -1;
     /// 预扣税产品过账组 for this line (calculated when the invoice is paid).
     public string? WhtProd { get; set; }
+    /// Journal lines on a bank account: which bank and the amount in the bank's currency (for its bank ledger entry).
+    public string? BankCode { get; set; }
+    public decimal BankAmount { get; set; }
 
     // Recorded at posting
     /// 不含税金额: the line amount excluding tax, as the tax engine worked it out (WHT is calculated on it).
@@ -87,6 +90,16 @@ public class GlDoc
     public bool Correction { get; set; }
     /// 增值税日期 (VAT Date): which VAT return period the document's VAT belongs to; blank = the posting date.
     public DateTime? VatDate { get; set; }
+    /// 币种 (blank = LCY) and the rate it posted at: 1 unit = Rate LCY. Line prices are in the document's currency.
+    public string Currency { get; set; } = "";
+    public decimal Rate { get; set; } = 1;
+    /// 付款条件, and what it gave: 到期日, 付款折扣日期, 付款折扣 %.
+    public string PaymentTerms { get; set; } = "";
+    public DateTime? DueDate { get; set; }
+    public DateTime? PmtDiscDate { get; set; }
+    public decimal PmtDiscPct { get; set; }
+    /// 外部单据号 (the vendor's invoice no., the customer's order no.).
+    public string ExtDocNo { get; set; } = "";
 }
 
 /// G/L entry: appended at posting, never changed.

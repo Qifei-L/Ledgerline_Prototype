@@ -1,0 +1,50 @@
+@page "/ar/detailed"
+@page "/ap/detailed"
+@inject GlBook Gl
+@inject NavigationManager Nav
+
+@{ var side = Ui.SideOf(Nav.Uri); }
+<PageTitle>@(side == CvSide.Customer ? "明细客户分类账分录" : "明细供应商分类账分录")</PageTitle>
+<ActionBar>
+    <MudSelect T="string" Value="_type" ValueChanged="@(v => _type = v)" Label="分录类型" Dense="true" Margin="Margin.Dense" Clearable="true" Style="width:160px">
+        @foreach (var t in Enum.GetValues<DtlType>()) { <MudSelectItem T="string" Value="@t.Text()">@t.Text()</MudSelectItem> }
+    </MudSelect>
+    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+</ActionBar>
+@{
+    var rows = Gl.DtlEntries.Where(x => x.Side == side && (Entry == null || x.EntryNo == Entry) && (_type == null || x.Type.Text() == _type)
+        && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)).OrderByDescending(x => x.No).ToList();
+}
+@if (Entry != null) { <MudText Typo="Typo.body2" Class="mb-1">只看分录 <MudLink Href="@Ui.EntryLink(side, Entry.Value)">#@Entry</MudLink>　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
+<DataTable T="DtlEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-dtl")" RowClass="@(x => x.Unapplied ? "ll-rev" : null)" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "entry")] public int? Entry { get; set; }
+    string? _type;
+    DateTime? _from, _to;
+
+    readonly Dictionary<CvSide, List<DataCol<DtlEntry>>> _cols = new();
+    List<DataCol<DtlEntry>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);
+
+    List<DataCol<DtlEntry>> Cols(CvSide side) =>
+    [
+        DataCol<DtlEntry>.Int("no", "序号", x => x.No),
+        DataCol<DtlEntry>.Int("entry", "分类账分录号", x => x.EntryNo, Href: x => Ui.EntryLink(side, x.EntryNo), MinWidth: 70),
+        DataCol<DtlEntry>.Date("date", "过账日期", x => x.Date),
+        DataCol<DtlEntry>.Text("type", "分录类型", x => x.Type.Text(), MinWidth: 80),
+        DataCol<DtlEntry>.Text("docType", "凭证类型", x => x.DocType.Text(), MinWidth: 60),
+        DataCol<DtlEntry>.Text("docNo", "单据号", x => x.DocNo, MinWidth: 100),
+        DataCol<DtlEntry>.Text("name", side.Text(), x => Gl.M.ContactById(x.ContactId)!.Name, MinWidth: 130),
+        DataCol<DtlEntry>.Text("currency", "币种", x => x.Currency, MinWidth: 46),
+        DataCol<DtlEntry>.Number("amount", "金额", x => x.Amount, Format: "N2"),
+        DataCol<DtlEntry>.Money("lcy", "金额（本位币）", x => x.AmountLcy),
+        DataCol<DtlEntry>.Int("applied", "已核销分录号", x => x.AppliedEntryNo, BlankZero: true, Href: x => x.AppliedEntryNo == 0 ? null : Ui.EntryLink(side, x.AppliedEntryNo)),
+        DataCol<DtlEntry>.Int("app", "核销号", x => x.ApplicationNo, BlankZero: true),
+        DataCol<DtlEntry>.Text("unapplied", "已撤销", x => x.Unapplied ? "是" : "", MinWidth: 50),
+        DataCol<DtlEntry>.Int("unappliedBy", "撤销分录号", x => x.UnappliedByNo, BlankZero: true, Default: false),
+        DataCol<DtlEntry>.Text("account", "对方科目", x => x.OffsetAccountId == 0 ? "" : Gl.M.AccLabel(x.OffsetAccountId), MinWidth: 160),
+        DataCol<DtlEntry>.Date("initialDue", "初始到期日", x => x.InitialDueDate, Default: false),
+        DataCol<DtlEntry>.Text("initialType", "初始凭证类型", x => x.InitialDocType.Text(), Default: false),
+        DataCol<DtlEntry>.Int("txn", "交易号", x => x.TransactionNo, Default: false),
+    ];
+}

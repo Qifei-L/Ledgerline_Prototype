@@ -29,10 +29,12 @@ public static class ThaiBook
         gl.CreateVatPeriods(2026);
         October(gl);
         OpenReturn(gl, "2026-10");
+        November(gl);
         gl.M.Clock = null;
         gl.Notes.Add("泰国公司（THB，金额两位小数）。一套税：增值税过账设置（业务组 × 产品组）决定用哪个税，每行的分配行决定税记到哪个科目、带哪些标签；PP30 / PP36 / 预扣税报表按标签汇总。");
         gl.Notes.Add("PP30 看 税务 › 增值税报表（PP30）或增值税申报 VATR-2026-10；第 8 栏应纳、第 9 栏多缴、第 10 栏取上期申报的第 12 栏（留抵结转）。预扣税看增值税报表「预扣税」（PND3 / PND53 / PND54 / 被客户代扣）或 税务 › 预扣税分录。");
         gl.Notes.Add("10-20 CloudSoft 的软件许可按 PP36 反向征收：应交 7,000 当月记 222104；进项 7,000 先记 222105（未实现），11-07 缴 PP36（POST /api/vat/tax-payments）时才转进项税，所以算进 11 月的 PP30。");
+        gl.Notes.Add("11 月 Speedy Logistics 的运费发票 32,100（含 7% 增值税）分两次付：11-10 付一半 16,050，按比例扣 1% 预扣税 150、银行付 15,900；11-20 付清，扣剩下的 150。两张付款都核销到同一张发票（应付 › 供应商分类账分录，点分录看明细）。");
         gl.Notes.Add("10 月 25 日的付款（JV-）按预扣税过账设置扣税：付广告 2%、运输 1%、租金 5%（PND53），个人翻译 3%（PND3），境外软件许可 15%（PND54）；10 月 28 日收咨询费时客户扣了 3%。");
     }
 
@@ -162,6 +164,15 @@ public static class ThaiBook
             Tag("54B", "PND54 所得额", "PND54", "base", null, "54B"), Tag("54T", "PND54 预扣税额", "PND54", "amount", null, "54T"),
             Tag("WB", "被客户代扣的所得额（收到 50 ทวิ）", "WHT-IN", "base", null, "WB"), Tag("WT", "被客户代扣的税额（抵企业所得税）", "WHT-IN", "amount", null, "WT"),
         ]));
+    }
+
+    /// November 2026: a freight invoice paid in two parts; each payment withholds its share of the 1% WHT (BC APAC: WHT at payment).
+    static void November(GlBook gl)
+    {
+        gl.M.Clock = new DateTime(2026, 11, 20, 16, 0, 0);
+        var freight = Bc(gl, "purchase", D(11, 3), "Speedy Logistics Co., Ltd.", L("运输服务", 1, 30000));
+        Pay(gl, freight, D(11, 10), amount: 16050);
+        Pay(gl, freight, D(11, 20));
     }
 
     /// October 2026: documents with VAT from the posting setup, WHT at payment; PP36 paid on 7 November.

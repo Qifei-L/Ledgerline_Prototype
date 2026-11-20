@@ -1,0 +1,31 @@
+using Ledgerline.Prototypes.GeneralLedger;
+using Microsoft.AspNetCore.Components;
+
+namespace Ledgerline.Prototypes.Components.Pages.Finance;
+
+/// Shared bits of the receivables, payables, bank and currency pages: which side a page is on, links, amounts.
+public static class Ui
+{
+    /// /ap/... pages are the vendor side, /ar/... the customer side.
+    public static CvSide SideOf(string uri) => new Uri(uri).AbsolutePath.StartsWith("/ap") ? CvSide.Vendor : CvSide.Customer;
+    public static string Root(CvSide s) => s == CvSide.Customer ? "/ar" : "/ap";
+    public static string PartyPath(CvSide s) => s == CvSide.Customer ? "/ar/customers" : "/ap/vendors";
+    public static string EntryLink(CvSide s, int no) => $"{Root(s)}/entries/{no}";
+    public static string Amt(decimal v) => v.ToString("N" + Money.Decimals);
+    public static string Amt(GlBook gl, string cur, decimal v) => v.ToString("N" + gl.DecimalsOf(cur));
+    public static string Cur(string c) => c == "" ? "" : c;
+    public static string D(DateTime? d) => d?.ToString("yyyy-MM-dd") ?? "";
+
+    /// The posted document of a ledger entry (a sales / purchase document, a payment, a journal), if it has one.
+    public static string? DocHref(GlBook gl, string docNo, int docId = 0) =>
+        docId != 0 && gl.Doc(docId) is { } d ? $"/gl/doc/{d.Id}" : gl.Doc(docNo) is { } x ? $"/gl/doc/{x.Id}" : null;
+
+    public static RenderFragment Link(string? href, string text) => b =>
+    {
+        if (href == null) { b.AddContent(0, text); return; }
+        b.OpenComponent<MudBlazor.MudLink>(0);
+        b.AddAttribute(1, "Href", href);
+        b.AddAttribute(2, "ChildContent", (RenderFragment)(c => c.AddContent(0, text)));
+        b.CloseComponent();
+    };
+}

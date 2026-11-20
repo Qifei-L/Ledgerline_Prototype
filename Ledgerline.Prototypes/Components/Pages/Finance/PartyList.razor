@@ -1,0 +1,40 @@
+@page "/ar/customers"
+@page "/ap/vendors"
+@inject GlBook Gl
+@inject NavigationManager Nav
+
+@{ var side = Ui.SideOf(Nav.Uri); var asOf = Gl.WorkDate; }
+<PageTitle>@(side == CvSide.Customer ? "客户" : "供应商")</PageTitle>
+<ActionBar />
+@{
+    var rows = Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor)
+        .Select(c => new Row(c, Gl.Stats(side, c.Id, asOf))).ToList();
+}
+<DataTable T="Row" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-list")" RowHref="@(r => $"{Ui.PartyPath(side)}/{r.C.Id}")"
+           Toolbar="@Note(asOf)" />
+
+@code {
+    record Row(Contact C, GlBook.CvStats S);
+
+    static RenderFragment Note(DateTime asOf) => __builder => { <span class="mud-text-secondary">余额截至工作日期 @asOf.ToString("yyyy-MM-dd")（本位币）</span> };
+
+    readonly Dictionary<CvSide, List<DataCol<Row>>> _cols = new();
+    List<DataCol<Row>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);
+
+    List<DataCol<Row>> Cols(CvSide side) =>
+    [
+        DataCol<Row>.Text("name", "名称", r => r.C.Name, MinWidth: 180, Href: r => $"{Ui.PartyPath(side)}/{r.C.Id}"),
+        DataCol<Row>.Text("currency", "币种", r => r.C.Currency, MinWidth: 50),
+        DataCol<Row>.Text("terms", "付款条件", r => r.C.PaymentTerms, MinWidth: 90),
+        DataCol<Row>.Text("group", side == CvSide.Customer ? "客户过账组" : "供应商过账组", r => side == CvSide.Customer ? r.C.CustomerGroup : r.C.VendorGroup, MinWidth: 90),
+        DataCol<Row>.Money("balance", "余额（本位币）", r => r.S.Balance, Href: r => $"{Ui.Root(side)}/entries?contact={r.C.Id}&open=true"),
+        DataCol<Row>.Money("due", "逾期余额（本位币）", r => r.S.BalanceDue, MinWidth: 110),
+        DataCol<Row>.Int("open", "未结清发票", r => r.S.OpenInvoices),
+        DataCol<Row>.Int("overdue", "逾期发票", r => r.S.OverdueInvoices),
+        DataCol<Row>.Money("limit", "信用额度（本位币）", r => r.C.CreditLimit, Sum: false, BlankZero: true, Default: side == CvSide.Customer),
+        DataCol<Row>.Text("reminder", "催款条件", r => r.C.ReminderTerms, Default: false),
+        DataCol<Row>.Text("method", "核销方法", r => r.C.ApplyToOldest ? "核销到最早" : "手动", Default: false),
+        DataCol<Row>.Text("vatReg", "增值税登记号", r => r.C.VatRegNo, Default: false),
+        DataCol<Row>.Text("country", "国家", r => r.C.Country, Default: false),
+    ];
+}

@@ -1,38 +1,36 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// What a posting would append, without keeping it (BC's 预览过账).
-public record PostingPreview(List<GlEntry> Entries, List<VatEntry> Vat, List<Ile> Iles, string? Error, string What);
+public record PostingPreview(List<GlEntry> Entries, List<VatEntry> Vat, List<Ile> Iles, string? Error, string What)
+{
+    /// Customer / vendor detailed entries, bank ledger entries.
+    public List<DtlEntry> Dtl { get; init; } = [];
+    public List<CvEntry> Cv { get; init; } = [];
+    public List<BankEntry> Bank { get; init; } = [];
+}
 
 public partial class GlBook
 {
-    /// Run a posting, collect what it appended, then cut everything back (lists, number series, indexes).
-    /// Only for postings that append: documents, credit memos / reversals of documents, recurring runs.
+    /// Run a posting, collect what it appended, then cut everything back (lists, number series, indexes, changed records).
     public PostingPreview DryRun(string what, Func<object?> post)
     {
-        var mark = (Docs.Count, Entries.Count, Iles.Count, Values.Count, Registers.Count, VatEntries.Count);
-        var seq = new Dictionary<GlKind, int>(_seq);
-        var (id, txn, lastTxn) = (_id, _txn, _lastTxn);
+        var mark = MarkNow();
         var runs = RecurringLines.ToDictionary(r => r, r => r.Runs.Count);
         string? error = null;
+        _depth++;
         try { post(); }
         catch (ArgumentException e) { error = e.Message; }
-        var entries = Entries.Skip(mark.Item2).ToList();
-        var vat = VatEntries.Skip(mark.Item6).ToList();
-        var iles = Iles.Skip(mark.Item3).ToList();
-
-        // Back to where we were.
-        Docs.RemoveRange(mark.Item1, Docs.Count - mark.Item1);
-        Entries.RemoveRange(mark.Item2, Entries.Count - mark.Item2);
-        foreach (var list in _byItem.Values) list.RemoveAll(x => x.No > mark.Item3);
-        Iles.RemoveRange(mark.Item3, Iles.Count - mark.Item3);
-        Values.RemoveRange(mark.Item4, Values.Count - mark.Item4);
-        Registers.RemoveRange(mark.Item5, Registers.Count - mark.Item5);
-        VatEntries.RemoveRange(mark.Item6, VatEntries.Count - mark.Item6);
-        _seq.Clear(); foreach (var (k, v) in seq) _seq[k] = v;
-        (_id, _txn, _lastTxn) = (id, txn, lastTxn);
+        var entries = Entries.Skip(mark.Counts[1]).ToList();
+        var vat = VatEntries.Skip(mark.Counts[5]).Select(v => v.Copy()).ToList();
+        var iles = Iles.Skip(mark.Counts[2]).ToList();
+        var cv = CvEntries.Skip(mark.Counts[6]).ToList();
+        var dtl = DtlEntries.Skip(mark.Counts[7]).ToList();
+        var bank = BankEntries.Skip(mark.Counts[8]).ToList();
+        Rollback(mark, true);
+        _depth--;
+        if (_depth == 0) _undo.Clear();
         foreach (var (r, n) in runs) if (r.Runs.Count > n) r.Runs.RemoveRange(n, r.Runs.Count - n);
-        _version++;
-        return new PostingPreview(entries, vat, iles, error, what);
+        return new PostingPreview(entries, vat, iles, error, what) { Cv = cv, Dtl = dtl, Bank = bank };
     }
 
     /// Preview the credit memo / reversal of a posted document, dated on the document date or, outside the allowed period, its first day.
@@ -52,14 +50,15 @@ public partial class GlBook
             return docs;
         });
 
-    /// Preview a general journal batch (nothing is appended: the drafts come straight from PreviewJournal).
+    /// Preview a journal batch: what posting it would append (ledger entries, applications, gains / losses), nothing kept.
     public PostingPreview PreviewBatch(string batch)
     {
         var b = Batch(batch);
         var errors = JournalErrors(b);
+        if (errors.Count == 0) return DryRun($"日记账批 {b.Template}/{batch}", () => PostJournal(batch));
         List<GlEntry> drafts = [];
         try { drafts = PreviewJournal(batch); }
         catch (ArgumentException e) { errors.Add(e.Message); }
-        return new PostingPreview(drafts, [], [], errors.Count == 0 ? null : string.Join("；", errors), $"日记账批 {JournalTemplate}/{batch}");
+        return new PostingPreview(drafts, [], [], string.Join("；", errors), $"日记账批 {b.Template}/{batch}");
     }
 }

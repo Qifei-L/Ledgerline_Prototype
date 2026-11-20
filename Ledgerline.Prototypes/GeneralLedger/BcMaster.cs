@@ -6,6 +6,8 @@ public static class Money
 {
     public static int Decimals { get; set; } = 2;
     public static decimal Round(decimal v) => Math.Round(v, Decimals, MidpointRounding.AwayFromZero);
+    /// The same rounding to another precision (a foreign currency's amount decimals).
+    public static decimal Round(decimal v, int decimals) => Math.Round(v, decimals, MidpointRounding.AwayFromZero);
 }
 
 /// 公司信息 (Company Information) plus the 总账设置 fields that differ per country.
@@ -154,6 +156,17 @@ public class Contact
     public string Country { get; set; } = "";
     /// 预扣税业务过账组 (WHT Business Posting Group, BC APAC localization).
     public string WhtBus { get; set; } = "";
+    /// 币种 (Currency Code): blank = LCY. Documents and journal lines for this customer / vendor default to it.
+    public string Currency { get; set; } = "";
+    /// 付款条件代码 (Payment Terms Code): due date, payment discount date and %.
+    public string PaymentTerms { get; set; } = "";
+    /// 催款条件代码 (Reminder Terms Code) and 财务费用条件代码 (Fin. Charge Terms Code); customers only.
+    public string ReminderTerms { get; set; } = "";
+    public string FinChargeTerms { get; set; } = "";
+    /// 信用额度 (LCY) (Credit Limit (LCY)): shown on the card; 0 = no limit. Nothing is blocked by it (no internal control).
+    public decimal CreditLimit { get; set; }
+    /// 核销方法 (Application Method): false = 手动 (Manual), true = 核销到最早 (Apply to Oldest).
+    public bool ApplyToOldest { get; set; }
 }
 
 /// 一般过账设置 row: gen. bus × gen. prod → sales, COGS, purchase, inventory adjustment.
@@ -304,11 +317,18 @@ public class VatStatementLine
     public string BoxNo { get; set; } = "";
 }
 
-/// 客户过账组 / 供应商过账组: the receivables or payables account.
+/// 客户过账组 / 供应商过账组: the receivables or payables account, and the accounts applications, reminders and
+/// finance charge memos post to (BC: 付款折扣借方/贷方科目, 付款容差借方/贷方科目, 利息科目, 附加费科目).
 public class PartyGroup
 {
     public string Code { get; set; } = "";
     public int AccountId { get; set; }
+    public int PmtDiscDebitAccId { get; set; }
+    public int PmtDiscCreditAccId { get; set; }
+    public int PmtTolDebitAccId { get; set; }
+    public int PmtTolCreditAccId { get; set; }
+    public int InterestAccId { get; set; }
+    public int AddFeeAccId { get; set; }
 }
 
 /// 变更日志 row: one changed field of master data or setup.
@@ -348,6 +368,18 @@ public class BcMaster
     public List<PartyGroup> CustomerGroups { get; set; } = new();
     public List<PartyGroup> VendorGroups { get; set; } = new();
     public List<BankAccount> BankAccounts { get; set; } = new();
+    /// 银行账户过账组 (Bank Account Posting Groups): bank account → G/L account.
+    public List<PartyGroup> BankGroups { get; set; } = new();
+    /// 币种 (Currencies) and 货币汇率 (Currency Exchange Rates).
+    public List<Currency> Currencies { get; set; } = new();
+    public List<ExchRate> ExchRates { get; set; } = new();
+    /// 付款条件 (Payment Terms), 催款条件 (Reminder Terms), 财务费用条件 (Finance Charge Terms).
+    public List<PaymentTerms> PaymentTermsList { get; set; } = new();
+    public List<ReminderTerms> ReminderTermsList { get; set; } = new();
+    public List<FinChargeTerms> FinChargeTermsList { get; set; } = new();
+    /// 总账设置 · 付款容差 % / 最大付款容差金额 (Payment Tolerance %, Max. Payment Tolerance Amount); 0 = none.
+    public decimal PaymentTolerancePct { get; set; }
+    public decimal MaxPaymentTolerance { get; set; }
     /// 来源代码 (Source Codes) and 原因代码 (Reason Codes).
     public List<GroupCode> SourceCodes { get; set; } = new();
     public List<GroupCode> ReasonCodes { get; set; } = new();
@@ -533,11 +565,15 @@ public class BcMaster
         {
             ("SALES", "销售"), ("PURCHASES", "采购"), ("GENJNL", "一般日记账"), ("RECURRING", "定期日记账"), ("ADJCOST", "调整成本"),
             ("REVERSAL", "冲销"), ("CLOSEINC", "结转损益"), ("TRANSFER", "调拨"), ("INVTADJ", "库存调整"), ("VATSTMT", "增值税结算"),
+            ("CASHRECJNL", "收款日记账"), ("PAYMENTJNL", "付款日记账"), ("PURCHJNL", "采购日记账"), ("SALESJNL", "销售日记账"),
+            ("SALESAPPL", "客户分录核销"), ("PURCHAPPL", "供应商分录核销"), ("UNAPPSALES", "撤销客户核销"), ("UNAPPPURCH", "撤销供应商核销"),
+            ("REMINDER", "催款单"), ("FINVOICE", "财务费用通知单"), ("EXCHRATADJ", "汇率调整"), ("BANKREC", "银行对账"), ("PAYMTRECON", "付款对账日记账"),
         })
             m.SourceCodes.Add(new GroupCode { Code = code, Description = d });
         foreach (var (code, d) in new[] { ("CORRECT", "更正"), ("ACCRUAL", "计提"), ("RETURN", "退货"), ("WRITEOFF", "核销") })
             m.ReasonCodes.Add(new GroupCode { Code = code, Description = d });
-        m.BankAccounts.Add(new BankAccount { Code = bank, AccountId = m.AccByCode("1002") });
+        m.BankGroups.Add(new PartyGroup { Code = "银行存款", AccountId = m.AccByCode("1002") });
+        m.BankAccounts.Add(new BankAccount { Code = bank, Name = bank, PostingGroup = "银行存款", AccountId = m.AccByCode("1002") });
         return m;
     }
 }

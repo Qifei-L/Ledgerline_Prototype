@@ -47,6 +47,7 @@ public partial class GlBook
             if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
         _byItem.Clear();
         foreach (var e in Iles) Index(e);
+        RecalcRemaining();
     }
 
     void Index(Ile e)
@@ -75,6 +76,7 @@ public partial class GlBook
             Memo = memo, Source = acc.Source, RegisterNo = _reg!.No, TransactionNo = _txn, Dept = dept, Project = proj,
             SourceCode = _reg.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction
         });
+        BankFromGl(Entries[^1], d, dmc);
     }
 
     /// Debit/credit for an amount (+ debit, − credit). A correction (red ink) keeps the amount on the side
@@ -113,22 +115,18 @@ public partial class GlBook
         var orig = d.AppliesToDocId == 0 ? null : Doc(d.AppliesToDocId);
         if (d.AppliesToDocId != 0 && (orig == null || !orig.Posted)) return "原单据不存在或没过账";
 
-        var mark = (Docs.Count, Entries.Count, Iles.Count, Values.Count, Registers.Count, VatEntries.Count);
+        var mark = MarkNow();
+        _depth++;
         try { return PostCore(d, orig); }
         catch (ArgumentException e)
         {
-            // Nothing half-posted stays behind: cut every list back to where it was.
-            if (Docs.Count > mark.Item1) Docs.RemoveRange(mark.Item1, Docs.Count - mark.Item1);
-            Entries.RemoveRange(mark.Item2, Entries.Count - mark.Item2);
-            foreach (var list in _byItem.Values) list.RemoveAll(x => x.No > mark.Item3);
-            Iles.RemoveRange(mark.Item3, Iles.Count - mark.Item3);
-            Values.RemoveRange(mark.Item4, Values.Count - mark.Item4);
-            Registers.RemoveRange(mark.Item5, Registers.Count - mark.Item5);
-            VatEntries.RemoveRange(mark.Item6, VatEntries.Count - mark.Item6);
+            // Nothing half-posted stays behind: cut every list back to where it was and undo what changed in place.
+            Rollback(mark, false);
+            Docs.Remove(d);
             d.Posted = false;
-            _version++;
             return e.Message;
         }
+        finally { _hook = null; _bankCtx = null; _depth--; if (_depth == 0) _undo.Clear(); }
     }
 
     /// Blocked items can't be bought or sold (BC's 冻结 / 销售冻结 / 采购冻结).
@@ -148,23 +146,36 @@ public partial class GlBook
         d.RegisterNo = reg.No;
         var contact = M.ContactById(d.ContactId);
         var newIles = new List<Ile>();
-        decimal gross = 0;
+        decimal gross = 0, grossF = 0;
+        if (d.Kind != GlKind.Journal && d.Currency != "") d.Rate = RateAt(d.Currency, d.Date);
+        var fcy = d.Kind != GlKind.Journal && d.Currency != "";
 
         foreach (var l in d.Lines)
         {
             if (d.Kind == GlKind.Journal)
             {
+                if (l.BankCode != null) _bankCtx = (l.BankCode, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? "付款" : "");
                 Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l);
+                _bankCtx = null;
                 continue;
             }
             var item = M.ItemById(l.ItemId)!;
             CheckBlocked(item, d.Kind);
             var tax = M.Tax(l.TaxCodeId);
-            var amount = Money.Round(Math.Abs(l.Qty) * l.Price);
+            // A foreign-currency document: the line amount (and its tax) in the currency, then in LCY at the document's rate.
+            var amountF = Money.Round(Math.Abs(l.Qty) * l.Price, DecimalsOf(d.Currency));
+            var amount = fcy ? ToLcy(amountF, d.Rate) : amountF;
             // The tax engine decides the net amount (a price-included row peels the tax off; a full-VAT line has none).
             var calc = LineTax(d, tax, amount);
             var net = NetOf(calc, amount);
             l.NetAmount = net;
+            var keepDec = Money.Decimals;
+            Money.Decimals = DecimalsOf(d.Currency);
+            var calcF = fcy ? LineTax(d, tax, amountF) : calc;
+            Money.Decimals = keepDec;
+            var grossSign = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseCreditMemo ? 1 : -1;
+            if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo)
+                grossF += grossSign * (NetOf(calcF, amountF) + (calcF?.Charged ?? 0));
             var ol = orig != null && l.OrigLine >= 0 ? orig.Lines[l.OrigLine] : null;
             if (item.Type != ItemType.Inventory)
             {
@@ -242,8 +253,8 @@ public partial class GlBook
             l.IleNo = ile.No;
             newIles.Add(ile);
         }
-        if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo) Gl(d, d.Date, M.Payables(contact!), gross, "应付");
-        if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo) Gl(d, d.Date, M.Receivables(contact!), gross, "应收");
+        if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.SalesInvoice or GlKind.SalesCreditMemo)
+            PartyEntry(d, orig, contact!, gross, fcy ? grossF : gross);
 
         // Inventory value: purchases at their invoiced amount; everything else at the cost the replay gives now.
         Iles.AddRange(newIles);
@@ -270,9 +281,29 @@ public partial class GlBook
             var diff = Entries.Where(e => e.RegisterNo == reg.No).Sum(e => e.Debit - e.Credit);
             if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, "差额"), -diff, "退货成本差额");
         }
+        var hook = _hook;
+        _hook = null;
+        hook?.Invoke(d);
         d.Posted = true;
         Close();
         return null;
+    }
+
+    /// The receivables / payables line of a sales or purchase document and its customer / vendor ledger entry; a credit memo
+    /// is applied to the invoice it corrects (BC: 核销到单据号 on a corrective credit memo).
+    void PartyEntry(GlDoc d, GlDoc? orig, Contact contact, decimal gross, decimal grossF)
+    {
+        var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo;
+        var control = sale ? M.Receivables(contact) : M.Payables(contact);
+        Gl(d, d.Date, control, gross, sale ? "应收" : "应付");
+        var side = sale ? CvSide.Customer : CvSide.Vendor;
+        var type = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice ? CvDocType.Invoice : CvDocType.CreditMemo;
+        var (due, discDate, pct) = d.DueDate != null || d.PmtDiscDate != null ? (d.DueDate ?? d.Date, d.PmtDiscDate, d.PmtDiscPct) : DueDates(contact, d.Date, type);
+        if (type == CvDocType.Invoice) { d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = pct; }
+        var e = NewCv(side, d, contact, type, grossF, gross, control, $"{d.Kind.Text()} {d.No}", due, discDate, pct);
+        if (orig != null && type == CvDocType.CreditMemo
+            && CvEntries.FirstOrDefault(x => x.Side == side && x.DocId == orig.Id && x.DocNo == orig.No && x.Open) is { } inv && e.Remaining != 0)
+            ApplySet(d, e, [new ApplyTarget(inv)], d.Date, NextApplicationNo());
     }
 
     void PostNonStock(GlDoc d, GlLine l, Item item, Contact? contact, GlLine? ol, GlDoc? orig, VatSetup? tax, TaxCalc? calc, decimal net, ref decimal gross)
@@ -502,6 +533,7 @@ public partial class GlBook
         };
         var d = NewDoc(kind, date);
         d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = orig.Id;
+        d.Currency = orig.Currency; d.Rate = orig.Rate;
         if (orig.Kind == GlKind.Transfer) { d.LocationId = orig.ToLocationId; d.ToLocationId = orig.LocationId; }
         d.Lines = orig.Lines.Select((l, i) => new GlLine
         {
@@ -564,6 +596,8 @@ public partial class GlBook
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Batches.Clear(); PostedJournals.Clear(); Views.Clear(); Analyses.Clear();
         VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.Clear();
+        CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.Clear();
+        _dtlIdx = null; _undo.Clear();
         ResetFeatures();
         _id = 1;
         AllowFrom = def.AllowFrom;

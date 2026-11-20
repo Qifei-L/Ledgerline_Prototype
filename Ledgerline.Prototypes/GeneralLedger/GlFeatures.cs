@@ -170,7 +170,7 @@ public partial class GlBook
         return ReverseEntries(Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList(), $"冲销过账记录 #{regNo}", correction ?? CorrectionDefault, reason);
     }
 
-    GlRegister ReverseEntries(List<GlEntry> es, string what, bool correction, string? reason)
+    GlRegister ReverseEntries(List<GlEntry> es, string what, bool correction, string? reason) => Atomic(() =>
     {
         if (reason != null && M.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
         if (es.Count == 0) throw new ArgumentException("没有可冲的分录");
@@ -184,6 +184,7 @@ public partial class GlBook
             if (!InRange(dt)) throw new ArgumentException($"{dt:yyyy-MM-dd} 不在允许过账期间，不能按原日期冲销");
         var txns = es.Select(x => x.TransactionNo).ToHashSet();
         CheckVatReversible(txns);
+        CheckCvReversible(txns);
         var reg = Open(what, "REVERSAL");
         foreach (var x in es)
         {
@@ -198,13 +199,16 @@ public partial class GlBook
                 SourceCode = "REVERSAL", ReasonCode = reason ?? x.ReasonCode, Correction = correction
             });
             // Both sides of the pair are marked reversed.
+            Touch(x);
             x.Reversed = true;
             x.ReversedByNo = Entries.Count;
         }
         ReverseVat(txns);
+        ReverseCv(txns);
+        ReverseBank(txns);
         Close();
         return reg;
-    }
+    });
 
     // ---------- hiding reversed pairs ----------
     /// Documents that cancel out: a correction that fully cancels its original (all lines, full quantity), and that original.

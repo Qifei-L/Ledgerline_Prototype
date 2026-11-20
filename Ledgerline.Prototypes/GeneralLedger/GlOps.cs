@@ -10,7 +10,8 @@ public record ItemReq(string Name, string? Unit = null, string? Template = null,
     bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null, string? WhtProdPostingGroup = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null,
-    string? Country = null, string? WhtBusPostingGroup = null);
+    string? Country = null, string? WhtBusPostingGroup = null, string? CurrencyCode = null, string? PaymentTermsCode = null,
+    string? ReminderTermsCode = null, string? FinChargeTermsCode = null, decimal? CreditLimit = null, string? ApplicationMethod = null);
 public record LocationReq(string Name);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
@@ -53,7 +54,8 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null,
     string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
-    string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null);
+    string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
+    string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
@@ -181,6 +183,7 @@ public static class GlOps
         m.Log("往来方", c.Name, "增值税业务过账组", isNew ? null : before.VatBus, c.VatBus, t);
         m.Log("往来方", c.Name, "客户过账组", isNew ? null : before.CustomerGroup, c.CustomerGroup, t);
         m.Log("往来方", c.Name, "供应商过账组", isNew ? null : before.VendorGroup, c.VendorGroup, t);
+        FinanceOps.SetFinance(m, c, new(r.CurrencyCode, r.PaymentTermsCode, r.ReminderTermsCode, r.FinChargeTermsCode, r.CreditLimit, r.ApplicationMethod));
     }
 
     public static ItemTemplate PutTemplate(BcMaster m, TemplateReq r)
@@ -506,6 +509,21 @@ public static class GlOps
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice)
             d.ContactId = Find(m.Contacts, c => c.Name, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id;
         if (kind == GlKind.Transfer && (d.ToLocationId == 0 || d.ToLocationId == d.LocationId)) throw new ArgumentException("调入仓库必填，且不能和调出相同");
+        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice)
+        {
+            // Currency and payment terms: the document's, else the customer's / vendor's card (BC copies them onto the document).
+            var c = m.ContactById(d.ContactId)!;
+            d.Currency = r.CurrencyCode ?? c.Currency;
+            if (d.Currency != "") gl.Cur(d.Currency);
+            d.PaymentTerms = r.PaymentTermsCode ?? c.PaymentTerms;
+            d.ExtDocNo = r.ExternalDocNo ?? "";
+            if (r.PaymentTermsCode != null && gl.Terms(r.PaymentTermsCode) is { } t)
+            {
+                d.DueDate = DateFormula.Calc(t.DueDateCalc, r.Date);
+                if (t.DiscountPct != 0) { d.PmtDiscDate = DateFormula.Calc(t.DiscountDateCalc, r.Date); d.PmtDiscPct = t.DiscountPct; }
+            }
+            if (r.DueDate != null) d.DueDate = r.DueDate;
+        }
         foreach (var l in r.Lines)
         {
             if (kind == GlKind.Journal)

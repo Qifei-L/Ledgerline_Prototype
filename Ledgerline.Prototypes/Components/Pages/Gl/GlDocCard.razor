@@ -13,6 +13,17 @@
                 @if (d.Kind != GlKind.Journal) { <Field Label="仓库" Value="@Gl.M.LocName(d.LocationId)" /> }
                 @if (d.AppliesToDocId != 0) { <Field Label="冲的单据" Summary="@Gl.Doc(d.AppliesToDocId)?.No"><MudLink Href="@($"/gl/doc/{d.AppliesToDocId}")" Typo="Typo.inherit">@Gl.Doc(d.AppliesToDocId)?.No</MudLink></Field> }
                 @if (Gl.CorrectedBy(d) is { } by) { <Field Label="被冲" Summary="@by.No"><MudLink Href="@($"/gl/doc/{by.Id}")" Typo="Typo.inherit">@by.No</MudLink></Field> }
+                @if (d.Currency != "") { <Field Label="币种 / 汇率" Value="@($"{d.Currency}，1 {d.Currency} = {d.Rate:0.######} {Gl.Company.Currency}")" Tip="行上的单价是外币；总账按这个汇率折成本位币" /> }
+                @if (d.DueDate != null) { <Field Label="到期日" Value="@d.DueDate.Value.ToString("yyyy-MM-dd")" /> }
+                @if (d.PmtDiscDate != null) { <Field Label="付款折扣" Value="@($"{d.PmtDiscDate:yyyy-MM-dd} 前 {d.PmtDiscPct:0.##}%")" /> }
+                @if (d.ExtDocNo != "") { <Field Label="外部单据号" Value="@d.ExtDocNo" /> }
+                @foreach (var e in Gl.CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No))
+                {
+                    var side = e.Side; var link = (side == CvSide.Customer ? "/ar/entries/" : "/ap/entries/") + e.No;
+                    <Field Label="@($"{side.Text()}分类账分录")" Summary="@($"#{e.No}")">
+                        <MudLink Href="@link" Typo="Typo.inherit">#@e.No</MudLink> 剩余 @e.Remaining.ToString("N2")@(e.Currency == "" ? "" : $" {e.Currency}")@(e.Open ? "" : "（已结清）")
+                    </Field>
+                }
             </FastTab>
             <FastTab Title="行" Wide="true">
                 @if (d.Kind == GlKind.Journal)

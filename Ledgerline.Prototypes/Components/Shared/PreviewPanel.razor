@@ -1,3 +1,4 @@
+@inject GlBook Gl
 @* 预览过账: a side panel over the page with the entries a posting would create. Nothing is posted. *@
 @if (Preview != null)
 {
@@ -29,6 +30,35 @@
             {
                 <MudText Typo="Typo.subtitle2" Class="mt-3 mb-1">增值税分录（@Preview.Vat.Count 条）</MudText>
                 <VatEntryTable Entries="Preview.Vat" PageKey="preview-vat" />
+            }
+            @if (Preview.Cv.Count > 0 || Preview.Dtl.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-3 mb-1">客户 / 供应商分类账（@Preview.Cv.Count 条分录，@Preview.Dtl.Count 条明细）</MudText>
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead><tr><th></th><th>分录</th><th>类型</th><th>单据号</th><th>币种</th><th style="text-align:right">金额</th><th style="text-align:right">金额（本位币）</th><th>核销到</th><th>科目</th></tr></thead>
+                    <tbody>
+                        @foreach (var x in Preview.Dtl)
+                        {
+                            <tr><td>@x.Side.Text()</td><td>#@x.EntryNo</td><td>@x.Type.Text()@(x.Unapplied ? "（撤销）" : "")</td><td>@x.DocNo</td><td>@x.Currency</td>
+                                <td style="text-align:right">@x.Amount.ToString("N2")</td><td style="text-align:right">@x.AmountLcy.ToString("N2")</td>
+                                <td>@(x.AppliedEntryNo == 0 ? "" : $"#{x.AppliedEntryNo}")</td><td>@(x.OffsetAccountId == 0 ? "" : Gl.M.AccLabel(x.OffsetAccountId))</td></tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+            @if (Preview.Bank.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-3 mb-1">银行账户分类账（@Preview.Bank.Count 条）</MudText>
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead><tr><th>银行账户</th><th>日期</th><th>单据号</th><th>描述</th><th>币种</th><th style="text-align:right">金额</th><th style="text-align:right">金额（本位币）</th></tr></thead>
+                    <tbody>
+                        @foreach (var b in Preview.Bank)
+                        {
+                            <tr><td>@b.Bank</td><td>@b.Date.ToString("yyyy-MM-dd")</td><td>@b.DocNo</td><td>@b.Description</td><td>@b.Currency</td>
+                                <td style="text-align:right">@b.Amount.ToString("N2")</td><td style="text-align:right">@b.AmountLcy.ToString("N2")</td></tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
             }
             @if (Preview.Iles.Count > 0)
             {

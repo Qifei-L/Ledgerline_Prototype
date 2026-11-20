@@ -64,6 +64,8 @@ public class VatEntry
     public int UnrealizedEntryNo { get; set; }
     /// 缴税单据 (e.g. PP36): the VAT owed on this entry is paid and closed by that tax payment, not by the periodic settlement.
     public string PaidWith { get; set; } = "";
+    /// A realized entry written by a customer / vendor application (unapplying it reverses this entry).
+    public int CvApplicationNo { get; set; }
     /// 已结 / 结算分录号
     public bool Closed { get; set; }
     public int ClosedByNo { get; set; }

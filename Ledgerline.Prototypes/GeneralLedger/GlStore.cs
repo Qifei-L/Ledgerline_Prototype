@@ -33,6 +33,16 @@ public class GlSnapshot
     public List<VatReturnPeriod> VatPeriods { get; set; } = new();
     public List<VatReturn> VatReturns { get; set; } = new();
     public List<WhtEntry> WhtEntries { get; set; } = new();
+    public List<CvEntry> CvEntries { get; set; } = new();
+    public List<DtlEntry> DtlEntries { get; set; } = new();
+    public List<BankEntry> BankEntries { get; set; } = new();
+    public List<BankRec> BankRecs { get; set; } = new();
+    public List<ReminderDoc> Reminders { get; set; } = new();
+    public List<ReminderDoc> FinChargeMemos { get; set; } = new();
+    public List<ExchAdjRegister> ExchAdjRegisters { get; set; } = new();
+    /// Book format: a book saved before customer / vendor / bank ledgers existed is rebuilt from the starter data.
+    public int Format { get; set; }
+    public const int CurrentFormat = 2;
 }
 
 /// Saves the open company's book after every write, and loads it at startup. Each company is its own file
@@ -74,6 +84,7 @@ public static class GlStore
         {
             var s = JsonSerializer.Deserialize<GlSnapshot>(File.ReadAllText(FilePath), Options);
             if (s == null || s.M.Accounts.Count == 0) return false;
+            if (s.Format < GlSnapshot.CurrentFormat) { Console.WriteLine($"{FilePath} 是旧格式（没有客户/供应商/银行分类账），按初始数据重建。"); return false; }
             gl.FromSnapshot(s);
             return true;
         }
@@ -95,7 +106,9 @@ public partial class GlBook
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Recurring = RecurringLines, Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Batches = Batches, PostedJournals = PostedJournals, Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries
+        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
+        CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
+        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -124,6 +137,14 @@ public partial class GlBook
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
         WhtEntries.Clear(); WhtEntries.AddRange(s.WhtEntries ?? []);
+        CvEntries.Clear(); CvEntries.AddRange(s.CvEntries ?? []);
+        DtlEntries.Clear(); DtlEntries.AddRange(s.DtlEntries ?? []);
+        BankEntries.Clear(); BankEntries.AddRange(s.BankEntries ?? []);
+        BankRecs.Clear(); BankRecs.AddRange(s.BankRecs ?? []);
+        Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);
+        FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos ?? []);
+        ExchAdjRegisters.Clear(); ExchAdjRegisters.AddRange(s.ExchAdjRegisters ?? []);
+        _undo.Clear();
         Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();
     }

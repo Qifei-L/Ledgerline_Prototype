@@ -41,7 +41,8 @@ static class Kit
         new(item, qty, price, null, null, 0, 0, null, VatProdPostingGroup: vatProd);
     public static GlDoc Bc(GlBook gl, string type, DateTime date, string contact, params LineReq[] lines) =>
         GlOps.Post(gl, new DocReq(type, date, contact, null, null, lines.ToList()));
-    public static GlDoc Pay(GlBook gl, GlDoc invoice, DateTime date, string? bank = null) => gl.PostWhtPayment(new(invoice.No, date, bank));
+    /// A payment applied to the invoice: all that is left, or the amount given (WHT and unrealized VAT in proportion).
+    public static GlDoc Pay(GlBook gl, GlDoc invoice, DateTime date, string? bank = null, decimal? amount = null) => gl.PostPayment(new(invoice.No, date, bank, amount));
 
     public static void Groups(BcMaster m, string kind, params (string Code, string Desc)[] groups)
     {

@@ -1,0 +1,76 @@
+@page "/ar/entries"
+@page "/ap/entries"
+@inject GlBook Gl
+@inject NavigationManager Nav
+
+@{ var side = Ui.SideOf(Nav.Uri); }
+<PageTitle>@(side == CvSide.Customer ? "客户分类账分录" : "供应商分类账分录")</PageTitle>
+<ActionBar>
+    <MudSelect T="int" Value="@(Contact ?? 0)" ValueChanged="@(v => Go(v, Open))" Label="@side.Text()" Dense="true" Margin="Margin.Dense" Style="width:220px">
+        <MudSelectItem T="int" Value="0">（全部）</MudSelectItem>
+        @foreach (var c in Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor))
+        {
+            <MudSelectItem T="int" Value="c.Id">@c.Name</MudSelectItem>
+        }
+    </MudSelect>
+    <MudSwitch T="bool" Value="@(Open == true)" ValueChanged="@(v => Go(Contact ?? 0, v ? true : null))" Label="只看未结清" Color="Color.Primary" />
+    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+</ActionBar>
+@{
+    var rows = Gl.CvOf(side).Where(e => (Contact == null || e.ContactId == Contact) && (Open == null || e.Open == Open)
+        && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)).OrderByDescending(e => e.No).ToList();
+}
+<DataTable T="CvEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-entries")" RowHref="@(e => Ui.EntryLink(side, e.No))"
+           RowClass="@(e => e.Reversed ? "ll-rev" : null)" />
+<MudText Typo="Typo.caption" Class="d-block mt-1">
+    金额带总账的符号：@(side == CvSide.Customer ? "客户发票为正、收款为负" : "供应商发票为负（欠供应商）、付款为正")。剩余金额是明细分录的合计（核销、折扣、汇兑损益都在明细里）。
+</MudText>
+
+@code {
+    [SupplyParameterFromQuery(Name = "contact")] public int? Contact { get; set; }
+    [SupplyParameterFromQuery(Name = "open")] public bool? Open { get; set; }
+    DateTime? _from, _to;
+
+    void Go(int contact, bool? open)
+    {
+        var q = new List<string>();
+        if (contact != 0) q.Add($"contact={contact}");
+        if (open == true) q.Add("open=true");
+        Nav.NavigateTo(new Uri(Nav.Uri).AbsolutePath + (q.Count > 0 ? "?" + string.Join("&", q) : ""));
+    }
+
+    readonly Dictionary<CvSide, List<DataCol<CvEntry>>> _cols = new();
+    List<DataCol<CvEntry>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);
+
+    List<DataCol<CvEntry>> Cols(CvSide side) =>
+    [
+        DataCol<CvEntry>.Int("no", "分录号", e => e.No, Href: e => Ui.EntryLink(side, e.No)),
+        DataCol<CvEntry>.Date("date", "过账日期", e => e.Date),
+        DataCol<CvEntry>.Text("docType", "凭证类型", e => e.DocType.Text(), MinWidth: 70),
+        DataCol<CvEntry>.Text("docNo", "单据号", e => e.DocNo, MinWidth: 90, Href: e => Ui.DocHref(Gl, e.DocNo, e.DocId)),
+        DataCol<CvEntry>.Text("name", side.Text(), e => Gl.M.ContactById(e.ContactId)!.Name, MinWidth: 140, Href: e => $"{Ui.PartyPath(side)}/{e.ContactId}"),
+        DataCol<CvEntry>.Text("desc", "描述", e => e.Description, MinWidth: 140, Default: false),
+        DataCol<CvEntry>.Text("currency", "币种", e => e.Currency, MinWidth: 46),
+        DataCol<CvEntry>.Number("amount", "原始金额", e => e.Amount, Format: "N2"),
+        DataCol<CvEntry>.Number("remaining", "剩余金额", e => e.Remaining, Format: "N2"),
+        DataCol<CvEntry>.Money("amountLcy", "原始金额（本位币）", e => e.AmountLcy, MinWidth: 110, Default: false),
+        DataCol<CvEntry>.Money("remainingLcy", "剩余金额（本位币）", e => e.RemainingLcy, MinWidth: 110),
+        DataCol<CvEntry>.Date("due", "到期日", e => e.DueDate),
+        DataCol<CvEntry>.Date("discDate", "付款折扣日期", e => e.PmtDiscDate, Default: false),
+        DataCol<CvEntry>.Number("discPossible", "剩余可享付款折扣", e => e.RemPmtDiscPossible, Format: "N2", BlankZero: true),
+        DataCol<CvEntry>.Number("origDisc", "原始可享付款折扣", e => e.OrigPmtDiscPossible, Format: "N2", BlankZero: true, Default: false),
+        DataCol<CvEntry>.Number("tolerance", "最大付款容差", e => e.MaxPaymentTolerance, Format: "N2", BlankZero: true, Default: false),
+        DataCol<CvEntry>.Text("open", "未结清", e => e.Open ? "是" : "", MinWidth: 50),
+        DataCol<CvEntry>.Int("closedBy", "结清分录号", e => e.ClosedByNo, BlankZero: true, Href: e => e.ClosedByNo == 0 ? null : Ui.EntryLink(side, e.ClosedByNo)),
+        DataCol<CvEntry>.Date("closedAt", "结清日期", e => e.ClosedAt, Default: false),
+        DataCol<CvEntry>.Number("closedAmount", "结清金额", e => e.ClosedByAmount, Format: "N2", BlankZero: true, Default: false),
+        DataCol<CvEntry>.Number("rate", "原始汇率", e => e.Rate, Format: "0.######", Default: false),
+        DataCol<CvEntry>.Number("adjRate", "调整后汇率", e => e.AdjustedRate, Format: "0.######", Default: false),
+        DataCol<CvEntry>.Text("ext", "外部单据号", e => e.ExtDocNo, Default: false),
+        DataCol<CvEntry>.Text("terms", "付款条件", e => e.PaymentTerms, Default: false),
+        DataCol<CvEntry>.Int("reminder", "上次催款级别", e => e.LastReminderLevel, BlankZero: true, Default: side == CvSide.Customer),
+        DataCol<CvEntry>.Text("group", "过账组", e => e.PostingGroup, Default: false),
+        DataCol<CvEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false),
+        DataCol<CvEntry>.Text("reversed", "已冲销", e => e.Reversed ? "是" : "", Default: false),
+    ];
+}
