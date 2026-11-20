@@ -1,32 +1,78 @@
 @page "/gl/navigate"
 @inject GlBook Gl
+@inject NavigationManager Nav
 
 <PageTitle>查找分录</PageTitle>
-<ActionBar Title="查找分录" En="Find Entries (Navigate)" Links="ActionBar.Gl" />
-<MudText Class="mb-2">单据号 <b>@Doc</b>　过账日期 <b>@(Date?.ToString("yyyy-MM-dd") ?? "全部")</b></MudText>
+<ActionBar />
+<MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudTextField @bind-Value="_doc" Label="单据号" Immediate="true" OnKeyUp="@(e => { if (e.Key == "Enter") Find(); })" Dense="true" Margin="Margin.Dense" Style="max-width:200px" />
+    <MudDatePicker Date="_date" DateChanged="@(d => _date = d)" Label="过账日期（可选）" DateFormat="yyyy-MM-dd" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:180px" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Find">查找</MudButton>
+</MudStack>
 
-@{
-    var gl = Gl.Entries.Where(e => e.DocNo == Doc && (Date == null || e.Date == Date)).ToList();
-    var iles = Gl.Iles.Where(e => e.DocNo == Doc && (Date == null || e.Date == Date)).ToList();
+@if (!string.IsNullOrWhiteSpace(Doc))
+{
+    var docNo = Gl.Doc(Doc)?.No ?? Gl.Entries.FirstOrDefault(e => e.DocNo.Equals(Doc, StringComparison.OrdinalIgnoreCase))?.DocNo ?? Doc;
+    var doc = Gl.Doc(docNo);
+    var gl = Gl.Entries.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).ToList();
+    var iles = Gl.Iles.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).ToList();
     var ileNos = iles.Select(e => e.No).ToHashSet();
-    var values = Gl.Values.Where(v => ileNos.Contains(v.IleNo) || v.DocNo == Doc).ToList();
+    var values = Gl.Values.Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && (Date == null || v.Date == Date))).ToList();
     var party = gl.Where(e => e.AccountId == Gl.M.ReceivableAccountId || e.AccountId == Gl.M.PayableAccountId).ToList();
     var date = Date == null ? "" : $"&from={Date:yyyy-MM-dd}&to={Date:yyyy-MM-dd}";
+    var q = Uri.EscapeDataString(docNo);
+
+    @if (gl.Count == 0 && iles.Count == 0 && values.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Style="max-width:600px">没有找到：@Doc@(Date == null ? "" : $"（{Date:yyyy-MM-dd}）")</MudAlert>
+    }
+    else
+    {
+        <MudPaper Class="pa-3 mb-3" Elevation="1" Style="max-width:600px">
+            @if (doc != null)
+            {
+                <MudText>
+                    <MudLink Href="@($"/gl/doc/{doc.Id}")"><b>@doc.No</b></MudLink>　@doc.Kind.Text()　@doc.Date.ToString("yyyy-MM-dd")
+                    @if (doc.ContactId != 0) { <span>　@Gl.M.ContactById(doc.ContactId)?.Name</span> }
+                </MudText>
+            }
+            else
+            {
+                <MudText><b>@docNo</b>　@string.Join("、", gl.Select(e => (e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd")).Distinct())（没有单据卡片：成本调整或结转）</MudText>
+            }
+        </MudPaper>
+        <MudPaper Elevation="1" Style="max-width:600px">
+            <MudSimpleTable Dense="true" Hover="true">
+                <thead><tr><th>相关表</th><th style="text-align:right">条数</th></tr></thead>
+                <tbody>
+                    <tr><td>总账分录</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={q}{date}")">@gl.Count</MudLink></td></tr>
+                    <tr><td>客户 / 供应商分录（应收、应付）</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={q}&account=1122|2202{date}")">@party.Count</MudLink></td></tr>
+                    <tr><td>商品分类账</td><td style="text-align:right"><MudLink Href="@($"/gl/ile?doc={q}")">@iles.Count</MudLink></td></tr>
+                    <tr><td>价值分录</td><td style="text-align:right"><MudLink Href="@($"/gl/values?doc={q}")">@values.Count</MudLink></td></tr>
+                    <tr><td>过账记录</td><td style="text-align:right">@foreach (var r in gl.Select(e => e.RegisterNo).Distinct()) { <MudLink Href="@($"/gl/entries?register={r}")" Class="ml-1">#@r</MudLink> }</td></tr>
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
 }
-<MudPaper Elevation="1" Style="max-width:600px">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>相关表</th><th style="text-align:right">条数</th></tr></thead>
-        <tbody>
-            <tr><td>总账分录</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={Uri.EscapeDataString(Doc ?? "")}{date}")">@gl.Count</MudLink></td></tr>
-            <tr><td>客户 / 供应商分录（应收、应付）</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={Uri.EscapeDataString(Doc ?? "")}&account=1122|2202{date}")">@party.Count</MudLink></td></tr>
-            <tr><td>商品分类账</td><td style="text-align:right"><MudLink Href="@($"/gl/ile?doc={Uri.EscapeDataString(Doc ?? "")}")">@iles.Count</MudLink></td></tr>
-            <tr><td>价值分录</td><td style="text-align:right"><MudLink Href="@($"/gl/values?doc={Uri.EscapeDataString(Doc ?? "")}")">@values.Count</MudLink></td></tr>
-            <tr><td>过账记录</td><td style="text-align:right">@string.Join("、", gl.Select(e => "#" + e.RegisterNo).Distinct())</td></tr>
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     [SupplyParameterFromQuery(Name = "date")] public DateTime? Date { get; set; }
+    string _doc = "";
+    DateTime? _date;
+
+    protected override void OnParametersSet()
+    {
+        _doc = Doc ?? "";
+        _date = Date;
+    }
+
+    /// Search by putting the filter in the address, so "查找" links and the box work the same way.
+    void Find()
+    {
+        var url = $"/gl/navigate?doc={Uri.EscapeDataString(_doc.Trim())}";
+        if (_date is { } d) url += $"&date={d:yyyy-MM-dd}";
+        Nav.NavigateTo(url);
+    }
 }
