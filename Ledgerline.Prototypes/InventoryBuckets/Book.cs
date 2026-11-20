@@ -114,7 +114,7 @@ public partial class Book
         if (n.ParentId == null) return "根节点不能删";
         if (Children(n.Id).Any()) return "有子节点";
         if (Items.Any(i => i.SingleTags.ContainsValue(n.Id) || i.MultiTags.Contains(n.Id))) return "有商品在用";
-        if (n.Assigned.Count > 0) return "上面挂着桶";
+        if (Buckets.Any(b => b.Conditions.Any(c => c.NodeId == n.Id))) return "桶的筛选条件在用";
         return null;
     }
 

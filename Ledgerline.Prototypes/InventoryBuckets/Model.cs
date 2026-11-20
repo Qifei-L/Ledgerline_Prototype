@@ -56,8 +56,6 @@ public class TagNode
     public int GroupId { get; set; }
     public int? ParentId { get; set; }
     public string Name { get; set; } = "";
-    /// Buckets assigned on this node, at most one per kind. Missing = inherit from parent.
-    public Dictionary<BucketKind, int> Assigned { get; set; } = new();
 }
 
 public class NamedRow
@@ -87,8 +85,8 @@ public class TaxCode
     public string Label => $"{Code} {Name}";
 }
 
-/// A bucket (posting group): a standalone object holding one kind of setting.
-/// Assigned to category nodes; the nearest assigned node up the tree wins.
+/// A bucket (posting group): a filter over items plus one kind of setting.
+/// Per kind, every item must match exactly one bucket's filter.
 public class Bucket
 {
     public int Id { get; set; }
@@ -105,8 +103,33 @@ public class Bucket
     public int InventoryAccountId { get; set; }
     // ④ default
     public int TaxCodeId { get; set; }
+    /// Filter: all conditions must hold (AND). Must have at least one.
+    public List<Cond> Conditions { get; set; } = new();
     /// Optional rows inside the bucket: ② per business posting group, ③ per location, ④ per business tax group.
     public List<BucketRow> Rows { get; set; } = new();
+
+    public Bucket Copy() => new()
+    {
+        Id = Id, Kind = Kind, Name = Name, Method = Method,
+        SalesAccountId = SalesAccountId, CogsAccountId = CogsAccountId, PurchaseAccountId = PurchaseAccountId,
+        AdjustmentAccountId = AdjustmentAccountId, InventoryAccountId = InventoryAccountId, TaxCodeId = TaxCodeId,
+        Conditions = Conditions.Select(c => c.Copy()).ToList(),
+        Rows = Rows.Select(r => new BucketRow
+        {
+            KeyId = r.KeyId, SalesAccountId = r.SalesAccountId, CogsAccountId = r.CogsAccountId,
+            PurchaseAccountId = r.PurchaseAccountId, AdjustmentAccountId = r.AdjustmentAccountId,
+            InventoryAccountId = r.InventoryAccountId, TaxCodeId = r.TaxCodeId
+        }).ToList()
+    };
+}
+
+/// "Item is / is not node N (including sub-nodes)". N can be in any tag group.
+public class Cond
+{
+    public bool Negate { get; set; }
+    public int NodeId { get; set; }
+    public bool IncludeSub { get; set; } = true;
+    public Cond Copy() => new() { Negate = Negate, NodeId = NodeId, IncludeSub = IncludeSub };
 }
 
 /// One row inside a bucket. A field left 0 falls back to the bucket's own default.
@@ -182,9 +205,13 @@ public class DocLine
     /// Unit price excl. tax (purchase / sale).
     public decimal Price { get; set; }
     public int TaxCodeId { get; set; }
+    /// Accounts resolved from buckets when the document was saved. Later bucket changes don't touch them.
+    public Frozen? Frozen { get; set; }
 
-    public DocLine Copy() => new() { ItemId = ItemId, Qty = Qty, Price = Price, TaxCodeId = TaxCodeId };
+    public DocLine Copy() => new() { ItemId = ItemId, Qty = Qty, Price = Price, TaxCodeId = TaxCodeId, Frozen = Frozen };
 }
+
+public record Frozen(int Sales, int Cogs, int Adjustment, int Inventory, int InventoryTo, string Buckets);
 
 /// One stock movement, derived from a document line. Cost fields filled by replay.
 public class Movement
@@ -221,5 +248,5 @@ public class JournalLine
 
 public record Step(string Text, bool Hit);
 
-/// Category node -> bucket -> row used.
-public record BucketResolution(TagNode? Node, Bucket? Bucket, BucketRow? Row, string RowText, List<Step> Steps);
+/// Bucket matched (exactly one, else Matches shows the problem) -> row used.
+public record BucketResolution(Bucket? Bucket, List<Bucket> Matches, BucketRow? Row, string RowText);

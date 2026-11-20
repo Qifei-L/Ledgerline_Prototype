@@ -31,8 +31,8 @@ public partial class Book
             OutputAccountId = AccByCode("222101"), InputAccountId = AccByCode("222102") });
     }
 
-    /// "Enable inventory": only the item-category tree. Buckets are created by the accountant
-    /// with the wizard; until the root has one of each kind, documents can't be saved.
+    /// "Enable inventory": the item-category tree, plus one bucket of each kind whose filter
+    /// matches every item (category is 一般存货, including sub-nodes). All of it is data.
     public string? EnableInventory()
     {
         if (InventoryEnabled) return "库存已经启用";
@@ -41,14 +41,19 @@ public partial class Book
         AddNode(root.Id, "钢材");
         AddNode(root.Id, "贵金属");
         AddNode(root.Id, "成品");
-        foreach (var b in Enum.GetValues<BucketKind>()) BucketGroup[b] = g.Id;
+        foreach (var k in Enum.GetValues<BucketKind>()) BucketGroup[k] = g.Id;
+        List<Cond> All() => [new Cond { NodeId = root.Id }];
+        int Acc(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? 0;
+        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.Costing, Name = "移动加权平均", Method = CostingMethod.MovingAverage, Conditions = All() });
+        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.ItemPosting, Name = "一般存货", Conditions = All(),
+            SalesAccountId = Acc("600101"), CogsAccountId = Acc("640101"), PurchaseAccountId = Acc("1401"), AdjustmentAccountId = Acc("1901") });
+        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.InventoryPosting, Name = "库存商品", Conditions = All(), InventoryAccountId = Acc("1405") });
+        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.Tax, Name = "一般 13%", Conditions = All(), TaxCodeId = TaxCodes.FirstOrDefault()?.Id ?? 0 });
         InventoryEnabled = true;
         return null;
     }
 
-    /// Bucket kinds the category root still lacks.
-    public List<BucketKind> RootMissing() => !InventoryEnabled ? Enum.GetValues<BucketKind>().ToList()
-        : Enum.GetValues<BucketKind>().Where(k => !Root(CategoryGroupId).Assigned.ContainsKey(k)).ToList();
+    Bucket BucketByName(BucketKind k, string name) => Buckets.First(b => b.Kind == k && b.Name == name);
 
     TagNode NodeByName(string name) => Nodes.First(n => n.Name == name);
 
@@ -77,35 +82,37 @@ public partial class Book
         var consign = new NamedRow { Id = NextId(), Name = "寄售仓（客户处）" };
         Locations.AddRange([main, consign]);
 
-        // Buckets, created the same way the wizard does (step 1: name + accounts; step 2: nodes).
-        int root = Root(CategoryGroupId).Id, steelNode = NodeByName("钢材").Id, metalNode = NodeByName("贵金属").Id;
+        // Narrow the enable-time buckets and add the specific ones (what the accountant would do).
+        int steelNode = NodeByName("钢材").Id, metal = NodeByName("贵金属").Id, finished = NodeByName("成品").Id;
         int vat13 = TaxCodes.First(t => t.Code == "VAT13").Id, exp0 = TaxCodes.First(t => t.Code == "EXP0").Id;
-        CreateBucket(new Bucket { Kind = BucketKind.Costing, Name = "移动加权平均", Method = CostingMethod.MovingAverage }, [root]);
-        CreateBucket(new Bucket { Kind = BucketKind.Costing, Name = "贵金属先进先出", Method = CostingMethod.Fifo }, [metalNode]);
-        CreateBucket(new Bucket
+        Cond Is(int n) => new() { NodeId = n };
+        Cond Not(int n) => new() { NodeId = n, Negate = true };
+
+        BucketByName(BucketKind.Costing, "移动加权平均").Conditions.Add(Not(metal));
+        Buckets.Add(new Bucket { Id = NextId(), Kind = BucketKind.Costing, Name = "贵金属先进先出", Method = CostingMethod.Fifo, Conditions = [Is(metal)] });
+
+        var general = BucketByName(BucketKind.ItemPosting, "一般存货");
+        general.Conditions.Add(Not(steelNode));
+        general.Rows.Add(new BucketRow { KeyId = export.Id, SalesAccountId = AccByCode("600102") });
+        Buckets.Add(new Bucket
         {
-            Kind = BucketKind.ItemPosting, Name = "一般存货",
-            SalesAccountId = AccByCode("600101"), CogsAccountId = AccByCode("640101"),
+            Id = NextId(), Kind = BucketKind.ItemPosting, Name = "钢材", Conditions = [Is(steelNode)],
+            SalesAccountId = AccByCode("600103"), CogsAccountId = AccByCode("640103"),
             PurchaseAccountId = AccByCode("1401"), AdjustmentAccountId = AccByCode("1901"),
             Rows = [new BucketRow { KeyId = export.Id, SalesAccountId = AccByCode("600102") }]
-        }, [root]);
-        CreateBucket(new Bucket
+        });
+
+        var goods = BucketByName(BucketKind.InventoryPosting, "库存商品");
+        goods.Conditions = [Is(finished)];
+        goods.Rows.Add(new BucketRow { KeyId = consign.Id, InventoryAccountId = AccByCode("1406") });
+        Buckets.Add(new Bucket
         {
-            Kind = BucketKind.ItemPosting, Name = "钢材",
-            SalesAccountId = AccByCode("600103"), CogsAccountId = AccByCode("640103"),
-            PurchaseAccountId = AccByCode("1401"), AdjustmentAccountId = AccByCode("1901")
-        }, [steelNode]);
-        CreateBucket(new Bucket
-        {
-            Kind = BucketKind.InventoryPosting, Name = "库存商品", InventoryAccountId = AccByCode("1405"),
+            Id = NextId(), Kind = BucketKind.InventoryPosting, Name = "原材料", InventoryAccountId = AccByCode("1403"),
+            Conditions = [Is(Root(CategoryGroupId).Id), Not(finished)],
             Rows = [new BucketRow { KeyId = consign.Id, InventoryAccountId = AccByCode("1406") }]
-        }, [root]);
-        CreateBucket(new Bucket { Kind = BucketKind.InventoryPosting, Name = "原材料", InventoryAccountId = AccByCode("1403") }, [steelNode, metalNode]);
-        CreateBucket(new Bucket
-        {
-            Kind = BucketKind.Tax, Name = "一般 13%", TaxCodeId = vat13,
-            Rows = [new BucketRow { KeyId = taxExport.Id, TaxCodeId = exp0 }]
-        }, [root]);
+        });
+
+        BucketByName(BucketKind.Tax, "一般 13%").Rows.Add(new BucketRow { KeyId = taxExport.Id, TaxCodeId = exp0 });
 
         // Contacts
         var cust = new Contact { Id = NextId(), Name = "华东机械有限公司", IsCustomer = true, BusinessPostingGroupId = domestic.Id, BusinessTaxGroupId = taxDomestic.Id };

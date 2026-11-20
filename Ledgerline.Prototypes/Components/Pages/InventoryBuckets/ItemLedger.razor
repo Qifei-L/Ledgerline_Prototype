@@ -1,49 +1,54 @@
-@page "/items/{Id:int}/ledger"
+@page "/ledger"
+@page "/ledger/{Id:int}"
 @inject Book Book
 @inject NavigationManager Nav
 
 <PageTitle>台账</PageTitle>
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+    <MudText Typo="Typo.h5">台账</MudText>
+    <IdSelect Value="Id" ValueChanged="@(v => Nav.NavigateTo($"/ledger/{v}"))" Options="Book.Items.Select(i => (i.Id, i.Name))" BlankText="" Style="max-width:240px" />
+</MudStack>
+
 @if (Book.ItemById(Id) is { } item)
 {
-    <MudText Typo="Typo.h5" Class="mb-2">@item.Name 的台账</MudText>
     <MudText Typo="Typo.body2" Class="mb-2">
-        按日期排，同一天按单据创建顺序。从头重放移动加权平均（成本不分仓库）。数量不存，按移动汇总：
         @foreach (var l in Book.Locations)
         {
-            <span class="mr-3">@l.Name <b>@Book.Qty(item.Id, l.Id).ToString("0.###")</b> @item.Unit</span>
+            <span class="mr-4">@l.Name <b>@Book.Qty(item.Id, l.Id).ToString("0.###")</b> @item.Unit</span>
         }
     </MudText>
-    <MudPaper Class="pa-2">
-        <MudSimpleTable Dense="true" Bordered="true" Hover="true">
-            <thead>
-                <tr>
-                    <th>日期</th><th>单据</th><th>仓库</th>
-                    <th style="text-align:right">数量</th><th style="text-align:right">金额</th><th style="text-align:right">归零余值→成本</th>
-                    <th style="text-align:right">结存数量</th><th style="text-align:right">结存价值</th><th style="text-align:right">单位成本</th>
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead>
+            <tr>
+                <th>日期</th><th>单据</th><th>仓库</th>
+                <th style="text-align:right">数量</th><th style="text-align:right">金额</th><th style="text-align:right">余值转成本</th>
+                <th style="text-align:right">结存数量</th><th style="text-align:right">结存价值</th><th style="text-align:right">单位成本</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var m in Book.Movements.Where(m => m.ItemId == item.Id))
+            {
+                <tr style="@(m.RunQty < 0 ? "color:var(--mud-palette-error)" : "")">
+                    <td>@m.Date.ToString("yyyy-MM-dd")</td>
+                    <td><MudLink Href="@($"/docs/{m.DocId}")">@m.DocNo</MudLink> @m.Kind.Text()@(m.IsTransferLeg ? (m.Qty < 0 ? "（出）" : "（入）") : "")</td>
+                    <td>@Book.LocName(m.LocationId)</td>
+                    <td style="text-align:right">@m.Qty.ToString("0.###")</td>
+                    <td style="text-align:right">@m.Cost.ToString("N2")</td>
+                    <td style="text-align:right">@(m.Residual == 0 ? "" : m.Residual.ToString("N2"))</td>
+                    <td style="text-align:right">@m.RunQty.ToString("0.###")</td>
+                    <td style="text-align:right">@m.RunValue.ToString("N2")</td>
+                    <td style="text-align:right">@m.UnitCost.ToString("0.####")</td>
                 </tr>
-            </thead>
-            <tbody>
-                @foreach (var m in Book.Movements.Where(m => m.ItemId == item.Id))
-                {
-                    <tr style="@(m.RunQty < 0 ? "color:var(--mud-palette-error)" : "")">
-                        <td>@m.Date.ToString("yyyy-MM-dd")</td>
-                        <td><MudLink Href="@($"/docs/{m.DocId}")">@m.DocNo</MudLink> @m.Kind.Text()@(m.IsTransferLeg ? (m.Qty < 0 ? "（调出）" : "（调入）") : "")</td>
-                        <td>@Book.LocName(m.LocationId)</td>
-                        <td style="text-align:right">@m.Qty.ToString("0.###")</td>
-                        <td style="text-align:right">@m.Cost.ToString("N2")</td>
-                        <td style="text-align:right">@(m.Residual == 0 ? "" : m.Residual.ToString("N2"))</td>
-                        <td style="text-align:right">@m.RunQty.ToString("0.###")</td>
-                        <td style="text-align:right">@m.RunValue.ToString("N2")</td>
-                        <td style="text-align:right">@m.UnitCost.ToString("0.####")</td>
-                    </tr>
-                }
-            </tbody>
-        </MudSimpleTable>
-    </MudPaper>
-    <MudText Typo="Typo.caption">调拨的两行只换仓库，不改结存价值。负数库存不拦，标红显示；出库时按最近一次的单位成本（没有就是 0）。</MudText>
-    <div class="mt-2"><MudButton OnClick="@(() => Nav.NavigateTo($"/items/{Id}"))">回到商品</MudButton></div>
+            }
+        </tbody>
+    </MudSimpleTable>
 }
 
 @code {
     [Parameter] public int Id { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Id == 0 && Book.Items.FirstOrDefault() is { } first) Id = first.Id;
+    }
 }

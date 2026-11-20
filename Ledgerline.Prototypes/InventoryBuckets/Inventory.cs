@@ -10,8 +10,22 @@ public partial class Book
 
     public void Recalc() => Movements = Replay(Docs);
 
+    /// Accounts this line would post to with today's buckets.
+    public Frozen Freeze(Doc d, DocLine l)
+    {
+        var item = ItemById(l.ItemId);
+        if (item == null) return new(0, 0, 0, 0, 0, "");
+        var bpg = ContactById(d.ContactId)?.BusinessPostingGroupId ?? 0;
+        var names = string.Join(" ", new[] { BucketKind.ItemPosting, BucketKind.InventoryPosting }
+            .Select(k => Resolve(item, k, 0).Bucket?.Name ?? "?"));
+        return new(SalesAccount(item, bpg), CogsAccount(item, bpg), AdjustmentAccount(item, bpg),
+            InventoryAccount(item, d.LocationId), InventoryAccount(item, d.ToLocationId), names);
+    }
+
     public void SaveDoc(Doc draft)
     {
+        // Accounts are fixed at save time: later bucket changes affect future documents only.
+        foreach (var l in draft.Lines) l.Frozen = Freeze(draft, l);
         var i = Docs.FindIndex(d => d.Id == draft.Id);
         if (i >= 0) Docs[i] = draft;
         else
@@ -119,6 +133,7 @@ public partial class Book
     public JournalResult Preview(Doc draft)
     {
         var copy = draft.Copy();
+        foreach (var l in copy.Lines) l.Frozen = null;
         if (copy.Id == 0) { copy.Id = -1; copy.Seq = int.MaxValue; }
         var docs = Docs.Where(d => d.Id != copy.Id).Append(copy);
         return Journal(copy, Replay(docs));
@@ -147,6 +162,7 @@ public partial class Book
             var item = ItemById(l.ItemId);
             if (item == null || l.Qty == 0) continue;
             var tag = $"{item.Name}";
+            var acc = l.Frozen ?? Freeze(d, l);
             var lineMoves = mine.Where(m => m.LineNo == i).ToList();
             var cost = lineMoves.Sum(m => m.IsTransferLeg ? (m.Qty > 0 ? m.Cost : 0) : -m.Cost);
             var tax = Tax(l.TaxCodeId);
@@ -156,20 +172,20 @@ public partial class Book
             {
                 case DocKind.Purchase:
                     // Perpetual inventory: goods go straight to the inventory account.
-                    Post(lines, InventoryAccount(item, d.LocationId), net, $"{tag} 入库");
+                    Post(lines, acc.Inventory, net, $"{tag} 入库");
                     Post(lines, tax?.InputAccountId ?? 0, taxAmt, $"{tag} 进项税 {tax?.Code}");
                     gross += net + taxAmt;
                     break;
                 case DocKind.Sale:
-                    Post(lines, SalesAccount(item, bpg), -net, $"{tag} 收入");
+                    Post(lines, acc.Sales, -net, $"{tag} 收入");
                     Post(lines, tax?.OutputAccountId ?? 0, -taxAmt, $"{tag} 销项税 {tax?.Code}");
-                    Post(lines, CogsAccount(item, bpg), cost, $"{tag} 销售成本");
-                    Post(lines, InventoryAccount(item, d.LocationId), -cost, $"{tag} 出库");
+                    Post(lines, acc.Cogs, cost, $"{tag} 销售成本");
+                    Post(lines, acc.Inventory, -cost, $"{tag} 出库");
                     gross += net + taxAmt;
                     break;
                 case DocKind.Transfer:
-                    var from = InventoryAccount(item, d.LocationId);
-                    var to = InventoryAccount(item, d.ToLocationId);
+                    var from = acc.Inventory;
+                    var to = acc.InventoryTo;
                     if (from == to)
                         notes.Add($"{tag}：两个仓库存货科目相同（{AccLabel(from)}），只动数量，不出分录。");
                     else
@@ -179,9 +195,9 @@ public partial class Book
                     }
                     break;
                 case DocKind.Adjustment:
-                    var adj = AdjustmentAccount(item, 0);
+                    var adj = acc.Adjustment;
                     var value = -cost; // signed: + for gain
-                    Post(lines, InventoryAccount(item, d.LocationId), value, $"{tag} 调整");
+                    Post(lines, acc.Inventory, value, $"{tag} 调整");
                     Post(lines, adj, -value, $"{tag} 调整");
                     break;
             }
@@ -193,9 +209,10 @@ public partial class Book
         foreach (var m in mine.Where(m => m.Residual != 0))
         {
             var item = ItemById(m.ItemId)!;
-            var cogs = CogsAccount(item, bpg);
-            Post(lines, cogs, m.Residual, $"{item.Name} 数量归零余值");
-            Post(lines, InventoryAccount(item, m.LocationId), -m.Residual, $"{item.Name} 数量归零余值");
+            var line = d.Lines[m.LineNo];
+            var lacc = line.Frozen ?? Freeze(d, line);
+            Post(lines, lacc.Cogs, m.Residual, $"{item.Name} 数量归零余值");
+            Post(lines, lacc.Inventory, -m.Residual, $"{item.Name} 数量归零余值");
             notes.Add($"{item.Name}：数量回到 0 但还剩价值 {m.Residual:N2}，转入销售成本。");
         }
         return new(lines, notes);

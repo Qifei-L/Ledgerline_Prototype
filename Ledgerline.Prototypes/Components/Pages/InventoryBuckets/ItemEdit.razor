@@ -8,100 +8,108 @@
 
 <MudPaper Class="pa-4 mb-4" Style="max-width:900px">
     <MudStack Row="true">
-        <MudTextField @bind-Value="_draft.Name" Label="名称" Margin="Margin.Dense" />
-        <MudTextField @bind-Value="_draft.Unit" Label="单位" Margin="Margin.Dense" Style="max-width:120px" />
+        <MudTextField @bind-Value="_draft.Name" Label="名称" />
+        <MudTextField @bind-Value="_draft.Unit" Label="单位" Style="max-width:100px" />
     </MudStack>
     @foreach (var g in Book.Groups.Where(g => !g.MultiSelect))
     {
-        <IdSelect Label="@($"{g.Name}{(g.Required ? "（必填）" : "（选填）")}")" Value="@_draft.SingleTags.GetValueOrDefault(g.Id)"
-                  ValueChanged="@(v => SetTag(g.Id, v))" Options="Book.NodeOptions(g.Id, includeRoot: false)" BlankText="（不选）" Style="max-width:360px" />
+        <IdSelect Label="@(g.Required ? g.Name + "（必填）" : g.Name)" Value="@_draft.SingleTags.GetValueOrDefault(g.Id)"
+                  ValueChanged="@(v => SetTag(g.Id, v))" Options="Book.NodeOptions(g.Id, includeRoot: g.Id == Book.CategoryGroupId)" BlankText="" Style="max-width:360px" />
     }
     @foreach (var g in Book.Groups.Where(g => g.MultiSelect))
     {
         <MudStack Row="true" AlignItems="AlignItems.Center">
-            <MudText Typo="Typo.body2">@g.Name（多选，只用于筛选）：</MudText>
+            <MudText Typo="Typo.body2">@g.Name：</MudText>
             @foreach (var (n, _) in Book.Flatten(g.Id).Where(x => x.Node.ParentId != null))
             {
                 <MudCheckBox T="bool" Value="_draft.MultiTags.Contains(n.Id)" ValueChanged="@(v => ToggleMulti(n.Id, v))" Label="@n.Name" />
             }
         </MudStack>
     }
-    <MudStack Row="true" Class="mt-2">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">保存</MudButton>
-        <MudButton Variant="Variant.Text" OnClick="@(() => Nav.NavigateTo("/items"))">返回列表</MudButton>
-        @if (Id != 0) { <MudButton Variant="Variant.Text" OnClick="@(() => Nav.NavigateTo($"/items/{Id}/ledger"))">台账</MudButton> }
-    </MudStack>
-    @if (Book.ItemSaveBlocker(_draft) is { } why) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">不能保存：@why</MudAlert> }
-</MudPaper>
 
-@if (Book.InventoryEnabled)
-{
-    <MudText Typo="Typo.h6">解析（按当前表单即时算）：商品类别 → 桶 → 用到的行</MudText>
-    <MudText Typo="Typo.caption" Class="d-block mb-2">先沿类别树往上找最近挂了这类桶的节点（绿 ✓），再在桶里找匹配的行；没有就用桶默认。</MudText>
-    <MudPaper Class="pa-4 mb-3">
-        @{ var c = Book.Resolve(_draft, BucketKind.Costing, 0); }
-        <MudText><b>① 计价方法：</b>@(c.Bucket?.Method.Text() ?? "无")</MudText>
-        <Path R="c" />
-    </MudPaper>
-    <MudPaper Class="pa-4 mb-3">
-        <MudText><b>② 商品过账组</b>（按往来方的业务过账组）</MudText>
-        <MudSimpleTable Dense="true">
-            <thead><tr><th>业务过账组</th><th>销售</th><th>销售成本</th><th>采购</th><th>库存调整</th><th>路径</th></tr></thead>
-            <tbody>
-                @foreach (var (id, name) in Bpgs)
+    @if (Book.InventoryEnabled)
+    {
+        <MudDivider Class="my-3" />
+        @foreach (var k in Enum.GetValues<BucketKind>())
+        {
+            var m = Book.MatchingBuckets(_draft, k);
+            <div style="line-height:2">
+                <span style="display:inline-block;min-width:130px">@k.Text()</span>
+                @if (m.Count == 1)
                 {
-                    var r = Book.Resolve(_draft, BucketKind.ItemPosting, id);
-                    <tr>
-                        <td>@name</td>
-                        <td>@Book.AccLabel(Book.SalesAccount(_draft, id))</td>
-                        <td>@Book.AccLabel(Book.CogsAccount(_draft, id))</td>
-                        <td>@Book.AccLabel(Book.PurchaseAccount(_draft, id))</td>
-                        <td>@Book.AccLabel(Book.AdjustmentAccount(_draft, id))</td>
-                        <td><Path R="r" /></td>
-                    </tr>
+                    <span>→ <b>@m[0].Name</b></span>
+                    @if (k != BucketKind.Costing) { <span class="mud-text-secondary"> → @(m[0].Rows.Count == 0 ? "默认" : "默认 / " + string.Join(" / ", m[0].Rows.Select(r => Book.KeyName(k, r.KeyId))))</span> }
+                    else { <span class="mud-text-secondary"> → @m[0].Method.Text()</span> }
+                    @if (Moved(k) is { } from) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">将从 @from 移到 @m[0].Name</MudChip> }
                 }
-            </tbody>
-        </MudSimpleTable>
-    </MudPaper>
-    <MudPaper Class="pa-4 mb-3">
-        <MudText><b>③ 存货过账组</b>（按仓库）</MudText>
-        <MudSimpleTable Dense="true">
-            <thead><tr><th>仓库</th><th>存货科目</th><th>路径</th></tr></thead>
-            <tbody>
-                @foreach (var (id, name) in Locs)
+                else if (m.Count == 0) { <span style="color:var(--mud-palette-error)">→ 没有筛选器选中</span> }
+                else { <span style="color:var(--mud-palette-error)">→ 同时被 @string.Join("、", m.Select(b => b.Name)) 选中</span> }
+            </div>
+        }
+        <MudExpansionPanels Elevation="0" Class="mt-2">
+            <MudExpansionPanel Text="明细">
+                @foreach (var k in Enum.GetValues<BucketKind>().Where(k => k != BucketKind.Costing))
                 {
-                    var r = Book.Resolve(_draft, BucketKind.InventoryPosting, id);
-                    <tr><td>@name</td><td>@Book.AccLabel(Book.InventoryAccount(_draft, id))</td><td><Path R="r" /></td></tr>
+                    var r0 = Book.Resolve(_draft, k, 0);
+                    <MudText Typo="Typo.subtitle2" Class="mt-2">@k.Text()：@(r0.Bucket?.Name ?? "?")（@(r0.Bucket == null ? "" : Book.FilterText(r0.Bucket))）</MudText>
+                    <MudSimpleTable Dense="true">
+                        <tbody>
+                            @foreach (var (id, name) in Keys(k))
+                            {
+                                var r = Book.Resolve(_draft, k, id);
+                                <tr><td style="width:160px">@name</td><td>@Value(k, id)</td><td class="mud-text-secondary">行：@r.RowText</td></tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
                 }
-            </tbody>
-        </MudSimpleTable>
-    </MudPaper>
-    <MudPaper Class="pa-4 mb-3">
-        <MudText><b>④ 税组</b>（按往来方的业务税组，只预填）</MudText>
-        <MudSimpleTable Dense="true">
-            <thead><tr><th>业务税组</th><th>默认税码</th><th>路径</th></tr></thead>
-            <tbody>
-                @foreach (var (id, name) in Btgs)
-                {
-                    var r = Book.Resolve(_draft, BucketKind.Tax, id);
-                    var tc = Book.DefaultTaxCode(_draft, new Contact { BusinessTaxGroupId = id });
-                    <tr><td>@name</td><td>@Book.TaxLabel(tc)</td><td><Path R="r" /></td></tr>
-                }
-            </tbody>
-        </MudSimpleTable>
-    </MudPaper>
-}
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+    }
+
+    <MudStack Row="true" Class="mt-3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Blocker() != null" OnClick="Save">保存</MudButton>
+        <MudButton OnClick="@(() => Nav.NavigateTo("/items"))">返回</MudButton>
+        @if (Id != 0) { <MudButton OnClick="@(() => Nav.NavigateTo($"/ledger/{Id}"))">台账</MudButton> }
+    </MudStack>
+    @if (Blocker() is { } why) { <MudText Typo="Typo.caption" Color="Color.Error">@why</MudText> }
+</MudPaper>
 
 @code {
     [Parameter] public int Id { get; set; }
     Item _draft = new();
+    Item? _saved;
 
-    IEnumerable<(int, string)> Bpgs => Book.BusinessPostingGroups.Select(x => (x.Id, x.Name)).Append((0, "（往来方没选）"));
-    IEnumerable<(int, string)> Locs => Book.Locations.Select(x => (x.Id, x.Name));
-    IEnumerable<(int, string)> Btgs => Book.BusinessTaxGroups.Select(x => (x.Id, x.Name)).Append((0, "（往来方没选）"));
+    protected override void OnParametersSet()
+    {
+        _saved = Book.ItemById(Id);
+        _draft = _saved?.Copy() ?? new Item { Unit = "件" };
+    }
 
-    protected override void OnParametersSet() =>
-        _draft = Book.ItemById(Id)?.Copy() ?? new Item { Unit = "件" };
+    IEnumerable<(int, string)> Keys(BucketKind k) => Book.KeyOptions(k).Append((0, "（没有）"));
+
+    string Value(BucketKind k, int key) => k switch
+    {
+        BucketKind.ItemPosting => $"{Book.AccLabel(Book.SalesAccount(_draft, key))} / {Book.AccLabel(Book.CogsAccount(_draft, key))}",
+        BucketKind.InventoryPosting => Book.AccLabel(Book.InventoryAccount(_draft, key)),
+        BucketKind.Tax => Book.TaxLabel(Book.DefaultTaxCode(_draft, new Contact { BusinessTaxGroupId = key })),
+        _ => ""
+    };
+
+    /// Name of the bucket the saved item had, if the draft now lands elsewhere.
+    string? Moved(BucketKind k)
+    {
+        if (_saved == null) return null;
+        var before = Book.MatchingBuckets(_saved, k);
+        var after = Book.MatchingBuckets(_draft, k);
+        return before.Count == 1 && after.Count == 1 && before[0].Id != after[0].Id ? before[0].Name : null;
+    }
+
+    string? Blocker()
+    {
+        if (Book.ItemSaveBlocker(_draft) is { } why) return why;
+        var p = Book.ItemProblems(_draft);
+        return p.Count == 0 ? null : string.Join("；", p);
+    }
 
     void SetTag(int groupId, int nodeId)
     {
@@ -112,11 +120,12 @@
 
     void Save()
     {
-        if (Book.ItemSaveBlocker(_draft) is { } why) { Snackbar.Add($"不能保存：{why}", Severity.Error); return; }
+        if (Blocker() is { } why) { Snackbar.Add(why, Severity.Error); return; }
+        var moves = Enum.GetValues<BucketKind>().Where(k => Moved(k) != null).ToList();
         var i = Book.Items.FindIndex(x => x.Id == _draft.Id);
         if (i >= 0) Book.Items[i] = _draft.Copy();
         else { _draft.Id = Book.NextId(); Book.Items.Add(_draft.Copy()); }
-        Snackbar.Add("已保存", Severity.Success);
+        Snackbar.Add(moves.Count == 0 ? "已保存" : "已保存；换了桶，只影响以后的单据", Severity.Success);
         Nav.NavigateTo($"/items/{_draft.Id}");
     }
 }

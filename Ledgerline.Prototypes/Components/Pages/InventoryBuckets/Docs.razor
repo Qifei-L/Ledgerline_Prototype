@@ -3,8 +3,14 @@
 @inject NavigationManager Nav
 
 <PageTitle>单据</PageTitle>
-<MudText Typo="Typo.h5" Class="mb-2">全部单据</MudText>
-<MudText Typo="Typo.body2" Class="mb-2">按日期排；编号是创建顺序。点"打开"可以改日期、数量、价格，或删除，成本会从头重算。</MudText>
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+    <MudText Typo="Typo.h5">单据</MudText>
+    <MudSpacer />
+    @foreach (var k in Enum.GetValues<DocKind>())
+    {
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => Nav.NavigateTo($"/docs/new/{k}"))">新@(k.Text())</MudButton>
+    }
+</MudStack>
 
 <MudPaper Class="pa-2">
     <MudSimpleTable Dense="true" Hover="true" Bordered="true">

@@ -44,7 +44,7 @@
                     <td style="text-align:right">@Book.Value(it.Id).ToString("N2")</td>
                     <td>
                         <MudButton Size="Size.Small" OnClick="@(() => Nav.NavigateTo($"/items/{it.Id}"))">打开 / 解析</MudButton>
-                        <MudButton Size="Size.Small" OnClick="@(() => Nav.NavigateTo($"/items/{it.Id}/ledger"))">台账</MudButton>
+                        <MudButton Size="Size.Small" OnClick="@(() => Nav.NavigateTo($"/ledger/{it.Id}"))">台账</MudButton>
                     </td>
                 </tr>
             }

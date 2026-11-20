@@ -1,0 +1,56 @@
+@page "/buckets"
+@inject Book Book
+@inject NavigationManager Nav
+
+<PageTitle>桶</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-2">桶</MudText>
+
+@if (!Book.InventoryEnabled)
+{
+    <MudAlert Severity="Severity.Warning">库存还没启用。</MudAlert>
+}
+else
+{
+    <MudTabs @bind-ActivePanelIndex="_tab" Elevation="1" Rounded="true" TabPanelsClass="pa-4">
+        @foreach (var k in Kinds)
+        {
+            <MudTabPanel Text="@k.Text()">
+                @{ var cov = Book.Check(k, Book.Buckets); }
+                @if (!cov.Ok)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">
+                        @if (cov.Gaps.Count > 0) { <span>没被选中：@string.Join("、", cov.Gaps.Select(i => i.Name))。</span> }
+                        @foreach (var o in cov.Overlaps) { <span>@o.Item.Name 同时被 @string.Join("、", o.Buckets.Select(b => b.Name)) 选中。</span> }
+                    </MudAlert>
+                }
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead><tr><th>名称</th><th>条件</th><th style="text-align:right">商品数</th><th>设置</th><th>行</th></tr></thead>
+                    <tbody>
+                        @foreach (var b in Book.Buckets.Where(b => b.Kind == k))
+                        {
+                            <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/buckets/{b.Id}"))">
+                                <td><b>@b.Name</b></td>
+                                <td>@Book.FilterText(b)</td>
+                                <td style="text-align:right">@Book.Items.Count(i => Book.Matches(i, b))</td>
+                                <td>@Book.KeySetting(b)</td>
+                                <td>@string.Join("、", b.Rows.Select(r => Book.KeyName(k, r.KeyId)))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+                <MudButton Class="mt-3" Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => Nav.NavigateTo($"/buckets/new/{k}"))">新建</MudButton>
+            </MudTabPanel>
+        }
+    </MudTabs>
+}
+
+@code {
+    [SupplyParameterFromQuery] public string? Kind { get; set; }
+    int _tab;
+    BucketKind[] Kinds => Enum.GetValues<BucketKind>();
+
+    protected override void OnInitialized()
+    {
+        if (Enum.TryParse<BucketKind>(Kind, out var k)) _tab = (int)k;
+    }
+}

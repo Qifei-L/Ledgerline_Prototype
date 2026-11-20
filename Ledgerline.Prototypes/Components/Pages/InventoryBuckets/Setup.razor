@@ -3,92 +3,23 @@
 @inject ISnackbar Snackbar
 
 <PageTitle>启用库存</PageTitle>
-<MudText Typo="Typo.h5" Class="mb-2">启用库存 / 基础资料</MudText>
+<MudText Typo="Typo.h5" Class="mb-4">启用库存</MudText>
 
-<MudPaper Class="pa-4 mb-4">
-    <MudText>库存状态：<b>@(Book.InventoryEnabled ? "已启用" : "未启用")</b></MudText>
-    <MudText Typo="Typo.body2" Class="my-2">
-        "启用库存"只种下商品类别树：标签组"商品类别"（单选、必填），根是"一般存货"，下面有钢材、贵金属、成品。都能改。
-        桶不预设：会计用向导自己建，再挂到类别上。根类别四种桶都挂齐之前，单据不能保存。
-    </MudText>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Book.InventoryEnabled" OnClick="Enable">启用库存</MudButton>
-    <MudButton Variant="Variant.Outlined" Color="Color.Warning" Class="ml-2" OnClick="Empty">清空为空账簿（未启用库存）</MudButton>
-    <MudButton Variant="Variant.Outlined" Class="ml-2" OnClick="Demo">重置为演示账簿</MudButton>
-</MudPaper>
-
-@if (Book.InventoryEnabled)
-{
-    <MudPaper Class="pa-4 mb-4">
-        @if (Book.RootMissing() is { Count: > 0 } missing)
-        {
-            <MudAlert Severity="Severity.Warning" Class="mb-2">根类别还缺：@string.Join("、", missing.Select(k => k.Text()))</MudAlert>
-        }
-        <MudText Typo="Typo.h6">桶挂在哪个标签组的树上</MudText>
-        <MudSimpleTable Dense="true" Style="max-width:600px">
-            <tbody>
-                @foreach (var (b, g) in Book.BucketGroup)
-                {
-                    <tr><td>@b.Text()</td><td>@Book.Group(g)?.Name</td></tr>
-                }
-            </tbody>
-        </MudSimpleTable>
-        <MudText Typo="Typo.caption">原型里启用后不能换组（换了以后已经挂好的桶就不在新组的树上了，规则没定）。</MudText>
-    </MudPaper>
-}
-
-<MudPaper Class="pa-4 mb-4">
-    <MudText Typo="Typo.h6">往来科目</MudText>
-    <MudStack Row="true" Style="max-width:700px">
-        <IdSelect Label="应收账款" @bind-Value="Book.ReceivableAccountId" Options="AccountOptions" />
-        <IdSelect Label="应付账款" @bind-Value="Book.PayableAccountId" Options="AccountOptions" />
+<MudPaper Class="pa-4" Style="max-width:720px">
+    <MudText Class="mb-4">状态：<b>@(Book.InventoryEnabled ? "已启用" : "未启用")</b></MudText>
+    <MudStack Row="true">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Book.InventoryEnabled" OnClick="Enable">启用库存</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="Demo">重置为演示账簿</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="Empty">清空</MudButton>
     </MudStack>
 </MudPaper>
 
-<MudPaper Class="pa-4 mb-4">
-    <MudText Typo="Typo.h6">科目</MudText>
-    <MudSimpleTable Dense="true" Style="max-width:600px">
-        <thead><tr><th>代码</th><th>名称</th></tr></thead>
-        <tbody>
-            @foreach (var a in Book.Accounts)
-            {
-                <tr>
-                    <td><MudTextField @bind-Value="a.Code" Margin="Margin.Dense" /></td>
-                    <td><MudTextField @bind-Value="a.Name" Margin="Margin.Dense" /></td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-    <MudButton Size="Size.Small" OnClick="@(() => Book.Accounts.Add(new Account { Id = Book.NextId(), Code = "9999", Name = "新科目" }))">加科目</MudButton>
-</MudPaper>
-
-<MudPaper Class="pa-4">
-    <MudText Typo="Typo.h6">税码</MudText>
-    <MudSimpleTable Dense="true">
-        <thead><tr><th>代码</th><th>名称</th><th>税率</th><th>销项科目</th><th>进项科目</th></tr></thead>
-        <tbody>
-            @foreach (var t in Book.TaxCodes)
-            {
-                <tr>
-                    <td><MudTextField @bind-Value="t.Code" Margin="Margin.Dense" /></td>
-                    <td><MudTextField @bind-Value="t.Name" Margin="Margin.Dense" /></td>
-                    <td><MudNumericField @bind-Value="t.Rate" Margin="Margin.Dense" Step="0.01m" /></td>
-                    <td><IdSelect @bind-Value="t.OutputAccountId" Options="AccountOptions" /></td>
-                    <td><IdSelect @bind-Value="t.InputAccountId" Options="AccountOptions" /></td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-    <MudButton Size="Size.Small" OnClick="@(() => Book.TaxCodes.Add(new TaxCode { Id = Book.NextId(), Code = "NEW", Name = "新税码" }))">加税码</MudButton>
-</MudPaper>
-
 @code {
-    List<(int, string)> AccountOptions => Book.Accounts.Select(a => (a.Id, a.Label)).ToList();
-
     void Enable()
     {
         var err = Book.EnableInventory();
-        Snackbar.Add(err ?? "库存已启用", err == null ? Severity.Success : Severity.Error);
+        Snackbar.Add(err ?? "已启用：建好了商品类别树和四个覆盖全部商品的桶", err == null ? Severity.Success : Severity.Error);
     }
-    void Empty() { Book.ResetEmpty(); Snackbar.Add("已清空为空账簿", Severity.Info); }
+    void Empty() { Book.ResetEmpty(); Snackbar.Add("已清空", Severity.Info); }
     void Demo() { Book.SeedDemo(); Snackbar.Add("已重置为演示账簿", Severity.Info); }
 }

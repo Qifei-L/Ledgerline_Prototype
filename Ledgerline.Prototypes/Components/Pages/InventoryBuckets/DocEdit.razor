@@ -9,25 +9,25 @@
 
 <MudPaper Class="pa-4 mb-4">
     <MudStack Row="true" Style="max-width:1000px">
-        <MudTextField @bind-Value="_draft.No" Label="编号" Margin="Margin.Dense" Style="max-width:140px" />
-        <MudDatePicker Label="日期" Date="_draft.Date" DateChanged="@(d => _draft.Date = d ?? _draft.Date)" DateFormat="yyyy-MM-dd" Margin="Margin.Dense" Style="max-width:180px" />
+        <MudTextField @bind-Value="_draft.No" Label="编号" Style="max-width:140px" />
+        <MudDatePicker Label="日期" Date="_draft.Date" DateChanged="@(d => _draft.Date = d ?? _draft.Date)" DateFormat="yyyy-MM-dd" Style="max-width:180px" />
         @if (HasContact)
         {
             <IdSelect Label="@(_draft.Kind == DocKind.Sale ? "客户" : "供应商")" Value="_draft.ContactId" ValueChanged="ContactChanged"
-                      Options="Contacts" BlankText="（没选）" />
+                      Options="Contacts" BlankText="" />
         }
-        <IdSelect Label="@(_draft.Kind == DocKind.Transfer ? "调出仓库" : "仓库")" @bind-Value="_draft.LocationId" Options="Locs" BlankText="（没选）" />
+        <IdSelect Label="@(_draft.Kind == DocKind.Transfer ? "调出仓库" : "仓库")" @bind-Value="_draft.LocationId" Options="Locs" BlankText="" />
         @if (_draft.Kind == DocKind.Transfer)
         {
-            <IdSelect Label="调入仓库" @bind-Value="_draft.ToLocationId" Options="Locs" BlankText="（没选）" />
+            <IdSelect Label="调入仓库" @bind-Value="_draft.ToLocationId" Options="Locs" BlankText="" />
         }
     </MudStack>
 
     <MudSimpleTable Dense="true" Class="mt-3">
         <thead>
             <tr>
-                <th>商品</th><th>数量@(_draft.Kind == DocKind.Adjustment ? "（正=盘盈，负=盘亏）" : "")</th>
-                @if (HasPrice) { <th>不含税单价</th><th>税码（来自矩阵④预填，可改）</th><th style="text-align:right">金额</th> }
+                <th>商品</th><th>数量@(_draft.Kind == DocKind.Adjustment ? "（±）" : "")</th>
+                @if (HasPrice) { <th>单价</th><th>税码</th><th style="text-align:right">金额</th> }
                 <th></th>
             </tr>
         </thead>
@@ -35,20 +35,18 @@
             @foreach (var l in _draft.Lines)
             {
                 var item = Book.ItemById(l.ItemId);
-                var deflt = item == null ? 0 : Book.DefaultTaxCode(item, Book.ContactById(_draft.ContactId));
                 <tr>
-                    <td style="min-width:200px"><IdSelect Value="l.ItemId" ValueChanged="@(v => ItemChanged(l, v))" Options="ItemsOpt" BlankText="（没选）" /></td>
-                    <td><MudNumericField @bind-Value="l.Qty" Margin="Margin.Dense" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
+                    <td style="min-width:200px"><IdSelect Value="l.ItemId" ValueChanged="@(v => ItemChanged(l, v))" Options="ItemsOpt" BlankText="" /></td>
+                    <td><MudNumericField @bind-Value="l.Qty" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
                     @if (HasPrice)
                     {
-                        <td><MudNumericField @bind-Value="l.Price" Margin="Margin.Dense" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
+                        <td><MudNumericField @bind-Value="l.Price" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
                         <td style="min-width:220px">
-                            <IdSelect @bind-Value="l.TaxCodeId" Options="Book.TaxCodes.Select(t => (t.Id, t.Label))" BlankText="（没选）" />
-                            @if (deflt != l.TaxCodeId) { <MudText Typo="Typo.caption" Color="Color.Warning">已手改，默认是 @Book.TaxLabel(deflt)</MudText> }
+                            <IdSelect @bind-Value="l.TaxCodeId" Options="Book.TaxCodes.Select(t => (t.Id, t.Label))" BlankText="" />
                         </td>
                         <td style="text-align:right">@Money.Round(l.Qty * l.Price).ToString("N2")</td>
                     }
-                    <td><MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => _draft.Lines.Remove(l))">删行</MudButton></td>
+                    <td><MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _draft.Lines.Remove(l))" /></td>
                 </tr>
             }
         </tbody>
@@ -59,19 +57,14 @@
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">保存</MudButton>
         @if (_draft.Id != 0)
         {
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="Delete">删除单据</MudButton>
+            <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton>
         }
-        <MudButton Variant="Variant.Text" OnClick="@(() => Nav.NavigateTo("/docs"))">返回列表</MudButton>
+        <MudButton OnClick="@(() => Nav.NavigateTo("/docs"))">返回</MudButton>
     </MudStack>
+
+    <MudDivider Class="my-3" />
+    <JournalView Result="Book.Preview(_draft)" />
 </MudPaper>
-
-<MudText Typo="Typo.h6">@(_draft.Id == 0 ? "保存后会出的分录（预览）" : "分录（按当前表单重放后的结果）")</MudText>
-<JournalView Result="Book.Preview(_draft)" />
-
-@if (_draft.Id != 0)
-{
-    <MudText Typo="Typo.caption" Class="d-block mt-2">改了日期、数量或价格，没保存前上面就是预览；保存后，同一商品后面的单据成本也会跟着变，去商品台账看。</MudText>
-}
 
 @code {
     [Parameter] public string? Kind { get; set; }
@@ -116,7 +109,7 @@
 
     string? Blocker()
     {
-        if (Book.RootMissing() is { Count: > 0 } missing) return $"根类别还缺桶：{string.Join("、", missing.Select(k => k.Text()))}";
+        if (_draft.Lines.Select(l => Book.ItemById(l.ItemId)).OfType<Item>().SelectMany(Book.ItemProblems).FirstOrDefault() is { } p) return p;
         if (HasContact && _draft.ContactId == 0) return "往来方必填";
         if (_draft.LocationId == 0) return "仓库必填";
         if (_draft.Kind == DocKind.Transfer && (_draft.ToLocationId == 0 || _draft.ToLocationId == _draft.LocationId)) return "调入仓库必填，且不能和调出相同";

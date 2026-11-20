@@ -7,32 +7,22 @@
 
 <MudLayout>
     <MudAppBar Elevation="1" Dense="true">
-        <MudText Typo="Typo.h6">Ledgerline 原型 · 商品类别与四种桶</MudText>
+        <MudText Typo="Typo.h6">Ledgerline 原型 · 库存桶</MudText>
     </MudAppBar>
     <MudDrawer @bind-Open="_open" ClipMode="DrawerClipMode.Always" Elevation="1" Variant="@DrawerVariant.Persistent">
         <MudNavMenu>
-            <MudNavLink Href="/" Match="NavLinkMatch.All">说明</MudNavLink>
-            <MudNavLink Href="/setup">启用库存 / 基础资料</MudNavLink>
-            <MudNavGroup Title="标签与桶" Expanded="true">
-                <MudNavLink Href="/tags">标签组与树</MudNavLink>
-                <MudNavLink Href="/categories">商品类别与桶</MudNavLink>
-                <MudNavLink Href="/buckets/Costing">① 计价方法</MudNavLink>
-                <MudNavLink Href="/buckets/ItemPosting">② 商品过账组</MudNavLink>
-                <MudNavLink Href="/buckets/InventoryPosting">③ 存货过账组</MudNavLink>
-                <MudNavLink Href="/buckets/Tax">④ 税组</MudNavLink>
+            <MudNavGroup Title="设置" Expanded="true">
+                <MudNavLink Href="/setup">启用库存</MudNavLink>
+                <MudNavLink Href="/tags">类别与标签</MudNavLink>
+                <MudNavLink Href="/buckets">桶</MudNavLink>
             </MudNavGroup>
-            <MudNavGroup Title="主数据" Expanded="true">
+            <MudNavGroup Title="资料" Expanded="true">
+                <MudNavLink Href="/items">商品</MudNavLink>
                 <MudNavLink Href="/contacts">往来方</MudNavLink>
                 <MudNavLink Href="/locations">仓库</MudNavLink>
-                <MudNavLink Href="/items">商品</MudNavLink>
             </MudNavGroup>
-            <MudNavGroup Title="单据" Expanded="true">
-                <MudNavLink Href="/docs">全部单据</MudNavLink>
-                <MudNavLink Href="/docs/new/Purchase">新采购发票</MudNavLink>
-                <MudNavLink Href="/docs/new/Sale">新销售发票</MudNavLink>
-                <MudNavLink Href="/docs/new/Transfer">新仓库调拨</MudNavLink>
-                <MudNavLink Href="/docs/new/Adjustment">新库存调整</MudNavLink>
-            </MudNavGroup>
+            <MudNavLink Href="/docs">单据</MudNavLink>
+            <MudNavLink Href="/ledger">台账</MudNavLink>
         </MudNavMenu>
     </MudDrawer>
     <MudMainContent Class="pa-4">
