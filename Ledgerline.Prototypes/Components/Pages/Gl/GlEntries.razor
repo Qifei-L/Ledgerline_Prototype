@@ -1,0 +1,17 @@
+@page "/gl/entries"
+@inject GlBook Gl
+
+<PageTitle>总账分录</PageTitle>
+<ActionBar Title="总账" Links="ActionBar.Gl">
+    <MudTextField @bind-Value="_q" Placeholder="科目 / 单据 / 摘要" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:220px" />
+</ActionBar>
+<MudPaper Elevation="1">
+    <GlEntryTable Entries="Gl.Entries.Where(Match)" />
+</MudPaper>
+
+@code {
+    string _q = "";
+
+    bool Match(GlEntry e) => _q == "" || e.DocNo.Contains(_q, StringComparison.OrdinalIgnoreCase)
+        || Gl.M.AccLabel(e.AccountId).Contains(_q) || e.Memo.Contains(_q);
+}

@@ -1,0 +1,47 @@
+@page "/gl"
+@inject GlBook Gl
+@inject NavigationManager Nav
+
+<PageTitle>已过账单据</PageTitle>
+<ActionBar Title="总账" Links="ActionBar.Gl">
+    <MudTextField @bind-Value="_q" Placeholder="筛选" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:200px" />
+</ActionBar>
+
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>编号</th><th>类型</th><th>过账日期</th><th>往来方</th><th style="text-align:right">金额</th><th>状态</th><th>记录</th></tr></thead>
+        <tbody>
+            @foreach (var d in Gl.Docs.Where(d => d.Posted && Match(d)).OrderBy(d => d.RegisterNo))
+            {
+                <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/gl/doc/{d.Id}"))">
+                    <td>@d.No</td>
+                    <td>@d.Kind.Text()</td>
+                    <td>@d.Date.ToString("yyyy-MM-dd")</td>
+                    <td>@Gl.M.ContactById(d.ContactId)?.Name</td>
+                    <td style="text-align:right">@Amount(d).ToString("N2")</td>
+                    <td>@Status(d)</td>
+                    <td>#@d.RegisterNo</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    string _q = "";
+
+    bool Match(GlDoc d) => _q == "" || d.No.Contains(_q, StringComparison.OrdinalIgnoreCase) || d.Kind.Text().Contains(_q)
+        || (Gl.M.ContactById(d.ContactId)?.Name.Contains(_q) ?? false);
+
+    static decimal Amount(GlDoc d) => d.Kind == GlKind.Journal
+        ? d.Lines.Sum(l => l.Debit)
+        : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price));
+
+    string Status(GlDoc d)
+    {
+        var parts = new List<string>();
+        if (d.AppliesToDocId != 0) parts.Add($"冲 {Gl.Doc(d.AppliesToDocId)?.No}");
+        if (Gl.CorrectedBy(d) is { } by) parts.Add($"已被 {by.No} 冲");
+        return string.Join("，", parts);
+    }
+}

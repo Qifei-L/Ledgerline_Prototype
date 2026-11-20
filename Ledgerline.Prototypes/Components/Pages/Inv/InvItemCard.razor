@@ -1,0 +1,72 @@
+@page "/inv/items/{Id:int}"
+@inject Book Book
+
+@if (Book.ItemById(Id) is { } item)
+{
+    <PageTitle>@item.Name</PageTitle>
+    <Card Title="@item.Name">
+        <ChildContent>
+            <MudExpansionPanel Text="台账" Expanded="true">
+                <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
+                    <thead>
+                        <tr><th>日期</th><th>单据</th><th>仓库</th><th style="text-align:right">数量</th><th style="text-align:right">金额</th><th style="text-align:right">余值转成本</th><th style="text-align:right">结存数量</th><th style="text-align:right">结存价值</th><th style="text-align:right">单位成本</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in Book.Movements.Where(m => m.ItemId == Id))
+                        {
+                            <tr style="@(m.RunQty < 0 ? "color:var(--mud-palette-error)" : "")">
+                                <td>@m.Date.ToString("MM-dd")</td>
+                                <td><MudLink Href="@($"/inv/doc/{m.DocId}")">@m.DocNo</MudLink></td>
+                                <td>@Book.LocName(m.LocationId)</td>
+                                <td style="text-align:right">@m.Qty.ToString("0.###")</td>
+                                <td style="text-align:right">@m.Cost.ToString("N2")</td>
+                                <td style="text-align:right">@(m.Residual == 0 ? "" : m.Residual.ToString("N2"))</td>
+                                <td style="text-align:right">@m.RunQty.ToString("0.###")</td>
+                                <td style="text-align:right">@m.RunValue.ToString("N2")</td>
+                                <td style="text-align:right">@m.UnitCost.ToString("0.####")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudExpansionPanel>
+            <MudExpansionPanel Text="桶的格子" Expanded="false">
+                @foreach (var k in new[] { BucketKind.ItemPosting, BucketKind.InventoryPosting, BucketKind.Tax })
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-2">@k.Text()：@Book.ItemBucket(item, k)?.Name</MudText>
+                    <MudSimpleTable Dense="true">
+                        <tbody>
+                            @foreach (var (key, name) in Book.KeyOptions(k).Prepend((0, "默认")))
+                            {
+                                <tr><td style="width:160px">@name</td><td>@Value(item, k, key)</td></tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudExpansionPanel>
+        </ChildContent>
+        <FactBox>
+            <MudText Typo="Typo.subtitle2">四个桶</MudText>
+            @foreach (var k in Enum.GetValues<BucketKind>())
+            {
+                <MudText Typo="Typo.body2">@k.Text()：@Book.ItemBucket(item, k)?.Name</MudText>
+            }
+            <MudDivider Class="my-2" />
+            @foreach (var l in Book.Locations)
+            {
+                <MudText Typo="Typo.body2">@l.Name：@Book.Qty(Id, l.Id).ToString("0.###") @item.Unit</MudText>
+            }
+            <MudText Typo="Typo.body2">价值 <b>@Book.Value(Id).ToString("N2")</b></MudText>
+        </FactBox>
+    </Card>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    string Value(Item i, BucketKind k, int key) => k switch
+    {
+        BucketKind.ItemPosting => $"{Book.AccLabel(Book.SalesAccount(i, key))} / {Book.AccLabel(Book.CogsAccount(i, key))}",
+        BucketKind.InventoryPosting => Book.AccLabel(Book.InventoryAccount(i, key)),
+        _ => Book.TaxLabel(Book.DefaultTaxCode(i, new Contact { BusinessTaxGroupId = key }))
+    };
+}

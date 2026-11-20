@@ -1,0 +1,24 @@
+@page "/inv/items"
+@inject Book Book
+@inject NavigationManager Nav
+
+<PageTitle>存货商品</PageTitle>
+<ActionBar Title="存货" Links="ActionBar.Inv" />
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>商品</th><th>类别</th><th style="text-align:right">数量</th><th style="text-align:right">价值</th><th>② 商品过账组</th><th>③ 存货过账组</th></tr></thead>
+        <tbody>
+            @foreach (var i in Book.Items)
+            {
+                <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/inv/items/{i.Id}"))">
+                    <td>@i.Name</td>
+                    <td>@(Book.Node(i.SingleTags.GetValueOrDefault(Book.CategoryGroupId))?.Name)</td>
+                    <td style="text-align:right">@Book.Qty(i.Id).ToString("0.###") @i.Unit</td>
+                    <td style="text-align:right">@Book.Value(i.Id).ToString("N2")</td>
+                    <td>@Book.ItemBucket(i, BucketKind.ItemPosting)?.Name</td>
+                    <td>@Book.ItemBucket(i, BucketKind.InventoryPosting)?.Name</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

@@ -1,0 +1,22 @@
+@* Thin bar above a list: page links on the left, an optional filter on the right. *@
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2" Spacing="1">
+    <MudText Typo="Typo.h5" Class="mr-4">@Title</MudText>
+    @foreach (var (href, text) in Links)
+    {
+        <MudButton Href="@href" Size="Size.Small" Variant="Variant.Text">@text</MudButton>
+    }
+    <MudSpacer />
+    @ChildContent
+</MudStack>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public (string, string)[] Links { get; set; } = [];
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    public static readonly (string, string)[] Gl =
+        [("/gl", "已过账单据"), ("/gl/entries", "总账分录"), ("/gl/registers", "过账记录"), ("/gl/tb", "试算平衡"), ("/gl/items", "商品"), ("/gl/buckets", "桶"), ("/gl/adjust", "调整成本")];
+
+    public static readonly (string, string)[] Inv =
+        [("/inv", "单据"), ("/inv/items", "商品"), ("/inv/buckets", "桶")];
+}

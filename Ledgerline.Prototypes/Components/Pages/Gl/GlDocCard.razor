@@ -1,0 +1,78 @@
+@page "/gl/doc/{Id:int}"
+@inject GlBook Gl
+
+@if (Gl.Doc(Id) is { } d)
+{
+    <PageTitle>@d.No</PageTitle>
+    <Card Title="@($"{d.Kind.Text()} {d.No}")">
+        <ChildContent>
+            <MudExpansionPanel Text="常规" Expanded="true">
+                <MudSimpleTable Dense="true">
+                    <tbody>
+                        <tr><td style="width:140px">过账日期</td><td>@d.Date.ToString("yyyy-MM-dd")</td></tr>
+                        @if (d.ContactId != 0) { <tr><td>往来方</td><td>@Gl.M.ContactById(d.ContactId)?.Name</td></tr> }
+                        @if (d.Kind != GlKind.Journal) { <tr><td>仓库</td><td>@Gl.M.LocName(d.LocationId)</td></tr> }
+                        @if (d.AppliesToDocId != 0) { <tr><td>冲的单据</td><td><MudLink Href="@($"/gl/doc/{d.AppliesToDocId}")">@Gl.Doc(d.AppliesToDocId)?.No</MudLink></td></tr> }
+                        @if (Gl.CorrectedBy(d) is { } by) { <tr><td>被冲</td><td><MudLink Href="@($"/gl/doc/{by.Id}")">@by.No</MudLink></td></tr> }
+                    </tbody>
+                </MudSimpleTable>
+            </MudExpansionPanel>
+            <MudExpansionPanel Text="行" Expanded="true">
+                <MudSimpleTable Dense="true">
+                    @if (d.Kind == GlKind.Journal)
+                    {
+                        <thead><tr><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th><th>摘要</th></tr></thead>
+                        <tbody>
+                            @foreach (var l in d.Lines)
+                            {
+                                <tr><td>@Gl.M.AccLabel(l.AccountId)</td><td style="text-align:right">@l.Debit.ToString("N2")</td><td style="text-align:right">@l.Credit.ToString("N2")</td><td>@l.Memo</td></tr>
+                            }
+                        </tbody>
+                    }
+                    else
+                    {
+                        <thead><tr><th>商品</th><th style="text-align:right">数量</th><th style="text-align:right">单价</th><th>税码</th><th>收入科目</th><th>成本科目</th></tr></thead>
+                        <tbody>
+                            @foreach (var l in d.Lines)
+                            {
+                                <tr>
+                                    <td>@Gl.M.ItemById(l.ItemId)?.Name</td>
+                                    <td style="text-align:right">@l.Qty.ToString("0.###")</td>
+                                    <td style="text-align:right">@l.Price.ToString("N2")</td>
+                                    <td>@Gl.M.Tax(l.TaxCodeId)?.Code</td>
+                                    <td>@(l.SalesAccountId == 0 ? "" : Gl.M.AccLabel(l.SalesAccountId))</td>
+                                    <td>@(l.CogsAccountId == 0 ? "" : Gl.M.AccLabel(l.CogsAccountId))</td>
+                                </tr>
+                            }
+                        </tbody>
+                    }
+                </MudSimpleTable>
+            </MudExpansionPanel>
+            <MudExpansionPanel Text="过账" Expanded="true">
+                <GlEntryTable Entries="Gl.Entries.Where(e => e.DocId == d.Id)" Wide="false" />
+                @{ var iles = Gl.Iles.Where(i => i.DocId == d.Id).Select(i => i.No).ToHashSet(); }
+                @if (iles.Count > 0)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-3">价值分录（含后来的成本调整）</MudText>
+                    <ValueTable Values="Gl.Values.Where(v => iles.Contains(v.IleNo))" />
+                }
+            </MudExpansionPanel>
+        </ChildContent>
+        <FactBox>
+            <MudText Typo="Typo.subtitle2">过账记录 #@d.RegisterNo</MudText>
+            @{ var es = Gl.Entries.Where(e => e.DocId == d.Id).ToList(); }
+            <MudText Typo="Typo.body2">分录 @es.FirstOrDefault()?.No – @es.LastOrDefault()?.No</MudText>
+            <MudText Typo="Typo.body2">借贷合计 @es.Sum(e => e.Debit).ToString("N2")</MudText>
+            <MudDivider Class="my-2" />
+            <MudText Typo="Typo.caption">已过账，不能修改或删除；更正要开贷项或冲销。</MudText>
+        </FactBox>
+    </Card>
+}
+else
+{
+    <MudText>没有这张单据。</MudText>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+}

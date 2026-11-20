@@ -1,0 +1,59 @@
+@page "/settings"
+@inject GlBook Gl
+
+<PageTitle>设置</PageTitle>
+<Card Title="设置">
+    <ChildContent>
+        <MudExpansionPanel Text="总账：允许过账期间" Expanded="true">
+            <MudText>@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</MudText>
+        </MudExpansionPanel>
+        <MudExpansionPanel Text="商品类别与标签">
+            @foreach (var g in M.Groups)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-2">@g.Name（@(g.MultiSelect ? "多选" : "单选")，@(g.Required ? "必填" : "选填")）</MudText>
+                @foreach (var (n, depth) in M.Flatten(g.Id))
+                {
+                    <div style="padding-left:@(depth * 20)px;font-size:0.9rem">@n.Name</div>
+                }
+            }
+        </MudExpansionPanel>
+        <MudExpansionPanel Text="往来方">
+            <MudSimpleTable Dense="true">
+                <thead><tr><th>名称</th><th>业务过账组</th><th>业务税组</th></tr></thead>
+                <tbody>
+                    @foreach (var c in M.Contacts) { <tr><td>@c.Name</td><td>@M.BpgName(c.BusinessPostingGroupId)</td><td>@M.BtgName(c.BusinessTaxGroupId)</td></tr> }
+                </tbody>
+            </MudSimpleTable>
+        </MudExpansionPanel>
+        <MudExpansionPanel Text="仓库">
+            <MudSimpleTable Dense="true">
+                <tbody>
+                    @foreach (var l in M.Locations)
+                    {
+                        <tr>
+                            <td>@l.Name</td>
+                            <td>
+                                @foreach (var it in M.Items.Where(i => Gl.Iles.Where(e => e.ItemId == i.Id && e.LocationId == l.Id).Sum(e => e.Qty) < 0))
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">@it.Name 负库存</MudChip>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudExpansionPanel>
+        <MudExpansionPanel Text="科目和税码">
+            <MudSimpleTable Dense="true">
+                <tbody>
+                    @foreach (var a in M.Accounts) { <tr><td style="width:100px">@a.Code</td><td>@a.Name</td></tr> }
+                    @foreach (var t in M.TaxCodes) { <tr><td>@t.Code</td><td>@t.Name</td></tr> }
+                </tbody>
+            </MudSimpleTable>
+        </MudExpansionPanel>
+    </ChildContent>
+</Card>
+
+@code {
+    Book M => Gl.M;
+}

@@ -1,0 +1,58 @@
+@page "/inv/doc/{Id:int}"
+@inject Book Book
+
+@if (Book.Docs.FirstOrDefault(x => x.Id == Id) is { } d)
+{
+    <PageTitle>@d.No</PageTitle>
+    <Card Title="@($"{d.Kind.Text()} {d.No}")">
+        <ChildContent>
+            <MudExpansionPanel Text="常规" Expanded="true">
+                <MudSimpleTable Dense="true">
+                    <tbody>
+                        <tr><td style="width:140px">日期</td><td>@d.Date.ToString("yyyy-MM-dd")</td></tr>
+                        @if (d.ContactId != 0) { <tr><td>往来方</td><td>@Book.ContactById(d.ContactId)?.Name</td></tr> }
+                        @if (d.Kind != DocKind.BucketChange) { <tr><td>仓库</td><td>@Book.LocName(d.LocationId)@(d.Kind == DocKind.Transfer ? $" → {Book.LocName(d.ToLocationId)}" : "")</td></tr> }
+                        @if (d.OriginalDocId != 0) { <tr><td>原发票</td><td><MudLink Href="@($"/inv/doc/{d.OriginalDocId}")">@Book.Docs.FirstOrDefault(x => x.Id == d.OriginalDocId)?.No</MudLink></td></tr> }
+                    </tbody>
+                </MudSimpleTable>
+            </MudExpansionPanel>
+            <MudExpansionPanel Text="行" Expanded="true">
+                @if (d.Kind == DocKind.BucketChange)
+                {
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>商品</th><th>之前</th><th>之后</th></tr></thead>
+                        <tbody>
+                            @foreach (var (item, oldB, newB) in Book.Affected(d))
+                            {
+                                <tr><td>@item.Name</td><td>@oldB?.Name</td><td>@newB?.Name</td></tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>商品</th><th style="text-align:right">数量</th><th style="text-align:right">单价</th><th>税码</th></tr></thead>
+                        <tbody>
+                            @foreach (var l in d.Lines)
+                            {
+                                <tr><td>@Book.ItemById(l.ItemId)?.Name</td><td style="text-align:right">@l.Qty.ToString("0.###")</td><td style="text-align:right">@l.Price.ToString("N2")</td><td>@Book.Tax(l.TaxCodeId)?.Code</td></tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudExpansionPanel>
+            <MudExpansionPanel Text="分录（按现在的数据重算）" Expanded="true">
+                <JournalView Result="Book.Journal(d)" />
+            </MudExpansionPanel>
+        </ChildContent>
+        <FactBox>
+            <MudText Typo="Typo.subtitle2">这个模型</MudText>
+            <MudText Typo="Typo.body2">单据可以改、可以删；分录不存，每次按单据和日期现算，后面的成本随之重算。</MudText>
+        </FactBox>
+    </Card>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+}

@@ -1,0 +1,131 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer }
+
+public static class GlKindText
+{
+    public static string Text(this GlKind k) => k switch
+    {
+        GlKind.PurchaseInvoice => "采购发票",
+        GlKind.SalesInvoice => "销售发票",
+        GlKind.SalesCreditMemo => "销售贷项",
+        GlKind.PurchaseCreditMemo => "采购贷项",
+        GlKind.Journal => "普通凭证",
+        GlKind.Adjustment => "库存调整",
+        GlKind.Transfer => "仓库调拨",
+        _ => "?"
+    };
+
+    public static string Prefix(this GlKind k) => k switch
+    {
+        GlKind.PurchaseInvoice => "PI", GlKind.SalesInvoice => "SI", GlKind.SalesCreditMemo => "SCM",
+        GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", _ => "ADJ"
+    };
+
+    public static bool HasItems(this GlKind k) => k != GlKind.Journal;
+}
+
+public class GlLine
+{
+    // Item lines
+    public int ItemId { get; set; }
+    public decimal Qty { get; set; }
+    public decimal Price { get; set; }
+    public int TaxCodeId { get; set; }
+    // Journal lines
+    public int AccountId { get; set; }
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public string Memo { get; set; } = "";
+    /// Correction documents: index of the line they correct on the original document.
+    public int OrigLine { get; set; } = -1;
+
+    // Recorded at posting
+    public int IleNo { get; set; }
+    public int SalesAccountId { get; set; }
+    public int CogsAccountId { get; set; }
+    public string SalesSource { get; set; } = "";
+    public string CogsSource { get; set; } = "";
+
+    public GlLine Copy() => (GlLine)MemberwiseClone();
+}
+
+public class GlDoc
+{
+    public int Id { get; set; }
+    public string No { get; set; } = "";
+    public GlKind Kind { get; set; }
+    public DateTime Date { get; set; }
+    public int ContactId { get; set; }
+    public int LocationId { get; set; }
+    public int ToLocationId { get; set; }
+    public List<GlLine> Lines { get; set; } = new();
+    public bool Posted { get; set; }
+    /// The posted document this one corrects (credit memo, reversal).
+    public int AppliesToDocId { get; set; }
+    public int RegisterNo { get; set; }
+}
+
+/// G/L entry: appended at posting, never changed.
+public class GlEntry
+{
+    public int No { get; set; }
+    public DateTime Date { get; set; }
+    public int DocId { get; set; }
+    public string DocNo { get; set; } = "";
+    public int AccountId { get; set; }
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public int ContactId { get; set; }
+    /// Dimension: location.
+    public int LocationId { get; set; }
+    public string Memo { get; set; } = "";
+    /// Bucket and cell the account came from.
+    public string Source { get; set; } = "";
+    public int RegisterNo { get; set; }
+}
+
+/// One posting batch and the entry numbers it appended.
+public class GlRegister
+{
+    public int No { get; set; }
+    public string What { get; set; } = "";
+    public int From { get; set; }
+    public int To { get; set; }
+}
+
+/// Item ledger entry: quantity movement, appended at posting.
+public class Ile
+{
+    public int No { get; set; }
+    public DateTime Date { get; set; }
+    public int DocId { get; set; }
+    public string DocNo { get; set; } = "";
+    public int ItemId { get; set; }
+    public int LocationId { get; set; }
+    public decimal Qty { get; set; }
+    /// Purchase receipt: its invoiced amount.
+    public decimal? FixedAmount { get; set; }
+    /// Correction: the entry whose cost this one takes (return of a sale, return to a vendor, reverse adjustment).
+    public int ApplyFromIle { get; set; }
+    /// Inventory account in force at posting: inbound goes into it; outbound with no stock left uses it.
+    public int InvAccountId { get; set; }
+    /// Where cost differences go: COGS (sales) or the adjustment account.
+    public int OffsetAccountId { get; set; }
+}
+
+/// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.
+public class ValueEntry
+{
+    public int No { get; set; }
+    public int IleNo { get; set; }
+    public DateTime Date { get; set; }
+    public string DocNo { get; set; } = "";
+    public int ItemId { get; set; }
+    public decimal Amount { get; set; }
+    public int InvAccountId { get; set; }
+    public int OffsetAccountId { get; set; }
+    public bool IsAdjustment { get; set; }
+    /// The date the cost belongs to (the item ledger entry's date).
+    public DateTime ValuationDate { get; set; }
+}

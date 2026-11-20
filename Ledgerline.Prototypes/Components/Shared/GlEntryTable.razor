@@ -1,0 +1,34 @@
+@inject GlBook Gl
+
+<MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
+    <thead>
+        <tr>
+            <th>序号</th><th>日期</th><th>单据</th><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th>
+            @if (Wide) { <th>往来方</th><th>仓库</th> }
+            <th>摘要</th><th>来源</th>
+            @if (Wide) { <th>记录</th> }
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var e in Entries)
+        {
+            <tr>
+                <td>@e.No</td>
+                <td>@e.Date.ToString("MM-dd")</td>
+                <td>@if (e.DocId != 0) { <MudLink Href="@($"/gl/doc/{e.DocId}")">@e.DocNo</MudLink> } else { @e.DocNo }</td>
+                <td>@Gl.M.AccLabel(e.AccountId)</td>
+                <td style="text-align:right">@(e.Debit == 0 ? "" : e.Debit.ToString("N2"))</td>
+                <td style="text-align:right">@(e.Credit == 0 ? "" : e.Credit.ToString("N2"))</td>
+                @if (Wide) { <td>@Gl.M.ContactById(e.ContactId)?.Name</td><td>@(e.LocationId == 0 ? "" : Gl.M.LocName(e.LocationId))</td> }
+                <td>@e.Memo</td>
+                <td class="mud-text-secondary">@e.Source</td>
+                @if (Wide) { <td>#@e.RegisterNo</td> }
+            </tr>
+        }
+    </tbody>
+</MudSimpleTable>
+
+@code {
+    [Parameter] public IEnumerable<GlEntry> Entries { get; set; } = [];
+    [Parameter] public bool Wide { get; set; } = true;
+}

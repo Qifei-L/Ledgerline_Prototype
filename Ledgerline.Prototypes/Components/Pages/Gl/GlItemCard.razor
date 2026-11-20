@@ -1,0 +1,53 @@
+@page "/gl/items/{Id:int}"
+@inject GlBook Gl
+
+@if (Gl.M.ItemById(Id) is { } item)
+{
+    <PageTitle>@item.Name</PageTitle>
+    <Card Title="@item.Name">
+        <ChildContent>
+            <MudExpansionPanel Text="商品分类账" Expanded="true">
+                <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
+                    <thead><tr><th>序号</th><th>过账日期</th><th>单据</th><th>仓库</th><th style="text-align:right">数量</th><th style="text-align:right">成本（含调整）</th><th>入库时的存货科目</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in Gl.Iles.Where(e => e.ItemId == Id))
+                        {
+                            <tr>
+                                <td>@e.No</td>
+                                <td>@e.Date.ToString("MM-dd")</td>
+                                <td><MudLink Href="@($"/gl/doc/{e.DocId}")">@e.DocNo</MudLink></td>
+                                <td>@Gl.M.LocName(e.LocationId)</td>
+                                <td style="text-align:right">@e.Qty.ToString("0.###")</td>
+                                <td style="text-align:right">@Gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.Amount).ToString("N2")</td>
+                                <td>@Gl.M.AccLabel(e.InvAccountId)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudExpansionPanel>
+            <MudExpansionPanel Text="价值分录" Expanded="true">
+                <ValueTable Values="Gl.Values.Where(v => v.ItemId == Id)" />
+            </MudExpansionPanel>
+        </ChildContent>
+        <FactBox>
+            <MudText Typo="Typo.subtitle2">现在的四个桶</MudText>
+            @foreach (var k in Enum.GetValues<BucketKind>())
+            {
+                <MudText Typo="Typo.body2">@k.Text()：@Gl.M.ItemBucket(item, k)?.Name</MudText>
+            }
+            <MudDivider Class="my-2" />
+            <MudText Typo="Typo.body2">数量 <b>@Gl.ItemQty(Id).ToString("0.###")</b> @item.Unit</MudText>
+            <MudText Typo="Typo.body2">价值 <b>@Gl.ItemValue(Id).ToString("N2")</b></MudText>
+            <MudDivider Class="my-2" />
+            <MudText Typo="Typo.subtitle2">按存货科目</MudText>
+            @foreach (var (acc, v) in Gl.ItemValueByAccount(Id).Where(kv => kv.Value != 0))
+            {
+                <MudText Typo="Typo.body2">@Gl.M.AccLabel(acc)：@v.ToString("N2")</MudText>
+            }
+        </FactBox>
+    </Card>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+}

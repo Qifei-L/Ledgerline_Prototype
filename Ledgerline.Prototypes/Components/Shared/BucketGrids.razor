@@ -1,0 +1,60 @@
+@* Read-only bucket grids: rows = buckets, columns = default + business group / location / tax group. *@
+<MudTabs Elevation="1" Rounded="true" TabPanelsClass="pa-3">
+    @foreach (var k in Enum.GetValues<BucketKind>())
+    {
+        var keys = B.KeyOptions(k);
+        <MudTabPanel Text="@k.Text()">
+            <MudSimpleTable Dense="true" Bordered="true" Style="font-size:0.85rem">
+                <thead>
+                    <tr>
+                        <th>桶</th>
+                        @if (k == BucketKind.Costing) { <th>计价方法</th> }
+                        else { <th>默认</th> @foreach (var (_, n) in keys) { <th>@n</th> } }
+                        <th style="text-align:right">商品</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var b in B.Buckets.Where(b => b.Kind == k).Select(b => B.Current(b.Id)!))
+                    {
+                        <tr>
+                            <td><b>@b.Name</b></td>
+                            @if (k == BucketKind.Costing) { <td>@b.Method.Text()</td> }
+                            else
+                            {
+                                <td>@Cell(b, 0)</td>
+                                @foreach (var (key, _) in keys) { <td class="@(b.Rows.Any(r => r.KeyId == key) ? "" : "mud-text-disabled")">@Cell(b, key)</td> }
+                            }
+                            <td style="text-align:right">@B.Items.Count(i => B.BucketIdAt(i, k, At.Max) == b.Id)</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudTabPanel>
+    }
+    <MudTabPanel Text="分配规则">
+        <MudSimpleTable Dense="true" Style="font-size:0.85rem">
+            <thead><tr><th>#</th><th>名称</th><th>条件</th><th>种类</th><th>桶</th></tr></thead>
+            <tbody>
+                @for (var i = 0; i < B.Rules.Count; i++)
+                {
+                    var r = B.Rules[i];
+                    <tr><td>@(i + 1)</td><td>@r.Name</td><td>@B.CondsText(r.Conditions)</td><td>@r.Kind.Text()</td><td>@B.Current(r.BucketId)?.Name</td></tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    [Parameter, EditorRequired] public Book B { get; set; } = null!;
+
+    string Cell(Bucket b, int key) => b.Kind switch
+    {
+        BucketKind.ItemPosting => $"{Code(B.CellOf(b, key, r => r.SalesAccountId, x => x.SalesAccountId).Id)} / {Code(B.CellOf(b, key, r => r.CogsAccountId, x => x.CogsAccountId).Id)}",
+        BucketKind.InventoryPosting => Code(B.InventoryOf(b, key).Id),
+        BucketKind.Tax => B.Tax(B.CellOf(b, key, r => r.TaxCodeId, x => x.TaxCodeId).Id)?.Code ?? "",
+        _ => ""
+    };
+
+    string Code(int acc) => B.Acc(acc)?.Code ?? "";
+}

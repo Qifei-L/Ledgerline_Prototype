@@ -1,0 +1,32 @@
+@page "/gl/tb"
+@inject GlBook Gl
+
+<PageTitle>试算平衡</PageTitle>
+<ActionBar Title="总账" Links="ActionBar.Gl">
+    <MudDatePicker Date="_asOf" DateChanged="@(d => _asOf = d ?? _asOf)" Label="截至" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:160px" />
+</ActionBar>
+@{ var bal = Gl.Balances(_asOf ?? DateTime.MaxValue).Where(kv => kv.Value != 0).OrderBy(kv => Gl.M.Acc(kv.Key)?.Code).ToList(); }
+<MudPaper Elevation="1" Style="max-width:700px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>科目</th><th style="text-align:right">借方余额</th><th style="text-align:right">贷方余额</th></tr></thead>
+        <tbody>
+            @foreach (var (acc, v) in bal)
+            {
+                <tr>
+                    <td>@Gl.M.AccLabel(acc)</td>
+                    <td style="text-align:right">@(v > 0 ? v.ToString("N2") : "")</td>
+                    <td style="text-align:right">@(v < 0 ? (-v).ToString("N2") : "")</td>
+                </tr>
+            }
+            <tr style="font-weight:600">
+                <td>合计</td>
+                <td style="text-align:right">@bal.Where(x => x.Value > 0).Sum(x => x.Value).ToString("N2")</td>
+                <td style="text-align:right">@bal.Where(x => x.Value < 0).Sum(x => -x.Value).ToString("N2")</td>
+            </tr>
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    DateTime? _asOf = new DateTime(2026, 11, 30);
+}

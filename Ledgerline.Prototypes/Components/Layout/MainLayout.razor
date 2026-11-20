@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject NavigationManager Nav
 
 <MudThemeProvider />
 <MudPopoverProvider />
@@ -7,26 +8,13 @@
 
 <MudLayout>
     <MudAppBar Elevation="1" Dense="true">
-        <MudText Typo="Typo.h6">Ledgerline 原型 · 库存桶</MudText>
+        <MudLink Href="/" Color="Color.Inherit" Underline="Underline.None"><MudText Typo="Typo.h6" Class="mr-6">Ledgerline 原型</MudText></MudLink>
+        <MudButton Href="/gl" Color="Color.Inherit">总账</MudButton>
+        <MudButton Href="/inv" Color="Color.Inherit">存货</MudButton>
+        <MudButton Href="/settings" Color="Color.Inherit">设置</MudButton>
+        <MudSpacer />
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" Color="Color.Inherit" OnClick="@(() => Nav.NavigateTo(Nav.Uri, forceLoad: true))" />
     </MudAppBar>
-    <MudDrawer @bind-Open="_open" ClipMode="DrawerClipMode.Always" Elevation="1" Variant="@DrawerVariant.Persistent">
-        <MudNavMenu>
-            <MudNavGroup Title="设置" Expanded="true">
-                <MudNavLink Href="/setup">启用库存</MudNavLink>
-                <MudNavLink Href="/tags">类别与标签</MudNavLink>
-                <MudNavLink Href="/buckets">桶</MudNavLink>
-                <MudNavLink Href="/rules">分配规则</MudNavLink>
-                <MudNavLink Href="/assign">批量分配</MudNavLink>
-            </MudNavGroup>
-            <MudNavGroup Title="资料" Expanded="true">
-                <MudNavLink Href="/items">商品</MudNavLink>
-                <MudNavLink Href="/contacts">往来方</MudNavLink>
-                <MudNavLink Href="/locations">仓库</MudNavLink>
-            </MudNavGroup>
-            <MudNavLink Href="/docs">单据</MudNavLink>
-            <MudNavLink Href="/ledger">台账</MudNavLink>
-        </MudNavMenu>
-    </MudDrawer>
     <MudMainContent Class="pa-4">
         @Body
     </MudMainContent>
@@ -37,6 +25,3 @@
     <span class="dismiss">🗙</span>
 </div>
 
-@code {
-    bool _open = true;
-}

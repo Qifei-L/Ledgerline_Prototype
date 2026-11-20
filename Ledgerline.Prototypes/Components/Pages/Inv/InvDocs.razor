@@ -1,0 +1,37 @@
+@page "/inv"
+@inject Book Book
+@inject NavigationManager Nav
+
+<PageTitle>存货单据</PageTitle>
+<ActionBar Title="存货" Links="ActionBar.Inv">
+    <MudTextField @bind-Value="_q" Placeholder="筛选" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:200px" />
+</ActionBar>
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>日期</th><th>编号</th><th>类型</th><th>往来方 / 仓库</th><th>内容</th></tr></thead>
+        <tbody>
+            @foreach (var d in Book.Docs.Where(Match).OrderBy(d => d.Date).ThenBy(d => d.Seq))
+            {
+                <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/inv/doc/{d.Id}"))">
+                    <td>@d.Date.ToString("yyyy-MM-dd")</td>
+                    <td>@d.No</td>
+                    <td>@d.Kind.Text()</td>
+                    <td>@Book.ContactById(d.ContactId)?.Name @(d.Kind == DocKind.BucketChange ? "" : Book.LocName(d.LocationId))@(d.Kind == DocKind.Transfer ? $" → {Book.LocName(d.ToLocationId)}" : "")</td>
+                    <td>@Summary(d)</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    string _q = "";
+
+    bool Match(Doc d) => _q == "" || d.No.Contains(_q, StringComparison.OrdinalIgnoreCase) || d.Kind.Text().Contains(_q);
+
+    string Summary(Doc d) => d.Kind != DocKind.BucketChange
+        ? string.Join("；", d.Lines.Select(l => $"{Book.ItemById(l.ItemId)?.Name} {l.Qty:0.###}"))
+        : d.IsSettingChange
+            ? "改桶设置：" + string.Join("、", d.Versions.Select(v => v.Name))
+            : $"{d.ChangeKind.Text()} → {Book.Current(d.TargetBucketId)?.Name}：" + string.Join("、", d.Lines.Select(l => Book.ItemById(l.ItemId)?.Name));
+}
