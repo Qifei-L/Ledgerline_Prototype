@@ -10,8 +10,8 @@
             <MudSimpleTable Dense="true" Class="ll-kvt">
                 <tbody>
                     <tr><td style="width:160px">增值税舍入</td><td>@Gl.M.Vat.Rounding</td></tr>
-                    <tr><td>最大增值税差额</td><td>@Gl.M.Vat.MaxVatDifference.ToString("N2")（本原型不允许手改税额）</td></tr>
-                    <tr><td>使用增值税日期</td><td>@(Gl.M.Vat.UseVatDate ? "是：单据可以写和过账日期不同的增值税日期（vatDate）" : "否：增值税日期等于过账日期")</td></tr>
+                    <tr><td>最大增值税差额</td><td>@Gl.M.Vat.MaxVatDifference.ToString("N2")（不允许手改税额）</td></tr>
+                    <tr><td>使用增值税日期</td><td>@(Gl.M.Vat.UseVatDate ? "是：单据可以写和过账日期不同的增值税日期" : "否：增值税日期等于过账日期")</td></tr>
                     <tr><td>增值税结算科目</td><td>@Gl.M.AccLabel(Gl.M.Vat.SettlementAccountId)</td></tr>
                     <tr><td>控制增值税期间</td><td>已关的申报期间里不能再过账</td></tr>
                 </tbody>

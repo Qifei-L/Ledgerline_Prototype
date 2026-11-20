@@ -90,7 +90,7 @@
             </FastTab>
             @if (e.Open)
             {
-                <FastTab Title="@($"可以核销的分录（{candidates.Count}）")" Wide="true" Tip="同一个往来方、同一币种、方向相反的未结清分录（BC：核销分录页）。真正过账用 POST /api/applications。">
+                <FastTab Title="@($"可以核销的分录（{candidates.Count}）")" Wide="true" Tip="同一个往来方、同一币种、方向相反的未结清分录（BC：核销分录页）。">
                     <MudSimpleTable Dense="true" Hover="true">
                         <thead><tr><th>分录</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>到期日</th><th style="text-align:right">剩余金额</th><th style="text-align:right">可享折扣</th><th>折扣日期</th></tr></thead>
                         <tbody>

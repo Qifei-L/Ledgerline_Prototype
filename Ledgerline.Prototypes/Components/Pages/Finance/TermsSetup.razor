@@ -19,7 +19,6 @@
             </tbody>
         </MudSimpleTable>
     </MudPaper>
-    <MudText Typo="Typo.caption" Class="d-block mt-1">改：PUT /api/setup/bank-posting-groups {"code", "account"}；银行账户：PUT /api/bank-accounts/{编号}。</MudText>
 }
 else
 {
@@ -35,7 +34,7 @@ else
                     <tr><td>@t.Code</td><td>@t.Description</td><td>@t.DueDateCalc</td><td>@t.DiscountDateCalc</td><td style="text-align:right">@(t.DiscountPct == 0 ? "" : t.DiscountPct.ToString("0.##"))</td>
                         <td>@string.Join("、", Gl.M.Contacts.Where(c => c.PaymentTerms == t.Code).Select(c => c.Name))</td></tr>
                 }
-                @if (Gl.M.PaymentTermsList.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">没有付款条件：单据的到期日就是单据日期（PUT /api/payment-terms/{代码}）</td></tr> }
+                @if (Gl.M.PaymentTermsList.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">没有付款条件：单据的到期日就是单据日期</td></tr> }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
@@ -57,7 +56,7 @@ else
             </MudSimpleTable>
         </MudPaper>
     }
-    @if (Gl.M.ReminderTermsList.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">没有催款条件（PUT /api/reminder-terms/{代码}）。</MudText> }
+    @if (Gl.M.ReminderTermsList.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">没有催款条件。</MudText> }
 
     <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">财务费用条件（Finance Charge Terms）</MudText>
     <MudPaper Elevation="1" Style="max-width:900px">
@@ -69,7 +68,7 @@ else
                     <tr><td>@t.Code</td><td>@t.Description</td><td style="text-align:right">@t.InterestRatePct.ToString("0.##")</td><td style="text-align:right">@t.InterestPeriodDays</td>
                         <td>@t.GracePeriod</td><td style="text-align:right">@Ui.Amt(t.AdditionalFee)</td><td style="text-align:right">@Ui.Amt(t.MinimumAmount)</td><td>@t.DueDateCalc</td></tr>
                 }
-                @if (Gl.M.FinChargeTermsList.Count == 0) { <tr><td colspan="8" class="mud-text-secondary">没有（PUT /api/finance-charge-terms/{代码}）</td></tr> }
+                @if (Gl.M.FinChargeTermsList.Count == 0) { <tr><td colspan="8" class="mud-text-secondary">没有财务费用条件</td></tr> }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
@@ -88,5 +87,5 @@ else
             </tbody>
         </MudSimpleTable>
     </MudPaper>
-    <MudText Typo="Typo.caption" Class="d-block mt-1">没填的科目在用到时（拿折扣、核销容差、发出催款单或财务费用通知单）会报错，系统不替你选。改：PUT /api/setup/customer-posting-groups、/vendor-posting-groups。</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mt-1">没填的科目在用到时（拿折扣、核销容差、发出催款单或财务费用通知单）会报错，系统不替你选。</MudText>
 }

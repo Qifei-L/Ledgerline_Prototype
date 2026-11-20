@@ -58,7 +58,7 @@
                 <Field Label="标准成本" Value="@item.StandardCost.ToString("N4")" Numeric="true" Importance="Importance.Additional"
                        Tip="@StandardTip" />
                 <Field Label="间接成本 %" Value="@item.IndirectCostPercent.ToString("0.##")" Numeric="true" Importance="Importance.Additional"
-                       Tip="本原型只显示，不加进存货价值" />
+                       Tip="只显示，不加进存货价值" />
                 <Field Label="成本已调整">
                     @if (!stock) { <span>（不适用）</span> }
                     else if (adjusted) { <span>是</span> }
@@ -90,7 +90,7 @@
                     <MudIcon Icon="@(item.Type == ItemType.Service ? Icons.Material.Outlined.Handyman : Icons.Material.Outlined.Inventory2)" Style="font-size:44px;color:#b8b8c6" />
                 </div>
             </CardFactBox>
-            <CardFactBox Title="可用量" Tip="本原型没有订单，订单数量都是 0。">
+            <CardFactBox Title="可用量" Tip="还没有订单功能，订单数量都是 0。">
                 @foreach (var l in Gl.M.Locations)
                 {
                     var q = Gl.ItemIles(Id).Where(e => e.LocationId == l.Id).Sum(e => e.Qty);
@@ -147,7 +147,7 @@
     [Parameter] public int Id { get; set; }
 
     const string StockTip = "只有\"库存\"类型的商品才有数量、商品分类账和价值分录。";
-    const string StandardTip = "只有计价方法是\"标准\"才用；本原型只显示";
+    const string StandardTip = "只有计价方法是\"标准\"才用；这里只显示";
     const string PriceTip = "销售单据没写单价时，按这里带出单价；利润率按\"价格/利润计算\"推出来。";
 
     static string Flag(bool b) => b ? "是" : "否";

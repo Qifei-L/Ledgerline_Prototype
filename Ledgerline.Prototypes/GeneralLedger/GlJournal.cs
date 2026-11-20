@@ -148,7 +148,7 @@ public partial class GlBook
         if (l.Currency != "")
         {
             Cur(l.Currency);
-            if (l.GenPostingType != null) throw new ArgumentException("外币行不能带过账类型和增值税组（本原型只在本位币日记账里拆增值税）");
+            if (l.GenPostingType != null) throw new ArgumentException("外币行不能带过账类型和增值税组（只在本位币日记账里拆增值税）");
         }
         // A customer / vendor line without a currency takes the card's.
         if (r.CurrencyCode == null && l.AccType is JnlAccType.Customer or JnlAccType.Vendor)

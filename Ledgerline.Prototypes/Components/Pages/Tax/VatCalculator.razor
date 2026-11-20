@@ -4,8 +4,7 @@
 <PageTitle>税额试算</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">
-    选增值税过账设置的一行（业务组 × 产品组）、销售或采购、发票或贷项通知单和行金额，看税引擎算出的税基、税额和每条分配行：
-    记到哪个科目、写成哪一边的增值税分录、带什么标签、是不是先记未实现科目。和单据过账用的是同一个计算（API：POST /api/vat/compute）。
+    输入金额和税组，看过账时会算出的税基、税额和记到哪些科目。
 </MudText>
 <MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
     <MudSelect T="int" @bind-Value="_setupId" Label="增值税过账设置" Dense="true" Margin="Margin.Dense" Style="min-width:260px">

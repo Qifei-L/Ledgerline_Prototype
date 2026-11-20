@@ -4,8 +4,7 @@
 <PageTitle>计算并过账增值税结算</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">
-    把一个期间的未结增值税分录结掉：每个增值税科目结平，差额（销项 − 进项）记到总账设置里的增值税结算科目 @Gl.M.AccLabel(Gl.M.Vat.SettlementAccountId)；分录标为"已结"，期间变成"已关"。
-    下面先看测算（不过账）；真正过账用 API：POST /api/vat/settlement（post=true）。
+    把一个期间的销项减进项结转到增值税结算科目 @Gl.M.AccLabel(Gl.M.Vat.SettlementAccountId)，下面是测算，不过账。
 </MudText>
 <MudStack Row="true" Spacing="2" Class="mb-2" AlignItems="AlignItems.End">
     <MudSelect T="string" @bind-Value="_period" Label="期间" Dense="true" Margin="Margin.Dense" Style="max-width:180px">

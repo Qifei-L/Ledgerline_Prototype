@@ -4,8 +4,7 @@
 <PageTitle>预扣税分录</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">
-    BC 标准版（W1）没有预扣税；亚太本地化的做法和增值税一样：往来方上的预扣税业务过账组 × 商品或行上的预扣税产品过账组 → 预扣税过账设置（税率、科目、收入类型、申报表）。
-    付款（POST /api/wht/payments）时按发票各行不含税金额计算：付给供应商的扣下来记应付预扣税并编凭证号；客户扣我们的记预付预扣税（抵企业所得税）。
+    付款时按发票不含税金额扣下的预扣税，付给供应商的记应付预扣税，客户扣我们的记预付预扣税。
 </MudText>
 <div class="ll-filters">
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
@@ -25,7 +24,7 @@
 <DataTable T="WhtEntry" Items="rows" Columns="EntryCols" PageKey="wht-entries" ShowDetail="true" Groupable="true" />
 
 <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税过账设置（WHT Posting Setup）</MudText>
-<DataTable T="WhtSetup" Items="Gl.M.WhtSetups" Columns="SetupCols" PageKey="wht-setup" Empty="这家公司没有设预扣税（PUT /api/setup/wht）" Style="max-width:1000px" />
+<DataTable T="WhtSetup" Items="Gl.M.WhtSetups" Columns="SetupCols" PageKey="wht-setup" Empty="这家公司没有设预扣税" Style="max-width:1000px" />
 
 @code {
     string? DocHref(string no) => Gl.Doc(no) is { } d ? $"/gl/doc/{d.Id}" : null;

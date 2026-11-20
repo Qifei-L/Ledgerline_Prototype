@@ -39,7 +39,7 @@ public partial class GlBook
         // 2. WHT for this payment: its share of the invoice's WHT (the rest when it settles the invoice).
         var wht = new List<(WhtSetup S, TaxPart P)>();
         var all = WhtOfInvoice(inv, contact, sale);
-        if (all.Count > 0 && o.Currency != "") throw new ArgumentException("外币发票的预扣税本原型不处理");
+        if (all.Count > 0 && o.Currency != "") throw new ArgumentException("外币发票的预扣税暂不支持");
         foreach (var (w, p) in all)
         {
             var done = WhtEntries.Where(x => x.InvoiceNo == inv.No && x.WhtBus == w.WhtBus && x.WhtProd == w.WhtProd && x.RepIndex == p.Index).ToList();

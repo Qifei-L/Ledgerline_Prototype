@@ -311,7 +311,7 @@ public partial class GlBook
         foreach (var e in all)
         {
             if (e.Side != applying.Side || e.ContactId != applying.ContactId) throw new ArgumentException($"分录 #{e.No} 不是同一个{applying.Side.Text()}的");
-            if (e.Currency != applying.Currency) throw new ArgumentException($"分录 #{e.No} 的币种 {Show(e.Currency)} 和 #{applying.No} 的 {Show(applying.Currency)} 不同（本原型不做跨币种核销）");
+            if (e.Currency != applying.Currency) throw new ArgumentException($"分录 #{e.No} 的币种 {Show(e.Currency)} 和 #{applying.No} 的 {Show(applying.Currency)} 不同（不支持跨币种核销）");
             if (!e.Open) throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已经结清");
             if (e.Date > date) throw new ArgumentException($"核销日期 {date:yyyy-MM-dd} 早于分录 #{e.No} 的过账日期 {e.Date:yyyy-MM-dd}");
         }

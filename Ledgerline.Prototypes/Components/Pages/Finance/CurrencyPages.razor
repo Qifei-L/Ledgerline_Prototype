@@ -10,7 +10,7 @@
 {
     <PageTitle>币种</PageTitle>
     <ActionBar />
-    <MudText Typo="Typo.caption" Class="d-block mb-2">本位币是 @Gl.Company.Currency（不用建）。汇率：1 外币 = 汇率 本位币，从起始日期起有效；调整汇率是汇率调整用的。改：PUT /api/currencies/{代码}、PUT /api/currencies/{代码}/rates。</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mb-2">本位币是 @Gl.Company.Currency（不用建）。汇率：1 外币 = 汇率 本位币，从起始日期起有效；调整汇率是汇率调整用的。</MudText>
     @if (Gl.M.Currencies.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">这家公司没有外币。</MudText> }
     @foreach (var c in Gl.M.Currencies)
     {
@@ -61,10 +61,6 @@ else if (path.EndsWith("exch-adjust"))
                    OnClick="@(() => { lock (Gl) _preview = Gl.PreviewExchAdj(new(_end!.Value)); })">预览过账</MudButton>
     </ActionBar>
     var lines = Gl.ExchAdjLines(new(_end!.Value)).Where(l => _all || l.Diff != 0).ToList();
-    <MudText Typo="Typo.caption" Class="d-block mb-2">
-        每条未结清的外币分录（和外币银行账户）：截止日的剩余金额 × 调整汇率 − 已记的本位币剩余金额 = 差额，追加一条未实现收益 / 损失明细分录（银行账户追加一条原币为 0 的银行分录），
-        总账按过账组和币种合并。原分录不改；以后再调只调新的差额。过账：POST /api/exch-rate-adjustments {"endDate": "…"}。
-    </MudText>
     <DataTable T="ExchAdjLine" Items="lines" Columns="AdjCols" PageKey="exch-adj" Paging="false" Empty="截止这天没有外币余额，或者没有差额" />
 }
 else

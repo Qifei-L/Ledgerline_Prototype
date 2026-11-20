@@ -9,10 +9,6 @@
     <ActionBar />
     var recs = Gl.BankRecs.OrderBy(r => r.Posted).ThenByDescending(r => r.StatementDate).ToList();
     <DataTable T="BankRec" Items="recs" Columns="Cols" PageKey="bank-recs" RowHref="@(r => Href(r))" Paging="false" />
-    <MudText Typo="Typo.caption" Class="d-block mt-1">
-        建：POST /api/bank-reconciliations；导入对账单：POST …/{银行}/{号}/import（JSON 数组或 CSV 文本）；自动匹配：…/match；手动：…/lines/{行号}/match；过账：…/post。
-        已过账的就是银行账户对账单（Bank Account Statement）。
-    </MudText>
 }
 else if (Gl.BankRecs.FirstOrDefault(r => r.Bank == Bank && r.StatementNo == No) is { } rec)
 {
@@ -77,7 +73,7 @@ else if (Gl.BankRecs.FirstOrDefault(r => r.Bank == Bank && r.StatementNo == No) 
             </FastTab>
             @if (!rec.Posted && !pay)
             {
-                <FastTab Title="@($"未对账的银行分录（{openEntries.Count}）")" Wide="true" Tip="还没匹配到任何对账单行的银行分录：可以手动匹配（POST …/lines/{行号}/match，body 里 bankEntries 填分录号）。">
+                <FastTab Title="@($"未对账的银行分录（{openEntries.Count}）")" Wide="true" Tip="还没匹配到任何对账单行的银行分录：可以手动匹配。">
                     <MudSimpleTable Dense="true" Hover="true">
                         <thead><tr><th>#</th><th>日期</th><th>单据号</th><th>描述</th><th style="text-align:right">金额</th></tr></thead>
                         <tbody>

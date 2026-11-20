@@ -38,8 +38,8 @@ public static class PageMap
         new("应收", "账簿", "/ar/entries", "客户分类账分录", "Customer Ledger Entries", "每张发票、贷项通知单、付款、催款单一行：原始金额、剩余金额、到期日、付款折扣、结清信息；点分录号看明细和核销", Icons.Material.Outlined.ReceiptLong),
         new("应收", "账簿", "/ar/detailed", "明细客户分类账分录", "Detailed Cust. Ledg. Entries", "分录之后发生的一切：初始分录、核销、付款折扣、付款容差、已实现/未实现汇兑损益；撤销核销追加相反的明细", Icons.Material.Outlined.FormatListBulleted),
         new("应收", "收款", "/ar/cash-receipts", "收款日记账", "Cash Receipt Journal", "没过账的收款行（模板「收款」）：核销到单据号或分录；预览过账看核销、折扣和汇兑损益", Icons.Material.Outlined.Payments),
-        new("应收", "催收", "/ar/reminders", "催款单", "Reminders", "按催款条件的级别和宽限期建议的催款单（草稿）和已发出的催款单；附加费记到客户上", Icons.Material.Outlined.NotificationsActive),
-        new("应收", "催收", "/ar/finance-charges", "财务费用通知单", "Finance Charge Memos", "逾期利息：剩余金额 × 利率 × 逾期天数 ÷ 利息期间；发出后记一笔客户分录", Icons.Material.Outlined.Percent),
+        new("应收", "催收", "/ar/reminders", "催款单", "Reminders", "提醒客户付清逾期发票，按催款级别收附加费", Icons.Material.Outlined.NotificationsActive),
+        new("应收", "催收", "/ar/finance-charges", "财务费用通知单", "Finance Charge Memos", "按逾期天数向客户收取逾期利息，发出后记入客户账", Icons.Material.Outlined.Percent),
         new("应收", "报表", "/ar/aging", "应收账龄", "Aged Accounts Receivable", "截至某日按到期日分段（未到期、逾期 1-30 天……）的本位币剩余金额，每个客户一行，展开看每张单据", Icons.Material.Outlined.HourglassBottom),
         new("应收", "报表", "/ar/statement", "客户对账单", "Customer Statement", "选客户和期间：期初余额、期间内的单据和付款、期末余额、逾期未付", Icons.Material.Outlined.Article),
         // 应付 (Payables)
