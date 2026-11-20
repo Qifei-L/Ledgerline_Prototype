@@ -1,0 +1,71 @@
+{
+  "type": "Document",
+  "module": "总账",
+  "parent": "gl.documents",
+  "title": "已过账日记账",
+  "bcName": "Posted General Journal",
+  "description": "过账后的日记账凭证：每行按录入时的科目类型、借方和贷方显示；过账写下的分录在右边按表计数。",
+  "source": { "name": "document", "params": { "no": "{no}" } },
+  "header": { "no": "no", "name": "type", "caption": "caption", "bcName": "bcName" },
+  "tabs": [
+    { "key": "general", "title": "常规", "fields": [
+      { "key": "date", "title": "过账日期", "kind": "date", "importance": "promoted" },
+      { "key": "contact", "title": "往来方", "importance": "promoted", "hideIfEmpty": true,
+        "link": { "page": "{contactPage}", "params": { "no": "{contactNo}" } }, "linkIf": "contactPage" },
+      { "key": "externalDocNo", "title": "外部单据号", "kind": "code", "hideIfEmpty": true },
+      { "key": "corrects", "title": "冲的单据", "kind": "code", "hideIfEmpty": true, "link": { "page": "doc.journal", "params": { "no": "{corrects}" } } },
+      { "key": "correctedBy", "title": "被冲", "kind": "code", "hideIfEmpty": true, "link": { "page": "doc.journal", "params": { "no": "{correctedBy}" } } },
+      { "key": "dept", "title": "部门", "kind": "code", "hideIfEmpty": true },
+      { "key": "project", "title": "项目", "kind": "code", "hideIfEmpty": true },
+      { "key": "reasonCode", "title": "原因代码", "kind": "code", "hideIfEmpty": true },
+      { "key": "origin", "title": "来源", "importance": "promoted", "hideIfEmpty": true }
+    ]}
+  ],
+  "lines": {
+    "title": "行（按录入）",
+    "columns": [
+      { "key": "accountType", "title": "科目类型", "kind": "status", "width": "s", "importance": "promoted" },
+      { "key": "account", "title": "科目/往来方", "kind": "code", "width": "l", "importance": "promoted",
+        "link": { "page": "{page}", "params": { "no": "{customerNo}" } }, "linkIf": "page" },
+      { "key": "memo", "title": "摘要", "kind": "text", "width": "xl", "importance": "promoted" },
+      { "key": "amount", "title": "金额（外币）", "kind": "amount", "currency": "currency", "width": "m", "importance": "standard", "sum": true, "hideIfEmpty": true },
+      { "key": "debit", "title": "借方（本位币）", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true },
+      { "key": "credit", "title": "贷方（本位币）", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true },
+      { "key": "appliesTo", "title": "核销到", "kind": "code", "width": "m", "importance": "standard", "hideIfEmpty": true },
+      { "key": "vat", "title": "增值税（过账类型 业务组/产品组）", "kind": "code", "width": "l", "importance": "standard", "hideIfEmpty": true },
+      { "key": "dept", "title": "部门", "kind": "code", "width": "xs", "importance": "standard", "hideIfEmpty": true },
+      { "key": "project", "title": "项目", "kind": "code", "width": "xs", "importance": "standard", "hideIfEmpty": true }
+    ]
+  },
+  "factboxes": [
+    { "key": "posting", "title": "过账", "rows": [
+      { "key": "register", "title": "过账记录", "kind": "int" },
+      { "key": "entryRange", "title": "总账分录号" },
+      { "key": "entryDebit", "title": "借贷合计（本位币）", "kind": "money" }
+    ], "note": "已过账，不能修改或删除；更正要冲销。" },
+    { "key": "navigate", "title": "查找分录", "kind": "navigate", "hint": "这张单据在各个账里写了几条分录", "rows": [
+      { "key": "navGl", "title": "总账分录", "kind": "int", "hideIfEmpty": true, "link": { "page": "{navGlPage}", "paramsFrom": "navGlParams" }, "linkIf": "navGlPage" },
+      { "key": "navCust", "title": "客户分类账分录", "kind": "int", "hideIfEmpty": true, "link": { "page": "{navCustPage}", "paramsFrom": "navCustParams" }, "linkIf": "navCustPage" },
+      { "key": "navCustDtl", "title": "明细客户分类账分录", "kind": "int", "hideIfEmpty": true, "link": { "page": "{navCustDtlPage}", "paramsFrom": "navCustDtlParams" }, "linkIf": "navCustDtlPage" },
+      { "key": "navVend", "title": "供应商分类账分录", "kind": "int", "hideIfEmpty": true, "link": { "page": "{navVendPage}", "paramsFrom": "navVendParams" }, "linkIf": "navVendPage" },
+      { "key": "navVendDtl", "title": "明细供应商分类账分录", "kind": "int", "hideIfEmpty": true, "link": { "page": "{navVendDtlPage}", "paramsFrom": "navVendDtlParams" }, "linkIf": "navVendDtlPage" },
+      { "key": "navBank", "title": "银行账户分类账分录", "kind": "int", "hideIfEmpty": true, "link": { "page": "{navBankPage}", "paramsFrom": "navBankParams" }, "linkIf": "navBankPage" },
+      { "key": "navVat", "title": "增值税分录", "kind": "int", "hideIfEmpty": true, "link": { "page": "{navVatPage}", "paramsFrom": "navVatParams" }, "linkIf": "navVatPage" },
+      { "key": "navWht", "title": "预扣税分录", "kind": "int", "hideIfEmpty": true, "link": { "page": "{navWhtPage}", "paramsFrom": "navWhtParams" }, "linkIf": "navWhtPage" }
+    ], "links": [ { "title": "在查找分录页打开", "link": { "page": "gl.navigate", "params": { "doc": "{no}", "date": "{date}" } } } ] }
+  ],
+  "actions": [
+    { "key": "correct", "title": "预览冲销过账", "titleFrom": "correctionTitle", "kind": "preview", "if": "canCorrect",
+      "source": { "name": "correction-preview", "params": { "no": "{no}" } },
+      "columns": [
+        { "key": "date", "title": "过账日期", "kind": "date", "width": "s" },
+        { "key": "doc", "title": "单据号", "kind": "code", "width": "s" },
+        { "key": "accountCode", "title": "科目编号", "kind": "code", "width": "xs" },
+        { "key": "accountName", "title": "科目名称", "kind": "text", "width": "l" },
+        { "key": "memo", "title": "说明", "kind": "text", "width": "l" },
+        { "key": "debit", "title": "借方金额", "kind": "money", "width": "m", "blankZero": true, "sum": true },
+        { "key": "credit", "title": "贷方金额", "kind": "money", "width": "m", "blankZero": true, "sum": true }
+      ] }
+  ],
+  "empty": "找不到这张单据。"
+}

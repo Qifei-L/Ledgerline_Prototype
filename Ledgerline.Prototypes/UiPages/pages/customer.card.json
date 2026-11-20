@@ -1,0 +1,100 @@
+{
+  "type": "Card",
+  "module": "应收",
+  "parent": "ar.customers",
+  "title": "客户卡片",
+  "bcName": "Customer Card",
+  "description": "客户的资料、过账设置和付款条件；右边是余额、账龄和分录条数，点条数打开分录。",
+  "source": { "name": "customer", "params": { "no": "{no}" } },
+  "header": { "no": "no", "name": "name", "badge": "blocked" },
+  "tabs": [
+    { "key": "general", "title": "常规", "fields": [
+      { "key": "no", "title": "编号", "importance": "promoted" },
+      { "key": "name", "title": "名称", "importance": "promoted" },
+      { "key": "name2", "title": "名称 2", "importance": "additional" },
+      { "key": "searchName", "title": "搜索名称", "importance": "additional" },
+      { "key": "balance", "title": "余额（应收，本位币）", "kind": "money", "importance": "promoted", "hint": "正数 = 客户欠我们",
+        "link": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } } },
+      { "key": "balanceDue", "title": "逾期余额（本位币）", "kind": "money", "hint": "到期日早于工作日期的剩余金额" },
+      { "key": "creditLimit", "title": "信用额度（本位币）", "kind": "money", "blankText": "（不限）", "blankZero": true, "hint": "只显示，不拦截过账" },
+      { "key": "blocked", "title": "冻结", "blankText": "否" },
+      { "key": "privacyBlocked", "title": "隐私冻结", "importance": "additional" },
+      { "key": "salesperson", "title": "销售员" },
+      { "key": "responsibilityCenter", "title": "责任中心", "importance": "additional" },
+      { "key": "lastModified", "title": "上次修改日期", "kind": "date", "importance": "additional" }
+    ]},
+    { "key": "address", "title": "地址和联系方式", "collapsed": true, "fields": [
+      { "key": "address", "title": "地址" },
+      { "key": "address2", "title": "地址 2", "importance": "additional" },
+      { "key": "country", "title": "国家/地区" },
+      { "key": "city", "title": "城市", "importance": "promoted" },
+      { "key": "postCode", "title": "邮政编码" },
+      { "key": "county", "title": "省/州", "importance": "additional" },
+      { "key": "phone", "title": "电话", "importance": "promoted" },
+      { "key": "mobile", "title": "手机", "importance": "additional" },
+      { "key": "email", "title": "电子邮件" },
+      { "key": "fax", "title": "传真", "importance": "additional" },
+      { "key": "homePage", "title": "主页", "importance": "additional" },
+      { "key": "language", "title": "语言", "importance": "additional", "hint": "打印单据用的语言" },
+      { "key": "contact", "title": "联系人", "importance": "promoted" }
+    ]},
+    { "key": "invoicing", "title": "开票", "collapsed": true, "fields": [
+      { "key": "billTo", "title": "账单客户", "importance": "additional", "link": { "page": "customer.card", "params": { "no": "{billToNo}" } }, "linkIf": "billToNo" },
+      { "key": "vatRegNo", "title": "纳税人识别号", "importance": "promoted", "hint": "增值税登记号" },
+      { "key": "genBus", "title": "一般业务过账组", "kind": "code" },
+      { "key": "vatBus", "title": "增值税业务过账组", "kind": "code" },
+      { "key": "postingGroup", "title": "客户过账组", "kind": "code", "importance": "promoted", "hint": "决定应收科目" },
+      { "key": "pricesIncludingVat", "title": "价格含税", "importance": "additional" },
+      { "key": "priceGroup", "title": "客户价格组", "kind": "code", "importance": "additional" },
+      { "key": "discGroup", "title": "客户折扣组", "kind": "code", "importance": "additional" },
+      { "key": "prepaymentPercent", "title": "预付款 %", "kind": "rate", "decimals": 2, "importance": "additional" }
+    ]},
+    { "key": "payments", "title": "付款", "collapsed": true, "fields": [
+      { "key": "currency", "title": "币种", "kind": "code", "blankText": "本位币", "importance": "promoted" },
+      { "key": "paymentTerms", "title": "付款条件", "kind": "code", "importance": "promoted" },
+      { "key": "paymentMethod", "title": "付款方式", "kind": "code" },
+      { "key": "reminderTerms", "title": "催款条件", "kind": "code" },
+      { "key": "finChargeTerms", "title": "财务费用条件", "kind": "code", "importance": "additional" },
+      { "key": "applicationMethod", "title": "核销方法" },
+      { "key": "printStatements", "title": "打印对账单", "importance": "additional" },
+      { "key": "blockPaymentTolerance", "title": "冻结付款容差", "importance": "additional" },
+      { "key": "preferredBank", "title": "首选银行账户", "kind": "code", "importance": "additional" }
+    ]},
+    { "key": "shipping", "title": "发货", "collapsed": true, "fields": [
+      { "key": "location", "title": "仓库", "kind": "code" },
+      { "key": "shipmentMethod", "title": "运输方式", "kind": "code" },
+      { "key": "shippingAgent", "title": "承运人", "kind": "code", "importance": "additional" },
+      { "key": "combineShipments", "title": "合并发货", "importance": "additional" }
+    ]}
+  ],
+  "factboxes": [
+    { "key": "stats", "title": "客户统计", "hint": "本位币，截至工作日期", "rows": [
+      { "key": "balance", "title": "余额（应收）", "kind": "money", "strong": true, "link": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } } },
+      { "key": "balanceDue", "title": "逾期余额", "kind": "money" },
+      { "key": "invoicedThisYear", "title": "本年开票", "kind": "money" },
+      { "key": "receivedThisYear", "title": "本年收款", "kind": "money", "hint": "BC 叫 Payments" },
+      { "key": "discountsThisYear", "title": "本年付款折扣", "kind": "money" },
+      { "key": "lastPayment", "title": "最近一次收款", "kind": "date" },
+      { "key": "lastPaymentAmount", "title": "最近一次收款金额", "kind": "money" },
+      { "key": "creditAvailable", "title": "可用信用额度", "kind": "money", "hideIfEmpty": true }
+    ]},
+    { "key": "aging", "title": "账龄（按到期日）", "hint": "剩余金额（本位币）按逾期天数分段；未核销的收款和贷项单列", "rows": [
+      { "key": "notDue", "title": "未到期", "kind": "money" },
+      { "key": "overdue1", "title": "逾期 1-30 天", "kind": "money" },
+      { "key": "overdue2", "title": "逾期 31-60 天", "kind": "money" },
+      { "key": "overdue3", "title": "逾期 61-90 天", "kind": "money" },
+      { "key": "overdue4", "title": "逾期超过 90 天", "kind": "money" },
+      { "key": "unapplied", "title": "未核销收款/贷项", "kind": "money", "hint": "收了钱或开了贷项、还没核销到发票的部分" }
+    ]},
+    { "key": "entries", "title": "分录", "kind": "navigate", "rows": [
+      { "key": "openEntries", "title": "未结清分录", "kind": "int", "link": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } } },
+      { "key": "allEntries", "title": "全部分类账分录", "kind": "int", "link": { "page": "ar.entries", "params": { "customer": "{no}" } } },
+      { "key": "detailedEntries", "title": "明细分类账分录", "kind": "int" },
+      { "key": "openInvoices", "title": "未结清发票", "kind": "int" },
+      { "key": "overdueInvoices", "title": "逾期发票", "kind": "int" },
+      { "key": "reminders", "title": "已发出催款单", "kind": "int" },
+      { "key": "finChargeMemos", "title": "已发出财务费用通知单", "kind": "int" }
+    ]}
+  ],
+  "empty": "找不到这个客户。"
+}

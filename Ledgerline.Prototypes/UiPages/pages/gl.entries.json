@@ -1,0 +1,35 @@
+{
+  "type": "List",
+  "path": "/gl/entries",
+  "title": "总账分录",
+  "bcName": "General Ledger Entries",
+  "description": "每次过账写下的总账分录，只追加、不修改；可按期间、科目、单据号筛选，双击看单据。",
+  "source": { "name": "gl-entries", "paging": "server", "pageSize": 200 },
+  "filters": [
+    { "key": "period", "kind": "period", "title": "期间", "default": "本年" },
+    { "key": "account", "kind": "text", "title": "科目", "placeholder": "科目编号或范围", "width": 130 },
+    { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号", "width": 120 },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据号、说明或科目" }
+  ],
+  "rowStyle": { "muted": "reversed" },
+  "open": { "page": "{docPage}", "params": { "no": "{doc}" }, "if": "hasDoc" },
+  "columns": [
+    { "key": "no", "title": "分录号", "kind": "int", "width": "xs", "importance": "promoted", "sort": "no" },
+    { "key": "date", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "sort": "date" },
+    { "key": "doc", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "sort": "doc",
+      "link": { "page": "{docPage}", "params": { "no": "{doc}" } }, "linkIf": "hasDoc" },
+    { "key": "accountCode", "title": "科目编号", "kind": "code", "width": "xs", "importance": "promoted", "sort": "accountCode" },
+    { "key": "accountName", "title": "科目名称", "kind": "text", "width": "l", "importance": "promoted" },
+    { "key": "memo", "title": "说明", "kind": "text", "width": "xl", "importance": "promoted" },
+    { "key": "debit", "title": "借方金额", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": "debit" },
+    { "key": "credit", "title": "贷方金额", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": "credit" },
+    { "key": "amount", "title": "金额（借方为正）", "kind": "money", "width": "m", "importance": "additional", "sum": true, "sort": "amount" },
+    { "key": "contact", "title": "往来方", "kind": "text", "width": "m", "importance": "standard" },
+    { "key": "dept", "title": "部门", "kind": "code", "width": "xs", "importance": "standard" },
+    { "key": "project", "title": "项目", "kind": "code", "width": "xs", "importance": "additional" },
+    { "key": "sourceCode", "title": "来源代码", "kind": "code", "width": "s", "importance": "additional" },
+    { "key": "transaction", "title": "交易号", "kind": "int", "width": "xs", "importance": "additional" },
+    { "key": "register", "title": "过账记录", "kind": "int", "width": "xs", "importance": "additional" }
+  ],
+  "empty": "这个期间没有符合条件的总账分录。"
+}

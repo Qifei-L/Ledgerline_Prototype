@@ -1,0 +1,26 @@
+{
+  "type": "List",
+  "path": "/gl",
+  "title": "已过账单据",
+  "bcName": "Posted Documents",
+  "description": "每张已过账的单据一行；过账后不能修改，更正要开贷项或冲销。双击打开单据。",
+  "source": { "name": "documents", "paging": "client" },
+  "filters": [
+    { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据号、单据类型或往来方" }
+  ],
+  "open": { "page": "{docPage}", "params": { "no": "{no}" } },
+  "columns": [
+    { "key": "no", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "link": { "page": "{docPage}", "params": { "no": "{no}" } } },
+    { "key": "type", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "sort": true },
+    { "key": "date", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "sort": true },
+    { "key": "contact", "title": "往来方", "kind": "text", "width": "l", "importance": "promoted", "sort": true },
+    { "key": "externalDocNo", "title": "外部单据号", "kind": "code", "width": "s", "importance": "standard", "sort": true },
+    { "key": "currency", "title": "币种", "kind": "code", "width": "xs", "importance": "standard", "sort": true },
+    { "key": "corrects", "title": "冲的单据", "kind": "code", "width": "s", "importance": "standard", "sort": true },
+    { "key": "correctedBy", "title": "被冲", "kind": "code", "width": "s", "importance": "standard", "sort": true },
+    { "key": "origin", "title": "来源", "kind": "text", "width": "m", "importance": "additional", "sort": true },
+    { "key": "register", "title": "过账记录", "kind": "int", "width": "xs", "importance": "additional", "sort": true }
+  ],
+  "empty": "这个期间没有已过账的单据。"
+}

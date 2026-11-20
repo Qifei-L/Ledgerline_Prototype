@@ -1,0 +1,19 @@
+{
+  "type": "Navigate",
+  "path": "/gl/navigate",
+  "title": "查找分录",
+  "bcName": "Find Entries",
+  "description": "输入单据号（可加过账日期），看这张单据在各个账里写了多少条分录；点条数打开这些分录。",
+  "source": { "name": "navigate", "paging": "client" },
+  "filters": [
+    { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号，回车查找", "width": 160 },
+    { "key": "date", "kind": "date", "title": "过账日期（可选）", "default": "" }
+  ],
+  "header": { "text": "summary", "link": { "page": "{docPage}", "params": { "no": "{doc}" } }, "linkIf": "docPage" },
+  "open": { "page": "{page}", "paramsFrom": "params", "if": "page" },
+  "columns": [
+    { "key": "table", "title": "相关表", "kind": "text", "width": "xl", "importance": "promoted", "link": { "page": "{page}", "paramsFrom": "params" }, "linkIf": "page" },
+    { "key": "count", "title": "条数", "kind": "int", "width": "s", "importance": "promoted", "link": { "page": "{page}", "paramsFrom": "params" }, "linkIf": "page" }
+  ],
+  "empty": "输入单据号后按回车。"
+}

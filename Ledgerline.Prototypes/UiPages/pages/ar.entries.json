@@ -1,0 +1,40 @@
+{
+  "type": "List",
+  "path": "/ar/entries",
+  "title": "客户分类账分录",
+  "bcName": "Customer Ledger Entries",
+  "description": "每张发票、贷项通知单、收款、催款单一行：正数是客户欠我们，负数是收到的钱或贷项；剩余金额为 0 即已结清。",
+  "source": { "name": "customer-entries", "paging": "client" },
+  "filters": [
+    { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
+    { "key": "customer", "kind": "text", "title": "客户", "placeholder": "客户编号", "width": 110 },
+    { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号", "width": 110 },
+    { "key": "open", "kind": "toggle", "title": "只看未结清" },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据号、客户或说明" }
+  ],
+  "rowStyle": { "muted": "reversed" },
+  "open": { "page": "{docPage}", "params": { "no": "{documentNo}" }, "if": "docPage" },
+  "columns": [
+    { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "sort": true },
+    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "sort": true },
+    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "sort": true, "hint": "收款：BC 叫 Payment" },
+    { "key": "documentNo", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "sort": true,
+      "link": { "page": "{docPage}", "params": { "no": "{documentNo}" } }, "linkIf": "docPage" },
+    { "key": "customerNo", "title": "客户编号", "kind": "code", "width": "s", "importance": "standard", "sort": true,
+      "link": { "page": "customer.card", "params": { "no": "{customerNo}" } } },
+    { "key": "customerName", "title": "客户名称", "kind": "text", "width": "m", "importance": "promoted", "sort": true },
+    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "standard" },
+    { "key": "externalDocNo", "title": "外部单据号", "kind": "code", "width": "s", "importance": "additional" },
+    { "key": "amount", "title": "金额（单据币种）", "kind": "amount", "currency": "currency", "width": "m", "importance": "standard", "sum": true, "sort": true },
+    { "key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true, "hint": "正数 = 客户欠我们" },
+    { "key": "remaining", "title": "剩余金额（单据币种）", "kind": "amount", "currency": "currency", "width": "m", "importance": "additional", "sum": true, "sort": true },
+    { "key": "remainingLcy", "title": "剩余金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true },
+    { "key": "dueDate", "title": "到期日", "kind": "date", "width": "s", "importance": "promoted", "sort": true },
+    { "key": "open", "title": "状态", "kind": "status", "width": "xs", "importance": "standard", "sort": true },
+    { "key": "pmtDiscDate", "title": "付款折扣日期", "kind": "date", "width": "s", "importance": "additional", "sort": true },
+    { "key": "remPmtDisc", "title": "剩余可享付款折扣", "kind": "money", "width": "m", "importance": "additional", "blankZero": true, "sort": true },
+    { "key": "closedBy", "title": "结清分录号", "kind": "int", "width": "xs", "importance": "additional", "sort": true },
+    { "key": "postingGroup", "title": "客户过账组", "kind": "code", "width": "s", "importance": "additional", "sort": true }
+  ],
+  "empty": "没有符合条件的客户分录。"
+}

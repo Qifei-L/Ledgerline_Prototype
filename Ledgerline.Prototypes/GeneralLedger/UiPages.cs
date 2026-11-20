@@ -1,0 +1,118 @@
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using Ledgerline.Prototypes.Components.Shared;
+
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+/// Page descriptions for the Slint desktop: every page is data (UiPages/pages/{id}.json), loaded from disk on request,
+/// so a page changes by editing its file — no recompile, no client release. The client caches each description by `version`.
+///
+/// Personalisation (designed, not built yet): a role or user stores only its differences in
+/// UiPages/overrides/{role-or-user}/{pageId}.json, addressed by the `key` every column, filter, tab, field, FactBox and action has:
+///   { "basedOn": "<version>", "patch": { "columns.vatRegNo": { "importance": "promoted" }, "factboxes.aging": null },
+///     "order": { "columns": ["no", "name", "balance"] } }
+/// The served description = base + patches in order (role, then user); `version` then hashes base and patches together.
+public static class UiPages
+{
+    record Loaded(DateTime Stamp, JsonObject Json, string Version);
+
+    static readonly Dictionary<string, Loaded> Cache = new();
+    static string _dir = "";
+    static readonly System.Text.Json.JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// Native pages the desktop draws itself (not from a description): menu path → page id.
+    static readonly Dictionary<string, (string Id, string Title, string En)> Native = new()
+    {
+        ["/gl/items"] = ("inv.items", "商品", "Items"),
+    };
+
+    static string FileOf(string id) => Path.Combine(_dir, "pages", id + ".json");
+
+    /// One description, re-read when its file changed. Null when there is no such page.
+    public static (JsonObject Json, string Version)? Get(string id)
+    {
+        if (id.Any(ch => !(char.IsLetterOrDigit(ch) || ch is '.' or '-' or '_'))) return null;
+        var file = FileOf(id);
+        if (!File.Exists(file)) return null;
+        var stamp = File.GetLastWriteTimeUtc(file);
+        lock (Cache)
+        {
+            if (Cache.TryGetValue(id, out var c) && c.Stamp == stamp) return (c.Json, c.Version);
+            var bytes = File.ReadAllBytes(file);
+            var json = JsonNode.Parse(bytes) as JsonObject ?? throw new ArgumentException($"页面描述 {id} 不是一个对象");
+            var version = Convert.ToHexString(SHA256.HashData(bytes))[..12].ToLowerInvariant();
+            json["id"] = id;
+            json["version"] = version;
+            Cache[id] = new Loaded(stamp, json, version);
+            return (json, version);
+        }
+    }
+
+    static IEnumerable<string> AllIds() => Directory.Exists(Path.Combine(_dir, "pages"))
+        ? Directory.GetFiles(Path.Combine(_dir, "pages"), "*.json").Select(f => Path.GetFileNameWithoutExtension(f)).Order()
+        : [];
+
+    /// The page a menu path (and query) belongs to, for links between pages: "/gl/entries?doc=X" → ("gl.entries", { doc: X }).
+    public static (string Page, Dictionary<string, string> Params)? PageOfHref(string href)
+    {
+        var (path, query) = href.Split('?', 2) is var p && p.Length == 2 ? (p[0], p[1]) : (href, "");
+        foreach (var id in AllIds())
+        {
+            if (Get(id) is not { } d || d.Json["path"]?.GetValue<string>() != path) continue;
+            var ps = query.Split('&', StringSplitOptions.RemoveEmptyEntries).Select(kv => kv.Split('=', 2))
+                .ToDictionary(kv => kv[0], kv => kv.Length > 1 ? Uri.UnescapeDataString(kv[1]) : "");
+            return (id, ps);
+        }
+        return null;
+    }
+
+    /// Modules → groups → items, in the menu order of the web prototype; items without a description yet are listed as not ready.
+    static object Nav()
+    {
+        var byPath = new Dictionary<string, (string Id, JsonObject Json, string Version)>();
+        var versions = new Dictionary<string, string>();
+        foreach (var id in AllIds())
+        {
+            if (Get(id) is not { } d) continue;
+            versions[id] = d.Version;
+            if (d.Json["path"]?.GetValue<string>() is { } path) byPath[path] = (id, d.Json, d.Version);
+        }
+        object Item(PageInfo p)
+        {
+            if (byPath.TryGetValue(p.Path, out var d))
+                return new { page = d.Id, title = d.Json["title"]?.GetValue<string>() ?? p.Name, bcName = d.Json["bcName"]?.GetValue<string>() ?? p.En, ready = true, native = false };
+            if (Native.TryGetValue(p.Path, out var n)) return new { page = n.Id, title = n.Title, bcName = n.En, ready = true, native = true };
+            return new { page = "todo:" + p.Path, title = p.Name, bcName = p.En, ready = false, native = false };
+        }
+        var home = new { key = "首页", title = "首页", groups = new[] { new { title = "", items = new object[] { new { page = "home.chat", title = "AI 助手", bcName = "Copilot", ready = true, native = true } } } } };
+        var modules = PageMap.Modules.Select(m => new
+        {
+            key = m, title = m,
+            groups = PageMap.All.Where(p => p.Module == m).GroupBy(p => p.Group).Select(g => new { title = g.Key, items = g.Select(Item).ToArray() }).ToArray()
+        });
+        return new { modules = new object[] { home }.Concat(modules), pages = versions };
+    }
+
+    public static void MapUiPages(this WebApplication app)
+    {
+        _dir = Path.Combine(app.Environment.ContentRootPath, "UiPages");
+        var ui = app.MapGroup("/api/ui");
+        ui.MapGet("/nav", () =>
+        {
+            try { return Results.Ok(Nav()); }
+            catch (Exception e) when (e is ArgumentException or System.Text.Json.JsonException) { return Results.BadRequest(new { error = e.Message }); }
+        });
+        ui.MapGet("/pages/{id}", (HttpContext ctx, string id) =>
+        {
+            try
+            {
+                if (Get(id) is not { } d) return Results.NotFound(new { error = $"没有这个页面：{id}" });
+                ctx.Response.Headers.ETag = $"\"{d.Version}\"";
+                if (ctx.Request.Headers.IfNoneMatch.ToString() == $"\"{d.Version}\"") return Results.StatusCode(304);
+                return Results.Text(d.Json.ToJsonString(Relaxed),"application/json; charset=utf-8");
+            }
+            catch (Exception e) when (e is ArgumentException or System.Text.Json.JsonException) { return Results.BadRequest(new { error = $"页面描述 {id} 读不懂：{e.Message}" }); }
+        });
+        ui.MapGet("/data/{source}", (GlBook gl, HttpContext ctx, string source) => UiData.Serve(gl, source, ctx.Request.Query));
+    }
+}
