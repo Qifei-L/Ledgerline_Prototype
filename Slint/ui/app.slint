@@ -2,12 +2,12 @@
 // All data comes from the prototype's local REST API (see src/main.rs).
 import { Theme, Chevron, Hamburger } from "theme.slint";
 import { StatusBar, DateLogic, DateRange } from "widgets.slint";
-import { ColumnDef, TableRow } from "datatable.slint";
+import { ColumnDef, TableRow, Tables } from "datatable.slint";
 import { CardData, TabData, Field, FactBoxData, FactRow } from "card.slint";
 import { ChatPage, ChatState, ChatBlock, ChatMsg } from "chat.slint";
 import { ItemsPage, ItemsState, ChartPage, ChartState, GlEntriesPage, GlState, TrialBalancePage, TbState, PlaceholderPage } from "pages.slint";
 
-export { ChatState, ChatBlock, ChatMsg, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, ChartState, GlState, TbState }
+export { Tables, ChatState, ChatBlock, ChatMsg, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, ChartState, GlState, TbState }
 
 export struct Company {
     code: string,
@@ -42,7 +42,7 @@ component ModuleTab inherits Rectangle {
     in property <bool> selected;
     callback clicked();
     width: t.preferred-width + 28px;
-    background: ta.has-hover && !root.selected ? #ffffff14 : transparent;
+    background: ta.pressed ? #ffffff26 : ta.has-hover && !root.selected ? #ffffff14 : transparent;
     t := Text {
         text: root.text;
         color: root.selected ? Theme.topbar-text : Theme.topbar-muted;
@@ -70,7 +70,7 @@ component NavItem inherits Rectangle {
     callback clicked();
     height: 32px;
     border-radius: 4px;
-    background: root.selected ? Theme.selected : ta.has-hover ? Theme.hover : transparent;
+    background: ta.pressed ? #d3e3f5 : root.selected ? Theme.selected : ta.has-hover ? Theme.hover : transparent;
     Rectangle {
         x: 0;
         width: 3px;
@@ -165,7 +165,7 @@ export component AppWindow inherits Window {
                 spacing: 4px;
                 Rectangle {
                     width: 40px;
-                    background: hta.has-hover ? #ffffff1f : transparent;
+                    background: hta.pressed ? #ffffff30 : hta.has-hover ? #ffffff1f : transparent;
                     Hamburger { }
                     hta := TouchArea {
                         mouse-cursor: pointer;
@@ -193,7 +193,7 @@ export component AppWindow inherits Window {
                 Rectangle { horizontal-stretch: 1; }
                 company-btn := Rectangle {
                     width: cn.preferred-width + 40px;
-                    background: cta.has-hover ? #ffffff1f : transparent;
+                    background: cta.pressed ? #ffffff30 : cta.has-hover ? #ffffff1f : transparent;
                     border-radius: 4px;
                     HorizontalLayout {
                         padding-left: 10px;

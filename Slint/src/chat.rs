@@ -332,6 +332,7 @@ fn table_model(head: &[(String, bool)], rows: &[Vec<String>]) -> (ModelRc<Column
             bold: r.first().map(|c| c.contains("合计")).unwrap_or(false),
             muted: false,
             indent: 0,
+            selected: false,
         })
         .collect();
     let h = 34.0 + 26.0 * (trows.len().min(12) as f32);

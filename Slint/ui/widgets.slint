@@ -105,18 +105,38 @@ export component PeriodSelector inherits HorizontalLayout {
     }
 }
 
-// Text input that reports on Enter or when it loses focus (for server-side filters).
+// Text input for filters: reports on Enter, or while typing after a 150 ms pause when `live`.
 export component FilterBox inherits Rectangle {
     in-out property <string> value;
     in property <string> placeholder;
+    in property <bool> live: true;
     callback changed(string);
     height: 30px;
+    public function focus-input() {
+        le.focus();
+        le.select-all();
+    }
+    debounce := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.changed(root.value);
+        }
+    }
     le := LineEdit {
         width: parent.width;
         height: parent.height;
         text <=> root.value;
         placeholder-text: root.placeholder;
+        edited(t) => {
+            if root.live {
+                debounce.running = true;
+                debounce.restart();
+            }
+        }
         accepted(t) => {
+            debounce.running = false;
             root.changed(t);
         }
     }
@@ -128,7 +148,7 @@ export component LinkButton inherits Rectangle {
     width: t.preferred-width + 12px;
     height: 26px;
     border-radius: 4px;
-    background: ta.has-hover ? Theme.hover : transparent;
+    background: ta.pressed ? #dde7f2 : ta.has-hover ? Theme.hover : transparent;
     t := Text {
         text: root.text;
         color: Theme.accent;

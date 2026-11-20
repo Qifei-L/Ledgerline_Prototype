@@ -155,7 +155,7 @@ component SmallButton inherits Rectangle {
     width: t.preferred-width + 16px;
     height: 24px;
     border-radius: 4px;
-    background: ta.has-hover ? Theme.hover : transparent;
+    background: ta.pressed ? #dde7f2 : ta.has-hover ? Theme.hover : transparent;
     t := Text {
         text: root.text;
         color: Theme.accent;

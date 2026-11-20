@@ -37,6 +37,8 @@ struct App {
     chart: LocalTable,
     tb: LocalTable,
     category_codes: Vec<String>,
+    columns: Vec<(&'static str, Rc<VecModel<ColumnDef>>)>,
+    last_open: (Instant, String),
     loaded: HashSet<String>,
     busy: u32,
 }
@@ -244,7 +246,8 @@ fn page_done(kind: Paged, gen: u64, p: usize, res: Result<(http::Reply, Vec<Row>
         Err(e) => {
             model.failed(gen, p);
             set_loading(&ui, kind, false);
-            status(format!("{}：{}", what, e), true);
+            let hint = if e.contains("HTTP 404") { "（这个 API 还没有此接口：请把原型更新到最新 main 并重启）" } else { "" };
+            status(format!("{}：{}{}", what, e, hint), true);
         }
         Ok((r, rows, convert_ms)) => {
             let total = r.json.get("total").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
@@ -543,9 +546,22 @@ fn build_item_card(no: &str, it: &Value, led: &Value, d: u32) -> CardData {
     }
 }
 
+/// A double-click on a link cell must not open the same thing twice.
+fn first_open(key: &str) -> bool {
+    app(|a| {
+        let again = a.last_open.1 == key && a.last_open.0.elapsed() < Duration::from_millis(600);
+        a.last_open = (Instant::now(), key.to_string());
+        !again
+    })
+    .unwrap_or(true)
+}
+
 fn open_item(i: i32) {
     let Some(model) = paged_model(Paged::Items) else { return };
     let Some(row) = model.row(i.max(0) as usize) else { return };
+    if !first_open(&format!("item:{}", row.key)) {
+        return;
+    }
     let Some(ui) = win() else { return };
     let st = ui.global::<ItemsState>();
     st.set_card(CardData { caption: "商品卡片".into(), caption_en: "Item Card".into(), no: row.key.clone().into(), name: row.aux.clone().into(), ..Default::default() });
@@ -730,6 +746,9 @@ fn gl_for_account(account: String, preset: i32, from: String, to: String) {
 fn navigate_doc(i: i32) {
     let Some(model) = paged_model(Paged::Gl) else { return };
     let Some(row) = model.row(i.max(0) as usize) else { return };
+    if !first_open(&format!("nav:{}:{}", row.key, i)) {
+        return;
+    }
     let Some(ui) = win() else { return };
     let g = ui.global::<GlState>();
     g.set_nav_open(true);
@@ -890,6 +909,16 @@ fn main() -> Result<(), slint::PlatformError> {
     gl.set_fetch(make_fetch(Paged::Gl, api.clone(), gl_query.clone(), dec.clone(), 200));
     let chart = LocalTable::new();
     let tb = LocalTable::new();
+    let columns = column_specs();
+    for (id, m) in &columns {
+        let rc = ModelRc::from(m.clone());
+        match *id {
+            "items" => ui.global::<ItemsState>().set_columns(rc),
+            "gl" => ui.global::<GlState>().set_columns(rc),
+            "chart" => ui.global::<ChartState>().set_columns(rc),
+            _ => ui.global::<TbState>().set_columns(rc),
+        }
+    }
     ui.global::<ItemsState>().set_rows(ModelRc::from(items.clone()));
     ui.global::<GlState>().set_rows(ModelRc::from(gl.clone()));
     ui.global::<ChartState>().set_rows(ModelRc::from(chart.model.clone()));
@@ -906,6 +935,8 @@ fn main() -> Result<(), slint::PlatformError> {
             chart,
             tb,
             category_codes: Vec::new(),
+            columns: columns.clone(),
+            last_open: (Instant::now() - Duration::from_secs(5), String::new()),
             loaded: HashSet::new(),
             busy: 0,
         })
@@ -930,6 +961,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.global::<GlState>().set_to(yt.into());
 
     // 3. Callbacks.
+    wire_tables(&ui);
     ui.global::<Shell>().on_page_shown(|id| page_shown(&id));
     ui.global::<Shell>().on_open_company(|code| open_company(code.to_string()));
 
@@ -938,7 +970,7 @@ fn main() -> Result<(), slint::PlatformError> {
     st.on_open(open_item);
     {
         let w = ui.as_weak();
-        st.on_sort_clicked(move |c| {
+        st.on_sort_clicked(move |c, _add| {
             let Some(ui) = w.upgrade() else { return };
             let st = ui.global::<ItemsState>();
             if st.get_sort_col() == c {
@@ -956,7 +988,7 @@ fn main() -> Result<(), slint::PlatformError> {
     g.on_open(navigate_doc);
     {
         let w = ui.as_weak();
-        g.on_sort_clicked(move |c| {
+        g.on_sort_clicked(move |c, _add| {
             let Some(ui) = w.upgrade() else { return };
             let g = ui.global::<GlState>();
             if g.get_sort_col() == c {
@@ -994,10 +1026,10 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         });
         let w = ui.as_weak();
-        c.on_sort_clicked(move |col| {
+        c.on_sort_clicked(move |col, add| {
             let Some(ui) = w.upgrade() else { return };
             let (sc, asc) = app(|a| {
-                a.chart.toggle_sort(col);
+                a.chart.toggle_sort(col, add);
                 (a.chart.sort_col, a.chart.asc)
             })
             .unwrap_or((-1, true));
@@ -1028,10 +1060,10 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         });
         let w = ui.as_weak();
-        t.on_sort_clicked(move |col| {
+        t.on_sort_clicked(move |col, add| {
             let Some(ui) = w.upgrade() else { return };
             let (sc, asc) = app(|a| {
-                a.tb.toggle_sort(col);
+                a.tb.toggle_sort(col, add);
                 (a.tb.sort_col, a.tb.asc)
             })
             .unwrap_or((-1, true));
@@ -1046,9 +1078,6 @@ fn main() -> Result<(), slint::PlatformError> {
             let as_of = ui.global::<TbState>().get_as_of().to_string();
             gl_for_account(code, 6, String::new(), as_of);
         });
-    }
-    if let Some(tb) = app(|a| a.tb.sort_col = 0) {
-        let _ = tb;
     }
     app(|a| {
         a.tb.sort_col = 0;
@@ -1200,6 +1229,16 @@ fn shots(ui: &AppWindow, dir: String) {
     }));
     let x = d.clone();
     add(2000, Box::new(move |ui| shot(ui, &x, "1-items")));
+    add(100, Box::new(|ui| {
+        let t = ui.global::<Tables>();
+        t.invoke_select("items".into(), 8, false, false);
+        t.invoke_select("items".into(), 10, true, false);
+        t.invoke_select("items".into(), 14, true, true);
+        let txt = t.invoke_copy_text("items".into());
+        log_line(&format!("copy-text items: {} lines, first: {}", txt.lines().count(), txt.lines().nth(1).unwrap_or("")));
+    }));
+    let x = d.clone();
+    add(400, Box::new(move |ui| shot(ui, &x, "1b-items-selected")));
     add(100, Box::new(|_| open_item(0)));
     let x = d.clone();
     add(1500, Box::new(move |ui| shot(ui, &x, "2-item-card")));
@@ -1226,4 +1265,197 @@ fn shots(ui: &AppWindow, dir: String) {
         let _ = slint::quit_event_loop();
     }));
     run_steps(ui, steps);
+}
+
+// ---------- shared table behaviour: columns, selection, copy, resize ----------
+
+fn col(title: &str, width: f32, numeric: bool, sortable: bool, link: bool, stretch: bool) -> ColumnDef {
+    ColumnDef { title: title.into(), width, numeric, sortable, link, stretch }
+}
+
+fn column_specs() -> Vec<(&'static str, Rc<VecModel<ColumnDef>>)> {
+    let m = |v: Vec<ColumnDef>| Rc::new(VecModel::from(v));
+    vec![
+        ("items", m(vec![
+            col("编号", 86.0, false, true, true, false),
+            col("名称", 200.0, false, true, false, true),
+            col("类型", 64.0, false, false, false, false),
+            col("商品分类", 110.0, false, true, false, false),
+            col("单位", 52.0, false, false, false, false),
+            col("计价方法", 128.0, false, false, false, false),
+            col("单价", 104.0, true, true, false, false),
+            col("库存", 96.0, true, true, false, false),
+            col("库存价值", 124.0, true, true, false, false),
+            col("冻结", 92.0, false, false, false, false),
+        ])),
+        ("gl", m(vec![
+            col("分录号", 70.0, true, true, false, false),
+            col("过账日期", 88.0, false, true, false, false),
+            col("单据号", 86.0, false, true, true, false),
+            col("科目编号", 76.0, false, true, false, false),
+            col("科目名称", 130.0, false, false, false, true),
+            col("说明", 150.0, false, false, false, true),
+            col("借方金额", 128.0, true, true, false, false),
+            col("贷方金额", 128.0, true, true, false, false),
+            col("往来方", 96.0, false, false, false, false),
+            col("部门", 64.0, false, false, false, false),
+            col("项目", 64.0, false, false, false, false),
+            col("交易号", 60.0, true, false, false, false),
+        ])),
+        ("chart", m(vec![
+            col("编号", 90.0, false, true, false, false),
+            col("名称", 240.0, false, true, false, true),
+            col("科目类型", 80.0, false, true, false, false),
+            col("合计范围", 150.0, false, true, false, false),
+            col("本期净变动", 150.0, true, true, false, false),
+            col("余额", 150.0, true, true, false, false),
+        ])),
+        ("tb", m(vec![
+            col("科目编号", 100.0, false, true, false, false),
+            col("科目名称", 260.0, false, true, false, true),
+            col("借方余额", 170.0, true, true, false, false),
+            col("贷方余额", 170.0, true, true, false, false),
+        ])),
+    ]
+}
+
+fn columns_of(id: &str) -> Option<Rc<VecModel<ColumnDef>>> {
+    app(|a| a.columns.iter().find(|(k, _)| *k == id).map(|(_, m)| m.clone())).flatten()
+}
+
+/// The selected rows of a table (only rows already loaded for server-paged lists), plus how many were not loaded.
+fn selected_rows(id: &str) -> (Vec<Row>, usize) {
+    let paged = match id {
+        "items" => paged_model(Paged::Items),
+        "gl" => paged_model(Paged::Gl),
+        _ => None,
+    };
+    if let Some(m) = paged {
+        let sel: Vec<usize> = m.sel.borrow().set.iter().copied().collect();
+        let rows: Vec<Row> = sel.iter().filter_map(|i| m.row(*i)).collect();
+        let missing = sel.len() - rows.len();
+        return (rows, missing);
+    }
+    let rows = app(|a| {
+        let t = if id == "chart" { &a.chart } else { &a.tb };
+        t.sel.set.iter().filter_map(|i| t.row(*i).cloned()).collect::<Vec<_>>()
+    })
+    .unwrap_or_default();
+    (rows, 0)
+}
+
+/// Status bar: how many rows are selected and the totals of their numeric columns.
+fn selection_status(id: &str) {
+    let Some(cols) = columns_of(id) else { return };
+    let (rows, missing) = selected_rows(id);
+    if rows.len() < 2 && missing == 0 {
+        return;
+    }
+    let d = dec();
+    let mut parts = vec![format!("已选 {} 行", rows.len() + missing)];
+    for (j, c) in cols.iter().enumerate() {
+        if !c.numeric || c.title.contains("号") {
+            continue;
+        }
+        let sum: i128 = rows.iter().filter_map(|r| r.cells.get(j)).map(|v| num::parse(&v.replace(',', ""))).sum();
+        parts.push(format!("{} 合计 {}", c.title, num::fmt(sum, d)));
+    }
+    if missing > 0 {
+        parts.push(format!("（{} 行尚未加载，未计入）", missing));
+    }
+    status(parts.join(" · "), false);
+}
+
+fn wire_tables(ui: &AppWindow) {
+    let t = ui.global::<Tables>();
+    t.on_select(|id, i, ctrl, shift| {
+        let i = i.max(0) as usize;
+        match id.as_str() {
+            "items" => {
+                if let Some(m) = paged_model(Paged::Items) {
+                    m.select(i, ctrl, shift)
+                }
+            }
+            "gl" => {
+                if let Some(m) = paged_model(Paged::Gl) {
+                    m.select(i, ctrl, shift)
+                }
+            }
+            "chart" => {
+                app(|a| a.chart.select(i, ctrl, shift));
+            }
+            "tb" => {
+                app(|a| a.tb.select(i, ctrl, shift));
+            }
+            _ => return,
+        }
+        selection_status(&id);
+    });
+    t.on_select_all(|id| {
+        match id.as_str() {
+            "items" => {
+                if let Some(m) = paged_model(Paged::Items) {
+                    m.select_all()
+                }
+            }
+            "gl" => {
+                if let Some(m) = paged_model(Paged::Gl) {
+                    m.select_all()
+                }
+            }
+            "chart" => {
+                app(|a| a.chart.select_all());
+            }
+            "tb" => {
+                app(|a| a.tb.select_all());
+            }
+            _ => return,
+        }
+        selection_status(&id);
+    });
+    // Ctrl+C: selected rows as tab-separated text with a header line (pastes into Excel / ONLYOFFICE).
+    t.on_copy_text(|id| {
+        let Some(cols) = columns_of(&id) else { return SharedString::new() };
+        let (rows, missing) = selected_rows(&id);
+        if rows.is_empty() {
+            return SharedString::new();
+        }
+        let mut out = cols.iter().map(|c| c.title.to_string()).collect::<Vec<_>>().join("\t");
+        for r in &rows {
+            out.push_str("\r\n");
+            out.push_str(&r.cells.iter().map(|c| c.replace(['\t', '\n'], " ")).collect::<Vec<_>>().join("\t"));
+        }
+        let note = if missing > 0 { format!("（{} 行尚未加载，未复制）", missing) } else { String::new() };
+        status(format!("已复制 {} 行{}", rows.len(), note), false);
+        out.into()
+    });
+    t.on_resize(|id, j, w| {
+        if let Some(cols) = columns_of(&id) {
+            if let Some(mut c) = cols.row_data(j as usize) {
+                c.width = w;
+                cols.set_row_data(j as usize, c);
+            }
+        }
+    });
+    // Double-click on a header edge: fit the column to its title and the rows loaded so far.
+    t.on_autofit(|id, j| {
+        let Some(cols) = columns_of(&id) else { return };
+        let j = j as usize;
+        let Some(mut c) = cols.row_data(j) else { return };
+        let rows: Vec<Row> = match id.as_str() {
+            "items" => paged_model(Paged::Items).map(|m| m.loaded_rows()).unwrap_or_default(),
+            "gl" => paged_model(Paged::Gl).map(|m| m.loaded_rows()).unwrap_or_default(),
+            "chart" => app(|a| a.chart.all.iter().map(|r| r.row.clone()).collect()).unwrap_or_default(),
+            _ => app(|a| a.tb.all.iter().map(|r| r.row.clone()).collect()).unwrap_or_default(),
+        };
+        let w = |s: &str| s.chars().map(|ch| if ch.is_ascii() { 7.4 } else { 13.4 }).sum::<f32>() + 20.0;
+        let mut best = w(&c.title) + 12.0;
+        for r in &rows {
+            if let Some(v) = r.cells.get(j) {
+                best = best.max(w(v) + if j == 1 { r.indent as f32 * 16.0 } else { 0.0 });
+            }
+        }
+        c.width = best.clamp(40.0, 600.0);
+        cols.set_row_data(j, c);
+    });
 }

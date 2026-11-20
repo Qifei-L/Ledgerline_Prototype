@@ -1,7 +1,7 @@
 // Table data behind DataTable: a lazily paged server model and an in-memory sortable model.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -20,18 +20,57 @@ pub struct Row {
     pub indent: i32,
 }
 
-pub fn to_table_row(r: &Row) -> TableRow {
+pub fn to_table_row(r: &Row, selected: bool) -> TableRow {
     TableRow {
         cells: ModelRc::new(VecModel::from(r.cells.clone())),
         loaded: true,
         bold: r.bold,
         muted: r.muted,
         indent: r.indent,
+        selected,
     }
 }
 
-fn placeholder() -> TableRow {
-    TableRow { cells: ModelRc::default(), loaded: false, bold: false, muted: true, indent: 0 }
+fn placeholder(selected: bool) -> TableRow {
+    TableRow { cells: ModelRc::default(), loaded: false, bold: false, muted: true, indent: 0, selected }
+}
+
+// ---------- selection (row indexes in the current view) ----------
+
+#[derive(Default)]
+pub struct Selection {
+    pub set: BTreeSet<usize>,
+    pub anchor: usize,
+}
+
+impl Selection {
+    /// Click on row `i` (Ctrl toggles, Shift extends from the anchor). Returns the rows whose state changed.
+    pub fn click(&mut self, i: usize, ctrl: bool, shift: bool) -> Vec<usize> {
+        let old = self.set.clone();
+        if shift {
+            let (a, b) = (self.anchor.min(i), self.anchor.max(i));
+            if !ctrl {
+                self.set.clear();
+            }
+            self.set.extend(a..=b);
+        } else if ctrl {
+            if !self.set.remove(&i) {
+                self.set.insert(i);
+            }
+            self.anchor = i;
+        } else {
+            self.set.clear();
+            self.set.insert(i);
+            self.anchor = i;
+        }
+        old.symmetric_difference(&self.set).copied().collect()
+    }
+
+    pub fn all(&mut self, n: usize) -> Vec<usize> {
+        let old = std::mem::take(&mut self.set);
+        self.set = (0..n).collect();
+        self.set.difference(&old).copied().collect()
+    }
 }
 
 // ---------- server-paged ----------
@@ -50,6 +89,7 @@ pub struct PagedModel {
     timer_set: Cell<bool>,
     fetch: RefCell<Option<Fetch>>,
     me: RefCell<Weak<PagedModel>>,
+    pub sel: RefCell<Selection>,
     notify: ModelNotify,
 }
 
@@ -68,6 +108,7 @@ impl PagedModel {
             timer_set: Cell::new(false),
             fetch: RefCell::new(None),
             me: RefCell::new(Weak::new()),
+            sel: RefCell::new(Selection::default()),
             notify: ModelNotify::default(),
         });
         *m.me.borrow_mut() = Rc::downgrade(&m);
@@ -85,6 +126,7 @@ impl PagedModel {
         self.pages.borrow_mut().clear();
         self.pending.borrow_mut().clear();
         self.wanted.borrow_mut().clear();
+        *self.sel.borrow_mut() = Selection::default();
         self.total.set(0);
         self.notify.reset();
         self.pending.borrow_mut().insert(0);
@@ -128,6 +170,25 @@ impl PagedModel {
         if gen == self.gen.get() {
             self.pending.borrow_mut().remove(&page);
         }
+    }
+
+    pub fn select(&self, i: usize, ctrl: bool, shift: bool) {
+        let changed = self.sel.borrow_mut().click(i, ctrl, shift);
+        for r in changed {
+            self.notify.row_changed(r);
+        }
+    }
+
+    pub fn select_all(&self) {
+        let changed = self.sel.borrow_mut().all(self.total.get());
+        for r in changed {
+            self.notify.row_changed(r);
+        }
+    }
+
+    /// Rows already loaded (for auto-fit).
+    pub fn loaded_rows(&self) -> Vec<Row> {
+        self.pages.borrow().values().flat_map(|v| v.iter().cloned()).collect()
     }
 
     pub fn row(&self, i: usize) -> Option<Row> {
@@ -193,13 +254,14 @@ impl Model for PagedModel {
             return None;
         }
         let p = row / self.page_size;
+        let selected = self.sel.borrow().set.contains(&row);
         if let Some(r) = self.pages.borrow().get(&p).and_then(|v| v.get(row % self.page_size)) {
-            return Some(to_table_row(r));
+            return Some(to_table_row(r, selected));
         }
         if !self.pending.borrow().contains(&p) {
             self.want(p);
         }
-        Some(placeholder())
+        Some(placeholder(selected))
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
@@ -228,30 +290,41 @@ pub struct LocalTable {
     pub model: Rc<VecModel<TableRow>>,
     pub sort_col: i32,
     pub asc: bool,
+    pub sort2: Option<(i32, bool)>,
     pub query: String,
+    pub sel: Selection,
 }
 
 impl LocalTable {
     pub fn new() -> Self {
-        LocalTable { all: Vec::new(), view: Vec::new(), model: Rc::new(VecModel::default()), sort_col: -1, asc: true, query: String::new() }
+        LocalTable { all: Vec::new(), view: Vec::new(), model: Rc::new(VecModel::default()), sort_col: -1, asc: true, sort2: None, query: String::new(), sel: Selection::default() }
     }
 
     pub fn apply(&mut self) {
         let q = self.query.trim().to_lowercase();
         let mut view: Vec<usize> = (0..self.all.len()).filter(|i| q.is_empty() || self.all[*i].search.contains(&q)).collect();
         if self.sort_col >= 0 {
-            let c = self.sort_col as usize;
             let all = &self.all;
+            let cmp = |a: usize, b: usize, c: i32| match (all[a].keys.get(c as usize), all[b].keys.get(c as usize)) {
+                (Some(Key::Num(x)), Some(Key::Num(y))) => x.cmp(y),
+                (Some(Key::Text(x)), Some(Key::Text(y))) => x.cmp(y),
+                _ => std::cmp::Ordering::Equal,
+            };
+            let (c1, a1, second) = (self.sort_col, self.asc, self.sort2);
             view.sort_by(|a, b| {
-                let o = match (all[*a].keys.get(c), all[*b].keys.get(c)) {
-                    (Some(Key::Num(x)), Some(Key::Num(y))) => x.cmp(y),
-                    (Some(Key::Text(x)), Some(Key::Text(y))) => x.cmp(y),
-                    _ => std::cmp::Ordering::Equal,
-                };
-                if self.asc { o } else { o.reverse() }
+                let o = cmp(*a, *b, c1);
+                let o = if a1 { o } else { o.reverse() };
+                o.then_with(|| match second {
+                    Some((c2, a2)) => {
+                        let o2 = cmp(*a, *b, c2);
+                        if a2 { o2 } else { o2.reverse() }
+                    }
+                    None => std::cmp::Ordering::Equal,
+                })
             });
         }
-        self.model.set_vec(view.iter().map(|i| to_table_row(&self.all[*i].row)).collect::<Vec<_>>());
+        self.sel = Selection::default();
+        self.model.set_vec(view.iter().map(|i| to_table_row(&self.all[*i].row, false)).collect::<Vec<_>>());
         self.view = view;
     }
 
@@ -259,14 +332,38 @@ impl LocalTable {
         self.view.get(i).and_then(|k| self.all.get(*k)).map(|r| &r.row)
     }
 
-    /// Header click: same column flips direction, a new column sorts ascending.
-    pub fn toggle_sort(&mut self, col: i32) {
-        if self.sort_col == col {
+    /// Header click: same column flips direction, a new column sorts ascending; Shift adds a secondary sort.
+    pub fn toggle_sort(&mut self, col: i32, add: bool) {
+        if add && self.sort_col >= 0 && col != self.sort_col {
+            self.sort2 = match self.sort2 {
+                Some((c, a)) if c == col => Some((c, !a)),
+                _ => Some((col, true)),
+            };
+        } else if self.sort_col == col {
             self.asc = !self.asc;
         } else {
             self.sort_col = col;
             self.asc = true;
+            self.sort2 = None;
         }
         self.apply();
+    }
+
+    pub fn select(&mut self, i: usize, ctrl: bool, shift: bool) {
+        let changed = self.sel.click(i, ctrl, shift);
+        self.refresh_rows(changed);
+    }
+
+    pub fn select_all(&mut self) {
+        let changed = self.sel.all(self.view.len());
+        self.refresh_rows(changed);
+    }
+
+    fn refresh_rows(&self, rows: Vec<usize>) {
+        for r in rows {
+            if let Some(k) = self.view.get(r) {
+                self.model.set_row_data(r, to_table_row(&self.all[*k].row, self.sel.set.contains(&r)));
+            }
+        }
     }
 }

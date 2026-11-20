@@ -22,6 +22,7 @@ component Label inherits Text {
 // ---------- 存货 › 商品 (Items), server-paged ----------
 
 export global ItemsState {
+    in-out property <[ColumnDef]> columns;
     in-out property <[TableRow]> rows;
     in-out property <string> count-text;
     in-out property <int> sort-col: 0;
@@ -38,7 +39,7 @@ export global ItemsState {
     in-out property <bool> card-loading;
     in-out property <CardData> card;
     callback reload();
-    callback sort-clicked(int);
+    callback sort-clicked(int, bool);
     callback open(int);
 }
 
@@ -46,10 +47,10 @@ export component ItemsPage inherits Rectangle {
     background: Theme.surface;
     VerticalLayout {
         Toolbar {
-            FilterBox {
+            search := FilterBox {
                 width: 240px;
                 value <=> ItemsState.search;
-                placeholder: "搜索编号或名称，回车";
+                placeholder: "搜索编号或名称（Ctrl+F）";
                 changed(t) => {
                     ItemsState.reload();
                 }
@@ -85,20 +86,14 @@ export component ItemsPage inherits Rectangle {
             Label { text: ItemsState.count-text; }
         }
         Rectangle { height: 1px; background: Theme.line; }
-        DataTable {
+        items-table := DataTable {
             vertical-stretch: 1;
-            columns: [
-                { title: "编号", width: 86px, sortable: true, link: true },
-                { title: "名称", width: 200px, sortable: true, stretch: true },
-                { title: "类型", width: 64px },
-                { title: "商品分类", width: 110px, sortable: true },
-                { title: "单位", width: 52px },
-                { title: "计价方法", width: 128px },
-                { title: "单价", width: 104px, numeric: true, sortable: true },
-                { title: "库存", width: 96px, numeric: true, sortable: true },
-                { title: "库存价值", width: 124px, numeric: true, sortable: true },
-                { title: "冻结", width: 92px },
-            ];
+            columns: ItemsState.columns;
+            table-id: "items";
+            find => {
+                search.focus-input();
+            }
+            open-text: "打开卡片";
             rows: ItemsState.rows;
             sort-col: ItemsState.sort-col;
             sort-asc: ItemsState.sort-asc;
@@ -106,8 +101,8 @@ export component ItemsPage inherits Rectangle {
             selected <=> ItemsState.selected;
             scroll-y <=> ItemsState.scroll-y;
             empty-text: "没有符合筛选的商品";
-            sort-clicked(c) => {
-                ItemsState.sort-clicked(c);
+            sort-clicked(c, add) => {
+                ItemsState.sort-clicked(c, add);
             }
             row-activated(i) => {
                 ItemsState.open(i);
@@ -124,6 +119,7 @@ export component ItemsPage inherits Rectangle {
         loading: ItemsState.card-loading;
         back => {
             ItemsState.card-open = false;
+            items-table.focus-table();
         }
     }
 }
@@ -131,6 +127,7 @@ export component ItemsPage inherits Rectangle {
 // ---------- 总账 › 科目表 (Chart of Accounts) ----------
 
 export global ChartState {
+    in-out property <[ColumnDef]> columns;
     in-out property <[TableRow]> rows;
     in-out property <int> sort-col: -1;
     in-out property <bool> sort-asc: true;
@@ -143,7 +140,7 @@ export global ChartState {
     in-out property <string> count-text;
     callback reload();
     callback refilter();
-    callback sort-clicked(int);
+    callback sort-clicked(int, bool);
     callback open(int);
 }
 
@@ -160,11 +157,11 @@ export component ChartPage inherits Rectangle {
                     ChartState.reload();
                 }
             }
-            LineEdit {
+            search := FilterBox {
                 width: 200px;
-                placeholder-text: "搜索编号或名称";
-                text <=> ChartState.search;
-                edited(t) => {
+                placeholder: "搜索编号或名称（Ctrl+F）";
+                value <=> ChartState.search;
+                changed(t) => {
                     ChartState.refilter();
                 }
             }
@@ -174,22 +171,20 @@ export component ChartPage inherits Rectangle {
         Rectangle { height: 1px; background: Theme.line; }
         DataTable {
             vertical-stretch: 1;
-            columns: [
-                { title: "编号", width: 90px, sortable: true },
-                { title: "名称", width: 240px, sortable: true, stretch: true },
-                { title: "科目类型", width: 80px, sortable: true },
-                { title: "合计范围", width: 150px, sortable: true },
-                { title: "本期净变动", width: 150px, numeric: true, sortable: true },
-                { title: "余额", width: 150px, numeric: true, sortable: true },
-            ];
+            columns: ChartState.columns;
+            table-id: "chart";
+            find => {
+                search.focus-input();
+            }
+            open-text: "显示总账分录";
             rows: ChartState.rows;
             sort-col: ChartState.sort-col;
             sort-asc: ChartState.sort-asc;
             loading: ChartState.loading;
             selected <=> ChartState.selected;
             indent-col: 1;
-            sort-clicked(c) => {
-                ChartState.sort-clicked(c);
+            sort-clicked(c, add) => {
+                ChartState.sort-clicked(c, add);
             }
             row-activated(i) => {
                 ChartState.open(i);
@@ -201,6 +196,7 @@ export component ChartPage inherits Rectangle {
 // ---------- 总账 › 总账分录 (General Ledger Entries), server-paged ----------
 
 export global GlState {
+    in-out property <[ColumnDef]> columns;
     in-out property <[TableRow]> rows;
     in-out property <[string]> totals;
     in-out property <string> count-text;
@@ -221,7 +217,7 @@ export global GlState {
     in-out property <string> nav-date;
     in-out property <[FactRow]> nav-rows;
     callback reload();
-    callback sort-clicked(int);
+    callback sort-clicked(int, bool);
     callback open(int);
     callback show-doc-only();
 }
@@ -243,6 +239,7 @@ export component GlEntriesPage inherits Rectangle {
             FilterBox {
                 width: 110px;
                 value <=> GlState.account;
+                live: false;
                 placeholder: "1001 或 1..2";
                 changed(t) => {
                     GlState.reload();
@@ -252,15 +249,16 @@ export component GlEntriesPage inherits Rectangle {
             FilterBox {
                 width: 100px;
                 value <=> GlState.doc;
+                live: false;
                 placeholder: "单据号";
                 changed(t) => {
                     GlState.reload();
                 }
             }
-            FilterBox {
+            search := FilterBox {
                 width: 170px;
                 value <=> GlState.search;
-                placeholder: "搜索说明/科目，回车";
+                placeholder: "搜索（Ctrl+F）";
                 changed(t) => {
                     GlState.reload();
                 }
@@ -273,21 +271,13 @@ export component GlEntriesPage inherits Rectangle {
             vertical-stretch: 1;
             DataTable {
                 horizontal-stretch: 1;
-                columns: [
-                    { title: "分录号", width: 70px, numeric: true, sortable: true },
-                    { title: "过账日期", width: 88px, sortable: true },
-                    { title: "单据号", width: 86px, sortable: true, link: true },
-                    { title: "科目编号", width: 76px, sortable: true },
-                    { title: "科目名称", width: 130px, stretch: true },
-                    { title: "说明", width: 150px, stretch: true },
-                    { title: "借方金额", width: 128px, numeric: true, sortable: true },
-                    { title: "贷方金额", width: 128px, numeric: true, sortable: true },
-                    { title: "往来方", width: 96px },
-                    { title: "部门", width: 64px },
-                    { title: "项目", width: 64px },
-                    { title: "交易号", width: 60px, numeric: true },
-                ];
-                rows: GlState.rows;
+                columns: GlState.columns;
+                table-id: "gl";
+                find => {
+                    search.focus-input();
+                }
+            open-text: "查找分录（Navigate）";
+            rows: GlState.rows;
                 totals: GlState.totals;
                 sort-col: GlState.sort-col;
                 sort-asc: GlState.sort-asc;
@@ -295,8 +285,8 @@ export component GlEntriesPage inherits Rectangle {
                 selected <=> GlState.selected;
                 scroll-y <=> GlState.scroll-y;
                 empty-text: "此期间和筛选下没有分录";
-                sort-clicked(c) => {
-                    GlState.sort-clicked(c);
+                sort-clicked(c, add) => {
+                    GlState.sort-clicked(c, add);
                 }
                 row-activated(i) => {
                     GlState.open(i);
@@ -366,6 +356,7 @@ export component GlEntriesPage inherits Rectangle {
 // ---------- 总账 › 试算平衡 (Trial Balance) ----------
 
 export global TbState {
+    in-out property <[ColumnDef]> columns;
     in-out property <[TableRow]> rows;
     in-out property <[string]> totals;
     in-out property <int> sort-col: 0;
@@ -377,7 +368,7 @@ export global TbState {
     in-out property <string> count-text;
     callback reload();
     callback refilter();
-    callback sort-clicked(int);
+    callback sort-clicked(int, bool);
     callback open(int);
 }
 
@@ -393,11 +384,11 @@ export component TrialBalancePage inherits Rectangle {
                     TbState.reload();
                 }
             }
-            LineEdit {
+            search := FilterBox {
                 width: 200px;
-                placeholder-text: "搜索科目";
-                text <=> TbState.search;
-                edited(t) => {
+                placeholder: "搜索科目（Ctrl+F）";
+                value <=> TbState.search;
+                changed(t) => {
                     TbState.refilter();
                 }
             }
@@ -407,20 +398,20 @@ export component TrialBalancePage inherits Rectangle {
         Rectangle { height: 1px; background: Theme.line; }
         DataTable {
             vertical-stretch: 1;
-            columns: [
-                { title: "科目编号", width: 100px, sortable: true },
-                { title: "科目名称", width: 260px, sortable: true, stretch: true },
-                { title: "借方余额", width: 170px, numeric: true, sortable: true },
-                { title: "贷方余额", width: 170px, numeric: true, sortable: true },
-            ];
+            columns: TbState.columns;
+            table-id: "tb";
+            find => {
+                search.focus-input();
+            }
+            open-text: "显示总账分录";
             rows: TbState.rows;
             totals: TbState.totals;
             sort-col: TbState.sort-col;
             sort-asc: TbState.sort-asc;
             loading: TbState.loading;
             selected <=> TbState.selected;
-            sort-clicked(c) => {
-                TbState.sort-clicked(c);
+            sort-clicked(c, add) => {
+                TbState.sort-clicked(c, add);
             }
             row-activated(i) => {
                 TbState.open(i);

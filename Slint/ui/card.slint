@@ -54,15 +54,18 @@ component FieldRow inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    Text {
+    // Read-only but selectable, so values can be copied.
+    TextInput {
         x: root.label-w + 12px;
         width: root.value-w;
         height: root.height;
         text: root.field.value;
+        read-only: true;
+        single-line: true;
         color: Theme.text;
+        selection-background-color: Theme.selected;
         horizontal-alignment: root.field.numeric ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
         vertical-alignment: center;
-        overflow: elide;
     }
     Rectangle {
         x: root.label-w + 12px;
@@ -243,6 +246,25 @@ export component CardPage inherits Rectangle {
     in property <bool> loading;
     callback back();
     background: Theme.surface;
+    // Mouse back (side) button anywhere that isn't a header.
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.back {
+                root.back();
+            }
+        }
+    }
+    fs := FocusScope {
+        init => {
+            self.focus();
+        }
+        key-pressed(e) => {
+            if e.text == Key.Escape || (e.modifiers.alt && e.text == Key.LeftArrow) {
+                root.back();
+                return accept;
+            }
+            reject
+        }
     VerticalLayout {
         Rectangle {
             height: 56px;
@@ -312,5 +334,6 @@ export component CardPage inherits Rectangle {
                 boxes: root.card.factboxes;
             }
         }
+    }
     }
 }
