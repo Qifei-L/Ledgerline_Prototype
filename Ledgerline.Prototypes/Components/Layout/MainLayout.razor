@@ -104,7 +104,9 @@
                 }
                 @if (detail != null) { <span class="sep">›</span><span>@detail</span> }
             </div>
-            @Body
+            @* Keyed on the path: a component that serves several routes (/ar/... and /ap/..., one card for many ids) starts fresh
+               on each, instead of Blazor reusing it with the old page's state. Query-string changes keep the page. *@
+            <div class="ll-page" @key="path">@Body</div>
         </div>
     </MudMainContent>
 </MudLayout>
