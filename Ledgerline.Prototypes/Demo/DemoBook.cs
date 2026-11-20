@@ -217,8 +217,8 @@ public static class DemoBook
 
         // Monthly office rent, allocated 60% 销售部 / 40% 管理部
         GlOps.AddRecurring(gl, new("办公室租金", "6602", "2241", 1500, Allocations: [new("6602", 60, "销售部", null), new("6602", 40, "管理部", null)]));
-        // Two more VAT posting setup rows that show the repartition lines (nothing is posted on them, so the returns don't change;
-        // try them on 税务 › 税额试算): purchase VAT 60% creditable / 40% into the cost, and sales VAT realized when the customer pays.
+        // Two more VAT posting setup rows that show the repartition lines (try them on 税务 › 税额试算): purchase VAT 60% creditable /
+        // 40% into the cost (nothing posted on it), and sales VAT realized when the customer pays (杭州设计院, realized VAT in boxes 1 and 4).
         GlOps.PutGroup(m, new("vat-prod", "13%部分抵扣", "13%，进项 60% 可抵扣、40% 计入成本"));
         GlOps.PutGroup(m, new("vat-prod", "13%收款时", "13%，销项税收款时实现（收付实现制）"));
         GlOps.PutVatSetup(m, new("国内一般", "13%部分抵扣", 13, VatIdentifier: "VAT13P",
@@ -366,7 +366,7 @@ public static class DemoBook
         gl.AdjustExchRates(new(d(10, 31)));
 
         gl.Notes.Add("应收（华东机械，付款条件 2%10天净30）：06-30 收款核销到 2025-12 至 5 月的发票；08-10 一笔收款结清 5-7 月三张；09-15 部分付款 3,000（8 月发票剩 3,360）；10-16 收的 2,120 误核销到 8 月发票，10-17 撤销核销（明细里两行都标「已撤销」）后过账核销到 9 月发票；10-05 / 10-20 两级催款单（附加费 50、100），10-31 财务费用通知单（利息 62.16）；11-02 10 月发票在折扣期内付款，拿了 2% 折扣 84.80。看 应收 › 客户 › 华东机械，点分录号看明细。");
-        gl.Notes.Add("付款容差：Pacific Trading 11-19 付 7,195（发票 7,200，对方银行扣 5 元），5 ≤ 容差（0.5%，最多 10 元），差额记 660306 并结清发票。未实现增值税：杭州设计院 11-06 发票用「13%收款时」，11-19 收一半，实现一半销项税 390（增值税分录有一条「收付款」类型的实现分录）。");
+        gl.Notes.Add("付款容差：Pacific Trading 11-19 付 7,195（发票 7,200，对方银行扣 5 元），5 ≤ 容差（0.5%，最多 10 元），差额记 660306 并结清发票。未实现增值税：杭州设计院 11-06 发票用「13%收款时」，11-19 收一半，实现一半销项税 390（增值税分录有一条「收付款」类型的实现分录），11 月申报第 1 栏、第 4 栏含这笔实现的税基 3,000 和税额 390（报表行 15、45），未实现的一半不进申报。");
         gl.Notes.Add("应付：上海钢材供应 06-30 的 50,000 付款先核销到当时未付的发票，剩下的预付款 11-10 用「过账核销」核销到 11 月两张发票；10-15 用「建议供应商付款」付了 7、8 月的发票；11-20 的建议结果留在付款日记账批「付款」里没过账。收款日记账批「收款」里也留了一行（11-21 收华东机械 1,240）。");
         gl.Notes.Add("外币（USD，汇率 08-01 7.10 → 09-01 7.15 → 09-30 7.20 → 10-31 7.05 → 11-15 7.12）：Lakeside Engineering 08-05 发票 USD 10,000（71,000）；09-05 收 4,000（已实现收益 200）；09-30 调整剩余 6,000（未实现收益 600），10-31 再调（未实现损失 900）；11-15 收 6,000（冲回未实现 300，已实现收益 120）。Global Freight（采购日记账 08-20 USD 5,000）同样走一遍，方向相反。中行美元户也按月调整。看 应收 › 客户分类账分录 #46、总账 › 汇率调整登记。11-30 的调整没过账：在 总账 › 汇率调整 里预览。");
         // 9. Open batches for the owner to look at: a receipt waiting in 收款, November's suggested vendor payments in 付款.
@@ -437,13 +437,18 @@ public static class DemoBook
         GlOps.PutVatStatement(m, "VAT", "DEFAULT", new("标准增值税报表（按月）",
         [
             Text("一、销项"),
-            V("10", "销售额 — 国内 13%", "sale", "国内一般", "13%", "base", true, "1"),
+            // 13%收款时: only realized entries carry base and amount, dated when the payment realizes them (BC); the unrealized ones count nowhere.
+            V("10", "销售额 — 国内 13%（开票时实现）", "sale", "国内一般", "13%", "base", true, ""),
+            V("15", "销售额 — 国内 13%（收款时实现）", "sale", "国内一般", "13%收款时", "base", true, ""),
+            Row("18", "销售额 — 国内 13%", "10|15", "1"),
             V("20", "销售额 — 国内 6%", "sale", "国内一般", "6%", "base", true, "2"),
             V("30", "出口销售额（零税率）", "sale", "出口", null, "base", true, "3"),
-            V("40", "销项税额 13%", "sale", "国内一般", "13%", "amount", true, "4"),
+            V("40", "销项税额 13%（开票时实现）", "sale", "国内一般", "13%", "amount", true, ""),
+            V("45", "销项税额 13%（收款时实现）", "sale", "国内一般", "13%收款时", "amount", true, ""),
+            Row("48", "销项税额 13%", "40|45", "4"),
             V("50", "销项税额 6%", "sale", "国内一般", "6%", "amount", true, "5"),
             V("60", "反向征收应交税额（境外服务）", "sale", "境外", null, "amount", true, "6"),
-            Row("70", "应交税额合计", "40..60", "7"),
+            Row("70", "应交税额合计", "48|50|60", "7"),
             Text("二、进项"),
             V("80", "采购额（税基）", "purchase", null, null, "base", false, "8"),
             V("90", "进项税额 13%", "purchase", "国内一般", "13%", "amount", false, "9"),
