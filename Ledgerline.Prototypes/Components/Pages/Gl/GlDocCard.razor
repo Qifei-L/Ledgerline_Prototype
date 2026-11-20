@@ -1,54 +1,73 @@
 @page "/gl/doc/{Id:int}"
 @inject GlBook Gl
+@using Ledgerline.Prototypes.Components.Pages.Finance
 
+@* A posted document, as BC shows it: the header FastTabs and the lines as entered. What posting wrote is not stacked here:
+   the 过账 FactBox counts the entries per table (查找分录 / Navigate) and each count opens the list filtered to this document. *@
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (Gl.Doc(Id) is { } d)
 {
+    var trade = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo;
+    var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo;
     <PageTitle>@d.No</PageTitle>
-    <CardPage Title="@($"{d.Kind.Text()} {d.No}")" En="Posted Document">
+    <CardPage Title="@($"{d.Kind.Text()} {d.No}")" En="@En(d.Kind)">
         <ChildContent>
             <FastTab Title="常规">
-                <Field Label="过账日期" Value="@d.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
-                @if (d.ContactId != 0) { <Field Label="往来方" Value="@Gl.M.ContactById(d.ContactId)?.Name" Importance="Importance.Promoted" /> }
-                @if (d.Kind != GlKind.Journal) { <Field Label="仓库" Value="@Gl.M.LocName(d.LocationId)" /> }
-                @if (d.AppliesToDocId != 0) { <Field Label="冲的单据" Summary="@Gl.Doc(d.AppliesToDocId)?.No"><MudLink Href="@($"/gl/doc/{d.AppliesToDocId}")" Typo="Typo.inherit">@Gl.Doc(d.AppliesToDocId)?.No</MudLink></Field> }
-                @if (Gl.CorrectedBy(d) is { } by) { <Field Label="被冲" Summary="@by.No"><MudLink Href="@($"/gl/doc/{by.Id}")" Typo="Typo.inherit">@by.No</MudLink></Field> }
-                @if (d.Currency != "") { <Field Label="币种 / 汇率" Value="@($"{d.Currency}，1 {d.Currency} = {d.Rate:0.######} {Gl.Company.Currency}")" Tip="行上的单价是外币；总账按这个汇率折成本位币" /> }
-                @if (d.DueDate != null) { <Field Label="到期日" Value="@d.DueDate.Value.ToString("yyyy-MM-dd")" /> }
-                @if (d.PmtDiscDate != null) { <Field Label="付款折扣" Value="@($"{d.PmtDiscDate:yyyy-MM-dd} 前 {d.PmtDiscPct:0.##}%")" /> }
-                @if (d.ExtDocNo != "") { <Field Label="外部单据号" Value="@d.ExtDocNo" /> }
-                @foreach (var e in Gl.CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No))
+                @if (d.ContactId != 0)
                 {
-                    var side = e.Side; var link = (side == CvSide.Customer ? "/ar/entries/" : "/ap/entries/") + e.No;
-                    <Field Label="@($"{side.Text()}分类账分录")" Summary="@($"#{e.No}")">
-                        <MudLink Href="@link" Typo="Typo.inherit">#@e.No</MudLink> 剩余 @e.Remaining.ToString("N2")@(e.Currency == "" ? "" : $" {e.Currency}")@(e.Open ? "" : "（已结清）")
+                    <Field Label="@(trade ? (sale ? "客户" : "供应商") : "往来方")" Summary="@Gl.M.ContactById(d.ContactId)?.Name" Importance="Importance.Promoted">
+                        <MudLink Href="@($"{(sale || Gl.M.ContactById(d.ContactId)?.IsVendor != true ? "/ar/customers" : "/ap/vendors")}/{d.ContactId}")" Typo="Typo.inherit">@Gl.M.ContactById(d.ContactId)?.Name</MudLink>
                     </Field>
                 }
+                <Field Label="过账日期" Value="@d.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
+                @if (d.VatDate != null && d.VatDate != d.Date) { <Field Label="增值税日期" Value="@d.VatDate.Value.ToString("yyyy-MM-dd")" /> }
+                @if (d.ExtDocNo != "") { <Field Label="@(sale ? "外部单据号" : "供应商发票号")" Value="@d.ExtDocNo" /> }
+                @if (d.Kind == GlKind.Transfer)
+                {
+                    <Field Label="调出仓库" Value="@Gl.M.LocName(d.LocationId)" />
+                    <Field Label="调入仓库" Value="@Gl.M.LocName(d.ToLocationId)" />
+                }
+                else if (d.Kind != GlKind.Journal) { <Field Label="仓库" Value="@Gl.M.LocName(d.LocationId)" /> }
+                @if (d.AppliesToDocId != 0) { <Field Label="冲的单据" Summary="@Gl.Doc(d.AppliesToDocId)?.No"><MudLink Href="@($"/gl/doc/{d.AppliesToDocId}")" Typo="Typo.inherit">@Gl.Doc(d.AppliesToDocId)?.No</MudLink></Field> }
+                @if (Gl.CorrectedBy(d) is { } by) { <Field Label="被冲" Summary="@by.No"><MudLink Href="@($"/gl/doc/{by.Id}")" Typo="Typo.inherit">@by.No</MudLink></Field> }
+                @if (d.Dept != null) { <Field Label="部门" Value="@d.Dept" /> }
+                @if (d.Project != null) { <Field Label="项目" Value="@d.Project" /> }
+                @if (d.ReasonCode != null) { <Field Label="原因代码" Value="@d.ReasonCode" /> }
+                @if (d.Origin != "") { <Field Label="来源" Value="@d.Origin" /> }
             </FastTab>
             <FastTab Title="行" Wide="true">
                 @if (d.Kind == GlKind.Journal)
                 {
-                    <DataTable T="GlLine" Items="d.Lines" Columns="JournalCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
+                    // As entered: 科目类型 + 编号 / 名称 (customer, vendor, bank account or G/L account), amounts, 核销到.
+                    var lines = Gl.EnteredLines(d);
+                    <DataTable T="EnteredLine" Items="lines" Columns="JournalCols(lines)" ShowToolbar="false" Paging="false" MaxHeight="none" />
                 }
                 else
                 {
-                    <DataTable T="GlLine" Items="d.Lines" Columns="ItemCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
+                    <DataTable T="GlLine" Items="d.Lines" Columns="ItemCols(d)" ShowToolbar="false" Paging="false" MaxHeight="none" />
                 }
             </FastTab>
-            <FastTab Title="过账" Wide="true">
-                <GlEntryTable Entries="Gl.Entries.Where(e => e.DocId == d.Id).ToList()" Wide="false" />
-                @{ var iles = Gl.Iles.Where(i => i.DocId == d.Id).Select(i => i.No).ToHashSet(); }
-                @if (iles.Count > 0)
+            @if (trade)
+            {
+                <FastTab Title="开票明细">
+                    <Field Label="币种" Value="@(d.Currency == "" ? $"{Gl.Company.Currency}（本位币）" : d.Currency)" />
+                    @if (d.Currency != "") { <Field Label="汇率" Value="@($"1 {d.Currency} = {d.Rate:0.######} {Gl.Company.Currency}")" Tip="行上的单价是外币；总账按这个汇率折成本位币" /> }
+                    @if (d.PaymentTerms != "") { <Field Label="付款条件" Value="@d.PaymentTerms" /> }
+                    @if (d.DueDate != null) { <Field Label="到期日" Value="@d.DueDate.Value.ToString("yyyy-MM-dd")" /> }
+                    @if (d.PmtDiscDate != null) { <Field Label="付款折扣日期" Value="@d.PmtDiscDate.Value.ToString("yyyy-MM-dd")" /> }
+                    @if (d.PmtDiscPct != 0) { <Field Label="付款折扣 %" Value="@d.PmtDiscPct.ToString("0.##")" /> }
+                </FastTab>
+            }
+            <FastTab Title="过账 / 查找分录" Expanded="false" Tip="过账写出的分录：每个表一行，点条数打开只列本单据分录的列表">
+                @foreach (var (r, i) in DocNav.Rows(Gl, d.No, d.Date).Select((r, i) => (r, i)))
                 {
-                    <MudText Typo="Typo.subtitle2" Class="mt-3">价值分录（含后来的成本调整）</MudText>
-                    <ValueTable Values="Gl.Values.Where(v => iles.Contains(v.IleNo)).ToList()" />
+                    <Field Label="@r.Table" Summary="@($"{(i == 0 ? "" : "· ")}{r.Short} {r.Count}")" Importance="Importance.Promoted">
+                        <MudLink Href="@r.Href" Typo="Typo.inherit">@r.Count</MudLink>
+                    </Field>
                 }
-                @{ var vat = Gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).ToList(); }
-                @if (vat.Count > 0)
-                {
-                    <MudText Typo="Typo.subtitle2" Class="mt-3">增值税分录</MudText>
-                    <VatEntryTable Entries="vat" />
-                }
+                <Field Label="查找分录" Summary="">
+                    <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(d.No)}&date={d.Date:yyyy-MM-dd}")" Typo="Typo.inherit">在查找分录页打开</MudLink>
+                </Field>
             </FastTab>
         </ChildContent>
         <FactBoxes>
@@ -57,6 +76,11 @@
                 <FactRow Label="过账记录"><MudLink Href="@($"/gl/entries?register={d.RegisterNo}")" Typo="Typo.inherit">#@d.RegisterNo</MudLink></FactRow>
                 <FactRow Label="分录" Value="@($"{es.FirstOrDefault()?.No} – {es.LastOrDefault()?.No}")" />
                 <FactRow Label="借贷合计" Value="@es.Sum(e => e.Debit).ToString("N2")" />
+                <div class="ll-fb-note mt-2">查找分录（本单据在各表的分录）</div>
+                @foreach (var r in DocNav.Rows(Gl, d.No, d.Date))
+                {
+                    <FactRow Label="@r.Table"><MudLink Href="@r.Href" Typo="Typo.inherit">@r.Count</MudLink></FactRow>
+                }
                 <div class="ll-fb-links">
                     <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(d.No)}&date={d.Date:yyyy-MM-dd}")" Typo="Typo.inherit">查找分录</MudLink>
                 </div>
@@ -82,26 +106,55 @@ else
     PostingPreview? _preview;
     [Parameter] public int Id { get; set; }
 
-    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
-    string TaxCode(int id) => Gl.M.Tax(id)?.Code ?? "";
+    static string En(GlKind k) => k switch
+    {
+        GlKind.SalesInvoice => "Posted Sales Invoice", GlKind.SalesCreditMemo => "Posted Sales Credit Memo",
+        GlKind.PurchaseInvoice => "Posted Purchase Invoice", GlKind.PurchaseCreditMemo => "Posted Purchase Credit Memo",
+        GlKind.Journal => "Posted General Journal", GlKind.Transfer => "Posted Transfer", _ => "Posted Item Journal"
+    };
 
-    List<DataCol<GlLine>> JournalCols => _jc ??=
-    [
-        DataCol<GlLine>.Text("account", "科目", l => Gl.M.AccLabel(l.AccountId), MinWidth: 160),
-        DataCol<GlLine>.Money("debit", "借方", l => l.Debit),
-        DataCol<GlLine>.Money("credit", "贷方", l => l.Credit),
-        DataCol<GlLine>.Text("memo", "摘要", l => l.Memo),
-    ];
-    List<DataCol<GlLine>>? _jc;
+    Item? ItemOf(int id) => Gl.M.ItemById(id);
 
-    List<DataCol<GlLine>> ItemCols => _ic ??=
+    /// The journal line columns; 币种 / 金额（币种）, 核销到, 增值税 and dimensions show by default only when a line has them.
+    List<DataCol<EnteredLine>> JournalCols(List<EnteredLine> ls) =>
     [
-        DataCol<GlLine>.Text("item", "商品", l => ItemName(l.ItemId), MinWidth: 150, Href: l => $"/gl/items/{l.ItemId}"),
-        DataCol<GlLine>.Number("qty", "数量", l => l.Qty, Format: "#,0.###"),
-        DataCol<GlLine>.Money("price", "单价", l => l.Price, Sum: false),
-        DataCol<GlLine>.Text("tax", "税码", l => TaxCode(l.TaxCodeId)),
-        DataCol<GlLine>.Text("sales", "收入科目", l => l.SalesAccountId == 0 ? "" : Gl.M.AccLabel(l.SalesAccountId)),
-        DataCol<GlLine>.Text("cogs", "成本科目", l => l.CogsAccountId == 0 ? "" : Gl.M.AccLabel(l.CogsAccountId)),
+        DataCol<EnteredLine>.Text("type", "科目类型", l => l.Type.Text(), MinWidth: 70),
+        DataCol<EnteredLine>.Text("no", "编号", l => l.No, MinWidth: 90, Href: l => l.Href),
+        DataCol<EnteredLine>.Text("name", "名称", l => l.Name, MinWidth: 120),
+        DataCol<EnteredLine>.Text("memo", "摘要", l => l.Memo, MinWidth: 160),
+        DataCol<EnteredLine>.Text("currency", "币种", l => l.Currency, Default: ls.Any(l => l.Currency != "")),
+        DataCol<EnteredLine>.Number("amount", "金额（币种）", l => l.Amount, Format: "N2", Default: ls.Any(l => l.Currency != "")),
+        DataCol<EnteredLine>.Money("debit", "借方", l => l.Debit, BlankZero: true),
+        DataCol<EnteredLine>.Money("credit", "贷方", l => l.Credit, BlankZero: true),
+        DataCol<EnteredLine>.Text("applies", "核销到", l => l.AppliesTo, MinWidth: 90, Default: ls.Any(l => l.AppliesTo != ""),
+            Href: l => l.AppliesTo == "" || l.AppliesTo.Contains('、') ? null : Ui.DocHref(Gl, l.AppliesTo)),
+        DataCol<EnteredLine>.Text("vat", "增值税（过账类型 业务组/产品组）", l => l.Vat, MinWidth: 120, Default: ls.Any(l => l.Vat != "")),
+        DataCol<EnteredLine>.Text("dept", "部门", l => l.Dept ?? "", Default: ls.Any(l => l.Dept != null)),
+        DataCol<EnteredLine>.Text("project", "项目", l => l.Project ?? "", Default: ls.Any(l => l.Project != null)),
     ];
-    List<DataCol<GlLine>>? _ic;
+
+    /// Item document lines as entered (BC's lines subpage). Revenue / cost accounts come from the posting setup: optional columns only.
+    List<DataCol<GlLine>> ItemCols(GlDoc d)
+    {
+        var included = d.Lines.Any(l => Gl.M.Tax(l.TaxCodeId)?.PriceIncluded == true);
+        var dec = Gl.DecimalsOf(d.Currency);
+        return
+        [
+            DataCol<GlLine>.Text("type", "类型", l => "商品", MinWidth: 50),
+            DataCol<GlLine>.Text("no", "编号", l => ItemOf(l.ItemId)!.No, MinWidth: 70, Href: l => $"/gl/items/{l.ItemId}"),
+            DataCol<GlLine>.Text("desc", "描述", l => ItemOf(l.ItemId)!.Name, MinWidth: 150),
+            DataCol<GlLine>.Text("location", "仓库", l => Gl.M.LocName(d.LocationId)),
+            DataCol<GlLine>.Number("qty", "数量", l => l.Qty, Format: "#,0.###"),
+            DataCol<GlLine>.Text("unit", "单位", l => ItemOf(l.ItemId)!.Unit, MinWidth: 40),
+            DataCol<GlLine>.Number("price", included ? "单价（含税）" : "单价（不含税）", l => l.Price, Format: "N2"),
+            DataCol<GlLine>.Number("amount", included ? "行金额（含税）" : "行金额（不含税）", l => Money.Round(l.Qty * l.Price, dec), Format: "N2", Sum: true),
+            DataCol<GlLine>.Text("vatProd", "增值税产品组", l => Gl.M.Tax(l.TaxCodeId) == null ? "" : Gl.M.Tax(l.TaxCodeId)!.VatProd, Default: d.Kind != GlKind.Adjustment && d.Kind != GlKind.Transfer),
+            DataCol<GlLine>.Text("tax", "税码", l => Gl.M.Tax(l.TaxCodeId) == null ? "" : Gl.M.Tax(l.TaxCodeId)!.Code, Default: false),
+            DataCol<GlLine>.Text("lot", "批号 / 序列号", l => l.LotNo ?? l.SerialNo ?? "", Default: d.Lines.Any(l => l.LotNo != null || l.SerialNo != null)),
+            DataCol<GlLine>.Text("dept", "部门", l => l.Dept ?? "", Default: false),
+            DataCol<GlLine>.Text("project", "项目", l => l.Project ?? "", Default: false),
+            DataCol<GlLine>.Text("sales", "收入科目", l => l.SalesAccountId == 0 ? "" : Gl.M.AccLabel(l.SalesAccountId), Default: false),
+            DataCol<GlLine>.Text("cogs", "成本科目", l => l.CogsAccountId == 0 ? "" : Gl.M.AccLabel(l.CogsAccountId), Default: false),
+        ];
+    }
 }

@@ -14,17 +14,11 @@
 {
     var docNo = Gl.Doc(Doc)?.No ?? Gl.Entries.FirstOrDefault(e => e.DocNo.Equals(Doc, StringComparison.OrdinalIgnoreCase))?.DocNo ?? Doc;
     var doc = Gl.Doc(docNo);
-    var gl = Gl.Entries.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).ToList();
-    var iles = Gl.Iles.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).ToList();
-    var ileNos = iles.Select(e => e.No).ToHashSet();
-    var values = Gl.Values.Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && (Date == null || v.Date == Date))).ToList();
-    var partyAccs = Gl.M.PartyAccounts();
-    var party = gl.Where(e => partyAccs.Contains(e.AccountId)).ToList();
-    var partyFilter = string.Join("|", partyAccs.Select(a => Gl.M.Acc(a)!.Code));
-    var date = Date == null ? "" : $"&from={Date:yyyy-MM-dd}&to={Date:yyyy-MM-dd}";
-    var q = Uri.EscapeDataString(docNo);
+    var related = DocNav.Rows(Gl, docNo, Date);
+    var registers = Gl.Entries.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).Select(e => e.RegisterNo).Distinct().ToList();
+    var dates = Gl.Entries.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).Select(e => (e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd")).Distinct();
 
-    @if (gl.Count == 0 && iles.Count == 0 && values.Count == 0)
+    @if (related.Count == 0)
     {
         <MudAlert Severity="Severity.Info" Dense="true" Style="max-width:600px">没有找到：@Doc@(Date == null ? "" : $"（{Date:yyyy-MM-dd}）")</MudAlert>
     }
@@ -40,20 +34,12 @@
             }
             else
             {
-                <MudText><b>@docNo</b>　@string.Join("、", gl.Select(e => (e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd")).Distinct())（没有单据卡片：成本调整或结转）</MudText>
+                <MudText><b>@docNo</b>　@string.Join("、", dates)（没有单据卡片：成本调整或结转）</MudText>
             }
         </MudPaper>
-        var related = new List<Related>
-        {
-            new("总账分录", gl.Count, $"/gl/entries?doc={q}{date}"),
-            new("客户 / 供应商分录（应收、应付）", party.Count, $"/gl/entries?doc={q}&account={partyFilter}{date}"),
-            new("商品分类账", iles.Count, $"/gl/ile?doc={q}"),
-            new("价值分录", values.Count, $"/gl/values?doc={q}"),
-            new("增值税分录", Gl.VatEntries.Count(v => v.DocNo == docNo && (Date == null || v.PostingDate == Date)), $"/tax/entries?doc={q}"),
-        };
-        <DataTable T="Related" Items="related" Columns="RelatedCols" ShowToolbar="false" Paging="false" MaxHeight="none" Style="max-width:600px" Class="mb-3"
+        <DataTable T="NavRow" Items="related" Columns="RelatedCols" ShowToolbar="false" Paging="false" MaxHeight="none" Style="max-width:600px" Class="mb-3"
                    RowHref="@(x => x.Href)" />
-        <MudText Typo="Typo.body2">过账记录：@foreach (var r in gl.Select(e => e.RegisterNo).Distinct()) { <MudLink Href="@($"/gl/entries?register={r}")" Class="ml-1">#@r</MudLink> }</MudText>
+        <MudText Typo="Typo.body2">过账记录：@foreach (var r in registers) { <MudLink Href="@($"/gl/entries?register={r}")" Class="ml-1">#@r</MudLink> }</MudText>
     }
 }
 
@@ -62,11 +48,10 @@
     [SupplyParameterFromQuery(Name = "date")] public DateTime? Date { get; set; }
     string _doc = "";
 
-    record Related(string Table, int Count, string Href);
-    static readonly List<DataCol<Related>> RelatedCols =
+    static readonly List<DataCol<NavRow>> RelatedCols =
     [
-        DataCol<Related>.Text("table", "相关表", x => x.Table, MinWidth: 200),
-        DataCol<Related>.Int("count", "条数", x => x.Count, Href: x => x.Href),
+        DataCol<NavRow>.Text("table", "相关表", x => x.Table, MinWidth: 200, Href: x => x.Href),
+        DataCol<NavRow>.Int("count", "条数", x => x.Count, Href: x => x.Href),
     ];
     DateTime? _date;
 

@@ -52,6 +52,10 @@ public class GlLine
     /// Journal lines on a bank account: which bank and the amount in the bank's currency (for its bank ledger entry).
     public string? BankCode { get; set; }
     public decimal BankAmount { get; set; }
+    /// Journal lines: the account as entered (科目类型 + 编号: G/L account code, customer / vendor name, bank account code).
+    /// Blank on books posted before it was kept; the document card then works it out from the entries the line wrote.
+    public JnlAccType? AccType { get; set; }
+    public string? AccNo { get; set; }
 
     // Recorded at posting
     /// 不含税金额: the line amount excluding tax, as the tax engine worked it out (WHT is calculated on it).

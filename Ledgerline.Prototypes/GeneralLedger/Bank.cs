@@ -394,8 +394,8 @@ public partial class GlBook
             if (l.AccountType == "gl")
             {
                 var acc = M.AccByCode(l.AccountNo);
-                d.Lines.Add(new GlLine { AccountId = b.AccountId, Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankCode = b.Code, BankAmount = l.Amount });
-                d.Lines.Add(new GlLine { AccountId = acc, Debit = lcy < 0 ? -lcy : 0, Credit = lcy > 0 ? lcy : 0, Memo = l.Description });
+                d.Lines.Add(new GlLine { AccountId = b.AccountId, Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankCode = b.Code, BankAmount = l.Amount, AccType = JnlAccType.Bank, AccNo = b.Code });
+                d.Lines.Add(new GlLine { AccountId = acc, Debit = lcy < 0 ? -lcy : 0, Credit = lcy > 0 ? lcy : 0, Memo = l.Description, AccType = JnlAccType.GL, AccNo = l.AccountNo });
             }
             else
             {
@@ -403,8 +403,9 @@ public partial class GlBook
                 var c = M.Contacts.First(x => x.Name == l.AccountNo);
                 var control = side == CvSide.Customer ? M.Receivables(c) : M.Payables(c);
                 d.ContactId = c.Id;
-                d.Lines.Add(new GlLine { AccountId = b.AccountId, Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankCode = b.Code, BankAmount = l.Amount });
-                d.Lines.Add(new GlLine { AccountId = control.Id, Debit = lcy < 0 ? -lcy : 0, Credit = lcy > 0 ? lcy : 0, Memo = l.Description });
+                d.Lines.Add(new GlLine { AccountId = b.AccountId, Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankCode = b.Code, BankAmount = l.Amount, AccType = JnlAccType.Bank, AccNo = b.Code });
+                d.Lines.Add(new GlLine { AccountId = control.Id, Debit = lcy < 0 ? -lcy : 0, Credit = lcy > 0 ? lcy : 0, Memo = l.Description,
+                    AccType = side == CvSide.Customer ? JnlAccType.Customer : JnlAccType.Vendor, AccNo = c.Name });
                 var targets = l.AppliesTo.Select(no => new ApplyTarget(Cv(side, no))).ToList();
                 _hook = doc =>
                 {

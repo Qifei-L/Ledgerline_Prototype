@@ -62,6 +62,7 @@ public partial class GlBook
         var s = sale ? -1 : 1;   // a vendor payment debits payables; a receipt credits receivables
         var control = sale ? M.Receivables(contact) : M.Payables(contact);
         d.Lines.Add(J(control.Id, s * aLcy, memo));
+        (d.Lines[^1].AccType, d.Lines[^1].AccNo) = (sale ? JnlAccType.Customer : JnlAccType.Vendor, contact.Name);
         foreach (var (w, p) in wht)
         {
             if (p.Rep.AccountId == 0) throw new ArgumentException($"预扣税过账设置 {w.Code} 的分配行没有科目");
@@ -69,6 +70,7 @@ public partial class GlBook
         }
         var bankLine = J(bank.AccountId, -s * (aLcy - kept), memo);
         bankLine.BankCode = bank.Code;
+        (bankLine.AccType, bankLine.AccNo) = (JnlAccType.Bank, bank.Code);
         bankLine.BankAmount = bank.Currency == "" ? -s * (aLcy - kept) : -s * (a - kept);
         d.Lines.Add(bankLine);
         _hook = doc =>

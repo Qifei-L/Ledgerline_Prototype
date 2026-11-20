@@ -1,5 +1,6 @@
 @page "/tax/wht"
 @inject GlBook Gl
+@inject NavigationManager Nav
 
 <PageTitle>预扣税分录</PageTitle>
 <ActionBar />
@@ -15,18 +16,20 @@
 @{
     DateTime from = _from ?? DateTime.MinValue, to = _to ?? DateTime.MaxValue;
     var lines = Gl.WhtReport(_form, from, to);
-    var rows = Gl.WhtIn(_form, from, to).ToList();
+    var rows = Gl.WhtIn(_form, from, to).Where(w => DocNo == null || w.DocNo == DocNo).ToList();
 }
 <MudText Typo="Typo.subtitle2" Class="mt-2 mb-1">按申报表汇总</MudText>
 <DataTable T="WhtFormLine" Items="lines" Columns="FormCols" PageKey="wht-report" Groupable="true" GroupBy="form" Empty="这段时间没有预扣税分录" Style="max-width:900px" />
 
 <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税分录（WHT Entries）</MudText>
+@if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
 <DataTable T="WhtEntry" Items="rows" Columns="EntryCols" PageKey="wht-entries" ShowDetail="true" Groupable="true" />
 
 <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税过账设置（WHT Posting Setup）</MudText>
 <DataTable T="WhtSetup" Items="Gl.M.WhtSetups" Columns="SetupCols" PageKey="wht-setup" Empty="这家公司没有设预扣税" Style="max-width:1000px" />
 
 @code {
+    [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
     string? DocHref(string no) => Gl.Doc(no) is { } d ? $"/gl/doc/{d.Id}" : null;
     string ContactName(int id) => Gl.M.ContactById(id)?.Name ?? "";
     string Acc(int id) => id == 0 ? "" : Gl.M.AccLabel(id);

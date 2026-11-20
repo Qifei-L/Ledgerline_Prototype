@@ -23,13 +23,17 @@ else
         <MudSwitch T="bool" @bind-Value="_openOnly" Label="只看未对账" Color="Color.Primary" />
         <DateRangeFilter @bind-From="_from" @bind-To="_to" />
     </ActionBar>
-    var rows = Gl.BankEntries.Where(e => (Bank == null || e.Bank == Bank) && (!_openOnly || e.Open) && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to))
+    var rows = Gl.BankEntries.Where(e => (Bank == null || e.Bank == Bank) && (!_openOnly || e.Open) && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)
+            && (DocNo == null || e.DocNo == DocNo) && (DocDate == null || e.Date == DocDate))
             .OrderByDescending(e => e.No).ToList();
+    if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
     <DataTable T="BankEntry" Items="rows" Columns="EntryCols" PageKey="bank-entries" RowClass="@(e => e.Reversed ? "ll-rev" : null)" />
 }
 
 @code {
     [SupplyParameterFromQuery(Name = "bank")] public string? Bank { get; set; }
+    [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public DateTime? DocDate { get; set; }
     bool _openOnly;
     DateTime? _from, _to;
 

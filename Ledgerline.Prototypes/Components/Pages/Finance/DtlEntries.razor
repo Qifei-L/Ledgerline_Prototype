@@ -13,13 +13,17 @@
 </ActionBar>
 @{
     var rows = Gl.DtlEntries.Where(x => x.Side == side && (Entry == null || x.EntryNo == Entry) && (_type == null || x.Type.Text() == _type)
-        && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)).OrderByDescending(x => x.No).ToList();
+        && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)
+        && (DocNo == null || x.DocNo == DocNo) && (DocDate == null || x.Date == DocDate)).OrderByDescending(x => x.No).ToList();
 }
+@if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
 @if (Entry != null) { <MudText Typo="Typo.body2" Class="mb-1">只看分录 <MudLink Href="@Ui.EntryLink(side, Entry.Value)">#@Entry</MudLink>　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
 <DataTable T="DtlEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-dtl")" RowClass="@(x => x.Unapplied ? "ll-rev" : null)" />
 
 @code {
     [SupplyParameterFromQuery(Name = "entry")] public int? Entry { get; set; }
+    [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public DateTime? DocDate { get; set; }
     string? _type;
     DateTime? _from, _to;
 

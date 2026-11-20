@@ -20,8 +20,10 @@
 @{
     var rows = Gl.CvOf(side).Where(e => (Contact == null || e.ContactId == Contact) && (Open == null || e.Open == Open)
         && (!_unappliedPay || (e.DocType is CvDocType.Payment or CvDocType.Refund && e.Remaining != 0))
-        && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)).OrderByDescending(e => e.No).ToList();
+        && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)
+        && (DocNo == null || e.DocNo == DocNo) && (DocDate == null || e.Date == DocDate)).OrderByDescending(e => e.No).ToList();
 }
+@if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
 <DataTable T="CvEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-entries")" RowHref="@(e => Ui.EntryLink(side, e.No))"
            RowClass="@(e => e.Reversed ? "ll-rev" : null)" />
 <MudText Typo="Typo.caption" Class="d-block mt-1">
@@ -31,6 +33,8 @@
 @code {
     [SupplyParameterFromQuery(Name = "contact")] public int? Contact { get; set; }
     [SupplyParameterFromQuery(Name = "open")] public bool? Open { get; set; }
+    [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public DateTime? DocDate { get; set; }
     DateTime? _from, _to;
     bool _unappliedPay;
 

@@ -6,7 +6,7 @@ public static class JnlAccTypeText
 {
     public static string Text(this JnlAccType t) => t switch
     {
-        JnlAccType.GL => "总账科目", JnlAccType.Customer => "客户", JnlAccType.Vendor => "供应商", _ => "银行"
+        JnlAccType.GL => "总账科目", JnlAccType.Customer => "客户", JnlAccType.Vendor => "供应商", _ => "银行账户"
     };
 
     public static JnlAccType Parse(string? s) => s switch
@@ -14,7 +14,7 @@ public static class JnlAccTypeText
         null or "" or "gl" or "总账科目" => JnlAccType.GL,
         "customer" or "客户" => JnlAccType.Customer,
         "vendor" or "供应商" => JnlAccType.Vendor,
-        "bank" or "银行" => JnlAccType.Bank,
+        "bank" or "银行" or "银行账户" => JnlAccType.Bank,
         _ => throw new ArgumentException($"科目类型看不懂：{s}（gl / customer / vendor / bank）")
     };
 }
@@ -313,6 +313,7 @@ public partial class GlBook
                 var line = d.Lines[^1];
                 var before = Entries.Count;
                 info.TryGetValue(e, out var di);
+                (line.AccType, line.AccNo) = di != null ? (di.Type, di.No) : (JnlAccType.GL, M.Code(e.AccountId));
                 if (di is { Type: JnlAccType.Bank })
                 {
                     var bank = Bank(di.No);
