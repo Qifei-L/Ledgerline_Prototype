@@ -38,7 +38,8 @@ public static class VietnamBook
     static void Setup(GlBook gl)
     {
         var m = gl.M;
-        m.BankAccounts.Add(new BankAccount { Code = "现金", AccountId = m.AccByCode("1001") });
+        FinanceOps.PutBankGroup(m, new("现金", "1001"));
+        FinanceOps.PutBank(gl, "现金", new("库存现金", PostingGroup: "现金"));
         GlOps.AddLocation(m, new("胡志明仓"));
         GlOps.PutPartyGroup(m, m.CustomerGroups, new("国内客户", "1122"));
         GlOps.PutPartyGroup(m, m.CustomerGroups, new("国外客户", "1122"));

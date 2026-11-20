@@ -1,0 +1,76 @@
+@page "/bank/accounts"
+@page "/bank/entries"
+@inject GlBook Gl
+@inject NavigationManager Nav
+
+@{ var entries = new Uri(Nav.Uri).AbsolutePath.EndsWith("entries"); }
+@if (!entries)
+{
+    <PageTitle>银行账户</PageTitle>
+    <ActionBar />
+    <DataTable T="BankAccount" Items="Gl.M.BankAccounts" Columns="AccCols" PageKey="bank-accounts" RowHref="@(b => $"/bank/accounts/{Uri.EscapeDataString(b.Code)}")" Paging="false" />
+    <MudText Typo="Typo.caption" Class="d-block mt-1">
+        核对：@string.Join("，", Gl.M.BankAccounts.GroupBy(b => b.AccountId).Select(g => $"{Gl.M.AccLabel(g.Key)} 总账余额 {Ui.Amt(Gl.Entries.Where(e => e.AccountId == g.Key).Sum(e => e.Debit - e.Credit))}，银行分录（本位币）合计 {Ui.Amt(g.Sum(b => Gl.BankBalanceLcy(b.Code)))}"))。
+    </MudText>
+}
+else
+{
+    <PageTitle>银行账户分类账分录</PageTitle>
+    <ActionBar>
+        <MudSelect T="string" Value="@Bank" ValueChanged="@(v => Nav.NavigateTo(v == null ? "/bank/entries" : $"/bank/entries?bank={Uri.EscapeDataString(v)}"))" Label="银行账户" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:180px">
+            @foreach (var b in Gl.M.BankAccounts) { <MudSelectItem T="string" Value="b.Code">@b.Code</MudSelectItem> }
+        </MudSelect>
+        <MudSwitch T="bool" @bind-Value="_openOnly" Label="只看未对账" Color="Color.Primary" />
+        <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+    </ActionBar>
+    var rows = Gl.BankEntries.Where(e => (Bank == null || e.Bank == Bank) && (!_openOnly || e.Open) && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to))
+            .OrderByDescending(e => e.No).ToList();
+    <DataTable T="BankEntry" Items="rows" Columns="EntryCols" PageKey="bank-entries" RowClass="@(e => e.Reversed ? "ll-rev" : null)" />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "bank")] public string? Bank { get; set; }
+    bool _openOnly;
+    DateTime? _from, _to;
+
+    List<DataCol<BankAccount>> AccCols => _acc ??=
+    [
+        DataCol<BankAccount>.Text("code", "编号", b => b.Code, MinWidth: 100, Href: b => $"/bank/accounts/{Uri.EscapeDataString(b.Code)}"),
+        DataCol<BankAccount>.Text("name", "名称", b => b.Name, MinWidth: 160),
+        DataCol<BankAccount>.Text("no", "银行账号", b => b.BankAccountNo, MinWidth: 120),
+        DataCol<BankAccount>.Text("currency", "币种", b => b.Currency, MinWidth: 50),
+        DataCol<BankAccount>.Text("group", "过账组", b => b.PostingGroup, MinWidth: 80),
+        DataCol<BankAccount>.Text("account", "总账科目", b => Gl.M.AccLabel(b.AccountId), MinWidth: 160),
+        DataCol<BankAccount>.Number("balance", "余额", b => Gl.BankBalance(b.Code), Format: "N2", Href: b => $"/bank/entries?bank={Uri.EscapeDataString(b.Code)}"),
+        DataCol<BankAccount>.Money("balanceLcy", "余额（本位币）", b => Gl.BankBalanceLcy(b.Code)),
+        DataCol<BankAccount>.Text("lastStmt", "上次对账单号", b => b.LastStatementNo, MinWidth: 90),
+        DataCol<BankAccount>.Number("lastBal", "上次对账单余额", b => b.BalanceLastStatement, Format: "N2"),
+    ];
+    List<DataCol<BankAccount>>? _acc;
+
+    string ContactName(int id) => Gl.M.ContactById(id) is { } c ? c.Name : "";
+
+    static string Status(BankEntry e) => e.Reversed ? "已冲销" : e.StatementStatus switch
+    {
+        BankStmtStatus.Closed => "已对账", BankStmtStatus.Applied => "已匹配", _ => e.Open ? "未对账" : "无需对账"
+    };
+
+    List<DataCol<BankEntry>> EntryCols => _ent ??=
+    [
+        DataCol<BankEntry>.Int("no", "分录号", e => e.No),
+        DataCol<BankEntry>.Text("bank", "银行账户", e => e.Bank, MinWidth: 90, Href: e => $"/bank/accounts/{Uri.EscapeDataString(e.Bank)}"),
+        DataCol<BankEntry>.Date("date", "过账日期", e => e.Date),
+        DataCol<BankEntry>.Text("docType", "凭证类型", e => e.DocType, MinWidth: 60),
+        DataCol<BankEntry>.Text("docNo", "单据号", e => e.DocNo, MinWidth: 100, Href: e => Ui.DocHref(Gl, e.DocNo, e.DocId)),
+        DataCol<BankEntry>.Text("desc", "描述", e => e.Description, MinWidth: 180, MaxWidth: 320),
+        DataCol<BankEntry>.Text("currency", "币种", e => e.Currency, MinWidth: 46),
+        DataCol<BankEntry>.Number("amount", "金额", e => e.Amount, Format: "N2", Sum: true),
+        DataCol<BankEntry>.Money("lcy", "金额（本位币）", e => e.AmountLcy),
+        DataCol<BankEntry>.Text("status", "对账单状态", e => Status(e), MinWidth: 70),
+        DataCol<BankEntry>.Text("stmt", "对账单号", e => e.StatementNo, MinWidth: 80, Href: e => e.StatementNo == "" ? null : $"/bank/reconciliations/{Uri.EscapeDataString(e.Bank)}/{Uri.EscapeDataString(e.StatementNo)}"),
+        DataCol<BankEntry>.Int("stmtLine", "对账单行号", e => e.StatementLineNo, BlankZero: true, Default: false),
+        DataCol<BankEntry>.Text("contact", "往来方", e => ContactName(e.ContactId), Default: false),
+        DataCol<BankEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false),
+    ];
+    List<DataCol<BankEntry>>? _ent;
+}
