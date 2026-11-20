@@ -17,7 +17,7 @@ public partial class Book
     }
 
     public bool Matches(Item item, List<Cond> conds) =>
-        conds.Count > 0 && conds.All(c => Has(item, c.NodeId, c.IncludeSub) != c.Negate);
+        conds.Count > 0 && conds.All(c => c.NodeId != 0 && Has(item, c.NodeId, c.IncludeSub) != c.Negate);
 
     public string CondText(Cond c)
     {

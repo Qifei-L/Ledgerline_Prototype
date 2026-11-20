@@ -70,7 +70,11 @@
     <MudStack Row="true" Class="mt-3">
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">保存</MudButton>
         <MudButton OnClick="@(() => Nav.NavigateTo("/items"))">返回</MudButton>
-        @if (Id != 0) { <MudButton OnClick="@(() => Nav.NavigateTo($"/ledger/{Id}"))">台账</MudButton> }
+        @if (Id != 0)
+        {
+            <MudButton OnClick="@(() => Nav.NavigateTo($"/ledger/{Id}"))">台账</MudButton>
+            <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton>
+        }
     </MudStack>
 </MudPaper>
 
@@ -128,6 +132,14 @@
         if (id == 0) _draft.Buckets.Remove(k); else _draft.Buckets[k] = id;
     }
 
+    void Delete()
+    {
+        var used = Book.Docs.Count(d => d.Lines.Any(l => l.ItemId == Id));
+        if (used > 0) { Snackbar.Add($"不能删：{used} 张单据用到它", Severity.Error); return; }
+        Book.Items.RemoveAll(i => i.Id == Id);
+        Nav.NavigateTo("/items");
+    }
+
     void Save()
     {
         if (Book.ItemSaveBlocker(_draft) is { } why) { Snackbar.Add($"不能保存：{why}", Severity.Error); return; }
@@ -136,6 +148,6 @@
         if (i >= 0) Book.Items[i] = _draft.Copy();
         else { _draft.Id = Book.NextId(); Book.Items.Add(_draft.Copy()); }
         Snackbar.Add(changed ? "已保存；换了桶，只影响以后的单据" : "已保存", Severity.Success);
-        Nav.NavigateTo($"/items/{_draft.Id}");
+        if (Id == _draft.Id) OnParametersSet(); else Nav.NavigateTo($"/items/{_draft.Id}");
     }
 }

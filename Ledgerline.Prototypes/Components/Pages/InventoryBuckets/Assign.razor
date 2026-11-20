@@ -75,13 +75,19 @@
 
     protected override void OnParametersSet()
     {
-        _rule = Book.Rules.FirstOrDefault(r => r.Id == RuleId);
+        var editing = Nav.ToBaseRelativePath(Nav.Uri).StartsWith("assign/");
+        _rule = editing ? Book.Rules.FirstOrDefault(r => r.Id == RuleId) : null;
+        _confirm = false;
         if (_rule != null)
         {
             _conds = _rule.Conditions.Select(c => c.Copy()).ToList();
             _kind = _rule.Kind; _bucketId = _rule.BucketId; _name = _rule.Name;
         }
-        else _conds = [new Cond { NodeId = Book.InventoryEnabled ? Book.Root(Book.CategoryGroupId).Id : 0 }];
+        else
+        {
+            _conds = [new Cond { NodeId = Book.InventoryEnabled ? Book.Root(Book.CategoryGroupId).Id : 0 }];
+            _kind = BucketKind.ItemPosting; _bucketId = 0; _name = "";
+        }
     }
 
     void KindChanged(BucketKind k) { _kind = k; _bucketId = 0; _confirm = false; }

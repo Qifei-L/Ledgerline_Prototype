@@ -25,7 +25,8 @@ public partial class Book
     public void SaveDoc(Doc draft)
     {
         // Accounts are fixed at save time: later bucket changes affect future documents only.
-        foreach (var l in draft.Lines) l.Frozen = Freeze(draft, l);
+        // Lines keep their accounts on edit unless the editor cleared them (item, contact or location changed).
+        foreach (var l in draft.Lines) l.Frozen ??= Freeze(draft, l);
         var i = Docs.FindIndex(d => d.Id == draft.Id);
         if (i >= 0) Docs[i] = draft;
         else
@@ -133,7 +134,6 @@ public partial class Book
     public JournalResult Preview(Doc draft)
     {
         var copy = draft.Copy();
-        foreach (var l in copy.Lines) l.Frozen = null;
         if (copy.Id == 0) { copy.Id = -1; copy.Seq = int.MaxValue; }
         var docs = Docs.Where(d => d.Id != copy.Id).Append(copy);
         return Journal(copy, Replay(docs));

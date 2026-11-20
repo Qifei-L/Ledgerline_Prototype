@@ -16,10 +16,10 @@
             <IdSelect Label="@(_draft.Kind == DocKind.Sale ? "客户" : "供应商")" Value="_draft.ContactId" ValueChanged="ContactChanged"
                       Options="Contacts" BlankText="" />
         }
-        <IdSelect Label="@(_draft.Kind == DocKind.Transfer ? "调出仓库" : "仓库")" @bind-Value="_draft.LocationId" Options="Locs" BlankText="" />
+        <IdSelect Label="@(_draft.Kind == DocKind.Transfer ? "调出仓库" : "仓库")" Value="_draft.LocationId" ValueChanged="@(v => { _draft.LocationId = v; Unfreeze(); })" Options="Locs" BlankText="" />
         @if (_draft.Kind == DocKind.Transfer)
         {
-            <IdSelect Label="调入仓库" @bind-Value="_draft.ToLocationId" Options="Locs" BlankText="" />
+            <IdSelect Label="调入仓库" Value="_draft.ToLocationId" ValueChanged="@(v => { _draft.ToLocationId = v; Unfreeze(); })" Options="Locs" BlankText="" />
         }
     </MudStack>
 
@@ -37,10 +37,10 @@
                 var item = Book.ItemById(l.ItemId);
                 <tr>
                     <td style="min-width:200px"><IdSelect Value="l.ItemId" ValueChanged="@(v => ItemChanged(l, v))" Options="ItemsOpt" BlankText="" /></td>
-                    <td><MudNumericField @bind-Value="l.Qty" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
+                    <td><MudNumericField @bind-Value="l.Qty" Min="-1000000000m" Max="1000000000m" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
                     @if (HasPrice)
                     {
-                        <td><MudNumericField @bind-Value="l.Price" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
+                        <td><MudNumericField @bind-Value="l.Price" Min="0m" Max="1000000000m" Style="max-width:140px" HideSpinButtons="true" Immediate="true" /></td>
                         <td style="min-width:220px">
                             <IdSelect @bind-Value="l.TaxCodeId" Options="Book.TaxCodes.Select(t => (t.Id, t.Label))" BlankText="" />
                         </td>
@@ -80,12 +80,16 @@
 
     protected override void OnParametersSet()
     {
-        if (Kind != null && Enum.TryParse<DocKind>(Kind, out var k))
+        var isNew = Nav.ToBaseRelativePath(Nav.Uri).StartsWith("docs/new/");
+        if (isNew && Enum.TryParse<DocKind>(Kind, out var k))
         {
             var prefix = k switch { DocKind.Purchase => "PB", DocKind.Sale => "SI", DocKind.Transfer => "TR", _ => "ADJ" };
+            // Next number after the highest one used (deleted documents leave gaps, never duplicates).
+            var next = Book.Docs.Select(d => d.No.StartsWith(prefix + "-") && int.TryParse(d.No[(prefix.Length + 1)..], out var n) ? n : 0)
+                .DefaultIfEmpty(0).Max() + 1;
             _draft = new Doc
             {
-                Kind = k, No = $"{prefix}-{Book.Docs.Count + 1:000}", Date = DateTime.Today,
+                Kind = k, No = $"{prefix}-{next:000}", Date = DateTime.Today,
                 LocationId = Book.Locations.FirstOrDefault()?.Id ?? 0, Lines = [new DocLine()]
             };
         }
@@ -95,20 +99,26 @@
     void ItemChanged(DocLine l, int itemId)
     {
         l.ItemId = itemId;
-        // Tax code is only pre-filled from matrix ④.
+        l.Frozen = null;
+        // Tax code is only pre-filled from bucket ④.
         if (Book.ItemById(itemId) is { } item) l.TaxCodeId = Book.DefaultTaxCode(item, Book.ContactById(_draft.ContactId));
     }
 
     void ContactChanged(int contactId)
     {
         _draft.ContactId = contactId;
+        Unfreeze();
         // Changing the contact re-fills every line's tax code (overwrites manual changes).
         foreach (var l in _draft.Lines)
             if (Book.ItemById(l.ItemId) is { } item) l.TaxCodeId = Book.DefaultTaxCode(item, Book.ContactById(contactId));
     }
 
+    /// Header changed: every line's accounts must be taken again from today's buckets.
+    void Unfreeze() { foreach (var l in _draft.Lines) l.Frozen = null; }
+
     string? Blocker()
     {
+        if (!Book.InventoryEnabled) return "库存还没启用";
         if (_draft.Lines.Select(l => Book.ItemById(l.ItemId)).OfType<Item>().SelectMany(Book.ItemProblems).FirstOrDefault() is { } p) return p;
         if (HasContact && _draft.ContactId == 0) return "往来方必填";
         if (_draft.LocationId == 0) return "仓库必填";

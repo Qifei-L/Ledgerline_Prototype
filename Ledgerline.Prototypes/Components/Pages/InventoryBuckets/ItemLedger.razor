@@ -42,6 +42,11 @@
             }
         </tbody>
     </MudSimpleTable>
+    @if (!Book.Movements.Any(m => m.ItemId == item.Id)) { <MudText Typo="Typo.body2" Class="mt-2">（没有移动）</MudText> }
+}
+else
+{
+    <MudText Typo="Typo.body2">（没有商品）</MudText>
 }
 
 @code {
