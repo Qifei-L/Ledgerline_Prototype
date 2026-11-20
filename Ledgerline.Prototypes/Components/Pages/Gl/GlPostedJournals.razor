@@ -4,29 +4,25 @@
 <PageTitle>已过账日记账</PageTitle>
 <ActionBar />
 @{ var rows = Gl.PostedJournals.AsEnumerable().Reverse().ToList(); }
-<Pager Total="rows.Count" @bind-Page="_page" />
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-        <thead>
-            <tr><th>批</th><th>过账记录</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>科目类型</th><th>科目号</th><th>描述</th><th style="text-align:right">金额</th><th>对方科目</th><th>部门</th><th>原因代码</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var l in Pager.Of(rows, _page))
-            {
-                <tr>
-                    <td>@l.Batch</td>
-                    <td><MudLink Href="@($"/gl/entries?register={l.RegisterNo}")">#@l.RegisterNo</MudLink></td>
-                    <td>@l.Date.ToString("yyyy-MM-dd")</td><td>@l.DocType</td>
-                    <td><MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(l.DocNo)}&date={l.Date:yyyy-MM-dd}")">@l.DocNo</MudLink></td>
-                    <td>@l.AccType.Text()</td><td>@l.AccNo</td><td>@l.Description</td>
-                    <td style="text-align:right">@l.Amount.ToString("N2")</td>
-                    <td>@(l.HasBal ? $"{l.BalType?.Text()} {l.BalNo}" : "")</td><td>@l.Dept</td><td>@l.ReasonCode</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<LedgerGrid T="PostedJournalLine" Rows="rows" Columns="Cols" PageKey="posted-journals" />
 
 @code {
-    int _page = 1;
+    List<GridCol<PostedJournalLine>> Cols =>
+    [
+        new("date", "过账日期", l => l.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
+        new("doc", "单据号", l => l.DocNo, MinWidth: 90, Cell: l => Link($"/gl/navigate?doc={Uri.EscapeDataString(l.DocNo)}&date={l.Date:yyyy-MM-dd}", l.DocNo)),
+        new("account", "科目", l => $"{l.AccType.Text()} {l.AccNo}", MinWidth: 130),
+        new("desc", "描述", l => l.Description, MinWidth: 160, MaxWidth: 320),
+        new("amount", "金额", l => l.Amount.ToString("N2"), Num: true, MinWidth: 100),
+        new("bal", "对方科目", l => l.HasBal ? $"{l.BalType?.Text()} {l.BalNo}" : "", MinWidth: 110),
+        new("batch", "批", l => l.Batch),
+        new("register", "过账记录", l => $"#{l.RegisterNo}", Default: false, Cell: l => Link($"/gl/entries?register={l.RegisterNo}", $"#{l.RegisterNo}")),
+        new("docType", "凭证类型", l => l.DocType, Default: false),
+        new("dept", "部门", l => l.Dept ?? "", Default: false),
+        new("project", "项目", l => l.Project ?? "", Default: false),
+        new("reason", "原因代码", l => l.ReasonCode ?? "", Default: false),
+        new("vat", "过账类型 / 增值税组", l => l.GenPostingType == null ? "" : $"{l.GenPostingType?.Text()} {l.VatBus} × {l.VatProd}", Default: false, MinWidth: 140),
+    ];
+
+    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
 }

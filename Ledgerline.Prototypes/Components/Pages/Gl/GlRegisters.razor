@@ -9,31 +9,31 @@
     var regs = Gl.Registers.Where(r => Gl.ShowReversed || r.To < r.From ||
         !Gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).All(e => Gl.Hidden(e, cancelled))).ToList();
 }
-<Pager Total="regs.Count" @bind-Page="_page" />
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>记录</th><th>来源代码</th><th>内容</th><th>分录起</th><th>分录止</th><th style="text-align:right">条数</th><th style="text-align:right">借方合计</th><th>冲销</th></tr></thead>
-        <tbody>
-            @foreach (var r in Pager.Of(regs, _page))
-            {
-                var es = Gl.Entries.Skip(r.From - 1).Take(Math.Max(0, r.To - r.From + 1)).ToList();
-                var by = es.Where(e => e.ReversedByNo != 0).Select(e => Gl.Entries[e.ReversedByNo - 1].RegisterNo).Distinct().ToList();
-                var of = es.Where(e => e.ReversalOfNo != 0).Select(e => Gl.Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().ToList();
-                <tr>
-                    <td><MudLink Href="@($"/gl/entries?register={r.No}")">#@r.No</MudLink></td>
-                    <td>@r.SourceCode</td><td>@r.What</td><td>@r.From</td><td>@r.To</td>
-                    <td style="text-align:right">@es.Count</td>
-                    <td style="text-align:right">@es.Sum(e => e.Debit).ToString("N2")</td>
-                    <td>
-                        @foreach (var n in by) { <span>被 <MudLink Href="@($"/gl/entries?register={n}")">#@n</MudLink> 冲</span> }
-                        @foreach (var n in of) { <span>冲 <MudLink Href="@($"/gl/entries?register={n}")">#@n</MudLink></span> }
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<LedgerGrid T="GlRegister" Rows="regs" Columns="Cols" PageKey="registers" />
 
 @code {
-    int _page = 1;
+    List<GlEntry> Es(GlRegister r) => Gl.Entries.Skip(r.From - 1).Take(Math.Max(0, r.To - r.From + 1)).ToList();
+
+    string Reversal(GlRegister r)
+    {
+        var es = Es(r);
+        var by = es.Where(e => e.ReversedByNo != 0).Select(e => Gl.Entries[e.ReversedByNo - 1].RegisterNo).Distinct().Select(n => $"被 #{n} 冲");
+        var of = es.Where(e => e.ReversalOfNo != 0).Select(e => Gl.Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().Select(n => $"冲 #{n}");
+        return string.Join("，", by.Concat(of));
+    }
+
+    List<GridCol<GlRegister>> Cols => _cols ??=
+    [
+        new("no", "记录", r => $"#{r.No}", MinWidth: 60, Cell: r => Link($"/gl/entries?register={r.No}", $"#{r.No}")),
+        new("source", "来源代码", r => r.SourceCode, MinWidth: 80),
+        new("what", "内容", r => r.What, MinWidth: 200, MaxWidth: 360),
+        new("count", "条数", r => Math.Max(0, r.To - r.From + 1).ToString(), Num: true, MinWidth: 56),
+        new("debit", "借方合计", r => Es(r).Sum(e => e.Debit).ToString("N2"), Num: true, MinWidth: 110),
+        new("reversal", "冲销", Reversal, MinWidth: 90),
+        new("from", "分录起", r => r.From.ToString(), Num: true, Default: false),
+        new("to", "分录止", r => r.To.ToString(), Num: true, Default: false),
+    ];
+    List<GridCol<GlRegister>>? _cols;
+
+    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
 }

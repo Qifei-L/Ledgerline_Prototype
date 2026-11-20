@@ -1,0 +1,113 @@
+@* BC-style entry list: a few default columns (more in the column chooser, remembered per page in the book), one line per row,
+   a compact bar with totals and paging, and a detail panel with every field when a row is clicked. *@
+@typeparam T where T : class
+@inject GlBook Gl
+
+@{
+    var shown = Columns.Where(c => Visible.Contains(c.Key)).ToList();
+    var pages = Math.Max(1, (Rows.Count + PageSize - 1) / PageSize);
+    if (_page > pages) _page = 1;
+}
+<div class="ll-lg-bar">
+    <div class="sum">@Summary</div>
+    <span class="cnt">共 @Rows.Count.ToString("N0") 行</span>
+    @if (pages > 1)
+    {
+        <MudPagination Count="pages" Selected="_page" SelectedChanged="@(p => { _page = p; _open = null; })" Size="Size.Small" BoundaryCount="1" MiddleCount="3" />
+    }
+    <MudMenu Icon="@Icons.Material.Outlined.ViewColumn" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" aria-label="选择列">
+        <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block">选择列（本页记住）</MudText>
+        @foreach (var c in Columns)
+        {
+            var key = c.Key;
+            <MudMenuItem AutoClose="false" OnClick="@(() => ToggleCol(key))">@(Visible.Contains(key) ? "☑" : "☐") @c.Title</MudMenuItem>
+        }
+        <MudDivider />
+        <MudMenuItem OnClick="ResetCols">恢复默认列</MudMenuItem>
+    </MudMenu>
+</div>
+<div class="ll-lg-wrap">
+    <table class="ll-lg">
+        <thead>
+            <tr>
+                <th class="arr"></th>
+                @foreach (var c in shown) { <th class="@(c.Num ? "num" : "")" style="min-width:@(c.MinWidth)px">@c.Title</th> }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Rows.Skip((_page - 1) * PageSize).Take(PageSize))
+            {
+                var r = row;
+                var isOpen = ReferenceEquals(_open, r);
+                <tr class="row @(isOpen ? "open" : "") @(RowClass?.Invoke(r))" @onclick="@(() => _open = isOpen ? null : r)">
+                    <td class="arr">@(isOpen ? "▾" : "▸")</td>
+                    @foreach (var c in shown)
+                    {
+                        var t = c.Text(r);
+                        <td class="@(c.Num ? "num" : "")" title="@t" style="min-width:@(c.MinWidth)px;max-width:@(c.MaxWidth)px">
+                            @if (c.Cell != null) { <span @onclick:stopPropagation="true">@c.Cell(r)</span> } else { @t }
+                        </td>
+                    }
+                </tr>
+                @if (isOpen)
+                {
+                    <tr class="detail">
+                        <td colspan="@(shown.Count + 1)">
+                            <div class="ll-kv">
+                                @foreach (var c in Columns)
+                                {
+                                    var t = c.Text(r);
+                                    if (string.IsNullOrEmpty(t)) continue;
+                                    <div><span class="k">@c.Title</span><span class="v">@if (c.Cell != null) { @c.Cell(r) } else { @t }</span></div>
+                                }
+                            </div>
+                            @if (Detail != null) { <div class="mt-1">@Detail(r)</div> }
+                        </td>
+                    </tr>
+                }
+            }
+            @if (Rows.Count == 0) { <tr><td colspan="@(shown.Count + 1)" class="mud-text-secondary" style="padding:10px">没有记录</td></tr> }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter] public IList<T> Rows { get; set; } = [];
+    [Parameter] public List<GridCol<T>> Columns { get; set; } = [];
+    /// Remembers the chosen columns per page (in the book).
+    [Parameter] public string PageKey { get; set; } = "";
+    [Parameter] public RenderFragment? Summary { get; set; }
+    [Parameter] public RenderFragment<T>? Detail { get; set; }
+    [Parameter] public Func<T, string>? RowClass { get; set; }
+    [Parameter] public int PageSize { get; set; } = 100;
+
+    int _page = 1;
+    T? _open;
+
+    HashSet<string> Visible => Gl.ColumnPrefs.TryGetValue(PageKey, out var keys)
+        ? keys.ToHashSet()
+        : Columns.Where(c => c.Default).Select(c => c.Key).ToHashSet();
+
+    void Save(HashSet<string> keys)
+    {
+        lock (Gl)
+        {
+            // Keep the column order of the grid.
+            Gl.ColumnPrefs[PageKey] = Columns.Where(c => keys.Contains(c.Key)).Select(c => c.Key).ToList();
+            GlStore.Save(Gl);
+        }
+    }
+
+    void ToggleCol(string key)
+    {
+        var v = Visible;
+        if (!v.Remove(key)) v.Add(key);
+        if (v.Count == 0) return;
+        Save(v);
+    }
+
+    void ResetCols()
+    {
+        lock (Gl) { Gl.ColumnPrefs.Remove(PageKey); GlStore.Save(Gl); }
+    }
+}

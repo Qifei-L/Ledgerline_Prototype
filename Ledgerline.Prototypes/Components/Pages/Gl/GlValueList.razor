@@ -16,15 +16,19 @@
 }
 else
 {
-    <MudPaper Elevation="1">
-        <ValueTable Values="rows" />
-    </MudPaper>
+    <ValueTable Values="rows" Summary="@Totals(rows)" />
 }
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
     bool _analysis;
+
+    static RenderFragment Totals(List<ValueEntry> rows) => __builder =>
+    {
+        <span>金额 <b class="ll-num">@rows.Sum(v => v.Amount).ToString("N2")</b></span>
+        <span>其中调整 <b class="ll-num">@rows.Where(v => v.IsAdjustment).Sum(v => v.Amount).ToString("N2")</b></span>
+    };
     Dictionary<string, List<string>> _drill = new();
     static readonly AnaLayout DefaultLayout = new()
     {

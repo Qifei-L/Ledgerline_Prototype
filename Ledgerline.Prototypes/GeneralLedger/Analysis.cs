@@ -402,6 +402,8 @@ public class ItemFilter
 public partial class GlBook
 {
     public List<SavedView> Views { get; } = new();
+    /// Columns the user picked per list page (LedgerGrid's column chooser).
+    public Dictionary<string, List<string>> ColumnPrefs { get; } = new();
     public List<SavedAnalysis> Analyses { get; } = new();
 
     public SavedView SaveView(string page, string name, Dictionary<string, string> filters)

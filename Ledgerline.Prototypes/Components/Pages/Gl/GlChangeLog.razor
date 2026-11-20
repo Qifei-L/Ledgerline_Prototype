@@ -15,24 +15,23 @@
         .Where(c => (_from == null || c.Time >= _from) && (_to == null || c.Time < _to.Value.AddDays(1)))
         .OrderByDescending(c => c.Time).ThenByDescending(c => c.No).ToList();
 }
-<Pager Total="rows.Count" @bind-Page="_page" />
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-        <thead><tr><th>时间</th><th>用户</th><th>类型</th><th>表</th><th>记录</th><th>字段</th><th>原值</th><th>新值</th></tr></thead>
-        <tbody>
-            @foreach (var c in Pager.Of(rows, _page))
-            {
-                <tr>
-                    <td>@c.Time.ToString("yyyy-MM-dd HH:mm")</td><td>@c.User</td><td>@c.Type</td><td>@c.Table</td><td>@c.Record</td><td>@c.Field</td>
-                    <td class="mud-text-secondary">@c.Old</td><td>@c.New</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+<LedgerGrid T="ChangeLogEntry" Rows="rows" Columns="Cols" PageKey="change-log" />
 
 @code {
     string? _table, _record;
     DateTime? _from, _to;
     int _page = 1;
+
+    static readonly List<GridCol<ChangeLogEntry>> Cols =
+    [
+        new("time", "时间", c => c.Time.ToString("yyyy-MM-dd HH:mm"), MinWidth: 128),
+        new("type", "类型", c => c.Type, MinWidth: 44),
+        new("table", "表", c => c.Table, MinWidth: 100),
+        new("record", "记录", c => c.Record, MinWidth: 140, MaxWidth: 260),
+        new("field", "字段", c => c.Field, MinWidth: 100),
+        new("old", "原值", c => c.Old ?? "", MinWidth: 100, MaxWidth: 220),
+        new("new", "新值", c => c.New ?? "", MinWidth: 100, MaxWidth: 220),
+        new("user", "用户", c => c.User, Default: false),
+        new("no", "序号", c => c.No.ToString(), Num: true, Default: false),
+    ];
 }

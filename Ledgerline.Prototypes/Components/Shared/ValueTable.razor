@@ -1,31 +1,35 @@
+@* Value entries in a LedgerGrid; adjustments are highlighted. *@
 @inject GlBook Gl
 
-@{ var all = Values as IList<ValueEntry> ?? Values.ToList(); }
-<Pager Total="all.Count" @bind-Page="_page" />
-<MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-    <thead>
-        <tr><th>序号</th><th>商品分类账</th><th>过账日期</th><th>成本日期</th><th>单据</th><th style="text-align:right">金额</th><th>存货科目</th><th>对方科目</th><th>来源代码</th><th></th></tr>
-    </thead>
-    <tbody>
-        @foreach (var v in Pager.Of(all, _page))
-        {
-            <tr style="@(v.IsAdjustment ? "background:var(--mud-palette-warning-lighten)" : "")">
-                <td>@v.No</td>
-                <td>@v.IleNo</td>
-                <td>@v.Date.ToString("MM-dd")</td>
-                <td>@v.ValuationDate.ToString("MM-dd")</td>
-                <td>@if (Gl.Iles.ElementAtOrDefault(v.IleNo - 1) is { } src && v.DocNo == src.DocNo) { <MudLink Href="@($"/gl/doc/{src.DocId}")">@v.DocNo</MudLink> } else { @v.DocNo }</td>
-                <td style="text-align:right">@v.Amount.ToString("N2")</td>
-                <td>@Gl.M.AccLabel(v.InvAccountId)</td>
-                <td>@(v.OffsetAccountId == 0 ? "（单据上）" : Gl.M.AccLabel(v.OffsetAccountId))</td>
-                <td>@v.SourceCode</td>
-                <td>@(v.IsAdjustment ? "调整" : "")</td>
-            </tr>
-        }
-    </tbody>
-</MudSimpleTable>
+<LedgerGrid T="ValueEntry" Rows="_rows" Columns="Cols" PageKey="@PageKey" Summary="Summary" RowClass="@(v => v.IsAdjustment ? "hl" : "")" />
 
 @code {
     [Parameter] public IEnumerable<ValueEntry> Values { get; set; } = [];
-    int _page = 1;
+    [Parameter] public string PageKey { get; set; } = "values";
+    [Parameter] public RenderFragment? Summary { get; set; }
+
+    IList<ValueEntry> _rows = [];
+    protected override void OnParametersSet() => _rows = Values as IList<ValueEntry> ?? Values.ToList();
+
+    Ile? Src(ValueEntry v) => Gl.Iles.ElementAtOrDefault(v.IleNo - 1);
+
+    List<GridCol<ValueEntry>> Cols => _cols ??=
+    [
+        new("no", "序号", v => v.No.ToString(), Num: true, MinWidth: 56),
+        new("date", "过账日期", v => v.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
+        new("valuation", "成本日期", v => v.ValuationDate.ToString("yyyy-MM-dd"), MinWidth: 92, Default: false),
+        new("doc", "单据", v => v.DocNo, MinWidth: 100,
+            Cell: v => Src(v) is { } s && v.DocNo == s.DocNo ? Link($"/gl/doc/{s.DocId}", v.DocNo) : Plain(v.DocNo)),
+        new("item", "商品", v => Gl.M.ItemById(v.ItemId)?.Name ?? "", MinWidth: 150, Cell: v => Link($"/gl/items/{v.ItemId}", Gl.M.ItemById(v.ItemId)?.Name ?? "")),
+        new("amount", "金额", v => v.Amount.ToString("N2"), Num: true, MinWidth: 100),
+        new("inv", "存货科目", v => Gl.M.AccLabel(v.InvAccountId), MinWidth: 140),
+        new("offset", "对方科目", v => v.OffsetAccountId == 0 ? "（单据上）" : Gl.M.AccLabel(v.OffsetAccountId), MinWidth: 140, Default: false),
+        new("ile", "商品分类账", v => v.IleNo.ToString(), Num: true, Default: false),
+        new("sourceCode", "来源代码", v => v.SourceCode, Default: false),
+        new("adj", "调整", v => v.IsAdjustment ? "调整" : "", MinWidth: 50),
+    ];
+    List<GridCol<ValueEntry>>? _cols;
+
+    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
+    static RenderFragment Plain(string text) => __builder => { @text };
 }

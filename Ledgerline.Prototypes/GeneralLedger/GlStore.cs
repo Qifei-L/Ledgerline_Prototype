@@ -28,6 +28,7 @@ public class GlSnapshot
     public List<PostedJournalLine> PostedJournals { get; set; } = new();
     public List<SavedView> Views { get; set; } = new();
     public List<SavedAnalysis> Analyses { get; set; } = new();
+    public Dictionary<string, List<string>> ColumnPrefs { get; set; } = new();
     public List<VatEntry> VatEntries { get; set; } = new();
     public List<VatReturnPeriod> VatPeriods { get; set; } = new();
     public List<VatReturn> VatReturns { get; set; } = new();
@@ -79,7 +80,7 @@ public partial class GlBook
         ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Recurring = RecurringLines, Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
-        Batches = Batches, PostedJournals = PostedJournals, Views = Views, Analyses = Analyses,
+        Batches = Batches, PostedJournals = PostedJournals, Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
         VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns
     };
 
@@ -104,6 +105,7 @@ public partial class GlBook
         PostedJournals.Clear(); PostedJournals.AddRange(s.PostedJournals);
         Views.Clear(); Views.AddRange(s.Views ?? []);
         Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
+        ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
         VatEntries.Clear(); VatEntries.AddRange(s.VatEntries ?? []);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);

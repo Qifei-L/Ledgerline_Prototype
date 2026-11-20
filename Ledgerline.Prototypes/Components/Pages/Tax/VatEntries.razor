@@ -3,30 +3,44 @@
 
 <PageTitle>增值税分录</PageTitle>
 <ActionBar />
-<MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
-    <MudDatePicker Date="From" DateChanged="@(d => From = d)" Label="增值税日期从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
-    <MudDatePicker Date="To" DateChanged="@(d => To = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
-    <MudSelect T="string" @bind-Value="Type" Label="类型" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
+<div class="ll-filters">
+    <MudDatePicker Date="From" DateChanged="@(d => From = d)" Label="增值税日期从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" Clearable="true" />
+    <MudDatePicker Date="To" DateChanged="@(d => To = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" Clearable="true" />
+    <MudSelect T="string" @bind-Value="Type" Label="类型" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:110px">
         @foreach (var t in new[] { "销售", "采购", "结算" }) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
     </MudSelect>
-    <MudSelect T="string" @bind-Value="Bus" Label="业务组" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:130px">
-        @foreach (var g in Gl.M.VatBusGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
-    </MudSelect>
-    <MudSelect T="string" @bind-Value="Prod" Label="产品组" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:130px">
-        @foreach (var g in Gl.M.VatProdGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
-    </MudSelect>
-    <MudSelect T="string" @bind-Value="Closed" Label="已结" Clearable="true" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
-        <MudSelectItem T="string" Value="@("false")">未结</MudSelectItem><MudSelectItem T="string" Value="@("true")">已结</MudSelectItem>
-    </MudSelect>
-    <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:130px" Clearable="true" />
-</MudStack>
+    <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Dense="true" Margin="Margin.Dense" Style="width:130px" Clearable="true" />
+    <MudButton Size="Size.Small" Variant="Variant.Text" EndIcon="@(_more ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" OnClick="@(() => _more = !_more)">更多筛选</MudButton>
+</div>
+@if (_more)
+{
+    <div class="ll-filters">
+        <MudSelect T="string" @bind-Value="Bus" Label="业务组" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:130px">
+            @foreach (var g in Gl.M.VatBusGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+        </MudSelect>
+        <MudSelect T="string" @bind-Value="Prod" Label="产品组" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:130px">
+            @foreach (var g in Gl.M.VatProdGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+        </MudSelect>
+        <MudSelect T="string" @bind-Value="Closed" Label="已结" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:110px">
+            <MudSelectItem T="string" Value="@("false")">未结</MudSelectItem><MudSelectItem T="string" Value="@("true")">已结</MudSelectItem>
+        </MudSelect>
+    </div>
+}
+@if (Active().Count > 0)
+{
+    <div class="ll-chips">
+        @foreach (var (label, clear) in Active())
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="@(() => clear())">@label</MudChip>
+        }
+    </div>
+}
+@{ var rows = Rows(); }
 @if (_drill != null)
 {
     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@_drill</MudAlert>
 }
-<MudPaper Elevation="1">
-    <VatEntryTable Entries="Rows()" />
-</MudPaper>
+<VatEntryTable Entries="rows" />
 
 @code {
     [SupplyParameterFromQuery(Name = "from")] public DateTime? From { get; set; }
@@ -43,6 +57,22 @@
     [SupplyParameterFromQuery(Name = "line")] public int? Line { get; set; }
     [SupplyParameterFromQuery(Name = "sel")] public string? Sel { get; set; }
     string? _drill;
+    bool _more;
+
+    List<(string Label, Action Clear)> Active()
+    {
+        var l = new List<(string, Action)>();
+        if (From != null) l.Add(($"从 {From:yyyy-MM-dd}", () => From = null));
+        if (To != null) l.Add(($"到 {To:yyyy-MM-dd}", () => To = null));
+        if (Type != null) l.Add(($"类型 {Type}", () => Type = null));
+        if (!string.IsNullOrWhiteSpace(Doc)) l.Add(($"单据 {Doc}", () => Doc = null));
+        if (Bus != null) l.Add(($"业务组 {Bus}", () => Bus = null));
+        if (Prod != null) l.Add(($"产品组 {Prod}", () => Prod = null));
+        if (Closed != null) l.Add((Closed == "true" ? "已结" : "未结", () => Closed = null));
+        if (No != null) l.Add(($"分录 #{No}", () => No = null));
+        if (Line != null) l.Add(("报表行钻取", () => Line = null));
+        return l;
+    }
 
     List<VatEntry> Rows()
     {

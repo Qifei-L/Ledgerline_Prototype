@@ -1,47 +1,59 @@
+@* G/L entries in a LedgerGrid. Defaults: 序号, 过账日期, 单据, 科目, 摘要, 借方, 贷方, 部门; the rest in the column chooser and the detail panel. *@
 @inject GlBook Gl
 
-@{ var all = Entries as IList<GlEntry> ?? Entries.ToList(); }
-<Pager Total="all.Count" @bind-Page="_page" />
-<MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-    <thead>
-        <tr>
-            <th>序号</th><th>过账日期</th><th>单据</th><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th>
-            <th>部门</th><th>项目</th>
-            @if (Wide) { <th>往来方</th><th>仓库</th> }
-            <th>摘要</th><th>来源代码</th><th>原因代码</th><th>更正</th><th>来源</th><th>冲销</th>
-            @if (Wide) { <th>记录</th> }
-            <th></th>
-        </tr>
-    </thead>
-    <tbody>
-        @foreach (var e in Pager.Of(all, _page))
-        {
-            <tr style="@(e.Reversed ? "text-decoration:line-through;opacity:0.6" : "")">
-                <td>@e.No</td>
-                <td>@(e.Closing ? "C" : "")@e.Date.ToString("yyyy-MM-dd")</td>
-                <td>@if (e.DocId != 0) { <MudLink Href="@($"/gl/doc/{e.DocId}")">@e.DocNo</MudLink> } else { @e.DocNo }</td>
-                <td>@Gl.M.AccLabel(e.AccountId)</td>
-                <td style="text-align:right">@(e.Debit == 0 ? "" : e.Debit.ToString("N2"))</td>
-                <td style="text-align:right">@(e.Credit == 0 ? "" : e.Credit.ToString("N2"))</td>
-                <td>@e.Dept</td><td>@e.Project</td>
-                @if (Wide) { <td>@Gl.M.ContactById(e.ContactId)?.Name</td><td>@(e.LocationId == 0 ? "" : Gl.M.LocName(e.LocationId))</td> }
-                <td>@e.Memo</td>
-                <td>@e.SourceCode</td><td>@e.ReasonCode</td>
-                <td>@(e.Correction ? "更正" : "")</td>
-                <td class="mud-text-secondary">@e.Source</td>
-                <td>
-                    @if (e.ReversedByNo != 0) { <span>被 #@e.ReversedByNo 冲</span> }
-                    @if (e.ReversalOfNo != 0) { <span>冲 #@e.ReversalOfNo</span> }
-                </td>
-                @if (Wide) { <td><MudLink Href="@($"/gl/entries?register={e.RegisterNo}")">#@e.RegisterNo</MudLink></td> }
-                <td><MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(e.DocNo)}&date={e.Date:yyyy-MM-dd}")" Typo="Typo.caption">查找</MudLink></td>
-            </tr>
-        }
-    </tbody>
-</MudSimpleTable>
+<LedgerGrid T="GlEntry" Rows="_rows" Columns="Cols" PageKey="@PageKey" Summary="Summary" Detail="DetailOf"
+            RowClass="@(e => e.Reversed ? "strike" : "")" />
 
 @code {
     [Parameter] public IEnumerable<GlEntry> Entries { get; set; } = [];
+    /// Kept for older callers; the column chooser replaces it.
     [Parameter] public bool Wide { get; set; } = true;
-    int _page = 1;
+    [Parameter] public string PageKey { get; set; } = "gl-entries";
+    [Parameter] public RenderFragment? Summary { get; set; }
+
+    IList<GlEntry> _rows = [];
+    protected override void OnParametersSet() => _rows = Entries as IList<GlEntry> ?? Entries.ToList();
+
+    static string N(decimal v) => v == 0 ? "" : v.ToString("N2");
+
+    List<GridCol<GlEntry>> Cols => _cols ??=
+    [
+        new("no", "序号", e => e.No.ToString(), Num: true, MinWidth: 56),
+        new("date", "过账日期", e => (e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
+        new("doc", "单据", e => e.DocNo, MinWidth: 90, Cell: e => e.DocId != 0 ? Link($"/gl/doc/{e.DocId}", e.DocNo) : Text(e.DocNo)),
+        new("account", "科目", e => Gl.M.AccLabel(e.AccountId), MinWidth: 170, MaxWidth: 260),
+        new("memo", "摘要", e => e.Memo, MinWidth: 160, MaxWidth: 320),
+        new("debit", "借方", e => N(e.Debit), Num: true, MinWidth: 100),
+        new("credit", "贷方", e => N(e.Credit), Num: true, MinWidth: 100),
+        new("dept", "部门", e => e.Dept ?? "", MinWidth: 70),
+        new("project", "项目", e => e.Project ?? "", Default: false),
+        new("contact", "往来方", e => Gl.M.ContactById(e.ContactId)?.Name ?? "", Default: false, MinWidth: 100),
+        new("location", "仓库", e => e.LocationId == 0 ? "" : Gl.M.LocName(e.LocationId), Default: false),
+        new("sourceCode", "来源代码", e => e.SourceCode, Default: false),
+        new("reason", "原因代码", e => e.ReasonCode ?? "", Default: false),
+        new("correction", "更正", e => e.Correction ? "更正" : "", Default: false, MinWidth: 50),
+        new("vat", "增值税额", e => N(e.VatAmount), Num: true, Default: false),
+        new("source", "来源", e => e.Source, Default: false, MinWidth: 160, MaxWidth: 300),
+        new("reversal", "冲销", e => e.ReversedByNo != 0 ? $"被 #{e.ReversedByNo} 冲" : e.ReversalOfNo != 0 ? $"冲 #{e.ReversalOfNo}" : "", Default: false),
+        new("register", "过账记录", e => $"#{e.RegisterNo}", Default: false, Cell: e => Link($"/gl/entries?register={e.RegisterNo}", $"#{e.RegisterNo}")),
+        new("transaction", "交易号", e => e.TransactionNo.ToString(), Num: true, Default: false),
+    ];
+    List<GridCol<GlEntry>>? _cols;
+
+    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
+    static RenderFragment Text(string text) => __builder => { @text };
+
+    RenderFragment<GlEntry> DetailOf => e => __builder =>
+    {
+        <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(e.DocNo)}&date={e.Date:yyyy-MM-dd}")" Typo="Typo.caption" Class="mr-3">查找分录</MudLink>
+        <MudLink Href="@($"/gl/entries?register={e.RegisterNo}")" Typo="Typo.caption" Class="mr-3">同一过账记录</MudLink>
+        @if (e.ReversedByNo != 0 && Gl.Entries.ElementAtOrDefault(e.ReversedByNo - 1) is { } by)
+        {
+            <MudLink Href="@($"/gl/entries?register={by.RegisterNo}")" Typo="Typo.caption" Class="mr-3">冲销它的分录 #@e.ReversedByNo</MudLink>
+        }
+        @if (e.ReversalOfNo != 0 && Gl.Entries.ElementAtOrDefault(e.ReversalOfNo - 1) is { } of)
+        {
+            <MudLink Href="@($"/gl/entries?register={of.RegisterNo}")" Typo="Typo.caption">被冲的原分录 #@e.ReversalOfNo</MudLink>
+        }
+    };
 }

@@ -14,27 +14,8 @@
     <AnalysisMode Page="ile" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="@(d => { foreach (var (k, v) in d) _drill[k] = v; _analysis = false; _page = 1; })" />
     return;
 }
-<Pager Total="rows.Count" @bind-Page="_page" />
-<MudPaper Elevation="1">
-    <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
-        <thead><tr><th>序号</th><th>过账日期</th><th>单据</th><th>商品</th><th>仓库</th><th style="text-align:right">数量</th><th>批号</th><th>序列号</th><th>到期日</th><th>存货科目</th><th>来源代码</th></tr></thead>
-        <tbody>
-            @foreach (var e in Pager.Of(rows, _page))
-            {
-                <tr>
-                    <td>@e.No</td><td>@e.Date.ToString("yyyy-MM-dd")</td>
-                    <td><MudLink Href="@($"/gl/doc/{e.DocId}")">@e.DocNo</MudLink></td>
-                    <td><MudLink Href="@($"/gl/items/{e.ItemId}")">@Gl.M.ItemById(e.ItemId)?.Name</MudLink></td>
-                    <td>@Gl.M.LocName(e.LocationId)</td>
-                    <td style="text-align:right">@e.Qty.ToString("0.###")</td>
-                    <td>@e.LotNo</td><td>@e.SerialNo</td><td>@e.Expiry?.ToString("yyyy-MM-dd")</td>
-                    <td>@Gl.M.AccLabel(e.InvAccountId)</td>
-                    <td>@e.SourceCode</td>
-                </tr>
-            }
-        </tbody>
-    </MudSimpleTable>
-</MudPaper>
+@{ _cost = Gl.Values.GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount)); }
+<LedgerGrid T="Ile" Rows="rows" Columns="Cols" PageKey="ile" Summary="@Totals(rows)" />
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
@@ -42,6 +23,32 @@
     [SupplyParameterFromQuery(Name = "location")] public int? Location { get; set; }
     int _page = 1;
     bool _analysis;
+    Dictionary<int, decimal> _cost = new();
+
+    static RenderFragment Totals(List<Ile> rows) => __builder =>
+    {
+        <span>入库 <b class="ll-num">@rows.Where(e => e.Qty > 0).Sum(e => e.Qty).ToString("#,0.###")</b></span>
+        <span>出库 <b class="ll-num">@rows.Where(e => e.Qty < 0).Sum(e => -e.Qty).ToString("#,0.###")</b></span>
+    };
+
+    List<GridCol<Ile>> Cols => _cols ??=
+    [
+        new("no", "序号", e => e.No.ToString(), Num: true, MinWidth: 56),
+        new("date", "过账日期", e => e.Date.ToString("yyyy-MM-dd"), MinWidth: 92),
+        new("doc", "单据", e => e.DocNo, MinWidth: 90, Cell: e => Link($"/gl/doc/{e.DocId}", e.DocNo)),
+        new("item", "商品", e => Gl.M.ItemById(e.ItemId)?.Name ?? "", MinWidth: 160, MaxWidth: 300, Cell: e => Link($"/gl/items/{e.ItemId}", Gl.M.ItemById(e.ItemId)?.Name ?? "")),
+        new("location", "仓库", e => Gl.M.LocName(e.LocationId)),
+        new("qty", "数量", e => e.Qty.ToString("#,0.###"), Num: true, MinWidth: 80),
+        new("cost", "成本金额", e => _cost.GetValueOrDefault(e.No).ToString("N2"), Num: true, MinWidth: 100),
+        new("lot", "批号", e => e.LotNo ?? "", Default: false),
+        new("serial", "序列号", e => e.SerialNo ?? "", Default: false),
+        new("expiry", "到期日", e => e.Expiry?.ToString("yyyy-MM-dd") ?? "", Default: false, MinWidth: 92),
+        new("inv", "存货科目", e => Gl.M.AccLabel(e.InvAccountId), Default: false, MinWidth: 140),
+        new("sourceCode", "来源代码", e => e.SourceCode, Default: false),
+    ];
+    List<GridCol<Ile>>? _cols;
+
+    static RenderFragment Link(string href, string text) => __builder => { <MudLink Href="@href">@text</MudLink> };
     Dictionary<string, List<string>> _drill = new();
     static readonly AnaLayout DefaultLayout = new()
     {
