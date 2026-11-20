@@ -37,7 +37,8 @@
 </MudPaper>
 
 @code {
-    DateTime? _from = new DateTime(2026, 11, 1), _to = new DateTime(2026, 11, 30);
+    // Default: the current fiscal year.
+    DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1), _to = new DateTime(DateTime.Today.Year, 12, 31);
     bool _closing;
 
     static string Dims(AccInfo i) => string.Join(" ", new[] { i.Dept, i.Project }.Where(x => x != null));

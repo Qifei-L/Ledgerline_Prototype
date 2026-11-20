@@ -5,13 +5,14 @@
 - 请求和返回都是 JSON。出错时返回 `400` 和 `{ "error": "中文说明" }`。
 - 能用名字的地方都用名字：商品名（可以只写一部分，如"钢板"）、科目代码、桶名、仓库名、往来方名。
 - 写入以后，页面右上角点刷新就能看到。
+- **数据会保存**：每次写入（包括重置和设置）后，整本账存到 `Ledgerline.Prototypes/data/book.json`；重启时先读这个文件，没有才载入演示账簿。`POST /reset` 会重写这个文件。
 
 **Windows 上的中文**：在 Git Bash 里直接把中文写进 `-d '…'`，会变成 `???`。中文请求体先存成 UTF-8 文件，再用 `--data-binary @文件` 发送；URL 里的中文要先编码（例如 `钢板` 写成 `%E9%92%A2%E6%9D%BF`）。下面的例子为了好读直接写中文。
 
 ## 写入
 
 ```bash
-# 重置为演示账簿（Demo/DemoBook.cs）
+# 重置为演示账簿（Demo/DemoBook.cs：2024、2025 两年已结转，2026 年未结）
 curl -X POST $B/reset -H 'Content-Type: application/json' -d '{}'
 # 重置为空账：只有科目、税码、商品类别树、每种一个起始桶和对应的分配规则
 curl -X POST $B/reset -H 'Content-Type: application/json' -d '{"empty":true}'

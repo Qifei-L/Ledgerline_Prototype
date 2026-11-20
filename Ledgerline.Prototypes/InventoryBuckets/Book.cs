@@ -24,6 +24,8 @@ public partial class Book
     int _nextSeq = 1;
     public int NextId() => _nextId++;
     public int NextSeq() => _nextSeq++;
+    /// After loading saved data: make sure new ids don't collide with loaded ones.
+    public void BumpIds(int maxId) { if (_nextId <= maxId) _nextId = maxId + 1; }
 
     public Book() => SeedDemo();
 

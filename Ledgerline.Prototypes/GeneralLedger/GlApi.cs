@@ -5,13 +5,24 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// Local JSON API for the append-only G/L. No auth (prototype, local only).
 public static class GlApi
 {
-    /// Run a write under one lock; domain errors become { "error": "..." }.
+    /// Run under one lock; domain errors become { "error": "..." }.
     static IResult Do(GlBook gl, Func<object> f)
     {
         lock (gl)
         {
             try { return Results.Ok(f()); }
             catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
+        }
+    }
+
+    /// A write: like Do, then the whole book is saved to data/book.json (also after a refused write, harmlessly).
+    static IResult W(GlBook gl, Func<object> f)
+    {
+        lock (gl)
+        {
+            var r = Do(gl, f);
+            GlStore.Save(gl);
+            return r;
         }
     }
 
@@ -86,35 +97,35 @@ public static class GlApi
         var api = app.MapGroup("/api");
 
         // ---------- write ----------
-        api.MapPost("/reset", (GlBook gl, ResetReq? r) => Do(gl, () =>
+        api.MapPost("/reset", (GlBook gl, ResetReq? r) => W(gl, () =>
         {
             gl.Reset(r?.Empty ?? false);
             return new { book = r?.Empty == true ? "空账（只有基础设置）" : "演示账簿" };
         }));
-        api.MapPost("/accounts", (GlBook gl, AccountReq r) => Do(gl, () => GlOps.AddGlAccount(gl, r).Label));
-        api.MapPost("/locations", (GlBook gl, LocationReq r) => Do(gl, () => GlOps.AddLocation(gl.M, r).Name));
-        api.MapPost("/contacts", (GlBook gl, ContactReq r) => Do(gl, () =>
+        api.MapPost("/accounts", (GlBook gl, AccountReq r) => W(gl, () => GlOps.AddGlAccount(gl, r).Label));
+        api.MapPost("/locations", (GlBook gl, LocationReq r) => W(gl, () => GlOps.AddLocation(gl.M, r).Name));
+        api.MapPost("/contacts", (GlBook gl, ContactReq r) => W(gl, () =>
         {
             var c = GlOps.AddContact(gl.M, r);
             if (r.Dept != null || r.Project != null) gl.ContactDims[c.Id] = (r.Dept, r.Project);
             return c.Name;
         }));
-        api.MapPost("/buckets", (GlBook gl, BucketReq r) => Do(gl, () => GlOps.PutBucket(gl.M, r).Name));
-        api.MapPost("/items", (GlBook gl, ItemReq r) => Do(gl, () =>
+        api.MapPost("/buckets", (GlBook gl, BucketReq r) => W(gl, () => GlOps.PutBucket(gl.M, r).Name));
+        api.MapPost("/items", (GlBook gl, ItemReq r) => W(gl, () =>
         {
             var i = GlOps.AddItem(gl.M, r);
             if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
             return new { item = i.Name, buckets = Enum.GetValues<BucketKind>().ToDictionary(k => k.Text(), k => gl.M.ItemBucket(i, k)?.Name) };
         }));
-        api.MapPut("/items/{name}/buckets", (GlBook gl, string name, BucketNames r) => Do(gl, () =>
+        api.MapPut("/items/{name}/buckets", (GlBook gl, string name, BucketNames r) => W(gl, () =>
         {
             var i = GlOps.FindItem(gl.M, name);
             GlOps.SetBuckets(gl.M, i, r);
             return new { item = i.Name, buckets = Enum.GetValues<BucketKind>().ToDictionary(k => k.Text(), k => gl.M.ItemBucket(i, k)?.Name), note = "只影响以后过账" };
         }));
-        api.MapPost("/documents", (GlBook gl, DocReq r) => Do(gl, () => Timed(gl, () => GlOps.Post(gl, r))));
-        api.MapPost("/documents/{no}/reverse", (GlBook gl, string no, ReverseReq? r) => Do(gl, () => Timed(gl, () => GlOps.Reverse(gl, no, r))));
-        api.MapPost("/adjust-cost", (GlBook gl) => Do(gl, () =>
+        api.MapPost("/documents", (GlBook gl, DocReq r) => W(gl, () => Timed(gl, () => GlOps.Post(gl, r))));
+        api.MapPost("/documents/{no}/reverse", (GlBook gl, string no, ReverseReq? r) => W(gl, () => Timed(gl, () => GlOps.Reverse(gl, no, r))));
+        api.MapPost("/adjust-cost", (GlBook gl) => W(gl, () =>
         {
             var e0 = gl.Entries.Count;
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -123,21 +134,21 @@ public static class GlApi
         }));
 
         api.MapGet("/settings", (GlBook gl) => Do(gl, () => Settings(gl)));
-        api.MapPut("/settings", (GlBook gl, SettingsReq r) => Do(gl, () =>
+        api.MapPut("/settings", (GlBook gl, SettingsReq r) => W(gl, () =>
         {
             if (r.ShowReversed is { } v) gl.ShowReversed = v;
             return Settings(gl);
         }));
 
         // ---------- Business Central G/L features ----------
-        api.MapPut("/dimensions/defaults", (GlBook gl, DimDefaultReq r) => Do(gl, () => GlOps.SetDefaultDims(gl, r)));
-        api.MapPost("/gl-entries/{no:int}/reverse-transaction", (GlBook gl, int no) => Do(gl, () => RegOut(gl, gl.ReverseTransaction(no))));
-        api.MapPost("/registers/{no:int}/reverse", (GlBook gl, int no) => Do(gl, () => RegOut(gl, gl.ReverseRegister(no))));
-        api.MapPost("/recurring", (GlBook gl, RecurringReq r) => Do(gl, () => GlOps.AddRecurring(gl, r).Name));
-        api.MapPost("/recurring/run", (GlBook gl, RunRecurringReq r) => Do(gl, () => gl.RunRecurring(r.Date).Select(d => DocOut(gl, d)).ToList()));
-        api.MapPost("/close-year", (GlBook gl, CloseYearReq r) => Do(gl, () =>
+        api.MapPut("/dimensions/defaults", (GlBook gl, DimDefaultReq r) => W(gl, () => GlOps.SetDefaultDims(gl, r)));
+        api.MapPost("/gl-entries/{no:int}/reverse-transaction", (GlBook gl, int no) => W(gl, () => RegOut(gl, gl.ReverseTransaction(no))));
+        api.MapPost("/registers/{no:int}/reverse", (GlBook gl, int no) => W(gl, () => RegOut(gl, gl.ReverseRegister(no))));
+        api.MapPost("/recurring", (GlBook gl, RecurringReq r) => W(gl, () => GlOps.AddRecurring(gl, r).Name));
+        api.MapPost("/recurring/run", (GlBook gl, RunRecurringReq r) => W(gl, () => gl.RunRecurring(r.Date).Select(d => DocOut(gl, d)).ToList()));
+        api.MapPost("/close-year", (GlBook gl, CloseYearReq r) => W(gl, () =>
             RegOut(gl, gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account)))));
-        api.MapPut("/budget", (GlBook gl, List<BudgetReq> rows) => Do(gl, () => { foreach (var b in rows) GlOps.SetBudget(gl, b); return new { rows = rows.Count }; }));
+        api.MapPut("/budget", (GlBook gl, List<BudgetReq> rows) => W(gl, () => { foreach (var b in rows) GlOps.SetBudget(gl, b); return new { rows = rows.Count }; }));
         api.MapGet("/chart", (GlBook gl, DateTime? from, DateTime? to) => Do(gl, () =>
         {
             DateTime f = from ?? DateTime.MinValue, t = to ?? DateTime.MaxValue;
@@ -154,7 +165,7 @@ public static class GlApi
         }));
 
         // ---------- bulk and the editable model ----------
-        api.MapPost("/bulk", (GlBook gl, Book inv, BulkReq? r) => Do(gl, () =>
+        api.MapPost("/bulk", (GlBook gl, Book inv, BulkReq? r) => W(gl, () =>
         {
             r ??= new BulkReq();
             var docs = Bulk.Generate(r);
@@ -164,7 +175,7 @@ public static class GlApi
             if (model is "both" or "inv") lock (inv) i = Bulk.LoadInv(inv, r, docs);
             return new { gl = g, inv = i };
         }));
-        api.MapPost("/inv/documents", (GlBook gl, Book inv, DocReq r) => Do(gl, () =>
+        api.MapPost("/inv/documents", (GlBook gl, Book inv, DocReq r) => W(gl, () =>
         {
             lock (inv)
             {
@@ -172,7 +183,7 @@ public static class GlApi
                 return new { no = d.No, result = Bulk.TimedInv(inv, () => inv.SaveDoc(d)) };
             }
         }));
-        api.MapDelete("/inv/documents/{no}", (GlBook gl, Book inv, string no) => Do(gl, () =>
+        api.MapDelete("/inv/documents/{no}", (GlBook gl, Book inv, string no) => W(gl, () =>
         {
             lock (inv)
             {
@@ -180,7 +191,7 @@ public static class GlApi
                 return new { no, result = Bulk.TimedInv(inv, () => inv.DeleteDoc(d.Id)) };
             }
         }));
-        api.MapPut("/periods", (GlBook gl, PeriodReq r) => Do(gl, () =>
+        api.MapPut("/periods", (GlBook gl, PeriodReq r) => W(gl, () =>
         {
             GlOps.SetPeriod(gl, r);
             return new { from = gl.AllowFrom.ToString("yyyy-MM-dd"), to = gl.AllowTo.ToString("yyyy-MM-dd") };

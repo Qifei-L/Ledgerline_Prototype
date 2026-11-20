@@ -37,7 +37,7 @@ public class Recurring
     public string? Dept { get; set; }
     public string? Project { get; set; }
     public List<Alloc> Allocations { get; set; } = new();
-    public List<(DateTime Date, string DocNo)> Runs { get; } = new();
+    public List<(DateTime Date, string DocNo)> Runs { get; set; } = new();
 }
 
 public record BudgetEntry(int AccountId, DateTime Month, decimal Amount);
@@ -52,6 +52,8 @@ public partial class GlBook
     public List<BudgetEntry> Budget { get; } = new();
     /// Lists show reversed pairs (struck through) when on; hide them when off.
     public bool ShowReversed { get; set; }
+    /// What the demo set up on purpose (shown on the home page).
+    public List<string> Notes { get; } = new();
     public int RetainedEarningsId => M.AccByCode("4104");
 
     public AccInfo InfoOf(int accId) => Info.TryGetValue(accId, out var i) ? i : Info[accId] = new AccInfo
@@ -62,7 +64,7 @@ public partial class GlBook
     /// Basic setup: extra accounts and the chart's headings and totals.
     void ResetFeatures()
     {
-        Info.Clear(); ItemDims.Clear(); ContactDims.Clear(); RecurringLines.Clear(); Budget.Clear();
+        Info.Clear(); ItemDims.Clear(); ContactDims.Clear(); RecurringLines.Clear(); Budget.Clear(); Notes.Clear();
         // Setup data: show reversed pairs by default.
         ShowReversed = true;
         foreach (var (code, name) in new[] { ("1002", "银行存款"), ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"), ("6602", "管理费用") })

@@ -11,6 +11,14 @@
     <Tile Href="/settings/period" Label="允许过账" Value="@($"{Gl.AllowFrom:MM-dd} ~ {Gl.AllowTo:MM-dd}")" />
 </MudGrid>
 
+@if (Gl.Notes.Count > 0)
+{
+    <MudPaper Class="pa-3 mb-4" Elevation="1">
+        <MudText Typo="Typo.subtitle2" Class="mb-1">演示账簿里特意放的情况</MudText>
+        @foreach (var n in Gl.Notes) { <MudText Typo="Typo.body2">· @n</MudText> }
+    </MudPaper>
+}
+
 <MudGrid Spacing="3">
     @foreach (var m in PageMap.Modules)
     {

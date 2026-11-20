@@ -15,6 +15,8 @@ public static class PageMap
         new("总账", "/gl/registers", "过账记录", "G/L Registers", "每过一次账一行，记分录号范围"),
         new("总账", "/gl", "已过账单据", "Posted Documents", "每张已过账的单据一行"),
         new("总账", "/gl/tb", "试算平衡", "Trial Balance", "每个有余额的科目一行，截至某日"),
+        new("总账", "/gl/income", "利润表", "Income Statement", "某一年的收入、成本、费用和净利润（不含结转分录）"),
+        new("总账", "/gl/balance", "资产负债表", "Balance Sheet", "截至某日的资产、负债和所有者权益（含结转分录）"),
         new("总账", "/gl/navigate", "查找分录", "Find Entries", "一张单据在各个账里的分录条数"),
         new("总账", "/gl/budget", "预算", "G/L Budget", "每个有预算的科目一行，预算对实际"),
         new("总账", "/gl/recurring", "定期日记账", "Recurring General Journal", "每条定期分录一行，含分摊和运行记录"),

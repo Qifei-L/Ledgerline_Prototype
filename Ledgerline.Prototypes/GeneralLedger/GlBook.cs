@@ -21,7 +21,11 @@ public partial class GlBook
     /// Each item's ledger entries in (date, entry no.) order, kept sorted on insert.
     readonly Dictionary<int, List<Ile>> _byItem = new();
 
-    public GlBook() => Reset(false);
+    public GlBook()
+    {
+        // Persisted book if there is one, otherwise the demo book (which is then saved).
+        if (!GlStore.TryLoad(this)) { Reset(false); GlStore.Save(this); }
+    }
 
     public GlDoc? Doc(string no) => Docs.FirstOrDefault(d => d.No.Equals(no, StringComparison.OrdinalIgnoreCase));
     public GlDoc? Doc(int id) => Docs.FirstOrDefault(d => d.Id == id);
@@ -31,6 +35,17 @@ public partial class GlBook
     {
         var n = _seq[k] = _seq.GetValueOrDefault(k) + 1;
         return $"{k.Prefix()}-{n:000}";
+    }
+
+    /// After loading: next document id, number series per kind, and the per-item entry index.
+    void RestoreCounters()
+    {
+        _id = Docs.Select(d => d.Id).DefaultIfEmpty(0).Max() + 1;
+        _seq.Clear();
+        foreach (var d in Docs)
+            if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
+        _byItem.Clear();
+        foreach (var e in Iles) Index(e);
     }
 
     void Index(Ile e)

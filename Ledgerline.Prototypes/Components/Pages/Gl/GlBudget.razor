@@ -13,8 +13,8 @@
     </MudSelect>
 </ActionBar>
 @{
-    var from = _month ?? new DateTime(2026, 1, 1);
-    var to = _month?.AddMonths(1).AddDays(-1) ?? new DateTime(2026, 12, 31);
+    var from = _month ?? new DateTime(DateTime.Today.Year, 1, 1);
+    var to = _month?.AddMonths(1).AddDays(-1) ?? new DateTime(DateTime.Today.Year, 12, 31);
     var (net, _) = Gl.Sums(from, to, false);
     var accs = Gl.Budget.Select(b => b.AccountId).Distinct().OrderBy(a => Gl.M.Acc(a)?.Code).ToList();
 }
@@ -40,5 +40,5 @@
 </MudPaper>
 
 @code {
-    DateTime? _month = new DateTime(2026, 11, 1);
+    DateTime? _month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
 }

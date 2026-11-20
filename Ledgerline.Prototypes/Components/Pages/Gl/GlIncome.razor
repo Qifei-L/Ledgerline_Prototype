@@ -1,0 +1,43 @@
+@page "/gl/income"
+@inject GlBook Gl
+
+<PageTitle>利润表</PageTitle>
+<ActionBar>
+    <MudSelect T="int" @bind-Value="_year" Label="年度" Dense="true" Margin="Margin.Dense" Style="max-width:120px">
+        @foreach (var y in Years) { <MudSelectItem T="int" Value="y">@y</MudSelectItem> }
+    </MudSelect>
+</ActionBar>
+@{
+    DateTime from = new(_year, 1, 1), to = new(_year, 12, 31);
+    // The year's activity: closing entries (C date) are excluded, so a closed year still shows its result.
+    var net = Gl.Entries.Where(e => e.Date >= from && e.Date <= to && !e.Closing && Gl.InfoOf(e.AccountId).IncomeStatement)
+        .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
+    var sections = new (string Name, string Prefix, int Sign)[] { ("营业收入", "60", -1), ("营业成本", "64", 1), ("期间费用", "66", 1) };
+    decimal Sum(string prefix) => net.Where(kv => Gl.M.Acc(kv.Key)!.Code.StartsWith(prefix)).Sum(kv => kv.Value);
+    var profit = -net.Values.Sum();
+    var closing = Gl.Entries.Any(e => e.Closing && e.Date.Year == _year);
+}
+<MudPaper Elevation="1" Style="max-width:700px">
+    <MudSimpleTable Dense="true">
+        <tbody>
+            @foreach (var (name, prefix, sign) in sections)
+            {
+                <tr style="font-weight:600"><td>@name</td><td style="text-align:right">@((sign * Sum(prefix)).ToString("N2"))</td></tr>
+                @foreach (var (acc, v) in net.Where(kv => Gl.M.Acc(kv.Key)!.Code.StartsWith(prefix)).OrderBy(kv => Gl.M.Acc(kv.Key)!.Code))
+                {
+                    <tr>
+                        <td style="padding-left:24px">@Gl.M.AccLabel(acc)</td>
+                        <td style="text-align:right"><MudLink Href="@($"/gl/entries?account={Gl.M.Acc(acc)!.Code}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&closing=false")">@((sign * v).ToString("N2"))</MudLink></td>
+                    </tr>
+                }
+            }
+            <tr style="font-weight:700;border-top:2px solid"><td>净利润</td><td style="text-align:right">@profit.ToString("N2")</td></tr>
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<MudText Typo="Typo.caption" Class="mt-2 d-block">@(closing ? $"{_year} 年已结转损益（C{_year}-12-31），本表不含结转分录。" : $"{_year} 年还没结转损益。")</MudText>
+
+@code {
+    int _year = DateTime.Today.Year;
+    IEnumerable<int> Years => Gl.Entries.Select(e => e.Date.Year).Append(DateTime.Today.Year).Distinct().OrderByDescending(y => y);
+}
