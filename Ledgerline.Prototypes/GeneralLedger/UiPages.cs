@@ -95,7 +95,9 @@ public static class UiPages
 
     public static void MapUiPages(this WebApplication app)
     {
-        _dir = Path.Combine(app.Environment.ContentRootPath, "UiPages");
+        // The project folder when run with `dotnet run` (edit there, no rebuild); else the copy next to the exe.
+        _dir = new[] { app.Environment.ContentRootPath, AppContext.BaseDirectory }.Select(d => Path.Combine(d, "UiPages"))
+            .FirstOrDefault(d => Directory.Exists(Path.Combine(d, "pages"))) ?? Path.Combine(app.Environment.ContentRootPath, "UiPages");
         var ui = app.MapGroup("/api/ui");
         ui.MapGet("/nav", () =>
         {
