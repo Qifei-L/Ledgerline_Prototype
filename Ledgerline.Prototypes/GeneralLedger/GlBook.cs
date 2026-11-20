@@ -97,7 +97,7 @@ public partial class GlBook
     static string SourceCodeOf(GlDoc d) => d.Kind switch
     {
         GlKind.SalesInvoice or GlKind.SalesCreditMemo => "SALES",
-        GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo => "PURCHASES",
+        GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseReceipt => "PURCHASES",
         GlKind.Adjustment => "INVTADJ",
         GlKind.Transfer => "TRANSFER",
         _ => d.Origin.StartsWith("定期") ? "RECURRING" : "GENJNL"
@@ -149,6 +149,9 @@ public partial class GlBook
         decimal gross = 0, grossF = 0;
         if (d.Kind != GlKind.Journal && d.Currency != "") d.Rate = RateAt(d.Currency, d.Date);
         var fcy = d.Kind != GlKind.Journal && d.Currency != "";
+        // Charge (Item) lines and lines invoicing a posted receipt: their value entries are appended after the new item ledger entries.
+        var charges = new List<(GlLine Line, ItemCharge Charge, decimal Total)>();
+        var invoiced = new List<(GlLine Line, decimal Actual)>();
 
         foreach (var l in d.Lines)
         {
@@ -159,8 +162,9 @@ public partial class GlBook
                 _bankCtx = null;
                 continue;
             }
-            var item = M.ItemById(l.ItemId)!;
-            CheckBlocked(item, d.Kind);
+            var charge = l.ChargeNo == null ? null : M.Charge(l.ChargeNo);
+            var item = charge != null ? ChargeItem(charge) : M.ItemById(l.ItemId)!;
+            if (charge == null) CheckBlocked(item, d.Kind);
             var tax = M.Tax(l.TaxCodeId);
             // A foreign-currency document: the line amount (and its tax) in the currency, then in LCY at the document's rate.
             var amountF = Money.Round(Math.Abs(l.Qty) * l.Price, DecimalsOf(d.Currency));
@@ -177,6 +181,20 @@ public partial class GlBook
             if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo)
                 grossF += grossSign * (NetOf(calcF, amountF) + (calcF?.Charged ?? 0));
             var ol = orig != null && l.OrigLine >= 0 ? orig.Lines[l.OrigLine] : null;
+            if (charge != null)
+            {
+                if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("本原型只在采购发票上过账商品附加费行");
+                charges.Add((l, charge, PostChargeLine(d, l, item, contact!, tax, calc, net, ref gross)));
+                continue;
+            }
+            if (l.ReceiptIleNo != 0)
+            {
+                if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("只有采购发票能从收货行开票");
+                invoiced.Add((l, PostReceiptInvoiceLine(d, l, item, tax, calc, net, ref gross)));
+                continue;
+            }
+            if (d.Kind == GlKind.PurchaseReceipt && item.Type != ItemType.Inventory)
+                throw new ArgumentException($"{item.Name} 不是库存商品：本原型的采购收货只收库存商品");
             if (item.Type != ItemType.Inventory)
             {
                 // 服务 / 非库存: straight to the general posting setup accounts; no stock, no item ledger, no COGS.
@@ -244,6 +262,16 @@ public partial class GlBook
                     newIles.Add(ile);
                     newIles.Add(into);
                     continue;
+                case GlKind.PurchaseReceipt:
+                    // 预期成本 (expected cost): the receipt's amount until the invoice comes.
+                    ile.Qty = l.Qty; ile.FixedAmount = net; ile.FromReceipt = true;
+                    ile.OffsetAccountId = M.Cogs(item, contact).Id;
+                    if (M.InvSetup.ExpectedCostPostingToGl)
+                    {
+                        ile.InterimAccountId = M.InventoryInterim(item, d.LocationId).Id;
+                        ile.AccrualAccountId = M.InvtAccrualInterim(item, contact).Id;
+                    }
+                    break;
                 case GlKind.Adjustment:
                     ile.Qty = l.Qty;
                     ile.OffsetAccountId = M.InvAdj(item).Id;
@@ -262,6 +290,8 @@ public partial class GlBook
         var exp = Replay(newIles.Select(e => e.ItemId).Distinct());
         foreach (var ile in newIles)
         {
+            if (ile.FromReceipt) { PostReceiptValue(d, ile); continue; }
+            var first = true;
             var parts = ile.FixedAmount is decimal f
                 ? [(ile.InvAccountId, f)]
                 : exp.Where(kv => kv.Key.Ile == ile.No).Select(kv => (kv.Key.Acc, kv.Value)).ToList();
@@ -269,12 +299,16 @@ public partial class GlBook
             {
                 var item = M.ItemById(ile.ItemId)!;
                 var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.Transfer ? 0 : ile.OffsetAccountId;
-                AddValue(d, ile, d.Date, acc, offset, amount, false);
+                var ve = AddValue(d, ile, d.Date, acc, offset, amount, false);
+                // Shipped / received and invoiced at once: the first value entry carries the quantity, invoiced in full.
+                if (first) { ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty; first = false; }
                 var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
                 Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line);
                 if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
             }
         }
+        foreach (var (l, actual) in invoiced) InvoiceReceipt(d, l, actual);
+        foreach (var (l, ch, total) in charges) AssignCharge(d, contact!, l, ch, total);
         // A vendor return at a cost different from its price: the difference goes to COGS so the entry balances.
         if (d.Kind == GlKind.PurchaseCreditMemo && newIles.Count > 0)
         {
@@ -352,12 +386,17 @@ public partial class GlBook
         }
     }
 
-    void AddValue(GlDoc d, Ile ile, DateTime date, int acc, int offset, decimal amount, bool adj) => Values.Add(new ValueEntry
+    ValueEntry AddValue(GlDoc d, Ile ile, DateTime date, int acc, int offset, decimal amount, bool adj)
     {
-        No = Values.Count + 1, IleNo = ile.No, Date = date, DocNo = adj ? $"调整成本#{_reg!.No}" : d.No, ItemId = ile.ItemId,
-        Amount = amount, InvAccountId = acc, OffsetAccountId = offset, IsAdjustment = adj, ValuationDate = ile.Date,
-        SourceCode = _reg.SourceCode
-    });
+        var v = new ValueEntry
+        {
+            No = Values.Count + 1, IleNo = ile.No, Date = date, DocNo = adj ? $"调整成本#{_reg!.No}" : d.No, ItemId = ile.ItemId,
+            Amount = amount, InvAccountId = acc, OffsetAccountId = offset, IsAdjustment = adj, ValuationDate = ile.Date,
+            SourceCode = _reg.SourceCode
+        };
+        Values.Add(v);
+        return v;
+    }
 
     string InvSource(Item item, Ile ile, int acc)
     {
@@ -391,11 +430,15 @@ public partial class GlBook
         }
         bool Get(int no, out Ile e) { e = no >= 1 && no <= Iles.Count ? Iles[no - 1] : null!; return e != null; }
         GetIle getIle = Get;
+        // An inbound purchase costs what was posted to it directly: the invoice, or the receipt's expected cost and its invoice,
+        // plus item charges assigned to it later (BC: direct cost value entries; Adjust Cost carries them to what was sold).
+        var direct = DirectCosts();
+        decimal Fixed(Ile e, decimal f) => direct.TryGetValue(e.No, out var posted) ? posted : f;
 
         foreach (var id in itemIds ?? _byItem.Keys)
         {
             var g = _byItem.GetValueOrDefault(id) ?? [];
-            if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, Total, getIle); continue; }
+            if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, Total, getIle, Fixed); continue; }
             var pools = new List<Pool>();
             decimal lastUnit = 0;
             Pool P(int acc)
@@ -411,7 +454,7 @@ public partial class GlBook
                 if (e.Qty > 0)
                 {
                     decimal amount;
-                    if (e.FixedAmount is decimal f) amount = f;
+                    if (e.FixedAmount is decimal f) amount = Fixed(e, f);
                     else if (e.ApplyFromIle != 0 && Get(e.ApplyFromIle, out var from) && from.Qty != 0)
                         amount = Money.Round(e.Qty * Total(from.No) / from.Qty);
                     else amount = Money.Round(e.Qty * avg);
@@ -455,7 +498,7 @@ public partial class GlBook
     }
 
     /// 个别计价: every lot / serial is its own cost bucket; outbound takes the cost of the same lot / serial.
-    static void ReplaySpecific(IEnumerable<Ile> g, Action<int, int, decimal> add, Func<int, decimal> total, GetIle get)
+    static void ReplaySpecific(IEnumerable<Ile> g, Action<int, int, decimal> add, Func<int, decimal> total, GetIle get, Func<Ile, decimal, decimal> fixedOf)
     {
         var buckets = new Dictionary<string, (decimal Qty, decimal Value, int Acc)>();
         foreach (var e in g)
@@ -464,7 +507,7 @@ public partial class GlBook
             (decimal Qty, decimal Value, int Acc) b = buckets.GetValueOrDefault(key, (0m, 0m, e.InvAccountId));
             if (e.Qty > 0)
             {
-                var amount = e.FixedAmount
+                var amount = (e.FixedAmount is decimal f ? fixedOf(e, f) : (decimal?)null)
                     ?? (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var from) && from.Qty != 0 ? Money.Round(e.Qty * total(from.No) / from.Qty) : 0m);
                 b = (b.Qty + e.Qty, b.Value + amount, e.InvAccountId);
                 add(e.No, e.InvAccountId, amount);
@@ -485,10 +528,10 @@ public partial class GlBook
     public record Pending(Ile Ile, int Acc, decimal Diff, DateTime Date);
 
     /// Differences between what entries should cost and what was posted.
-    public List<Pending> PendingAdjustments()
+    public List<Pending> PendingAdjustments(HashSet<int>? items = null)
     {
-        var exp = Replay();
-        var act = Values.GroupBy(v => (v.IleNo, v.InvAccountId)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+        var exp = Replay(items);
+        var act = Values.Where(v => items == null || items.Contains(v.ItemId)).GroupBy(v => (v.IleNo, v.InvAccountId)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
         var list = new List<Pending>();
         foreach (var key in exp.Keys.Union(act.Keys).OrderBy(k => k.Item1))
         {
@@ -501,9 +544,10 @@ public partial class GlBook
     }
 
     /// Adjust Cost: append value entries and G/L entries for every difference. Nothing is changed.
-    public int AdjustCost()
+    /// items: BC's 商品编号筛选 (Item No. Filter) on 调整成本 - 商品分录; null = every item.
+    public int AdjustCost(HashSet<int>? items = null)
     {
-        var pending = PendingAdjustments();
+        var pending = PendingAdjustments(items);
         if (pending.Count == 0) return 0;
         var reg = Open("调整成本", "ADJCOST");
         var pseudo = new GlDoc { Id = 0, No = $"调整成本#{reg.No}" };
@@ -525,6 +569,8 @@ public partial class GlBook
     /// Credit memo for an invoice, or reversal of a journal / adjustment, as a new document copying the lines.
     public GlDoc Correction(GlDoc orig, DateTime date)
     {
+        if (orig.Kind == GlKind.PurchaseReceipt) throw new ArgumentException("本原型不做撤销收货（Undo Receipt）");
+        if (orig.Lines.Any(l => l.ChargeNo != null || l.ReceiptIleNo != 0)) throw new ArgumentException("本原型不给带附加费行或收货行的发票开贷项");
         var kind = orig.Kind switch
         {
             GlKind.SalesInvoice => GlKind.SalesCreditMemo,

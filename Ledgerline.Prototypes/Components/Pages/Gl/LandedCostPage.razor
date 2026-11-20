@@ -1,0 +1,58 @@
+@page "/gl/landed-cost"
+@inject GlBook Gl
+@inject IJSRuntime JS
+@using Ledgerline.Prototypes.Components.Pages.Finance
+
+@* Not a BC page: a landed cost sheet per inbound purchase, read off the value entries (BC shows the same through 价值分录 on the entry). *@
+<PageTitle>入库成本明细</PageTitle>
+@{
+    var all = Gl.LandedCosts(Doc);
+    var rows = Doc != null || _all ? all : all.Where(r => r.Doc.Kind == GlKind.PurchaseReceipt || r.Charges.Count > 0).ToList();
+    var charges = rows.SelectMany(r => r.Charges.Keys).Distinct().OrderBy(x => x).ToList();
+}
+<ActionBar>
+    @if (Doc == null) { <MudSwitch T="bool" @bind-Value="_all" Label="所有采购入库" Color="Color.Primary" /> }
+    else { <MudLink Href="/gl/landed-cost" Typo="Typo.body2">看全部</MudLink> }
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" OnClick="@(() => JS.InvokeVoidAsync("print"))">打印</MudButton>
+</ActionBar>
+<MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+    本原型补充的页面，BC 没有。BC 里看一张收货的入库成本：在商品分类账分录上打开「价值分录」——货款（发票或预期成本）、每笔附加费、以后的调整，合计就是实际成本。这里把它排成一张表：每张单据每个商品一行。
+</MudAlert>
+<MudPaper Elevation="0" Style="border:1px solid var(--ll-border);overflow-x:auto">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>单据</th><th>日期</th><th>供应商</th><th>商品</th><th class="text-right">数量</th><th class="text-right">货款</th>
+            @foreach (var c in charges) { <th class="text-right">@c</th> }
+            <th class="text-right">合计</th><th class="text-right">单位成本</th><th>价值分录</th></tr></thead>
+        <tbody>
+            @foreach (var g in rows.GroupBy(r => r.Doc.Id))
+            {
+                @foreach (var r in g)
+                {
+                    <tr>
+                        <td><MudLink Href="@($"/gl/doc/{r.Doc.Id}")" Typo="Typo.inherit">@r.Doc.No</MudLink></td>
+                        <td>@r.Ile.Date.ToString("yyyy-MM-dd")</td><td>@Gl.M.ContactById(r.Doc.ContactId)?.Name</td>
+                        <td>@Gl.M.ItemById(r.Ile.ItemId)?.Name</td><td class="text-right">@r.Ile.Qty.ToString("#,0.###") @Gl.M.ItemById(r.Ile.ItemId)?.Unit</td>
+                        <td class="text-right">@Ui.Amt(r.Goods)@(r.ExpectedPart != 0 ? "（含预期）" : "")</td>
+                        @foreach (var c in charges) { <td class="text-right">@(r.Charges.TryGetValue(c, out var a) ? Ui.Amt(a) : "")</td> }
+                        <td class="text-right"><b>@Ui.Amt(r.Total)</b></td>
+                        <td class="text-right">@(r.Ile.Qty == 0 ? "" : (r.Total / r.Ile.Qty).ToString("N2"))</td>
+                        <td><MudLink Href="@($"/gl/values?ile={r.Ile.No}")" Typo="Typo.inherit">#@r.Ile.No</MudLink></td>
+                    </tr>
+                }
+                @if (g.Count() > 1)
+                {
+                    <tr style="font-weight:600"><td colspan="5">@g.First().Doc.No 合计</td><td class="text-right">@Ui.Amt(g.Sum(r => r.Goods))</td>
+                        @foreach (var c in charges) { <td class="text-right">@Ui.Amt(g.Sum(r => r.Charges.GetValueOrDefault(c)))</td> }
+                        <td class="text-right">@Ui.Amt(g.Sum(r => r.Total))</td><td colspan="2"></td></tr>
+                }
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<MudText Typo="Typo.caption" Class="d-block mt-2">列名是附加费编号（@string.Join("，", Gl.M.ItemCharges.Select(c => $"{c.No} {c.Description}"))）。单位成本 = 合计 ÷ 入库数量；卖掉的部分由调整成本补到销售成本，不在这一行上。</MudText>
+<style>@@media print { .ll-appbar, .ll-side, .ll-desc, .mud-alert, .mud-switch, .mud-button-root { display: none !important; } }</style>
+
+@code {
+    [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
+    bool _all;
+}

@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer }
+public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt }
 
 public static class GlKindText
 {
@@ -13,13 +13,14 @@ public static class GlKindText
         GlKind.Journal => "普通凭证",
         GlKind.Adjustment => "库存调整",
         GlKind.Transfer => "仓库调拨",
+        GlKind.PurchaseReceipt => "采购收货",
         _ => "?"
     };
 
     public static string Prefix(this GlKind k) => k switch
     {
         GlKind.PurchaseInvoice => "PI", GlKind.SalesInvoice => "SI", GlKind.SalesCreditMemo => "SCM",
-        GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", _ => "ADJ"
+        GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", GlKind.PurchaseReceipt => "RCPT", _ => "ADJ"
     };
 
     public static bool HasItems(this GlKind k) => k != GlKind.Journal;
@@ -65,6 +66,14 @@ public class GlLine
     public int CogsAccountId { get; set; }
     public string SalesSource { get; set; } = "";
     public string CogsSource { get; set; } = "";
+
+    /// 附加费 (Charge (Item)) line: the item charge no., and how its amount is assigned to item ledger entries
+    /// (BC: 商品附加费分配 / Item Charge Assignment; method = 平均 / 按金额 / 按重量 / 按体积).
+    public string? ChargeNo { get; set; }
+    public string AssignMethod { get; set; } = "";
+    public List<ChargeAssign> Assign { get; set; } = new();
+    /// Invoice line made from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): the receipt's item ledger entry.
+    public int ReceiptIleNo { get; set; }
 
     public GlLine Copy() => (GlLine)MemberwiseClone();
 }
@@ -155,6 +164,14 @@ public class GlRegister
     public string SourceCode { get; set; } = "";
 }
 
+/// One item charge assignment line: which item ledger entry, 分配数量 (Qty. to Assign) and, once posted, 分配金额 (Amount to Assign, LCY).
+public class ChargeAssign
+{
+    public int IleNo { get; set; }
+    public decimal Qty { get; set; }
+    public decimal Amount { get; set; }
+}
+
 /// Item ledger entry: quantity movement, appended at posting.
 public class Ile
 {
@@ -178,6 +195,10 @@ public class Ile
     public string? LotNo { get; set; }
     public string? SerialNo { get; set; }
     public DateTime? Expiry { get; set; }
+    /// Posted purchase receipt (not invoiced yet): the interim accounts its expected cost went to (BC: 存货科目（暂估）, 存货应计科目（暂估）).
+    public bool FromReceipt { get; set; }
+    public int InterimAccountId { get; set; }
+    public int AccrualAccountId { get; set; }
 }
 
 /// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.
@@ -195,4 +216,16 @@ public class ValueEntry
     /// The date the cost belongs to (the item ledger entry's date).
     public DateTime ValuationDate { get; set; }
     public string SourceCode { get; set; } = "";
+    /// 成本金额（预期）(Cost Amount (Expected)): the part of Amount that is expected cost; the rest is 成本金额（实际）.
+    public decimal ExpectedAmount { get; set; }
+    /// 预期成本 (Expected Cost): the entry records a receipt's expected cost.
+    public bool ExpectedCost { get; set; }
+    /// 已过账到总账的预期成本 (Expected Cost Posted to G/L).
+    public decimal ExpectedPostedToGl { get; set; }
+    /// 商品分类账分录数量 (Item Ledger Entry Quantity) and 已开票数量 (Invoiced Quantity).
+    public decimal IleQty { get; set; }
+    public decimal InvoicedQty { get; set; }
+    /// 商品附加费编号 (Item Charge No.).
+    public string? ChargeNo { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public decimal ActualAmount => Amount - ExpectedAmount;
 }

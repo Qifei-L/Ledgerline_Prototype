@@ -52,6 +52,9 @@ public static class CambodiaBook
                 GlOps.PutGeneralSetup(m, new(bus, prod, "600104", null, acc, null));
         }
 
+        // Expected cost (receipt before invoice): interim accounts in the chart and the posting setup, posted to G/L (starter data).
+        InventoryCostOps.StarterInterim(gl, ("1409", "存货（暂估）"), ("220202", "应付账款—暂估"));
+
         // VAT. Tags: S10 = taxable sales, S0 = export, NT = non-taxable, P10 = local purchases, RC / RCIN = reverse charge owed / credited, ND.
         Groups(m, "vat-bus", ("国内", "柬埔寨境内登记了增值税的往来方"), ("出口", "境外客户（0%）"), ("境外", "非居民供应商（反向征收）"), ("个人", "没有登记增值税的个人"));
         Groups(m, "vat-prod", ("VAT10", "一般 10%"), ("不征税", "不征增值税（未加工农产品等，《税法》第 63 条）"), ("招待10", "招待费（进项税不得抵扣）"));

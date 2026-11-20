@@ -1,0 +1,61 @@
+@page "/gl/item-charges-spec"
+@inject GlBook Gl
+@inject IJSRuntime JS
+@using Ledgerline.Prototypes.Components.Pages.Finance
+
+@* BC report 5806 Item Charges - Specification: posted item charge value entries, by inventory posting group and item. *@
+<PageTitle>附加费明细</PageTitle>
+@{
+    var rows = Gl.Values.Where(v => v.ChargeNo != null && !v.IsAdjustment && (_from == null || v.Date >= _from) && (_to == null || v.Date <= _to)).ToList();
+    if (_sales) rows.Clear();   // sales item charges are not posted in this prototype
+    var groups = rows.GroupBy(v => Gl.M.ItemById(v.ItemId)?.InvGroup ?? "").OrderBy(g => g.Key).ToList();
+}
+<ActionBar>
+    <DateRangeFilter @bind-From="_from" @bind-To="_to" Label="过账日期" />
+    <MudSelect T="bool" @bind-Value="_sales" Label="附加费类型" Dense="true" Margin="Margin.Dense" Style="width:110px">
+        <MudSelectItem T="bool" Value="false">采购</MudSelectItem>
+        <MudSelectItem T="bool" Value="true">销售</MudSelectItem>
+    </MudSelect>
+    <MudSwitch T="bool" @bind-Value="_details" Label="打印明细" Color="Color.Primary" />
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" OnClick="@(() => JS.InvokeVoidAsync("print"))">打印</MudButton>
+</ActionBar>
+<MudText Typo="Typo.caption" Class="d-block mb-2">
+    BC 报表 5806「附加费明细」（Item Charges - Specification）：已过账的附加费价值分录，按存货过账组、商品分组合计；开「打印明细」列出每一笔（过账日期、单据号、附加费编号、分配金额）。
+    @if (_sales) { <b>本原型不过账销售附加费，所以「销售」没有数据。</b> }
+</MudText>
+<MudPaper Elevation="0" Style="border:1px solid var(--ll-border);overflow-x:auto;max-width:1100px">
+    <MudSimpleTable Dense="true">
+        <thead><tr><th>存货过账组</th><th>商品编号</th><th>描述</th><th>过账日期</th><th>单据号</th><th>附加费编号</th><th>附加费描述</th><th class="text-right">金额</th></tr></thead>
+        <tbody>
+            @foreach (var g in groups)
+            {
+                <tr style="background:var(--ll-bg-soft, #f5f6fa)"><td colspan="8"><b>存货过账组 @g.Key</b></td></tr>
+                @foreach (var it in g.GroupBy(v => v.ItemId).OrderBy(x => Gl.M.ItemById(x.Key)?.No))
+                {
+                    var item = Gl.M.ItemById(it.Key)!;
+                    @if (_details)
+                    {
+                        @foreach (var v in it.OrderBy(v => v.Date).ThenBy(v => v.No))
+                        {
+                            <tr>
+                                <td></td><td>@item.No</td><td>@item.Name</td><td>@v.Date.ToString("yyyy-MM-dd")</td>
+                                <td>@if (Gl.Doc(v.DocNo) is { } d) { <MudLink Href="@($"/gl/doc/{d.Id}")" Typo="Typo.inherit">@v.DocNo</MudLink> } else { @v.DocNo }</td>
+                                <td>@v.ChargeNo</td><td>@Desc(v.ChargeNo!)</td><td class="text-right">@Ui.Amt(v.Amount)</td>
+                            </tr>
+                        }
+                    }
+                    <tr style="font-weight:600"><td></td><td><MudLink Href="@($"/gl/items/{item.Id}")" Typo="Typo.inherit">@item.No</MudLink></td><td>@item.Name 合计</td><td colspan="4"></td><td class="text-right">@Ui.Amt(it.Sum(v => v.Amount))</td></tr>
+                }
+                <tr style="font-weight:600"><td colspan="7">存货过账组 @g.Key 合计</td><td class="text-right">@Ui.Amt(g.Sum(v => v.Amount))</td></tr>
+            }
+            <tr style="font-weight:700"><td colspan="7">总计</td><td class="text-right">@Ui.Amt(rows.Sum(v => v.Amount))</td></tr>
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<style>@@media print { .ll-appbar, .ll-side, .ll-desc, .ll-range, .mud-switch, .mud-button-root { display: none !important; } }</style>
+
+@code {
+    DateTime? _from, _to;
+    bool _sales, _details = true;
+    string Desc(string no) => Gl.M.ItemCharges.FirstOrDefault(c => c.No == no)?.Description ?? "";
+}

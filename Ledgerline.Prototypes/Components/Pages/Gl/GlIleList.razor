@@ -14,7 +14,15 @@
     <AnalysisMode Page="ile" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="@(d => { foreach (var (k, v) in d) _drill[k] = v; _analysis = false; _page = 1; })" />
     return;
 }
-@{ _cost = Gl.Values.GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount)); }
+@{
+    _cost = new(); _exp = new(); _inv = new();
+    foreach (var v in Gl.Values)
+    {
+        _cost[v.IleNo] = _cost.GetValueOrDefault(v.IleNo) + v.Amount;
+        if (v.ExpectedAmount != 0) _exp[v.IleNo] = _exp.GetValueOrDefault(v.IleNo) + v.ExpectedAmount;
+        if (v.InvoicedQty != 0) _inv[v.IleNo] = _inv.GetValueOrDefault(v.IleNo) + v.InvoicedQty;
+    }
+}
 <DataTable T="Ile" Items="rows" Columns="Cols" PageKey="ile" Toolbar="@Totals(rows)" ShowDetail="true" Groupable="true" PageSize="100" />
 
 @code {
@@ -23,7 +31,8 @@
     [SupplyParameterFromQuery(Name = "location")] public int? Location { get; set; }
     int _page = 1;
     bool _analysis;
-    Dictionary<int, decimal> _cost = new();
+    Dictionary<int, decimal> _cost = new(), _exp = new(), _inv = new();
+    decimal Inv(Ile e) => e.FromReceipt ? _inv.GetValueOrDefault(e.No) : e.Qty;
 
     static RenderFragment Totals(List<Ile> rows) => __builder =>
     {
@@ -41,7 +50,12 @@
         DataCol<Ile>.Text("item", "商品", e => ItemName(e.ItemId), MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
         DataCol<Ile>.Text("location", "仓库", e => Gl.M.LocName(e.LocationId)),
         DataCol<Ile>.Number("qty", "数量", e => e.Qty, Format: "#,0.###"),
-        DataCol<Ile>.Money("cost", "成本金额", e => _cost.GetValueOrDefault(e.No)),
+        DataCol<Ile>.Number("invoiced", "已开票数量", e => Inv(e), Format: "#,0.###"),
+        DataCol<Ile>.Text("complete", "完全开票", e => Inv(e) == e.Qty ? "是" : "否"),
+        DataCol<Ile>.Money("costExp", "成本金额（预期）", e => _exp.GetValueOrDefault(e.No), Href: e => $"/gl/values?ile={e.No}"),
+        DataCol<Ile>.Money("costAct", "成本金额（实际）", e => _cost.GetValueOrDefault(e.No) - _exp.GetValueOrDefault(e.No), Href: e => $"/gl/values?ile={e.No}"),
+        DataCol<Ile>.Money("cost", "成本金额（合计）", e => _cost.GetValueOrDefault(e.No), Default: false),
+        DataCol<Ile>.Text("values", "价值分录", e => "查看", Href: e => $"/gl/values?ile={e.No}"),
         DataCol<Ile>.Text("lot", "批号", e => e.LotNo ?? "", Default: false),
         DataCol<Ile>.Text("serial", "序列号", e => e.SerialNo ?? "", Default: false),
         DataCol<Ile>.Date("expiry", "到期日", e => e.Expiry, Default: false),

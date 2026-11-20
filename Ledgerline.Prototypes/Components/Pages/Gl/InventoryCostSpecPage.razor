@@ -1,0 +1,75 @@
+@page "/gl/inventory-cost-spec"
+@inject GlBook Gl
+@inject IJSRuntime JS
+@using Ledgerline.Prototypes.Components.Pages.Finance
+
+@* BC report Invt. Valuation - Cost Spec.: inventory at a valuation date, cost split by value entry type. *@
+<PageTitle>存货估值—成本构成</PageTitle>
+@{
+    var asOf = _asOf ?? Gl.WorkDate;
+    var invq = Gl.InvoicedQtys(asOf);
+    var rows = Rows(asOf, invq);
+    var (inv, _) = Gl.InventoryAccounts();
+    var glInv = inv.Sum(a => Gl.BalanceAt(a, asOf));
+}
+<ActionBar>
+    <DateField Label="估值日期" @bind-Value="_asOf" Required="true" />
+    <MudSelect T="bool" @bind-Value="_byValuation" Label="价值分录按" Dense="true" Margin="Margin.Dense" Style="width:150px">
+        <MudSelectItem T="bool" Value="true">成本日期（估值日期）</MudSelectItem>
+        <MudSelectItem T="bool" Value="false">过账日期</MudSelectItem>
+    </MudSelect>
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" OnClick="@(() => JS.InvokeVoidAsync("print"))">打印</MudButton>
+</ActionBar>
+<MudText Typo="Typo.caption" Class="d-block mb-2">
+    每个商品在估值日的库存数量和实际成本（已开票部分；收货未开票的预期成本不算，见 存货估值），按价值分录类型拆开：直接成本（含附加费和调整成本）、间接成本、重估、尾差、差异。
+    本原型只产生直接成本，其他几栏是 0。按「成本日期」时，晚过账但成本日期更早的分录（如 11 月的附加费、调整）也算进去，所以可能和同一天的总账不一样；按「过账日期」就和总账一致。
+</MudText>
+<MudPaper Elevation="0" Style="border:1px solid var(--ll-border);overflow-x:auto">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>编号</th><th>描述</th><th>单位</th><th class="text-right">库存数量</th><th class="text-right">已开票数量</th>
+            <th class="text-right">直接成本</th><th class="text-right">间接成本</th><th class="text-right">重估</th><th class="text-right">尾差</th><th class="text-right">差异</th>
+            <th class="text-right">合计</th><th class="text-right">单位成本</th></tr></thead>
+        <tbody>
+            @foreach (var r in rows)
+            {
+                <tr>
+                    <td><MudLink Href="@($"/gl/items/{r.Item.Id}")" Typo="Typo.inherit">@r.Item.No</MudLink></td><td>@r.Item.Name</td><td>@r.Item.Unit</td>
+                    <td class="text-right">@r.Qty.ToString("#,0.###")</td><td class="text-right">@r.Invoiced.ToString("#,0.###")</td>
+                    <td class="text-right"><MudLink Href="@($"/gl/values?item={r.Item.Id}")" Typo="Typo.inherit">@Ui.Amt(r.Direct)</MudLink></td>
+                    <td class="text-right">@Ui.Amt(0)</td><td class="text-right">@Ui.Amt(0)</td><td class="text-right">@Ui.Amt(0)</td><td class="text-right">@Ui.Amt(0)</td>
+                    <td class="text-right"><b>@Ui.Amt(r.Direct)</b></td>
+                    <td class="text-right">@(r.Invoiced == 0 ? "" : (r.Direct / r.Invoiced).ToString("N2"))</td>
+                </tr>
+            }
+            <tr style="font-weight:700"><td colspan="5">合计</td><td class="text-right">@Ui.Amt(rows.Sum(r => r.Direct))</td><td colspan="4"></td><td class="text-right">@Ui.Amt(rows.Sum(r => r.Direct))</td><td></td></tr>
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<MudText Typo="Typo.caption" Class="d-block mt-2">
+    核对：@string.Join("，", inv.Select(a => $"{Gl.M.AccLabel(a)} {Ui.Amt(Gl.BalanceAt(a, asOf))}"))；存货科目合计 @Ui.Amt(glInv)，报表合计 @Ui.Amt(rows.Sum(r => r.Direct))，差额 @Ui.Amt(rows.Sum(r => r.Direct) - glInv)（暂估科目不在这里比，它对应预期成本）。
+</MudText>
+<style>@@media print { .ll-appbar, .ll-side, .ll-desc, .mud-button-root { display: none !important; } }</style>
+
+@code {
+    DateTime? _asOf;
+    bool _byValuation = true;
+
+    record Row(Item Item, decimal Qty, decimal Invoiced, decimal Direct);
+
+    List<Row> Rows(DateTime asOf, Dictionary<int, decimal> invq)
+    {
+        var qty = new Dictionary<int, decimal>();
+        var invoiced = new Dictionary<int, decimal>();
+        foreach (var e in Gl.Iles.Where(e => e.Date <= asOf))
+        {
+            qty[e.ItemId] = qty.GetValueOrDefault(e.ItemId) + e.Qty;
+            invoiced[e.ItemId] = invoiced.GetValueOrDefault(e.ItemId) + (e.FromReceipt ? invq.GetValueOrDefault(e.No) : e.Qty);
+        }
+        var cost = new Dictionary<int, decimal>();
+        foreach (var v in Gl.Values.Where(v => (_byValuation ? v.ValuationDate : v.Date) <= asOf))
+            cost[v.ItemId] = cost.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+        return qty.Keys.Union(cost.Keys).Select(id => Gl.M.ItemById(id)!)
+            .Select(i => new Row(i, qty.GetValueOrDefault(i.Id), invoiced.GetValueOrDefault(i.Id), cost.GetValueOrDefault(i.Id)))
+            .Where(r => r.Qty != 0 || r.Direct != 0).OrderBy(r => r.Item.No).ToList();
+    }
+}

@@ -126,6 +126,27 @@ public class Item
     public TrackingCode Tracking { get; set; }
     /// 预扣税产品过账组 (WHT Product Posting Group, BC APAC localization).
     public string WhtProd { get; set; } = "";
+    /// 毛重 / 净重 (kg) and 单位体积 (m³) per base unit: 按重量 / 按体积 item charge assignment reads them (BC: Gross Weight, Net Weight, Unit Volume).
+    public decimal GrossWeight { get; set; }
+    public decimal NetWeight { get; set; }
+    public decimal UnitVolume { get; set; }
+}
+
+/// 商品附加费 (Item Charge): freight, insurance, customs duty ... added to the cost of items already received.
+/// Its general product posting group picks the purchase / direct cost applied accounts, its VAT product posting group the VAT.
+public class ItemCharge
+{
+    public string No { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string GenProd { get; set; } = "";
+    public string VatProd { get; set; } = "";
+}
+
+/// 存货设置 (Inventory Setup), the fields this prototype uses.
+public class InventorySettings
+{
+    /// 预期成本过账到总账 (Expected Cost Posting to G/L): receipts not yet invoiced post their expected cost to the interim accounts.
+    public bool ExpectedCostPostingToGl { get; set; }
 }
 
 /// 商品模板 (Item Template): pre-fills a new item's fields.
@@ -211,6 +232,10 @@ public class GeneralSetup
     public int CogsAccountId { get; set; }
     public int PurchaseAccountId { get; set; }
     public int InvAdjAccountId { get; set; }
+    /// 直接成本应用科目 (Direct Cost Applied Account): the other side of the inventory debit for item charges.
+    public int DirectCostAppliedAccountId { get; set; }
+    /// 存货应计科目（暂估）(Invt. Accrual Acc. (Interim)): the credit side of a receipt's expected cost.
+    public int InvtAccrualInterimAccountId { get; set; }
 }
 
 /// 存货过账设置 row: location × inventory posting group → inventory account.
@@ -219,6 +244,8 @@ public class InventorySetup
     public string Location { get; set; } = "";
     public string InvGroup { get; set; } = "";
     public int InventoryAccountId { get; set; }
+    /// 存货科目（暂估）(Inventory Account (Interim)): the debit side of a receipt's expected cost.
+    public int InterimAccountId { get; set; }
 }
 
 /// 计算类型 (VAT Calculation Type).
@@ -393,6 +420,9 @@ public class BcMaster
     public List<ItemCategory> Categories { get; set; } = new();
     public List<Location> Locations { get; set; } = new();
     public List<Item> Items { get; set; } = new();
+    /// 商品附加费 (Item Charges) and 存货设置 (Inventory Setup).
+    public List<ItemCharge> ItemCharges { get; set; } = new();
+    public InventorySettings InvSetup { get; set; } = new();
     public List<ItemTemplate> Templates { get; set; } = new();
     public List<Contact> Contacts { get; set; } = new();
     public List<GeneralSetup> GeneralSetups { get; set; } = new();
@@ -543,6 +573,20 @@ public class BcMaster
     public Cell Cogs(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.CogsAccountId, "销售成本");
     public Cell Purchase(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.PurchaseAccountId, "采购");
     public Cell InvAdj(Item i) => GenCell("", i.GenProd, g => g.InvAdjAccountId, "存货调整");
+    public Cell DirectCostApplied(string genBus, string genProd) => GenCell(genBus, genProd, g => g.DirectCostAppliedAccountId, "直接成本应用");
+    public Cell InvtAccrualInterim(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.InvtAccrualInterimAccountId, "存货应计（暂估）");
+
+    public Cell InventoryInterim(Item i, int locationId)
+    {
+        var loc = LocName(locationId);
+        var row = InventorySetups.FirstOrDefault(x => x.Location == loc && x.InvGroup == i.InvGroup)
+            ?? throw new ArgumentException($"缺少存货过账设置：{B(loc)} × {B(i.InvGroup)}");
+        if (row.InterimAccountId == 0) throw new ArgumentException($"存货过账设置 {B(loc)} × {B(i.InvGroup)} 没有填存货科目（暂估）");
+        return new(row.InterimAccountId, $"存货过账设置 {B(loc)} × {B(i.InvGroup)} · 存货科目（暂估）");
+    }
+
+    public ItemCharge Charge(string no) => ItemCharges.FirstOrDefault(c => c.No.Equals(no, StringComparison.OrdinalIgnoreCase))
+        ?? throw new ArgumentException($"找不到商品附加费：{no}");
 
     public Cell Inventory(Item i, int locationId)
     {

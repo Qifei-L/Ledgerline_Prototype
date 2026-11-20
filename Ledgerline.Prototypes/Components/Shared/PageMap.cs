@@ -60,9 +60,15 @@ public static class PageMap
         // 存货
         new("存货", "资料", "/gl/items", "商品", "Items", "商品清单：左边类别树和筛选，视图可保存；分析模式按类别、类型等分组汇总，点数字看明细", Icons.Material.Outlined.Inventory2),
         new("存货", "资料", "/items/categories", "商品类别", "Item Categories", "只用来分类和筛选，不决定过账科目", Icons.Material.Outlined.FolderOpen),
+        new("存货", "资料", "/items/charges", "商品附加费", "Item Charges", "运费、保险、关税、装卸等：采购发票上作为「附加费（商品）」行，分配到收货行，加进那些商品的成本", Icons.Material.Outlined.LocalShipping),
         new("存货", "资料", "/items/templates", "商品模板", "Item Templates", "新建商品时预先填好类别、计价方法和过账组", Icons.Material.Outlined.ContentCopy),
         new("存货", "账簿", "/gl/ile", "商品分类账", "Item Ledger Entries", "每次数量进出一行；分析模式可按月份、类别、仓库汇总", Icons.Material.Outlined.SwapVert),
         new("存货", "账簿", "/gl/values", "价值分录", "Value Entries", "每笔成本金额一行，含调整", Icons.Material.Outlined.Paid),
+        new("存货", "报表", "/gl/inventory-valuation", "存货估值", "Inventory Valuation", "截至某日每个商品的数量和价值，分预期成本和实际成本；合计和存货科目（含暂估）核对", Icons.Material.Outlined.Inventory),
+        new("存货", "报表", "/gl/inventory-cost-spec", "存货估值—成本构成", "Invt. Valuation - Cost Spec.", "估值日每个商品的库存和实际成本，按价值分录类型（直接成本、间接成本、重估、尾差、差异）拆开；和存货科目核对", Icons.Material.Outlined.Layers),
+        new("存货", "报表", "/gl/received-not-invoiced", "收货未开票", "Received Not Invoiced", "截至某日已收货、还没开票的数量和预期成本（暂估）；和暂估科目核对", Icons.Material.Outlined.PendingActions),
+        new("存货", "报表", "/gl/item-charges-spec", "附加费明细", "Item Charges - Specification", "已过账的附加费，按存货过账组、商品合计；可打印每一笔", Icons.Material.Outlined.ReceiptLong),
+        new("存货", "报表", "/gl/landed-cost", "入库成本明细（补充）", "Landed cost sheet (not a BC page)", "本原型补充：每张收货 / 采购发票每个商品一行：货款、每个附加费、合计、单位成本", Icons.Material.Outlined.RequestQuote),
         new("存货", "期末", "/gl/adjust", "调整成本", "Adjust Cost", "补算晚录、倒填单据造成的成本差额，追加调整分录", Icons.Material.Outlined.Tune),
         // 税务 (VAT, BC W1)
         new("税务", "账簿", "/tax/entries", "增值税分录", "VAT Entries", "每次带税的过账写一条（只追加）；销项是负数、进项是正数；结算后标为已结", Icons.Material.Outlined.ReceiptLong),
@@ -79,8 +85,9 @@ public static class PageMap
         new("设置", "总账", "/settings/dimensions", "维度", "Dimensions", "部门、项目两个全局维度：用到的值和默认维度", Icons.Material.Outlined.Label),
         new("设置", "总账", "/setup/source-codes", "来源代码", "Source Code Setup", "每条分录记下是哪个过账流程产生的", Icons.Material.Outlined.Code),
         new("设置", "总账", "/setup/reason-codes", "原因代码", "Reason Codes", "单据或日记账行写上为什么，带到分录上", Icons.Material.Outlined.HelpOutline),
-        new("设置", "过账设置", "/setup/general", "一般过账设置", "General Posting Setup", "一般业务过账组 × 一般产品过账组 → 销售、成本、采购、存货调整科目", Icons.Material.Outlined.GridOn),
-        new("设置", "过账设置", "/setup/inventory", "存货过账设置", "Inventory Posting Setup", "仓库 × 存货过账组 → 存货科目", Icons.Material.Outlined.Warehouse),
+        new("设置", "过账设置", "/setup/general", "一般过账设置", "General Posting Setup", "一般业务过账组 × 一般产品过账组 → 销售、成本、采购、存货调整、直接成本应用、存货应计（暂估）科目", Icons.Material.Outlined.GridOn),
+        new("设置", "过账设置", "/setup/inventory", "存货过账设置", "Inventory Posting Setup", "仓库 × 存货过账组 → 存货科目、存货科目（暂估）", Icons.Material.Outlined.Warehouse),
+        new("设置", "过账设置", "/setup/inventory-settings", "存货设置", "Inventory Setup", "预期成本过账到总账、自动成本过账、自动调整成本", Icons.Material.Outlined.Tune),
 
         new("设置", "过账设置", "/setup/customer-groups", "客户过账组", "Customer Posting Groups", "客户过账组 → 应收账款科目", Icons.Material.Outlined.PersonOutline),
         new("设置", "收付款", "/setup/payment-terms", "付款条件和催收条件", "Payment / Reminder / Fin. Charge Terms", "付款条件（到期日、折扣日期和折扣 %），催款条件的级别，财务费用条件，付款容差，客户/供应商过账组的折扣、容差、利息、附加费科目", Icons.Material.Outlined.EventNote),

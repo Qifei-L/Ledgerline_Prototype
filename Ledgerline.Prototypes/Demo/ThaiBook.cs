@@ -60,6 +60,9 @@ public static class ThaiBook
                 GlOps.PutGeneralSetup(m, new(bus, prod, "600104", null, acc, null));
         }
 
+        // Expected cost (receipt before invoice): interim accounts in the chart and the posting setup, posted to G/L (starter data).
+        InventoryCostOps.StarterInterim(gl, ("1409", "存货（暂估）"), ("220202", "应付账款—暂估"));
+
         // VAT: 7% (Royal Decree No. 807 keeps 7% to 30 Sep 2027), 0% export, exempt, entertainment not creditable, PP36, unregistered seller.
         // Tags: S7 / S0 / SEX = sales at 7%, zero-rated, exempt; P7 = purchases with creditable input VAT; ND = not creditable; PP36.
         Groups(m, "vat-bus", ("国内", "泰国境内登记了增值税的往来方"), ("出口", "境外客户（出口零税率）"), ("境外", "境外供应商（PP36 自行申报）"),

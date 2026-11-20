@@ -1,0 +1,19 @@
+@page "/setup/inventory-settings"
+@inject GlBook Gl
+
+<PageTitle>存货设置</PageTitle>
+<CardPage Title="存货设置" En="Inventory Setup">
+    <ChildContent>
+        <FastTab Title="常规">
+            <Field Label="自动成本过账" Value="是" Tip="Automatic Cost Posting：本原型每张单据过账时都同时写存货的总账分录" />
+            <Field Label="预期成本过账到总账" Value="@(Gl.M.InvSetup.ExpectedCostPostingToGl ? "是" : "否")" Importance="Importance.Promoted"
+                   Tip="Expected Cost Posting to G/L：收货（还没开票）时把预期成本记到 存货科目（暂估）和 存货应计科目（暂估）；发票过账时冲回，记实际成本。用 API PUT /api/setup/inventory-settings 修改，只影响以后的收货。" />
+            <Field Label="自动调整成本" Value="从不" Tip="Automatic Cost Adjustment = Never：要运行 调整成本 才把成本差额（附加费、发票和收货的差价、倒填单据）带到已经卖掉的数量" />
+        </FastTab>
+        <FastTab Title="暂估科目在哪里设" Wide="true">
+            <Field Label="存货科目（暂估）"><MudLink Href="/setup/inventory" Typo="Typo.inherit">存货过账设置</MudLink></Field>
+            <Field Label="存货应计科目（暂估）"><MudLink Href="/setup/general" Typo="Typo.inherit">一般过账设置</MudLink></Field>
+            <Field Label="直接成本应用科目（附加费）"><MudLink Href="/setup/general" Typo="Typo.inherit">一般过账设置</MudLink></Field>
+        </FastTab>
+    </ChildContent>
+</CardPage>

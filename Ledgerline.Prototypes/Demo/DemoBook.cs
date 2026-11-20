@@ -88,8 +88,10 @@ public static class DemoBook
         // ---------- 2026 ----------
         for (var m = 1; m <= 10; m++) gl.RunRecurring(D(2026, m, 1));
         Year2026(gl);
+        InventoryCostDemo.October(gl);
         for (var m = 1; m <= 10; m++) VatMonth(gl, 2026, m);
         Period(gl, D(2026, 11, 1), D(2026, 12, 31), D(2026, 11, 2));
+        InventoryCostDemo.NovemberDecember(gl);
         BankStatements(gl);
         // November is the open VAT period: a return with suggested lines, not released yet.
         gl.M.Clock = D(2026, 11, 20).AddHours(17);
@@ -228,6 +230,7 @@ public static class DemoBook
             Repartition: [new("sale", 100, "222101", Unrealized: true), new("purchase", 100, "222102")],
             Unrealized: "payment", UnrealizedSalesAccount: "222105", VatClause: "销项税在收款时实现"));
         FinanceSetup(gl);
+        InventoryCostDemo.Setup(gl);
     }
 
     // ---------- receivables, payables, bank, currencies ----------

@@ -7,7 +7,8 @@ public record ItemReq(string Name, string? Unit = null, string? Template = null,
     string? Dept = null, string? Project = null,
     string? Type = null, decimal? UnitPrice = null, decimal? ProfitPercent = null, string? PriceProfitCalc = null,
     decimal? StandardCost = null, decimal? IndirectCostPercent = null,
-    bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null, string? WhtProdPostingGroup = null);
+    bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null, string? WhtProdPostingGroup = null,
+    decimal? GrossWeight = null, decimal? NetWeight = null, decimal? UnitVolume = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null,
     string? Country = null, string? WhtBusPostingGroup = null, string? CurrencyCode = null, string? PaymentTermsCode = null,
@@ -17,8 +18,9 @@ public record AccountReq(string Code, string Name, string? Type = null, string? 
 public record CategoryReq(string Code, string? Parent, string? Description = null);
 public record TemplateReq(string Code, string? Category = null, string? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
-public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null);
-public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory);
+public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null,
+    string? DirectCostApplied = null, string? InvtAccrualInterim = null);
+public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null);
 /// A VAT posting setup row. Either give the repartition lines, or BC's shorthand (salesVat, purchaseVat, reverseChargeVat,
 /// nonDeductiblePercent, salesTags, purchaseTags, ...) and the lines are made from it.
 public record VatSetupReq(string? VatBusPostingGroup, string? VatProdPostingGroup, decimal Percent, string? SalesVat = null, string? PurchaseVat = null,
@@ -52,7 +54,11 @@ public record BudgetReq(string Account, string Month, decimal Amount, string? De
 public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo,
     string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null,
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null,
-    string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null);
+    string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null,
+    string? Charge = null, string? AssignMethod = null, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
+    string? ReceiptNo = null, int? ReceiptLine = null);
+/// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
+public record AssignReq(int Entry, decimal Qty);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
     string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
     string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null);
@@ -71,11 +77,11 @@ public static class GlOps
 
     public static T Named<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) => Find(list, name, key, what);
 
-    static int Acc(BcMaster m, string? code) => code == null ? 0
+    internal static int Acc(BcMaster m, string? code) => code == null ? 0
         : m.Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
 
     /// Group codes are created on first use; null or "" is the blank group.
-    static string Group(List<GroupCode> list, string? code)
+    internal static string Group(List<GroupCode> list, string? code)
     {
         if (string.IsNullOrEmpty(code)) return "";
         if (list.All(g => g.Code != code)) list.Add(new GroupCode { Code = code });
@@ -234,6 +240,10 @@ public static class GlOps
         if (r.SalesBlocked is { } b2) item.SalesBlocked = b2;
         if (r.PurchaseBlocked is { } b3) item.PurchaseBlocked = b3;
         if (r.BaseUnit != null) item.Unit = r.BaseUnit;
+        var beforeW = (item.GrossWeight, item.NetWeight, item.UnitVolume);
+        if (r.GrossWeight is { } gw) item.GrossWeight = gw;
+        if (r.NetWeight is { } nw) item.NetWeight = nw;
+        if (r.UnitVolume is { } uv) item.UnitVolume = uv;
         if (r.Category != null && m.Categories.All(c => c.Code != r.Category)) throw new ArgumentException($"找不到商品类别：{r.Category}");
         if (r.Unit != null) item.Unit = r.Unit;
         if (r.Category != null) item.Category = r.Category;
@@ -265,6 +275,9 @@ public static class GlOps
         m.Log("商品", item.Name, "采购冻结", Yes(before2.PurchaseBlocked), Yes(item.PurchaseBlocked), t);
         m.Log("商品", item.Name, "基本计量单位", isNew ? null : before2.Unit, item.Unit, t);
         m.Log("商品", item.Name, "追踪代码", isNew ? null : beforeTracking.Text(), item.Tracking.Text(), t);
+        m.Log("商品", item.Name, "毛重", N(beforeW.GrossWeight), N(item.GrossWeight), t);
+        m.Log("商品", item.Name, "净重", N(beforeW.NetWeight), N(item.NetWeight), t);
+        m.Log("商品", item.Name, "单位体积", N(beforeW.UnitVolume), N(item.UnitVolume), t);
     }
 
     public static Item FindItem(BcMaster m, string name) =>
@@ -282,12 +295,17 @@ public static class GlOps
         if (r.Cogs != null) g.CogsAccountId = Acc(m, r.Cogs);
         if (r.Purchase != null) g.PurchaseAccountId = Acc(m, r.Purchase);
         if (r.InventoryAdjustment != null) g.InvAdjAccountId = Acc(m, r.InventoryAdjustment);
+        var before2 = (g.DirectCostAppliedAccountId, g.InvtAccrualInterimAccountId);
+        if (r.DirectCostApplied != null) g.DirectCostAppliedAccountId = Acc(m, r.DirectCostApplied);
+        if (r.InvtAccrualInterim != null) g.InvtAccrualInterimAccountId = Acc(m, r.InvtAccrualInterim);
         var rec = $"{(bus == "" ? "（空）" : bus)} × {(prod == "" ? "（空）" : prod)}";
         var t = isNew ? "新增" : "修改";
         m.Log("一般过账设置", rec, "销售科目", m.Code(before.SalesAccountId), m.Code(g.SalesAccountId), t);
         m.Log("一般过账设置", rec, "销售成本科目", m.Code(before.CogsAccountId), m.Code(g.CogsAccountId), t);
         m.Log("一般过账设置", rec, "采购科目", m.Code(before.PurchaseAccountId), m.Code(g.PurchaseAccountId), t);
         m.Log("一般过账设置", rec, "存货调整科目", m.Code(before.InvAdjAccountId), m.Code(g.InvAdjAccountId), t);
+        m.Log("一般过账设置", rec, "直接成本应用科目", m.Code(before2.DirectCostAppliedAccountId), m.Code(g.DirectCostAppliedAccountId), t);
+        m.Log("一般过账设置", rec, "存货应计科目（暂估）", m.Code(before2.InvtAccrualInterimAccountId), m.Code(g.InvtAccrualInterimAccountId), t);
         return g;
     }
 
@@ -302,6 +320,12 @@ public static class GlOps
         var old = s.InventoryAccountId;
         s.InventoryAccountId = Acc(m, r.Inventory);
         m.Log("存货过账设置", $"{(loc == "" ? "（空）" : loc)} × {grp}", "存货科目", m.Code(old), m.Code(s.InventoryAccountId), isNew ? "新增" : "修改");
+        if (r.InventoryInterim != null)
+        {
+            var oldI = s.InterimAccountId;
+            s.InterimAccountId = Acc(m, r.InventoryInterim);
+            m.Log("存货过账设置", $"{(loc == "" ? "（空）" : loc)} × {grp}", "存货科目（暂估）", m.Code(oldI), m.Code(s.InterimAccountId), isNew ? "新增" : "修改");
+        }
         return s;
     }
 
@@ -501,8 +525,8 @@ public static class GlOps
         var kind = r.Type switch
         {
             "purchase" => GlKind.PurchaseInvoice, "sale" => GlKind.SalesInvoice, "adjustment" => GlKind.Adjustment,
-            "transfer" => GlKind.Transfer, "manual" => GlKind.Journal,
-            _ => throw new ArgumentException($"单据类型看不懂：{r.Type}（purchase / sale / adjustment / transfer / manual）")
+            "transfer" => GlKind.Transfer, "manual" => GlKind.Journal, "receipt" => GlKind.PurchaseReceipt,
+            _ => throw new ArgumentException($"单据类型看不懂：{r.Type}（purchase / receipt / sale / adjustment / transfer / manual）")
         };
         var d = gl.NewDoc(kind, r.Date);
         d.Dept = r.Dept; d.Project = r.Project; d.VatDate = r.VatDate;
@@ -510,10 +534,10 @@ public static class GlOps
         d.ReasonCode = r.ReasonCode;
         if (r.Location != null) d.LocationId = Find(m.Locations, l => l.Name, r.Location, "仓库").Id;
         if (r.ToLocation != null) d.ToLocationId = Find(m.Locations, l => l.Name, r.ToLocation, "仓库").Id;
-        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice)
+        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt)
             d.ContactId = Find(m.Contacts, c => c.Name, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id;
         if (kind == GlKind.Transfer && (d.ToLocationId == 0 || d.ToLocationId == d.LocationId)) throw new ArgumentException("调入仓库必填，且不能和调出相同");
-        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice)
+        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt)
         {
             // Currency and payment terms: the document's, else the customer's / vendor's card (BC copies them onto the document).
             var c = m.ContactById(d.ContactId)!;
@@ -550,10 +574,12 @@ public static class GlOps
                 d.Lines.Add(new GlLine { AccountId = acc, Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "", Dept = l.Dept, Project = l.Project });
                 continue;
             }
+            if (l.Charge != null) { d.Lines.Add(InventoryCostOps.ChargeLine(gl, d, l)); continue; }
+            if (l.ReceiptNo != null) { d.Lines.Add(InventoryCostOps.ReceiptLine(gl, d, l)); continue; }
             var item = FindItem(m, l.Item ?? throw new ArgumentException("行要有商品"));
             if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException("数量要大于 0");
             // Item tracking: one document line per lot / serial.
-            var inbound = kind == GlKind.PurchaseInvoice || (kind == GlKind.Adjustment && l.Qty > 0);
+            var inbound = kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt || (kind == GlKind.Adjustment && l.Qty > 0);
             var given = l.Tracking ?? (l.Lot != null || l.Serial != null ? [new TrackReq(l.Lot, l.Serial, l.Expiry, Math.Abs(l.Qty))] : null);
             var parts = item.Type == ItemType.Inventory ? gl.TrackingParts(item, l.Qty, inbound, d.LocationId, given) : [new TrackPart(l.Qty, null, null, null)];
             foreach (var part in parts)

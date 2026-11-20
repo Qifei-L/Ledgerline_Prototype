@@ -38,7 +38,10 @@ public static class GlApi
         vatEntries = gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => VatOut(gl, v)),
         lines = d.Lines.Select(l => new
         {
-            item = gl.M.ItemById(l.ItemId)?.Name, qty = l.Qty, price = l.Price, tax = gl.M.Tax(l.TaxCodeId)?.Code, whtProdPostingGroup = l.WhtProd,
+            item = gl.M.ItemById(l.ItemId)?.Name, itemCharge = l.ChargeNo, qty = l.Qty, price = l.Price,
+            receipt = l.ReceiptIleNo == 0 ? null : gl.Iles[l.ReceiptIleNo - 1].DocNo, receiptItemLedgerEntryNo = l.ReceiptIleNo == 0 ? (int?)null : l.ReceiptIleNo,
+            assignmentMethod = l.ChargeNo == null ? null : InventoryCostOps.MethodText(l.AssignMethod),
+            assignments = l.ChargeNo == null ? null : l.Assign.Select(a => new { itemLedgerEntryNo = a.IleNo, doc = gl.Iles[a.IleNo - 1].DocNo, item = gl.M.ItemById(gl.Iles[a.IleNo - 1].ItemId)?.Name, qtyToAssign = a.Qty, amountToAssign = a.Amount }), tax = gl.M.Tax(l.TaxCodeId)?.Code, whtProdPostingGroup = l.WhtProd,
             lotNo = l.LotNo, serialNo = l.SerialNo, expiry = l.Expiry?.ToString("yyyy-MM-dd"),
             account = l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), debit = l.Debit, credit = l.Credit
         }),
@@ -183,7 +186,7 @@ public static class GlApi
         unitPrice = i.UnitPrice, profitPercent = gl.ShownProfitPercent(i), priceProfitCalc = i.PriceCalc.Text(), priceForSales = gl.EffectivePrice(i),
         blocked = i.Blocked, salesBlocked = i.SalesBlocked, purchaseBlocked = i.PurchaseBlocked, trackingCode = i.Tracking.Text(),
         tracking = gl.OnHand(i.Id).Select(x => new { lot = x.Lot, serial = x.Serial, location = gl.M.LocName(x.Location), qty = x.Qty, expiry = x.Expiry?.ToString("yyyy-MM-dd") }),
-        inventory = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id)
+        inventory = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id), grossWeight = i.GrossWeight, netWeight = i.NetWeight, unitVolume = i.UnitVolume
     };
 
     static object ContactOut(Contact c) => new
@@ -310,11 +313,11 @@ public static class GlApi
         api.MapPut("/setup/vendor-groups", (GlBook gl, PartyGroupReq r) => W(gl, () => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code));
         api.MapPost("/documents", (GlBook gl, DocReq r) => W(gl, () => Timed(gl, () => GlOps.Post(gl, r))));
         api.MapPost("/documents/{no}/reverse", (GlBook gl, string no, ReverseReq? r) => W(gl, () => Timed(gl, () => GlOps.Reverse(gl, no, r))));
-        api.MapPost("/adjust-cost", (GlBook gl) => W(gl, () =>
+        api.MapPost("/adjust-cost", (GlBook gl, AdjustCostReq? r) => W(gl, () =>
         {
             var e0 = gl.Entries.Count;
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var n = gl.AdjustCost();
+            var n = gl.AdjustCost(r?.Items is { Count: > 0 } its ? its.Select(x => GlOps.FindItem(gl.M, x).Id).ToHashSet() : null);
             return new { ms = sw.ElapsedMilliseconds, valueEntriesAppended = n, glEntriesAppended = gl.Entries.Count - e0, register = n == 0 ? (int?)null : gl.Registers.Last().No };
         }));
 
@@ -570,11 +573,10 @@ public static class GlApi
                     no = e.No, date = e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, location = gl.M.LocName(e.LocationId), qty = e.Qty,
                     lotNo = e.LotNo, serialNo = e.SerialNo, expiry = e.Expiry?.ToString("yyyy-MM-dd"),
                     account = gl.M.AccLabel(e.InvAccountId),
-                    values = gl.Values.Where(v => v.IleNo == e.No).Select(v => new
-                    {
-                        no = v.No, date = v.Date.ToString("yyyy-MM-dd"), amount = v.Amount, account = gl.M.AccLabel(v.InvAccountId),
-                        adjustment = v.IsAdjustment
-                    })
+                    invoicedQuantity = e.FromReceipt ? gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.InvoicedQty) : e.Qty,
+                    costAmountExpected = gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.ExpectedAmount),
+                    costAmountActual = gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.ActualAmount),
+                    values = gl.Values.Where(v => v.IleNo == e.No).Select(v => InventoryCostApi.ValueOut(gl, v))
                 })
             };
         }));

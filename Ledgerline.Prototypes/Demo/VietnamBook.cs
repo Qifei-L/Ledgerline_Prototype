@@ -54,6 +54,9 @@ public static class VietnamBook
                 GlOps.PutGeneralSetup(m, new(bus, prod, "600104", null, acc, null));
         }
 
+        // Expected cost (receipt before invoice): interim accounts in the chart and the posting setup, posted to G/L (starter data).
+        InventoryCostOps.StarterInterim(gl, ("1409", "存货（暂估）"), ("220202", "应付账款—暂估"));
+
         // VAT. Tags: S10 = [32]/[33] (10% and the reduced 8%), S8 = the 8% sales (Decree 174 appendix), S5 = [30]/[31], S0 = [29],
         // KCT = [26], P = [23]/[24] (purchases with creditable input VAT), ND = not creditable, FCT-VAT = foreign contractor VAT owed.
         Groups(m, "vat-bus", ("国内", "越南境内往来方"), ("出口", "境外客户（出口 0%）"), ("境外", "外国承包商（直接法，付款方代扣）"), ("个人", "个人（不开增值税发票）"));

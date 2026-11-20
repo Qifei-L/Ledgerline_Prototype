@@ -35,6 +35,9 @@
                         var q = Gl.ItemIles(Id).Where(e => e.LocationId == l.Id).Sum(e => e.Qty);
                         if (q != 0) { <Field Label="@l.Name" Value="@q.ToString("0.###")" Numeric="true" Indent="true" /> }
                     }
+                    <Field Label="毛重（kg）" Value="@item.GrossWeight.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" Tip="每个基本计量单位；附加费按重量分配时用" />
+                    <Field Label="净重（kg）" Value="@item.NetWeight.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" />
+                    <Field Label="单位体积（m³）" Value="@item.UnitVolume.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" Tip="每个基本计量单位；附加费按体积分配时用" />
                     <Field Label="库存价值" Numeric="true" Importance="Importance.Promoted" Summary="@value.ToString("N2")">
                         <MudLink Href="@($"/gl/values?item={Id}")" Typo="Typo.inherit">@value.ToString("N2")</MudLink>
                     </Field>

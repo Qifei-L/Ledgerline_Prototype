@@ -19,6 +19,7 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapGlApi();
+app.MapInventoryCostApi();
 app.MapFinanceApi();
 app.MapPartyCardApi();
 app.MapUiApi();

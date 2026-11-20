@@ -1,0 +1,44 @@
+@page "/gl/received-not-invoiced"
+@inject GlBook Gl
+@using Ledgerline.Prototypes.Components.Pages.Finance
+
+<PageTitle>收货未开票</PageTitle>
+@{
+    var asOf = _asOf ?? Gl.WorkDate;
+    var rows = Gl.ReceivedNotInvoiced(asOf);
+    var (_, interim) = Gl.InventoryAccounts();
+    var accruals = Gl.Iles.Select(e => e.AccrualAccountId).Where(a => a != 0).Distinct().ToList();
+}
+<ActionBar>
+    <DateField Label="截至日期" @bind-Value="_asOf" Required="true" />
+</ActionBar>
+<MudText Typo="Typo.caption" Class="d-block mb-2">
+    已过账的采购收货行里，截至该日还没开票的数量和它的预期成本（收货时按订单单价记的）。发票过账时冲回预期成本、记实际成本。
+</MudText>
+<DataTable T="RniRow" Items="rows" Columns="Cols" PageKey="rni" Paging="false" MaxHeight="none" />
+<MudText Typo="Typo.caption" Class="d-block mt-2">
+    核对：未开票的预期成本合计 @Ui.Amt(rows.Sum(r => r.ExpectedOpen))；
+    @string.Join("，", interim.Select(a => $"{Gl.M.AccLabel(a)} 截至该日余额 {Ui.Amt(Gl.BalanceAt(a, asOf))}"))；
+    @string.Join("，", accruals.Select(a => $"{Gl.M.AccLabel(a)} 余额 {Ui.Amt(Gl.BalanceAt(a, asOf))}"))
+    （存货设置「预期成本过账到总账」开着时，三者绝对值相等）。
+</MudText>
+
+@code {
+    DateTime? _asOf;
+
+    List<DataCol<RniRow>> Cols => _cols ??=
+    [
+        DataCol<RniRow>.Text("doc", "收货单", r => r.Doc.No, MinWidth: 80, Href: r => $"/gl/doc/{r.Doc.Id}"),
+        DataCol<RniRow>.Date("date", "过账日期", r => r.Ile.Date),
+        DataCol<RniRow>.Text("vendor", "供应商", r => Vendor(r), MinWidth: 140),
+        DataCol<RniRow>.Text("item", "商品", r => Item(r), MinWidth: 120, Href: r => $"/gl/items/{r.Ile.ItemId}"),
+        DataCol<RniRow>.Int("ile", "商品分类账分录", r => r.Ile.No, Href: r => $"/gl/values?ile={r.Ile.No}"),
+        DataCol<RniRow>.Number("qty", "收货数量", r => r.Qty, Format: "#,0.###"),
+        DataCol<RniRow>.Number("inv", "已开票数量", r => r.Invoiced, Format: "#,0.###"),
+        DataCol<RniRow>.Number("open", "未开票数量", r => r.Open, Format: "#,0.###"),
+        DataCol<RniRow>.Money("exp", "预期成本（未开票部分）", r => r.ExpectedOpen),
+    ];
+    List<DataCol<RniRow>>? _cols;
+    string Vendor(RniRow r) => Gl.M.ContactById(r.Doc.ContactId)?.Name ?? "";
+    string Item(RniRow r) => Gl.M.ItemById(r.Ile.ItemId)?.Name ?? "";
+}

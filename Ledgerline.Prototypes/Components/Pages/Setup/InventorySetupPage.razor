@@ -15,6 +15,7 @@
         DataCol<InventorySetup>.Text("location", "仓库", s => s.Location == "" ? "（空）" : s.Location),
         DataCol<InventorySetup>.Text("group", "存货过账组", s => s.InvGroup),
         DataCol<InventorySetup>.Text("account", "存货科目", s => Gl.M.AccLabel(s.InventoryAccountId), MinWidth: 160),
+        DataCol<InventorySetup>.Text("interim", "存货科目（暂估）", s => s.InterimAccountId == 0 ? "" : Gl.M.AccLabel(s.InterimAccountId), MinWidth: 160),
     ];
     List<DataCol<InventorySetup>>? _cols;
 }

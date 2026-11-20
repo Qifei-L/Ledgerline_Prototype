@@ -1,0 +1,27 @@
+@page "/items/charges"
+@inject GlBook Gl
+
+<PageTitle>商品附加费</PageTitle>
+<ActionBar />
+<MudText Typo="Typo.body2" Class="mb-2">
+    采购发票上类型选「附加费（商品）」，再把金额分配（平均 / 按金额 / 按重量 / 按体积）到已过账的收货行或商品分类账分录。
+    过账时：发票行借 一般过账设置（供应商的一般业务组 × 附加费的一般产品组）的采购科目、贷应付；每条分配在那条商品分类账分录上追加一条价值分录（直接成本，带附加费编号），
+    借该分录的存货科目、贷直接成本应用科目。已经卖掉的部分由调整成本转到销售成本。
+</MudText>
+<DataTable T="ItemCharge" Items="Gl.M.ItemCharges" Columns="Cols" PageKey="item-charges" Style="max-width:1000px" />
+
+@code {
+    Dictionary<string, decimal> Posted() => Gl.Values.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+    Dictionary<string, decimal>? _posted;
+    decimal PostedOf(string no) => (_posted ??= Posted()).GetValueOrDefault(no);
+
+    List<DataCol<ItemCharge>> Cols => _cols ??=
+    [
+        DataCol<ItemCharge>.Text("no", "编号", c => c.No, MinWidth: 90),
+        DataCol<ItemCharge>.Text("desc", "描述", c => c.Description, MinWidth: 120),
+        DataCol<ItemCharge>.Text("genProd", "一般产品过账组", c => c.GenProd, Href: c => "/setup/general"),
+        DataCol<ItemCharge>.Text("vatProd", "增值税产品过账组", c => c.VatProd, Href: c => "/setup/vat"),
+        DataCol<ItemCharge>.Money("posted", "已分配到商品的金额", c => PostedOf(c.No), Href: c => $"/gl/values?charge={Uri.EscapeDataString(c.No)}"),
+    ];
+    List<DataCol<ItemCharge>>? _cols;
+}

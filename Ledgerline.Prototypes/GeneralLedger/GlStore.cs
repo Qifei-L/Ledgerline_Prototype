@@ -42,7 +42,7 @@ public class GlSnapshot
     public List<ExchAdjRegister> ExchAdjRegisters { get; set; } = new();
     /// Book format: a book saved by an older format (before customer / vendor / bank ledgers, before the full customer / vendor cards) is rebuilt from the starter data.
     public int Format { get; set; }
-    public const int CurrentFormat = 3;
+    public const int CurrentFormat = 4;
 }
 
 /// Saves the open company's book after every write, and loads it at startup. Each company is its own file
