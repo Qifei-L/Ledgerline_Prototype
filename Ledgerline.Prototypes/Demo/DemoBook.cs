@@ -90,6 +90,7 @@ public static class DemoBook
         Year2026(gl);
         for (var m = 1; m <= 10; m++) VatMonth(gl, 2026, m);
         Period(gl, D(2026, 11, 1), D(2026, 12, 31), D(2026, 11, 2));
+        BankStatements(gl);
         // November is the open VAT period: a return with suggested lines, not released yet.
         gl.M.Clock = D(2026, 11, 20).AddHours(17);
         gl.SuggestReturnLines(gl.CreateVatReturn("2026-11").No);
@@ -226,6 +227,202 @@ public static class DemoBook
         GlOps.PutVatSetup(m, new("国内一般", "13%收款时", 13, VatIdentifier: "VAT13C",
             Repartition: [new("sale", 100, "222101", Unrealized: true), new("purchase", 100, "222102")],
             Unrealized: "payment", UnrealizedSalesAccount: "222105", VatClause: "销项税在收款时实现"));
+        FinanceSetup(gl);
+    }
+
+    // ---------- receivables, payables, bank, currencies ----------
+    /// Starter data for receivables / payables / bank / currencies: accounts, posting group accounts, payment / reminder / finance
+    /// charge terms, payment tolerance, the USD currency and a USD bank account, the customers' and vendors' finance fields.
+    static void FinanceSetup(GlBook gl)
+    {
+        var m = gl.M;
+        foreach (var (code, name) in new[]
+        {
+            ("100202", "银行存款—中行美元户"), ("6051", "其他业务收入—催款手续费"), ("660301", "财务费用—利息收支"),
+            ("660302", "财务费用—汇兑损益（已实现）"), ("660303", "财务费用—汇兑损益（未实现）"), ("660304", "财务费用—现金折扣"),
+            ("660305", "财务费用—银行手续费"), ("660306", "财务费用—付款容差"),
+        })
+            GlOps.AddGlAccount(gl, new(code, name));
+        foreach (var g in new[] { "国内客户", "国外客户" })
+            FinanceOps.PutGroup(m, true, new(g, "1122", "660304", "660304", "660306", "660306", "660301", "6051"));
+        foreach (var g in new[] { "国内供应商", "国外供应商" })
+            FinanceOps.PutGroup(m, false, new(g, "2202", "660304", "660304", "660306", "660306"));
+        FinanceOps.PutPaymentTerms(m, "COD", new("货到付款", "0D"));
+        FinanceOps.PutPaymentTerms(m, "30天", new("30 天内付款", "30D"));
+        FinanceOps.PutPaymentTerms(m, "60天", new("60 天内付款", "60D"));
+        FinanceOps.PutPaymentTerms(m, "2%10天净30", new("10 天内付款折扣 2%，30 天内付清", "30D", "10D", 2));
+        FinanceOps.PutReminderTerms(m, "标准", new("标准催款：三级", 3,
+            [new("5D", "7D", 50), new("7D", "7D", 100), new("7D", "7D", 200)]));
+        FinanceOps.PutFinChargeTerms(m, "1.5%月", new("逾期利息每 30 天 1.5%", 1.5m, 30, "5D", 0, 10, "15D"));
+        FinanceOps.SetTolerance(m, new(0.5m, 10));
+        FinanceOps.PutCurrency(m, "USD", new("美元", 2, "660303", "660302", "660303", "660302"));
+        FinanceOps.PutBankGroup(m, new("美元户", "100202"));
+        FinanceOps.PutBank(gl, "中行美元户", new("中国银行 美元账户", "4567-8901-USD", "USD", "美元户"));
+        FinanceOps.PutBank(gl, "工行", new("工商银行 基本户", "1001-2026-0001"));
+        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "华东机械"), new(PaymentTermsCode: "2%10天净30", ReminderTermsCode: "标准", FinChargeTermsCode: "1.5%月", CreditLimit: 200000));
+        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "Pacific Trading"), new(PaymentTermsCode: "60天", ApplicationMethod: "apply-to-oldest"));
+        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "上海钢材供应"), new(PaymentTermsCode: "60天"));
+        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "Global Soft Ltd"), new(PaymentTermsCode: "COD"));
+        // A USD customer (cross-border services: its own VAT bus. group, 0%, not on the CN statement) and a USD vendor (freight).
+        GlOps.PutGroup(m, new("vat-bus", "境外客户", "境外客户（跨境服务免税）"));
+        GlOps.PutVatSetup(m, new("境外客户", "6%", 0, VatIdentifier: "OUT0", Repartition: [new("sale", 100, "222101")], VatClause: "跨境应税服务免征增值税"));
+        GlOps.AddContact(m, new("Lakeside Engineering Inc.", GenBusPostingGroup: "出口", VatBusPostingGroup: "境外客户", CustomerPostingGroup: "国外客户",
+            VatRegistrationNo: "US-DEMO-0005", Country: "US", CurrencyCode: "USD", PaymentTermsCode: "30天"));
+        GlOps.AddContact(m, new("Global Freight Inc.", GenBusPostingGroup: "境外", VatBusPostingGroup: "境外", VendorPostingGroup: "国外供应商",
+            VatRegistrationNo: "US-DEMO-0006", Country: "US", CurrencyCode: "USD", PaymentTermsCode: "30天"));
+        GlOps.AddContact(m, new("杭州设计院", GenBusPostingGroup: "国内", VatBusPostingGroup: "国内一般", CustomerPostingGroup: "国内客户",
+            VatRegistrationNo: "91330100DEMO00007Z", Country: "CN", PaymentTermsCode: "30天"));
+    }
+
+    static List<int> OpenNos(GlBook gl, CvSide side, string name, DateTime upTo) =>
+        gl.CvEntries.Where(e => e.Side == side && e.Open && e.Date <= upTo && gl.M.ContactById(e.ContactId)!.Name == name).Select(e => e.No).ToList();
+
+    static CvEntry Entry(GlBook gl, CvSide side, string docNo) => gl.CvEntries.First(e => e.Side == side && e.DocNo == docNo);
+
+    /// Year end: each customer pays, and each vendor is paid, what is open (the receipt / payment is applied to all open entries).
+    static void SettleYear(GlBook gl, int y)
+    {
+        var date = D(y, 12, 20);
+        foreach (var (side, type) in new[] { (CvSide.Customer, "customer"), (CvSide.Vendor, "vendor") })
+            foreach (var g in gl.CvEntries.Where(e => e.Side == side && e.Open && e.Date <= date).GroupBy(e => e.ContactId).ToList())
+            {
+                var net = g.Sum(e => e.Remaining);
+                if (net == 0) continue;
+                var name = gl.M.ContactById(g.Key)!.Name;
+                gl.AddJournalLine("默认", new JournalLineReq(date, "付款", null, null, type, name, $"{y} 年末结清 {name}", -net, "bank", "工行",
+                    AppliesToEntries: g.Select(e => e.No).ToList()));
+            }
+        if (gl.Batch("默认").Lines.Count > 0) gl.PostJournal("默认");
+    }
+
+    /// 2026: receivables, payables, bank and currency stories (before the VAT months are closed; none of it touches the CN VAT returns'
+    /// boxes: payments carry no VAT, the USD customer's VAT bus. group is not on the statement, the USD vendor's bills come by journal).
+    static void Finance2026(GlBook gl)
+    {
+        var m = gl.M;
+        DateTime d(int mo, int dd) => D(2026, mo, dd);
+        string Si(int mo, int dd, string who) => gl.Docs.First(x => x.Posted && x.Kind == GlKind.SalesInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
+
+        // 1. USD rates (the rate on each date; the adjustment rate is the same).
+        gl.M.Clock = d(8, 1).AddHours(9);
+        FinanceOps.PutRates(m, "USD", [new(d(8, 1), 7.10m), new(d(9, 1), 7.15m), new(d(9, 30), 7.20m), new(d(10, 31), 7.05m), new(d(11, 1), 7.08m), new(d(11, 15), 7.12m)]);
+
+        // 2. 华东机械: receipts applied to several invoices, a partial payment, a wrong application unapplied and applied again.
+        var aug = Si(8, 25, "华东机械"); var sep = Si(9, 25, "华东机械"); var oct = Si(10, 25, "华东机械");
+        // The June receipt paid December 2025 and January to April, and 6,260 of May; the rest of May, June and July paid on 08-10.
+        gl.Batch("收款", create: true, template: "收款");
+        gl.AddJournalLine("收款", new JournalLineReq(d(8, 10), "付款", null, null, "customer", "华东机械", "收华东机械 5-7 月服务费", -6460, "bank", "工行",
+            AppliesToEntries: OpenNos(gl, CvSide.Customer, "华东机械", d(7, 31))));
+        gl.PostJournal("收款");
+        Receipt(gl, "收款", d(9, 15), "华东机械", 3000, "收华东机械 8 月服务费（部分）", aug);
+        // 10-16: 2,120 meant for September was applied to August by mistake; unapplied the next day and applied to September.
+        var wrong = Receipt(gl, "收款", d(10, 16), "华东机械", 2120, "收华东机械 9 月服务费", aug);
+        var wrongEntry = gl.CvEntries.First(e => e.Side == CvSide.Customer && e.DocNo == wrong && e.DocType == CvDocType.Payment);
+        gl.Unapply(CvSide.Customer, wrongEntry.No, new(d(10, 17)));
+        gl.PostApplication(new("customer", wrongEntry.No, [new(Entry(gl, CvSide.Customer, sep).No)], d(10, 17)));
+
+        // 3. Reminders (level 1 and 2, issued with fees) and a finance charge memo (interest) for the August invoice.
+        gl.M.Clock = d(10, 5).AddHours(10);
+        foreach (var r in gl.CreateReminders(new(d(10, 5), "华东机械"))) gl.Issue(r.No, null);
+        gl.M.Clock = d(10, 20).AddHours(10);
+        foreach (var r in gl.CreateReminders(new(d(10, 20), "华东机械"))) gl.Issue(r.No, null);
+        gl.M.Clock = d(10, 31).AddHours(10);
+        foreach (var r in gl.CreateFinChargeMemos(new(d(10, 31), "华东机械"))) gl.Issue(r.No, null);
+
+        // 4. Payment discount taken: the October invoice (2% within 10 days) paid on 11-02.
+        Receipt(gl, "收款", d(11, 2), "华东机械", gl.DueOn(Entry(gl, CvSide.Customer, oct), d(11, 2)), "收华东机械 10 月服务费（扣 2% 现金折扣）", oct);
+
+        // 5. Payment tolerance: Pacific Trading pays the 11-05 export invoice 5 short (bank charge); 5 ≤ 0.5%, max 10 → written off.
+        Receipt(gl, "收款", d(11, 19), "Pacific Trading", 7195, "收 Pacific Trading 白银货款（对方银行扣 5 元）", Si(11, 5, "Pacific Trading"));
+
+        // 6. Unrealized VAT (收款时实现): 杭州设计院 pays half; half of the output VAT is realized on 11-19.
+        var hz = GlOps.Post(gl, new("sale", d(11, 6), "杭州设计院", "主仓库", null, [new("安装服务", 3, 2000, null, null, 0, 0, null, VatProdPostingGroup: "13%收款时")]));
+        Receipt(gl, "收款", d(11, 19), "杭州设计院", 3390, "收杭州设计院设计费（一半）", hz.No);
+
+        // 7. Vendor: the June payment's remainder (a prepayment) applied to November invoices; suggested payments in October (posted)
+        //    and November (left in the batch).
+        var junePay = gl.CvEntries.First(e => e.Side == CvSide.Vendor && e.Date == d(6, 30) && e.DocType == CvDocType.Payment);
+        var novInv = gl.CvEntries.Where(e => e.Side == CvSide.Vendor && e.Open && e.DocType == CvDocType.Invoice && e.Date >= d(11, 1) && e.Date <= d(11, 2)
+            && m.ContactById(e.ContactId)!.Name == "上海钢材供应").Select(e => new ApplyEntryReq(e.No)).ToList();
+        gl.PostApplication(new("vendor", junePay.No, novInv, d(11, 10)));
+        gl.Batch("付款", create: true, template: "付款");
+        gl.SuggestVendorPayments("付款", new(d(10, 31), d(10, 15), "工行", Vendors: ["上海钢材供应"]));
+        gl.PostJournal("付款");
+
+        // 8. USD: Lakeside invoices, Global Freight bills (purchase journal), receipts / payments through the USD bank, month-end adjustments.
+        var l1 = GlOps.Post(gl, new("sale", d(8, 5), "Lakeside Engineering Inc.", "主仓库", null, [new("安装服务", 5, 2000, null, null, 0, 0, null)], ExternalDocNo: "PO-LK-0815"));
+        gl.Batch("采购", create: true, template: "采购");
+        gl.AddJournalLine("采购", new JournalLineReq(d(8, 20), "发票", null, "GF-8817", "vendor", "Global Freight Inc.", "海运费 8 月（USD 5,000）", -5000, "gl", "6601"));
+        gl.PostJournal("采购");
+        var gf = gl.CvEntries.Last(e => e.Side == CvSide.Vendor && e.DocType == CvDocType.Invoice).DocNo;
+        Receipt(gl, "收款", d(9, 5), "Lakeside Engineering Inc.", 4000, "收 Lakeside 服务费 USD 4,000", l1.No, "中行美元户");
+        gl.AddJournalLine("付款", new JournalLineReq(d(9, 20), "付款", null, null, "vendor", "Global Freight Inc.", "付 Global Freight 运费 USD 2,000", 2000, "bank", "中行美元户",
+            AppliesToDocNo: gf));
+        gl.PostJournal("付款");
+        GlOps.Post(gl, new("sale", d(10, 10), "Lakeside Engineering Inc.", "主仓库", null, [new("安装服务", 3, 1000, null, null, 0, 0, null)], ExternalDocNo: "PO-LK-1002"));
+        gl.M.Clock = d(9, 30).AddHours(18);
+        gl.AdjustExchRates(new(d(9, 30)));
+        gl.M.Clock = d(10, 31).AddHours(18);
+        gl.AdjustExchRates(new(d(10, 31)));
+
+        gl.Notes.Add("应收（华东机械，付款条件 2%10天净30）：06-30 收款核销到 2025-12 至 5 月的发票；08-10 一笔收款结清 5-7 月三张；09-15 部分付款 3,000（8 月发票剩 3,360）；10-16 收的 2,120 误核销到 8 月发票，10-17 撤销核销（明细里两行都标「已撤销」）后过账核销到 9 月发票；10-05 / 10-20 两级催款单（附加费 50、100），10-31 财务费用通知单（利息 62.16）；11-02 10 月发票在折扣期内付款，拿了 2% 折扣 84.80。看 应收 › 客户 › 华东机械，点分录号看明细。");
+        gl.Notes.Add("付款容差：Pacific Trading 11-19 付 7,195（发票 7,200，对方银行扣 5 元），5 ≤ 容差（0.5%，最多 10 元），差额记 660306 并结清发票。未实现增值税：杭州设计院 11-06 发票用「13%收款时」，11-19 收一半，实现一半销项税 390（增值税分录有一条「收付款」类型的实现分录）。");
+        gl.Notes.Add("应付：上海钢材供应 06-30 的 50,000 付款先核销到当时未付的发票，剩下的预付款 11-10 用「过账核销」核销到 11 月两张发票；10-15 用「建议供应商付款」付了 7、8 月的发票；11-20 的建议结果留在付款日记账批「付款」里没过账。收款日记账批「收款」里也留了一行（11-21 收华东机械 1,240）。");
+        gl.Notes.Add("外币（USD，汇率 08-01 7.10 → 09-01 7.15 → 09-30 7.20 → 10-31 7.05 → 11-15 7.12）：Lakeside Engineering 08-05 发票 USD 10,000（71,000）；09-05 收 4,000（已实现收益 200）；09-30 调整剩余 6,000（未实现收益 600），10-31 再调（未实现损失 900）；11-15 收 6,000（冲回未实现 300，已实现收益 120）。Global Freight（采购日记账 08-20 USD 5,000）同样走一遍，方向相反。中行美元户也按月调整。看 应收 › 客户分类账分录 #46、总账 › 汇率调整登记。11-30 的调整没过账：在 总账 › 汇率调整 里预览。");
+        // 9. Open batches for the owner to look at: a receipt waiting in 收款, November's suggested vendor payments in 付款.
+        gl.SuggestVendorPayments("付款", new(d(11, 30), d(11, 20), "工行", Vendors: ["上海钢材供应", "Global Soft Ltd"]));
+        gl.AddJournalLine("收款", new JournalLineReq(d(11, 21), "付款", null, null, "customer", "华东机械", "收华东机械 8 月服务费余款", -1240, "bank", "工行",
+            AppliesToDocNo: aug));
+        gl.M.Clock = null;
+    }
+
+    /// A receipt through a cash receipt journal batch, applied to one document; returns its document no.
+    static string Receipt(GlBook gl, string batch, DateTime date, string customer, decimal amount, string desc, string appliesTo, string bank = "工行")
+    {
+        gl.Batch(batch, create: true, template: "收款");
+        var l = gl.AddJournalLine(batch, new JournalLineReq(date, "付款", null, null, "customer", customer, desc, -amount, "bank", bank, AppliesToDocNo: appliesTo));
+        gl.PostJournal(batch);
+        return l.DocNo;
+    }
+
+    /// Bank statements: 工行 to September and October (imported, matched, posted), November imported with a bank fee and interest the
+    /// books don't have yet (left open); the USD account's September statement, and November through the payment reconciliation journal.
+    static void BankStatements(GlBook gl)
+    {
+        string Lines(string bank, DateTime from, DateTime to, params StmtLineReq[] extra) => System.Text.Json.JsonSerializer.Serialize(
+            gl.BankEntries.Where(e => e.Bank == bank && e.Open && !e.Reversed && e.Amount != 0 && e.Date >= from && e.Date <= to)
+                .Select(e => new StmtLineReq(e.Date, e.Description, e.Amount, e.DocNo)).Concat(extra).OrderBy(x => x.Date).ToList(),
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        void Statement(string bank, string no, DateTime from, DateTime to, bool post, params StmtLineReq[] extra)
+        {
+            var json = Lines(bank, from, to, extra);
+            var total = System.Text.Json.JsonSerializer.Deserialize<List<StmtLineReq>>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!.Sum(x => x.Amount);
+            gl.NewRec(new(bank, no, to, gl.Bank(bank).BalanceLastStatement + total));
+            gl.ImportStatement(bank, no, json);
+            gl.MatchBankRec(bank, no, new(1));
+            if (post) gl.PostRec(bank, no);
+        }
+        Statement("工行", "2026-09", D(2024, 1, 1), D(2026, 9, 30), true);
+        Statement("工行", "2026-10", D(2026, 10, 1), D(2026, 10, 31), true);
+        Statement("中行美元户", "2026-09", D(2026, 9, 1), D(2026, 9, 30), true);
+
+        // USD, November: the bank file in CSV; the payment reconciliation journal matches Lakeside and Global Freight by name / doc. no.
+        gl.NewRec(new("中行美元户", "2026-11", D(2026, 11, 30), gl.Bank("中行美元户").BalanceLastStatement + 6000 - 3000 - 15, "payment"));
+        var si = gl.Docs.Where(x => x.Posted && x.Kind == GlKind.SalesInvoice && x.ContactId == gl.M.Contacts.First(c => c.Name == "Lakeside Engineering Inc.").Id).OrderBy(x => x.Date).First().No;
+        gl.ImportStatement("中行美元户", "2026-11", $"""
+            date,description,amount,reference,name
+            2026-11-15,LAKESIDE ENGINEERING INC PAYMENT {si} BALANCE,6000.00,TT2611150012,Lakeside Engineering Inc.
+            2026-11-16,OUTWARD TT GLOBAL FREIGHT INC GF-8817,-3000.00,TT2611160044,Global Freight Inc.
+            2026-11-17,OUTWARD TT CHARGES,-15.00,CHG2611170001,
+            """);
+        gl.MatchPaymentRec("中行美元户", "2026-11");
+        gl.MatchLine("中行美元户", "2026-11", 30000, new(AccountType: "gl", AccountNo: "660305"));
+        gl.PostRec("中行美元户", "2026-11");
+
+        gl.Notes.Add("银行对账：工行 2026-09（含以前全部）和 2026-10 的对账单已导入、自动匹配、过账；2026-11 的导入后多了两行（账户管理费 −25、结息 8.60）账上还没有，所以留着没过账。中行美元户 11 月用付款对账日记账：按名称 / 单据号自动匹配到 Lakeside 和 Global Freight 的分录，手续费手动指定 660305，过账时生成付款并核销。看 银行 › 银行对账。");
+        // 工行, November: imported and matched, not posted: the fee and the interest are still to be booked.
+        Statement("工行", "2026-11", D(2026, 11, 1), D(2026, 11, 20), false,
+            new StmtLineReq(D(2026, 11, 20), "账户管理费", -25, "FEE202611"), new StmtLineReq(D(2026, 11, 20), "结息", 8.6m, "INT202611"));
     }
 
     /// A W1-style VAT statement: sales base and VAT by rate, export, reverse charge on both sides, purchase VAT, non-deductible VAT,
@@ -298,6 +495,7 @@ public static class DemoBook
         gl.AddJournalLine("计提", JL(end, "gl", "6602", 5000, "年末管理人员工资计提", dept: "管理部", reason: "ACCRUAL"));
         gl.AddJournalLine("计提", JL(end, "gl", "2211", -12000, "年末工资计提", reason: "ACCRUAL"));
         gl.PostJournal("计提");
+        SettleYear(gl, y);
     }
 
     /// 2026 so far: the November story (backdated bill, wrong invoice, transfers, silver sold before bought, reversals, budget).
@@ -348,9 +546,13 @@ public static class DemoBook
         gl.ReverseRegister(batch.RegisterNo, correction: true, reason: "CORRECT");
         // 2026 mid-year journals (receipts, payments) like the earlier years
         var mid = D(2026, 6, 30);
-        gl.AddJournalLine("默认", JL(mid, "customer", "华东机械", -30000, "收华东机械货款", "bank", "工行", "付款"));
-        gl.AddJournalLine("默认", JL(mid, "vendor", "上海钢材供应", 50000, "付上海钢材供应货款", "bank", "工行", "付款"));
+        // Both applied to everything open up to the day (the vendor payment leaves a prepayment, applied in November).
+        gl.AddJournalLine("默认", new JournalLineReq(mid, "付款", null, null, "customer", "华东机械", "收华东机械货款", -30000, "bank", "工行",
+            AppliesToEntries: OpenNos(gl, CvSide.Customer, "华东机械", mid)));
+        gl.AddJournalLine("默认", new JournalLineReq(mid, "付款", null, null, "vendor", "上海钢材供应", "付上海钢材供应货款", 50000, "bank", "工行",
+            AppliesToEntries: OpenNos(gl, CvSide.Vendor, "上海钢材供应", mid)));
         gl.PostJournal("默认");
+        Finance2026(gl);
         gl.M.Clock = D(2026, 1, 3).AddHours(9);
         foreach (var (acc, amt) in new[] { ("6602", 5000m), ("6601", 1000m), ("600101", 10000m), ("600103", 30000m), ("640103", 25000m), ("640101", 6000m) })
             for (var m = 1; m <= 12; m++)
