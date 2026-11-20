@@ -1,0 +1,24 @@
+@page "/gl/financial-reports"
+@inject GlBook Gl
+
+<PageTitle>财务报表</PageTitle>
+<ActionBar />
+<DataTable T="FinancialReport" Items="Gl.M.FinReports" Columns="Cols" PageKey="fin-reports" Style="max-width:1100px"
+           RowHref="@(r => $"/gl/financial-reports/{Uri.EscapeDataString(r.Name)}")" />
+<MudText Typo="Typo.caption" Class="d-block mt-2">
+    报表本身不存金额：打开时按行定义 × 列定义从总账分录（或预算分录）现算。定义只能用 API 改：PUT /api/financial-reports/{名称}、/api/row-definitions/{名称}、/api/column-definitions/{名称}；复制报表：POST /api/financial-reports/{名称}/copy。
+</MudText>
+
+@code {
+    List<DataCol<FinancialReport>> Cols => _cols ??=
+    [
+        DataCol<FinancialReport>.Text("name", "名称", r => r.Name, MinWidth: 100),
+        DataCol<FinancialReport>.Text("desc", "说明", r => r.Description, MinWidth: 240),
+        DataCol<FinancialReport>.Text("rows", "行定义", r => r.RowDefinition, Href: r => $"/gl/row-definitions?name={Uri.EscapeDataString(r.RowDefinition)}"),
+        DataCol<FinancialReport>.Text("cols", "列定义", r => r.ColumnDefinition, Href: r => $"/gl/column-definitions?name={Uri.EscapeDataString(r.ColumnDefinition)}"),
+        DataCol<FinancialReport>.Text("date", "日期筛选", r => r.DateFilter),
+        DataCol<FinancialReport>.Text("dept", "部门筛选", r => r.DeptFilter),
+        DataCol<FinancialReport>.Text("project", "项目筛选", r => r.ProjectFilter),
+    ];
+    List<DataCol<FinancialReport>>? _cols;
+}

@@ -23,6 +23,9 @@ public static class PageMap
         new("总账", "报表", "/gl/tb", "试算平衡", "Trial Balance", "每个有余额的科目一行，截至某日", Icons.Material.Outlined.Balance),
         new("总账", "报表", "/gl/income", "利润表", "Income Statement", "某一年的收入、成本、费用和净利润（不含结转分录）", Icons.Material.Outlined.TrendingUp),
         new("总账", "报表", "/gl/balance", "资产负债表", "Balance Sheet", "截至某日的资产、负债和所有者权益（含结转分录）", Icons.Material.Outlined.AccountBalance),
+        new("总账", "报表", "/gl/financial-reports", "财务报表", "Financial Reports", "每张报表 = 行定义 × 列定义 + 默认筛选（日期、部门、项目）；打开看金额，点任一金额看组成它的分录", Icons.Material.Outlined.Assessment),
+        new("总账", "报表", "/gl/row-definitions", "行定义", "Row Definitions", "报表的行：行号、说明、汇总类型（过账科目 / 合计科目 / 公式 / 设为百分比基数）、科目筛选或公式、显示、格式、维度筛选；用 API 修改", Icons.Material.Outlined.TableRows),
+        new("总账", "报表", "/gl/column-definitions", "列定义", "Column Definitions", "报表的列：列类型（净变动、本年累计……）、总账分录或预算分录、比较日期公式、列公式、舍入因子；用 API 修改", Icons.Material.Outlined.ViewColumn),
         new("总账", "报表", "/gl/by-dimension", "按维度看余额", "G/L Balance by Dimension", "行是科目，列是部门、项目或月份；每格可点进分录", Icons.Material.Outlined.TableChart),
         new("总账", "报表", "/gl/budget-matrix", "余额 / 预算", "G/L Balance/Budget", "行是科目，列是月份；每月看实际、预算和差额", Icons.Material.Outlined.CompareArrows),
         new("总账", "报表", "/gl/budget", "预算", "G/L Budget", "每个有预算的科目一行，预算对实际", Icons.Material.Outlined.PieChartOutline),
@@ -91,6 +94,7 @@ public static class PageMap
     /// Detail pages: path prefix → (list page path, label for the record).
     static readonly (string Prefix, string Parent, string Label)[] Details =
     [
+        ("/gl/financial-reports/", "/gl/financial-reports", "报表"), ("/gl/fr-drill/", "/gl/financial-reports", "钻取"),
         ("/gl/doc/", "/gl", "单据"), ("/gl/items/", "/gl/items", "商品"), ("/gl/tracking/", "/gl/items", "批号/序列号 · 商品"),
         ("/tax/returns/", "/tax/returns", "申报"),
         ("/ar/customers/", "/ar/customers", "客户"), ("/ar/entries/", "/ar/entries", "分录"), ("/ap/vendors/", "/ap/vendors", "供应商"),

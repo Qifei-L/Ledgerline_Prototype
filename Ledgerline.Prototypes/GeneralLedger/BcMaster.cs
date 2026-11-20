@@ -441,6 +441,10 @@ public class BcMaster
     public List<GroupCode> ServiceZones { get; set; } = new();
     public List<GroupCode> DocSendingProfiles { get; set; } = new();
     public List<GroupCode> BaseCalendars { get; set; } = new();
+    /// 财务报表 (Financial Reports): row definitions, column definitions and the reports that pair them.
+    public List<FrRowDef> FinRowDefs { get; set; } = new();
+    public List<FrColDef> FinColDefs { get; set; } = new();
+    public List<FinancialReport> FinReports { get; set; } = new();
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
     /// Bulk generation: no row per field (one summary row is logged instead).
@@ -599,6 +603,7 @@ public class BcMaster
             ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
             ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"), ("600104", "服务收入"),
             ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),
+            ("6301", "营业外收入"), ("6403", "税金及附加"), ("6711", "营业外支出"), ("6801", "所得税费用"),
         }, "工行");
 
     /// A chart of accounts plus the source codes, reason codes and one bank account every company starts with.

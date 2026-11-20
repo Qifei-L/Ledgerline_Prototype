@@ -147,5 +147,7 @@ public partial class GlBook
         _undo.Clear();
         Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();
+        // Books saved before financial reports existed get the starter report (setup data only; no entries change).
+        FinReports.Seed(this);
     }
 }

@@ -1,0 +1,58 @@
+@page "/gl/row-definitions"
+@inject GlBook Gl
+@inject NavigationManager Nav
+
+<PageTitle>行定义</PageTitle>
+<ActionBar>
+    <MudSelect T="string" Value="@Cur?.Name" ValueChanged="@(v => Nav.NavigateTo($"/gl/row-definitions?name={Uri.EscapeDataString(v)}"))" Label="行定义" Dense="true" Margin="Margin.Dense" Style="min-width:220px">
+        @foreach (var d in Gl.M.FinRowDefs) { <MudSelectItem T="string" Value="d.Name">@d.Name　@d.Description</MudSelectItem> }
+    </MudSelect>
+</ActionBar>
+@if (Cur is { } def)
+{
+    <MudText Typo="Typo.body2" Class="mb-2">
+        @def.Description　·　用到它的报表：
+        @foreach (var r in Gl.M.FinReports.Where(r => r.RowDefinition == def.Name))
+        {
+            <MudLink Href="@($"/gl/financial-reports/{Uri.EscapeDataString(r.Name)}")" Typo="Typo.inherit" Class="mr-2">@r.Name</MudLink>
+        }
+    </MudText>
+    <DataTable @key="def.Name" T="FrRowLine" Items="def.Lines" Columns="Cols" PageKey="fr-rows" Sortable="false" Totals="false" Paging="false"
+               RowClass="@(l => l.Bold ? "b" : l.Show == FrRowShow.No ? "muted" : null)" />
+    <MudText Typo="Typo.caption" Class="d-block mt-2">
+        汇总类型：过账科目按科目编号筛选过账科目（6001*|6051、6401..6403）；合计科目取科目表里"合计止 / 合计"科目各自的汇总范围；公式按行号算（R10-R20、R10..R30，末尾 % = 除以上面最近的"设为百分比基数"行再 × 100）；
+        科目筛选为空的行只是标题。显示相反符号把金额取反（收入是贷方，取反后为正）；公式行用的是被引用行显示出来的金额。修改：PUT /api/row-definitions/@def.Name（整张替换所有行）。
+    </MudText>
+}
+else
+{
+    <MudAlert Severity="Severity.Info" Dense="true">还没有行定义。</MudAlert>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "name")] public string? Name { get; set; }
+    FrRowDef? Cur => Gl.M.FinRowDefs.FirstOrDefault(d => d.Name == Name) ?? Gl.M.FinRowDefs.FirstOrDefault();
+
+    static string YesNo(bool b) => b ? "是" : "";
+
+    List<DataCol<FrRowLine>> Cols => _cols ??=
+    [
+        DataCol<FrRowLine>.Text("rowNo", "行号", l => l.RowNo),
+        DataCol<FrRowLine>.Text("desc", "说明", l => new string('　', l.Indentation) + l.Description, MinWidth: 220),
+        DataCol<FrRowLine>.Text("type", "汇总类型", l => l.TotalingType.Text()),
+        DataCol<FrRowLine>.Text("totaling", "汇总", l => l.Totaling, MinWidth: 160),
+        DataCol<FrRowLine>.Text("rowType", "行类型", l => l.RowType.Text()),
+        DataCol<FrRowLine>.Text("amountType", "金额类型", l => l.AmountType.Text()),
+        DataCol<FrRowLine>.Text("show", "显示", l => l.Show.Text()),
+        DataCol<FrRowLine>.Text("opp", "显示相反符号", l => YesNo(l.ShowOppositeSign)),
+        DataCol<FrRowLine>.Text("bold", "粗体", l => YesNo(l.Bold)),
+        DataCol<FrRowLine>.Text("italic", "斜体", l => YesNo(l.Italic)),
+        DataCol<FrRowLine>.Text("underline", "下划线", l => YesNo(l.Underline)),
+        DataCol<FrRowLine>.Text("dunderline", "双下划线", l => YesNo(l.DoubleUnderline)),
+        DataCol<FrRowLine>.Text("newPage", "新页", l => YesNo(l.NewPage), Default: false),
+        DataCol<FrRowLine>.Int("indent", "缩进", l => l.Indentation),
+        DataCol<FrRowLine>.Text("dim1", "部门汇总", l => l.Dim1Totaling),
+        DataCol<FrRowLine>.Text("dim2", "项目汇总", l => l.Dim2Totaling),
+    ];
+    List<DataCol<FrRowLine>>? _cols;
+}

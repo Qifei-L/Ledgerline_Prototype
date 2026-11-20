@@ -277,3 +277,24 @@ h1:focus {
 .mud-picker-popover .mud-picker-actions { padding: 0 8px 6px; gap: 4px; }
 .ll-range { display: inline-flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; }
 .ll-range-text { font-size: 0.8rem; color: var(--ll-muted); white-space: nowrap; padding-bottom: 7px; font-variant-numeric: tabular-nums; }
+
+/* Financial report viewer (row definition × column definition) */
+.ll-finrep-wrap { overflow-x: auto; max-width: 100%; }
+.ll-finrep { border-collapse: collapse; font-size: 13px; min-width: 760px; }
+.ll-finrep th, .ll-finrep td { padding: 3px 10px; white-space: nowrap; }
+.ll-finrep thead th { text-align: left; font-weight: 600; border-bottom: 1px solid var(--mud-palette-lines-default); }
+.ll-finrep thead tr.range th { font-weight: 400; font-size: 11px; color: var(--mud-palette-text-secondary); }
+.ll-finrep .num { text-align: right; }
+.ll-finrep td.no, .ll-finrep th.no { color: var(--mud-palette-text-secondary); font-size: 11px; }
+.ll-finrep td.amt { min-width: 110px; font-variant-numeric: tabular-nums; }
+.ll-finrep td.amt a { color: inherit; text-decoration: none; }
+.ll-finrep td.amt a:hover { text-decoration: underline; color: var(--mud-palette-primary); }
+.ll-finrep td.amt a.f { text-decoration: underline dotted; }
+.ll-finrep td.amt a.err { color: var(--mud-palette-error); }
+.ll-finrep tr.b td { font-weight: 700; }
+.ll-finrep tr.i td { font-style: italic; }
+.ll-finrep tr.u td.amt { border-bottom: 1px solid currentColor; }
+.ll-finrep tr.uu td.amt { border-bottom: 3px double currentColor; }
+.ll-finrep tr.np td { border-top: 2px dashed var(--mud-palette-lines-default); }
+.ll-finrep tbody tr:hover td { background: var(--mud-palette-action-default-hover); }
+.ll-finrep td.amt a.muted { color: var(--ll-muted); text-decoration: none; }
