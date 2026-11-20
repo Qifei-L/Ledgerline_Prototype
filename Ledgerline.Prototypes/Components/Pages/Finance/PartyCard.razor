@@ -11,6 +11,8 @@
     var groupCode = cust ? c.CustomerGroup : c.VendorGroup;
     var group = (cust ? Gl.M.CustomerGroups : Gl.M.VendorGroups).FirstOrDefault(g => g.Code == groupCode);
     var open = Gl.CvOf(side).Where(e => e.ContactId == c.Id && e.Open).OrderBy(e => e.DueDate).ToList();
+    // 剩余（本位币） only adds something for a foreign-currency contact (or an FCY entry); for an LCY contact it repeats 剩余金额.
+    var showLcy = c.Currency != "" || open.Any(e => e.Currency != "");
     var aging = Gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == c.Id);
     var terms = Gl.M.PaymentTermsList.FirstOrDefault(t => t.Code == c.PaymentTerms);
     <PageTitle>@c.Name</PageTitle>
@@ -64,7 +66,7 @@
             </FastTab>
             <FastTab Title="@($"未结清分录（{open.Count}）")" Wide="true" Tip="剩余金额不为 0 的分录，按到期日排；点分录号看明细和核销。">
                 <MudSimpleTable Dense="true" Hover="true">
-                    <thead><tr><th>分录</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>到期日</th><th>币种</th><th style="text-align:right">原始金额</th><th style="text-align:right">剩余金额</th><th style="text-align:right">剩余（本位币）</th><th style="text-align:right">逾期天数</th></tr></thead>
+                    <thead><tr><th>分录</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>到期日</th><th>币种</th><th style="text-align:right">原始金额</th><th style="text-align:right">剩余金额</th>@if (showLcy) { <th style="text-align:right">剩余（本位币）</th> }<th style="text-align:right">逾期天数</th></tr></thead>
                     <tbody>
                         @foreach (var e in open)
                         {
@@ -73,11 +75,11 @@
                                 <td><MudLink Href="@Ui.EntryLink(side, e.No)">#@e.No</MudLink></td><td>@Ui.D(e.Date)</td><td>@e.DocType.Text()</td>
                                 <td>@Ui.Link(Ui.DocHref(Gl, e.DocNo, e.DocId), e.DocNo)</td><td>@Ui.D(e.DueDate)</td><td>@e.Currency</td>
                                 <td style="text-align:right">@Ui.Amt(Gl, e.Currency, e.Amount)</td><td style="text-align:right">@Ui.Amt(Gl, e.Currency, e.Remaining)</td>
-                                <td style="text-align:right">@Ui.Amt(e.RemainingLcy)</td>
+                                @if (showLcy) { <td style="text-align:right">@Ui.Amt(e.RemainingLcy)</td> }
                                 <td style="text-align:right;@(days > 0 ? "color:var(--mud-palette-error)" : "")">@(days > 0 ? days.ToString() : "")</td>
                             </tr>
                         }
-                        @if (open.Count == 0) { <tr><td colspan="10" class="mud-text-secondary">没有未结清的分录</td></tr> }
+                        @if (open.Count == 0) { <tr><td colspan="@(showLcy ? 10 : 9)" class="mud-text-secondary">没有未结清的分录</td></tr> }
                     </tbody>
                 </MudSimpleTable>
                 <div class="mt-1">

@@ -302,6 +302,7 @@ public static class DemoBook
         var m = gl.M;
         DateTime d(int mo, int dd) => D(2026, mo, dd);
         string Si(int mo, int dd, string who) => gl.Docs.First(x => x.Posted && x.Kind == GlKind.SalesInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
+        string Pi(int mo, int dd, string who) => gl.Docs.First(x => x.Posted && x.Kind == GlKind.PurchaseInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
 
         // 1. USD rates (the rate on each date; the adjustment rate is the same).
         gl.M.Clock = d(8, 1).AddHours(9);
@@ -365,11 +366,24 @@ public static class DemoBook
         gl.M.Clock = d(10, 31).AddHours(18);
         gl.AdjustExchRates(new(d(10, 31)));
 
+        // 9. Open payments (BC): a vendor payment with no applies-to stays open as a prepayment; a payment larger than the invoice it is
+        //    applied to closes the invoice and keeps the rest open. The same on the customer side (the 11-21 receipt takes SI-024's 2%
+        //    discount, since it is within the discount period). Plain LCY payments: no VAT, no FX, not in the November suggestions.
+        gl.AddJournalLine("付款", new JournalLineReq(d(11, 12), "付款", null, null, "vendor", "上海钢材供应", "预付上海钢材供应货款（未指定发票）", 10000, "bank", "工行"));
+        gl.PostJournal("付款");
+        gl.AddJournalLine("付款", new JournalLineReq(d(11, 16), "付款", null, null, "vendor", "上海钢材供应", "付上海钢材供应 11-03 白银锭发票（多付）", 15000, "bank", "工行",
+            AppliesToDocNo: Pi(11, 3, "上海钢材供应")));
+        gl.PostJournal("付款");
+        gl.AddJournalLine("收款", new JournalLineReq(d(11, 17), "付款", null, null, "customer", "华东机械", "收华东机械预付款（未指定发票）", -5000, "bank", "工行"));
+        gl.PostJournal("收款");
+        Receipt(gl, "收款", d(11, 21), "华东机械", 9000, "收华东机械 11-14 发票（多付）", Si(11, 14, "华东机械"));
+
         gl.Notes.Add("应收（华东机械，付款条件 2%10天净30）：06-30 收款核销到 2025-12 至 5 月的发票；08-10 一笔收款结清 5-7 月三张；09-15 部分付款 3,000（8 月发票剩 3,360）；10-16 收的 2,120 误核销到 8 月发票，10-17 撤销核销（明细里两行都标「已撤销」）后过账核销到 9 月发票；10-05 / 10-20 两级催款单（附加费 50、100），10-31 财务费用通知单（利息 62.16）；11-02 10 月发票在折扣期内付款，拿了 2% 折扣 84.80。看 应收 › 客户 › 华东机械，点分录号看明细。");
         gl.Notes.Add("付款容差：Pacific Trading 11-19 付 7,195（发票 7,200，对方银行扣 5 元），5 ≤ 容差（0.5%，最多 10 元），差额记 660306 并结清发票。未实现增值税：杭州设计院 11-06 发票用「13%收款时」，11-19 收一半，实现一半销项税 390（增值税分录有一条「收付款」类型的实现分录），11 月申报第 1 栏、第 4 栏含这笔实现的税基 3,000 和税额 390（报表行 15、45），未实现的一半不进申报。");
         gl.Notes.Add("应付：上海钢材供应 06-30 的 50,000 付款先核销到当时未付的发票，剩下的预付款 11-10 用「过账核销」核销到 11 月两张发票；10-15 用「建议供应商付款」付了 7、8 月的发票；11-20 的建议结果留在付款日记账批「付款」里没过账。收款日记账批「收款」里也留了一行（11-21 收华东机械 1,240）。");
+        gl.Notes.Add("未核销 / 多付的付款（BC：付款分录剩余金额不为 0，留在未结清分录里，冲减余额和账龄）：上海钢材供应 11-12 付 10,000 没有指定核销对象，整笔留着（付款，剩余 10,000）；11-16 付 15,000 核销到 PI-026（13,108），发票结清，多付的 1,892 留在付款分录上。华东机械 11-17 收 5,000 没有指定核销对象，整笔留着；11-21 收 9,000 核销到 SI-024（8,475），在折扣期内拿了 2% 折扣 169.50，发票结清，多收的 694.50 留在收款分录上。以后用「过账核销」把这些付款核销到新发票。看 应付 › 供应商 › 上海钢材供应、应收 › 客户 › 华东机械 的「未结清分录」。");
         gl.Notes.Add("外币（USD，汇率 08-01 7.10 → 09-01 7.15 → 09-30 7.20 → 10-31 7.05 → 11-15 7.12）：Lakeside Engineering 08-05 发票 USD 10,000（71,000）；09-05 收 4,000（已实现收益 200）；09-30 调整剩余 6,000（未实现收益 600），10-31 再调（未实现损失 900）；11-15 收 6,000（冲回未实现 300，已实现收益 120）。Global Freight（采购日记账 08-20 USD 5,000）同样走一遍，方向相反。中行美元户也按月调整。看 应收 › 客户分类账分录 #46、总账 › 汇率调整登记。11-30 的调整没过账：在 总账 › 汇率调整 里预览。");
-        // 9. Open batches for the owner to look at: a receipt waiting in 收款, November's suggested vendor payments in 付款.
+        // 10. Open batches for the owner to look at: a receipt waiting in 收款, November's suggested vendor payments in 付款.
         gl.SuggestVendorPayments("付款", new(d(11, 30), d(11, 20), "工行", Vendors: ["上海钢材供应", "Global Soft Ltd"]));
         gl.AddJournalLine("收款", new JournalLineReq(d(11, 21), "付款", null, null, "customer", "华东机械", "收华东机械 8 月服务费余款", -1240, "bank", "工行",
             AppliesToDocNo: aug));
