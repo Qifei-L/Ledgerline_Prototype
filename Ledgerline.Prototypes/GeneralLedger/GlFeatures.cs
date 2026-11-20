@@ -175,14 +175,41 @@ public partial class GlBook
                 No = Entries.Count + 1, Date = x.Date, DocId = x.DocId, DocNo = x.DocNo, AccountId = x.AccountId,
                 Debit = x.Credit, Credit = x.Debit, ContactId = x.ContactId, LocationId = x.LocationId,
                 Memo = "冲销 " + x.Memo, Source = $"冲销分录 #{x.No}", RegisterNo = reg.No, TransactionNo = reg.No,
-                Dept = x.Dept, Project = x.Project, ReversalOfNo = x.No
+                Dept = x.Dept, Project = x.Project, ReversalOfNo = x.No, Reversed = true
             });
+            // Both sides of the pair are marked reversed.
             x.Reversed = true;
             x.ReversedByNo = Entries.Count;
         }
         Close();
         return reg;
     }
+
+    // ---------- hiding reversed pairs ----------
+    /// Documents that cancel out: a correction that fully cancels its original (all lines, full quantity), and that original.
+    public HashSet<int> CancelledDocs()
+    {
+        var set = new HashSet<int>();
+        foreach (var o in Docs.Where(d => d.Posted && d.AppliesToDocId == 0))
+        {
+            var fixes = Docs.Where(x => x.Posted && x.AppliesToDocId == o.Id).ToList();
+            if (fixes.Count == 0) continue;
+            var full = o.Kind == GlKind.Journal || o.Lines.Select((l, i) =>
+                fixes.SelectMany(f => f.Lines).Where(x => x.OrigLine == i).Sum(x => Math.Abs(x.Qty)) >= Math.Abs(l.Qty)).All(b => b);
+            if (!full) continue;
+            set.Add(o.Id);
+            foreach (var f in fixes) set.Add(f.Id);
+        }
+        // Journals reversed entry by entry ("冲销交易" / "冲销过账记录"): every entry of the document reversed.
+        foreach (var g in Entries.Where(e => e.DocId != 0).GroupBy(e => e.DocId))
+            if (g.All(e => e.Reversed)) set.Add(g.Key);
+        return set;
+    }
+
+    /// Hidden by default: entries marked reversed, and entries of documents that cancel out.
+    public bool Hidden(GlEntry e, HashSet<int> cancelled) => e.Reversed || (e.DocId != 0 && cancelled.Contains(e.DocId));
+    public bool Hidden(Ile e, HashSet<int> cancelled) => cancelled.Contains(e.DocId);
+    public bool Hidden(ValueEntry v, HashSet<int> cancelled) => v.IleNo >= 1 && v.IleNo <= Iles.Count && cancelled.Contains(Iles[v.IleNo - 1].DocId);
 
     // ---------- allocation ----------
     /// Split an amount by percentages; the rounding remainder goes to the last share.

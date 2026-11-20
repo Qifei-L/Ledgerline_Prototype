@@ -10,8 +10,9 @@
     <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:140px" Clearable="true" />
     <MudTextField @bind-Value="Dept" Label="部门" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:120px" Clearable="true" />
     <MudTextField @bind-Value="Project" Label="项目" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:120px" Clearable="true" />
+    <ShowReversed Key="entries" @bind-Value="_show" />
 </MudStack>
-@{ var rows = Gl.Entries.Where(Match).ToList(); }
+@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Entries.Where(Match).Where(e => _show || !Gl.Hidden(e, cancelled)).ToList(); }
 <MudText Typo="Typo.body2" Class="mb-1">借方 @rows.Sum(e => e.Debit).ToString("N2")　贷方 @rows.Sum(e => e.Credit).ToString("N2")　净额 @rows.Sum(e => e.Debit - e.Credit).ToString("N2")</MudText>
 <MudPaper Elevation="1">
     <GlEntryTable Entries="rows" />
@@ -26,6 +27,8 @@
     [SupplyParameterFromQuery(Name = "project")] public string? Project { get; set; }
     [SupplyParameterFromQuery(Name = "register")] public int? Register { get; set; }
     [SupplyParameterFromQuery(Name = "closing")] public bool? Closing { get; set; }
+
+    bool _show;
 
     bool Match(GlEntry e) =>
         (string.IsNullOrWhiteSpace(Account) || Gl.AccountMatches(e, Account.Trim())) &&

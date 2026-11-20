@@ -2,8 +2,10 @@
 @inject GlBook Gl
 
 <PageTitle>商品分类账</PageTitle>
-<ActionBar Title="商品分类账" En="Item Ledger Entries" Links="ActionBar.Gl" />
-@{ var rows = Gl.Iles.Where(e => Doc == null || e.DocNo == Doc).ToList(); }
+<ActionBar Title="商品分类账" En="Item Ledger Entries" Links="ActionBar.Gl">
+    <ShowReversed Key="ile" @bind-Value="_show" />
+</ActionBar>
+@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Iles.Where(e => Doc == null || e.DocNo == Doc).Where(e => _show || !Gl.Hidden(e, cancelled)).ToList(); }
 <Pager Total="rows.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
@@ -27,4 +29,5 @@
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     int _page = 1;
+    bool _show;
 }

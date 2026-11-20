@@ -4,10 +4,11 @@
 
 <PageTitle>已过账单据</PageTitle>
 <ActionBar Title="总账" Links="ActionBar.Gl">
+    <ShowReversed Key="docs" @bind-Value="_show" />
     <MudTextField @bind-Value="_q" Placeholder="筛选" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:200px" />
 </ActionBar>
 
-@{ var rows = Gl.Docs.Where(d => d.Posted && Match(d)).OrderBy(d => d.RegisterNo).ToList(); }
+@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Docs.Where(d => d.Posted && Match(d) && (_show || !cancelled.Contains(d.Id))).OrderBy(d => d.RegisterNo).ToList(); }
 <Pager Total="rows.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
@@ -32,6 +33,7 @@
 @code {
     string _q = "";
     int _page = 1;
+    bool _show;
 
     bool Match(GlDoc d) => _q == "" || d.No.Contains(_q, StringComparison.OrdinalIgnoreCase) || d.Kind.Text().Contains(_q)
         || (Gl.M.ContactById(d.ContactId)?.Name.Contains(_q) ?? false);
