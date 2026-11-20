@@ -175,12 +175,12 @@ public partial class GlBook
     }
 
     /// The tax on one document line (null when the line has no VAT posting setup row).
-    public static TaxCalc? LineTax(GlDoc d, VatSetup? tax, decimal amount)
+    public static TaxCalc? LineTax(GlDoc d, VatSetup? tax, decimal amount, decimal? fullVatBase = null)
     {
-        if (tax == null) return null;
+        if (tax == null) return fullVatBase == null ? null : throw new ArgumentException("增值税基数只能填在有增值税过账设置的全额税行上");
         var use = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo ? TaxUse.Sale : TaxUse.Purchase;
         var doc = d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo ? TaxDoc.CreditMemo : TaxDoc.Invoice;
-        return TaxEngine.Compute(tax, use, doc, amount);
+        return TaxEngine.Compute(tax, use, doc, amount, fullVatBase: fullVatBase);
     }
 
     /// The line's amount excluding tax (what goes to revenue / purchases): 0 for a full-VAT line.

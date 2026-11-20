@@ -170,12 +170,12 @@ public partial class GlBook
             var amountF = Money.Round(Math.Abs(l.Qty) * l.Price, DecimalsOf(d.Currency));
             var amount = fcy ? ToLcy(amountF, d.Rate) : amountF;
             // The tax engine decides the net amount (a price-included row peels the tax off; a full-VAT line has none).
-            var calc = LineTax(d, tax, amount);
+            var calc = LineTax(d, tax, amount, l.VatBase);
             var net = NetOf(calc, amount);
             l.NetAmount = net;
             var keepDec = Money.Decimals;
             Money.Decimals = DecimalsOf(d.Currency);
-            var calcF = fcy ? LineTax(d, tax, amountF) : calc;
+            var calcF = fcy ? LineTax(d, tax, amountF, l.VatBase) : calc;
             Money.Decimals = keepDec;
             var grossSign = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseCreditMemo ? 1 : -1;
             if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo)

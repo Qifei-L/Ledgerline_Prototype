@@ -56,7 +56,7 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null,
     string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null,
     string? Charge = null, string? AssignMethod = null, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
-    string? ReceiptNo = null, int? ReceiptLine = null);
+    string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null);
 /// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
 public record AssignReq(int Entry, decimal Qty);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
@@ -594,7 +594,8 @@ public static class GlOps
                         : l.VatProdPostingGroup != null ? m.VatRow(m.ContactById(d.ContactId)?.VatBus ?? "", l.VatProdPostingGroup).Id
                         : m.VatRow(item, m.ContactById(d.ContactId)).Id,
                     // WHT prod. group: the line's, else the item's; WHT itself is calculated at payment.
-                    WhtProd = l.WhtProdPostingGroup ?? (item.WhtProd == "" ? null : item.WhtProd)
+                    WhtProd = l.WhtProdPostingGroup ?? (item.WhtProd == "" ? null : item.WhtProd),
+                    VatBase = l.VatBaseAmount
                 });
         }
         return Posted(gl, d);

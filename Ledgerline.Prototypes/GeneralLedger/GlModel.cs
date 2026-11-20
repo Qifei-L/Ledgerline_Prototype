@@ -74,6 +74,9 @@ public class GlLine
     public List<ChargeAssign> Assign { get; set; } = new();
     /// Invoice line made from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): the receipt's item ledger entry.
     public int ReceiptIleNo { get; set; }
+    /// 增值税基数 (VAT Base) stated on a 全额税 (Full VAT) line: the whole line is VAT, so its base comes from the source document
+    /// (e.g. import VAT: customs value + duty from the customs declaration). Written to the VAT entries; nothing posts to G/L from it.
+    public decimal? VatBase { get; set; }
 
     public GlLine Copy() => (GlLine)MemberwiseClone();
 }

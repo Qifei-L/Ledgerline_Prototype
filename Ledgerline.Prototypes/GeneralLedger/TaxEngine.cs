@@ -95,11 +95,14 @@ public static class TaxEngine
 
     /// The tax on one line. amount = the line amount (qty × price). Price-included rows (or a journal line, whose amount
     /// always includes VAT) peel the tax off: tax = amount − amount ÷ (1 + rate), or with 倒算 (division) tax = amount × rate.
-    public static TaxCalc Compute(VatSetup s, TaxUse use, TaxDoc doc, decimal amount, bool amountIncludesTax = false)
+    /// fullVatBase: the base stated on a full-VAT line (the line amount is all VAT; the base is only reported on the VAT entries).
+    public static TaxCalc Compute(VatSetup s, TaxUse use, TaxDoc doc, decimal amount, bool amountIncludesTax = false, decimal? fullVatBase = null)
     {
         var reps = s.Reps(use, doc);
+        if (fullVatBase != null && s.CalcType != VatCalcType.FullVat)
+            throw new ArgumentException($"增值税基数只能填在全额税的行上（{s.Code} 的计算类型是{s.CalcType.Text()}，基数由系统算）");
         if (s.CalcType == VatCalcType.FullVat)
-            return new(use, doc, amount, 0, amount, Split(reps, 0, amount), true);
+            return new(use, doc, amount, fullVatBase ?? 0, amount, Split(reps, fullVatBase ?? 0, amount), true);
         // Reverse charge on a sale: the customer accounts for the VAT; the seller reports the base only.
         var rate = s.CalcType == VatCalcType.ReverseCharge && use == TaxUse.Sale ? 0 : s.Rate;
         decimal bas, tax;
