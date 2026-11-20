@@ -1,0 +1,240 @@
+// One list component for every page: virtualised rows, header-click sort, totals row,
+// double-click / Enter opens, keyboard up/down, link cells, loading bar.
+import { ListView } from "std-widgets.slint";
+import { Theme, SortArrow, BusyBar } from "theme.slint";
+
+export struct ColumnDef {
+    title: string,
+    width: length,
+    numeric: bool,
+    sortable: bool,
+    link: bool,
+    stretch: bool,
+}
+
+export struct TableRow {
+    cells: [string],
+    loaded: bool,
+    bold: bool,
+    muted: bool,
+    indent: int,
+}
+
+component Cell inherits Rectangle {
+    in property <string> text;
+    in property <bool> right;
+    in property <bool> link;
+    in property <bool> bold;
+    in property <color> fg: Theme.text;
+    in property <length> pad-left: 0px;
+    callback link-clicked();
+    Text {
+        x: 6px + root.pad-left;
+        width: root.width - 12px - root.pad-left;
+        height: root.height;
+        text: root.text;
+        color: root.link ? Theme.accent : root.fg;
+        font-weight: root.bold ? 600 : 400;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.link && root.text != "": TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.link-clicked();
+        }
+    }
+}
+
+component HeaderCell inherits Rectangle {
+    in property <ColumnDef> def;
+    in property <bool> sorted;
+    in property <bool> asc;
+    callback clicked();
+    background: ta.has-hover && root.def.sortable ? #eceff3 : transparent;
+    ta := TouchArea {
+        mouse-cursor: root.def.sortable ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            if root.def.sortable {
+                root.clicked();
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 4px;
+        alignment: root.def.numeric ? end : start;
+        if root.sorted && root.def.numeric: SortArrow {
+            up: root.asc;
+            y: (parent.height - 8px) / 2;
+        }
+        Text {
+            text: root.def.title;
+            color: root.sorted ? Theme.text : Theme.muted;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.sorted && !root.def.numeric: SortArrow {
+            up: root.asc;
+            y: (parent.height - 8px) / 2;
+        }
+    }
+}
+
+export component DataTable inherits Rectangle {
+    in property <[ColumnDef]> columns;
+    in property <[TableRow]> rows;
+    in property <[string]> totals;
+    in property <int> sort-col: -1;
+    in property <bool> sort-asc: true;
+    in property <bool> loading;
+    in property <string> empty-text: "没有数据";
+    in property <int> indent-col: -1;
+    in-out property <int> selected: -1;
+    in-out property <length> scroll-y <=> lv.content-y;
+    callback sort-clicked(int);
+    callback row-activated(int);
+    callback link-clicked(int, int);
+    background: Theme.surface;
+
+    function reveal(i: int) {
+        if i * Theme.row-h < -lv.content-y {
+            lv.content-y = -i * Theme.row-h;
+        } else if (i + 1) * Theme.row-h > -lv.content-y + lv.visible-height {
+            lv.content-y = -((i + 1) * Theme.row-h - lv.visible-height);
+        }
+    }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.DownArrow {
+                root.selected = Math.min(root.selected + 1, root.rows.length - 1);
+                root.reveal(root.selected);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                root.selected = Math.max(root.selected - 1, 0);
+                root.reveal(root.selected);
+                return accept;
+            }
+            if e.text == Key.PageDown {
+                root.selected = Math.min(root.selected + Math.floor(lv.visible-height / Theme.row-h), root.rows.length - 1);
+                root.reveal(root.selected);
+                return accept;
+            }
+            if e.text == Key.PageUp {
+                root.selected = Math.max(root.selected - Math.floor(lv.visible-height / Theme.row-h), 0);
+                root.reveal(root.selected);
+                return accept;
+            }
+            if e.text == Key.Return && root.selected >= 0 {
+                root.row-activated(root.selected);
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            Rectangle {
+                height: 30px;
+                background: Theme.header-bg;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 14px;
+                    for c[j] in root.columns: HeaderCell {
+                        min-width: c.stretch ? 60px : c.width;
+                        preferred-width: c.width;
+                        max-width: c.stretch ? 100000px : c.width;
+                        horizontal-stretch: c.stretch ? 1 : 0;
+                        def: c;
+                        sorted: root.sort-col == j;
+                        asc: root.sort-asc;
+                        clicked => {
+                            root.sort-clicked(j);
+                        }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+            }
+            Rectangle {
+                height: 2px;
+                if root.loading: BusyBar {
+                    width: parent.width;
+                }
+            }
+            lv := ListView {
+                vertical-stretch: 1;
+                for r[i] in root.rows: Rectangle {
+                    height: Theme.row-h;
+                    background: i == root.selected ? Theme.selected : rta.has-hover ? Theme.hover : Theme.surface;
+                    rta := TouchArea {
+                        clicked => {
+                            root.selected = i;
+                            fs.focus();
+                        }
+                        double-clicked => {
+                            root.selected = i;
+                            root.row-activated(i);
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 14px;
+                        if !r.loaded: Text {
+                            text: "…";
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                        }
+                        if r.loaded: HorizontalLayout {
+                            for v[j] in r.cells: Cell {
+                                min-width: root.columns[j].stretch ? 60px : root.columns[j].width;
+                                preferred-width: root.columns[j].width;
+                                max-width: root.columns[j].stretch ? 100000px : root.columns[j].width;
+                                horizontal-stretch: root.columns[j].stretch ? 1 : 0;
+                                text: v;
+                                right: root.columns[j].numeric;
+                                link: root.columns[j].link;
+                                bold: r.bold;
+                                fg: r.muted ? Theme.muted : Theme.text;
+                                pad-left: j == root.indent-col ? r.indent * 16px : 0px;
+                                link-clicked => {
+                                    root.selected = i;
+                                    root.link-clicked(i, j);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.row-line; }
+                }
+            }
+            if root.totals.length > 0: Rectangle {
+                height: 30px;
+                background: Theme.header-bg;
+                Rectangle { y: 0; height: 1px; background: Theme.line; }
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 14px;
+                    for v[j] in root.totals: Cell {
+                        min-width: root.columns[j].stretch ? 60px : root.columns[j].width;
+                        preferred-width: root.columns[j].width;
+                        max-width: root.columns[j].stretch ? 100000px : root.columns[j].width;
+                        horizontal-stretch: root.columns[j].stretch ? 1 : 0;
+                        text: v;
+                        right: root.columns[j].numeric;
+                        bold: true;
+                    }
+                }
+            }
+        }
+        if root.rows.length == 0 && !root.loading: Text {
+            y: 60px;
+            height: 30px;
+            text: root.empty-text;
+            color: Theme.muted;
+            horizontal-alignment: center;
+        }
+    }
+}
