@@ -5,20 +5,16 @@
 @if (Gl.Doc(Id) is { } d)
 {
     <PageTitle>@d.No</PageTitle>
-    <Card Title="@($"{d.Kind.Text()} {d.No}")" En="Posted Document">
+    <CardPage Title="@($"{d.Kind.Text()} {d.No}")" En="Posted Document">
         <ChildContent>
-            <MudExpansionPanel Text="常规" Expanded="true">
-                <MudSimpleTable Dense="true" Class="ll-kvt">
-                    <tbody>
-                        <tr><td style="width:140px">过账日期</td><td>@d.Date.ToString("yyyy-MM-dd")</td></tr>
-                        @if (d.ContactId != 0) { <tr><td>往来方</td><td>@Gl.M.ContactById(d.ContactId)?.Name</td></tr> }
-                        @if (d.Kind != GlKind.Journal) { <tr><td>仓库</td><td>@Gl.M.LocName(d.LocationId)</td></tr> }
-                        @if (d.AppliesToDocId != 0) { <tr><td>冲的单据</td><td><MudLink Href="@($"/gl/doc/{d.AppliesToDocId}")">@Gl.Doc(d.AppliesToDocId)?.No</MudLink></td></tr> }
-                        @if (Gl.CorrectedBy(d) is { } by) { <tr><td>被冲</td><td><MudLink Href="@($"/gl/doc/{by.Id}")">@by.No</MudLink></td></tr> }
-                    </tbody>
-                </MudSimpleTable>
-            </MudExpansionPanel>
-            <MudExpansionPanel Text="行" Expanded="true">
+            <FastTab Title="常规">
+                <Field Label="过账日期" Value="@d.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
+                @if (d.ContactId != 0) { <Field Label="往来方" Value="@Gl.M.ContactById(d.ContactId)?.Name" Importance="Importance.Promoted" /> }
+                @if (d.Kind != GlKind.Journal) { <Field Label="仓库" Value="@Gl.M.LocName(d.LocationId)" /> }
+                @if (d.AppliesToDocId != 0) { <Field Label="冲的单据" Summary="@Gl.Doc(d.AppliesToDocId)?.No"><MudLink Href="@($"/gl/doc/{d.AppliesToDocId}")" Typo="Typo.inherit">@Gl.Doc(d.AppliesToDocId)?.No</MudLink></Field> }
+                @if (Gl.CorrectedBy(d) is { } by) { <Field Label="被冲" Summary="@by.No"><MudLink Href="@($"/gl/doc/{by.Id}")" Typo="Typo.inherit">@by.No</MudLink></Field> }
+            </FastTab>
+            <FastTab Title="行" Wide="true">
                 <MudSimpleTable Dense="true" Class="ll-kvt">
                     @if (d.Kind == GlKind.Journal)
                     {
@@ -48,8 +44,8 @@
                         </tbody>
                     }
                 </MudSimpleTable>
-            </MudExpansionPanel>
-            <MudExpansionPanel Text="过账" Expanded="true">
+            </FastTab>
+            <FastTab Title="过账" Wide="true">
                 <GlEntryTable Entries="Gl.Entries.Where(e => e.DocId == d.Id).ToList()" Wide="false" />
                 @{ var iles = Gl.Iles.Where(i => i.DocId == d.Id).Select(i => i.No).ToHashSet(); }
                 @if (iles.Count > 0)
@@ -63,26 +59,29 @@
                     <MudText Typo="Typo.subtitle2" Class="mt-3">增值税分录</MudText>
                     <VatEntryTable Entries="vat" />
                 }
-            </MudExpansionPanel>
+            </FastTab>
         </ChildContent>
-        <FactBox>
-            <MudText Typo="Typo.subtitle2">过账记录 <MudLink Href="@($"/gl/entries?register={d.RegisterNo}")">#@d.RegisterNo</MudLink></MudText>
-            <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(d.No)}&date={d.Date:yyyy-MM-dd}")">查找分录</MudLink>
-            @if (d.AppliesToDocId == 0 && Gl.CorrectedBy(d) == null && d.Origin == "")
-            {
-                <div class="mt-2">
-                    <MudButton OnClick="@(() => { lock (Gl) _preview = Gl.PreviewCorrection(d); })" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">
-                        预览@(d.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销" })过账
-                    </MudButton>
+        <FactBoxes>
+            <CardFactBox Title="过账">
+                @{ var es = Gl.Entries.Where(e => e.DocId == d.Id).ToList(); }
+                <FactRow Label="过账记录"><MudLink Href="@($"/gl/entries?register={d.RegisterNo}")" Typo="Typo.inherit">#@d.RegisterNo</MudLink></FactRow>
+                <FactRow Label="分录" Value="@($"{es.FirstOrDefault()?.No} – {es.LastOrDefault()?.No}")" />
+                <FactRow Label="借贷合计" Value="@es.Sum(e => e.Debit).ToString("N2")" />
+                <div class="ll-fb-links">
+                    <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(d.No)}&date={d.Date:yyyy-MM-dd}")" Typo="Typo.inherit">查找分录</MudLink>
                 </div>
-            }
-            @{ var es = Gl.Entries.Where(e => e.DocId == d.Id).ToList(); }
-            <MudText Typo="Typo.body2">分录 @es.FirstOrDefault()?.No – @es.LastOrDefault()?.No</MudText>
-            <MudText Typo="Typo.body2">借贷合计 @es.Sum(e => e.Debit).ToString("N2")</MudText>
-            <MudDivider Class="my-2" />
-            <MudText Typo="Typo.caption">已过账，不能修改或删除；更正要开贷项或冲销。</MudText>
-        </FactBox>
-    </Card>
+                @if (d.AppliesToDocId == 0 && Gl.CorrectedBy(d) == null && d.Origin == "")
+                {
+                    <div class="mt-2">
+                        <MudButton OnClick="@(() => { lock (Gl) _preview = Gl.PreviewCorrection(d); })" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">
+                            预览@(d.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销" })过账
+                        </MudButton>
+                    </div>
+                }
+                <div class="ll-fb-note">已过账，不能修改或删除；更正要开贷项或冲销。</div>
+            </CardFactBox>
+        </FactBoxes>
+    </CardPage>
 }
 else
 {

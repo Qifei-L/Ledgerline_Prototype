@@ -1,0 +1,21 @@
+@* One row of a FactBox: label left (never wraps), one or more values right-aligned. *@
+<div class="@("ll-fr" + (Strong ? " strong" : "") + (Head ? " head" : ""))">
+    <span class="l">@Label</span>
+    @if (ChildContent != null) { <span class="v">@ChildContent</span> }
+    else
+    {
+        <span class="v">@Value</span>
+        @if (Value2 != null) { <span class="v">@Value2</span> }
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string? Value { get; set; }
+    /// <summary>Second column (e.g. "全部" next to "本年").</summary>
+    [Parameter] public string? Value2 { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public bool Strong { get; set; }
+    /// <summary>Column header row: muted, small.</summary>
+    [Parameter] public bool Head { get; set; }
+}

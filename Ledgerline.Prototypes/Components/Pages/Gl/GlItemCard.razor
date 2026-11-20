@@ -5,85 +5,78 @@
 {
     var stock = item.Type == ItemType.Inventory;
     var adjusted = Gl.CostAdjusted(item);
+    var qty = Gl.ItemQty(Id);
+    var value = Gl.ItemValue(Id);
+    var unitCost = Gl.UnitCost(item);
     <PageTitle>@item.Name</PageTitle>
-    <Card Title="@item.Name" En="Item Card">
+    <CardPage Title="@item.Name" En="Item Card">
         <ChildContent>
-            <MudExpansionPanel Text="常规" Expanded="true">
-                <Hint>商品是什么：类型决定它管不管库存；冻结后不能再买卖。</Hint>
-                <MudSimpleTable Dense="true" Class="ll-kvt">
-                    <tbody>
-                        <tr><td style="width:180px">类型</td><td>@item.Type.Text()</td></tr>
-                        <tr><td>基本计量单位</td><td>@item.Unit</td></tr>
-                        <tr><td>商品类别</td><td><MudLink Href="/items/categories">@item.Category</MudLink></td></tr>
-                        <tr><td>追踪代码</td><td>@item.Tracking.Text() @if (item.Tracking != TrackingCode.None) { <MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.caption" Class="ml-2">批号/序列号</MudLink> }</td></tr>
-                        <tr><td>冻结</td><td>@Flag(item.Blocked)</td></tr>
-                        <tr><td>销售冻结</td><td>@Flag(item.SalesBlocked)</td></tr>
-                        <tr><td>采购冻结</td><td>@Flag(item.PurchaseBlocked)</td></tr>
-                    </tbody>
-                </MudSimpleTable>
-            </MudExpansionPanel>
+            <FastTab Title="常规" Tip="商品是什么：类型决定它管不管库存；冻结后不能再买卖。">
+                <Field Label="类型" Value="@item.Type.Text()" Importance="Importance.Promoted" />
+                <Field Label="基本计量单位" Value="@item.Unit" Importance="Importance.Promoted" />
+                <Field Label="商品类别" Summary="@item.Category"><MudLink Href="/items/categories" Typo="Typo.inherit">@item.Category</MudLink></Field>
+                <Field Label="追踪代码">
+                    @item.Tracking.Text()
+                    @if (item.Tracking != TrackingCode.None) { <MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.inherit" Class="ml-2">批号/序列号</MudLink> }
+                </Field>
+                <Field Label="冻结" Value="@Flag(item.Blocked)" Tip="冻结后不能再买卖" />
+                <Field Label="销售冻结" Value="@Flag(item.SalesBlocked)" Importance="Importance.Additional" />
+                <Field Label="采购冻结" Value="@Flag(item.PurchaseBlocked)" Importance="Importance.Additional" />
+            </FastTab>
 
-            <MudExpansionPanel Text="库存" Expanded="true">
-                <Hint>只有"库存"类型的商品才有数量、商品分类账和价值分录。</Hint>
+            <FastTab Title="库存" Tip="@StockTip">
                 @if (stock)
                 {
-                    <MudSimpleTable Dense="true" Class="ll-kvt">
-                        <tbody>
-                            <tr><td style="width:180px">库存数量</td><td><MudLink Href="@($"/gl/ile?item={Id}")">@Gl.ItemQty(Id).ToString("0.###") @item.Unit</MudLink></td></tr>
-                            @foreach (var l in Gl.M.Locations)
-                            {
-                                var q = Gl.ItemIles(Id).Where(e => e.LocationId == l.Id).Sum(e => e.Qty);
-                                if (q != 0) { <tr><td style="padding-left:24px">@l.Name</td><td>@q.ToString("0.###")</td></tr> }
-                            }
-                            <tr><td>库存价值</td><td><MudLink Href="@($"/gl/values?item={Id}")">@Gl.ItemValue(Id).ToString("N2")</MudLink></td></tr>
-                            @foreach (var (acc, v) in Gl.ItemValueByAccount(Id).Where(kv => kv.Value != 0))
-                            {
-                                <tr><td style="padding-left:24px">@Gl.M.AccLabel(acc)</td><td>@v.ToString("N2")</td></tr>
-                            }
-                        </tbody>
-                    </MudSimpleTable>
+                    <Field Label="库存数量" Numeric="true" Importance="Importance.Promoted" Summary="@($"{qty:0.###} {item.Unit}")">
+                        <MudLink Href="@($"/gl/ile?item={Id}")" Typo="Typo.inherit">@qty.ToString("0.###") @item.Unit</MudLink>
+                    </Field>
+                    @foreach (var l in Gl.M.Locations)
+                    {
+                        var q = Gl.ItemIles(Id).Where(e => e.LocationId == l.Id).Sum(e => e.Qty);
+                        if (q != 0) { <Field Label="@l.Name" Value="@q.ToString("0.###")" Numeric="true" Indent="true" /> }
+                    }
+                    <Field Label="库存价值" Numeric="true" Importance="Importance.Promoted" Summary="@value.ToString("N2")">
+                        <MudLink Href="@($"/gl/values?item={Id}")" Typo="Typo.inherit">@value.ToString("N2")</MudLink>
+                    </Field>
+                    @foreach (var (acc, v) in Gl.ItemValueByAccount(Id).Where(kv => kv.Value != 0))
+                    {
+                        <Field Label="@Gl.M.AccLabel(acc)" Value="@v.ToString("N2")" Numeric="true" Indent="true" Importance="Importance.Additional" />
+                    }
                 }
                 else
                 {
-                    <MudText Typo="Typo.body2">@item.Type.Text()商品不管库存：采购直接记到一般过账设置的采购科目，销售只记收入，没有存货和销售成本。</MudText>
+                    <Field Label="库存" Value="不管库存" Importance="Importance.Promoted"
+                           Tip="采购直接记到一般过账设置的采购科目，销售只记收入，没有存货和销售成本。" />
                 }
-            </MudExpansionPanel>
+            </FastTab>
 
-            <MudExpansionPanel Text="成本与过账" Expanded="true">
-                <Hint>成本怎么算，以及过账时拿哪几个过账组去查过账设置。</Hint>
-                <MudSimpleTable Dense="true" Class="ll-kvt">
-                    <tbody>
-                        <tr><td style="width:180px">计价方法</td><td>@item.Costing.Text()</td></tr>
-                        <tr><td>单位成本</td><td>@Gl.UnitCost(item).ToString("N4") <span class="mud-text-secondary">（@(stock ? "当前库存价值 ÷ 数量" : "最近直接成本")）</span></td></tr>
-                        <tr><td>最近直接成本</td><td>@Gl.LastDirectCost(item).ToString("N4") <span class="mud-text-secondary">（最近一张采购发票的单价）</span></td></tr>
-                        <tr><td>标准成本</td><td>@item.StandardCost.ToString("N4") <span class="mud-text-secondary">（只有计价方法是"标准"才用；本原型只显示）</span></td></tr>
-                        <tr><td>间接成本 %</td><td>@item.IndirectCostPercent.ToString("0.##") <span class="mud-text-secondary">（本原型只显示，不加进存货价值）</span></td></tr>
-                        <tr>
-                            <td>成本已调整</td>
-                            <td>
-                                @if (!stock) { <span>（不适用）</span> }
-                                else if (adjusted) { <span>是</span> }
-                                else { <MudLink Href="@($"/gl/adjust?item={Id}")">否：有待调整的成本差额</MudLink> }
-                            </td>
-                        </tr>
-                        <tr><td>一般产品过账组</td><td><MudLink Href="/setup/general">@item.GenProd</MudLink></td></tr>
-                        <tr><td>存货过账组</td><td>@if (stock) { <MudLink Href="/setup/inventory">@item.InvGroup</MudLink> } else { <span>（不用）</span> }</td></tr>
-                        <tr><td>增值税产品过账组</td><td><MudLink Href="/setup/vat">@item.VatProd</MudLink></td></tr>
-                    </tbody>
-                </MudSimpleTable>
-            </MudExpansionPanel>
+            <FastTab Title="成本与过账" Tip="成本怎么算，以及过账时拿哪几个过账组去查过账设置。">
+                <Field Label="计价方法" Value="@item.Costing.Text()" Importance="Importance.Promoted" />
+                <Field Label="单位成本" Value="@unitCost.ToString("N4")" Numeric="true" Importance="Importance.Promoted"
+                       Tip="@(stock ? "当前库存价值 ÷ 数量" : "最近直接成本")" />
+                <Field Label="最近直接成本" Value="@Gl.LastDirectCost(item).ToString("N4")" Numeric="true" Tip="最近一张采购发票的单价" />
+                <Field Label="标准成本" Value="@item.StandardCost.ToString("N4")" Numeric="true" Importance="Importance.Additional"
+                       Tip="@StandardTip" />
+                <Field Label="间接成本 %" Value="@item.IndirectCostPercent.ToString("0.##")" Numeric="true" Importance="Importance.Additional"
+                       Tip="本原型只显示，不加进存货价值" />
+                <Field Label="成本已调整">
+                    @if (!stock) { <span>（不适用）</span> }
+                    else if (adjusted) { <span>是</span> }
+                    else { <MudLink Href="@($"/gl/adjust?item={Id}")" Typo="Typo.inherit">否：有待调整的成本差额</MudLink> }
+                </Field>
+                <Field Label="一般产品过账组"><MudLink Href="/setup/general" Typo="Typo.inherit">@item.GenProd</MudLink></Field>
+                <Field Label="存货过账组">
+                    @if (stock) { <MudLink Href="/setup/inventory" Typo="Typo.inherit">@item.InvGroup</MudLink> } else { <span>（不用）</span> }
+                </Field>
+                <Field Label="增值税产品过账组"><MudLink Href="/setup/vat" Typo="Typo.inherit">@item.VatProd</MudLink></Field>
+            </FastTab>
 
-            <MudExpansionPanel Text="价格与销售" Expanded="true">
-                <Hint>销售单据没写单价时，按这里带出单价；利润率按"价格/利润计算"推出来。</Hint>
-                <MudSimpleTable Dense="true" Class="ll-kvt">
-                    <tbody>
-                        <tr><td style="width:180px">单价</td><td>@item.UnitPrice.ToString("N2")</td></tr>
-                        <tr><td>利润率 %</td><td>@Gl.ShownProfitPercent(item).ToString("0.##")</td></tr>
-                        <tr><td>价格/利润计算</td><td>@item.PriceCalc.Text()</td></tr>
-                        <tr><td>销售时带出的单价</td><td>@Gl.EffectivePrice(item).ToString("N2") <span class="mud-text-secondary">@PriceNote(item)</span></td></tr>
-                    </tbody>
-                </MudSimpleTable>
-            </MudExpansionPanel>
+            <FastTab Title="价格与销售" Tip="@PriceTip">
+                <Field Label="单价" Value="@item.UnitPrice.ToString("N2")" Numeric="true" Importance="Importance.Promoted" />
+                <Field Label="利润率 %" Value="@Gl.ShownProfitPercent(item).ToString("0.##")" Numeric="true" />
+                <Field Label="价格/利润计算" Value="@item.PriceCalc.Text()" />
+                <Field Label="销售时带出的单价" Value="@Gl.EffectivePrice(item).ToString("N2")" Numeric="true" Tip="@PriceNote(item)" />
+            </FastTab>
         </ChildContent>
         <FactBoxes>
             @{
@@ -92,80 +85,80 @@
                 var all = Gl.Stats(item, DateTime.MinValue, DateTime.MaxValue);
                 var onHand = Gl.OnHand(Id);
             }
-            <FactBoxPart Title="商品图片">
-                <div style="height:110px;display:flex;align-items:center;justify-content:center;background:#f4f4f8;border-radius:6px">
-                    <MudIcon Icon="@(item.Type == ItemType.Service ? Icons.Material.Outlined.Handyman : Icons.Material.Outlined.Inventory2)" Style="font-size:56px;color:#b0b0c0" />
+            <CardFactBox Title="商品图片">
+                <div style="height:84px;display:flex;align-items:center;justify-content:center;background:#f6f6f9;border-radius:4px">
+                    <MudIcon Icon="@(item.Type == ItemType.Service ? Icons.Material.Outlined.Handyman : Icons.Material.Outlined.Inventory2)" Style="font-size:44px;color:#b8b8c6" />
                 </div>
-            </FactBoxPart>
-            <FactBoxPart Title="可用量">
-                <MudSimpleTable Dense="true" Class="ll-kvt" Style="font-size:0.82rem">
-                    <tbody>
-                        @foreach (var l in Gl.M.Locations)
-                        {
-                            var q = Gl.ItemIles(Id).Where(e => e.LocationId == l.Id).Sum(e => e.Qty);
-                            <tr><td>@l.Name 库存</td><td style="text-align:right">@q.ToString("0.###")</td></tr>
-                        }
-                        <tr><td>采购订单数量</td><td style="text-align:right">0</td></tr>
-                        <tr><td>销售订单数量</td><td style="text-align:right">0</td></tr>
-                        <tr style="font-weight:600"><td>可用</td><td style="text-align:right">@Gl.ItemQty(Id).ToString("0.###") @item.Unit</td></tr>
-                    </tbody>
-                </MudSimpleTable>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">本原型没有订单，订单数量都是 0。</MudText>
-            </FactBoxPart>
-            <FactBoxPart Title="统计">
-                <MudSimpleTable Dense="true" Class="ll-kvt" Style="font-size:0.82rem">
-                    <thead><tr><th></th><th style="text-align:right">@year 年</th><th style="text-align:right">全部</th></tr></thead>
-                    <tbody>
-                        <tr><td>销售额</td><td style="text-align:right">@thisYear.Sales.ToString("N2")</td><td style="text-align:right">@all.Sales.ToString("N2")</td></tr>
-                        <tr><td>销售成本</td><td style="text-align:right">@thisYear.Cogs.ToString("N2")</td><td style="text-align:right">@all.Cogs.ToString("N2")</td></tr>
-                        <tr><td>毛利</td><td style="text-align:right">@thisYear.Profit.ToString("N2")</td><td style="text-align:right">@all.Profit.ToString("N2")</td></tr>
-                        <tr><td>毛利率</td><td style="text-align:right">@thisYear.Margin?.ToString("P1")</td><td style="text-align:right">@all.Margin?.ToString("P1")</td></tr>
-                        <tr><td>销售数量</td><td style="text-align:right">@thisYear.QtySold.ToString("0.###")</td><td style="text-align:right">@all.QtySold.ToString("0.###")</td></tr>
-                        <tr><td>采购数量</td><td style="text-align:right">@thisYear.QtyBought.ToString("0.###")</td><td style="text-align:right">@all.QtyBought.ToString("0.###")</td></tr>
-                    </tbody>
-                </MudSimpleTable>
-                @if (stock)
+            </CardFactBox>
+            <CardFactBox Title="可用量" Tip="本原型没有订单，订单数量都是 0。">
+                @foreach (var l in Gl.M.Locations)
                 {
-                    <MudLink Href="@($"/gl/ile?item={Id}")" Typo="Typo.caption" Class="mr-2">商品分类账</MudLink>
-                    <MudLink Href="@($"/gl/values?item={Id}")" Typo="Typo.caption" Class="mr-2">价值分录</MudLink>
+                    var q = Gl.ItemIles(Id).Where(e => e.LocationId == l.Id).Sum(e => e.Qty);
+                    <FactRow Label="@($"{l.Name} 库存")" Value="@q.ToString("0.###")" />
                 }
-                <MudLink Href="@($"/gl?item={Id}")" Typo="Typo.caption">已过账单据</MudLink>
-            </FactBoxPart>
-            <FactBoxPart Title="追踪摘要">
+                <FactRow Label="采购订单数量" Value="0" />
+                <FactRow Label="销售订单数量" Value="0" />
+                <FactRow Label="可用" Value="@($"{qty:0.###} {item.Unit}")" Strong="true" />
+            </CardFactBox>
+            <CardFactBox Title="统计">
+                <FactRow Label="" Value="@($"{year} 年")" Value2="全部" Head="true" />
+                <FactRow Label="销售额" Value="@thisYear.Sales.ToString("N2")" Value2="@all.Sales.ToString("N2")" />
+                <FactRow Label="销售成本" Value="@thisYear.Cogs.ToString("N2")" Value2="@all.Cogs.ToString("N2")" />
+                <FactRow Label="毛利" Value="@thisYear.Profit.ToString("N2")" Value2="@all.Profit.ToString("N2")" Strong="true" />
+                <FactRow Label="毛利率" Value="@(thisYear.Margin?.ToString("P1") ?? "")" Value2="@(all.Margin?.ToString("P1") ?? "")" />
+                <FactRow Label="销售数量" Value="@thisYear.QtySold.ToString("0.###")" Value2="@all.QtySold.ToString("0.###")" />
+                <FactRow Label="采购数量" Value="@thisYear.QtyBought.ToString("0.###")" Value2="@all.QtyBought.ToString("0.###")" />
+                <div class="ll-fb-links">
+                    @if (stock)
+                    {
+                        <MudLink Href="@($"/gl/ile?item={Id}")" Typo="Typo.inherit">商品分类账</MudLink>
+                        <MudLink Href="@($"/gl/values?item={Id}")" Typo="Typo.inherit">价值分录</MudLink>
+                    }
+                    <MudLink Href="@($"/gl?item={Id}")" Typo="Typo.inherit">已过账单据</MudLink>
+                </div>
+            </CardFactBox>
+            <CardFactBox Title="追踪摘要">
                 @if (item.Tracking == TrackingCode.None)
                 {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">不追踪</MudText>
+                    <FactRow Label="追踪代码" Value="不追踪" />
                 }
                 else
                 {
-                    <MudText Typo="Typo.caption" Class="d-block">追踪代码：@item.Tracking.Text()</MudText>
+                    <FactRow Label="追踪代码" Value="@item.Tracking.Text()" />
                     @foreach (var x in onHand.Take(8))
                     {
-                        <MudText Typo="Typo.body2">@(x.Serial ?? x.Lot) · @Gl.M.LocName(x.Location) · @x.Qty.ToString("0.###")@(x.Expiry is { } e ? $" · 到期 {e:yyyy-MM-dd}" : "")</MudText>
+                        <FactRow Label="@TrackLabel(x.Serial ?? x.Lot, Gl.M.LocName(x.Location), x.Expiry)" Value="@x.Qty.ToString("0.###")" />
                     }
-                    @if (onHand.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">没有在库的批号/序列号</MudText> }
-                    <MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.caption">全部批号/序列号</MudLink>
+                    @if (onHand.Count == 0) { <div class="ll-fb-note">没有在库的批号/序列号</div> }
+                    <div class="ll-fb-links"><MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.inherit">全部批号/序列号</MudLink></div>
                 }
-            </FactBoxPart>
-            <FactBoxPart Title="过账组">
-                <MudText Typo="Typo.body2">计价方法：@item.Costing.Text()</MudText>
-                <MudText Typo="Typo.body2">一般产品：<MudLink Href="/setup/general">@item.GenProd</MudLink></MudText>
-                <MudText Typo="Typo.body2">存货：@if (stock) { <MudLink Href="/setup/inventory">@item.InvGroup</MudLink> } else { <span>（不用）</span> }</MudText>
-                <MudText Typo="Typo.body2">增值税产品：<MudLink Href="/setup/vat">@item.VatProd</MudLink></MudText>
-            </FactBoxPart>
+            </CardFactBox>
+            <CardFactBox Title="过账组">
+                <FactRow Label="计价方法" Value="@item.Costing.Text()" />
+                <FactRow Label="一般产品"><MudLink Href="/setup/general" Typo="Typo.inherit">@item.GenProd</MudLink></FactRow>
+                <FactRow Label="存货">@if (stock) { <MudLink Href="/setup/inventory" Typo="Typo.inherit">@item.InvGroup</MudLink> } else { <span>（不用）</span> }</FactRow>
+                <FactRow Label="增值税产品"><MudLink Href="/setup/vat" Typo="Typo.inherit">@item.VatProd</MudLink></FactRow>
+            </CardFactBox>
         </FactBoxes>
-    </Card>
+    </CardPage>
 }
 
 @code {
     [Parameter] public int Id { get; set; }
 
+    const string StockTip = "只有\"库存\"类型的商品才有数量、商品分类账和价值分录。";
+    const string StandardTip = "只有计价方法是\"标准\"才用；本原型只显示";
+    const string PriceTip = "销售单据没写单价时，按这里带出单价；利润率按\"价格/利润计算\"推出来。";
+
     static string Flag(bool b) => b ? "是" : "否";
+
+    static string TrackLabel(string? no, string loc, DateTime? expiry) =>
+        $"{no} · {loc}" + (expiry is { } e ? $" · 到期 {e:yyyy-MM-dd}" : "");
 
     string PriceNote(Item i) => i.PriceCalc switch
     {
-        PriceProfitCalc.PriceFromProfit => $"（单位成本 ÷ (1 − {i.ProfitPercent:0.##}%)）",
-        PriceProfitCalc.ProfitFromPrice => "（就是单价；利润率由单价和单位成本算出）",
-        _ => "（就是单价）"
+        PriceProfitCalc.PriceFromProfit => $"单位成本 ÷ (1 − {i.ProfitPercent:0.##}%)",
+        PriceProfitCalc.ProfitFromPrice => "就是单价；利润率由单价和单位成本算出",
+        _ => "就是单价"
     };
 }

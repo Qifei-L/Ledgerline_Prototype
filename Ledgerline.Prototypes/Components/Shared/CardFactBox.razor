@@ -1,0 +1,11 @@
+@* One FactBox in the card's right-hand pane: a title and compact rows, no box around it. *@
+<section class="ll-fb">
+    <div class="ll-fb-title" title="@Tip">@Title</div>
+    @ChildContent
+</section>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Tip { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

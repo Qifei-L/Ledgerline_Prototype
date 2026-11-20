@@ -1,0 +1,63 @@
+@* One FastTab of a card page. Fields flow into two columns (one on narrow screens).
+   Collapsed: the header shows the Promoted fields' values on the right, as BC does.
+   Additional fields stay hidden until "显示更多". The body always renders (hidden by CSS),
+   so the Fields can register their importance with the tab. *@
+<section class="@Css">
+    <div class="ll-ft-head" @onclick="Toggle">
+        <MudIcon Icon="@(_open ? Icons.Material.Filled.ExpandMore : Icons.Material.Filled.ChevronRight)" Class="ll-ft-chev" />
+        <span class="ll-ft-title" title="@Tip">@Title</span>
+        @if (!_open && _promoted.Count > 0)
+        {
+            <span class="ll-ft-promo">
+                @foreach (var f in _promoted.Where(f => !string.IsNullOrEmpty(f.SummaryText)))
+                {
+                    <span title="@f.Label">@f.SummaryText</span>
+                }
+            </span>
+        }
+    </div>
+    <div class="ll-ft-body">
+        <CascadingValue Value="this" IsFixed="true">
+            @if (Wide) { @ChildContent }
+            else { <div class="ll-ft-grid">@ChildContent</div> }
+        </CascadingValue>
+        @if (_hasAdditional)
+        {
+            <button type="button" class="ll-ft-more" @onclick="() => _more = !_more">@(_more ? "显示更少" : "显示更多")</button>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    /// <summary>Optional explanation, shown as a tooltip on the title instead of a sentence under it.</summary>
+    [Parameter] public string? Tip { get; set; }
+    [Parameter] public bool Expanded { get; set; } = true;
+    /// <summary>Body is free content (a table of lines, entries) instead of a two-column field grid.</summary>
+    [Parameter] public bool Wide { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    bool _open;
+    bool _more;
+    bool _hasAdditional;
+    readonly List<Field> _promoted = new();
+
+    string Css => "ll-ft" + (_open ? " open" : "") + (_more ? " more" : "");
+
+    protected override void OnInitialized() => _open = Expanded;
+
+    void Toggle() => _open = !_open;
+
+    internal void Register(Field f)
+    {
+        var changed = false;
+        if (f.Importance == Importance.Promoted && !_promoted.Contains(f)) { _promoted.Add(f); changed = true; }
+        if (f.Importance == Importance.Additional && !_hasAdditional) { _hasAdditional = true; changed = true; }
+        if (changed) StateHasChanged();
+    }
+
+    internal void Unregister(Field f) => _promoted.Remove(f);
+
+    /// <summary>A promoted field's value changed: the collapsed header must show the new one.</summary>
+    internal void SummaryChanged() { if (!_open) StateHasChanged(); }
+}
