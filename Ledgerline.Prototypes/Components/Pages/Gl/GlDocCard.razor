@@ -51,13 +51,13 @@
             </FastTab>
             @if (chargeLines.Count > 0)
             {
-                <FastTab Title="附加费分配（Item Charge Assignment）" Wide="true" Tip="每个附加费行分配到哪些商品分类账分录（收货行）：分配数量和分配金额（本位币）。过账时在这些分录上追加价值分录。">
+                <FastTab Title="附加费分配（Item Charge Assignment）" Wide="true" Tip="每笔附加费分到了哪些收货的商品、各多少（本位币），计入这些商品的成本">
                     <DataTable T="AssignRow" Items="AssignRows(chargeLines)" Columns="AssignCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
                 </FastTab>
             }
             @if (receipt)
             {
-                <FastTab Title="开票情况" Wide="true" Tip="收货行开了多少票：没开票的部分还在暂估科目里（预期成本）。">
+                <FastTab Title="开票情况" Wide="true" Tip="每行收货开了多少票；没开票的部分还按暂估记在暂估科目里">
                     @{ var invq = Gl.InvoicedQtys(); }
                     <DataTable T="GlLine" Items="d.Lines" Columns="ReceiptCols(invq)" ShowToolbar="false" Paging="false" MaxHeight="none" />
                 </FastTab>

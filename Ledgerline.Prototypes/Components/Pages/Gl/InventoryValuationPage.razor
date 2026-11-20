@@ -14,9 +14,6 @@
 <ActionBar>
     <DateField Label="截至日期" @bind-Value="_asOf" Required="true" />
 </ActionBar>
-<MudText Typo="Typo.caption" Class="d-block mb-2">
-    每个商品截至该日的库存数量（商品分类账分录）和价值（价值分录，按过账日期）：预期成本是收货了还没开票的部分，实际成本是开了票的部分（含附加费和调整）。
-</MudText>
 <DataTable T="ValuationRow" Items="rows" Columns="Cols" PageKey="inv-valuation" PageSize="100" />
 
 <MudPaper Elevation="0" Class="pa-3 mt-3" Style="border:1px solid var(--ll-border);max-width:760px">

@@ -12,9 +12,6 @@
 <ActionBar>
     <DateField Label="截至日期" @bind-Value="_asOf" Required="true" />
 </ActionBar>
-<MudText Typo="Typo.caption" Class="d-block mb-2">
-    已过账的采购收货行里，截至该日还没开票的数量和它的预期成本（收货时按订单单价记的）。发票过账时冲回预期成本、记实际成本。
-</MudText>
 <DataTable T="RniRow" Items="rows" Columns="Cols" PageKey="rni" Paging="false" MaxHeight="none" />
 <MudText Typo="Typo.caption" Class="d-block mt-2">
     核对：未开票的预期成本合计 @Ui.Amt(rows.Sum(r => r.ExpectedOpen))；

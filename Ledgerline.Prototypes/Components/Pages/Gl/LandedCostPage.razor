@@ -15,9 +15,6 @@
     else { <MudLink Href="/gl/landed-cost" Typo="Typo.body2">看全部</MudLink> }
     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" OnClick="@(() => JS.InvokeVoidAsync("print"))">打印</MudButton>
 </ActionBar>
-<MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
-    本原型补充的页面，BC 没有。BC 里看一张收货的入库成本：在商品分类账分录上打开「价值分录」——货款（发票或预期成本）、每笔附加费、以后的调整，合计就是实际成本。这里把它排成一张表：每张单据每个商品一行。
-</MudAlert>
 <MudPaper Elevation="0" Style="border:1px solid var(--ll-border);overflow-x:auto">
     <MudSimpleTable Dense="true" Hover="true">
         <thead><tr><th>单据</th><th>日期</th><th>供应商</th><th>商品</th><th class="text-right">数量</th><th class="text-right">货款</th>

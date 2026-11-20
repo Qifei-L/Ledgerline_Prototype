@@ -20,10 +20,7 @@
     </MudSelect>
     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" OnClick="@(() => JS.InvokeVoidAsync("print"))">打印</MudButton>
 </ActionBar>
-<MudText Typo="Typo.caption" Class="d-block mb-2">
-    每个商品在估值日的库存数量和实际成本（已开票部分；收货未开票的预期成本不算，见 存货估值），按价值分录类型拆开：直接成本（含附加费和调整成本）、间接成本、重估、尾差、差异。
-    本原型只产生直接成本，其他几栏是 0。按「成本日期」时，晚过账但成本日期更早的分录（如 11 月的附加费、调整）也算进去，所以可能和同一天的总账不一样；按「过账日期」就和总账一致。
-</MudText>
+<MudText Typo="Typo.caption" Class="d-block mb-2 ll-desc">按「成本日期」看时，之后才过账的附加费、调整也算进去，可能和同日总账不一样；按「过账日期」看就和总账一致。</MudText>
 <MudPaper Elevation="0" Style="border:1px solid var(--ll-border);overflow-x:auto">
     <MudSimpleTable Dense="true" Hover="true">
         <thead><tr><th>编号</th><th>描述</th><th>单位</th><th class="text-right">库存数量</th><th class="text-right">已开票数量</th>
