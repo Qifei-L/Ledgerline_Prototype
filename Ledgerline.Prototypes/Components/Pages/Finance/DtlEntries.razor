@@ -12,20 +12,30 @@
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
 </ActionBar>
 @{
-    var rows = Gl.DtlEntries.Where(x => x.Side == side && (Entry == null || x.EntryNo == Entry) && (_type == null || x.Type.Text() == _type)
+    var rows = Gl.DtlEntries.Where(x => x.Side == side && (Entry == null || x.EntryNo == Entry) && (Contact == null || x.ContactId == Contact) && (_type == null || x.Type.Text() == _type)
         && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)
         && (DocNo == null || x.DocNo == DocNo) && (DocDate == null || x.Date == DocDate)).OrderByDescending(x => x.No).ToList();
 }
 @if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
+@if (Contact is { } cid && Gl.M.ContactById(cid) is { } fc)
+{
+    <div class="ll-chips">
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="ShowAll">只看 @Ui.PartyLabel(fc, side)</MudChip>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ShowAll">看全部</MudButton>
+    </div>
+}
 @if (Entry != null) { <MudText Typo="Typo.body2" Class="mb-1">只看分录 <MudLink Href="@Ui.EntryLink(side, Entry.Value)">#@Entry</MudLink>　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
 <DataTable T="DtlEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-dtl")" RowClass="@(x => x.Unapplied ? "ll-rev" : null)" />
 
 @code {
     [SupplyParameterFromQuery(Name = "entry")] public int? Entry { get; set; }
+    [SupplyParameterFromQuery(Name = "contact")] public int? Contact { get; set; }
     [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
     [SupplyParameterFromQuery(Name = "date")] public DateTime? DocDate { get; set; }
     string? _type;
     DateTime? _from, _to;
+
+    void ShowAll() => Nav.NavigateTo(new Uri(Nav.Uri).AbsolutePath);
 
     readonly Dictionary<CvSide, List<DataCol<DtlEntry>>> _cols = new();
     List<DataCol<DtlEntry>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);

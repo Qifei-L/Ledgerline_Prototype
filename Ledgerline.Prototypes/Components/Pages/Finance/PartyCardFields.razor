@@ -13,6 +13,9 @@
     var method = m.PaymentMethods.FirstOrDefault(p => p.Code == s.PaymentMethod);
     var agent = m.ShippingAgents.FirstOrDefault(a => a.Code == s.ShippingAgent);
     var service = agent?.Services.FirstOrDefault(x => x.Code == s.ShippingAgentService);
+    var reminder = m.ReminderTermsList.FirstOrDefault(t => t.Code == c.ReminderTerms);
+    var finCharge = m.FinChargeTermsList.FirstOrDefault(t => t.Code == c.FinChargeTerms);
+    var shipment = m.ShipmentMethods.FirstOrDefault(g => g.Code == s.ShipmentMethod);
     const string NotUsed = "目前只记录和显示，过账时不使用";
 }
 <FastTab Title="常规">
@@ -98,15 +101,13 @@
     <Field Label="核销方法" Value="@(c.ApplyToOldest ? "核销到最早（Apply to Oldest）" : "手动（Manual）")"
            Tip="核销到最早：没有指定核销对象的付款过账时自动核销到最早的未结清分录" />
     <Field Label="合作伙伴类型" Value="@s.PartnerType.Text()" Importance="Importance.Additional" />
-    <Field Label="付款条件" Importance="Importance.Promoted" Summary="@c.PaymentTerms">
-        @if (terms == null) { <span>（没有：到期日 = 单据日期）</span> }
-        else { <span>@terms.Code：到期 @terms.DueDateCalc@(terms.DiscountPct != 0 ? $"，{terms.DiscountDateCalc} 内付款折扣 {terms.DiscountPct:0.##}%" : "")</span> }
-    </Field>
-    <Field Label="付款方式" Value="@(method == null ? s.PaymentMethod : $"{method.Code} {method.Description}")" Tip="@NotUsed" />
+    <Field Label="付款条件" Importance="Importance.Promoted" Summary="@c.PaymentTerms"
+           Value="@(terms == null ? "（无）" : terms.Code)" ValueTip="@TermsTip(terms)" />
+    <Field Label="付款方式" Value="@s.PaymentMethod" ValueTip="@MethodTip(method)" Tip="@NotUsed" />
     @if (cust)
     {
-        <Field Label="催款条件" Value="@(c.ReminderTerms == "" ? "（无）" : c.ReminderTerms)" />
-        <Field Label="财务费用条件" Value="@(c.FinChargeTerms == "" ? "（无）" : c.FinChargeTerms)" />
+        <Field Label="催款条件" Value="@(c.ReminderTerms == "" ? "（无）" : c.ReminderTerms)" ValueTip="@ReminderTip(reminder)" />
+        <Field Label="财务费用条件" Value="@(c.FinChargeTerms == "" ? "（无）" : c.FinChargeTerms)" ValueTip="@FinChargeTip(finCharge)" />
         <Field Label="现金流付款条件" Value="@s.CashFlowPaymentTerms" Importance="Importance.Additional" />
         <Field Label="打印对账单" Value="@YesNo(s.PrintStatements)" Importance="Importance.Additional" />
         <Field Label="上次对账单号" Value="@(s.LastStatementNo == 0 ? "" : s.LastStatementNo.ToString())" Numeric="true" Importance="Importance.Additional" />
@@ -144,7 +145,7 @@
         <Field Label="预留" Value="@s.Reserve.Text()" Importance="Importance.Additional" />
         <Field Label="发货通知" Value="@s.ShippingAdvice.Text()" />
     }
-    <Field Label="运输方式代码" Value="@Lk(m.ShipmentMethods, s.ShipmentMethod)" Importance="Importance.Promoted" />
+    <Field Label="运输方式代码" Value="@s.ShipmentMethod" ValueTip="@(shipment?.Description is { Length: > 0 } d ? d : null)" Importance="Importance.Promoted" />
     @if (cust)
     {
         <Field Label="承运商代码" Value="@(agent == null ? s.ShippingAgent : $"{agent.Code} {agent.Name}")" />
@@ -164,6 +165,22 @@
     [Parameter, EditorRequired] public GlBook.CvStats S { get; set; } = null!;
 
     static string YesNo(bool b) => b ? "是" : "否";
+
+    // The card shows the code; the full terms go in the value's tooltip.
+    static string TermsTip(PaymentTerms? t) => t == null ? "没有付款条件：到期日 = 单据日期" :
+        $"{t.Description}\n到期日计算公式：{t.DueDateCalc}" +
+        (t.DiscountPct != 0 ? $"\n付款折扣：{t.DiscountPct:0.##}%，折扣日期计算公式：{t.DiscountDateCalc}" : "\n没有付款折扣");
+
+    static string? MethodTip(PaymentMethod? p) => p == null ? null :
+        p.Description + (p.BalAccountNo != "" ? $"\n对方科目：{p.BalAccountType} {p.BalAccountNo}" : "");
+
+    static string? ReminderTip(ReminderTerms? t) => t == null ? null :
+        $"{t.Description}\n最大催款次数：{(t.MaxReminders == 0 ? "不限" : t.MaxReminders.ToString())}" +
+        string.Concat(t.Levels.Select(l => $"\n级别 {l.No}：宽限期 {l.GracePeriod}，到期日 {l.DueDateCalc}，附加费 {Ui.Amt(l.AdditionalFee)}"));
+
+    static string? FinChargeTip(FinChargeTerms? t) => t == null ? null :
+        $"{t.Description}\n利率 {t.InterestRatePct:0.##}% / {t.InterestPeriodDays} 天，宽限期 {t.GracePeriod}" +
+        $"\n附加费 {Ui.Amt(t.AdditionalFee)}，最小金额 {Ui.Amt(t.MinimumAmount)}，到期日计算公式 {t.DueDateCalc}";
     /// A code with its description from a lookup table ("FOB 船上交货").
     static string Lk(List<GroupCode> list, string code) =>
         code == "" ? "" : list.FirstOrDefault(g => g.Code == code) is { } g && g.Description != "" ? $"{g.Code} {g.Description}" : code;

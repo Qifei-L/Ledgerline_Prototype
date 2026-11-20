@@ -118,11 +118,17 @@ public static class PageMap
         All.FirstOrDefault(x => x.Path == path) ?? (path == "/settings" ? All.First(x => x.Path == "/settings/period") : null);
 
     /// The page itself, or the list page a detail page belongs to, plus the detail label.
-    public static (PageInfo? Page, string? Detail) Resolve(string path)
+    /// Name turns an internal id into the record's business number and name ("/ar/customers/", "45" → "C00010 华东机械").
+    public static (PageInfo? Page, string? Detail) Resolve(string path, Func<string, int, string?>? name = null)
     {
         if (Page(path) is { } p) return (p, null);
         foreach (var (prefix, parent, label) in Details)
-            if (path.StartsWith(prefix)) return (Page(parent), DetailLabel(label, path[prefix.Length..]));
+            if (path.StartsWith(prefix))
+            {
+                var rest = path[prefix.Length..];
+                var known = name != null && int.TryParse(rest, out var id) ? name(prefix, id) : null;
+                return (Page(parent), known ?? DetailLabel(label, rest));
+            }
         return (null, null);
     }
 

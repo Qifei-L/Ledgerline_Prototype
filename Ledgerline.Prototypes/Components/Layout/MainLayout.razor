@@ -10,7 +10,7 @@
 
 @{
     var path = PageMap.PathOf(Nav.Uri);
-    var (cur, detail) = PageMap.Resolve(path);
+    var (cur, detail) = PageMap.Resolve(path, CrumbName);
     var module = cur?.Module;
 }
 <MudLayout>
@@ -131,6 +131,17 @@
     }
 
     bool _overlay;
+
+    /// Breadcrumb label of a detail page keyed by an internal id: the record's No. and name, as on its card.
+    string? CrumbName(string prefix, int id) => prefix switch
+    {
+        "/ar/customers/" => Gl.M.ContactById(id) is { } c ? $"{c.Cust.No} {c.Name}".Trim() : null,
+        "/ap/vendors/" => Gl.M.ContactById(id) is { } v ? $"{v.Vend.No} {v.Name}".Trim() : null,
+        "/gl/items/" => Gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}".Trim() : null,
+        "/gl/tracking/" => Gl.M.ItemById(id) is { } t ? $"批号/序列号 · {t.No} {t.Name}".Trim() : null,
+        "/gl/doc/" => Gl.Doc(id) is { } d ? $"{d.Kind.Text()} {d.No}" : null,
+        _ => null,
+    };
 
     void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {

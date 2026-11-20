@@ -248,7 +248,9 @@ h1:focus {
 .ll-f { display: flex; align-items: baseline; gap: 12px; padding: 3px 0; max-width: 440px; font-size: 0.85rem; line-height: 1.45; break-inside: avoid; }
 .ll-f-l { flex: 0 0 150px; color: var(--ll-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ll-f-v { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.ll-f.num .ll-f-v { text-align: right; font-variant-numeric: tabular-nums; }
+/* Numbers: a fixed-width box right after the label, right-aligned in it, so both columns line up alike. */
+.ll-f.num .ll-f-v { flex: 0 1 150px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ll-f-v.tip { text-decoration: underline dotted var(--ll-muted); text-underline-offset: 3px; cursor: help; }
 .ll-f.ind .ll-f-l { padding-left: 14px; }
 .ll-f.ind { font-size: 0.8rem; padding: 1px 0; }
 .ll-f.strong .ll-f-v { font-weight: 600; }

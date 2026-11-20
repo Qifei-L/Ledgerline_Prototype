@@ -11,6 +11,8 @@ public static class Ui
     public static string Root(CvSide s) => s == CvSide.Customer ? "/ar" : "/ap";
     public static string PartyPath(CvSide s) => s == CvSide.Customer ? "/ar/customers" : "/ap/vendors";
     public static string EntryLink(CvSide s, int no) => $"{Root(s)}/entries/{no}";
+    /// "C00010 华东机械": the customer / vendor No. and name, for filter chips and breadcrumbs.
+    public static string PartyLabel(Contact c, CvSide s) => $"{(s == CvSide.Customer ? c.Cust.No : c.Vend.No)} {c.Name}".Trim();
     public static string Amt(decimal v) => v.ToString("N" + Money.Decimals);
     public static string Amt(GlBook gl, string cur, decimal v) => v.ToString("N" + gl.DecimalsOf(cur));
     public static string Cur(string c) => c == "" ? "" : c;
