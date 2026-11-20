@@ -1,6 +1,7 @@
 @page "/gl/doc/{Id:int}"
 @inject GlBook Gl
 
+<PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (Gl.Doc(Id) is { } d)
 {
     <PageTitle>@d.No</PageTitle>
@@ -67,6 +68,14 @@
         <FactBox>
             <MudText Typo="Typo.subtitle2">过账记录 <MudLink Href="@($"/gl/entries?register={d.RegisterNo}")">#@d.RegisterNo</MudLink></MudText>
             <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(d.No)}&date={d.Date:yyyy-MM-dd}")">查找分录</MudLink>
+            @if (d.AppliesToDocId == 0 && Gl.CorrectedBy(d) == null && d.Origin == "")
+            {
+                <div class="mt-2">
+                    <MudButton OnClick="@(() => { lock (Gl) _preview = Gl.PreviewCorrection(d); })" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">
+                        预览@(d.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销" })过账
+                    </MudButton>
+                </div>
+            }
             @{ var es = Gl.Entries.Where(e => e.DocId == d.Id).ToList(); }
             <MudText Typo="Typo.body2">分录 @es.FirstOrDefault()?.No – @es.LastOrDefault()?.No</MudText>
             <MudText Typo="Typo.body2">借贷合计 @es.Sum(e => e.Debit).ToString("N2")</MudText>
@@ -81,5 +90,6 @@ else
 }
 
 @code {
+    PostingPreview? _preview;
     [Parameter] public int Id { get; set; }
 }

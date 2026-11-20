@@ -7,8 +7,10 @@
     <MudSelect T="string" Value="BatchName" ValueChanged="@(b => Nav.NavigateTo($"/gl/journal?batch={Uri.EscapeDataString(b)}"))" Label="日记账批" Dense="true" Margin="Margin.Dense" Style="max-width:180px">
         @foreach (var b in Gl.Batches) { <MudSelectItem T="string" Value="b.Name">@GlBook.JournalTemplate / @b.Name（@b.Lines.Count 行）</MudSelectItem> }
     </MudSelect>
-    <MudButton Href="@($"/gl/journal/preview?batch={Uri.EscapeDataString(BatchName)}")" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">预览过账</MudButton>
+    <MudButton OnClick="@(() => { lock (Gl) _preview = Gl.PreviewBatch(BatchName); })" Disabled="@(BatchName == "")"
+               Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">预览过账</MudButton>
 </ActionBar>
+<PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 
 @if (Gl.Batches.FirstOrDefault(b => b.Name == BatchName) is { } batch)
 {
@@ -34,6 +36,7 @@ else
     [SupplyParameterFromQuery(Name = "batch")] public string? Batch { get; set; }
     string BatchName => Batch ?? Gl.Batches.FirstOrDefault(b => b.Lines.Count > 0)?.Name ?? Gl.Batches.FirstOrDefault()?.Name ?? "";
     Dictionary<int, decimal> _running = new();
+    PostingPreview? _preview;
 
     static RenderFragment Totals(decimal unbalanced) => __builder =>
     {

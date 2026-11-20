@@ -236,3 +236,10 @@ h1:focus {
 .mud-simple-table.mud-table-dense:not(.ll-kvt) table td { padding: 6px 10px; height: 34px; }
 .mud-simple-table table td[style*="text-align:right"] { font-variant-numeric: tabular-nums; font-family: "Roboto Mono", Consolas, "Courier New", monospace; }
 .mud-simple-table.ll-kvt table td { padding: 5px 10px; font-size: 0.85rem; }
+
+/* ---------- 预览过账 side panel ---------- */
+.ll-panel-scrim { position: fixed; inset: 0; z-index: 1300; background: rgba(20, 20, 40, 0.25); }
+.ll-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 1301; width: min(1100px, 92vw); background: #fff;
+    box-shadow: -6px 0 24px rgba(0,0,0,0.18); display: flex; flex-direction: column; }
+.ll-panel-head { display: flex; align-items: flex-start; gap: 8px; padding: 14px 20px 10px; border-bottom: 1px solid var(--ll-border); }
+.ll-panel-body { flex: 1; overflow: auto; padding: 12px 20px 24px; }

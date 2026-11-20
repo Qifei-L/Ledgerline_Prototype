@@ -17,8 +17,8 @@ public static class PageMap
         new("总账", "账簿", "/gl/entries", "总账分录", "General Ledger Entries", "每条总账分录一行（只追加、不修改），可按科目、日期、单据、维度、来源代码、原因代码筛选", Icons.Material.Outlined.ListAlt),
         new("总账", "账簿", "/gl/registers", "过账记录", "G/L Registers", "每过一次账一行，记分录号范围和来源代码", Icons.Material.Outlined.History),
         new("总账", "账簿", "/gl", "已过账单据", "Posted Documents", "每张已过账的单据一行；过账后只能用贷项或冲销更正", Icons.Material.Outlined.Description),
-        new("总账", "日记账", "/gl/journal", "一般日记账", "General Journal", "没过账的日记账行，按批放；借贷按单据号和日期配平才能过账", Icons.Material.Outlined.EditNote),
-        new("总账", "日记账", "/gl/journal/preview", "预览过账", "Preview Posting", "看日记账批会生成哪些总账分录，不真的过账", Icons.Material.Outlined.Visibility),
+        new("总账", "日记账", "/gl/journal", "一般日记账", "General Journal", "没过账的日记账行，按批放；借贷按单据号和日期配平才能过账；\"预览过账\"看会生成哪些分录", Icons.Material.Outlined.EditNote),
+
         new("总账", "日记账", "/gl/posted-journals", "已过账日记账", "Posted General Journals", "过账后的日记账行，只读历史", Icons.Material.Outlined.Inventory),
         new("总账", "报表", "/gl/tb", "试算平衡", "Trial Balance", "每个有余额的科目一行，截至某日", Icons.Material.Outlined.Balance),
         new("总账", "报表", "/gl/income", "利润表", "Income Statement", "某一年的收入、成本、费用和净利润（不含结转分录）", Icons.Material.Outlined.TrendingUp),

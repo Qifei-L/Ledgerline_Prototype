@@ -1,0 +1,55 @@
+@* 预览过账: a side panel over the page with the entries a posting would create. Nothing is posted. *@
+@if (Preview != null)
+{
+    <div class="ll-panel-scrim" @onclick="Close"></div>
+    <aside class="ll-panel" role="dialog" aria-label="预览过账">
+        <div class="ll-panel-head">
+            <div>
+                <div class="ll-title" style="font-size:1.15rem">预览过账 <span class="ll-title-en">Preview Posting</span></div>
+                <div class="ll-desc" style="margin:0">@Preview.What：只是看看，不会过账。</div>
+            </div>
+            <MudSpacer />
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="Close" aria-label="关闭" />
+        </div>
+        <div class="ll-panel-body">
+            @if (Preview.Error != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">过账会被拒绝：@Preview.Error</MudAlert>
+            }
+            @if (Preview.Entries.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mb-1">总账分录（@Preview.Entries.Count 条）</MudText>
+                <GlEntryTable Entries="Preview.Entries" PageKey="preview" Summary="@Totals" />
+            }
+            else if (Preview.Error == null)
+            {
+                <MudText Typo="Typo.body2">不会生成总账分录。</MudText>
+            }
+            @if (Preview.Vat.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-3 mb-1">增值税分录（@Preview.Vat.Count 条）</MudText>
+                <VatEntryTable Entries="Preview.Vat" PageKey="preview-vat" />
+            }
+            @if (Preview.Iles.Count > 0)
+            {
+                <MudText Typo="Typo.body2" Class="mt-3">还会写 @Preview.Iles.Count 条商品分类账。</MudText>
+            }
+        </div>
+    </aside>
+}
+
+@code {
+    [Parameter] public PostingPreview? Preview { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Task Close() => OnClose.InvokeAsync();
+
+    RenderFragment Totals => __builder =>
+    {
+        var es = Preview!.Entries;
+        var d = es.Sum(e => e.Debit); var c = es.Sum(e => e.Credit);
+        <span>借方 <b class="ll-num">@d.ToString("N2")</b></span>
+        <span>贷方 <b class="ll-num">@c.ToString("N2")</b></span>
+        @if (d != c) { <span style="color:var(--mud-palette-error)">不平 <b class="ll-num">@((d - c).ToString("N2"))</b></span> }
+    };
+}

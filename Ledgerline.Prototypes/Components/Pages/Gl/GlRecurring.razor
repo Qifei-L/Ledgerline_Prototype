@@ -2,7 +2,11 @@
 @inject GlBook Gl
 
 <PageTitle>定期日记账</PageTitle>
-<ActionBar Title="定期日记账" En="Recurring General Journal" Links="ActionBar.Gl" />
+<ActionBar Title="定期日记账" En="Recurring General Journal" Links="ActionBar.Gl">
+    <MudDatePicker Date="_date" DateChanged="@(d => _date = d)" Label="运行日期" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="width:140px" />
+    <MudButton OnClick="Preview" Disabled="@(_date == null)" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">预览过账</MudButton>
+</ActionBar>
+<PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
         <thead><tr><th>名称</th><th>借方科目</th><th>对方科目</th><th style="text-align:right">金额</th><th>频率</th><th>分摊</th><th>已运行</th></tr></thead>
@@ -28,3 +32,18 @@
         </tbody>
     </MudSimpleTable>
 </MudPaper>
+
+@code {
+    DateTime? _date;
+    PostingPreview? _preview;
+
+    /// Default run date: the month after the latest run, kept inside the allowed posting period.
+    protected override void OnInitialized()
+    {
+        var last = Gl.RecurringLines.SelectMany(r => r.Runs).Select(x => x.Date).DefaultIfEmpty(Gl.AllowFrom.AddMonths(-1)).Max();
+        var next = new DateTime(last.Year, last.Month, 1).AddMonths(1);
+        _date = next < Gl.AllowFrom ? Gl.AllowFrom : next > Gl.AllowTo ? Gl.AllowTo : next;
+    }
+
+    void Preview() { lock (Gl) _preview = Gl.PreviewRecurring(_date!.Value); }
+}
