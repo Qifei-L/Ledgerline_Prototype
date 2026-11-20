@@ -11,7 +11,7 @@
             @foreach (var i in Gl.M.Items)
             {
                 <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/gl/items/{i.Id}"))">
-                    <td>@i.Name</td>
+                    <td><MudLink Href="@($"/gl/items/{i.Id}")">@i.Name</MudLink></td>
                     <td style="text-align:right">@Gl.ItemQty(i.Id).ToString("0.###") @i.Unit</td>
                     <td style="text-align:right">@Gl.ItemValue(i.Id).ToString("N2")</td>
                     <td>@string.Join("；", Gl.ItemValueByAccount(i.Id).Where(kv => kv.Value != 0).Select(kv => $"{Gl.M.Acc(kv.Key)?.Code} {kv.Value:N2}"))</td>

@@ -5,26 +5,34 @@
 <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
     <thead>
         <tr>
-            <th>序号</th><th>日期</th><th>单据</th><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th>
+            <th>序号</th><th>过账日期</th><th>单据</th><th>科目</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th>
+            <th>部门</th><th>项目</th>
             @if (Wide) { <th>往来方</th><th>仓库</th> }
-            <th>摘要</th><th>来源</th>
+            <th>摘要</th><th>来源</th><th>冲销</th>
             @if (Wide) { <th>记录</th> }
+            <th></th>
         </tr>
     </thead>
     <tbody>
         @foreach (var e in Pager.Of(all, _page))
         {
-            <tr>
+            <tr style="@(e.Reversed ? "text-decoration:line-through;opacity:0.6" : "")">
                 <td>@e.No</td>
-                <td>@e.Date.ToString("MM-dd")</td>
+                <td>@(e.Closing ? "C" : "")@e.Date.ToString("yyyy-MM-dd")</td>
                 <td>@if (e.DocId != 0) { <MudLink Href="@($"/gl/doc/{e.DocId}")">@e.DocNo</MudLink> } else { @e.DocNo }</td>
                 <td>@Gl.M.AccLabel(e.AccountId)</td>
                 <td style="text-align:right">@(e.Debit == 0 ? "" : e.Debit.ToString("N2"))</td>
                 <td style="text-align:right">@(e.Credit == 0 ? "" : e.Credit.ToString("N2"))</td>
+                <td>@e.Dept</td><td>@e.Project</td>
                 @if (Wide) { <td>@Gl.M.ContactById(e.ContactId)?.Name</td><td>@(e.LocationId == 0 ? "" : Gl.M.LocName(e.LocationId))</td> }
                 <td>@e.Memo</td>
                 <td class="mud-text-secondary">@e.Source</td>
-                @if (Wide) { <td>#@e.RegisterNo</td> }
+                <td>
+                    @if (e.ReversedByNo != 0) { <span>被 #@e.ReversedByNo 冲</span> }
+                    @if (e.ReversalOfNo != 0) { <span>冲 #@e.ReversalOfNo</span> }
+                </td>
+                @if (Wide) { <td><MudLink Href="@($"/gl/entries?register={e.RegisterNo}")">#@e.RegisterNo</MudLink></td> }
+                <td><MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(e.DocNo)}&date={e.Date:yyyy-MM-dd}")" Typo="Typo.caption">查找</MudLink></td>
             </tr>
         }
     </tbody>

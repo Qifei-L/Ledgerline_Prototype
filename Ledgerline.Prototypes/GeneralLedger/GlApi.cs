@@ -30,11 +30,20 @@ public static class GlApi
         entries = gl.Entries.Where(e => e.DocId == d.Id).Select(e => EntryOut(gl, e))
     };
 
+    static object RegOut(GlBook gl, GlRegister r) => new
+    {
+        register = r.No, what = r.What, from = r.From, to = r.To,
+        entries = gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).Select(e => EntryOut(gl, e))
+    };
+
     static object EntryOut(GlBook gl, GlEntry e) => new
     {
         no = e.No, date = e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, account = gl.M.AccLabel(e.AccountId),
         debit = e.Debit, credit = e.Credit, contact = gl.M.ContactById(e.ContactId)?.Name,
-        location = e.LocationId == 0 ? null : gl.M.LocName(e.LocationId), memo = e.Memo, source = e.Source, register = e.RegisterNo
+        location = e.LocationId == 0 ? null : gl.M.LocName(e.LocationId), memo = e.Memo, source = e.Source, register = e.RegisterNo,
+        dept = e.Dept, project = e.Project, transaction = e.TransactionNo,
+        reversedBy = e.ReversedByNo == 0 ? (int?)null : e.ReversedByNo, reversalOf = e.ReversalOfNo == 0 ? (int?)null : e.ReversalOfNo,
+        closing = e.Closing
     };
 
     /// Post through the domain and report how long it took and how much was appended.
@@ -77,13 +86,19 @@ public static class GlApi
             gl.Reset(r?.Empty ?? false);
             return new { book = r?.Empty == true ? "空账（只有基础设置）" : "演示账簿" };
         }));
-        api.MapPost("/accounts", (GlBook gl, AccountReq r) => Do(gl, () => GlOps.AddAccount(gl.M, r).Label));
+        api.MapPost("/accounts", (GlBook gl, AccountReq r) => Do(gl, () => GlOps.AddGlAccount(gl, r).Label));
         api.MapPost("/locations", (GlBook gl, LocationReq r) => Do(gl, () => GlOps.AddLocation(gl.M, r).Name));
-        api.MapPost("/contacts", (GlBook gl, ContactReq r) => Do(gl, () => GlOps.AddContact(gl.M, r).Name));
+        api.MapPost("/contacts", (GlBook gl, ContactReq r) => Do(gl, () =>
+        {
+            var c = GlOps.AddContact(gl.M, r);
+            if (r.Dept != null || r.Project != null) gl.ContactDims[c.Id] = (r.Dept, r.Project);
+            return c.Name;
+        }));
         api.MapPost("/buckets", (GlBook gl, BucketReq r) => Do(gl, () => GlOps.PutBucket(gl.M, r).Name));
         api.MapPost("/items", (GlBook gl, ItemReq r) => Do(gl, () =>
         {
             var i = GlOps.AddItem(gl.M, r);
+            if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
             return new { item = i.Name, buckets = Enum.GetValues<BucketKind>().ToDictionary(k => k.Text(), k => gl.M.ItemBucket(i, k)?.Name) };
         }));
         api.MapPut("/items/{name}/buckets", (GlBook gl, string name, BucketNames r) => Do(gl, () =>
@@ -100,6 +115,30 @@ public static class GlApi
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var n = gl.AdjustCost();
             return new { ms = sw.ElapsedMilliseconds, valueEntriesAppended = n, glEntriesAppended = gl.Entries.Count - e0, register = n == 0 ? (int?)null : gl.Registers.Last().No };
+        }));
+
+        // ---------- Business Central G/L features ----------
+        api.MapPut("/dimensions/defaults", (GlBook gl, DimDefaultReq r) => Do(gl, () => GlOps.SetDefaultDims(gl, r)));
+        api.MapPost("/gl-entries/{no:int}/reverse-transaction", (GlBook gl, int no) => Do(gl, () => RegOut(gl, gl.ReverseTransaction(no))));
+        api.MapPost("/registers/{no:int}/reverse", (GlBook gl, int no) => Do(gl, () => RegOut(gl, gl.ReverseRegister(no))));
+        api.MapPost("/recurring", (GlBook gl, RecurringReq r) => Do(gl, () => GlOps.AddRecurring(gl, r).Name));
+        api.MapPost("/recurring/run", (GlBook gl, RunRecurringReq r) => Do(gl, () => gl.RunRecurring(r.Date).Select(d => DocOut(gl, d)).ToList()));
+        api.MapPost("/close-year", (GlBook gl, CloseYearReq r) => Do(gl, () =>
+            RegOut(gl, gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account)))));
+        api.MapPut("/budget", (GlBook gl, List<BudgetReq> rows) => Do(gl, () => { foreach (var b in rows) GlOps.SetBudget(gl, b); return new { rows = rows.Count }; }));
+        api.MapGet("/chart", (GlBook gl, DateTime? from, DateTime? to) => Do(gl, () =>
+        {
+            DateTime f = from ?? DateTime.MinValue, t = to ?? DateTime.MaxValue;
+            var (net, bal) = gl.Sums(f, t, false);
+            return gl.Chart().Select(x => { var (n, b) = gl.Amounts(x.Acc, f, t, false, net, bal); return new { code = x.Acc.Code, name = x.Acc.Name, type = x.Info.Type.Text(), totaling = x.Info.Totaling, indent = x.Indent, netChange = n, balance = b }; }).ToList();
+        }));
+        api.MapGet("/navigate", (GlBook gl, string doc, DateTime? date) => Do(gl, () => new
+        {
+            doc, date = date?.ToString("yyyy-MM-dd"),
+            glEntries = gl.Entries.Count(e => e.DocNo == doc && (date == null || e.Date == date)),
+            itemLedgerEntries = gl.Iles.Count(e => e.DocNo == doc && (date == null || e.Date == date)),
+            valueEntries = gl.Values.Count(v => v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc),
+            contactEntries = gl.Entries.Count(e => e.DocNo == doc && (e.AccountId == gl.M.ReceivableAccountId || e.AccountId == gl.M.PayableAccountId))
         }));
 
         // ---------- bulk and the editable model ----------
@@ -136,9 +175,11 @@ public static class GlApi
         }));
 
         // ---------- read ----------
-        api.MapGet("/gl-entries", (GlBook gl, string? account, string? doc) => Do(gl, () => gl.Entries
-            .Where(e => account == null || gl.M.Acc(e.AccountId)?.Code == account)
+        api.MapGet("/gl-entries", (GlBook gl, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project) => Do(gl, () => gl.Entries
+            .Where(e => account == null || gl.AccountMatches(e, account))
             .Where(e => doc == null || e.DocNo == doc)
+            .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to))
+            .Where(e => (dept == null || e.Dept == dept) && (project == null || e.Project == project))
             .Select(e => EntryOut(gl, e)).ToList()));
         api.MapGet("/trial-balance", (GlBook gl, DateTime? asOf) => Do(gl, () =>
         {

@@ -1,0 +1,30 @@
+@page "/gl/recurring"
+@inject GlBook Gl
+
+<PageTitle>定期日记账</PageTitle>
+<ActionBar Title="定期日记账" En="Recurring General Journal" Links="ActionBar.Gl" />
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>名称</th><th>借方科目</th><th>对方科目</th><th style="text-align:right">金额</th><th>频率</th><th>分摊</th><th>已运行</th></tr></thead>
+        <tbody>
+            @foreach (var r in Gl.RecurringLines)
+            {
+                <tr>
+                    <td>@r.Name</td>
+                    <td>@Gl.M.AccLabel(r.AccountId)</td>
+                    <td>@Gl.M.AccLabel(r.BalAccountId)</td>
+                    <td style="text-align:right">@r.Amount.ToString("N2")</td>
+                    <td>每月</td>
+                    <td>@string.Join("；", r.Allocations.Select(a => $"{a.Account} {a.Percent}% {a.Dept} {a.Project}".Trim()))</td>
+                    <td>
+                        @foreach (var (date, no) in r.Runs)
+                        {
+                            var d = Gl.Doc(no);
+                            <div>@date.ToString("yyyy-MM-dd") <MudLink Href="@($"/gl/doc/{d?.Id}")">@no</MudLink></div>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

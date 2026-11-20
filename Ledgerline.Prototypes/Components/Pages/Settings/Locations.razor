@@ -1,0 +1,27 @@
+@page "/settings/locations"
+@inject GlBook Gl
+
+<PageTitle>仓库</PageTitle>
+<ActionBar />
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>名称</th><th>库存</th></tr></thead>
+        <tbody>
+            @foreach (var l in Gl.M.Locations)
+            {
+                <tr>
+                    <td>@l.Name</td>
+                    <td>
+                        @foreach (var it in Gl.M.Items)
+                        {
+                            var q = Gl.ItemIles(it.Id).Where(e => e.LocationId == l.Id).Sum(e => e.Qty);
+                            if (q == 0) continue;
+                            <span class="mr-3"><MudLink Href="@($"/gl/items/{it.Id}")">@it.Name</MudLink> @q.ToString("0.###") @it.Unit</span>
+                            @if (q < 0) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">负库存</MudChip> }
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

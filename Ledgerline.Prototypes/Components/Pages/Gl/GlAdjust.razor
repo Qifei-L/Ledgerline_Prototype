@@ -14,7 +14,7 @@
             @foreach (var p in Pager.Of(pending, _page))
             {
                 <tr>
-                    <td>@p.Ile.No</td><td>@p.Ile.DocNo</td><td>@Gl.M.ItemById(p.Ile.ItemId)?.Name</td>
+                    <td>@p.Ile.No</td><td><MudLink Href="@($"/gl/doc/{p.Ile.DocId}")">@p.Ile.DocNo</MudLink></td><td><MudLink Href="@($"/gl/items/{p.Ile.ItemId}")">@Gl.M.ItemById(p.Ile.ItemId)?.Name</MudLink></td>
                     <td>@p.Ile.Date.ToString("MM-dd")</td>
                     <td style="@(p.Date != p.Ile.Date ? "color:var(--mud-palette-warning)" : "")">@p.Date.ToString("MM-dd")</td>
                     <td>@Gl.M.AccLabel(p.Acc)</td><td>@Gl.M.AccLabel(p.Ile.OffsetAccountId)</td>

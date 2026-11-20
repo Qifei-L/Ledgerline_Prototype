@@ -4,7 +4,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// Append-only general ledger (BC style). Posted documents and entries are never changed;
 /// corrections and cost adjustments are new documents and new entries.
-public class GlBook
+public partial class GlBook
 {
     /// Master data (accounts, items with their four buckets, buckets, contacts, locations), no documents.
     /// Items' buckets and buckets' accounts are read at posting time; changes affect new postings only.
@@ -47,14 +47,15 @@ public class GlBook
     // ---------- posting ----------
     GlRegister? _reg;
 
-    void Gl(GlDoc d, DateTime date, Cell acc, decimal dmc, string memo, int loc = 0)
+    void Gl(GlDoc d, DateTime date, Cell acc, decimal dmc, string memo, int loc = 0, int item = 0, GlLine? line = null)
     {
         if (dmc == 0) return;
+        var (dept, proj) = Dims(d, line, item, acc.Id);
         Entries.Add(new GlEntry
         {
             No = Entries.Count + 1, Date = date, DocId = d.Id, DocNo = d.No, AccountId = acc.Id,
             Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, ContactId = d.ContactId, LocationId = loc,
-            Memo = memo, Source = acc.Source, RegisterNo = _reg!.No
+            Memo = memo, Source = acc.Source, RegisterNo = _reg!.No, TransactionNo = _reg.No, Dept = dept, Project = proj
         });
     }
 
@@ -85,7 +86,7 @@ public class GlBook
         {
             if (d.Kind == GlKind.Journal)
             {
-                Gl(d, d.Date, new Cell(l.AccountId, "手工凭证"), l.Debit - l.Credit, l.Memo);
+                Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l);
                 continue;
             }
             var item = M.ItemById(l.ItemId)!;
@@ -104,15 +105,15 @@ public class GlBook
                 case GlKind.PurchaseInvoice:
                     ile.Qty = l.Qty; ile.FixedAmount = net;
                     ile.OffsetAccountId = M.Cogs(item, 0, At.Max).Id;
-                    Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"税码 {tax?.Code}"), taxAmt, $"{item.Name} 进项税");
+                    Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"税码 {tax?.Code}"), taxAmt, $"{item.Name} 进项税", 0, item.Id, l);
                     gross -= net + taxAmt;
                     break;
                 case GlKind.SalesInvoice:
                     var s = M.Sales(item, bpg, At.Max); var c = M.Cogs(item, bpg, At.Max);
                     l.SalesAccountId = s.Id; l.SalesSource = s.Source; l.CogsAccountId = c.Id; l.CogsSource = c.Source;
                     ile.Qty = -l.Qty; ile.OffsetAccountId = c.Id;
-                    Gl(d, d.Date, s, -net, $"{item.Name} 收入");
-                    Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"税码 {tax?.Code}"), -taxAmt, $"{item.Name} 销项税");
+                    Gl(d, d.Date, s, -net, $"{item.Name} 收入", 0, item.Id, l);
+                    Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"税码 {tax?.Code}"), -taxAmt, $"{item.Name} 销项税", 0, item.Id, l);
                     gross += net + taxAmt;
                     break;
                 case GlKind.SalesCreditMemo:
@@ -120,15 +121,15 @@ public class GlBook
                     l.SalesAccountId = ol!.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
                     l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
                     ile.Qty = l.Qty; ile.ApplyFromIle = ol.IleNo; ile.OffsetAccountId = ol.CogsAccountId;
-                    Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入");
-                    Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"税码 {tax?.Code}（原 {orig.No}）"), taxAmt, $"{item.Name} 冲销项税");
+                    Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
+                    Gl(d, d.Date, new Cell(tax?.OutputAccountId ?? 0, $"税码 {tax?.Code}（原 {orig.No}）"), taxAmt, $"{item.Name} 冲销项税", 0, item.Id, l);
                     gross -= net + taxAmt;
                     break;
                 case GlKind.PurchaseCreditMemo:
                     var src = Iles[ol!.IleNo - 1];
                     ile.Qty = -l.Qty; ile.ApplyFromIle = src.No; ile.InvAccountId = src.InvAccountId;
                     ile.OffsetAccountId = M.Cogs(item, 0, At.Max).Id;
-                    Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"税码 {tax?.Code}（原 {orig!.No}）"), -taxAmt, $"{item.Name} 冲进项税");
+                    Gl(d, d.Date, new Cell(tax?.InputAccountId ?? 0, $"税码 {tax?.Code}（原 {orig!.No}）"), -taxAmt, $"{item.Name} 冲进项税", 0, item.Id, l);
                     gross += net + taxAmt;
                     break;
                 case GlKind.Transfer:
@@ -169,8 +170,9 @@ public class GlBook
                 var item = M.ItemById(ile.ItemId)!;
                 var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.Transfer ? 0 : ile.OffsetAccountId;
                 AddValue(d, ile, d.Date, acc, offset, amount, false);
-                Gl(d, d.Date, new Cell(acc, InvSource(item, acc)), amount, $"{item.Name} 存货", ile.LocationId);
-                if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId);
+                var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
+                Gl(d, d.Date, new Cell(acc, InvSource(item, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line);
+                if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
             }
         }
         // A vendor return at a cost different from its price: the difference goes to COGS so the entry balances.
@@ -310,10 +312,10 @@ public class GlBook
             var item = M.ItemById(p.Ile.ItemId)!;
             AddValue(pseudo, p.Ile, p.Date, p.Acc, p.Ile.OffsetAccountId, p.Diff, true);
             var memo = $"{item.Name} 调整成本（{p.Ile.DocNo} {p.Ile.Date:MM-dd}）";
-            Gl(pseudo, p.Date, new Cell(p.Acc, "入库时的存货科目"), p.Diff, memo, p.Ile.LocationId);
+            Gl(pseudo, p.Date, new Cell(p.Acc, "入库时的存货科目"), p.Diff, memo, p.Ile.LocationId, item.Id);
             // Transfer legs have no offset: their two adjustments offset each other.
             if (p.Ile.OffsetAccountId != 0)
-                Gl(pseudo, p.Date, new Cell(p.Ile.OffsetAccountId, "过账时记下的成本/调整科目"), -p.Diff, memo, p.Ile.LocationId);
+                Gl(pseudo, p.Date, new Cell(p.Ile.OffsetAccountId, "过账时记下的成本/调整科目"), -p.Diff, memo, p.Ile.LocationId, item.Id);
         }
         Close();
         return pending.Count;
@@ -362,6 +364,7 @@ public class GlBook
         M.EnableInventory();
         Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear();
         _seq.Clear(); _byItem.Clear();
+        ResetFeatures();
         _id = 1;
         AllowFrom = new DateTime(2026, 11, 1);
         AllowTo = new DateTime(2026, 11, 30);

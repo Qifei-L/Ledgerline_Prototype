@@ -14,7 +14,7 @@
                 <td>@v.IleNo</td>
                 <td>@v.Date.ToString("MM-dd")</td>
                 <td>@v.ValuationDate.ToString("MM-dd")</td>
-                <td>@v.DocNo</td>
+                <td>@if (Gl.Iles.ElementAtOrDefault(v.IleNo - 1) is { } src && v.DocNo == src.DocNo) { <MudLink Href="@($"/gl/doc/{src.DocId}")">@v.DocNo</MudLink> } else { @v.DocNo }</td>
                 <td style="text-align:right">@v.Amount.ToString("N2")</td>
                 <td>@Gl.M.AccLabel(v.InvAccountId)</td>
                 <td>@(v.OffsetAccountId == 0 ? "（单据上）" : Gl.M.AccLabel(v.OffsetAccountId))</td>

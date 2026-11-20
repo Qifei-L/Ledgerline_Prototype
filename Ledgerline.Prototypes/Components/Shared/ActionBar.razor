@@ -1,22 +1,22 @@
-@* Thin bar above a list: page links on the left, an optional filter on the right. *@
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2" Spacing="1">
-    <MudText Typo="Typo.h5" Class="mr-4">@Title</MudText>
-    @foreach (var (href, text) in Links)
-    {
-        <MudButton Href="@href" Size="Size.Small" Variant="Variant.Text">@text</MudButton>
-    }
+@* Page title from the page map: Chinese name, BC English name in small type, a one-line description; filters on the right. *@
+@inject NavigationManager Nav
+
+@{ var info = PageMap.Page(PageMap.PathOf(Nav.Uri)); }
+<MudStack Row="true" AlignItems="AlignItems.End" Class="mb-1" Spacing="2" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h5">@(info?.Name ?? Title)</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">@(info?.En ?? En)</MudText>
     <MudSpacer />
     @ChildContent
 </MudStack>
+@if (info != null) { <MudText Typo="Typo.caption" Class="d-block mb-3 mud-text-secondary">@info.What</MudText> }
 
 @code {
     [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? En { get; set; }
+    /// Kept for older pages; the module menu on the left replaces these links.
     [Parameter] public (string, string)[] Links { get; set; } = [];
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    public static readonly (string, string)[] Gl =
-        [("/gl", "已过账单据"), ("/gl/entries", "总账分录"), ("/gl/registers", "过账记录"), ("/gl/tb", "试算平衡"), ("/gl/items", "商品"), ("/gl/buckets", "桶"), ("/gl/adjust", "调整成本")];
-
-    public static readonly (string, string)[] Inv =
-        [("/inv", "单据"), ("/inv/items", "商品"), ("/inv/buckets", "桶")];
+    public static readonly (string, string)[] Gl = [];
+    public static readonly (string, string)[] Inv = [];
 }

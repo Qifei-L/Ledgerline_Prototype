@@ -1,0 +1,32 @@
+@page "/gl/navigate"
+@inject GlBook Gl
+
+<PageTitle>查找分录</PageTitle>
+<ActionBar Title="查找分录" En="Find Entries (Navigate)" Links="ActionBar.Gl" />
+<MudText Class="mb-2">单据号 <b>@Doc</b>　过账日期 <b>@(Date?.ToString("yyyy-MM-dd") ?? "全部")</b></MudText>
+
+@{
+    var gl = Gl.Entries.Where(e => e.DocNo == Doc && (Date == null || e.Date == Date)).ToList();
+    var iles = Gl.Iles.Where(e => e.DocNo == Doc && (Date == null || e.Date == Date)).ToList();
+    var ileNos = iles.Select(e => e.No).ToHashSet();
+    var values = Gl.Values.Where(v => ileNos.Contains(v.IleNo) || v.DocNo == Doc).ToList();
+    var party = gl.Where(e => e.AccountId == Gl.M.ReceivableAccountId || e.AccountId == Gl.M.PayableAccountId).ToList();
+    var date = Date == null ? "" : $"&from={Date:yyyy-MM-dd}&to={Date:yyyy-MM-dd}";
+}
+<MudPaper Elevation="1" Style="max-width:600px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>相关表</th><th style="text-align:right">条数</th></tr></thead>
+        <tbody>
+            <tr><td>总账分录</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={Uri.EscapeDataString(Doc ?? "")}{date}")">@gl.Count</MudLink></td></tr>
+            <tr><td>客户 / 供应商分录（应收、应付）</td><td style="text-align:right"><MudLink Href="@($"/gl/entries?doc={Uri.EscapeDataString(Doc ?? "")}&account=1122|2202{date}")">@party.Count</MudLink></td></tr>
+            <tr><td>商品分类账</td><td style="text-align:right"><MudLink Href="@($"/gl/ile?doc={Uri.EscapeDataString(Doc ?? "")}")">@iles.Count</MudLink></td></tr>
+            <tr><td>价值分录</td><td style="text-align:right"><MudLink Href="@($"/gl/values?doc={Uri.EscapeDataString(Doc ?? "")}")">@values.Count</MudLink></td></tr>
+            <tr><td>过账记录</td><td style="text-align:right">@string.Join("、", gl.Select(e => "#" + e.RegisterNo).Distinct())</td></tr>
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public DateTime? Date { get; set; }
+}

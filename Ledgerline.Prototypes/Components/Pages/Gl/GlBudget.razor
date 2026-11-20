@@ -1,0 +1,44 @@
+@page "/gl/budget"
+@inject GlBook Gl
+
+<PageTitle>预算</PageTitle>
+<ActionBar Title="预算与实际" En="G/L Budget vs. Actual" Links="ActionBar.Gl">
+    <MudSelect T="DateTime?" @bind-Value="_month" Label="月份" Dense="true" Margin="Margin.Dense" Style="max-width:160px"
+               ToStringFunc="@(m => m?.ToString("yyyy-MM") ?? "全年")">
+        <MudSelectItem T="DateTime?" Value="null">全年</MudSelectItem>
+        @foreach (var m in Gl.Budget.Select(b => b.Month).Distinct().OrderBy(x => x))
+        {
+            <MudSelectItem T="DateTime?" Value="m">@m.ToString("yyyy-MM")</MudSelectItem>
+        }
+    </MudSelect>
+</ActionBar>
+@{
+    var from = _month ?? new DateTime(2026, 1, 1);
+    var to = _month?.AddMonths(1).AddDays(-1) ?? new DateTime(2026, 12, 31);
+    var (net, _) = Gl.Sums(from, to, false);
+    var accs = Gl.Budget.Select(b => b.AccountId).Distinct().OrderBy(a => Gl.M.Acc(a)?.Code).ToList();
+}
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>科目</th><th style="text-align:right">预算</th><th style="text-align:right">实际</th><th style="text-align:right">差额</th><th style="text-align:right">完成</th></tr></thead>
+        <tbody>
+            @foreach (var a in accs)
+            {
+                var budget = Gl.Budget.Where(b => b.AccountId == a && b.Month >= from && b.Month <= to).Sum(b => b.Amount);
+                // Income accounts carry credit balances: show them positive, like the budget.
+                var actual = net.GetValueOrDefault(a) * (Gl.M.Acc(a)!.Code.StartsWith("60") ? -1 : 1);
+                <tr>
+                    <td>@Gl.M.AccLabel(a)</td>
+                    <td style="text-align:right">@budget.ToString("N2")</td>
+                    <td style="text-align:right"><MudLink Href="@($"/gl/entries?account={Gl.M.Acc(a)!.Code}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&closing=false")">@actual.ToString("N2")</MudLink></td>
+                    <td style="text-align:right">@((actual - budget).ToString("N2"))</td>
+                    <td style="text-align:right">@(budget == 0 ? "" : (actual / budget).ToString("P0"))</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    DateTime? _month = new DateTime(2026, 11, 1);
+}

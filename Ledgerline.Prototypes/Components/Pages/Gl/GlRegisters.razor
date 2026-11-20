@@ -2,19 +2,26 @@
 @inject GlBook Gl
 
 <PageTitle>过账记录</PageTitle>
-<ActionBar Title="总账" Links="ActionBar.Gl" />
+<ActionBar Title="过账记录" En="G/L Registers" Links="ActionBar.Gl" />
 <Pager Total="Gl.Registers.Count" @bind-Page="_page" />
 <MudPaper Elevation="1">
     <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>记录</th><th>内容</th><th>分录起</th><th>分录止</th><th style="text-align:right">条数</th><th style="text-align:right">借方合计</th></tr></thead>
+        <thead><tr><th>记录</th><th>内容</th><th>分录起</th><th>分录止</th><th style="text-align:right">条数</th><th style="text-align:right">借方合计</th><th>冲销</th></tr></thead>
         <tbody>
             @foreach (var r in Pager.Of(Gl.Registers, _page))
             {
                 var es = Gl.Entries.Skip(r.From - 1).Take(Math.Max(0, r.To - r.From + 1)).ToList();
+                var by = es.Where(e => e.ReversedByNo != 0).Select(e => Gl.Entries[e.ReversedByNo - 1].RegisterNo).Distinct().ToList();
+                var of = es.Where(e => e.ReversalOfNo != 0).Select(e => Gl.Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().ToList();
                 <tr>
-                    <td>#@r.No</td><td>@r.What</td><td>@r.From</td><td>@r.To</td>
+                    <td><MudLink Href="@($"/gl/entries?register={r.No}")">#@r.No</MudLink></td>
+                    <td>@r.What</td><td>@r.From</td><td>@r.To</td>
                     <td style="text-align:right">@es.Count</td>
                     <td style="text-align:right">@es.Sum(e => e.Debit).ToString("N2")</td>
+                    <td>
+                        @foreach (var n in by) { <span>被 <MudLink Href="@($"/gl/entries?register={n}")">#@n</MudLink> 冲</span> }
+                        @foreach (var n in of) { <span>冲 <MudLink Href="@($"/gl/entries?register={n}")">#@n</MudLink></span> }
+                    </td>
                 </tr>
             }
         </tbody>

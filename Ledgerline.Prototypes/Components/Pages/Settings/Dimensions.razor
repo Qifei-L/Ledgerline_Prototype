@@ -1,0 +1,36 @@
+@page "/settings/dimensions"
+@inject GlBook Gl
+
+<PageTitle>维度</PageTitle>
+<ActionBar />
+<MudGrid>
+    <MudItem xs="12" md="4">
+        <MudText Typo="Typo.subtitle1">全局维度的值（分录里用到的）</MudText>
+        <MudSimpleTable Dense="true">
+            <thead><tr><th>维度</th><th>值</th><th style="text-align:right">分录</th></tr></thead>
+            <tbody>
+                @foreach (var (dim, values) in new[] { ("部门", Gl.Entries.GroupBy(e => e.Dept)), ("项目", Gl.Entries.GroupBy(e => e.Project)) })
+                {
+                    @foreach (var g in values.Where(g => g.Key != null).OrderBy(g => g.Key))
+                    {
+                        <tr>
+                            <td>@dim</td><td>@g.Key</td>
+                            <td style="text-align:right"><MudLink Href="@($"/gl/entries?{(dim == "部门" ? "dept" : "project")}={Uri.EscapeDataString(g.Key!)}")">@g.Count()</MudLink></td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudItem>
+    <MudItem xs="12" md="8">
+        <MudText Typo="Typo.subtitle1">默认维度（过账时带到分录上：行 → 单据 → 往来方 → 商品 → 科目）</MudText>
+        <MudSimpleTable Dense="true">
+            <thead><tr><th>对象</th><th>名称</th><th>部门</th><th>项目</th></tr></thead>
+            <tbody>
+                @foreach (var (id, d) in Gl.ContactDims) { <tr><td>往来方</td><td>@Gl.M.ContactById(id)?.Name</td><td>@d.Dept</td><td>@d.Project</td></tr> }
+                @foreach (var (id, d) in Gl.ItemDims) { <tr><td>商品</td><td>@Gl.M.ItemById(id)?.Name</td><td>@d.Dept</td><td>@d.Project</td></tr> }
+                @foreach (var (id, i) in Gl.Info.Where(x => x.Value.Dept != null || x.Value.Project != null)) { <tr><td>科目</td><td>@Gl.M.AccLabel(id)</td><td>@i.Dept</td><td>@i.Project</td></tr> }
+            </tbody>
+        </MudSimpleTable>
+    </MudItem>
+</MudGrid>

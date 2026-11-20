@@ -1,0 +1,30 @@
+@page "/gl/ile"
+@inject GlBook Gl
+
+<PageTitle>商品分类账</PageTitle>
+<ActionBar Title="商品分类账" En="Item Ledger Entries" Links="ActionBar.Gl" />
+@{ var rows = Gl.Iles.Where(e => Doc == null || e.DocNo == Doc).ToList(); }
+<Pager Total="rows.Count" @bind-Page="_page" />
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.85rem">
+        <thead><tr><th>序号</th><th>过账日期</th><th>单据</th><th>商品</th><th>仓库</th><th style="text-align:right">数量</th><th>存货科目</th></tr></thead>
+        <tbody>
+            @foreach (var e in Pager.Of(rows, _page))
+            {
+                <tr>
+                    <td>@e.No</td><td>@e.Date.ToString("yyyy-MM-dd")</td>
+                    <td><MudLink Href="@($"/gl/doc/{e.DocId}")">@e.DocNo</MudLink></td>
+                    <td><MudLink Href="@($"/gl/items/{e.ItemId}")">@Gl.M.ItemById(e.ItemId)?.Name</MudLink></td>
+                    <td>@Gl.M.LocName(e.LocationId)</td>
+                    <td style="text-align:right">@e.Qty.ToString("0.###")</td>
+                    <td>@Gl.M.AccLabel(e.InvAccountId)</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
+    int _page = 1;
+}

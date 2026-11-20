@@ -4,7 +4,7 @@
 @if (Gl.Doc(Id) is { } d)
 {
     <PageTitle>@d.No</PageTitle>
-    <Card Title="@($"{d.Kind.Text()} {d.No}")">
+    <Card Title="@($"{d.Kind.Text()} {d.No}")" En="Posted Document">
         <ChildContent>
             <MudExpansionPanel Text="常规" Expanded="true">
                 <MudSimpleTable Dense="true">
@@ -59,7 +59,8 @@
             </MudExpansionPanel>
         </ChildContent>
         <FactBox>
-            <MudText Typo="Typo.subtitle2">过账记录 #@d.RegisterNo</MudText>
+            <MudText Typo="Typo.subtitle2">过账记录 <MudLink Href="@($"/gl/entries?register={d.RegisterNo}")">#@d.RegisterNo</MudLink></MudText>
+            <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(d.No)}&date={d.Date:yyyy-MM-dd}")">查找分录</MudLink>
             @{ var es = Gl.Entries.Where(e => e.DocId == d.Id).ToList(); }
             <MudText Typo="Typo.body2">分录 @es.FirstOrDefault()?.No – @es.LastOrDefault()?.No</MudText>
             <MudText Typo="Typo.body2">借贷合计 @es.Sum(e => e.Debit).ToString("N2")</MudText>

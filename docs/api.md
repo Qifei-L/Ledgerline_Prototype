@@ -48,6 +48,40 @@ curl -X POST $B/adjust-cost
 curl -X PUT $B/periods -H 'Content-Type: application/json' -d '{"from":"2026-11-16","to":"2026-11-30"}'
 ```
 
+## Business Central 式总账功能
+
+```bash
+# 科目：type = posting / heading / begin-total / end-total / total；合计科目给 totaling 范围
+curl -X POST $B/accounts -H 'Content-Type: application/json' -d '{"code":"6700","name":"其他费用","type":"posting","dept":"管理部"}'
+curl -X POST $B/accounts -H 'Content-Type: application/json' -d '{"code":"6998","name":"费用小计","type":"total","totaling":"6602..6700"}'
+
+# 默认维度（部门、项目）：table = account / item / contact
+curl -X PUT $B/dimensions/defaults -H 'Content-Type: application/json' -d '{"table":"contact","key":"华东机械","dept":"销售部","project":"项目A"}'
+
+# 单据或行上直接给维度（覆盖默认）；凭证行可以按比例分摊
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"sale","date":"2026-11-20","contact":"华东机械","location":"主仓库","dept":"销售部","project":"项目B","lines":[{"item":"钢板","qty":1,"price":5000}]}'
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"manual","date":"2026-11-20","lines":[{"account":"6602","debit":3000,"memo":"电费","allocations":[{"account":"6602","percent":50,"dept":"销售部"},{"account":"6602","percent":50,"dept":"管理部"}]},{"account":"1002","credit":3000,"memo":"电费"}]}'
+
+# 冲销交易（从任一条分录）、冲销过账记录（整批）。只有凭证过的分录能冲
+curl -X POST $B/gl-entries/46/reverse-transaction
+curl -X POST $B/registers/16/reverse
+
+# 定期日记账：定义一次，每月运行
+curl -X POST $B/recurring -H 'Content-Type: application/json' -d '{"name":"办公室租金","account":"6602","balAccount":"2241","amount":10000,"allocations":[{"account":"6602","percent":60,"dept":"销售部"},{"account":"6602","percent":40,"dept":"管理部"}]}'
+curl -X POST $B/recurring/run -H 'Content-Type: application/json' -d '{"date":"2026-12-01"}'
+
+# 结转损益（年末，C 日期 12-31，转入 4104，可用 account 换科目；12-31 要在允许过账期间内）
+curl -X POST $B/close-year -H 'Content-Type: application/json' -d '{"year":2026}'
+
+# 预算：按科目、按月
+curl -X PUT $B/budget -H 'Content-Type: application/json' -d '[{"account":"6602","month":"2026-12","amount":12000}]'
+
+# 读取：科目表（本期发生和余额）、查找分录、带筛选的总账分录
+curl "$B/chart?from=2026-11-01&to=2026-11-30"
+curl "$B/navigate?doc=SI-001&date=2026-11-20"
+curl "$B/gl-entries?account=6000..6999&from=2026-11-01&to=2026-11-30&dept=销售部"
+```
+
 ## 批量造数和计时
 
 ```bash

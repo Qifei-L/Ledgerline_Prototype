@@ -1,23 +1,31 @@
 @page "/"
 @inject GlBook Gl
-@inject Book Inv
 
 <PageTitle>首页</PageTitle>
-
-<MudText Typo="Typo.subtitle1" Class="mb-2">总账（只追加）</MudText>
 <MudGrid Spacing="2" Class="mb-4">
     <Tile Href="/gl" Label="已过账单据" Value="@Gl.Docs.Count(d => d.Posted).ToString()" />
     <Tile Href="/gl/entries" Label="总账分录" Value="@Gl.Entries.Count.ToString()" />
     <Tile Href="/gl/adjust" Label="待调整成本" Value="@Gl.PendingAdjustments().Count.ToString()" Warn="Gl.PendingAdjustments().Count > 0" />
-    <Tile Href="/gl/tb" Label="试算平衡借方合计" Value="@Gl.Entries.Sum(e => e.Debit).ToString("N2")" />
+    <Tile Href="/gl/coa" Label="借方合计" Value="@Gl.Entries.Sum(e => e.Debit).ToString("N2")" />
     <Tile Href="/gl/items" Label="负库存商品" Value="@Gl.M.Items.Count(i => Gl.ItemQty(i.Id) < 0).ToString()" Warn="Gl.M.Items.Any(i => Gl.ItemQty(i.Id) < 0)" />
-    <Tile Href="/settings" Label="允许过账" Value="@($"{Gl.AllowFrom:MM-dd} ~ {Gl.AllowTo:MM-dd}")" />
+    <Tile Href="/settings/period" Label="允许过账" Value="@($"{Gl.AllowFrom:MM-dd} ~ {Gl.AllowTo:MM-dd}")" />
 </MudGrid>
 
-<MudText Typo="Typo.subtitle1" Class="mb-2">存货（可改可删、往后重算）</MudText>
-<MudGrid Spacing="2">
-    <Tile Href="/inv" Label="单据" Value="@Inv.Docs.Count.ToString()" />
-    <Tile Href="/inv/items" Label="负库存商品" Value="@Inv.Items.Count(i => Inv.Qty(i.Id) < 0).ToString()" Warn="Inv.Items.Any(i => Inv.Qty(i.Id) < 0)" />
-    <Tile Href="/inv/items" Label="库存价值" Value="@Inv.Items.Sum(i => Inv.Value(i.Id)).ToString("N2")" />
+<MudGrid Spacing="3">
+    @foreach (var m in PageMap.Modules)
+    {
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-3" Elevation="1">
+                <MudText Typo="Typo.h6" Class="mb-2">@m</MudText>
+                @foreach (var p in PageMap.All.Where(x => x.Module == m))
+                {
+                    <div class="mb-2">
+                        <MudLink Href="@p.Path"><b>@p.Name</b></MudLink>
+                        <MudText Typo="Typo.caption" Inline="true" Class="mud-text-secondary ml-1">@p.En</MudText>
+                        <MudText Typo="Typo.caption" Class="d-block">@p.What</MudText>
+                    </div>
+                }
+            </MudPaper>
+        </MudItem>
+    }
 </MudGrid>
-

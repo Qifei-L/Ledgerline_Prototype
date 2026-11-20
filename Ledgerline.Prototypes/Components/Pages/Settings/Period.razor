@@ -1,0 +1,15 @@
+@page "/settings/period"
+@page "/settings"
+@inject GlBook Gl
+
+<PageTitle>过账期间</PageTitle>
+<ActionBar />
+<MudPaper Class="pa-4" Elevation="1" Style="max-width:500px">
+    <MudSimpleTable Dense="true">
+        <tbody>
+            <tr><td style="width:160px">允许过账从</td><td>@Gl.AllowFrom.ToString("yyyy-MM-dd")</td></tr>
+            <tr><td>允许过账到</td><td>@Gl.AllowTo.ToString("yyyy-MM-dd")</td></tr>
+            <tr><td>未分配利润科目</td><td>@Gl.M.AccLabel(Gl.RetainedEarningsId)</td></tr>
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

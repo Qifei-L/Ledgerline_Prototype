@@ -2,16 +2,37 @@
 @inject GlBook Gl
 
 <PageTitle>总账分录</PageTitle>
-<ActionBar Title="总账" Links="ActionBar.Gl">
-    <MudTextField @bind-Value="_q" Placeholder="科目 / 单据 / 摘要" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:220px" />
-</ActionBar>
+<ActionBar Title="总账分录" En="General Ledger Entries" Links="ActionBar.Gl" />
+<MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap">
+    <MudTextField @bind-Value="Account" Label="科目（1122 / 6000..6999 / 1122|2202）" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:260px" Clearable="true" />
+    <MudDatePicker Date="From" DateChanged="@(d => From = d)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
+    <MudDatePicker Date="To" DateChanged="@(d => To = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
+    <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:140px" Clearable="true" />
+    <MudTextField @bind-Value="Dept" Label="部门" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:120px" Clearable="true" />
+    <MudTextField @bind-Value="Project" Label="项目" Immediate="true" Dense="true" Margin="Margin.Dense" Style="max-width:120px" Clearable="true" />
+</MudStack>
+@{ var rows = Gl.Entries.Where(Match).ToList(); }
+<MudText Typo="Typo.body2" Class="mb-1">借方 @rows.Sum(e => e.Debit).ToString("N2")　贷方 @rows.Sum(e => e.Credit).ToString("N2")　净额 @rows.Sum(e => e.Debit - e.Credit).ToString("N2")</MudText>
 <MudPaper Elevation="1">
-    <GlEntryTable Entries="Gl.Entries.Where(Match).ToList()" />
+    <GlEntryTable Entries="rows" />
 </MudPaper>
 
 @code {
-    string _q = "";
+    [SupplyParameterFromQuery(Name = "account")] public string? Account { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public DateTime? From { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public DateTime? To { get; set; }
+    [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
+    [SupplyParameterFromQuery(Name = "dept")] public string? Dept { get; set; }
+    [SupplyParameterFromQuery(Name = "project")] public string? Project { get; set; }
+    [SupplyParameterFromQuery(Name = "register")] public int? Register { get; set; }
+    [SupplyParameterFromQuery(Name = "closing")] public bool? Closing { get; set; }
 
-    bool Match(GlEntry e) => _q == "" || e.DocNo.Contains(_q, StringComparison.OrdinalIgnoreCase)
-        || Gl.M.AccLabel(e.AccountId).Contains(_q) || e.Memo.Contains(_q);
+    bool Match(GlEntry e) =>
+        (string.IsNullOrWhiteSpace(Account) || Gl.AccountMatches(e, Account.Trim())) &&
+        (From == null || e.Date >= From) && (To == null || e.Date <= To) &&
+        (string.IsNullOrWhiteSpace(Doc) || e.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+        (string.IsNullOrWhiteSpace(Dept) || e.Dept == Dept.Trim()) &&
+        (string.IsNullOrWhiteSpace(Project) || e.Project == Project.Trim()) &&
+        (Register == null || e.RegisterNo == Register) &&
+        (Closing != false || !e.Closing);
 }

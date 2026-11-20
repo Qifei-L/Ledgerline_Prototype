@@ -1,0 +1,54 @@
+@page "/gl/coa"
+@inject GlBook Gl
+
+<PageTitle>科目表</PageTitle>
+<ActionBar Title="科目表" En="Chart of Accounts" Links="ActionBar.Gl">
+    <MudDatePicker Date="_from" DateChanged="@(d => _from = d)" Label="从" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
+    <MudDatePicker Date="_to" DateChanged="@(d => _to = d)" Label="到" DateFormat="yyyy-MM-dd" Dense="true" Margin="Margin.Dense" Style="max-width:150px" Clearable="true" />
+    <MudCheckBox @bind-Value="_closing" Label="发生额含结转（C 日期）" Dense="true" />
+</ActionBar>
+@{
+    DateTime f = _from ?? DateTime.MinValue, t = _to ?? DateTime.MaxValue;
+    var (net, bal) = Gl.Sums(f, t, _closing);
+}
+<MudPaper Elevation="1">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead>
+            <tr><th>编号</th><th>名称</th><th>类型</th><th>合计范围</th><th>默认维度</th><th style="text-align:right">本期发生</th><th style="text-align:right">余额</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var (a, info, indent) in Gl.Chart())
+            {
+                var (n, b) = Gl.Amounts(a, f, t, _closing, net, bal);
+                var bold = info.Type != AccType.Posting;
+                var filter = info.Type == AccType.Posting ? a.Code : info.Totaling;
+                <tr style="@(bold ? "font-weight:600" : "")">
+                    <td>@a.Code</td>
+                    <td style="padding-left:@(indent * 20 + 8)px">@a.Name</td>
+                    <td>@info.Type.Text()</td>
+                    <td>@info.Totaling</td>
+                    <td class="mud-text-secondary">@Dims(info)</td>
+                    <td style="text-align:right">@if (filter != "" && n != 0) { <MudLink Href="@Drill(filter, true)">@n.ToString("N2")</MudLink> }</td>
+                    <td style="text-align:right">@if (filter != "" && b != 0) { <MudLink Href="@Drill(filter, false)">@b.ToString("N2")</MudLink> }</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    DateTime? _from = new DateTime(2026, 11, 1), _to = new DateTime(2026, 11, 30);
+    bool _closing;
+
+    static string Dims(AccInfo i) => string.Join(" ", new[] { i.Dept, i.Project }.Where(x => x != null));
+
+    /// Drill down to the entries behind an amount (net change: the date range; balance: up to "to").
+    string Drill(string account, bool netChange)
+    {
+        var q = $"/gl/entries?account={Uri.EscapeDataString(account)}";
+        if (netChange && _from is { } f) q += $"&from={f:yyyy-MM-dd}";
+        if (_to is { } t) q += $"&to={t:yyyy-MM-dd}";
+        if (netChange && !_closing) q += "&closing=false";
+        return q;
+    }
+}

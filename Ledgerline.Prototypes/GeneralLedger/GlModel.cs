@@ -37,6 +37,9 @@ public class GlLine
     public decimal Debit { get; set; }
     public decimal Credit { get; set; }
     public string Memo { get; set; } = "";
+    /// Dimensions given on the line (override defaults).
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
     /// Correction documents: index of the line they correct on the original document.
     public int OrigLine { get; set; } = -1;
 
@@ -64,6 +67,11 @@ public class GlDoc
     /// The posted document this one corrects (credit memo, reversal).
     public int AppliesToDocId { get; set; }
     public int RegisterNo { get; set; }
+    /// Dimensions given on the document (override defaults).
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    /// Where a journal came from: "", "定期日记账 …", "分摊".
+    public string Origin { get; set; } = "";
 }
 
 /// G/L entry: appended at posting, never changed.
@@ -83,6 +91,16 @@ public class GlEntry
     /// Bucket and cell the account came from.
     public string Source { get; set; } = "";
     public int RegisterNo { get; set; }
+    /// Global dimensions.
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    /// Transaction = one posting; reversal works on whole transactions.
+    public int TransactionNo { get; set; }
+    public bool Reversed { get; set; }
+    public int ReversedByNo { get; set; }
+    public int ReversalOfNo { get; set; }
+    /// Year-end closing entry, dated on the closing date ("C" date).
+    public bool Closing { get; set; }
 }
 
 /// One posting batch and the entry numbers it appended.

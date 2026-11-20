@@ -1,0 +1,15 @@
+@page "/settings/categories"
+@inject GlBook Gl
+
+<PageTitle>商品类别</PageTitle>
+<ActionBar />
+<MudPaper Class="pa-4" Elevation="1" Style="max-width:600px">
+    @foreach (var g in Gl.M.Groups)
+    {
+        <MudText Typo="Typo.subtitle2" Class="mt-2">@g.Name（@(g.MultiSelect ? "多选" : "单选")，@(g.Required ? "必填" : "选填")）</MudText>
+        @foreach (var (n, depth) in Gl.M.Flatten(g.Id))
+        {
+            <div style="padding-left:@(depth * 20)px;font-size:0.9rem">@n.Name</div>
+        }
+    }
+</MudPaper>

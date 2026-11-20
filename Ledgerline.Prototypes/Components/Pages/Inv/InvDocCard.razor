@@ -4,7 +4,7 @@
 @if (Book.Docs.FirstOrDefault(x => x.Id == Id) is { } d)
 {
     <PageTitle>@d.No</PageTitle>
-    <Card Title="@($"{d.Kind.Text()} {d.No}")">
+    <Card Title="@($"{d.Kind.Text()} {d.No}")" En="Posted Document">
         <ChildContent>
             <MudExpansionPanel Text="常规" Expanded="true">
                 <MudSimpleTable Dense="true">

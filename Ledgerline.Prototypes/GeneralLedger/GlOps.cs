@@ -3,16 +3,24 @@ using Ledgerline.Prototypes.InventoryBuckets;
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 // Requests use names, not ids: item name, account code, bucket name, location name.
-public record ItemReq(string Name, string? Unit, string? Category, BucketNames? Buckets);
+public record ItemReq(string Name, string? Unit, string? Category, BucketNames? Buckets, string? Dept = null, string? Project = null);
 public record BucketNames(string? Costing, string? Posting, string? Inventory, string? Tax);
-public record ContactReq(string Name, string? PostingGroup, string? TaxGroup);
+public record ContactReq(string Name, string? PostingGroup, string? TaxGroup, string? Dept = null, string? Project = null);
 public record LocationReq(string Name);
-public record AccountReq(string Code, string Name);
+public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
+public record AllocReq(string Account, decimal Percent, string? Dept, string? Project);
+public record DimDefaultReq(string Table, string Key, string? Dept, string? Project);
+public record RecurringReq(string Name, string Account, string BalAccount, decimal Amount, string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null);
+public record RunRecurringReq(DateTime Date);
+public record CloseYearReq(int Year, string? Account);
+public record BudgetReq(string Account, string Month, decimal Amount);
 public record BucketRowReq(string Key, string? Sales, string? Cogs, string? Purchase, string? Adjustment, string? Inventory, string? Tax);
 public record BucketReq(string Kind, string Name, string? Method, string? Sales, string? Cogs, string? Purchase, string? Adjustment,
     string? Inventory, string? Tax, List<BucketRowReq>? Rows);
-public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo);
-public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines);
+public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo,
+    string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null);
+public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
+    string? Dept = null, string? Project = null);
 public record ReverseReq(DateTime? Date);
 public record PeriodReq(DateTime? From, DateTime? To);
 public record ResetReq(bool Empty);
@@ -156,6 +164,7 @@ public static class GlOps
             _ => throw new ArgumentException($"单据类型看不懂：{r.Type}（purchase / sale / adjustment / transfer / manual）")
         };
         var d = gl.NewDoc(kind, r.Date);
+        d.Dept = r.Dept; d.Project = r.Project;
         if (r.Location != null) d.LocationId = Find(m.Locations, l => l.Name, r.Location, "仓库").Id;
         if (r.ToLocation != null) d.ToLocationId = Find(m.Locations, l => l.Name, r.ToLocation, "仓库").Id;
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice)
@@ -165,14 +174,29 @@ public static class GlOps
         {
             if (kind == GlKind.Journal)
             {
-                d.Lines.Add(new GlLine { AccountId = Acc(m, l.Account ?? throw new ArgumentException("凭证行要有科目")), Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "" });
+                var acc = Acc(m, l.Account ?? throw new ArgumentException("凭证行要有科目"));
+                if (gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException($"{l.Account} 不是过账科目");
+                if (l.Allocations is { Count: > 0 } al)
+                {
+                    // Allocation: one line becomes a line per share (account and dimensions from the share).
+                    var sign = l.Debit != 0 ? 1 : -1;
+                    foreach (var (a, amt) in GlBook.Allocate(l.Debit != 0 ? l.Debit : l.Credit, al.Select(x => new Alloc(x.Account, x.Percent, x.Dept, x.Project)).ToList()))
+                        d.Lines.Add(new GlLine
+                        {
+                            AccountId = Acc(m, a.Account), Debit = sign > 0 ? amt : 0, Credit = sign < 0 ? amt : 0,
+                            Memo = $"{l.Memo}（分摊 {a.Percent}%）", Dept = a.Dept, Project = a.Project
+                        });
+                    d.Origin = "分摊";
+                    continue;
+                }
+                d.Lines.Add(new GlLine { AccountId = acc, Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "", Dept = l.Dept, Project = l.Project });
                 continue;
             }
             var item = FindItem(m, l.Item ?? throw new ArgumentException("行要有商品"));
             if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException("数量要大于 0");
             d.Lines.Add(new GlLine
             {
-                ItemId = item.Id, Qty = l.Qty, Price = l.Price,
+                ItemId = item.Id, Qty = l.Qty, Price = l.Price, Dept = l.Dept, Project = l.Project,
                 TaxCodeId = l.Tax != null ? TaxCode(m, l.Tax) : m.DefaultTaxCode(item, m.ContactById(d.ContactId))
             });
         }
@@ -193,6 +217,55 @@ public static class GlOps
         if (gl.Post(d) is { } err) { gl.Docs.Remove(d); throw new ArgumentException(err); }
         return d;
     }
+
+    // ---------- G/L features ----------
+    public static Account AddGlAccount(GlBook gl, AccountReq r)
+    {
+        var a = AddAccount(gl.M, r);
+        var i = gl.InfoOf(a.Id);
+        i.Type = r.Type switch
+        {
+            null or "posting" or "过账" => AccType.Posting, "heading" or "标题" => AccType.Heading,
+            "begin-total" or "合计起" => AccType.BeginTotal, "end-total" or "合计止" => AccType.EndTotal, "total" or "合计" => AccType.Total,
+            _ => throw new ArgumentException($"科目类型看不懂：{r.Type}")
+        };
+        i.Totaling = r.Totaling ?? "";
+        i.Dept = r.Dept; i.Project = r.Project;
+        return a;
+    }
+
+    public static string SetDefaultDims(GlBook gl, DimDefaultReq r)
+    {
+        var m = gl.M;
+        switch (r.Table)
+        {
+            case "account":
+                var i = gl.InfoOf(Acc(m, r.Key)); i.Dept = r.Dept; i.Project = r.Project; break;
+            case "item":
+                gl.ItemDims[FindItem(m, r.Key).Id] = (r.Dept, r.Project); break;
+            case "contact":
+                gl.ContactDims[Find(m.Contacts, c => c.Name, r.Key, "往来方").Id] = (r.Dept, r.Project); break;
+            default: throw new ArgumentException("table 用 account / item / contact");
+        }
+        return $"{r.Key}：部门 {r.Dept ?? "-"}，项目 {r.Project ?? "-"}";
+    }
+
+    public static Recurring AddRecurring(GlBook gl, RecurringReq r)
+    {
+        var m = gl.M;
+        var rec = new Recurring
+        {
+            Id = gl.RecurringLines.Count + 1, Name = r.Name, AccountId = Acc(m, r.Account), BalAccountId = Acc(m, r.BalAccount),
+            Amount = r.Amount, Dept = r.Dept, Project = r.Project,
+            Allocations = (r.Allocations ?? []).Select(a => { Acc(m, a.Account); return new Alloc(a.Account, a.Percent, a.Dept, a.Project); }).ToList()
+        };
+        if (rec.Allocations.Count > 0 && rec.Allocations.Sum(a => a.Percent) != 100) throw new ArgumentException("分摊比例合计要等于 100");
+        gl.RecurringLines.Add(rec);
+        return rec;
+    }
+
+    public static void SetBudget(GlBook gl, BudgetReq r) =>
+        gl.SetBudget(Acc(gl.M, r.Account), DateTime.Parse(r.Month + "-01"), r.Amount);
 
     public static void SetPeriod(GlBook gl, PeriodReq r)
     {

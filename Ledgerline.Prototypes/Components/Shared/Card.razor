@@ -1,5 +1,8 @@
 @* BC-like card: title, FastTabs on the left, FactBox on the right. Read only. *@
-<MudText Typo="Typo.h5" Class="mb-3">@Title</MudText>
+<MudStack Row="true" AlignItems="AlignItems.End" Spacing="2" Class="mb-3">
+    <MudText Typo="Typo.h5">@Title</MudText>
+    @if (En != null) { <MudText Typo="Typo.body2" Class="mud-text-secondary">@En</MudText> }
+</MudStack>
 <MudGrid Spacing="3">
     <MudItem xs="12" md="9">
         <MudExpansionPanels MultiExpansion="true" Elevation="1">
@@ -16,6 +19,7 @@
 
 @code {
     [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? En { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? FactBox { get; set; }
 }

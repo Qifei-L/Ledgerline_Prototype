@@ -16,7 +16,7 @@
             {
                 <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/inv/doc/{d.Id}"))">
                     <td>@d.Date.ToString("yyyy-MM-dd")</td>
-                    <td>@d.No</td>
+                    <td><MudLink Href="@($"/inv/doc/{d.Id}")">@d.No</MudLink></td>
                     <td>@d.Kind.Text()</td>
                     <td>@Book.ContactById(d.ContactId)?.Name @(d.Kind == DocKind.BucketChange ? "" : Book.LocName(d.LocationId))@(d.Kind == DocKind.Transfer ? $" → {Book.LocName(d.ToLocationId)}" : "")</td>
                     <td>@Summary(d)</td>

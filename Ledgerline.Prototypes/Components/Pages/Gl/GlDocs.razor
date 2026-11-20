@@ -16,7 +16,7 @@
             @foreach (var d in Pager.Of(rows, _page))
             {
                 <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/gl/doc/{d.Id}"))">
-                    <td>@d.No</td>
+                    <td><MudLink Href="@($"/gl/doc/{d.Id}")">@d.No</MudLink></td>
                     <td>@d.Kind.Text()</td>
                     <td>@d.Date.ToString("yyyy-MM-dd")</td>
                     <td>@Gl.M.ContactById(d.ContactId)?.Name</td>

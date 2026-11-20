@@ -4,7 +4,7 @@
 @if (Book.ItemById(Id) is { } item)
 {
     <PageTitle>@item.Name</PageTitle>
-    <Card Title="@item.Name">
+    <Card Title="@item.Name" En="Item Card">
         <ChildContent>
             <MudExpansionPanel Text="台账" Expanded="true">
                 @{ var moves = Book.Movements.Where(m => m.ItemId == Id).ToList(); }

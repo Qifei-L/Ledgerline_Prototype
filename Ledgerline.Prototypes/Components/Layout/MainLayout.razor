@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @inject NavigationManager Nav
 
 <MudThemeProvider />
@@ -6,17 +7,44 @@
 <MudDialogProvider />
 <MudSnackbarProvider />
 
+@{
+    var path = PageMap.PathOf(Nav.Uri);
+    var (page, detail) = PageMap.Resolve(path);
+    var module = page?.Module;
+}
 <MudLayout>
     <MudAppBar Elevation="1" Dense="true">
         <MudLink Href="/" Color="Color.Inherit" Underline="Underline.None"><MudText Typo="Typo.h6" Class="mr-6">Ledgerline 原型</MudText></MudLink>
-        <MudButton Href="/gl" Color="Color.Inherit">总账</MudButton>
-        <MudButton Href="/inv" Color="Color.Inherit">存货</MudButton>
-        <MudButton Href="/settings" Color="Color.Inherit">设置</MudButton>
+        @foreach (var m in PageMap.Modules)
+        {
+            <MudButton Href="@PageMap.ModuleHome(m)" Color="Color.Inherit" Variant="@(m == module ? Variant.Outlined : Variant.Text)">@m</MudButton>
+        }
         <MudSpacer />
         <MudIconButton Icon="@Icons.Material.Filled.Refresh" Color="Color.Inherit" OnClick="@(() => Nav.NavigateTo(Nav.Uri, forceLoad: true))" />
     </MudAppBar>
-    <MudMainContent Class="pa-4">
-        @Body
+    @if (module != null)
+    {
+        <MudDrawer Open="true" ClipMode="DrawerClipMode.Always" Elevation="1" Variant="@DrawerVariant.Persistent" Width="200px">
+            <MudNavMenu Dense="true" Class="mt-2">
+                <MudText Typo="Typo.subtitle2" Class="px-4 py-1">@module</MudText>
+                @foreach (var g in PageMap.All.Where(x => x.Module == module).GroupBy(x => x.Group))
+                {
+                    @if (g.Key != null) { <MudText Typo="Typo.caption" Class="px-4 pt-3 mud-text-secondary">@g.Key</MudText> }
+                    @foreach (var p in g)
+                    {
+                        <MudNavLink Href="@p.Path" Match="NavLinkMatch.All">@p.Name</MudNavLink>
+                    }
+                }
+            </MudNavMenu>
+        </MudDrawer>
+    }
+    <MudMainContent>
+        <div class="px-4 pt-2">
+            <MudBreadcrumbs Items="Crumbs(page, detail)" Class="pa-0 mb-1" />
+        </div>
+        <div class="px-4 pb-4">
+            @Body
+        </div>
     </MudMainContent>
 </MudLayout>
 
@@ -25,3 +53,20 @@
     <span class="dismiss">🗙</span>
 </div>
 
+@code {
+    protected override void OnInitialized() => Nav.LocationChanged += Changed;
+    void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+    public void Dispose() => Nav.LocationChanged -= Changed;
+
+    static List<BreadcrumbItem> Crumbs(PageInfo? page, string? detail)
+    {
+        var list = new List<BreadcrumbItem> { new("首页", "/") };
+        if (page != null)
+        {
+            list.Add(new(page.Module, PageMap.ModuleHome(page.Module)));
+            list.Add(new(page.Name, page.Path, disabled: detail == null));
+        }
+        if (detail != null) list.Add(new(detail, null, disabled: true));
+        return list;
+    }
+}

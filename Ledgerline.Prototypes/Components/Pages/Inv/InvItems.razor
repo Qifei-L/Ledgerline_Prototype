@@ -11,7 +11,7 @@
             @foreach (var i in Book.Items)
             {
                 <tr style="cursor:pointer" @onclick="@(() => Nav.NavigateTo($"/inv/items/{i.Id}"))">
-                    <td>@i.Name</td>
+                    <td><MudLink Href="@($"/inv/items/{i.Id}")">@i.Name</MudLink></td>
                     <td>@(Book.Node(i.SingleTags.GetValueOrDefault(Book.CategoryGroupId))?.Name)</td>
                     <td style="text-align:right">@Book.Qty(i.Id).ToString("0.###") @i.Unit</td>
                     <td style="text-align:right">@Book.Value(i.Id).ToString("N2")</td>

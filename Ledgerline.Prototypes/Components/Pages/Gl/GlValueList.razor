@@ -1,0 +1,16 @@
+@page "/gl/values"
+@inject GlBook Gl
+
+<PageTitle>价值分录</PageTitle>
+<ActionBar Title="价值分录" En="Value Entries" Links="ActionBar.Gl" />
+@{
+    var iles = Doc == null ? null : Gl.Iles.Where(e => e.DocNo == Doc).Select(e => e.No).ToHashSet();
+    var rows = Gl.Values.Where(v => iles == null || iles.Contains(v.IleNo) || v.DocNo == Doc).ToList();
+}
+<MudPaper Elevation="1">
+    <ValueTable Values="rows" />
+</MudPaper>
+
+@code {
+    [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
+}

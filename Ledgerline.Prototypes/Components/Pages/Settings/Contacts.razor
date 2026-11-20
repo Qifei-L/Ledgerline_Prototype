@@ -1,0 +1,21 @@
+@page "/settings/contacts"
+@inject GlBook Gl
+
+<PageTitle>往来方</PageTitle>
+<ActionBar />
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead><tr><th>名称</th><th>业务过账组</th><th>业务税组</th><th>部门</th><th>项目</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var c in Gl.M.Contacts)
+            {
+                var d = Gl.ContactDims.GetValueOrDefault(c.Id);
+                <tr>
+                    <td>@c.Name</td><td>@Gl.M.BpgName(c.BusinessPostingGroupId)</td><td>@Gl.M.BtgName(c.BusinessTaxGroupId)</td>
+                    <td>@d.Dept</td><td>@d.Project</td>
+                    <td><MudLink Href="@($"/gl/entries?account=1122|2202")" Typo="Typo.caption">往来分录</MudLink></td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>

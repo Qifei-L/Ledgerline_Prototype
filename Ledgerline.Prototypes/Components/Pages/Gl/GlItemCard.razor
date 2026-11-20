@@ -4,7 +4,7 @@
 @if (Gl.M.ItemById(Id) is { } item)
 {
     <PageTitle>@item.Name</PageTitle>
-    <Card Title="@item.Name">
+    <Card Title="@item.Name" En="Item Card">
         <ChildContent>
             <MudExpansionPanel Text="商品分类账" Expanded="true">
                 @{ var iles = Gl.ItemIles(Id); var cost = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount)); }
