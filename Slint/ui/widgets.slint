@@ -22,7 +22,7 @@ export component DateField inherits Rectangle {
     property <bool> bad: false;
     property <string> committed: root.value;
     callback changed(string);
-    width: 124px;
+    width: 100px;
     height: 30px;
     changed value => {
         if !le.has-focus {

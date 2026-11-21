@@ -810,7 +810,7 @@ fn filter_model(f: &desc::Filter, v: &FVal, lookups: &HashMap<String, Rc<Vec<(St
         preset: v.preset,
         on: v.on,
         placeholder: f.placeholder.clone().into(),
-        width: if f.width > 0.0 { f.width } else if f.kind == "search" { 240.0 } else { 120.0 },
+        width: if f.width > 0.0 { f.width } else if f.kind == "search" { 180.0 } else { 120.0 },
         labels: vm(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect()),
         index: f.options.iter().position(|o| o.value == v.value).map(|x| x as i32).unwrap_or(-1),
         label: label.into(),
