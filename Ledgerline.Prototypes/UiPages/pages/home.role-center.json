@@ -12,6 +12,7 @@
           "title": "请求待我审批",
           "source": { "name": "approval-requests", "params": { "user": "{@user}" } },
           "count": "total",
+          "badge": true,
           "open": { "page": "approvals.requests", "params": {} },
           "hint": "BC：Requests to Approve。审批人是当前用户、状态「未结」的审批请求。"
         },

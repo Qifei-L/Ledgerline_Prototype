@@ -95,12 +95,14 @@ export struct PChoice {
 }
 
 // One cue (BC role center tile): the number big, the title below; a click opens `target` (encoded page + params).
+// `badge`: on the home role center, this tile's number is also shown beside the 「角色中心」 entry.
 export struct PCue {
     title: string,
     value: string,
     note: string,
     hint: string,
     target: string,
+    badge: bool,
 }
 
 export struct PCueGroup {
@@ -925,27 +927,26 @@ component CardBody inherits Rectangle {
 
 // ---------- cues (role center) ----------
 
-// BC's role center cues: per group a title, then tiles in rows that wrap with the width.
-// `compact`: the smaller tile of the home page's role center pane.
+// BC's role center cues: per group a title, then tiles in rows that wrap with the width. The described Cues page
+// (PageState.cue-groups) and the home page's role center (HomeState.cue-groups) both draw them with CuesView.
 export component CueTile inherits Rectangle {
     in property <PCue> cue;
-    in property <bool> compact;
-    width: root.compact ? 130px : 168px;
-    height: root.compact ? 74px : 104px;
+    width: 168px;
+    height: 104px;
     border-radius: 4px;
     border-width: 1px;
     border-color: ta.has-hover && root.cue.target != "" ? Theme.accent : Theme.line;
     background: ta.has-hover && root.cue.target != "" ? Theme.hover : Theme.surface;
     VerticalLayout {
-        padding: root.compact ? 8px : 12px;
-        spacing: root.compact ? 0px : 2px;
+        padding: 12px;
+        spacing: 2px;
         Text {
             text: root.cue.value;
-            font-size: root.compact ? 22px : 30px;
+            font-size: 30px;
             font-weight: 600;
             color: root.cue.target != "" ? Theme.accent : Theme.muted;
         }
-        Text { text: root.cue.title; color: Theme.text; font-size: root.compact ? 12px : 13px; overflow: elide; }
+        Text { text: root.cue.title; color: Theme.text; font-size: 13px; overflow: elide; }
         Text { text: root.cue.note; color: Theme.muted; font-size: 11px; overflow: elide; }
     }
     ta := HintArea {
@@ -959,13 +960,17 @@ export component CueTile inherits Rectangle {
     }
 }
 
-component CuesView inherits Rectangle {
+export component CuesView inherits Rectangle {
+    in property <[PCueGroup]> groups;
+    // An optional heading above the groups (the home page's role center has no page header of its own).
+    in property <string> heading;
     ScrollView {
         VerticalLayout {
             padding: 20px;
             spacing: 18px;
             alignment: start;
-            for g in PageState.cue-groups: VerticalLayout {
+            if root.heading != "": Text { text: root.heading; font-size: 18px; font-weight: 600; color: Theme.text; }
+            for g in root.groups: VerticalLayout {
                 spacing: 8px;
                 Text { text: g.title; font-size: 15px; font-weight: 600; color: Theme.text; }
                 Rectangle {
@@ -1315,6 +1320,7 @@ export component PageView inherits Rectangle {
         }
         if PageState.kind == "Cues": CuesView {
             vertical-stretch: 1;
+            groups: PageState.cue-groups;
         }
         if PageState.kind == "Card" || PageState.kind == "Document": CardBody {
             vertical-stretch: 1;

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, StyledText, Timer, VecModel};
 
 use crate::ai::{self, Event, Msg, Part, Role, ToolTable};
-use crate::{AppWindow, ChatBlock, ChatConv, ChatMsg, ChatState, ColumnDef, TableRow};
+use crate::{AppWindow, ChatBlock, ChatConv, ChatMsg, ChatState, ColumnDef, HomeState, TableRow};
 
 /// What one shown message is made of; rebuilt into blocks when it changes.
 #[derive(Clone, Serialize, Deserialize)]
@@ -263,7 +263,8 @@ fn delete_conv(id: String) {
     }
 }
 
-/// The open company: its conversations, the newest one shown (a new one when there is none).
+/// The open company: its conversations, the newest one shown; with none, the home page selects its role center
+/// (and the chat behind it is a new one).
 pub fn set_company(code: String) {
     let Some(same) = with(|c| c.company == code) else { return };
     if same {
@@ -271,10 +272,14 @@ pub fn set_company(code: String) {
     }
     let list = read_list(&code);
     let latest = list.first().and_then(|m| read_conv(&code, &m.id));
+    let none = latest.is_none();
     with(|c| {
         detach(c);
         c.company = code;
         c.list = list;
+        if let Some(ui) = c.ui.upgrade() {
+            ui.global::<HomeState>().set_role_center(none);
+        }
     });
     show_conv(latest.unwrap_or_default(), true);
 }

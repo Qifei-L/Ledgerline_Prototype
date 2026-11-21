@@ -1,17 +1,22 @@
-// Home page (首页 › AI 助手), three panes: the role center's cue tiles (top left), the saved AI conversations
-// (bottom left, like a chat app's sidebar) and the chat itself (right). The tiles come from the Cues page
-// description the server names home.role-center (view.rs home_cues); the conversations from chat.rs.
+// Home page (首页 › AI 助手), like a chat app: a left column of entries (the role center on top, the saved AI
+// conversations below) and a main area that shows the selected one: the role center's cue tiles (the Cues page
+// description the server names home.role-center, view.rs home_cues, drawn by the same CuesView as a Cues page) or
+// a conversation (chat.slint; the conversations come from chat.rs).
 import { ScrollView, Button } from "std-widgets.slint";
 import { Theme, CloseMark } from "theme.slint";
 import { ChatPage, ChatState } from "chat.slint";
-import { PCueGroup, CueTile } from "pageview.slint";
+import { PCueGroup, CuesView } from "pageview.slint";
 
 export global HomeState {
-    // The role center: its title ("" = the server has none: the pane hides) and its tile groups.
+    // The role center: its title ("" = the server has none: no entry, the chat is shown) and its tile groups.
     in-out property <string> cue-title;
     in-out property <[PCueGroup]> cue-groups;
+    // The number beside the role center entry (the tile marked `badge`; "" = none).
+    in-out property <string> badge;
+    // The left column's selection: the role center (true) or the chat's current conversation (false). Kept in
+    // memory while other pages are open; chat.rs sets it when a company opens.
+    in-out property <bool> role-center;
 }
-
 component ConvItem inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
@@ -66,10 +71,12 @@ component ConvItem inherits Rectangle {
 export component HomePage inherits Rectangle {
     background: Theme.page-bg;
     // The left column's width (the splitter moves it).
-    in-out property <length> left-w: 300px;
+    in-out property <length> left-w: 260px;
     // The conversation a delete waits to be confirmed for ("" = none).
     property <string> del-id;
     property <string> del-title;
+    // Whether the main area shows the role center (only while the server has one).
+    property <bool> rc: HomeState.role-center && HomeState.cue-title != "";
 
     // Placed by hand (no layout): the chat pane sizes itself from its own width.
     Rectangle {
@@ -78,92 +85,107 @@ export component HomePage inherits Rectangle {
         height: root.height;
         background: Theme.surface;
         VerticalLayout {
-            // ---------- role center ----------
+            padding: 8px;
+            spacing: 4px;
+            // ---------- role center (an entry) ----------
             if HomeState.cue-title != "": VerticalLayout {
+                spacing: 8px;
                 Rectangle {
-                    height: Math.min(cues.preferred-height, root.height * 0.4);
-                    ScrollView {
-                        content-height: cues.preferred-height;
-                        cues := VerticalLayout {
-                            padding: 12px;
-                            spacing: 8px;
-                            alignment: start;
-                            Text { text: HomeState.cue-title; font-size: 14px; font-weight: 600; color: Theme.text; }
-                            for g in HomeState.cue-groups: VerticalLayout {
-                                spacing: 6px;
-                                if g.title != "": Text { text: g.title; font-size: 12px; color: Theme.muted; }
-                                Rectangle {
-                                    property <int> per-row: Math.max(1, Math.floor((self.width + 8px) / 138px));
-                                    height: Math.ceil(g.tiles.length / self.per-row) * 82px - 8px;
-                                    for t[i] in g.tiles: CueTile {
-                                        x: Math.mod(i, parent.per-row) * 138px;
-                                        y: Math.floor(i / parent.per-row) * 82px;
-                                        compact: true;
-                                        cue: t;
-                                    }
+                    height: 34px;
+                    border-radius: 4px;
+                    background: root.rc ? Theme.selected : ra.has-hover ? Theme.hover : transparent;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        Text {
+                            text: HomeState.cue-title;
+                            color: Theme.text;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if HomeState.badge != "": VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 18px;
+                                width: Math.max(18px, bt.preferred-width + 10px);
+                                border-radius: 9px;
+                                background: Theme.accent;
+                                bt := Text {
+                                    text: HomeState.badge;
+                                    color: white;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
                                 }
                             }
+                        }
+                    }
+                    ra := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            HomeState.role-center = true;
                         }
                     }
                 }
                 Rectangle { height: 1px; background: Theme.line; }
             }
             // ---------- conversations ----------
-            VerticalLayout {
+            Rectangle {
+                height: 34px;
+                border-radius: 4px;
+                background: !root.rc && ChatState.current-id == "" ? Theme.selected : na.has-hover ? Theme.hover : transparent;
+                Text {
+                    x: 10px;
+                    height: parent.height;
+                    text: "+ 新对话";
+                    color: Theme.accent;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                na := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        HomeState.role-center = false;
+                        ChatState.new-chat();
+                    }
+                }
+            }
+            if ChatState.conversations.length == 0: Text {
+                text: "还没有保存的对话";
+                color: Theme.muted;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+            ScrollView {
                 vertical-stretch: 1;
-                padding: 8px;
-                spacing: 4px;
-                Rectangle {
-                    height: 34px;
-                    border-radius: 4px;
-                    background: ChatState.current-id == "" ? Theme.selected : na.has-hover ? Theme.hover : transparent;
-                    Text {
-                        x: 10px;
-                        height: parent.height;
-                        text: "+ 新对话";
-                        color: Theme.accent;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                    }
-                    na := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            ChatState.new-chat();
-                        }
-                    }
-                }
-                if ChatState.conversations.length == 0: Text {
-                    text: "还没有保存的对话";
-                    color: Theme.muted;
-                    font-size: 12px;
-                    horizontal-alignment: center;
-                }
-                ScrollView {
-                    vertical-stretch: 1;
-                    content-height: convs.preferred-height;
-                    convs := VerticalLayout {
-                        alignment: start;
+                content-height: convs.preferred-height;
+                convs := VerticalLayout {
+                    alignment: start;
+                    spacing: 2px;
+                    for c in ChatState.conversations: VerticalLayout {
                         spacing: 2px;
-                        for c in ChatState.conversations: VerticalLayout {
-                            spacing: 2px;
-                            if c.group != "": Text {
-                                height: 26px;
-                                text: c.group;
-                                color: Theme.muted;
-                                font-size: 12px;
-                                font-weight: 600;
-                                vertical-alignment: bottom;
+                        if c.group != "": Text {
+                            height: 26px;
+                            text: c.group;
+                            color: Theme.muted;
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: bottom;
+                        }
+                        ConvItem {
+                            text: c.title;
+                            selected: !root.rc && c.id == ChatState.current-id;
+                            clicked => {
+                                HomeState.role-center = false;
+                                ChatState.open-conv(c.id);
                             }
-                            ConvItem {
-                                text: c.title;
-                                selected: c.id == ChatState.current-id;
-                                clicked => {
-                                    ChatState.open-conv(c.id);
-                                }
-                                delete => {
-                                    root.del-id = c.id;
-                                    root.del-title = c.title;
-                                }
+                            delete => {
+                                root.del-id = c.id;
+                                root.del-title = c.title;
                             }
                         }
                     }
@@ -187,10 +209,20 @@ export component HomePage inherits Rectangle {
             }
         }
     }
+    // ---------- main area: the selected entry ----------
+    // The chat stays (hidden) under the role center so its scroll position and input survive a switch.
     ChatPage {
         x: root.left-w + 5px;
         width: root.width - root.left-w - 5px;
         height: root.height;
+        visible: !root.rc;
+    }
+    if root.rc: CuesView {
+        x: root.left-w + 5px;
+        width: root.width - root.left-w - 5px;
+        height: root.height;
+        heading: HomeState.cue-title;
+        groups: HomeState.cue-groups;
     }
 
     // ---------- delete a conversation? ----------

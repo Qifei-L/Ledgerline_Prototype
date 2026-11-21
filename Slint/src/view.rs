@@ -1217,7 +1217,7 @@ impl View {
                         jobs.push((gi, ti, format!("/api/ui/data/{}?{}", http::enc(&c.source.name), qs.join("&")), c.count.clone()));
                         ("…", "")
                     };
-                    PCue { title: c.title.clone().into(), value: value.into(), note: note.into(), hint: c.hint.clone().into(), target: target.into() }
+                    PCue { title: c.title.clone().into(), value: value.into(), note: note.into(), hint: c.hint.clone().into(), target: target.into(), badge: c.badge }
                 });
                 PCueGroup { title: g.title.clone().into(), tiles: vm(tiles.collect()) }
             })
@@ -1254,6 +1254,11 @@ fn load_cue_counts(sink: CueSink, jobs: Vec<CueJob>) {
             };
             let Some(g) = groups.row_data(gi) else { return };
             let Some(mut t) = g.tiles.row_data(ti) else { return };
+            if matches!(sink, CueSink::Home(_)) && t.badge {
+                // The role center entry's badge: the number unless it is 0 (or not a number).
+                let shown = value.chars().any(|ch| ch.is_ascii_digit() && ch != '0');
+                ui.global::<HomeState>().set_badge(if shown { value.clone().into() } else { SharedString::new() });
+            }
             t.value = value.into();
             t.note = note.into();
             g.tiles.set_row_data(ti, t);
@@ -1261,8 +1266,8 @@ fn load_cue_counts(sink: CueSink, jobs: Vec<CueJob>) {
     }
 }
 
-/// The Cues page the home page shows at its top left (BC's role center). Its description is an ordinary Cues page
-/// (UiPages/pages/home.role-center.json); the home page only draws its tiles.
+/// The Cues page the home page shows when its 「角色中心」 entry is selected (BC's role center). Its description is an
+/// ordinary Cues page (UiPages/pages/home.role-center.json); the home page draws its tiles with the same CuesView.
 const HOME_CUES: &str = "home.role-center";
 
 /// The home page's role center: (re)read its description (cache first) and every tile's number. Called when the home
@@ -1281,6 +1286,7 @@ pub(crate) fn home_cues() {
         if nav_known {
             hs.set_cue_groups(ModelRc::default());
             hs.set_cue_title(SharedString::new());
+            hs.set_badge(SharedString::new());
         }
         return;
     }
@@ -1309,6 +1315,7 @@ fn show_home_cues(p: &Page, gen: u64) {
     let hs = ui.global::<HomeState>();
     hs.set_cue_title(p.title.clone().into());
     hs.set_cue_groups(vm(groups));
+    hs.set_badge(SharedString::new());
     load_cue_counts(CueSink::Home(gen), jobs);
 }
 

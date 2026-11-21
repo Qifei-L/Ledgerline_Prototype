@@ -73,6 +73,8 @@ pub struct Cue {
     pub count: String,
     pub open: Option<Link>,
     pub hint: String,
+    /// On the home role center: this tile's number also shows beside the 「角色中心」 entry (when it is not 0).
+    pub badge: bool,
 }
 
 /// A write data source: `key` fields identify the row / record; `params` are templates (filters, record, page parameters).
