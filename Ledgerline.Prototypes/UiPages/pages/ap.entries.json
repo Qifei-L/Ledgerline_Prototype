@@ -7,10 +7,11 @@
   "source": { "name": "vendor-entries", "paging": "client" },
   "filters": [
     { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
-    { "key": "vendor", "kind": "text", "title": "供应商", "placeholder": "供应商编号", "width": 110 },
+    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200,
+      "lookup": { "source": "vendors", "value": "no", "label": "name" } },
     { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号", "width": 110 },
-    { "key": "open", "kind": "toggle", "title": "只看未结清" },
-    { "key": "overdue", "kind": "toggle", "title": "只看逾期" },
+    { "key": "status", "kind": "choice", "title": "状态", "default": "", "width": 110,
+      "options": [ { "value": "", "label": "全部" }, { "value": "open", "label": "未结清" }, { "value": "overdue", "label": "已逾期" }, { "value": "closed", "label": "已结清" } ] },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据号、供应商发票号或说明" }
   ],
   "rowStyle": { "muted": "reversed" },

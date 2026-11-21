@@ -17,7 +17,7 @@
     { "key": "postingGroup", "title": "客户过账组", "kind": "code", "width": "s", "importance": "additional", "sort": true },
     { "key": "balance", "title": "余额（应收，本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true,
       "hint": "正数 = 客户欠我们；负数 = 我们欠客户（多收或未核销的收款）",
-      "link": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } } },
+      "link": { "page": "ar.entries", "params": { "customer": "{no}", "status": "open" } } },
     { "key": "balanceDue", "title": "逾期余额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true, "hint": "到期日早于工作日期的剩余金额" },
     { "key": "openInvoices", "title": "未结清发票", "kind": "int", "width": "s", "importance": "standard", "sum": true, "sort": true },
     { "key": "overdueInvoices", "title": "逾期发票", "kind": "int", "width": "s", "importance": "standard", "sum": true, "sort": true },

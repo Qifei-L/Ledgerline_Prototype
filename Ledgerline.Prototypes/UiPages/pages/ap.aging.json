@@ -9,7 +9,7 @@
     { "key": "asOf", "kind": "date", "title": "截至", "default": "workdate" },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索供应商" }
   ],
-  "open": { "page": "ap.entries", "params": { "vendor": "{no}", "open": "true" } },
+  "open": { "page": "ap.entries", "params": { "vendor": "{no}", "status": "open" } },
   "columns": [
     { "key": "no", "title": "供应商编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true },
     { "key": "name", "title": "供应商名称", "kind": "text", "width": "xl", "importance": "promoted", "sort": true },

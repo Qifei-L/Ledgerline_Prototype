@@ -8,7 +8,7 @@
   "filters": [
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号、名称、城市、电话或税号", "width": 280 }
   ],
-  "open": { "page": "ap.entries", "params": { "vendor": "{no}", "open": "true" } },
+  "open": { "page": "ap.entries", "params": { "vendor": "{no}", "status": "open" } },
   "columns": [
     { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true },
     { "key": "name", "title": "名称", "kind": "text", "width": "xl", "importance": "promoted", "sort": true,
@@ -17,10 +17,10 @@
     { "key": "paymentTerms", "title": "付款条件", "kind": "code", "width": "m", "importance": "standard", "sort": true },
     { "key": "balance", "title": "余额（应付）", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true,
       "hint": "正数 = 我们欠供应商；负数 = 多付或有未核销的付款、贷项",
-      "link": { "page": "ap.entries", "params": { "vendor": "{no}", "open": "true" } } },
+      "link": { "page": "ap.entries", "params": { "vendor": "{no}", "status": "open" } } },
     { "key": "balanceDue", "title": "已逾期", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true,
       "hint": "到期日早于工作日期、还没付的金额",
-      "link": { "page": "ap.entries", "params": { "vendor": "{no}", "overdue": "true" } } },
+      "link": { "page": "ap.entries", "params": { "vendor": "{no}", "status": "overdue" } } },
     { "key": "dueIn7", "title": "7 天内要付", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true,
       "hint": "已逾期的加上 7 天内到期的发票：这周要准备的钱" },
     { "key": "nextDueDate", "title": "最近到期日", "kind": "date", "width": "s", "importance": "promoted", "sort": true,
