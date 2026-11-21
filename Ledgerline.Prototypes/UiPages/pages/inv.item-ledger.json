@@ -65,6 +65,10 @@
       "hint": "BC：Entry No.。分录的顺序号。" },
     { "key": "account", "title": "存货科目", "kind": "text", "width": "m", "importance": "additional",
       "hint": "原型补充：过账时生效的存货科目（BC 由存货过账设置决定，分录上不存）。" },
+    { "key": "sourceType", "title": "来源类型", "kind": "status", "width": "xs", "importance": "additional",
+      "hint": "BC：Source Type。供应商（采购）或客户（销售）。" },
+    { "key": "sourceNo", "title": "来源编号", "kind": "code", "width": "s", "importance": "additional",
+      "hint": "BC：Source No.。采购是购货供应商（不是付款供应商：付给经纪人的发票，来源仍是发货的那家），销售是客户。" },
     { "key": "sourceCode", "title": "来源代码", "kind": "code", "width": "s", "importance": "additional",
       "hint": "BC：Source Code（在「显示更多」里）。过账来源。" }
   ],

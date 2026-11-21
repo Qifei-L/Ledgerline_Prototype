@@ -62,11 +62,15 @@
     {"key": "vendorLedgerEntryNo", "title": "供应商分类账分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Vendor Ledger Entry No.。这条明细属于哪条供应商分类账分录。", "sort": true, "link": {"page": "ap.entries", "params": {"vendor": "{vendorNo}", "doc": "{documentNo}"}}},
     {"key": "appliedVendLedgerEntryNo", "title": "已核销供应商分类账分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Applied Vend. Ledger Entry No.。核销时对方那条供应商分录的编号。", "sort": true},
     {"key": "transactionNo", "title": "交易号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Transaction No.。同一次过账的所有分录共用这个号。", "sort": true},
-    {"key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Entry No.。明细分录自己的编号。", "sort": true}
+    {"key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Entry No.。明细分录自己的编号。", "sort": true},
+    {"key": "applicationNo", "title": "核销号", "kind": "int", "width": "xs", "importance": "additional", "hint": "原型：同一次核销（过账核销或日记账过账时的核销）的明细分录共用这个号；「撤销核销」选中一条核销明细，撤销它所属的那次核销（要是这些分录最近的一次）。", "sort": true}
   ],
   "actions": [
     {"key": "navigate", "title": "查找", "bcName": "Find entries", "kind": "open", "row": true, "link": {"page": "gl.navigate", "params": {"doc": "{documentNo}", "date": "{postingDate}"}}},
-    {"key": "unapplyEntries", "title": "撤销核销", "placeholder": true, "bcName": "Unapply Entries"}
+    {"key": "unapplyEntries", "title": "撤销核销", "kind": "post", "row": true, "action": "vendor-unapply", "if": "canUnapply", "bcName": "Unapply Entries",
+      "params": {"entryNo": "{vendorLedgerEntryNo}", "application": "{applicationNo}"}},
+    {"key": "appliedEntries", "title": "已核销分录", "kind": "open", "row": true, "bcName": "Applied Entries",
+      "link": {"page": "ap.applied-entries", "params": {"entry": "{vendorLedgerEntryNo}"}}}
   ],
   "empty": "没有符合条件的明细供应商分类账分录。",
   "rowStyle": {"muted": "muted"}

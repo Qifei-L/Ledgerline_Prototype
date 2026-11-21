@@ -20,7 +20,7 @@ public record CategoryReq(string Code, string? Parent, string? Description = nul
 public record TemplateReq(string Code, string? Category = null, string? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null,
-    string? DirectCostApplied = null, string? InvtAccrualInterim = null);
+    string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? PurchPrepayments = null);
 public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null, string? PurchVariance = null, string? MaterialVariance = null);
 /// A VAT posting setup row. Either give the repartition lines, or BC's shorthand (salesVat, purchaseVat, reverseChargeVat,
 /// nonDeductiblePercent, salesTags, purchaseTags, ...) and the lines are made from it.
@@ -302,6 +302,8 @@ public static class GlOps
         var before2 = (g.DirectCostAppliedAccountId, g.InvtAccrualInterimAccountId);
         if (r.DirectCostApplied != null) g.DirectCostAppliedAccountId = Acc(m, r.DirectCostApplied);
         if (r.InvtAccrualInterim != null) g.InvtAccrualInterimAccountId = Acc(m, r.InvtAccrualInterim);
+        var beforePrepmt = g.PurchPrepaymentsAccountId;
+        if (r.PurchPrepayments != null) g.PurchPrepaymentsAccountId = r.PurchPrepayments == "" ? 0 : Acc(m, r.PurchPrepayments);
         var rec = $"{(bus == "" ? "（空）" : bus)} × {(prod == "" ? "（空）" : prod)}";
         var t = isNew ? "新增" : "修改";
         m.Log("一般过账设置", rec, "销售科目", m.Code(before.SalesAccountId), m.Code(g.SalesAccountId), t);
@@ -310,6 +312,7 @@ public static class GlOps
         m.Log("一般过账设置", rec, "存货调整科目", m.Code(before.InvAdjAccountId), m.Code(g.InvAdjAccountId), t);
         m.Log("一般过账设置", rec, "直接成本应用科目", m.Code(before2.DirectCostAppliedAccountId), m.Code(g.DirectCostAppliedAccountId), t);
         m.Log("一般过账设置", rec, "存货应计科目（暂估）", m.Code(before2.InvtAccrualInterimAccountId), m.Code(g.InvtAccrualInterimAccountId), t);
+        m.Log("一般过账设置", rec, "采购预付款科目", m.Code(beforePrepmt), m.Code(g.PurchPrepaymentsAccountId), t);
         return g;
     }
 

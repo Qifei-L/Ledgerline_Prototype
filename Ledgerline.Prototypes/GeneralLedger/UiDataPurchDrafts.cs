@@ -9,7 +9,8 @@ public static partial class UiData
     static (decimal Net, decimal Vat, List<(decimal Amount, decimal Net, decimal Vat)> Lines) DraftTotals(GlBook gl, PurchDraft d)
     {
         var m = gl.M;
-        var vendor = m.ContactById(d.VendorId);
+        // VAT by the pay-to vendor's VAT business posting group (BC: Bill-to/Pay-to VAT calculation).
+        var vendor = m.ContactById(d.PayTo);
         var doc = new GlDoc { Kind = d.Type is PurchDocType.CreditMemo or PurchDocType.ReturnOrder ? GlKind.PurchaseCreditMemo : GlKind.PurchaseInvoice, Currency = d.Currency };
         var keep = Money.Decimals;
         var list = new List<(decimal, decimal, decimal)>();
@@ -38,31 +39,40 @@ public static partial class UiData
     static PurchStatus? StatusOf(string? s) => s switch
     {
         null => null, "open" => PurchStatus.Open, "released" => PurchStatus.Released, "pendingApproval" => PurchStatus.PendingApproval,
-        _ => (PurchStatus)(-1)   // 待预付 (Pending Prepayment): the prototype has no prepayments
+        _ => (PurchStatus)(-1)   // 待预付 (Pending Prepayment): worked out, see StatusText
     };
+
+    /// 状态 as BC shows it: a released order with prepayment not invoiced or not paid is 待预付 (Pending Prepayment).
+    static (string Text, string Key) StatusText(GlBook gl, PurchDraft d) =>
+        gl.PendingPrepayment(d) ? ("待预付", "pendingPrepayment") : (d.Status.Text(), d.Status.Key());
 
     /// Unposted purchase documents of one type (type=quote|blanketOrder|order|invoice|creditMemo|returnOrder), by status, vendor and search.
     static object PurchaseDrafts(GlBook gl, IQueryCollection q)
     {
         var type = PurchText.ParseType(Str(q, "type"));
-        var status = StatusOf(Str(q, "status"));
+        var statusKey = Str(q, "status");
+        var status = statusKey == "pendingPrepayment" ? null : StatusOf(statusKey);
         var who = Str(q, "vendor") is { } vno ? VendorByNo(gl, vno).Id : (int?)null;
         var m = gl.M;
-        var rows = gl.PurchDrafts.Where(d => d.Type == type && (status == null || d.Status == status) && (who == null || d.VendorId == who)).Select(d =>
+        var rows = gl.PurchDrafts.Where(d => d.Type == type && (status == null || d.Status == status) && (who == null || d.VendorId == who || d.PayTo == who)
+            && (statusKey != "pendingPrepayment" || gl.PendingPrepayment(d))).Select(d =>
         {
             var c = m.ContactById(d.VendorId);
+            var pay = m.ContactById(d.PayTo);
             var (net, vat, _) = DraftTotals(gl, d);
+            var (stText, stKey) = StatusText(gl, d);
             return R(("no", d.No), ("buyFromVendorNo", c?.Vend.No), ("buyFromVendorName", c?.Name), ("vendorInvoiceNo", d.VendorInvoiceNo),
+                ("payToVendorNo", pay?.Vend.No), ("payToName", pay?.Name), ("yourReference", d.YourReference),
                 ("vendorCrMemoNo", d.VendorCrMemoNo), ("vendorAuthorizationNo", d.VendorAuthorizationNo), ("vendorOrderNo", d.VendorOrderNo),
                 ("orderDate", D(d.OrderDate)), ("postingDate", D(d.PostingDate)), ("documentDate", D(d.DocumentDate)), ("dueDate", D(d.DueDate)),
                 ("expectedReceiptDate", D(d.ExpectedReceiptDate)), ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)),
-                ("assignedUserId", d.AssignedUser), ("currencyCode", d.Currency), ("status", d.Status.Text()), ("statusKey", d.Status.Key()),
+                ("assignedUserId", d.AssignedUser), ("currencyCode", d.Currency), ("status", stText), ("statusKey", stKey),
                 ("quoteNo", d.QuoteNo), ("amount", net), ("amountIncludingVat", net + vat),
                 ("isOpen", d.Status == PurchStatus.Open), ("isReleased", d.Status == PurchStatus.Released), ("canPost", d.Status != PurchStatus.PendingApproval),
                 ("canSendApproval", d.Status == PurchStatus.Open && gl.WorkflowEnabled(d.Type)), ("canCancelApproval", d.Status == PurchStatus.PendingApproval),
                 ("approvalStatus", gl.ApprovalStatusText(d)));
         });
-        return List(rows, q, ["no", "buyFromVendorNo", "buyFromVendorName", "vendorInvoiceNo", "vendorCrMemoNo", "vendorAuthorizationNo"], "amount", "amountIncludingVat");
+        return List(rows, q, ["no", "buyFromVendorNo", "buyFromVendorName", "payToVendorNo", "payToName", "yourReference", "vendorInvoiceNo", "vendorCrMemoNo", "vendorAuthorizationNo"], "amount", "amountIncludingVat");
     }
 
     /// One draft: header fields keyed like the document pages, the lines, totals and the flags the actions use (if: isOpen, ...).
@@ -74,7 +84,11 @@ public static partial class UiData
         var m = gl.M;
         var c = m.ContactById(d.VendorId);
         var contact = c?.People.FirstOrDefault(p => p.No == c.PrimaryContactNo)?.Name;
+        var pay = m.ContactById(d.PayTo);
+        var payContact = pay?.People.FirstOrDefault(p => p.No == pay.PrimaryContactNo)?.Name;
         var (net, vat, amounts) = DraftTotals(gl, d);
+        var (stText, stKey) = StatusText(gl, d);
+        var prepmt = d.Lines.Select(l => gl.PrepmtLineAmount(d, l)).ToList();
         var applies = d.AppliesToDocNo == "" ? null : gl.Doc(d.AppliesToDocNo);
         var open = d.Status == PurchStatus.Open;
         var rec = R(("no", d.No), ("type", d.Type.Text()), ("typeKey", d.Type.Key()),
@@ -83,11 +97,24 @@ public static partial class UiData
             ("dueDate", D(d.DueDate)), ("expectedReceiptDate", D(d.ExpectedReceiptDate)),
             ("vendorInvoiceNo", d.VendorInvoiceNo), ("vendorCrMemoNo", d.VendorCrMemoNo), ("vendorOrderNo", d.VendorOrderNo),
             ("vendorShipmentNo", d.VendorShipmentNo), ("vendorAuthorizationNo", d.VendorAuthorizationNo), ("quoteNo", d.QuoteNo),
-            ("assignedUserId", d.AssignedUser), ("status", d.Status.Text()), ("statusKey", d.Status.Key()), ("sourceDocNo", d.SourceDocNo),
-            ("currencyCode", d.Currency), ("pricesIncludingVat", "否"), ("vatBusPostingGroup", c?.VatBus),
+            ("assignedUserId", d.AssignedUser), ("status", stText), ("statusKey", stKey), ("sourceDocNo", d.SourceDocNo),
+            ("currencyCode", d.Currency), ("pricesIncludingVat", "否"), ("vatBusPostingGroup", pay?.VatBus),
+            ("genBusPostingGroup", pay?.GenBus), ("vendorPostingGroup", pay?.VendorGroup),
+            ("yourReference", d.YourReference), ("postingDescription", d.PostingDescription),
             ("paymentTermsCode", d.PaymentTerms), ("shortcutDimension1Code", d.Dept), ("shortcutDimension2Code", d.Project),
             ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)),
-            ("payToOption", "默认（供应商）"), ("payToName", c?.Name), ("payToAddress", c?.Address), ("payToCity", c?.City), ("payToContact", contact),
+            ("payToOption", d.PayTo == d.VendorId ? "默认（供应商）" : "另一家供应商"), ("payToVendorNo", pay?.Vend.No),
+            ("payToName", pay?.Name), ("payToAddress", pay?.Address), ("payToCity", pay?.City), ("payToContact", payContact),
+            // 预付款 (orders)
+            ("prepaymentPercent", d.Type == PurchDocType.Order ? d.PrepaymentPct : null),
+            ("compressPrepayment", d.Type == PurchDocType.Order ? YesNoText(d.CompressPrepayment ?? true) : null),
+            ("prepmtPaymentTermsCode", d.Type == PurchDocType.Order ? d.PrepmtPaymentTerms ?? d.PaymentTerms : null),
+            ("prepaymentDueDate", d.Type == PurchDocType.Order ? D(d.PrepaymentDueDate) : null),
+            ("prepmtLineAmount", d.Type == PurchDocType.Order ? prepmt.Sum() : null),
+            ("prepmtAmtInv", d.Type == PurchDocType.Order ? d.Lines.Sum(l => l.PrepmtAmtInv) : null),
+            ("prepmtAmtDeducted", d.Type == PurchDocType.Order ? d.Lines.Sum(l => l.PrepmtAmtDeducted) : null),
+            ("canPostPrepmtInvoice", d.Type == PurchDocType.Order && d.Status != PurchStatus.PendingApproval && d.Lines.Select((l, i) => prepmt[i] > l.PrepmtAmtInv).Any(x => x)),
+            ("canPostPrepmtCrMemo", d.Type == PurchDocType.Order && d.Status != PurchStatus.PendingApproval && d.Lines.Any(l => l.PrepmtAmtInv > l.PrepmtAmtDeducted)),
             ("shipToOption", "默认（公司地址）"),
             ("appliesToDocType", applies == null ? null : "发票"), ("appliesToDocNo", d.AppliesToDocNo == "" ? null : d.AppliesToDocNo),
             ("subtotalExclVat", net), ("invDiscountAmount", 0m), ("invDiscountPercent", 0m), ("totalExclVat", net), ("totalVat", vat), ("totalInclVat", net + vat),
@@ -105,6 +132,11 @@ public static partial class UiData
             // 供应商详细信息 / 供应商统计 FactBoxes
             ("vendorNo", c?.Vend.No), ("name", c?.Name), ("phoneNo", c?.Phone), ("email", c?.Email), ("contact", contact),
             ("balanceLcy", c == null ? null : -gl.Stats(CvSide.Vendor, c.Id, gl.WorkDate).Balance));
+        if (d.Type == PurchDocType.Order && gl.Terms(d.PrepmtPaymentTerms ?? d.PaymentTerms) is { DiscountPct: not 0 } pt)
+        {
+            rec["prepmtPaymentDiscountPercent"] = pt.DiscountPct;
+            rec["prepmtPmtDiscountDate"] = D(DateFormula.Calc(pt.DiscountDateCalc, d.DocumentDate));
+        }
         if (gl.Terms(d.PaymentTerms) is { DiscountPct: not 0 } t)
         {
             rec["paymentDiscountPercent"] = t.DiscountPct;
@@ -128,6 +160,11 @@ public static partial class UiData
                 ("qtyAssigned", charge ? l.QtyInvoiced : null), ("isOpen", open),
                 // 库位 (Warehouse.cs) and what demand has reserved of an order line (Reservations.cs).
                 ("binCode", l.BinCode),
+                // 预付款 (orders): %, 预付款行金额, 已开票 / 已扣除
+                ("prepaymentPercent", d.Type == PurchDocType.Order ? l.PrepaymentPct : null),
+                ("prepmtLineAmount", d.Type == PurchDocType.Order ? prepmt[i] : null),
+                ("prepmtAmtInv", d.Type == PurchDocType.Order ? l.PrepmtAmtInv : null),
+                ("prepmtAmtDeducted", d.Type == PurchDocType.Order ? l.PrepmtAmtDeducted : null),
                 ("reservedQuantity", d.Type == PurchDocType.Order && l.Type == PurchLineType.Item ? gl.ReservedOnPurchLine(d.No, l.LineNo) : null));
             switch (d.Type)
             {
@@ -167,10 +204,10 @@ public static partial class UiData
         var who = Str(q, "vendor") is { } no ? VendorByNo(gl, no).Id : (int?)null;
         DateTime? from = Date(q, "from"), to = Date(q, "to");
         var m = gl.M;
-        var rows = gl.Docs.Where(d => d.Posted && d.Kind == GlKind.ReturnShipment && (who == null || d.ContactId == who) && (from == null || d.Date >= from) && (to == null || d.Date <= to))
+        var rows = gl.Docs.Where(d => d.Posted && d.Kind == GlKind.ReturnShipment && (who == null || d.ContactId == who || d.BuyFrom == who) && (from == null || d.Date >= from) && (to == null || d.Date <= to))
             .OrderBy(d => d.Id).Select(d =>
             {
-                var c = m.ContactById(d.ContactId);
+                var c = m.ContactById(d.BuyFrom);
                 return R(("no", d.No), ("buyFromVendorNo", c?.Vend.No), ("buyFromVendorName", c?.Name), ("returnOrderNo", d.OrderNo), ("currencyCode", d.Currency),
                     ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)), ("postingDate", D(d.Date)), ("documentDate", D(d.Date)),
                     ("vendorAuthorizationNo", d.ExtDocNo), ("noPrinted", 0));
@@ -186,13 +223,15 @@ public static partial class UiData
         var rec = (Row)doc["record"]!;
         var lines = (List<Row>)doc["lines"]!;
         var m = gl.M;
-        var c = m.ContactById(d.ContactId);
+        var c = m.ContactById(d.BuyFrom);
         var contact = c?.People.FirstOrDefault(p => p.No == c.PrimaryContactNo)?.Name;
+        var pay = m.ContactById(d.ContactId);
+        var payContact = pay?.People.FirstOrDefault(p => p.No == pay.PrimaryContactNo)?.Name;
         foreach (var (k, v) in new (string, object?)[]
         {
             ("buyFromVendorNo", c?.Vend.No), ("buyFromVendorName", c?.Name), ("buyFromAddress", c?.Address), ("buyFromCity", c?.City), ("buyFromContact", contact),
             ("postingDate", D(d.Date)), ("documentDate", D(d.Date)), ("returnOrderNo", d.OrderNo), ("vendorAuthorizationNo", d.ExtDocNo), ("noPrinted", 0),
-            ("payToVendorNo", c?.Vend.No), ("payToName", c?.Name), ("payToAddress", c?.Address), ("payToCity", c?.City), ("payToContact", contact),
+            ("payToVendorNo", pay?.Vend.No), ("payToName", pay?.Name), ("payToAddress", pay?.Address), ("payToCity", pay?.City), ("payToContact", payContact),
             ("shortcutDim1", d.Dept), ("shortcutDim2", d.Project), ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId))
         }) rec[k] = v;
         var invoiced = gl.InvoicedQtys();

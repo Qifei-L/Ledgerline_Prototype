@@ -1,0 +1,193 @@
+{
+  "type": "List",
+  "module": "应付",
+  "parent": "ap.vendors",
+  "path": "/ap/vendor-bank-accounts",
+  "title": "供应商银行账户",
+  "bcName": "Vendor Bank Account List",
+  "description": "供应商收款用的银行账户，一家供应商可以有几个（比如人民币户和美元户）。供应商卡片上的「首选银行账户代码」从这里选，付款时默认付到那个账户。「新建」先建一行（代码 NEW），在表格里把代码改成自己的（如 ICBC-CNY），双击打开银行账户卡片填其余信息。删除首选账户时供应商卡片上的首选银行账户代码一起清空。",
+  "source": {
+    "name": "vendor-bank-accounts",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "vendor-bank-account",
+    "key": [
+      "vendorNo",
+      "code"
+    ],
+    "params": {
+      "vendor": "{vendor}"
+    }
+  },
+  "filters": [
+    {
+      "key": "vendor",
+      "kind": "lookup",
+      "title": "供应商",
+      "placeholder": "全部供应商",
+      "width": 200,
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      },
+      "hint": "BC 从供应商卡片打开这一页，只列这家供应商的；先选供应商才能新建。"
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码、名称或账号"
+    }
+  ],
+  "open": {
+    "page": "ap.vendor-bank-account",
+    "params": {
+      "vendor": "{vendorNo}",
+      "code": "{code}"
+    }
+  },
+  "columns": [
+    {
+      "key": "vendorNo",
+      "title": "供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Vendor No.。这个账户属于哪家供应商。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Code。在这家供应商里唯一的账户代码。"
+    },
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Name。开户银行的名称。"
+    },
+    {
+      "key": "bankAccountNo",
+      "title": "银行账号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Bank Account No.。供应商在这家银行的账号。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "blankText": "本位币",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "currencies"
+        }
+      },
+      "hint": "BC：Currency Code。账户的币种；空白 = 本位币。"
+    },
+    {
+      "key": "swiftCode",
+      "title": "SWIFT 代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "code",
+      "hint": "BC：SWIFT Code。国际汇款用的银行识别码。"
+    },
+    {
+      "key": "iban",
+      "title": "IBAN",
+      "kind": "code",
+      "width": "l",
+      "importance": "standard",
+      "edit": "code",
+      "hint": "BC：IBAN。国际银行账号（两位国家代码开头）。"
+    },
+    {
+      "key": "countryRegionCode",
+      "title": "国家/地区代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "countries"
+        }
+      },
+      "hint": "BC：Country/Region Code。银行所在国家/地区。"
+    },
+    {
+      "key": "preferred",
+      "title": "首选",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "原型补充：这个账户是不是供应商卡片上的首选银行账户（BC 列表没有这一列，要看供应商卡片）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "card",
+      "title": "编辑",
+      "kind": "open",
+      "row": true,
+      "bcName": "Edit",
+      "link": {
+        "page": "ap.vendor-bank-account",
+        "params": {
+          "vendor": "{vendorNo}",
+          "code": "{code}"
+        }
+      }
+    },
+    {
+      "key": "vendorCard",
+      "title": "供应商卡片",
+      "kind": "open",
+      "row": true,
+      "bcName": "Vendor Card",
+      "link": {
+        "page": "ap.vendor.card",
+        "params": {
+          "no": "{vendorNo}"
+        }
+      }
+    }
+  ],
+  "empty": "这家供应商还没有银行账户。先在上面选供应商，再点「新建」。"
+}

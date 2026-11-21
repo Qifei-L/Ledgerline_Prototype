@@ -1,0 +1,185 @@
+{
+  "type": "List",
+  "module": "应付",
+  "parent": "ap.vendors",
+  "path": "/ap/order-addresses",
+  "title": "订单地址",
+  "bcName": "Order Address List",
+  "description": "向同一家供应商下单时可以选的其他地址（比如供应商的分厂、仓库）：BC 在采购单据上选「订单地址代码」后用它代替供应商的地址。「新建」先建一行（代码 NEW），在表格里改代码，双击打开订单地址卡片填其余信息。原型的采购单据还没有订单地址代码字段。",
+  "source": {
+    "name": "vendor-order-addresses",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "vendor-order-address",
+    "key": [
+      "vendorNo",
+      "code"
+    ],
+    "params": {
+      "vendor": "{vendor}"
+    }
+  },
+  "filters": [
+    {
+      "key": "vendor",
+      "kind": "lookup",
+      "title": "供应商",
+      "placeholder": "全部供应商",
+      "width": 200,
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      },
+      "hint": "BC 从供应商卡片打开这一页，只列这家供应商的；先选供应商才能新建。"
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码、名称、城市或联系人"
+    }
+  ],
+  "open": {
+    "page": "ap.order-address",
+    "params": {
+      "vendor": "{vendorNo}",
+      "code": "{code}"
+    }
+  },
+  "columns": [
+    {
+      "key": "vendorNo",
+      "title": "供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Vendor No.。这个地址属于哪家供应商。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Code。在这家供应商里唯一的地址代码。"
+    },
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Name。这个地址的名称（如分厂名）。"
+    },
+    {
+      "key": "address",
+      "title": "地址",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Address。地址。"
+    },
+    {
+      "key": "city",
+      "title": "城市",
+      "kind": "text",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：City。城市。"
+    },
+    {
+      "key": "postCode",
+      "title": "邮政编码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "code",
+      "hint": "BC：Post Code。邮政编码。"
+    },
+    {
+      "key": "countryRegionCode",
+      "title": "国家/地区代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "countries"
+        }
+      },
+      "hint": "BC：Country/Region Code。国家/地区。"
+    },
+    {
+      "key": "contact",
+      "title": "联系人",
+      "kind": "text",
+      "width": "s",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：Contact。这个地址的联系人。"
+    },
+    {
+      "key": "phoneNo",
+      "title": "电话号码",
+      "kind": "code",
+      "width": "m",
+      "importance": "standard",
+      "edit": "code",
+      "hint": "BC：Phone No.。电话。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "card",
+      "title": "编辑",
+      "kind": "open",
+      "row": true,
+      "bcName": "Edit",
+      "link": {
+        "page": "ap.order-address",
+        "params": {
+          "vendor": "{vendorNo}",
+          "code": "{code}"
+        }
+      }
+    },
+    {
+      "key": "vendorCard",
+      "title": "供应商卡片",
+      "kind": "open",
+      "row": true,
+      "bcName": "Vendor Card",
+      "link": {
+        "page": "ap.vendor.card",
+        "params": {
+          "no": "{vendorNo}"
+        }
+      }
+    }
+  ],
+  "empty": "这家供应商还没有订单地址。先在上面选供应商，再点「新建」。"
+}

@@ -1,0 +1,43 @@
+{
+  "type": "Report",
+  "path": "/ap/order-summary",
+  "title": "供应商 - 订单汇总",
+  "bcName": "Vendor - Order Summary",
+  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 60 },
+  "source": { "name": "vendor-order-summary", "paging": "client" },
+  "description": "BC 报表 307：每家供应商（按币种）采购订单上还没收货的金额，按行的预计收货日期分段：起始日期之前、从起始日期起的三个一个月的期间、之后，以及合计。金额是未收货数量 × 行的单位净额（不含增值税），按单据币种；打开「显示金额（本位币）」按订单过账日期的汇率折成本位币。只算采购订单（报价、一揽子订单、退货订单不算）。用来看接下来几个月要到多少货、要付多少钱。",
+  "filters": [
+    { "key": "startingDate", "kind": "date", "title": "起始日期", "default": "workdate", "hint": "BC：Starting Date。第一个期间从这一天开始；每个期间一个月（BC 的期间长度固定为 1M）。" },
+    { "key": "amountsInLcy", "kind": "toggle", "title": "显示金额（本位币）", "hint": "BC：Show Amounts in LCY。打开后外币订单按订单过账日期的汇率折成本位币，所有供应商只有一个本位币合计。" },
+    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": { "source": "vendors", "value": "no", "label": "name" },
+      "hint": "BC：No.（供应商筛选）。只打印选中的供应商；不选为全部。" },
+    { "key": "postingGroup", "kind": "lookup", "title": "供应商过账组", "width": 160, "placeholder": "全部过账组", "lookup": { "source": "vendor-posting-groups", "value": "code", "label": "label" },
+      "hint": "BC：Vendor Posting Group。只看这个供应商过账组的供应商。" }
+  ],
+  "columns": [
+    { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。供应商编号。" },
+    { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Name。供应商名称；粗体行是合计。" },
+    { "key": "currency", "title": "币种", "kind": "code", "width": "xs", "importance": "promoted", "blankText": "本位币", "hint": "BC：Currency Code。订单的币种（显示本位币时为空）。" },
+    { "key": "before", "title": "之前", "titleFrom": "beforeTitle", "kind": "amount", "currency": "currency", "width": "m", "importance": "promoted",
+      "hint": "BC：Outstanding Orders（…之前）。预计收货日期早于起始日期、还没收货的金额：过期没到的货。" },
+    { "key": "period1", "title": "期间 1", "titleFrom": "period1Title", "kind": "amount", "currency": "currency", "width": "m", "importance": "promoted",
+      "hint": "BC：Outstanding Orders（期间 1）。预计在起始日期起第一个月收货的未收货金额。" },
+    { "key": "period2", "title": "期间 2", "titleFrom": "period2Title", "kind": "amount", "currency": "currency", "width": "m", "importance": "promoted",
+      "hint": "BC：Outstanding Orders（期间 2）。第二个月。" },
+    { "key": "period3", "title": "期间 3", "titleFrom": "period3Title", "kind": "amount", "currency": "currency", "width": "m", "importance": "promoted",
+      "hint": "BC：Outstanding Orders（期间 3）。第三个月。" },
+    { "key": "after", "title": "之后", "titleFrom": "afterTitle", "kind": "amount", "currency": "currency", "width": "m", "importance": "promoted",
+      "hint": "BC：Outstanding Orders（…之后）。预计收货日期在三个期间之后的未收货金额。" },
+    { "key": "total", "title": "合计", "kind": "amount", "currency": "currency", "width": "m", "importance": "promoted", "strong": true,
+      "hint": "BC：Total。这家供应商（这个币种）全部未收货订单金额。" }
+  ],
+  "actions": [
+    { "key": "preview", "title": "预览", "placeholder": true, "bcName": "Preview" },
+    { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" },
+    { "key": "sendExcel", "title": "Microsoft Excel 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… Microsoft Excel Document" },
+    { "key": "sendPdf", "title": "PDF 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… PDF Document" }
+  ],
+  "empty": "没有未收货的采购订单。",
+  "rowStyle": { "bold": "bold", "indent": "indent", "indentColumn": "name" },
+  "open": { "page": "ap.vendor.card", "params": { "no": "{no}" }, "if": "no" }
+}

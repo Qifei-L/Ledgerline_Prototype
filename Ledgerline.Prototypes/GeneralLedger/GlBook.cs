@@ -178,12 +178,13 @@ public partial class GlBook
             var amountF = Money.Round(Math.Abs(l.PriceQty) * l.Price, DecimalsOf(d.Currency));
             var amount = fcy ? ToLcy(amountF, d.Rate) : amountF;
             // The tax engine decides the net amount (a price-included row peels the tax off; a full-VAT line has none).
-            var calc = LineTax(d, tax, amount, l.VatBase);
+            // A prepayment deduction line (negative, PurchaseDocs.cs): VAT worked out on the positive amount and turned around.
+            var calc = l.PrepmtDeduction ? LineTax(d, tax, -amount, l.VatBase)?.Negate() : LineTax(d, tax, amount, l.VatBase);
             var net = NetOf(calc, amount);
             l.NetAmount = net;
             var keepDec = Money.Decimals;
             Money.Decimals = DecimalsOf(d.Currency);
-            var calcF = fcy ? LineTax(d, tax, amountF, l.VatBase) : calc;
+            var calcF = fcy ? l.PrepmtDeduction ? LineTax(d, tax, -amountF, l.VatBase)?.Negate() : LineTax(d, tax, amountF, l.VatBase) : calc;
             Money.Decimals = keepDec;
             var grossSign = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseCreditMemo ? 1 : -1;
             if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo)
@@ -406,7 +407,8 @@ public partial class GlBook
         var type = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice ? CvDocType.Invoice : CvDocType.CreditMemo;
         var (due, discDate, pct) = d.DueDate != null || d.PmtDiscDate != null ? (d.DueDate ?? d.Date, d.PmtDiscDate, d.PmtDiscPct) : DueDates(contact, d.Date, type);
         if (type == CvDocType.Invoice) { d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = pct; }
-        var e = NewCv(side, d, contact, type, grossF, gross, control, $"{d.Kind.Text()} {d.No}", due, discDate, pct);
+        // BC: the entry's description is the document's 过账说明 (Posting Description).
+        var e = NewCv(side, d, contact, type, grossF, gross, control, d.PostingDescription is { Length: > 0 } pd ? pd : $"{d.Kind.Text()} {d.No}", due, discDate, pct);
         if (orig != null && type == CvDocType.CreditMemo
             && CvEntries.FirstOrDefault(x => x.Side == side && x.DocId == orig.Id && x.DocNo == orig.No && x.Open) is { } inv && e.Remaining != 0)
             ApplySet(d, e, [new ApplyTarget(inv)], d.Date, NextApplicationNo());
@@ -839,6 +841,7 @@ public partial class GlBook
         if (orig.Kind == GlKind.Assembly) throw new ArgumentException("本原型不做撤销组装（Undo Assembly）：用商品日记账调整");
         if (orig.Kind is GlKind.TransferShipment or GlKind.TransferReceipt) throw new ArgumentException("本原型不做撤销调拨发货 / 收货：另开一张反向的调拨单");
         if (orig.Lines.Any(l => l.ChargeNo != null || l.ReceiptIleNo != 0)) throw new ArgumentException("本原型不给带附加费行或收货行的发票开贷项");
+        if (orig.PrepaymentOrderNo != null) throw new ArgumentException($"{orig.No} 是订单 {orig.PrepaymentOrderNo} 的预付款单据：请在订单上用「过账预付款贷项通知单」（BC：Post Prepayment Credit Memo）");
         var kind = orig.Kind switch
         {
             GlKind.SalesInvoice => GlKind.SalesCreditMemo,
@@ -846,7 +849,7 @@ public partial class GlBook
             _ => orig.Kind
         };
         var d = NewDoc(kind, date);
-        d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = orig.Id;
+        d.ContactId = orig.ContactId; d.BuyFromId = orig.BuyFromId; d.LocationId = orig.LocationId; d.AppliesToDocId = orig.Id;
         d.Currency = orig.Currency; d.Rate = orig.Rate;
         if (orig.Kind == GlKind.Transfer) { d.LocationId = orig.ToLocationId; d.ToLocationId = orig.LocationId; }
         d.Lines = orig.Lines.Select((l, i) => new GlLine

@@ -1,0 +1,156 @@
+{
+  "type": "Card",
+  "module": "应付",
+  "parent": "ap.order-addresses",
+  "title": "订单地址",
+  "bcName": "Order Address",
+  "description": "供应商的一个订单地址：名称、地址和联系方式。改代码请回到列表里改。",
+  "source": {
+    "name": "vendor-order-address",
+    "params": {
+      "vendor": "{vendor}",
+      "code": "{code}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "vendor-order-address",
+    "key": [
+      "vendorNo",
+      "code"
+    ]
+  },
+  "header": {
+    "no": "code",
+    "name": "name"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "vendorNo",
+          "title": "供应商编号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Vendor No.。这个地址属于哪家供应商。",
+          "link": {
+            "page": "ap.vendor.card",
+            "params": {
+              "no": "{vendorNo}"
+            }
+          }
+        },
+        {
+          "key": "code",
+          "title": "代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Code。在这家供应商里唯一的地址代码（在列表里改）。"
+        },
+        {
+          "key": "name",
+          "title": "名称",
+          "kind": "text",
+          "importance": "promoted",
+          "edit": "text",
+          "hint": "BC：Name。这个地址的名称。"
+        },
+        {
+          "key": "address",
+          "title": "地址",
+          "kind": "text",
+          "importance": "promoted",
+          "edit": "text",
+          "hint": "BC：Address。地址。"
+        },
+        {
+          "key": "address2",
+          "title": "地址 2",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：Address 2。地址补充行。"
+        },
+        {
+          "key": "city",
+          "title": "城市",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：City。城市。"
+        },
+        {
+          "key": "postCode",
+          "title": "邮政编码",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "code",
+          "hint": "BC：Post Code。邮政编码。"
+        },
+        {
+          "key": "county",
+          "title": "省/市/自治区",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：County。省、州或自治区。"
+        },
+        {
+          "key": "countryRegionCode",
+          "title": "国家/地区代码",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "countries"
+            }
+          },
+          "hint": "BC：Country/Region Code。国家/地区。"
+        }
+      ]
+    },
+    {
+      "key": "communication",
+      "title": "通讯",
+      "fields": [
+        {
+          "key": "contact",
+          "title": "联系人",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：Contact。这个地址的联系人。"
+        },
+        {
+          "key": "phoneNo",
+          "title": "电话号码",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "code",
+          "hint": "BC：Phone No.。电话。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "vendorCard",
+      "title": "供应商卡片",
+      "kind": "open",
+      "bcName": "Vendor Card",
+      "link": {
+        "page": "ap.vendor.card",
+        "params": {
+          "no": "{vendorNo}"
+        }
+      }
+    }
+  ],
+  "empty": "找不到这个订单地址。"
+}

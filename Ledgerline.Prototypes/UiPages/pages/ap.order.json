@@ -103,6 +103,22 @@
           "edit": "code"
         },
         {
+          "key": "yourReference",
+          "title": "您的参考",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：Your Reference。对方或我们自己的参考号，例如经纪人借项通知单号；带到已过账单据上，已过账采购单据列表可以按它搜索。"
+        },
+        {
+          "key": "postingDescription",
+          "title": "过账说明",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：Posting Description。过账后成为供应商分类账分录的「说明」（默认「单据类型 编号」）。把经纪人借项通知单号写进去，在「供应商分类账分录」里搜索就能找出这张通知单的所有发票。"
+        },
+        {
           "key": "purchaserCode",
           "title": "采购员代码",
           "kind": "code",
@@ -377,7 +393,20 @@
           "title": "付款供应商",
           "kind": "status",
           "importance": "promoted",
-          "hint": "BC：Pay-to。付款给谁：默认（就是购货供应商）或另一家供应商。"
+          "hint": "BC：Pay-to。付款给谁：默认（购货供应商自己）或另一家供应商（填了不同的付款供应商编号）。"
+        },
+        {
+          "key": "payToVendorNo",
+          "title": "付款供应商编号",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "lookup",
+          "lookup": {
+            "source": "vendors",
+            "value": "no",
+            "label": "name"
+          },
+          "hint": "BC：Pay-to Vendor No.。实际收款、记应付的供应商：默认是购货供应商卡片上的「付款供应商编号」（空 = 购货供应商自己），草稿上可以改。币种、付款条件、预付款 %、过账组（一般业务、增值税业务、供应商过账组）都按付款供应商；供应商分类账分录、应付和发票号查重记在它名下，商品分类账分录的来源仍是购货供应商。"
         },
         {
           "key": "payToName",
@@ -462,28 +491,50 @@
           "kind": "rate",
           "importance": "standard",
           "decimals": 2,
-          "hint": "BC：Prepayment %。订单金额里要先预付的比例；行上默认用这个。原型未实现。"
+          "hint": "BC：Prepayment %。订单金额里要先预付的比例：默认取付款供应商卡片的预付款 %，改了会带到还没开预付款发票的商品 / 附加费行。",
+          "edit": "number"
+        },
+        {
+          "key": "prepmtLineAmount",
+          "title": "预付款行金额",
+          "kind": "amount",
+          "importance": "standard",
+          "currency": "currencyCode",
+          "hint": "BC：Prepmt. Line Amount Excl. VAT。各行行金额 × 预付款 % 之和（不含增值税）。"
         },
         {
           "key": "compressPrepayment",
           "title": "压缩预付款",
           "kind": "status",
           "importance": "standard",
-          "hint": "BC：Compress Prepayment。预付款发票是否把同科目的行合并成一行。原型未实现。"
+          "hint": "BC：Compress Prepayment。是（默认）：预付款发票按采购预付款科目和增值税组合并成一行；否：每个订单行一行。最终发票上的预付款扣除行也一样。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "是",
+              "label": "是"
+            },
+            {
+              "value": "否",
+              "label": "否"
+            }
+          ]
         },
         {
           "key": "prepmtPaymentTermsCode",
           "title": "预付款付款条件代码",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Prepmt. Payment Terms Code。预付款发票的付款条件。原型未实现。"
+          "hint": "BC：Prepmt. Payment Terms Code。预付款发票的付款条件（默认同单据的付款条件），决定预付款到期日和付款折扣。",
+          "edit": "code"
         },
         {
           "key": "prepaymentDueDate",
           "title": "预付款到期日",
           "kind": "date",
           "importance": "standard",
-          "hint": "BC：Prepayment Due Date。预付款发票的到期日。原型未实现。"
+          "hint": "BC：Prepayment Due Date。预付款发票的到期日：单据日期 + 预付款付款条件；可以改。",
+          "edit": "date"
         },
         {
           "key": "prepmtPaymentDiscountPercent",
@@ -491,21 +542,37 @@
           "kind": "rate",
           "importance": "standard",
           "decimals": 2,
-          "hint": "BC：Prepmt. Payment Discount %。预付款的付款折扣比例。原型未实现。"
+          "hint": "BC：Prepmt. Payment Discount %。预付款付款条件给的付款折扣比例。"
         },
         {
           "key": "prepmtPmtDiscountDate",
           "title": "预付款付款折扣日期",
           "kind": "date",
           "importance": "standard",
-          "hint": "BC：Prepmt. Pmt. Discount Date。这一天前付预付款才能享受折扣。原型未实现。"
+          "hint": "BC：Prepmt. Pmt. Discount Date。这一天前付预付款才能享受折扣。"
+        },
+        {
+          "key": "prepmtAmtInv",
+          "title": "已开票预付款金额",
+          "kind": "amount",
+          "importance": "standard",
+          "currency": "currencyCode",
+          "hint": "BC：Prepmt. Amt. Inv.。已过账预付款发票（减预付款贷项通知单）的不含税金额。"
+        },
+        {
+          "key": "prepmtAmtDeducted",
+          "title": "已扣除预付款金额",
+          "kind": "amount",
+          "importance": "standard",
+          "currency": "currencyCode",
+          "hint": "BC：Prepmt. Amt. Deducted。开票时已经从发票里扣回的预付款。"
         },
         {
           "key": "vendorCrMemoNo",
           "title": "供应商贷项通知单编号",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Vendor Cr. Memo No.。过账预付款贷项通知单时填的供应商单号。",
+          "hint": "BC：Vendor Cr. Memo No.。过账预付款贷项通知单时必填的供应商单号（同一付款供应商不能重复）。",
           "edit": "code"
         }
       ]
@@ -667,6 +734,46 @@
         "importance": "promoted",
         "currency": "currencyCode",
         "hint": "BC：Line Amount Excl. VAT。数量 × 单位成本 − 行折扣，不含增值税。"
+      },
+      {
+        "key": "prepaymentPercent",
+        "title": "预付款 %",
+        "kind": "rate",
+        "width": "xs",
+        "importance": "standard",
+        "decimals": 2,
+        "edit": "number",
+        "hint": "BC：Prepayment %。这一行要预付的比例（默认取单据抬头）。已开预付款发票后不能改到让预付款行金额小于已开票的预付款。原型：总账科目行没有预付款。"
+      },
+      {
+        "key": "prepmtLineAmount",
+        "title": "预付款行金额（不含增值税）",
+        "kind": "amount",
+        "width": "m",
+        "importance": "standard",
+        "currency": "currencyCode",
+        "blankZero": true,
+        "hint": "BC：Prepmt. Line Amount Excl. VAT。行金额 × 预付款 %。"
+      },
+      {
+        "key": "prepmtAmtInv",
+        "title": "已开票预付款金额",
+        "kind": "amount",
+        "width": "m",
+        "importance": "standard",
+        "currency": "currencyCode",
+        "blankZero": true,
+        "hint": "BC：Prepmt. Amt. Inv.。这一行已过账的预付款发票金额（不含增值税）。"
+      },
+      {
+        "key": "prepmtAmtDeducted",
+        "title": "已扣除预付款金额",
+        "kind": "amount",
+        "width": "m",
+        "importance": "additional",
+        "currency": "currencyCode",
+        "blankZero": true,
+        "hint": "BC：Prepmt Amt Deducted。开票时已扣回的预付款：每次开票按待开票数量占剩余数量的比例扣，最后一次扣完。"
       },
       {
         "key": "qtyToReceive",
@@ -1254,15 +1361,27 @@
       "key": "postPrepaymentInvoice",
       "title": "过账预付款发票",
       "group": "预付款",
-      "placeholder": true,
-      "bcName": "Post Prepayment Invoice"
+      "bcName": "Post Prepayment Invoice",
+      "kind": "post",
+      "action": "purchase-post-prepayment",
+      "params": {
+        "no": "{no}",
+        "option": "invoice"
+      },
+      "if": "canPostPrepmtInvoice"
     },
     {
       "key": "postPrepaymentCrMemo",
       "title": "过账预付款贷项通知单",
       "group": "预付款",
-      "placeholder": true,
-      "bcName": "Post Prepayment Credit Memo"
+      "bcName": "Post Prepayment Credit Memo",
+      "kind": "post",
+      "action": "purchase-post-prepayment",
+      "params": {
+        "no": "{no}",
+        "option": "creditMemo"
+      },
+      "if": "canPostPrepmtCrMemo"
     },
     {
       "key": "copyDocument",

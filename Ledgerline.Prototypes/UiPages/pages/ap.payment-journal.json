@@ -40,7 +40,7 @@
     {"key": "appliedYesNo", "title": "已核销（是/否）", "kind": "status", "width": "xs", "importance": "promoted", "hint": "BC：Applied (Yes/No)。这一行是否已指定要核销的供应商分录。"},
     {"key": "appliesToDocType", "title": "核销单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. Type。过账时自动核销到哪类单据。"},
     {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账时自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}"}}},
-    {"key": "appliesToId", "title": "核销 ID", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to ID。用「核销分录」一次选多张单据时的标识。原型：行上标记了要核销的分录时显示行的单据编号。"},
+    {"key": "appliesToId", "title": "核销 ID", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to ID。用「核销分录」一次选多张单据时的标识：行上标记了要核销的分录时是行的单据编号。过账时每条标记的分录按它的核销金额核销，然后清掉标记。"},
     {"key": "bankPaymentType", "title": "银行付款类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Bank Payment Type。支票方式：电脑支票、手工支票、电子付款。原型未实现。"},
     {"key": "checkPrinted", "title": "支票已打印", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Check Printed。这一行的支票是否已打印。原型未实现。"},
     {"key": "exportedToPaymentFile", "title": "已导出到付款文件", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Exported to Payment File。是否已导出给银行。原型未实现。"}
@@ -55,7 +55,8 @@
     {"key": "newLine", "title": "新建行", "kind": "newLine", "bcName": "New Line"},
     {"key": "deleteLine", "title": "删除行", "kind": "deleteLine", "bcName": "Delete Line"},
     {"key": "suggestVendorPayments", "title": "建议供应商付款", "group": "准备", "kind": "run", "action": "vendor-suggest-payments", "params": {"batch": "{batch}", "lastPaymentDate": "{lastPaymentDate}", "findPaymentDiscounts": "{findPaymentDiscounts}", "postingDate": "{postingDate}", "startingDocNo": "{startingDocNo}", "vendor": "{vendor}", "bank": "{bank}", "summarizePerVendor": "{summarizePerVendor}"}, "confirm": "按筛选栏的选项（最后付款日期、发现付款折扣、过账日期、起始单据号、供应商、对方账户、汇总每个供应商）建议付款，把付款行加到这个批？暂挂的分录和已在日记账里核销的分录不会建议。", "bcName": "Suggest Vendor Payments"},
-    {"key": "applyEntries", "title": "核销分录", "placeholder": true, "bcName": "Apply Entries"},
+    {"key": "applyEntries", "title": "核销分录", "kind": "open", "row": true, "if": "isVendorLine", "bcName": "Apply Entries",
+      "link": {"page": "ap.apply-entries", "params": {"template": "付款", "batch": "{batch}", "lineNo": "{lineNo}"}}},
     {"key": "testReport", "title": "测试报告", "group": "过账", "placeholder": true, "bcName": "Test Report"},
     {"key": "previewPosting", "title": "预览过账", "group": "过账", "kind": "preview", "action": "journal-post", "params": {"template": "付款", "batch": "{batch}"}, "if": "lineCount", "bcName": "Preview Posting"},
     {"key": "post", "title": "过账", "group": "过账", "kind": "post", "action": "journal-post", "params": {"template": "付款", "batch": "{batch}"}, "if": "lineCount", "bcName": "Post"},

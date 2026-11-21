@@ -69,6 +69,11 @@ public class GlLine
     // Recorded at posting
     /// 不含税金额: the line amount excluding tax, as the tax engine worked it out (WHT is calculated on it).
     public decimal NetAmount { get; set; }
+    /// 直接单位成本 (Direct Unit Cost) before the line discount, per the line's unit, of a purchase invoice / credit memo line posted from a
+    /// draft with a 行折扣 % (Price is the cost after it): BC's Line Discount Amount = qty × this − the line amount. Blank without a discount
+    /// (and on every line posted before it was kept).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? DirectUnitCost { get; set; }
     public int IleNo { get; set; }
     public int SalesAccountId { get; set; }
     public int CogsAccountId { get; set; }
@@ -121,6 +126,10 @@ public class GlLine
     [System.Text.Json.Serialization.JsonIgnore]
     public int ResNo { get; set; }
 
+    /// 预付款扣除 (prepayment deduction) line of a final invoice (PurchaseDocs.cs), while posting: its VAT stays purchase VAT.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PrepmtDeduction { get; set; }
+
     public GlLine Copy() => (GlLine)MemberwiseClone();
 }
 
@@ -165,6 +174,22 @@ public class GlDoc
     /// (the document's own locations are 调出 → 在途, or 在途 → 调入).
     public int TransferFromId { get; set; }
     public int TransferToId { get; set; }
+    /// 购货供应商 (Buy-from Vendor) of a purchase document whose 付款供应商 (Pay-to Vendor) is another vendor: ContactId is then the
+    /// pay-to vendor (vendor ledger entry, payables, posting groups, VAT), this the vendor the goods come from (item / value entries'
+    /// source). Blank = the same vendor (every document posted before pay-to vendors, and every REST-posted document).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? BuyFromId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int BuyFrom => BuyFromId ?? ContactId;
+    /// 您的参考 (Your Reference) and 过账说明 (Posting Description, the vendor ledger entry's description) of a document posted from
+    /// a purchase draft; blank on older documents (the description is then "<kind> <no.>").
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? YourReference { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PostingDescription { get; set; }
+    /// 预付款订单编号 (Prepayment Order No.): set on a posted prepayment invoice / credit memo (BC: Prepayment Invoice = Yes).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PrepaymentOrderNo { get; set; }
 }
 
 /// G/L entry: appended at posting, never changed.

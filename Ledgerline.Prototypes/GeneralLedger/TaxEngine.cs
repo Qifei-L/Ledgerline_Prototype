@@ -63,12 +63,21 @@ public class TaxRep
 public record TaxPart(int Index, TaxRep Rep, decimal Base, decimal Amount)
 {
     /// Which side of the VAT ledger it lands on: a positive purchase share is purchase VAT; a negative one is VAT owed (sale side).
-    public VatEntryType EntryType => (Rep.Use == TaxUse.Purchase) == (Amount > 0 || (Amount == 0 && Rep.Percent >= 0)) ? VatEntryType.Purchase : VatEntryType.Sale;
+    public VatEntryType EntryType => (Rep.Use == TaxUse.Purchase) == ((Negated ? Amount < 0 : Amount > 0) || (Amount == 0 && Rep.Percent >= 0)) ? VatEntryType.Purchase : VatEntryType.Sale;
+    /// A share of a negative document line (a prepayment deduction, PurchaseDocs.cs): worked out on the positive amount and turned
+    /// around, so it stays on its own side of the VAT ledger with a negative base and amount (BC).
+    public bool Negated { get; init; }
 }
 
 /// What the engine works out for one document line on one setup row.
 public record TaxCalc(TaxUse Use, TaxDoc Doc, decimal LineAmount, decimal Base, decimal Tax, List<TaxPart> Parts, bool FullVat)
 {
+    /// The same calculation for the negative amount (see TaxPart.Negated).
+    public TaxCalc Negate() => this with
+    {
+        LineAmount = -LineAmount, Base = -Base, Tax = -Tax,
+        Parts = Parts.Select(p => p with { Base = -p.Base, Amount = -p.Amount, Negated = true }).ToList()
+    };
     /// What the customer pays / the vendor charges on top of the base (a reverse charge's +100% / −100% cancel out).
     public decimal Charged => Parts.Sum(p => p.Amount);
     /// The non-deductible share that goes into the line's own account (cost).

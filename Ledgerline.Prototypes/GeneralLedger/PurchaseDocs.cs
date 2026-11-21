@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
@@ -100,6 +101,28 @@ public class PurchDraft
     /// 来源单据编号: what 复制单据 / 获取要冲销的已过账单据行 take lines from (BC asks on a request page; the desktop has a field).
     public string SourceDocNo { get; set; } = "";
     public List<PurchDraftLine> Lines { get; set; } = new();
+    /// 付款供应商 (Pay-to Vendor No.): who is paid and posted to (vendor ledger entry, payables, posting groups, VAT, currency,
+    /// payment terms); 0 = the buy-from vendor (older drafts). Defaults from the buy-from vendor card's 付款供应商编号.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int PayToId { get; set; }
+    /// 您的参考 (Your Reference) and 过账说明 (Posting Description: the vendor ledger entry's description; BC defaults it to
+    /// "<document type> <no.>"). Blank on older drafts (the entry then reads "<posted kind> <posted no.>").
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? YourReference { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PostingDescription { get; set; }
+    /// 预付款 (Prepayment, orders): 预付款 % (from the pay-to vendor), 压缩预付款 (one prepayment invoice line per account and VAT
+    /// group; null = yes, as BC's default), 预付款付款条件代码 and 预付款到期日 (the prepayment invoice's due date).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal PrepaymentPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CompressPrepayment { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PrepmtPaymentTerms { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? PrepaymentDueDate { get; set; }
+    [JsonIgnore]
+    public int PayTo => PayToId != 0 ? PayToId : VendorId;
 }
 
 /// BC: Purchase Line.
@@ -140,6 +163,14 @@ public class PurchDraftLine
     /// 库位代码 (Bin Code, Warehouse.cs): an item line's bin at a bin-mandatory location (receipt into / return from); blank = default bin.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? BinCode { get; set; }
+    /// 预付款 % (Prepayment %) of the line (defaults from the header), 已开票预付款金额 (Prepmt. Amt. Inv., excl. VAT, document
+    /// currency) and 已扣除预付款金额 (Prepmt Amt Deducted): what the prepayment invoices billed and what invoices took back off.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal PrepaymentPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal PrepmtAmtInv { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal PrepmtAmtDeducted { get; set; }
 }
 
 /// What a draft-changing action did: message and the page to open.
@@ -194,7 +225,9 @@ public partial class GlBook
         var d = new PurchDraft
         {
             No = no, Type = type, OrderDate = date, DocumentDate = date, PostingDate = date,
-            LocationId = M.Locations.FirstOrDefault()?.Id ?? 0
+            LocationId = M.Locations.FirstOrDefault()?.Id ?? 0,
+            // BC: 过账说明 defaults to "<Document Type> <No.>" (what the vendor ledger entry's description will say).
+            PostingDescription = $"{type.Text()} {no}"
         };
         PurchDrafts.Add(d);
         return d;
@@ -202,25 +235,194 @@ public partial class GlBook
 
     public Contact VendorOf(PurchDraft d) => M.ContactById(d.VendorId) ?? throw new UiFieldException("buyFromVendorNo", $"{d.No} 还没有填购货供应商");
 
-    /// 购货供应商编号: the vendor card fills currency, payment terms (and due date) and location, as BC does.
+    // Blocked vendors (BC): 冻结 = 全部 (All) refuses documents and payments; 冻结 = 付款 (Payment) only refuses payments
+    // (payment journal lines, 建议供应商付款), so purchase documents of such a vendor are entered and posted as usual.
+
+    /// 购货供应商编号: the vendor card fills the location, and its 付款供应商编号 (Pay-to Vendor No.) the pay-to vendor (itself when
+    /// blank), which fills currency, payment terms (and due date) and prepayment %, as BC does.
     public void SetVendor(PurchDraft d, string no)
     {
-        var c = M.Contacts.FirstOrDefault(x => x.IsVendor && (x.Vend.No == no || x.Name == no))
-            ?? M.Contacts.FirstOrDefault(x => x.IsVendor && x.Name.Contains(no))
-            ?? throw new UiFieldException("buyFromVendorNo", $"找不到供应商：{no}");
+        var c = FindVendor(no, "buyFromVendorNo");
         if (c.Id == d.VendorId) return;
         if (d.Lines.Count > 0) throw new UiFieldException("buyFromVendorNo", "单据已经有行，不能再改供应商（BC 会重建行；原型请先删掉行）");
-        if (c.Vend.Blocked != PartyBlocked.None) throw new UiFieldException("buyFromVendorNo", $"供应商 {c.Name} 已冻结（{c.Vend.Blocked.Text()}）");
+        if (c.Vend.Blocked == PartyBlocked.All) throw new UiFieldException("buyFromVendorNo", $"供应商 {c.Name} 已冻结（{c.Vend.Blocked.Text()}）");
         d.VendorId = c.Id;
-        d.Currency = c.Currency;
-        d.PaymentTerms = c.PaymentTerms;
         if (c.Vend.LocationCode != "" && M.Locations.FirstOrDefault(l => l.Name == c.Vend.LocationCode) is { } loc) d.LocationId = loc.Id;
+        var payTo = c.Vend.BillPayToNo != "" ? M.Contacts.FirstOrDefault(x => x.IsVendor && x.Vend.No == c.Vend.BillPayToNo) : null;
+        if (payTo != null && payTo.Vend.Blocked == PartyBlocked.All)
+            throw new UiFieldException("buyFromVendorNo", $"供应商 {c.Name} 的付款供应商 {payTo.Name} 已冻结（{payTo.Vend.Blocked.Text()}）");
+        ApplyPayTo(d, payTo ?? c);
+    }
+
+    Contact FindVendor(string no, string field) =>
+        M.Contacts.FirstOrDefault(x => x.IsVendor && (x.Vend.No == no || x.Name == no))
+            ?? M.Contacts.FirstOrDefault(x => x.IsVendor && x.Name.Contains(no))
+            ?? throw new UiFieldException(field, $"找不到供应商：{no}");
+
+    /// The pay-to vendor's defaults (BC: validating Pay-to Vendor No. fills Currency Code, Payment Terms Code, Prepayment %,
+    /// Prepmt. Payment Terms Code and, through the vendor, the posting groups the document posts with).
+    void ApplyPayTo(PurchDraft d, Contact p)
+    {
+        d.PayToId = p.Id == d.VendorId ? 0 : p.Id;
+        d.Currency = p.Currency;
+        d.PaymentTerms = p.PaymentTerms;
+        if (d.Type == PurchDocType.Order)
+        {
+            d.PrepmtPaymentTerms = null;
+            SetPrepaymentPct(d, p.Vend.PrepaymentPct);
+        }
         CalcDueDate(d);
     }
 
-    /// 到期日 = 单据日期 + the payment terms' due date formula (BC recalculates it when either changes).
-    public void CalcDueDate(PurchDraft d) =>
+    /// 付款供应商编号 on a draft (blank = the buy-from vendor). Not once something of the document posted: the entries are the
+    /// pay-to vendor's. A different currency with lines on the document is refused (BC recalculates the lines; here delete them first).
+    public void SetPayTo(PurchDraft d, string no)
+    {
+        VendorOf(d);
+        var p = no == "" ? VendorOf(d) : FindVendor(no, "payToVendorNo");
+        if (p.Id == d.PayTo) return;
+        if (d.Lines.Any(l => l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0 || l.PrepmtAmtInv != 0))
+            throw new UiFieldException("payToVendorNo", "单据已经过账过（收货 / 开票 / 预付款），不能再改付款供应商");
+        if (p.Vend.Blocked == PartyBlocked.All) throw new UiFieldException("payToVendorNo", $"供应商 {p.Name} 已冻结（{p.Vend.Blocked.Text()}）");
+        if (d.Lines.Count > 0 && p.Currency != d.Currency)
+            throw new UiFieldException("payToVendorNo", $"付款供应商 {p.Name} 的币种（{(p.Currency == "" ? "本位币" : p.Currency)}）和单据不同，单据已经有行：先删掉行（BC 会按新币种重算行）");
+        ApplyPayTo(d, p);
+    }
+
+    public Contact PayToOf(PurchDraft d) => M.ContactById(d.PayTo) ?? VendorOf(d);
+
+    /// 到期日 = 单据日期 + the payment terms' due date formula (BC recalculates it when either changes); on an order also
+    /// 预付款到期日 (Prepayment Due Date) from the prepayment payment terms (blank = the document's).
+    public void CalcDueDate(PurchDraft d)
+    {
         d.DueDate = Terms(d.PaymentTerms) is { } t ? DateFormula.Calc(t.DueDateCalc, d.DocumentDate) : d.DocumentDate;
+        if (d.Type == PurchDocType.Order)
+            d.PrepaymentDueDate = Terms(d.PrepmtPaymentTerms ?? d.PaymentTerms) is { } pt ? DateFormula.Calc(pt.DueDateCalc, d.DocumentDate) : d.DocumentDate;
+    }
+
+    // ---------- 预付款 (Prepayments, orders) ----------
+
+    /// 预付款 % on the header: the lines take it (BC asks; here always), except lines whose prepayment is invoiced already.
+    public void SetPrepaymentPct(PurchDraft d, decimal pct)
+    {
+        if (pct is < 0 or > 100) throw new UiFieldException("prepaymentPercent", "预付款 % 要在 0 ~ 100");
+        if (d.Type != PurchDocType.Order && pct != 0) throw new UiFieldException("prepaymentPercent", "只有采购订单有预付款");
+        d.PrepaymentPct = pct;
+        foreach (var l in d.Lines.Where(l => l.PrepmtAmtInv == 0 && PrepaysLine(l))) l.PrepaymentPct = pct;
+    }
+
+    /// Lines that can have a prepayment: item and item charge lines (the prototype's G/L accounts have no 一般产品过账组 to find a
+    /// prepayments account by).
+    static bool PrepaysLine(PurchDraftLine l) => l.Type != PurchLineType.GlAccount;
+
+    public void SetLinePrepaymentPct(PurchDraft d, PurchDraftLine l, decimal pct)
+    {
+        if (pct is < 0 or > 100) throw new UiFieldException("prepaymentPercent", "预付款 % 要在 0 ~ 100");
+        if (d.Type != PurchDocType.Order && pct != 0) throw new UiFieldException("prepaymentPercent", "只有采购订单有预付款");
+        if (!PrepaysLine(l) && pct != 0) throw new UiFieldException("prepaymentPercent", "本原型的总账科目行没有预付款（原型的科目没有一般产品过账组，找不到采购预付款科目）");
+        l.PrepaymentPct = pct;
+    }
+
+    /// 预付款行金额 (Prepmt. Line Amount, excl. VAT): the line amount × 预付款 %, in the document's currency.
+    public decimal PrepmtLineAmount(PurchDraft d, PurchDraftLine l) =>
+        l.PrepaymentPct == 0 ? 0 : Money.Round(LineAmount(d, l) * l.PrepaymentPct / 100, DecimalsOf(d.Currency));
+
+    /// BC: a line whose prepayment is invoiced cannot go below it (quantity, cost, discount or prepayment % lowered).
+    public void CheckPrepmt(PurchDraft d)
+    {
+        foreach (var l in d.Lines.Where(l => l.PrepmtAmtInv != 0))
+            if (PrepmtLineAmount(d, l) < l.PrepmtAmtInv)
+                throw new ArgumentException($"第 {l.LineNo} 行：预付款行金额（不含增值税）{PrepmtLineAmount(d, l):N2} 不能小于已开票预付款金额 {l.PrepmtAmtInv:N2}（BC：Prepmt. Line Amount Excl. VAT cannot be less than Prepmt. Amt. Inv.）");
+    }
+
+    /// 待预付 (Pending Prepayment): a released order whose prepayment is not invoiced in full or whose prepayment invoices are not
+    /// paid yet (BC sets the status on release and a job queue releases the order when they are paid; here it is worked out).
+    public bool PendingPrepayment(PurchDraft d)
+    {
+        if (d.Type != PurchDocType.Order || d.Status != PurchStatus.Released) return false;
+        if (d.Lines.Any(l => PrepmtLineAmount(d, l) > l.PrepmtAmtInv)) return true;
+        var docs = Docs.Where(x => x.Posted && x.PrepaymentOrderNo == d.No).Select(x => x.Id).ToHashSet();
+        return docs.Count > 0 && CvOf(CvSide.Vendor).Any(e => docs.Contains(e.DocId) && e.Open && e.DocType == CvDocType.Invoice);
+    }
+
+    /// 采购预付款科目 and VAT setup of a line: general posting setup (pay-to vendor's business group × the line's product group).
+    (int Acc, int Tax) PrepmtAccount(PurchDraftLine l, Contact payTo)
+    {
+        var prod = l.Type switch
+        {
+            PurchLineType.Item => GlOps.FindItem(M, l.No).GenProd,
+            PurchLineType.ChargeItem => M.Charge(l.No).GenProd,
+            _ => throw new ArgumentException($"第 {l.LineNo} 行：本原型的总账科目行没有预付款")
+        };
+        return (M.PurchPrepayments(payTo.GenBus, prod).Id, M.VatRow(payTo.VatBus, l.VatProd).Id);
+    }
+
+    /// 过账预付款发票 / 过账预付款贷项通知单 (Post Prepayment Invoice / Credit Memo), BC codeunit 444: a purchase invoice (credit
+    /// memo) to the pay-to vendor with one 采购预付款科目 line per account and VAT group (compressed) or per order line; VAT as any
+    /// line's. The invoice bills 预付款行金额 − 已开票; the credit memo credits 已开票 − 已扣除. The order is released.
+    public PurchResult PostPrepayment(PurchDraft d, bool creditMemo)
+    {
+        if (d.Type != PurchDocType.Order) throw new ArgumentException("只有采购订单能过账预付款");
+        if (d.Status == PurchStatus.PendingApproval) throw new ArgumentException($"{d.No} 正在等待审批，不能过账");
+        if (d.Status == PurchStatus.Open && WorkflowEnabled(d.Type))
+            throw new ArgumentException($"采购订单 {d.No} 要先审批通过并发布才能过账预付款：请「发送审批请求」");
+        var buy = VendorOf(d);
+        var pay = PayToOf(d);
+        foreach (var c in new[] { buy, pay }.Distinct())
+            if (c.Vend.Blocked == PartyBlocked.All) throw new ArgumentException($"供应商 {c.Name} 已冻结（{c.Vend.Blocked.Text()}）");
+        if (!InRange(d.PostingDate))
+            throw new UiFieldException("postingDate", $"过账日期 {d.PostingDate:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}");
+        var field = creditMemo ? "vendorCrMemoNo" : "vendorInvoiceNo";
+        var ext = creditMemo ? d.VendorCrMemoNo : d.VendorInvoiceNo;
+        if (ext == "") throw new UiFieldException(field, creditMemo ? "请填写供应商贷项通知单编号（预付款贷项通知单也要）" : "请填写供应商发票编号（预付款发票也要；BC：外部单据号必填）");
+        var kind = creditMemo ? GlKind.PurchaseCreditMemo : GlKind.PurchaseInvoice;
+        var parts = new List<(PurchDraftLine L, decimal Amount, int Acc, int Tax)>();
+        foreach (var l in d.Lines)
+        {
+            var amt = creditMemo ? l.PrepmtAmtInv - l.PrepmtAmtDeducted : PrepmtLineAmount(d, l) - l.PrepmtAmtInv;
+            if (amt <= 0) continue;
+            var (acc, tax) = PrepmtAccount(l, pay);
+            parts.Add((l, amt, acc, tax));
+        }
+        if (parts.Count == 0)
+            throw new ArgumentException(creditMemo ? $"{d.No} 没有可以冲回的预付款（已开票的预付款都已扣除或冲回；BC：There is nothing to post.）"
+                : $"{d.No} 没有要开票的预付款：行上的预付款 % 为 0，或预付款已经全部开票（BC：There is nothing to post.）");
+        CheckExtDocNo(kind, pay, ext, field);
+        d.Status = PurchStatus.Released;
+        var g = NewDocFrom(d, kind);
+        g.OrderNo = "";
+        g.PrepaymentOrderNo = d.No;
+        g.ExtDocNo = ext;
+        g.PostingDescription = $"{(creditMemo ? "预付款贷项通知单" : "预付款发票")} {d.No}";
+        if (!creditMemo)
+        {
+            g.PaymentTerms = d.PrepmtPaymentTerms ?? d.PaymentTerms;
+            g.DueDate = d.PrepaymentDueDate ?? d.DocumentDate;
+            if (Terms(g.PaymentTerms) is { DiscountPct: not 0 } t) { g.PmtDiscDate = DateFormula.Calc(t.DiscountDateCalc, d.DocumentDate); g.PmtDiscPct = t.DiscountPct; }
+        }
+        var compress = d.CompressPrepayment ?? true;
+        foreach (var grp in parts.GroupBy(x => compress ? (x.Acc, x.Tax, 0) : (x.Acc, x.Tax, x.L.LineNo)))
+        {
+            var first = grp.First().L;
+            g.Lines.Add(new GlLine
+            {
+                AccountId = grp.Key.Acc, TaxCodeId = grp.Key.Tax, Qty = 1, Price = grp.Sum(x => x.Amount),
+                Dept = compress ? null : first.Dept, Project = compress ? null : first.Project,
+                Memo = compress ? "" : first.Description
+            });
+        }
+        PostOrThrow(g);
+        foreach (var (l, amt, _, _) in parts) l.PrepmtAmtInv += creditMemo ? -amt : amt;
+        return new($"已过账{(creditMemo ? "预付款贷项通知单" : "预付款发票")} {g.No}（{g.Lines.Count} 行，不含税 {parts.Sum(x => x.Amount):N2}{(d.Currency == "" ? "" : " " + d.Currency)}）", Open(d.Type, d.No));
+    }
+
+    /// The vendor's invoice / credit memo no. is used once per pay-to vendor (BC: the external document no. check is by vendor
+    /// ledger entry, i.e. the pay-to vendor).
+    void CheckExtDocNo(GlKind kind, Contact pay, string ext, string field)
+    {
+        if (Docs.FirstOrDefault(x => x.Posted && x.Kind == kind && x.ContactId == pay.Id && x.ExtDocNo == ext) is { } dup)
+            throw new UiFieldException(field, $"供应商{(kind == GlKind.PurchaseCreditMemo ? "贷项通知单" : "发票")}编号 {ext} 已经用在 {pay.Name} 的 {dup.No} 上（BC 不允许同一（付款）供应商重复）");
+    }
 
     // ---------- lines ----------
 
@@ -248,7 +450,7 @@ public partial class GlBook
     /// 编号 on a line: fills description, VAT product posting group and (items) the direct unit cost from the item's unit cost.
     public void SetLineNo(PurchDraft d, PurchDraftLine l, string no)
     {
-        if (l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0) throw new UiFieldException("no", "这一行已经过账过，不能改编号");
+        if (l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0 || l.PrepmtAmtInv != 0) throw new UiFieldException("no", "这一行已经过账过，不能改编号");
         switch (l.Type)
         {
             case PurchLineType.Item:
@@ -260,15 +462,18 @@ public partial class GlBook
                 l.Uom = u.Code; l.QtyPerUom = u.QtyPer;
                 l.DirectUnitCost = ItemCostPer(item, u.QtyPer);
                 l.BinCode = item.Type == ItemType.Inventory ? DefaultBin(item.Id, d.LocationId) : null;
+                l.PrepaymentPct = d.PrepaymentPct;
                 break;
             case PurchLineType.GlAccount:
                 var acc = M.Accounts.FirstOrDefault(a => a.Code == no) ?? throw new UiFieldException("no", $"找不到总账科目：{no}");
                 if (InfoOf(acc.Id).Type != AccType.Posting) throw new UiFieldException("no", $"{acc.Code} 不是过账科目");
                 l.No = acc.Code; l.Description = acc.Name; l.Uom = ""; l.QtyPerUom = 1;
+                l.PrepaymentPct = 0;
                 break;
             default:
                 var ch = M.Charge(no);
                 l.No = ch.No; l.Description = ch.Description; l.VatProd = ch.VatProd; l.Uom = ""; l.QtyPerUom = 1;
+                l.PrepaymentPct = d.PrepaymentPct;
                 break;
         }
     }
@@ -380,6 +585,8 @@ public partial class GlBook
     {
         if (d.Lines.Any(l => l.QtyReceived != l.QtyInvoiced || l.ReturnQtyShipped != l.QtyInvoiced && d.Type == PurchDocType.ReturnOrder))
             throw new ArgumentException($"{d.No} 有已收货（或已退货发货）但还没开票的行，不能删除：先开票");
+        if (d.Lines.Any(l => l.PrepmtAmtInv != l.PrepmtAmtDeducted))
+            throw new ArgumentException($"{d.No} 有已开票、还没扣除的预付款，不能删除：先「过账预付款贷项通知单」（BC：... because the prepayment invoice has been posted）");
         PurchDrafts.Remove(d);
         DeleteApprovalEntries(d);
     }
@@ -404,7 +611,8 @@ public partial class GlBook
         if (lines.Count == 0)
             throw new ArgumentException(quote ? $"{src.No} 没有行" : $"{src.No} 没有要下单的行：先在行上填「待收货数量」（这次要下单的数量）");
         var o = NewDraft(PurchDocType.Order);
-        o.VendorId = src.VendorId; o.LocationId = src.LocationId; o.Currency = src.Currency; o.PaymentTerms = src.PaymentTerms;
+        o.VendorId = src.VendorId; o.PayToId = src.PayToId; o.LocationId = src.LocationId; o.Currency = src.Currency; o.PaymentTerms = src.PaymentTerms;
+        o.YourReference = src.YourReference; o.PrepaymentPct = PayToOf(src).Vend.PrepaymentPct;
         o.ExpectedReceiptDate = src.ExpectedReceiptDate; o.VendorOrderNo = src.VendorOrderNo; o.Dept = src.Dept; o.Project = src.Project;
         o.AssignedUser = src.AssignedUser;
         if (quote) { o.QuoteNo = src.No; o.OrderDate = src.OrderDate; }
@@ -421,6 +629,7 @@ public partial class GlBook
             n.VatProd = l.VatProd; n.Dept = l.Dept; n.Project = l.Project; n.ExpectedReceiptDate = l.ExpectedReceiptDate;
             n.AssignTo = l.AssignTo; n.AssignMethod = l.AssignMethod; n.Uom = l.Uom; n.QtyPerUom = l.QtyPerUom;
             n.Quantity = quote ? l.Quantity : l.QtyToReceive;
+            n.PrepaymentPct = PrepaysLine(n) ? o.PrepaymentPct : 0;
             if (!quote) { n.BlanketOrderNo = src.No; n.BlanketOrderLineNo = l.LineNo; }
             InitQtys(o, n);
         }
@@ -448,12 +657,13 @@ public partial class GlBook
         if (src == null && (posted == null || !posted.Posted || posted.Kind is not (GlKind.PurchaseReceipt or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.ReturnShipment)))
             throw new UiFieldException("fromNo", $"找不到采购单据（草稿或已过账采购收货/发票/贷项/退货发货）：{fromNo}");
         if (src == d) throw new UiFieldException("fromNo", "不能把单据复制到它自己");
-        var vendor = src?.VendorId ?? posted!.ContactId;
+        var vendor = src?.VendorId ?? posted!.BuyFrom;
+        var payTo = src?.PayToId ?? (posted!.BuyFromId != null ? posted.ContactId : 0);
         if (includeHeader)
         {
             if (d.Lines.Any(l => l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0)) throw new ArgumentException($"{d.No} 已有过账过的行，不能连单据头一起复制");
             d.Lines.Clear();
-            d.VendorId = vendor;
+            d.VendorId = vendor; d.PayToId = payTo;
             if (src != null)
             {
                 d.LocationId = src.LocationId; d.Currency = src.Currency; d.PaymentTerms = src.PaymentTerms; d.Dept = src.Dept; d.Project = src.Project;
@@ -465,7 +675,7 @@ public partial class GlBook
             }
             CalcDueDate(d);
         }
-        else if (d.VendorId == 0) d.VendorId = vendor;
+        else if (d.VendorId == 0) { d.VendorId = vendor; d.PayToId = payTo; }
         else if (d.VendorId != vendor) throw new UiFieldException("fromNo", $"{fromNo} 是别的供应商的单据（{M.ContactById(vendor)?.Name}）");
         var added = 0;
         if (src != null)
@@ -523,8 +733,8 @@ public partial class GlBook
         {
             var p = Doc(no) is { Posted: true } x && x.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice ? x
                 : throw new UiFieldException("from", $"找不到已过账的采购收货或采购发票：{no}");
-            if (d.VendorId == 0) { d.VendorId = p.ContactId; d.Currency = p.Currency; d.PaymentTerms = p.PaymentTerms; d.LocationId = p.LocationId; CalcDueDate(d); }
-            else if (d.VendorId != p.ContactId) throw new UiFieldException("from", $"{no} 是 {M.ContactById(p.ContactId)?.Name} 的单据，和本单据的供应商不同");
+            if (d.VendorId == 0) { d.VendorId = p.BuyFrom; d.PayToId = p.BuyFromId != null ? p.ContactId : 0; d.Currency = p.Currency; d.PaymentTerms = p.PaymentTerms; d.LocationId = p.LocationId; CalcDueDate(d); }
+            else if (d.VendorId != p.BuyFrom) throw new UiFieldException("from", $"{no} 是 {M.ContactById(p.BuyFrom)?.Name} 的单据，和本单据的供应商不同");
             if (p.Currency != d.Currency) throw new UiFieldException("from", $"{no} 的币种和本单据不同");
             if (p.LocationId != d.LocationId) throw new UiFieldException("from", $"{no} 的位置是 {M.LocName(p.LocationId)}，本单据是 {M.LocName(d.LocationId)}：本原型一张单据只用一个位置");
             if (p.Kind == GlKind.PurchaseInvoice && d.AppliesToDocNo == "") d.AppliesToDocNo = p.No;
@@ -569,8 +779,10 @@ public partial class GlBook
         if (d.Status == PurchStatus.PendingApproval) throw new ArgumentException($"{d.No} 正在等待审批，不能过账");
         if (d.Status == PurchStatus.Open && WorkflowEnabled(d.Type))
             throw new ArgumentException($"{d.Type.Text()} {d.No} 要先审批通过并发布才能过账：请「发送审批请求」（BC：Purchase {d.Type} {d.No} must be approved and released before you can perform this action.）");
-        var vendor = VendorOf(d);
-        if (vendor.Vend.Blocked != PartyBlocked.None) throw new ArgumentException($"供应商 {vendor.Name} 已冻结（{vendor.Vend.Blocked.Text()}）");
+        // Posting groups, VAT and the vendor ledger entry are the pay-to vendor's; both must not be blocked (BC).
+        var vendor = PayToOf(d);
+        foreach (var c in new[] { VendorOf(d), vendor }.Distinct())
+            if (c.Vend.Blocked == PartyBlocked.All) throw new ArgumentException($"供应商 {c.Name} 已冻结（{c.Vend.Blocked.Text()}）");
         foreach (var l in d.Lines.Where(l => l.Quantity != 0 && l.No == "")) throw new ArgumentException($"第 {l.LineNo} 行有数量但没有编号");
         var (receive, invoice) = (d.Type, option) switch
         {
@@ -596,9 +808,7 @@ public partial class GlBook
             {
                 var extNo = ret ? d.VendorCrMemoNo : d.VendorInvoiceNo;
                 if (extNo == "") throw new UiFieldException(ret ? "vendorCrMemoNo" : "vendorInvoiceNo", ret ? "请填写供应商贷项通知单编号（BC：外部单据号必填）" : "请填写供应商发票编号（BC：外部单据号必填）");
-                var kind = ret ? GlKind.PurchaseCreditMemo : GlKind.PurchaseInvoice;
-                if (Docs.FirstOrDefault(x => x.Posted && x.Kind == kind && x.ContactId == d.VendorId && x.ExtDocNo == extNo) is { } dup)
-                    throw new UiFieldException(ret ? "vendorCrMemoNo" : "vendorInvoiceNo", $"供应商{(ret ? "贷项通知单" : "发票")}编号 {extNo} 已经用在 {dup.No} 上（BC 不允许同一供应商重复）");
+                CheckExtDocNo(ret ? GlKind.PurchaseCreditMemo : GlKind.PurchaseInvoice, vendor, extNo, ret ? "vendorCrMemoNo" : "vendorInvoiceNo");
                 var inv = PostInvoiceSide(d, vendor, lines);
                 posted.Add(inv);
                 // BC: the approval entries are copied to posted approval entries of the posted invoice / credit memo.
@@ -625,7 +835,11 @@ public partial class GlBook
     GlDoc NewDocFrom(PurchDraft d, GlKind kind)
     {
         var g = NewDoc(kind, d.PostingDate);
-        g.ContactId = d.VendorId; g.LocationId = d.LocationId; g.Currency = d.Currency; g.Dept = d.Dept; g.Project = d.Project;
+        // The pay-to vendor is the document's contact (ledger entry, posting groups); the buy-from vendor is kept beside it.
+        g.ContactId = d.PayTo; g.BuyFromId = d.PayTo != d.VendorId ? d.VendorId : null;
+        g.LocationId = d.LocationId; g.Currency = d.Currency; g.Dept = d.Dept; g.Project = d.Project;
+        g.YourReference = d.YourReference is { Length: > 0 } yr ? yr : null;
+        g.PostingDescription = d.PostingDescription is { Length: > 0 } pd ? pd : null;
         g.OrderNo = d.Type is PurchDocType.Order or PurchDocType.ReturnOrder ? d.No : "";
         return g;
     }
@@ -716,7 +930,7 @@ public partial class GlBook
         if (d.AppliesToDocNo != "")
         {
             if (!ret) throw new ArgumentException("只有贷项通知单和退货订单能核销到单据");
-            var inv = Doc(d.AppliesToDocNo) is { Posted: true, Kind: GlKind.PurchaseInvoice } x && x.ContactId == d.VendorId ? x
+            var inv = Doc(d.AppliesToDocNo) is { Posted: true, Kind: GlKind.PurchaseInvoice } x && x.ContactId == d.PayTo ? x
                 : throw new UiFieldException("appliesToDocNo", $"核销到单据编号 {d.AppliesToDocNo} 不是这个供应商的已过账采购发票");
             g.AppliesToDocId = inv.Id;
         }
@@ -732,7 +946,7 @@ public partial class GlBook
                 if (q > handled - l.QtyInvoiced)
                     throw new UiFieldException("qtyToInvoice", $"第 {l.LineNo} 行（{l.Description}）：待开票数量 {q:0.#####} 大于已{(ret ? "退货发货" : "收货")}未开票数量 {handled - l.QtyInvoiced:0.#####}");
             }
-            var gl = new GlLine { Qty = q, Price = NetCost(l), Dept = l.Dept, Project = l.Project };
+            var gl = new GlLine { Qty = q, Price = NetCost(l), Dept = l.Dept, Project = l.Project, DirectUnitCost = l.LineDiscountPct == 0 ? null : l.DirectUnitCost };
             switch (l.Type)
             {
                 case PurchLineType.GlAccount:
@@ -816,7 +1030,25 @@ public partial class GlBook
             gl.Assign = InventoryCostOps.Suggest(this, targets, gl.Qty, method);
             gl.AssignMethod = method;
         }
+        // 预付款扣除 (BC: the final invoice deducts the prepayment): per order line, what is invoiced and not deducted yet, in
+        // proportion to the quantity invoiced now (all of it with the last quantity); as negative lines on the 采购预付款科目 with
+        // the line's VAT, so the prepayment account, the VAT and the vendor's entry come down by what was prepaid.
+        var deducts = new List<(PurchDraftLine L, decimal Amount)>();
+        if (d.Type == PurchDocType.Order)
+        {
+            foreach (var l in lines.Where(l => l.PrepmtAmtInv != l.PrepmtAmtDeducted))
+            {
+                var open = l.PrepmtAmtInv - l.PrepmtAmtDeducted;
+                var left = l.Quantity - l.QtyInvoiced;
+                var amt = l.QtyToInvoice == left ? open : Money.Round(open * l.QtyToInvoice / left, DecimalsOf(d.Currency));
+                if (amt != 0) deducts.Add((l, amt));
+            }
+            var compress = d.CompressPrepayment ?? true;
+            foreach (var grp in deducts.Select(x => (x.L, x.Amount, Key: PrepmtAccount(x.L, vendor))).GroupBy(x => compress ? (x.Key.Acc, x.Key.Tax, 0) : (x.Key.Acc, x.Key.Tax, x.L.LineNo)))
+                g.Lines.Add(new GlLine { AccountId = grp.Key.Acc, TaxCodeId = grp.Key.Tax, Qty = 1, Price = -grp.Sum(x => x.Amount), Memo = "预付款扣除", PrepmtDeduction = true });
+        }
         PostOrThrow(g);
+        foreach (var (l, amt) in deducts) l.PrepmtAmtDeducted += amt;
         foreach (var l in lines)
         {
             var q = direct ? l.Quantity : l.QtyToInvoice;

@@ -415,6 +415,7 @@ public static partial class UiData
         var asOf = gl.WorkDate;
         // Only an invoice is a debt to a vendor, so only an open invoice past its due date is overdue.
         bool Late(CvEntry e) => e.Open && e.DocType == CvDocType.Invoice && e.DueDate < asOf;
+        var docsById = DocsById(gl);
         var rows = gl.CvOf(CvSide.Vendor)
             .Where(e => (who == null || e.ContactId == who) && (open == null || e.Open == open) && (doc == null || e.DocNo == doc)
                 && (from == null || e.Date >= from) && (to == null || e.Date <= to)
@@ -424,6 +425,7 @@ public static partial class UiData
             .Select(e =>
             {
                 var c = gl.M.ContactById(e.ContactId);
+                var doc0 = e.DocId == 0 ? null : docsById.GetValueOrDefault(e.DocId);
                 var late = Late(e) ? (asOf - e.DueDate).Days : 0;
                 return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType.Text()), ("documentNo", e.DocNo), ("docPage", DocPage(gl.Doc(e.DocNo))),
                     ("vendorNo", c?.Vend.No), ("vendorName", c?.Name), ("description", e.Description), ("externalDocNo", e.ExtDocNo),
@@ -432,7 +434,14 @@ public static partial class UiData
                     ("open", e.Open ? "未结清" : "已结清"), ("isOpen", e.Open), ("onHold", e.OnHold),
                     ("pmtDiscDate", D(e.PmtDiscDate)), ("remPmtDisc", e.Open && e.PmtDiscDate >= asOf ? e.RemPmtDiscPossible : 0m),
                     ("closedBy", e.ClosedByNo == 0 ? null : e.ClosedByNo), ("closedAt", D(e.ClosedAt)),
-                    ("postingGroup", e.PostingGroup), ("reversed", e.Reversed));
+                    ("postingGroup", e.PostingGroup), ("reversed", e.Reversed),
+                    // 购货供应商编号 (Buy-from Vendor No.) of a document posted to another pay-to vendor; 预付款 (Prepayment).
+                    ("buyFromVendorNo", doc0 is { BuyFromId: not null } ? gl.M.ContactById(doc0.BuyFrom)?.Vend.No : c?.Vend.No),
+                    ("prepayment", YesNoText(doc0?.PrepaymentOrderNo != null)),
+                    // 核销分录 / 撤销核销 / 冲销交易 (Apply Entries, Unapply Entries, Reverse Transaction) on this row.
+                    ("appliesToId", e.AppliesToId), ("canApply", e.Open && !e.Reversed),
+                    ("canUnapply", !e.Reversed && gl.LatestApplication(e) != 0),
+                    ("canReverse", !e.Reversed && e.ReversalOfNo == 0 && doc0?.Kind == GlKind.Journal));
             });
         return List(rows, q, ["documentNo", "vendorName", "description", "externalDocNo"], "amountLcy", "remainingLcy", "amount", "remaining", "remPmtDisc");
     }
@@ -764,10 +773,23 @@ public static partial class UiData
                 ("quantity", e.Qty), ("invoicedQuantity", Invoiced(e)), ("unit", it?.Unit),
                 ("costAmountExpected", v.Exp), ("costAmountActual", v.Act), ("costAmount", v.Exp + v.Act),
                 ("completelyInvoiced", Invoiced(e) == e.Qty ? "是" : "否"), ("account", gl.M.AccLabel(e.InvAccountId)), ("sourceCode", e.SourceCode),
-                ("remainingQuantity", rem), ("open", rem != 0 ? "是" : "否"));
+                ("remainingQuantity", rem), ("open", rem != 0 ? "是" : "否"),
+                // 来源类型 / 来源编号 (Source Type / No.): the buy-from vendor of a purchase (not its pay-to vendor), the customer of a sale.
+                ("sourceType", SourceOf(gl, d).Type), ("sourceNo", SourceOf(gl, d).No));
         }).ToList();
         return R(("total", rows.Count), ("rows", page), ("totals", R(("quantity", rows.Sum(e => e.Qty)), ("invoicedQuantity", rows.Sum(Invoiced)),
             ("costAmountExpected", rows.Sum(e => vals.GetValueOrDefault(e.No).Exp)), ("costAmountActual", rows.Sum(e => vals.GetValueOrDefault(e.No).Act)))));
+    }
+
+    static (string? Type, string? No) SourceOf(GlBook gl, GlDoc? d)
+    {
+        if (d == null || gl.M.ContactById(d.BuyFrom) is not { } c) return (null, null);
+        return d.Kind switch
+        {
+            GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseReceipt or GlKind.ReturnShipment => ("供应商", c.Vend.No),
+            GlKind.SalesInvoice or GlKind.SalesCreditMemo => ("客户", c.Cust.No),
+            _ => (null, null)
+        };
     }
 
     /// Large: like item-ledger. Filter by item, item ledger entry, document (the value entry's or its item ledger entry's).
@@ -868,7 +890,7 @@ public static partial class UiData
         var rows = gl.ReceivedNotInvoiced(asOf).Select(r =>
         {
             var it = gl.M.ItemById(r.Ile.ItemId);
-            var c = gl.M.ContactById(r.Doc.ContactId);
+            var c = gl.M.ContactById(r.Doc.BuyFrom);
             return R(("receipt", r.Doc.No), ("docPage", DocPage(r.Doc)), ("date", D(r.Ile.Date)), ("vendorNo", c?.Vend.No), ("vendor", c?.Name),
                 ("itemNo", it?.No), ("item", it?.Name), ("itemLedgerEntryNo", r.Ile.No), ("location", gl.M.LocName(r.Ile.LocationId)),
                 ("quantity", r.Qty), ("invoicedQuantity", r.Invoiced), ("quantityNotInvoiced", r.Open), ("unit", it?.Unit), ("expectedCost", r.ExpectedOpen),

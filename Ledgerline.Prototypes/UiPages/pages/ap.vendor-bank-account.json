@@ -1,0 +1,157 @@
+{
+  "type": "Card",
+  "module": "应付",
+  "parent": "ap.vendor-bank-accounts",
+  "title": "供应商银行账户卡片",
+  "bcName": "Vendor Bank Account Card",
+  "description": "供应商的一个银行账户：开户行、账号、SWIFT / IBAN 和币种。改代码请回到列表里改。",
+  "source": {
+    "name": "vendor-bank-account",
+    "params": {
+      "vendor": "{vendor}",
+      "code": "{code}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "vendor-bank-account",
+    "key": [
+      "vendorNo",
+      "code"
+    ]
+  },
+  "header": {
+    "no": "code",
+    "name": "name"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "vendorNo",
+          "title": "供应商编号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Vendor No.。这个账户属于哪家供应商。",
+          "link": {
+            "page": "ap.vendor.card",
+            "params": {
+              "no": "{vendorNo}"
+            }
+          }
+        },
+        {
+          "key": "code",
+          "title": "代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Code。在这家供应商里唯一的账户代码（在列表里改）。"
+        },
+        {
+          "key": "name",
+          "title": "名称",
+          "kind": "text",
+          "importance": "promoted",
+          "edit": "text",
+          "hint": "BC：Name。开户银行的名称。"
+        },
+        {
+          "key": "city",
+          "title": "城市",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：City。银行所在城市。"
+        },
+        {
+          "key": "countryRegionCode",
+          "title": "国家/地区代码",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "countries"
+            }
+          },
+          "hint": "BC：Country/Region Code。银行所在国家/地区。"
+        },
+        {
+          "key": "currencyCode",
+          "title": "币种代码",
+          "kind": "code",
+          "importance": "promoted",
+          "blankText": "本位币",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "currencies"
+            }
+          },
+          "hint": "BC：Currency Code。账户的币种；空白 = 本位币。"
+        }
+      ]
+    },
+    {
+      "key": "transfer",
+      "title": "转账",
+      "fields": [
+        {
+          "key": "bankBranchNo",
+          "title": "银行分行编号",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "code",
+          "hint": "BC：Bank Branch No.。分行号（联行号）。"
+        },
+        {
+          "key": "bankAccountNo",
+          "title": "银行账号",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "code",
+          "hint": "BC：Bank Account No.。供应商在这家银行的账号。"
+        },
+        {
+          "key": "swiftCode",
+          "title": "SWIFT 代码",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "code",
+          "hint": "BC：SWIFT Code。国际汇款用的银行识别码。"
+        },
+        {
+          "key": "iban",
+          "title": "IBAN",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "code",
+          "hint": "BC：IBAN。国际银行账号，两位国家代码开头（保存时去掉空格）。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "vendorCard",
+      "title": "供应商卡片",
+      "kind": "open",
+      "bcName": "Vendor Card",
+      "link": {
+        "page": "ap.vendor.card",
+        "params": {
+          "no": "{vendorNo}"
+        }
+      }
+    }
+  ],
+  "empty": "找不到这个供应商银行账户。"
+}

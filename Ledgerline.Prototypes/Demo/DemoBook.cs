@@ -145,6 +145,10 @@ public static class DemoBook
             GlOps.PutGeneralSetup(m, new(bus, "成品", sales ?? (bus == "" ? null : "600101"), "640101", "1401", "1901"));
         }
 
+        // 采购预付款科目 (Purch. Prepayments Account) on the purchase rows: a purchase order's prepayment invoice debits it.
+        GlOps.AddAccount(m, new("1123", "预付账款"));
+        foreach (var prod in new[] { "钢材", "贵金属", "成品" }) GlOps.PutGeneralSetup(m, new("国内", prod, PurchPrepayments: "1123"));
+
         // Inventory posting setup: location × inventory posting group (blank location is its own row)
         foreach (var loc in new[] { "", "主仓库" })
         {

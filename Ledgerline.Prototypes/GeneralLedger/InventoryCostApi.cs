@@ -68,7 +68,7 @@ public static class InventoryCostApi
                 asOf = asOf.ToString("yyyy-MM-dd"),
                 lines = rows.Select(r => new
                 {
-                    receipt = r.Doc.No, date = r.Ile.Date.ToString("yyyy-MM-dd"), vendor = gl.M.ContactById(r.Doc.ContactId)?.Name,
+                    receipt = r.Doc.No, date = r.Ile.Date.ToString("yyyy-MM-dd"), vendor = gl.M.ContactById(r.Doc.BuyFrom)?.Name,
                     item = gl.M.ItemById(r.Ile.ItemId)?.Name, itemLedgerEntryNo = r.Ile.No, quantity = r.Qty, invoicedQuantity = r.Invoiced,
                     quantityNotInvoiced = r.Open, expectedCost = r.ExpectedOpen
                 }),

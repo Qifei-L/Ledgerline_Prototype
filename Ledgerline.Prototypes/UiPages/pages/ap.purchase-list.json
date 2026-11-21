@@ -1,0 +1,38 @@
+{
+  "type": "Report",
+  "path": "/ap/purchase-list",
+  "title": "供应商 - 采购清单",
+  "bcName": "Vendor - Purchase List",
+  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 70 },
+  "source": { "name": "vendor-purchase-list", "paging": "client" },
+  "description": "BC 报表 309：期间内有采购的供应商，一家一行：地址、增值税登记号和采购金额（本位币）。采购金额 = 期间内过账的采购发票减贷项通知单，不含增值税（BC：供应商分类账分录的「采购（本位币）」，和供应商卡片上的「采购额」同一个算法，采购单据和采购日记账都算）。可以只列采购额达到最小金额的供应商，例如向税务机关报送大额采购。",
+  "filters": [
+    { "key": "dateFilter", "kind": "period", "title": "日期筛选", "default": "本年", "hint": "BC：Date Filter。按过账日期算这个期间的采购额。" },
+    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": { "source": "vendors", "value": "no", "label": "name" },
+      "hint": "BC：No.（供应商筛选）。只打印选中的供应商；不选为全部。" },
+    { "key": "postingGroup", "kind": "lookup", "title": "供应商过账组", "width": 160, "placeholder": "全部过账组", "lookup": { "source": "vendor-posting-groups", "value": "code", "label": "label" },
+      "hint": "BC：Vendor Posting Group。只看这个供应商过账组的供应商。" },
+    { "key": "minAmount", "kind": "text", "title": "最小金额（本位币）", "width": 120, "placeholder": "0", "hint": "BC：Min. Amount (LCY)。采购额低于这个数的供应商不打印。" },
+    { "key": "hideAddresses", "kind": "toggle", "title": "隐藏地址", "hint": "BC：Hide Addresses。不打印供应商地址。" }
+  ],
+  "columns": [
+    { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。供应商编号。" },
+    { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Name。供应商名称。" },
+    { "key": "address", "title": "地址", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：供应商地址（Address、Address 2、邮编 城市、省、国家/地区）。打开「隐藏地址」时为空。" },
+    { "key": "vatRegistrationNo", "title": "增值税登记号", "kind": "code", "width": "m", "importance": "promoted", "hint": "BC：VAT Registration No.。供应商的税号。" },
+    { "key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "strong": true,
+      "hint": "BC：Amount (LCY)。期间内的采购额：采购发票减贷项通知单，不含增值税（本位币）。" },
+    { "key": "invoices", "title": "发票数", "kind": "int", "width": "xs", "importance": "standard", "blankZero": true,
+      "hint": "原型补充（BC 报表没有这一列）：期间内过账的发票张数（供应商分类账分录）。" },
+    { "key": "creditMemos", "title": "贷项通知单数", "kind": "int", "width": "xs", "importance": "additional", "blankZero": true,
+      "hint": "原型补充（BC 报表没有这一列）：期间内过账的贷项通知单张数。" }
+  ],
+  "actions": [
+    { "key": "preview", "title": "预览", "placeholder": true, "bcName": "Preview" },
+    { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" },
+    { "key": "sendExcel", "title": "Microsoft Excel 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… Microsoft Excel Document" },
+    { "key": "sendPdf", "title": "PDF 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… PDF Document" }
+  ],
+  "empty": "这个期间没有供应商的采购额达到最小金额。",
+  "open": { "page": "ap.entries", "params": { "vendor": "{no}" } }
+}

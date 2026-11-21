@@ -102,6 +102,22 @@
           "edit": "code"
         },
         {
+          "key": "yourReference",
+          "title": "您的参考",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：Your Reference。对方或我们自己的参考号，例如经纪人借项通知单号；带到已过账单据上，已过账采购单据列表可以按它搜索。"
+        },
+        {
+          "key": "postingDescription",
+          "title": "过账说明",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：Posting Description。过账后成为供应商分类账分录的「说明」（默认「单据类型 编号」）。把经纪人借项通知单号写进去，在「供应商分类账分录」里搜索就能找出这张通知单的所有发票。"
+        },
+        {
           "key": "orderAddressCode",
           "title": "订单地址代码",
           "kind": "code",
@@ -310,7 +326,20 @@
           "title": "付款供应商",
           "kind": "status",
           "importance": "promoted",
-          "hint": "BC：Pay-to。付款给谁：默认（就是购货供应商）或另一家供应商。"
+          "hint": "BC：Pay-to。付款给谁：默认（购货供应商自己）或另一家供应商（填了不同的付款供应商编号）。"
+        },
+        {
+          "key": "payToVendorNo",
+          "title": "付款供应商编号",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "lookup",
+          "lookup": {
+            "source": "vendors",
+            "value": "no",
+            "label": "name"
+          },
+          "hint": "BC：Pay-to Vendor No.。实际收款、记应付的供应商：默认是购货供应商卡片上的「付款供应商编号」（空 = 购货供应商自己），草稿上可以改。币种、付款条件、预付款 %、过账组（一般业务、增值税业务、供应商过账组）都按付款供应商；供应商分类账分录、应付和发票号查重记在它名下，商品分类账分录的来源仍是购货供应商。"
         },
         {
           "key": "payToName",

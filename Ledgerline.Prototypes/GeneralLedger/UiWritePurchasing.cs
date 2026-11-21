@@ -9,6 +9,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 ///   run purchase-copy-document     { no, fromNo, includeHeader }
 ///   run purchase-get-posted-lines  { no, from: "RCPT-001,PI-002" }
 ///   run purchase-post              { no, option: receive | invoice | receiveAndInvoice | ship | shipAndInvoice } (preview supported)
+///   run purchase-post-prepayment   { no, option: invoice | creditMemo } (预付款发票 / 预付款贷项通知单 of an order; preview supported)
 ///   approvals (send / cancel / approve / reject / delegate, approval user setup): UiWriteApprovals.cs
 /// Writes answer the document as the purchase-draft source does ({ record, lines, rows }).
 public static class UiWritePurchasing
@@ -29,8 +30,15 @@ public static class UiWritePurchasing
             r.Params.Str("fromNo") ?? throw new UiFieldException("fromNo", "请填要复制的单据编号"), r.Params.Bool("includeHeader") ?? true));
         UiWrite.Runs["purchase-get-posted-lines"] = (gl, r) => Run(gl, r, d => gl.GetPostedLinesToReverse(d, FromList(r.Params)));
         UiWrite.Runs["purchase-post"] = (gl, r) => Run(gl, r, d => gl.PostDraft(d, r.Params.Str("option")));
+        UiWrite.Runs["purchase-post-prepayment"] = (gl, r) => Run(gl, r, d => gl.PostPrepayment(d, r.Params.Str("option") switch
+        {
+            null or "" or "invoice" => false, "creditMemo" => true,
+            var o => throw new UiFieldException("option", $"预付款过账选项看不懂：{o}（invoice / creditMemo）")
+        }));
         // 审批 (Approvals.cs, UiWriteApprovals.cs)
         UiWriteApprovals.Register();
+        // 核销 / 撤销核销 / 冲销交易 on vendor ledger entries (VendorApply.cs)
+        UiWriteVendorApply.Register();
     }
 
     static IEnumerable<string> FromList(JsonObject? p) => p.Get("from") switch
@@ -56,6 +64,7 @@ public static class UiWritePurchasing
 
     /// Fields that may change on a released document too (BC lets you set what to post and its posting date without reopening).
     static readonly HashSet<string> ReleasedOk = ["sourceDocNo", "postingDate", "vendorInvoiceNo", "vendorCrMemoNo", "vendorShipmentNo", "vendorAuthorizationNo", "assignedUserId",
+        "yourReference", "postingDescription",
         "qtyToReceive", "qtyToInvoice", "returnQtyToShip", "binCode"];
 
     static void CheckStatus(PurchDraft d, IEnumerable<string> keys)
@@ -90,7 +99,9 @@ public static class UiWritePurchasing
         var keys = v?.Select(kv => kv.Key).Where(k => k != "type").ToList() ?? [];
         CheckStatus(d, keys);
         // The vendor first: it fills currency, payment terms and location that the other fields may then change.
-        foreach (var k in keys.OrderBy(k => k is "buyFromVendorNo" or "buyFromVendorName" ? 0 : k == "documentDate" ? 1 : 2)) OnField(k, () => SetHeader(gl, d, k, v));
+        // The vendors first: they fill currency, payment terms, prepayment % and location that the other fields may then change.
+        foreach (var k in keys.OrderBy(k => k is "buyFromVendorNo" or "buyFromVendorName" ? 0 : k == "payToVendorNo" ? 1 : k == "documentDate" ? 2 : 3)) OnField(k, () => SetHeader(gl, d, k, v));
+        gl.CheckPrepmt(d);
         return UiData.DraftOut(gl, d, r.Params.Str("user"));
     });
 
@@ -104,6 +115,25 @@ public static class UiWritePurchasing
             case "buyFromVendorNo":
             case "buyFromVendorName":
                 if (S() != "") gl.SetVendor(d, S());
+                break;
+            case "payToVendorNo":
+                gl.SetPayTo(d, S());
+                break;
+            case "yourReference": d.YourReference = S() == "" ? null : S(); break;
+            case "postingDescription": d.PostingDescription = S() == "" ? null : S(); break;
+            case "prepaymentPercent": gl.SetPrepaymentPct(d, v.Dec(k) ?? 0); break;
+            case "compressPrepayment":
+                if (d.Type != PurchDocType.Order) throw new UiFieldException(k, "只有采购订单有预付款");
+                d.CompressPrepayment = v.Bool(k) ?? true;
+                break;
+            case "prepmtPaymentTermsCode":
+                if (d.Type != PurchDocType.Order) throw new UiFieldException(k, "只有采购订单有预付款");
+                if (S() != "") gl.Terms(S());
+                d.PrepmtPaymentTerms = S() == "" ? null : S(); gl.CalcDueDate(d);
+                break;
+            case "prepaymentDueDate":
+                if (d.Type != PurchDocType.Order) throw new UiFieldException(k, "只有采购订单有预付款");
+                d.PrepaymentDueDate = v.Date(k);
                 break;
             case "orderDate": d.OrderDate = Dt(); break;
             case "documentDate": d.DocumentDate = Dt(); gl.CalcDueDate(d); break;
@@ -141,7 +171,7 @@ public static class UiWritePurchasing
             case "shortcutDimension2Code": d.Project = S() == "" ? null : S(); break;
             case "appliesToDocNo":
                 if (d.Type is not (PurchDocType.CreditMemo or PurchDocType.ReturnOrder)) throw new UiFieldException(k, "只有贷项通知单和退货订单有核销到单据编号");
-                if (S() != "" && !(gl.Doc(S()) is { Posted: true, Kind: GlKind.PurchaseInvoice } inv && inv.ContactId == d.VendorId))
+                if (S() != "" && !(gl.Doc(S()) is { Posted: true, Kind: GlKind.PurchaseInvoice } inv && inv.ContactId == d.PayTo))
                     throw new UiFieldException(k, $"{S()} 不是这个供应商的已过账采购发票");
                 d.AppliesToDocNo = S() == "" ? "" : gl.Doc(S())!.No;
                 break;
@@ -175,6 +205,7 @@ public static class UiWritePurchasing
                 l = gl.DraftLine(d, r.Key.Int("lineNo") ?? throw new UiFieldException("lineNo", "请给行号（lineNo）"));
                 CheckStatus(d, ["no"]);
                 if (l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0) throw new ArgumentException($"第 {l.LineNo} 行已经过账过（已收货 / 已开票），不能删除");
+                if (l.PrepmtAmtInv != 0) throw new ArgumentException($"第 {l.LineNo} 行的预付款已经开票，不能删除（BC：先过账预付款贷项通知单）");
                 if (gl.PurchDrafts.Any(o => o.Lines.Any(x => x.BlanketOrderNo == d.No && x.BlanketOrderLineNo == l.LineNo)))
                     throw new ArgumentException($"第 {l.LineNo} 行已经生成了订单，不能删除");
                 d.Lines.Remove(l);
@@ -183,6 +214,8 @@ public static class UiWritePurchasing
                 throw new UiFieldException("op", $"op 看不懂：{r.Op}（insert / update / delete）");
         }
         foreach (var k in keys.OrderBy(k => Array.IndexOf(LineOrder, k) is var i && i >= 0 ? i : LineOrder.Length)) OnField(k, () => SetLine(gl, d, l, k, v));
+        // BC: a line whose prepayment is invoiced cannot go below it.
+        OnField(keys.FirstOrDefault() ?? "quantity", () => gl.CheckPrepmt(d));
         var o = UiData.DraftOut(gl, d, r.Params.Str("user"));
         o["key"] = new Dictionary<string, object> { ["lineNo"] = l.LineNo };
         return o;
@@ -227,6 +260,7 @@ public static class UiWritePurchasing
                 gl.SetReturnQtyToShip(l, N());
                 break;
             case "expectedReceiptDate": l.ExpectedReceiptDate = v.Date(k); break;
+            case "prepaymentPercent": gl.SetLinePrepaymentPct(d, l, N()); break;
             case "binCode":
                 if (S() != "" && (l.Type != PurchLineType.Item || l.No == "")) throw new UiFieldException(k, "只有商品行有库位代码（先填编号）");
                 if (l.QtyReceived != 0 && l.QtyReceived == l.Quantity || l.ReturnQtyShipped != 0 && l.ReturnQtyShipped == l.Quantity) throw new UiFieldException(k, "这一行已经全部收发");

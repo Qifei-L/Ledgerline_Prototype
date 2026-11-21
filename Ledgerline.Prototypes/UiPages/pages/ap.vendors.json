@@ -4,7 +4,7 @@
   "title": "供应商",
   "bcName": "Vendors",
   "menu": { "module": "应付", "group": "供应商", "groupOrder": 10, "order": 10 },
-  "description": "每个供应商一行：余额是我们欠供应商的钱（本位币，截至工作日期，正数 = 欠对方）；先看逾期和 7 天内到期，安排付款。双击打开供应商卡片；点名称看这家的分类账分录，点余额看未结清分录。",
+  "description": "每个供应商一行（「新建」建一张新的供应商卡片）：余额是我们欠供应商的钱（本位币，截至工作日期，正数 = 欠对方）；先看逾期和 7 天内到期，安排付款。双击打开供应商卡片；点名称看这家的分类账分录，点余额看未结清分录。",
   "source": { "name": "vendors", "paging": "client" },
   "filters": [
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号、名称、城市、电话或税号", "width": 280 }
@@ -45,14 +45,34 @@
     { "key": "blocked", "title": "冻结", "kind": "status", "width": "s", "importance": "standard", "sort": true, "hideIfEmpty": true }
   ],
   "actions": [
-    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
+    { "key": "new", "title": "新建", "kind": "run", "action": "vendor-new", "bcName": "New" },
     { "key": "ledgerEntries", "title": "分类账分录", "kind": "open", "row": true, "bcName": "Ledger Entries",
       "link": { "page": "ap.entries", "params": { "vendor": "{no}" } } },
+    { "key": "bankAccounts", "title": "银行账户", "group": "供应商", "kind": "open", "row": true, "bcName": "Bank Accounts",
+      "link": { "page": "ap.vendor-bank-accounts", "params": { "vendor": "{no}" } } },
+    { "key": "orderAddresses", "title": "订单地址", "group": "供应商", "kind": "open", "row": true, "bcName": "Order Addresses",
+      "link": { "page": "ap.order-addresses", "params": { "vendor": "{no}" } } },
+    { "key": "newQuote", "title": "采购报价", "group": "新建单据", "kind": "run", "row": true, "action": "vendor-new-purchase-doc", "params": { "vendor": "{no}", "type": "quote" }, "bcName": "Purchase Quote" },
+    { "key": "newInvoice", "title": "采购发票", "group": "新建单据", "kind": "run", "row": true, "action": "vendor-new-purchase-doc", "params": { "vendor": "{no}", "type": "invoice" }, "bcName": "Purchase Invoice" },
+    { "key": "newOrder", "title": "采购订单", "group": "新建单据", "kind": "run", "row": true, "action": "vendor-new-purchase-doc", "params": { "vendor": "{no}", "type": "order" }, "bcName": "Purchase Order" },
+    { "key": "newCreditMemo", "title": "采购贷项通知单", "group": "新建单据", "kind": "run", "row": true, "action": "vendor-new-purchase-doc", "params": { "vendor": "{no}", "type": "creditMemo" }, "bcName": "Purchase Credit Memo" },
+    { "key": "newReturnOrder", "title": "采购退货订单", "group": "新建单据", "kind": "run", "row": true, "action": "vendor-new-purchase-doc", "params": { "vendor": "{no}", "type": "returnOrder" }, "bcName": "Purchase Return Order" },
     { "key": "agedAp", "title": "账龄应付款", "group": "报表", "kind": "open", "bcName": "Aged Accounts Payable",
       "link": { "page": "ap.aging" } },
-    { "key": "balanceToDate", "title": "供应商 - 截至日期余额", "group": "报表", "placeholder": true, "bcName": "Vendor - Balance to Date" },
-    { "key": "trialBalance", "title": "供应商 - 试算平衡", "group": "报表", "placeholder": true, "bcName": "Vendor - Trial Balance" },
-    { "key": "detailTrialBalance", "title": "供应商 - 明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Vendor - Detail Trial Balance" }
+    { "key": "balanceToDate", "title": "供应商 - 截至日期余额", "group": "报表", "kind": "open", "bcName": "Vendor - Balance to Date",
+      "link": { "page": "ap.balance-to-date" } },
+    { "key": "trialBalance", "title": "供应商 - 试算平衡", "group": "报表", "kind": "open", "bcName": "Vendor - Trial Balance",
+      "link": { "page": "ap.trial-balance" } },
+    { "key": "detailTrialBalance", "title": "供应商 - 明细试算平衡", "group": "报表", "kind": "open", "bcName": "Vendor - Detail Trial Balance",
+      "link": { "page": "ap.detail-trial-balance" } },
+    { "key": "orderSummary", "title": "供应商 - 订单汇总", "group": "报表", "kind": "open", "bcName": "Vendor - Order Summary",
+      "link": { "page": "ap.order-summary" } },
+    { "key": "purchaseList", "title": "供应商 - 采购清单", "group": "报表", "kind": "open", "bcName": "Vendor - Purchase List",
+      "link": { "page": "ap.purchase-list" } },
+    { "key": "itemPurchases", "title": "供应商/商品采购", "group": "报表", "kind": "open", "bcName": "Vendor/Item Purchases",
+      "link": { "page": "ap.vendor-item-purchases" } },
+    { "key": "paymentsOnHold", "title": "暂挂付款", "group": "报表", "kind": "open", "bcName": "Payments on Hold",
+      "link": { "page": "ap.payments-on-hold" } }
   ],
   "empty": "还没有供应商。"
 }

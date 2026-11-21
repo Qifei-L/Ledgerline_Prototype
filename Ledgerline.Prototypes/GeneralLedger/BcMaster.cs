@@ -255,6 +255,9 @@ public class GeneralSetup
     public int DirectCostAppliedAccountId { get; set; }
     /// 存货应计科目（暂估）(Invt. Accrual Acc. (Interim)): the credit side of a receipt's expected cost.
     public int InvtAccrualInterimAccountId { get; set; }
+    /// 采购预付款科目 (Purch. Prepayments Account): a purchase order's prepayment invoice debits it; the final invoice credits it back.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int PurchPrepaymentsAccountId { get; set; }
 }
 
 /// 存货过账设置 row: location × inventory posting group → inventory account.
@@ -602,6 +605,7 @@ public class BcMaster
     public Cell Purchase(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.PurchaseAccountId, "采购");
     public Cell InvAdj(Item i) => GenCell("", i.GenProd, g => g.InvAdjAccountId, "存货调整");
     public Cell DirectCostApplied(string genBus, string genProd) => GenCell(genBus, genProd, g => g.DirectCostAppliedAccountId, "直接成本应用");
+    public Cell PurchPrepayments(string genBus, string genProd) => GenCell(genBus, genProd, g => g.PurchPrepaymentsAccountId, "采购预付款");
     public Cell InvtAccrualInterim(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.InvtAccrualInterimAccountId, "存货应计（暂估）");
 
     public Cell InventoryInterim(Item i, int locationId)

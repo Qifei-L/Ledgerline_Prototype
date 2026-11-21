@@ -24,7 +24,7 @@ public static class UiWrite
     public static readonly Dictionary<string, Func<GlBook, RunReq, object>> Runs = new();
 
     /// Modules that keep handlers in their own files register here once (called from MapUiWrite).
-    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register];
+    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register];
 
     static IResult Error(ArgumentException e) => Results.BadRequest(e is UiFieldException f ? new { error = e.Message, field = (string?)f.Field } : new { error = e.Message, field = (string?)null });
 
@@ -96,6 +96,15 @@ public static class UiWrite
             {
                 ["date"] = D(e.Date), ["docType"] = e.DocType.Text(), ["doc"] = e.DocNo, ["contact"] = m.ContactById(e.ContactId)?.Name, ["currency"] = e.Currency,
                 ["amount"] = e.Amount, ["amountLcy"] = e.AmountLcy, ["dueDate"] = D(e.DueDate)
+            }));
+        // Applications, unapplications and reversals write detailed entries only (often no G/L at all): show them.
+        Add("明细供应商/客户分类账分录", [Col("date", "过账日期", "date"), Col("entryType", "分录类型", "status"), Col("doc", "单据编号", "code"), Col("entryNo", "分类账分录号", "int"),
+                Col("appliedEntryNo", "已核销分录号", "int"), Col("contact", "往来方", "text"), Col("currency", "币种", "code"), Col("amount", "金额", "money"), Col("amountLcy", "金额（本币）", "money")],
+            p.Dtl.Where(x => x.Type != DtlType.InitialEntry).Select(x => new Dictionary<string, object?>
+            {
+                ["date"] = D(x.Date), ["entryType"] = x.Type.Text() + (x.Unapplied ? "（撤销）" : ""), ["doc"] = x.DocNo, ["entryNo"] = x.EntryNo,
+                ["appliedEntryNo"] = x.AppliedEntryNo == 0 ? null : x.AppliedEntryNo, ["contact"] = m.ContactById(x.ContactId)?.Name, ["currency"] = x.Currency,
+                ["amount"] = x.Amount, ["amountLcy"] = x.AmountLcy
             }));
         Add("商品分类账分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("itemNo", "商品编号", "code"), Col("description", "说明", "text"),
                 Col("location", "位置代码", "code"), Col("qty", "数量", "qty")],

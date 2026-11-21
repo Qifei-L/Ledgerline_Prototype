@@ -337,6 +337,10 @@ public partial class GlBook
                 {
                     var side = di.Type == JnlAccType.Customer ? CvSide.Customer : CvSide.Vendor;
                     var c = M.Contacts.First(x => x.Name == di.No);
+                    // BC: a vendor blocked 全部 takes no postings; blocked 付款 takes no payments / refunds.
+                    if (side == CvSide.Vendor && (c.Vend.Blocked == PartyBlocked.All
+                        || c.Vend.Blocked == PartyBlocked.Payment && CvText.ParseDocType(di.Line.DocType) is CvDocType.Payment or CvDocType.Refund))
+                        throw new ArgumentException($"供应商 {c.Name} 已冻结（{c.Vend.Blocked.Text()}），不能过账{(c.Vend.Blocked == PartyBlocked.All ? "" : "付款")}（BC：You cannot post this type of document when Vendor {c.Vend.No} is blocked with type {(c.Vend.Blocked == PartyBlocked.All ? "All" : "Payment")}）");
                     (d.Currency, d.Rate) = (di.Line.Currency, RateAt(di.Line.Currency, d.Date));
                     d.ExtDocNo = di.Line.ExtDocNo ?? "";
                     var type = CvText.ParseDocType(di.Line.DocType);
@@ -357,7 +361,11 @@ public partial class GlBook
                             && Math.Sign(x.Remaining) == -Math.Sign(n.Remaining) && x.Date <= d.Date).ToList()
                     : [];
                 if (l.AppliesToDocNo is { Length: > 0 } && targets.Count == 0) throw new ArgumentException($"核销到单据号 {l.AppliesToDocNo}：{c.Name} 没有这张未结清的单据");
-                if (targets.Count > 0) ApplySet(d, n, targets.Select(x => new ApplyTarget(x)).ToList(), d.Date, NextApplicationNo());
+                // 核销 ID (Applies-to ID): each marked entry takes its 核销金额 (Amount to Apply; none = all), then the marks are cleared (BC).
+                var byId = l.AppliesToEntries.Count > 0;
+                if (targets.Count > 0) ApplySet(d, n, targets.Select(x => new ApplyTarget(x, byId && x.AppliesToId == l.DocNo && x.AmountToApply != 0 ? Math.Abs(x.AmountToApply) : null)).ToList(), d.Date, NextApplicationNo());
+                if (byId)
+                    foreach (var x in targets.Where(x => x.AppliesToId == l.DocNo)) { Touch(x); x.AppliesToId = null; x.AmountToApply = 0; }
             }
             (d.Currency, d.Rate) = ("", 1);
         }

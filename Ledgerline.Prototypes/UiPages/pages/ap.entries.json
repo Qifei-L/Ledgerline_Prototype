@@ -4,7 +4,7 @@
   "title": "供应商分类账分录",
   "bcName": "Vendor Ledger Entries",
   "menu": { "module": "应付", "group": "账簿", "groupOrder": 50, "order": 10 },
-  "description": "每张发票、贷项通知单、付款一行。金额按「我们欠供应商」为正显示：发票是正数，付款和贷项是负数；剩余金额为 0 即已结清。「暂挂」列可以直接填写（BC 的 On Hold）：暂挂的分录不会被建议付款。",
+  "description": "每张发票、贷项通知单、付款一行。说明是单据的过账说明（BC：Posting Description），搜索也查它：经纪人的借项通知单号写在过账说明里，就能一次找出它的所有发票。「处理」里：核销分录（选中一条分录打开「核销供应商分录」，标记要核销的分录后过账核销）、撤销核销（撤销这条分录最近一次核销，先预览）、冲销交易（只有日记账过账的分录，例如付款；先撤销核销，先预览）。金额按「我们欠供应商」为正显示：发票是正数，付款和贷项是负数；剩余金额为 0 即已结清。「暂挂」列可以直接填写（BC 的 On Hold）：暂挂的分录不会被建议付款。",
   "source": { "name": "vendor-entries", "paging": "client" },
   "editable": true,
   "write": { "name": "vendor-entry", "key": ["entryNo"] },
@@ -28,7 +28,10 @@
       "link": { "page": "{docPage}", "params": { "no": "{documentNo}" } }, "linkIf": "docPage" },
     { "key": "externalDocNo", "title": "供应商发票号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "hideIfEmpty": true,
       "hint": "外部单据号：供应商自己的发票号，对账和查重用" },
-    { "key": "vendorNo", "title": "供应商编号", "kind": "code", "width": "s", "importance": "additional", "sort": true },
+    { "key": "vendorNo", "title": "供应商编号", "kind": "code", "width": "s", "importance": "additional", "sort": true,
+      "hint": "BC：Vendor No.。付款供应商（Pay-to Vendor）：分录记在它名下。" },
+    { "key": "buyFromVendorNo", "title": "购货供应商编号", "kind": "code", "width": "s", "importance": "additional", "sort": true,
+      "hint": "BC：Buy-from Vendor No.。单据的购货供应商；付款给另一家（经纪人）时和供应商编号不同。" },
     { "key": "vendorName", "title": "供应商名称", "kind": "text", "width": "l", "importance": "promoted", "sort": true },
     { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "standard" },
     { "key": "amount", "title": "金额（单据币种）", "kind": "amount", "currency": "currency", "sign": "negate", "width": "m", "importance": "additional", "sum": true, "sort": true },
@@ -48,17 +51,25 @@
       "hint": "在付款折扣日期前付清就能少付这么多；过了日期为空" },
     { "key": "closedBy", "title": "结清分录号", "kind": "int", "width": "xs", "importance": "additional", "sort": true },
     { "key": "closedAt", "title": "结清日期", "kind": "date", "width": "s", "importance": "additional", "sort": true },
-    { "key": "postingGroup", "title": "供应商过账组", "kind": "code", "width": "s", "importance": "additional", "sort": true }
+    { "key": "postingGroup", "title": "供应商过账组", "kind": "code", "width": "s", "importance": "additional", "sort": true },
+    { "key": "prepayment", "title": "预付款", "kind": "status", "width": "xs", "importance": "additional", "sort": true,
+      "hint": "BC：Prepayment。采购订单的预付款发票 / 预付款贷项通知单的分录。" },
+    { "key": "appliesToId", "title": "核销 ID", "kind": "code", "width": "s", "importance": "additional", "sort": true, "hideIfEmpty": true,
+      "hint": "BC：Applies-to ID。在「核销分录」里标记了、还没过账核销的分录。" }
   ],
   "actions": [
     { "key": "navigate", "title": "查找分录", "kind": "open", "row": true, "bcName": "Find entries",
       "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } },
-    { "key": "appliedEntries", "title": "已核销分录", "group": "分录", "placeholder": true, "bcName": "Applied Entries" },
+    { "key": "appliedEntries", "title": "已核销分录", "group": "分录", "kind": "open", "row": true, "bcName": "Applied Entries",
+      "link": { "page": "ap.applied-entries", "params": { "entry": "{entryNo}" } } },
     { "key": "detailedEntries", "title": "明细分录", "group": "分录", "kind": "open", "row": true, "bcName": "Detailed Ledger Entries",
       "link": { "page": "ap.detailed-entries", "params": { "vendor": "{vendorNo}", "entry": "{entryNo}" } } },
-    { "key": "applyEntries", "title": "核销分录", "group": "处理", "placeholder": true, "bcName": "Apply Entries" },
-    { "key": "unapplyEntries", "title": "撤销核销", "group": "处理", "placeholder": true, "bcName": "Unapply Entries" },
-    { "key": "reverseTransaction", "title": "冲销交易", "group": "处理", "placeholder": true, "bcName": "Reverse Transaction" }
+    { "key": "applyEntries", "title": "核销分录", "group": "处理", "kind": "open", "row": true, "if": "canApply", "bcName": "Apply Entries",
+      "link": { "page": "ap.apply-entries", "params": { "entry": "{entryNo}" } } },
+    { "key": "unapplyEntries", "title": "撤销核销", "group": "处理", "kind": "post", "row": true, "action": "vendor-unapply", "if": "canUnapply", "bcName": "Unapply Entries",
+      "params": { "entryNo": "{entryNo}" } },
+    { "key": "reverseTransaction", "title": "冲销交易", "group": "处理", "kind": "post", "row": true, "action": "vendor-reverse-transaction", "if": "canReverse", "bcName": "Reverse Transaction",
+      "params": { "entryNo": "{entryNo}" } }
   ],
   "empty": "没有符合条件的供应商分录。"
 }

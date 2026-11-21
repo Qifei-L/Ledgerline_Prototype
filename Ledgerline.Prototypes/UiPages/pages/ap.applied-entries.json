@@ -1,0 +1,33 @@
+{
+  "type": "List",
+  "module": "应付",
+  "parent": "ap.entries",
+  "path": "/ap/applied-entries",
+  "title": "已核销供应商分录",
+  "bcName": "Applied Vendor Entries",
+  "description": "BC 的「已核销分录」：和这条供应商分类账分录核销过（没有撤销）的分录，每条一行，带核销的金额和日期。撤销核销后这里不再列出。",
+  "source": { "name": "vendor-applied-entries", "params": { "entry": "{entry}" }, "paging": "client" },
+  "open": { "page": "{docPage}", "params": { "no": "{documentNo}" }, "if": "docPage" },
+  "columns": [
+    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。" },
+    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。" },
+    { "key": "documentNo", "title": "单据编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。",
+      "link": { "page": "{docPage}", "params": { "no": "{documentNo}" } }, "linkIf": "docPage" },
+    { "key": "externalDocNo", "title": "外部单据编号", "kind": "code", "width": "s", "importance": "standard", "hideIfEmpty": true, "hint": "BC：External Document No.。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。" },
+    { "key": "currency", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "blankText": "本位币", "hint": "BC：Currency Code。" },
+    { "key": "amount", "title": "原始金额", "kind": "amount", "currency": "currency", "width": "m", "importance": "standard", "hint": "BC：Original Amount。我们欠供应商为正。" },
+    { "key": "appliedAmount", "title": "核销金额", "kind": "amount", "currency": "currency", "width": "m", "importance": "promoted", "sum": true, "hint": "BC：Applied Amount。两条分录之间核销了多少（正数）。" },
+    { "key": "appliedAmountLcy", "title": "核销金额（本位币）", "kind": "money", "width": "m", "importance": "additional", "sum": true, "hint": "原型：核销金额折成本位币（按这条分录记的核销明细）。" },
+    { "key": "applicationDate", "title": "核销日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "原型：核销过账的日期。" },
+    { "key": "remaining", "title": "剩余金额", "kind": "amount", "currency": "currency", "width": "m", "importance": "standard", "blankZero": true, "hint": "BC：Remaining Amount。" },
+    { "key": "open", "title": "状态", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Open。" },
+    { "key": "applicationNo", "title": "核销号", "kind": "code", "width": "xs", "importance": "additional", "hint": "原型：明细分录上的核销编号（撤销核销按它撤）。" },
+    { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Entry No.。" }
+  ],
+  "actions": [
+    { "key": "detailedEntries", "title": "明细分录", "kind": "open", "row": true, "bcName": "Detailed Ledger Entries",
+      "link": { "page": "ap.detailed-entries", "params": { "vendor": "{vendorNo}", "entry": "{entryNo}" } } }
+  ],
+  "empty": "这条分录没有和别的分录核销过（或核销已撤销）。"
+}

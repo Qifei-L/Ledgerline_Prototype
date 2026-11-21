@@ -104,12 +104,16 @@ public static partial class UiData
         DateTime? from = Date(q, "from"), to = Date(q, "to");
         var cv = VendorEntryByDoc(gl);
         var m = gl.M;
-        var rows = gl.Docs.Where(d => d.Posted && d.Kind == kind && (who == null || d.ContactId == who) && (from == null || d.Date >= from) && (to == null || d.Date <= to))
+        var rows = gl.Docs.Where(d => d.Posted && d.Kind == kind && (who == null || d.ContactId == who || d.BuyFrom == who) && (from == null || d.Date >= from) && (to == null || d.Date <= to))
             .OrderBy(d => d.Id).Select(d =>
             {
-                var c = m.ContactById(d.ContactId);
+                // Buy-from: who the goods came from; pay-to (the document's contact): whose ledger entry it is.
+                var c = m.ContactById(d.BuyFrom);
+                var pay = m.ContactById(d.ContactId);
                 var r = R(("no", d.No), ("buyFromVendorNo", c?.Vend.No), ("buyFromVendorName", c?.Name), ("postingDate", D(d.Date)), ("documentDate", D(d.Date)),
+                    ("payToVendorNo", pay?.Vend.No), ("payToName", pay?.Name), ("yourReference", d.YourReference),
                     ("currencyCode", d.Currency), ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)), ("extDocNo", d.ExtDocNo));
+                r["orderNo"] = d.OrderNo == "" ? null : d.OrderNo;
                 if (kind == GlKind.PurchaseReceipt) { r["vendorShipmentNo"] = d.ExtDocNo; return r; }
                 var (net, vat) = DocTotals(gl, d);
                 var e = cv.GetValueOrDefault(d.Id);
@@ -123,16 +127,18 @@ public static partial class UiData
                 r["paid"] = e == null ? null : YesNoText(e.Remaining == 0);
                 r["closed"] = e == null ? null : YesNoText(!e.Open);
                 r["cancelled"] = YesNoText(corrected != null); r["corrective"] = YesNoText(d.AppliesToDocId != 0);
+                r["prepayment"] = YesNoText(d.PrepaymentOrderNo != null); r["prepaymentOrderNo"] = d.PrepaymentOrderNo;
                 r["amountLcy"] = Money.Round(net * d.Rate); r["amountIncludingVatLcy"] = Money.Round((net + vat) * d.Rate);
                 r["remainingLcy"] = e == null ? null : sign * e.RemainingLcy;
                 return r;
             });
-        return List(rows, q, ["no", "buyFromVendorNo", "buyFromVendorName", "extDocNo"], "amountLcy", "amountIncludingVatLcy", "remainingLcy");
+        return List(rows, q, ["no", "buyFromVendorNo", "buyFromVendorName", "payToVendorNo", "payToName", "extDocNo", "yourReference", "prepaymentOrderNo"], "amountLcy", "amountIncludingVatLcy", "remainingLcy");
     }
 
     /// One posted purchase document (kind=receipt|invoice|creditMemo): the generic posted document (Document) with BC's field names
-    /// of Posted Purchase Receipt / Invoice / Credit Memo added. Buy-from and pay-to are the document's vendor (pay-to vendors are
-    /// not posted to yet); its address and contact are the vendor card's as they are now (the book keeps no copy on the document).
+    /// of Posted Purchase Receipt / Invoice / Credit Memo added. Pay-to is the document's contact (its ledger entry), buy-from the
+    /// vendor the goods came from (the same unless the draft had another pay-to vendor); addresses and contacts are the vendor cards'
+    /// as they are now (the book keeps no copy on the document).
     static object PostedPurchaseDoc(GlBook gl, IQueryCollection q)
     {
         var kind = PurchaseKind(q);
@@ -141,16 +147,20 @@ public static partial class UiData
         var rec = (Row)doc["record"]!;
         var lines = (List<Row>)doc["lines"]!;
         var m = gl.M;
-        var c = m.ContactById(d.ContactId);
+        var c = m.ContactById(d.BuyFrom);
         var contact = c?.People.FirstOrDefault(p => p.No == c.PrimaryContactNo)?.Name;
+        var pay = m.ContactById(d.ContactId);
+        var payContact = pay?.People.FirstOrDefault(p => p.No == pay.PrimaryContactNo)?.Name;
         var e = VendorEntryByDoc(gl).GetValueOrDefault(d.Id);
         var corrected = gl.CorrectedBy(d);
         var corrects = d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId);
         void Set(params (string Key, object? Value)[] kv) { foreach (var (k, v) in kv) rec[k] = v; }
         Set(("buyFromVendorNo", c?.Vend.No), ("buyFromVendorName", c?.Name), ("buyFromAddress", c?.Address), ("buyFromCity", c?.City), ("buyFromContact", contact),
             ("postingDate", D(d.Date)), ("documentDate", D(d.Date)), ("vatReportingDate", D(d.VatDate ?? d.Date)),
-            ("payToVendorNo", c?.Vend.No), ("payToName", c?.Name), ("payToAddress", c?.Address), ("payToCity", c?.City), ("payToContact", contact),
+            ("payToVendorNo", pay?.Vend.No), ("payToName", pay?.Name), ("payToAddress", pay?.Address), ("payToCity", pay?.City), ("payToContact", payContact),
             ("vendorNo", c?.Vend.No), ("vendorName", c?.Name), ("phone", c?.Phone), ("email", c?.Email), ("contact", contact),
+            ("yourReference", d.YourReference), ("postingDescription", e?.Description ?? d.PostingDescription),
+            ("prepaymentInvoice", YesNoText(d.PrepaymentOrderNo != null)), ("prepaymentOrderNo", d.PrepaymentOrderNo), ("orderNo", d.OrderNo == "" ? null : d.OrderNo),
             ("currencyCode", d.Currency), ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)),
             ("shortcutDim1", d.Dept), ("shortcutDim2", d.Project),
             ("cancelled", YesNoText(corrected != null)), ("corrective", YesNoText(corrects != null)),
@@ -236,7 +246,10 @@ public static partial class UiData
                     ("initialEntryDueDate", D(x.InitialDueDate)), ("sourceCode", src), ("reasonCode", reason),
                     ("unapplied", YesNoText(x.Unapplied)), ("unappliedByEntryNo", x.UnappliedByNo == 0 ? null : x.UnappliedByNo),
                     ("vendorLedgerEntryNo", x.EntryNo), ("appliedVendLedgerEntryNo", x.AppliedEntryNo == 0 ? null : x.AppliedEntryNo),
-                    ("transactionNo", x.TransactionNo), ("muted", x.Unapplied));
+                    ("transactionNo", x.TransactionNo), ("muted", x.Unapplied),
+                    // 撤销核销 (Unapply Entries) from this row: an application not unapplied yet (the latest of its entries; GlBook.Unapply checks).
+                    ("applicationNo", x.ApplicationNo == 0 ? null : x.ApplicationNo),
+                    ("canUnapply", x.Type == DtlType.Application && !x.Unapplied && x.ApplicationNo != 0 && !gl.Cv(CvSide.Vendor, x.EntryNo).Reversed));
             });
         return List(rows, q, ["documentNo", "vendorNo", "vendorName"], "amountLcy", "debitAmountLcy", "creditAmountLcy");
     }
@@ -302,7 +315,9 @@ public static partial class UiData
                 ("appliesToId", marked.Count > 0 ? l.DocNo : null), ("appliedEntries", string.Join("、", applied.Select(e => $"{e.No} {e.DocNo}"))),
                 ("dueDate", D(l.DueDate)), ("shortcutDim1", l.Dept), ("shortcutDim2", l.Project), ("reasonCode", l.ReasonCode),
                 ("vatBusPostingGroup", l.VatBus), ("vatProdPostingGroup", l.VatProd),
-                ("balance", balance)));
+                ("balance", balance),
+                // 核销分录 (Apply Entries, VendorApply.cs) opens from a vendor line with a document no.
+                ("isVendorLine", l.AccType == JnlAccType.Vendor && c != null && !string.IsNullOrEmpty(l.DocNo))));
         }
         var r = List(rows, q, ["documentNo", "accountNo", "accountName", "description", "externalDocumentNo"], "amountLcy");
         var last = rows.LastOrDefault();

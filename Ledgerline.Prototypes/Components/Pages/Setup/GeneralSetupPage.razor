@@ -20,6 +20,7 @@
         DataCol<GeneralSetup>.Text("invAdj", "存货调整科目", g => Acc(g.InvAdjAccountId), MinWidth: 150),
         DataCol<GeneralSetup>.Text("dca", "直接成本应用科目", g => Acc(g.DirectCostAppliedAccountId), MinWidth: 150),
         DataCol<GeneralSetup>.Text("accrual", "存货应计科目（暂估）", g => Acc(g.InvtAccrualInterimAccountId), MinWidth: 150),
+        DataCol<GeneralSetup>.Text("prepmt", "采购预付款科目", g => Acc(g.PurchPrepaymentsAccountId), MinWidth: 150),
     ];
     List<DataCol<GeneralSetup>>? _cols;
     static string B(string s) => s == "" ? "（空）" : s;

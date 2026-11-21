@@ -86,6 +86,22 @@
       "hint": "BC：Buy-from Vendor Name。供应商名称。"
     },
     {
+      "key": "payToVendorNo",
+      "title": "付款供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Pay-to Vendor No.。实际收款、记应付的供应商（默认取购货供应商卡片的付款供应商编号）。"
+    },
+    {
+      "key": "yourReference",
+      "title": "您的参考",
+      "kind": "text",
+      "width": "m",
+      "importance": "additional",
+      "hint": "BC：Your Reference。"
+    },
+    {
       "key": "vendorAuthorizationNo",
       "title": "供应商授权编号",
       "kind": "code",

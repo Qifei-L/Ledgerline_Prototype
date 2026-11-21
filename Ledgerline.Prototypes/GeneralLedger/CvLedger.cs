@@ -94,6 +94,13 @@ public class CvEntry
     public int ReversalOfNo { get; set; }
     /// 暂挂 (On Hold): a code (up to 3 characters, e.g. DSP); blank = not on hold. 建议供应商付款 skips entries on hold.
     public string OnHold { get; set; } = "";
+    /// 核销 ID / 核销金额 (Applies-to ID, Amount to Apply): working fields of 核销分录 (Apply Entries), as BC keeps them on the entry:
+    /// the entries marked for the next application and how much of each (with the entry's sign; 0 = its remaining amount).
+    /// Cleared when the application (or the journal line that applies them) posts. Absent in older books.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AppliesToId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal AmountToApply { get; set; }
 }
 
 /// 明细客户 / 供应商分类账分录 (Detailed Cust. / Vendor Ledg. Entry): appended, never changed (an unapplication appends the opposite).
@@ -480,11 +487,14 @@ public partial class GlBook
     public int LatestApplication(CvEntry e) => DtlOf(e).Where(x => x.Type == DtlType.Application && !x.Unapplied).Select(x => x.ApplicationNo).DefaultIfEmpty(0).Max();
 
     /// Unapply: append the opposite of every detailed entry of the application, reverse its G/L and realized VAT, reopen the entries.
-    public int Unapply(CvSide side, int entryNo, UnapplyReq? r) => Atomic(() =>
+    /// application: one given application of the entry (from a detailed entry), else its latest.
+    public int Unapply(CvSide side, int entryNo, UnapplyReq? r, int? application = null) => Atomic(() =>
     {
         var e0 = Cv(side, entryNo);
-        var app = LatestApplication(e0);
+        var app = application ?? LatestApplication(e0);
         if (app == 0) throw new ArgumentException($"{side.Text()}分类账分录 #{entryNo} 没有可撤销的核销");
+        if (!DtlOf(e0).Any(x => x.ApplicationNo == app && x.Type == DtlType.Application && !x.Unapplied))
+            throw new ArgumentException($"{side.Text()}分类账分录 #{entryNo} 没有未撤销的核销 #{app}");
         var dtl = DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app && !x.Unapplied).ToList();
         var entries = dtl.Select(x => x.EntryNo).Distinct().Select(no => Cv(side, no)).ToList();
         var last = dtl.Max(x => x.No);
