@@ -1,0 +1,36 @@
+{
+  "type": "List",
+  "path": "/inv/locations",
+  "title": "地点",
+  "bcName": "Locations",
+  "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 50 },
+  "description": "存放商品的地方（仓库、门店、在途）。每条商品分类账分录记在一个地点上；存货科目由存货过账组 × 地点在存货过账设置里决定。原型的地点只有名称，代码即名称。",
+  "source": { "name": "locations", "paging": "client" },
+  "filters": [
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索代码或名称" }
+  ],
+  "open": { "page": "inv.item-ledger", "params": { "location": "{code}" } },
+  "columns": [
+    { "key": "code", "title": "代码", "kind": "code", "width": "m", "importance": "promoted", "sort": true,
+      "hint": "BC：Code。地点代码。原型的地点没有单独的代码，显示名称。" },
+    { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "sort": true,
+      "hint": "BC：Name。地点名称。" },
+    { "key": "useAsInTransit", "title": "用作在途", "kind": "status", "width": "s", "importance": "standard",
+      "hint": "BC：Use As In-Transit。调拨单在途用的虚拟地点。原型未实现。" },
+    { "key": "entries", "title": "商品分类账分录数", "kind": "int", "width": "s", "importance": "standard", "blankZero": true, "sort": true,
+      "hint": "原型补充（BC 列表没有这一列）：记在这个地点的商品分类账分录条数。双击看这些分录。" },
+    { "key": "items", "title": "有过进出的商品数", "kind": "int", "width": "s", "importance": "additional", "blankZero": true, "sort": true,
+      "hint": "原型补充：在这个地点有过数量进出的商品数。" }
+  ],
+  "actions": [
+    { "key": "itemLedger", "title": "商品分类账分录", "kind": "open", "row": true, "bcName": "Item Ledger Entries",
+      "link": { "page": "inv.item-ledger", "params": { "location": "{code}" } } },
+    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
+    { "key": "zones", "title": "区域", "group": "地点", "placeholder": true, "bcName": "Zones" },
+    { "key": "bins", "title": "库位", "group": "地点", "placeholder": true, "bcName": "Bins" },
+    { "key": "inventoryPostingSetup", "title": "存货过账设置", "group": "地点", "placeholder": true, "bcName": "Inventory Posting Setup" },
+    { "key": "warehouseEmployees", "title": "仓库员工", "group": "地点", "placeholder": true, "bcName": "Warehouse Employees" },
+    { "key": "transferRoutes", "title": "调拨路线", "group": "地点", "placeholder": true, "bcName": "Transfer Routes" }
+  ],
+  "empty": "还没有地点。"
+}

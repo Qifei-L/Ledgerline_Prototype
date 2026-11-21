@@ -1,0 +1,205 @@
+{
+  "type": "Journal",
+  "skeleton": true,
+  "path": "/inv/requisition",
+  "title": "申请工作表",
+  "bcName": "Requisition Worksheets",
+  "menu": {
+    "module": "存货",
+    "group": "计划",
+    "groupOrder": 50,
+    "order": 10
+  },
+  "description": "补货计划：「计算计划」按商品卡片的再订购策略、再订购点、安全库存和需求（销售订单等）算出建议，每行一个操作消息（新建、改数量、改日期、取消）；勾选「接受操作消息」后「执行操作消息」生成采购订单或调拨单。原型第三期实现。",
+  "filters": [
+    {
+      "key": "batch",
+      "kind": "choice",
+      "title": "名称",
+      "default": "DEFAULT",
+      "width": 160,
+      "hint": "BC：Name（Requisition Wksh. Name）。工作表名称；同一模板下可以有多个。选项为示例。",
+      "options": [
+        {
+          "value": "DEFAULT",
+          "label": "默认"
+        }
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "key": "actionMessage",
+      "title": "操作消息",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Action Message。计划建议的操作：新建、更改数量、重新计划、取消。"
+    },
+    {
+      "key": "acceptActionMessage",
+      "title": "接受操作消息",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Accept Action Message。勾上才会被「执行操作消息」处理。"
+    },
+    {
+      "key": "type",
+      "title": "类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Type。商品或总账科目。"
+    },
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。要补货的商品。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。商品名称。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Location Code。补到哪个地点。"
+    },
+    {
+      "key": "originalQuantity",
+      "title": "原数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Original Quantity。改数量时原订单的数量。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity。建议订购的数量。"
+    },
+    {
+      "key": "unitOfMeasureCode",
+      "title": "单位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Unit of Measure Code。数量的计量单位。"
+    },
+    {
+      "key": "directUnitCost",
+      "title": "直接单位成本",
+      "kind": "unit",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Direct Unit Cost。建议的采购单价。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Due Date。需要到货的日期。"
+    },
+    {
+      "key": "orderDate",
+      "title": "订单日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Order Date。应该下单的日期（到期日减提前期）。"
+    },
+    {
+      "key": "vendorNo",
+      "title": "供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Vendor No.。向哪家供应商采购。"
+    },
+    {
+      "key": "replenishmentSystem",
+      "title": "补货系统",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Replenishment System。采购或调拨。"
+    },
+    {
+      "key": "transferFromCode",
+      "title": "调出地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Transfer-from Code。补货系统为调拨时从哪里调。"
+    },
+    {
+      "key": "planningFlexibility",
+      "title": "计划灵活性",
+      "kind": "status",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Planning Flexibility。无限制：计划可以改这一行；无：不动。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "itemDescription",
+      "title": "商品说明",
+      "kind": "text",
+      "hint": "BC：Item Description。当前行商品的名称。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "calculatePlan",
+      "title": "计算计划",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Calculate Plan"
+    },
+    {
+      "key": "getSalesOrders",
+      "title": "获取销售订单",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Get Sales Orders (Drop Shipment)"
+    },
+    {
+      "key": "carryOutActionMessage",
+      "title": "执行操作消息",
+      "placeholder": true,
+      "bcName": "Carry Out Action Message"
+    },
+    {
+      "key": "orderTracking",
+      "title": "订单跟踪",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Order Tracking"
+    },
+    {
+      "key": "itemAvailability",
+      "title": "商品可用量",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Item Availability by"
+    }
+  ],
+  "empty": "示例页，暂无数据"
+}

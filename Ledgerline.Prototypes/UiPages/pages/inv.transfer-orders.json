@@ -1,0 +1,183 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/inv/transfer-orders",
+  "title": "调拨单",
+  "bcName": "Transfer Orders",
+  "menu": {
+    "module": "存货",
+    "group": "单据",
+    "groupOrder": 30,
+    "order": 10
+  },
+  "description": "把商品从一个地点调到另一个地点，分两步过账：发货（调出地点减少，进入在途地点）和收货（在途减少，调入地点增加）。成本跟着商品走，不产生损益。不需要在途的简单移库用商品重分类日记账。原型第二期实现。",
+  "filters": [
+    {
+      "key": "status",
+      "kind": "choice",
+      "title": "状态",
+      "default": "",
+      "width": 110,
+      "hint": "BC：Status。未结（可修改）或已发布（可发货/收货）。",
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "released",
+          "label": "已发布"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号或地点"
+    }
+  ],
+  "open": {
+    "page": "inv.transfer-order",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。调拨单编号。"
+    },
+    {
+      "key": "transferFromCode",
+      "title": "调出地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Transfer-from Code。从哪个地点发货。"
+    },
+    {
+      "key": "transferToCode",
+      "title": "调入地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Transfer-to Code。到哪个地点收货。"
+    },
+    {
+      "key": "inTransitCode",
+      "title": "在途代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：In-Transit Code。发货后、收货前商品记在哪个在途地点。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Status。未结或已发布。"
+    },
+    {
+      "key": "shipmentDate",
+      "title": "发货日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Shipment Date。计划发货的日期。"
+    },
+    {
+      "key": "receiptDate",
+      "title": "收货日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Receipt Date。计划到货的日期。"
+    },
+    {
+      "key": "shippingAdvice",
+      "title": "发货通知",
+      "kind": "status",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Shipping Advice。部分（Partial）或全部（Complete）发货。"
+    },
+    {
+      "key": "completelyShipped",
+      "title": "已完全发货",
+      "kind": "status",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Completely Shipped。所有行都发完。"
+    },
+    {
+      "key": "completelyReceived",
+      "title": "已完全收货",
+      "kind": "status",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Completely Received。所有行都收完。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "new",
+      "title": "新建",
+      "placeholder": true,
+      "bcName": "New"
+    },
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "placeholder": true,
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "placeholder": true,
+      "bcName": "Reopen"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post"
+    },
+    {
+      "key": "postAndPrint",
+      "title": "过账并打印",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post and Print"
+    },
+    {
+      "key": "shipments",
+      "title": "发货",
+      "group": "单据",
+      "placeholder": true,
+      "bcName": "Shipments (Posted Transfer Shipments)"
+    },
+    {
+      "key": "receipts",
+      "title": "收货",
+      "group": "单据",
+      "placeholder": true,
+      "bcName": "Receipts (Posted Transfer Receipts)"
+    }
+  ],
+  "empty": "示例页，暂无数据"
+}

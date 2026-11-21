@@ -1,0 +1,281 @@
+{
+  "type": "Journal",
+  "skeleton": true,
+  "path": "/inv/item-journal",
+  "title": "商品日记账",
+  "bcName": "Item Journals",
+  "menu": {
+    "module": "存货",
+    "group": "日记账",
+    "groupOrder": 20,
+    "order": 10
+  },
+  "description": "不通过采购、销售单据直接调整库存：正调整（盘盈、期初入库）、负调整（报损、领用）、采购、销售。过账写商品分类账和价值分录，按存货过账设置和一般过账设置记总账（存货调整科目）。原型第二期实现录入和过账。",
+  "filters": [
+    {
+      "key": "batch",
+      "kind": "choice",
+      "title": "批名",
+      "default": "DEFAULT",
+      "width": 160,
+      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。选项为示例。",
+      "options": [
+        {
+          "value": "DEFAULT",
+          "label": "默认"
+        },
+        {
+          "value": "OPENING",
+          "label": "期初库存"
+        }
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。这一行写入商品分类账的日期。"
+    },
+    {
+      "key": "documentDate",
+      "title": "单据日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Document Date。单据上的日期。"
+    },
+    {
+      "key": "entryType",
+      "title": "分录类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Entry Type。正调整、负调整、采购、销售。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。同一单据号的行一起过账。"
+    },
+    {
+      "key": "externalDocumentNo",
+      "title": "外部单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：External Document No.。对方的单据号。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。要调整的商品。"
+    },
+    {
+      "key": "variantCode",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Variant Code。商品变体。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。默认带出商品名称。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Location Code。在哪个地点进出。"
+    },
+    {
+      "key": "binCode",
+      "title": "库位代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Bin Code。仓库里的库位。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity。调整数量（按行上的单位），总是正数，方向由分录类型决定。"
+    },
+    {
+      "key": "unitOfMeasureCode",
+      "title": "单位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Unit of Measure Code。数量的计量单位。"
+    },
+    {
+      "key": "unitAmount",
+      "title": "单位金额",
+      "kind": "unit",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Unit Amount。正调整时是入库单位成本；默认取商品的单位成本。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount。数量 × 单位金额。"
+    },
+    {
+      "key": "discountAmount",
+      "title": "折扣金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "additional",
+      "hint": "BC：Discount Amount。销售类型行的折扣。"
+    },
+    {
+      "key": "unitCost",
+      "title": "单位成本",
+      "kind": "unit",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Unit Cost。商品的单位成本。"
+    },
+    {
+      "key": "appliesToEntry",
+      "title": "应用到分录",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Applies-to Entry。负调整时指定从哪条入库分录出库（不指定按计价方法）。"
+    },
+    {
+      "key": "appliesFromEntry",
+      "title": "应用自分录",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Applies-from Entry。正调整冲回某条出库时，按那条出库的成本入库。"
+    },
+    {
+      "key": "reasonCode",
+      "title": "原因代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Reason Code。调整原因，带到分录上。"
+    },
+    {
+      "key": "shortcutDimension1Code",
+      "title": "部门代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Shortcut Dimension 1 Code。维度。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "itemDescription",
+      "title": "商品说明",
+      "kind": "text",
+      "hint": "BC：Item Description。当前行商品的名称。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "calcWhseAdjustment",
+      "title": "计算仓库调整",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Calculate Whse. Adjustment"
+    },
+    {
+      "key": "getStandardJournals",
+      "title": "获取标准日记账",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Get Standard Journals"
+    },
+    {
+      "key": "itemTrackingLines",
+      "title": "商品跟踪行",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Item Tracking Lines"
+    },
+    {
+      "key": "dimensions",
+      "title": "维度",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Dimensions"
+    },
+    {
+      "key": "itemCard",
+      "title": "商品卡片",
+      "group": "商品",
+      "placeholder": true,
+      "bcName": "Item Card"
+    },
+    {
+      "key": "itemLedgerEntries",
+      "title": "商品分类账分录",
+      "group": "商品",
+      "kind": "open",
+      "bcName": "Ledger Entries",
+      "link": {
+        "page": "inv.item-ledger",
+        "params": {}
+      }
+    },
+    {
+      "key": "testReport",
+      "title": "测试报告",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Test Report"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post"
+    },
+    {
+      "key": "postAndPrint",
+      "title": "过账并打印",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post and Print"
+    }
+  ],
+  "empty": "示例页，暂无数据"
+}

@@ -1,0 +1,53 @@
+{
+  "type": "Report",
+  "path": "/gl/received-not-invoiced",
+  "title": "收货未开票",
+  "bcName": "Received Not Invoiced",
+  "menu": { "module": "存货", "group": "报表", "groupOrder": 60, "order": 20 },
+  "description": "截至某日已过账采购收货、还没收到发票的货：数量和按订单价暂估的预期成本。合计应和暂估科目（存货科目（暂估）/ 存货应计科目（暂估））核对。BC 没有单独叫这个名字的报表，相当于按采购收货行看「已收货未开票」(Received Not Invoiced) 的金额。双击看收货单。",
+  "source": { "name": "received-not-invoiced", "paging": "client" },
+  "filters": [
+    { "key": "asOf", "kind": "date", "title": "截至", "default": "workdate",
+      "hint": "截至这一天已收货、还没开票的部分。" },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索收货单、供应商或商品" }
+  ],
+  "open": { "page": "{docPage}", "params": { "no": "{receipt}" }, "if": "docPage" },
+  "columns": [
+    { "key": "receipt", "title": "收货单号", "kind": "code", "width": "s", "importance": "promoted", "sort": true,
+      "link": { "page": "{docPage}", "params": { "no": "{receipt}" } }, "linkIf": "docPage",
+      "hint": "BC：Document No.（Posted Purchase Receipt）。已过账采购收货的编号。" },
+    { "key": "date", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "sort": true,
+      "hint": "BC：Posting Date。收货的过账日期。" },
+    { "key": "vendorNo", "title": "供应商编号", "kind": "code", "width": "s", "importance": "additional", "sort": true,
+      "hint": "BC：Buy-from Vendor No.。" },
+    { "key": "vendor", "title": "供应商", "kind": "text", "width": "l", "importance": "promoted", "sort": true,
+      "hint": "BC：Buy-from Vendor Name。" },
+    { "key": "itemNo", "title": "商品编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true,
+      "link": { "page": "inv.item.card", "params": { "no": "{itemNo}" } },
+      "hint": "BC：No.。收货行的商品；点开商品卡片。" },
+    { "key": "item", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "sort": true,
+      "hint": "BC：Description。商品名称。" },
+    { "key": "location", "title": "地点代码", "kind": "code", "width": "s", "importance": "standard",
+      "hint": "BC：Location Code。" },
+    { "key": "quantity", "title": "收货数量", "kind": "qty", "width": "s", "importance": "promoted", "sort": true,
+      "hint": "BC：Quantity。收货行数量。" },
+    { "key": "invoicedQuantity", "title": "已开票数量", "kind": "qty", "width": "s", "importance": "promoted", "blankZero": true, "sort": true,
+      "hint": "BC：Quantity Invoiced。截至这一天已开票的部分。" },
+    { "key": "quantityNotInvoiced", "title": "未开票数量", "kind": "qty", "width": "s", "importance": "promoted", "sort": true, "strong": true,
+      "hint": "BC：Qty. Rcd. Not Invoiced。收了货还没开票的数量。" },
+    { "key": "unit", "title": "单位", "kind": "code", "width": "xs", "importance": "standard",
+      "hint": "BC：Unit of Measure Code。" },
+    { "key": "expectedCost", "title": "预期成本", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true, "strong": true,
+      "hint": "BC：Cost Amount (Expected)。未开票部分按订单价暂估的成本（本位币）。" },
+    { "key": "itemLedgerEntryNo", "title": "商品分类账分录号", "kind": "int", "width": "xs", "importance": "additional", "sort": true,
+      "link": { "page": "inv.value-entries", "params": { "itemLedgerEntryNo": "{itemLedgerEntryNo}" } },
+      "hint": "BC：Item Rcpt. Entry No.。收货生成的商品分类账分录；点开看它的价值分录。" }
+  ],
+  "actions": [
+    { "key": "valueEntries", "title": "价值分录", "kind": "open", "row": true, "bcName": "Value Entries",
+      "link": { "page": "inv.value-entries", "params": { "itemLedgerEntryNo": "{itemLedgerEntryNo}" } } },
+    { "key": "getReceiptLines", "title": "获取收货行", "placeholder": true, "bcName": "Get Receipt Lines" },
+    { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" }
+  ],
+  "empty": "截至这一天没有收货未开票的货。"
+}

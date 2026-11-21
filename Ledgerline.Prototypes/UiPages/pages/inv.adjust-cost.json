@@ -1,0 +1,23 @@
+{
+  "type": "Report",
+  "processing": true,
+  "path": "/gl/adjust",
+  "title": "调整成本 - 商品分录",
+  "bcName": "Adjust Cost - Item Entries",
+  "menu": { "module": "存货", "group": "期末", "groupOrder": 70, "order": 10 },
+  "description": "BC 报表 795：把出库分录的成本补算成正确值——晚到的发票、附加费、倒填日期的单据、平均成本的重算，都会让已经出库的成本不对。它不改原分录，而是追加调整的价值分录（「调整」= 是），并按自动成本过账记入总账。通常每天或每月末运行一次。原型第一期只显示请求页；运行在第二期接上（后端已有调整成本的逻辑）。",
+  "filters": [
+    { "key": "itemNoFilter", "kind": "lookup", "title": "商品编号筛选", "placeholder": "全部商品", "width": 200,
+      "lookup": { "source": "items", "value": "no", "label": "name" },
+      "hint": "BC：Item No. Filter。只调整这些商品；空 = 全部商品。" },
+    { "key": "itemCategoryFilter", "kind": "lookup", "title": "商品类别筛选", "placeholder": "全部类别", "width": 160,
+      "lookup": { "source": "item-categories", "value": "code", "label": "description" },
+      "hint": "BC：Item Category Filter。只调整这些类别的商品。" },
+    { "key": "postToGl", "kind": "toggle", "title": "过账到总账",
+      "hint": "BC：Post to G/L。较早的版本可以在这里同时把成本过账到总账；新版本由存货设置的「自动成本过账」(Automatic Cost Posting) 决定，这个选项已去掉。原型总是同时记总账。" }
+  ],
+  "actions": [
+    { "key": "ok", "title": "确定", "placeholder": true, "bcName": "OK" }
+  ],
+  "empty": "这是处理作业：运行后直接生成分录，不出报表"
+}

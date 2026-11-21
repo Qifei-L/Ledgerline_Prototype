@@ -1,10 +1,10 @@
 {
   "type": "List",
-  "skeleton": true,
   "path": "/ap/detailed-entries",
   "title": "明细供应商分类账分录",
   "bcName": "Detailed Vendor Ledg. Entries",
   "description": "供应商分类账分录的金额变动明细：初始分录、每次核销、汇兑损益、付款折扣和容差各一行。供应商分录的剩余金额就是它所有明细行之和。",
+  "source": {"name": "vendor-detailed-entries", "paging": "client"},
   "menu": {"module": "应付", "group": "账簿", "groupOrder": 50, "order": 20},
   "filters": [
     {"key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": {"source": "vendors", "value": "no", "label": "name"}},
@@ -35,37 +35,39 @@
         {"value": "paymentDiscountToleranceVatAdj", "label": "付款折扣容差（增值税调整）"}
       ]
     },
+    {"key": "entry", "kind": "text", "title": "供应商分录号", "placeholder": "全部", "width": 100},
     {"key": "period", "kind": "period", "title": "过账日期", "default": "全部"},
     {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据编号"}
   ],
   "columns": [
-    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。这次变动的过账日期。"},
-    {"key": "initialDocumentType", "title": "初始单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Initial Document Type。所属供应商分录最初是什么单据（发票、付款等）。"},
-    {"key": "entryType", "title": "分录类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Entry Type。初始分录、核销、已实现/未实现收益或损失、付款折扣、付款容差等。"},
-    {"key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。产生这次变动的单据类型。"},
-    {"key": "documentNo", "title": "单据编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。产生这次变动的单据号。"},
-    {"key": "vendorNo", "title": "供应商编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Vendor No.。哪家供应商。"},
-    {"key": "initialEntryGlobalDim1", "title": "初始分录全局维度 1", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Initial Entry Global Dim. 1。所属供应商分录的第一个全局维度。"},
-    {"key": "initialEntryGlobalDim2", "title": "初始分录全局维度 2", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Initial Entry Global Dim. 2。所属供应商分录的第二个全局维度。"},
-    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。所属供应商分录的币种；空 = 本位币。"},
-    {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "sum": true, "hint": "BC：Amount。这次变动的金额（分录币种）；发票为负，付款为正。"},
-    {"key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "hint": "BC：Amount (LCY)。这次变动折成本位币的金额。"},
-    {"key": "debitAmountLcy", "title": "借方金额（本位币）", "kind": "money", "width": "m", "importance": "additional", "blankZero": true, "sum": true, "hint": "BC：Debit Amount (LCY)。本位币金额的借方部分。"},
-    {"key": "creditAmountLcy", "title": "贷方金额（本位币）", "kind": "money", "width": "m", "importance": "additional", "blankZero": true, "sum": true, "hint": "BC：Credit Amount (LCY)。本位币金额的贷方部分。"},
-    {"key": "initialEntryDueDate", "title": "初始分录到期日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Initial Entry Due Date。所属供应商分录的到期日，账龄按它算。"},
-    {"key": "userId", "title": "用户 ID", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：User ID。谁过账的。"},
-    {"key": "sourceCode", "title": "源代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Source Code。从哪里过账的（采购、付款日记账等）。"},
-    {"key": "reasonCode", "title": "原因代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Reason Code。过账时填的原因代码。"},
-    {"key": "unapplied", "title": "已撤销核销", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Unapplied。这条核销是否已被撤销。"},
-    {"key": "unappliedByEntryNo", "title": "撤销核销分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Unapplied by Entry No.。撤销这条核销的那条明细分录号。"},
-    {"key": "vendorLedgerEntryNo", "title": "供应商分类账分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Vendor Ledger Entry No.。这条明细属于哪条供应商分类账分录。"},
-    {"key": "appliedVendLedgerEntryNo", "title": "已核销供应商分类账分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Applied Vend. Ledger Entry No.。核销时对方那条供应商分录的编号。"},
-    {"key": "transactionNo", "title": "交易号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Transaction No.。同一次过账的所有分录共用这个号。"},
-    {"key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Entry No.。明细分录自己的编号。"}
+    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。这次变动的过账日期。", "sort": true},
+    {"key": "initialDocumentType", "title": "初始单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Initial Document Type。所属供应商分录最初是什么单据（发票、付款等）。", "sort": true},
+    {"key": "entryType", "title": "分录类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Entry Type。初始分录、核销、已实现/未实现收益或损失、付款折扣、付款容差等。", "sort": true},
+    {"key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。产生这次变动的单据类型。", "sort": true},
+    {"key": "documentNo", "title": "单据编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。产生这次变动的单据号。", "sort": true, "link": {"page": "gl.navigate", "params": {"doc": "{documentNo}", "date": "{postingDate}"}}},
+    {"key": "vendorNo", "title": "供应商编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Vendor No.。哪家供应商。", "sort": true, "link": {"page": "ap.vendor.card", "params": {"no": "{vendorNo}"}}},
+    {"key": "initialEntryGlobalDim1", "title": "初始分录全局维度 1", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Initial Entry Global Dim. 1。所属供应商分录的第一个全局维度。原型未实现。", "sort": true},
+    {"key": "initialEntryGlobalDim2", "title": "初始分录全局维度 2", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Initial Entry Global Dim. 2。所属供应商分录的第二个全局维度。原型未实现。", "sort": true},
+    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。所属供应商分录的币种；空 = 本位币。", "sort": true, "blankText": "本位币"},
+    {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "sum": true, "hint": "BC：Amount。这次变动的金额（分录币种）；发票为负，付款为正。", "sort": true, "currency": "currencyCode"},
+    {"key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "hint": "BC：Amount (LCY)。这次变动折成本位币的金额。", "sort": true},
+    {"key": "debitAmountLcy", "title": "借方金额（本位币）", "kind": "money", "width": "m", "importance": "additional", "blankZero": true, "sum": true, "hint": "BC：Debit Amount (LCY)。本位币金额的借方部分。", "sort": true},
+    {"key": "creditAmountLcy", "title": "贷方金额（本位币）", "kind": "money", "width": "m", "importance": "additional", "blankZero": true, "sum": true, "hint": "BC：Credit Amount (LCY)。本位币金额的贷方部分。", "sort": true},
+    {"key": "initialEntryDueDate", "title": "初始分录到期日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Initial Entry Due Date。所属供应商分录的到期日，账龄按它算。", "sort": true},
+    {"key": "userId", "title": "用户 ID", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：User ID。谁过账的。原型未实现。", "sort": true},
+    {"key": "sourceCode", "title": "源代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Source Code。从哪里过账的（采购、付款日记账等）。", "sort": true},
+    {"key": "reasonCode", "title": "原因代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Reason Code。过账时填的原因代码。", "sort": true},
+    {"key": "unapplied", "title": "已撤销核销", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Unapplied。这条核销是否已被撤销。", "sort": true},
+    {"key": "unappliedByEntryNo", "title": "撤销核销分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Unapplied by Entry No.。撤销这条核销的那条明细分录号。", "sort": true},
+    {"key": "vendorLedgerEntryNo", "title": "供应商分类账分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Vendor Ledger Entry No.。这条明细属于哪条供应商分类账分录。", "sort": true, "link": {"page": "ap.entries", "params": {"vendor": "{vendorNo}", "doc": "{documentNo}"}}},
+    {"key": "appliedVendLedgerEntryNo", "title": "已核销供应商分类账分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Applied Vend. Ledger Entry No.。核销时对方那条供应商分录的编号。", "sort": true},
+    {"key": "transactionNo", "title": "交易号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Transaction No.。同一次过账的所有分录共用这个号。", "sort": true},
+    {"key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Entry No.。明细分录自己的编号。", "sort": true}
   ],
   "actions": [
-    {"key": "navigate", "title": "查找", "placeholder": true, "bcName": "Find entries"},
+    {"key": "navigate", "title": "查找", "bcName": "Find entries", "kind": "open", "row": true, "link": {"page": "gl.navigate", "params": {"doc": "{documentNo}", "date": "{postingDate}"}}},
     {"key": "unapplyEntries", "title": "撤销核销", "placeholder": true, "bcName": "Unapply Entries"}
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "没有符合条件的明细供应商分类账分录。",
+  "rowStyle": {"muted": "muted"}
 }

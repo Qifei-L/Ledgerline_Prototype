@@ -1,43 +1,33 @@
 {
   "type": "Journal",
-  "skeleton": true,
   "path": "/ap/purchase-journal",
   "title": "采购日记账",
   "bcName": "Purchase Journal",
-  "description": "不走采购单据、直接用日记账行过账供应商发票和贷项通知单：账户是供应商，对方账户是费用等总账科目。",
+  "description": "不走采购单据、直接用日记账行过账供应商发票和贷项通知单：账户是供应商，对方账户是费用等总账科目。原型只读：显示后端日记账批里还没过账的行；录入和过账在第三期。",
+  "source": {"name": "journal-batch-lines", "params": {"template": "采购"}, "paging": "client"},
   "menu": {"module": "应付", "group": "日记账", "groupOrder": 40, "order": 20},
   "filters": [
-    {
-      "key": "batch",
-      "kind": "choice",
-      "title": "批名",
-      "default": "DEFAULT",
-      "width": 160,
-      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。",
-      "options": [
-        {"value": "DEFAULT", "label": "默认"}
-      ]
-    }
+    {"key": "batch", "kind": "lookup", "title": "批名", "default": "采购", "width": 160, "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。", "placeholder": "第一个批", "lookup": {"source": "purchase-journal-batches", "value": "name", "label": "label"}}
   ],
   "columns": [
     {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。这一行写入分类账的日期。"},
-    {"key": "documentDate", "title": "单据日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Document Date。发票上的日期，付款条件从这天算。"},
+    {"key": "documentDate", "title": "单据日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Document Date。发票上的日期，付款条件从这天算。原型不单独存单据日期，等于过账日期。"},
     {"key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。「发票」或「贷项通知单」。"},
     {"key": "documentNo", "title": "单据编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。凭证号；同一编号的行要借贷平衡。"},
     {"key": "externalDocumentNo", "title": "外部单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：External Document No.。供应商的发票号或贷项通知单号。"},
     {"key": "accountType", "title": "账户类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Account Type。通常是「供应商」。"},
-    {"key": "accountNo", "title": "账户编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Account No.。按账户类型对应的科目、供应商、银行账户等编号。"},
+    {"key": "accountNo", "title": "账户编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Account No.。按账户类型对应的科目、供应商、银行账户等编号。供应商、客户行显示编号（后端按名称存）。"},
     {"key": "description", "title": "描述", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。行的说明；默认带出账户名称。"},
-    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。这一行的币种；空 = 本位币。"},
-    {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount。金额（行币种）；发票为负数（贷记供应商），贷项通知单为正数。"},
+    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。这一行的币种；空 = 本位币。", "blankText": "本位币"},
+    {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount。金额（行币种）；发票为负数（贷记供应商），贷项通知单为正数。", "currency": "currencyCode"},
     {"key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "standard", "hint": "BC：Amount (LCY)。折成本位币的金额。"},
-    {"key": "vatAmount", "title": "增值税金额", "kind": "amount", "width": "m", "importance": "standard", "hint": "BC：VAT Amount。按增值税过账设置算出的税额。"},
+    {"key": "vatAmount", "title": "增值税金额", "kind": "amount", "width": "m", "importance": "standard", "hint": "BC：VAT Amount。按增值税过账设置算出的税额。原型未实现。"},
     {"key": "balAccountType", "title": "对方账户类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Bal. Account Type。对方账户的类型：总账科目、银行账户等。"},
     {"key": "balAccountNo", "title": "对方账户编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Bal. Account No.。对方账户；填了这一行自己就借贷平衡。"},
-    {"key": "balGenPostingType", "title": "对方一般过账类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Posting Type。对方科目按采购还是销售算增值税。"},
-    {"key": "balGenBusPostingGroup", "title": "对方一般业务过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Bus. Posting Group。对方科目的业务过账组。"},
-    {"key": "balGenProdPostingGroup", "title": "对方一般产品过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Prod. Posting Group。对方科目的产品过账组。"},
-    {"key": "paymentTermsCode", "title": "付款条件代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Payment Terms Code。决定到期日和付款折扣。"},
+    {"key": "balGenPostingType", "title": "对方一般过账类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Posting Type。对方科目按采购还是销售算增值税。原型未实现。"},
+    {"key": "balGenBusPostingGroup", "title": "对方一般业务过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Bus. Posting Group。对方科目的业务过账组。原型未实现。"},
+    {"key": "balGenProdPostingGroup", "title": "对方一般产品过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Prod. Posting Group。对方科目的产品过账组。原型未实现。"},
+    {"key": "paymentTermsCode", "title": "付款条件代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Payment Terms Code。决定到期日和付款折扣。原型未实现。"},
     {"key": "dueDate", "title": "到期日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Due Date。应付款的日期。"},
     {"key": "appliesToDocType", "title": "核销单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. Type。过账时自动核销到哪类单据。"},
     {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账时自动核销到哪张单据。"},
@@ -45,9 +35,9 @@
     {"key": "shortcutDim2", "title": "全局维度 2 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。第二个全局维度（如项目）。"}
   ],
   "footer": [
-    {"key": "accountName", "title": "账户名称", "kind": "text", "hint": "BC：Account Name。当前行账户编号对应的名称。"},
-    {"key": "balAccountName", "title": "对方账户名称", "kind": "text", "hint": "BC：Bal. Account Name。当前行对方账户的名称。"},
-    {"key": "balance", "title": "余额", "kind": "money", "hint": "BC：Balance。到当前行为止这一批的余额（本位币）。"},
+    {"key": "accountName", "title": "账户名称", "kind": "text", "hint": "BC：Account Name。当前行账户编号对应的名称。原型：页脚不跟随选中行，按最后一行显示。"},
+    {"key": "balAccountName", "title": "对方账户名称", "kind": "text", "hint": "BC：Bal. Account Name。当前行对方账户的名称。原型：页脚不跟随选中行，按最后一行显示。"},
+    {"key": "balance", "title": "余额", "kind": "money", "hint": "BC：Balance。到当前行为止这一批的余额（本位币）。原型：页脚不跟随选中行，按最后一行显示。"},
     {"key": "totalBalance", "title": "总余额", "kind": "money", "hint": "BC：Total Balance。整批的余额；不为 0 不能过账（除非每行都有对方账户）。"}
   ],
   "actions": [
@@ -60,5 +50,5 @@
     {"key": "vendor", "title": "供应商", "group": "账户", "placeholder": true, "bcName": "Vendor"},
     {"key": "ledgerEntries", "title": "分类账分录", "group": "账户", "placeholder": true, "bcName": "Ledger Entries"}
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "这个批里没有未过账的行。"
 }

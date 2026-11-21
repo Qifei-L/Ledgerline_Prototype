@@ -1,0 +1,7 @@
+{
+  "native": true,
+  "path": "/gl/items",
+  "title": "商品",
+  "bcName": "Items",
+  "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 10 }
+}

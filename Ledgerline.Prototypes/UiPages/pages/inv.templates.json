@@ -1,0 +1,36 @@
+{
+  "type": "List",
+  "path": "/items/templates",
+  "title": "商品模板",
+  "bcName": "Item Templates",
+  "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 30 },
+  "description": "新建商品时选一个模板，类别、计价方法、过账组等字段就预先填好（BC：Item Templ.）。模板只影响新建，改模板不改已有商品。",
+  "source": { "name": "item-templates", "paging": "client" },
+  "filters": [
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索代码或类别" }
+  ],
+  "columns": [
+    { "key": "code", "title": "代码", "kind": "code", "width": "m", "importance": "promoted", "sort": true,
+      "hint": "BC：Code。模板代码。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted",
+      "hint": "BC：Description。模板说明。原型未实现（模板没有说明字段）。" },
+    { "key": "category", "title": "商品类别代码", "kind": "code", "width": "m", "importance": "standard", "sort": true,
+      "hint": "BC：Item Category Code。新商品的类别。BC 列表默认只显示代码和说明，这几列在模板卡片上。" },
+    { "key": "costingMethod", "title": "计价方法", "kind": "status", "width": "m", "importance": "standard", "sort": true,
+      "hint": "BC：Costing Method。新商品的成本计价方法。" },
+    { "key": "genProd", "title": "一般产品过账组", "kind": "code", "width": "s", "importance": "standard", "sort": true,
+      "hint": "BC：Gen. Prod. Posting Group。决定销售、采购、销货成本科目（和业务过账组组合）。" },
+    { "key": "invGroup", "title": "存货过账组", "kind": "code", "width": "s", "importance": "standard", "sort": true,
+      "hint": "BC：Inventory Posting Group。决定存货科目（和地点组合）。" },
+    { "key": "vatProd", "title": "增值税产品过账组", "kind": "code", "width": "s", "importance": "standard", "sort": true,
+      "hint": "BC：VAT Prod. Posting Group。决定增值税税率。" },
+    { "key": "items", "title": "设置相同的商品数", "kind": "int", "width": "s", "importance": "additional", "blankZero": true, "sort": true,
+      "hint": "原型补充：类别、计价方法和三个过账组都和模板一样的商品数（BC 不记商品是用哪个模板建的）。" }
+  ],
+  "actions": [
+    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
+    { "key": "dimensions", "title": "维度", "placeholder": true, "bcName": "Dimensions" },
+    { "key": "createItem", "title": "从模板新建商品", "placeholder": true, "bcName": "New Item (from template)" }
+  ],
+  "empty": "还没有商品模板。"
+}

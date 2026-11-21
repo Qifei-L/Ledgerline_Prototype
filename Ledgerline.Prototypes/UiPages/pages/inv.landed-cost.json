@@ -1,0 +1,53 @@
+{
+  "type": "Report",
+  "path": "/gl/landed-cost",
+  "title": "到岸成本明细",
+  "bcName": "Landed cost (supplement)",
+  "menu": { "module": "存货", "group": "报表", "groupOrder": 60, "order": 30 },
+  "description": "原型补充（不是 BC 的标准报表）：每批采购入库的商品实际花了多少——货款加上运费、关税等商品附加费，再加后来的成本调整，合计和单位成本。BC 里要从价值分录里自己汇总（附加费是挂在收货分录上的价值分录）。双击看这条入库分录的价值分录。",
+  "source": { "name": "landed-cost", "paging": "client" },
+  "filters": [
+    { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "收货单或采购发票号", "width": 150 },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据、商品或附加费" }
+  ],
+  "open": { "page": "inv.value-entries", "params": { "itemLedgerEntryNo": "{itemLedgerEntryNo}" } },
+  "columns": [
+    { "key": "doc", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "sort": true,
+      "link": { "page": "{docPage}", "params": { "no": "{doc}" } }, "linkIf": "docPage",
+      "hint": "BC：Document No.。入库的采购收货或采购发票。" },
+    { "key": "docType", "title": "单据类型", "kind": "status", "width": "s", "importance": "standard", "sort": true,
+      "hint": "BC：Document Type。" },
+    { "key": "date", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "sort": true,
+      "hint": "BC：Posting Date。入库日期。" },
+    { "key": "itemNo", "title": "商品编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true,
+      "link": { "page": "inv.item.card", "params": { "no": "{itemNo}" } },
+      "hint": "BC：Item No.。点开商品卡片。" },
+    { "key": "item", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "sort": true,
+      "hint": "BC：Description。" },
+    { "key": "quantity", "title": "数量", "kind": "qty", "width": "s", "importance": "promoted", "sort": true,
+      "hint": "BC：Quantity。入库数量。" },
+    { "key": "goods", "title": "货款", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true,
+      "hint": "商品本身的直接成本（不含附加费和调整；收货未开票时是预期成本）。" },
+    { "key": "expectedPart", "title": "其中预期成本", "kind": "money", "width": "m", "importance": "standard", "blankZero": true, "sum": true, "sort": true,
+      "hint": "BC：Cost Amount (Expected)。还没开票的暂估部分。" },
+    { "key": "charges", "title": "附加费", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true,
+      "hint": "分配到这条入库分录的商品附加费合计（BC：价值分录上有 Item Charge No. 的部分）。" },
+    { "key": "chargeDetail", "title": "附加费明细", "kind": "text", "width": "l", "importance": "standard",
+      "hint": "每项附加费各多少。" },
+    { "key": "laterAdjustments", "title": "成本调整", "kind": "money", "width": "m", "importance": "standard", "blankZero": true, "sum": true, "sort": true,
+      "hint": "「调整成本 - 商品分录」后来记到这条分录上的调整。" },
+    { "key": "total", "title": "到岸成本合计", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true, "strong": true,
+      "hint": "货款 + 附加费（不含成本调整）。" },
+    { "key": "unitCost", "title": "单位到岸成本", "kind": "unit", "width": "s", "importance": "promoted", "sort": true,
+      "hint": "到岸成本合计 ÷ 数量。" },
+    { "key": "itemLedgerEntryNo", "title": "商品分类账分录号", "kind": "int", "width": "xs", "importance": "additional", "sort": true,
+      "hint": "BC：Item Ledger Entry No.。" }
+  ],
+  "actions": [
+    { "key": "valueEntries", "title": "价值分录", "kind": "open", "row": true, "bcName": "Value Entries",
+      "link": { "page": "inv.value-entries", "params": { "itemLedgerEntryNo": "{itemLedgerEntryNo}" } } },
+    { "key": "itemCharges", "title": "商品附加费", "kind": "open", "bcName": "Item Charges",
+      "link": { "page": "inv.charges", "params": {} } }
+  ],
+  "empty": "没有采购入库。"
+}

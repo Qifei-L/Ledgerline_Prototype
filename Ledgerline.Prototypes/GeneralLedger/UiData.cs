@@ -5,7 +5,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// The data behind page descriptions: GET /api/ui/data/{source}. Read-only; every source wraps the book's existing logic.
 /// A list answers { total, rows, totals, ms }: rows are flat objects keyed like the description's columns. Any list takes
 /// search, sort, desc, page and pageSize; a record answers { record, lines, ms }. Decimals stay exact (strings in MessagePack).
-public static class UiData
+public static partial class UiData
 {
     public delegate object Source(GlBook gl, IQueryCollection q);
 
@@ -22,10 +22,29 @@ public static class UiData
         ["vendors"] = Vendors,
         ["vendor-entries"] = VendorEntries,
         ["aged-payables"] = AgedPayables,
+        // 采购和应付 (UiDataPurchasing.cs)
+        ["vendor"] = VendorRecord,
+        ["posted-purchase-docs"] = PostedPurchaseDocs,
+        ["posted-purchase-doc"] = PostedPurchaseDoc,
+        ["vendor-detailed-entries"] = VendorDetailedEntries,
+        ["payment-journal-batches"] = PaymentJournalBatches,
+        ["purchase-journal-batches"] = PurchaseJournalBatches,
+        ["journal-batch-lines"] = JournalBatchLines,
         ["documents"] = Documents,
         ["document"] = Document,
         ["navigate"] = Navigate,
         ["correction-preview"] = CorrectionPreview,
+        ["items"] = Items,
+        ["item"] = ItemRecord,
+        ["item-categories"] = ItemCategories,
+        ["item-templates"] = ItemTemplates,
+        ["item-charges"] = ItemChargeRows,
+        ["locations"] = Locations,
+        ["item-ledger"] = ItemLedger,
+        ["value-entries"] = ValueEntries,
+        ["inventory-valuation"] = InventoryValuation,
+        ["received-not-invoiced"] = ReceivedNotInvoiced,
+        ["landed-cost"] = LandedCost,
     };
 
     public static IResult Serve(GlBook gl, string source, IQueryCollection q)
@@ -544,5 +563,288 @@ public static class UiData
             ("memo", e.Memo), ("debit", e.Debit), ("credit", e.Credit), ("contact", gl.M.ContactById(e.ContactId)?.Name))).ToList();
         return R(("total", rows.Count), ("rows", rows), ("totals", R(("debit", rows.Sum(r => (decimal)r["debit"]!)), ("credit", rows.Sum(r => (decimal)r["credit"]!)))),
             ("record", R(("what", p.What), ("error", p.Error))));
+    }
+
+    // ---------- 存货 ----------
+    // Item ledger entries, value entries and the inventory reports, read from the book (nothing is posted here).
+
+    static Item ItemOf(GlBook gl, string? no) => no == null ? throw new ArgumentException("请指定商品编号（no）") : GlOps.FindItem(gl.M, no);
+
+    /// BC's Item Ledger Entry Type (项目分类账分录类型) from the document that posted the entry.
+    static string IleType(GlDoc? d, decimal qty) => d?.Kind switch
+    {
+        GlKind.PurchaseInvoice or GlKind.PurchaseReceipt or GlKind.PurchaseCreditMemo => "采购",
+        GlKind.SalesInvoice or GlKind.SalesCreditMemo => "销售",
+        GlKind.Transfer => "调拨",
+        _ => qty >= 0 ? "正调整" : "负调整"
+    };
+
+    static string IleTypeKey(string text) => text switch { "采购" => "purchase", "销售" => "sale", "调拨" => "transfer", "正调整" => "positiveAdjmt", _ => "negativeAdjmt" };
+
+    static Dictionary<int, GlDoc> DocsById(GlBook gl) => gl.Docs.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First());
+
+    /// The lookup list of items (number and name only, so a large item table stays cheap).
+    static object Items(GlBook gl, IQueryCollection q) =>
+        List(gl.M.Items.OrderBy(i => i.No, StringComparer.Ordinal).Select(i => R(("no", i.No), ("name", i.Name), ("label", $"{i.No} {i.Name}"))), q, ["no", "name"]);
+
+    /// Everything the item card shows: the item's fields, its stock and cost figures, and the FactBox counts.
+    static object ItemRecord(GlBook gl, IQueryCollection q)
+    {
+        var i = ItemOf(gl, Str(q, "no"));
+        var m = gl.M;
+        var asOf = gl.WorkDate;
+        string YesNo(bool b) => b ? "是" : "否";
+        var iles = gl.ItemIles(i.Id);
+        var values = gl.Values.Where(v => v.ItemId == i.Id).ToList();
+        var invoiced = gl.InvoicedQtys();
+        var y = gl.Stats(i, new DateTime(asOf.Year, 1, 1), asOf);
+        var cat = m.Categories.FirstOrDefault(c => c.Code == i.Category);
+        var lastPost = iles.Count == 0 ? null : (DateTime?)iles.Max(e => e.Date);
+        var rec = R(
+            ("no", i.No), ("name", i.Name), ("type", i.Type.Text()), ("baseUnit", i.Unit),
+            ("blocked", i.Blocked ? "已冻结" : i.SalesBlocked && i.PurchaseBlocked ? "销售和采购冻结" : i.SalesBlocked ? "销售冻结" : i.PurchaseBlocked ? "采购冻结" : ""),
+            ("blockedYesNo", YesNo(i.Blocked)), ("category", CodeName(i.Category, cat?.Description)),
+            // 库存
+            ("inventory", gl.ItemQty(i.Id)), ("inventoryValue", gl.ItemValue(i.Id)), ("searchDescription", i.Name.ToUpperInvariant()),
+            ("netWeight", i.NetWeight), ("grossWeight", i.GrossWeight), ("unitVolume", i.UnitVolume),
+            ("lotLines", gl.OnHand(i.Id).Count(x => x.Qty != 0)),
+            // 成本和过账
+            ("costingMethod", i.Costing.Text()),
+            ("costingNote", i.Costing == CostingMethod.Standard ? "原型：按移动平均计算（标准成本未实现）" : null),
+            ("standardCost", i.StandardCost), ("unitCost", gl.UnitCost(i)), ("indirectCostPercent", i.IndirectCostPercent),
+            ("lastDirectCost", gl.LastDirectCost(i)),
+            ("netInvoicedQty", iles.Sum(e => e.FromReceipt ? invoiced.GetValueOrDefault(e.No) : e.Qty)),
+            ("costIsAdjusted", YesNo(gl.CostAdjusted(i))), ("costIsPostedToGl", "是"),
+            ("genProd", CodeName(i.GenProd, m.GenProdGroups.FirstOrDefault(g => g.Code == i.GenProd)?.Description)),
+            ("vatProd", CodeName(i.VatProd, m.VatProdGroups.FirstOrDefault(g => g.Code == i.VatProd)?.Description)),
+            ("invGroup", CodeName(i.InvGroup, m.InvGroups.FirstOrDefault(g => g.Code == i.InvGroup)?.Description)),
+            ("whtProd", i.WhtProd),
+            // 价格和销售
+            ("unitPrice", i.UnitPrice), ("priceProfitCalc", i.PriceCalc.Text()), ("profitPercent", gl.ShownProfitPercent(i)),
+            ("priceForSales", gl.EffectivePrice(i)), ("salesBlocked", YesNo(i.SalesBlocked)),
+            // 补货
+            ("purchasingBlocked", YesNo(i.PurchaseBlocked)),
+            // 商品跟踪
+            ("trackingCode", i.Tracking.Text()),
+            // FactBox: statistics this year (to the work date) and counts
+            ("asOf", D(asOf)), ("year", asOf.Year), ("salesThisYear", y.Sales), ("cogsThisYear", y.Cogs), ("profitThisYear", y.Profit),
+            ("qtySoldThisYear", y.QtySold), ("qtyBoughtThisYear", y.QtyBought),
+            ("ileCount", iles.Count), ("valueEntryCount", values.Count), ("lastPostingDate", D(lastPost)),
+            ("pendingAdjustments", gl.PendingAdjustments([i.Id]).Count));
+        return R(("record", rec));
+    }
+
+    static object ItemCategories(GlBook gl, IQueryCollection q)
+    {
+        var (direct, total) = gl.M.CategoryCounts();
+        var tree = gl.M.CategoryTree();
+        var rows = tree.Select((x, k) => R(("code", x.Cat.Code), ("description", x.Cat.Description), ("parent", x.Cat.Parent), ("indent", x.Depth),
+            ("heading", k + 1 < tree.Count && tree[k + 1].Depth > x.Depth),
+            ("items", direct.GetValueOrDefault(x.Cat.Code)), ("itemsIncludingChildren", total.GetValueOrDefault(x.Cat.Code))));
+        return List(rows, q, ["code", "description"]);
+    }
+
+    static object ItemTemplates(GlBook gl, IQueryCollection q)
+    {
+        var m = gl.M;
+        var rows = m.Templates.OrderBy(t => t.Code, StringComparer.Ordinal).Select(t => R(("code", t.Code),
+            ("category", CodeName(t.Category, m.Categories.FirstOrDefault(c => c.Code == t.Category)?.Description)), ("costingMethod", t.Costing.Text()),
+            ("genProd", t.GenProd), ("invGroup", t.InvGroup), ("vatProd", t.VatProd),
+            ("items", m.Items.Count(i => i.Category == t.Category && i.Costing == t.Costing && i.GenProd == t.GenProd && i.InvGroup == t.InvGroup && i.VatProd == t.VatProd))));
+        return List(rows, q, ["code", "category"]);
+    }
+
+    static object ItemChargeRows(GlBook gl, IQueryCollection q)
+    {
+        var m = gl.M;
+        var assigned = gl.Values.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+        var rows = m.ItemCharges.Select(c => R(("no", c.No), ("description", c.Description),
+            ("genProd", CodeName(c.GenProd, m.GenProdGroups.FirstOrDefault(g => g.Code == c.GenProd)?.Description)),
+            ("vatProd", CodeName(c.VatProd, m.VatProdGroups.FirstOrDefault(g => g.Code == c.VatProd)?.Description)),
+            ("assigned", assigned.GetValueOrDefault(c.No))));
+        return List(rows, q, ["no", "description"], "assigned");
+    }
+
+    static object Locations(GlBook gl, IQueryCollection q)
+    {
+        var byLoc = gl.Iles.GroupBy(e => e.LocationId).ToDictionary(g => g.Key, g => (Count: g.Count(), Qty: g.Sum(e => e.Qty), Items: g.Where(e => e.Qty != 0).Select(e => e.ItemId).Distinct().Count()));
+        var rows = gl.M.Locations.OrderBy(l => l.Name, StringComparer.Ordinal).Select(l => R(("code", l.Name), ("name", l.Name),
+            ("entries", byLoc.TryGetValue(l.Id, out var x) ? x.Count : 0), ("items", byLoc.TryGetValue(l.Id, out var y) ? y.Items : 0)));
+        return List(rows, q, ["code", "name"]);
+    }
+
+    /// Large: filtered and sorted on the entries, only the asked page becomes rows (like gl-entries).
+    static object ItemLedger(GlBook gl, IQueryCollection q)
+    {
+        DateTime? from = Date(q, "from"), to = Date(q, "to");
+        string? doc = Str(q, "doc"), s = Str(q, "search"), sort = Str(q, "sort"), type = Str(q, "entryType"), loc = Str(q, "location");
+        var item = Str(q, "item") is { } no ? ItemOf(gl, no) : null;
+        var locId = loc == null ? (int?)null : gl.M.Locations.FirstOrDefault(l => l.Name == loc)?.Id ?? -1;
+        int? only = int.TryParse(Str(q, "entryNo"), out var en) ? en : null;
+        var docs = DocsById(gl);
+        var items = gl.M.Items.ToDictionary(i => i.Id);
+        GlDoc? DocOf(Ile e) => docs.GetValueOrDefault(e.DocId);
+        var rows = (item == null ? (IEnumerable<Ile>)gl.Iles : gl.ItemIles(item.Id))
+            .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to) && (doc == null || e.DocNo == doc) && (locId == null || e.LocationId == locId)
+                && (only == null || e.No == only))
+            .Where(e => type == null || IleTypeKey(IleType(DocOf(e), e.Qty)) == type)
+            .Where(e => s == null || e.DocNo.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || items.GetValueOrDefault(e.ItemId)?.Name.Contains(s, StringComparison.OrdinalIgnoreCase) == true
+                || items.GetValueOrDefault(e.ItemId)?.No.Contains(s, StringComparison.OrdinalIgnoreCase) == true
+                || (e.LotNo ?? e.SerialNo ?? "").Contains(s, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var ids = rows.Select(e => e.No).ToHashSet();
+        var vals = gl.Values.Where(v => ids.Contains(v.IleNo)).GroupBy(v => v.IleNo)
+            .ToDictionary(g => g.Key, g => (Exp: g.Sum(v => v.ExpectedAmount), Act: g.Sum(v => v.Amount - v.ExpectedAmount), Inv: g.Sum(v => v.InvoicedQty)));
+        decimal Invoiced(Ile e) => e.FromReceipt ? vals.GetValueOrDefault(e.No).Inv : e.Qty;
+        IEnumerable<Ile> sorted = sort switch
+        {
+            null or "entryNo" => rows.OrderBy(e => e.No),
+            "postingDate" => rows.OrderBy(e => e.Date).ThenBy(e => e.No),
+            "documentNo" => rows.OrderBy(e => e.DocNo, StringComparer.Ordinal).ThenBy(e => e.No),
+            "itemNo" => rows.OrderBy(e => items.GetValueOrDefault(e.ItemId)?.No, StringComparer.Ordinal).ThenBy(e => e.No),
+            "quantity" => rows.OrderBy(e => e.Qty).ThenBy(e => e.No),
+            "costAmountActual" => rows.OrderBy(e => vals.GetValueOrDefault(e.No).Act).ThenBy(e => e.No),
+            _ => throw new ArgumentException($"不能按这一列排序：{sort}")
+        };
+        if (Bool(q, "desc") == true) sorted = sorted.Reverse();
+        var size = Math.Clamp(int.TryParse(Str(q, "pageSize"), out var z) ? z : 200, 1, 1000);
+        var p = Math.Max(1, int.TryParse(Str(q, "page"), out var pp) ? pp : 1);
+        var page = sorted.Skip((p - 1) * size).Take(size).Select(e =>
+        {
+            var d = DocOf(e);
+            var it = items.GetValueOrDefault(e.ItemId);
+            var v = vals.GetValueOrDefault(e.No);
+            return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("entryType", IleType(d, e.Qty)), ("documentType", d?.Kind.Text()), ("documentNo", e.DocNo),
+                ("docPage", DocPage(d)), ("itemNo", it?.No), ("description", it?.Name), ("location", gl.M.LocName(e.LocationId)),
+                ("lotNo", e.LotNo), ("serialNo", e.SerialNo), ("expirationDate", D(e.Expiry)),
+                ("quantity", e.Qty), ("invoicedQuantity", Invoiced(e)), ("unit", it?.Unit),
+                ("costAmountExpected", v.Exp), ("costAmountActual", v.Act), ("costAmount", v.Exp + v.Act),
+                ("completelyInvoiced", Invoiced(e) == e.Qty ? "是" : "否"), ("account", gl.M.AccLabel(e.InvAccountId)), ("sourceCode", e.SourceCode));
+        }).ToList();
+        return R(("total", rows.Count), ("rows", page), ("totals", R(("quantity", rows.Sum(e => e.Qty)), ("invoicedQuantity", rows.Sum(Invoiced)),
+            ("costAmountExpected", rows.Sum(e => vals.GetValueOrDefault(e.No).Exp)), ("costAmountActual", rows.Sum(e => vals.GetValueOrDefault(e.No).Act)))));
+    }
+
+    /// Large: like item-ledger. Filter by item, item ledger entry, document (the value entry's or its item ledger entry's).
+    static object ValueEntries(GlBook gl, IQueryCollection q)
+    {
+        DateTime? from = Date(q, "from"), to = Date(q, "to");
+        string? doc = Str(q, "doc"), s = Str(q, "search"), sort = Str(q, "sort");
+        var item = Str(q, "item") is { } no ? ItemOf(gl, no) : null;
+        int? ile = int.TryParse(Str(q, "itemLedgerEntryNo"), out var n) ? n : null;
+        var kind = Str(q, "kind");
+        var docs = DocsById(gl);
+        var docsByNo = gl.Docs.GroupBy(d => d.No).ToDictionary(g => g.Key, g => g.First());
+        var items = gl.M.Items.ToDictionary(i => i.Id);
+        var rows = gl.Values
+            .Where(v => (item == null || v.ItemId == item.Id) && (ile == null || v.IleNo == ile) && (from == null || v.Date >= from) && (to == null || v.Date <= to))
+            .Where(v => doc == null || v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc)
+            .Where(v => kind switch { "adjustment" => v.IsAdjustment, "charge" => v.ChargeNo != null, "expected" => v.ExpectedAmount != 0, _ => true })
+            .Where(v => s == null || v.DocNo.Contains(s, StringComparison.OrdinalIgnoreCase) || items.GetValueOrDefault(v.ItemId)?.Name.Contains(s, StringComparison.OrdinalIgnoreCase) == true
+                || items.GetValueOrDefault(v.ItemId)?.No.Contains(s, StringComparison.OrdinalIgnoreCase) == true || (v.ChargeNo ?? "").Contains(s, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        IEnumerable<ValueEntry> sorted = sort switch
+        {
+            null or "entryNo" => rows.OrderBy(v => v.No),
+            "postingDate" => rows.OrderBy(v => v.Date).ThenBy(v => v.No),
+            "documentNo" => rows.OrderBy(v => v.DocNo, StringComparer.Ordinal).ThenBy(v => v.No),
+            "itemNo" => rows.OrderBy(v => items.GetValueOrDefault(v.ItemId)?.No, StringComparer.Ordinal).ThenBy(v => v.No),
+            "itemLedgerEntryNo" => rows.OrderBy(v => v.IleNo).ThenBy(v => v.No),
+            "costAmountActual" => rows.OrderBy(v => v.ActualAmount).ThenBy(v => v.No),
+            _ => throw new ArgumentException($"不能按这一列排序：{sort}")
+        };
+        if (Bool(q, "desc") == true) sorted = sorted.Reverse();
+        var size = Math.Clamp(int.TryParse(Str(q, "pageSize"), out var z) ? z : 200, 1, 1000);
+        var p = Math.Max(1, int.TryParse(Str(q, "page"), out var pp) ? pp : 1);
+        var page = sorted.Skip((p - 1) * size).Take(size).Select(v =>
+        {
+            var e = gl.Iles[v.IleNo - 1];
+            var d = docsByNo.GetValueOrDefault(v.DocNo) ?? docs.GetValueOrDefault(e.DocId);
+            var it = items.GetValueOrDefault(v.ItemId);
+            var valued = v.InvoicedQty != 0 ? v.InvoicedQty : v.IleQty;
+            return R(("entryNo", v.No), ("postingDate", D(v.Date)), ("valuationDate", D(v.ValuationDate)), ("itemLedgerEntryType", IleType(docs.GetValueOrDefault(e.DocId), e.Qty)),
+                ("entryType", "直接成本"), ("adjustment", v.IsAdjustment ? "是" : "否"), ("isAdjustment", v.IsAdjustment),
+                ("documentType", docsByNo.ContainsKey(v.DocNo) ? d?.Kind.Text() : v.IsAdjustment ? "成本调整" : null), ("documentNo", v.DocNo),
+                ("docPage", DocPage(docsByNo.GetValueOrDefault(v.DocNo))), ("itemNo", it?.No), ("description", it?.Name), ("location", gl.M.LocName(e.LocationId)),
+                ("itemLedgerEntryQuantity", v.IleQty), ("invoicedQuantity", v.InvoicedQty), ("valuedQuantity", valued),
+                ("costPerUnit", valued == 0 ? null : Math.Round(v.Amount / valued, 4, MidpointRounding.AwayFromZero)),
+                ("costAmountExpected", v.ExpectedAmount), ("costAmountActual", v.ActualAmount),
+                ("costPostedToGl", v.ActualAmount), ("expectedCostPostedToGl", v.ExpectedPostedToGl), ("expectedCost", v.ExpectedCost ? "是" : "否"),
+                ("itemChargeNo", v.ChargeNo), ("itemLedgerEntryNo", v.IleNo), ("account", gl.M.AccLabel(v.InvAccountId)), ("sourceCode", v.SourceCode));
+        }).ToList();
+        return R(("total", rows.Count), ("rows", page), ("totals", R(("costAmountExpected", rows.Sum(v => v.ExpectedAmount)), ("costAmountActual", rows.Sum(v => v.ActualAmount)),
+            ("costPostedToGl", rows.Sum(v => v.ActualAmount)), ("expectedCostPostedToGl", rows.Sum(v => v.ExpectedPostedToGl)),
+            ("itemLedgerEntryQuantity", rows.Sum(v => v.IleQty)), ("invoicedQuantity", rows.Sum(v => v.InvoicedQty)))));
+    }
+
+    /// 存货估价 (BC report 1001 Inventory Valuation): per item, at the starting date, increases and decreases in the period, and at the ending date.
+    /// Quantity by item ledger entry date, value by value entry posting date — the same rules as /api/reports/inventory-valuation (its total = 期末价值 here).
+    static object InventoryValuation(GlBook gl, IQueryCollection q)
+    {
+        var asOf = Date(q, "asOf") ?? gl.WorkDate;
+        var start = Date(q, "from");
+        if (start > asOf) throw new ArgumentException("起始日期晚于结束日期");
+        var end = gl.InventoryValuation(asOf).ToDictionary(r => r.Item.Id);
+        var before = start is { } f ? gl.InventoryValuation(f.AddDays(-1)).ToDictionary(r => r.Item.Id) : new Dictionary<int, ValuationRow>();
+        var inbound = new Dictionary<int, (decimal Qty, decimal Value)>();
+        var outbound = new Dictionary<int, (decimal Qty, decimal Value)>();
+        bool In(DateTime d) => (start == null || d >= start) && d <= asOf;
+        foreach (var e in gl.Iles.Where(e => In(e.Date)))
+        {
+            var t = e.Qty >= 0 ? inbound : outbound;
+            var x = t.GetValueOrDefault(e.ItemId);
+            t[e.ItemId] = (x.Qty + Math.Abs(e.Qty), x.Value);
+        }
+        foreach (var v in gl.Values.Where(v => In(v.Date)))
+        {
+            var t = gl.Iles[v.IleNo - 1].Qty >= 0 ? inbound : outbound;
+            var x = t.GetValueOrDefault(v.ItemId);
+            t[v.ItemId] = (x.Qty, x.Value + (t == inbound ? v.Amount : -v.Amount));
+        }
+        var ids = end.Keys.Union(before.Keys).Union(inbound.Keys).Union(outbound.Keys).ToHashSet();
+        var rows = gl.M.Items.Where(i => ids.Contains(i.Id)).OrderBy(i => i.No, StringComparer.Ordinal).Select(i =>
+        {
+            var b = before.GetValueOrDefault(i.Id);
+            var e = end.GetValueOrDefault(i.Id);
+            var inc = inbound.GetValueOrDefault(i.Id);
+            var dec = outbound.GetValueOrDefault(i.Id);
+            return R(("no", i.No), ("description", i.Name), ("unit", i.Unit), ("costingMethod", i.Costing.Text()),
+                ("startQty", b?.Qty ?? 0), ("startValue", b?.Total ?? 0), ("incQty", inc.Qty), ("incValue", inc.Value), ("decQty", dec.Qty), ("decValue", dec.Value),
+                ("endQty", e?.Qty ?? 0), ("endValue", e?.Total ?? 0), ("expected", e?.Expected ?? 0), ("actual", e?.Actual ?? 0), ("invoicedQty", e?.InvoicedQty ?? 0),
+                ("asOf", D(asOf)), ("from", D(start)));
+        }).Where(r => new[] { "startQty", "startValue", "incQty", "incValue", "decQty", "decValue", "endQty", "endValue" }.Any(k => r[k] is decimal d && d != 0));
+        return List(rows, q, ["no", "description"], "startValue", "incValue", "decValue", "endValue", "expected", "actual");
+    }
+
+    static object ReceivedNotInvoiced(GlBook gl, IQueryCollection q)
+    {
+        var asOf = Date(q, "asOf") ?? gl.WorkDate;
+        var rows = gl.ReceivedNotInvoiced(asOf).Select(r =>
+        {
+            var it = gl.M.ItemById(r.Ile.ItemId);
+            var c = gl.M.ContactById(r.Doc.ContactId);
+            return R(("receipt", r.Doc.No), ("docPage", DocPage(r.Doc)), ("date", D(r.Ile.Date)), ("vendorNo", c?.Vend.No), ("vendor", c?.Name),
+                ("itemNo", it?.No), ("item", it?.Name), ("itemLedgerEntryNo", r.Ile.No), ("location", gl.M.LocName(r.Ile.LocationId)),
+                ("quantity", r.Qty), ("invoicedQuantity", r.Invoiced), ("quantityNotInvoiced", r.Open), ("unit", it?.Unit), ("expectedCost", r.ExpectedOpen),
+                ("asOf", D(asOf)));
+        });
+        return List(rows, q, ["receipt", "vendor", "item", "itemNo"], "expectedCost");
+    }
+
+    static object LandedCost(GlBook gl, IQueryCollection q)
+    {
+        var names = gl.M.ItemCharges.ToDictionary(c => c.No, c => c.Description);
+        var rows = gl.LandedCosts(Str(q, "doc")).Select(r =>
+        {
+            var it = gl.M.ItemById(r.Ile.ItemId);
+            return R(("doc", r.Doc.No), ("docPage", DocPage(r.Doc)), ("docType", r.Doc.Kind.Text()), ("date", D(r.Ile.Date)), ("itemLedgerEntryNo", r.Ile.No),
+                ("itemNo", it?.No), ("item", it?.Name), ("quantity", r.Ile.Qty), ("unit", it?.Unit),
+                ("goods", r.Goods), ("expectedPart", r.ExpectedPart), ("charges", r.Charges.Values.Sum()),
+                ("chargeDetail", string.Join("；", r.Charges.Select(kv => $"{names.GetValueOrDefault(kv.Key, kv.Key)} {kv.Value:0.##}"))),
+                ("total", r.Total), ("unitCost", r.Ile.Qty == 0 ? 0 : Math.Round(r.Total / r.Ile.Qty, 4, MidpointRounding.AwayFromZero)),
+                ("laterAdjustments", r.Adjust));
+        });
+        return List(rows, q, ["doc", "item", "itemNo", "chargeDetail"], "goods", "expectedPart", "charges", "total", "laterAdjustments");
     }
 }

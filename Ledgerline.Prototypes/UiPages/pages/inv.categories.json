@@ -1,0 +1,33 @@
+{
+  "type": "List",
+  "path": "/items/categories",
+  "title": "商品类别",
+  "bcName": "Item Categories",
+  "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 20 },
+  "description": "BC 的商品类别是一棵树（上级类别 → 下级类别），只用来分类、筛选和带出商品属性，不决定过账科目（过账科目由商品卡片上的过账组决定）。双击一个类别看它下面的商品数。",
+  "source": { "name": "item-categories", "paging": "client" },
+  "filters": [
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索代码或说明" }
+  ],
+  "rowStyle": { "tree": true, "bold": "heading", "indent": "indent", "indentColumn": "code" },
+  "columns": [
+    { "key": "code", "title": "代码", "kind": "code", "width": "m", "importance": "promoted", "sort": true,
+      "hint": "BC：Code。类别代码；下级类别按层级缩进显示。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "xl", "importance": "promoted", "sort": true,
+      "hint": "BC：Description。类别的说明。" },
+    { "key": "parent", "title": "上级类别", "kind": "code", "width": "s", "importance": "additional", "sort": true,
+      "hint": "BC：Parent Category。上一级类别；空 = 顶层类别。BC 的列表默认不显示这一列，用缩进表示层级。" },
+    { "key": "items", "title": "商品数", "kind": "int", "width": "xs", "importance": "standard", "blankZero": true, "sort": true,
+      "hint": "原型补充（BC 列表没有这一列）：直接挂在这个类别下的商品数。" },
+    { "key": "itemsIncludingChildren", "title": "商品数（含下级）", "kind": "int", "width": "s", "importance": "standard", "blankZero": true, "sort": true,
+      "hint": "原型补充（BC 列表没有这一列）：这个类别及其所有下级类别的商品数。" }
+  ],
+  "actions": [
+    { "key": "expandAll", "title": "全部展开", "kind": "expandAll", "bcName": "Expand All" },
+    { "key": "collapseAll", "title": "全部折叠", "kind": "collapseAll", "bcName": "Collapse All" },
+    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
+    { "key": "attributes", "title": "属性", "placeholder": true, "bcName": "Attributes" },
+    { "key": "recalculate", "title": "重新计算", "group": "处理", "placeholder": true, "bcName": "Recalculate (Inherited Attributes)" }
+  ],
+  "empty": "还没有商品类别。"
+}

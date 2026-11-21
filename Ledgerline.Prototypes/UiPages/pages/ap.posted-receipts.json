@@ -1,10 +1,10 @@
 {
   "type": "List",
-  "skeleton": true,
   "path": "/ap/posted-receipts",
   "title": "已过账采购收货",
   "bcName": "Posted Purchase Receipts",
   "description": "采购订单过账收货后生成的收货单，一张一行。记录收到了什么货、多少，还没开票的数量以后再开发票。",
+  "source": {"name": "posted-purchase-docs", "params": {"kind": "receipt"}, "paging": "client"},
   "menu": {"module": "应付", "group": "已过账单据", "groupOrder": 30, "order": 10},
   "filters": [
     {"key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": {"source": "vendors", "value": "no", "label": "name"}},
@@ -13,23 +13,23 @@
   ],
   "open": {"page": "ap.posted-receipt", "params": {"no": "{no}"}},
   "columns": [
-    {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。收货单编号。"},
-    {"key": "buyFromVendorNo", "title": "购货供应商编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Buy-from Vendor No.。向哪家供应商采购。"},
-    {"key": "buyFromVendorName", "title": "购货供应商名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Buy-from Vendor Name。供应商名称。"},
-    {"key": "orderNo", "title": "订单编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Order No.。从哪张采购订单收的货。"},
-    {"key": "vendorShipmentNo", "title": "供应商发货单编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Vendor Shipment No.。供应商送货单上的编号。"},
-    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。单据的币种；空 = 本位币。"},
-    {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
-    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Posting Date。写入分类账的日期。"},
-    {"key": "documentDate", "title": "单据日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Document Date。单据上的日期，付款条件从这天开始算。"},
-    {"key": "noPrinted", "title": "打印次数", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：No. Printed。这张单据打印过几次。"}
+    {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。收货单编号。", "sort": true, "link": {"page": "ap.posted-receipt", "params": {"no": "{no}"}}},
+    {"key": "buyFromVendorNo", "title": "购货供应商编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Buy-from Vendor No.。向哪家供应商采购。", "sort": true, "link": {"page": "ap.vendor.card", "params": {"no": "{buyFromVendorNo}"}}},
+    {"key": "buyFromVendorName", "title": "购货供应商名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Buy-from Vendor Name。供应商名称。", "sort": true},
+    {"key": "orderNo", "title": "订单编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Order No.。从哪张采购订单收的货。原型未实现。", "sort": true},
+    {"key": "vendorShipmentNo", "title": "供应商发货单编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Vendor Shipment No.。供应商送货单上的编号。", "sort": true},
+    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。单据的币种；空 = 本位币。", "sort": true, "blankText": "本位币"},
+    {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。", "sort": true},
+    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Posting Date。写入分类账的日期。", "sort": true},
+    {"key": "documentDate", "title": "单据日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Document Date。单据上的日期，付款条件从这天开始算。原型不单独存单据日期，等于过账日期。", "sort": true},
+    {"key": "noPrinted", "title": "打印次数", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：No. Printed。这张单据打印过几次。原型未实现。", "sort": true}
   ],
   "actions": [
     {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
-    {"key": "navigate", "title": "查找", "placeholder": true, "bcName": "Find entries"},
+    {"key": "navigate", "title": "查找", "bcName": "Find entries", "kind": "open", "row": true, "link": {"page": "gl.navigate", "params": {"doc": "{no}", "date": "{postingDate}"}}},
     {"key": "statistics", "title": "统计", "group": "收货", "placeholder": true, "bcName": "Statistics"},
     {"key": "comments", "title": "备注", "group": "收货", "placeholder": true, "bcName": "Co&mments"},
     {"key": "dimensions", "title": "维度", "group": "收货", "placeholder": true, "bcName": "Dimensions"}
   ],
-  "empty": "没有已过账的采购收货。"
+  "empty": "没有符合条件的已过账采购收货。"
 }

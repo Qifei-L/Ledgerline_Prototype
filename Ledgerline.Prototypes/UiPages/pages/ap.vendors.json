@@ -48,7 +48,8 @@
     { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
     { "key": "ledgerEntries", "title": "分类账分录", "kind": "open", "row": true, "bcName": "Ledger Entries",
       "link": { "page": "ap.entries", "params": { "vendor": "{no}" } } },
-    { "key": "agedAp", "title": "账龄应付款", "group": "报表", "placeholder": true, "bcName": "Aged Accounts Payable" },
+    { "key": "agedAp", "title": "账龄应付款", "group": "报表", "kind": "open", "bcName": "Aged Accounts Payable",
+      "link": { "page": "ap.aging" } },
     { "key": "balanceToDate", "title": "供应商 - 截至日期余额", "group": "报表", "placeholder": true, "bcName": "Vendor - Balance to Date" },
     { "key": "trialBalance", "title": "供应商 - 试算平衡", "group": "报表", "placeholder": true, "bcName": "Vendor - Trial Balance" },
     { "key": "detailTrialBalance", "title": "供应商 - 明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Vendor - Detail Trial Balance" }

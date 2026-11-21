@@ -50,7 +50,8 @@
     { "key": "navigate", "title": "查找分录", "kind": "open", "row": true, "bcName": "Find entries",
       "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } },
     { "key": "appliedEntries", "title": "已核销分录", "group": "分录", "placeholder": true, "bcName": "Applied Entries" },
-    { "key": "detailedEntries", "title": "明细分录", "group": "分录", "placeholder": true, "bcName": "Detailed Ledger Entries" },
+    { "key": "detailedEntries", "title": "明细分录", "group": "分录", "kind": "open", "row": true, "bcName": "Detailed Ledger Entries",
+      "link": { "page": "ap.detailed-entries", "params": { "vendor": "{vendorNo}", "entry": "{entryNo}" } } },
     { "key": "applyEntries", "title": "核销分录", "group": "处理", "placeholder": true, "bcName": "Apply Entries" },
     { "key": "unapplyEntries", "title": "撤销核销", "group": "处理", "placeholder": true, "bcName": "Unapply Entries" },
     { "key": "reverseTransaction", "title": "冲销交易", "group": "处理", "placeholder": true, "bcName": "Reverse Transaction" }

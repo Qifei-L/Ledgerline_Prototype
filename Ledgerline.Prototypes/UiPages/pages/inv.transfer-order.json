@@ -1,0 +1,323 @@
+{
+  "type": "Document",
+  "skeleton": true,
+  "module": "存货",
+  "parent": "inv.transfer-orders",
+  "title": "调拨单",
+  "bcName": "Transfer Order",
+  "description": "一张调拨单：表头是调出、调入和在途地点及日期，行上是商品和数量。发布后先过账发货（调出 → 在途），再过账收货（在途 → 调入）；可以部分发货、部分收货。原型第二期实现。",
+  "header": {
+    "no": "no",
+    "name": "transferToCode"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "no",
+          "title": "编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：No.。调拨单编号，按编号系列生成。"
+        },
+        {
+          "key": "transferFromCode",
+          "title": "调出地点代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Transfer-from Code。从哪个地点发货。"
+        },
+        {
+          "key": "transferToCode",
+          "title": "调入地点代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Transfer-to Code。到哪个地点收货。"
+        },
+        {
+          "key": "directTransfer",
+          "title": "直接调拨",
+          "kind": "status",
+          "importance": "standard",
+          "hint": "BC：Direct Transfer。不经在途，一步过账（新版本）。"
+        },
+        {
+          "key": "inTransitCode",
+          "title": "在途代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：In-Transit Code。在途地点。"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。发货/收货过账的日期。"
+        },
+        {
+          "key": "status",
+          "title": "状态",
+          "kind": "status",
+          "importance": "promoted",
+          "hint": "BC：Status。未结或已发布。"
+        },
+        {
+          "key": "assignedUserId",
+          "title": "分配的用户 ID",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Assigned User ID。负责这张单据的用户。"
+        }
+      ]
+    },
+    {
+      "key": "shipment",
+      "title": "发货",
+      "fields": [
+        {
+          "key": "shipmentDate",
+          "title": "发货日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Shipment Date。计划发货的日期。"
+        },
+        {
+          "key": "outboundWhseHandlingTime",
+          "title": "出库仓库处理时间",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Outbound Whse. Handling Time。拣货、包装要多久。"
+        },
+        {
+          "key": "shippingTime",
+          "title": "运输时间",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Shipping Time。在路上要多久。"
+        },
+        {
+          "key": "shipmentMethodCode",
+          "title": "装运方式代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Shipment Method Code。运输条款。"
+        },
+        {
+          "key": "shippingAgentCode",
+          "title": "承运人代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Shipping Agent Code。承运人。"
+        },
+        {
+          "key": "shippingAdvice",
+          "title": "发货通知",
+          "kind": "status",
+          "importance": "standard",
+          "hint": "BC：Shipping Advice。部分或全部发货。"
+        }
+      ]
+    },
+    {
+      "key": "receipt",
+      "title": "收货",
+      "fields": [
+        {
+          "key": "receiptDate",
+          "title": "收货日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Receipt Date。计划到货的日期。"
+        },
+        {
+          "key": "inboundWhseHandlingTime",
+          "title": "入库仓库处理时间",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Inbound Whse. Handling Time。收货、上架要多久。"
+        }
+      ]
+    },
+    {
+      "key": "foreignTrade",
+      "title": "外贸",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "transactionType",
+          "title": "交易类型",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Transaction Type。Intrastat 申报用。"
+        },
+        {
+          "key": "transportMethod",
+          "title": "运输方式",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Transport Method。Intrastat 申报用。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {
+        "key": "itemNo",
+        "title": "商品编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Item No.。调拨的商品。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "xl",
+        "importance": "promoted",
+        "hint": "BC：Description。商品名称。"
+      },
+      {
+        "key": "quantity",
+        "title": "数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity。调拨数量。"
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Unit of Measure Code。数量的计量单位。"
+      },
+      {
+        "key": "qtyToShip",
+        "title": "待发货数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Qty. to Ship。这次过账发货的数量。"
+      },
+      {
+        "key": "quantityShipped",
+        "title": "已发货数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity Shipped。已过账发货的数量。"
+      },
+      {
+        "key": "qtyToReceive",
+        "title": "待收货数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Qty. to Receive。这次过账收货的数量。"
+      },
+      {
+        "key": "quantityReceived",
+        "title": "已收货数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity Received。已过账收货的数量。"
+      },
+      {
+        "key": "shipmentDate",
+        "title": "发货日期",
+        "kind": "date",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Shipment Date。这一行的发货日期。"
+      },
+      {
+        "key": "receiptDate",
+        "title": "收货日期",
+        "kind": "date",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Receipt Date。这一行的收货日期。"
+      }
+    ]
+  },
+  "factboxes": [
+    {
+      "key": "itemDetails",
+      "title": "商品详细信息",
+      "hint": "当前选中行的商品",
+      "rows": [
+        {
+          "key": "itemNo",
+          "title": "商品编号",
+          "kind": "code",
+          "hint": "BC：Item No.。"
+        },
+        {
+          "key": "availability",
+          "title": "可用量",
+          "kind": "qty",
+          "hint": "BC：Availability。调出地点的可用数量。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "placeholder": true,
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "placeholder": true,
+      "bcName": "Reopen"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post"
+    },
+    {
+      "key": "postAndPrint",
+      "title": "过账并打印",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post and Print"
+    },
+    {
+      "key": "getBinContent",
+      "title": "获取库位内容",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Get Bin Content"
+    },
+    {
+      "key": "itemTrackingLines",
+      "title": "商品跟踪行",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Item Tracking Lines"
+    },
+    {
+      "key": "statistics",
+      "title": "统计",
+      "placeholder": true,
+      "bcName": "Statistics"
+    }
+  ],
+  "empty": "找不到这张调拨单。"
+}

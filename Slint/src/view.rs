@@ -666,6 +666,11 @@ pub fn go(target: &str) {
     open(&page, params);
 }
 
+/// Whether the menu lists a description for this page (or it is a native page).
+pub fn has_page(id: &str) -> bool {
+    with(|v| v.page_exists(id)).unwrap_or(false)
+}
+
 /// Open a page (pushes history).
 pub fn open(page: &str, params: BTreeMap<String, String>) {
     let ok = with(|v| {

@@ -26,6 +26,10 @@ public static class UiPages
         ["/gl/items"] = ("inv.items", "商品", "Items"),
     };
 
+    /// A description that only places a native page in the menu: { "native": true, "path": "/gl/items", ... } → that native page.
+    static (string Id, string Title, string En)? NativeOf(JsonObject json) =>
+        json["native"] is JsonValue v && v.TryGetValue<bool>(out var b) && b && json["path"]?.GetValue<string>() is { } path && Native.TryGetValue(path, out var n) ? n : null;
+
     static string FileOf(string id) => Path.Combine(_dir, "pages", id + ".json");
 
     /// One description, re-read when its file changed. Null when there is no such page.
@@ -79,7 +83,7 @@ public static class UiPages
         }
         object Item(PageInfo p)
         {
-            if (byPath.TryGetValue(p.Path, out var d))
+            if (byPath.TryGetValue(p.Path, out var d) && NativeOf(d.Json) == null)
                 return new { page = d.Id, title = d.Json["title"]?.GetValue<string>() ?? p.Name, bcName = d.Json["bcName"]?.GetValue<string>() ?? p.En, ready = true, native = false };
             if (Native.TryGetValue(p.Path, out var n)) return new { page = n.Id, title = n.Title, bcName = n.En, ready = true, native = true };
             return new { page = "todo:" + p.Path, title = p.Name, bcName = p.En, ready = false, native = false };
@@ -97,10 +101,13 @@ public static class UiPages
                 .Select(g => new
                 {
                     title = g.Key,
-                    items = g.OrderBy(x => x.Order).ThenBy(x => x.Id).Select(x => (object)new
-                    {
-                        page = x.Id, title = x.Json["title"]?.GetValue<string>() ?? x.Id, bcName = x.Json["bcName"]?.GetValue<string>() ?? "", ready = true, native = false
-                    }).ToArray()
+                    items = g.OrderBy(x => x.Order).ThenBy(x => x.Id).Select(x => NativeOf(x.Json) is { } n
+                        // A native stub ("native": true, path, title, bcName, menu): the page the desktop draws itself, placed like any other.
+                        ? (object)new { page = n.Id, title = x.Json["title"]?.GetValue<string>() ?? n.Title, bcName = x.Json["bcName"]?.GetValue<string>() ?? n.En, ready = true, native = true }
+                        : new
+                        {
+                            page = x.Id, title = x.Json["title"]?.GetValue<string>() ?? x.Id, bcName = x.Json["bcName"]?.GetValue<string>() ?? "", ready = true, native = false
+                        }).ToArray()
                 }).ToArray<object>()
             : PageMap.All.Where(p => p.Module == m).GroupBy(p => p.Group).Select(g => new { title = g.Key, items = g.Select(Item).ToArray() }).ToArray<object>();
         var home = new { key = "首页", title = "首页", groups = new[] { new { title = "", items = new object[] { new { page = "home.chat", title = "AI 助手", bcName = "Copilot", ready = true, native = true } } } } };

@@ -452,6 +452,11 @@ fn open_item(i: i32) {
     if !first_open(&format!("item:{}", row.key)) {
         return;
     }
+    // The described Item Card (BC: Item Card) when the server has it; else the built-in card below.
+    if view::has_page("inv.item.card") {
+        view::open("inv.item.card", BTreeMap::from([("no".to_string(), row.key.clone())]));
+        return;
+    }
     let Some(ui) = win() else { return };
     let st = ui.global::<ItemsState>();
     st.set_card(CardData { caption: "商品卡片".into(), caption_en: "Item Card".into(), no: row.key.clone().into(), name: row.aux.clone().into(), ..Default::default() });

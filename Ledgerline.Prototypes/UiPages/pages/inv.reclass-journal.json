@@ -1,0 +1,212 @@
+{
+  "type": "Journal",
+  "skeleton": true,
+  "path": "/inv/reclass-journal",
+  "title": "商品重分类日记账",
+  "bcName": "Item Reclassification Journals",
+  "menu": {
+    "module": "存货",
+    "group": "日记账",
+    "groupOrder": 20,
+    "order": 30
+  },
+  "description": "不改数量总数、只改属性：把商品从一个地点（或库位、批号、维度）移到另一个。每行过账成一对调拨分录（出旧、入新），成本跟着走。不需要在途的简单调拨用它，需要发货/收货两步的用调拨单。原型第二期实现。",
+  "filters": [
+    {
+      "key": "batch",
+      "kind": "choice",
+      "title": "批名",
+      "default": "DEFAULT",
+      "width": 160,
+      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。选项为示例。",
+      "options": [
+        {
+          "value": "DEFAULT",
+          "label": "默认"
+        }
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。这一行写入商品分类账的日期。"
+    },
+    {
+      "key": "documentDate",
+      "title": "单据日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Document Date。单据上的日期。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。重分类单号。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。要移动的商品。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。商品名称。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Location Code。从哪个地点移出。"
+    },
+    {
+      "key": "newLocationCode",
+      "title": "新地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：New Location Code。移到哪个地点。"
+    },
+    {
+      "key": "binCode",
+      "title": "库位代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Bin Code。原库位。"
+    },
+    {
+      "key": "newBinCode",
+      "title": "新库位代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：New Bin Code。新库位。"
+    },
+    {
+      "key": "shortcutDimension1Code",
+      "title": "部门代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Shortcut Dimension 1 Code。原维度。"
+    },
+    {
+      "key": "newShortcutDimension1Code",
+      "title": "新部门代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：New Shortcut Dimension 1 Code。新维度。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity。移动数量。"
+    },
+    {
+      "key": "unitOfMeasureCode",
+      "title": "单位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Unit of Measure Code。数量的计量单位。"
+    },
+    {
+      "key": "appliesToEntry",
+      "title": "应用到分录",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Applies-to Entry。从哪条入库分录移出。"
+    },
+    {
+      "key": "reasonCode",
+      "title": "原因代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Reason Code。重分类原因。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "itemDescription",
+      "title": "商品说明",
+      "kind": "text",
+      "hint": "BC：Item Description。当前行商品的名称。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "getBinContent",
+      "title": "获取库位内容",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Get Bin Content"
+    },
+    {
+      "key": "itemTrackingLines",
+      "title": "商品跟踪行",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Item Tracking Lines"
+    },
+    {
+      "key": "dimensions",
+      "title": "维度",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Dimensions"
+    },
+    {
+      "key": "testReport",
+      "title": "测试报告",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Test Report"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post"
+    },
+    {
+      "key": "postAndPrint",
+      "title": "过账并打印",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post and Print"
+    }
+  ],
+  "empty": "示例页，暂无数据"
+}

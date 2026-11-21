@@ -1,0 +1,189 @@
+{
+  "type": "Journal",
+  "skeleton": true,
+  "path": "/inv/reval-journal",
+  "title": "重估日记账",
+  "bcName": "Revaluation Journals",
+  "menu": {
+    "module": "存货",
+    "group": "日记账",
+    "groupOrder": 20,
+    "order": 40
+  },
+  "description": "改存货的价值、不改数量：「计算存货价值」按商品（或按商品分类账分录）填出当前计算的价值，录入重估后的单位成本，差额过账成「重估」类型的价值分录，记到存货和存货调整科目。标准成本商品改标准成本也用它。原型第三期实现。",
+  "filters": [
+    {
+      "key": "batch",
+      "kind": "choice",
+      "title": "批名",
+      "default": "DEFAULT",
+      "width": 160,
+      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。选项为示例。",
+      "options": [
+        {
+          "value": "DEFAULT",
+          "label": "默认"
+        }
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。重估生效的日期。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。重估单号。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。要重估的商品。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。商品名称。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Location Code。按地点计算时的地点。"
+    },
+    {
+      "key": "appliesToEntry",
+      "title": "应用到分录",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Applies-to Entry。按商品分类账分录重估时的那条入库分录。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity。重估的数量（不会改变库存数量）。"
+    },
+    {
+      "key": "unitCostCalculated",
+      "title": "单位成本（计算）",
+      "kind": "unit",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Unit Cost (Calculated)。按现有价值算出的单位成本。"
+    },
+    {
+      "key": "unitCostRevalued",
+      "title": "单位成本（已重估）",
+      "kind": "unit",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Unit Cost (Revalued)。重估后的单位成本。"
+    },
+    {
+      "key": "inventoryValueCalculated",
+      "title": "存货价值（计算）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Inventory Value (Calculated)。重估前的价值。"
+    },
+    {
+      "key": "inventoryValueRevalued",
+      "title": "存货价值（已重估）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Inventory Value (Revalued)。重估后的价值。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount。差额，过账成重估价值分录。"
+    },
+    {
+      "key": "reasonCode",
+      "title": "原因代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Reason Code。重估原因。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "itemDescription",
+      "title": "商品说明",
+      "kind": "text",
+      "hint": "BC：Item Description。当前行商品的名称。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "calculateInventoryValue",
+      "title": "计算存货价值",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Calculate Inventory Value"
+    },
+    {
+      "key": "dimensions",
+      "title": "维度",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Dimensions"
+    },
+    {
+      "key": "testReport",
+      "title": "测试报告",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Test Report"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post"
+    },
+    {
+      "key": "postAndPrint",
+      "title": "过账并打印",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post and Print"
+    }
+  ],
+  "empty": "示例页，暂无数据"
+}
