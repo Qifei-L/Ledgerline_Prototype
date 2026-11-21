@@ -18,6 +18,12 @@ export struct Company {
     currency: string,
 }
 
+/// A user the desktop can act as (the prototype has no login).
+export struct UserEntry {
+    id: string,
+    name: string,
+}
+
 export struct NavEntry {
     id: string,
     title: string,
@@ -39,6 +45,10 @@ export global Shell {
     in-out property <[Company]> companies;
     in-out property <string> company-code;
     in-out property <string> company-name: "（未连接）";
+    // Current user (no login): chosen next to the company; hidden when the company has no users.
+    in-out property <[UserEntry]> users;
+    in-out property <string> user-id;
+    in-out property <string> user-name: "选择用户";
     in-out property <string> status;
     in-out property <bool> status-error;
     in-out property <bool> busy;
@@ -54,6 +64,7 @@ export global Shell {
     in-out property <bool> can-back;
     in-out property <bool> can-forward;
     callback open-company(string);
+    callback pick-user(string);
     callback page-shown(string);
     callback nav-go(string);
     callback back();
@@ -220,6 +231,33 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
+                ub := Rectangle {
+                    visible: Shell.users.length > 0;
+                    width: Shell.users.length > 0 ? un.preferred-width + 40px : 0px;
+                    background: uta.pressed ? #ffffff30 : uta.has-hover ? #ffffff1f : transparent;
+                    border-radius: 4px;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        un := Text {
+                            text: "用户：" + Shell.user-name;
+                            color: Shell.user-id == "" ? Theme.topbar-muted : Theme.topbar-text;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            width: 10px;
+                            Chevron { dir: 0; tint: Theme.topbar-text; }
+                        }
+                    }
+                    uta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            user-popup.show();
+                        }
+                    }
+                }
+                Rectangle { width: Shell.users.length > 0 ? 6px : 0px; }
                 Rectangle {
                     width: cn.preferred-width + 40px;
                     background: cta.pressed ? #ffffff30 : cta.has-hover ? #ffffff1f : transparent;
@@ -413,6 +451,39 @@ export component AppWindow inherits Window {
             color: #ffffff;
             font-size: 12px;
             wrap: word-wrap;
+        }
+    }
+
+    user-popup := PopupWindow {
+        x: Math.max(0px, Math.min(ub.absolute-position.x, root.width - 268px));
+        y: 42px;
+        width: 260px;
+        Rectangle {
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000030;
+            VerticalLayout {
+                padding: 4px;
+                for u in Shell.users: Rectangle {
+                    height: 34px;
+                    border-radius: 3px;
+                    background: u.id == Shell.user-id ? Theme.selected : upa.has-hover ? Theme.hover : transparent;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text { text: u.name; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    }
+                    upa := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Shell.pick-user(u.id);
+                        }
+                    }
+                }
+            }
         }
     }
 

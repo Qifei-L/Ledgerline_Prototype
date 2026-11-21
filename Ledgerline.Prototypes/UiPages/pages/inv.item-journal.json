@@ -1,6 +1,5 @@
 {
   "type": "Journal",
-  "skeleton": true,
   "path": "/inv/item-journal",
   "title": "商品日记账",
   "bcName": "Item Journals",
@@ -10,25 +9,39 @@
     "groupOrder": 20,
     "order": 10
   },
-  "description": "不通过采购、销售单据直接调整库存：正调整（盘盈、期初入库）、负调整（报损、领用）、采购、销售。过账写商品分类账和价值分录，按存货过账设置和一般过账设置记总账（存货调整科目）。原型第二期实现录入和过账。",
+  "description": "不通过采购、销售单据直接调整库存：正调整（盘盈、期初入库）、负调整（报损、领用）。过账写商品分类账和价值分录，按一般过账设置记总账（存货 / 存货调整科目）。原型：点单元格直接录入（Enter / Tab 保存；「新建行」「删除行」），「预览过账」看会写哪些分录，「过账」先预览、确认后过账。正调整按单位金额入库；负调整按计价方法（先进先出 / 移动平均）出库，填「应用到分录」则从那条入库分录出。原型只做正调整、负调整（采购、销售请用单据）；同一单据号、同一过账日期的行过账成一张单据。",
+  "source": {
+    "name": "item-journal-lines",
+    "params": {
+      "template": "item"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "item-journal-lines",
+    "key": [
+      "lineNo"
+    ],
+    "params": {
+      "template": "item",
+      "batch": "{batch}"
+    }
+  },
   "filters": [
     {
       "key": "batch",
-      "kind": "choice",
+      "kind": "lookup",
       "title": "批名",
-      "default": "DEFAULT",
+      "default": "默认",
       "width": 160,
-      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。选项为示例。",
-      "options": [
-        {
-          "value": "DEFAULT",
-          "label": "默认"
-        },
-        {
-          "value": "OPENING",
-          "label": "期初库存"
-        }
-      ]
+      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。输入新名字、新建行时自动建批。",
+      "placeholder": "默认",
+      "lookup": {
+        "source": "item-journal-batches",
+        "value": "name",
+        "label": "label"
+      }
     }
   ],
   "columns": [
@@ -38,7 +51,8 @@
       "kind": "date",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Posting Date。这一行写入商品分类账的日期。"
+      "hint": "BC：Posting Date。这一行写入商品分类账的日期。",
+      "edit": "date"
     },
     {
       "key": "documentDate",
@@ -46,7 +60,8 @@
       "kind": "date",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Document Date。单据上的日期。"
+      "hint": "BC：Document Date。单据上的日期。",
+      "edit": "date"
     },
     {
       "key": "entryType",
@@ -54,7 +69,18 @@
       "kind": "status",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Entry Type。正调整、负调整、采购、销售。"
+      "hint": "BC：Entry Type。正调整（入库）或负调整（出库）。BC 还有采购、销售，原型请用单据。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "正调整",
+          "label": "正调整"
+        },
+        {
+          "value": "负调整",
+          "label": "负调整"
+        }
+      ]
     },
     {
       "key": "documentNo",
@@ -62,7 +88,8 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Document No.。同一单据号的行一起过账。"
+      "hint": "BC：Document No.。同一单据号的行一起过账。",
+      "edit": "code"
     },
     {
       "key": "externalDocumentNo",
@@ -70,7 +97,8 @@
       "kind": "code",
       "width": "s",
       "importance": "additional",
-      "hint": "BC：External Document No.。对方的单据号。"
+      "hint": "BC：External Document No.。对方的单据号。",
+      "edit": "code"
     },
     {
       "key": "itemNo",
@@ -78,15 +106,13 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Item No.。要调整的商品。"
-    },
-    {
-      "key": "variantCode",
-      "title": "变体代码",
-      "kind": "code",
-      "width": "xs",
-      "importance": "additional",
-      "hint": "BC：Variant Code。商品变体。"
+      "hint": "BC：Item No.。要调整的商品。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
     },
     {
       "key": "description",
@@ -94,7 +120,8 @@
       "kind": "text",
       "width": "l",
       "importance": "promoted",
-      "hint": "BC：Description。默认带出商品名称。"
+      "hint": "BC：Description。默认带出商品名称。",
+      "edit": "text"
     },
     {
       "key": "locationCode",
@@ -102,15 +129,40 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Location Code。在哪个地点进出。"
+      "hint": "BC：Location Code。在哪个地点进出。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
     },
     {
-      "key": "binCode",
-      "title": "库位代码",
+      "key": "lotNo",
+      "title": "批号",
       "kind": "code",
       "width": "s",
+      "importance": "standard",
+      "hint": "BC：Lot No.（商品跟踪行）。有批号追踪的商品：正调整必须写批号；负调整不写按到期日先出（FEFO）。原型一行一个批号。",
+      "edit": "code"
+    },
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Serial No.（商品跟踪行）。有序列号追踪的商品：每行一个序列号，数量 1。",
+      "edit": "code"
+    },
+    {
+      "key": "expirationDate",
+      "title": "到期日期",
+      "kind": "date",
+      "width": "s",
       "importance": "additional",
-      "hint": "BC：Bin Code。仓库里的库位。"
+      "hint": "BC：Expiration Date（商品跟踪行）。批号 + 到期日追踪的商品，正调整要写。",
+      "edit": "date"
     },
     {
       "key": "quantity",
@@ -118,7 +170,8 @@
       "kind": "qty",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Quantity。调整数量（按行上的单位），总是正数，方向由分录类型决定。"
+      "hint": "BC：Quantity。调整数量，总是正数，方向由分录类型决定。",
+      "edit": "number"
     },
     {
       "key": "unitOfMeasureCode",
@@ -134,7 +187,8 @@
       "kind": "unit",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Unit Amount。正调整时是入库单位成本；默认取商品的单位成本。"
+      "hint": "BC：Unit Amount。正调整的入库单位成本；默认取商品卡片的单位成本。负调整按计价方法出库，不用它。",
+      "edit": "number"
     },
     {
       "key": "amount",
@@ -142,15 +196,8 @@
       "kind": "money",
       "width": "m",
       "importance": "promoted",
-      "hint": "BC：Amount。数量 × 单位金额。"
-    },
-    {
-      "key": "discountAmount",
-      "title": "折扣金额",
-      "kind": "money",
-      "width": "m",
-      "importance": "additional",
-      "hint": "BC：Discount Amount。销售类型行的折扣。"
+      "hint": "BC：Amount。数量 × 单位金额。",
+      "edit": "number"
     },
     {
       "key": "unitCost",
@@ -158,7 +205,7 @@
       "kind": "unit",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Unit Cost。商品的单位成本。"
+      "hint": "BC：Unit Cost。商品卡片上的单位成本（现在的平均成本）。"
     },
     {
       "key": "appliesToEntry",
@@ -166,15 +213,17 @@
       "kind": "int",
       "width": "xs",
       "importance": "standard",
-      "hint": "BC：Applies-to Entry。负调整时指定从哪条入库分录出库（不指定按计价方法）。"
-    },
-    {
-      "key": "appliesFromEntry",
-      "title": "应用自分录",
-      "kind": "int",
-      "width": "xs",
-      "importance": "additional",
-      "hint": "BC：Applies-from Entry。正调整冲回某条出库时，按那条出库的成本入库。"
+      "hint": "BC：Applies-to Entry。负调整时指定从哪条入库分录出库（按那条分录的成本）；不指定按计价方法。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-open-entries",
+        "value": "entryNo",
+        "label": "label",
+        "params": {
+          "item": "{itemNo}",
+          "location": "{locationCode}"
+        }
+      }
     },
     {
       "key": "reasonCode",
@@ -182,7 +231,8 @@
       "kind": "code",
       "width": "s",
       "importance": "additional",
-      "hint": "BC：Reason Code。调整原因，带到分录上。"
+      "hint": "BC：Reason Code。调整原因，带到分录上。",
+      "edit": "code"
     },
     {
       "key": "shortcutDimension1Code",
@@ -190,7 +240,17 @@
       "kind": "code",
       "width": "s",
       "importance": "additional",
-      "hint": "BC：Shortcut Dimension 1 Code。维度。"
+      "hint": "BC：Shortcut Dimension 1 Code。维度。",
+      "edit": "code"
+    },
+    {
+      "key": "shortcutDimension2Code",
+      "title": "项目代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Shortcut Dimension 2 Code。维度。",
+      "edit": "code"
     }
   ],
   "footer": [
@@ -198,10 +258,22 @@
       "key": "itemDescription",
       "title": "商品说明",
       "kind": "text",
-      "hint": "BC：Item Description。当前行商品的名称。"
+      "hint": "BC：Item Description。最后一行商品的名称。"
     }
   ],
   "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
     {
       "key": "calcWhseAdjustment",
       "title": "计算仓库调整",
@@ -256,18 +328,30 @@
       "bcName": "Test Report"
     },
     {
-      "key": "previewPosting",
-      "title": "预览过账",
-      "group": "过账",
-      "placeholder": true,
-      "bcName": "Preview Posting"
-    },
-    {
       "key": "post",
       "title": "过账",
       "group": "过账",
-      "placeholder": true,
+      "kind": "post",
+      "action": "item-journal-post",
+      "params": {
+        "template": "item",
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
       "bcName": "Post"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "kind": "preview",
+      "action": "item-journal-post",
+      "params": {
+        "template": "item",
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
+      "bcName": "Preview Posting"
     },
     {
       "key": "postAndPrint",
@@ -277,5 +361,5 @@
       "bcName": "Post and Print"
     }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "这个批里没有未过账的行。点「新建行」开始录入。"
 }

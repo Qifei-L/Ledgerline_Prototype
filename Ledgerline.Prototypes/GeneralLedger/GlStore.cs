@@ -43,6 +43,10 @@ public class GlSnapshot
     /// Unposted purchase documents (drafts) and their number series; absent in older books (= none).
     public List<PurchDraft> PurchDrafts { get; set; } = new();
     public Dictionary<string, int> PurchSeq { get; set; } = new();
+    /// 存货第二期: item journal batches (商品 / 实物库存 / 重分类), transfer orders and their number series; absent in older books (= none).
+    public List<ItemJnlBatch> ItemJnlBatches { get; set; } = new();
+    public List<TransferOrder> TransferOrders { get; set; } = new();
+    public Dictionary<string, int> InvSeq { get; set; } = new();
     /// Book format: a book saved by an older format (before customer / vendor / bank ledgers, before the full customer / vendor cards) is rebuilt from the starter data.
     public int Format { get; set; }
     public const int CurrentFormat = 4;
@@ -111,7 +115,8 @@ public partial class GlBook
         Batches = Batches, PostedJournals = PostedJournals, Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
         VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
-        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, PurchDrafts = PurchDrafts, PurchSeq = PurchSeq, Format = GlSnapshot.CurrentFormat
+        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, PurchDrafts = PurchDrafts, PurchSeq = PurchSeq,
+        ItemJnlBatches = ItemJnlBatches, TransferOrders = TransferOrders, InvSeq = InvSeq, Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -149,6 +154,9 @@ public partial class GlBook
         ExchAdjRegisters.Clear(); ExchAdjRegisters.AddRange(s.ExchAdjRegisters ?? []);
         PurchDrafts.Clear(); PurchDrafts.AddRange(s.PurchDrafts ?? []);
         PurchSeq.Clear(); foreach (var (k, v) in s.PurchSeq ?? new()) PurchSeq[k] = v;
+        ItemJnlBatches.Clear(); ItemJnlBatches.AddRange(s.ItemJnlBatches ?? []);
+        TransferOrders.Clear(); TransferOrders.AddRange(s.TransferOrders ?? []);
+        InvSeq.Clear(); foreach (var (k, v) in s.InvSeq ?? new()) InvSeq[k] = v;
         _undo.Clear();
         Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();

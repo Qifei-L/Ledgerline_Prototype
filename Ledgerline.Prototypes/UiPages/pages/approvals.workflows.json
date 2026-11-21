@@ -1,0 +1,101 @@
+{
+  "type": "List",
+  "path": "/approvals/workflows",
+  "title": "工作流",
+  "bcName": "Workflows",
+  "menu": {
+    "module": "设置",
+    "group": "审批",
+    "groupOrder": 90,
+    "order": 20
+  },
+  "description": "采购单据的审批工作流（BC 模板：采购订单审批工作流等）。启用后这种单据不能直接发布或过账，要先发送审批请求、审批通过（自动发布）。原型只有「审批人 / 审批人链」这一种审批方式。",
+  "source": {
+    "name": "approval-workflows",
+    "paging": "client"
+  },
+  "columns": [
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Code。工作流代码。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Description。工作流做什么。"
+    },
+    {
+      "key": "enabled",
+      "title": "已启用",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Enabled。启用的工作流才生效。"
+    },
+    {
+      "key": "approverType",
+      "title": "审批人类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Approver Type（工作流响应「创建审批请求」的选项）。"
+    },
+    {
+      "key": "limitType",
+      "title": "审批人限额类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Approver Limit Type。审批人链：一级一级往上直到限额够。"
+    },
+    {
+      "key": "pending",
+      "title": "待审批单据",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "原型：这种单据现在有几张在等待审批。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "enable",
+      "title": "启用",
+      "kind": "run",
+      "action": "approval-workflow-enable",
+      "params": {
+        "type": "{type}"
+      },
+      "if": "isDisabled",
+      "row": true,
+      "bcName": "Enabled"
+    },
+    {
+      "key": "disable",
+      "title": "停用",
+      "kind": "run",
+      "action": "approval-workflow-disable",
+      "params": {
+        "type": "{type}"
+      },
+      "if": "isEnabled",
+      "row": true,
+      "confirm": "停用这个审批工作流？以后这种单据可以直接发布。",
+      "bcName": "Enabled"
+    }
+  ],
+  "empty": "没有工作流。"
+}

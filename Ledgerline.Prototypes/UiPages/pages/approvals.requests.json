@@ -1,0 +1,195 @@
+{
+  "type": "List",
+  "path": "/approvals/requests",
+  "title": "请求待我审批",
+  "bcName": "Requests to Approve",
+  "description": "当前用户要处理的审批请求（状态「未结」、审批人是自己的审批分录）。选中一行点「批准」「拒绝」或「委托」；双击打开单据。原型没有登录：右上角选当前用户。",
+  "source": {
+    "name": "approval-requests",
+    "params": {
+      "user": "{@user}"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据编号、发送者或供应商",
+      "width": 260
+    }
+  ],
+  "open": {
+    "page": "{docPage}",
+    "params": {
+      "no": "{documentNo}"
+    },
+    "if": "docExists"
+  },
+  "columns": [
+    {
+      "key": "toApprove",
+      "title": "待审批",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：To Approve。请求审批的是什么：单据类型、编号和供应商。"
+    },
+    {
+      "key": "details",
+      "title": "详细信息",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Details。供应商编号和名称。"
+    },
+    {
+      "key": "comment",
+      "title": "注释",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Comment。发送者或前一步审批人写的注释。"
+    },
+    {
+      "key": "senderId",
+      "title": "发送者 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Sender ID。谁发的请求。"
+    },
+    {
+      "key": "sequenceNo",
+      "title": "序号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Sequence No.。审批链里的第几步。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Due Date。应在这天前处理。"
+    },
+    {
+      "key": "overdue",
+      "title": "逾期",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Overdue。到期日已过。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Amount。单据含增值税金额（单据币种）。",
+      "currency": "currencyCode"
+    },
+    {
+      "key": "amountLcy",
+      "title": "金额（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Amount (LCY)。含增值税金额折本位币。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "sort": true,
+      "hint": "BC：Currency Code。",
+      "blankText": "本位币"
+    }
+  ],
+  "actions": [
+    {
+      "key": "approve",
+      "title": "批准",
+      "kind": "run",
+      "action": "approval-approve",
+      "params": {
+        "entryNo": "{entryNo}"
+      },
+      "if": "isOpen",
+      "row": true,
+      "bcName": "Approve"
+    },
+    {
+      "key": "reject",
+      "title": "拒绝",
+      "kind": "run",
+      "action": "approval-reject",
+      "params": {
+        "entryNo": "{entryNo}"
+      },
+      "if": "isOpen",
+      "row": true,
+      "confirm": "拒绝这个审批请求？单据会回到「未结」，发送者可以修改后重新发送。",
+      "bcName": "Reject"
+    },
+    {
+      "key": "delegate",
+      "title": "委托",
+      "kind": "run",
+      "action": "approval-delegate",
+      "params": {
+        "entryNo": "{entryNo}"
+      },
+      "if": "isOpen",
+      "row": true,
+      "confirm": "把这个请求委托给你在审批用户设置里的替代者？",
+      "bcName": "Delegate"
+    },
+    {
+      "key": "record",
+      "title": "打开记录",
+      "kind": "open",
+      "row": true,
+      "if": "docExists",
+      "bcName": "Open Record",
+      "link": {
+        "page": "{docPage}",
+        "params": {
+          "no": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "comments",
+      "title": "注释",
+      "placeholder": true,
+      "bcName": "Comments"
+    },
+    {
+      "key": "allRequests",
+      "title": "所有请求",
+      "kind": "open",
+      "bcName": "All Requests",
+      "link": {
+        "page": "approvals.entries",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有等你审批的请求。（右上角选的当前用户是谁？）"
+}

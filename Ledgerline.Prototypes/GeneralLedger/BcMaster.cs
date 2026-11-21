@@ -95,6 +95,8 @@ public class Location
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    /// 用作在途 (Use As In-Transit): the virtual location a transfer order's goods sit at between shipment and receipt.
+    public bool UseAsInTransit { get; set; }
 }
 
 /// 商品卡片 (Item Card): the posting groups are fields on the item itself.
@@ -475,6 +477,8 @@ public class BcMaster
     public List<FrRowDef> FinRowDefs { get; set; } = new();
     public List<FrColDef> FinColDefs { get; set; } = new();
     public List<FinancialReport> FinReports { get; set; } = new();
+    /// 审批 (Approvals.cs): approval user setup, enabled purchase workflows, approval entries and comments.
+    public ApprovalData Approvals { get; set; } = new();
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
     /// Bulk generation: no row per field (one summary row is logged instead).
@@ -663,6 +667,7 @@ public class BcMaster
             ("CASHRECJNL", "收款日记账"), ("PAYMENTJNL", "付款日记账"), ("PURCHJNL", "采购日记账"), ("SALESJNL", "销售日记账"),
             ("SALESAPPL", "客户分录核销"), ("PURCHAPPL", "供应商分录核销"), ("UNAPPSALES", "撤销客户核销"), ("UNAPPPURCH", "撤销供应商核销"),
             ("REMINDER", "催款单"), ("FINVOICE", "财务费用通知单"), ("EXCHRATADJ", "汇率调整"), ("BANKREC", "银行对账"), ("PAYMTRECON", "付款对账日记账"),
+            ("ITEMJNL", "商品日记账"), ("PHYSINVJNL", "实物库存日记账"), ("RECLASSJNL", "商品重分类日记账"),
         })
             m.SourceCodes.Add(new GroupCode { Code = code, Description = d });
         foreach (var (code, d) in new[] { ("CORRECT", "更正"), ("ACCRUAL", "计提"), ("RETURN", "退货"), ("WRITEOFF", "核销") })

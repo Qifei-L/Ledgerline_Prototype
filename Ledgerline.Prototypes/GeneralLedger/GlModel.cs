@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt, ReturnShipment }
+public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt, ReturnShipment, TransferShipment, TransferReceipt }
 
 public static class GlKindText
 {
@@ -15,6 +15,8 @@ public static class GlKindText
         GlKind.Transfer => "仓库调拨",
         GlKind.PurchaseReceipt => "采购收货",
         GlKind.ReturnShipment => "退货发货",
+        GlKind.TransferShipment => "调拨发货",
+        GlKind.TransferReceipt => "调拨收货",
         _ => "?"
     };
 
@@ -22,10 +24,13 @@ public static class GlKindText
     {
         GlKind.PurchaseInvoice => "PI", GlKind.SalesInvoice => "SI", GlKind.SalesCreditMemo => "SCM",
         GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", GlKind.PurchaseReceipt => "RCPT",
-        GlKind.ReturnShipment => "RSHP", _ => "ADJ"
+        GlKind.ReturnShipment => "RSHP", GlKind.TransferShipment => "TSHP", GlKind.TransferReceipt => "TRCP", _ => "ADJ"
     };
 
     public static bool HasItems(this GlKind k) => k != GlKind.Journal;
+
+    /// Moves stock between locations at the same cost (two item ledger entries per line, no offset account).
+    public static bool IsTransfer(this GlKind k) => k is GlKind.Transfer or GlKind.TransferShipment or GlKind.TransferReceipt;
 }
 
 public class GlLine
@@ -83,6 +88,15 @@ public class GlLine
     public int ApplToIleNo { get; set; }
     /// Credit memo line made from a posted return shipment line: the shipment's item ledger entry.
     public int ShipmentIleNo { get; set; }
+    /// Item journals and transfers (存货第二期): the line's own location (0 = the document's) and, on a transfer / reclassification
+    /// line, where it goes (0 = the document's 调入) with its new lot / serial / expiry (blank = unchanged).
+    public int LocationId { get; set; }
+    public int NewLocationId { get; set; }
+    public string? NewLotNo { get; set; }
+    public string? NewSerialNo { get; set; }
+    public DateTime? NewExpiry { get; set; }
+    /// 单位金额 (Unit Amount) of a positive adjustment from an item journal: its inbound cost (blank = the replay's average).
+    public decimal? UnitCost { get; set; }
 
     public GlLine Copy() => (GlLine)MemberwiseClone();
 }
@@ -124,6 +138,10 @@ public class GlDoc
     public string ExtDocNo { get; set; } = "";
     /// 订单编号 / 退货订单编号 (Order No. / Return Order No.): the purchase order / return order this was posted from.
     public string OrderNo { get; set; } = "";
+    /// 已过账调拨发货 / 收货 (Posted Transfer Shipment / Receipt): the transfer order's 调出 and 调入 locations
+    /// (the document's own locations are 调出 → 在途, or 在途 → 调入).
+    public int TransferFromId { get; set; }
+    public int TransferToId { get; set; }
 }
 
 /// G/L entry: appended at posting, never changed.

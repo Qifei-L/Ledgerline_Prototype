@@ -1,0 +1,159 @@
+{
+  "type": "List",
+  "path": "/approvals/users",
+  "title": "审批用户设置",
+  "bcName": "Approval User Setup",
+  "menu": {
+    "module": "设置",
+    "group": "审批",
+    "groupOrder": 90,
+    "order": 10
+  },
+  "description": "谁审批谁、能批多少。发送审批请求时从发送者的审批人开始，一级一级往上找，直到某人的采购审批限额（本位币，含增值税）够单据金额，或勾了无限制。原型：点单元格直接改，「新建行」加用户。",
+  "source": {
+    "name": "approval-users",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "approval-user",
+    "key": [
+      "userId"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索用户 ID 或名称",
+      "width": 240
+    }
+  ],
+  "columns": [
+    {
+      "key": "userId",
+      "title": "用户 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：User ID。用户的登录名；原型没有登录，桌面右上角从这张表里选当前用户。",
+      "edit": "code"
+    },
+    {
+      "key": "userName",
+      "title": "用户名",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：User Name / Full Name。用户的名字。",
+      "edit": "text"
+    },
+    {
+      "key": "approverId",
+      "title": "审批人 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Approver ID。这个用户的请求由谁审批；也是审批链的上一级。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "users",
+        "value": "userId",
+        "label": "label"
+      }
+    },
+    {
+      "key": "purchaseAmountApprovalLimit",
+      "title": "采购金额审批限额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Purchase Amount Approval Limit。能批准的采购单据最大金额（本位币，含增值税）；超过就再往上一级。BC 做法：0 且没勾无限制 = 不能单独批准。",
+      "edit": "number"
+    },
+    {
+      "key": "unlimitedPurchaseApproval",
+      "title": "无限制采购审批",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Unlimited Purchase Approval。勾上后能批准任何金额，审批链到这里为止。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "substitute",
+      "title": "替代者",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Substitute。委托时请求转给谁。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "users",
+        "value": "userId",
+        "label": "label"
+      }
+    },
+    {
+      "key": "email",
+      "title": "电子邮件",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：E-Mail。通知发到哪里；原型不发通知。",
+      "edit": "text"
+    },
+    {
+      "key": "openRequests",
+      "title": "待审批请求",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "原型：等这个用户审批的「未结」请求数。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "workflows",
+      "title": "工作流",
+      "kind": "open",
+      "bcName": "Workflows",
+      "link": {
+        "page": "approvals.workflows",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有审批用户。点「新建行」。"
+}

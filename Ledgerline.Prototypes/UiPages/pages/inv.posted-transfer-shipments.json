@@ -1,0 +1,129 @@
+{
+  "type": "List",
+  "path": "/inv/posted-transfer-shipments",
+  "title": "已过账调拨发货",
+  "bcName": "Posted Transfer Shipments",
+  "menu": {
+    "module": "存货",
+    "group": "单据",
+    "groupOrder": 30,
+    "order": 20
+  },
+  "description": "调拨单每次过账发货生成一张：商品从调出地点出库、进入在途地点。只读。双击看单据。",
+  "source": {
+    "name": "posted-transfer-shipments",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "期间",
+      "default": "全部"
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、调拨单号或地点",
+      "width": 240
+    }
+  ],
+  "open": {
+    "page": "inv.posted-transfer-shipment",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：No.。已过账调拨发货的编号（原型编号系列 TSHP）。"
+    },
+    {
+      "key": "transferFromCode",
+      "title": "调出地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Transfer-from Code。从哪个地点调出。"
+    },
+    {
+      "key": "transferToCode",
+      "title": "调入地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Transfer-to Code。调到哪个地点。"
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Posting Date。过账的日期。"
+    },
+    {
+      "key": "shipmentDate",
+      "title": "发货日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Shipment Date。原型等于过账日期。"
+    },
+    {
+      "key": "transferOrderNo",
+      "title": "调拨单号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Transfer Order No.。来源调拨单。"
+    },
+    {
+      "key": "inTransitCode",
+      "title": "在途代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：In-Transit Code。在途地点。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "additional",
+      "hint": "原型补充：所有行的数量合计。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{no}",
+          "date": "{postingDate}"
+        }
+      }
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有已过账调拨发货。"
+}

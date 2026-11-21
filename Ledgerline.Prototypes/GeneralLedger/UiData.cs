@@ -56,6 +56,12 @@ public static partial class UiData
         ["purchase-line-nos"] = PurchaseLineNos,
         ["posted-return-shipments"] = PostedReturnShipments,
         ["posted-return-shipment"] = PostedReturnShipment,
+        // 审批 (UiDataApprovals.cs); users = the desktop's current-user choice
+        ["users"] = Users,
+        ["approval-users"] = ApprovalUsers,
+        ["approval-entries"] = ApprovalEntries,
+        ["approval-requests"] = ApprovalRequests,
+        ["approval-workflows"] = ApprovalWorkflows,
     };
 
     public static IResult Serve(GlBook gl, string source, IQueryCollection q)
@@ -439,7 +445,13 @@ public static partial class UiData
     // ---------- 单据 ----------
 
     /// Which document page shows a posted document: journals as entered (debit / credit lines), everything else with item lines.
-    static string? DocPage(GlDoc? d) => d == null || !d.Posted ? null : d.Kind == GlKind.Journal ? "doc.journal" : "doc.trade";
+    static string? DocPage(GlDoc? d) => d == null || !d.Posted ? null : d.Kind switch
+    {
+        GlKind.Journal => "doc.journal",
+        GlKind.TransferShipment => "inv.posted-transfer-shipment",
+        GlKind.TransferReceipt => "inv.posted-transfer-receipt",
+        _ => "doc.trade"
+    };
 
     static object Documents(GlBook gl, IQueryCollection q)
     {
@@ -545,7 +557,8 @@ public static partial class UiData
         GlKind.SalesInvoice => "Posted Sales Invoice", GlKind.SalesCreditMemo => "Posted Sales Credit Memo",
         GlKind.PurchaseInvoice => "Posted Purchase Invoice", GlKind.PurchaseCreditMemo => "Posted Purchase Credit Memo",
         GlKind.Journal => "Posted General Journal", GlKind.Transfer => "Posted Transfer", GlKind.PurchaseReceipt => "Posted Purchase Receipt",
-        GlKind.ReturnShipment => "Posted Return Shipment", _ => "Posted Item Journal"
+        GlKind.ReturnShipment => "Posted Return Shipment", GlKind.TransferShipment => "Posted Transfer Shipment",
+        GlKind.TransferReceipt => "Posted Transfer Receipt", _ => "Posted Item Journal"
     };
 
     /// 查找分录 (Navigate): the document, then one row per table that has its entries.
@@ -589,7 +602,7 @@ public static partial class UiData
     {
         GlKind.PurchaseInvoice or GlKind.PurchaseReceipt or GlKind.PurchaseCreditMemo or GlKind.ReturnShipment => "采购",
         GlKind.SalesInvoice or GlKind.SalesCreditMemo => "销售",
-        GlKind.Transfer => "调拨",
+        GlKind.Transfer or GlKind.TransferShipment or GlKind.TransferReceipt => "调拨",
         _ => qty >= 0 ? "正调整" : "负调整"
     };
 
@@ -682,7 +695,7 @@ public static partial class UiData
     static object Locations(GlBook gl, IQueryCollection q)
     {
         var byLoc = gl.Iles.GroupBy(e => e.LocationId).ToDictionary(g => g.Key, g => (Count: g.Count(), Qty: g.Sum(e => e.Qty), Items: g.Where(e => e.Qty != 0).Select(e => e.ItemId).Distinct().Count()));
-        var rows = gl.M.Locations.OrderBy(l => l.Name, StringComparer.Ordinal).Select(l => R(("code", l.Name), ("name", l.Name),
+        var rows = gl.M.Locations.OrderBy(l => l.Name, StringComparer.Ordinal).Select(l => R(("code", l.Name), ("name", l.Name), ("useAsInTransit", l.UseAsInTransit ? "是" : "否"),
             ("entries", byLoc.TryGetValue(l.Id, out var x) ? x.Count : 0), ("items", byLoc.TryGetValue(l.Id, out var y) ? y.Items : 0)));
         return List(rows, q, ["code", "name"]);
     }
@@ -711,6 +724,8 @@ public static partial class UiData
         var vals = gl.Values.Where(v => ids.Contains(v.IleNo)).GroupBy(v => v.IleNo)
             .ToDictionary(g => g.Key, g => (Exp: g.Sum(v => v.ExpectedAmount), Act: g.Sum(v => v.Amount - v.ExpectedAmount), Inv: g.Sum(v => v.InvoicedQty)));
         decimal Invoiced(Ile e) => e.FromReceipt ? vals.GetValueOrDefault(e.No).Inv : e.Qty;
+        // 剩余数量 / 未结 (ItemJournals.cs RemainingQtys), worked out for the items on the page only.
+        Dictionary<int, decimal>? remaining = null;
         IEnumerable<Ile> sorted = sort switch
         {
             null or "entryNo" => rows.OrderBy(e => e.No),
@@ -724,17 +739,21 @@ public static partial class UiData
         if (Bool(q, "desc") == true) sorted = sorted.Reverse();
         var size = Math.Clamp(int.TryParse(Str(q, "pageSize"), out var z) ? z : 200, 1, 1000);
         var p = Math.Max(1, int.TryParse(Str(q, "page"), out var pp) ? pp : 1);
-        var page = sorted.Skip((p - 1) * size).Take(size).Select(e =>
+        var pageIles = sorted.Skip((p - 1) * size).Take(size).ToList();
+        remaining = pageIles.Select(e => e.ItemId).Distinct().SelectMany(gl.RemainingQtys).ToDictionary(kv => kv.Key, kv => kv.Value);
+        var page = pageIles.Select(e =>
         {
             var d = DocOf(e);
             var it = items.GetValueOrDefault(e.ItemId);
+            var rem = remaining.GetValueOrDefault(e.No);
             var v = vals.GetValueOrDefault(e.No);
             return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("entryType", IleType(d, e.Qty)), ("documentType", d?.Kind.Text()), ("documentNo", e.DocNo),
                 ("docPage", DocPage(d)), ("itemNo", it?.No), ("description", it?.Name), ("location", gl.M.LocName(e.LocationId)),
                 ("lotNo", e.LotNo), ("serialNo", e.SerialNo), ("expirationDate", D(e.Expiry)),
                 ("quantity", e.Qty), ("invoicedQuantity", Invoiced(e)), ("unit", it?.Unit),
                 ("costAmountExpected", v.Exp), ("costAmountActual", v.Act), ("costAmount", v.Exp + v.Act),
-                ("completelyInvoiced", Invoiced(e) == e.Qty ? "是" : "否"), ("account", gl.M.AccLabel(e.InvAccountId)), ("sourceCode", e.SourceCode));
+                ("completelyInvoiced", Invoiced(e) == e.Qty ? "是" : "否"), ("account", gl.M.AccLabel(e.InvAccountId)), ("sourceCode", e.SourceCode),
+                ("remainingQuantity", rem), ("open", rem != 0 ? "是" : "否"));
         }).ToList();
         return R(("total", rows.Count), ("rows", page), ("totals", R(("quantity", rows.Sum(e => e.Qty)), ("invoicedQuantity", rows.Sum(Invoiced)),
             ("costAmountExpected", rows.Sum(e => vals.GetValueOrDefault(e.No).Exp)), ("costAmountActual", rows.Sum(e => vals.GetValueOrDefault(e.No).Act)))));

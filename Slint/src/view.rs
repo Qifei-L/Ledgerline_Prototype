@@ -249,8 +249,12 @@ fn decode(target: &str) -> (String, BTreeMap<String, String>) {
 }
 
 impl View {
-    /// A template value: the row (or record) first, then the page's filters (period gives from / to), then its parameters.
+    /// A template value: `@user` is the current user; else the row (or record) first, then the page's filters (period gives from / to), then its parameters.
     fn lookup(&self, key: &str, row: &Value) -> String {
+        // `{@user}`: the current user chosen in the top bar (no login in the prototype).
+        if key == "@user" {
+            return crate::user::current();
+        }
         if let Some(v) = row.get(key).filter(|v| !v.is_null()) {
             return text_of(v);
         }
@@ -2235,15 +2239,28 @@ fn load_layout_prefs() -> HashMap<String, String> {
 }
 
 fn save_layout_prefs(prefs: &HashMap<String, String>) {
+    write_prefs(|root| root["layouts"] = serde_json::to_value(prefs).unwrap_or_default());
+}
+
+/// The whole prefs file (an empty object when there is none).
+pub(crate) fn read_prefs() -> Value {
+    prefs_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| Value::Object(Default::default()))
+}
+
+/// Change some keys of the prefs file; other keys stay as they are.
+pub(crate) fn write_prefs(change: impl FnOnce(&mut Value)) {
     let Some(f) = prefs_file() else { return };
-    // Other keys in the file stay as they are.
-    let mut root = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|v| v.is_object()).unwrap_or_else(|| Value::Object(Default::default()));
-    root["layouts"] = serde_json::to_value(prefs).unwrap_or_default();
+    let mut root = read_prefs();
+    change(&mut root);
     if let Some(d) = f.parent() {
         let _ = std::fs::create_dir_all(d);
     }
     if let Err(e) = std::fs::write(&f, root.to_string()) {
-        crate::log_line(&format!("layout prefs not saved: {}", e));
+        crate::log_line(&format!("prefs not saved: {}", e));
     }
 }
 

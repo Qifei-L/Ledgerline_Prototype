@@ -1,0 +1,173 @@
+{
+  "type": "Document",
+  "module": "存货",
+  "parent": "inv.posted-transfer-receipts",
+  "title": "已过账调拨收货",
+  "bcName": "Posted Transfer Receipt",
+  "description": "一张已过账的调拨收货：哪些商品、多少从在途地点收到了调入地点，以及收到的成本（等于发货时带走的成本）。只读。",
+  "source": {
+    "name": "posted-transfer-receipt",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "header": {
+    "no": "no",
+    "name": "transferToCode"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "no",
+          "title": "编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：No.。"
+        },
+        {
+          "key": "transferFromCode",
+          "title": "调出地点代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Transfer-from Code。"
+        },
+        {
+          "key": "transferToCode",
+          "title": "调入地点代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Transfer-to Code。"
+        },
+        {
+          "key": "inTransitCode",
+          "title": "在途代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：In-Transit Code。"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。"
+        },
+        {
+          "key": "receiptDate",
+          "title": "收货日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "原型等于过账日期。"
+        },
+        {
+          "key": "transferOrderNo",
+          "title": "调拨单号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Transfer Order No.。来源调拨单（全部收货后已删除）。"
+        },
+        {
+          "key": "externalDocumentNo",
+          "title": "外部单据编号",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：External Document No.。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {
+        "key": "itemNo",
+        "title": "商品编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Item No.。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "xl",
+        "importance": "promoted",
+        "hint": "BC：Description。"
+      },
+      {
+        "key": "quantity",
+        "title": "数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity。"
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Unit of Measure Code。"
+      },
+      {
+        "key": "lotNo",
+        "title": "批号",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Lot No.（商品跟踪）。"
+      },
+      {
+        "key": "serialNo",
+        "title": "序列号",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Serial No.（商品跟踪）。"
+      },
+      {
+        "key": "costAmount",
+        "title": "成本金额",
+        "kind": "money",
+        "width": "m",
+        "importance": "standard",
+        "hint": "原型补充：这一行收到的成本（价值分录，不含以后的调整成本）。"
+      },
+      {
+        "key": "itemLedgerEntryNo",
+        "title": "商品分类账分录编号",
+        "kind": "int",
+        "width": "s",
+        "importance": "additional",
+        "hint": "原型补充：这一行调入地点的入库分录。"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{no}",
+          "date": "{postingDate}"
+        }
+      }
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "找不到这张已过账调拨收货。"
+}

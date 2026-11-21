@@ -8,7 +8,8 @@
   "source": {
     "name": "purchase-draft",
     "params": {
-      "no": "{no}"
+      "no": "{no}",
+      "user": "{@user}"
     }
   },
   "editable": true,
@@ -136,6 +137,13 @@
           "kind": "status",
           "importance": "promoted",
           "hint": "BC：Status。未结（Open）可修改；已发布（Released）锁定，可以收货/过账；还有待审批、待预付。"
+        },
+        {
+          "key": "approvalStatus",
+          "title": "审批状态",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "原型：审批请求进行到哪一步（BC 在「待审批」状态和审批 FactBox 里看）。启用了审批工作流的单据要审批通过才发布、过账。"
         },
         {
           "key": "sourceDocNo",
@@ -635,6 +643,32 @@
   },
   "factboxes": [
     {
+      "key": "approval",
+      "title": "审批",
+      "hint": "BC：Pending Approval / Approval FactBox。这张单据当前的审批请求。",
+      "rows": [
+        {
+          "key": "approvalStatus",
+          "title": "审批状态",
+          "kind": "text",
+          "strong": true,
+          "hint": "请求进行到哪一步。"
+        },
+        {
+          "key": "approvalSender",
+          "title": "发送者",
+          "kind": "code",
+          "hint": "BC：Sent by。谁发的审批请求。"
+        },
+        {
+          "key": "currentApprover",
+          "title": "当前审批人",
+          "kind": "code",
+          "hint": "BC：Approver ID。现在等谁审批。"
+        }
+      ]
+    },
+    {
       "key": "lineDetails",
       "title": "采购行详细信息",
       "hint": "当前选中行的商品信息",
@@ -862,6 +896,83 @@
       "bcName": "Reopen"
     },
     {
+      "key": "sendApprovalRequest",
+      "title": "发送审批请求",
+      "group": "请求审批",
+      "kind": "run",
+      "action": "purchase-send-approval",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canSendApproval",
+      "confirm": "把这张单据发给审批人？发送后单据变成「待审批」，不能修改、发布或过账，直到审批完成或取消请求。",
+      "bcName": "Send Approval Request"
+    },
+    {
+      "key": "cancelApprovalRequest",
+      "title": "取消审批请求",
+      "group": "请求审批",
+      "kind": "run",
+      "action": "purchase-cancel-approval",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canCancelApproval",
+      "confirm": "取消这张单据的审批请求？单据回到「未结」。",
+      "bcName": "Cancel Approval Request"
+    },
+    {
+      "key": "approve",
+      "title": "批准",
+      "group": "审批",
+      "kind": "run",
+      "action": "approval-approve",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canApprove",
+      "bcName": "Approve"
+    },
+    {
+      "key": "reject",
+      "title": "拒绝",
+      "group": "审批",
+      "kind": "run",
+      "action": "approval-reject",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canApprove",
+      "confirm": "拒绝这个审批请求？单据会回到「未结」。",
+      "bcName": "Reject"
+    },
+    {
+      "key": "delegate",
+      "title": "委托",
+      "group": "审批",
+      "kind": "run",
+      "action": "approval-delegate",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canApprove",
+      "confirm": "把这个请求委托给你在审批用户设置里的替代者？",
+      "bcName": "Delegate"
+    },
+    {
+      "key": "approvals",
+      "title": "审批",
+      "group": "审批",
+      "kind": "open",
+      "bcName": "Approvals",
+      "link": {
+        "page": "approvals.entries",
+        "params": {
+          "search": "{no}"
+        }
+      }
+    },
+    {
       "key": "post",
       "title": "过账",
       "group": "过账",
@@ -947,13 +1058,6 @@
       "title": "统计",
       "placeholder": true,
       "bcName": "Statistics"
-    },
-    {
-      "key": "sendApprovalRequest",
-      "title": "发送审批请求",
-      "group": "请求审批",
-      "placeholder": true,
-      "bcName": "Send Approval Request"
     }
   ],
   "empty": "找不到这张采购发票。"

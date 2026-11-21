@@ -10,7 +10,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// BC: Purchase Header."Document Type".
 public enum PurchDocType { Quote, BlanketOrder, Order, Invoice, CreditMemo, ReturnOrder }
 
-/// BC: Purchase Header.Status (待审批 is used by the approvals work).
+/// BC: Purchase Header.Status (待审批: an approval request is out, Approvals.cs).
 public enum PurchStatus { Open, Released, PendingApproval }
 
 /// BC: Purchase Line.Type (the ones the prototype posts).
@@ -149,18 +149,19 @@ public partial class GlBook
 
     // ---------- one unit of work: all or nothing, drafts included ----------
 
-    record DraftState(List<PurchDraft> Drafts, Dictionary<string, int> Seq);
+    record DraftState(List<PurchDraft> Drafts, Dictionary<string, int> Seq, ApprovalData Approvals);
 
-    /// Remember the drafts as they are; a rollback (failed write, preview) puts them back.
+    /// Remember the drafts (and their approval entries) as they are; a rollback (failed write, preview) puts them back.
     void DraftsUndo()
     {
         if (_depth == 0) return;
-        var json = JsonSerializer.Serialize(new DraftState(PurchDrafts, PurchSeq));
+        var json = JsonSerializer.Serialize(new DraftState(PurchDrafts, PurchSeq, Appr));
         OnUndo(() =>
         {
             var s = JsonSerializer.Deserialize<DraftState>(json)!;
             PurchDrafts.Clear(); PurchDrafts.AddRange(s.Drafts);
             PurchSeq.Clear(); foreach (var (k, v) in s.Seq) PurchSeq[k] = v;
+            M.Approvals = s.Approvals;
         });
     }
 
@@ -326,6 +327,8 @@ public partial class GlBook
     {
         if (d.Status == PurchStatus.PendingApproval) throw new ArgumentException($"{d.No} 正在等待审批，不能手工发布");
         if (d.Status == PurchStatus.Released) return new($"{d.No} 已经是已发布");
+        if (WorkflowEnabled(d.Type))
+            throw new ArgumentException($"{d.Type.Text()}启用了审批工作流：{d.No} 要审批通过后才发布，请「发送审批请求」（BC：This document can only be released when the approval process is complete.）");
         VendorOf(d);
         if (!d.Lines.Any(l => l.Quantity != 0)) throw new ArgumentException($"{d.Type.Text()} {d.No} 没有可发布的内容：至少要有一行数量不为 0");
         foreach (var l in d.Lines.Where(l => l.Quantity != 0 && l.No == ""))
@@ -516,6 +519,8 @@ public partial class GlBook
     {
         if (d.Type is PurchDocType.Quote or PurchDocType.BlanketOrder) throw new ArgumentException($"{d.Type.Text()}不能过账：先「生成订单」");
         if (d.Status == PurchStatus.PendingApproval) throw new ArgumentException($"{d.No} 正在等待审批，不能过账");
+        if (d.Status == PurchStatus.Open && WorkflowEnabled(d.Type))
+            throw new ArgumentException($"{d.Type.Text()} {d.No} 要先审批通过并发布才能过账：请「发送审批请求」（BC：Purchase {d.Type} {d.No} must be approved and released before you can perform this action.）");
         var vendor = VendorOf(d);
         if (vendor.Vend.Blocked != PartyBlocked.None) throw new ArgumentException($"供应商 {vendor.Name} 已冻结（{vendor.Vend.Blocked.Text()}）");
         foreach (var l in d.Lines.Where(l => l.Quantity != 0 && l.No == "")) throw new ArgumentException($"第 {l.LineNo} 行有数量但没有编号");

@@ -1,0 +1,34 @@
+{
+  "type": "Cues",
+  "path": "/home/role-center",
+  "title": "角色中心",
+  "bcName": "Role Center",
+  "menu": {
+    "module": "首页",
+    "group": "",
+    "groupOrder": 0,
+    "order": 10
+  },
+  "description": "BC 的角色中心：打开时的首页，一组一组的数字磁贴（cue）显示要处理的事，点数字打开对应的列表。原型没有登录：数字跟着右上角选的当前用户。",
+  "groups": [
+    {
+      "title": "审批",
+      "tiles": [
+        {
+          "title": "请求待我审批",
+          "source": { "name": "approval-requests", "params": { "user": "{@user}" } },
+          "count": "total",
+          "open": { "page": "approvals.requests", "params": {} },
+          "hint": "BC：Requests to Approve。审批人是当前用户、状态「未结」的审批请求。"
+        },
+        {
+          "title": "我发送的请求",
+          "source": { "name": "approval-entries", "params": { "sender": "{@user}", "status": "open" } },
+          "count": "total",
+          "open": { "page": "approvals.entries", "params": { "sender": "{@user}", "status": "open" } },
+          "hint": "BC：Requests Sent for Approval。当前用户发送、还在等审批的请求（每个请求只有当前这一步是「未结」）。"
+        }
+      ]
+    }
+  ]
+}

@@ -239,6 +239,34 @@
       "row": true
     },
     {
+      "key": "sendApprovalRequest",
+      "title": "发送审批请求",
+      "group": "请求审批",
+      "kind": "run",
+      "action": "purchase-send-approval",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canSendApproval",
+      "row": true,
+      "confirm": "把选中的单据发给审批人？",
+      "bcName": "Send Approval Request"
+    },
+    {
+      "key": "cancelApprovalRequest",
+      "title": "取消审批请求",
+      "group": "请求审批",
+      "kind": "run",
+      "action": "purchase-cancel-approval",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canCancelApproval",
+      "row": true,
+      "confirm": "取消选中单据的审批请求？",
+      "bcName": "Cancel Approval Request"
+    },
+    {
       "key": "postReceive",
       "title": "收货",
       "group": "过账",

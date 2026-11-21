@@ -1,6 +1,5 @@
 {
   "type": "List",
-  "skeleton": true,
   "path": "/inv/transfer-orders",
   "title": "调拨单",
   "bcName": "Transfer Orders",
@@ -10,7 +9,11 @@
     "groupOrder": 30,
     "order": 10
   },
-  "description": "把商品从一个地点调到另一个地点，分两步过账：发货（调出地点减少，进入在途地点）和收货（在途减少，调入地点增加）。成本跟着商品走，不产生损益。不需要在途的简单移库用商品重分类日记账。原型第二期实现。",
+  "description": "把商品从一个地点调到另一个地点，分两步过账：发货（调出地点减少，进入在途地点）和收货（在途减少，调入地点增加），都可以分批。成本跟着商品走（先进先出商品按成本层原样搬到在途再到调入地点），不产生损益；在途的商品记在在途地点的存货科目上。全部收货后调拨单自动删除，留下已过账调拨发货 / 收货。不需要在途的简单移库用商品重分类日记账。",
+  "source": {
+    "name": "transfer-orders",
+    "paging": "client"
+  },
   "filters": [
     {
       "key": "status",
@@ -110,7 +113,7 @@
       "kind": "status",
       "width": "s",
       "importance": "additional",
-      "hint": "BC：Shipping Advice。部分（Partial）或全部（Complete）发货。"
+      "hint": "BC：Shipping Advice。部分（Partial）或全部（Complete）发货。原型只做部分发货。"
     },
     {
       "key": "completelyShipped",
@@ -133,29 +136,92 @@
     {
       "key": "new",
       "title": "新建",
-      "placeholder": true,
+      "kind": "run",
+      "action": "transfer-new",
+      "params": {},
       "bcName": "New"
     },
     {
       "key": "release",
       "title": "发布",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Release"
+      "kind": "run",
+      "action": "transfer-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release",
+      "row": true
     },
     {
       "key": "reopen",
       "title": "重新打开",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Reopen"
+      "kind": "run",
+      "action": "transfer-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen",
+      "row": true
     },
     {
-      "key": "post",
-      "title": "过账",
+      "key": "postShip",
+      "title": "发货",
       "group": "过账",
-      "placeholder": true,
-      "bcName": "Post"
+      "kind": "post",
+      "action": "transfer-post",
+      "params": {
+        "no": "{no}",
+        "option": "ship"
+      },
+      "if": "canShip",
+      "bcName": "Post (Ship)",
+      "row": true
+    },
+    {
+      "key": "postReceive",
+      "title": "收货",
+      "group": "过账",
+      "kind": "post",
+      "action": "transfer-post",
+      "params": {
+        "no": "{no}",
+        "option": "receive"
+      },
+      "if": "canReceive",
+      "bcName": "Post (Receive)",
+      "row": true
+    },
+    {
+      "key": "previewShip",
+      "title": "预览过账（发货）",
+      "group": "过账",
+      "kind": "preview",
+      "action": "transfer-post",
+      "params": {
+        "no": "{no}",
+        "option": "ship"
+      },
+      "if": "canShip",
+      "bcName": "Preview Posting",
+      "row": true
+    },
+    {
+      "key": "previewReceive",
+      "title": "预览过账（收货）",
+      "group": "过账",
+      "kind": "preview",
+      "action": "transfer-post",
+      "params": {
+        "no": "{no}",
+        "option": "receive"
+      },
+      "if": "canReceive",
+      "bcName": "Preview Posting",
+      "row": true
     },
     {
       "key": "postAndPrint",
@@ -166,18 +232,32 @@
     },
     {
       "key": "shipments",
-      "title": "发货",
+      "title": "已过账发货",
       "group": "单据",
-      "placeholder": true,
-      "bcName": "Shipments (Posted Transfer Shipments)"
+      "kind": "open",
+      "row": true,
+      "bcName": "Shipments (Posted Transfer Shipments)",
+      "link": {
+        "page": "inv.posted-transfer-shipments",
+        "params": {
+          "search": "{no}"
+        }
+      }
     },
     {
       "key": "receipts",
-      "title": "收货",
+      "title": "已过账收货",
       "group": "单据",
-      "placeholder": true,
-      "bcName": "Receipts (Posted Transfer Receipts)"
+      "kind": "open",
+      "row": true,
+      "bcName": "Receipts (Posted Transfer Receipts)",
+      "link": {
+        "page": "inv.posted-transfer-receipts",
+        "params": {
+          "search": "{no}"
+        }
+      }
     }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "没有调拨单。点「新建」开始。"
 }

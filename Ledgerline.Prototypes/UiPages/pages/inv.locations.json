@@ -16,7 +16,7 @@
     { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "sort": true,
       "hint": "BC：Name。地点名称。" },
     { "key": "useAsInTransit", "title": "用作在途", "kind": "status", "width": "s", "importance": "standard",
-      "hint": "BC：Use As In-Transit。调拨单在途用的虚拟地点。原型未实现。" },
+      "hint": "BC：Use As In-Transit。调拨单在途用的虚拟地点：不能直接收发，只由调拨单过账。原型第一次新建调拨单时自动建「在途」。" },
     { "key": "entries", "title": "商品分类账分录数", "kind": "int", "width": "s", "importance": "standard", "blankZero": true, "sort": true,
       "hint": "原型补充（BC 列表没有这一列）：记在这个地点的商品分类账分录条数。双击看这些分录。" },
     { "key": "items", "title": "有过进出的商品数", "kind": "int", "width": "s", "importance": "additional", "blankZero": true, "sort": true,

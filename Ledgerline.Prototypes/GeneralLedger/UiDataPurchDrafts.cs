@@ -32,6 +32,9 @@ public static partial class UiData
         return (net, vat, list);
     }
 
+    /// The draft's amount incl. VAT in its currency (what approval limits are checked against, in LCY).
+    public static decimal DraftAmountInclVat(GlBook gl, PurchDraft d) { var (net, vat, _) = DraftTotals(gl, d); return net + vat; }
+
     static PurchStatus? StatusOf(string? s) => s switch
     {
         null => null, "open" => PurchStatus.Open, "released" => PurchStatus.Released, "pendingApproval" => PurchStatus.PendingApproval,
@@ -55,15 +58,18 @@ public static partial class UiData
                 ("expectedReceiptDate", D(d.ExpectedReceiptDate)), ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)),
                 ("assignedUserId", d.AssignedUser), ("currencyCode", d.Currency), ("status", d.Status.Text()), ("statusKey", d.Status.Key()),
                 ("quoteNo", d.QuoteNo), ("amount", net), ("amountIncludingVat", net + vat),
-                ("isOpen", d.Status == PurchStatus.Open), ("isReleased", d.Status == PurchStatus.Released), ("canPost", d.Status != PurchStatus.PendingApproval));
+                ("isOpen", d.Status == PurchStatus.Open), ("isReleased", d.Status == PurchStatus.Released), ("canPost", d.Status != PurchStatus.PendingApproval),
+                ("canSendApproval", d.Status == PurchStatus.Open && gl.WorkflowEnabled(d.Type)), ("canCancelApproval", d.Status == PurchStatus.PendingApproval),
+                ("approvalStatus", gl.ApprovalStatusText(d)));
         });
         return List(rows, q, ["no", "buyFromVendorNo", "buyFromVendorName", "vendorInvoiceNo", "vendorCrMemoNo", "vendorAuthorizationNo"], "amount", "amountIncludingVat");
     }
 
     /// One draft: header fields keyed like the document pages, the lines, totals and the flags the actions use (if: isOpen, ...).
-    static object PurchaseDraft(GlBook gl, IQueryCollection q) => DraftOut(gl, gl.Draft(Str(q, "no")));
+    static object PurchaseDraft(GlBook gl, IQueryCollection q) => DraftOut(gl, gl.Draft(Str(q, "no")), Str(q, "user"));
 
-    public static Row DraftOut(GlBook gl, PurchDraft d)
+    /// user: the desktop's current user (params.user / the source's user=): the approval buttons' flags depend on it.
+    public static Row DraftOut(GlBook gl, PurchDraft d, string? user = null)
     {
         var m = gl.M;
         var c = m.ContactById(d.VendorId);
@@ -88,6 +94,14 @@ public static partial class UiData
             // flags for the buttons ("if") and the editable fields
             ("isOpen", open), ("isReleased", d.Status == PurchStatus.Released), ("canPost", d.Status != PurchStatus.PendingApproval),
             ("hasLines", d.Lines.Count > 0),
+            // 审批 (Approvals.cs): status line, and what the current user may do
+            ("approvalStatus", gl.ApprovalStatusText(d)),
+            ("workflowEnabled", gl.WorkflowEnabled(d.Type)),
+            ("canSendApproval", open && gl.WorkflowEnabled(d.Type)),
+            ("canCancelApproval", d.Status == PurchStatus.PendingApproval && (user == null || gl.CurrentRequest(d).FirstOrDefault()?.SenderId.Equals(user, StringComparison.OrdinalIgnoreCase) != false)),
+            ("canApprove", d.Status == PurchStatus.PendingApproval && gl.OpenEntryFor(d, user) != null),
+            ("approvalSender", gl.CurrentRequest(d).FirstOrDefault()?.SenderId),
+            ("currentApprover", gl.CurrentRequest(d).FirstOrDefault(e => e.Status == ApprovalStatus.Open)?.ApproverId),
             // 供应商详细信息 / 供应商统计 FactBoxes
             ("vendorNo", c?.Vend.No), ("name", c?.Name), ("phoneNo", c?.Phone), ("email", c?.Email), ("contact", contact),
             ("balanceLcy", c == null ? null : -gl.Stats(CvSide.Vendor, c.Id, gl.WorkDate).Balance));

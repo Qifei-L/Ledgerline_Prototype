@@ -30,6 +30,10 @@ public static class UiPages
     static (string Id, string Title, string En)? NativeOf(JsonObject json) =>
         json["native"] is JsonValue v && v.TryGetValue<bool>(out var b) && b && json["path"]?.GetValue<string>() is { } path && Native.TryGetValue(path, out var n) ? n : null;
 
+    /// Modules whose desktop menu keeps the web prototype's PageMap items (准备中 ones too) when pages also place themselves
+    /// there with `menu`; any other module with a `menu` page gets its menu from those pages alone.
+    static readonly HashSet<string> KeepPageMap = ["设置"];
+
     static string FileOf(string id) => Path.Combine(_dir, "pages", id + ".json");
 
     /// One description, re-read when its file changed. Null when there is no such page.
@@ -96,21 +100,34 @@ public static class UiPages
             .Select(x => (x.Id, x.Json, Module: x.Menu["module"]?.GetValue<string>() ?? "", Group: x.Menu["group"]?.GetValue<string>() ?? "",
                 GroupOrder: Num(x.Menu["groupOrder"]), Order: Num(x.Menu["order"])))
             .Where(x => x.Module != "").ToList();
-        object[] Groups(string m) => placed.Any(x => x.Module == m)
-            ? placed.Where(x => x.Module == m).GroupBy(x => x.Group).OrderBy(g => g.Min(x => x.GroupOrder)).ThenBy(g => g.Key)
-                .Select(g => new
-                {
-                    title = g.Key,
-                    items = g.OrderBy(x => x.Order).ThenBy(x => x.Id).Select(x => NativeOf(x.Json) is { } n
-                        // A native stub ("native": true, path, title, bcName, menu): the page the desktop draws itself, placed like any other.
-                        ? (object)new { page = n.Id, title = x.Json["title"]?.GetValue<string>() ?? n.Title, bcName = x.Json["bcName"]?.GetValue<string>() ?? n.En, ready = true, native = true }
-                        : new
-                        {
-                            page = x.Id, title = x.Json["title"]?.GetValue<string>() ?? x.Id, bcName = x.Json["bcName"]?.GetValue<string>() ?? "", ready = true, native = false
-                        }).ToArray()
-                }).ToArray<object>()
-            : PageMap.All.Where(p => p.Module == m).GroupBy(p => p.Group).Select(g => new { title = g.Key, items = g.Select(Item).ToArray() }).ToArray<object>();
-        var home = new { key = "首页", title = "首页", groups = new[] { new { title = "", items = new object[] { new { page = "home.chat", title = "AI 助手", bcName = "Copilot", ready = true, native = true } } } } };
+        object Placed((string Id, JsonObject Json, string Module, string Group, int GroupOrder, int Order) x) => NativeOf(x.Json) is { } n
+            // A native stub ("native": true, path, title, bcName, menu): the page the desktop draws itself, placed like any other.
+            ? new { page = n.Id, title = x.Json["title"]?.GetValue<string>() ?? n.Title, bcName = x.Json["bcName"]?.GetValue<string>() ?? n.En, ready = true, native = true }
+            : new { page = x.Id, title = x.Json["title"]?.GetValue<string>() ?? x.Id, bcName = x.Json["bcName"]?.GetValue<string>() ?? "", ready = true, native = false };
+        object[] Groups(string m)
+        {
+            var mine = placed.Where(x => x.Module == m).ToList();
+            if (mine.Count == 0)
+                return PageMap.All.Where(p => p.Module == m).GroupBy(p => p.Group).Select(g => new { title = g.Key, items = g.Select(Item).ToArray() }).ToArray<object>();
+            // A module that keeps its PageMap menu (KeepPageMap): those groups and items first, in PageMap order; placed pages
+            // join a group of the same title (after its items) or add groups after them. Every other module: placed pages only.
+            var placedPaths = mine.Select(x => x.Json["path"]?.GetValue<string>()).ToHashSet();
+            var groups = KeepPageMap.Contains(m)
+                ? PageMap.All.Where(p => p.Module == m && !placedPaths.Contains(p.Path)).GroupBy(p => p.Group).Select(g => (Title: g.Key, Items: g.Select(Item).ToList())).ToList()
+                : [];
+            foreach (var g in mine.GroupBy(x => x.Group).OrderBy(g => g.Min(x => x.GroupOrder)).ThenBy(g => g.Key))
+            {
+                var items = g.OrderBy(x => x.Order).ThenBy(x => x.Id).Select(Placed).ToList();
+                var at = groups.FindIndex(x => x.Title == g.Key);
+                if (at >= 0) groups[at].Items.AddRange(items);
+                else groups.Add((g.Key, items));
+            }
+            return groups.Select(g => new { title = g.Title, items = g.Items.ToArray() }).ToArray<object>();
+        }
+        // 首页: pages placed there (角色中心 first, the page the desktop opens at start), then the AI 助手 it draws itself.
+        var homeItems = placed.Where(x => x.Module == "首页").OrderBy(x => x.GroupOrder).ThenBy(x => x.Order).ThenBy(x => x.Id).Select(Placed)
+            .Append(new { page = "home.chat", title = "AI 助手", bcName = "Copilot", ready = true, native = true }).ToArray();
+        var home = new { key = "首页", title = "首页", groups = new[] { new { title = "", items = homeItems } } };
         var modules = PageMap.Modules.Select(m => new { key = m, title = m, groups = Groups(m) });
         return new { modules = new object[] { home }.Concat(modules), pages = versions };
     }

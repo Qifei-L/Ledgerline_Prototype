@@ -218,11 +218,13 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 10 | 商品 | 30 | inv.templates | 商品模板 | Item Templates | List | 一 |
 | 10 | 商品 | 40 | inv.charges | 商品附加费 | Item Charges | List | 一 |
 | 10 | 商品 | 50 | inv.locations | 地点 | Locations | List | 一 |
-| 20 | 日记账 | 10 | inv.item-journal | 商品日记账 | Item Journals | Journal | 二（先骨架） |
-| 20 | 日记账 | 20 | inv.phys-journal | 实物库存日记账 | Physical Inventory Journals | Journal | 二（先骨架） |
-| 20 | 日记账 | 30 | inv.reclass-journal | 商品重分类日记账 | Item Reclassification Journals | Journal | 二（先骨架） |
+| 20 | 日记账 | 10 | inv.item-journal | 商品日记账 | Item Journals | Journal，可录入 | 二a（已实现） |
+| 20 | 日记账 | 20 | inv.phys-journal | 实物库存日记账 | Physical Inventory Journals | Journal，可录入 | 二a（已实现） |
+| 20 | 日记账 | 30 | inv.reclass-journal | 商品重分类日记账 | Item Reclassification Journals | Journal，可录入 | 二a（已实现） |
 | 20 | 日记账 | 40 | inv.reval-journal | 重估日记账 | Revaluation Journals | Journal | 三（先骨架） |
-| 30 | 单据 | 10 | inv.transfer-orders | 调拨单 | Transfer Orders | List | 二（先骨架） |
+| 30 | 单据 | 10 | inv.transfer-orders | 调拨单 | Transfer Orders | List | 二a（已实现） |
+| 30 | 单据 | 20 | inv.posted-transfer-shipments | 已过账调拨发货 | Posted Transfer Shipments | List | 二a（已实现） |
+| 30 | 单据 | 30 | inv.posted-transfer-receipts | 已过账调拨收货 | Posted Transfer Receipts | List | 二a（已实现） |
 | 40 | 账簿 | 10 | inv.item-ledger | 商品分类账分录 | Item Ledger Entries | List | 一 |
 | 40 | 账簿 | 20 | inv.value-entries | 价值分录 | Value Entries | List | 一 |
 | 50 | 计划 | 10 | inv.requisition | 申请工作表 | Requisition Worksheets | Journal | 三（先骨架） |
@@ -231,7 +233,9 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 60 | 报表 | 30 | inv.landed-cost | 到岸成本明细 | Landed cost (supplement) | Report | 一 |
 | 70 | 期末 | 10 | inv.adjust-cost | 调整成本 - 商品分录 | Adjust Cost - Item Entries | Report，processing | 一（只读说明，运行在第二期） |
 
-不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据）。
+不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据）；`inv.transfer-order` 调拨单 Transfer Order（Document，可录入，parent inv.transfer-orders）；`inv.posted-transfer-shipment` / `inv.posted-transfer-receipt` 已过账调拨发货 / 收货（Document，只读）。
+
+第二期分两步：二a = 商品日记账、实物库存日记账（计算库存）、商品重分类日记账、调拨单（发货 / 收货经在途地点）、商品分类账分录的剩余数量 / 未结，录入和过账按第 7 节；二b = 多计量单位。
 
 原生页进菜单：在 JSON 里写一个只有 `"native": true`、`path`、`title`、`bcName`、`menu` 的描述，菜单就把原生页放到指定位置。
 
@@ -242,6 +246,8 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 - **第一期（后端已有数据，只加只读数据源）**：供应商卡片；已过账采购收货、已过账采购发票、已过账采购贷项通知单（列表 + 单据页）；明细供应商分类账分录；付款日记账、采购日记账（显示后端日记账批里未过账的行，只读）；供应商列表上「分类账分录」以外的报表按钮接到已有报表。已过账退货发货后端没有，保持骨架。
 - **第二期（后端新功能，等存货先进先出完成后做，因为都改过账引擎）**：未过账采购单据（报价、一揽子订单、订单、发票、贷项通知单、退货订单）作为可保存的草稿，带状态（未结 / 已发布）；订单按「待收货数量 / 待开票数量」分次收货、开票；报价和一揽子订单生成订单；退货订单发货 + 开票；复制单据、获取已过账单据行以冲销。
 - **第三期（桌面录入和过账，和存货第二期共用一个框架）**：单据和日记账在桌面上录入、预览过账、过账；审批流程（发送审批、批准、拒绝）。
+
+**审批（已做，照 BC 的采购订单 / 采购发票审批工作流，审批人类型「审批人」、限额类型「审批人链」）**：没有登录，桌面右上角公司旁边选「当前用户」（列表来自数据源 `users`，按公司记在本机），每次写入和动作都带 `params.user`，页面模板里写 `{@user}`。「审批用户设置」（应付 › 审批）定每个用户的审批人、采购金额审批限额（本位币含税；照 BC，0 且没勾无限制 = 不能单独批准）、替代者；CN 账簿第一次用时补上演示用户 BUYER → MANAGER（5 万）→ CFO（无限制），并启用订单、发票的工作流（「工作流」页可停用）。启用后单据不能直接发布或过账：「发送审批请求」→ 待审批（不能改、发布、过账），按审批人链生成审批分录（第一步未结，后面已创建）；审批人在「请求待我审批」或单据上批准，最后一步批准后自动发布；拒绝或发送者取消请求 → 回到未结；委托转给替代者。和 BC 的差别：审批分录在单据过账后留在原表（BC 移到已过账审批分录），委托时旧分录标「已委托」再新建一条（BC 直接改审批人），到期日固定为工作日期 + 2 天，没有通知和审批管理员。
 
 ## 7. 录入和过账（桌面写入）
 

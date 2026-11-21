@@ -1,0 +1,300 @@
+{
+  "type": "List",
+  "path": "/approvals/entries",
+  "title": "审批分录",
+  "bcName": "Approval Entries",
+  "menu": {
+    "module": "设置",
+    "group": "审批",
+    "groupOrder": 90,
+    "order": 30
+  },
+  "description": "所有审批请求的每一步：谁发的、谁审批、现在什么状态。发送审批请求时按审批人链生成，第一步「未结」，后面的「已创建」，前一步批准后下一步才「未结」。",
+  "source": {
+    "name": "approval-entries",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "status",
+      "kind": "choice",
+      "title": "状态",
+      "default": "",
+      "width": 110,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "created",
+          "label": "已创建"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "approved",
+          "label": "已批准"
+        },
+        {
+          "value": "rejected",
+          "label": "已拒绝"
+        },
+        {
+          "value": "canceled",
+          "label": "已取消"
+        },
+        {
+          "value": "delegated",
+          "label": "已委托"
+        }
+      ]
+    },
+    {
+      "key": "approver",
+      "kind": "lookup",
+      "title": "用户",
+      "placeholder": "全部用户",
+      "width": 160,
+      "hint": "发送者或审批人是这个用户的分录。",
+      "lookup": {
+        "source": "users",
+        "value": "userId",
+        "label": "label"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据编号、发送者或审批人",
+      "width": 240
+    }
+  ],
+  "open": {
+    "page": "{docPage}",
+    "params": {
+      "no": "{documentNo}"
+    },
+    "if": "docExists"
+  },
+  "columns": [
+    {
+      "key": "overdue",
+      "title": "逾期",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Overdue。到期日已过还没处理的请求。"
+    },
+    {
+      "key": "entryNo",
+      "title": "分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "sort": true,
+      "hint": "BC：Entry No.。审批分录的编号。"
+    },
+    {
+      "key": "tableName",
+      "title": "表名",
+      "kind": "text",
+      "width": "s",
+      "importance": "additional",
+      "sort": true,
+      "hint": "BC：Table ID。请求审批的记录在哪张表；这里都是采购单据头。"
+    },
+    {
+      "key": "limitType",
+      "title": "限额类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "additional",
+      "sort": true,
+      "hint": "BC：Limit Type。审批人链：按审批用户设置的审批人一级一级往上，直到有人的限额够。"
+    },
+    {
+      "key": "approvalType",
+      "title": "审批类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "additional",
+      "sort": true,
+      "hint": "BC：Approval Type。审批人：按用户设置里的审批人 ID 找审批人。"
+    },
+    {
+      "key": "documentType",
+      "title": "单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Document Type。请求审批的单据类型。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Document No.。请求审批的单据。"
+    },
+    {
+      "key": "sequenceNo",
+      "title": "序号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Sequence No.。审批链里的第几步：前一步批准后，下一步才变成「未结」。"
+    },
+    {
+      "key": "senderId",
+      "title": "发送者 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Sender ID。发送审批请求的用户。"
+    },
+    {
+      "key": "approverId",
+      "title": "审批人 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Approver ID。这一步由谁审批。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Status。已创建（等前一步）/ 未结（等审批人处理）/ 已批准 / 已拒绝 / 已取消；原型多一个「已委托」。"
+    },
+    {
+      "key": "dateTimeSentForApproval",
+      "title": "发送审批日期时间",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Date-Time Sent for Approval。请求发出的时间。"
+    },
+    {
+      "key": "lastDateTimeModified",
+      "title": "上次修改日期时间",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Last Date-Time Modified。这条分录最近一次变化的时间。"
+    },
+    {
+      "key": "lastModifiedById",
+      "title": "上次修改者 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Last Modified By User ID。最近一次改这条分录的用户。"
+    },
+    {
+      "key": "comment",
+      "title": "注释",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Comment。发送、批准、拒绝、委托时写的注释。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Due Date。审批人应在这天前处理；工作流的到期日公式，原型固定为工作日期 + 2 天。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Amount。单据含增值税金额（单据币种），发送请求时的值。",
+      "currency": "currencyCode"
+    },
+    {
+      "key": "amountLcy",
+      "title": "金额（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Amount (LCY)。含增值税金额折本位币：审批限额和它比。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Currency Code。单据币种；空白 = 本位币。",
+      "blankText": "本位币"
+    }
+  ],
+  "actions": [
+    {
+      "key": "record",
+      "title": "打开记录",
+      "kind": "open",
+      "row": true,
+      "if": "docExists",
+      "bcName": "Open Record",
+      "link": {
+        "page": "{docPage}",
+        "params": {
+          "no": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "delegate",
+      "title": "委托",
+      "kind": "run",
+      "action": "approval-delegate",
+      "params": {
+        "entryNo": "{entryNo}"
+      },
+      "if": "isOpen",
+      "row": true,
+      "confirm": "把这个请求委托给审批人的替代者？（原型：当前用户要是这一步的审批人）",
+      "bcName": "Delegate"
+    },
+    {
+      "key": "comments",
+      "title": "注释",
+      "placeholder": true,
+      "bcName": "Comments"
+    },
+    {
+      "key": "postedApprovalEntries",
+      "title": "已过账审批分录",
+      "placeholder": true,
+      "bcName": "Posted Approval Entries"
+    }
+  ],
+  "empty": "还没有审批分录。在采购订单或采购发票上点「发送审批请求」。"
+}

@@ -1,6 +1,5 @@
 {
   "type": "Journal",
-  "skeleton": true,
   "path": "/inv/phys-journal",
   "title": "实物库存日记账",
   "bcName": "Physical Inventory Journals",
@@ -10,25 +9,59 @@
     "groupOrder": 20,
     "order": 20
   },
-  "description": "盘点：先「计算库存」把系统数量填进「数量（计算）」，打印盘点表去数，把数到的录入「数量（实物）」；差额自动成为正调整或负调整，过账后写商品分类账和实物库存分类账。原型第二期实现。",
+  "description": "盘点：先「计算库存」把系统数量填进「数量（计算）」（数量（实物）先等于它），数完后把实际数改进「数量（实物）」；差额自动成为正调整（盘盈，按单位金额 = 当前单位成本入库）或负调整（盘亏，按计价方法出库），过账写商品分类账和价值分录、记存货调整科目；差额为 0 的行不过账。原型：「计算库存」用筛选栏的计算日期和地点（空 = 全部地点），按商品 × 地点（有追踪的按批号 / 序列号）生成行，不含在途地点。BC 的实物库存分类账、盘点单（Phys. Invt. Orders）原型未实现。",
+  "source": {
+    "name": "item-journal-lines",
+    "params": {
+      "template": "phys"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "item-journal-lines",
+    "key": [
+      "lineNo"
+    ],
+    "params": {
+      "template": "phys",
+      "batch": "{batch}"
+    }
+  },
   "filters": [
     {
       "key": "batch",
-      "kind": "choice",
+      "kind": "lookup",
       "title": "批名",
-      "default": "DEFAULT",
+      "default": "默认",
       "width": 160,
-      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。选项为示例。",
-      "options": [
-        {
-          "value": "DEFAULT",
-          "label": "默认"
-        },
-        {
-          "value": "MONTHLY",
-          "label": "月末盘点"
-        }
-      ]
+      "hint": "BC：Batch Name。日记账批；同一模板下可以有多个批。",
+      "placeholder": "默认",
+      "lookup": {
+        "source": "phys-journal-batches",
+        "value": "name",
+        "label": "label"
+      }
+    },
+    {
+      "key": "calcDate",
+      "kind": "date",
+      "title": "计算日期",
+      "width": 130,
+      "hint": "BC：Posting Date（计算库存的请求页）。按这一天的库存计算，也是生成行的过账日期；空 = 工作日期。"
+    },
+    {
+      "key": "calcLocation",
+      "kind": "lookup",
+      "title": "计算地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "hint": "BC：Location Filter（计算库存的请求页）。只计算这个地点；空 = 全部地点（不含在途）。",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
     }
   ],
   "columns": [
@@ -38,7 +71,8 @@
       "kind": "date",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Posting Date。这一行写入商品分类账的日期。"
+      "hint": "BC：Posting Date。这一行写入商品分类账的日期。",
+      "edit": "date"
     },
     {
       "key": "documentDate",
@@ -46,7 +80,8 @@
       "kind": "date",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Document Date。单据上的日期。"
+      "hint": "BC：Document Date。单据上的日期。",
+      "edit": "date"
     },
     {
       "key": "entryType",
@@ -54,7 +89,7 @@
       "kind": "status",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Entry Type。由数量差额决定：正调整或负调整。"
+      "hint": "BC：Entry Type。由数量差额决定：实物 ≥ 计算为正调整，否则负调整。"
     },
     {
       "key": "documentNo",
@@ -62,7 +97,8 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Document No.。盘点单号。"
+      "hint": "BC：Document No.。盘点单号。",
+      "edit": "code"
     },
     {
       "key": "itemNo",
@@ -70,15 +106,13 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Item No.。盘点的商品。"
-    },
-    {
-      "key": "variantCode",
-      "title": "变体代码",
-      "kind": "code",
-      "width": "xs",
-      "importance": "additional",
-      "hint": "BC：Variant Code。商品变体。"
+      "hint": "BC：Item No.。盘点的商品。「计算库存」生成的行不能改商品和地点。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
     },
     {
       "key": "description",
@@ -94,15 +128,29 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Location Code。盘点的地点。"
+      "hint": "BC：Location Code。盘点的地点。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
     },
     {
-      "key": "binCode",
-      "title": "库位代码",
+      "key": "lotNo",
+      "title": "批号",
       "kind": "code",
       "width": "s",
-      "importance": "additional",
-      "hint": "BC：Bin Code。库位。"
+      "importance": "standard",
+      "hint": "BC：Lot No.（商品跟踪行）。计算库存按批号分行。"
+    },
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Serial No.（商品跟踪行）。计算库存按序列号分行。"
     },
     {
       "key": "unitOfMeasureCode",
@@ -126,7 +174,8 @@
       "kind": "qty",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Qty. (Phys. Inventory)。实际数到的数量。"
+      "hint": "BC：Qty. (Phys. Inventory)。实际数到的数量；计算后先等于数量（计算），改成盘点数。",
+      "edit": "number"
     },
     {
       "key": "quantity",
@@ -134,7 +183,7 @@
       "kind": "qty",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Quantity。差额 = 实物 − 计算；过账成正调整或负调整。"
+      "hint": "BC：Quantity。差额的绝对值 = |实物 − 计算|；为 0 的行过账时跳过。"
     },
     {
       "key": "unitAmount",
@@ -142,7 +191,8 @@
       "kind": "unit",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Unit Amount。盘盈入库的单位成本。"
+      "hint": "BC：Unit Amount。盘盈入库的单位成本；计算库存时取商品当前的单位成本。盘亏按计价方法出库。",
+      "edit": "number"
     },
     {
       "key": "amount",
@@ -150,7 +200,7 @@
       "kind": "money",
       "width": "m",
       "importance": "promoted",
-      "hint": "BC：Amount。差额的金额。"
+      "hint": "BC：Amount。差额 × 单位金额（盘亏为负，估算；实际按计价方法）。"
     },
     {
       "key": "unitCost",
@@ -166,7 +216,17 @@
       "kind": "int",
       "width": "xs",
       "importance": "additional",
-      "hint": "BC：Applies-to Entry。盘亏从哪条入库分录出。"
+      "hint": "BC：Applies-to Entry。盘亏从哪条入库分录出。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-open-entries",
+        "value": "entryNo",
+        "label": "label",
+        "params": {
+          "item": "{itemNo}",
+          "location": "{locationCode}"
+        }
+      }
     },
     {
       "key": "reasonCode",
@@ -174,7 +234,8 @@
       "kind": "code",
       "width": "s",
       "importance": "additional",
-      "hint": "BC：Reason Code。盘点差异原因。"
+      "hint": "BC：Reason Code。盘点差异原因。",
+      "edit": "code"
     }
   ],
   "footer": [
@@ -182,16 +243,41 @@
       "key": "itemDescription",
       "title": "商品说明",
       "kind": "text",
-      "hint": "BC：Item Description。当前行商品的名称。"
+      "hint": "BC：Item Description。最后一行商品的名称。"
+    },
+    {
+      "key": "differences",
+      "title": "有差额的行",
+      "kind": "int",
+      "hint": "原型补充：数量（实物）≠ 数量（计算）、过账会生成调整的行数。"
     }
   ],
   "actions": [
     {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
+    {
       "key": "calculateInventory",
       "title": "计算库存",
       "group": "准备",
-      "placeholder": true,
-      "bcName": "Calculate Inventory"
+      "kind": "run",
+      "action": "phys-calculate-inventory",
+      "params": {
+        "batch": "{batch}",
+        "postingDate": "{calcDate}",
+        "location": "{calcLocation}"
+      },
+      "bcName": "Calculate Inventory",
+      "confirm": "按筛选栏的「计算日期」「计算地点」计算库存，把每个商品 × 地点的系统数量加进这个批？（已在批里的商品 / 地点不重复加）"
     },
     {
       "key": "calculateCountingPeriod",
@@ -229,18 +315,30 @@
       "bcName": "Test Report"
     },
     {
-      "key": "previewPosting",
-      "title": "预览过账",
-      "group": "过账",
-      "placeholder": true,
-      "bcName": "Preview Posting"
-    },
-    {
       "key": "post",
       "title": "过账",
       "group": "过账",
-      "placeholder": true,
+      "kind": "post",
+      "action": "item-journal-post",
+      "params": {
+        "template": "phys",
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
       "bcName": "Post"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "kind": "preview",
+      "action": "item-journal-post",
+      "params": {
+        "template": "phys",
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
+      "bcName": "Preview Posting"
     },
     {
       "key": "postAndPrint",
@@ -250,5 +348,5 @@
       "bcName": "Post and Print"
     }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "这个批里没有行。点「计算库存」按筛选栏的日期和地点生成盘点行。"
 }

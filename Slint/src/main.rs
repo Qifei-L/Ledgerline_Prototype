@@ -10,6 +10,7 @@ mod http;
 mod num;
 mod snap;
 mod table;
+mod user;
 mod view;
 
 use std::cell::{Cell, RefCell};
@@ -521,6 +522,7 @@ fn load_companies(then_reload: bool) {
                         sh.set_company_code(s(open, "code").into());
                         sh.set_company_name(s(open, "name").into());
                         sh.set_right_text(format!("{} · 本位币 {} · 金额 {} 位小数", s(open, "code"), cur, d).into());
+                        user::load(s(open, "code"));
                     }
                     log_line(&format!("companies: {:.0} ms", r.ms));
                     if then_reload {
@@ -650,6 +652,7 @@ fn main() -> Result<(), slint::PlatformError> {
     view::init(&ui);
     ui.global::<Shell>().on_page_shown(|id| page_shown(&id));
     ui.global::<Shell>().on_open_company(|code| open_company(code.to_string()));
+    ui.global::<Shell>().on_pick_user(|id| user::pick(id.to_string()));
 
     let st = ui.global::<ItemsState>();
     st.on_reload(reload_items);

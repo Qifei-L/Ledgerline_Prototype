@@ -9,6 +9,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 ///   run purchase-copy-document     { no, fromNo, includeHeader }
 ///   run purchase-get-posted-lines  { no, from: "RCPT-001,PI-002" }
 ///   run purchase-post              { no, option: receive | invoice | receiveAndInvoice | ship | shipAndInvoice } (preview supported)
+///   approvals (send / cancel / approve / reject / delegate, approval user setup): UiWriteApprovals.cs
 /// Writes answer the document as the purchase-draft source does ({ record, lines, rows }).
 public static class UiWritePurchasing
 {
@@ -28,6 +29,8 @@ public static class UiWritePurchasing
             r.Params.Str("fromNo") ?? throw new UiFieldException("fromNo", "请填要复制的单据编号"), r.Params.Bool("includeHeader") ?? true));
         UiWrite.Runs["purchase-get-posted-lines"] = (gl, r) => Run(gl, r, d => gl.GetPostedLinesToReverse(d, FromList(r.Params)));
         UiWrite.Runs["purchase-post"] = (gl, r) => Run(gl, r, d => gl.PostDraft(d, r.Params.Str("option")));
+        // 审批 (Approvals.cs, UiWriteApprovals.cs)
+        UiWriteApprovals.Register();
     }
 
     static IEnumerable<string> FromList(JsonObject? p) => p.Get("from") switch
@@ -77,6 +80,7 @@ public static class UiWritePurchasing
                 break;
             case "delete":
                 d = gl.Draft(r.Key.Str("no"));
+                if (d.Status == PurchStatus.PendingApproval) throw new ArgumentException($"{d.No} 正在等待审批，先取消审批请求才能删除");
                 if (d.Status != PurchStatus.Open) throw new ArgumentException($"{d.No} 的状态是「{d.Status.Text()}」，先重新打开才能删除");
                 gl.DeleteDraft(d);
                 return (object)new { record = (object?)null, rows = new List<object>(), deleted = d.No };
@@ -87,7 +91,7 @@ public static class UiWritePurchasing
         CheckStatus(d, keys);
         // The vendor first: it fills currency, payment terms and location that the other fields may then change.
         foreach (var k in keys.OrderBy(k => k is "buyFromVendorNo" or "buyFromVendorName" ? 0 : k == "documentDate" ? 1 : 2)) OnField(k, () => SetHeader(gl, d, k, v));
-        return UiData.DraftOut(gl, d);
+        return UiData.DraftOut(gl, d, r.Params.Str("user"));
     });
 
     static void SetHeader(GlBook gl, PurchDraft d, string k, JsonObject? v)
@@ -171,12 +175,12 @@ public static class UiWritePurchasing
                 if (gl.PurchDrafts.Any(o => o.Lines.Any(x => x.BlanketOrderNo == d.No && x.BlanketOrderLineNo == l.LineNo)))
                     throw new ArgumentException($"第 {l.LineNo} 行已经生成了订单，不能删除");
                 d.Lines.Remove(l);
-                return UiData.DraftOut(gl, d);
+                return UiData.DraftOut(gl, d, r.Params.Str("user"));
             default:
                 throw new UiFieldException("op", $"op 看不懂：{r.Op}（insert / update / delete）");
         }
         foreach (var k in keys.OrderBy(k => Array.IndexOf(LineOrder, k) is var i && i >= 0 ? i : LineOrder.Length)) OnField(k, () => SetLine(gl, d, l, k, v));
-        var o = UiData.DraftOut(gl, d);
+        var o = UiData.DraftOut(gl, d, r.Params.Str("user"));
         o["key"] = new Dictionary<string, object> { ["lineNo"] = l.LineNo };
         return o;
     });

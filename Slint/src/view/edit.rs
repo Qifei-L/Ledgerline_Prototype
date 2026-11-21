@@ -86,8 +86,14 @@ fn key_of(w: &desc::Write, raw: &Value) -> Value {
     Value::Object(m)
 }
 
+/// The params of a write or run: the templates filled from the row, plus `user` (the current user) unless the page sets it.
 fn params_of(v: &View, tpl: &BTreeMap<String, String>, row: &Value) -> Value {
-    Value::Object(tpl.iter().map(|(k, t)| (k.clone(), Value::String(v.fill(t, row)))).collect())
+    let mut m: Map<String, Value> = tpl.iter().map(|(k, t)| (k.clone(), Value::String(v.fill(t, row)))).collect();
+    let user = crate::user::current();
+    if !user.is_empty() && !m.contains_key("user") {
+        m.insert("user".into(), Value::String(user));
+    }
+    Value::Object(m)
 }
 
 /// The text an editor starts with: the value as stored (numbers without grouping), a choice's label.

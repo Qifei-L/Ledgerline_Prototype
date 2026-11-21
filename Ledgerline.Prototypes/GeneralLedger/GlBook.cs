@@ -98,8 +98,9 @@ public partial class GlBook
     {
         GlKind.SalesInvoice or GlKind.SalesCreditMemo => "SALES",
         GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseReceipt or GlKind.ReturnShipment => "PURCHASES",
-        GlKind.Adjustment => "INVTADJ",
-        GlKind.Transfer => "TRANSFER",
+        GlKind.Adjustment => d.Origin switch { ItemJnlOrigin.Item => "ITEMJNL", ItemJnlOrigin.Phys => "PHYSINVJNL", _ => "INVTADJ" },
+        GlKind.Transfer => d.Origin == ItemJnlOrigin.Reclass ? "RECLASSJNL" : "TRANSFER",
+        GlKind.TransferShipment or GlKind.TransferReceipt => "TRANSFER",
         _ => d.Origin.StartsWith("定期") ? "RECURRING" : "GENJNL"
     };
     void Close() { _reg!.To = Entries.Count; Registers.Add(_reg); }
@@ -217,11 +218,13 @@ public partial class GlBook
                 PostNonStock(d, l, item, contact, ol, orig, tax, calc, net, ref gross);
                 continue;
             }
-            var inv = M.Inventory(item, d.LocationId);
+            // A line may name its own location (item journals); else the document's.
+            var lineLoc = l.LocationId != 0 ? l.LocationId : d.LocationId;
+            var inv = M.Inventory(item, lineLoc);
             var ile = new Ile
             {
                 No = Iles.Count + newIles.Count + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id,
-                LocationId = d.LocationId, InvAccountId = inv.Id, SourceCode = reg.SourceCode,
+                LocationId = lineLoc, InvAccountId = inv.Id, SourceCode = reg.SourceCode,
                 LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
             };
             switch (d.Kind)
@@ -267,13 +270,19 @@ public partial class GlBook
                     break;
                 }
                 case GlKind.Transfer:
-                    // Two entries: out of one location, into the other at the same cost.
+                case GlKind.TransferShipment:
+                case GlKind.TransferReceipt:
+                    // Two entries: out of one location, into the other at the same cost. 应用到商品分录 on the line: the outbound
+                    // takes that inbound entry's cost (a transfer receipt takes what its shipment put in transit). A reclassification
+                    // line may give a new lot / serial / expiry for the inbound entry.
                     ile.Qty = -l.Qty;
+                    if (l.ApplToIleNo != 0) ile.ApplyFromIle = l.ApplToIleNo;
+                    var toLoc = l.NewLocationId != 0 ? l.NewLocationId : d.ToLocationId;
                     var into = new Ile
                     {
-                        No = ile.No + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id, LocationId = d.ToLocationId,
-                        Qty = l.Qty, ApplyFromIle = ile.No, InvAccountId = M.Inventory(item, d.ToLocationId).Id, SourceCode = reg.SourceCode,
-                        LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
+                        No = ile.No + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id, LocationId = toLoc,
+                        Qty = l.Qty, ApplyFromIle = ile.No, InvAccountId = M.Inventory(item, toLoc).Id, SourceCode = reg.SourceCode,
+                        LotNo = l.NewLotNo ?? l.LotNo, SerialNo = l.NewSerialNo ?? l.SerialNo, Expiry = l.NewExpiry ?? l.Expiry
                     };
                     l.IleNo = ile.No;
                     newIles.Add(ile);
@@ -296,6 +305,9 @@ public partial class GlBook
                     ile.Qty = l.Qty;
                     ile.OffsetAccountId = M.InvAdj(item).Id;
                     if (ol != null) ile.ApplyFromIle = ol.IleNo;
+                    else if (l.ApplToIleNo != 0) ile.ApplyFromIle = l.ApplToIleNo;
+                    // An item journal's positive adjustment comes in at its unit amount (BC: Unit Amount → Cost Amount).
+                    if (l.Qty > 0 && ile.ApplyFromIle == 0 && l.UnitCost is decimal uc) ile.FixedAmount = Money.Round(l.Qty * uc);
                     break;
             }
             l.IleNo = ile.No;
@@ -308,6 +320,9 @@ public partial class GlBook
         Iles.AddRange(newIles);
         foreach (var e in newIles) Index(e);
         var exp = Replay(newIles.Select(e => e.ItemId).Distinct());
+        // Transfers: the G/L lines of both legs are netted per account and item (BC's posting buffer), so a move between
+        // locations on the same inventory account (or a reclassification of lot / serial) posts no G/L entries.
+        var transferGl = new List<(int Acc, Item Item, Ile Ile, GlLine? Line, decimal Amount)>();
         foreach (var ile in newIles)
         {
             if (ile.FromReceipt) { PostReceiptValue(d, ile); continue; }
@@ -319,14 +334,24 @@ public partial class GlBook
             foreach (var (acc, amount) in parts)
             {
                 var item = M.ItemById(ile.ItemId)!;
-                var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.Transfer ? 0 : ile.OffsetAccountId;
+                var offset = d.Kind == GlKind.PurchaseInvoice || d.Kind.IsTransfer() ? 0 : ile.OffsetAccountId;
                 var ve = AddValue(d, ile, d.Date, acc, offset, amount, false);
                 // Shipped / received and invoiced at once: the first value entry carries the quantity, invoiced in full.
                 if (first) { ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty; first = false; }
                 var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
+                if (d.Kind.IsTransfer())
+                {
+                    transferGl.Add((acc, item, ile, line ?? d.Lines.FirstOrDefault(x => x.IleNo == ile.ApplyFromIle), amount));
+                    continue;
+                }
                 Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line);
                 if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
             }
+        }
+        foreach (var g in transferGl.GroupBy(x => (x.Acc, x.Item.Id)))
+        {
+            var (acc, item, ile, line, _) = g.First();
+            Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), g.Sum(x => x.Amount), $"{item.Name} 存货", ile.LocationId, item.Id, line);
         }
         foreach (var (l, actual) in invoiced) InvoiceReceipt(d, l, actual);
         foreach (var l in returned) InvoiceReturnShipment(d, l);
@@ -731,6 +756,7 @@ public partial class GlBook
     {
         if (orig.Kind == GlKind.PurchaseReceipt) throw new ArgumentException("本原型不做撤销收货（Undo Receipt）");
         if (orig.Kind == GlKind.ReturnShipment) throw new ArgumentException("本原型不做撤销退货发货（Undo Return Shipment）");
+        if (orig.Kind is GlKind.TransferShipment or GlKind.TransferReceipt) throw new ArgumentException("本原型不做撤销调拨发货 / 收货：另开一张反向的调拨单");
         if (orig.Lines.Any(l => l.ChargeNo != null || l.ReceiptIleNo != 0)) throw new ArgumentException("本原型不给带附加费行或收货行的发票开贷项");
         var kind = orig.Kind switch
         {
@@ -806,6 +832,7 @@ public partial class GlBook
         CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.Clear();
         _dtlIdx = null; _undo.Clear();
         PurchDrafts.Clear(); PurchSeq.Clear();
+        ItemJnlBatches.Clear(); TransferOrders.Clear(); InvSeq.Clear();
         ResetFeatures();
         _id = 1;
         AllowFrom = def.AllowFrom;
