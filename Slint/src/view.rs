@@ -988,6 +988,37 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
         v.restore.take()
     })
     .flatten();
+    // hideIfEmpty columns start hidden when no row has a value (until the user picks the page's columns).
+    let choices = with(|v| {
+        let p = v.page.clone()?;
+        if v.prefs.contains_key(&p.id) || !p.columns.iter().any(|c| c.hide_if_empty) {
+            return None;
+        }
+        let want: Vec<Option<bool>> = p
+            .columns
+            .iter()
+            .map(|c| c.hide_if_empty.then(|| c.importance != "additional" && !v.local.all.iter().all(|r| empty_value(c, &r.row.raw))))
+            .collect();
+        let rec = v.record.clone();
+        let spec = v.specs.get_mut("page")?;
+        let mut changed = false;
+        for (i, w) in want.iter().enumerate() {
+            if let (Some(w), Some(cur)) = (w, spec.visible.get_mut(i)) {
+                changed |= *cur != *w;
+                *cur = *w;
+            }
+        }
+        if !changed {
+            return None;
+        }
+        let width = spec.width;
+        spec.layout(width, &rec);
+        Some(spec.choices())
+    })
+    .flatten();
+    if let Some(ch) = choices {
+        s.set_choices(vm(ch));
+    }
     // Navigate: one line about the document.
     if let Some(p) = with(|v| v.page.clone()).flatten() {
         if p.kind == "Navigate" {

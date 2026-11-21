@@ -18,6 +18,9 @@ public static class UiData
         ["customer"] = Customer,
         ["customer-entries"] = CustomerEntries,
         ["aged-receivables"] = AgedReceivables,
+        ["vendors"] = Vendors,
+        ["vendor-entries"] = VendorEntries,
+        ["aged-payables"] = AgedPayables,
         ["documents"] = Documents,
         ["document"] = Document,
         ["navigate"] = Navigate,
@@ -224,14 +227,22 @@ public static class UiData
     }
 
     /// Remaining LCY by due-date bucket; payments and credit memos not yet applied are kept apart (they are not overdue debts).
-    static (decimal[] Buckets, decimal Unapplied) AgingOf(GlBook gl, int contactId, DateTime asOf)
+    static (decimal[] Buckets, decimal Unapplied) AgingOf(GlBook gl, int contactId, DateTime asOf, CvSide side = CvSide.Customer)
     {
-        var row = gl.Aging(CvSide.Customer, asOf).FirstOrDefault(r => r.Contact.Id == contactId);
+        var row = gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == contactId);
+        return AgingOf(row, side);
+    }
+
+    /// Unapplied = a payment, refund or credit memo whose remaining amount is on the opposite side of a debt
+    /// (a customer's is negative, a vendor's positive); it is not overdue, so it never goes into a bucket.
+    static (decimal[] Buckets, decimal Unapplied) AgingOf(GlBook.AgingRow? row, CvSide side)
+    {
+        var debt = side == CvSide.Customer ? 1 : -1;
         var b = new decimal[5];
         var unapplied = 0m;
         foreach (var i in row?.Items ?? [])
         {
-            if (i.Entry.DocType is CvDocType.Payment or CvDocType.CreditMemo or CvDocType.Refund && i.RemainingLcy < 0) unapplied += i.RemainingLcy;
+            if (i.Entry.DocType is CvDocType.Payment or CvDocType.CreditMemo or CvDocType.Refund && i.RemainingLcy * debt < 0) unapplied += i.RemainingLcy;
             else b[Math.Min(i.Bucket, 4)] += i.RemainingLcy;
         }
         return (b, unapplied);
@@ -267,11 +278,91 @@ public static class UiData
         var asOf = Date(q, "asOf") ?? gl.WorkDate;
         var rows = gl.Aging(CvSide.Customer, asOf).Select(r =>
         {
-            var (b, un) = AgingOf(gl, r.Contact.Id, asOf);
+            var (b, un) = AgingOf(r, CvSide.Customer);
             return R(("no", r.Contact.Cust.No), ("name", r.Contact.Name), ("notDue", b[0]), ("overdue1", b[1]), ("overdue2", b[2]), ("overdue3", b[3]), ("overdue4", b[4]),
                 ("unapplied", un), ("total", b.Sum() + un), ("currency", r.Currency == "*" ? "多币种" : r.Currency), ("asOf", D(asOf)));
         });
         return List(rows, q, ["no", "name"], "notDue", "overdue1", "overdue2", "overdue3", "overdue4", "unapplied", "total");
+    }
+
+    // ---------- 应付 ----------
+    // Amounts keep BC's sign (a vendor invoice is negative); the page descriptions show them negated, so "we owe" reads positive.
+
+    static Contact VendorByNo(GlBook gl, string? no) =>
+        gl.M.Contacts.FirstOrDefault(c => c.IsVendor && (c.Vend.No == no || c.Name == no)) ?? throw new ArgumentException($"找不到供应商：{no}");
+
+    static object Vendors(GlBook gl, IQueryCollection q)
+    {
+        var asOf = gl.WorkDate;
+        var m = gl.M;
+        var aging = gl.Aging(CvSide.Vendor, asOf).ToDictionary(r => r.Contact.Id);
+        var rows = m.Contacts.Where(c => c.IsVendor).Select(c =>
+        {
+            var s = gl.Stats(CvSide.Vendor, c.Id, asOf);
+            var person = m.Salespeople.FirstOrDefault(p => p.Code == c.Vend.PersonCode);
+            var method = m.PaymentMethods.FirstOrDefault(p => p.Code == c.Vend.PaymentMethod);
+            // Still to pay, by due date: the earliest open invoice, and what falls due within the next 7 days (overdue included).
+            var debts = aging.TryGetValue(c.Id, out var a) ? a.Items.Where(i => i.Entry.DocType == CvDocType.Invoice && i.RemainingLcy < 0).ToList() : [];
+            var next = debts.MinBy(i => i.Entry.DueDate);
+            var terms = m.PaymentTermsList.FirstOrDefault(t => t.Code == c.PaymentTerms)?.Description;
+            return R(("no", c.Vend.No), ("name", c.Name), ("currency", c.Currency),
+                ("paymentTerms", string.IsNullOrEmpty(terms) ? c.PaymentTerms : terms),
+                ("paymentMethod", CodeName(c.Vend.PaymentMethod, method?.Description)), ("postingGroup", c.VendorGroup),
+                ("balance", s.Balance), ("balanceDue", debts.Where(i => i.Entry.DueDate < asOf).Sum(i => i.RemainingLcy)), ("dueIn7", debts.Where(i => i.Entry.DueDate <= asOf.AddDays(7)).Sum(i => i.RemainingLcy)),
+                ("nextDueDate", next == null ? "" : D(next.Entry.DueDate)), ("openInvoices", s.OpenInvoices), ("overdueInvoices", s.OverdueInvoices),
+                ("purchasesThisYear", s.InvoicedThisYear), ("paidThisYear", s.PaidThisYear),
+                ("lastPayment", s.LastPayment == null ? "" : D(s.LastPayment.Value)),
+                ("applicationMethod", c.ApplyToOldest ? "核销到最早" : "手动"), ("preferredBank", c.Vend.PreferredBankAccount),
+                ("vatRegNo", c.VatRegNo), ("country", Lk(m.Countries, c.Country)), ("city", c.City), ("phone", c.Phone),
+                ("contact", c.People.FirstOrDefault(p => p.No == c.PrimaryContactNo)?.Name),
+                ("purchaser", person == null ? c.Vend.PersonCode : CodeName(person.Code, person.Name)),
+                ("blocked", c.Vend.Blocked == PartyBlocked.None ? "" : c.Vend.Blocked.Text()), ("asOf", D(asOf)));
+        });
+        return List(rows, q, ["no", "name", "city", "phone", "vatRegNo"],
+            "balance", "balanceDue", "dueIn7", "openInvoices", "overdueInvoices", "purchasesThisYear", "paidThisYear");
+    }
+
+    static object VendorEntries(GlBook gl, IQueryCollection q)
+    {
+        var who = Str(q, "vendor") is { } no ? VendorByNo(gl, no).Id : (int?)null;
+        bool? open = Bool(q, "open");
+        var overdue = Bool(q, "overdue") == true;
+        DateTime? from = Date(q, "from"), to = Date(q, "to");
+        var doc = Str(q, "doc");
+        var asOf = gl.WorkDate;
+        var rows = gl.CvOf(CvSide.Vendor)
+            .Where(e => (who == null || e.ContactId == who) && (open == null || e.Open == open) && (doc == null || e.DocNo == doc)
+                && (from == null || e.Date >= from) && (to == null || e.Date <= to)
+                && (!overdue || e.Open && e.DocType == CvDocType.Invoice && e.DueDate < asOf))
+            .OrderBy(e => e.No)
+            .Select(e =>
+            {
+                var c = gl.M.ContactById(e.ContactId);
+                var isDebt = e.DocType == CvDocType.Invoice;
+                var late = e.Open && isDebt ? (asOf - e.DueDate).Days : 0;
+                return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType.Text()), ("documentNo", e.DocNo), ("docPage", DocPage(gl.Doc(e.DocNo))),
+                    ("vendorNo", c?.Vend.No), ("vendorName", c?.Name), ("description", e.Description), ("externalDocNo", e.ExtDocNo),
+                    ("currency", e.Currency), ("amount", e.Amount), ("amountLcy", e.AmountLcy), ("remaining", e.Remaining), ("remainingLcy", e.RemainingLcy),
+                    ("dueDate", e.DocType == CvDocType.Payment ? "" : D(e.DueDate)), ("daysOverdue", late > 0 ? late : null),
+                    ("open", e.Open ? "未结清" : "已结清"), ("isOpen", e.Open),
+                    ("pmtDiscDate", D(e.PmtDiscDate)), ("remPmtDisc", e.Open && e.PmtDiscDate >= asOf ? e.RemPmtDiscPossible : 0m),
+                    ("closedBy", e.ClosedByNo == 0 ? null : e.ClosedByNo), ("closedAt", D(e.ClosedAt)),
+                    ("postingGroup", e.PostingGroup), ("reversed", e.Reversed));
+            });
+        return List(rows, q, ["documentNo", "vendorName", "description", "externalDocNo"], "amountLcy", "remainingLcy", "amount", "remaining", "remPmtDisc");
+    }
+
+    static object AgedPayables(GlBook gl, IQueryCollection q)
+    {
+        var asOf = Date(q, "asOf") ?? gl.WorkDate;
+        var rows = gl.Aging(CvSide.Vendor, asOf).Select(r =>
+        {
+            var (b, un) = AgingOf(r, CvSide.Vendor);
+            var due7 = r.Items.Where(i => i.Entry.DocType == CvDocType.Invoice && i.RemainingLcy < 0 && i.Entry.DueDate >= asOf && i.Entry.DueDate <= asOf.AddDays(7)).Sum(i => i.RemainingLcy);
+            return R(("no", r.Contact.Vend.No), ("name", r.Contact.Name), ("notDue", b[0]), ("dueIn7", due7), ("overdue1", b[1]), ("overdue2", b[2]), ("overdue3", b[3]), ("overdue4", b[4]),
+                ("overdue", b[1] + b[2] + b[3] + b[4]), ("unapplied", un), ("total", b.Sum() + un), ("currency", r.Currency == "*" ? "多币种" : r.Currency), ("asOf", D(asOf)));
+        });
+        return List(rows, q, ["no", "name"], "notDue", "dueIn7", "overdue1", "overdue2", "overdue3", "overdue4", "overdue", "unapplied", "total");
     }
 
     // ---------- 单据 ----------

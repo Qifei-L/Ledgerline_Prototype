@@ -1,0 +1,31 @@
+{
+  "type": "Report",
+  "path": "/ap/aging",
+  "title": "应付账龄",
+  "bcName": "Aged Accounts Payable",
+  "description": "截至某日每个供应商我们还欠多少（本位币，正数 = 欠对方），按到期日分段。未到期里单列 7 天内到期的；已付但还没核销到发票的钱单独一列，不算逾期。双击看这家的未结清分录。",
+  "source": { "name": "aged-payables", "paging": "client" },
+  "filters": [
+    { "key": "asOf", "kind": "date", "title": "截至", "default": "workdate" },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索供应商" }
+  ],
+  "open": { "page": "ap.entries", "params": { "vendor": "{no}", "open": "true" } },
+  "columns": [
+    { "key": "no", "title": "供应商编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true },
+    { "key": "name", "title": "供应商名称", "kind": "text", "width": "xl", "importance": "promoted", "sort": true },
+    { "key": "notDue", "title": "未到期", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true },
+    { "key": "dueIn7", "title": "其中 7 天内到期", "kind": "money", "sign": "negate", "width": "s", "importance": "promoted", "blankZero": true, "sum": true, "sort": true,
+      "hint": "未到期里、7 天内就到期的部分（已含在「未到期」里，不重复加）" },
+    { "key": "overdue1", "title": "逾期 1-30 天", "kind": "money", "sign": "negate", "width": "s", "importance": "promoted", "blankZero": true, "sum": true, "sort": true },
+    { "key": "overdue2", "title": "31-60 天", "kind": "money", "sign": "negate", "width": "s", "importance": "promoted", "blankZero": true, "sum": true, "sort": true },
+    { "key": "overdue3", "title": "61-90 天", "kind": "money", "sign": "negate", "width": "s", "importance": "promoted", "blankZero": true, "sum": true, "sort": true },
+    { "key": "overdue4", "title": "超过 90 天", "kind": "money", "sign": "negate", "width": "s", "importance": "promoted", "blankZero": true, "sum": true, "sort": true },
+    { "key": "overdue", "title": "逾期合计", "kind": "money", "sign": "negate", "width": "s", "importance": "additional", "blankZero": true, "sum": true, "sort": true },
+    { "key": "unapplied", "title": "未核销付款/贷项", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true,
+      "hint": "已经付了或拿到贷项、还没核销到发票的部分（负数，冲减应付）" },
+    { "key": "total", "title": "余额（应付）", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "sum": true, "sort": true, "strong": true,
+      "hint": "正数 = 我们欠供应商" },
+    { "key": "currency", "title": "单据币种", "kind": "code", "width": "xs", "importance": "additional", "blankText": "本位币" }
+  ],
+  "empty": "截至这一天没有欠供应商的钱。"
+}
