@@ -331,6 +331,13 @@ public static class UiData
         var overdue = Bool(q, "overdue") == true;
         var status = Str(q, "status");
         if (status is not (null or "open" or "overdue" or "closed")) throw new ArgumentException($"状态看不懂：{status}（open / overdue / closed）");
+        // The page sends docType=invoice|payment|creditMemo (absent = all); refund is accepted too, since a vendor can refund us.
+        var docType = Str(q, "docType") switch
+        {
+            null => (CvDocType?)null,
+            "invoice" => CvDocType.Invoice, "payment" => CvDocType.Payment, "creditMemo" => CvDocType.CreditMemo, "refund" => CvDocType.Refund,
+            var x => throw new ArgumentException($"单据类型看不懂：{x}（invoice / payment / creditMemo / refund）")
+        };
         DateTime? from = Date(q, "from"), to = Date(q, "to");
         var doc = Str(q, "doc");
         var asOf = gl.WorkDate;
@@ -339,7 +346,7 @@ public static class UiData
         var rows = gl.CvOf(CvSide.Vendor)
             .Where(e => (who == null || e.ContactId == who) && (open == null || e.Open == open) && (doc == null || e.DocNo == doc)
                 && (from == null || e.Date >= from) && (to == null || e.Date <= to)
-                && (!overdue || Late(e))
+                && (!overdue || Late(e)) && (docType == null || e.DocType == docType)
                 && status switch { "open" => e.Open, "closed" => !e.Open, "overdue" => Late(e), _ => true })
             .OrderBy(e => e.No)
             .Select(e =>
