@@ -124,7 +124,8 @@ public static class UiPages
             }
             return groups.Select(g => new { title = g.Title, items = g.Items.ToArray() }).ToArray<object>();
         }
-        // 首页: the AI 助手 the desktop draws itself (first, the page it opens at start), then pages placed there (角色中心).
+        // 首页: the AI 助手 the desktop draws itself (first, the page it opens at start; it shows the role center home.role-center
+        // beside the chat), then any pages placed there.
         var homeItems = new object[] { new { page = "home.chat", title = "AI 助手", bcName = "Copilot", ready = true, native = true } }
             .Concat(placed.Where(x => x.Module == "首页").OrderBy(x => x.GroupOrder).ThenBy(x => x.Order).ThenBy(x => x.Id).Select(Placed)).ToArray();
         var home = new { key = "首页", title = "首页", groups = new[] { new { title = "", items = homeItems } } };

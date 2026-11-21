@@ -1,0 +1,252 @@
+// Home page (首页 › AI 助手), three panes: the role center's cue tiles (top left), the saved AI conversations
+// (bottom left, like a chat app's sidebar) and the chat itself (right). The tiles come from the Cues page
+// description the server names home.role-center (view.rs home_cues); the conversations from chat.rs.
+import { ScrollView, Button } from "std-widgets.slint";
+import { Theme, CloseMark } from "theme.slint";
+import { ChatPage, ChatState } from "chat.slint";
+import { PCueGroup, CueTile } from "pageview.slint";
+
+export global HomeState {
+    // The role center: its title ("" = the server has none: the pane hides) and its tile groups.
+    in-out property <string> cue-title;
+    in-out property <[PCueGroup]> cue-groups;
+}
+
+component ConvItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    callback delete();
+    height: 32px;
+    border-radius: 4px;
+    background: root.selected ? Theme.selected : ta.has-hover ? Theme.hover : transparent;
+    Text {
+        x: 10px;
+        width: root.width - (ta.has-hover || root.selected ? 38px : 16px);
+        height: root.height;
+        text: root.text;
+        color: Theme.text;
+        font-weight: root.selected ? 600 : 400;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.delete();
+            }
+        }
+    }
+    // × (delete) while hovered or selected.
+    if ta.has-hover || root.selected || xa.has-hover: Rectangle {
+        x: root.width - 28px;
+        y: (root.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 3px;
+        background: xa.has-hover ? #e3e8ee : transparent;
+        CloseMark { tint: xa.has-hover ? Theme.danger : Theme.muted; }
+    }
+    xa := TouchArea {
+        x: root.width - 28px;
+        y: (root.height - 22px) / 2;
+        width: 22px;
+        height: 22px;
+        mouse-cursor: pointer;
+        clicked => {
+            root.delete();
+        }
+    }
+}
+
+export component HomePage inherits Rectangle {
+    background: Theme.page-bg;
+    // The left column's width (the splitter moves it).
+    in-out property <length> left-w: 300px;
+    // The conversation a delete waits to be confirmed for ("" = none).
+    property <string> del-id;
+    property <string> del-title;
+
+    // Placed by hand (no layout): the chat pane sizes itself from its own width.
+    Rectangle {
+        x: 0;
+        width: root.left-w;
+        height: root.height;
+        background: Theme.surface;
+        VerticalLayout {
+            // ---------- role center ----------
+            if HomeState.cue-title != "": VerticalLayout {
+                Rectangle {
+                    height: Math.min(cues.preferred-height, root.height * 0.4);
+                    ScrollView {
+                        content-height: cues.preferred-height;
+                        cues := VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            alignment: start;
+                            Text { text: HomeState.cue-title; font-size: 14px; font-weight: 600; color: Theme.text; }
+                            for g in HomeState.cue-groups: VerticalLayout {
+                                spacing: 6px;
+                                if g.title != "": Text { text: g.title; font-size: 12px; color: Theme.muted; }
+                                Rectangle {
+                                    property <int> per-row: Math.max(1, Math.floor((self.width + 8px) / 138px));
+                                    height: Math.ceil(g.tiles.length / self.per-row) * 82px - 8px;
+                                    for t[i] in g.tiles: CueTile {
+                                        x: Math.mod(i, parent.per-row) * 138px;
+                                        y: Math.floor(i / parent.per-row) * 82px;
+                                        compact: true;
+                                        cue: t;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.line; }
+            }
+            // ---------- conversations ----------
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: 8px;
+                spacing: 4px;
+                Rectangle {
+                    height: 34px;
+                    border-radius: 4px;
+                    background: ChatState.current-id == "" ? Theme.selected : na.has-hover ? Theme.hover : transparent;
+                    Text {
+                        x: 10px;
+                        height: parent.height;
+                        text: "+ 新对话";
+                        color: Theme.accent;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    na := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            ChatState.new-chat();
+                        }
+                    }
+                }
+                if ChatState.conversations.length == 0: Text {
+                    text: "还没有保存的对话";
+                    color: Theme.muted;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    content-height: convs.preferred-height;
+                    convs := VerticalLayout {
+                        alignment: start;
+                        spacing: 2px;
+                        for c in ChatState.conversations: VerticalLayout {
+                            spacing: 2px;
+                            if c.group != "": Text {
+                                height: 26px;
+                                text: c.group;
+                                color: Theme.muted;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: bottom;
+                            }
+                            ConvItem {
+                                text: c.title;
+                                selected: c.id == ChatState.current-id;
+                                clicked => {
+                                    ChatState.open-conv(c.id);
+                                }
+                                delete => {
+                                    root.del-id = c.id;
+                                    root.del-title = c.title;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // ---------- splitter ----------
+    Rectangle {
+        x: root.left-w;
+        height: root.height;
+        width: 5px;
+        background: sa.pressed || sa.has-hover ? #c9d6e4 : Theme.page-bg;
+        Rectangle { x: 0; width: 1px; background: Theme.line; }
+        sa := TouchArea {
+            mouse-cursor: col-resize;
+            moved => {
+                if self.pressed {
+                    root.left-w = Math.max(220px, Math.min(root.width * 0.5, root.left-w + self.mouse-x - self.pressed-x));
+                }
+            }
+        }
+    }
+    ChatPage {
+        x: root.left-w + 5px;
+        width: root.width - root.left-w - 5px;
+        height: root.height;
+    }
+
+    // ---------- delete a conversation? ----------
+    if root.del-id != "": Rectangle {
+        background: #00000040;
+        TouchArea { }
+        FocusScope {
+            init => {
+                self.focus();
+            }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.del-id = "";
+                    return accept;
+                }
+                if e.text == Key.Return {
+                    ChatState.delete-conv(root.del-id);
+                    root.del-id = "";
+                    return accept;
+                }
+                reject
+            }
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: Math.max(40px, (parent.height - self.height) / 3);
+            width: 420px;
+            height: dbody.preferred-height;
+            background: Theme.surface;
+            border-radius: 6px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000050;
+            dbody := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                Text { text: "删除对话"; font-size: 16px; font-weight: 600; color: Theme.text; }
+                Text { text: "删除「" + root.del-title + "」？删除后不能恢复。"; color: Theme.text; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Button {
+                        text: "删除";
+                        primary: true;
+                        clicked => {
+                            ChatState.delete-conv(root.del-id);
+                            root.del-id = "";
+                        }
+                    }
+                    Button {
+                        text: "取消";
+                        clicked => {
+                            root.del-id = "";
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

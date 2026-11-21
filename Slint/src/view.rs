@@ -22,7 +22,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use crate::desc::{self, Col, Page};
 use crate::table::{Key, LocalRow, LocalTable, PagedModel, Row};
 use crate::{dates, http, num};
-use crate::{AppWindow, ActionMenu, ColumnDef, NavEntry, NavGroup, NavModule, PAction, PActionItem, PChoice, PCue, PCueGroup, PFactBox, PField, PFilter, POption, PTab, PTotal, PageState, Shell, Tip};
+use crate::{AppWindow, ActionMenu, ColumnDef, NavEntry, NavGroup, NavModule, PAction, PActionItem, PChoice, PCue, PCueGroup, PFactBox, PField, PFilter, POption, PTab, PTotal, PageState, Shell, Tip, HomeState};
 
 // ---------- state ----------
 
@@ -110,6 +110,8 @@ pub struct View {
     /// A run's preview: one (title, columns, rows) per table; and the action 「确认过账」 runs (action, params, title).
     preview_tables: Vec<(String, Vec<Col>, Vec<Value>)>,
     pending_post: Option<(String, Value, String)>,
+    /// The home page's role center: bumped each time it reloads, so late numbers of an older load are dropped.
+    home_gen: u64,
 }
 
 thread_local! {
@@ -611,6 +613,7 @@ pub fn init(ui: &AppWindow) {
             confirm: None,
             preview_tables: Vec::new(),
             pending_post: None,
+            home_gen: 0,
         })
     });
     let s = ps(ui);
@@ -689,7 +692,13 @@ pub fn load_nav() {
                     .collect();
                 ui.global::<Shell>().set_modules(vm(modules));
                 let n = nav.pages.len();
-                with(|v| v.nav = nav);
+                let home = with(|v| {
+                    v.nav = nav;
+                    v.history[v.idx].page == "home.chat"
+                });
+                if home == Some(true) {
+                    home_cues();
+                }
                 crate::log_line(&format!("nav: {:.0} ms, {} page descriptions", crate::ms(t0.elapsed()), n));
             }
         }
@@ -797,8 +806,14 @@ fn show_current() {
         sh.set_nav_id(id.clone().into());
         sh.set_page_title(title.clone().into());
         sh.set_page_en(if id == "home.chat" { "Copilot".into() } else { "Items".into() });
-        with(|v| v.page = None);
+        with(|v| {
+            v.page = None;
+            v.params.clear();
+        });
         crate::page_shown(&id);
+        if id == "home.chat" {
+            home_cues();
+        }
         return;
     }
     // 2. Menu items not described yet.
@@ -1164,20 +1179,41 @@ fn render(p: Rc<Page>, entry: Entry) {
 /// Cues (BC role center): every tile asks its source for its number (each time the page shows, so after a change of
 /// user or a return from a list it is current). A tile whose source needs the current user shows "—" while none is chosen.
 fn show_cues(s: &PageState, p: &Page) {
-    let no_user = crate::user::current().is_empty();
     let Some((gen, groups, jobs)) = with(|v| {
-        let mut jobs: Vec<(usize, usize, String, String)> = Vec::new();
+        let (groups, jobs) = v.cue_models(p);
+        (v.gen, groups, jobs)
+    }) else { return };
+    s.set_cue_groups(vm(groups));
+    s.set_loading(false);
+    load_cue_counts(CueSink::Page(gen), jobs);
+}
+
+/// Where cue numbers go: the described Cues page (its `gen`), or the home page's role center (`home_gen`).
+#[derive(Clone, Copy)]
+enum CueSink {
+    Page(u64),
+    Home(u64),
+}
+
+/// One tile's count request: (group, tile, request path, `count`).
+type CueJob = (usize, usize, String, String);
+
+impl View {
+    /// The tiles of a Cues page ("…" until their numbers arrive) and the requests for the numbers.
+    fn cue_models(&self, p: &Page) -> (Vec<PCueGroup>, Vec<CueJob>) {
+        let no_user = crate::user::current().is_empty();
+        let mut jobs: Vec<CueJob> = Vec::new();
         let groups: Vec<PCueGroup> = p
             .groups
             .iter()
             .enumerate()
             .map(|(gi, g)| {
                 let tiles = g.tiles.iter().enumerate().map(|(ti, c)| {
-                    let target = c.open.as_ref().map(|l| v.target(l, "", &Value::Null)).unwrap_or_default();
+                    let target = c.open.as_ref().map(|l| self.target(l, "", &Value::Null)).unwrap_or_default();
                     let (value, note) = if no_user && c.source.params.values().any(|t| t.contains("{@user}")) {
                         ("—", "选择用户后显示")
                     } else {
-                        let qs: Vec<String> = c.source.params.iter().map(|(k, t)| (k, v.fill(t, &Value::Null))).filter(|(_, x)| !x.is_empty()).map(|(k, x)| format!("{}={}", k, http::enc(&x))).collect();
+                        let qs: Vec<String> = c.source.params.iter().map(|(k, t)| (k, self.fill(t, &Value::Null))).filter(|(_, x)| !x.is_empty()).map(|(k, x)| format!("{}={}", k, http::enc(&x))).collect();
                         jobs.push((gi, ti, format!("/api/ui/data/{}?{}", http::enc(&c.source.name), qs.join("&")), c.count.clone()));
                         ("…", "")
                     };
@@ -1186,19 +1222,23 @@ fn show_cues(s: &PageState, p: &Page) {
                 PCueGroup { title: g.title.clone().into(), tiles: vm(tiles.collect()) }
             })
             .collect();
-        (v.gen, groups, jobs)
-    }) else { return };
-    s.set_cue_groups(vm(groups));
-    s.set_loading(false);
+        (groups, jobs)
+    }
+}
+
+/// Ask every tile's source for its number and put it on the tile (unless the page has moved on).
+fn load_cue_counts(sink: CueSink, jobs: Vec<CueJob>) {
     for (gi, ti, path, count) in jobs {
         let base = crate::api();
         crate::busy(1);
         crate::run_bg(move || http::get(&base, &path), move |res| {
             crate::busy(-1);
-            if with(|v| v.gen) != Some(gen) {
-                return;
-            }
             let Some(ui) = ui() else { return };
+            let groups = match sink {
+                CueSink::Page(gen) if with(|v| v.gen) == Some(gen) => ps(&ui).get_cue_groups(),
+                CueSink::Home(gen) if with(|v| v.home_gen) == Some(gen) => ui.global::<HomeState>().get_cue_groups(),
+                _ => return,
+            };
             let (value, note) = match res {
                 Err(e) => ("!".to_string(), e),
                 Ok(r) => {
@@ -1212,7 +1252,6 @@ fn show_cues(s: &PageState, p: &Page) {
                     }
                 }
             };
-            let groups = ps(&ui).get_cue_groups();
             let Some(g) = groups.row_data(gi) else { return };
             let Some(mut t) = g.tiles.row_data(ti) else { return };
             t.value = value.into();
@@ -1220,6 +1259,57 @@ fn show_cues(s: &PageState, p: &Page) {
             g.tiles.set_row_data(ti, t);
         });
     }
+}
+
+/// The Cues page the home page shows at its top left (BC's role center). Its description is an ordinary Cues page
+/// (UiPages/pages/home.role-center.json); the home page only draws its tiles.
+const HOME_CUES: &str = "home.role-center";
+
+/// The home page's role center: (re)read its description (cache first) and every tile's number. Called when the home
+/// page shows (so after a change of user or company too) and when the menu arrives.
+pub(crate) fn home_cues() {
+    let Some(ui) = ui() else { return };
+    let Some((gen, ver, nav_known, cached)) = with(|v| {
+        v.home_gen += 1;
+        let ver = v.nav.pages.get(HOME_CUES).cloned();
+        let cached = ver.as_ref().and_then(|x| v.cache.get(HOME_CUES, Some(x)));
+        (v.home_gen, ver, !v.nav.pages.is_empty(), cached)
+    }) else { return };
+    let hs = ui.global::<HomeState>();
+    if ver.is_none() {
+        // No menu yet (it calls again when it arrives), or the server has no role center: no tiles.
+        if nav_known {
+            hs.set_cue_groups(ModelRc::default());
+            hs.set_cue_title(SharedString::new());
+        }
+        return;
+    }
+    if let Some(p) = cached {
+        return show_home_cues(&p, gen);
+    }
+    let base = crate::api();
+    let path = format!("/api/ui/pages/{}", http::enc(HOME_CUES));
+    crate::run_bg(move || http::get(&base, &path), move |res| {
+        if with(|v| v.home_gen) != Some(gen) {
+            return;
+        }
+        match res.and_then(|r| with(|v| v.cache.put(&r.json)).unwrap_or_else(|| Err("忙".into()))) {
+            Ok(p) => show_home_cues(&p, gen),
+            Err(e) => crate::status(format!("角色中心：{}", e), true),
+        }
+    });
+}
+
+fn show_home_cues(p: &Page, gen: u64) {
+    let Some(ui) = ui() else { return };
+    if p.kind != "Cues" {
+        return;
+    }
+    let Some((groups, jobs)) = with(|v| v.cue_models(p)) else { return };
+    let hs = ui.global::<HomeState>();
+    hs.set_cue_title(p.title.clone().into());
+    hs.set_cue_groups(vm(groups));
+    load_cue_counts(CueSink::Home(gen), jobs);
 }
 
 /// A skeleton list: header and filters only, the table empty.
@@ -2286,11 +2376,15 @@ fn side_mut<'a>(v: &'a mut View, table: &str) -> &'a mut LocalTable {
 
 /// Per-user UI choices that outlive the client: %LOCALAPPDATA%\Ledgerline (else ~/.config/ledgerline)\ui-prefs.json.
 fn prefs_file() -> Option<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA")
+    Some(config_dir()?.join("ui-prefs.json"))
+}
+
+/// The client's own folder: %LOCALAPPDATA%\Ledgerline, else ~/.config/ledgerline (ui-prefs.json, chats\).
+pub(crate) fn config_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
         .map(|d| PathBuf::from(d).join("Ledgerline"))
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(|d| PathBuf::from(d).join("ledgerline")))
-        .or_else(|| std::env::var_os("HOME").map(|d| PathBuf::from(d).join(".config").join("ledgerline")))?;
-    Some(base.join("ui-prefs.json"))
+        .or_else(|| std::env::var_os("HOME").map(|d| PathBuf::from(d).join(".config").join("ledgerline")))
 }
 
 fn load_layout_prefs() -> HashMap<String, String> {

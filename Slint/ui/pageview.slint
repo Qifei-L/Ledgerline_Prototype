@@ -926,24 +926,26 @@ component CardBody inherits Rectangle {
 // ---------- cues (role center) ----------
 
 // BC's role center cues: per group a title, then tiles in rows that wrap with the width.
-component CueTile inherits Rectangle {
+// `compact`: the smaller tile of the home page's role center pane.
+export component CueTile inherits Rectangle {
     in property <PCue> cue;
-    width: 168px;
-    height: 104px;
+    in property <bool> compact;
+    width: root.compact ? 130px : 168px;
+    height: root.compact ? 74px : 104px;
     border-radius: 4px;
     border-width: 1px;
     border-color: ta.has-hover && root.cue.target != "" ? Theme.accent : Theme.line;
     background: ta.has-hover && root.cue.target != "" ? Theme.hover : Theme.surface;
     VerticalLayout {
-        padding: 12px;
-        spacing: 2px;
+        padding: root.compact ? 8px : 12px;
+        spacing: root.compact ? 0px : 2px;
         Text {
             text: root.cue.value;
-            font-size: 30px;
+            font-size: root.compact ? 22px : 30px;
             font-weight: 600;
             color: root.cue.target != "" ? Theme.accent : Theme.muted;
         }
-        Text { text: root.cue.title; color: Theme.text; overflow: elide; }
+        Text { text: root.cue.title; color: Theme.text; font-size: root.compact ? 12px : 13px; overflow: elide; }
         Text { text: root.cue.note; color: Theme.muted; font-size: 11px; overflow: elide; }
     }
     ta := HintArea {

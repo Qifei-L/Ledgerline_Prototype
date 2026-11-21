@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::http;
@@ -12,27 +13,27 @@ use crate::num;
 
 // ---------- conversation ----------
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Part {
     Text(String),
     ToolUse { id: String, name: String, input: Value },
     ToolResult { id: String, content: String, is_error: bool },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Role {
     User,
     Assistant,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Msg {
     pub role: Role,
     pub parts: Vec<Part>,
 }
 
 /// A table the chat shows under a tool call.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ToolTable {
     pub columns: Vec<(String, bool)>,
     pub rows: Vec<Vec<String>>,

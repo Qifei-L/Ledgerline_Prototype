@@ -1,27 +1,50 @@
-// Chat page glue: conversation state on the UI thread, Markdown -> blocks, streaming updates.
+// Chat page glue: conversations (the current one on the UI thread, every one on disk), Markdown -> blocks, streaming updates.
+// Conversations are kept per company in the client's folder: <config>/chats/<company>/<id>.json (see view::config_dir).
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use pulldown_cmark::{Event as Md, Options, Parser, Tag, TagEnd};
+use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, StyledText, Timer, VecModel};
 
 use crate::ai::{self, Event, Msg, Part, Role, ToolTable};
-use crate::{AppWindow, ChatBlock, ChatMsg, ChatState, ColumnDef, TableRow};
+use crate::{AppWindow, ChatBlock, ChatConv, ChatMsg, ChatState, ColumnDef, TableRow};
 
 /// What one shown message is made of; rebuilt into blocks when it changes.
+#[derive(Clone, Serialize, Deserialize)]
 enum Seg {
     Text(String),
     Tool { label: String, table: ToolTable, running: bool, error: bool },
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 struct Shown {
     role: i32,
     segs: Vec<Seg>,
     streaming: bool,
+}
+
+/// One conversation: what the model is sent (`history`) and what the page shows (`shown`). `id` "" = new, not saved yet
+/// (it is saved, and listed, with its first message).
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Conv {
+    id: String,
+    title: String,
+    updated: i64,
+    history: Vec<Msg>,
+    shown: Vec<Shown>,
+}
+
+/// A saved conversation in the list (newest first).
+struct Meta {
+    id: String,
+    title: String,
+    updated: i64,
 }
 
 struct Chat {
@@ -29,10 +52,13 @@ struct Chat {
     config: ai::Config,
     api: Rc<RefCell<String>>,
     dec: Rc<std::cell::Cell<u32>>,
-    history: Vec<Msg>,
-    shown: Vec<Shown>,
+    company: String,
+    conv: Conv,
+    list: Vec<Meta>,
     model: Rc<VecModel<ChatMsg>>,
     cancel: Option<Arc<AtomicBool>>,
+    /// Whether the running turn still belongs to the conversation shown (false once the user switched away).
+    live: bool,
     dirty: bool,
 }
 
@@ -52,7 +78,7 @@ pub fn init(ui: &AppWindow, config: ai::Config, api: Rc<RefCell<String>>, dec: R
     st.set_ready(config.key.is_some());
     let ready = config.key.is_some();
     CHAT.with(|c| {
-        *c.borrow_mut() = Some(Chat { ui: ui.as_weak(), config, api, dec, history: Vec::new(), shown: Vec::new(), model, cancel: None, dirty: false })
+        *c.borrow_mut() = Some(Chat { ui: ui.as_weak(), config, api, dec, company: String::new(), conv: Conv::default(), list: Vec::new(), model, cancel: None, live: false, dirty: false })
     });
     if !ready {
         notice(ai::missing_key_text(), false);
@@ -65,30 +91,192 @@ pub fn init(ui: &AppWindow, config: ai::Config, api: Rc<RefCell<String>>, dec: R
             }
         });
     });
-    st.on_new_chat(|| {
-        with(|c| {
-            if let Some(f) = &c.cancel {
-                f.store(true, Ordering::Relaxed);
-            }
-            c.history.clear();
-            c.shown.clear();
-            c.model.set_vec(Vec::new());
-        });
-        let ready = with(|c| c.config.key.is_some()).unwrap_or(false);
-        if !ready {
-            notice(ai::missing_key_text(), false);
-        }
-    });
+    st.on_new_chat(|| show_conv(Conv::default(), false));
+    st.on_open_conv(|id| open_conv(id.to_string()));
+    st.on_delete_conv(|id| delete_conv(id.to_string()));
     st.on_regenerate(regenerate);
 }
 
 fn notice(text: String, error: bool) {
     with(|c| {
-        c.shown.push(Shown { role: 2, segs: vec![Seg::Text(text)], streaming: false });
-        let i = c.shown.len() - 1;
-        let m = render(&c.shown[i], error);
+        c.conv.shown.push(Shown { role: 2, segs: vec![Seg::Text(text)], streaming: false });
+        let i = c.conv.shown.len() - 1;
+        let m = render(&c.conv.shown[i], error);
         c.model.push(m);
     });
+}
+
+// ---------- conversations ----------
+
+fn chats_dir(company: &str) -> Option<PathBuf> {
+    let safe: String = company.chars().map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' }).collect();
+    Some(crate::view::config_dir()?.join("chats").join(if safe.is_empty() { "_".into() } else { safe }))
+}
+
+fn conv_file(company: &str, id: &str) -> Option<PathBuf> {
+    Some(chats_dir(company)?.join(format!("{}.json", id)))
+}
+
+fn read_conv(company: &str, id: &str) -> Option<Conv> {
+    let text = std::fs::read_to_string(conv_file(company, id)?).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// The saved conversations of a company, newest first.
+fn read_list(company: &str) -> Vec<Meta> {
+    let Some(dir) = chats_dir(company) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut out: Vec<Meta> = rd
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().map(|x| x == "json").unwrap_or(false))
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .filter_map(|t| serde_json::from_str::<Conv>(&t).ok())
+        .filter(|c| !c.id.is_empty())
+        .map(|c| Meta { id: c.id, title: c.title, updated: c.updated })
+        .collect();
+    out.sort_by(|a, b| b.updated.cmp(&a.updated).then(b.id.cmp(&a.id)));
+    out
+}
+
+/// The title: the first user message, first line, cut to 40 characters.
+fn title_of(conv: &Conv) -> String {
+    let first = conv.shown.iter().find(|s| s.role == 0).map(raw_text).unwrap_or_default();
+    let line = first.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("新对话");
+    if line.chars().count() > 40 {
+        format!("{}…", line.chars().take(40).collect::<String>())
+    } else {
+        line.to_string()
+    }
+}
+
+/// Save the current conversation (once it has a user message) and put it first in the list.
+fn save(c: &mut Chat) {
+    if !c.conv.shown.iter().any(|s| s.role == 0) {
+        return;
+    }
+    let now = chrono::Local::now();
+    if c.conv.id.is_empty() {
+        c.conv.id = now.format("%Y%m%d-%H%M%S-%3f").to_string();
+    }
+    c.conv.title = title_of(&c.conv);
+    c.conv.updated = now.timestamp();
+    // Notices (the missing key) are not part of the conversation.
+    let mut disk = c.conv.clone();
+    disk.shown.retain(|s| s.role != 2);
+    if let Some(f) = conv_file(&c.company, &c.conv.id) {
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Err(e) = std::fs::write(&f, serde_json::to_string(&disk).unwrap_or_default()) {
+            crate::log_line(&format!("chat not saved: {}", e));
+        }
+    }
+    c.list.retain(|m| m.id != c.conv.id);
+    c.list.insert(0, Meta { id: c.conv.id.clone(), title: c.conv.title.clone(), updated: c.conv.updated });
+    push_list(c);
+}
+
+/// The list on the page: grouped 今天 / 昨天 / 更早 by last change; `group` is set on the first of each group.
+fn push_list(c: &Chat) {
+    let Some(ui) = c.ui.upgrade() else { return };
+    let today = chrono::Local::now().date_naive();
+    let mut last = "";
+    let rows: Vec<ChatConv> = c
+        .list
+        .iter()
+        .map(|m| {
+            let day = chrono::DateTime::from_timestamp(m.updated, 0).map(|d| d.with_timezone(&chrono::Local).date_naive()).unwrap_or(today);
+            let g = match (today - day).num_days() {
+                d if d <= 0 => "今天",
+                1 => "昨天",
+                _ => "更早",
+            };
+            let group = if g != last { g } else { "" };
+            last = g;
+            ChatConv { id: m.id.clone().into(), title: m.title.clone().into(), group: group.into() }
+        })
+        .collect();
+    let st = ui.global::<ChatState>();
+    st.set_conversations(ModelRc::new(VecModel::from(rows)));
+    st.set_current_id(c.conv.id.clone().into());
+}
+
+/// Leave the running turn (if any) to finish on its own: it is stopped and its late events no longer touch the page.
+fn detach(c: &mut Chat) {
+    if let Some(f) = &c.cancel {
+        f.store(true, Ordering::Relaxed);
+        if c.live {
+            if let Some(s) = c.conv.shown.last_mut() {
+                s.streaming = false;
+                s.segs.push(Seg::Text("\n\n（已停止）".into()));
+            }
+            save(c);
+        }
+    }
+    c.live = false;
+    if let Some(ui) = c.ui.upgrade() {
+        ui.global::<ChatState>().set_streaming(false);
+    }
+}
+
+/// Show a conversation in the chat pane (a new one when `conv.id` is ""). Unless `force`, asking for a new one while
+/// the pane already shows a new, empty one changes nothing.
+fn show_conv(conv: Conv, force: bool) {
+    let ready = with(|c| {
+        if !force && conv.id.is_empty() && c.conv.id.is_empty() && !c.conv.shown.iter().any(|s| s.role == 0) {
+            return None; // already on a new, empty conversation
+        }
+        detach(c);
+        c.conv = conv;
+        let shown: Vec<ChatMsg> = c.conv.shown.iter().map(|s| render(s, false)).collect();
+        c.model.set_vec(shown);
+        push_list(c);
+        Some(c.config.key.is_some())
+    })
+    .flatten();
+    if ready == Some(false) {
+        notice(ai::missing_key_text(), false);
+    }
+}
+
+fn open_conv(id: String) {
+    let Some((company, same)) = with(|c| (c.company.clone(), c.conv.id == id)) else { return };
+    if same {
+        return;
+    }
+    match read_conv(&company, &id) {
+        Some(conv) => show_conv(conv, false),
+        None => crate::status("这个对话读不出来（文件不在或已损坏）".to_string(), true),
+    }
+}
+
+fn delete_conv(id: String) {
+    let Some((company, current)) = with(|c| (c.company.clone(), c.conv.id == id)) else { return };
+    if let Some(f) = conv_file(&company, &id) {
+        let _ = std::fs::remove_file(f);
+    }
+    with(|c| c.list.retain(|m| m.id != id));
+    if current {
+        show_conv(Conv::default(), true);
+    } else {
+        with(|c| push_list(c));
+    }
+}
+
+/// The open company: its conversations, the newest one shown (a new one when there is none).
+pub fn set_company(code: String) {
+    let Some(same) = with(|c| c.company == code) else { return };
+    if same {
+        return;
+    }
+    let list = read_list(&code);
+    let latest = list.first().and_then(|m| read_conv(&code, &m.id));
+    with(|c| {
+        detach(c);
+        c.company = code;
+        c.list = list;
+    });
+    show_conv(latest.unwrap_or_default(), true);
 }
 
 // ---------- sending ----------
@@ -103,13 +291,14 @@ fn send(text: String) {
             return false;
         }
         // Keep roles alternating: a user turn after an interrupted tool round joins the previous user message.
-        match c.history.last_mut() {
+        match c.conv.history.last_mut() {
             Some(m) if m.role == Role::User => m.parts.push(Part::Text(text.clone())),
-            _ => c.history.push(Msg { role: Role::User, parts: vec![Part::Text(text.clone())] }),
+            _ => c.conv.history.push(Msg { role: Role::User, parts: vec![Part::Text(text.clone())] }),
         }
-        c.shown.push(Shown { role: 0, segs: vec![Seg::Text(text.clone())], streaming: false });
-        let m = render(c.shown.last().unwrap_or(&Shown { role: 0, segs: vec![], streaming: false }), false);
+        c.conv.shown.push(Shown { role: 0, segs: vec![Seg::Text(text.clone())], streaming: false });
+        let m = render(c.conv.shown.last().unwrap_or(&Shown { role: 0, segs: vec![], streaming: false }), false);
         c.model.push(m);
+        save(c);
         true
     })
     .unwrap_or(false);
@@ -124,10 +313,10 @@ fn regenerate() {
             return false;
         }
         // Drop everything after the last user text message, in history and on screen.
-        let Some(hi) = c.history.iter().rposition(|m| m.role == Role::User && m.parts.iter().any(|p| matches!(p, Part::Text(_)))) else { return false };
-        c.history.truncate(hi + 1);
-        let Some(si) = c.shown.iter().rposition(|s| s.role == 0) else { return false };
-        c.shown.truncate(si + 1);
+        let Some(hi) = c.conv.history.iter().rposition(|m| m.role == Role::User && m.parts.iter().any(|p| matches!(p, Part::Text(_)))) else { return false };
+        c.conv.history.truncate(hi + 1);
+        let Some(si) = c.conv.shown.iter().rposition(|s| s.role == 0) else { return false };
+        c.conv.shown.truncate(si + 1);
         while c.model.row_count() > si + 1 {
             c.model.remove(c.model.row_count() - 1);
         }
@@ -143,11 +332,12 @@ fn start_turn() {
     let Some((provider, api, dec, history, cancel, ui)) = with(|c| {
         let cancel = Arc::new(AtomicBool::new(false));
         c.cancel = Some(cancel.clone());
-        c.shown.push(Shown { role: 1, segs: Vec::new(), streaming: true });
-        let m = render(c.shown.last().unwrap_or(&Shown { role: 1, segs: vec![], streaming: true }), false);
+        c.live = true;
+        c.conv.shown.push(Shown { role: 1, segs: Vec::new(), streaming: true });
+        let m = render(c.conv.shown.last().unwrap_or(&Shown { role: 1, segs: vec![], streaming: true }), false);
         c.model.push(m);
         let provider = ai::Anthropic { key: c.config.key.clone().unwrap_or_default(), model: c.config.model.clone(), base_url: c.config.base_url.clone() };
-        (provider, c.api.borrow().clone(), c.dec.get(), c.history.clone(), cancel, c.ui.clone())
+        (provider, c.api.borrow().clone(), c.dec.get(), c.conv.history.clone(), cancel, c.ui.clone())
     }) else {
         return;
     };
@@ -164,11 +354,20 @@ fn start_turn() {
 
 // ---------- events from the worker ----------
 
+/// Run `f` on the chat only while the running turn still belongs to the conversation shown.
+fn with_live(f: impl FnOnce(&mut Chat)) {
+    with(|c| {
+        if c.live {
+            f(c)
+        }
+    });
+}
+
 fn on_event(e: Event) {
     match e {
         Event::Text(t) => {
-            with(|c| {
-                if let Some(s) = c.shown.last_mut() {
+            with_live(|c| {
+                if let Some(s) = c.conv.shown.last_mut() {
                     match s.segs.last_mut() {
                         Some(Seg::Text(x)) => x.push_str(&t),
                         _ => s.segs.push(Seg::Text(t)),
@@ -178,16 +377,16 @@ fn on_event(e: Event) {
             schedule();
         }
         Event::ToolStart(label) => {
-            with(|c| {
-                if let Some(s) = c.shown.last_mut() {
+            with_live(|c| {
+                if let Some(s) = c.conv.shown.last_mut() {
                     s.segs.push(Seg::Tool { label, table: ToolTable::default(), running: true, error: false });
                 }
             });
             refresh_last();
         }
         Event::ToolDone { label, table, error } => {
-            with(|c| {
-                if let Some(s) = c.shown.last_mut() {
+            with_live(|c| {
+                if let Some(s) = c.conv.shown.last_mut() {
                     if let Some(Seg::Tool { label: l, table: t, running, error: er }) = s.segs.iter_mut().rev().find(|x| matches!(x, Seg::Tool { running: true, .. })) {
                         *l = label;
                         *t = table;
@@ -199,8 +398,8 @@ fn on_event(e: Event) {
             refresh_last();
         }
         Event::Error(msg) => {
-            with(|c| {
-                if let Some(s) = c.shown.last_mut() {
+            with_live(|c| {
+                if let Some(s) = c.conv.shown.last_mut() {
                     s.segs.push(Seg::Text(format!("\n\n**出错了：** {}", msg)));
                 }
             });
@@ -208,25 +407,31 @@ fn on_event(e: Event) {
         }
         Event::Finished(new_msgs) => {
             let ui = with(|c| {
-                c.history.extend(new_msgs);
-                // A tool call that never got its result (stopped) cannot stay in the history.
-                if let Some(m) = c.history.last() {
-                    if m.role == Role::Assistant && m.parts.iter().any(|p| matches!(p, Part::ToolUse { .. })) {
-                        c.history.pop();
+                if c.live {
+                    c.conv.history.extend(new_msgs);
+                    // A tool call that never got its result (stopped) cannot stay in the history.
+                    if let Some(m) = c.conv.history.last() {
+                        if m.role == Role::Assistant && m.parts.iter().any(|p| matches!(p, Part::ToolUse { .. })) {
+                            c.conv.history.pop();
+                        }
                     }
-                }
-                let stopped = c.cancel.as_ref().map(|f| f.load(Ordering::Relaxed)).unwrap_or(false);
-                if let Some(s) = c.shown.last_mut() {
-                    s.streaming = false;
-                    if stopped {
-                        s.segs.push(Seg::Text("\n\n（已停止）".into()));
+                    let stopped = c.cancel.as_ref().map(|f| f.load(Ordering::Relaxed)).unwrap_or(false);
+                    if let Some(s) = c.conv.shown.last_mut() {
+                        s.streaming = false;
+                        if stopped {
+                            s.segs.push(Seg::Text("\n\n（已停止）".into()));
+                        }
                     }
                 }
                 c.cancel = None;
-                c.ui.clone()
+                let live = std::mem::replace(&mut c.live, false);
+                (c.ui.clone(), live)
             });
-            refresh_last();
-            if let Some(ui) = ui.and_then(|w| w.upgrade()) {
+            if let Some((_, true)) = ui {
+                refresh_last();
+                with(save);
+            }
+            if let Some(ui) = ui.and_then(|(w, _)| w.upgrade()) {
                 ui.global::<ChatState>().set_streaming(false);
             }
         }
@@ -253,11 +458,11 @@ fn schedule() {
 
 fn refresh_last() {
     with(|c| {
-        let n = c.shown.len();
+        let n = c.conv.shown.len();
         if n == 0 {
             return;
         }
-        let m = render(&c.shown[n - 1], false);
+        let m = render(&c.conv.shown[n - 1], false);
         if c.model.row_count() == n {
             c.model.set_row_data(n - 1, m);
         }

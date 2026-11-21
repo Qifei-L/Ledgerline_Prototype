@@ -523,6 +523,7 @@ fn load_companies(then_reload: bool) {
                         sh.set_company_name(s(open, "name").into());
                         sh.set_right_text(format!("{} · 本位币 {} · 金额 {} 位小数", s(open, "code"), cur, d).into());
                         user::load(s(open, "code"));
+                        chat::set_company(s(open, "code"));
                     }
                     log_line(&format!("companies: {:.0} ms", r.ms));
                     if then_reload {

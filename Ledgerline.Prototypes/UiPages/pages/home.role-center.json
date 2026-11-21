@@ -3,12 +3,6 @@
   "path": "/home/role-center",
   "title": "角色中心",
   "bcName": "Role Center",
-  "menu": {
-    "module": "首页",
-    "group": "",
-    "groupOrder": 0,
-    "order": 10
-  },
   "description": "BC 的角色中心（BC 打开时的首页）：一组一组的数字磁贴（cue）显示要处理的事，点数字打开对应的列表。原型没有登录：数字跟着右上角选的当前用户。",
   "groups": [
     {

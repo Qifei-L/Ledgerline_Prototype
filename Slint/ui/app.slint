@@ -5,12 +5,13 @@ import { ScrollView } from "std-widgets.slint";
 import { StatusBar, DateLogic, DateRange } from "widgets.slint";
 import { ColumnDef, TableRow, Tables, Tip, Editing, EditOption } from "datatable.slint";
 import { CardData, TabData, Field, FactBoxData, FactRow } from "card.slint";
-import { ChatPage, ChatState, ChatBlock, ChatMsg } from "chat.slint";
+import { ChatState, ChatBlock, ChatMsg, ChatConv } from "chat.slint";
+import { HomePage, HomeState } from "home.slint";
 import { ItemsPage, ItemsState } from "pages.slint";
 import { PageView, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionBar, ActionMenu, ActionMenuView } from "pageview.slint";
 import { BackArrow } from "theme.slint";
 
-export { Tables, Tip, Editing, EditOption, ChatState, ChatBlock, ChatMsg, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionMenu }
+export { Tables, Tip, Editing, EditOption, ChatState, ChatBlock, ChatMsg, ChatConv, HomeState, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionMenu }
 
 export struct Company {
     code: string,
@@ -404,7 +405,7 @@ export component AppWindow inherits Window {
                 }
                 Rectangle {
                     vertical-stretch: 1;
-                    if Shell.page == "home.chat": ChatPage {
+                    if Shell.page == "home.chat": HomePage {
                         width: parent.width;
                         height: parent.height;
                     }
