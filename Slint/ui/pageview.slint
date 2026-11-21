@@ -962,14 +962,11 @@ export component CueTile inherits Rectangle {
 
 export component CuesView inherits Rectangle {
     in property <[PCueGroup]> groups;
-    // An optional heading above the groups (the home page's role center has no page header of its own).
-    in property <string> heading;
     ScrollView {
         VerticalLayout {
             padding: 20px;
             spacing: 18px;
             alignment: start;
-            if root.heading != "": Text { text: root.heading; font-size: 18px; font-weight: 600; color: Theme.text; }
             for g in root.groups: VerticalLayout {
                 spacing: 8px;
                 Text { text: g.title; font-size: 15px; font-weight: 600; color: Theme.text; }

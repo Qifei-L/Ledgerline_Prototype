@@ -1286,6 +1286,7 @@ pub(crate) fn home_cues() {
         if nav_known {
             hs.set_cue_groups(ModelRc::default());
             hs.set_cue_title(SharedString::new());
+            hs.set_cue_en(SharedString::new());
             hs.set_badge(SharedString::new());
         }
         return;
@@ -1314,6 +1315,7 @@ fn show_home_cues(p: &Page, gen: u64) {
     let Some((groups, jobs)) = with(|v| v.cue_models(p)) else { return };
     let hs = ui.global::<HomeState>();
     hs.set_cue_title(p.title.clone().into());
+    hs.set_cue_en(p.bc_name.clone().into());
     hs.set_cue_groups(vm(groups));
     hs.set_badge(SharedString::new());
     load_cue_counts(CueSink::Home(gen), jobs);

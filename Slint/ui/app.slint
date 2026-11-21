@@ -6,7 +6,7 @@ import { StatusBar, DateLogic, DateRange } from "widgets.slint";
 import { ColumnDef, TableRow, Tables, Tip, Editing, EditOption } from "datatable.slint";
 import { CardData, TabData, Field, FactBoxData, FactRow } from "card.slint";
 import { ChatState, ChatBlock, ChatMsg, ChatConv } from "chat.slint";
-import { HomePage, HomeState } from "home.slint";
+import { HomePage, HomeState, HomeNav, DeleteConvDialog } from "home.slint";
 import { ItemsPage, ItemsState } from "pages.slint";
 import { PageView, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionBar, ActionMenu, ActionMenuView } from "pageview.slint";
 import { BackArrow } from "theme.slint";
@@ -192,6 +192,8 @@ export component AppWindow inherits Window {
 
     in-out property <bool> nav-collapsed: false;
     property <bool> card-shown: Shell.page == "inv.items" && ItemsState.card-open;
+    // The home page's title follows its selected entry: the role center's title, else the page's (AI 助手).
+    property <bool> home-rc: Shell.page == "home.chat" && HomeState.role-center && HomeState.cue-title != "";
 
     VerticalLayout {
         // ---------- top bar ----------
@@ -316,12 +318,23 @@ export component AppWindow inherits Window {
                                     font-weight: 600;
                                     vertical-alignment: bottom;
                                 }
-                                for n in g.items: NavItem {
-                                    text: n.title;
-                                    ready: n.ready;
-                                    selected: Shell.nav-id == n.id;
-                                    clicked => {
-                                        Shell.nav-go(n.id);
+                                // 首页 › AI 助手: the home entries (role center, new chat, conversations) in its place.
+                                for n in g.items: VerticalLayout {
+                                    if n.id == "home.chat": HomeNav {
+                                        active: Shell.nav-id == "home.chat";
+                                        go-home => {
+                                            if Shell.page != "home.chat" {
+                                                Shell.nav-go("home.chat");
+                                            }
+                                        }
+                                    }
+                                    if n.id != "home.chat": NavItem {
+                                        text: n.title;
+                                        ready: n.ready;
+                                        selected: Shell.nav-id == n.id;
+                                        clicked => {
+                                            Shell.nav-go(n.id);
+                                        }
                                     }
                                 }
                             }
@@ -368,14 +381,14 @@ export component AppWindow inherits Window {
                             spacing: 10px;
                             alignment: start;
                             Text {
-                                text: root.card-shown ? ItemsState.card.no + " · " + ItemsState.card.name : Shell.page-title;
+                                text: root.card-shown ? ItemsState.card.no + " · " + ItemsState.card.name : root.home-rc ? HomeState.cue-title : Shell.page-title;
                                 font-size: 20px;
                                 font-weight: 600;
                                 color: Theme.text;
                                 vertical-alignment: center;
                             }
                             Text {
-                                text: root.card-shown ? ItemsState.card.caption + "  " + ItemsState.card.caption-en : Shell.page-en;
+                                text: root.card-shown ? ItemsState.card.caption + "  " + ItemsState.card.caption-en : root.home-rc ? HomeState.cue-en : Shell.page-en;
                                 color: Theme.muted;
                                 font-size: 13px;
                                 vertical-alignment: center;
@@ -426,6 +439,12 @@ export component AppWindow inherits Window {
             busy: Shell.busy;
             right-text: Shell.right-text;
         }
+    }
+
+    // Delete a conversation (from the home entries in the nav)?
+    if HomeState.del-id != "": DeleteConvDialog {
+        width: root.width;
+        height: root.height;
     }
 
     // A grouped action's dropdown, closed whenever the page changes.
