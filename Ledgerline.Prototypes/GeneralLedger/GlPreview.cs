@@ -7,6 +7,8 @@ public record PostingPreview(List<GlEntry> Entries, List<VatEntry> Vat, List<Ile
     public List<DtlEntry> Dtl { get; init; } = [];
     public List<CvEntry> Cv { get; init; } = [];
     public List<BankEntry> Bank { get; init; } = [];
+    /// Warehouse entries (Warehouse.cs).
+    public List<WhseEntry> Whse { get; init; } = [];
 }
 
 public partial class GlBook
@@ -26,11 +28,12 @@ public partial class GlBook
         var cv = CvEntries.Skip(mark.Counts[6]).ToList();
         var dtl = DtlEntries.Skip(mark.Counts[7]).ToList();
         var bank = BankEntries.Skip(mark.Counts[8]).ToList();
+        var whse = Whse.Entries.Skip(mark.Counts[15]).ToList();
         Rollback(mark, true);
         _depth--;
         if (_depth == 0) _undo.Clear();
         foreach (var (r, n) in runs) if (r.Runs.Count > n) r.Runs.RemoveRange(n, r.Runs.Count - n);
-        return new PostingPreview(entries, vat, iles, error, what) { Cv = cv, Dtl = dtl, Bank = bank };
+        return new PostingPreview(entries, vat, iles, error, what) { Cv = cv, Dtl = dtl, Bank = bank, Whse = whse };
     }
 
     /// Preview the credit memo / reversal of a posted document, dated on the document date or, outside the allowed period, its first day.

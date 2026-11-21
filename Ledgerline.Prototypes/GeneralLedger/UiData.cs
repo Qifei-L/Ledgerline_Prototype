@@ -699,10 +699,8 @@ public static partial class UiData
 
     static object Locations(GlBook gl, IQueryCollection q)
     {
-        var byLoc = gl.Iles.GroupBy(e => e.LocationId).ToDictionary(g => g.Key, g => (Count: g.Count(), Qty: g.Sum(e => e.Qty), Items: g.Where(e => e.Qty != 0).Select(e => e.ItemId).Distinct().Count()));
-        var rows = gl.M.Locations.OrderBy(l => l.Name, StringComparer.Ordinal).Select(l => R(("code", l.Name), ("name", l.Name), ("useAsInTransit", l.UseAsInTransit ? "是" : "否"),
-            ("entries", byLoc.TryGetValue(l.Id, out var x) ? x.Count : 0), ("items", byLoc.TryGetValue(l.Id, out var y) ? y.Items : 0)));
-        return List(rows, q, ["code", "name"]);
+        // 库位强制 / 默认库位 / 库位数 (UiWarehouse.cs).
+        return List(LocationRows(gl), q, ["code", "name"]);
     }
 
     /// Large: filtered and sorted on the entries, only the asked page becomes rows (like gl-entries).

@@ -1,0 +1,232 @@
+{
+  "type": "List",
+  "path": "/inv/bin-contents",
+  "title": "库位内容",
+  "bcName": "Bin Contents",
+  "menu": {
+    "module": "存货",
+    "group": "仓库",
+    "groupOrder": 45,
+    "order": 20
+  },
+  "description": "每个库位里每个商品有多少（数量来自仓库分录，基本计量单位）。商品第一次放进一个库位时自动出现；也可以「新建」一行先设好（固定）。「默认」的库位内容是这个商品在这个地点的默认库位：单据和日记账行上带出它（没有时带出地点的默认库位）。数量为 0 的行：固定或默认的留着，其他的不显示（BC 清空后自动删除）。有数量的行不能删除、不能改库位或商品。原型没有最小 / 最大数量、计量单位和库位排名。",
+  "source": {
+    "name": "bin-contents",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "bin-content",
+    "key": [
+      "locationCode",
+      "binCode",
+      "itemNo"
+    ],
+    "params": {
+      "location": "{location}",
+      "bin": "{bin}",
+      "item": "{item}"
+    }
+  },
+  "filters": [
+    {
+      "key": "location",
+      "kind": "lookup",
+      "title": "地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "lookup": {
+        "source": "locations",
+        "value": "code",
+        "label": "name"
+      }
+    },
+    {
+      "key": "bin",
+      "kind": "text",
+      "title": "库位",
+      "placeholder": "库位代码",
+      "width": 90
+    },
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索库位、商品"
+    }
+  ],
+  "open": {
+    "page": "inv.warehouse-entries",
+    "params": {
+      "location": "{locationCode}",
+      "bin": "{binCode}",
+      "item": "{itemNo}"
+    }
+  },
+  "columns": [
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Location Code。"
+    },
+    {
+      "key": "binCode",
+      "title": "库位代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Bin Code。有数量的行不能改。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "bins",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "location": "{locationCode}"
+        }
+      }
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。有数量的行不能改。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "原型补充：商品名称。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity (Base)。库位里这个商品的数量 = 它在这个库位的仓库分录之和。双击看仓库分录。"
+    },
+    {
+      "key": "unit",
+      "title": "基本计量单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Base Unit of Measure。"
+    },
+    {
+      "key": "fixed",
+      "title": "固定",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Fixed。库位清空后这一行仍保留。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "否",
+          "label": "否"
+        },
+        {
+          "value": "是",
+          "label": "是"
+        }
+      ]
+    },
+    {
+      "key": "default",
+      "title": "默认",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Default。商品在这个地点的默认库位：单据和日记账行带出它。每个商品在一个地点只有一个默认（勾一个，其他的自动取消）。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "否",
+          "label": "否"
+        },
+        {
+          "value": "是",
+          "label": "是"
+        }
+      ]
+    },
+    {
+      "key": "blocked",
+      "title": "冻结移动",
+      "kind": "status",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Block Movement。来自库位。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "entries",
+      "title": "仓库分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Warehouse Entries",
+      "link": {
+        "page": "inv.warehouse-entries",
+        "params": {
+          "location": "{locationCode}",
+          "bin": "{binCode}",
+          "item": "{itemNo}"
+        }
+      }
+    },
+    {
+      "key": "bins",
+      "title": "库位",
+      "kind": "open",
+      "bcName": "Bins",
+      "link": {
+        "page": "inv.bins",
+        "params": {
+          "location": "{location}"
+        }
+      }
+    }
+  ],
+  "empty": "没有库位内容。勾了「库位强制」的地点收货以后，这里按库位显示数量。"
+}

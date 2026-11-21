@@ -124,6 +124,40 @@
       }
     },
     {
+      "key": "binCode",
+      "title": "库位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Bin Code。从哪个库位调出（地点勾了「库位强制」时；默认带出默认库位）。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "bins",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "location": "{locationCode}"
+        }
+      }
+    },
+    {
+      "key": "newBinCode",
+      "title": "新库位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：New Bin Code。调到哪个库位。新地点留空 = 同一地点：只改库位就是在库位之间移库（仓库分录的分录类型「移动」）。调到别的要求库位的地点时默认带出那里的默认库位。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "bins",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "location": "{newBinLocationCode}"
+        }
+      }
+    },
+    {
       "key": "lotNo",
       "title": "批号",
       "kind": "code",

@@ -1,0 +1,251 @@
+{
+  "type": "List",
+  "path": "/inv/reservations",
+  "title": "预留分录",
+  "bcName": "Reservation Entries",
+  "menu": {
+    "module": "存货",
+    "group": "账簿",
+    "groupOrder": 40,
+    "order": 30
+  },
+  "description": "预留把一行需求和一笔供应配对：需求是调拨单行（从调出地点发货）或组装单行（消耗组件）——原型没有销售订单；供应是同一地点的库存（还有剩余数量的商品分类账分录）或采购订单行。在调拨单、组装单的行上点「预留」生成（先库存、后采购订单行），「取消预留」删除。预留的库存不能再给别的需求（别的出库要动用它会被拒绝）；过账需求时先出预留的库存（先进先出商品应用到预留的分录），预留随之用掉；采购订单行收货后预留转到收货分录上。需求或供应删掉、减少后，多出的预留自动取消。BC 每笔预留是一对分录（供应 + / 需求 −，同一个编号）；原型一行一对，状态总是「预留」。",
+  "source": {
+    "name": "reservation-entries",
+    "params": {},
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "location",
+      "kind": "lookup",
+      "title": "地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "lookup": {
+        "source": "locations",
+        "value": "code",
+        "label": "name"
+      }
+    },
+    {
+      "key": "demandNo",
+      "kind": "text",
+      "title": "需求单据",
+      "placeholder": "调拨单 / 组装单号",
+      "width": 120
+    },
+    {
+      "key": "supplyNo",
+      "kind": "text",
+      "title": "供应单据",
+      "placeholder": "采购订单 / 收货单号",
+      "width": 120
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索商品、单据号"
+    }
+  ],
+  "open": {
+    "page": "{demandPage}",
+    "params": {
+      "no": "{demandNo}"
+    }
+  },
+  "columns": [
+    {
+      "key": "entryNo",
+      "title": "分录编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Entry No.。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Location Code。需求和供应都在这个地点。"
+    },
+    {
+      "key": "reservationStatus",
+      "title": "预留状态",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Reservation Status。原型只有「预留」（没有跟踪、剩余量）。"
+    },
+    {
+      "key": "quantityBase",
+      "title": "数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity (Base)。"
+    },
+    {
+      "key": "unit",
+      "title": "基本计量单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "原型补充。"
+    },
+    {
+      "key": "demandType",
+      "title": "需求类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reserved For（Source Type）。调拨单行或组装单行。"
+    },
+    {
+      "key": "demandNo",
+      "title": "需求单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Source ID。双击打开。"
+    },
+    {
+      "key": "demandLineNo",
+      "title": "需求行号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Source Ref. No.。"
+    },
+    {
+      "key": "shipmentDate",
+      "title": "发货日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Shipment Date。需求行的发货 / 到期日期。"
+    },
+    {
+      "key": "supplyType",
+      "title": "供应类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reserved From（Source Type）。商品分类账分录（库存）或采购订单行。"
+    },
+    {
+      "key": "supplyNo",
+      "title": "供应单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "原型补充：采购订单号，或库存分录的单据号（收货单）。"
+    },
+    {
+      "key": "supplyLineNo",
+      "title": "供应行号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "采购订单行号。"
+    },
+    {
+      "key": "itemLedgerEntryNo",
+      "title": "商品分类账分录编号",
+      "kind": "int",
+      "width": "s",
+      "importance": "standard",
+      "hint": "供应是库存时：预留的那条入库分录；过账需求时出库应用到它（先进先出商品）。"
+    },
+    {
+      "key": "expectedReceiptDate",
+      "title": "预计收货日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Expected Receipt Date。供应是采购订单行时。"
+    },
+    {
+      "key": "lotNo",
+      "title": "批号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Lot No.。"
+    },
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Serial No.。"
+    },
+    {
+      "key": "creationDate",
+      "title": "创建日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Creation Date。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "cancel",
+      "title": "取消预留",
+      "kind": "run",
+      "row": true,
+      "action": "reservation-cancel",
+      "params": {
+        "entryNo": "{entryNo}"
+      },
+      "bcName": "Cancel Reservation",
+      "confirm": "取消这条预留？"
+    },
+    {
+      "key": "availability",
+      "title": "商品可用量",
+      "kind": "open",
+      "bcName": "Item Availability",
+      "link": {
+        "page": "inv.availability",
+        "params": {
+          "item": "{item}"
+        }
+      }
+    }
+  ],
+  "empty": "没有预留。在调拨单或组装单的行上点「预留」。"
+}

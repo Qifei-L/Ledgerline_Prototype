@@ -1,0 +1,208 @@
+{
+  "type": "List",
+  "path": "/inv/warehouse-entries",
+  "title": "仓库分录",
+  "bcName": "Warehouse Entries",
+  "menu": {
+    "module": "存货",
+    "group": "仓库",
+    "groupOrder": 45,
+    "order": 30
+  },
+  "description": "勾了「库位强制」的地点上，每条商品分类账分录同时写一条仓库分录：哪个库位、多少数量（基本计量单位，入库正、出库负），只追加、不修改。库位内容的数量就是这些分录之和，所以每个地点的仓库分录合计等于它的商品分类账分录数量。预览过账时也显示将要写的仓库分录。",
+  "source": {
+    "name": "warehouse-entries",
+    "params": {},
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "location",
+      "kind": "lookup",
+      "title": "地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "lookup": {
+        "source": "locations",
+        "value": "code",
+        "label": "name"
+      }
+    },
+    {
+      "key": "bin",
+      "kind": "text",
+      "title": "库位",
+      "placeholder": "库位代码",
+      "width": 90
+    },
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "doc",
+      "kind": "text",
+      "title": "单据号",
+      "placeholder": "单据号",
+      "width": 120
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据号、库位、商品或批号"
+    }
+  ],
+  "open": {
+    "page": "{docPage}",
+    "params": {
+      "no": "{documentNo}"
+    },
+    "if": "docPage"
+  },
+  "columns": [
+    {
+      "key": "entryNo",
+      "title": "分录编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Entry No.。"
+    },
+    {
+      "key": "registeringDate",
+      "title": "登记日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Registering Date。原型 = 过账日期。"
+    },
+    {
+      "key": "entryType",
+      "title": "分录类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Entry Type。正调整（入库）、负调整（出库）、移动（同一地点内库位之间的重分类）。"
+    },
+    {
+      "key": "sourceDocument",
+      "title": "来源单据",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Source Document。哪种单据或日记账过账的。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reference No.。双击看单据。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Location Code。"
+    },
+    {
+      "key": "binCode",
+      "title": "库位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Bin Code。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "lotNo",
+      "title": "批号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Lot No.。"
+    },
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Serial No.。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Qty. (Base)。入库为正，出库为负。"
+    },
+    {
+      "key": "unit",
+      "title": "单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Unit of Measure Code。原型总是基本计量单位。"
+    },
+    {
+      "key": "itemLedgerEntryNo",
+      "title": "商品分类账分录编号",
+      "kind": "int",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：同一次过账写的商品分类账分录。"
+    },
+    {
+      "key": "sourceCode",
+      "title": "来源代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Source Code。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "binContents",
+      "title": "库位内容",
+      "kind": "open",
+      "bcName": "Bin Contents",
+      "link": {
+        "page": "inv.bin-contents",
+        "params": {
+          "location": "{location}"
+        }
+      }
+    }
+  ],
+  "empty": "还没有仓库分录。只有勾了「库位强制」的地点才写仓库分录。"
+}

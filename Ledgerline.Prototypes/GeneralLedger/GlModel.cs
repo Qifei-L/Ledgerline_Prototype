@@ -110,6 +110,16 @@ public class GlLine
     /// The quantity the price is per: the quantity in the line's unit (the base quantity on a base-unit line).
     [System.Text.Json.Serialization.JsonIgnore]
     public decimal PriceQty => UomQty ?? Qty;
+    /// 库位代码 (Bin Code, Warehouse.cs): the bin the line's item ledger entry moves at a bin-mandatory location; on a transfer /
+    /// reclassification line the outbound (调出) leg's bin, NewBinCode the inbound leg's. Blank: the default bin, set at posting.
+    /// Lines at locations without 库位强制 (and every line posted before bins) have none.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BinCode { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NewBinCode { get; set; }
+    /// While posting only (Reservations.cs): the reservation entry this outbound part consumes (0 = none).
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int ResNo { get; set; }
 
     public GlLine Copy() => (GlLine)MemberwiseClone();
 }

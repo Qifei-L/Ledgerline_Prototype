@@ -308,6 +308,49 @@
         "hint": "BC：Quantity Received。已过账收货的数量。"
       },
       {
+        "key": "transferFromBinCode",
+        "title": "调出库位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Transfer-from Bin Code。调出地点勾了「库位强制」时从哪个库位发货；选商品或改调出地点时带出默认库位。发货不能让库位数量变负。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "bins",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "location": "{transferFromCode}"
+          }
+        }
+      },
+      {
+        "key": "transferToBinCode",
+        "title": "调入库位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Transfer-To Bin Code。调入地点勾了「库位强制」时收货放进哪个库位；默认带出默认库位。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "bins",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "location": "{transferToCode}"
+          }
+        }
+      },
+      {
+        "key": "reservedQuantity",
+        "title": "预留数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Reserved Quantity。这一行已预留的数量（数量（基本））：从调出地点的库存或调出地点的采购订单行。发货时先发预留的库存（先进先出商品应用到预留的商品分类账分录）。",
+        "blankZero": true
+      },
+      {
         "key": "shipmentDate",
         "title": "发货日期",
         "kind": "date",
@@ -436,6 +479,50 @@
       },
       "if": "isReleased",
       "bcName": "Reopen"
+    },
+    {
+      "key": "reserve",
+      "title": "预留",
+      "group": "预留",
+      "kind": "run",
+      "row": true,
+      "action": "reserve",
+      "params": {
+        "demandType": "transfer",
+        "no": "{documentNo}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "canReserve",
+      "bcName": "Reserve"
+    },
+    {
+      "key": "cancelReservation",
+      "title": "取消预留",
+      "group": "预留",
+      "kind": "run",
+      "row": true,
+      "action": "reserve-cancel",
+      "params": {
+        "demandType": "transfer",
+        "no": "{documentNo}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "hasReservation",
+      "bcName": "Cancel Reservation",
+      "confirm": "取消选中行的所有预留？"
+    },
+    {
+      "key": "reservationEntries",
+      "title": "预留分录",
+      "group": "预留",
+      "kind": "open",
+      "bcName": "Reservation Entries",
+      "link": {
+        "page": "inv.reservations",
+        "params": {
+          "demandNo": "{no}"
+        }
+      }
     },
     {
       "key": "postShip",

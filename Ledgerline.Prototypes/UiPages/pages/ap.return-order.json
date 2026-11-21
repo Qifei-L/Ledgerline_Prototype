@@ -427,6 +427,23 @@
         "hint": "BC：Location Code。商品入（或出）哪个仓库/位置。"
       },
       {
+        "key": "binCode",
+        "title": "库位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Bin Code。商品行的地点勾了「库位强制」时，退货发货从哪个库位取出；填编号或改表头的地点时带出默认库位（商品在这个地点的默认库位内容，否则地点的默认库位），可以改。不要求库位的地点留空。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "bins",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "location": "{locationCode}"
+          }
+        }
+      },
+      {
         "key": "quantity",
         "title": "数量",
         "kind": "qty",

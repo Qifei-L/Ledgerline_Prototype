@@ -54,6 +54,11 @@ public class TransferLine
     public string? LotNo { get; set; }
     public string? SerialNo { get; set; }
     public string? Dept { get; set; }
+    /// 调出库位代码 / 调入库位代码 (Transfer-from / Transfer-To Bin Code, Warehouse.cs) at bin-mandatory locations; blank = default bin.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BinCode { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReceiveBinCode { get; set; }
     /// What each shipment put in transit: the in-transit item ledger entry, its quantity and how much of it was received (base units).
     public List<TransferLeg> Legs { get; set; } = new();
 }
@@ -199,6 +204,7 @@ public partial class GlBook
         if (todo.Count == 0) throw new ArgumentException($"没有要过账的内容（BC：There is nothing to post）：检查行上的{(ship ? "待发货数量" : "待收货数量")}");
         var d = ship ? NewTransferDoc(t, GlKind.TransferShipment, t.FromId, t.InTransitId) : NewTransferDoc(t, GlKind.TransferReceipt, t.InTransitId, t.ToId);
         var map = new List<(TransferLine Line, GlLine Gl, TransferLeg? Leg)>();
+        var used = new List<(ResEntry, decimal)>();
         foreach (var l in todo)
         {
             var item = M.ItemById(l.ItemId) ?? throw new ArgumentException($"第 {l.LineNo} 行没有商品编号");
@@ -209,13 +215,18 @@ public partial class GlBook
             if (ship)
             {
                 var baseQty = Uom.Base(l.QtyToShip, u.QtyPer);
-                List<TrackReq>? given = l.LotNo != null || l.SerialNo != null ? [new TrackReq(l.LotNo, l.SerialNo, null, baseQty)] : null;
-                var parts = TrackingParts(item, -baseQty, false, t.FromId, given);
+                // Reserved inventory first (Reservations.cs): those parts take the reserved entries; the rest as usual.
+                var reserved = ReservedParts(ResDemandType.Transfer, t.No, l.LineNo, baseQty);
+                var rest = baseQty - reserved.Sum(x => x.Qty);
+                List<TrackReq>? given = l.LotNo != null || l.SerialNo != null ? [new TrackReq(l.LotNo, l.SerialNo, null, rest)] : null;
+                var parts = reserved.Select(x => new TrackPart(-x.Qty, x.Ile.LotNo, x.Ile.SerialNo, x.Ile.Expiry))
+                    .Concat(rest > 0 ? TrackingParts(item, -rest, false, t.FromId, given) : []).ToList();
                 var uomQtys = Uom.Split(l.QtyToShip, u.QtyPer, parts.Select(p => -p.Qty).ToList());
                 for (var i = 0; i < parts.Count; i++)
                 {
                     var p = parts[i];
-                    var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = -p.Qty, LotNo = p.Lot, SerialNo = p.Serial, Expiry = p.Expiry, Dept = l.Dept, Memo = l.Description }, item, u, uomQtys[i]);
+                    var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = -p.Qty, LotNo = p.Lot, SerialNo = p.Serial, Expiry = p.Expiry, Dept = l.Dept, Memo = l.Description, BinCode = l.BinCode }, item, u, uomQtys[i]);
+                    if (i < reserved.Count) { MarkReserved(g, reserved[i].Res, reserved[i].Ile, item); used.Add((reserved[i].Res, reserved[i].Qty)); }
                     d.Lines.Add(g);
                     map.Add((l, g, null));
                 }
@@ -239,12 +250,13 @@ public partial class GlBook
             {
                 var (leg, q) = takes[i];
                 var e = Iles[leg.IleNo - 1];
-                var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = q, ApplToIleNo = leg.IleNo, LotNo = e.LotNo, SerialNo = e.SerialNo, Expiry = e.Expiry, Dept = l.Dept, Memo = l.Description }, item, u, recQtys[i]);
+                var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = q, ApplToIleNo = leg.IleNo, LotNo = e.LotNo, SerialNo = e.SerialNo, Expiry = e.Expiry, Dept = l.Dept, Memo = l.Description, NewBinCode = l.ReceiveBinCode }, item, u, recQtys[i]);
                 d.Lines.Add(g);
                 map.Add((l, g, leg));
             }
         }
         if (Post(d) is { } err) { Docs.Remove(d); throw new ArgumentException(err); }
+        ConsumeReservations(used);
         foreach (var (l, g, leg) in map)
         {
             if (ship) l.Legs.Add(new TransferLeg { IleNo = g.IleNo + 1, Qty = g.Qty });   // the in-transit entry follows the outbound one

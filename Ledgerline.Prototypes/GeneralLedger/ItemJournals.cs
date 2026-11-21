@@ -89,6 +89,11 @@ public class ItemJnlLine
     public string? NewLotNo { get; set; }
     public string? NewSerialNo { get; set; }
     public DateTime? NewExpiry { get; set; }
+    /// 库位代码 / 新库位代码 (Bin Code / New Bin Code, Warehouse.cs) at a bin-mandatory location; blank = the default bin at posting.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BinCode { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NewBinCode { get; set; }
     /// 实物库存日记账: 数量（计算）and 数量（实物）; a line made by 计算库存 has PhysInventory = true.
     public bool PhysInventory { get; set; }
     public decimal QtyCalculated { get; set; }
@@ -239,6 +244,9 @@ public partial class GlBook
             (l.Uom, l.QtyPerUom) = ("", 1);
             l.UnitAmount = UnitCost(item);
             if (item.Tracking == TrackingCode.None) (l.LotNo, l.SerialNo, l.Expiry, l.NewLotNo, l.NewSerialNo, l.NewExpiry) = (null, null, null, null, null, null);
+            // BC: the bin defaults from the item's default bin content (else the location's default bin).
+            l.BinCode = DefaultBin(item.Id, l.LocationId);
+            if (reclass) l.NewBinCode = l.NewLocationId != 0 && l.NewLocationId != l.LocationId ? DefaultBin(item.Id, l.NewLocationId) : null;
         });
         Field("description", s => l.Description = s ?? "");
         Field("locationCode", s =>
@@ -246,6 +254,7 @@ public partial class GlBook
             NotOnCalculated("地点");
             var loc = s == null ? throw new ArgumentException("地点代码不能为空") : LocationByCode(s, "locationCode");
             if (loc.UseAsInTransit) throw new ArgumentException($"{loc.Name} 是在途地点，只能由调拨单使用");
+            if (loc.Id != l.LocationId) l.BinCode = DefaultBin(l.ItemId, loc.Id);
             l.LocationId = loc.Id;
         });
         Field("newLocationCode", s =>
@@ -254,6 +263,13 @@ public partial class GlBook
             var loc = s == null ? null : LocationByCode(s, "newLocationCode");
             if (loc is { UseAsInTransit: true }) throw new ArgumentException($"{loc.Name} 是在途地点，只能由调拨单使用");
             l.NewLocationId = loc?.Id ?? 0;
+            l.NewBinCode = l.NewLocationId != 0 && l.NewLocationId != l.LocationId ? DefaultBin(l.ItemId, l.NewLocationId) : null;
+        });
+        Field("binCode", s => { NotOnCalculated("库位代码"); l.BinCode = CheckBinCode(l.LocationId, s, "binCode"); });
+        Field("newBinCode", s =>
+        {
+            if (!reclass) throw new ArgumentException("只有重分类日记账有新库位代码");
+            l.NewBinCode = CheckBinCode(l.NewLocationId != 0 ? l.NewLocationId : l.LocationId, s, "newBinCode");
         });
         Field("unitOfMeasureCode", s =>
         {
@@ -353,16 +369,24 @@ public partial class GlBook
                 .Where(x => x.Qty != 0 || includeZero).ToList();
             foreach (var loc in locs)
             {
-                var here = groups.Where(x => x.LocationId == loc.Id).OrderBy(x => x.Lot).ThenBy(x => x.Serial).ToList();
-                if (here.Count == 0 && includeZero && !tracked) here.Add((loc.Id, null, null, 0m, null));
+                // A bin-mandatory location is counted per bin (BC: the physical inventory journal has a line per bin content),
+                // from the warehouse entries up to the date.
+                var here = loc.BinMandatory
+                    ? Whse.Entries.Where(w => w.ItemId == item.Id && w.LocationId == loc.Id && w.Date <= date)
+                        .GroupBy(w => (w.BinCode, Lot: tracked ? w.LotNo : null, Serial: tracked ? w.SerialNo : null))
+                        .Select(g => (Bin: (string?)g.Key.BinCode, g.Key.Lot, g.Key.Serial, Qty: g.Sum(w => w.Qty), Expiry: ExpiryOf(item.Id, g.Key.Lot)))
+                        .Where(x => x.Qty != 0 || includeZero).OrderBy(x => x.Bin).ThenBy(x => x.Lot).ThenBy(x => x.Serial).ToList()
+                    : groups.Where(x => x.LocationId == loc.Id).OrderBy(x => x.Lot).ThenBy(x => x.Serial)
+                        .Select(x => (Bin: (string?)null, x.Lot, x.Serial, x.Qty, x.Expiry)).ToList();
+                if (here.Count == 0 && includeZero && !tracked) here.Add((DefaultBin(item.Id, loc.Id), null, null, 0m, null));
                 foreach (var g in here)
                 {
-                    if (b.Lines.Any(l => l.ItemId == item.Id && l.LocationId == loc.Id && l.LotNo == g.Lot && l.SerialNo == g.Serial)) continue;
+                    if (b.Lines.Any(l => l.ItemId == item.Id && l.LocationId == loc.Id && l.LotNo == g.Lot && l.SerialNo == g.Serial && l.BinCode == g.Bin)) continue;
                     b.Lines.Add(new ItemJnlLine
                     {
                         LineNo = b.LastLineNo += 10000, PostingDate = date, DocNo = docNo, ItemId = item.Id, Description = item.Name,
                         LocationId = loc.Id, PhysInventory = true, QtyCalculated = g.Qty, QtyPhys = g.Qty, Quantity = 0,
-                        EntryType = ItemEntryType.PositiveAdjmt, UnitAmount = unit, LotNo = g.Lot, SerialNo = g.Serial, Expiry = g.Expiry
+                        EntryType = ItemEntryType.PositiveAdjmt, UnitAmount = unit, LotNo = g.Lot, SerialNo = g.Serial, Expiry = g.Expiry, BinCode = g.Bin
                     });
                     added++;
                 }
@@ -392,8 +416,9 @@ public partial class GlBook
             if (reclass)
             {
                 if (l.NewLocationId == 0) l.NewLocationId = l.LocationId;
-                if (l.NewLocationId == l.LocationId && l.NewLotNo == null && l.NewSerialNo == null && l.NewExpiry == null)
-                    throw new ArgumentException($"{where}新地点、新批号、新序列号都和原来一样：没有要重分类的");
+                if (l.NewLocationId == l.LocationId && l.NewLotNo == null && l.NewSerialNo == null && l.NewExpiry == null
+                    && (l.NewBinCode == null || string.Equals(l.NewBinCode, l.BinCode ?? DefaultBin(l.ItemId, l.LocationId), StringComparison.OrdinalIgnoreCase)))
+                    throw new ArgumentException($"{where}新地点、新库位、新批号、新序列号都和原来一样：没有要重分类的");
             }
         }
         var posted = new List<GlDoc>();
@@ -447,7 +472,8 @@ public partial class GlBook
             LotNo = p.Lot, SerialNo = p.Serial, Expiry = p.Expiry,
             NewLotNo = reclass ? l.NewLotNo : null, NewSerialNo = reclass ? l.NewSerialNo : null, NewExpiry = reclass ? l.NewExpiry : null,
             UnitCost = !outbound && l.UnitAmount > 0 ? l.UnitAmount : null, ApplToIleNo = outbound ? l.AppliesToEntry : 0,
-            ReasonCode = l.ReasonCode, Dept = l.Dept, Project = l.Project, Memo = l.Description
+            ReasonCode = l.ReasonCode, Dept = l.Dept, Project = l.Project, Memo = l.Description,
+            BinCode = l.BinCode, NewBinCode = reclass ? l.NewBinCode : null
         }, item, u, uomQtys[i])).ToList();
     }
 

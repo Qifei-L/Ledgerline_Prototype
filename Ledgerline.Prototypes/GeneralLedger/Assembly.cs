@@ -79,6 +79,9 @@ public class AssemblyOrder
     public string? SerialNo { get; set; }
     public DateTime? Expiry { get; set; }
     public string? Dept { get; set; }
+    /// 库位代码 (Bin Code, Warehouse.cs): where the output goes at a bin-mandatory location; blank = default bin.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BinCode { get; set; }
     public int LastLineNo { get; set; }
     public List<AssemblyLine> Lines { get; set; } = new();
 }
@@ -100,6 +103,9 @@ public class AssemblyLine
     public string Position { get; set; } = "";
     public string? LotNo { get; set; }
     public string? SerialNo { get; set; }
+    /// 库位代码 (Bin Code, Warehouse.cs): the bin the component is consumed from at a bin-mandatory location; blank = default bin.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BinCode { get; set; }
 }
 
 public partial class GlBook
@@ -389,6 +395,7 @@ public partial class GlBook
         a.ItemId = item.Id;
         if (a.Description == "" || a.Description == old) a.Description = item.Name;
         if (item.Tracking == TrackingCode.None) (a.LotNo, a.SerialNo, a.Expiry) = (null, null, null);
+        a.BinCode = DefaultBin(item.Id, a.LocationId);
         ExplodeBom(a);
     }
 
@@ -404,7 +411,8 @@ public partial class GlBook
             var l = new AssemblyLine
             {
                 LineNo = a.LastLineNo += 10000, ItemId = ci.Id, Description = c.Description == "" ? ci.Name : c.Description, LocationId = a.LocationId,
-                QtyPer = c.QtyPer, Uom = c.Uom, QtyPerUom = c.QtyPerUom, DueDate = a.StartingDate, Position = c.Position
+                QtyPer = c.QtyPer, Uom = c.Uom, QtyPerUom = c.QtyPerUom, DueDate = a.StartingDate, Position = c.Position,
+                BinCode = DefaultBin(ci.Id, a.LocationId)
             };
             a.Lines.Add(l);
             RecalcAsmLine(a, l);
@@ -432,8 +440,9 @@ public partial class GlBook
     {
         if (loc.UseAsInTransit) throw new UiFieldException("locationCode", $"{loc.Name} 是在途地点，不能组装");
         if (a.AssembledQty != 0) throw new UiFieldException("locationCode", "已经组装过的组装单不能改地点");
-        foreach (var l in a.Lines.Where(l => l.LocationId == a.LocationId && l.ConsumedQty == 0)) l.LocationId = loc.Id;
+        foreach (var l in a.Lines.Where(l => l.LocationId == a.LocationId && l.ConsumedQty == 0)) { l.LocationId = loc.Id; l.BinCode = DefaultBin(l.ItemId, loc.Id); }
         a.LocationId = loc.Id;
+        a.BinCode = DefaultBin(a.ItemId, loc.Id);
     }
 
     public void SetAsmLineItem(AssemblyOrder a, AssemblyLine l, Item? item)
@@ -447,6 +456,7 @@ public partial class GlBook
         (l.Uom, l.QtyPerUom) = ("", 1);
         if (l.Description == "" || l.Description == old) l.Description = item.Name;
         if (item.Tracking == TrackingCode.None) (l.LotNo, l.SerialNo) = (null, null);
+        l.BinCode = DefaultBin(item.Id, l.LocationId);
     }
 
     public void SetAsmLineQtyPer(AssemblyOrder a, AssemblyLine l, decimal q)
@@ -505,6 +515,7 @@ public partial class GlBook
         var d = NewDoc(GlKind.Assembly, a.PostingDate);
         d.LocationId = a.LocationId; d.OrderNo = a.No; d.Dept = a.Dept;
         var todo = a.Lines.Where(l => l.QtyToConsume != 0).ToList();
+        var used = new List<(ResEntry, decimal)>();
         foreach (var l in todo)
         {
             var ci = M.ItemById(l.ItemId) ?? throw new ArgumentException($"第 {l.LineNo} 行有待消耗数量但没有编号");
@@ -515,15 +526,23 @@ public partial class GlBook
             var u = ci.UomOf(l.Uom, "unitOfMeasureCode");
             if (u.QtyPer != l.QtyPerUom) throw new UiFieldException("unitOfMeasureCode", $"第 {l.LineNo} 行：计量单位 {u.Code} 的每单位数量已改成 {u.QtyPer:0.#####}，请重新选单位代码");
             var baseQty = Uom.Base(l.QtyToConsume, u.QtyPer);
-            List<TrackReq>? given = l.LotNo != null || l.SerialNo != null ? [new TrackReq(l.LotNo, l.SerialNo, null, baseQty)] : null;
-            var parts = TrackingParts(ci, -baseQty, false, l.LocationId, given);
+            // Reserved inventory first (Reservations.cs): those parts take the reserved entries; the rest as usual.
+            var reserved = ReservedParts(ResDemandType.Assembly, a.No, l.LineNo, baseQty);
+            var rest = baseQty - reserved.Sum(x => x.Qty);
+            List<TrackReq>? given = l.LotNo != null || l.SerialNo != null ? [new TrackReq(l.LotNo, l.SerialNo, null, rest)] : null;
+            var parts = reserved.Select(x => new TrackPart(-x.Qty, x.Ile.LotNo, x.Ile.SerialNo, x.Ile.Expiry))
+                .Concat(rest > 0 ? TrackingParts(ci, -rest, false, l.LocationId, given) : []).ToList();
             var uomQtys = Uom.Split(-l.QtyToConsume, u.QtyPer, parts.Select(p => p.Qty).ToList());
             for (var i = 0; i < parts.Count; i++)
-                d.Lines.Add(Uom.Mark(new GlLine
+            {
+                var g = Uom.Mark(new GlLine
                 {
                     ItemId = ci.Id, Qty = parts[i].Qty, LocationId = l.LocationId, LotNo = parts[i].Lot, SerialNo = parts[i].Serial, Expiry = parts[i].Expiry,
-                    Memo = l.Description, Dept = a.Dept
-                }, ci, u, uomQtys[i]));
+                    Memo = l.Description, Dept = a.Dept, BinCode = l.BinCode
+                }, ci, u, uomQtys[i]);
+                if (i < reserved.Count) { MarkReserved(g, reserved[i].Res, reserved[i].Ile, ci); used.Add((reserved[i].Res, reserved[i].Qty)); }
+                d.Lines.Add(g);
+            }
         }
         // The output: one entry (one lot, or one serial for a quantity of 1).
         List<TrackReq>? outTrack = item.Tracking == TrackingCode.None ? null : [new TrackReq(a.LotNo, a.SerialNo, a.Expiry, a.QtyToAssemble)];
@@ -532,9 +551,10 @@ public partial class GlBook
         d.Lines.Add(new GlLine
         {
             ItemId = item.Id, Qty = outParts[0].Qty, LocationId = a.LocationId, LotNo = outParts[0].Lot, SerialNo = outParts[0].Serial,
-            Expiry = outParts[0].Expiry, Memo = a.Description, Dept = a.Dept
+            Expiry = outParts[0].Expiry, Memo = a.Description, Dept = a.Dept, BinCode = a.BinCode
         });
         if (Post(d) is { } err) { Docs.Remove(d); throw new ArgumentException(err); }
+        ConsumeReservations(used);
         foreach (var l in todo) l.ConsumedQty += l.QtyToConsume;
         a.AssembledQty += a.QtyToAssemble;
         // BC: after posting, 待组装数量 = the remaining quantity, 待消耗数量 = what each line has left.

@@ -137,6 +137,14 @@
       }
     },
     {
+      "key": "binCode",
+      "title": "库位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Bin Code。勾了「库位强制」的地点按库位盘点：「计算库存」按仓库分录给每个库位（和批号 / 序列号）一行，数量（计算）是这个库位的数量；盘盈放进、盘亏取出这个库位。"
+    },
+    {
       "key": "lotNo",
       "title": "批号",
       "kind": "code",

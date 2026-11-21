@@ -37,7 +37,8 @@ public static class UiWrite
             if (!Writes.TryGetValue(name, out var f)) return Results.NotFound(new { error = $"没有这个写入：{name}" });
             lock (gl)
             {
-                try { return Results.Ok(f(gl, req)); }
+                // Reservations (Reservations.cs) give way to what a write deleted or reduced.
+                try { var res = f(gl, req); gl.SyncReservations(); return Results.Ok(res); }
                 catch (ArgumentException e) { return Error(e); }
                 finally { GlStore.Save(gl); }
             }
@@ -51,11 +52,11 @@ public static class UiWrite
                 {
                     var values = new List<ValueEntry>();
                     var before = gl.Values.Count;
-                    var p = gl.DryRun(action, () => { var r = f(gl, req); values = gl.Values.Skip(before).ToList(); return r; });
+                    var p = gl.DryRun(action, () => { var r = f(gl, req); values = gl.Values.Skip(before).ToList(); gl.SyncReservations(); return r; });
                     if (p.Error != null) return Results.BadRequest(new { error = p.Error, field = (string?)null });
                     return Results.Ok(new { preview = new { tables = PreviewTables(gl, p, values) } });
                 }
-                try { return Results.Ok(new { result = f(gl, req) }); }
+                try { var res = f(gl, req); gl.SyncReservations(); return Results.Ok(new { result = res }); }
                 catch (ArgumentException e) { return Error(e); }
                 finally { GlStore.Save(gl); }
             }
@@ -102,6 +103,13 @@ public static class UiWrite
             {
                 ["date"] = D(e.Date), ["doc"] = e.DocNo, ["itemNo"] = m.ItemById(e.ItemId)?.No, ["description"] = m.ItemById(e.ItemId)?.Name,
                 ["location"] = m.LocName(e.LocationId), ["qty"] = e.Qty
+            }));
+        Add("仓库分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("entryType", "分录类型", "status"), Col("itemNo", "商品编号", "code"),
+                Col("location", "地点代码", "code"), Col("bin", "库位代码", "code"), Col("lotNo", "批号", "code"), Col("qty", "数量", "qty"), Col("ileNo", "商品分类账分录编号", "int")],
+            p.Whse.Select(w => new Dictionary<string, object?>
+            {
+                ["date"] = D(w.Date), ["doc"] = w.DocNo, ["entryType"] = w.EntryType, ["itemNo"] = m.ItemById(w.ItemId)?.No, ["location"] = m.LocName(w.LocationId),
+                ["bin"] = w.BinCode, ["lotNo"] = w.LotNo ?? w.SerialNo, ["qty"] = w.Qty, ["ileNo"] = w.IleNo
             }));
         Add("价值分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("itemNo", "商品编号", "code"), Col("ileNo", "商品分类账分录编号", "int"),
                 Col("entryType", "分录类型", "status"), Col("expected", "成本金额（预期）", "money"), Col("actual", "成本金额（实际）", "money"), Col("invoicedQty", "已开票数量", "qty"), Col("chargeNo", "商品附加费编号", "code")],

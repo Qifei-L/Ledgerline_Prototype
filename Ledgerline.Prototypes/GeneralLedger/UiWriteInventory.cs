@@ -42,6 +42,7 @@ public static class UiWriteInventory
         UiWrite.Runs["transfer-release"] = (gl, r) => Run(gl, r, t => gl.ReleaseTransfer(t));
         UiWrite.Runs["transfer-reopen"] = (gl, r) => Run(gl, r, t => gl.ReopenTransfer(t));
         UiWrite.Runs["transfer-post"] = (gl, r) => Run(gl, r, t => gl.PostTransfer(t, r.Params.Str("option")));
+        UiWarehouse.Register();
     }
 
     static (ItemJnlTemplate Template, string Batch) Where(JsonObject? p) =>
@@ -86,7 +87,7 @@ public static class UiWriteInventory
     }
 
     /// Fields that may change on a released order (BC lets you set the posting date and what to ship / receive).
-    static readonly HashSet<string> ReleasedOk = ["postingDate", "assignedUserId", "externalDocumentNo", "qtyToShip", "qtyToReceive"];
+    static readonly HashSet<string> ReleasedOk = ["postingDate", "assignedUserId", "externalDocumentNo", "qtyToShip", "qtyToReceive", "transferFromBinCode", "transferToBinCode"];
 
     static void CheckStatus(TransferOrder t, IEnumerable<string> keys)
     {
@@ -134,12 +135,14 @@ public static class UiWriteInventory
                 if (from.UseAsInTransit) throw new UiFieldException(k, $"{from.Name} 是在途地点，不能作调出地点");
                 if (from.Id == t.ToId) throw new UiFieldException(k, "调出地点和调入地点不能相同");
                 t.FromId = from.Id;
+                foreach (var l in t.Lines.Where(l => l.QtyShipped == 0)) l.BinCode = gl.DefaultBin(l.ItemId, from.Id);
                 break;
             case "transferToCode":
                 var to = Loc();
                 if (to.UseAsInTransit) throw new UiFieldException(k, $"{to.Name} 是在途地点，不能作调入地点");
                 if (to.Id == t.FromId) throw new UiFieldException(k, "调出地点和调入地点不能相同");
                 t.ToId = to.Id;
+                foreach (var l in t.Lines) l.ReceiveBinCode = gl.DefaultBin(l.ItemId, to.Id);
                 break;
             case "inTransitCode":
                 var it = Loc();
@@ -211,7 +214,15 @@ public static class UiWriteInventory
                 (l.Uom, l.QtyPerUom) = ("", 1);   // BC: a transfer line starts in the item's base unit
                 if (l.Description == "" || l.Description == oldName) l.Description = item.Name;
                 if (item.Tracking == TrackingCode.None) (l.LotNo, l.SerialNo) = (null, null);
+                // 库位 (Warehouse.cs): from the item's default bin content at each location, else the location's default bin.
+                l.BinCode = gl.DefaultBin(item.Id, t.FromId);
+                l.ReceiveBinCode = gl.DefaultBin(item.Id, t.ToId);
                 break;
+            case "transferFromBinCode":
+                if (l.QtyShipped != 0 && l.QtyShipped == l.Quantity) throw new UiFieldException(k, "这一行已经全部发货");
+                l.BinCode = gl.CheckBinCode(t.FromId, S(), k);
+                break;
+            case "transferToBinCode": l.ReceiveBinCode = gl.CheckBinCode(t.ToId, S(), k); break;
             case "description": l.Description = S() ?? ""; break;
             case "unitOfMeasureCode":
                 if (l.QtyShipped != 0) throw new UiFieldException(k, "已经发货的行不能改单位代码");

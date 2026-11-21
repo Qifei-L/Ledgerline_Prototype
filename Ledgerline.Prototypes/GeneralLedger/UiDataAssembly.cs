@@ -59,7 +59,7 @@ public static partial class UiData
             ("postingDate", D(a.PostingDate)), ("dueDate", D(a.DueDate)), ("startingDate", D(a.StartingDate)), ("endingDate", D(a.EndingDate)),
             ("status", a.Status.Text()), ("statusKey", a.Status.Key()), ("assignedUserId", a.AssignedUser), ("assemblyPolicy", AssemblyText.Policy),
             ("lotNo", a.LotNo), ("serialNo", a.SerialNo), ("expirationDate", D(a.Expiry)), ("shortcutDimension1Code", a.Dept),
-            ("isOpen", open), ("isReleased", !open), ("canPost", a.QtyToAssemble > 0), ("hasItem", item != null));
+            ("isOpen", open), ("isReleased", !open), ("canPost", a.QtyToAssemble > 0), ("hasItem", item != null), ("binCode", a.BinCode));
     }
 
     static object AssemblyOrderRows(GlBook gl, IQueryCollection q)
@@ -89,7 +89,11 @@ public static partial class UiData
                 ("quantityBase", ci == null ? null : Uom.Base(l.Quantity, l.QtyPerUom)),
                 ("quantityToConsume", l.QtyToConsume), ("consumedQuantity", l.ConsumedQty), ("remainingQuantity", l.Quantity - l.ConsumedQty),
                 ("dueDate", D(l.DueDate)), ("unitCost", unit), ("costAmount", cost), ("position", l.Position),
-                ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("availability", onHand), ("isOpen", open));
+                ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("availability", onHand), ("isOpen", open),
+                // 库位 and 预留 (Warehouse.cs, Reservations.cs); documentNo feeds the line actions (the line's own "no" is the component).
+                ("binCode", l.BinCode), ("documentNo", a.No), ("reservedQuantity", gl.ReservedFor(ResDemandType.Assembly, a.No, l.LineNo)),
+                ("canReserve", ci != null && Uom.Base(l.Quantity - l.ConsumedQty, l.QtyPerUom) > gl.ReservedFor(ResDemandType.Assembly, a.No, l.LineNo)),
+                ("hasReservation", gl.ReservedFor(ResDemandType.Assembly, a.No, l.LineNo) != 0));
         }).ToList();
         // 组装统计 (Statistics FactBox): what the components cost now, the item's standard cost, and the difference.
         rec["expectedCost"] = expected;

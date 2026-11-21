@@ -97,6 +97,12 @@ public class Location
     public string Name { get; set; } = "";
     /// 用作在途 (Use As In-Transit): the virtual location a transfer order's goods sit at between shipment and receipt.
     public bool UseAsInTransit { get; set; }
+    /// 库位强制 (Bin Mandatory, Warehouse.cs): every inbound / outbound at this location names a bin and writes warehouse entries.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BinMandatory { get; set; }
+    /// 默认库位 (Default Bin Code): a line's bin when the item has no default bin content here.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultBin { get; set; }
 }
 
 /// 商品卡片 (Item Card): the posting groups are fields on the item itself.

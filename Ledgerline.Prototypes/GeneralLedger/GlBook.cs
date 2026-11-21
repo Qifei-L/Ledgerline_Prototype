@@ -311,6 +311,8 @@ public partial class GlBook
                     ile.Qty = l.Qty;
                     ile.OffsetAccountId = M.InvAdj(item).Id;
                     ile.AsmOutput = l.Qty > 0;
+                    // A reserved component (Reservations.cs): the consumption takes the reserved entry (FIFO: its cost layer).
+                    if (l.Qty < 0 && l.ApplToIleNo != 0) ile.ApplyFromIle = l.ApplToIleNo;
                     break;
                 case GlKind.Adjustment:
                     ile.Qty = l.Qty;
@@ -332,6 +334,9 @@ public partial class GlBook
         // Inventory value: purchases at their invoiced amount; everything else at the cost the replay gives now.
         Iles.AddRange(newIles);
         foreach (var e in newIles) Index(e);
+        // Bins (Warehouse.cs): warehouse entries at bin-mandatory locations; reserved stock is not free (Reservations.cs).
+        PostWhse(d, newIles);
+        CheckReservedStock(d, newIles);
         var exp = Replay(newIles.Select(e => e.ItemId).Distinct());
         // Transfers: the G/L lines of both legs are netted per account and item (BC's posting buffer), so a move between
         // locations on the same inventory account (or a reclassification of lot / serial) posts no G/L entries.
@@ -849,6 +854,8 @@ public partial class GlBook
             ItemId = l.ItemId, Qty = kind == GlKind.Adjustment ? -l.Qty : l.Qty, Price = l.Price, TaxCodeId = l.TaxCodeId,
             AccountId = l.AccountId, Debit = l.Credit, Credit = l.Debit, Memo = "冲销 " + orig.No, OrigLine = i,
             LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry,
+            // Bins: back into the bin it came from (a transfer / reclassification reversed: from its inbound bin to its outbound bin).
+            BinCode = orig.Kind == GlKind.Transfer ? l.NewBinCode : l.BinCode, NewBinCode = orig.Kind == GlKind.Transfer ? l.BinCode : null,
             Uom = l.Uom, QtyPerUom = l.QtyPerUom, UomQty = l.UomQty is decimal u && kind == GlKind.Adjustment ? -u : l.UomQty
         }).ToList();
         return d;
@@ -909,7 +916,7 @@ public partial class GlBook
         CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.Clear();
         _dtlIdx = null; _undo.Clear();
         PurchDrafts.Clear(); PurchSeq.Clear();
-        ItemJnlBatches.Clear(); TransferOrders.Clear(); InvSeq.Clear(); RevalBatches.Clear(); AssemblyOrders.Clear();
+        ItemJnlBatches.Clear(); TransferOrders.Clear(); InvSeq.Clear(); RevalBatches.Clear(); AssemblyOrders.Clear(); Whse = new();
         ResetFeatures();
         _id = 1;
         AllowFrom = def.AllowFrom;

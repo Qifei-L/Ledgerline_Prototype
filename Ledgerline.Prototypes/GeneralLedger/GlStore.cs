@@ -55,6 +55,10 @@ public class GlSnapshot
     /// 组装单 (Assembly.cs): open assembly orders; absent in older books (= none) and not written while empty.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AssemblyOrder>? AssemblyOrders { get; set; }
+    /// 库位和预留 (Warehouse.cs, Reservations.cs): bins, bin contents, warehouse entries, reservation entries; absent in older books (= none)
+    /// and not written while empty.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WhseData? Warehouse { get; set; }
     /// Book format: a book saved by an older format (before customer / vendor / bank ledgers, before the full customer / vendor cards) is rebuilt from the starter data.
     public int Format { get; set; }
     public const int CurrentFormat = 4;
@@ -125,7 +129,7 @@ public partial class GlBook
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
         FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, PurchDrafts = PurchDrafts, PurchSeq = PurchSeq,
         ItemJnlBatches = ItemJnlBatches, TransferOrders = TransferOrders, InvSeq = InvSeq, RevalBatches = RevalBatches.Count == 0 ? null : RevalBatches, Planning = Plan.IsEmpty ? null : Plan,
-        AssemblyOrders = AssemblyOrders.Count == 0 ? null : AssemblyOrders, Format = GlSnapshot.CurrentFormat
+        AssemblyOrders = AssemblyOrders.Count == 0 ? null : AssemblyOrders, Warehouse = Whse.IsEmpty ? null : Whse, Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -169,6 +173,7 @@ public partial class GlBook
         RevalBatches.Clear(); RevalBatches.AddRange(s.RevalBatches ?? []);
         Plan = s.Planning ?? new();
         AssemblyOrders.Clear(); AssemblyOrders.AddRange(s.AssemblyOrders ?? []);
+        Whse = s.Warehouse ?? new();
         _undo.Clear();
         Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();

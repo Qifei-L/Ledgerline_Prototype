@@ -116,7 +116,7 @@ public static class UiWriteAssembly
     // ---------- header ----------
 
     /// Fields that may change on a released order (BC: the posting date and what to assemble).
-    static readonly HashSet<string> ReleasedOk = ["postingDate", "assignedUserId", "quantityToAssemble", "quantityToConsume", "lotNo", "serialNo", "expirationDate"];
+    static readonly HashSet<string> ReleasedOk = ["postingDate", "assignedUserId", "quantityToAssemble", "quantityToConsume", "lotNo", "serialNo", "expirationDate", "binCode"];
 
     static void CheckStatus(AssemblyOrder a, IEnumerable<string> keys)
     {
@@ -158,6 +158,7 @@ public static class UiWriteAssembly
                 gl.SetAsmItem(a, GlOps.FindItem(gl.M, S()!));
                 break;
             case "description": a.Description = S() ?? ""; break;
+            case "binCode": a.BinCode = gl.CheckBinCode(a.LocationId, S(), k); break;
             case "quantity": gl.SetAsmQuantity(a, v.Dec(k) ?? 0); break;
             case "quantityToAssemble": gl.SetQtyToAssemble(a, v.Dec(k) ?? 0); break;
             case "locationCode": gl.SetAsmLocation(a, gl.LocationByCode(S() ?? "", k)); break;
@@ -223,8 +224,10 @@ public static class UiWriteAssembly
                 if (l.ConsumedQty != 0) throw new UiFieldException(k, "已经消耗过的行不能改地点");
                 var loc = gl.LocationByCode(S() ?? "", k);
                 if (loc.UseAsInTransit) throw new UiFieldException(k, $"{loc.Name} 是在途地点");
+                if (loc.Id != l.LocationId) l.BinCode = gl.DefaultBin(l.ItemId, loc.Id);
                 l.LocationId = loc.Id;
                 break;
+            case "binCode": l.BinCode = gl.CheckBinCode(l.LocationId, S(), k); break;
             case "unitOfMeasureCode":
                 if (l.ConsumedQty != 0) throw new UiFieldException(k, "已经消耗过的行不能改单位代码");
                 var ci = gl.M.ItemById(l.ItemId) ?? throw new UiFieldException(k, "先填编号，再选单位代码");
@@ -240,7 +243,7 @@ public static class UiWriteAssembly
             case "type":
                 if (S() is not (null or "商品" or "item")) throw new UiFieldException(k, "原型的组装单只有商品行（没有资源）");
                 break;
-            case "lineNo": case "quantity": case "consumedQuantity": case "remainingQuantity": case "unitCost": case "costAmount": case "availability": case "qtyPerUnitOfMeasure": case "quantityBase": break;
+            case "lineNo": case "quantity": case "consumedQuantity": case "remainingQuantity": case "unitCost": case "costAmount": case "availability": case "qtyPerUnitOfMeasure": case "quantityBase": case "reservedQuantity": break;
             default: throw new UiFieldException(k, $"这一列不能改：{k}");
         }
     }

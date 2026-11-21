@@ -138,6 +138,22 @@
           }
         },
         {
+          "key": "binCode",
+          "title": "库位代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Bin Code。地点勾了「库位强制」时组装好的商品放进哪个库位；选商品或改地点时带出默认库位（BC 取地点的「从组装库位」，原型取默认库位）。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "bins",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "location": "{locationCode}"
+            }
+          }
+        },
+        {
           "key": "status",
           "title": "状态",
           "kind": "status",
@@ -250,6 +266,23 @@
         }
       },
       {
+        "key": "binCode",
+        "title": "库位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Bin Code。组件的地点勾了「库位强制」时从哪个库位消耗；选编号或改地点时带出默认库位（BC 取地点的「到组装库位」，原型取默认库位）。消耗不能让库位数量变负。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "bins",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "location": "{locationCode}"
+          }
+        }
+      },
+      {
         "key": "quantityPer",
         "title": "每单位数量",
         "kind": "qty",
@@ -315,6 +348,15 @@
         "width": "s",
         "importance": "standard",
         "hint": "BC：Remaining Quantity。还要消耗的数量。"
+      },
+      {
+        "key": "reservedQuantity",
+        "title": "预留数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Reserved Quantity。这一行已预留的数量（数量（基本））：从组件地点的库存或采购订单行。过账时先消耗预留的库存（先进先出商品应用到预留的商品分类账分录）。",
+        "blankZero": true
       },
       {
         "key": "availability",
@@ -450,6 +492,50 @@
       "if": "isOpen",
       "bcName": "Refresh Lines",
       "confirm": "按商品的组装物料清单重新生成行？手工改过的行会丢掉。"
+    },
+    {
+      "key": "reserve",
+      "title": "预留",
+      "group": "预留",
+      "kind": "run",
+      "row": true,
+      "action": "reserve",
+      "params": {
+        "demandType": "assembly",
+        "no": "{documentNo}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "canReserve",
+      "bcName": "Reserve"
+    },
+    {
+      "key": "cancelReservation",
+      "title": "取消预留",
+      "group": "预留",
+      "kind": "run",
+      "row": true,
+      "action": "reserve-cancel",
+      "params": {
+        "demandType": "assembly",
+        "no": "{documentNo}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "hasReservation",
+      "bcName": "Cancel Reservation",
+      "confirm": "取消选中行的所有预留？"
+    },
+    {
+      "key": "reservationEntries",
+      "title": "预留分录",
+      "group": "预留",
+      "kind": "open",
+      "bcName": "Reservation Entries",
+      "link": {
+        "page": "inv.reservations",
+        "params": {
+          "demandNo": "{no}"
+        }
+      }
     },
     {
       "key": "release",

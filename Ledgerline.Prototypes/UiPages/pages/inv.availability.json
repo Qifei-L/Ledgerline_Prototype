@@ -106,6 +106,32 @@
       }
     },
     {
+      "key": "reservedQtyOnInventory",
+      "title": "库存预留数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "BC：Reserved Qty. on Inventory。库存里已经预留给调拨单行、组装单行的数量。预留只是把已有的供应和需求配对，两边都已经算在预计可用余额里，所以预计可用余额不变；预留的库存不能再给别的需求。"
+    },
+    {
+      "key": "availableInventory",
+      "title": "可用库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Available Inventory。库存 − 库存预留数量：别的需求还能用的库存。"
+    },
+    {
+      "key": "reservedQtyOnPurchOrders",
+      "title": "采购订单预留数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "additional",
+      "blankZero": true,
+      "hint": "BC：Reserved Qty. on Purch. Orders。未收货的采购订单行里已经被预留的数量。"
+    },
+    {
       "key": "grossRequirement",
       "title": "总需求",
       "kind": "qty",

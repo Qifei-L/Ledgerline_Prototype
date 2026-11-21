@@ -137,6 +137,9 @@ public class PurchDraftLine
     public int BlanketOrderLineNo { get; set; }
     /// Item ledger entries this line's receipts (order) or return shipments (return order) posted: what invoicing takes from.
     public List<int> Iles { get; set; } = new();
+    /// 库位代码 (Bin Code, Warehouse.cs): an item line's bin at a bin-mandatory location (receipt into / return from); blank = default bin.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BinCode { get; set; }
 }
 
 /// What a draft-changing action did: message and the page to open.
@@ -256,6 +259,7 @@ public partial class GlBook
                 var u = item.PurchUomOf();
                 l.Uom = u.Code; l.QtyPerUom = u.QtyPer;
                 l.DirectUnitCost = ItemCostPer(item, u.QtyPer);
+                l.BinCode = item.Type == ItemType.Inventory ? DefaultBin(item.Id, d.LocationId) : null;
                 break;
             case PurchLineType.GlAccount:
                 var acc = M.Accounts.FirstOrDefault(a => a.Code == no) ?? throw new UiFieldException("no", $"找不到总账科目：{no}");
@@ -645,12 +649,14 @@ public partial class GlBook
             var u = LineUom(l, item);
             var baseQ = Uom.Base(q, u.QtyPer);
             if (ret && l.ApplToItemEntry != 0) CheckApplTo(l, item, baseQ);
-            var gl = Uom.Mark(new GlLine { ItemId = item.Id, Qty = baseQ, Price = NetCost(l), Dept = l.Dept, Project = l.Project, ApplToIleNo = ret ? l.ApplToItemEntry : 0 }, item, u, q);
+            var gl = Uom.Mark(new GlLine { ItemId = item.Id, Qty = baseQ, Price = NetCost(l), Dept = l.Dept, Project = l.Project, ApplToIleNo = ret ? l.ApplToItemEntry : 0, BinCode = l.BinCode }, item, u, q);
             g.Lines.Add(gl);
             map.Add((l, gl));
         }
         if (g.Lines.Count > 0) PostOrThrow(g);
         foreach (var (dl, gl) in map) dl.Iles.Add(gl.IleNo);
+        // Reservations against these order lines move onto the receipt's item ledger entries (Reservations.cs).
+        if (!ret) foreach (var (dl, gl) in map) MoveReservationsToReceipt(d.No, dl.LineNo, Iles[gl.IleNo - 1]);
         foreach (var l in todo)
         {
             if (ret) { l.ReturnQtyShipped += l.ReturnQtyToShip; continue; }
@@ -735,6 +741,7 @@ public partial class GlBook
                     if (item.Type != ItemType.Inventory || direct)
                     {
                         if (ret && item.Type == ItemType.Inventory && l.ApplToItemEntry != 0) { CheckApplTo(l, item, baseQ); gl.ApplToIleNo = l.ApplToItemEntry; }
+                        if (item.Type == ItemType.Inventory) gl.BinCode = l.BinCode;
                         gl.Qty = baseQ;
                         g.Lines.Add(Uom.Mark(gl, item, u, q));
                         break;

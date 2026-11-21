@@ -138,6 +138,23 @@
       }
     },
     {
+      "key": "binCode",
+      "title": "库位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Bin Code。地点勾了「库位强制」时，正调整放进、负调整取出哪个库位；选商品或地点时带出默认库位（商品在这个地点的默认库位内容，否则地点的默认库位），可以改（查找：这个地点的库位）。不要求库位的地点留空。负调整不能让库位数量变负。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "bins",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "location": "{locationCode}"
+        }
+      }
+    },
+    {
       "key": "lotNo",
       "title": "批号",
       "kind": "code",

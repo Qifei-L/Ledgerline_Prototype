@@ -234,7 +234,7 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 10 | 商品 | 20 | inv.categories | 商品类别 | Item Categories | List | 一 |
 | 10 | 商品 | 30 | inv.templates | 商品模板 | Item Templates | List | 一 |
 | 10 | 商品 | 40 | inv.charges | 商品附加费 | Item Charges | List | 一 |
-| 10 | 商品 | 50 | inv.locations | 地点 | Locations | List | 一 |
+| 10 | 商品 | 50 | inv.locations | 地点 | Locations | List（库位强制、默认库位可录入） | 一（三d 可录入） |
 | 10 | 商品 | 60 | inv.uoms | 计量单位 | Units of Measure | List，可录入 | 二b（已实现） |
 | 20 | 日记账 | 10 | inv.item-journal | 商品日记账 | Item Journals | Journal，可录入 | 二a（已实现） |
 | 20 | 日记账 | 20 | inv.phys-journal | 实物库存日记账 | Physical Inventory Journals | Journal，可录入 | 二a（已实现） |
@@ -245,8 +245,12 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 30 | 单据 | 30 | inv.posted-transfer-receipts | 已过账调拨收货 | Posted Transfer Receipts | List | 二a（已实现） |
 | 35 | 组装 | 10 | inv.assembly-orders | 组装单 | Assembly Orders | List | 三c（已实现） |
 | 35 | 组装 | 20 | inv.posted-assembly-orders | 已过账组装单 | Posted Assembly Orders | List | 三c（已实现） |
+| 45 | 仓库 | 10 | inv.bins | 库位 | Bins | List，可录入，按地点筛选 | 三d（已实现） |
+| 45 | 仓库 | 20 | inv.bin-contents | 库位内容 | Bin Contents | List，可录入 | 三d（已实现） |
+| 45 | 仓库 | 30 | inv.warehouse-entries | 仓库分录 | Warehouse Entries | List | 三d（已实现） |
 | 40 | 账簿 | 10 | inv.item-ledger | 商品分类账分录 | Item Ledger Entries | List | 一 |
 | 40 | 账簿 | 20 | inv.value-entries | 价值分录 | Value Entries | List | 一 |
+| 40 | 账簿 | 30 | inv.reservations | 预留分录 | Reservation Entries | List | 三d（已实现） |
 | 50 | 计划 | 10 | inv.requisition | 申请工作表 | Requisition Worksheets | Journal，可录入 | 三b（已实现） |
 | 50 | 计划 | 20 | inv.availability | 商品可用量 | Item Availability by Period | List，只读 | 三b（已实现，简化：一个日期、每个商品一行） |
 | 60 | 报表 | 10 | inv.valuation | 存货估价 | Inventory Valuation | Report | 一 |
@@ -254,7 +258,7 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 60 | 报表 | 30 | inv.landed-cost | 到岸成本明细 | Landed cost (supplement) | Report | 一 |
 | 70 | 期末 | 10 | inv.adjust-cost | 调整成本 - 商品分录 | Adjust Cost - Item Entries | Report，processing | 一（只读说明，运行在第二期） |
 
-不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据；二b 加「商品计量单位」行和采购 / 销售计量单位，只读）；`inv.item-uoms` 商品计量单位 Item Units of Measure（List，可录入，按商品筛选，从商品卡片的「计量单位」打开）；`inv.transfer-order` 调拨单 Transfer Order（Document，可录入，parent inv.transfer-orders）；`inv.posted-transfer-shipment` / `inv.posted-transfer-receipt` 已过账调拨发货 / 收货（Document，只读）；`inv.item-planning` 商品补货和计划参数（List，可录入，一个库存商品一行，从商品卡片的「补货和计划参数」打开；三b）；`inv.skus` 库存单位 Stockkeeping Units（List，可录入，按商品筛选，从商品卡片的「库存单位」打开；三b）；`inv.assembly-boms` 组装物料清单 Assembly BOM（List，可录入，按商品筛选，从商品卡片的「组装物料清单」打开；三c）；`inv.assembly-order` 组装单 Assembly Order（Document，可录入，parent inv.assembly-orders；三c）；`inv.posted-assembly-order` 已过账组装单 Posted Assembly Order（Document，只读；三c）。
+不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据；二b 加「商品计量单位」行和采购 / 销售计量单位，只读）；`inv.item-uoms` 商品计量单位 Item Units of Measure（List，可录入，按商品筛选，从商品卡片的「计量单位」打开）；`inv.transfer-order` 调拨单 Transfer Order（Document，可录入，parent inv.transfer-orders）；`inv.posted-transfer-shipment` / `inv.posted-transfer-receipt` 已过账调拨发货 / 收货（Document，只读）；`inv.item-planning` 商品补货和计划参数（List，可录入，一个库存商品一行，从商品卡片的「补货和计划参数」打开；三b）；`inv.skus` 库存单位 Stockkeeping Units（List，可录入，按商品筛选，从商品卡片的「库存单位」打开；三b）；`inv.assembly-boms` 组装物料清单 Assembly BOM（List，可录入，按商品筛选，从商品卡片的「组装物料清单」打开；三c）；`inv.assembly-order` 组装单 Assembly Order（Document，可录入，parent inv.assembly-orders；三c）；`inv.posted-assembly-order` 已过账组装单 Posted Assembly Order（Document，只读；三c）。三d 的库位、库位内容也从地点列表的「库位」「库位内容」打开；预留分录也从调拨单、组装单的「预留分录」打开。
 
 第二期分两步：二a = 商品日记账、实物库存日记账（计算库存）、商品重分类日记账、调拨单（发货 / 收货经在途地点）、商品分类账分录的剩余数量 / 未结，录入和过账按第 7 节；二b = 多计量单位。
 
@@ -286,6 +290,15 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 - 计划：补货系统「组装」的商品，申请工作表「计算计划」照常按再订购策略建议新建行（单位成本 = 现在的单位成本，没库存时取卷积），没有物料清单的行不勾接受；「执行操作消息」每行建一张组装单（开始日期 = 订单日期，到期日 = 到期日，按物料清单展开）。预计可用量加上组装单的产出（按到期日）、减去组装单行要消耗的组件（按行的到期日）。
 - 旧账簿打开时不变（没有组装单时账簿文件不写这一项，没有物料清单的商品不写，存货过账设置只补材料差异科目）。
 - 和 BC 的差别：只有按库存组装（没有按订单组装和销售行上的组装）；组件只有商品（没有资源、文本行，也就没有资源 / 间接费用成本和产能差异，只有材料差异）；表头数量固定为成品的基本计量单位；没有撤销组装（已过账组装单不能冲销，用商品日记账调整）、没有组装可用量检查和警告（库存不够的非追踪组件照样过账，按负库存的规则计成本）、没有库位和仓库拣货；一次过账的成品只能一个批号或一个序列号；「计算单位成本」不改商品卡片（原型的单位成本按库存算）；计划只有补货（没有按组装需求逐日排的计划）。
+
+**三d 库位和预留（已做，照 BC 的基础仓库和预留；代码 `Warehouse.cs`、`Reservations.cs`、`UiWarehouse.cs`）**：
+- 库位：地点上「库位强制」（Bin Mandatory）和「默认库位」（`inv.locations` 可录入，写入 `location` 键 `code`；地点有库存时不能改库位强制，BC 是有未结商品分类账分录时不能改）。库位（`inv.bins`，数据源 `bins?location=`，也是各行库位查找的数据源；写入 `bin` 键 `locationCode` + `code`，参数 location）：代码、说明、空、冻结移动、默认库位；「新建」按上一个代码续号（A-03 → A-04），没用过的库位可以改代码，有库存的、是默认库位的不能删。库位内容（`inv.bin-contents`，数据源 `bin-contents?location=&bin=&item=`，写入 `bin-content` 键 `locationCode` + `binCode` + `itemNo`）：数量 = 仓库分录之和，加上手工建的行（固定、默认；每个商品在一个地点一个默认）；数量为 0 又不固定 / 默认的行不显示，有数量的行不能删、不能改库位或商品。
+- 仓库分录（`inv.warehouse-entries`，数据源 `warehouse-entries?location=&bin=&item=&doc=`）：库位强制的地点上每条商品分类账分录同时写一条（同一段过账代码 `PostCore → PostWhse`，只追加；分录类型 正调整 / 负调整 / 移动 = 同一地点内库位之间的重分类）；预览过账多一张「仓库分录」表。所以每个库位强制地点的仓库分录合计 = 它的商品分类账数量。
+- 行上的库位代码：采购订单 / 发票 / 退货订单的商品行（`binCode`）、商品日记账和实物库存日记账（`binCode`）、重分类日记账（`binCode` 调出、`newBinCode` 调入；新地点留空 = 同一地点，只改库位就是移库）、调拨单行（`transferFromBinCode` / `transferToBinCode`）、组装单表头（`binCode` 产出）和行（`binCode` 消耗）、REST `POST /api/documents` 的行（`bin`、`newBin`）。查找数据源 `bins?location={行的地点}`。填商品或改地点时带出默认库位：商品在这个地点的默认库位内容，否则地点的默认库位；过账时行上还是空的也这样取，再没有就报错。库位代码只能是行的地点的库位；不要求库位的地点写了库位代码就报错。出库让库位（按批号 / 序列号）的数量变负就拒绝（BC 只在要求的地点检查，原型总是检查）；冻结移动的库位不能进出。实物库存日记账「计算库存」在库位强制的地点按仓库分录每个库位（和批号 / 序列号）一行。冲销单据回到原来的库位（调拨的冲销调换两个库位）。
+- 预留：原型没有销售订单，可预留的需求是调拨单行（从调出地点发货）和组装单行（消耗组件）；供应是同一地点的库存（还有剩余数量的商品分类账分录）和那个地点的未收货采购订单行。行上「预留」（`run reserve`，参数 demandType = transfer / assembly、no、lineNo，可选 entryNo 只从这条分录预留、source = inventory / purchase；BC 的自动预留）：先库存（最早的入库分录，批号按到期日），不够再采购订单行（预计收货日期最早的）；「取消预留」（`run reserve-cancel`；预留分录页上的 `run reservation-cancel` 参数 entryNo）。行显示「预留数量」，采购订单行显示被预留的数量。预留分录（`inv.reservations`，数据源 `reservation-entries?item=&location=&demandNo=&supplyNo=`）一行一对需求 ↔ 供应，状态总是「预留」。
+- 预留的效果：预留的库存不再给别的需求——别的出库（任何单据、日记账）让这个商品在这个地点的库存低于已预留的库存就被拒绝。过账需求时先出预留的部分：先进先出商品应用到预留的商品分类账分录（出库取那一层的成本，BC 预留形成的固定应用），批号 / 序列号商品出那个批号 / 序列号；预留随之用掉。采购订单行收货后，预留转到收货的商品分类账分录上（收得少就拆开）。需求或供应删掉、减少、换地点后，多出的预留自动取消（每次桌面写入 / 动作后同步，从最新的预留减起）。商品可用量加「库存预留数量」「可用库存」（库存 − 库存预留数量）「采购订单预留数量」；预留只是把已有的供应和需求配对，两边已经各算一次，所以预计可用余额和申请工作表的建议不变（不重复扣）。
+- 演示：新建的 CN 演示账簿加一个地点「立体仓」（库位强制，库位 A-01 / A-02 / A-03，默认库位 A-01，存货过账设置抄主仓库），没有库存，所以原有的演示过账都不变。旧账簿打开时不变：没有库位、库位内容、仓库分录和预留时账簿文件不写这一项，旧的地点没有库位强制。
+- 和 BC 的差别：只有基础仓库的库位（没有区域、库位类型、库位排名、最大数量 / 体积、仓库收货 / 发货 / 拣货 / 上架单据、移库工作表；同一地点内移库用重分类日记账）；组装的消耗 / 产出库位取默认库位（BC 取地点的「到组装库位」/「从组装库位」）；库位内容没有计量单位和最小 / 最大数量；新建地点用 REST（地点列表上只改库位字段）。预留只有调拨单行和组装单行的需求（没有销售订单、生产、服务、作业），供应只有库存和采购订单行（没有调入、组装产出作为供应）；不检查供应日期是否早于需求日期；只有「预留」状态（没有订单跟踪、剩余量、预留优先级、需求时自动预留）；平均 / 标准成本商品的预留只保证数量（出库仍按平均成本，不形成成本应用）；别的出库要动用预留的库存时直接拒绝（BC 会让未预留的出库避开预留的分录）；计划「多余供应」可能取消被预留的采购订单行，预留随之取消（BC 不动被预留的供应）。
 
 原生页进菜单：在 JSON 里写一个只有 `"native": true`、`path`、`title`、`bcName`、`menu` 的描述，菜单就把原生页放到指定位置。
 

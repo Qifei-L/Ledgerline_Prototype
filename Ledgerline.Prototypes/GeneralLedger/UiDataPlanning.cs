@@ -136,11 +136,16 @@ public static partial class UiData
                 var p = loc != null ? gl.ParamsAt(i, loc.Id) : i.Planning;
                 var r = R(("itemNo", i.No), ("description", i.Name), ("baseUnit", i.Unit), ("inventory", a.Inventory),
                     ("scheduledReceipts", a.ScheduledReceipts), ("plannedReceipts", a.PlannedReceipts), ("grossRequirement", a.GrossRequirement),
-                    ("projectedAvailableBalance", a.Projected), ("qtyOnPurchOrder", QtyOnPurchOrder(gl, i)), ("endingDate", D(end)));
+                    ("projectedAvailableBalance", a.Projected), ("qtyOnPurchOrder", QtyOnPurchOrder(gl, i)), ("endingDate", D(end)),
+                    // 预留 (Reservations.cs): reservations tie existing supply to existing demand, both already counted above once, so the
+                    // projection does not change; what is reserved is no longer free for other demand.
+                    ("reservedQtyOnInventory", gl.ReservedInventory(i.Id, locs)), ("reservedQtyOnPurchOrders", gl.ReservedOnOrders(i.Id, locs)),
+                    ("availableInventory", a.Inventory - gl.ReservedInventory(i.Id, locs)));
                 PlanningFields(gl, r, p);
                 r["belowReorderPoint"] = p != null && GlBook.NeedOf(p, a.Projected).Need > 0 ? "是" : "否";
                 return r;
             });
-        return List(rows, q, ["itemNo", "description", "vendorNo"], "inventory", "scheduledReceipts", "plannedReceipts", "grossRequirement", "projectedAvailableBalance");
+        return List(rows, q, ["itemNo", "description", "vendorNo"], "inventory", "scheduledReceipts", "plannedReceipts", "grossRequirement", "projectedAvailableBalance",
+            "reservedQtyOnInventory", "reservedQtyOnPurchOrders", "availableInventory");
     }
 }

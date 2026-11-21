@@ -57,7 +57,8 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null,
     string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null,
     string? Charge = null, string? AssignMethod = null, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
-    string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null, string? Unit = null, string? Uom = null);
+    string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null, string? Unit = null, string? Uom = null,
+    string? Bin = null, string? NewBin = null);
 /// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
 public record AssignReq(int Entry, decimal Qty);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
@@ -614,7 +615,9 @@ public static class GlOps
                         : m.VatRow(item, m.ContactById(d.ContactId)).Id,
                     // WHT prod. group: the line's, else the item's; WHT itself is calculated at payment.
                     WhtProd = l.WhtProdPostingGroup ?? (item.WhtProd == "" ? null : item.WhtProd),
-                    VatBase = l.VatBaseAmount
+                    VatBase = l.VatBaseAmount,
+                    // 库位 (Warehouse.cs): bin / newBin at a bin-mandatory location; blank = the default bin.
+                    BinCode = string.IsNullOrEmpty(l.Bin) ? null : l.Bin, NewBinCode = string.IsNullOrEmpty(l.NewBin) ? null : l.NewBin
                 }, item, uom, uq));
         }
         return Posted(gl, d);

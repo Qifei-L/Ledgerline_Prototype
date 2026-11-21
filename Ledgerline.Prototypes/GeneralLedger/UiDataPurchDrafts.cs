@@ -125,7 +125,10 @@ public static partial class UiData
                 ("blanketOrderNo", l.BlanketOrderNo == "" ? null : l.BlanketOrderNo), ("blanketOrderLineNo", l.BlanketOrderLineNo == 0 ? null : l.BlanketOrderLineNo),
                 ("assignTo", charge ? l.AssignTo : null), ("assignMethod", charge ? l.AssignMethod : null),
                 ("qtyToAssign", charge ? (d.Type is PurchDocType.Invoice or PurchDocType.CreditMemo ? l.Quantity : l.QtyToInvoice) : null),
-                ("qtyAssigned", charge ? l.QtyInvoiced : null), ("isOpen", open));
+                ("qtyAssigned", charge ? l.QtyInvoiced : null), ("isOpen", open),
+                // 库位 (Warehouse.cs) and what demand has reserved of an order line (Reservations.cs).
+                ("binCode", l.BinCode),
+                ("reservedQuantity", d.Type == PurchDocType.Order && l.Type == PurchLineType.Item ? gl.ReservedOnPurchLine(d.No, l.LineNo) : null));
             switch (d.Type)
             {
                 case PurchDocType.BlanketOrder:

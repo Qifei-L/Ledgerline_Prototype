@@ -1,0 +1,201 @@
+{
+  "type": "List",
+  "path": "/inv/bins",
+  "title": "库位",
+  "bcName": "Bins",
+  "menu": {
+    "module": "存货",
+    "group": "仓库",
+    "groupOrder": 45,
+    "order": 10
+  },
+  "description": "地点里存放商品的格位（BC 基础仓库）。地点勾了「库位强制」后，每次入库、出库都要写库位（单据和日记账行上的库位代码，默认带出商品的默认库位内容或地点的默认库位），每条商品分类账分录同时写一条仓库分录；库位的数量就是它的仓库分录之和，出库不能让库位数量变负。先在上面选地点，「新建」按上一个代码续号（A-03 → A-04），没用过的库位可以改代码。有库存的库位不能删除。原型没有区域、库位类型、库位排名和最大数量。",
+  "source": {
+    "name": "bins",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "bin",
+    "key": [
+      "locationCode",
+      "code"
+    ],
+    "params": {
+      "location": "{location}"
+    }
+  },
+  "filters": [
+    {
+      "key": "location",
+      "kind": "lookup",
+      "title": "地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "lookup": {
+        "source": "locations",
+        "value": "code",
+        "label": "name"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索库位代码或说明"
+    }
+  ],
+  "open": {
+    "page": "inv.bin-contents",
+    "params": {
+      "location": "{locationCode}",
+      "bin": "{code}"
+    }
+  },
+  "columns": [
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Location Code。库位属于哪个地点。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Code。库位代码，同一地点里不重复；还没用过（没有仓库分录、库位内容，也不是默认库位）时可以改。",
+      "edit": "code"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。",
+      "edit": "text"
+    },
+    {
+      "key": "empty",
+      "title": "空",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Empty。库位里没有任何商品的数量。"
+    },
+    {
+      "key": "blocked",
+      "title": "冻结移动",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Block Movement（原型只有「全部」）。冻结后不能放进也不能取出。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "否",
+          "label": "否"
+        },
+        {
+          "value": "是",
+          "label": "是"
+        }
+      ]
+    },
+    {
+      "key": "default",
+      "title": "默认库位",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "原型补充（BC 在地点卡片上设默认库位）：是不是这个地点的默认库位；勾上就改地点的默认库位。商品没有默认库位内容时，行上带出它。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "否",
+          "label": "否"
+        },
+        {
+          "value": "是",
+          "label": "是"
+        }
+      ]
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：库位里所有商品的数量合计（基本计量单位），来自仓库分录。双击看库位内容。",
+      "blankZero": true
+    },
+    {
+      "key": "itemCount",
+      "title": "商品数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "原型补充：库位里有数量的商品数。",
+      "blankZero": true
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "contents",
+      "title": "库位内容",
+      "kind": "open",
+      "row": true,
+      "bcName": "Contents",
+      "link": {
+        "page": "inv.bin-contents",
+        "params": {
+          "location": "{locationCode}",
+          "bin": "{code}"
+        }
+      }
+    },
+    {
+      "key": "entries",
+      "title": "仓库分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Warehouse Entries",
+      "link": {
+        "page": "inv.warehouse-entries",
+        "params": {
+          "location": "{locationCode}",
+          "bin": "{code}"
+        }
+      }
+    },
+    {
+      "key": "locations",
+      "title": "地点",
+      "kind": "open",
+      "bcName": "Locations",
+      "link": {
+        "page": "inv.locations",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "这个地点没有库位。先在上面选一个勾了「库位强制」的地点（演示账簿：立体仓），再点「新建」。"
+}

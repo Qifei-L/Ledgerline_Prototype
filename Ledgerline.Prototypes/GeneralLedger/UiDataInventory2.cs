@@ -49,10 +49,14 @@ public static partial class UiData
                 ("unitAmount", l.UnitAmount), ("amount", amount),
                 ("unitCost", item == null ? null : gl.UnitCost(item)), ("appliesToEntry", l.AppliesToEntry == 0 ? null : l.AppliesToEntry),
                 ("reasonCode", l.ReasonCode), ("shortcutDimension1Code", l.Dept), ("shortcutDimension2Code", l.Project),
-                ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("expirationDate", D(l.Expiry)), ("itemDescription", item?.Name));
+                ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("expirationDate", D(l.Expiry)), ("itemDescription", item?.Name),
+                ("binCode", l.BinCode), ("binMandatory", gl.IsBinMandatory(l.LocationId)));
             if (t == ItemJnlTemplate.Reclass)
             {
                 r["newLocationCode"] = l.NewLocationId == 0 ? null : m.LocName(l.NewLocationId);
+                // 新库位代码's lookup: the bins of the new location (blank new location = the same location).
+                r["newBinCode"] = l.NewBinCode;
+                r["newBinLocationCode"] = m.LocName(l.NewLocationId != 0 ? l.NewLocationId : l.LocationId);
                 r["newLotNo"] = l.NewLotNo; r["newSerialNo"] = l.NewSerialNo; r["newExpirationDate"] = D(l.NewExpiry);
             }
             if (t == ItemJnlTemplate.Phys)
@@ -136,7 +140,13 @@ public static partial class UiData
                 ("qtyToShip", l.QtyToShip), ("quantityShipped", l.QtyShipped), ("qtyToReceive", l.QtyToReceive), ("quantityReceived", l.QtyReceived),
                 ("qtyInTransit", l.QtyShipped - l.QtyReceived), ("outstandingQuantity", l.Quantity - l.QtyShipped),
                 ("shipmentDate", D(l.ShipmentDate)), ("receiptDate", D(l.ReceiptDate)), ("lotNo", l.LotNo), ("serialNo", l.SerialNo),
-                ("shortcutDimension1Code", l.Dept), ("availability", onHand), ("isOpen", open));
+                ("shortcutDimension1Code", l.Dept), ("availability", onHand), ("isOpen", open),
+                // 库位 and 预留 (Warehouse.cs, Reservations.cs); the locations feed the bin lookups, documentNo the line actions.
+                ("transferFromBinCode", l.BinCode), ("transferToBinCode", l.ReceiveBinCode),
+                ("transferFromCode", t.FromId == 0 ? null : m.LocName(t.FromId)), ("transferToCode", t.ToId == 0 ? null : m.LocName(t.ToId)),
+                ("documentNo", t.No), ("reservedQuantity", gl.ReservedFor(ResDemandType.Transfer, t.No, l.LineNo)),
+                ("canReserve", item != null && Uom.Base(l.Quantity - l.QtyShipped, l.QtyPerUom) > gl.ReservedFor(ResDemandType.Transfer, t.No, l.LineNo)),
+                ("hasReservation", gl.ReservedFor(ResDemandType.Transfer, t.No, l.LineNo) != 0));
         }).ToList();
         return R(("record", rec), ("lines", lines), ("rows", lines));
     }
@@ -170,7 +180,8 @@ public static partial class UiData
             var ileNo = ship ? l.IleNo : l.IleNo + 1;
             return R(("lineNo", (i + 1) * 10000), ("itemNo", item?.No), ("description", item?.Name), ("quantity", l.PriceQty), ("unitOfMeasureCode", l.Uom ?? item?.Unit),
                 ("qtyPerUnitOfMeasure", l.QtyPerUom ?? 1), ("quantityBase", l.Qty),
-                ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("itemLedgerEntryNo", ileNo), ("costAmount", Math.Abs(values.GetValueOrDefault(ileNo))));
+                ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("itemLedgerEntryNo", ileNo), ("costAmount", Math.Abs(values.GetValueOrDefault(ileNo))),
+                ("binCode", ship ? l.BinCode : l.NewBinCode));
         }).ToList();
         return R(("record", rec), ("lines", lines));
     }
