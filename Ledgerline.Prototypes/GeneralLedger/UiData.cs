@@ -325,21 +325,27 @@ public static class UiData
     static object VendorEntries(GlBook gl, IQueryCollection q)
     {
         var who = Str(q, "vendor") is { } no ? VendorByNo(gl, no).Id : (int?)null;
+        // The page sends status=open|overdue|closed (absent = all); older callers send open=true/false and overdue=true,
+        // which still work and stack with it.
         bool? open = Bool(q, "open");
         var overdue = Bool(q, "overdue") == true;
+        var status = Str(q, "status");
+        if (status is not (null or "open" or "overdue" or "closed")) throw new ArgumentException($"状态看不懂：{status}（open / overdue / closed）");
         DateTime? from = Date(q, "from"), to = Date(q, "to");
         var doc = Str(q, "doc");
         var asOf = gl.WorkDate;
+        // Only an invoice is a debt to a vendor, so only an open invoice past its due date is overdue.
+        bool Late(CvEntry e) => e.Open && e.DocType == CvDocType.Invoice && e.DueDate < asOf;
         var rows = gl.CvOf(CvSide.Vendor)
             .Where(e => (who == null || e.ContactId == who) && (open == null || e.Open == open) && (doc == null || e.DocNo == doc)
                 && (from == null || e.Date >= from) && (to == null || e.Date <= to)
-                && (!overdue || e.Open && e.DocType == CvDocType.Invoice && e.DueDate < asOf))
+                && (!overdue || Late(e))
+                && status switch { "open" => e.Open, "closed" => !e.Open, "overdue" => Late(e), _ => true })
             .OrderBy(e => e.No)
             .Select(e =>
             {
                 var c = gl.M.ContactById(e.ContactId);
-                var isDebt = e.DocType == CvDocType.Invoice;
-                var late = e.Open && isDebt ? (asOf - e.DueDate).Days : 0;
+                var late = Late(e) ? (asOf - e.DueDate).Days : 0;
                 return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType.Text()), ("documentNo", e.DocNo), ("docPage", DocPage(gl.Doc(e.DocNo))),
                     ("vendorNo", c?.Vend.No), ("vendorName", c?.Name), ("description", e.Description), ("externalDocNo", e.ExtDocNo),
                     ("currency", e.Currency), ("amount", e.Amount), ("amountLcy", e.AmountLcy), ("remaining", e.Remaining), ("remainingLcy", e.RemainingLcy),
