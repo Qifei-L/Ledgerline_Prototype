@@ -633,7 +633,6 @@
     {
       "key": "vendorStats",
       "title": "供应商统计",
-      "hint": "本位币，截至工作日期",
       "rows": [
         {
           "key": "balanceLcy",
@@ -704,7 +703,6 @@
       "key": "buyFromHistory",
       "title": "购货供应商历史",
       "kind": "navigate",
-      "hint": "BC：Buy-from Vendor History。这家供应商各类单据的张数，点数字打开列表",
       "rows": [
         {
           "key": "quotes",
