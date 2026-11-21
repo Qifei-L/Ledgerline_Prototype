@@ -1,7 +1,7 @@
 #pragma once
-// The journal grid: click = current cell, typing edits at once, F2 / Enter edit, Enter / Tab commit and move to the next
-// editable cell (past the last one: a new line, created on the server only when something is typed), Shift+Tab back,
-// Esc cancels, arrows move, Delete deletes the line (with a confirm), Insert adds one.
+// The journal grid with Excel's keys: click / drag / Shift / Ctrl select, typing replaces (Enter mode), F2 edits (Edit mode),
+// Enter down (back to the column a Tab run started from), Tab right, arrows move, Delete clears, Ctrl+C / X / V as tab-separated
+// text, Ctrl+Z undo, Ctrl+- deletes rows, Ctrl+S saves.
 #include <QTableView>
 
 class JournalModel;
@@ -9,30 +9,37 @@ class JournalModel;
 class JournalView : public QTableView {
     Q_OBJECT
 public:
+    enum Dir { Down, Up, Right, Left, ArrowDown, ArrowUp, ArrowRight, ArrowLeft };
     JournalView(JournalModel* model, QWidget* parent = nullptr);
 
     QAbstractItemView::EditTrigger lastTrigger() const { return m_lastTrigger; }
-    void moveNext();
-    void movePrev();
-    void moveVertical(int by);
+    void navigate(Dir d);
     void goTo(int row, int col);
     int firstEditableColumn() const;
+    QVector<int> selectedRowList() const;
+    void copySelection();
+    void cutSelection();
+    void paste();
+    void clearSelection();
 
 signals:
-    void deleteRequested();
-    void insertRequested();
+    void deleteRowsRequested();
+    void saveRequested();
+    void status(const QString& text, bool error);
 
 protected:
     bool edit(const QModelIndex& index, EditTrigger trigger, QEvent* event) override;
     void keyPressEvent(QKeyEvent* e) override;
+    void mousePressEvent(QMouseEvent* e) override;
     void keyboardSearch(const QString&) override {}
     void paintEvent(QPaintEvent* e) override;
-    void currentChanged(const QModelIndex& current, const QModelIndex& previous) override;
     void closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint hint) override;
 
 private:
     bool editableAt(int col) const;
+    QVector<int> visibleColumns() const;
 
     JournalModel* m_model;
     EditTrigger m_lastTrigger = NoEditTriggers;
+    int m_tabStart = -1;   // the column a Tab run started from: Enter returns there (Excel)
 };

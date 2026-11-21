@@ -1,18 +1,14 @@
 #pragma once
-// The cash receipt journal's lines (source cash-receipt-lines, write cash-receipt-lines). Edits show at once (the user's text),
-// are queued and written one at a time; each reply's rows are merged in place so the grid never resets while typing.
-// A draft line (lineNo 0) lives only here until something is typed in it; then it is inserted.
+// The cash receipt journal as a local sheet: typing, paste, clear, delete rows and undo change only this model (validated against
+// the cached lookup lists; names, amounts and document numbers filled locally). 保存 sends the whole batch in one call
+// (run cash-receipt-replace-lines); the server re-checks and refusals come back per line and field.
 #include <QAbstractTableModel>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QQueue>
 #include <QStringList>
 #include <QUrlQuery>
 #include <QVector>
-#include <functional>
-
-class Api;
 
 enum class Kind { Date, Choice, Code, Lookup, Text, Credit, Money, ReadOnly };
 
@@ -34,23 +30,41 @@ struct LookupSpec {
     bool cacheable = true;
 };
 
+struct CellEdit {
+    int row;
+    int col;
+    QString text;
+};
+
+struct OpenDoc {
+    int entryNo;
+    QString documentType, documentNo, postingDate, dueDate, currency;
+    double remaining;   // absolute
+};
+
+struct Applied {
+    int entryNo;
+    QString documentNo;
+    double amount;      // 0 = the whole remaining amount
+};
+
 struct Line {
-    quint64 uid = 0;
-    int lineNo = 0;                        // 0 = draft, not on the server yet
-    QJsonObject d;                         // the server's row
-    QHash<QString, QString> pending;       // column key → the user's text, until the write that carries it succeeds
-    QHash<QString, quint64> pendingSeq;
-    QHash<QString, QString> errors;        // column key → the server's message
+    QHash<QString, QString> v;          // column key → text (credit formatted)
+    QHash<QString, QString> errors;     // column key → message
+    QJsonObject server;                 // the row as last loaded (read-only extras: amountLcy, whtAmount, ...)
+    QVector<Applied> entries;           // 核销分录 (Applies-to ID)
+    bool blank() const { return v.isEmpty() && entries.isEmpty(); }
 };
 
 class JournalModel : public QAbstractTableModel {
     Q_OBJECT
 public:
-    JournalModel(Api* api, QObject* parent = nullptr);
+    explicit JournalModel(QObject* parent = nullptr);
 
     static const QVector<Column>& columns();
     static int col(const QString& key);
     static QString fmtMoney(double v);
+    static double parseMoney(QString s, bool* ok);
 
     int rowCount(const QModelIndex& = {}) const override { return m_lines.size(); }
     int columnCount(const QModelIndex& = {}) const override { return columns().size(); }
@@ -62,55 +76,52 @@ public:
     void setBatch(const QString& b) { m_batch = b; }
     QString batch() const { return m_batch; }
     void setBank(const QString& b) { m_bank = b; }
-    void setDefaultDate(const QString& d) { m_defaultDate = d; }
-    void reload(std::function<void()> done = {});
+    void setAccounts(const QString& type, const QVector<QPair<QString, QString>>& items);
+    void setOpenDocs(const QString& customerNo, const QVector<OpenDoc>& docs);
+    const QVector<OpenDoc>* openDocs(const QString& customerNo) const;
+
+    void load(const QJsonArray& rows, const QJsonObject& record);
+    QJsonArray payload() const;
+    void markSaveError(const QString& field, const QString& message);
 
     const Line& line(int row) const { return m_lines[row]; }
-    QString value(int row, const QString& key) const;   // what the cell holds (pending text, server value or draft default)
-    bool isDraft(int row) const { return m_lines[row].lineNo == 0; }
-    bool draftEmpty(int row) const;
-    int appendDraft();                 // returns the row (an existing empty draft is reused)
-    void removeEmptyDraft(quint64 uid);
-    void deleteRow(int row);
+    QString value(int row, const QString& key) const { return m_lines[row].v.value(key); }
+    bool isBlank(int row) const { return m_lines[row].blank(); }
+    void setCells(const QVector<CellEdit>& edits);
+    void deleteRows(QVector<int> rows);
+    void setApplied(int row, const QString& appliesToDocNo, const QVector<Applied>& entries, double total);
+    bool undo();
     LookupSpec lookupFor(const QModelIndex& index) const;
     QString errorAt(const QModelIndex& index) const;
 
+    int dirty() const { return m_dirty; }
+    int savedLines() const;
     double totalCredit() const;
     double documentBalance(int row, QString* docNo) const;
-    double totalBalance() const { return m_record.value("totalBalance").toDouble(); }
-    bool idle() const { return !m_busy && m_queue.isEmpty(); }
-    void whenIdle(std::function<void()> f);
+    double batchBalance() const;
 
 signals:
-    void saveState(const QString& text, bool error);
+    void dirtyChanged(int changes);
     void totalsChanged();
-    void loaded();
+    void needOpenDocs(const QString& customerNo);
 
 private:
-    struct Op {
-        quint64 uid;
-        int lineNo;          // for a delete (the line is gone from m_lines already)
-        QString kind;        // "set" (insert or update) | "delete"
-        QJsonObject values;
-        QStringList keys;    // column keys the values came from
-        quint64 seq;
-    };
-    int rowOf(quint64 uid) const;
-    QString draftDefault(int row, const QString& key) const;
-    void enqueue(Op op);
-    void pump();
-    void merge(const QJsonArray& rows, const QJsonObject& record);
-    void flushIdle();
+    void snapshot();
+    void changed(int n);
+    void initBlank(int row);
+    void setField(int row, const QString& key, const QString& text);
+    void checkAppliesTo(int row);
+    QString nextDocNo() const;
+    bool unbalanced(int row) const;
+    void ensureTrailingBlank();
+    QString defaultFor(int row, const QString& key) const;
 
-    Api* m_api;
     QVector<Line> m_lines;
-    QJsonObject m_record;
+    QVector<QVector<Line>> m_undo;
+    QHash<QString, QVector<QPair<QString, QString>>> m_accounts;   // account type → (no, name)
+    QHash<QString, QVector<OpenDoc>> m_openDocs;                  // customer no → open entries
     QString m_batch = QStringLiteral("收款");
     QString m_bank;
-    QString m_defaultDate;
-    quint64 m_nextUid = 1;
-    quint64 m_seq = 0;
-    QQueue<Op> m_queue;
-    bool m_busy = false;
-    QVector<std::function<void()>> m_idle;
+    QString m_nextNo = QStringLiteral("CR00001");
+    int m_dirty = 0;
 };

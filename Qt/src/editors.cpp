@@ -223,15 +223,19 @@ QWidget* Delegate::createEditor(QWidget* parent, const QStyleOptionViewItem&, co
 
 void Delegate::setEditorData(QWidget* editor, const QModelIndex& index) const
 {
-    // Filled once: a reply that changes this row later must not overwrite what is being typed.
+    // Filled once: a later dataChanged must not overwrite what is being typed.
     if (editor->property("ll_init").toBool()) return;
     editor->setProperty("ll_init", true);
     auto* le = qobject_cast<QLineEdit*>(editor);
     if (!le) return;
     if (m_view->lastTrigger() == QAbstractItemView::AnyKeyPressed) {
-        le->clear();   // the key that opened the editor is typed into it next: typing replaces the value
+        // Excel's Enter mode: the typed key replaces the content; arrow keys commit and move.
+        editor->setProperty("ll_edit", false);
+        le->clear();
         return;
     }
+    // Excel's Edit mode (F2 / double-click): caret at the end, arrow keys move the caret.
+    editor->setProperty("ll_edit", true);
     le->setText(index.data(Qt::EditRole).toString());
     QTimer::singleShot(0, le, [le] { le->deselect(); le->end(false); });
     if (auto* lk = qobject_cast<LookupEditor*>(le)) lk->openPopup(true);
@@ -250,16 +254,21 @@ void Delegate::setModelData(QWidget* editor, QAbstractItemModel* model, const QM
 void Delegate::paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
     QStyleOptionViewItem opt(option);
-    const bool focus = opt.state & QStyle::State_HasFocus;
-    opt.state &= ~QStyle::State_HasFocus;
+    const bool selected = opt.state & QStyle::State_Selected;
+    const bool active = index == m_view->currentIndex();
+    opt.state &= ~(QStyle::State_HasFocus | QStyle::State_Selected);
     QStyledItemDelegate::paint(p, opt, index);
     const bool error = !m_model->errorAt(index).isEmpty();
-    if (focus || error) {
-        p->save();
-        p->setPen(QPen(error ? QColor(0xd0, 0x10, 0x30) : QColor(0x1f, 0x6f, 0xd0), 2));
+    p->save();
+    if (selected && !active) p->fillRect(opt.rect, QColor(33, 115, 70, 38));   // Excel's range fill; the active cell stays white
+    if (active) {
+        p->setPen(QPen(QColor(0x21, 0x73, 0x46), 2));
         p->drawRect(opt.rect.adjusted(1, 1, -1, -1));
-        p->restore();
+    } else if (error) {
+        p->setPen(QPen(QColor(0xd0, 0x10, 0x30), 1));
+        p->drawRect(opt.rect.adjusted(0, 0, -1, -1));
     }
+    p->restore();
 }
 
 bool Delegate::eventFilter(QObject* obj, QEvent* ev)
@@ -270,27 +279,35 @@ bool Delegate::eventFilter(QObject* obj, QEvent* ev)
     if (ev->type() != QEvent::KeyPress) return QStyledItemDelegate::eventFilter(obj, ev);
     auto* k = static_cast<QKeyEvent*>(ev);
     auto* lk = qobject_cast<LookupEditor*>(ed);
-    auto commitAndClose = [&](QAbstractItemDelegate::EndEditHint hint) {
+    const bool editMode = ed->property("ll_edit").toBool();
+    auto commitAndMove = [&](JournalView::Dir d) {
         if (lk) lk->acceptCurrent();
         emit commitData(ed);
-        emit closeEditor(ed, hint);
+        emit closeEditor(ed, NoHint);
+        m_view->navigate(d);
         return true;
     };
+    const bool shift = k->modifiers() & Qt::ShiftModifier;
     switch (k->key()) {
-    case Qt::Key_Tab: return commitAndClose(EditNextItem);
-    case Qt::Key_Backtab: return commitAndClose(EditPreviousItem);
+    case Qt::Key_Tab: return commitAndMove(JournalView::Right);
+    case Qt::Key_Backtab: return commitAndMove(JournalView::Left);
     case Qt::Key_Return:
-    case Qt::Key_Enter: return commitAndClose(SubmitModelCache);
+    case Qt::Key_Enter: return commitAndMove(shift ? JournalView::Up : JournalView::Down);
     case Qt::Key_Escape:
         emit closeEditor(ed, RevertModelCache);
         return true;
+    case Qt::Key_F2:
+        ed->setProperty("ll_edit", !editMode);
+        return true;
     case Qt::Key_Up:
     case Qt::Key_Down:
-        if (lk) return false;   // the drop-down's selection
-        emit commitData(ed);
-        emit closeEditor(ed, NoHint);
-        m_view->moveVertical(k->key() == Qt::Key_Up ? -1 : 1);
-        return true;
+        if (lk && lk->popupVisible()) return false;   // the drop-down's selection
+        if (editMode) return true;
+        return commitAndMove(k->key() == Qt::Key_Up ? JournalView::ArrowUp : JournalView::ArrowDown);
+    case Qt::Key_Left:
+    case Qt::Key_Right:
+        if (editMode) return false;
+        return commitAndMove(k->key() == Qt::Key_Left ? JournalView::ArrowLeft : JournalView::ArrowRight);
     default:
         return QStyledItemDelegate::eventFilter(obj, ev);
     }

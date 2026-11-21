@@ -20,7 +20,12 @@ public static partial class UiData
     {
         var r = batch == null ? R(("total", 0), ("rows", new List<Row>()), ("totals", new Row()), ("record", R(("template", GlBook.CashReceiptTemplate), ("lineCount", 0))))
             : (Row)JournalLines(gl, Query(("template", GlBook.CashReceiptTemplate), ("batch", batch)));
-        return DecorateReceipts(gl, r);
+        DecorateReceipts(gl, r);
+        // The next number of the template's series, without taking it (the Qt sheet numbers new lines locally).
+        var series = gl.Batches.Where(b => b.Template == GlBook.CashReceiptTemplate).ToList();
+        var prefix = series.FirstOrDefault()?.Prefix ?? "CR";
+        if (r["record"] is Row rec) rec["nextDocumentNo"] = $"{prefix}{series.Select(b => b.LastNo).DefaultIfEmpty(0).Max() + 1:00000}";
+        return r;
     }
 
     /// The journal rows as the cash receipt journal shows them: 收款, and which lines can open Apply Customer Entries.
@@ -31,6 +36,13 @@ public static partial class UiData
             row["documentType"] = ReceiptDocTypeOut(row.GetValueOrDefault("documentType") as string);
             row["isCustomerLine"] = row.GetValueOrDefault("accountType") as string == JnlAccType.Customer.Text() && row.GetValueOrDefault("accountName") != null
                 && !string.IsNullOrEmpty(row.GetValueOrDefault("documentNo") as string);
+            // The marked entries (Applies-to ID) with what each applies, so a sheet edited locally can send them back on save.
+            var b = gl.Batches.FirstOrDefault(x => x.Template == GlBook.CashReceiptTemplate && x.Lines.Any(l => l.LineNo == (row.GetValueOrDefault("lineNo") as int? ?? -1))
+                && (r.GetValueOrDefault("record") as Row)?.GetValueOrDefault("batch") as string == x.Name);
+            var line = b?.Lines.FirstOrDefault(l => l.LineNo == (row["lineNo"] as int? ?? -1));
+            row["appliesToEntryList"] = line == null ? new List<Row>() : line.AppliesToEntries
+                .Select(no => gl.CvOf(CvSide.Customer).FirstOrDefault(e => e.No == no)).OfType<CvEntry>()
+                .Select(e => R(("entryNo", e.No), ("documentNo", e.DocNo), ("amountToApply", Math.Abs(e.AmountToApply)), ("remaining", Math.Abs(e.Remaining)))).ToList();
         }
         return r;
     }
