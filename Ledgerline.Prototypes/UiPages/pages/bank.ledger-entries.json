@@ -233,7 +233,13 @@
     {
       "key": "reverse",
       "title": "冲销交易",
-      "placeholder": true,
+      "kind": "post",
+      "row": true,
+      "action": "bank-reverse-transaction",
+      "params": {
+        "entryNo": "{entryNo}"
+      },
+      "if": "canReverse",
       "bcName": "Reverse Transaction"
     },
     {

@@ -3,7 +3,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// 银行's data sources for the desktop (writes and runs: UiWriteBank.cs):
 ///   bank-account-list?search=            银行账户 (Bank Account List, BC page 371)
 ///   bank-account?no=                     银行账户卡片 (Bank Account Card, BC page 370)
-///   bank-posting-groups                  银行账户过账组 (the card's lookup)
+///   (bank-posting-groups, the card's lookup: the setup table's source, UiWriteSetupFinance.cs)
 ///   bank-recs?bank=&type=bank|payment    unposted 银行账户对账 (BC page 388) / 付款对账日记账 (BC page 1294)
 ///   bank-rec?bank=&no=                   one of them: header + statement lines (BC page 379 / 1290)
 ///   bank-rec-match-candidates?bank=&no=&lineNo=   bank ledger entries a line can be matched to (open, not on another line)
@@ -17,7 +17,6 @@ public static partial class UiData
         Sources["bank-ledger-entries"] = BankLedgerRows;
         Sources["bank-account-list"] = (gl, q) => BankAccountList(gl, q);
         Sources["bank-account"] = (gl, q) => BankAccountCard(gl, Str(q, "no") ?? throw new ArgumentException("请指定银行账户编号（no）"));
-        Sources["bank-posting-groups"] = (gl, q) => List(gl.M.BankGroups.Select(g => R(("code", g.Code), ("label", CodeName(gl.M.Code(g.AccountId), gl.M.Acc(g.AccountId)?.Name)))), q, ["code"]);
         Sources["bank-recs"] = (gl, q) => RecList(gl, q, false);
         Sources["bank-statements"] = (gl, q) => RecList(gl, q, true);
         Sources["bank-rec"] = (gl, q) => RecOut(gl, RecOf(gl, q));
@@ -104,6 +103,7 @@ public static partial class UiData
         var total = rec.Lines.Sum(l => l.Amount);
         var totalDiff = lines.Sum(l => (decimal)l["difference"]!);
         List<string> errs = rec.Posted ? [] : gl.RecErrors(rec);
+        var payErrs = rec.Posted || !pay ? [] : gl.RecErrors(rec, reconcile: false);
         var bookAtDate = gl.BankBalance(rec.Bank, rec.StatementDate);
         var rec0 = R(("bank", rec.Bank), ("no", rec.StatementNo), ("bankAccountNo", rec.Bank), ("bankName", b.Name), ("currency", b.Currency == "" ? "本位币" : b.Currency),
             ("statementNo", rec.StatementNo), ("statementDate", D(rec.StatementDate)), ("type", RecTypeText(rec)),
@@ -113,7 +113,8 @@ public static partial class UiData
             ("bookBalance", bookAtDate),
             ("unmatchedBookEntries", gl.BankEntries.Count(e => e.Bank == rec.Bank && e.Open && !e.Reversed && e.Amount != 0 && e.StatementStatus == BankStmtStatus.Open && e.Date <= rec.StatementDate)),
             ("lineCount", rec.Lines.Count), ("matchedCount", lines.Count(l => (bool)l["matched"]!)),
-            ("errors", string.Join("；", errs)), ("canPost", !rec.Posted && errs.Count == 0), ("isOpen", !rec.Posted), ("posted", rec.Posted ? "已过账" : "未过账"),
+            ("errors", string.Join("；", errs)), ("canPost", !rec.Posted && errs.Count == 0),
+            ("canPostPayments", pay && !rec.Posted && payErrs.Count == 0), ("isOpen", !rec.Posted), ("posted", rec.Posted ? "已过账" : "未过账"),
             ("hasDifference", !rec.Posted && totalDiff != 0), ("importCsv", ""),
             ("isBankRec", !pay), ("isPaymentRec", pay));
         return R(("record", rec0), ("lines", lines), ("rows", lines));
@@ -166,7 +167,9 @@ public static partial class UiData
                 ("bankAccountNo", e.Bank), ("description", e.Description), ("currency", e.Currency), ("amount", e.Amount), ("amountLcy", e.AmountLcy),
                 ("open", e.Open ? "是" : "否"), ("statementStatus", StatusText(e.StatementStatus)), ("statementNo", e.StatementNo == "" ? null : e.StatementNo),
                 ("statementLineNo", e.StatementLineNo == 0 ? null : e.StatementLineNo), ("contact", m.ContactById(e.ContactId)?.Name),
-                ("reversed", e.Reversed ? "是" : "否"), ("isReversed", e.Reversed), ("transactionNo", e.TransactionNo), ("docPage", DocPage(gl.Doc(e.DocNo)))));
+                ("reversed", e.Reversed ? "是" : "否"), ("isReversed", e.Reversed), ("transactionNo", e.TransactionNo), ("docPage", DocPage(gl.Doc(e.DocNo))),
+                // BC: only an entry posted from a journal, not yet on a bank statement.
+                ("canReverse", !e.Reversed && e.ReversalOfNo == 0 && e.StatementStatus == BankStmtStatus.Open && e.DocId != 0 && gl.Doc(e.DocId)?.Kind == GlKind.Journal)));
         return List(rows, q, ["documentNo", "description", "contact"], "amount", "amountLcy");
     }
 }

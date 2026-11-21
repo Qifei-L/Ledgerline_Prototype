@@ -20,11 +20,15 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 //   run   bank-rec-match-auto    { bank, no, dateTolerance? }       自动匹配 (Match Automatically); payment rec: 自动核销 (Apply Automatically)
 //   run   bank-rec-remove-match  { bank, no, lineNo }               删除匹配 (Remove Match)
 //   run   bank-rec-transfer-to-gen-jnl { bank, no, batch? }         转到一般日记账 (Transfer to General Journal): the differences
-//   run   bank-rec-post          { bank, no }                       过账 (Post; preview supported) → 已过账银行对账单
+//   run   bank-rec-post          { bank, no }                       过账 / 过账付款并对账 (Post / Post Payments and Reconcile; preview
+//                                                                    supported) → 已过账银行对账单
+//   run   bank-rec-post-payments { bank, no }                       仅过账付款 (Post Payments Only, payment rec; preview supported)
+//   run   bank-reverse-transaction { entryNo }                      冲销交易 (Reverse Transaction) from a bank account ledger entry
 public static class UiWriteBank
 {
     public static void Register()
     {
+        RegisterMore();
         UiWrite.Writes["bank-accounts"] = (gl, r) => AccountWrite(gl, r, list: true);
         UiWrite.Writes["bank-account-card"] = (gl, r) => AccountWrite(gl, r, list: false);
         UiWrite.Runs["bank-account-new"] = (gl, r) =>
@@ -82,7 +86,7 @@ public static class UiWriteBank
             var rec = RecOf(gl, r.Params);
             var lineNo = r.Params.Int("lineNo") ?? throw new UiFieldException("lineNo", "请先选一行");
             gl.MatchLine(rec.Bank, rec.StatementNo, lineNo, new ManualMatchReq());
-            return new { message = $"已删除第 {lineNo} 行的匹配" };
+            return new { message = $"已删除第 {rec.Lines.FindIndex(l => l.LineNo == lineNo) + 1} 行的匹配" };
         };
         UiWrite.Runs["bank-rec-transfer-to-gen-jnl"] = (gl, r) =>
         {
@@ -102,6 +106,25 @@ public static class UiWriteBank
             {
                 Open = Open("bank.statement", ("bank", bank), ("no", no))
             };
+        };
+    }
+
+    static void RegisterMore()
+    {
+        UiWrite.Runs["bank-rec-post-payments"] = (gl, r) =>
+        {
+            var rec = RecOf(gl, r.Params);
+            var n = gl.PostPaymentsOnly(rec.Bank, rec.StatementNo);
+            return new UiWriteFx.Result($"已仅过账付款：付款对账日记账 {rec.Bank} {rec.StatementNo} 的 {n} 行已过账，日记账已删除；生成的银行分类账分录仍未对账，之后用银行账户对账核对")
+            {
+                Open = Open("bank.ledger-entries", ("bank", rec.Bank))
+            };
+        };
+        UiWrite.Runs["bank-reverse-transaction"] = (gl, r) =>
+        {
+            var no = r.Params.Int("entryNo") ?? throw new UiFieldException("entryNo", "请先选一行");
+            var reg = gl.ReverseBankEntry(no);
+            return new { message = $"已冲销：过账记录 #{reg.No}（{reg.What}）" };
         };
     }
 

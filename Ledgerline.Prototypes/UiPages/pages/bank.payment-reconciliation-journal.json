@@ -5,7 +5,7 @@
   "path": "/bank/payment-reconciliation-journal",
   "title": "付款对账日记账",
   "bcName": "Payment Reconciliation Journal",
-  "description": "BC 的付款对账日记账（Payment Reconciliation Journal）：导入银行流水（表头「导入银行对账单」字段），「自动核销」按单据号 + 金额、名称 + 金额、唯一金额把每行匹配到客户 / 供应商的未结清分录；匹配不上的手动选账户类型、账户编号和核销到分录（手续费记总账科目）。「过账」先预览：每行过账成一笔收款 / 付款（核销、付款折扣、汇兑损益照常）或总账分录，生成的银行分录在这张对账单上关闭，银行账户的上次对账单编号和余额更新。",
+  "description": "BC 的付款对账日记账（Payment Reconciliation Journal）：导入银行流水（表头「导入银行对账单」字段），「自动核销」按单据号 + 金额、名称 + 金额、唯一金额把每行匹配到客户 / 供应商的未结清分录；匹配不上的手动选账户类型、账户编号和核销到分录（手续费记总账科目）。「过账付款并对账」先预览：每行过账成一笔收款 / 付款（核销、付款折扣、汇兑损益照常）或总账分录，生成的银行分录在这张对账单上关闭，银行账户的上次对账单编号和余额更新。只想记收付款、以后再对账时用「仅过账付款」（不检查期末余额，日记账过账后删除）。",
   "source": {
     "name": "bank-rec",
     "params": {
@@ -120,6 +120,14 @@
         "importance": "promoted",
         "edit": "text",
         "hint": "BC：Description。银行流水的摘要。"
+      },
+      {
+        "key": "name",
+        "title": "相关方名称",
+        "kind": "text",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Related-Party Name。银行文件里的对方名称（导入的 name 列）；自动核销按它找客户 / 供应商。"
       },
       {
         "key": "reference",
@@ -244,14 +252,6 @@
         "width": "m",
         "importance": "standard",
         "hint": "BC：Match Details。自动核销用的是哪条规则。"
-      },
-      {
-        "key": "name",
-        "title": "相关方名称",
-        "kind": "text",
-        "width": "m",
-        "importance": "standard",
-        "hint": "BC：Related-Party Name。银行文件里的对方名称。"
       }
     ],
     "totals": [
@@ -446,7 +446,7 @@
     },
     {
       "key": "post",
-      "title": "过账",
+      "title": "过账付款并对账",
       "group": "过账",
       "kind": "post",
       "action": "bank-rec-post",
@@ -455,7 +455,20 @@
         "no": "{no}"
       },
       "if": "canPost",
-      "bcName": "Post"
+      "bcName": "Post Payments and Reconcile"
+    },
+    {
+      "key": "postPayments",
+      "title": "仅过账付款",
+      "group": "过账",
+      "kind": "post",
+      "action": "bank-rec-post-payments",
+      "params": {
+        "bank": "{bank}",
+        "no": "{no}"
+      },
+      "if": "canPostPayments",
+      "bcName": "Post Payments Only"
     },
     {
       "key": "testReport",

@@ -248,16 +248,35 @@ public partial class GlBook
         ? l.Amount - l.BankEntryNos.Sum(x => BankEntries[x - 1].Amount)
         : l.AccountNo == "" ? l.Amount : 0;
 
-    public List<string> RecErrors(BankRec rec)
+    /// A line nothing was entered on (BC: an empty journal line is skipped): not checked, dropped when the statement is posted.
+    public static bool BlankLine(BankRecLine l) =>
+        l.Amount == 0 && l.Description == "" && l.Reference == "" && l.Name == "" && l.AccountNo == "" && l.BankEntryNos.Count == 0;
+
+    /// Why the statement can't be posted, short (the 过账检查 FactBox shows it); lines are named by their position on the page.
+    /// `reconcile` = false (付款对账日记账「仅过账付款」): the ending balance is not checked.
+    public List<string> RecErrors(BankRec rec, bool reconcile = true)
     {
         var errs = new List<string>();
-        var total = rec.Lines.Sum(l => l.Amount);
-        if (rec.BalanceLastStatement + total != rec.EndingBalance)
-            errs.Add($"对账单期末余额 {rec.EndingBalance:N2} ≠ 上次对账单余额 {rec.BalanceLastStatement:N2} + 对账单行合计 {total:N2}（差 {rec.EndingBalance - rec.BalanceLastStatement - total:N2}）");
-        foreach (var l in rec.Lines.Where(l => LineDifference(rec, l) != 0))
-            errs.Add($"行 {l.LineNo}（{l.Date:MM-dd} {l.Description} {l.Amount:N2}）{(rec.Type == BankRecType.BankRec ? $"差额 {LineDifference(rec, l):N2}" : "还没匹配到客户 / 供应商 / 科目")}");
-        if (rec.Lines.Count == 0) errs.Add("对账单没有行");
+        var lines = rec.Lines.Select((l, i) => (l, n: i + 1)).Where(x => !BlankLine(x.l)).ToList();
+        if (lines.Count == 0) return ["对账单没有行"];
+        var total = lines.Sum(x => x.l.Amount);
+        if (reconcile && rec.BalanceLastStatement + total != rec.EndingBalance)
+            errs.Add($"期末余额差 {rec.EndingBalance - rec.BalanceLastStatement - total:N2}：对账单期末余额 {rec.EndingBalance:N2} ≠ 合计余额 {rec.BalanceLastStatement + total:N2}");
+        if (rec.Type == BankRecType.BankRec)
+        {
+            var bad = lines.Where(x => LineDifference(rec, x.l) != 0).ToList();
+            if (bad.Count > 0) errs.Add($"第 {string.Join("、", bad.Select(x => x.n))} 行有差额（合计 {bad.Sum(x => LineDifference(rec, x.l)):N2}）");
+        }
+        else if (lines.Where(x => x.l.AccountNo == "").ToList() is { Count: > 0 } open)
+            errs.Add($"第 {string.Join("、", open.Select(x => x.n))} 行还没指定账户（客户 / 供应商 / 总账科目）");
         return errs;
+    }
+
+    void DropBlankLines(BankRec rec)
+    {
+        if (!rec.Lines.Any(BlankLine)) return;
+        Touch(rec);
+        rec.Lines = rec.Lines.Where(l => !BlankLine(l)).ToList();
     }
 
     /// Post the reconciliation: the matched bank entries are closed on this statement; the bank's last statement moves on.
@@ -267,6 +286,7 @@ public partial class GlBook
         var rec = Rec(bank, no);
         if (rec.Posted) throw new ArgumentException("对账单已过账");
         if (RecErrors(rec) is { Count: > 0 } errs) throw new ArgumentException(string.Join("；", errs));
+        DropBlankLines(rec);
         var b = Bank(bank);
         if (rec.Type == BankRecType.PaymentRec) PostPaymentRec(rec, b);
         foreach (var l in rec.Lines)
@@ -278,6 +298,36 @@ public partial class GlBook
         Touch(rec); rec.Posted = true;
         return rec;
     });
+
+    /// 仅过账付款 (Post Payments Only): each line is posted as its payment / G/L posting, nothing is reconciled (no ending balance
+    /// check; the bank entries stay open for a later bank reconciliation, the bank's last statement doesn't move); the journal is
+    /// then deleted, as BC does.
+    public int PostPaymentsOnly(string bank, string no) => Atomic(() =>
+    {
+        var rec = Rec(bank, no, BankRecType.PaymentRec);
+        if (rec.Posted) throw new ArgumentException("对账单已过账");
+        if (RecErrors(rec, reconcile: false) is { Count: > 0 } errs) throw new ArgumentException(string.Join("；", errs));
+        DropBlankLines(rec);
+        PostPaymentRec(rec, Bank(bank));
+        var at = BankRecs.IndexOf(rec);
+        BankRecs.RemoveAt(at);
+        OnUndo(() => BankRecs.Insert(at, rec));
+        return rec.Lines.Count(l => l.AccountType != "bank-entry");
+    });
+
+    /// 冲销交易 (Reverse Transaction) from a bank account ledger entry: its whole transaction, on the original dates. BC refuses an
+    /// entry posted from a document, and one already on a bank statement (matched or reconciled: remove the match first).
+    public GlRegister ReverseBankEntry(int entryNo)
+    {
+        var e = BankEntries.ElementAtOrDefault(entryNo - 1) ?? throw new ArgumentException($"没有银行账户分类账分录 #{entryNo}");
+        if (e.Reversed) throw new ArgumentException($"银行账户分类账分录 #{e.No} 已冲销");
+        if (e.ReversalOfNo != 0) throw new ArgumentException($"银行账户分类账分录 #{e.No} 本身是冲销分录，不能再冲");
+        var doc = e.DocId == 0 ? null : Doc(e.DocId);
+        if (doc == null || doc.Kind != GlKind.Journal)
+            throw new ArgumentException($"银行账户分类账分录 #{e.No}（{e.DocNo}）是从{(doc == null ? "单据" : doc.Kind.Text())}过账的，不能冲销交易：单据请用更正或贷项通知单");
+        var es = Entries.Where(x => x.TransactionNo == e.TransactionNo).ToList();
+        return ReverseEntries(es, $"冲销交易 #{e.TransactionNo}（银行分录 #{e.No} {e.DocNo}）", CorrectionDefault, null);
+    }
 
     // ---------- payment reconciliation journal ----------
     /// 自动核销 (Apply Automatically): a line with money in looks at open customer entries, money out at open vendor entries.
@@ -364,7 +414,11 @@ public partial class GlBook
             if (l.AccountType == "bank-entry") continue;
             CheckRecLine(rec, l);
             var d = NewDoc(GlKind.Journal, l.Date);
-            d.No = $"{rec.Bank}-{rec.StatementNo}-{l.LineNo / 10000}";
+            // Bank-statement no.-line position; a journal posted with 仅过账付款 leaves its statement no. free for the next one, so
+            // a number already used gets a suffix (document nos. stay unique).
+            var docNo = $"{rec.Bank}-{rec.StatementNo}-{rec.Lines.IndexOf(l) + 1}";
+            for (var k = 2; Doc(docNo) != null; k++) docNo = $"{rec.Bank}-{rec.StatementNo}-{rec.Lines.IndexOf(l) + 1}-{k}";
+            d.No = docNo;
             d.Origin = $"付款对账日记账 {rec.Bank} {rec.StatementNo}";
             d.Currency = b.Currency;
             d.Rate = RateAt(b.Currency, l.Date);

@@ -254,6 +254,8 @@ public partial class GlBook
         var lines = EditLines(rec);
         foreach (var x in rows)
             lines.Add(new BankRecLine { LineNo = NextRecLineNo(rec), Date = x.Date, Description = x.Description ?? "", Amount = x.Amount, Reference = x.Reference ?? "", Name = x.Name ?? "" });
+        // The statement covers what was imported (BC takes the statement date from the bank file): no line after the statement date.
+        if (rows.Max(x => x.Date) is var last && last > rec.StatementDate) rec.StatementDate = last;
         return rows.Count;
     });
 

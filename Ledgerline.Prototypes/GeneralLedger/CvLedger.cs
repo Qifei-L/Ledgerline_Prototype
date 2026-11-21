@@ -619,7 +619,9 @@ public partial class GlBook
             else if (DtlOf(e).Any(x => x.Type != DtlType.InitialEntry && !x.Unapplied && x.ApplicationNo != 0 || x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss && x.ApplicationNo == 0))
                 throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已核销或调整过汇率：先撤销核销（Unapply）再冲销");
         foreach (var b in BankEntries.Where(b => txns.Contains(b.TransactionNo)))
+            // BC: Statement Status must be Open, also while the entry is only matched to a line of an unposted statement.
             if (b.StatementStatus == BankStmtStatus.Closed) throw new ArgumentException($"银行分类账分录 #{b.No} 已对账（对账单 {b.StatementNo}），不能冲销");
+            else if (b.StatementStatus == BankStmtStatus.Applied) throw new ArgumentException($"银行分类账分录 #{b.No} 已匹配到对账单 {b.StatementNo} 的行：先删除匹配再冲销");
     }
 
     void ReverseCv(HashSet<int> txns, DateTime? onDate = null)
