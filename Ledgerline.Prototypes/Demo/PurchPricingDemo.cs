@@ -3,7 +3,7 @@ using Ledgerline.Prototypes.GeneralLedger;
 namespace Ledgerline.Prototypes.Demo;
 
 /// 采购价格和折扣、商品参考、商品变体 demo data for a fresh CN book (PurchPricing.cs). Master data only — nothing is posted, so every
-/// demo posting stays as it was; books saved before this part get nothing (BcMaster.Pricing stays null).
+/// demo posting stays as it was.
 /// - Accounts 640107 采购发票折扣 / 640108 采购行折扣 on the general posting setup (国内 / 出口 / 境外 × 钢材 / 贵金属 / 成品), 640109 采购服务费
 ///   as the vendor posting groups' 服务费科目; 采购和应付设置 stays 无折扣 (the CN practice: discounts reduce the cost).
 /// - A new FIFO item 法兰螺栓 (10012) with variants M8 / M10, no stock.
@@ -16,7 +16,7 @@ public static class PurchPricingDemo
     public static void Seed(GlBook gl)
     {
         var m = gl.M;
-        if (m.Pricing != null || m.Items.Any(i => i.Name == "法兰螺栓")) return;
+        if (m.Items.Any(i => i.Name == "法兰螺栓")) return;
         foreach (var (code, name) in new[] { ("640107", "采购折扣—发票折扣"), ("640108", "采购折扣—行折扣"), ("640109", "采购费用—供应商服务费") })
             if (m.Accounts.All(a => a.Code != code)) GlOps.AddGlAccount(gl, new(code, name));
         foreach (var g in m.GeneralSetups.Where(g => g.GenBus != "" && g.GenProd is "钢材" or "贵金属" or "成品").ToList())

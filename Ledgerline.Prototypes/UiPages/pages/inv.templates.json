@@ -12,8 +12,6 @@
   "columns": [
     { "key": "code", "title": "代码", "kind": "code", "width": "m", "importance": "promoted", "sort": true,
       "hint": "BC：Code。模板代码。" },
-    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted",
-      "hint": "BC：Description。模板说明。原型未实现（模板没有说明字段）。" },
     { "key": "category", "title": "商品类别代码", "kind": "code", "width": "m", "importance": "standard", "sort": true,
       "hint": "BC：Item Category Code。新商品的类别。BC 列表默认只显示代码和说明，这几列在模板卡片上。" },
     { "key": "costingMethod", "title": "计价方法", "kind": "status", "width": "m", "importance": "standard", "sort": true,
@@ -29,7 +27,6 @@
   ],
   "actions": [
     { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
-    { "key": "dimensions", "title": "维度", "placeholder": true, "bcName": "Dimensions" },
     { "key": "createItem", "title": "从模板新建商品", "placeholder": true, "bcName": "New Item (from template)" }
   ],
   "empty": "还没有商品模板。"

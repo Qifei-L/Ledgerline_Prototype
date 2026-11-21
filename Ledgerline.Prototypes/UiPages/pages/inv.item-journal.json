@@ -355,18 +355,19 @@
       "bcName": "Item Tracking Lines"
     },
     {
-      "key": "dimensions",
-      "title": "维度",
-      "group": "行",
-      "placeholder": true,
-      "bcName": "Dimensions"
-    },
-    {
       "key": "itemCard",
       "title": "商品卡片",
       "group": "商品",
-      "placeholder": true,
-      "bcName": "Item Card"
+      "kind": "open",
+      "row": true,
+      "if": "itemNo",
+      "bcName": "Item Card",
+      "link": {
+        "page": "inv.item.card",
+        "params": {
+          "no": "{itemNo}"
+        }
+      }
     },
     {
       "key": "itemLedgerEntries",

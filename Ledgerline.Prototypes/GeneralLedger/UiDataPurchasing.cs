@@ -85,12 +85,6 @@ public static partial class UiData
         var x => throw new ArgumentException($"单据种类看不懂：{x}（receipt / invoice / creditMemo）")
     };
 
-    /// The page that shows a posted purchase document BC's way.
-    static string? PurchaseDocPage(GlDoc? d) => d?.Kind switch
-    {
-        GlKind.PurchaseReceipt => "ap.posted-receipt", GlKind.PurchaseInvoice => "ap.posted-invoice", GlKind.PurchaseCreditMemo => "ap.posted-credit-memo", _ => null
-    };
-
     /// The vendor ledger entry a posted invoice / credit memo wrote (none for a receipt).
     static Dictionary<int, CvEntry> VendorEntryByDoc(GlBook gl) =>
         gl.CvOf(CvSide.Vendor).Where(e => e.DocId != 0 && e.ReversalOfNo == 0).GroupBy(e => e.DocId).ToDictionary(g => g.Key, g => g.First());
@@ -164,7 +158,7 @@ public static partial class UiData
             ("currencyCode", d.Currency), ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)),
             ("shortcutDim1", d.Dept), ("shortcutDim2", d.Project),
             ("cancelled", YesNoText(corrected != null)), ("corrective", YesNoText(corrects != null)),
-            ("correctedByNo", corrected?.No), ("correctedByPage", PurchaseDocPage(corrected)), ("correctsNo", corrects?.No), ("correctsPage", PurchaseDocPage(corrects)));
+            ("correctedByNo", corrected?.No), ("correctedByPage", DocPage(corrected)), ("correctsNo", corrects?.No), ("correctsPage", DocPage(corrects)));
         switch (kind)
         {
             case GlKind.PurchaseReceipt:

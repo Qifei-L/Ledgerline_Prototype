@@ -108,7 +108,7 @@ public static partial class UiData
             ("payToName", pay?.Name), ("payToAddress", pay?.Address), ("payToCity", pay?.City), ("payToContact", payContact),
             // 预付款 (orders)
             ("prepaymentPercent", d.Type == PurchDocType.Order ? d.PrepaymentPct : null),
-            ("compressPrepayment", d.Type == PurchDocType.Order ? YesNoText(d.CompressPrepayment ?? true) : null),
+            ("compressPrepayment", d.Type == PurchDocType.Order ? YesNoText(d.CompressPrepayment) : null),
             ("prepmtPaymentTermsCode", d.Type == PurchDocType.Order ? d.PrepmtPaymentTerms ?? d.PaymentTerms : null),
             ("prepaymentDueDate", d.Type == PurchDocType.Order ? D(d.PrepaymentDueDate) : null),
             ("prepmtLineAmount", d.Type == PurchDocType.Order ? prepmt.Sum() : null),

@@ -19,17 +19,9 @@
         {"key": "buyFromContact", "title": "购货供应商联系人", "kind": "text", "importance": "standard", "hint": "BC：Buy-from Contact。供应商那边的联系人。原型取供应商卡片现在的值（单据上不另存）。"},
         {"key": "postingDate", "title": "过账日期", "kind": "date", "importance": "promoted", "hint": "BC：Posting Date。收货写入分类账的日期。"},
         {"key": "documentDate", "title": "单据日期", "kind": "date", "importance": "standard", "hint": "BC：Document Date。单据上的日期。原型不单独存单据日期，等于过账日期。"},
-        {"key": "requestedReceiptDate", "title": "请求收货日期", "kind": "date", "importance": "standard", "hint": "BC：Requested Receipt Date。我们要求的到货日期。原型未实现。"},
-        {"key": "promisedReceiptDate", "title": "承诺收货日期", "kind": "date", "importance": "standard", "hint": "BC：Promised Receipt Date。供应商承诺的到货日期。原型未实现。"},
-        {"key": "quoteNo", "title": "报价编号", "kind": "code", "importance": "standard", "hint": "BC：Quote No.。来源采购报价。原型未实现。"},
         {"key": "orderNo", "title": "订单编号", "kind": "code", "importance": "promoted", "hint": "BC：Order No.。来源采购订单。"},
-        {"key": "vendorOrderNo", "title": "供应商订单编号", "kind": "code", "importance": "standard", "hint": "BC：Vendor Order No.。供应商那边的订单号。原型未实现。"},
         {"key": "vendorShipmentNo", "title": "供应商发货单编号", "kind": "code", "importance": "promoted", "hint": "BC：Vendor Shipment No.。供应商送货单号。"},
-        {"key": "yourReference", "title": "您的参考", "kind": "text", "importance": "standard", "hint": "BC：Your Reference。单据上的参考号。"},
-        {"key": "orderAddressCode", "title": "订单地址代码", "kind": "code", "importance": "standard", "hint": "BC：Order Address Code。供应商的订货地址。原型未实现。"},
-        {"key": "purchaserCode", "title": "采购员代码", "kind": "code", "importance": "standard", "hint": "BC：Purchaser Code。负责这张单据的采购员。原型未实现。"},
-        {"key": "responsibilityCenter", "title": "责任中心", "kind": "code", "importance": "standard", "hint": "BC：Responsibility Center。负责的责任中心。原型未实现。"},
-        {"key": "noPrinted", "title": "打印次数", "kind": "int", "importance": "standard", "hint": "BC：No. Printed。打印过几次。原型未实现。"}
+        {"key": "yourReference", "title": "您的参考", "kind": "text", "importance": "standard", "hint": "BC：Your Reference。单据上的参考号。"}
       ]
     },
     {
@@ -51,16 +43,7 @@
       "title": "发货",
       "collapsed": true,
       "fields": [
-        {"key": "shipToCode", "title": "收货方代码", "kind": "code", "importance": "standard", "hint": "BC：Ship-to Code。收货地址代码；空 = 公司地址或仓库地址。原型未实现。"},
-        {"key": "shipToName", "title": "收货方名称", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Name。收货方名称。原型未实现。"},
-        {"key": "shipToAddress", "title": "收货方地址", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Address。收货地址。原型未实现。"},
-        {"key": "shipToCity", "title": "收货方城市", "kind": "text", "importance": "standard", "hint": "BC：Ship-to City。收货城市。原型未实现。"},
-        {"key": "shipToContact", "title": "收货方联系人", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Contact。收货方联系人。原型未实现。"},
-        {"key": "locationCode", "title": "仓库代码", "kind": "code", "importance": "promoted", "hint": "BC：Location Code。收货仓库。"},
-        {"key": "inboundWhseHandlingTime", "title": "入库仓库处理时间", "kind": "text", "importance": "standard", "hint": "BC：Inbound Whse. Handling Time。收货后上架所需时间。原型未实现。"},
-        {"key": "shipmentMethodCode", "title": "装运方式代码", "kind": "code", "importance": "standard", "hint": "BC：Shipment Method Code。交货条款（如 FOB）。原型未实现。"},
-        {"key": "leadTimeCalculation", "title": "提前期计算", "kind": "text", "importance": "standard", "hint": "BC：Lead Time Calculation。下单到收货的时间。原型未实现。"},
-        {"key": "expectedReceiptDate", "title": "预计收货日期", "kind": "date", "importance": "standard", "hint": "BC：Expected Receipt Date。预计到货日期。原型未实现。"}
+        {"key": "locationCode", "title": "仓库代码", "kind": "code", "importance": "promoted", "hint": "BC：Location Code。收货仓库。"}
       ]
     }
   ],
@@ -79,9 +62,6 @@
       {"key": "quantityBase", "title": "数量（基本）", "kind": "qty", "width": "s", "importance": "additional", "hint": "BC：Quantity (Base)。数量 × 单位数量；商品分类账分录按它记。"},
       {"key": "quantityInvoiced", "title": "已开票数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity Invoiced。这一行已经开过发票的数量（含工作日期以后过账的发票）。"},
       {"key": "qtyRcdNotInvoiced", "title": "已收货未开票数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Qty. Rcd. Not Invoiced。收了货、还没开发票的数量（暂估）。"},
-      {"key": "expectedReceiptDate", "title": "预计收货日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Expected Receipt Date。预计到货日期。原型未实现。"},
-      {"key": "promisedReceiptDate", "title": "承诺收货日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Promised Receipt Date。供应商承诺日期。原型未实现。"},
-      {"key": "plannedReceiptDate", "title": "计划收货日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Planned Receipt Date。计划到货日期。原型未实现。"},
       {"key": "orderNo", "title": "订单编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Order No.。来源采购订单（从订单收货时有值）。撤销收货时这张订单的已收货数量回来。"},
       {"key": "correction", "title": "更正", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Correction。撤销收货后，原来的行和撤销产生的负数冲回行都标「是」（BC 也两行都勾）。"},
       {"key": "serialNo", "title": "序列号", "kind": "code", "width": "m", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Serial No.（商品跟踪行）。这一行收的序列号：有追踪的商品每个序列号 / 批号一行（一条商品分类账分录）。"},
@@ -93,13 +73,6 @@
     ]
   },
   "factboxes": [
-    {
-      "key": "attachments",
-      "title": "附件",
-      "rows": [
-        {"key": "documents", "title": "文档", "kind": "int", "hint": "BC：Documents。附在这张单据上的文件数。原型未实现。"}
-      ]
-    },
     {
       "key": "vendorDetails",
       "title": "供应商详细信息",
@@ -120,7 +93,6 @@
     {"key": "itemInvoiceLines", "title": "商品发票行", "group": "行", "placeholder": true, "bcName": "Item Invoice Lines"},
     {"key": "statistics", "title": "统计", "group": "收货", "placeholder": true, "bcName": "Statistics"},
     {"key": "comments", "title": "备注", "group": "收货", "placeholder": true, "bcName": "Co&mments"},
-    {"key": "dimensions", "title": "维度", "group": "收货", "placeholder": true, "bcName": "Dimensions"},
     {"key": "approvals", "title": "审批", "group": "收货", "placeholder": true, "bcName": "Approvals"}
   ],
   "empty": "找不到这张单据。"

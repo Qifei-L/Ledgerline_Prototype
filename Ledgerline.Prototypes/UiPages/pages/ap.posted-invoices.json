@@ -32,8 +32,7 @@
     {"key": "closed", "title": "已结清", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Closed。对应的供应商分类账分录是否已结清。", "sort": true},
     {"key": "cancelled", "title": "已取消", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Cancelled。是否已被「取消」（用更正贷项通知单冲掉）。", "sort": true},
     {"key": "corrective", "title": "更正", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Corrective。是否是为更正一张贷项通知单而开的发票。", "sort": true},
-    {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。", "sort": true},
-    {"key": "noPrinted", "title": "打印次数", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：No. Printed。这张单据打印过几次。原型未实现。", "sort": true}
+    {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。", "sort": true}
   ],
   "actions": [
     {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
@@ -44,8 +43,7 @@
     {"key": "showCreditMemo", "title": "显示已取消/更正的贷项通知单", "group": "更正", "placeholder": true, "bcName": "Show Canceled/Corrective Credit Memo"},
     {"key": "vendor", "title": "供应商", "group": "发票", "bcName": "Vendor", "kind": "open", "row": true, "link": {"page": "ap.vendor.card", "params": {"no": "{buyFromVendorNo}"}}},
     {"key": "statistics", "title": "统计", "group": "发票", "placeholder": true, "bcName": "Statistics"},
-    {"key": "comments", "title": "备注", "group": "发票", "placeholder": true, "bcName": "Co&mments"},
-    {"key": "dimensions", "title": "维度", "group": "发票", "placeholder": true, "bcName": "Dimensions"}
+    {"key": "comments", "title": "备注", "group": "发票", "placeholder": true, "bcName": "Co&mments"}
   ],
   "empty": "没有符合条件的已过账采购发票。"
 }

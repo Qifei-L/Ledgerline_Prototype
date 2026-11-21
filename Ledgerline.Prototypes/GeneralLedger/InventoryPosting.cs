@@ -1,10 +1,7 @@
-using System.Text.Json.Serialization;
-
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// 总账 - 商品分类账关系 (G/L - Item Ledger Relation, table 5823): one row per G/L entry and value entry it was posted for.
-/// Written for every posting from now on (only appended). Books saved before it have none; their relations are worked out
-/// when asked (GlBook.Relations: same document, date, account, location and amount) and never saved.
+/// Written for every posting (only appended).
 public class GlItemRelation
 {
     public int GlEntryNo { get; set; }
@@ -23,7 +20,6 @@ public class PostValueEntryToGl
     /// out when the batch runs). No., register and transaction are filled in by the batch.
     public List<GlEntry> Lines { get; set; } = new();
     /// Transfer legs: the document whose legs post together (the batch nets them per account, as the posting did).
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Group { get; set; }
 }
 
@@ -34,14 +30,14 @@ public record ReconRow(string Key, string Title, string En, List<int> Accounts, 
 }
 
 /// Period-end inventory cost flow, as BC:
-/// - 自动成本过账 (Automatic Cost Posting, Inventory Setup). On (every book before this, and the demo): an item posting writes its
+/// - 自动成本过账 (Automatic Cost Posting, Inventory Setup). On (the default, and the demo): an item posting writes its
 ///   value entries and their G/L entries at once, as it always did. Off: the value entries are written, their G/L lines wait in
 ///   过账值分录到总账 (CostQueue) and 已过账到总账的成本 stays 0 until 过账存货成本到总账 posts them, per entry or per posting group.
 ///   A purchase invoice (crediting a receipt, a return shipment) then posts 采购科目 against the vendor at once and the inventory cost
 ///   later against 直接成本应用科目 (BC: Purch. Account / Direct Cost Applied Account). With automatic posting on the prototype keeps
 ///   posting the inventory account straight against the vendor, as before.
 /// - 总账 - 商品分类账关系: every G/L entry posted for value entries (at once, by Adjust Cost, or by the batch) gets its relations.
-/// - 自动调整成本 (Automatic Cost Adjustment): Never (every book before this) … Always: a posting dated within that period before the
+/// - 自动调整成本 (Automatic Cost Adjustment): Never (the default) … Always: a posting dated within that period before the
 ///   work date runs Adjust Cost for the items it posted.
 /// - 存货 - 总账对账: value entries' cost by account type next to the G/L balances of the posting setups' accounts.
 public partial class GlBook
@@ -54,7 +50,7 @@ public partial class GlBook
     string? _costGroup;
     void CostOf(ValueEntry v) { _cost = [v]; _costGroup = null; }
     void NoCost() { _cost = null; _costGroup = null; }
-    bool DeferCost => !M.InvSetup.AutoCostPosting;
+    bool DeferCost => !M.InvSetup.AutomaticCostPosting;
 
     void Relate(GlEntry e, int valueEntryNo) => GlItemRelations.Add(new GlItemRelation { GlEntryNo = e.No, ValueEntryNo = valueEntryNo, GlRegisterNo = e.RegisterNo });
 
@@ -95,7 +91,7 @@ public partial class GlBook
     public bool AutoAdjustDue(DateTime postingDate)
     {
         var w = WorkDate;
-        return M.InvSetup.AutoAdjust switch
+        return M.InvSetup.AutomaticCostAdjustment switch
         {
             AutoCostAdjustment.Never => false,
             AutoCostAdjustment.Always => true,
@@ -222,48 +218,16 @@ public partial class GlBook
         return list;
     }
 
-    /// The relations: those written at posting, and for value entries posted before relations were written (older books), the ones
-    /// worked out (推断): the G/L entries of the same document and date on the account, location and amount the value entry posts.
-    public (ILookup<int, int> ByValue, ILookup<int, int> ByGl, HashSet<int> Inferred) Relations()
+    /// The relations written at posting (every G/L entry posted for value entries: at once, by Adjust Cost, or by the batch).
+    public (ILookup<int, int> ByValue, ILookup<int, int> ByGl) Relations()
     {
         var key = (Entries.Count, Values.Count, GlItemRelations.Count, CostQueue.Count, _version);
         if (_rel != null && _relKey == key) return _rel.Value;
-        var pairs = GlItemRelations.Select(r => (Gl: r.GlEntryNo, Ve: r.ValueEntryNo)).ToList();
-        var related = GlItemRelations.Select(r => r.ValueEntryNo).ToHashSet();
-        var claimed = GlItemRelations.Select(r => r.GlEntryNo).ToHashSet();
-        var inferred = new HashSet<int>();
-        var pending = PendingNos();
-        // Older postings: value entries with no relation (and not waiting), matched within their document and date.
-        var legacy = Values.Where(v => !related.Contains(v.No) && !pending.Contains(v.No)).ToList();
-        if (legacy.Count > 0)
-        {
-            var byDoc = Entries.Where(e => !claimed.Contains(e.No)).ToLookup(e => (e.DocNo, e.Date));
-            var used = new HashSet<int>();
-            foreach (var v in legacy)
-            {
-                var ile = Iles[v.IleNo - 1];
-                var cands = byDoc[(v.DocNo, v.Date)].ToList();
-                if (cands.Count == 0) continue;
-                var transfer = Doc(ile.DocId)?.Kind.IsTransfer() == true;
-                var name = M.ItemById(v.ItemId)?.Name ?? "";
-                foreach (var (acc, amount) in IntendedGl(v))
-                {
-                    var hit = cands.FirstOrDefault(e => !used.Contains(e.No) && e.AccountId == acc && e.Debit - e.Credit == amount && e.LocationId == ile.LocationId)
-                        ?? cands.FirstOrDefault(e => !used.Contains(e.No) && e.AccountId == acc && e.Debit - e.Credit == amount && e.Memo.Contains(name));
-                    // Transfers netted their legs per account: the netted entry belongs to every leg.
-                    if (hit == null && transfer) hit = cands.FirstOrDefault(e => e.AccountId == acc && e.Memo.Contains(name));
-                    if (hit == null) continue;
-                    if (!transfer) used.Add(hit.No);
-                    pairs.Add((hit.No, v.No));
-                    inferred.Add(v.No);
-                }
-            }
-        }
-        _rel = (pairs.ToLookup(p => p.Ve, p => p.Gl), pairs.ToLookup(p => p.Gl, p => p.Ve), inferred);
+        _rel = (GlItemRelations.ToLookup(r => r.ValueEntryNo, r => r.GlEntryNo), GlItemRelations.ToLookup(r => r.GlEntryNo, r => r.ValueEntryNo));
         _relKey = key;
         return _rel.Value;
     }
-    (ILookup<int, int>, ILookup<int, int>, HashSet<int>)? _rel;
+    (ILookup<int, int>, ILookup<int, int>)? _rel;
     (int, int, int, int, int) _relKey;
 
     // ---------- 存货 - 总账对账 (Inventory - G/L Reconciliation) ----------
@@ -311,7 +275,7 @@ public partial class GlBook
                     inv[k] = inv.GetValueOrDefault(k) + amt;
                     if (pending.Contains(v.No)) pendingRows[k] = pendingRows.GetValueOrDefault(k) + amt;
                 }
-        var (_, byGl, _) = Relations();
+        var (_, byGl) = Relations();
         var unrelated = new Dictionary<string, decimal>();
         if (items == null && location == null)
         {

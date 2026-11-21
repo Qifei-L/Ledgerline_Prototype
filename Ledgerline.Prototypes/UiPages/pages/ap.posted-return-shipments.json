@@ -20,15 +20,13 @@
     {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。单据的币种；空 = 本位币。"},
     {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
     {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Posting Date。写入分类账的日期。"},
-    {"key": "documentDate", "title": "单据日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Document Date。单据上的日期，付款条件从这天开始算。"},
-    {"key": "noPrinted", "title": "打印次数", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：No. Printed。这张单据打印过几次。原型未实现。"}
+    {"key": "documentDate", "title": "单据日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Document Date。单据上的日期，付款条件从这天开始算。"}
   ],
   "actions": [
     {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
     {"key": "navigate", "title": "查找", "bcName": "Find entries", "kind": "open", "row": true, "link": {"page": "gl.navigate", "params": {"doc": "{no}", "date": "{postingDate}"}}},
     {"key": "statistics", "title": "统计", "group": "退货发货", "placeholder": true, "bcName": "Statistics"},
-    {"key": "comments", "title": "备注", "group": "退货发货", "placeholder": true, "bcName": "Co&mments"},
-    {"key": "dimensions", "title": "维度", "group": "退货发货", "placeholder": true, "bcName": "Dimensions"}
+    {"key": "comments", "title": "备注", "group": "退货发货", "placeholder": true, "bcName": "Co&mments"}
   ],
   "empty": "没有已过账的退货发货。"
 }

@@ -61,20 +61,6 @@
           "hint": "BC：Base Unit of Measure。库存数量和成本都按这个单位记；单据和日记账行上的其他单位过账时按每单位数量换算成它。"
         },
         {
-          "key": "lastDateModified",
-          "title": "上次修改日期",
-          "kind": "date",
-          "importance": "standard",
-          "hint": "BC：Last Date Modified。卡片最后一次修改的日期。原型未实现。"
-        },
-        {
-          "key": "gtin",
-          "title": "GTIN",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：GTIN。全球贸易项目代码（条码）。原型未实现。"
-        },
-        {
           "key": "category",
           "title": "商品类别代码",
           "kind": "code",
@@ -84,33 +70,6 @@
             "params": {}
           },
           "hint": "BC：Item Category Code。只用来分类和筛选，不决定过账科目。"
-        },
-        {
-          "key": "serviceItemGroup",
-          "title": "服务商品组",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Service Item Group。服务管理用的分组。原型未实现。"
-        },
-        {
-          "key": "automaticExtTexts",
-          "title": "自动扩展文本",
-          "importance": "additional",
-          "hint": "BC：Automatic Ext. Texts。单据行上自动带出扩展文本。原型未实现。"
-        },
-        {
-          "key": "commonItemNo",
-          "title": "通用商品编号",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Common Item No.。跨公司共用的商品编号。原型未实现。"
-        },
-        {
-          "key": "purchasingCode",
-          "title": "采购代码",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Purchasing Code。直运、特殊订单用的采购代码。原型未实现。"
         }
       ]
     },
@@ -118,13 +77,6 @@
       "key": "inventory",
       "title": "库存",
       "fields": [
-        {
-          "key": "shelfNo",
-          "title": "货架号",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Shelf No.。商品在仓库里放在哪个货架。原型未实现。"
-        },
         {
           "key": "inventory",
           "title": "库存",
@@ -171,27 +123,6 @@
           }
         },
         {
-          "key": "qtyOnSalesOrder",
-          "title": "销售订单数量",
-          "kind": "qty",
-          "importance": "promoted",
-          "hint": "BC：Qty. on Sales Order。已接销售订单、还没发货的数量。原型未实现。"
-        },
-        {
-          "key": "qtyOnProdOrder",
-          "title": "生产订单数量",
-          "kind": "qty",
-          "importance": "additional",
-          "hint": "BC：Qty. on Prod. Order。生产订单上将产出的数量。原型未实现。"
-        },
-        {
-          "key": "qtyOnComponentLines",
-          "title": "组件行数量",
-          "kind": "qty",
-          "importance": "additional",
-          "hint": "BC：Qty. on Component Lines。生产订单要消耗的数量。原型未实现。"
-        },
-        {
           "key": "qtyOnAssemblyOrder",
           "title": "组装单数量",
           "kind": "qty",
@@ -206,22 +137,9 @@
           "hint": "BC：Qty. on Asm. Component。未结组装单还要消耗这个商品的数量（作为组件），基本计量单位；计划把它算作需求。"
         },
         {
-          "key": "qtyOnJobOrder",
-          "title": "项目订单数量",
-          "kind": "qty",
-          "importance": "additional",
-          "hint": "BC：Qty. on Job Order。项目计划要用的数量。原型未实现。"
-        },
-        {
-          "key": "stockoutWarning",
-          "title": "缺货警告",
-          "importance": "standard",
-          "hint": "BC：Stockout Warning。下单数量超过可用量时提示。原型未实现。"
-        },
-        {
           "key": "preventNegativeInventory",
           "title": "防止负库存",
-          "importance": "standard",
+          "importance": "additional",
           "hint": "BC：Prevent Negative Inventory。不允许出库后库存变成负数。原型未实现。"
         },
         {
@@ -350,13 +268,6 @@
           "hint": "BC：VAT Prod. Posting Group。和增值税业务过账组组合，决定增值税税率。"
         },
         {
-          "key": "taxGroupCode",
-          "title": "税组代码",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Tax Group Code。销售税（美国）用。原型未实现。"
-        },
-        {
           "key": "invGroup",
           "title": "存货过账组",
           "kind": "code",
@@ -364,32 +275,11 @@
           "hint": "BC：Inventory Posting Group。和地点组合，在存货过账设置里决定存货科目。"
         },
         {
-          "key": "defaultDeferralTemplate",
-          "title": "默认递延模板",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Default Deferral Template。销售或采购这个商品时收入/费用的递延方式。原型未实现。"
-        },
-        {
           "key": "whtProd",
           "title": "预扣税产品过账组",
           "kind": "code",
           "importance": "additional",
           "hint": "BC：WHT Product Posting Group（亚太本地化）。决定预扣税。"
-        },
-        {
-          "key": "tariffNo",
-          "title": "关税编号",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Tariff No.。海关商品编码，Intrastat 申报用。原型未实现。"
-        },
-        {
-          "key": "countryOfOrigin",
-          "title": "原产国/地区代码",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Country/Region of Origin Code。商品的原产地。原型未实现。"
         }
       ]
     },
@@ -404,12 +294,6 @@
           "kind": "unit",
           "importance": "promoted",
           "hint": "BC：Unit Price。销售单价（不含税，除非价格含增值税）。"
-        },
-        {
-          "key": "priceIncludesVat",
-          "title": "价格含增值税",
-          "importance": "standard",
-          "hint": "BC：Price Includes VAT。单价是否含增值税。原型未实现。"
         },
         {
           "key": "priceProfitCalc",
@@ -431,19 +315,6 @@
           "kind": "unit",
           "importance": "standard",
           "hint": "原型补充：新建销售行不填价格时取的单价（按价格/利润计算）。"
-        },
-        {
-          "key": "allowInvoiceDisc",
-          "title": "允许发票折扣",
-          "importance": "standard",
-          "hint": "BC：Allow Invoice Disc.。这个商品参不参加整单发票折扣。原型未实现。"
-        },
-        {
-          "key": "itemDiscGroup",
-          "title": "商品折扣组",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Item Disc. Group。按组设销售行折扣。原型未实现。"
         },
         {
           "key": "salesUnitOfMeasure",
@@ -486,13 +357,6 @@
           "hint": "BC：Vendor No.。默认从哪家供应商采购：计划建议向它下采购订单。"
         },
         {
-          "key": "vendorItemNo",
-          "title": "供应商商品编号",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Vendor Item No.。供应商那边的商品编号。原型未实现。"
-        },
-        {
           "key": "purchUnitOfMeasure",
           "title": "采购计量单位",
           "kind": "code",
@@ -504,26 +368,6 @@
           "title": "采购冻结",
           "importance": "promoted",
           "hint": "BC：Purchasing Blocked。是 = 不能用在采购单据上。"
-        },
-        {
-          "key": "manufacturingPolicy",
-          "title": "制造策略",
-          "importance": "additional",
-          "hint": "BC：Manufacturing Policy。按库存生产或按订单生产。原型未实现。"
-        },
-        {
-          "key": "routingNo",
-          "title": "工艺路线编号",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Routing No.。生产用的工艺路线。原型未实现。"
-        },
-        {
-          "key": "productionBomNo",
-          "title": "生产 BOM 编号",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Production BOM No.。生产用的物料清单。原型未实现。"
         },
         {
           "key": "assemblyPolicy",
@@ -552,49 +396,10 @@
           "hint": "BC：Reordering Policy。固定再订购数量、最大数量、订单、批对批；空 = 不参与计划。在「补货和计划参数」里改。"
         },
         {
-          "key": "reserve",
-          "title": "预留",
-          "importance": "standard",
-          "hint": "BC：Reserve。从不、可选、始终。原型未实现。"
-        },
-        {
-          "key": "orderTrackingPolicy",
-          "title": "订单跟踪策略",
-          "importance": "standard",
-          "hint": "BC：Order Tracking Policy。无、仅跟踪、跟踪和操作消息。原型未实现。"
-        },
-        {
           "key": "stockkeepingUnitExists",
           "title": "存在库存单位",
           "importance": "standard",
           "hint": "BC：Stockkeeping Unit Exists。是否按地点建了库存单位（有库存单位的地点按库存单位的参数计划）。"
-        },
-        {
-          "key": "dampenerPeriod",
-          "title": "抑制期间",
-          "kind": "code",
-          "importance": "additional",
-          "hint": "BC：Dampener Period。计划时忽略的小幅日期变动。原型未实现。"
-        },
-        {
-          "key": "dampenerQuantity",
-          "title": "抑制数量",
-          "kind": "qty",
-          "importance": "additional",
-          "hint": "BC：Dampener Quantity。计划时忽略的小幅数量变动。原型未实现。"
-        },
-        {
-          "key": "critical",
-          "title": "关键",
-          "importance": "additional",
-          "hint": "BC：Critical。关键组件，计划时优先保证。原型未实现。"
-        },
-        {
-          "key": "safetyLeadTime",
-          "title": "安全提前期",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Safety Lead Time。在提前期之外再留的缓冲时间。原型未实现。"
         },
         {
           "key": "safetyStockQuantity",
@@ -693,13 +498,6 @@
           }
         },
         {
-          "key": "expirationCalculation",
-          "title": "到期计算",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Expiration Calculation。入库日期加多久算到期日期。原型未实现。"
-        },
-        {
           "key": "lotLines",
           "title": "现有批次/序列号",
           "kind": "int",
@@ -781,12 +579,6 @@
           "hint": "BC：Unit Cost。"
         },
         {
-          "key": "overheadRate",
-          "title": "间接费率",
-          "kind": "unit",
-          "hint": "BC：Overhead Rate。每单位固定加的间接费用。原型未实现。"
-        },
-        {
           "key": "indirectCostPercent",
           "title": "间接成本 %",
           "kind": "rate",
@@ -842,19 +634,7 @@
           "key": "qtyOnPurchOrder",
           "title": "采购订单数量",
           "kind": "qty",
-          "hint": "BC：Qty. on Purch. Order。原型未实现。"
-        },
-        {
-          "key": "qtyOnSalesOrder",
-          "title": "销售订单数量",
-          "kind": "qty",
-          "hint": "BC：Qty. on Sales Order。原型未实现。"
-        },
-        {
-          "key": "projectedAvailable",
-          "title": "预计可用余额",
-          "kind": "qty",
-          "hint": "BC：Projected Available Balance。库存 + 预计入库 − 预计出库。原型未实现。"
+          "hint": "BC：Qty. on Purch. Order。还没收货的采购订单行数量（基本单位）。"
         },
         {
           "key": "lastPostingDate",

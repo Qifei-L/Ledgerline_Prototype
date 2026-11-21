@@ -172,6 +172,7 @@ public partial class GlBook
             var interestLcy = ToLcy(interest, d.Rate);
             GlLine J(int acc, decimal dmc, string m) => new() { AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
             d.Lines.Add(J(control.Id, lcy, d.Origin));
+            (d.Lines[^1].AccType, d.Lines[^1].AccNo) = (JnlAccType.Customer, c.Name);
             if (interestLcy != 0) d.Lines.Add(J(group.InterestAccId, -interestLcy, $"{d.Origin} 利息"));
             if (lcy - interestLcy != 0) d.Lines.Add(J(group.AddFeeAccId, -(lcy - interestLcy), $"{d.Origin} 附加费"));
             var type = doc.FinCharge ? CvDocType.FinanceChargeMemo : CvDocType.Reminder;

@@ -33,12 +33,12 @@
   "actions": [
     { "key": "expandAll", "title": "全部展开", "kind": "expandAll", "bcName": "Expand All" },
     { "key": "collapseAll", "title": "全部折叠", "kind": "collapseAll", "bcName": "Collapse All" },
-    { "key": "card", "title": "卡片", "group": "科目", "placeholder": true, "bcName": "Card" },
-    { "key": "ledgerEntries", "title": "分类账分录", "group": "科目", "placeholder": true, "bcName": "Ledger Entries" },
-    { "key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "placeholder": true, "bcName": "G/L Account Balance" },
-    { "key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance by Dimension" },
-    { "key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance" },
-    { "key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance" }
+    {"key": "card", "title": "卡片", "group": "科目", "kind": "open", "row": true, "bcName": "Card", "link": {"page": "gl.account.card", "params": {"no": "{code}"}}},
+    {"key": "ledgerEntries", "title": "分类账分录", "group": "科目", "kind": "open", "row": true, "bcName": "Ledger Entries", "link": {"page": "gl.entries", "params": {"account": "{accountFilter}", "from": "{from}", "to": "{to}"}}},
+    {"key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "kind": "open", "row": true, "bcName": "G/L Account Balance", "link": {"page": "gl.account-balance", "params": {"account": "{code}"}}},
+    {"key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "kind": "open", "row": true, "bcName": "G/L Balance by Dimension", "link": {"page": "gl.balance-by-dimension", "params": {"glAccountFilter": "{code}"}}},
+    {"key": "trialBalance", "title": "试算平衡", "group": "报表", "kind": "open", "bcName": "Trial Balance", "link": {"page": "gl.tb", "params": {}}},
+    {"key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "kind": "open", "bcName": "Detail Trial Balance", "link": {"page": "gl.detail-trial-balance", "params": {}}}
   ],
   "empty": "这家公司还没有科目。"
 }

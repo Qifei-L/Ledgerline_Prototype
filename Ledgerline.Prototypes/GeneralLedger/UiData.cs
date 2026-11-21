@@ -200,7 +200,7 @@ public static partial class UiData
         {
             var it = Str(q, "item") is { } x ? ItemOf(gl, x).Id : (int?)null;
             var loc = Str(q, "location") is { } ln ? gl.M.Locations.FirstOrDefault(l => l.Name == ln)?.Id ?? -1 : (int?)null;
-            var (byValue, _, _) = gl.Relations();
+            var (byValue, _) = gl.Relations();
             related = gl.Values.Where(v => (it == null || v.ItemId == it) && (loc == null || gl.Iles[v.IleNo - 1].LocationId == loc))
                 .SelectMany(v => byValue[v.No]).ToHashSet();
         }
@@ -505,13 +505,18 @@ public static partial class UiData
 
     // ---------- 单据 ----------
 
-    /// Which document page shows a posted document: journals as entered (debit / credit lines), everything else with item lines.
+    /// The one table from posted document type to the page that shows it: each kind with a BC-style posted page goes there,
+    /// journals to doc.journal (debit / credit lines), and the rest (sales documents, adjustments, direct transfers) to doc.trade.
     static string? DocPage(GlDoc? d) => d == null || !d.Posted ? null : d.Kind switch
     {
-        GlKind.Journal => "doc.journal",
+        GlKind.PurchaseReceipt => "ap.posted-receipt",
+        GlKind.PurchaseInvoice => "ap.posted-invoice",
+        GlKind.PurchaseCreditMemo => "ap.posted-credit-memo",
+        GlKind.ReturnShipment => "ap.posted-return-shipment",
         GlKind.TransferShipment => "inv.posted-transfer-shipment",
         GlKind.TransferReceipt => "inv.posted-transfer-receipt",
         GlKind.Assembly => "inv.posted-assembly-order",
+        GlKind.Journal => "doc.journal",
         _ => "doc.trade"
     };
 
@@ -883,6 +888,12 @@ public static partial class UiData
         if (Bool(q, "desc") == true) sorted = sorted.Reverse();
         var size = Math.Clamp(int.TryParse(Str(q, "pageSize"), out var z) ? z : 200, 1, 1000);
         var p = Math.Max(1, int.TryParse(Str(q, "page"), out var pp) ? pp : 1);
+        // 销售金额（实际）(Sales Amount (Actual)): a sales line's net amount (LCY) on the value entry that posted its item ledger entry; minus on a credit memo.
+        var firstValue = gl.Values.Where(v => !v.IsAdjustment).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.First().No);
+        var salesAmount = new Dictionary<int, decimal>();
+        foreach (var sd in gl.Docs.Where(x => x.Posted && x.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo))
+            foreach (var l in sd.Lines.Where(x => x.IleNo != 0 && firstValue.ContainsKey(x.IleNo)))
+                salesAmount[firstValue[l.IleNo]] = salesAmount.GetValueOrDefault(firstValue[l.IleNo]) + (sd.Kind == GlKind.SalesInvoice ? l.NetAmount : -l.NetAmount);
         var page = sorted.Skip((p - 1) * size).Take(size).Select(v =>
         {
             var e = gl.Iles[v.IleNo - 1];
@@ -894,8 +905,12 @@ public static partial class UiData
                 ("documentType", docsByNo.ContainsKey(v.DocNo) ? d?.Kind.Text() : v.IsAdjustment ? "成本调整" : v.EntryType == ValueEntryType.Revaluation ? "重估" : null), ("documentNo", v.DocNo),
                 ("docPage", DocPage(docsByNo.GetValueOrDefault(v.DocNo))), ("itemNo", it?.No), ("description", it?.Name), ("location", gl.M.LocName(e.LocationId)),
                 ("itemLedgerEntryQuantity", v.IleQty), ("invoicedQuantity", v.InvoicedQty), ("valuedQuantity", valued),
-                ("costPerUnit", valued == 0 ? null : Math.Round(v.Amount / valued, 4, MidpointRounding.AwayFromZero)),
+                // BC: Cost per Unit = the actual cost of an invoiced entry, else its expected cost, over the valued quantity.
+                ("costPerUnit", valued == 0 ? null : Math.Round((v.InvoicedQty != 0 ? v.ActualAmount : v.ExpectedAmount) / valued, 4, MidpointRounding.AwayFromZero)),
+                ("salesAmountActual", salesAmount.GetValueOrDefault(v.No)),
                 ("costAmountExpected", v.ExpectedAmount), ("costAmountActual", v.ActualAmount),
+                // 成本金额（非存货）: no non-inventoriable costs (BC: assembly resources / services) are valued in this prototype.
+                ("costAmountNonInvtbl", 0m),
                 ("costPostedToGl", GlBook.CostPostedToGl(v, pending)), ("expectedCostPostedToGl", GlBook.ExpectedCostPostedToGl(v, pending)), ("expectedCost", v.ExpectedCost ? "是" : "否"),
                 ("itemChargeNo", v.ChargeNo), ("itemLedgerEntryNo", v.IleNo), ("account", gl.M.AccLabel(v.InvAccountId)), ("sourceCode", v.SourceCode),
                 ("variantCode", v.VariantCode ?? e.VariantCode));

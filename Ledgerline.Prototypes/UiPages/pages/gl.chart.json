@@ -30,19 +30,18 @@
     { "key": "indentChartOfAccounts", "title": "缩进科目表", "placeholder": true, "bcName": "Indent Chart of Accounts" },
     { "key": "ledgerEntries", "title": "分类账分录", "kind": "open", "row": true, "bcName": "Ledger Entries",
       "link": { "page": "gl.entries", "params": { "account": "{accountFilter}", "from": "{from}", "to": "{to}" } } },
-    { "key": "dimensions", "title": "维度", "group": "科目", "placeholder": true, "bcName": "Dimensions" },
     { "key": "extendedTexts", "title": "扩展文本", "group": "科目", "placeholder": true, "bcName": "Extended Texts" },
     { "key": "receivablesPayables", "title": "应收-应付", "group": "科目", "placeholder": true, "bcName": "Receivables-Payables" },
     { "key": "whereUsedList", "title": "使用位置列表", "group": "科目", "placeholder": true, "bcName": "Where-Used List" },
-    { "key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "placeholder": true, "bcName": "G/L Account Balance" },
+    {"key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "kind": "open", "row": true, "bcName": "G/L Account Balance", "link": {"page": "gl.account-balance", "params": {"account": "{code}"}}},
     { "key": "glBalance", "title": "总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance" },
-    { "key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance by Dimension" },
+    {"key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "kind": "open", "row": true, "bcName": "G/L Balance by Dimension", "link": {"page": "gl.balance-by-dimension", "params": {"glAccountFilter": "{code}"}}},
     { "key": "glAccountBalanceBudget", "title": "总账科目余额/预算", "group": "余额", "placeholder": true, "bcName": "G/L Account Balance/Budget" },
     { "key": "chartOfAccountsReport", "title": "科目表", "group": "报表", "placeholder": true, "bcName": "Chart of Accounts" },
-    { "key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance" },
-    { "key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance" },
+    {"key": "trialBalance", "title": "试算平衡", "group": "报表", "kind": "open", "bcName": "Trial Balance", "link": {"page": "gl.tb", "params": {}}},
+    {"key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "kind": "open", "bcName": "Detail Trial Balance", "link": {"page": "gl.detail-trial-balance", "params": {}}},
     { "key": "trialBalanceByPeriod", "title": "按期间试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance by Period" },
-    { "key": "glRegister", "title": "总账登记", "group": "报表", "placeholder": true, "bcName": "G/L Register" }
+    {"key": "glRegister", "title": "总账登记", "group": "报表", "kind": "open", "bcName": "G/L Register", "link": {"page": "gl.register-report", "params": {}}}
   ],
   "empty": "这家公司还没有科目。"
 }

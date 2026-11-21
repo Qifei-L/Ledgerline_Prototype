@@ -271,7 +271,7 @@ public static class UiWritePurchasing
                 break;
             case "vendorItemNo": l.VendorItemNo = S() == "" ? null : S(); break;
             case "allowInvoiceDisc":
-                l.AllowInvDisc = v.Bool(k) == false ? false : null;
+                l.AllowInvDisc = v.Bool(k) != false;
                 if (l.AllowInvDisc == false) l.InvDiscAmount = l.InvDiscInvoiced;
                 break;
             case "description": l.Description = S(); break;

@@ -35,7 +35,6 @@
   "actions": [
     { "key": "navigate", "title": "查找分录", "kind": "open", "row": true, "bcName": "Find entries", "link": { "page": "gl.navigate", "params": { "doc": "{doc}", "date": "{date}" } } },
     { "key": "reverseTransaction", "title": "冲销交易", "group": "处理", "placeholder": true, "bcName": "Reverse Transaction" },
-    { "key": "dimensions", "title": "维度", "group": "分录", "placeholder": true, "bcName": "Dimensions" },
     { "key": "glDimensionOverview", "title": "总账维度概览", "group": "分录", "placeholder": true, "bcName": "G/L Dimension Overview" },
     { "key": "valueEntries", "title": "价值分录", "kind": "open", "row": true, "group": "分录", "bcName": "Value Entries",
       "link": { "page": "inv.value-entries", "params": { "glEntryNo": "{no}" } },

@@ -64,7 +64,7 @@
           "key": "directTransfer",
           "title": "直接调拨",
           "kind": "status",
-          "importance": "standard",
+          "importance": "additional",
           "hint": "BC：Direct Transfer。不经在途，一步过账（新版本）。原型未实现，用商品重分类日记账。"
         },
         {
@@ -118,34 +118,6 @@
           "edit": "date"
         },
         {
-          "key": "outboundWhseHandlingTime",
-          "title": "出库仓库处理时间",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Outbound Whse. Handling Time。拣货、包装要多久。原型未实现。"
-        },
-        {
-          "key": "shippingTime",
-          "title": "运输时间",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Shipping Time。在路上要多久。原型未实现。"
-        },
-        {
-          "key": "shipmentMethodCode",
-          "title": "装运方式代码",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Shipment Method Code。运输条款。原型未实现。"
-        },
-        {
-          "key": "shippingAgentCode",
-          "title": "承运人代码",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Shipping Agent Code。承运人。原型未实现。"
-        },
-        {
           "key": "shippingAdvice",
           "title": "发货通知",
           "kind": "status",
@@ -165,34 +137,6 @@
           "importance": "promoted",
           "hint": "BC：Receipt Date。计划到货的日期。",
           "edit": "date"
-        },
-        {
-          "key": "inboundWhseHandlingTime",
-          "title": "入库仓库处理时间",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Inbound Whse. Handling Time。收货、上架要多久。原型未实现。"
-        }
-      ]
-    },
-    {
-      "key": "foreignTrade",
-      "title": "外贸",
-      "collapsed": true,
-      "fields": [
-        {
-          "key": "transactionType",
-          "title": "交易类型",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Transaction Type。Intrastat 申报用。原型未实现。"
-        },
-        {
-          "key": "transportMethod",
-          "title": "运输方式",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Transport Method。Intrastat 申报用。原型未实现。"
         }
       ]
     }

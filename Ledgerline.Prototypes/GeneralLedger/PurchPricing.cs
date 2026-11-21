@@ -12,7 +12,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // - 供应商发票折扣 (Vendor Invoice Discounts) by the pay-to vendor's 发票折扣代码, 计算发票折扣 on purchase documents, 采购和应付设置
 //   (Purchases & Payables Setup: 折扣过账, 计算发票折扣). Separate discount posting: Dr 采购科目 / Cr 采购发票（行）折扣科目.
 // - 商品参考 (Item References: 供应商 / 条码), 商品供应商目录 (Item Vendor Catalog), 商品变体 (Item Variants).
-// Everything here is master data: older books have none of it (BcMaster.Pricing / Item.Variants null) and post exactly as before.
+// Everything here is master data: a company without any of it (empty BcMaster.Pricing / Item.Variants) posts as without the feature.
 
 /// BC: Price Source Type (the purchase ones the prototype has).
 public enum PriceSourceType { AllVendors, Vendor }
@@ -178,10 +178,9 @@ public class PurchPayablesSetup
     public bool CalcInvDiscount { get; set; }
 }
 
-/// What a company has of all this (BcMaster.Pricing; null in older books).
+/// What a company has of all this (BcMaster.Pricing).
 public class PurchPricingData
 {
-    public static readonly PurchPricingData Empty = new();
     public PurchPayablesSetup Setup { get; set; } = new();
     public List<PriceListHeader> PriceLists { get; set; } = new();
     public int PriceListSeq { get; set; }
@@ -194,11 +193,11 @@ public class PurchPricingData
 
 public partial class GlBook
 {
-    /// Read: the company's pricing data (an empty one in older books); edit: created on first change.
-    public PurchPricingData Pp => M.Pricing ?? PurchPricingData.Empty;
-    public PurchPricingData PpEdit() => M.Pricing ??= new();
+    /// The company's pricing data (PpEdit: the same, for a change).
+    public PurchPricingData Pp => M.Pricing;
+    public PurchPricingData PpEdit() => M.Pricing;
 
-    record PricingState(PurchPricingData? Pricing, List<List<ItemVariant>?> Variants);
+    record PricingState(PurchPricingData Pricing, List<List<ItemVariant>> Variants);
 
     /// One change to pricing data / variants as a unit: if it throws, everything is as before.
     public T PricingUnit<T>(Func<T> f)
@@ -222,7 +221,7 @@ public partial class GlBook
 
     // ================= 商品变体 (Item Variants) =================
 
-    public static IReadOnlyList<ItemVariant> VariantsOf(Item i) => i.Variants ?? (IReadOnlyList<ItemVariant>)[];
+    public static IReadOnlyList<ItemVariant> VariantsOf(Item i) => i.Variants;
 
     /// A variant code on a line: blank = none; else one of the item's variants, not blocked (BC: Variant Code validation).
     public static string? CheckVariant(Item item, string? code, string field)
@@ -267,7 +266,7 @@ public partial class GlBook
         if (code.Length > 10) throw new UiFieldException("code", "变体代码最多 10 个字符（BC：Code[10]）");
         if (VariantsOf(item).Any(v => v.Code.Equals(code, StringComparison.OrdinalIgnoreCase))) throw new UiFieldException("code", $"商品 {item.Name} 已有变体 {code}");
         var x = new ItemVariant { Code = code.ToUpperInvariant(), Description = item.Name };
-        (item.Variants ??= new()).Add(x);
+        item.Variants.Add(x);
         M.Log("商品变体", $"{item.No} {x.Code}", "代码", null, x.Code, "新增");
         return x;
     }
@@ -303,8 +302,7 @@ public partial class GlBook
     public void DeleteVariant(Item item, ItemVariant v)
     {
         if (VariantInUse(item, v.Code) is { } where) throw new ArgumentException($"变体 {v.Code} 已用在 {where} 上，不能删除（BC：有分录或单据行的变体不能删除）");
-        item.Variants!.Remove(v);
-        if (item.Variants.Count == 0) item.Variants = null;
+        item.Variants.Remove(v);
         M.Log("商品变体", $"{item.No} {v.Code}", "代码", v.Code, null, "删除");
     }
 
@@ -608,7 +606,7 @@ public partial class GlBook
     // ================= 发票折扣 (Invoice Discount) =================
 
     /// Lines that take part in the invoice discount (BC: Allow Invoice Disc.; the service charge line itself does not).
-    static bool InvDiscLine(PurchDraftLine l) => !l.SystemCreated && l.No != "" && l.AllowInvDisc != false;
+    static bool InvDiscLine(PurchDraftLine l) => !l.SystemCreated && l.No != "" && l.AllowInvDisc;
 
     /// 发票折扣基数: the line amounts of the lines that allow invoice discount.
     public decimal InvDiscBase(PurchDraft d) => d.Lines.Where(InvDiscLine).Sum(l => LineAmount(d, l));
@@ -654,7 +652,7 @@ public partial class GlBook
         if (amount < 0) throw new UiFieldException("invDiscountAmount", "发票折扣金额不能是负数");
         if (d.Lines.Any(l => l.QtyInvoiced != 0)) throw new UiFieldException("invDiscountAmount", "单据已经开过票，不能再改发票折扣");
         DistributeInvDisc(d, amount);
-        d.InvDiscCalc = amount == 0 ? null : InvDiscCalc.Amount;
+        d.InvDiscCalc = amount == 0 ? InvDiscCalc.None : InvDiscCalc.Amount;
         d.InvDiscValue = amount;
     }
 
@@ -686,7 +684,7 @@ public partial class GlBook
         var code = vendor.Vend.InvoiceDiscCode;
         var (pct, svc, row) = code == "" ? (0m, 0m, null) : VendorInvDiscFor(code, d.Currency, baseAmt, PriceDate(d));
         DistributeInvDisc(d, Money.Round(baseAmt * pct / 100, DecimalsOf(d.Currency)));
-        d.InvDiscCalc = pct == 0 ? null : InvDiscCalc.Percent;
+        d.InvDiscCalc = pct == 0 ? InvDiscCalc.None : InvDiscCalc.Percent;
         d.InvDiscValue = pct;
         if (svc != 0)
         {

@@ -9,8 +9,7 @@ public partial class GlBook
 {
     /// The lines of a posted journal document as entered. A document posted from a journal batch shows its posted journal lines
     /// (a line with a balancing account gives two rows); any other journal document shows its own lines, with the account type
-    /// recorded at posting or, on an older book, worked out from what the line wrote (bank line → bank account; receivables /
-    /// payables line with a customer / vendor ledger entry of the same amount → that customer / vendor; else the G/L account).
+    /// recorded at posting.
     public List<EnteredLine> EnteredLines(GlDoc d)
     {
         if (d.Kind != GlKind.Journal) return [];
@@ -74,13 +73,12 @@ public partial class GlBook
         foreach (var l in d.Lines)
         {
             var dmc = l.Debit - l.Credit;
-            var cv = cvs.FirstOrDefault(x => x.AccountId == l.AccountId && x.AmountLcy == dmc
-                && (l.AccType == null || (l.AccType == JnlAccType.Customer) == (x.Side == CvSide.Customer)));
-            var (t, no) = l.AccType is { } at ? (at, l.AccNo ?? "")
-                : l.BankCode != null ? (JnlAccType.Bank, l.BankCode)
-                : cv != null ? (cv.Side == CvSide.Customer ? JnlAccType.Customer : JnlAccType.Vendor, M.ContactById(cv.ContactId)?.Name ?? "")
-                : (JnlAccType.GL, M.Code(l.AccountId) ?? "");
-            if (t is not (JnlAccType.Customer or JnlAccType.Vendor)) cv = null;
+            var t = l.AccType;
+            var no = t == JnlAccType.GL && string.IsNullOrEmpty(l.AccNo) ? M.Code(l.AccountId) ?? "" : l.AccNo ?? "";
+            // The customer / vendor ledger entry the line wrote (for its currency and applications).
+            var cv = t is JnlAccType.Customer or JnlAccType.Vendor
+                ? cvs.FirstOrDefault(x => x.AccountId == l.AccountId && x.AmountLcy == dmc && (t == JnlAccType.Customer) == (x.Side == CvSide.Customer))
+                : null;
             if (cv != null) cvs.Remove(cv);
             var (currency, amount) = t == JnlAccType.Bank && l.BankCode != null && Bank(l.BankCode).Currency is { Length: > 0 } bc ? (bc, l.BankAmount)
                 : cv is { Currency.Length: > 0 } ? (cv.Currency, cv.Amount) : ("", dmc);

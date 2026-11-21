@@ -325,13 +325,6 @@
       "bcName": "Item Tracking Lines"
     },
     {
-      "key": "dimensions",
-      "title": "维度",
-      "group": "行",
-      "placeholder": true,
-      "bcName": "Dimensions"
-    },
-    {
       "key": "testReport",
       "title": "测试报告",
       "group": "过账",

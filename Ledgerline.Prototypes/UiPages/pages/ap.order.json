@@ -57,13 +57,6 @@
           "hint": "BC：Buy-from Contact。供应商那边负责这笔业务的联系人。"
         },
         {
-          "key": "noOfArchivedVersions",
-          "title": "存档版本数",
-          "kind": "int",
-          "importance": "standard",
-          "hint": "BC：No. of Archived Versions。这张单据存档过几次；改单前可以先存档留底。原型未实现。"
-        },
-        {
           "key": "documentDate",
           "title": "单据日期",
           "kind": "date",
@@ -119,13 +112,6 @@
           "hint": "BC：Posting Description。过账后成为供应商分类账分录的「说明」（默认「单据类型 编号」）。把经纪人借项通知单号写进去，在「供应商分类账分录」里搜索就能找出这张通知单的所有发票。"
         },
         {
-          "key": "purchaserCode",
-          "title": "采购员代码",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Purchaser Code。负责这张单据的采购员。原型未实现。"
-        },
-        {
           "key": "orderDate",
           "title": "订单日期",
           "kind": "date",
@@ -155,20 +141,6 @@
           "importance": "standard",
           "hint": "BC：Vendor Shipment No.。供应商的送货单号；过账收货时记到已过账收货上。",
           "edit": "code"
-        },
-        {
-          "key": "orderAddressCode",
-          "title": "订单地址代码",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Order Address Code。供应商有多个下单地址时，选这张单据用哪一个。原型未实现。"
-        },
-        {
-          "key": "responsibilityCenter",
-          "title": "责任中心",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Responsibility Center。单据归属的责任中心（如某个分公司或采购部门）。原型未实现。"
         },
         {
           "key": "assignedUserId",
@@ -247,13 +219,6 @@
           "edit": "code"
         },
         {
-          "key": "paymentMethodCode",
-          "title": "付款方式代码",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Payment Method Code。怎么付给供应商：银行转账、现金等。原型未实现。"
-        },
-        {
           "key": "shortcutDimension1Code",
           "title": "部门代码",
           "kind": "code",
@@ -285,53 +250,11 @@
           "hint": "BC：Pmt. Discount Date。这一天前付款才能享受付款折扣。"
         },
         {
-          "key": "shipmentMethodCode",
-          "title": "装运方式代码",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Shipment Method Code。交货条款（如 FOB、EXW）。原型未实现。"
-        },
-        {
-          "key": "paymentReference",
-          "title": "付款参考",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Payment Reference。付款时要填写的参考号（供应商要求的付款附言）。原型未实现。"
-        },
-        {
-          "key": "creditorNo",
-          "title": "债权人编号",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Creditor No.。供应商在付款系统里的债权人号码，用于付款导出。原型未实现。"
-        },
-        {
           "key": "onHold",
           "title": "暂挂",
           "kind": "status",
-          "importance": "standard",
+          "importance": "additional",
           "hint": "BC：On Hold。填了暂挂代码，这张发票就不会被建议付款。原型未实现。"
-        },
-        {
-          "key": "leadTimeCalculation",
-          "title": "提前期计算",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Lead Time Calculation。下单到到货要多久。原型未实现。"
-        },
-        {
-          "key": "requestedReceiptDate",
-          "title": "请求收货日期",
-          "kind": "date",
-          "importance": "standard",
-          "hint": "BC：Requested Receipt Date。我们希望供应商送到的日期。原型未实现。"
-        },
-        {
-          "key": "promisedReceiptDate",
-          "title": "承诺收货日期",
-          "kind": "date",
-          "importance": "standard",
-          "hint": "BC：Promised Receipt Date。供应商答应的到货日期。原型未实现。"
         }
       ]
     },
@@ -359,34 +282,6 @@
             "value": "code",
             "label": "name"
           }
-        },
-        {
-          "key": "shipToName",
-          "title": "收货方名称",
-          "kind": "text",
-          "importance": "standard",
-          "hint": "BC：Ship-to Name。收货地址上的名称。原型未实现。"
-        },
-        {
-          "key": "shipToAddress",
-          "title": "收货方地址",
-          "kind": "text",
-          "importance": "standard",
-          "hint": "BC：Ship-to Address。收货地址。原型未实现。"
-        },
-        {
-          "key": "shipToCity",
-          "title": "收货方城市",
-          "kind": "text",
-          "importance": "standard",
-          "hint": "BC：Ship-to City。收货城市。原型未实现。"
-        },
-        {
-          "key": "shipToContact",
-          "title": "收货方联系人",
-          "kind": "text",
-          "importance": "standard",
-          "hint": "BC：Ship-to Contact。收货地址的联系人。原型未实现。"
         },
         {
           "key": "payToOption",
@@ -435,48 +330,6 @@
           "kind": "text",
           "importance": "standard",
           "hint": "BC：Pay-to Contact。付款供应商那边的联系人。"
-        }
-      ]
-    },
-    {
-      "key": "foreignTrade",
-      "title": "对外贸易",
-      "collapsed": true,
-      "fields": [
-        {
-          "key": "transactionSpecification",
-          "title": "交易规范",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Transaction Specification。Intrastat 申报用的交易规范代码。原型未实现。"
-        },
-        {
-          "key": "transactionType",
-          "title": "交易类型",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Transaction Type。Intrastat 申报用的交易类型。原型未实现。"
-        },
-        {
-          "key": "transportMethod",
-          "title": "运输方式",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Transport Method。Intrastat 申报用的运输方式。原型未实现。"
-        },
-        {
-          "key": "entryPoint",
-          "title": "入境点",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Entry Point。货物进入本国的口岸。原型未实现。"
-        },
-        {
-          "key": "area",
-          "title": "区域",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Area。Intrastat 申报用的区域代码。原型未实现。"
         }
       ]
     },
@@ -1061,43 +914,6 @@
       ]
     },
     {
-      "key": "lineDetails",
-      "title": "采购行详细信息",
-      "hint": "当前选中行的商品信息",
-      "rows": [
-        {
-          "key": "itemNo",
-          "title": "商品编号",
-          "kind": "code",
-          "hint": "BC：Item No.。当前行的商品。原型未实现。"
-        },
-        {
-          "key": "availability",
-          "title": "可用量",
-          "kind": "qty",
-          "hint": "BC：Availability。这个商品在该位置的预计可用数量。原型未实现。"
-        },
-        {
-          "key": "substitutions",
-          "title": "替代项",
-          "kind": "int",
-          "hint": "BC：Substitutions。这个商品有几个替代商品。原型未实现。"
-        },
-        {
-          "key": "purchasePrices",
-          "title": "采购价格",
-          "kind": "int",
-          "hint": "BC：Purchase Prices。为这个商品设置的采购价格条数。原型未实现。"
-        },
-        {
-          "key": "purchaseLineDiscounts",
-          "title": "采购行折扣",
-          "kind": "int",
-          "hint": "BC：Purchase Line Discounts。为这个商品设置的采购行折扣条数。原型未实现。"
-        }
-      ]
-    },
-    {
       "key": "vendorDetails",
       "title": "供应商详细信息",
       "rows": [
@@ -1144,104 +960,6 @@
           "kind": "money",
           "strong": true,
           "hint": "BC：Balance (LCY)。我们现在欠这家供应商多少。"
-        },
-        {
-          "key": "outstandingOrdersLcy",
-          "title": "未结订单（本位币）",
-          "kind": "money",
-          "hint": "BC：Outstanding Orders (LCY)。已下单还没收货的金额。原型未实现。"
-        },
-        {
-          "key": "amtRcdNotInvdLcy",
-          "title": "已收货未开票金额（本位币）",
-          "kind": "money",
-          "hint": "BC：Amt. Rcd. Not Invd. (LCY)。已收货、发票还没过账的金额。原型未实现。"
-        },
-        {
-          "key": "outstandingInvoicesLcy",
-          "title": "未结发票（本位币）",
-          "kind": "money",
-          "hint": "BC：Outstanding Invoices (LCY)。已录入还没过账的发票金额。原型未实现。"
-        },
-        {
-          "key": "totalLcy",
-          "title": "总计（本位币）",
-          "kind": "money",
-          "hint": "BC：Total (LCY)。余额加上以上未结金额。原型未实现。"
-        },
-        {
-          "key": "overdueAmountsLcy",
-          "title": "逾期金额（本位币）",
-          "kind": "money",
-          "hint": "BC：Overdue Amounts (LCY)。已过到期日还没付的金额。原型未实现。"
-        }
-      ]
-    },
-    {
-      "key": "buyFromHistory",
-      "title": "购货供应商历史",
-      "kind": "navigate",
-      "hint": "BC：Buy-from Vendor History。这家供应商各类单据的张数，点数字打开列表",
-      "rows": [
-        {
-          "key": "quotes",
-          "title": "报价",
-          "kind": "int",
-          "hint": "BC：Quotes。未结采购报价张数。原型未实现。"
-        },
-        {
-          "key": "blanketOrders",
-          "title": "一揽子订单",
-          "kind": "int",
-          "hint": "BC：Blanket Orders。一揽子采购订单张数。原型未实现。"
-        },
-        {
-          "key": "orders",
-          "title": "订单",
-          "kind": "int",
-          "hint": "BC：Orders。未结采购订单张数。原型未实现。"
-        },
-        {
-          "key": "invoices",
-          "title": "发票",
-          "kind": "int",
-          "hint": "BC：Invoices。未过账采购发票张数。原型未实现。"
-        },
-        {
-          "key": "returnOrders",
-          "title": "退货订单",
-          "kind": "int",
-          "hint": "BC：Return Orders。未结采购退货订单张数。原型未实现。"
-        },
-        {
-          "key": "creditMemos",
-          "title": "贷项通知单",
-          "kind": "int",
-          "hint": "BC：Credit Memos。未过账采购贷项通知单张数。原型未实现。"
-        },
-        {
-          "key": "pstdReceipts",
-          "title": "已过账收货",
-          "kind": "int",
-          "hint": "BC：Pstd. Receipts。已过账采购收货张数。原型未实现。"
-        },
-        {
-          "key": "pstdInvoices",
-          "title": "已过账发票",
-          "kind": "int",
-          "hint": "BC：Pstd. Invoices。已过账采购发票张数。原型未实现。"
-        },
-        {
-          "key": "pstdReturnShipments",
-          "title": "已过账退货发货",
-          "kind": "int",
-          "hint": "BC：Pstd. Return Shipments。已过账退货发货张数。原型未实现。"
-        },
-        {
-          "key": "pstdCreditMemos",
-          "title": "已过账贷项通知单",
-          "kind": "int",
-          "hint": "BC：Pstd. Credit Memos。已过账采购贷项通知单张数。原型未实现。"
         }
       ]
     }

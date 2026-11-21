@@ -90,7 +90,7 @@ public class PostedApprovalEntry
     public DateTime PostedAt { get; set; }
 }
 
-/// Everything about approvals that a book keeps (in BcMaster, so it is saved with the book; absent in older books = seeded on use).
+/// Everything about approvals that a book keeps (in BcMaster, so it is saved with the book; seeded on first use).
 public class ApprovalData
 {
     public bool Seeded { get; set; }
@@ -100,7 +100,7 @@ public class ApprovalData
     public List<ApprovalEntry> Entries { get; set; } = new();
     public List<ApprovalComment> Comments { get; set; } = new();
     public int LastEntryNo { get; set; }
-    /// 已过账审批分录 (Posted Approval Entries); absent in older books.
+    /// 已过账审批分录 (Posted Approval Entries).
     public List<PostedApprovalEntry> Posted { get; set; } = new();
 }
 
@@ -123,7 +123,7 @@ public partial class GlBook
     {
         get
         {
-            var a = M.Approvals ??= new ApprovalData();
+            var a = M.Approvals;
             if (a.Seeded) return a;
             a.Seeded = true;
             if (M.Company.Country != "CN") return a;

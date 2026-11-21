@@ -120,15 +120,6 @@
       "hint": "BC：Due Date。报价的有效期截止日。"
     },
     {
-      "key": "requestedReceiptDate",
-      "title": "请求收货日期",
-      "kind": "date",
-      "width": "s",
-      "importance": "standard",
-      "sort": true,
-      "hint": "BC：Requested Receipt Date。希望到货的日期。原型未实现。"
-    },
-    {
       "key": "locationCode",
       "title": "位置代码",
       "kind": "code",
@@ -136,15 +127,6 @@
       "importance": "standard",
       "sort": true,
       "hint": "BC：Location Code。收货（或退货发出）的仓库/位置。"
-    },
-    {
-      "key": "purchaserCode",
-      "title": "采购员代码",
-      "kind": "code",
-      "width": "s",
-      "importance": "standard",
-      "sort": true,
-      "hint": "BC：Purchaser Code。负责的采购员。原型未实现。"
     },
     {
       "key": "assignedUserId",

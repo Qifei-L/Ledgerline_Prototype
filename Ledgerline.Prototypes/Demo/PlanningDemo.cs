@@ -3,7 +3,7 @@ using Ledgerline.Prototypes.GeneralLedger;
 namespace Ledgerline.Prototypes.Demo;
 
 /// 补货计划 demo data for a fresh CN book (Planning.cs): three items with a reordering policy and a vendor, and a stockkeeping unit
-/// that replenishes 寄售仓 from 主仓库 by transfer. Books saved before planning existed get nothing (planning stays unset).
+/// that replenishes 寄售仓 from 主仓库 by transfer.
 public static class PlanningDemo
 {
     public static void Seed(GlBook gl)

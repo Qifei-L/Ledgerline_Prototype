@@ -13,7 +13,7 @@ public class Currency
     public int UnrealizedLossesAccId { get; set; }
     public int RealizedLossesAccId { get; set; }
     /// 核销舍入精度 (Appln. Rounding Precision): when an entry in this currency (a payment / refund) is applied to an entry in another
-    /// currency, a difference up to this much is written off as 核销舍入 (Appln. Rounding) so both close. 0 = none. Absent in older books.
+    /// currency, a difference up to this much is written off as 核销舍入 (Appln. Rounding) so both close. 0 = none.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public decimal ApplnRoundingPrecision { get; set; }
     /// 欧洲货币联盟货币 (EMU Currency): with 币种间核销 = 欧洲货币联盟, only EMU currencies apply to each other.

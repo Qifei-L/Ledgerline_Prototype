@@ -323,13 +323,6 @@
       "confirm": "按筛选栏的「计算日期」「计算依据」「按地点」「计算商品」「计算地点」计算存货价值，把库存数量和价值加进这个批？（已在批里的商品 / 地点 / 分录不重复加）"
     },
     {
-      "key": "dimensions",
-      "title": "维度",
-      "group": "行",
-      "placeholder": true,
-      "bcName": "Dimensions"
-    },
-    {
       "key": "valueEntries",
       "title": "价值分录",
       "group": "商品",

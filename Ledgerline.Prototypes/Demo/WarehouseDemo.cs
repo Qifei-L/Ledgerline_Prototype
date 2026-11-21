@@ -3,8 +3,7 @@ using Ledgerline.Prototypes.GeneralLedger;
 namespace Ledgerline.Prototypes.Demo;
 
 /// 库位 demo data for a fresh CN book (Warehouse.cs): a new location 立体仓 with 库位强制 and bins A-01 … A-03 (A-01 the default bin),
-/// its inventory posting setup copied from 主仓库. It has no stock yet, so every demo posting stays as it was; books saved before bins
-/// get nothing.
+/// its inventory posting setup copied from 主仓库. It has no stock yet, so every demo posting stays as it was.
 public static class WarehouseDemo
 {
     public const string Location = "立体仓";

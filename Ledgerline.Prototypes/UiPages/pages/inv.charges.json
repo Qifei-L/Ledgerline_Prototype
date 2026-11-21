@@ -19,16 +19,13 @@
       "hint": "BC：Gen. Prod. Posting Group。决定附加费记到哪个采购科目、直接成本应用科目。" },
     { "key": "vatProd", "title": "增值税产品过账组", "kind": "code", "width": "m", "importance": "promoted", "sort": true,
       "hint": "BC：VAT Prod. Posting Group。附加费的增值税（如运费 9%、保险 6%）。" },
-    { "key": "searchDescription", "title": "搜索说明", "kind": "text", "width": "m", "importance": "additional",
-      "hint": "BC：Search Description。原型未实现。" },
     { "key": "assigned", "title": "已分配金额", "kind": "money", "width": "m", "importance": "standard", "blankZero": true, "sum": true, "sort": true,
       "hint": "原型补充（BC 列表没有这一列）：这项附加费已分配到商品上的金额合计（本位币，来自价值分录）。双击看这些价值分录。" }
   ],
   "actions": [
     { "key": "valueEntries", "title": "价值分录", "kind": "open", "row": true, "bcName": "Value Entries",
       "link": { "page": "inv.value-entries", "params": { "search": "{no}" } } },
-    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
-    { "key": "dimensions", "title": "维度", "placeholder": true, "bcName": "Dimensions" }
+    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" }
   ],
   "empty": "还没有商品附加费。"
 }

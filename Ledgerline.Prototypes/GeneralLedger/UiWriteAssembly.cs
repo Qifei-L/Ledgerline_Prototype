@@ -67,7 +67,6 @@ public static class UiWriteAssembly
                 c = gl.BomLineOf(parent, r.Key.Int("lineNo") ?? throw new UiFieldException("lineNo", "请指定行号（lineNo）"));
                 parent.AssemblyBom!.Remove(c);
                 gl.M.Log("组装物料清单", parent.Name, $"行 {c.LineNo}", gl.M.ItemById(c.ItemId)?.Name, null, "删除");
-                if (parent.AssemblyBom.Count == 0) parent.AssemblyBom = null;
                 return (object)UiData.BomOut(gl, parent.No, null);
             default: throw new UiFieldException("op", $"op 看不懂：{r.Op}（insert / update / delete）");
         }

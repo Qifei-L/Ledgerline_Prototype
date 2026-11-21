@@ -150,13 +150,6 @@
               "table": "responsibility-centers"
             }
           }
-        },
-        {
-          "key": "icPartnerCode",
-          "title": "IC 合作伙伴代码",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：IC Partner Code。如果这家是集团内公司，填它的公司间合作伙伴代码。原型未实现。"
         }
       ]
     },
@@ -252,13 +245,6 @@
           "importance": "standard",
           "hint": "BC：Home Page。网站。",
           "edit": "text"
-        },
-        {
-          "key": "ourAccountNo",
-          "title": "我方账号",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Our Account No.。我们在这家供应商那边的客户号。原型未实现。"
         },
         {
           "key": "languageCode",
@@ -639,20 +625,6 @@
               "table": "base-calendars"
             }
           }
-        },
-        {
-          "key": "customizedCalendar",
-          "title": "自定义日历",
-          "kind": "status",
-          "importance": "standard",
-          "hint": "BC：Customized Calendar。是否在基本日历上做了个别调整。原型未实现。"
-        },
-        {
-          "key": "overReceiptCode",
-          "title": "超额收货代码",
-          "kind": "code",
-          "importance": "standard",
-          "hint": "BC：Over-Receipt Code。允许多收货的比例规则。原型未实现。"
         }
       ]
     }
@@ -719,12 +691,6 @@
           "title": "采购额（本位币）",
           "kind": "money",
           "hint": "BC：Purchases (LCY)。本财年的采购额：发票减贷项通知单，不含增值税（采购单据和采购日记账都算）。"
-        },
-        {
-          "key": "invoicedPrepaymentLcy",
-          "title": "已开票预付款金额（本位币）",
-          "kind": "money",
-          "hint": "BC：Invoiced Prepayment Amount (LCY)。已开预付款发票的金额。原型未实现：还没有未过账的采购单据和预付款（第二期）。"
         },
         {
           "key": "lastPaymentDate",
@@ -799,12 +765,6 @@
               "vendor": "{no}"
             }
           }
-        },
-        {
-          "key": "pstdReturnShipments",
-          "title": "已过账退货发货",
-          "kind": "int",
-          "hint": "BC：Pstd. Return Shipments。已过账退货发货张数。原型未实现：后端没有退货发货。"
         },
         {
           "key": "pstdCreditMemos",
@@ -931,13 +891,6 @@
       "group": "供应商",
       "placeholder": true,
       "bcName": "Contact"
-    },
-    {
-      "key": "dimensions",
-      "title": "维度",
-      "group": "供应商",
-      "placeholder": true,
-      "bcName": "Dimensions"
     },
     {
       "key": "orderAddresses",

@@ -34,12 +34,10 @@
     {"key": "balGenProdPostingGroup", "title": "对方一般产品过账组", "kind": "code", "width": "s", "importance": "additional", "hint": "BC：Bal. Gen. Prod. Posting Group。对方账户的一般产品过账组。原型未实现。"},
     {"key": "balVatBusPostingGroup", "title": "对方增值税业务过账组", "kind": "code", "width": "s", "importance": "additional", "hint": "BC：Bal. VAT Bus. Posting Group。对方账户的增值税业务过账组。原型未实现。"},
     {"key": "balVatProdPostingGroup", "title": "对方增值税产品过账组", "kind": "code", "width": "s", "importance": "additional", "hint": "BC：Bal. VAT Prod. Posting Group。对方账户的增值税产品过账组。原型未实现。"},
-    {"key": "deferralCode", "title": "递延代码", "kind": "code", "width": "s", "importance": "additional", "hint": "BC：Deferral Code。用哪个递延模板把金额分摊到以后的期间（如预付费用按月摊销）。原型未实现。"},
     {"key": "shortcutDim1", "title": "部门代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（演示公司里是部门）。", "edit": "code"},
     {"key": "shortcutDim2", "title": "项目代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（演示公司里是客户组或项目）。", "edit": "code"},
     {"key": "appliesToDocType", "title": "核销单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. Type。记客户/供应商时，过账后自动核销到哪类单据。"},
-    {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账后自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}"}}},
-    {"key": "correction", "title": "更正", "kind": "status", "width": "xs", "importance": "additional", "hint": "BC：Correction。勾上后金额按相反方向记在同一边（借方负数/贷方负数），用于冲红更正。原型未实现。"}
+    {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账后自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}"}}}
   ],
   "footer": [
     {"key": "accountName", "title": "账户名称", "kind": "text", "hint": "BC：Account Name。当前行账户编号对应的名称。"},
@@ -55,20 +53,19 @@
     {"key": "postAndPrint", "title": "过账并打印", "group": "过账", "placeholder": true, "bcName": "Post and Print"},
     {"key": "testReport", "title": "测试报告", "group": "过账", "placeholder": true, "bcName": "Test Report"},
     {"key": "reconcile", "title": "调节", "group": "准备", "placeholder": true, "bcName": "Reconcile"},
-    {"key": "applyEntries", "title": "核销分录", "group": "准备", "placeholder": true, "bcName": "Apply Entries"},
+    {"key": "applyEntries", "title": "核销分录", "group": "准备", "kind": "open", "row": true, "if": "isVendorLine", "bcName": "Apply Entries", "link": {"page": "ap.apply-entries", "params": {"template": "一般", "batch": "{batch}", "lineNo": "{lineNo}"}}},
     {"key": "renumberDocumentNumbers", "title": "重新编号单据编号", "group": "准备", "placeholder": true, "bcName": "Renumber Document Numbers"},
     {"key": "insertConvLcyRndgLines", "title": "插入换算本位币舍入行", "group": "准备", "placeholder": true, "bcName": "Insert Conv. LCY Rndg. Lines"},
     {"key": "getStandardJournals", "title": "获取标准日记账", "group": "标准日记账", "placeholder": true, "bcName": "Get Standard Journals"},
     {"key": "saveAsStandardJournal", "title": "另存为标准日记账", "group": "标准日记账", "placeholder": true, "bcName": "Save as Standard Journal"},
     {"key": "sendApprovalRequest", "title": "发送审批请求", "group": "审批", "placeholder": true, "bcName": "Send Approval Request"},
     {"key": "cancelApprovalRequest", "title": "取消审批请求", "group": "审批", "placeholder": true, "bcName": "Cancel Approval Request"},
-    {"key": "dimensions", "title": "维度", "group": "行", "placeholder": true, "bcName": "Dimensions"},
     {"key": "card", "title": "卡片", "group": "账户", "placeholder": true, "bcName": "Card"},
     {"key": "ledgerEntries", "title": "分类账分录", "group": "账户", "placeholder": true, "bcName": "Ledger Entries"},
     {"key": "incomingDocument", "title": "传入单据", "placeholder": true, "bcName": "Incoming Document"},
-    {"key": "glRegister", "title": "总账登记", "group": "报表", "placeholder": true, "bcName": "G/L Register"},
-    {"key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance"},
-    {"key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance"}
+    {"key": "glRegister", "title": "总账登记", "group": "报表", "kind": "open", "bcName": "G/L Register", "link": {"page": "gl.register-report", "params": {}}},
+    {"key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "kind": "open", "bcName": "Detail Trial Balance", "link": {"page": "gl.detail-trial-balance", "params": {}}},
+    {"key": "trialBalance", "title": "试算平衡", "group": "报表", "kind": "open", "bcName": "Trial Balance", "link": {"page": "gl.tb", "params": {}}}
   ],
   "empty": "这个批里没有未过账的行。点「新建行」开始录入。"
 }

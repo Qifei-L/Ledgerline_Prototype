@@ -18,6 +18,8 @@ public static class DocNav
         var q = Uri.EscapeDataString(docNo);
         var dq = date == null ? "" : $"&date={date:yyyy-MM-dd}";
         var iles = gl.Iles.Where(e => e.DocNo == docNo && On(e.Date)).Select(e => e.No).ToHashSet();
+        // Each Href is a list page path; the desktop links a row only when a page description has that path (UiPages.PageOfHref),
+        // so 明细客户 / 银行 / 增值税 / 预扣税 show their counts without a link until those pages exist.
         var rows = new List<NavRow>
         {
             new("总账分录", gl.Entries.Count(e => e.DocNo == docNo && On(e.Date)),
@@ -25,7 +27,7 @@ public static class DocNav
             new("客户分类账分录", gl.CvEntries.Count(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)), $"/ar/entries?doc={q}{dq}"),
             new("明细客户分类账分录", gl.DtlEntries.Count(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)), $"/ar/detailed?doc={q}{dq}"),
             new("供应商分类账分录", gl.CvEntries.Count(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)), $"/ap/entries?doc={q}{dq}"),
-            new("明细供应商分类账分录", gl.DtlEntries.Count(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)), $"/ap/detailed?doc={q}{dq}"),
+            new("明细供应商分类账分录", gl.DtlEntries.Count(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)), $"/ap/detailed-entries?doc={q}{dq}"),
             new("银行账户分类账分录", gl.BankEntries.Count(e => e.DocNo == docNo && On(e.Date)), $"/bank/entries?doc={q}{dq}"),
             new("增值税分录", gl.VatEntries.Count(v => v.DocNo == docNo && On(v.PostingDate)), $"/tax/entries?doc={q}"),
             new("预扣税分录", gl.WhtEntries.Count(w => w.DocNo == docNo && On(w.Date)), $"/tax/wht?doc={q}"),

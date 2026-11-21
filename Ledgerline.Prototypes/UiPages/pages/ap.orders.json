@@ -151,15 +151,6 @@
       "hint": "BC：Location Code。收货（或退货发出）的仓库/位置。"
     },
     {
-      "key": "purchaserCode",
-      "title": "采购员代码",
-      "kind": "code",
-      "width": "s",
-      "importance": "standard",
-      "sort": true,
-      "hint": "BC：Purchaser Code。负责的采购员。原型未实现。"
-    },
-    {
       "key": "assignedUserId",
       "title": "已分配用户 ID",
       "kind": "code",
@@ -186,15 +177,6 @@
       "importance": "promoted",
       "sort": true,
       "hint": "BC：Status。未结 / 已发布 / 待审批 / 待预付。"
-    },
-    {
-      "key": "jobQueueStatus",
-      "title": "作业队列状态",
-      "kind": "status",
-      "width": "s",
-      "importance": "standard",
-      "sort": true,
-      "hint": "BC：Job Queue Status。在后台过账时的进度。原型未实现。"
     },
     {
       "key": "amount",

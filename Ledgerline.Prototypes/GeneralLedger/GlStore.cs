@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
@@ -40,34 +41,27 @@ public class GlSnapshot
     public List<ReminderDoc> Reminders { get; set; } = new();
     public List<ReminderDoc> FinChargeMemos { get; set; } = new();
     public List<ExchAdjRegister> ExchAdjRegisters { get; set; } = new();
-    /// Unposted purchase documents (drafts) and their number series; absent in older books (= none).
+    /// Unposted purchase documents (drafts) and their number series.
     public List<PurchDraft> PurchDrafts { get; set; } = new();
     public Dictionary<string, int> PurchSeq { get; set; } = new();
-    /// 存货第二期: item journal batches (商品 / 实物库存 / 重分类), transfer orders and their number series; absent in older books (= none).
+    /// 存货第二期: item journal batches (商品 / 实物库存 / 重分类), transfer orders and their number series.
     public List<ItemJnlBatch> ItemJnlBatches { get; set; } = new();
     public List<TransferOrder> TransferOrders { get; set; } = new();
     public Dictionary<string, int> InvSeq { get; set; } = new();
-    /// 存货第三期 A: revaluation journal batches (Revaluation.cs); absent in older books (= none).
-    public List<RevalBatch>? RevalBatches { get; set; }
-    /// 补货计划 (Planning.cs): stockkeeping units and requisition worksheets; absent in older books (= none) and not written while empty.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public PlanningData? Planning { get; set; }
-    /// 组装单 (Assembly.cs): open assembly orders; absent in older books (= none) and not written while empty.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public List<AssemblyOrder>? AssemblyOrders { get; set; }
-    /// 库位和预留 (Warehouse.cs, Reservations.cs): bins, bin contents, warehouse entries, reservation entries; absent in older books (= none)
-    /// and not written while empty.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public WhseData? Warehouse { get; set; }
-    /// 总账 - 商品分类账关系 and 过账值分录到总账 (InventoryPosting.cs): absent in older books (= none; their relations are worked out
-    /// when asked) and not written while empty.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public List<GlItemRelation>? GlItemRelations { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public List<PostValueEntryToGl>? PostValueEntryToGl { get; set; }
-    /// Book format: a book saved by an older format (before customer / vendor / bank ledgers, before the full customer / vendor cards) is rebuilt from the starter data.
+    /// 存货第三期 A: revaluation journal batches (Revaluation.cs).
+    public List<RevalBatch> RevalBatches { get; set; } = new();
+    /// 补货计划 (Planning.cs): stockkeeping units and requisition worksheets.
+    public PlanningData Planning { get; set; } = new();
+    /// 组装单 (Assembly.cs): open assembly orders.
+    public List<AssemblyOrder> AssemblyOrders { get; set; } = new();
+    /// 库位和预留 (Warehouse.cs, Reservations.cs): bins, bin contents, warehouse entries, reservation entries.
+    public WhseData Warehouse { get; set; } = new();
+    /// 总账 - 商品分类账关系 and 过账值分录到总账 (InventoryPosting.cs).
+    public List<GlItemRelation> GlItemRelations { get; set; } = new();
+    public List<PostValueEntryToGl> PostValueEntryToGl { get; set; } = new();
+    /// Book format: a book saved in any other format is not read (the demo book is rebuilt instead).
     public int Format { get; set; }
-    public const int CurrentFormat = 4;
+    public const int CurrentFormat = 5;
 }
 
 /// Saves the open company's book after every write, and loads it at startup. Each company is its own file
@@ -91,7 +85,8 @@ public static class GlStore
     static readonly JsonSerializerOptions Options = new()
     {
         IncludeFields = true, // value tuples (recurring runs)
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new JsonStringEnumConverter() } // enums by name
     };
 
     public static void Save(GlBook gl)
@@ -109,7 +104,7 @@ public static class GlStore
         {
             var s = JsonSerializer.Deserialize<GlSnapshot>(File.ReadAllText(FilePath), Options);
             if (s == null || s.M.Accounts.Count == 0) return false;
-            if (s.Format < GlSnapshot.CurrentFormat) { Console.WriteLine($"{FilePath} 是旧格式，按初始数据重建。"); return false; }
+            if (s.Format != GlSnapshot.CurrentFormat) { Console.WriteLine($"{FilePath} 的格式不是 {GlSnapshot.CurrentFormat}，改用演示账簿。"); return false; }
             gl.FromSnapshot(s);
             return true;
         }
@@ -134,9 +129,8 @@ public partial class GlBook
         VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
         FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, PurchDrafts = PurchDrafts, PurchSeq = PurchSeq,
-        ItemJnlBatches = ItemJnlBatches, TransferOrders = TransferOrders, InvSeq = InvSeq, RevalBatches = RevalBatches.Count == 0 ? null : RevalBatches, Planning = Plan.IsEmpty ? null : Plan,
-        AssemblyOrders = AssemblyOrders.Count == 0 ? null : AssemblyOrders, Warehouse = Whse.IsEmpty ? null : Whse,
-        GlItemRelations = GlItemRelations.Count == 0 ? null : GlItemRelations, PostValueEntryToGl = CostQueue.Count == 0 ? null : CostQueue, Format = GlSnapshot.CurrentFormat
+        ItemJnlBatches = ItemJnlBatches, TransferOrders = TransferOrders, InvSeq = InvSeq, RevalBatches = RevalBatches, Planning = Plan,
+        AssemblyOrders = AssemblyOrders, Warehouse = Whse, GlItemRelations = GlItemRelations, PostValueEntryToGl = CostQueue, Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -158,37 +152,33 @@ public partial class GlBook
         Notes.Clear(); Notes.AddRange(s.Notes);
         Batches.Clear(); Batches.AddRange(s.Batches);
         PostedJournals.Clear(); PostedJournals.AddRange(s.PostedJournals);
-        Views.Clear(); Views.AddRange(s.Views ?? []);
-        Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
-        ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
-        VatEntries.Clear(); VatEntries.AddRange(s.VatEntries ?? []);
-        VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
-        VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
-        WhtEntries.Clear(); WhtEntries.AddRange(s.WhtEntries ?? []);
-        CvEntries.Clear(); CvEntries.AddRange(s.CvEntries ?? []);
-        DtlEntries.Clear(); DtlEntries.AddRange(s.DtlEntries ?? []);
-        BankEntries.Clear(); BankEntries.AddRange(s.BankEntries ?? []);
-        BankRecs.Clear(); BankRecs.AddRange(s.BankRecs ?? []);
-        Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);
-        FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos ?? []);
-        ExchAdjRegisters.Clear(); ExchAdjRegisters.AddRange(s.ExchAdjRegisters ?? []);
-        PurchDrafts.Clear(); PurchDrafts.AddRange(s.PurchDrafts ?? []);
-        PurchSeq.Clear(); foreach (var (k, v) in s.PurchSeq ?? new()) PurchSeq[k] = v;
-        ItemJnlBatches.Clear(); ItemJnlBatches.AddRange(s.ItemJnlBatches ?? []);
-        TransferOrders.Clear(); TransferOrders.AddRange(s.TransferOrders ?? []);
-        InvSeq.Clear(); foreach (var (k, v) in s.InvSeq ?? new()) InvSeq[k] = v;
-        RevalBatches.Clear(); RevalBatches.AddRange(s.RevalBatches ?? []);
-        Plan = s.Planning ?? new();
-        AssemblyOrders.Clear(); AssemblyOrders.AddRange(s.AssemblyOrders ?? []);
-        Whse = s.Warehouse ?? new();
-        GlItemRelations.Clear(); GlItemRelations.AddRange(s.GlItemRelations ?? []);
-        CostQueue.Clear(); CostQueue.AddRange(s.PostValueEntryToGl ?? []);
+        Views.Clear(); Views.AddRange(s.Views);
+        Analyses.Clear(); Analyses.AddRange(s.Analyses);
+        ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs) ColumnPrefs[k] = v;
+        VatEntries.Clear(); VatEntries.AddRange(s.VatEntries);
+        VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods);
+        VatReturns.Clear(); VatReturns.AddRange(s.VatReturns);
+        WhtEntries.Clear(); WhtEntries.AddRange(s.WhtEntries);
+        CvEntries.Clear(); CvEntries.AddRange(s.CvEntries);
+        DtlEntries.Clear(); DtlEntries.AddRange(s.DtlEntries);
+        BankEntries.Clear(); BankEntries.AddRange(s.BankEntries);
+        BankRecs.Clear(); BankRecs.AddRange(s.BankRecs);
+        Reminders.Clear(); Reminders.AddRange(s.Reminders);
+        FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos);
+        ExchAdjRegisters.Clear(); ExchAdjRegisters.AddRange(s.ExchAdjRegisters);
+        PurchDrafts.Clear(); PurchDrafts.AddRange(s.PurchDrafts);
+        PurchSeq.Clear(); foreach (var (k, v) in s.PurchSeq) PurchSeq[k] = v;
+        ItemJnlBatches.Clear(); ItemJnlBatches.AddRange(s.ItemJnlBatches);
+        TransferOrders.Clear(); TransferOrders.AddRange(s.TransferOrders);
+        InvSeq.Clear(); foreach (var (k, v) in s.InvSeq) InvSeq[k] = v;
+        RevalBatches.Clear(); RevalBatches.AddRange(s.RevalBatches);
+        Plan = s.Planning;
+        AssemblyOrders.Clear(); AssemblyOrders.AddRange(s.AssemblyOrders);
+        Whse = s.Warehouse;
+        GlItemRelations.Clear(); GlItemRelations.AddRange(s.GlItemRelations);
+        CostQueue.Clear(); CostQueue.AddRange(s.PostValueEntryToGl);
         _undo.Clear();
         Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();
-        // Books saved before financial reports existed get the starter report (setup data only; no entries change).
-        FinReports.Seed(this);
-        // 标准成本: CN books get the purchase variance account on their inventory posting setup (setup only; no entries change).
-        StandardCostSetup.Ensure(this);
     }
 }

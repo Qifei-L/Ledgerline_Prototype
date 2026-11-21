@@ -100,8 +100,7 @@ public class Location
     /// 库位强制 (Bin Mandatory, Warehouse.cs): every inbound / outbound at this location names a bin and writes warehouse entries.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool BinMandatory { get; set; }
-    /// 默认库位 (Default Bin Code): a line's bin when the item has no default bin content here.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// 默认库位 (Default Bin Code): a line's bin when the item has no default bin content here; blank = none.
     public string? DefaultBin { get; set; }
 }
 
@@ -143,15 +142,12 @@ public partial class Item
     public List<ItemUom> Uoms { get; set; } = new();
     public string PurchUom { get; set; } = "";
     public string SalesUom { get; set; } = "";
-    /// 补货 / 计划 (Replenishment / Planning FastTabs, Planning.cs): null = never set (not planned; older books save as before).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public PlanningParams? Planning { get; set; }
-    /// 组装物料清单 (Assembly BOM, Assembly.cs): the components one base unit of this item is assembled from; null = none (older books).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public List<BomComponent>? AssemblyBom { get; set; }
-    /// 商品变体 (Item Variants, PurchPricing.cs); null = none (older books).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public List<ItemVariant>? Variants { get; set; }
+    /// 补货 / 计划 (Replenishment / Planning FastTabs, Planning.cs): 采购, 再订购策略 空 (not planned) until set.
+    public PlanningParams Planning { get; set; } = new();
+    /// 组装物料清单 (Assembly BOM, Assembly.cs): the components one base unit of this item is assembled from; empty = none.
+    public List<BomComponent> AssemblyBom { get; set; } = new();
+    /// 商品变体 (Item Variants, PurchPricing.cs); empty = none.
+    public List<ItemVariant> Variants { get; set; } = new();
 }
 
 /// 商品附加费 (Item Charge): freight, insurance, customs duty ... added to the cost of items already received.
@@ -169,15 +165,13 @@ public class InventorySettings
 {
     /// 预期成本过账到总账 (Expected Cost Posting to G/L): receipts not yet invoiced post their expected cost to the interim accounts.
     public bool ExpectedCostPostingToGl { get; set; }
-    /// 自动成本过账 (Automatic Cost Posting, InventoryPosting.cs): null = 是 (every book before this field, and the demo); false = item postings
-    /// write value entries without G/L entries, and 过账存货成本到总账 (Post Inventory Cost to G/L, report 1002) posts them later.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public bool? AutomaticCostPosting { get; set; }
-    /// 自动调整成本 (Automatic Cost Adjustment): null = 从不 (Never), what every book did before this field.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public AutoCostAdjustment? AutomaticCostAdjustment { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore] public bool AutoCostPosting => AutomaticCostPosting ?? true;
-    [System.Text.Json.Serialization.JsonIgnore] public AutoCostAdjustment AutoAdjust => AutomaticCostAdjustment ?? AutoCostAdjustment.Never;
+    /// 自动成本过账 (Automatic Cost Posting, InventoryPosting.cs): 是 by default (and in the demo); 否 = item postings write value
+    /// entries without G/L entries, and 过账存货成本到总账 (Post Inventory Cost to G/L, report 1002) posts them later.
+    public bool AutomaticCostPosting { get; set; } = true;
+    /// 自动调整成本 (Automatic Cost Adjustment): 从不 (Never) by default.
+    public AutoCostAdjustment AutomaticCostAdjustment { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool AutoCostPosting => AutomaticCostPosting;
+    [System.Text.Json.Serialization.JsonIgnore] public AutoCostAdjustment AutoAdjust => AutomaticCostAdjustment;
 }
 
 /// 自动调整成本 (Automatic Cost Adjustment) options, in BC's order.
@@ -438,7 +432,6 @@ public class PartyGroup
     public int InterestAccId { get; set; }
     public int AddFeeAccId { get; set; }
     /// 币种核销舍入借方 / 贷方科目 (Debit / Credit Curr. Appln. Rndg. Acc.): where a 核销舍入 (Appln. Rounding) detailed entry posts.
-    /// Absent in older books.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int CurrApplnRndgDebitAccId { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -503,20 +496,19 @@ public partial class BcMaster
     public decimal PaymentTolerancePct { get; set; }
     public decimal MaxPaymentTolerance { get; set; }
     /// 总账设置 · 核销舍入精度 (Appln. Rounding Precision): applying an LCY payment to an entry in another currency, a difference up to
-    /// this much is written off as 核销舍入. 总账设置 · 欧洲货币联盟货币 (EMU Currency): the LCY is an EMU currency. Absent in older books.
+    /// this much is written off as 核销舍入. 总账设置 · 欧洲货币联盟货币 (EMU Currency): the LCY is an EMU currency.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public decimal ApplnRoundingPrecision { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool LcyEmuCurrency { get; set; }
-    /// 销售和应收设置 / 采购和应付设置 · 币种间核销 (Appln. between Currencies). Absent in older books (= 无).
+    /// 销售和应收设置 / 采购和应付设置 · 币种间核销 (Appln. between Currencies); default 无.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ApplnBetweenCurrencies SalesApplnBetweenCurrencies { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ApplnBetweenCurrencies PurchApplnBetweenCurrencies { get; set; }
     /// 总账设置 · 附加报告币种 (Additional Reporting Currency, ACY): set by the batch 调整附加报告币种 (AddCurrency.cs), which fills
-    /// 附加币种金额 on the G/L entries posted before it. Blank = none (older books).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public string? AddReportingCurrency { get; set; }
+    /// 附加币种金额 on the G/L entries posted before it. Blank = none.
+    public string AddReportingCurrency { get; set; } = "";
     /// 来源代码 (Source Codes) and 原因代码 (Reason Codes).
     public List<GroupCode> SourceCodes { get; set; } = new();
     public List<GroupCode> ReasonCodes { get; set; } = new();
@@ -551,9 +543,8 @@ public partial class BcMaster
     public List<FinancialReport> FinReports { get; set; } = new();
     /// 审批 (Approvals.cs): approval user setup, enabled purchase workflows, approval entries and comments.
     public ApprovalData Approvals { get; set; } = new();
-    /// 采购价格和折扣、商品参考、商品供应商目录、采购和应付设置 (PurchPricing.cs); null in older books (= none).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public PurchPricingData? Pricing { get; set; }
+    /// 采购价格和折扣、商品参考、商品供应商目录、采购和应付设置 (PurchPricing.cs).
+    public PurchPricingData Pricing { get; set; } = new();
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
     /// Bulk generation: no row per field (one summary row is logged instead).
@@ -738,7 +729,7 @@ public partial class BcMaster
             m.Accounts.Add(new Account { Id = m.NextId(), Code = code, Name = name });
         foreach (var (code, d) in new[]
         {
-            ("SALES", "销售"), ("PURCHASES", "采购"), ("GENJNL", "一般日记账"), ("RECURRING", "定期日记账"), ("ADJCOST", "调整成本"),
+            ("SALES", "销售"), ("PURCHASES", "采购"), ("GENJNL", "一般日记账"), ("RECURRING", "定期日记账"), ("INVTADJMT", "调整成本"),
             ("REVERSAL", "冲销"), ("CLOSEINC", "结转损益"), ("TRANSFER", "调拨"), ("INVTADJ", "库存调整"), ("VATSTMT", "增值税结算"),
             ("CASHRECJNL", "收款日记账"), ("PAYMENTJNL", "付款日记账"), ("PURCHJNL", "采购日记账"), ("SALESJNL", "销售日记账"),
             ("SALESAPPL", "客户分录核销"), ("PURCHAPPL", "供应商分录核销"), ("UNAPPSALES", "撤销客户核销"), ("UNAPPPURCH", "撤销供应商核销"),

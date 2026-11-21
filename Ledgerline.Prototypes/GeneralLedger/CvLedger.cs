@@ -105,8 +105,7 @@ public class CvEntry
     public string OnHold { get; set; } = "";
     /// 核销 ID / 核销金额 (Applies-to ID, Amount to Apply): working fields of 核销分录 (Apply Entries), as BC keeps them on the entry:
     /// the entries marked for the next application and how much of each (with the entry's sign; 0 = its remaining amount).
-    /// Cleared when the application (or the journal line that applies them) posts. Absent in older books.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// Cleared when the application (or the journal line that applies them) posts; null = not marked.
     public string? AppliesToId { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public decimal AmountToApply { get; set; }

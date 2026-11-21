@@ -26,12 +26,8 @@
     {"key": "externalDocumentNo", "title": "外部单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：External Document No.。对方的单据号或银行流水号。", "edit": "code"},
     {"key": "accountType", "title": "账户类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Account Type。付款给供应商时选「供应商」。", "edit": "choice", "options": [{"value": "总账科目", "label": "总账科目"}, {"value": "客户", "label": "客户"}, {"value": "供应商", "label": "供应商"}, {"value": "银行账户", "label": "银行账户"}]},
     {"key": "accountNo", "title": "账户编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Account No.。按账户类型对应的科目、供应商、银行账户等编号。供应商、客户行显示编号（后端按名称存）。", "edit": "lookup", "lookup": {"source": "journal-accounts", "value": "no", "label": "name", "params": {"type": "{accountType}"}}},
-    {"key": "recipientBankAccount", "title": "收款人银行账户", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Recipient Bank Account。把钱打到供应商的哪个银行账户。原型未实现。"},
-    {"key": "messageToRecipient", "title": "给收款人的消息", "kind": "text", "width": "l", "importance": "standard", "hint": "BC：Message to Recipient。随付款发给供应商的附言。原型未实现。"},
+    {"key": "recipientBankAccount", "title": "收款人银行账户", "kind": "code", "width": "s", "importance": "additional", "hint": "BC：Recipient Bank Account。把钱打到供应商的哪个银行账户。原型未实现。"},
     {"key": "description", "title": "描述", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。行的说明；默认带出账户名称。", "edit": "text"},
-    {"key": "paymentMethodCode", "title": "付款方式代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Payment Method Code。怎么付：银行转账、支票等。原型未实现。"},
-    {"key": "paymentReference", "title": "付款参考", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Payment Reference。供应商发票上的付款参考号。原型未实现。"},
-    {"key": "creditorNo", "title": "债权人编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Creditor No.。供应商的债权人编号（电子付款用）。原型未实现。"},
     {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。这一行的币种；空 = 本位币。", "blankText": "本位币", "edit": "code"},
     {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount。付款金额（行币种）；付给供应商是正数。", "currency": "currencyCode", "edit": "number"},
     {"key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "standard", "hint": "BC：Amount (LCY)。折成本位币的金额。"},
@@ -40,10 +36,7 @@
     {"key": "appliedYesNo", "title": "已核销（是/否）", "kind": "status", "width": "xs", "importance": "promoted", "hint": "BC：Applied (Yes/No)。这一行是否已指定要核销的供应商分录。"},
     {"key": "appliesToDocType", "title": "核销单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. Type。过账时自动核销到哪类单据。"},
     {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账时自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}"}}},
-    {"key": "appliesToId", "title": "核销 ID", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to ID。用「核销分录」一次选多张单据时的标识：行上标记了要核销的分录时是行的单据编号。过账时每条标记的分录按它的核销金额核销，然后清掉标记。"},
-    {"key": "bankPaymentType", "title": "银行付款类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Bank Payment Type。支票方式：电脑支票、手工支票、电子付款。原型未实现。"},
-    {"key": "checkPrinted", "title": "支票已打印", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Check Printed。这一行的支票是否已打印。原型未实现。"},
-    {"key": "exportedToPaymentFile", "title": "已导出到付款文件", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Exported to Payment File。是否已导出给银行。原型未实现。"}
+    {"key": "appliesToId", "title": "核销 ID", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to ID。用「核销分录」一次选多张单据时的标识：行上标记了要核销的分录时是行的单据编号。过账时每条标记的分录按它的核销金额核销，然后清掉标记。"}
   ],
   "footer": [
     {"key": "accountName", "title": "账户名称", "kind": "text", "hint": "BC：Account Name。当前行账户编号对应的名称。原型：页脚不跟随选中行，按最后一行显示。"},
@@ -65,8 +58,8 @@
     {"key": "voidCheck", "title": "作废支票", "group": "支票", "placeholder": true, "bcName": "Void Check"},
     {"key": "voidAllChecks", "title": "作废所有支票", "group": "支票", "placeholder": true, "bcName": "Void All Checks"},
     {"key": "exportPayments", "title": "导出", "group": "银行", "placeholder": true, "bcName": "Export"},
-    {"key": "vendor", "title": "供应商", "group": "账户", "placeholder": true, "bcName": "Vendor"},
-    {"key": "ledgerEntries", "title": "分类账分录", "group": "账户", "placeholder": true, "bcName": "Ledger Entries"}
+    {"key": "vendor", "title": "供应商", "group": "账户", "kind": "open", "row": true, "if": "isVendorLine", "bcName": "Vendor", "link": {"page": "ap.vendor.card", "params": {"no": "{accountNo}"}}},
+    {"key": "ledgerEntries", "title": "分类账分录", "group": "账户", "kind": "open", "row": true, "if": "isVendorLine", "bcName": "Ledger Entries", "link": {"page": "ap.entries", "params": {"vendor": "{accountNo}"}}}
   ],
   "empty": "这个批里没有未过账的行。"
 }

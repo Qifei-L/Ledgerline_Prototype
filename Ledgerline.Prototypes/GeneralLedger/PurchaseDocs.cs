@@ -104,31 +104,25 @@ public class PurchDraft
     public string SourceDocNo { get; set; } = "";
     public List<PurchDraftLine> Lines { get; set; } = new();
     /// 付款供应商 (Pay-to Vendor No.): who is paid and posted to (vendor ledger entry, payables, posting groups, VAT, currency,
-    /// payment terms); 0 = the buy-from vendor (older drafts). Defaults from the buy-from vendor card's 付款供应商编号.
+    /// payment terms); 0 = the buy-from vendor. Defaults from the buy-from vendor card's 付款供应商编号.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int PayToId { get; set; }
     /// 您的参考 (Your Reference) and 过账说明 (Posting Description: the vendor ledger entry's description; BC defaults it to
-    /// "<document type> <no.>"). Blank on older drafts (the entry then reads "<posted kind> <posted no.>").
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    /// "<document type> <no.>"). Blank: the entry reads "<posted kind> <posted no.>".
     public string? YourReference { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PostingDescription { get; set; }
     /// 预付款 (Prepayment, orders): 预付款 % (from the pay-to vendor), 压缩预付款 (one prepayment invoice line per account and VAT
-    /// group; null = yes, as BC's default), 预付款付款条件代码 and 预付款到期日 (the prepayment invoice's due date).
+    /// group; yes by default, as BC), 预付款付款条件代码 and 预付款到期日 (the prepayment invoice's due date).
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal PrepaymentPct { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? CompressPrepayment { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool CompressPrepayment { get; set; } = true;
     public string? PrepmtPaymentTerms { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? PrepaymentDueDate { get; set; }
     [JsonIgnore]
     public int PayTo => PayToId != 0 ? PayToId : VendorId;
     /// 发票折扣计算 / 发票折扣值 (Invoice Discount Calculation / Value, PurchPricing.cs): % (计算发票折扣) or an amount entered;
-    /// null = none. The lines carry the amounts.
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public InvDiscCalc? InvDiscCalc { get; set; }
+    /// 无 = none. The lines carry the amounts.
+    public InvDiscCalc InvDiscCalc { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal InvDiscValue { get; set; }
 }
@@ -169,7 +163,6 @@ public partial class PurchDraftLine
     /// Item ledger entries this line's receipts (order) or return shipments (return order) posted: what invoicing takes from.
     public List<int> Iles { get; set; } = new();
     /// 库位代码 (Bin Code, Warehouse.cs): an item line's bin at a bin-mandatory location (receipt into / return from); blank = default bin.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? BinCode { get; set; }
     /// 预付款 % (Prepayment %) of the line (defaults from the header), 已开票预付款金额 (Prepmt. Amt. Inv., excl. VAT, document
     /// currency) and 已扣除预付款金额 (Prepmt Amt Deducted): what the prepayment invoices billed and what invoices took back off.
@@ -183,23 +176,18 @@ public partial class PurchDraftLine
     /// deducted (or credited). The final invoice takes the prepayment back at this amount, not at its own rate, so 采购预付款科目 ends
     /// at 0 in LCY (BC); the rate difference stays on the vendor entry and is realized when it is paid. Blank on lines whose prepayment
     /// was invoiced before it was kept (they deduct at the invoice's rate, as before).
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? PrepmtAmtInvLcy { get; set; }
     /// 变体代码, 商品参考编号, 供应商商品编号 (PurchPricing.cs) of an item line; blank = none.
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VariantCode { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ItemRefNo { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VendorItemNo { get; set; }
-    /// 发票折扣金额 (Inv. Discount Amount) of the line and what invoices took of it so far; 允许发票折扣 (Allow Invoice Disc., null = yes);
+    /// 发票折扣金额 (Inv. Discount Amount) of the line and what invoices took of it so far; 允许发票折扣 (Allow Invoice Disc., yes by default);
     /// 系统创建 (System-Created Entry): the service charge line 计算发票折扣 adds.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal InvDiscAmount { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal InvDiscInvoiced { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? AllowInvDisc { get; set; }
+    public bool AllowInvDisc { get; set; } = true;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SystemCreated { get; set; }
 }
@@ -431,7 +419,7 @@ public partial class GlBook
             g.DueDate = d.PrepaymentDueDate ?? d.DocumentDate;
             if (Terms(g.PaymentTerms) is { DiscountPct: not 0 } t) { g.PmtDiscDate = DateFormula.Calc(t.DiscountDateCalc, d.DocumentDate); g.PmtDiscPct = t.DiscountPct; }
         }
-        var compress = d.CompressPrepayment ?? true;
+        var compress = d.CompressPrepayment;
         var groups = new List<(GlLine Line, List<(PurchDraftLine L, decimal Amount, int Acc, int Tax)> Parts)>();
         foreach (var grp in parts.GroupBy(x => compress ? (x.Acc, x.Tax, 0) : (x.Acc, x.Tax, x.L.LineNo)))
         {
@@ -1160,7 +1148,7 @@ public partial class GlBook
                 decimal? lcy = d.Currency == "" || l.PrepmtAmtInvLcy is not { } inv ? null : amt == open ? inv : Money.Round(inv * amt / open);
                 if (amt != 0) deducts.Add((l, amt, lcy));
             }
-            var compress = d.CompressPrepayment ?? true;
+            var compress = d.CompressPrepayment;
             foreach (var grp in deducts.Select(x => (x.L, x.Amount, x.Lcy, Key: PrepmtAccount(x.L, vendor))).GroupBy(x => compress ? (x.Key.Acc, x.Key.Tax, 0) : (x.Key.Acc, x.Key.Tax, x.L.LineNo)))
                 g.Lines.Add(new GlLine
                 {

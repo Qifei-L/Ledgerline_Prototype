@@ -21,12 +21,9 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 public class PurchTrackLine
 {
     public int EntryNo { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SerialNo { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LotNo { get; set; }
     /// 到期日期 (Expiration Date) of an inbound lot (批号+到期日 items).
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? ExpirationDate { get; set; }
     /// 数量（基本）/ 待处理数量（基本）/ 待开票数量（基本）/ 已处理数量（基本）/ 已开票数量（基本）.
     public decimal Qty { get; set; }
@@ -43,16 +40,13 @@ public class PurchTrackLine
 
 public partial class PurchDraftLine
 {
-    /// 商品追踪行 of a tracked item line; null = none (older drafts, untracked items).
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<PurchTrackLine>? Tracking { get; set; }
+    /// 商品追踪行 of a tracked item line; empty = none (untracked items).
+    public List<PurchTrackLine> Tracking { get; set; } = new();
     /// 收货编号 / 收货行号 (Receipt No. / Receipt Line No.): an invoice line from 获取收货行 invoices that posted receipt line (1-based).
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReceiptNo { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ReceiptLineNo { get; set; }
     /// 退货发货编号 / 退货发货行号 (Return Shipment No. / Line No.): a credit memo line from 获取退货发货行.
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReturnShipmentNo { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ReturnShipmentLineNo { get; set; }
@@ -61,17 +55,14 @@ public partial class PurchDraftLine
 public partial class GlLine
 {
     /// 更正 (Correction): this line undoes line n (1-based) of the same posted receipt / return shipment (撤销收货 / 撤销退货发货).
-    /// Null on every other line (and on every book before it).
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    /// Null on every other line.
     public int? CorrectsLine { get; set; }
 }
 
 public partial class Item
 {
     /// 序列号编号系列 / 批号编号系列 (Serial Nos. / Lot Nos.): the number series 分配序列号 / 分配批号 take from; null = none.
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SerialNos { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LotNos { get; set; }
 }
 
@@ -81,15 +72,13 @@ public class NoSeriesDef
     public string Code { get; set; } = "";
     public string Description { get; set; } = "";
     public string StartingNo { get; set; } = "";
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LastNoUsed { get; set; }
 }
 
 public partial class BcMaster
 {
-    /// 编号系列 used by item tracking (序列号 / 批号); null = none set up (older books).
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<NoSeriesDef>? NoSeries { get; set; }
+    /// 编号系列 used by item tracking (序列号 / 批号); empty = none set up.
+    public List<NoSeriesDef> NoSeries { get; set; } = new();
 }
 
 public partial class GlBook
@@ -111,7 +100,7 @@ public partial class GlBook
     {
         if (string.IsNullOrEmpty(code))
             throw new ArgumentException($"商品 {item.No} {item.Name} 的「{what}」没有值：在商品卡片「商品跟踪」里选一个编号系列，或直接输入 / 用「创建自定义序列号」（BC：{(what == "序列号编号系列" ? "Serial Nos." : "Lot Nos.")} must have a value in Item）");
-        return M.NoSeries?.FirstOrDefault(s => s.Code == code) ?? throw new ArgumentException($"找不到编号系列：{code}");
+        return M.NoSeries.FirstOrDefault(s => s.Code == code) ?? throw new ArgumentException($"找不到编号系列：{code}");
     }
 
     string NextFromSeries(NoSeriesDef s)
@@ -159,14 +148,13 @@ public partial class GlBook
             throw new ArgumentException($"第 {l.LineNo} 行来自{(l.ReceiptNo != null ? $"收货 {l.ReceiptNo}" : $"退货发货 {l.ReturnShipmentNo}")}：它的序列号 / 批号就是那一行的，不能改");
     }
 
-    public PurchTrackLine TrackLine(PurchDraftLine l, int entryNo) => l.Tracking?.FirstOrDefault(t => t.EntryNo == entryNo)
+    public PurchTrackLine TrackLine(PurchDraftLine l, int entryNo) => l.Tracking.FirstOrDefault(t => t.EntryNo == entryNo)
         ?? throw new UiFieldException("entryNo", $"第 {l.LineNo} 行没有追踪行 {entryNo}");
 
     public PurchTrackLine NewTrackLine(PurchDraft d, PurchDraftLine l)
     {
         TrackedItem(d, l);
         CheckTrackEditable(d, l);
-        l.Tracking ??= new();
         var t = new PurchTrackLine { EntryNo = l.Tracking.Select(x => x.EntryNo).DefaultIfEmpty(0).Max() + 1 };
         l.Tracking.Add(t);
         return t;
@@ -177,8 +165,7 @@ public partial class GlBook
         CheckTrackEditable(d, l);
         if (t.QtyHandled != 0 || t.QtyInvoiced != 0)
             throw new ArgumentException($"{TrackText(t)} 已经{(t.QtyInvoiced != 0 ? "开票" : "收发")} {Math.Max(t.QtyHandled, t.QtyInvoiced):0.#####}，不能删除（BC：已过账的追踪不能删除）");
-        l.Tracking!.Remove(t);
-        if (l.Tracking.Count == 0) l.Tracking = null;
+        l.Tracking.Remove(t);
     }
 
     static string TrackText(PurchTrackLine t) => t.SerialNo != null ? $"序列号 {t.SerialNo}" : t.LotNo != null ? $"批号 {t.LotNo}" : $"追踪行 {t.EntryNo}";
@@ -196,7 +183,7 @@ public partial class GlBook
             if (q < 0) throw new UiFieldException("quantityBase", "数量（基本）不能是负数");
             if (serial && q > 1) throw new UiFieldException("quantityBase", "有序列号的追踪行数量（基本）只能是 0 或 1（BC：Quantity (Base) must be -1, 0 or 1 when Serial No. is stated）");
             if (q < Math.Max(t.QtyHandled, t.QtyInvoiced)) throw new UiFieldException("quantityBase", $"数量（基本）不能小于已过账的 {Math.Max(t.QtyHandled, t.QtyInvoiced):0.#####}");
-            var others = l.Tracking!.Where(x => x != t).Sum(x => x.Qty);
+            var others = l.Tracking.Where(x => x != t).Sum(x => x.Qty);
             if (others + q > lineQty)
                 throw new UiFieldException("quantityBase", $"追踪行合计 {others + q:0.#####} 超过了行的数量（基本）{lineQty:0.#####}（BC：未定义的数量不能为负）");
             if (!inbound && q > 0) CheckStock(d, item, t.LotNo, t.SerialNo, q, t, l);
@@ -212,7 +199,7 @@ public partial class GlBook
                 if (t.QtyHandled != 0) throw new UiFieldException(k, "这个序列号已经收发过，不能改");
                 var v = (s ?? "").Trim();
                 if (v == "") { t.SerialNo = null; break; }
-                if (d.Lines.Where(x => x.No == l.No).SelectMany(x => x.Tracking ?? []).Any(x => x != t && x.SerialNo == v))
+                if (d.Lines.Where(x => x.No == l.No).SelectMany(x => x.Tracking).Any(x => x != t && x.SerialNo == v))
                     throw new UiFieldException(k, $"序列号 {v} 在这张单据上已经有了");
                 if (inbound && Remaining(item.Id, null, v) > 0) throw new UiFieldException(k, $"序列号 {v} 已经在库（BC：Serial No. {v} is already on inventory）");
                 if (!inbound) CheckStock(d, item, null, v, 1, t, l);
@@ -226,7 +213,7 @@ public partial class GlBook
                 if (!item.Tracking.UsesLot()) throw new UiFieldException(k, $"商品 {item.Name} 的跟踪代码是「{item.Tracking.Text()}」，不用批号");
                 if (t.QtyHandled != 0) throw new UiFieldException(k, "这个批号已经收发过，不能改");
                 var v = (s ?? "").Trim();
-                if (v != "" && l.Tracking!.Any(x => x != t && x.LotNo == v)) throw new UiFieldException(k, $"批号 {v} 在这一行已经有了：改那一行的数量");
+                if (v != "" && l.Tracking.Any(x => x != t && x.LotNo == v)) throw new UiFieldException(k, $"批号 {v} 在这一行已经有了：改那一行的数量");
                 t.LotNo = v == "" ? null : v;
                 if (inbound && t.LotNo != null && t.ExpirationDate == null) t.ExpirationDate = ExpiryOf(item.Id, t.LotNo);
                 if (!inbound) { t.ExpirationDate = t.LotNo == null ? null : ExpiryOf(item.Id, t.LotNo); t.ApplToItemEntry = 0; if (t.LotNo != null && t.Qty > 0) CheckStock(d, item, t.LotNo, null, t.Qty, t, l); }
@@ -269,7 +256,7 @@ public partial class GlBook
                     if (e.LocationId != d.LocationId) throw new UiFieldException(k, $"商品分类账分录 {no} 在 {M.LocName(e.LocationId)}，单据在 {M.LocName(d.LocationId)}");
                     if (t.SerialNo == null && t.LotNo == null) { t.SerialNo = e.SerialNo; t.LotNo = e.LotNo; t.ExpirationDate = e.Expiry; }
                     else if (e.SerialNo != t.SerialNo || e.LotNo != t.LotNo) throw new UiFieldException(k, $"商品分类账分录 {no} 的序列号 / 批号是 {e.SerialNo ?? e.LotNo}，和这一行不同");
-                    if (t.Qty == 0) Qty(Math.Min(ReturnableQty(no), lineQty - l.Tracking!.Sum(x => x.Qty)));
+                    if (t.Qty == 0) Qty(Math.Min(ReturnableQty(no), lineQty - l.Tracking.Sum(x => x.Qty)));
                 }
                 t.ApplToItemEntry = no;
                 break;
@@ -294,7 +281,7 @@ public partial class GlBook
     decimal OutboundChosen(int itemId, string? lot, string? serial, int loc, PurchTrackLine? except) =>
         PurchDrafts.Where(x => x.Type is PurchDocType.CreditMemo or PurchDocType.ReturnOrder && x.LocationId == loc)
             .SelectMany(x => x.Lines.Where(y => y.Type == PurchLineType.Item && M.Items.FirstOrDefault(i => i.No == y.No)?.Id == itemId))
-            .SelectMany(y => y.Tracking ?? []).Where(t => t != except && t.LotNo == lot && t.SerialNo == serial).Sum(t => t.Qty - t.QtyHandled);
+            .SelectMany(y => y.Tracking).Where(t => t != except && t.LotNo == lot && t.SerialNo == serial).Sum(t => t.Qty - t.QtyHandled);
 
     /// 分配序列号 (Assign Serial No.): qty new serials (default: what is not defined yet) from the item's 序列号编号系列, one per unit.
     public int AssignSerialNos(PurchDraft d, PurchDraftLine l, decimal? qty)
@@ -308,7 +295,7 @@ public partial class GlBook
         for (var i = 0; i < n; i++)
         {
             string no;
-            do no = NextFromSeries(s); while (Remaining(item.Id, null, no) > 0 || (l.Tracking ?? []).Any(x => x.SerialNo == no));
+            do no = NextFromSeries(s); while (Remaining(item.Id, null, no) > 0 || l.Tracking.Any(x => x.SerialNo == no));
             var t = NewTrackLine(d, l);
             t.SerialNo = no; t.Qty = t.QtyToHandle = t.QtyToInvoice = 1;
         }
@@ -331,7 +318,7 @@ public partial class GlBook
             if (i > 0) no = IncStr(no, increment);
             else if (!Regex.IsMatch(no, @"\d")) throw new UiFieldException("customizedSn", "自定义序列号里要有数字（BC：The customized serial number must contain a number）");
             if (Remaining(item.Id, null, no) > 0) throw new ArgumentException($"序列号 {no} 已经在库");
-            if (d.Lines.SelectMany(x => x.Tracking ?? []).Any(x => x.SerialNo == no)) throw new ArgumentException($"序列号 {no} 在这张单据上已经有了");
+            if (d.Lines.SelectMany(x => x.Tracking).Any(x => x.SerialNo == no)) throw new ArgumentException($"序列号 {no} 在这张单据上已经有了");
             var t = NewTrackLine(d, l);
             t.SerialNo = no; t.Qty = t.QtyToHandle = t.QtyToInvoice = 1;
         }
@@ -340,7 +327,7 @@ public partial class GlBook
 
     int QtyToCreate(PurchDraftLine l, decimal? qty)
     {
-        var undefined = Uom.Base(l.Quantity, l.QtyPerUom) - (l.Tracking?.Sum(x => x.Qty) ?? 0);
+        var undefined = Uom.Base(l.Quantity, l.QtyPerUom) - l.Tracking.Sum(x => x.Qty);
         var n = qty is decimal q && q > 0 ? q : undefined;
         if (n <= 0) throw new ArgumentException("这一行的数量已经全部分配了序列号（未定义数量为 0）：先加大行数量");
         if (n != Math.Floor(n)) throw new UiFieldException("qtyToCreate", "序列号按件分配：要创建的数量必须是整数");
@@ -355,7 +342,7 @@ public partial class GlBook
         CheckTrackEditable(d, l);
         if (!TrackInbound(d)) throw new ArgumentException("退货要从库存选批号：用「选择分录」");
         if (!item.Tracking.UsesLot()) throw new ArgumentException($"商品 {item.Name} 不用批号：用「分配序列号」");
-        var undefined = Uom.Base(l.Quantity, l.QtyPerUom) - (l.Tracking?.Sum(x => x.Qty) ?? 0);
+        var undefined = Uom.Base(l.Quantity, l.QtyPerUom) - l.Tracking.Sum(x => x.Qty);
         if (undefined <= 0) throw new ArgumentException("这一行的数量已经全部分配了批号（未定义数量为 0）");
         var s = Series(item.LotNos, "批号编号系列", item);
         var t = NewTrackLine(d, l);
@@ -371,8 +358,8 @@ public partial class GlBook
         CheckTrackEditable(d, l);
         if (TrackInbound(d)) throw new ArgumentException("收货的序列号 / 批号是新的：直接输入或「分配序列号 / 批号」");
         if (string.IsNullOrEmpty(lot) && string.IsNullOrEmpty(serial)) throw new UiFieldException("serialNo", "请先选一行");
-        if (l.Tracking?.Any(t => t.SerialNo == serial && t.LotNo == lot) == true) throw new ArgumentException($"{serial ?? lot} 已经在这一行上了");
-        var undefined = Uom.Base(l.Quantity, l.QtyPerUom) - (l.Tracking?.Sum(x => x.Qty) ?? 0);
+        if (l.Tracking.Any(t => t.SerialNo == serial && t.LotNo == lot)) throw new ArgumentException($"{serial ?? lot} 已经在这一行上了");
+        var undefined = Uom.Base(l.Quantity, l.QtyPerUom) - l.Tracking.Sum(x => x.Qty);
         if (undefined <= 0) throw new ArgumentException("这一行的数量已经全部分配了（未定义数量为 0）：先加大行数量");
         var onHand = Remaining(item.Id, string.IsNullOrEmpty(lot) ? null : lot, string.IsNullOrEmpty(serial) ? null : serial, d.LocationId)
             - OutboundChosen(item.Id, string.IsNullOrEmpty(lot) ? null : lot, string.IsNullOrEmpty(serial) ? null : serial, d.LocationId, null);
@@ -391,7 +378,6 @@ public partial class GlBook
         if (ileNo < 1 || ileNo > Iles.Count) return;
         var e = Iles[ileNo - 1];
         if (e.LotNo == null && e.SerialNo == null) return;
-        n.Tracking ??= new();
         n.Tracking.Add(new PurchTrackLine
         {
             EntryNo = n.Tracking.Select(x => x.EntryNo).DefaultIfEmpty(0).Max() + 1, SerialNo = e.SerialNo, LotNo = e.LotNo, ExpirationDate = e.Expiry,
@@ -405,7 +391,7 @@ public partial class GlBook
     /// serial. BC checks that the tracking adds up to the quantity posted.
     List<GlLine> TrackedLines(PurchDraft d, PurchDraftLine l, Item item, ItemUom u, decimal uomQty, decimal baseQty, GlLine proto, bool inbound, bool all)
     {
-        var active = (l.Tracking ?? []).Select(t => (T: t, Q: all ? t.Qty : t.QtyToHandle)).Where(x => x.Q != 0).ToList();
+        var active = l.Tracking.Select(t => (T: t, Q: all ? t.Qty : t.QtyToHandle)).Where(x => x.Q != 0).ToList();
         var sum = active.Sum(x => x.Q);
         if (sum != baseQty)
             throw new ArgumentException($"第 {l.LineNo} 行（{item.No} {item.Name}）：商品追踪行的{(all ? "数量（基本）" : "待处理数量（基本）")}合计是 {sum:0.#####}，必须是 {baseQty:0.#####}" +
@@ -440,7 +426,7 @@ public partial class GlBook
     /// Invoicing a tracked order / return order line: the entries of the lots / serials whose 待开票数量（基本）say so, oldest first.
     List<(int Ile, decimal Take)> TrackedTakes(PurchDraftLine l, Item item, List<(int Ile, decimal Open)> opens, decimal baseQty)
     {
-        var active = (l.Tracking ?? []).Where(t => t.QtyToInvoice != 0).ToList();
+        var active = l.Tracking.Where(t => t.QtyToInvoice != 0).ToList();
         var sum = active.Sum(t => t.QtyToInvoice);
         if (sum != baseQty)
             throw new ArgumentException($"第 {l.LineNo} 行（{item.No} {item.Name}）：商品追踪行的待开票数量（基本）合计是 {sum:0.#####}，必须是 {baseQty:0.#####}" +
@@ -468,7 +454,7 @@ public partial class GlBook
     /// After a receipt / return shipment: what was to handle is handled; the rest is to handle next time.
     static void TrackHandled(PurchDraftLine l)
     {
-        foreach (var t in l.Tracking ?? [])
+        foreach (var t in l.Tracking)
         {
             t.QtyHandled += t.QtyToHandle;
             t.QtyToHandle = t.Qty - t.QtyHandled;
@@ -478,7 +464,7 @@ public partial class GlBook
     /// After an invoice / credit memo: an order's tracking counts what it invoiced; a direct document handled and invoiced it all.
     static void TrackInvoiced(PurchDraftLine l, bool direct)
     {
-        foreach (var t in l.Tracking ?? [])
+        foreach (var t in l.Tracking)
         {
             if (direct) { t.QtyHandled = t.QtyInvoiced = t.Qty; t.QtyToHandle = t.QtyToInvoice = 0; continue; }
             t.QtyInvoiced += t.QtyToInvoice;
@@ -613,7 +599,7 @@ public partial class GlBook
         if (ol.BlanketOrderNo != "" && PurchDrafts.FirstOrDefault(b => b.No == ol.BlanketOrderNo)?.Lines.FirstOrDefault(b => b.LineNo == ol.BlanketOrderLineNo) is { } bl)
             bl.QtyInvoiced += q;
         var e = Iles[src.IleNo - 1];
-        if (ol.Tracking?.FirstOrDefault(t => t.SerialNo == e.SerialNo && t.LotNo == e.LotNo) is { } t)
+        if (ol.Tracking.FirstOrDefault(t => t.SerialNo == e.SerialNo && t.LotNo == e.LotNo) is { } t)
         {
             t.QtyInvoiced += Uom.Base(q, ol.QtyPerUom);
             t.QtyToInvoice = t.Qty - t.QtyInvoiced;
@@ -757,7 +743,7 @@ public partial class GlBook
             if (receipt) line.QtyReceived -= q; else line.ReturnQtyShipped -= q;
             if (receipt && line.BlanketOrderNo != "" && PurchDrafts.FirstOrDefault(b => b.No == line.BlanketOrderNo)?.Lines.FirstOrDefault(b => b.LineNo == line.BlanketOrderLineNo) is { } bl)
                 bl.QtyReceived -= q;
-            if (line.Tracking?.FirstOrDefault(t => t.SerialNo == oe.SerialNo && t.LotNo == oe.LotNo) is { } t)
+            if (line.Tracking.FirstOrDefault(t => t.SerialNo == oe.SerialNo && t.LotNo == oe.LotNo) is { } t)
             {
                 t.QtyHandled -= Math.Abs(oe.Qty);
                 t.QtyToHandle = t.Qty - t.QtyHandled;
@@ -848,7 +834,6 @@ public partial class GlBook
     {
         var m = gl.M;
         if (m.Items.All(i => i.Name != "精密仪器") || m.Templates.All(t => t.Code != "成品")) return;
-        m.NoSeries ??= new();
         if (m.NoSeries.All(s => s.Code != "SN")) m.NoSeries.Add(new NoSeriesDef { Code = "SN", Description = "序列号", StartingNo = "SN000001" });
         if (m.NoSeries.All(s => s.Code != "LOT")) m.NoSeries.Add(new NoSeriesDef { Code = "LOT", Description = "批号", StartingNo = "LOT000001" });
         GlOps.FindItem(m, "精密仪器").SerialNos = "SN";

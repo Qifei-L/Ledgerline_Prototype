@@ -41,14 +41,13 @@ public static class InventoryCostOps
         if (r.AutomaticCostPosting is { } a)
         {
             m.Log("存货设置", "存货设置", "自动成本过账", m.InvSetup.AutoCostPosting ? "是" : "否", a ? "是" : "否");
-            // On = the field's old meaning: written as absent, so a book that never turned it off saves as before.
-            m.InvSetup.AutomaticCostPosting = a ? null : false;
+            m.InvSetup.AutomaticCostPosting = a;
         }
         if (r.AutomaticCostAdjustment is { } t)
         {
             var v = ParseAutoAdjust(t);
             m.Log("存货设置", "存货设置", "自动调整成本", m.InvSetup.AutoAdjust.Text(), v.Text());
-            m.InvSetup.AutomaticCostAdjustment = v == AutoCostAdjustment.Never ? null : v;
+            m.InvSetup.AutomaticCostAdjustment = v;
         }
         return m.InvSetup;
     }

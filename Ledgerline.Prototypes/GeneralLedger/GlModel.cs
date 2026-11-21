@@ -62,17 +62,15 @@ public partial class GlLine
     public string? BankCode { get; set; }
     public decimal BankAmount { get; set; }
     /// Journal lines: the account as entered (科目类型 + 编号: G/L account code, customer / vendor name, bank account code).
-    /// Blank on books posted before it was kept; the document card then works it out from the entries the line wrote.
-    public JnlAccType? AccType { get; set; }
+    /// 总账科目 unless the posting set it; a blank 编号 on a 总账科目 line is the line's account code.
+    public JnlAccType AccType { get; set; }
     public string? AccNo { get; set; }
 
     // Recorded at posting
     /// 不含税金额: the line amount excluding tax, as the tax engine worked it out (WHT is calculated on it).
     public decimal NetAmount { get; set; }
     /// 直接单位成本 (Direct Unit Cost) before the line discount, per the line's unit, of a purchase invoice / credit memo line posted from a
-    /// draft with a 行折扣 % (Price is the cost after it): BC's Line Discount Amount = qty × this − the line amount. Blank without a discount
-    /// (and on every line posted before it was kept).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// draft with a 行折扣 % (Price is the cost after it): BC's Line Discount Amount = qty × this − the line amount. Blank without a discount.
     public decimal? DirectUnitCost { get; set; }
     public int IleNo { get; set; }
     public int SalesAccountId { get; set; }
@@ -104,37 +102,29 @@ public partial class GlLine
     /// 单位金额 (Unit Amount) of a positive adjustment from an item journal: its inbound cost (blank = the replay's average).
     public decimal? UnitCost { get; set; }
     /// 单位代码 / 每单位数量 / 数量 in that unit (ItemUoms.cs), on an item line in a unit other than the item's base unit
-    /// (blank = base unit, as every line posted before units of measure). Qty stays the base quantity (BC: Quantity (Base)) that the
+    /// (blank = base unit). Qty stays the base quantity (BC: Quantity (Base)) that the
     /// item ledger uses; Price (and UnitCost) are per this unit, so the line amount = UomQty × Price.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Uom { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? QtyPerUom { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? UomQty { get; set; }
     /// The quantity the price is per: the quantity in the line's unit (the base quantity on a base-unit line).
     [System.Text.Json.Serialization.JsonIgnore]
     public decimal PriceQty => UomQty ?? Qty;
     /// 库位代码 (Bin Code, Warehouse.cs): the bin the line's item ledger entry moves at a bin-mandatory location; on a transfer /
     /// reclassification line the outbound (调出) leg's bin, NewBinCode the inbound leg's. Blank: the default bin, set at posting.
-    /// Lines at locations without 库位强制 (and every line posted before bins) have none.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// Lines at locations without 库位强制 have none.
     public string? BinCode { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? NewBinCode { get; set; }
     /// While posting only (Reservations.cs): the reservation entry this outbound part consumes (0 = none).
     [System.Text.Json.Serialization.JsonIgnore]
     public int ResNo { get; set; }
 
-    /// 变体代码 (Variant Code, PurchPricing.cs) of an item line; its item ledger entries carry it. Blank = none (every line before variants).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// 变体代码 (Variant Code, PurchPricing.cs) of an item line; its item ledger entries carry it. Blank = none.
     public string? VariantCode { get; set; }
     /// 商品参考编号 (Item Reference No.) of a purchase line posted from a draft (shown on the posted document). Blank = none.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ItemRefNo { get; set; }
     /// 发票折扣金额 (Inv. Discount Amount) of the line, in the document's currency: the line amount (and VAT base, cost) is
-    /// |数量| × 单价 − this (PurchPricing.cs). Blank = none (every line before invoice discounts).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// |数量| × 单价 − this (PurchPricing.cs). Blank = none.
     public decimal? InvDiscAmount { get; set; }
 
     /// 预付款扣除 (prepayment deduction) line of a final invoice (PurchaseDocs.cs), while posting: its VAT stays purchase VAT.
@@ -191,19 +181,15 @@ public class GlDoc
     public int TransferToId { get; set; }
     /// 购货供应商 (Buy-from Vendor) of a purchase document whose 付款供应商 (Pay-to Vendor) is another vendor: ContactId is then the
     /// pay-to vendor (vendor ledger entry, payables, posting groups, VAT), this the vendor the goods come from (item / value entries'
-    /// source). Blank = the same vendor (every document posted before pay-to vendors, and every REST-posted document).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// source). Blank = the same vendor (and on every REST-posted document).
     public int? BuyFromId { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public int BuyFrom => BuyFromId ?? ContactId;
     /// 您的参考 (Your Reference) and 过账说明 (Posting Description, the vendor ledger entry's description) of a document posted from
-    /// a purchase draft; blank on older documents (the description is then "<kind> <no.>").
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// a purchase draft; blank otherwise (the description is then "<kind> <no.>").
     public string? YourReference { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? PostingDescription { get; set; }
     /// 预付款订单编号 (Prepayment Order No.): set on a posted prepayment invoice / credit memo (BC: Prepayment Invoice = Yes).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? PrepaymentOrderNo { get; set; }
 }
 
@@ -245,8 +231,7 @@ public class GlEntry
     public string? VatProd { get; set; }
     public decimal VatAmount { get; set; }
     /// 附加币种金额 (Additional-Currency Amount): the amount in the 附加报告币种, with the amount's sign (debit +). Blank while the book
-    /// has no additional reporting currency (and on every entry of an older book).
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    /// has no additional reporting currency.
     public decimal? AddCurrAmount { get; set; }
 }
 
@@ -298,11 +283,10 @@ public class Ile
     /// Posted return shipment (not credited yet): its expected cost, like a receipt's, until the credit memo comes.
     public bool FromShipment { get; set; }
     /// 组装产出 (Assembly Output, Assembly.cs): the assembled item's inbound entry; its cost is what the consumption entries of the same
-    /// posted assembly order cost (a standard cost item: standard, the difference is material variance). Older books: never set.
+    /// posted assembly order cost (a standard cost item: standard, the difference is material variance).
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool AsmOutput { get; set; }
     /// 变体代码 (Variant Code, PurchPricing.cs): the variant this entry moved; the cost replay keeps each variant apart. Blank = none.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? VariantCode { get; set; }
 }
 
@@ -332,12 +316,11 @@ public class ValueEntry
     public decimal InvoicedQty { get; set; }
     /// 商品附加费编号 (Item Charge No.).
     public string? ChargeNo { get; set; }
-    /// 分录类型 (Entry Type): 直接成本 / 差异 / 重估 / 舍入 / 间接成本 (StandardCost.cs). Older books: all 直接成本.
+    /// 分录类型 (Entry Type): 直接成本 / 差异 / 重估 / 舍入 / 间接成本 (StandardCost.cs).
     public ValueEntryType EntryType { get; set; }
     /// 重估 entries: how many item ledger entries existed when it was posted; the cost replay puts it after them on its date.
     public int RevalAfterIle { get; set; }
     /// 变体代码 (Variant Code): its item ledger entry's. Blank = none.
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? VariantCode { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public decimal ActualAmount => Amount - ExpectedAmount;
 }
