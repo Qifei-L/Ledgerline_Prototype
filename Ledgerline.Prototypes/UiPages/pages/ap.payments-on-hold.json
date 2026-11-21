@@ -1,0 +1,47 @@
+{
+  "type": "Report",
+  "skeleton": true,
+  "path": "/ap/payments-on-hold",
+  "title": "暂挂付款",
+  "bcName": "Payments on Hold",
+  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 50 },
+  "description": "BC 报表 319：列出「暂挂」字段有值、因此不会被建议付款的未结清供应商分录（例如有争议的发票），按到期日排序。用来定期检查哪些应付被扣住没付、该不该放行。",
+  "filters": [
+    { "key": "dueDate", "kind": "period", "title": "到期日", "default": "全部",
+      "hint": "BC：Due Date（供应商分类账分录筛选）。只看到期日落在这个范围内的暂挂分录。" },
+    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200,
+      "lookup": { "source": "vendors", "value": "no", "label": "name" },
+      "hint": "BC：Vendor No.（供应商分类账分录筛选）。只看选中供应商的暂挂分录；不选为全部。" }
+  ],
+  "columns": [
+    { "key": "dueDate", "title": "到期日", "kind": "date", "width": "s", "importance": "promoted",
+      "hint": "BC：Due Date。这笔应付按付款条件应该付的日期；报表按它排序。" },
+    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted",
+      "hint": "BC：Posting Date。分录记账的日期。" },
+    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted",
+      "hint": "BC：Document Type。通常是发票。" },
+    { "key": "documentNo", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted",
+      "hint": "BC：Document No.。过账后的单据编号。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted",
+      "hint": "BC：Description。分录的说明文字。" },
+    { "key": "vendorNo", "title": "供应商编号", "kind": "code", "width": "s", "importance": "promoted",
+      "hint": "BC：Vendor No.。这笔应付属于哪家供应商。" },
+    { "key": "vendorName", "title": "名称", "kind": "text", "width": "l", "importance": "promoted",
+      "hint": "BC：Name。供应商名称。" },
+    { "key": "onHold", "title": "暂挂", "kind": "code", "width": "xs", "importance": "promoted",
+      "hint": "BC：On Hold。暂挂代码（最多 3 个字符，如 DSP）；有值的分录不会被「建议供应商付款」选中。" },
+    { "key": "currency", "title": "币种代码", "kind": "code", "width": "xs", "importance": "standard",
+      "hint": "BC：Currency Code。单据币种；空 = 本位币。" },
+    { "key": "remainingAmount", "title": "剩余金额", "kind": "money", "width": "m", "importance": "promoted",
+      "hint": "BC：Remaining Amount。还没付的部分（单据币种）。" },
+    { "key": "remainingAmountLcy", "title": "剩余金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "strong": true,
+      "hint": "BC：Remaining Amt. (LCY)。还没付的部分换算成本位币；报表末尾有合计。" }
+  ],
+  "actions": [
+    { "key": "preview", "title": "预览", "placeholder": true, "bcName": "Preview" },
+    { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" },
+    { "key": "sendExcel", "title": "Microsoft Excel 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… Microsoft Excel Document" },
+    { "key": "sendPdf", "title": "PDF 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… PDF Document" }
+  ],
+  "empty": "示例页，暂无数据"
+}

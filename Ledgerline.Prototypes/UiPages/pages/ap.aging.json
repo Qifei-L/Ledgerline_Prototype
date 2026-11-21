@@ -1,8 +1,9 @@
 {
   "type": "Report",
   "path": "/ap/aging",
-  "title": "应付账龄",
+  "title": "账龄应付款",
   "bcName": "Aged Accounts Payable",
+  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 10 },
   "description": "截至某日每个供应商我们还欠多少（本位币，正数 = 欠对方），按到期日分段。未到期里单列 7 天内到期的；已付但还没核销到发票的钱单独一列，不算逾期。双击看这家的未结清分录。",
   "source": { "name": "aged-payables", "paging": "client" },
   "filters": [

@@ -1,5 +1,6 @@
-// Every described page: the menu, history (back / forward with list state), and the five page types
-// (List / Report / Worksheet, Card, Document, Navigate) drawn from a page description plus /api/ui/data/{source}.
+// Every described page: the menu, history (back / forward with list state), and the page types
+// (List / Report / Worksheet / Journal, Card, Document, Navigate) drawn from a page description plus /api/ui/data/{source}.
+// A skeleton page ("skeleton": true) is drawn from its description alone: no data request, empty values.
 // The rules from the UI audit live here once, so every page gets them:
 // - amounts keep their width; text columns shrink with "…" and show in full on hover; minor columns drop out before an amount would;
 // - numbers right-aligned in company decimals, one minus sign, rates with fixed decimals, a currency code beside own-currency amounts,
@@ -18,7 +19,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use crate::desc::{self, Col, Page};
 use crate::table::{Key, LocalRow, LocalTable, PagedModel, Row};
 use crate::{dates, http, num};
-use crate::{AppWindow, ColumnDef, NavEntry, NavGroup, NavModule, PChoice, PFactBox, PField, PFilter, POption, PTab, PTotal, PageState, Shell, Tip};
+use crate::{AppWindow, ActionMenu, ColumnDef, NavEntry, NavGroup, NavModule, PAction, PActionItem, PChoice, PFactBox, PField, PFilter, POption, PTab, PTotal, PageState, Shell, Tip};
 
 // ---------- state ----------
 
@@ -668,6 +669,7 @@ fn show_current() {
     sh.set_can_forward(can_fwd);
     sh.set_badge(SharedString::new());
     ui.global::<Tip>().set_shown(false);
+    ui.global::<ActionMenu>().set_open(false);
     let id = entry.page.clone();
     // 1. Pages the desktop draws itself.
     if id == "home.chat" || id == "inv.items" {
@@ -757,6 +759,9 @@ fn reset(s: &PageState) {
     s.set_line_rows(ModelRc::default());
     s.set_line_totals(ModelRc::default());
     s.set_doc_totals(ModelRc::default());
+    s.set_lines_empty("没有行".into());
+    s.set_sample_target(SharedString::new());
+    s.set_footer(ModelRc::default());
     s.set_preview_open(false);
     s.set_selected(-1);
     s.set_scroll_y(0.0);
@@ -786,6 +791,10 @@ fn initial_filters(p: &Page, params: &BTreeMap<String, String>) -> Vec<FVal> {
                 "toggle" => v.on = params.get(&f.key).map(|x| x == "true").unwrap_or(f.default == "true"),
                 _ => {
                     v.value = params.get(&f.key).cloned().unwrap_or_else(|| if f.default == "workdate" { work.format("%Y-%m-%d").to_string() } else { f.default.clone() });
+                    // A choice always shows one of its options (e.g. a journal's batch with no default: the first).
+                    if f.kind == "choice" && !f.options.is_empty() && !f.options.iter().any(|o| o.value == v.value) {
+                        v.value = f.options[0].value.clone();
+                    }
                 }
             }
             v
@@ -895,7 +904,14 @@ fn lookup_query(i: usize, text: String) {
 }
 
 fn is_list(kind: &str) -> bool {
-    matches!(kind, "List" | "Report" | "Worksheet" | "Navigate")
+    matches!(kind, "List" | "Report" | "Worksheet" | "Journal" | "Navigate")
+}
+
+const SKELETON_EMPTY: &str = "示例页，暂无数据";
+
+/// A journal's footer: each total as label and value (empty until the page has data).
+fn footer_models(p: &Page, rec: &Value, cx: &Ctx) -> Vec<PTotal> {
+    p.footer.iter().map(|c| PTotal { label: title_of(c, rec).into(), value: if p.skeleton { SharedString::new() } else { show(c, rec, cx).into() }, strong: c.strong }).collect()
 }
 
 /// Draw the page skeleton from its description, then load its data.
@@ -929,19 +945,24 @@ fn render(p: Rc<Page>, entry: Entry) {
     // 2. Page state.
     s.set_kind(p.kind.clone().into());
     s.set_description(p.description.clone().into());
-    s.set_empty_text(if p.empty.is_empty() { "没有数据".into() } else { p.empty.clone().into() });
+    s.set_empty_text(if p.skeleton { SKELETON_EMPTY.into() } else if p.empty.is_empty() { "没有数据".into() } else { p.empty.clone().into() });
     with(|v| {
         v.lookups.clear();
         v.lookup_query = None;
     });
     s.set_filters(vm(filter_models(&p, &filters, &HashMap::new())));
     s.set_lookup_options(ModelRc::default());
-    load_lookups(&p);
+    // A skeleton's filters work but ask the server for nothing, lookup options included.
+    if !p.skeleton {
+        load_lookups(&p);
+    }
     s.set_open_text(if p.open.is_some() { "打开".into() } else { "选择".into() });
     let title = if is_list(&p.kind) { p.title.clone() } else { String::new() };
-    if is_list(&p.kind) {
+    // A record's actions wait for the record (their conditions read it); a skeleton has no record to wait for.
+    if is_list(&p.kind) || p.skeleton {
         s.set_actions(vm(action_models(&p, |a| Some(a.title.clone()))));
     }
+    s.set_footer(vm(footer_models(&p, &Value::Null, &ctx())));
     let snap = entry.snap.clone();
     with(|v| {
         v.page = Some(p.clone());
@@ -957,7 +978,7 @@ fn render(p: Rc<Page>, entry: Entry) {
     });
     // 3. Columns and data.
     if is_list(&p.kind) {
-        let server = p.source.paging == "server";
+        let server = p.source.paging == "server" && !p.skeleton;
         let visible = with(|v| v.prefs.get(&p.id).cloned()).flatten().filter(|x| x.len() == p.columns.len()).unwrap_or_else(|| p.columns.iter().map(|c| c.importance != "additional").collect());
         let mut spec = Spec::new(p.columns.clone(), visible, server);
         let width = with(|v| v.specs.get("page").map(|s| s.width).unwrap_or(0.0)).unwrap_or(0.0);
@@ -972,11 +993,36 @@ fn render(p: Rc<Page>, entry: Entry) {
         with(|v| {
             v.specs.insert("page".into(), spec);
         });
-        load_list();
+        if p.skeleton {
+            let sample = with(|v| p.open.as_ref().map(|l| v.fill(&l.page, &Value::Null)).filter(|pg| !pg.is_empty() && v.page_exists(pg))).flatten();
+            s.set_sample_target(sample.map(|pg| encode(&pg, &BTreeMap::new())).unwrap_or_default().into());
+            show_skeleton_list(&s);
+        } else {
+            load_list();
+        }
+    } else if p.skeleton {
+        show_record(&p, Value::Object(Default::default()), Vec::new());
+        crate::status(format!("{}：示例页，不取数据", p.title), false);
     } else {
         s.set_loading(true);
         load_record();
     }
+}
+
+/// A skeleton list: header and filters only, the table empty.
+fn show_skeleton_list(s: &PageState) {
+    let Some(model) = with(|v| {
+        v.paged_on = false;
+        v.local.all.clear();
+        v.local.query.clear();
+        v.local.sort_col = -1;
+        v.local.apply();
+        v.local.model.clone()
+    }) else { return };
+    s.set_rows(ModelRc::from(model));
+    s.set_loading(false);
+    rows_changed(s);
+    crate::status(format!("{}：示例页，不取数据", with(|v| v.page.as_ref().map(|p| p.title.clone())).flatten().unwrap_or_default()), false);
 }
 
 // ---------- lists ----------
@@ -1127,6 +1173,11 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
             s.set_header_target(target.into());
         }
     }
+    if let Some(p) = with(|v| v.page.clone()).flatten() {
+        if !p.footer.is_empty() {
+            s.set_footer(vm(footer_models(&p, &record, &cx)));
+        }
+    }
     refresh_local_totals();
     if let Some(sn) = restore {
         apply_restore(&s, &sn);
@@ -1172,7 +1223,7 @@ fn refresh_local_totals() {
         let label = p.totals_label.as_ref().map(|l| v.fill(&l.text, &Value::Null)).unwrap_or_else(|| "合计".into());
         let tot = totals(&p.columns, &rows, &cx, &label);
         let all = v.local.all.len();
-        let count = if rows.len() == all { format!("共 {} 行", all) } else { format!("{} / {} 行", rows.len(), all) };
+        let count = if p.skeleton { String::new() } else if rows.len() == all { format!("共 {} 行", all) } else { format!("{} / {} 行", rows.len(), all) };
         let sort_vis = v.sort.and_then(|(src, asc)| v.specs.get("page").map(|sp| (sp.visible_index(src), asc)));
         Some((tot, count, sort_vis, p.totals_label.clone()))
     })
@@ -1262,14 +1313,21 @@ fn page_arrived(gen: u64, p: usize, res: Result<http::Reply, String>) {
 }
 
 fn filter_changed(i: usize, f: impl FnOnce(&mut FVal)) {
-    let Some((kind, client)) = with(|v| {
+    let Some((kind, client, skeleton)) = with(|v| {
         let p = v.page.clone()?;
         let fl = p.filters.get(i)?;
         let val = v.filters.get_mut(i)?;
         f(val);
-        Some((fl.kind.clone(), p.source.paging != "server"))
+        Some((fl.kind.clone(), p.source.paging != "server", p.skeleton))
     })
     .flatten() else { return };
+    if skeleton {
+        // The value is kept (and shown); there is nothing to fetch.
+        if kind == "lookup" {
+            sync_lookup_rows();
+        }
+        return;
+    }
     if kind == "search" && client {
         with(|v| {
             v.local.query = v.filters[i].value.clone();
@@ -1580,7 +1638,6 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
         return;
     }
     let s = ps(&ui);
-    let sh = ui.global::<Shell>();
     s.set_loading(false);
     let r = match res {
         Ok(r) => r,
@@ -1591,7 +1648,6 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
         }
     };
     let t = Instant::now();
-    let cx = ctx();
     let mut json = r.json;
     let rec = json.get_mut("record").map(Value::take).unwrap_or(Value::Null);
     let lines_v = match json.get_mut("lines").map(Value::take) {
@@ -1599,15 +1655,36 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
         _ => Vec::new(),
     };
     let Some(p) = with(|v| v.page.clone()).flatten() else { return };
+    let Some(title) = show_record(&p, rec, lines_v) else { return };
+    let opened = with(|v| v.opened).unwrap_or_else(Instant::now);
+    crate::log_line(&format!("open {} {}: data {:.0} ms ({} KB, server {} ms), build {:.1} ms, total {:.0} ms", p.title, title, r.ms, r.bytes / 1024, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(t.elapsed()), crate::ms(opened.elapsed())));
+    crate::mark_render(format!("{} {}", p.title, title));
+    crate::status(format!("{}：{:.0} ms", title, crate::ms(opened.elapsed())), false);
+}
+
+/// Fill a card or document from its record. A skeleton passes an empty record: every field and FactBox row shows
+/// with an empty value (hideIfEmpty ignored, no links), so the page's whole layout is visible. Returns the title shown.
+fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
+    let ui = ui()?;
+    let s = ps(&ui);
+    let sh = ui.global::<Shell>();
+    let cx = ctx();
+    let skel = p.skeleton;
     // 1. Title "编号 · 名称", caption, badge.
     let get = |k: &str| if k.is_empty() { String::new() } else { rec.get(k).map(text_of).unwrap_or_default() };
     let (no, name) = (get(&p.header.no), get(&p.header.name));
     let title = [no.clone(), name.clone()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
     let caption = Some(get(&p.header.caption)).filter(|x| !x.is_empty()).unwrap_or_else(|| p.title.clone());
     let en = Some(get(&p.header.bc_name)).filter(|x| !x.is_empty()).unwrap_or_else(|| p.bc_name.clone());
-    sh.set_page_title(title.clone().into());
-    sh.set_page_en(format!("{}  {}", caption, en).into());
-    sh.set_badge(get(&p.header.badge).into());
+    // A skeleton has no number or name: the title row keeps the page's title and BC name.
+    let title = if skel { p.title.clone() } else { title };
+    if !skel {
+        sh.set_page_title(title.clone().into());
+        sh.set_page_en(format!("{}  {}", caption, en).into());
+        sh.set_badge(get(&p.header.badge).into());
+    }
+    let shown = |c: &&Col| skel || !(c.hide_if_empty && empty_value(c, &rec));
+    let field_of = |c: &Col, v: &View| if skel { PField { value: SharedString::new(), target: SharedString::new(), ..field(c, &rec, v, &cx) } } else { field(c, &rec, v, &cx) };
     // 2. FastTabs, FactBoxes, actions (all from the description).
     let built = with(|v| {
         v.record = Rc::new(rec.clone());
@@ -1615,7 +1692,7 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
             .tabs
             .iter()
             .map(|tab| {
-                let fs: Vec<PField> = tab.fields.iter().filter(|c| !(c.hide_if_empty && empty_value(c, &rec))).map(|c| field(c, &rec, v, &cx)).collect();
+                let fs: Vec<PField> = tab.fields.iter().filter(shown).map(|c| field_of(c, v)).collect();
                 let summary = tab.fields.iter().filter(|c| c.importance == "promoted" && !empty_value(c, &rec)).map(|c| show(c, &rec, &cx)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
                 // Two columns, BC style: the always-shown fields split evenly, then the 显示更多 ones.
                 let (std_f, more_f): (Vec<PField>, Vec<PField>) = fs.iter().cloned().partition(|f| !f.more);
@@ -1638,13 +1715,13 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
             .map(|b| PFactBox {
                 title: b.title.clone().into(),
                 hint: b.hint.clone().into(),
-                rows: vm(b.rows.iter().filter(|c| !(c.hide_if_empty && empty_value(c, &rec))).map(|c| field(c, &rec, v, &cx)).collect()),
+                rows: vm(b.rows.iter().filter(shown).map(|c| field_of(c, v)).collect()),
                 note: b.note.clone().into(),
                 links: vm(b
                     .links
                     .iter()
                     .map(|l| PField { value: l.title.clone().into(), target: v.target(&l.link, "", &rec).into(), ..Default::default() })
-                    .filter(|f| !f.target.is_empty())
+                    .filter(|f| !skel && !f.target.is_empty())
                     .collect()),
             })
             .collect();
@@ -1660,7 +1737,7 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
             let visible: Vec<bool> = lines
                 .columns
                 .iter()
-                .map(|c| c.importance != "additional" && !(c.hide_if_empty && lines_v.iter().all(|x| empty_value(c, x))))
+                .map(|c| c.importance != "additional" && (skel || !(c.hide_if_empty && lines_v.iter().all(|x| empty_value(c, x)))))
                 .collect();
             let mut spec = Spec::new(lines.columns.clone(), visible, false);
             let w = v.specs.get("lines").map(|s| s.width).unwrap_or(0.0);
@@ -1678,15 +1755,15 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
             doc_totals = lines
                 .totals
                 .iter()
-                .filter(|c| !empty_value(c, &rec) || rec.get(&c.key).map(|x| !x.is_null()).unwrap_or(false))
-                .map(|c| PTotal { label: c.title.clone().into(), value: show(c, &rec, &cx).into(), strong: c.strong })
+                .filter(|c| skel || !empty_value(c, &rec) || rec.get(&c.key).map(|x| !x.is_null()).unwrap_or(false))
+                .map(|c| PTotal { label: c.title.clone().into(), value: if skel { SharedString::new() } else { show(c, &rec, &cx).into() }, strong: c.strong })
                 .collect();
             return Some((tabs, boxes, actions, Some((lines.title.clone(), tot)), line_rows, doc_totals, v.lines.model.clone()));
         }
         Some((tabs, boxes, actions, None, line_rows, doc_totals, v.lines.model.clone()))
     })
     .flatten();
-    let Some((tabs, boxes, actions, lines, n_lines, doc_totals, lines_model)) = built else { return };
+    let (tabs, boxes, actions, lines, n_lines, doc_totals, lines_model) = built?;
     if rec.is_null() {
         s.set_kind("Error".into());
         s.set_message(p.empty.clone().into());
@@ -1702,27 +1779,59 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
         s.set_line_rows(ModelRc::from(lines_model));
         let has_tot = !tot.is_empty();
         s.set_line_totals(vm(tot));
-        let shown = n_lines.clamp(1, 14) as f32;
+        // No lines: room for the empty text under the header.
+        let shown = if n_lines == 0 { 3.0 } else { n_lines.min(14) as f32 };
         s.set_lines_height(32.0 + 2.0 + shown * 26.0 + if has_tot { 30.0 } else { 0.0 } + 4.0);
         s.set_doc_totals(vm(doc_totals));
+        if skel {
+            s.set_lines_empty(SKELETON_EMPTY.into());
+        }
     }
-    let opened = with(|v| v.opened).unwrap_or_else(Instant::now);
-    crate::log_line(&format!("open {} {}: data {:.0} ms ({} KB, server {} ms), build {:.1} ms, total {:.0} ms", p.title, title, r.ms, r.bytes / 1024, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(t.elapsed()), crate::ms(opened.elapsed())));
-    crate::mark_render(format!("{} {}", p.title, title));
-    crate::status(format!("{}：{:.0} ms", title, crate::ms(opened.elapsed())), false);
+    Some(title)
 }
 
 // ---------- actions ----------
 
-/// The actions this client can run, as buttons (target = index into the description's actions); other kinds are
-/// skipped. `title` gives the label, or None to leave the action out.
-fn action_models(p: &Page, title: impl Fn(&desc::Action) -> Option<String>) -> Vec<PField> {
-    p.actions
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| matches!(a.kind.as_str(), "preview" | "open"))
-        .filter_map(|(k, a)| Some(PField { label: title(a)?.into(), target: k.to_string().into(), ..Default::default() }))
-        .collect()
+/// The title row's buttons (key = index into the description's actions): the kinds this client can run, plus
+/// placeholders of any kind. `title` gives the label, or None to leave the action out; a placeholder is always shown.
+/// Actions with the same `group` become one dropdown, where the first of them stood.
+fn action_models(p: &Page, title: impl Fn(&desc::Action) -> Option<String>) -> Vec<PAction> {
+    let mut out: Vec<PAction> = Vec::new();
+    let mut groups: HashMap<&str, (usize, Vec<PActionItem>)> = HashMap::new();
+    for (k, a) in p.actions.iter().enumerate() {
+        let label = if a.placeholder {
+            a.title.clone()
+        } else if matches!(a.kind.as_str(), "preview" | "open") {
+            match title(a) {
+                Some(t) => t,
+                None => continue,
+            }
+        } else {
+            continue;
+        };
+        let tip = if !a.placeholder {
+            String::new()
+        } else if a.bc_name.is_empty() {
+            "原型还没实现".into()
+        } else {
+            format!("BC：{}，原型还没实现", a.bc_name)
+        };
+        let item = PActionItem { label: label.into(), key: k as i32, placeholder: a.placeholder, tip: tip.into() };
+        if a.group.is_empty() {
+            out.push(PAction { label: item.label, key: item.key, placeholder: item.placeholder, tip: item.tip, items: ModelRc::default() });
+            continue;
+        }
+        let at = out.len();
+        let g = groups.entry(a.group.as_str()).or_insert_with(|| (at, Vec::new()));
+        if g.0 == at && g.1.is_empty() {
+            out.push(PAction { label: a.group.clone().into(), key: -1, ..Default::default() });
+        }
+        g.1.push(item);
+    }
+    for (at, items) in groups.into_values() {
+        out[at].items = vm(items);
+    }
+    out
 }
 
 /// Where an "open" action goes now ("" = it cannot): templates from the selected row when it needs one,
@@ -1742,7 +1851,7 @@ fn action_enabled(k: usize, sel: i32) -> bool {
     with(|v| {
         let p = v.page.clone()?;
         let a = p.actions.get(k)?;
-        Some(a.kind != "open" || !open_target(v, a, sel).is_empty())
+        Some(!a.placeholder && (a.kind != "open" || !open_target(v, a, sel).is_empty()))
     })
     .flatten()
     .unwrap_or(false)
@@ -1750,7 +1859,11 @@ fn action_enabled(k: usize, sel: i32) -> bool {
 
 fn action(k: i32) {
     let Some(ui) = ui() else { return };
-    let kind = with(|v| v.page.as_ref().and_then(|p| p.actions.get(k.max(0) as usize)).map(|a| a.kind.clone())).flatten().unwrap_or_default();
+    let Some((kind, placeholder)) = with(|v| v.page.as_ref().and_then(|p| p.actions.get(k.max(0) as usize)).map(|a| (a.kind.clone(), a.placeholder))).flatten() else { return };
+    // Disabled in the UI already; a placeholder has nothing to run.
+    if placeholder {
+        return;
+    }
     if kind == "open" {
         let sel = ps(&ui).get_selected();
         let target = with(|v| {

@@ -84,12 +84,27 @@ public static class UiPages
             if (Native.TryGetValue(p.Path, out var n)) return new { page = n.Id, title = n.Title, bcName = n.En, ready = true, native = true };
             return new { page = "todo:" + p.Path, title = p.Name, bcName = p.En, ready = false, native = false };
         }
+        // Pages that place themselves in the menu ("menu": { module, group, groupOrder, order }). A module with any of
+        // them gets its desktop menu from these alone, so a rebuilt module does not mix with the web prototype's list.
+        int Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : 0;
+        var placed = AllIds().Select(id => (Id: id, D: Get(id))).Where(x => x.D?.Json["menu"] is JsonObject)
+            .Select(x => (x.Id, Json: x.D!.Value.Json, Menu: (JsonObject)x.D!.Value.Json["menu"]!))
+            .Select(x => (x.Id, x.Json, Module: x.Menu["module"]?.GetValue<string>() ?? "", Group: x.Menu["group"]?.GetValue<string>() ?? "",
+                GroupOrder: Num(x.Menu["groupOrder"]), Order: Num(x.Menu["order"])))
+            .Where(x => x.Module != "").ToList();
+        object[] Groups(string m) => placed.Any(x => x.Module == m)
+            ? placed.Where(x => x.Module == m).GroupBy(x => x.Group).OrderBy(g => g.Min(x => x.GroupOrder)).ThenBy(g => g.Key)
+                .Select(g => new
+                {
+                    title = g.Key,
+                    items = g.OrderBy(x => x.Order).ThenBy(x => x.Id).Select(x => (object)new
+                    {
+                        page = x.Id, title = x.Json["title"]?.GetValue<string>() ?? x.Id, bcName = x.Json["bcName"]?.GetValue<string>() ?? "", ready = true, native = false
+                    }).ToArray()
+                }).ToArray<object>()
+            : PageMap.All.Where(p => p.Module == m).GroupBy(p => p.Group).Select(g => new { title = g.Key, items = g.Select(Item).ToArray() }).ToArray<object>();
         var home = new { key = "首页", title = "首页", groups = new[] { new { title = "", items = new object[] { new { page = "home.chat", title = "AI 助手", bcName = "Copilot", ready = true, native = true } } } } };
-        var modules = PageMap.Modules.Select(m => new
-        {
-            key = m, title = m,
-            groups = PageMap.All.Where(p => p.Module == m).GroupBy(p => p.Group).Select(g => new { title = g.Key, items = g.Select(Item).ToArray() }).ToArray()
-        });
+        var modules = PageMap.Modules.Select(m => new { key = m, title = m, groups = Groups(m) });
         return new { modules = new object[] { home }.Concat(modules), pages = versions };
     }
 

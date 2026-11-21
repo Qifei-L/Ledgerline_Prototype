@@ -1,0 +1,842 @@
+{
+  "type": "Document",
+  "skeleton": true,
+  "module": "应付",
+  "parent": "ap.return-orders",
+  "title": "采购退货订单",
+  "bcName": "Purchase Return Order",
+  "description": "把货退给供应商。点「过账」选发货、开票或发货并开票：发货写商品分类账（出库，生成已过账退货发货），开票生成已过账采购贷项通知单冲减应付。常用「获取已过账单据行以冲销」从原收货/发票带出行。",
+  "header": {
+    "no": "no",
+    "name": "buyFromVendorName"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "buyFromVendorNo",
+          "title": "购货供应商编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Buy-from Vendor No.。向哪家供应商采购；选了供应商，付款条件、过账组等默认值都从供应商卡片带过来。"
+        },
+        {
+          "key": "buyFromVendorName",
+          "title": "购货供应商名称",
+          "kind": "text",
+          "importance": "promoted",
+          "hint": "BC：Buy-from Vendor Name。供应商名称；也可以直接输名称来查找供应商。"
+        },
+        {
+          "key": "buyFromContact",
+          "title": "购货供应商联系人",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Buy-from Contact。供应商那边负责这笔业务的联系人。"
+        },
+        {
+          "key": "noOfArchivedVersions",
+          "title": "存档版本数",
+          "kind": "int",
+          "importance": "standard",
+          "hint": "BC：No. of Archived Versions。这张单据存档过几次；改单前可以先存档留底。"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。过账时分录记到哪一天，决定落在哪个会计期间。"
+        },
+        {
+          "key": "documentDate",
+          "title": "单据日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Document Date。单据上的日期；到期日和付款折扣日期从这一天起算。"
+        },
+        {
+          "key": "vatDate",
+          "title": "增值税日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：VAT Date。增值税申报按这个日期归期，默认等于过账日期。"
+        },
+        {
+          "key": "orderDate",
+          "title": "订单日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Order Date。下单的日期。"
+        },
+        {
+          "key": "vendorAuthorizationNo",
+          "title": "供应商授权编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Vendor Authorization No.。供应商同意退货时给的授权号（RMA 号）。"
+        },
+        {
+          "key": "vendorCrMemoNo",
+          "title": "供应商贷项通知单编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Vendor Cr. Memo No.。供应商开给我们的贷项通知单号；过账时必填。"
+        },
+        {
+          "key": "orderAddressCode",
+          "title": "订单地址代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Order Address Code。供应商有多个下单地址时，选这张单据用哪一个。"
+        },
+        {
+          "key": "purchaserCode",
+          "title": "采购员代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Purchaser Code。负责这张单据的采购员。"
+        },
+        {
+          "key": "responsibilityCenter",
+          "title": "责任中心",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Responsibility Center。单据归属的责任中心（如某个分公司或采购部门）。"
+        },
+        {
+          "key": "assignedUserId",
+          "title": "已分配用户 ID",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Assigned User ID。负责处理这张单据的用户。"
+        },
+        {
+          "key": "status",
+          "title": "状态",
+          "kind": "status",
+          "importance": "promoted",
+          "hint": "BC：Status。未结（Open）可修改；已发布（Released）锁定，可以收货/过账；还有待审批、待预付。"
+        }
+      ]
+    },
+    {
+      "key": "invoiceDetails",
+      "title": "开票明细",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "currencyCode",
+          "title": "币种代码",
+          "kind": "code",
+          "importance": "promoted",
+          "blankText": "本位币",
+          "hint": "BC：Currency Code。单据金额的币种；空白 = 本位币。"
+        },
+        {
+          "key": "pricesIncludingVat",
+          "title": "价格含增值税",
+          "kind": "status",
+          "importance": "standard",
+          "hint": "BC：Prices Including VAT。行上的单价是否已含增值税。"
+        },
+        {
+          "key": "vatBusPostingGroup",
+          "title": "增值税业务过账组",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：VAT Bus. Posting Group。和行上的增值税产品过账组一起决定税率和税科目。"
+        },
+        {
+          "key": "paymentTermsCode",
+          "title": "付款条件代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Payment Terms Code。决定到期日和付款折扣。"
+        },
+        {
+          "key": "paymentMethodCode",
+          "title": "付款方式代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Payment Method Code。怎么付给供应商：银行转账、现金等。"
+        },
+        {
+          "key": "shortcutDimension1Code",
+          "title": "部门代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（演示公司里是部门），带到每一行。"
+        },
+        {
+          "key": "shortcutDimension2Code",
+          "title": "项目代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（演示公司里是项目），带到每一行。"
+        },
+        {
+          "key": "paymentDiscountPercent",
+          "title": "付款折扣 %",
+          "kind": "rate",
+          "importance": "standard",
+          "decimals": 2,
+          "hint": "BC：Payment Discount %。在付款折扣日期前付款可以享受的折扣比例。"
+        },
+        {
+          "key": "pmtDiscountDate",
+          "title": "付款折扣日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Pmt. Discount Date。这一天前付款才能享受付款折扣。"
+        },
+        {
+          "key": "appliesToDocType",
+          "title": "核销单据类型",
+          "kind": "status",
+          "importance": "standard",
+          "hint": "BC：Applies-to Doc. Type。过账时要和哪种单据核销（一般是发票）。"
+        },
+        {
+          "key": "appliesToDocNo",
+          "title": "核销单据编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Applies-to Doc. No.。过账时要核销的那张已过账单据的编号。"
+        },
+        {
+          "key": "appliesToId",
+          "title": "核销 ID",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Applies-to ID。一次核销多张分录时用的标识。"
+        }
+      ]
+    },
+    {
+      "key": "shippingPayment",
+      "title": "发货和付款",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "locationCode",
+          "title": "位置代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Location Code。收货入哪个仓库/位置；行上默认用这个。"
+        },
+        {
+          "key": "shipmentMethodCode",
+          "title": "装运方式代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Shipment Method Code。交货条款（如 FOB、EXW）。"
+        },
+        {
+          "key": "payToOption",
+          "title": "付款供应商",
+          "kind": "status",
+          "importance": "promoted",
+          "hint": "BC：Pay-to。付款给谁：默认（就是购货供应商）或另一家供应商。"
+        },
+        {
+          "key": "payToName",
+          "title": "付款供应商名称",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Pay-to Name。实际收款的供应商；和购货供应商不同时，应付记在这家名下。"
+        },
+        {
+          "key": "payToAddress",
+          "title": "付款供应商地址",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Pay-to Address。付款供应商的地址。"
+        },
+        {
+          "key": "payToCity",
+          "title": "付款供应商城市",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Pay-to City。付款供应商所在城市。"
+        },
+        {
+          "key": "payToContact",
+          "title": "付款供应商联系人",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Pay-to Contact。付款供应商那边的联系人。"
+        }
+      ]
+    },
+    {
+      "key": "foreignTrade",
+      "title": "对外贸易",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "transactionSpecification",
+          "title": "交易规范",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Transaction Specification。Intrastat 申报用的交易规范代码。"
+        },
+        {
+          "key": "transactionType",
+          "title": "交易类型",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Transaction Type。Intrastat 申报用的交易类型。"
+        },
+        {
+          "key": "transportMethod",
+          "title": "运输方式",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Transport Method。Intrastat 申报用的运输方式。"
+        },
+        {
+          "key": "entryPoint",
+          "title": "入境点",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Entry Point。货物进入本国的口岸。"
+        },
+        {
+          "key": "area",
+          "title": "区域",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Area。Intrastat 申报用的区域代码。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {
+        "key": "type",
+        "title": "类型",
+        "kind": "status",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Type。这一行买的是什么：商品、总账科目、资源、固定资产、费用（Charge (Item)）；空白 = 备注行。"
+      },
+      {
+        "key": "no",
+        "title": "编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：No.。商品编号、科目编号等，取决于类型。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "xl",
+        "importance": "promoted",
+        "hint": "BC：Description。这一行的说明，默认取商品或科目名称。"
+      },
+      {
+        "key": "returnReasonCode",
+        "title": "退货原因代码",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Return Reason Code。为什么退货（损坏、错发等）。"
+      },
+      {
+        "key": "locationCode",
+        "title": "位置代码",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Location Code。商品入（或出）哪个仓库/位置。"
+      },
+      {
+        "key": "quantity",
+        "title": "数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity。采购数量（按行上的单位）。"
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Unit of Measure Code。数量的计量单位，如 PCS、BOX。"
+      },
+      {
+        "key": "directUnitCost",
+        "title": "直接单位成本（不含增值税）",
+        "kind": "amount",
+        "width": "m",
+        "importance": "promoted",
+        "currency": "currencyCode",
+        "hint": "BC：Direct Unit Cost Excl. VAT。供应商的单价，不含增值税；单据设了价格含税时标题变为含税。"
+      },
+      {
+        "key": "lineDiscountPercent",
+        "title": "行折扣 %",
+        "kind": "rate",
+        "width": "xs",
+        "importance": "standard",
+        "decimals": 2,
+        "hint": "BC：Line Discount %。这一行的折扣比例。"
+      },
+      {
+        "key": "lineAmount",
+        "title": "行金额（不含增值税）",
+        "kind": "amount",
+        "width": "m",
+        "importance": "promoted",
+        "currency": "currencyCode",
+        "hint": "BC：Line Amount Excl. VAT。数量 × 单位成本 − 行折扣，不含增值税。"
+      },
+      {
+        "key": "returnQtyToShip",
+        "title": "待退货发货数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Return Qty. to Ship。这次过账退货发货要发出多少。"
+      },
+      {
+        "key": "returnQtyShipped",
+        "title": "已退货发货数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Return Qty. Shipped。已经过账退货发货的数量。"
+      },
+      {
+        "key": "qtyToInvoice",
+        "title": "待开票数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Qty. to Invoice。这次过账发票要开多少；不能超过已收货（已退货发货）数量。"
+      },
+      {
+        "key": "quantityInvoiced",
+        "title": "已开票数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Quantity Invoiced。已经过账发票的数量。"
+      },
+      {
+        "key": "qtyToAssign",
+        "title": "待分配数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Qty. to Assign。费用（商品）行：还要分配到收货行上的数量，影响商品成本。"
+      },
+      {
+        "key": "qtyAssigned",
+        "title": "已分配数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Qty. Assigned。费用（商品）行：已经分配的数量。"
+      },
+      {
+        "key": "shortcutDimension1Code",
+        "title": "部门代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（部门）。"
+      },
+      {
+        "key": "shortcutDimension2Code",
+        "title": "项目代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（项目）。"
+      }
+    ],
+    "totals": [
+      {
+        "key": "subtotalExclVat",
+        "title": "小计（不含增值税）",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "hint": "BC：Subtotal Excl. VAT。所有行金额之和，扣发票折扣前。"
+      },
+      {
+        "key": "invDiscountAmount",
+        "title": "发票折扣金额（不含增值税）",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "hint": "BC：Invoice Discount Amount Excl. VAT。整张单据的发票折扣；可手工输入或用「计算发票折扣」按供应商的折扣条件算。"
+      },
+      {
+        "key": "invDiscountPercent",
+        "title": "发票折扣 %",
+        "kind": "rate",
+        "decimals": 2,
+        "hint": "BC：Invoice Disc. Pct.。发票折扣占小计的比例。"
+      },
+      {
+        "key": "totalExclVat",
+        "title": "总计（不含增值税）",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "hint": "BC：Total Excl. VAT。扣掉发票折扣后的金额。"
+      },
+      {
+        "key": "totalVat",
+        "title": "增值税总额",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "hint": "BC：Total VAT。按各行增值税过账设置算出的税额。"
+      },
+      {
+        "key": "totalInclVat",
+        "title": "总计（含增值税）",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "strong": true,
+        "hint": "BC：Total Incl. VAT。要付给供应商的总额。"
+      }
+    ]
+  },
+  "factboxes": [
+    {
+      "key": "lineDetails",
+      "title": "采购行详细信息",
+      "hint": "当前选中行的商品信息",
+      "rows": [
+        {
+          "key": "itemNo",
+          "title": "商品编号",
+          "kind": "code",
+          "hint": "BC：Item No.。当前行的商品。"
+        },
+        {
+          "key": "availability",
+          "title": "可用量",
+          "kind": "qty",
+          "hint": "BC：Availability。这个商品在该位置的预计可用数量。"
+        },
+        {
+          "key": "substitutions",
+          "title": "替代项",
+          "kind": "int",
+          "hint": "BC：Substitutions。这个商品有几个替代商品。"
+        },
+        {
+          "key": "purchasePrices",
+          "title": "采购价格",
+          "kind": "int",
+          "hint": "BC：Purchase Prices。为这个商品设置的采购价格条数。"
+        },
+        {
+          "key": "purchaseLineDiscounts",
+          "title": "采购行折扣",
+          "kind": "int",
+          "hint": "BC：Purchase Line Discounts。为这个商品设置的采购行折扣条数。"
+        }
+      ]
+    },
+    {
+      "key": "vendorDetails",
+      "title": "供应商详细信息",
+      "rows": [
+        {
+          "key": "vendorNo",
+          "title": "供应商编号",
+          "kind": "code",
+          "hint": "BC：Vendor No.。购货供应商。"
+        },
+        {
+          "key": "name",
+          "title": "名称",
+          "kind": "text",
+          "hint": "BC：Name。供应商名称。"
+        },
+        {
+          "key": "phoneNo",
+          "title": "电话号码",
+          "kind": "code",
+          "hint": "BC：Phone No.。供应商电话。"
+        },
+        {
+          "key": "email",
+          "title": "电子邮件",
+          "kind": "text",
+          "hint": "BC：Email。供应商电子邮件。"
+        },
+        {
+          "key": "contact",
+          "title": "联系人",
+          "kind": "text",
+          "hint": "BC：Contact。供应商的默认联系人。"
+        }
+      ]
+    },
+    {
+      "key": "vendorStats",
+      "title": "供应商统计",
+      "hint": "付款供应商（Pay-to）的数字，本位币",
+      "rows": [
+        {
+          "key": "balanceLcy",
+          "title": "余额（本位币）",
+          "kind": "money",
+          "strong": true,
+          "hint": "BC：Balance (LCY)。我们现在欠这家供应商多少。"
+        },
+        {
+          "key": "outstandingOrdersLcy",
+          "title": "未结订单（本位币）",
+          "kind": "money",
+          "hint": "BC：Outstanding Orders (LCY)。已下单还没收货的金额。"
+        },
+        {
+          "key": "amtRcdNotInvdLcy",
+          "title": "已收货未开票金额（本位币）",
+          "kind": "money",
+          "hint": "BC：Amt. Rcd. Not Invd. (LCY)。已收货、发票还没过账的金额。"
+        },
+        {
+          "key": "outstandingInvoicesLcy",
+          "title": "未结发票（本位币）",
+          "kind": "money",
+          "hint": "BC：Outstanding Invoices (LCY)。已录入还没过账的发票金额。"
+        },
+        {
+          "key": "totalLcy",
+          "title": "总计（本位币）",
+          "kind": "money",
+          "hint": "BC：Total (LCY)。余额加上以上未结金额。"
+        },
+        {
+          "key": "overdueAmountsLcy",
+          "title": "逾期金额（本位币）",
+          "kind": "money",
+          "hint": "BC：Overdue Amounts (LCY)。已过到期日还没付的金额。"
+        }
+      ]
+    },
+    {
+      "key": "buyFromHistory",
+      "title": "购货供应商历史",
+      "kind": "navigate",
+      "hint": "BC：Buy-from Vendor History。这家供应商各类单据的张数，点数字打开列表",
+      "rows": [
+        {
+          "key": "quotes",
+          "title": "报价",
+          "kind": "int",
+          "hint": "BC：Quotes。未结采购报价张数。"
+        },
+        {
+          "key": "blanketOrders",
+          "title": "一揽子订单",
+          "kind": "int",
+          "hint": "BC：Blanket Orders。一揽子采购订单张数。"
+        },
+        {
+          "key": "orders",
+          "title": "订单",
+          "kind": "int",
+          "hint": "BC：Orders。未结采购订单张数。"
+        },
+        {
+          "key": "invoices",
+          "title": "发票",
+          "kind": "int",
+          "hint": "BC：Invoices。未过账采购发票张数。"
+        },
+        {
+          "key": "returnOrders",
+          "title": "退货订单",
+          "kind": "int",
+          "hint": "BC：Return Orders。未结采购退货订单张数。"
+        },
+        {
+          "key": "creditMemos",
+          "title": "贷项通知单",
+          "kind": "int",
+          "hint": "BC：Credit Memos。未过账采购贷项通知单张数。"
+        },
+        {
+          "key": "pstdReceipts",
+          "title": "已过账收货",
+          "kind": "int",
+          "hint": "BC：Pstd. Receipts。已过账采购收货张数。"
+        },
+        {
+          "key": "pstdInvoices",
+          "title": "已过账发票",
+          "kind": "int",
+          "hint": "BC：Pstd. Invoices。已过账采购发票张数。"
+        },
+        {
+          "key": "pstdReturnShipments",
+          "title": "已过账退货发货",
+          "kind": "int",
+          "hint": "BC：Pstd. Return Shipments。已过账退货发货张数。"
+        },
+        {
+          "key": "pstdCreditMemos",
+          "title": "已过账贷项通知单",
+          "kind": "int",
+          "hint": "BC：Pstd. Credit Memos。已过账采购贷项通知单张数。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "placeholder": true,
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "placeholder": true,
+      "bcName": "Reopen"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "postAndPrint",
+      "title": "过账并打印",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post and Print"
+    },
+    {
+      "key": "testReport",
+      "title": "测试报告",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Test Report"
+    },
+    {
+      "key": "copyDocument",
+      "title": "复制单据",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Copy Document"
+    },
+    {
+      "key": "calcInvDiscount",
+      "title": "计算发票折扣",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Calculate Invoice Discount"
+    },
+    {
+      "key": "getPostedDocLinesToReverse",
+      "title": "获取已过账单据行以冲销",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Get Posted Document Lines to Reverse"
+    },
+    {
+      "key": "applyEntries",
+      "title": "核销分录",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Apply Entries"
+    },
+    {
+      "key": "moveNegativeLines",
+      "title": "移动负数行",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Move Negative Lines"
+    },
+    {
+      "key": "archiveDocument",
+      "title": "存档单据",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Archive Document"
+    },
+    {
+      "key": "createReturnRelatedDocs",
+      "title": "创建退货相关单据",
+      "group": "准备",
+      "placeholder": true,
+      "bcName": "Create Return-Related Documents"
+    },
+    {
+      "key": "createWhseShipment",
+      "title": "创建仓库发货",
+      "group": "仓库",
+      "placeholder": true,
+      "bcName": "Create Whse. Shipment"
+    },
+    {
+      "key": "createInvtPutawayPick",
+      "title": "创建库存上架/拣货",
+      "group": "仓库",
+      "placeholder": true,
+      "bcName": "Create Inventory Put-away/Pick"
+    },
+    {
+      "key": "returnShipments",
+      "title": "退货发货",
+      "group": "退货订单",
+      "placeholder": true,
+      "bcName": "Return Shipments"
+    },
+    {
+      "key": "creditMemos",
+      "title": "贷项通知单",
+      "group": "退货订单",
+      "placeholder": true,
+      "bcName": "Credit Memos"
+    },
+    {
+      "key": "statistics",
+      "title": "统计",
+      "placeholder": true,
+      "bcName": "Statistics"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    },
+    {
+      "key": "sendApprovalRequest",
+      "title": "发送审批请求",
+      "group": "请求审批",
+      "placeholder": true,
+      "bcName": "Send Approval Request"
+    }
+  ],
+  "empty": "找不到这张采购退货订单。"
+}

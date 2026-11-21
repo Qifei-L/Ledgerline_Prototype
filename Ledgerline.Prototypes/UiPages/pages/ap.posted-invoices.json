@@ -1,0 +1,46 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/ap/posted-invoices",
+  "title": "已过账采购发票",
+  "bcName": "Posted Purchase Invoices",
+  "description": "已过账的采购发票，一张一行：欠供应商多少、还剩多少没付、是否已取消或被更正。",
+  "menu": {"module": "应付", "group": "已过账单据", "groupOrder": 30, "order": 20},
+  "filters": [
+    {"key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": {"source": "vendors", "value": "no", "label": "name"}},
+    {"key": "period", "kind": "period", "title": "过账日期", "default": "全部"},
+    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号、供应商或外部单据号"}
+  ],
+  "open": {"page": "ap.posted-invoice", "params": {"no": "{no}"}},
+  "columns": [
+    {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。已过账发票编号。"},
+    {"key": "buyFromVendorNo", "title": "购货供应商编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Buy-from Vendor No.。向哪家供应商采购。"},
+    {"key": "buyFromVendorName", "title": "购货供应商名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Buy-from Vendor Name。供应商名称。"},
+    {"key": "vendorInvoiceNo", "title": "供应商发票编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Vendor Invoice No.。供应商自己的发票号，过账时查重。"},
+    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。写入分类账的日期。"},
+    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。单据的币种；空 = 本位币。"},
+    {"key": "dueDate", "title": "到期日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Due Date。按付款条件算出的付款日期。"},
+    {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount。不含增值税的发票金额（单据币种）。"},
+    {"key": "amountIncludingVat", "title": "含增值税金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount Including VAT。含增值税的发票总额（单据币种）。"},
+    {"key": "remainingAmount", "title": "剩余金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Remaining Amount。还没付的部分（单据币种）。"},
+    {"key": "paid", "title": "已付款", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Paid。剩余金额为 0 即已付清。"},
+    {"key": "closed", "title": "已结清", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Closed。对应的供应商分类账分录是否已结清。"},
+    {"key": "cancelled", "title": "已取消", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Cancelled。是否已被「取消」（用更正贷项通知单冲掉）。"},
+    {"key": "corrective", "title": "更正", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Corrective。是否是为更正一张贷项通知单而开的发票。"},
+    {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
+    {"key": "noPrinted", "title": "打印次数", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：No. Printed。这张单据打印过几次。"}
+  ],
+  "actions": [
+    {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
+    {"key": "navigate", "title": "查找", "placeholder": true, "bcName": "Find entries"},
+    {"key": "correct", "title": "更正", "group": "更正", "placeholder": true, "bcName": "Correct"},
+    {"key": "cancel", "title": "取消", "group": "更正", "placeholder": true, "bcName": "Cancel"},
+    {"key": "createCreditMemo", "title": "创建更正贷项通知单", "group": "更正", "placeholder": true, "bcName": "Create Corrective Credit Memo"},
+    {"key": "showCreditMemo", "title": "显示已取消/更正的贷项通知单", "group": "更正", "placeholder": true, "bcName": "Show Canceled/Corrective Credit Memo"},
+    {"key": "vendor", "title": "供应商", "group": "发票", "placeholder": true, "bcName": "Vendor"},
+    {"key": "statistics", "title": "统计", "group": "发票", "placeholder": true, "bcName": "Statistics"},
+    {"key": "comments", "title": "备注", "group": "发票", "placeholder": true, "bcName": "Co&mments"},
+    {"key": "dimensions", "title": "维度", "group": "发票", "placeholder": true, "bcName": "Dimensions"}
+  ],
+  "empty": "没有已过账的采购发票。"
+}

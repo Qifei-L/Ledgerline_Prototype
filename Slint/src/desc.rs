@@ -34,6 +34,10 @@ pub struct Page {
     pub actions: Vec<Action>,
     pub empty: String,
     pub totals_label: Option<TotalsLabel>,
+    /// A page laid out like BC but not fed yet: no data request, empty values, 「示例页，暂无数据」.
+    pub skeleton: bool,
+    /// Journal: read-only totals under the lines (e.g. 余额, 总余额).
+    pub footer: Vec<Col>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -182,7 +186,7 @@ pub struct Action {
     pub key: String,
     pub title: String,
     pub title_from: String,
-    /// preview (what a correction would post) | open (opens `link`); other kinds are not shown.
+    /// preview (what a correction would post) | open (opens `link`); other kinds are not shown unless `placeholder`.
     pub kind: String,
     /// A field that must be truthy (on the selected row when `row`, else on the record).
     #[serde(rename = "if")]
@@ -192,6 +196,11 @@ pub struct Action {
     /// Needs a selected row: templates fill from it and the button is disabled without one.
     pub row: bool,
     pub link: Option<Link>,
+    pub bc_name: String,
+    /// A BC action the prototype does not have yet: shown, always disabled, tooltip names the BC action.
+    pub placeholder: bool,
+    /// Actions with the same group share one dropdown button.
+    pub group: String,
 }
 
 #[derive(Deserialize, Default, Clone)]

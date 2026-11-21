@@ -3,12 +3,13 @@
   "path": "/ap/vendors",
   "title": "供应商",
   "bcName": "Vendors",
-  "description": "每个供应商一行：余额是我们欠供应商的钱（本位币，截至工作日期，正数 = 欠对方）；先看逾期和 7 天内到期，安排付款。双击看这家的未结清分录。",
+  "menu": { "module": "应付", "group": "供应商", "groupOrder": 10, "order": 10 },
+  "description": "每个供应商一行：余额是我们欠供应商的钱（本位币，截至工作日期，正数 = 欠对方）；先看逾期和 7 天内到期，安排付款。双击打开供应商卡片；点名称看这家的分类账分录，点余额看未结清分录。",
   "source": { "name": "vendors", "paging": "client" },
   "filters": [
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号、名称、城市、电话或税号", "width": 280 }
   ],
-  "open": { "page": "ap.entries", "params": { "vendor": "{no}", "status": "open" } },
+  "open": { "page": "ap.vendor.card", "params": { "no": "{no}" } },
   "columns": [
     { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true },
     { "key": "name", "title": "名称", "kind": "text", "width": "xl", "importance": "promoted", "sort": true,
@@ -42,6 +43,15 @@
     { "key": "contact", "title": "联系人", "kind": "text", "width": "s", "importance": "additional", "sort": true },
     { "key": "purchaser", "title": "采购员", "kind": "code", "width": "m", "importance": "additional", "sort": true },
     { "key": "blocked", "title": "冻结", "kind": "status", "width": "s", "importance": "standard", "sort": true, "hideIfEmpty": true }
+  ],
+  "actions": [
+    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
+    { "key": "ledgerEntries", "title": "分类账分录", "kind": "open", "row": true, "bcName": "Ledger Entries",
+      "link": { "page": "ap.entries", "params": { "vendor": "{no}" } } },
+    { "key": "agedAp", "title": "账龄应付款", "group": "报表", "placeholder": true, "bcName": "Aged Accounts Payable" },
+    { "key": "balanceToDate", "title": "供应商 - 截至日期余额", "group": "报表", "placeholder": true, "bcName": "Vendor - Balance to Date" },
+    { "key": "trialBalance", "title": "供应商 - 试算平衡", "group": "报表", "placeholder": true, "bcName": "Vendor - Trial Balance" },
+    { "key": "detailTrialBalance", "title": "供应商 - 明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Vendor - Detail Trial Balance" }
   ],
   "empty": "还没有供应商。"
 }

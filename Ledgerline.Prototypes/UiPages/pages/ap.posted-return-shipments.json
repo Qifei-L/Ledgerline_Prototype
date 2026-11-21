@@ -1,0 +1,34 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/ap/posted-return-shipments",
+  "title": "已过账退货发货",
+  "bcName": "Posted Return Shipments",
+  "description": "采购退货订单过账发货后生成的退货发货单，一张一行：退回给供应商什么货、多少；开票（贷项通知单）另行过账。",
+  "menu": {"module": "应付", "group": "已过账单据", "groupOrder": 30, "order": 40},
+  "filters": [
+    {"key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": {"source": "vendors", "value": "no", "label": "name"}},
+    {"key": "period", "kind": "period", "title": "过账日期", "default": "全部"},
+    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号、供应商或外部单据号"}
+  ],
+  "open": {"page": "ap.posted-return-shipment", "params": {"no": "{no}"}},
+  "columns": [
+    {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。退货发货单编号。"},
+    {"key": "buyFromVendorNo", "title": "购货供应商编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Buy-from Vendor No.。向哪家供应商采购。"},
+    {"key": "buyFromVendorName", "title": "购货供应商名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Buy-from Vendor Name。供应商名称。"},
+    {"key": "returnOrderNo", "title": "退货订单编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Return Order No.。来源采购退货订单。"},
+    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。单据的币种；空 = 本位币。"},
+    {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
+    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Posting Date。写入分类账的日期。"},
+    {"key": "documentDate", "title": "单据日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Document Date。单据上的日期，付款条件从这天开始算。"},
+    {"key": "noPrinted", "title": "打印次数", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：No. Printed。这张单据打印过几次。"}
+  ],
+  "actions": [
+    {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
+    {"key": "navigate", "title": "查找", "placeholder": true, "bcName": "Find entries"},
+    {"key": "statistics", "title": "统计", "group": "退货发货", "placeholder": true, "bcName": "Statistics"},
+    {"key": "comments", "title": "备注", "group": "退货发货", "placeholder": true, "bcName": "Co&mments"},
+    {"key": "dimensions", "title": "维度", "group": "退货发货", "placeholder": true, "bcName": "Dimensions"}
+  ],
+  "empty": "没有已过账的退货发货。"
+}

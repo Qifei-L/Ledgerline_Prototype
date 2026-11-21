@@ -1,16 +1,16 @@
 // Shell: module tabs and the left menu (both from the server's menu), company switch, back / forward,
-// title row, status bar, one tooltip. Pages come from server descriptions (pageview.slint).
+// title row (with every page's actions), status bar, one tooltip. Pages come from server descriptions (pageview.slint).
 import { Theme, Chevron, Hamburger, InfoMark } from "theme.slint";
-import { ScrollView, Button } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { StatusBar, DateLogic, DateRange } from "widgets.slint";
 import { ColumnDef, TableRow, Tables, Tip } from "datatable.slint";
 import { CardData, TabData, Field, FactBoxData, FactRow } from "card.slint";
 import { ChatPage, ChatState, ChatBlock, ChatMsg } from "chat.slint";
 import { ItemsPage, ItemsState } from "pages.slint";
-import { PageView, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption } from "pageview.slint";
+import { PageView, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, ActionBar, ActionMenu, ActionMenuView } from "pageview.slint";
 import { BackArrow } from "theme.slint";
 
-export { Tables, Tip, ChatState, ChatBlock, ChatMsg, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption }
+export { Tables, Tip, ChatState, ChatBlock, ChatMsg, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, ActionMenu }
 
 export struct Company {
     code: string,
@@ -297,7 +297,7 @@ export component AppWindow inherits Window {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                // One title row: back / forward, title, BC name, ⓘ description, badge; a list's actions at the right end.
+                // One title row: back / forward, title, BC name, ⓘ description, badge; the page's actions at the right end.
                 Rectangle {
                     height: 52px;
                     background: Theme.surface;
@@ -357,24 +357,9 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        // Documents and cards keep theirs in the page body, next to what they act on.
-                        if Shell.page == "view" && !root.card-shown && PageState.actions.length > 0
-                            && (PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet"): HorizontalLayout {
+                        if Shell.page == "view" && !root.card-shown && PageState.actions.length > 0: ActionBar {
                             horizontal-stretch: 0;
                             padding-left: 12px;
-                            spacing: 8px;
-                            alignment: end;
-                            for a in PageState.actions: VerticalLayout {
-                                alignment: center;
-                                Button {
-                                    text: a.label;
-                                    // Disabled, not hidden, while the selected row (if it needs one) does not allow it.
-                                    enabled: PageState.action-enabled(a.target.to-float(), PageState.selected, PageState.rows-rev);
-                                    clicked => {
-                                        PageState.action(a.target.to-float());
-                                    }
-                                }
-                            }
                         }
                     }
                     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
@@ -402,6 +387,12 @@ export component AppWindow inherits Window {
             busy: Shell.busy;
             right-text: Shell.right-text;
         }
+    }
+
+    // A grouped action's dropdown, closed whenever the page changes.
+    if ActionMenu.open && Shell.page == "view": ActionMenuView {
+        width: root.width;
+        height: root.height;
     }
 
     // The one tooltip: cut-off cell text, header and field hints.

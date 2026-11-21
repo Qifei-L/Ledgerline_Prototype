@@ -1,0 +1,125 @@
+{
+  "type": "Document",
+  "skeleton": true,
+  "module": "应付",
+  "parent": "ap.posted-credit-memos",
+  "title": "已过账采购贷项通知单",
+  "bcName": "Posted Purchase Credit Memo",
+  "description": "一张已过账的采购贷项通知单：冲减对供应商的应付（退货、折让或更正发票）。只读；需要撤回用「取消」，系统自动开一张更正发票。",
+  "header": {"no": "no", "name": "buyFromVendorName"},
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {"key": "buyFromVendorNo", "title": "购货供应商编号", "kind": "code", "importance": "standard", "hint": "BC：Buy-from Vendor No.。向哪家供应商采购。"},
+        {"key": "buyFromVendorName", "title": "购货供应商名称", "kind": "text", "importance": "promoted", "hint": "BC：Buy-from Vendor Name。供应商名称。"},
+        {"key": "buyFromAddress", "title": "购货供应商地址", "kind": "text", "importance": "standard", "hint": "BC：Buy-from Address。供应商地址。"},
+        {"key": "buyFromCity", "title": "购货供应商城市", "kind": "text", "importance": "standard", "hint": "BC：Buy-from City。供应商所在城市。"},
+        {"key": "buyFromContact", "title": "购货供应商联系人", "kind": "text", "importance": "standard", "hint": "BC：Buy-from Contact。供应商那边的联系人。"},
+        {"key": "postingDate", "title": "过账日期", "kind": "date", "importance": "promoted", "hint": "BC：Posting Date。写入分类账的日期。"},
+        {"key": "vatReportingDate", "title": "增值税日期", "kind": "date", "importance": "standard", "hint": "BC：VAT Date。增值税申报用的日期。"},
+        {"key": "documentDate", "title": "单据日期", "kind": "date", "importance": "standard", "hint": "BC：Document Date。单据上的日期。"},
+        {"key": "vendorCrMemoNo", "title": "供应商贷项通知单编号", "kind": "code", "importance": "promoted", "hint": "BC：Vendor Cr. Memo No.。供应商自己的贷项通知单号。"},
+        {"key": "preAssignedNo", "title": "预分配编号", "kind": "code", "importance": "standard", "hint": "BC：Pre-Assigned No.。过账前贷项通知单的编号。"},
+        {"key": "returnOrderNo", "title": "退货订单编号", "kind": "code", "importance": "standard", "hint": "BC：Return Order No.。来源采购退货订单。"},
+        {"key": "purchaserCode", "title": "采购员代码", "kind": "code", "importance": "standard", "hint": "BC：Purchaser Code。负责的采购员。"},
+        {"key": "responsibilityCenter", "title": "责任中心", "kind": "code", "importance": "standard", "hint": "BC：Responsibility Center。负责的责任中心。"},
+        {"key": "noPrinted", "title": "打印次数", "kind": "int", "importance": "standard", "hint": "BC：No. Printed。打印过几次。"},
+        {"key": "cancelled", "title": "已取消", "kind": "status", "importance": "standard", "hint": "BC：Cancelled。是否已被取消。"},
+        {"key": "corrective", "title": "更正", "kind": "status", "importance": "standard", "hint": "BC：Corrective。是否是更正贷项通知单。"}
+      ]
+    },
+    {
+      "key": "invoicing",
+      "title": "开票",
+      "collapsed": true,
+      "fields": [
+        {"key": "currencyCode", "title": "货币代码", "kind": "code", "importance": "promoted", "hint": "BC：Currency Code。单据币种；空 = 本位币。"},
+        {"key": "appliesToDocType", "title": "核销单据类型", "kind": "status", "importance": "standard", "hint": "BC：Applies-to Doc. Type。过账时核销到哪类单据（通常是发票）。"},
+        {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "importance": "promoted", "hint": "BC：Applies-to Doc. No.。过账时核销到哪张发票。"},
+        {"key": "paymentMethodCode", "title": "付款方式代码", "kind": "code", "importance": "standard", "hint": "BC：Payment Method Code。退款方式。"},
+        {"key": "payToVendorNo", "title": "付款供应商编号", "kind": "code", "importance": "promoted", "hint": "BC：Pay-to Vendor No.。实际付钱给哪家供应商；应付记在它名下。"},
+        {"key": "payToName", "title": "付款供应商名称", "kind": "text", "importance": "standard", "hint": "BC：Pay-to Name。付款供应商名称。"},
+        {"key": "payToAddress", "title": "付款供应商地址", "kind": "text", "importance": "standard", "hint": "BC：Pay-to Address。付款供应商地址。"},
+        {"key": "payToCity", "title": "付款供应商城市", "kind": "text", "importance": "standard", "hint": "BC：Pay-to City。付款供应商城市。"},
+        {"key": "payToContact", "title": "付款供应商联系人", "kind": "text", "importance": "standard", "hint": "BC：Pay-to Contact。付款供应商的联系人。"},
+        {"key": "shortcutDim1", "title": "全局维度 1 代码", "kind": "code", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。第一个全局维度（如部门）。"},
+        {"key": "shortcutDim2", "title": "全局维度 2 代码", "kind": "code", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。第二个全局维度（如项目）。"}
+      ]
+    },
+    {
+      "key": "shipping",
+      "title": "发货",
+      "collapsed": true,
+      "fields": [
+        {"key": "shipToCode", "title": "收货方代码", "kind": "code", "importance": "standard", "hint": "BC：Ship-to Code。收货地址代码；空 = 公司地址或仓库地址。"},
+        {"key": "shipToName", "title": "收货方名称", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Name。收货方名称。"},
+        {"key": "shipToAddress", "title": "收货方地址", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Address。收货地址。"},
+        {"key": "shipToCity", "title": "收货方城市", "kind": "text", "importance": "standard", "hint": "BC：Ship-to City。收货城市。"},
+        {"key": "shipToContact", "title": "收货方联系人", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Contact。收货方联系人。"},
+        {"key": "locationCode", "title": "仓库代码", "kind": "code", "importance": "standard", "hint": "BC：Location Code。退货发出的仓库。"},
+        {"key": "shipmentMethodCode", "title": "装运方式代码", "kind": "code", "importance": "standard", "hint": "BC：Shipment Method Code。交货条款。"}
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {"key": "type", "title": "类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Type。行的类型：科目、商品、资源、固定资产、费用/附加费。"},
+      {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。按类型对应的科目、商品等编号。"},
+      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。供应商对这个商品的编号。"},
+      {"key": "description", "title": "描述", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行的描述。"},
+      {"key": "returnReasonCode", "title": "退货原因代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Return Reason Code。为什么退货。"},
+      {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
+      {"key": "quantity", "title": "数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity。这一行的数量。"},
+      {"key": "unitOfMeasureCode", "title": "计量单位代码", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Unit of Measure Code。数量的单位。"},
+      {"key": "directUnitCost", "title": "直接单位成本（不含增值税）", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Direct Unit Cost Excl. VAT。每单位的采购价，不含增值税。"},
+      {"key": "lineDiscountPct", "title": "行折扣 %", "kind": "amount", "width": "xs", "importance": "standard", "hint": "BC：Line Discount %。这一行的折扣百分比。"},
+      {"key": "lineAmount", "title": "行金额（不含增值税）", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Line Amount Excl. VAT。数量 × 单价 − 行折扣，不含增值税。"},
+      {"key": "allowInvoiceDisc", "title": "允许发票折扣", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Allow Invoice Disc.。这一行是否参与整单发票折扣。"},
+      {"key": "jobNo", "title": "项目编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Job No.。这一行计入哪个项目（Job）。"},
+      {"key": "deferralCode", "title": "递延代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Deferral Code。把费用分摊到多个期间的递延模板。"},
+      {"key": "shortcutDim1", "title": "全局维度 1 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。第一个全局维度（如部门）。"},
+      {"key": "shortcutDim2", "title": "全局维度 2 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。第二个全局维度（如项目）。"}
+    ],
+    "totals": [
+      {"key": "invoiceDiscountAmount", "title": "发票折扣金额（不含增值税）", "kind": "amount", "hint": "BC：Invoice Discount Amount Excl. VAT。整单折扣。"},
+      {"key": "totalExclVat", "title": "合计（不含增值税）", "kind": "amount", "hint": "BC：Total Excl. VAT。所有行金额之和，不含增值税。"},
+      {"key": "totalVat", "title": "增值税总额", "kind": "amount", "hint": "BC：Total VAT。所有行的增值税。"},
+      {"key": "totalInclVat", "title": "合计（含增值税）", "kind": "amount", "strong": true, "hint": "BC：Total Incl. VAT。应付供应商的总额。"}
+    ]
+  },
+  "factboxes": [
+    {
+      "key": "attachments",
+      "title": "附件",
+      "rows": [
+        {"key": "documents", "title": "文档", "kind": "int", "hint": "BC：Documents。附在这张单据上的文件数。"}
+      ]
+    },
+    {
+      "key": "vendorDetails",
+      "title": "供应商详细信息",
+      "rows": [
+        {"key": "vendorNo", "title": "供应商编号", "kind": "code", "hint": "BC：Vendor No.。购货供应商编号。"},
+        {"key": "vendorName", "title": "名称", "kind": "text", "hint": "BC：Name。供应商名称。"},
+        {"key": "phone", "title": "电话号码", "kind": "text", "hint": "BC：Phone No.。供应商电话。"},
+        {"key": "email", "title": "电子邮件", "kind": "text", "hint": "BC：E-Mail。供应商电子邮件。"},
+        {"key": "contact", "title": "联系人", "kind": "text", "hint": "BC：Contact。供应商联系人。"}
+      ]
+    }
+  ],
+  "actions": [
+    {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
+    {"key": "navigate", "title": "查找", "placeholder": true, "bcName": "Find entries"},
+    {"key": "cancel", "title": "取消", "group": "取消", "placeholder": true, "bcName": "Cancel"},
+    {"key": "showInvoice", "title": "显示已取消/更正的发票", "group": "取消", "placeholder": true, "bcName": "Show Canceled/Corrective Invoice"},
+    {"key": "vendor", "title": "供应商", "group": "贷项通知单", "placeholder": true, "bcName": "Vendor"},
+    {"key": "statistics", "title": "统计", "group": "贷项通知单", "placeholder": true, "bcName": "Statistics"},
+    {"key": "comments", "title": "备注", "group": "贷项通知单", "placeholder": true, "bcName": "Co&mments"},
+    {"key": "dimensions", "title": "维度", "group": "贷项通知单", "placeholder": true, "bcName": "Dimensions"},
+    {"key": "approvals", "title": "审批", "group": "贷项通知单", "placeholder": true, "bcName": "Approvals"}
+  ],
+  "empty": "找不到这张单据。"
+}

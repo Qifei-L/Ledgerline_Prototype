@@ -62,6 +62,24 @@ export struct PTotal {
     strong: bool,
 }
 
+// One button of the title-row action bar; with `items` it is a dropdown ("报表 ▾") listing them.
+export struct PActionItem {
+    label: string,
+    // index into the description's actions
+    key: int,
+    // a BC action the prototype does not have yet: always disabled, `tip` says which
+    placeholder: bool,
+    tip: string,
+}
+
+export struct PAction {
+    label: string,
+    key: int,
+    placeholder: bool,
+    tip: string,
+    items: [PActionItem],
+}
+
 export struct PChoice {
     title: string,
     visible: bool,
@@ -85,6 +103,8 @@ export global PageState {
     in-out property <length> scroll-y;
     in-out property <string> count-text;
     in-out property <string> empty-text;
+    // A skeleton list has no rows to double-click: a link to the page a row would open, with empty parameters.
+    in-out property <string> sample-target;
     in-out property <int> indent-col: -1;
     in-out property <string> open-text: "打开";
     in-out property <[PChoice]> choices;
@@ -97,12 +117,15 @@ export global PageState {
     in-out property <string> badge;
     in-out property <[PTab]> tabs;
     in-out property <[PFactBox]> factboxes;
-    in-out property <[PField]> actions;
+    in-out property <[PAction]> actions;
     in-out property <string> lines-title;
     in-out property <[ColumnDef]> line-columns;
     in-out property <[TableRow]> line-rows;
     in-out property <[string]> line-totals;
     in-out property <length> lines-height;
+    in-out property <string> lines-empty: "没有行";
+    // Journal: read-only totals under the table (label, value)
+    in-out property <[PTotal]> footer;
     in-out property <[PTotal]> doc-totals;
     // preview of an action (e.g. what a correction would post)
     in-out property <bool> preview-open;
@@ -161,7 +184,7 @@ component LinkText inherits Rectangle {
 }
 
 // Shows `hint` in the window tooltip while hovered.
-component HintArea inherits TouchArea {
+export component HintArea inherits TouchArea {
     in property <string> hint;
     changed has-hover => {
         if self.has-hover && root.hint != "" {
@@ -670,18 +693,6 @@ component CardBody inherits Rectangle {
                 padding-top: 4px;
                 padding-bottom: 24px;
                 alignment: start;
-                if PageState.actions.length > 0: HorizontalLayout {
-                    height: 40px;
-                    spacing: 8px;
-                    alignment: start;
-                    for a in PageState.actions: Button {
-                        text: a.label;
-                        enabled: PageState.action-enabled(a.target.to-float(), PageState.selected, PageState.rows-rev);
-                        clicked => {
-                            PageState.action(a.target.to-float());
-                        }
-                    }
-                }
                 for t in PageState.tabs: FastTab {
                     tab: t;
                 }
@@ -701,7 +712,7 @@ component CardBody inherits Rectangle {
                         columns: PageState.line-columns;
                         rows: PageState.line-rows;
                         totals: PageState.line-totals;
-                        empty-text: "没有行";
+                        empty-text: PageState.lines-empty;
                         sort-clicked(c, add) => {
                             PageState.sort-clicked("lines", c, add);
                         }
@@ -754,6 +765,149 @@ component CardBody inherits Rectangle {
     }
 }
 
+// ---------- journal ----------
+
+// BC's journal footer: balances of the lines, read-only, under the table.
+component JournalFooter inherits Rectangle {
+    height: 44px;
+    Rectangle { y: 0; height: 1px; background: Theme.line; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 24px;
+        alignment: end;
+        for t in PageState.footer: HorizontalLayout {
+            spacing: 8px;
+            Label { text: t.label; }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 150px;
+                    height: 28px;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    border-radius: 4px;
+                    background: Theme.nav-bg;
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text: t.value;
+                        color: Theme.text;
+                        font-weight: t.strong ? 600 : 400;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- actions (title row) ----------
+
+// The open dropdown of a grouped action. The window draws it (app.slint), above the page and below the tooltip,
+// so a placeholder's tooltip is not hidden behind it as it would be behind a PopupWindow.
+export global ActionMenu {
+    in-out property <bool> open;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> min-width;
+    in-out property <[PActionItem]> items;
+}
+
+// Every page type's actions, at the right end of the title row. Placeholders stay disabled and say which BC
+// action they stand for; actions sharing a group become one dropdown.
+export component ActionBar inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: end;
+    for a in PageState.actions: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            // A dropdown is wider, for the chevron drawn over its right end (YaHei has no ▾).
+            width: b.preferred-width + (a.items.length > 0 ? 28px : 0px);
+            height: b.preferred-height;
+            b := Button {
+                width: parent.width;
+                height: parent.height;
+                text: a.label;
+                // Disabled, not hidden, while the selected row (if it needs one) does not allow it.
+                enabled: a.items.length > 0 || (!a.placeholder && PageState.action-enabled(a.key, PageState.selected, PageState.rows-rev));
+                clicked => {
+                    if a.items.length > 0 {
+                        ActionMenu.items = a.items;
+                        ActionMenu.min-width = self.width;
+                        ActionMenu.x = self.absolute-position.x;
+                        ActionMenu.y = self.absolute-position.y + self.height + 2px;
+                        ActionMenu.open = true;
+                    } else {
+                        PageState.action(a.key);
+                    }
+                }
+            }
+            if a.items.length > 0: Chevron {
+                x: parent.width - 20px;
+                y: (parent.height - self.height) / 2;
+                tint: Theme.text;
+            }
+            // A disabled Button takes no hover, so the tooltip needs its own area.
+            if a.placeholder: HintArea { hint: a.tip; }
+        }
+    }
+}
+
+// The dropdown itself; a click outside it closes it.
+export component ActionMenuView inherits Rectangle {
+    TouchArea {
+        clicked => {
+            ActionMenu.open = false;
+            Tip.shown = false;
+        }
+    }
+    Rectangle {
+        x: Math.max(4px, Math.min(ActionMenu.x, root.width - self.width - 8px));
+        y: ActionMenu.y;
+        width: Math.max(ActionMenu.min-width, menu.preferred-width);
+        height: menu.preferred-height;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 4px;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000030;
+        TouchArea { }
+        menu := VerticalLayout {
+            padding: 4px;
+            for it in ActionMenu.items: ir := Rectangle {
+                height: 30px;
+                border-radius: 3px;
+                property <bool> on: !it.placeholder && PageState.action-enabled(it.key, PageState.selected, PageState.rows-rev);
+                background: ita.has-hover && self.on ? Theme.hover : transparent;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 16px;
+                    Text {
+                        text: it.label;
+                        color: ir.on ? Theme.text : #a0a6ae;
+                        vertical-alignment: center;
+                    }
+                }
+                ita := HintArea {
+                    hint: it.tip;
+                    mouse-cursor: ir.on ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => {
+                        if ir.on {
+                            ActionMenu.open = false;
+                            Tip.shown = false;
+                            PageState.action(it.key);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ---------- the view ----------
 
 export component PageView inherits Rectangle {
@@ -785,7 +939,7 @@ export component PageView inherits Rectangle {
                 }
             }
         }
-        if PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate": DataTable {
+        if PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate" || PageState.kind == "Journal": DataTable {
             vertical-stretch: 1;
             table-id: "page";
             columns: PageState.columns;
@@ -797,6 +951,10 @@ export component PageView inherits Rectangle {
             selected <=> PageState.selected;
             scroll-y <=> PageState.scroll-y;
             empty-text: PageState.empty-text;
+            empty-link: PageState.sample-target != "" ? "打开双击一行时的页面（示例）" : "";
+            empty-link-clicked => {
+                PageState.go(PageState.sample-target);
+            }
             open-text: PageState.open-text;
             indent-col: PageState.indent-col;
             sort-clicked(c, add) => {
@@ -812,6 +970,7 @@ export component PageView inherits Rectangle {
                 PageState.back();
             }
         }
+        if PageState.kind == "Journal" && PageState.footer.length > 0: JournalFooter { }
         if PageState.kind == "Card" || PageState.kind == "Document": CardBody {
             vertical-stretch: 1;
             document: PageState.kind == "Document";

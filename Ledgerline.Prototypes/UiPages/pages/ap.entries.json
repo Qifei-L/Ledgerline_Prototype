@@ -3,7 +3,8 @@
   "path": "/ap/entries",
   "title": "供应商分类账分录",
   "bcName": "Vendor Ledger Entries",
-  "description": "每张发票、贷项通知单、付款一行。金额按「我们欠供应商」为正显示：发票是正数，付款和贷项是负数；未结清金额为 0 即已结清。",
+  "menu": { "module": "应付", "group": "账簿", "groupOrder": 50, "order": 10 },
+  "description": "每张发票、贷项通知单、付款一行。金额按「我们欠供应商」为正显示：发票是正数，付款和贷项是负数；剩余金额为 0 即已结清。",
   "source": { "name": "vendor-entries", "paging": "client" },
   "filters": [
     { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200,
@@ -31,8 +32,8 @@
     { "key": "amount", "title": "金额（单据币种）", "kind": "amount", "currency": "currency", "sign": "negate", "width": "m", "importance": "additional", "sum": true, "sort": true },
     { "key": "amountLcy", "title": "金额（本位币）", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "sum": true, "sort": true,
       "hint": "正数 = 我们欠供应商（发票）；负数 = 付款或贷项" },
-    { "key": "remaining", "title": "未结清金额（单据币种）", "kind": "amount", "currency": "currency", "sign": "negate", "width": "m", "importance": "additional", "blankZero": true, "sum": true, "sort": true },
-    { "key": "remainingLcy", "title": "未结清金额（本位币）", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true,
+    { "key": "remaining", "title": "剩余金额（单据币种）", "kind": "amount", "currency": "currency", "sign": "negate", "width": "m", "importance": "additional", "blankZero": true, "sum": true, "sort": true },
+    { "key": "remainingLcy", "title": "剩余金额（本位币）", "kind": "money", "sign": "negate", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true,
       "hint": "还没付的部分；负数是还没核销到发票的付款或贷项" },
     { "key": "dueDate", "title": "到期日", "kind": "date", "width": "s", "importance": "promoted", "sort": true },
     { "key": "daysOverdue", "title": "逾期天数", "kind": "int", "width": "xs", "importance": "promoted", "sort": true,
@@ -46,8 +47,13 @@
     { "key": "postingGroup", "title": "供应商过账组", "kind": "code", "width": "s", "importance": "additional", "sort": true }
   ],
   "actions": [
-    { "key": "navigate", "title": "查找分录", "kind": "open", "row": true,
-      "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } }
+    { "key": "navigate", "title": "查找分录", "kind": "open", "row": true, "bcName": "Find entries",
+      "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } },
+    { "key": "appliedEntries", "title": "已核销分录", "group": "分录", "placeholder": true, "bcName": "Applied Entries" },
+    { "key": "detailedEntries", "title": "明细分录", "group": "分录", "placeholder": true, "bcName": "Detailed Ledger Entries" },
+    { "key": "applyEntries", "title": "核销分录", "group": "处理", "placeholder": true, "bcName": "Apply Entries" },
+    { "key": "unapplyEntries", "title": "撤销核销", "group": "处理", "placeholder": true, "bcName": "Unapply Entries" },
+    { "key": "reverseTransaction", "title": "冲销交易", "group": "处理", "placeholder": true, "bcName": "Reverse Transaction" }
   ],
   "empty": "没有符合条件的供应商分录。"
 }

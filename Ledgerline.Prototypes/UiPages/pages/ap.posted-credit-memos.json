@@ -1,0 +1,42 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/ap/posted-credit-memos",
+  "title": "已过账采购贷项通知单",
+  "bcName": "Posted Purchase Credit Memos",
+  "description": "已过账的采购贷项通知单（退货、折让或冲销发票），一张一行：减少了多少应付、还有多少没核销。",
+  "menu": {"module": "应付", "group": "已过账单据", "groupOrder": 30, "order": 30},
+  "filters": [
+    {"key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": {"source": "vendors", "value": "no", "label": "name"}},
+    {"key": "period", "kind": "period", "title": "过账日期", "default": "全部"},
+    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号、供应商或外部单据号"}
+  ],
+  "open": {"page": "ap.posted-credit-memo", "params": {"no": "{no}"}},
+  "columns": [
+    {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。已过账贷项通知单编号。"},
+    {"key": "buyFromVendorNo", "title": "购货供应商编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Buy-from Vendor No.。向哪家供应商采购。"},
+    {"key": "buyFromVendorName", "title": "购货供应商名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Buy-from Vendor Name。供应商名称。"},
+    {"key": "vendorCrMemoNo", "title": "供应商贷项通知单编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Vendor Cr. Memo No.。供应商自己的贷项通知单号。"},
+    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。写入分类账的日期。"},
+    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。单据的币种；空 = 本位币。"},
+    {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount。不含增值税的金额（单据币种）。"},
+    {"key": "amountIncludingVat", "title": "含增值税金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount Including VAT。含增值税总额（单据币种）。"},
+    {"key": "remainingAmount", "title": "剩余金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Remaining Amount。还没核销到发票或退款的部分。"},
+    {"key": "paid", "title": "已付款", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Paid。剩余金额为 0 即已全部核销。"},
+    {"key": "cancelled", "title": "已取消", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Cancelled。是否已被取消（又开了更正发票）。"},
+    {"key": "corrective", "title": "更正", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Corrective。是否是为更正一张发票而开的贷项通知单。"},
+    {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
+    {"key": "noPrinted", "title": "打印次数", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：No. Printed。这张单据打印过几次。"}
+  ],
+  "actions": [
+    {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
+    {"key": "navigate", "title": "查找", "placeholder": true, "bcName": "Find entries"},
+    {"key": "cancel", "title": "取消", "group": "取消", "placeholder": true, "bcName": "Cancel"},
+    {"key": "showInvoice", "title": "显示已取消/更正的发票", "group": "取消", "placeholder": true, "bcName": "Show Canceled/Corrective Invoice"},
+    {"key": "vendor", "title": "供应商", "group": "贷项通知单", "placeholder": true, "bcName": "Vendor"},
+    {"key": "statistics", "title": "统计", "group": "贷项通知单", "placeholder": true, "bcName": "Statistics"},
+    {"key": "comments", "title": "备注", "group": "贷项通知单", "placeholder": true, "bcName": "Co&mments"},
+    {"key": "dimensions", "title": "维度", "group": "贷项通知单", "placeholder": true, "bcName": "Dimensions"}
+  ],
+  "empty": "没有已过账的采购贷项通知单。"
+}

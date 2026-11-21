@@ -1,0 +1,187 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/ap/blanket-orders",
+  "title": "一揽子采购订单",
+  "bcName": "Blanket Purchase Orders",
+  "menu": {
+    "module": "应付",
+    "group": "单据",
+    "groupOrder": 20,
+    "order": 20
+  },
+  "description": "和供应商约定一段时间内的总采购量（框架协议）；需要时用「生成订单」按每行的待收货数量拆出一张张采购订单。本身不过账。",
+  "filters": [
+    {
+      "key": "status",
+      "kind": "choice",
+      "title": "状态",
+      "default": "",
+      "width": 110,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "released",
+          "label": "已发布"
+        },
+        {
+          "value": "pendingApproval",
+          "label": "待审批"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、供应商或单号",
+      "width": 260
+    }
+  ],
+  "open": {
+    "page": "ap.blanket-order",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：No.。单据编号，按编号系列自动生成。"
+    },
+    {
+      "key": "buyFromVendorNo",
+      "title": "购货供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Buy-from Vendor No.。向哪家供应商采购。"
+    },
+    {
+      "key": "buyFromVendorName",
+      "title": "购货供应商名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Buy-from Vendor Name。供应商名称。"
+    },
+    {
+      "key": "documentDate",
+      "title": "单据日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Document Date。单据上的日期。"
+    },
+    {
+      "key": "locationCode",
+      "title": "位置代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Location Code。收货（或退货发出）的仓库/位置。"
+    },
+    {
+      "key": "purchaserCode",
+      "title": "采购员代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Purchaser Code。负责的采购员。"
+    },
+    {
+      "key": "assignedUserId",
+      "title": "已分配用户 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Assigned User ID。负责这张单据的用户。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "blankText": "本位币",
+      "hint": "BC：Currency Code。单据币种；空白 = 本位币。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Status。未结 / 已发布 / 待审批 / 待预付。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "currency": "currencyCode",
+      "sort": true,
+      "hint": "BC：Amount。所有行不含增值税金额之和（单据币种）。"
+    },
+    {
+      "key": "amountIncludingVat",
+      "title": "含增值税金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "currency": "currencyCode",
+      "sort": true,
+      "hint": "BC：Amount Including VAT。所有行含增值税金额之和（单据币种）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "placeholder": true,
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "placeholder": true,
+      "bcName": "Reopen"
+    },
+    {
+      "key": "makeOrder",
+      "title": "生成订单",
+      "placeholder": true,
+      "bcName": "Make Order"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有一揽子采购订单。"
+}

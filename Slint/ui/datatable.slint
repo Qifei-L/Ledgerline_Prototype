@@ -165,6 +165,9 @@ export component DataTable inherits Rectangle {
     in property <bool> sort-asc: true;
     in property <bool> loading;
     in property <string> empty-text: "没有数据";
+    // A link under the empty text (a skeleton list: the page a row would open); "" = none.
+    in property <string> empty-link;
+    callback empty-link-clicked();
     in property <string> open-text: "打开";
     in property <int> indent-col: -1;
     in-out property <int> selected: -1;
@@ -441,6 +444,21 @@ export component DataTable inherits Rectangle {
             text: root.empty-text;
             color: Theme.muted;
             horizontal-alignment: center;
+        }
+        if root.rows.length == 0 && !root.loading && root.empty-link != "": Rectangle {
+            x: (root.width - self.width) / 2;
+            y: 92px;
+            width: elt.preferred-width + 12px;
+            height: 26px;
+            border-radius: 4px;
+            background: elta.has-hover ? Theme.hover : transparent;
+            elt := Text { text: root.empty-link; color: Theme.accent; vertical-alignment: center; }
+            elta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.empty-link-clicked();
+                }
+            }
         }
     }
 }
