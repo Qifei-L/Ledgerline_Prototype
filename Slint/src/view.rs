@@ -646,11 +646,12 @@ impl View {
         }
     }
 
-    fn module_of(&self, page: &str) -> Option<(usize, String, String)> {
+    /// Module index and menu title of a page, if the menu has it.
+    fn module_of(&self, page: &str) -> Option<(usize, String)> {
         for (mi, m) in self.nav.modules.iter().enumerate() {
             for g in &m.groups {
                 if let Some(n) = g.items.iter().find(|n| n.page == page) {
-                    return Some((mi, m.title.clone(), n.title.clone()));
+                    return Some((mi, n.title.clone()));
                 }
             }
         }
@@ -669,26 +670,24 @@ fn show_current() {
     let id = entry.page.clone();
     // 1. Pages the desktop draws itself.
     if id == "home.chat" || id == "inv.items" {
-        let (mi, module, title) = with(|v| v.module_of(&id)).flatten().unwrap_or((0, "首页".into(), "AI 助手".into()));
+        let (mi, title) = with(|v| v.module_of(&id)).flatten().unwrap_or((0, "AI 助手".into()));
         sh.set_module(mi as i32);
         sh.set_page(id.clone().into());
         sh.set_nav_id(id.clone().into());
         sh.set_page_title(title.clone().into());
         sh.set_page_en(if id == "home.chat" { "Copilot".into() } else { "Items".into() });
-        sh.set_crumbs(vm(vec![module.into(), title.into()]));
         with(|v| v.page = None);
         crate::page_shown(&id);
         return;
     }
     // 2. Menu items not described yet.
     if let Some(path) = id.strip_prefix("todo:") {
-        let (mi, module, title) = with(|v| v.module_of(&id)).flatten().unwrap_or((0, String::new(), path.to_string()));
+        let (mi, title) = with(|v| v.module_of(&id)).flatten().unwrap_or((0, path.to_string()));
         sh.set_module(mi as i32);
         sh.set_page("view".into());
         sh.set_nav_id(id.clone().into());
-        sh.set_page_title(title.clone().into());
+        sh.set_page_title(title.into());
         sh.set_page_en(SharedString::new());
-        sh.set_crumbs(vm(vec![module.into(), title.into()]));
         with(|v| v.page = None);
         let s = ps(&ui);
         reset(&s);
@@ -908,18 +907,17 @@ fn render(p: Rc<Page>, entry: Entry) {
         Some(sn) if sn.filters.len() == p.filters.len() => sn.filters.clone(),
         _ => initial_filters(&p, &entry.params),
     };
-    // 1. Where we are: module, menu item, breadcrumb.
-    let (mi, module, nav_id, parent_title) = with(|v| {
+    // 1. Where we are: module tab and menu item.
+    let (mi, nav_id) = with(|v| {
         let own = v.module_of(&p.id);
         let parent = if p.parent.is_empty() { None } else { v.module_of(&p.parent) };
         let by_title = v.nav.modules.iter().position(|m| m.title == p.module);
-        // A card opened from a list shows that list (and its module) in the breadcrumb.
+        // A card opened from a list keeps that list (and its module) selected.
         let prev = if v.idx > 0 { v.history.get(v.idx - 1).filter(|e| !e.title.is_empty() && e.page != p.id) } else { None };
         let from = if own.is_none() { prev.and_then(|e| v.module_of(&e.page)) } else { None };
-        let (mi, module) = own.as_ref().or(from.as_ref()).or(parent.as_ref()).map(|(i, m, _)| (*i, m.clone())).or_else(|| by_title.map(|i| (i, p.module.clone()))).unwrap_or((0, p.module.clone()));
-        let parent_title = prev.map(|e| e.title.clone()).or_else(|| parent.map(|(_, _, t)| t)).unwrap_or_default();
+        let mi = own.as_ref().or(from.as_ref()).or(parent.as_ref()).map(|(i, _)| *i).or(by_title).unwrap_or(0);
         let nav_id = if own.is_some() { p.id.clone() } else { prev.map(|e| e.page.clone()).unwrap_or_else(|| p.parent.clone()) };
-        (mi, module, nav_id, parent_title)
+        (mi, nav_id)
     })
     .unwrap_or_default();
     sh.set_module(mi as i32);
@@ -927,11 +925,6 @@ fn render(p: Rc<Page>, entry: Entry) {
     sh.set_page("view".into());
     sh.set_page_title(p.title.clone().into());
     sh.set_page_en(p.bc_name.clone().into());
-    if is_list(&p.kind) {
-        sh.set_crumbs(vm(vec![module.clone().into(), p.title.clone().into()]));
-    } else {
-        sh.set_crumbs(vm(vec![module.clone().into(), parent_title.clone().into(), "…".into()]));
-    }
     // 2. Page state.
     s.set_kind(p.kind.clone().into());
     s.set_description(p.description.clone().into());
@@ -1595,7 +1588,7 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
         _ => Vec::new(),
     };
     let Some(p) = with(|v| v.page.clone()).flatten() else { return };
-    // 1. Title "编号 · 名称", caption, badge, breadcrumb.
+    // 1. Title "编号 · 名称", caption, badge.
     let get = |k: &str| if k.is_empty() { String::new() } else { rec.get(k).map(text_of).unwrap_or_default() };
     let (no, name) = (get(&p.header.no), get(&p.header.name));
     let title = [no.clone(), name.clone()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
@@ -1604,11 +1597,6 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
     sh.set_page_title(title.clone().into());
     sh.set_page_en(format!("{}  {}", caption, en).into());
     sh.set_badge(get(&p.header.badge).into());
-    let crumbs: Vec<SharedString> = sh.get_crumbs().iter().collect();
-    if crumbs.len() == 3 {
-        let parent = if crumbs[1].is_empty() { caption.clone() } else { crumbs[1].to_string() };
-        sh.set_crumbs(vm(vec![crumbs[0].clone(), parent.into(), title.clone().into()]));
-    }
     // 2. FastTabs, FactBoxes, actions (all from the description).
     let built = with(|v| {
         v.record = Rc::new(rec.clone());

@@ -762,20 +762,7 @@ export component PageView inherits Rectangle {
         }
     }
     VerticalLayout {
-        if PageState.description != "": Rectangle {
-            height: 28px;
-            Text {
-                x: 16px;
-                width: parent.width - 32px;
-                height: parent.height;
-                text: PageState.description;
-                color: Theme.muted;
-                font-size: 12px;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.row-line; }
-        }
+        // The description lives behind the ⓘ on the title row (app.slint).
         if PageState.filters.length > 0 || PageState.choices.length > 0: FilterBar { }
         if PageState.kind == "Navigate" && PageState.header-text != "": Rectangle {
             height: 40px;

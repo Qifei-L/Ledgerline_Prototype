@@ -1,6 +1,6 @@
 // Shell: module tabs and the left menu (both from the server's menu), company switch, back / forward,
-// breadcrumb + title, status bar, one tooltip. Pages come from server descriptions (pageview.slint).
-import { Theme, Chevron, Hamburger } from "theme.slint";
+// title row, status bar, one tooltip. Pages come from server descriptions (pageview.slint).
+import { Theme, Chevron, Hamburger, InfoMark } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { StatusBar, DateLogic, DateRange } from "widgets.slint";
 import { ColumnDef, TableRow, Tables, Tip } from "datatable.slint";
@@ -51,7 +51,6 @@ export global Shell {
     in-out property <string> page-title: "AI 助手";
     in-out property <string> page-en: "Copilot";
     in-out property <string> badge;
-    in-out property <[string]> crumbs: ["首页", "AI 助手"];
     in-out property <bool> can-back;
     in-out property <bool> can-forward;
     callback open-company(string);
@@ -121,19 +120,28 @@ component NavItem inherits Rectangle {
     }
 }
 
-component Crumb inherits HorizontalLayout {
-    in property <string> text;
-    in property <bool> first;
-    spacing: 6px;
-    if !root.first: Rectangle {
-        width: 8px;
-        Chevron { dir: 1; size: 8px; }
-    }
-    Text {
-        text: root.text;
-        color: Theme.muted;
-        font-size: 12px;
-        vertical-alignment: center;
+// ⓘ after the title: the page description, shown in the window tooltip on hover.
+component InfoTip inherits Rectangle {
+    in property <string> info;
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    accessible-role: text;
+    accessible-label: "说明";
+    accessible-description: root.info;
+    InfoMark { tint: ta.has-hover ? Theme.accent : Theme.muted; }
+    ta := TouchArea {
+        changed has-hover => {
+            if self.has-hover {
+                Tip.text = root.info;
+                Tip.x = self.absolute-position.x;
+                Tip.y = self.absolute-position.y + self.height + 4px;
+                Tip.shown = true;
+            } else {
+                Tip.shown = false;
+            }
+        }
     }
 }
 
@@ -289,13 +297,14 @@ export component AppWindow inherits Window {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                // back / forward, breadcrumb + title
+                // One title row: back / forward, title, BC name, ⓘ description, badge.
                 Rectangle {
-                    height: 58px;
+                    height: 52px;
                     background: Theme.surface;
                     HorizontalLayout {
                         padding-left: 8px;
-                        spacing: 2px;
+                        padding-right: 16px;
+                        alignment: start;
                         VerticalLayout {
                             alignment: center;
                             HorizontalLayout {
@@ -315,43 +324,32 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            padding-left: 8px;
-                            padding-top: 6px;
-                            padding-bottom: 6px;
-                            HorizontalLayout {
-                                height: 18px;
-                                spacing: 6px;
-                                alignment: start;
-                                if !root.card-shown: HorizontalLayout {
-                                    spacing: 6px;
-                                    for c[i] in Shell.crumbs: Crumb { text: c; first: i == 0; }
-                                }
-                                if root.card-shown: HorizontalLayout {
-                                    spacing: 6px;
-                                    Crumb { text: "存货"; first: true; }
-                                    Crumb { text: "商品"; }
-                                    Crumb { text: ItemsState.card.no + " · " + ItemsState.card.name; }
-                                }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text {
+                                text: root.card-shown ? ItemsState.card.no + " · " + ItemsState.card.name : Shell.page-title;
+                                font-size: 20px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                vertical-alignment: center;
                             }
-                            HorizontalLayout {
-                                spacing: 10px;
-                                alignment: start;
-                                Text {
-                                    text: root.card-shown ? ItemsState.card.no + " · " + ItemsState.card.name : Shell.page-title;
-                                    font-size: 20px;
-                                    font-weight: 600;
-                                    color: Theme.text;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    text: root.card-shown ? ItemsState.card.caption + "  " + ItemsState.card.caption-en : Shell.page-en;
-                                    color: Theme.muted;
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                }
-                                if Shell.badge != "" && !root.card-shown: Rectangle {
+                            Text {
+                                text: root.card-shown ? ItemsState.card.caption + "  " + ItemsState.card.caption-en : Shell.page-en;
+                                color: Theme.muted;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                            // Only described pages have a description; the icon hides when it is empty.
+                            if Shell.page == "view" && PageState.description != "": VerticalLayout {
+                                alignment: center;
+                                InfoTip { info: PageState.description; }
+                            }
+                            if Shell.badge != "" && !root.card-shown: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 22px;
                                     width: tag.preferred-width + 16px;
                                     border-radius: 3px;
                                     background: Theme.danger-bg;

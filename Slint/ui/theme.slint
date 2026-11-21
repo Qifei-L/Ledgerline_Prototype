@@ -83,6 +83,24 @@ export component BackArrow inherits Rectangle {
     }
 }
 
+// ⓘ as a stroked circle with an "i".
+export component InfoMark inherits Rectangle {
+    in property <color> tint: Theme.muted;
+    width: 16px;
+    height: 16px;
+    Path {
+        width: 16px;
+        height: 16px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 8 1.5 A 6.5 6.5 0 1 1 7.99 1.5 M 8 7 L 8 11.5";
+        stroke: root.tint;
+        stroke-width: 1.3px;
+        fill: transparent;
+    }
+    Rectangle { x: 7.2px; y: 4.1px; width: 1.6px; height: 1.6px; border-radius: 0.8px; background: root.tint; }
+}
+
 // Small x for closing panels.
 export component CloseMark inherits Rectangle {
     in property <color> tint: Theme.muted;
