@@ -885,6 +885,8 @@ component CardBody inherits Rectangle {
                         columns: PageState.line-columns;
                         rows: PageState.line-rows;
                         totals: PageState.line-totals;
+                        // The page's row actions (删除行, line actions) read the selected line.
+                        selected <=> PageState.selected;
                         empty-text: PageState.lines-empty;
                         sort-clicked(c, add) => {
                             PageState.sort-clicked("lines", c, add);
