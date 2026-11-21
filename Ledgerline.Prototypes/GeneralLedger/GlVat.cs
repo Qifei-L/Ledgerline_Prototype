@@ -50,6 +50,11 @@ public class VatEntry
     /// Which repartition line (index in the row's lines for this document) and its report tags.
     public int RepIndex { get; set; }
     public List<string> Tags { get; set; } = new();
+    /// 税组 (TaxEngine.cs): which tax of the row's group (1, 2, ...; 0 = the row's single tax), its 税种 (VAT, PLT, CT, ...) and name.
+    /// The base is that tax's own base (VAT after PLT: net + PLT).
+    public int TaxNo { get; set; }
+    public string TaxType { get; set; } = "";
+    public string TaxName { get; set; } = "";
     /// 开票客户 / 付款供应商 and 税号.
     public int ContactId { get; set; }
     public string VatRegNo { get; set; } = "";
@@ -128,7 +133,7 @@ public class VatReturnLine
 public record VatStmtRow(VatStatementLine Line, decimal? Amount);
 /// What one repartition share writes to the VAT ledger (amounts already carry the G/L sign).
 public record VatDraft(VatEntryType Type, VatSetup Setup, decimal Base, decimal Amount, decimal NonDeductible, int AccountId, int RepIndex, List<string> Tags,
-    decimal UnrealBase = 0, decimal UnrealAmount = 0, int RealAccountId = 0, bool RealNonDeductible = false, string PaidWith = "");
+    decimal UnrealBase = 0, decimal UnrealAmount = 0, int RealAccountId = 0, bool RealNonDeductible = false, string PaidWith = "", int TaxNo = 0);
 public record SettleLine(int AccountId, string VatBus, string VatProd, VatEntryType Type, VatCalcType Calc, decimal Base, decimal Amount, int Count);
 public record SettleResult(List<SettleLine> Lines, decimal NetPayable, GlRegister? Register, string DocNo);
 /// Return currency conversion: each entry's amount × Rate, rounded to Decimals (half away from zero).
@@ -158,7 +163,7 @@ public partial class GlBook
         var c = M.ContactById(d.ContactId);
         var unreal = v.UnrealAmount != 0 || v.UnrealBase != 0;
         var last = VatEntries.LastOrDefault(x => x.TransactionNo == _txn && x.DocId == d.Id && x.DocNo == d.No && x.Type == v.Type
-            && x.VatSetupId == v.Setup.Id && x.AccountId == v.AccountId && x.RepIndex == v.RepIndex && x.IsUnrealized == unreal && x.UnrealizedEntryNo == 0);
+            && x.VatSetupId == v.Setup.Id && x.AccountId == v.AccountId && x.RepIndex == v.RepIndex && x.TaxNo == v.TaxNo && x.IsUnrealized == unreal && x.UnrealizedEntryNo == 0);
         if (last != null)
         {
             last.Base += v.Base; last.Amount += v.Amount; last.NonDeductible += v.NonDeductible;
@@ -166,11 +171,13 @@ public partial class GlBook
             last.RemainingUnrealizedBase += v.UnrealBase; last.RemainingUnrealizedAmount += v.UnrealAmount;
             return;
         }
+        var tax = v.Setup.TaxAt(v.TaxNo);
         VatEntries.Add(new VatEntry
         {
+            TaxNo = v.TaxNo, TaxType = tax?.TaxType ?? "", TaxName = tax?.Name ?? "",
             No = VatEntries.Count + 1, PostingDate = d.Date, VatDate = vatDate ?? d.VatDate ?? d.Date, DocId = d.Id, DocNo = d.No, DocType = docType,
             Type = v.Type, Base = v.Base, Amount = v.Amount, NonDeductible = v.NonDeductible,
-            VatBus = v.Setup.VatBus, VatProd = v.Setup.VatProd, Identifier = v.Setup.Identifier, CalcType = v.Setup.CalcType, VatSetupId = v.Setup.Id,
+            VatBus = v.Setup.VatBus, VatProd = v.Setup.VatProd, Identifier = tax == null ? v.Setup.Identifier : tax.Identifier != "" ? tax.Identifier : v.Setup.Identifier != "" ? v.Setup.Identifier : tax.TaxType, CalcType = v.Setup.CalcType, VatSetupId = v.Setup.Id,
             RepIndex = v.RepIndex, Tags = v.Tags.ToList(),
             UnrealizedBase = v.UnrealBase, UnrealizedAmount = v.UnrealAmount, RemainingUnrealizedBase = v.UnrealBase, RemainingUnrealizedAmount = v.UnrealAmount,
             RealAccountId = v.RealAccountId, RealNonDeductible = v.RealNonDeductible, PaidWith = v.PaidWith,
@@ -179,12 +186,13 @@ public partial class GlBook
     }
 
     /// The tax on one document line (null when the line has no VAT posting setup row).
-    public static TaxCalc? LineTax(GlDoc d, VatSetup? tax, decimal amount, decimal? fullVatBase = null)
+    /// qty: the line's quantity (a 固定金额 tax of a group needs it).
+    public static TaxCalc? LineTax(GlDoc d, VatSetup? tax, decimal amount, decimal? fullVatBase = null, decimal qty = 0)
     {
         if (tax == null) return fullVatBase == null ? null : throw new ArgumentException("增值税基数只能填在有增值税过账设置的全额税行上");
         var use = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo ? TaxUse.Sale : TaxUse.Purchase;
         var doc = d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo ? TaxDoc.CreditMemo : TaxDoc.Invoice;
-        return TaxEngine.Compute(tax, use, doc, amount, fullVatBase: fullVatBase);
+        return TaxEngine.Compute(tax, use, doc, amount, fullVatBase: fullVatBase, qty: qty);
     }
 
     /// The line's amount excluding tax (what goes to revenue / purchases): 0 for a full-VAT line.
@@ -199,8 +207,11 @@ public partial class GlBook
         foreach (var p in c.Parts)
         {
             var r = p.Rep;
-            var src = $"增值税过账设置 {v.Code} · {c.Use.Text()}{c.Doc.Text()}分配行 {p.Index + 1}";
+            // 税组: each tax names itself (公共照明税, 消费税 ...) on the G/L lines and its source.
+            var gt = v.TaxAt(p.TaxNo);
+            var src = $"增值税过账设置 {v.Code} · {(gt == null ? "" : $"税 {p.TaxNo} {gt.Label} · ")}{c.Use.Text()}{c.Doc.Text()}分配行 {p.Index + 1}";
             var what = r.Percent < 0 ? "应交税（反向征收）" : r.IsNonDeductible ? "不可抵扣进项税" : c.Use == TaxUse.Sale ? "销项税" : "进项税";
+            if (gt != null && gt.TaxType != "VAT") what = r.IsNonDeductible ? $"{gt.Name}（不可抵扣，计入成本）" : gt.Name;
             if (c.FullVat) what += "（全额税）";
             var amt = g * p.Amount;
             var bas = g * p.Base;
@@ -210,20 +221,20 @@ public partial class GlBook
                 var interim = c.Use == TaxUse.Sale ? v.UnrealizedSalesAccountId : v.UnrealizedPurchAccountId;
                 if (interim == 0) throw new ArgumentException($"增值税过账设置 {v.Code} 没有填{c.Use.Text()}未实现增值税科目");
                 gl.Add((new Cell(interim, src + " · 未实现"), amt, $"{memo} {undo}{what}（未实现）"));
-                vat.Add(new VatDraft(p.EntryType, v, 0, 0, 0, interim, p.Index, r.Tags, bas, amt, r.AccountId == 0 ? lineAccount : r.AccountId, r.IsNonDeductible, paidWith));
+                vat.Add(new VatDraft(p.EntryType, v, 0, 0, 0, interim, p.Index, r.Tags, bas, amt, r.AccountId == 0 ? lineAccount : r.AccountId, r.IsNonDeductible, paidWith, p.TaxNo));
                 continue;
             }
             if (r.IsNonDeductible)
             {
                 if (r.AccountId != 0) gl.Add((new Cell(r.AccountId, src), amt, $"{memo} {undo}{what}"));
-                vat.Add(new VatDraft(p.EntryType, v, bas, 0, amt, r.AccountId == 0 ? lineAccount : r.AccountId, p.Index, r.Tags));
+                vat.Add(new VatDraft(p.EntryType, v, bas, 0, amt, r.AccountId == 0 ? lineAccount : r.AccountId, p.Index, r.Tags, TaxNo: p.TaxNo));
                 continue;
             }
             gl.Add((new Cell(r.AccountId, src), amt, $"{memo} {undo}{what}"));
-            vat.Add(new VatDraft(p.EntryType, v, bas, amt, 0, r.AccountId, p.Index, r.Tags, PaidWith: paidWith));
+            vat.Add(new VatDraft(p.EntryType, v, bas, amt, 0, r.AccountId, p.Index, r.Tags, PaidWith: paidWith, TaxNo: p.TaxNo));
         }
         // A row with no repartition lines still reports its base.
-        if (c.Parts.Count == 0)
+        if (c.Parts.Count == 0 && !v.IsGroup)
             vat.Add(new VatDraft(c.Use == TaxUse.Sale ? VatEntryType.Sale : VatEntryType.Purchase, v, g * c.Base, 0, 0, lineAccount, 0, []));
     }
 
@@ -301,7 +312,7 @@ public partial class GlBook
         {
             var setup = M.Tax(u.VatSetupId)!;
             AddVatEntry(d, docType, new VatDraft(u.Type, setup, u.RemainingUnrealizedBase, u.RealNonDeductible ? 0 : u.RemainingUnrealizedAmount,
-                u.RealNonDeductible ? u.RemainingUnrealizedAmount : 0, u.RealAccountId, u.RepIndex, u.Tags), date);
+                u.RealNonDeductible ? u.RemainingUnrealizedAmount : 0, u.RealAccountId, u.RepIndex, u.Tags, TaxNo: u.TaxNo), date);
             var e = VatEntries[^1];
             e.UnrealizedEntryNo = u.No; e.ContactId = u.ContactId; e.VatRegNo = u.VatRegNo;
             u.RemainingUnrealizedBase = 0; u.RemainingUnrealizedAmount = 0;

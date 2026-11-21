@@ -523,7 +523,7 @@ public partial class GlBook
             Touch(u);
             u.RemainingUnrealizedAmount -= amt; u.RemainingUnrealizedBase -= bas;
             AddVatEntry(d, "收付款", new VatDraft(u.Type, M.Tax(u.VatSetupId)!, bas, u.RealNonDeductible ? 0 : amt, u.RealNonDeductible ? amt : 0,
-                u.RealAccountId, u.RepIndex, u.Tags), date);
+                u.RealAccountId, u.RepIndex, u.Tags, TaxNo: u.TaxNo), date);
             var r = VatEntries[^1];
             r.UnrealizedEntryNo = u.No; r.ContactId = u.ContactId; r.VatRegNo = u.VatRegNo; r.CvApplicationNo = appNo;
         }

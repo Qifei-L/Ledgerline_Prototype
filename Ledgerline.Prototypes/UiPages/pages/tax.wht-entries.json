@@ -1,0 +1,338 @@
+{
+  "type": "List",
+  "path": "/tax/wht",
+  "menu": {
+    "module": "税务",
+    "group": "预扣税",
+    "groupOrder": 45,
+    "order": 10
+  },
+  "title": "预扣税分录",
+  "bcName": "WHT Entries",
+  "description": "BC 亚太本地化的 WHT Entry：付款（或收款）过账时，按发票行的预扣税过账设置每条分配行写一条（只追加，不能改）。「代扣」是我们付款给供应商时扣下、要申报缴纳的（贷 应交预扣税）；「被代扣」是客户付款时扣下我们的（借 预付预扣税，可抵所得税）。基数是这次付款所结发票金额（不含增值税）的部分；部分付款按比例扣，最后一笔扣剩下的。代扣的每笔付款按申报表和月份编凭证号（如 WHT-R-202611-001）。从「查找分录」点预扣税分录的条数也打开这一页。",
+  "source": {
+    "name": "wht-entries",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "期间",
+      "default": "全部",
+      "hint": "按过账日期（付款日期）筛选。"
+    },
+    {
+      "key": "doc",
+      "kind": "text",
+      "title": "单据号",
+      "placeholder": "付款或发票单据号",
+      "width": 150,
+      "hint": "付款单据号或它结的发票号。"
+    },
+    {
+      "key": "type",
+      "kind": "choice",
+      "title": "类型",
+      "default": "",
+      "width": 130,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "代扣",
+          "label": "代扣（我们扣的）"
+        },
+        {
+          "value": "被代扣",
+          "label": "被代扣（客户扣的）"
+        }
+      ]
+    },
+    {
+      "key": "contact",
+      "kind": "lookup",
+      "title": "供应商 / 客户",
+      "placeholder": "全部",
+      "width": 200,
+      "lookup": {
+        "source": "wht-contacts",
+        "value": "code",
+        "label": "label"
+      }
+    },
+    {
+      "key": "returnForm",
+      "kind": "lookup",
+      "title": "申报表",
+      "placeholder": "全部",
+      "width": 120,
+      "lookup": {
+        "source": "wht-return-forms",
+        "value": "code",
+        "label": "label"
+      }
+    },
+    {
+      "key": "whtBus",
+      "kind": "lookup",
+      "title": "预扣税业务过账组",
+      "placeholder": "全部",
+      "width": 140,
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "wht-bus-posting-groups"
+        }
+      }
+    },
+    {
+      "key": "whtProd",
+      "kind": "lookup",
+      "title": "预扣税产品过账组",
+      "placeholder": "全部",
+      "width": 140,
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "wht-prod-posting-groups"
+        }
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据号、往来方、登记号或凭证号"
+    }
+  ],
+  "open": {
+    "page": "{docPage}",
+    "params": {
+      "no": "{documentNo}"
+    },
+    "if": "docPage"
+  },
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Posting Date。付款（收款）的过账日期。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Document No.。付款单据。"
+    },
+    {
+      "key": "invoiceNo",
+      "title": "发票编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Applies-to Doc. No.。这笔付款结的发票。"
+    },
+    {
+      "key": "type",
+      "title": "类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "代扣（付款时我们扣的）或被代扣（客户扣我们的）。"
+    },
+    {
+      "key": "contactNo",
+      "title": "账单寄往/付款对象编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Bill-to/Pay-to No.。供应商或客户编号。"
+    },
+    {
+      "key": "contactName",
+      "title": "往来方名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard"
+    },
+    {
+      "key": "vatRegistrationNo",
+      "title": "税号",
+      "kind": "code",
+      "width": "m",
+      "importance": "standard",
+      "hint": "收款人的纳税人识别号（申报表要填）。"
+    },
+    {
+      "key": "whtBus",
+      "title": "预扣税业务过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：WHT Bus. Posting Group。"
+    },
+    {
+      "key": "whtProd",
+      "title": "预扣税产品过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：WHT Prod. Posting Group。"
+    },
+    {
+      "key": "revenueType",
+      "title": "收入类型",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：WHT Revenue Type。申报表上的所得类别。"
+    },
+    {
+      "key": "returnForm",
+      "title": "申报表",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "这条税报在哪张表（或哪一部分）上。"
+    },
+    {
+      "key": "base",
+      "title": "基数",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Base。这次付款所结发票金额（不含增值税，本位币）。"
+    },
+    {
+      "key": "percent",
+      "title": "预扣税 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "standard",
+      "decimals": 2
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "strong": true,
+      "hint": "BC：Amount。预扣税额（本位币）。"
+    },
+    {
+      "key": "certificateNo",
+      "title": "预扣税凭证号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：WHT Certificate No.。代扣的每笔付款、每个设置行一个号，按申报表和月份连续编号。"
+    },
+    {
+      "key": "account",
+      "title": "科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "分配行把这条税记到的科目。"
+    },
+    {
+      "key": "tags",
+      "title": "标签",
+      "kind": "text",
+      "width": "s",
+      "importance": "additional",
+      "hint": "分配行带的报表标签；增值税报表的「标签汇总」行也加总预扣税分录。"
+    },
+    {
+      "key": "journalLineNo",
+      "title": "日记账行号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "从付款日记账过账时，来自哪一行。"
+    },
+    {
+      "key": "transactionNo",
+      "title": "交易编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional"
+    },
+    {
+      "key": "entryNo",
+      "title": "分录编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "invoice",
+      "title": "发票",
+      "kind": "open",
+      "row": true,
+      "if": "invoicePage",
+      "bcName": "Invoice",
+      "link": {
+        "page": "{invoicePage}",
+        "params": {
+          "no": "{invoiceNo}"
+        }
+      }
+    },
+    {
+      "key": "report",
+      "title": "预扣税报表",
+      "kind": "open",
+      "bcName": "WHT Report",
+      "link": {
+        "page": "tax.wht-report",
+        "params": {}
+      }
+    },
+    {
+      "key": "setup",
+      "title": "预扣税过账设置",
+      "kind": "open",
+      "bcName": "WHT Posting Setup",
+      "link": {
+        "page": "setup.wht-posting",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有符合条件的预扣税分录。预扣税在付款过账时才写：付款日记账行核销到带预扣税的发票。"
+}

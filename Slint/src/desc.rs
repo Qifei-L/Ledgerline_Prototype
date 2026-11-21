@@ -54,6 +54,31 @@ pub struct Page {
     pub write: Option<Write>,
     /// Cues (BC role center): groups of number tiles.
     pub groups: Vec<CueGroup>,
+    /// Tabs of tables (docs/ui-skeleton.md §1.8): one table per tab, each from its own data source; the page's own
+    /// source only gives the record (e.g. the header line). The table shows the chosen tab.
+    pub tab_tables: Option<TabTables>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TabTables {
+    /// Leave out the tabs whose source answers no rows.
+    pub hide_empty: bool,
+    /// Key of the tab shown first (else the first one shown).
+    pub default: String,
+    pub tabs: Vec<TabTable>,
+}
+
+/// One tab: its source (params are templates filled from the filters and page parameters), columns and row link.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TabTable {
+    pub key: String,
+    pub title: String,
+    pub source: Source,
+    pub columns: Vec<Col>,
+    pub open: Option<Link>,
+    pub empty: String,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -300,6 +325,9 @@ pub struct Action {
     pub params: BTreeMap<String, String>,
     /// run: asked (OK / Cancel) before it runs.
     pub confirm: String,
+    /// With `row`: works on every selected row (Ctrl / Shift-click). The params are filled from the first selected row,
+    /// and `rows` carries them once per selected row.
+    pub multi: bool,
 }
 
 #[derive(Deserialize, Default, Clone)]

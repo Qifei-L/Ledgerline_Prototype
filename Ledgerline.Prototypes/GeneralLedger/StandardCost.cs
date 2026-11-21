@@ -28,7 +28,7 @@ public static class ValueEntryTypeText
 
 public static class StandardCostSetup
 {
-    /// The purchase variance account of the demo chart (CN books).
+    /// The purchase variance account added to the chart.
     public const string VarianceCode = "640105", VarianceName = "采购差异";
 
     /// 采购差异科目 of the inventory posting setup row (location × the item's inventory posting group), exact match.
@@ -44,12 +44,12 @@ public static class StandardCostSetup
         return new(row.PurchVarianceAccountId, $"存货过账设置 {B(loc)} × {B(i.InvGroup)} · 采购差异科目");
     }
 
-    /// CN books (new or loaded): the purchase variance account in the chart and on every inventory posting setup row that has none.
-    /// Other countries' charts have no such account: their rows stay empty, and posting a standard cost item there says what is missing.
+    /// New books: the purchase variance account (and the assembly material variance account) in the chart and on every inventory
+    /// posting setup row that has none.
     public static void Ensure(GlBook gl)
     {
         var m = gl.M;
-        if (m.Company.Country != "CN" || m.InventorySetups.Count == 0) return;
+        if (m.InventorySetups.Count == 0) return;
         var quiet = m.Quiet;
         m.Quiet = true;
         try

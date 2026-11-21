@@ -40,7 +40,7 @@ public static partial class UiData
                 var amount = l.Type == SalesLineType.Item ? gl.SalesLineAmount(d, l) : 0;
                 VatSetup? tax = null;
                 if (bill != null && l.No != "") { try { tax = m.VatRow(bill.VatBus, l.VatProd); } catch (ArgumentException) { } }
-                var calc = tax == null ? null : TaxEngine.Compute(tax, TaxUse.Sale, d.Type.Inbound() ? TaxDoc.CreditMemo : TaxDoc.Invoice, amount, d.PricesInclVat);
+                var calc = tax == null ? null : TaxEngine.Compute(tax, TaxUse.Sale, d.Type.Inbound() ? TaxDoc.CreditMemo : TaxDoc.Invoice, amount, d.PricesInclVat, qty: l.Quantity * l.QtyPerUom);
                 var n = GlBook.NetOf(calc, amount);
                 list.Add((amount, n, calc?.Charged ?? 0));
                 net += n; vat += calc?.Charged ?? 0;

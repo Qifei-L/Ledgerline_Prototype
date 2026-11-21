@@ -43,6 +43,7 @@
       { "key": "vatRegNo", "title": "纳税人识别号", "importance": "promoted", "hint": "增值税登记号" },
       { "key": "genBus", "title": "一般业务过账组", "kind": "code" },
       { "key": "vatBus", "title": "增值税业务过账组", "kind": "code" },
+      { "key": "whtBus", "title": "预扣税业务过账组", "kind": "code", "hint": "BC 亚太本地化：WHT Business Posting Group。客户付款时扣我们预扣税的身份；在 税务 › 预扣税 › 往来方预扣税 里改。" },
       { "key": "postingGroup", "title": "客户过账组", "kind": "code", "importance": "promoted", "hint": "决定应收科目" },
       { "key": "pricesIncludingVat", "title": "价格含税", "importance": "additional" },
       { "key": "priceGroup", "title": "客户价格组", "kind": "code", "importance": "additional" },

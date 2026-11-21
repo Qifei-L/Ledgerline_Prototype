@@ -331,7 +331,8 @@ public static partial class UiData
                 ("nonDeductiblePercent", v.NonDeductiblePercent), ("unrealizedVatType", v.Unrealized.Text()),
                 ("unrealizedSalesAccount", m.Code(v.UnrealizedSalesAccountId)), ("unrealizedPurchAccount", m.Code(v.UnrealizedPurchAccountId)),
                 ("taxPaymentForm", v.TaxPaymentForm), ("priceIncluded", v.PriceIncluded ? "是" : "否"), ("division", v.Division ? "是" : "否"),
-                ("repartition", GlOps.RepText(m, v.Repartition)), ("repartitionCount", v.Repartition.Count), ("vatClause", v.Clause),
+                ("repartition", v.IsGroup ? "税组：" + TaxGroups.Text(m, v) : GlOps.RepText(m, v.Repartition)),
+                ("repartitionCount", v.IsGroup ? v.Taxes.Sum(t => t.Repartition.Count) : v.Repartition.Count), ("vatClause", v.Clause),
                 ("blocked", v.Blocked ? "是" : "否"), ("used", used), ("check", VatSetupCheck(v)));
         }
 
@@ -357,6 +358,7 @@ public static partial class UiData
         public static void Relayout(GlBook gl, VatSetup v)
         {
             var m = gl.M;
+            if (v.IsGroup) throw new ArgumentException("这一行是税组：每个税的分配行在下面直接改（BC 的科目简写只对单个税的行）");
             string? sales = m.Code(v.SalesAccountId), purch = m.Code(v.PurchaseAccountId);
             if (sales == null && purch == null) throw new ArgumentException("分配行上还没有销项税科目或进项税科目：先在分配行上填科目");
             if (sales == null && v.Rate != 0) throw new ArgumentException("销售的分配行还没有科目（税率不为 0 时要有）：先在分配行上填销项税科目");
@@ -388,6 +390,7 @@ public static partial class UiData
                 case "vatPercent":
                 {
                     var p = Num(value);
+                    if (v.IsGroup) throw new ArgumentException("这一行是税组：增值税 % 是各个税合起来的税率（只读），在下面税组的行上改每个税的税率");
                     if (p < 0 || p > 100) throw new ArgumentException("增值税 % 要在 0 ~ 100");
                     ChangeVatSetup(gl, v, "税率", v.Rate.ToString("0.##%"), (p / 100).ToString("0.##%"), c => c.Rate = p / 100);
                     break;
@@ -872,7 +875,7 @@ public static partial class UiData
                 var no = c == null ? null : v.Type == VatEntryType.Sale ? c.Cust.No : c.IsVendor ? c.Vend.No : c.Cust.No;
                 return R(("entryNo", v.No), ("postingDate", D(v.PostingDate)), ("vatDate", D(v.VatDate)), ("documentType", v.DocType), ("documentNo", v.DocNo),
                     ("type", v.Type.Text()), ("vatBus", v.VatBus), ("vatProd", v.VatProd), ("vatIdentifier", v.Identifier), ("calcType", v.CalcType.Text()),
-                    ("base", v.Base), ("amount", v.Amount), ("nonDeductibleAmount", v.NonDeductible), ("billToPayToNo", no), ("billToPayToName", c?.Name),
+                    ("taxType", v.TaxNo == 0 ? null : $"{v.TaxType} {v.TaxName}".Trim()), ("base", v.Base), ("amount", v.Amount), ("nonDeductibleAmount", v.NonDeductible), ("billToPayToNo", no), ("billToPayToName", c?.Name),
                     ("vatRegistrationNo", v.VatRegNo), ("account", m.Code(v.AccountId)), ("tags", string.Join(",", v.Tags)),
                     ("closed", v.Closed ? "是" : "否"), ("closedByEntryNo", v.ClosedByNo == 0 ? null : v.ClosedByNo),
                     ("reversed", v.Reversed ? "是" : "否"), ("reversalOf", v.ReversalOfNo == 0 ? null : v.ReversalOfNo), ("transactionNo", v.TransactionNo),

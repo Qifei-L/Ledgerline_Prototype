@@ -3,7 +3,7 @@
   "parent": "setup.vat-posting",
   "title": "增值税过账设置卡片",
   "bcName": "VAT Posting Setup Card",
-  "description": "一行增值税过账设置：表头是 BC 的字段（选税：税率、计算类型、未实现增值税、条款、冻结），下面的「分配行」借自 Odoo（BC 没有），决定税去哪里：销售 / 采购 × 发票 / 贷项通知单，每行税额的百分之几、记到哪个科目（空 = 单据行自己的科目，即计入成本）、带哪些报表标签（税表格子，增值税报表按标签汇总）。贷项通知单没有自己的行时用发票行。BC 的销项税 / 进项税 / 反向征收科目和不可抵扣 % 由分配行推出，只读。过账、核销、未实现增值税和结算照 BC：每条分配行写一条增值税分录。",
+  "description": "一行增值税过账设置：表头是 BC 的字段（选税：税率、计算类型、未实现增值税、条款、冻结），下面的「分配行」借自 Odoo（BC 没有），决定税去哪里：销售 / 采购 × 发票 / 贷项通知单，每行税额的百分之几、记到哪个科目（空 = 单据行自己的科目，即计入成本）、带哪些报表标签（税表格子，增值税报表按标签汇总）。贷项通知单没有自己的行时用发票行。BC 的销项税 / 进项税 / 反向征收科目和不可抵扣 % 由分配行推出，只读。过账、核销、未实现增值税和结算照 BC：每条分配行写一条增值税分录。「税组（借自 Odoo）」：一行也可以放一串按顺序计算的税（Odoo 的税组），单据行仍只选一个增值税产品过账组（照 BC）。每个税有名称、税种（VAT / PLT / CT …）、税率、计算方式（百分比 / 固定金额（每单位）/ 倒算）、「计入后续税的税基」和自己的分配行；过账时按顺序算，每个税写自己的增值税分录（带税种）和总账行，后面的税的税基含前面计入税基的税（如 柬埔寨 PLT 5% → 增值税 10%：卖 1,000，PLT 50，增值税 105）。「添加税」把单个税的行变成税组（原来的税成为最后一个）；税组的行下面列出每个税的分配行。",
   "source": {
     "name": "vat-posting-setup-card",
     "params": {
@@ -54,7 +54,15 @@
           "kind": "rate",
           "importance": "promoted",
           "edit": "number",
-          "hint": "BC：VAT %。0 ~ 100。不为 0 时销售分配行要有科目。"
+          "hint": "BC：VAT %。0 ~ 100。不为 0 时销售分配行要有科目。税组的行：各个税合起来的税率（只读，如 PLT 5% 计入税基 + 增值税 10% = 15.5%），在税组的行上改每个税。"
+        },
+        {
+          "key": "taxGroup",
+          "title": "税组",
+          "kind": "text",
+          "importance": "promoted",
+          "hideIfEmpty": true,
+          "hint": "借自 Odoo（Group of Taxes），BC 没有。这一行按顺序计算的税；「计入后续税基」的税加到后面每个税的税基里。"
         },
         {
           "key": "calcType",
@@ -261,7 +269,7 @@
     }
   ],
   "lines": {
-    "title": "分配行（借自 Odoo，BC 没有）",
+    "title": "分配行 · 税组（借自 Odoo，BC 没有）",
     "write": {
       "name": "vat-repartition-line",
       "key": [
@@ -278,7 +286,101 @@
         "kind": "int",
         "width": "xs",
         "importance": "standard",
-        "hint": "原型补充：分配行号，增值税分录上的「分配行」就是它。"
+        "hint": "原型补充：行号（税组的行按税的顺序连续编号）。增值税分录上的「分配行」是这个税自己的第几行。"
+      },
+      {
+        "key": "taxNo",
+        "title": "税",
+        "kind": "int",
+        "width": "xs",
+        "importance": "promoted",
+        "hideIfEmpty": true,
+        "hint": "借自 Odoo（税组里的顺序）。第几个税：按这个顺序计算。单个税的行没有这一列。"
+      },
+      {
+        "key": "taxName",
+        "title": "税名称",
+        "kind": "text",
+        "width": "s",
+        "importance": "promoted",
+        "hideIfEmpty": true,
+        "edit": "text",
+        "hint": "Odoo：Tax Name。如 公共照明税、消费税、增值税。改一行就改这个税（同一个税的行一起变）。"
+      },
+      {
+        "key": "taxType",
+        "title": "税种",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hideIfEmpty": true,
+        "edit": "code",
+        "hint": "原型补充：VAT / PLT / CT / ST …，写在增值税分录的「税种」上。"
+      },
+      {
+        "key": "taxIdentifier",
+        "title": "税标识",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hideIfEmpty": true,
+        "edit": "code",
+        "hint": "BC：VAT Identifier（每个税自己的），写在增值税分录上。"
+      },
+      {
+        "key": "taxRate",
+        "title": "税率",
+        "kind": "rate",
+        "width": "xs",
+        "importance": "promoted",
+        "hideIfEmpty": true,
+        "edit": "number",
+        "decimals": 4,
+        "hint": "Odoo：Amount。百分比 / 倒算：%；固定金额：每单位（基本单位数量）多少钱。"
+      },
+      {
+        "key": "taxCalc",
+        "title": "计算方式",
+        "kind": "status",
+        "width": "s",
+        "importance": "promoted",
+        "hideIfEmpty": true,
+        "edit": "choice",
+        "options": [
+          {
+            "value": "百分比",
+            "label": "百分比"
+          },
+          {
+            "value": "固定金额",
+            "label": "固定金额"
+          },
+          {
+            "value": "倒算",
+            "label": "倒算"
+          }
+        ],
+        "hint": "Odoo：Tax Computation。百分比 = 税基 × 税率；固定金额 = 数量 × 每单位金额；倒算 = 税基 ÷ (1 − 税率) × 税率（如中国消费税组成计税价格）。价格含税（表头）时从含税金额倒推不含税金额。"
+      },
+      {
+        "key": "affectsBase",
+        "title": "计入后续税的税基",
+        "kind": "status",
+        "width": "xs",
+        "importance": "promoted",
+        "hideIfEmpty": true,
+        "edit": "choice",
+        "options": [
+          {
+            "value": "否",
+            "label": "否"
+          },
+          {
+            "value": "是",
+            "label": "是"
+          }
+        ],
+        "hint": "Odoo：Affects Base of Subsequent Taxes（计入后续税的税基）。是 = 这个税加到后面每个税的税基里（PLT → 增值税；关税 → 消费税 → 增值税）。"
       },
       {
         "key": "use",
@@ -427,7 +529,49 @@
         "id": "{id}"
       },
       "confirm": "按计算类型和现在的销项税 / 进项税 / 反向征收科目、不可抵扣 % 重新排分配行：手工加的行（贷项通知单行、拆分的行）会被替换，标签保留。继续？",
-      "bcName": "（原型补充：BC 的科目字段 → 分配行）"
+      "bcName": "（原型补充：BC 的科目字段 → 分配行）",
+      "if": "notGroup"
+    },
+    {
+      "key": "groupAdd",
+      "title": "添加税",
+      "group": "税组",
+      "kind": "run",
+      "action": "vat-group-tax-add",
+      "params": {
+        "id": "{id}"
+      },
+      "confirm": "在税组最前面加一个税（0%，计入后续税的税基）。单个税的行会变成税组：原来的税成为最后一个。继续？",
+      "bcName": "（借自 Odoo：Group of Taxes）"
+    },
+    {
+      "key": "groupUp",
+      "title": "上移税",
+      "group": "税组",
+      "kind": "run",
+      "row": true,
+      "if": "taxNo",
+      "action": "vat-group-tax-up",
+      "params": {
+        "id": "{id}",
+        "taxNo": "{taxNo}"
+      },
+      "bcName": "（借自 Odoo：Sequence）"
+    },
+    {
+      "key": "groupDelete",
+      "title": "删除税",
+      "group": "税组",
+      "kind": "run",
+      "row": true,
+      "if": "taxNo",
+      "action": "vat-group-tax-delete",
+      "params": {
+        "id": "{id}",
+        "taxNo": "{taxNo}"
+      },
+      "confirm": "删除选中行所在的税和它的分配行？只剩一个税时这一行回到单个税。",
+      "bcName": "（借自 Odoo：Group of Taxes）"
     },
     {
       "key": "vatEntries",
@@ -443,5 +587,57 @@
       }
     }
   ],
-  "empty": "找不到这一行增值税过账设置。"
+  "empty": "找不到这一行增值税过账设置。",
+  "factboxes": [
+    {
+      "key": "taxGroup",
+      "title": "税组（借自 Odoo）",
+      "hint": "Odoo：Group of Taxes / Affects Base of Subsequent Taxes。这一行的税，按计算顺序；每个税的分配行在下面的行里（「税」列是第几个税）。单个税的行这里是空的：点「添加税」变成税组。",
+      "rows": [
+        {
+          "key": "tax1",
+          "title": "税 1",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "名称（税种）税率 · 是否计入后续税的税基：分配行。"
+        },
+        {
+          "key": "tax2",
+          "title": "税 2",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "名称（税种）税率 · 是否计入后续税的税基：分配行。"
+        },
+        {
+          "key": "tax3",
+          "title": "税 3",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "名称（税种）税率 · 是否计入后续税的税基：分配行。"
+        },
+        {
+          "key": "tax4",
+          "title": "税 4",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "名称（税种）税率 · 是否计入后续税的税基：分配行。"
+        },
+        {
+          "key": "tax5",
+          "title": "税 5",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "名称（税种）税率 · 是否计入后续税的税基：分配行。"
+        },
+        {
+          "key": "tax6",
+          "title": "税 6",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "名称（税种）税率 · 是否计入后续税的税基：分配行。"
+        }
+      ],
+      "note": "单据行只选一个增值税产品过账组（照 BC）；税组在过账时按顺序算出每个税。"
+    }
+  ]
 }

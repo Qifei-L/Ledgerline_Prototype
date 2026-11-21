@@ -57,16 +57,17 @@ public static class InventoryCostOps
         ? v : throw new UiFieldException("automaticCostAdjustment", $"自动调整成本看不懂：{s}（从不 / 天 / 周 / 月 / 季度 / 年 / 始终）");
 
     /// Starter data for expected cost: the interim accounts in the chart, on every inventory posting setup row and on every
-    /// general posting setup row that has a COGS account (the item rows), and 预期成本过账到总账 = 是.
-    public static void StarterInterim(GlBook gl, (string Code, string Name) interim, (string Code, string Name) accrual)
+    /// general posting setup row that has a COGS account (the item rows: 存货应计科目（暂估）and 销售成本科目（暂估）), and
+    /// 预期成本过账到总账 = 是. Call it after the general posting setup rows are in place.
+    public static void StarterInterim(GlBook gl, (string Code, string Name) interim, (string Code, string Name) accrual, (string Code, string Name) cogsInterim)
     {
         var m = gl.M;
-        foreach (var (code, name) in new[] { interim, accrual })
+        foreach (var (code, name) in new[] { interim, accrual, cogsInterim })
             if (m.Accounts.All(a => a.Code != code)) GlOps.AddGlAccount(gl, new(code, name));
         foreach (var s in m.InventorySetups.ToList())
             GlOps.PutInventorySetup(m, new(s.Location, s.InvGroup, m.Code(s.InventoryAccountId)!, interim.Code));
         foreach (var g in m.GeneralSetups.Where(g => g.CogsAccountId != 0).ToList())
-            GlOps.PutGeneralSetup(m, new(g.GenBus, g.GenProd, InvtAccrualInterim: accrual.Code));
+            GlOps.PutGeneralSetup(m, new(g.GenBus, g.GenProd, InvtAccrualInterim: accrual.Code, CogsInterim: cogsInterim.Code));
         SetInventorySettings(m, new(true));
     }
 
@@ -142,40 +143,5 @@ public static class InventoryCostOps
             list.Add(new ChargeAssign { IleNo = targets[i].No, Qty = q });
         }
         return list;
-    }
-
-    /// An invoice line from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): no new item ledger entry; the invoice's cost
-    /// replaces the receipt's expected cost on the receipt's entry.
-    public static GlLine ReceiptLine(GlBook gl, GlDoc d, LineReq l)
-    {
-        var m = gl.M;
-        if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("只有采购发票能从收货行开票");
-        var rc = gl.Doc(l.ReceiptNo!) ?? throw new ArgumentException($"找不到收货单：{l.ReceiptNo}");
-        if (rc.Kind != GlKind.PurchaseReceipt || !rc.Posted) throw new ArgumentException($"{rc.No} 不是已过账的采购收货");
-        if (rc.ContactId != d.ContactId) throw new ArgumentException($"{rc.No} 是 {m.ContactById(rc.ContactId)?.Name} 的收货，不能开到别的供应商的发票上");
-        if (rc.Currency != d.Currency) throw new ArgumentException($"{rc.No} 的币种和发票不同");
-        var invoiced = gl.InvoicedQtys();
-        decimal Open(GlLine x) => gl.Iles[x.IleNo - 1].Qty - invoiced.GetValueOrDefault(x.IleNo) - d.Lines.Where(y => y.ReceiptIleNo == x.IleNo).Sum(y => y.Qty);
-        var src = l.ReceiptLine is int n
-            ? rc.Lines.ElementAtOrDefault(n - 1) ?? throw new ArgumentException($"{rc.No} 没有第 {n} 行")
-            : rc.Lines.FirstOrDefault(x => (l.Item == null || GlOps.FindItem(m, l.Item).Id == x.ItemId) && Open(x) > 0)
-              ?? throw new ArgumentException($"{rc.No} 没有还没开票的{(l.Item == null ? "" : " " + l.Item + " ")}行");
-        var open = Open(src);
-        // The invoice line keeps the receipt line's unit of measure (qty and price in it); the receipt's entry counts base units.
-        var per = src.QtyPerUom ?? 1;
-        var openUom = Uom.FromBase(open, per);
-        var qtyUom = l.Qty > 0 ? l.Qty : openUom;
-        var qty = qtyUom == openUom ? open : Uom.Base(qtyUom, per);
-        if (qty > open) throw new ArgumentException($"{rc.No} 的这一行只剩 {openUom:0.###} 没开票");
-        var item = m.ItemById(src.ItemId)!;
-        var contact = m.ContactById(d.ContactId);
-        return new GlLine
-        {
-            Uom = src.Uom, QtyPerUom = src.QtyPerUom, UomQty = src.Uom == null ? null : qtyUom,
-            ItemId = item.Id, Qty = qty, Price = l.Price != 0 ? l.Price : src.Price, ReceiptIleNo = src.IleNo,
-            LotNo = src.LotNo, SerialNo = src.SerialNo, Expiry = src.Expiry, Dept = l.Dept, Project = l.Project,
-            TaxCodeId = l.VatProdPostingGroup != null ? m.VatRow(contact?.VatBus ?? "", l.VatProdPostingGroup).Id : m.VatRow(item, contact).Id,
-            WhtProd = l.WhtProdPostingGroup ?? (item.WhtProd == "" ? null : item.WhtProd)
-        };
     }
 }

@@ -24,7 +24,7 @@ public static partial class UiData
                 VatSetup? tax = null;
                 if (vendor != null && l.No != "") { try { tax = m.VatRow(vendor.VatBus, l.VatProd); } catch (ArgumentException) { } }
                 // 发票折扣 (PurchPricing.cs): VAT and the totals are after the line's invoice discount.
-                var calc = GlBook.LineTax(doc, tax, amount - l.InvDiscAmount);
+                var calc = GlBook.LineTax(doc, tax, amount - l.InvDiscAmount, qty: l.Quantity * l.QtyPerUom);
                 var n = GlBook.NetOf(calc, amount - l.InvDiscAmount);
                 list.Add((amount, n, calc?.Charged ?? 0));
                 net += n; vat += calc?.Charged ?? 0;

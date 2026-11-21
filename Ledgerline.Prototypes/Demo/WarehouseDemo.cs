@@ -2,16 +2,16 @@ using Ledgerline.Prototypes.GeneralLedger;
 
 namespace Ledgerline.Prototypes.Demo;
 
-/// 库位 demo data for a fresh CN book (Warehouse.cs): a new location 立体仓 with 库位强制 and bins A-01 … A-03 (A-01 the default bin),
-/// its inventory posting setup copied from 主仓库. It has no stock yet, so every demo posting stays as it was.
+/// 库位 setup for a fresh book (Warehouse.cs): a new location 立体仓 with 库位强制 and bins A-01 … A-03 (A-01 the default bin),
+/// its inventory posting setup copied from 金边仓.
 public static class WarehouseDemo
 {
-    public const string Location = "立体仓";
+    public const string Location = "立体仓", From = "金边仓";
 
     public static void Seed(GlBook gl)
     {
         var m = gl.M;
-        if (m.Locations.Any(l => l.Name == Location) || m.Locations.FirstOrDefault(l => l.Name == "主仓库") is not { } main) return;
+        if (m.Locations.Any(l => l.Name == Location) || m.Locations.FirstOrDefault(l => l.Name == From) is not { } main) return;
         var loc = GlOps.AddLocation(m, new(Location));
         foreach (var s in m.InventorySetups.Where(s => s.Location == main.Name).ToList())
             m.InventorySetups.Add(new InventorySetup

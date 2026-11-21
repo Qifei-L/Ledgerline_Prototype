@@ -117,7 +117,7 @@ public static class ApprovalText
 
 public partial class GlBook
 {
-    /// The book's approval data; the first use in a CN book adds the demo users and enables the order / invoice workflows
+    /// The book's approval data; the first use adds the starter users and enables the order / invoice workflows
     /// (add-if-missing, like FinReports.EnsureIfrs: users already there are not touched).
     public ApprovalData Appr
     {
@@ -126,7 +126,6 @@ public partial class GlBook
             var a = M.Approvals;
             if (a.Seeded) return a;
             a.Seeded = true;
-            if (M.Company.Country != "CN") return a;
             void Add(string id, string name, string approver, decimal limit, bool unlimited, string substitute)
             {
                 if (a.Users.Any(u => u.UserId == id)) return;

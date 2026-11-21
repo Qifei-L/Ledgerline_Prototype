@@ -853,19 +853,4 @@ public partial class GlBook
         CopyDocument(n, inv.No, true);
         return new($"{msg}；已新建采购发票 {n.No}（从 {inv.No} 复制），改好后过账", Open(n.Type, n.No));
     }
-
-    // ---------- demo ----------
-
-    /// New CN demo books: number series for serials and lots on the tracked items, and a serial-tracked imported car (VINs typed in).
-    public static void SeedTrackingDemo(GlBook gl)
-    {
-        var m = gl.M;
-        if (m.Items.All(i => i.Name != "精密仪器") || m.Templates.All(t => t.Code != "成品")) return;
-        if (m.NoSeries.All(s => s.Code != "SN")) m.NoSeries.Add(new NoSeriesDef { Code = "SN", Description = "序列号", StartingNo = "SN000001" });
-        if (m.NoSeries.All(s => s.Code != "LOT")) m.NoSeries.Add(new NoSeriesDef { Code = "LOT", Description = "批号", StartingNo = "LOT000001" });
-        GlOps.FindItem(m, "精密仪器").SerialNos = "SN";
-        if (m.ItemByName("白银锭") is { } silver) silver.LotNos = "LOT";
-        if (m.ItemByName("进口轿车") == null)
-            GlOps.AddItem(m, new("进口轿车", "辆", Template: "成品", CostingMethod: "specific", TrackingCode: "serial", UnitPrice: 320000, PriceProfitCalc: "none"));
-    }
 }

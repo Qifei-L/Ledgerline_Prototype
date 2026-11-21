@@ -206,6 +206,32 @@
       "hint": "BC：Amount (LCY)。按过账日期的汇率折成本位币。"
     },
     {
+      "key": "whtAmount",
+      "title": "预扣税额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "blankZero": true,
+      "hint": "BC 亚太本地化：WHT Amount。客户付款时扣下我们的预扣税（核销到带预扣税的销售发票时）：借预付预扣税科目（抵所得税），银行少收这么多。"
+    },
+    {
+      "key": "netAmount",
+      "title": "实收金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "blankZero": true,
+      "hint": "原型补充：金额减预扣税，银行实际收到的钱。"
+    },
+    {
+      "key": "whtSetup",
+      "title": "预扣税",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "原型补充：哪张发票、哪行预扣税过账设置、报在哪张申报表；设置缺失时显示原因（过账会被拒）。"
+    },
+    {
       "key": "balAccountType",
       "title": "对方账户类型",
       "kind": "status",

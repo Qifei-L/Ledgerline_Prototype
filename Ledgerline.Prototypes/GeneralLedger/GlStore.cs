@@ -65,7 +65,7 @@ public class GlSnapshot
 }
 
 /// Saves the open company's book after every write, and loads it at startup. Each company is its own file
-/// (the default company keeps data/book.json; the others data/book-TH.json, ...); data/company.txt says which one is open.
+/// (data/book-KH.json, ...); data/company.txt says which one is open (missing, or a company that no longer exists: the default company).
 public static class GlStore
 {
     static readonly string Dir = Path.Combine(Directory.GetCurrentDirectory(), "data");
@@ -75,11 +75,12 @@ public static class GlStore
     /// The open company's code.
     public static string Current
     {
-        get => _current ??= File.Exists(CurrentFile) ? File.ReadAllText(CurrentFile).Trim() is { Length: > 0 } c ? c : "DEMO" : "DEMO";
+        get => _current ??= File.Exists(CurrentFile) && File.ReadAllText(CurrentFile).Trim() is { Length: > 0 } c
+            && Demo.Companies.All.Any(x => x.Code.Equals(c, StringComparison.OrdinalIgnoreCase)) ? c : Demo.Companies.Default;
         set { _current = value; Directory.CreateDirectory(Dir); File.WriteAllText(CurrentFile, value); }
     }
 
-    public static string FileOf(string code) => Path.Combine(Dir, code == "DEMO" ? "book.json" : $"book-{code}.json");
+    public static string FileOf(string code) => Path.Combine(Dir, $"book-{code}.json");
     public static string FilePath => FileOf(Current);
 
     static readonly JsonSerializerOptions Options = new()

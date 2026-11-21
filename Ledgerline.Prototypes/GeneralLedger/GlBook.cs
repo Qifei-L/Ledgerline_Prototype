@@ -20,7 +20,7 @@ public partial class GlBook
 
     public GlBook()
     {
-        // Persisted book if there is one, otherwise the demo book (which is then saved).
+        // Persisted book if there is one, otherwise the company's starter book (which is then saved).
         if (!GlStore.TryLoad(this)) { Reset(false); GlStore.Save(this); }
     }
 
@@ -190,12 +190,12 @@ public partial class GlBook
             var amount = fcy ? l.LcyAmount ?? ToLcy(amountF, d.Rate) : amountF;
             // The tax engine decides the net amount (a price-included row peels the tax off; a full-VAT line has none).
             // A prepayment deduction line (negative, PurchaseDocs.cs): VAT worked out on the positive amount and turned around.
-            var calc = l.PrepmtDeduction ? LineTax(d, tax, -amount, l.VatBase)?.Negate() : LineTax(d, tax, amount, l.VatBase);
+            var calc = l.PrepmtDeduction ? LineTax(d, tax, -amount, l.VatBase, l.Qty)?.Negate() : LineTax(d, tax, amount, l.VatBase, l.Qty);
             var net = NetOf(calc, amount);
             l.NetAmount = net;
             var keepDec = Money.Decimals;
             Money.Decimals = DecimalsOf(d.Currency);
-            var calcF = fcy ? l.PrepmtDeduction ? LineTax(d, tax, -amountF, l.VatBase)?.Negate() : LineTax(d, tax, amountF, l.VatBase) : calc;
+            var calcF = fcy ? l.PrepmtDeduction ? LineTax(d, tax, -amountF, l.VatBase, l.Qty)?.Negate() : LineTax(d, tax, amountF, l.VatBase, l.Qty) : calc;
             Money.Decimals = keepDec;
             var grossSign = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseCreditMemo ? 1 : -1;
             if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo)
@@ -602,7 +602,7 @@ public partial class GlBook
         GlStore.Save(this);
     }
 
-    /// Back to the open company's starter book (Demo/DemoBook.cs for the default company, Demo/*Book.cs for the others),
+    /// Back to the open company's starter book (master data and setup from Demo/*, no business data),
     /// or to its basic setup only (chart of accounts; setup tables empty).
     public void Reset(bool empty)
     {
@@ -623,12 +623,10 @@ public partial class GlBook
         AllowFrom = def.AllowFrom;
         AllowTo = def.AllowTo;
         if (!empty) def.Seed(this);
-        // An empty book still gets the starter financial report (利润表, and the IFRS statement on a CN chart), as company setup writes it.
+        // An empty book still gets the starter financial reports (利润表 and the IFRS statement), as company setup writes them.
         else FinReports.Seed(this);
-        // New CN demo books: number series for serials / lots and a serial-tracked imported car (PurchTracking.cs).
-        if (!empty) SeedTrackingDemo(this);
         // New books only (a saved book is loaded as it was saved): every item has its base unit as a unit of measure,
-        // and 计量单位 the codes in use; CN books get the purchase variance account on their inventory posting setup.
+        // and 计量单位 the codes in use; the purchase variance account on the inventory posting setup.
         M.EnsureUoms();
         StandardCostSetup.Ensure(this);
     }

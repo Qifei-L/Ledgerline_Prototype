@@ -1,0 +1,103 @@
+{
+  "type": "List",
+  "path": "/setup/wht-bus-groups",
+  "menu": {
+    "module": "税务",
+    "group": "预扣税",
+    "groupOrder": 45,
+    "order": 40
+  },
+  "title": "预扣税业务过账组",
+  "bcName": "WHT Business Posting Groups",
+  "description": "收款人的预扣税身份（如居民个人、居民企业、非居民；泰国：公司 PND53、个人 PND3、境外 PND54），填在供应商、客户卡片上（或「往来方预扣税」页），和预扣税产品过账组一起在预扣税过账设置里决定税率和科目。",
+  "source": {
+    "name": "wht-bus-posting-groups",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "wht-bus-posting-groups",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "code",
+      "hint": "BC：Code。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "setups",
+      "title": "过账设置",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "这个组在预扣税过账设置里的行：产品组、税率、申报表。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "用它的卡片、设置行和预扣税分录数；在用时不能删除、不能改代码。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "setup",
+      "title": "预扣税过账设置",
+      "kind": "open",
+      "bcName": "WHT Posting Setup",
+      "link": {
+        "page": "setup.wht-posting",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "还没有过账组。点「新建」加一行。"
+}

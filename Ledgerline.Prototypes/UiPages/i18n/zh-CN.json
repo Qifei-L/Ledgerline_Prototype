@@ -298,6 +298,8 @@
     "ap.vendor.card/tabs/invoicing/fields/genBusPostingGroup/title": { "source": "Gen. Bus. Posting Group", "target": "{{genBusPostingGroup}}" },
     "ap.vendor.card/tabs/invoicing/fields/genBusPostingGroup/hint": { "source": "With the item's Gen. Prod. Posting Group, decides the purchase accounts.", "target": "BC：Gen. Bus. Posting Group。和商品的一般产品{{postingGroup}}一起决定采购科目。" },
     "ap.vendor.card/tabs/invoicing/fields/vatBusPostingGroup/title": { "source": "VAT Bus. Posting Group", "target": "{{vatBusPostingGroup}}" },
+    "ap.vendor.card/tabs/invoicing/fields/whtBusPostingGroup/title": { "source": "WHT Business Posting Group", "target": "预扣税业务{{postingGroup}}" },
+    "ap.vendor.card/tabs/invoicing/fields/whtBusPostingGroup/hint": { "source": "With the WHT Prod. Posting Group of the invoice lines, decides the withholding tax kept back when this vendor is paid. Blank = no WHT.", "target": "BC 亚太本地化：WHT Business Posting Group。和发票行的预扣税产品{{postingGroup}}一起决定付款时扣下的预扣税；空 = 不扣。" },
     "ap.vendor.card/tabs/invoicing/fields/vatBusPostingGroup/hint": { "source": "With the VAT Prod. Posting Group, decides the VAT rate.", "target": "BC：VAT Bus. Posting Group。和产品的增值税产品{{postingGroup}}一起决定税率。" },
     "ap.vendor.card/tabs/invoicing/fields/vendorPostingGroup/title": { "source": "Vendor Posting Group", "target": "{{vendorPostingGroup}}" },
     "ap.vendor.card/tabs/invoicing/fields/vendorPostingGroup/hint": { "source": "Decides the payables account. A change affects later postings only: posted entries keep the group they were posted with.", "target": "BC：Vendor Posting Group。决定应付账款科目。改了只影响以后的{{post}}：{{posted}}的{{entry}}记着{{post}}时的组。" },

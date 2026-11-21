@@ -33,16 +33,7 @@ public partial class GlBook
         var settled = closes ? remO : a;
 
         // 2. WHT for this payment: its share of the invoice's WHT (the rest when it settles the invoice).
-        var wht = new List<(WhtSetup S, TaxPart P)>();
-        var all = WhtOfInvoice(inv, contact, sale);
-        if (all.Count > 0 && o.Currency != "") throw new ArgumentException("外币发票的预扣税暂不支持");
-        foreach (var (w, p) in all)
-        {
-            var done = WhtEntries.Where(x => x.InvoiceNo == inv.No && x.WhtBus == w.WhtBus && x.WhtProd == w.WhtProd && x.RepIndex == p.Index).ToList();
-            var amt = closes ? p.Amount - done.Sum(x => x.Amount) : Money.Round(p.Amount * settled / Math.Abs(o.Amount));
-            var bas = closes ? p.Base - done.Sum(x => x.Base) : Money.Round(p.Base * settled / Math.Abs(o.Amount));
-            if (amt != 0 || bas != 0) wht.Add((w, p with { Base = bas, Amount = amt }));
-        }
+        var wht = WhtShareOf(inv, o, contact, sale, settled, closes);   // WhtJournal.cs, shared with the payment journal
 
         // 3. The payment: the receivables / payables line, WHT, the bank gets the rest; the hook writes the payment entry and applies it.
         var d = NewDoc(GlKind.Journal, r.Date);
@@ -78,19 +69,7 @@ public partial class GlBook
 
         // 4. WHT entries (one per repartition share); what we withheld gets a certificate number per form and month.
         var txn = Entries.First(e => e.DocId == d.Id).TransactionNo;
-        foreach (var (w, p) in wht)
-        {
-            var cert = sale ? "" : WhtEntries.LastOrDefault(x => x.TransactionNo == txn && x.WhtBus == w.WhtBus && x.WhtProd == w.WhtProd)?.CertificateNo
-                ?? $"{w.ReturnForm}-{r.Date:yyyyMM}-{WhtEntries.Where(x => x.Type == WhtEntryType.Purchase && x.ReturnForm == w.ReturnForm && x.Date.Year == r.Date.Year && x.Date.Month == r.Date.Month).Select(x => x.CertificateNo).Distinct().Count() + 1:000}";
-            WhtEntries.Add(new WhtEntry
-            {
-                No = WhtEntries.Count + 1, Date = r.Date, DocNo = d.No, InvoiceNo = inv.No, Type = sale ? WhtEntryType.Sale : WhtEntryType.Purchase,
-                ContactId = contact.Id, VatRegNo = contact.VatRegNo, WhtBus = w.WhtBus, WhtProd = w.WhtProd, RevenueType = w.RevenueType,
-                // Withheld from us: not on our WHT return; kept apart as 被代扣 (the customer files it, we credit it).
-                ReturnForm = sale ? "被代扣" : w.ReturnForm, Base = p.Base, Percent = w.Percent, Amount = p.Amount, AccountId = p.Rep.AccountId,
-                RepIndex = p.Index, Tags = p.Rep.Tags.ToList(), CertificateNo = cert, TransactionNo = txn
-            });
-        }
+        foreach (var (w, p) in wht) AddWhtEntry(d, inv, contact, sale, w, p, txn);
         return d;
     });
 

@@ -80,8 +80,18 @@ public static class UiWritePurchTracking
     static object GetLines(GlBook gl, RunReq r, bool returns) => gl.PurchUnit(() =>
     {
         var d = gl.Draft(r.Params.Str("no"));
-        var doc = r.Params.Str(returns ? "returnShipmentNo" : "receiptNo") ?? r.Params.Str("receiptNo") ?? r.Params.Str("documentNo");
-        var res = gl.GetLinkedLines(d, returns, string.IsNullOrEmpty(doc) ? null : doc, r.Params.Int("receiptLineNo") ?? r.Params.Int("postedLineNo"));
+        PurchResult One(JsonObject? p)
+        {
+            var doc = p.Str(returns ? "returnShipmentNo" : "receiptNo") ?? p.Str("receiptNo") ?? p.Str("documentNo");
+            return gl.GetLinkedLines(d, returns, string.IsNullOrEmpty(doc) ? null : doc, p.Int("receiptLineNo") ?? p.Int("postedLineNo"));
+        }
+        // Several lines selected in the list (a "multi" action sends each one's params in `rows`): take them in one go.
+        if (r.Params?["rows"] is JsonArray many && many.Count > 0 && r.Params.Bool("all") != true)
+        {
+            foreach (var p in many) One(p as JsonObject);
+            return (object)new { message = $"已获取 {many.Count} 行到 {d.No}", open = (object?)null };
+        }
+        var res = One(r.Params);
         // One line taken from the list: stay on the list (pick more); all of them: back to the document.
         return (object)new { message = res.Message, open = r.Params.Bool("all") == true ? res.Open : null };
     });

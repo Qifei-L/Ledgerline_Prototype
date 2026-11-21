@@ -564,7 +564,7 @@ public static class FinReports
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, Bold = bold };
 
     /// Starter data written at company setup (and added to a saved book that has none): one 利润表 in the Chinese format;
-    /// then the IFRS statement of financial position, added by name to any CN-chart book that lacks it.
+    /// then the IFRS statement of financial position, added by name to any book that lacks it.
     public static void Seed(GlBook gl)
     {
         SeedIncomeStatement(gl);
@@ -637,15 +637,14 @@ public static class FinReports
         Indentation = indent, Bold = bold, Underline = single, DoubleUnderline = dbl
     };
 
-    /// IFRS (IAS 1) statement of financial position mapped onto the CN demo chart: current / non-current split, every
+    /// IFRS (IAS 1) statement of financial position mapped onto the chart by code ranges: current / non-current split, every
     /// posting account of 1000..1999, 2000..2999, 4000..4999 in exactly one line (ranges, codes compare as text) plus the
     /// P&L accounts' balance (profit of the year not yet closed into 4104) so it balances before the year-end close.
     /// Filters use only codes, "a..b" and "|" so the G/L entries list (AccountMatches) reads them too.
-    /// Added by name if missing; existing definitions are not touched. CN chart only (the other countries' charts differ).
+    /// Added by name if missing; existing definitions are not touched.
     public static void EnsureIfrs(GlBook gl)
     {
         var m = gl.M;
-        if (m.Company.Country != "CN") return;
         if (m.FinRowDefs.All(x => x.Name != IfrsBalanceSheet))
             m.FinRowDefs.Add(new FrRowDef
             {

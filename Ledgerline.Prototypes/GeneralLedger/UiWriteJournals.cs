@@ -252,7 +252,8 @@ public static partial class UiData
         new QueryCollection(kv.Where(x => x.Value != null).ToDictionary(x => x.Key, x => new StringValues(x.Value)));
 
     /// The lines of a batch as the journal pages read them (journal-batch-lines, plus the general journal's extra fields).
-    public static object JournalLinesOf(GlBook gl, string template, string batch) => JournalLines(gl, Query(("template", template), ("batch", batch)));
+    // Through the registered source, so wrappers (UiWht.cs: 预扣税额 / 实付金额) answer writes too.
+    public static object JournalLinesOf(GlBook gl, string template, string batch) => Sources["journal-lines"](gl, Query(("template", template), ("batch", batch)));
 
     /// journal-lines?template=&batch=: journal-batch-lines plus 一般过账类型 and the line's fields the desktop edits as the book keeps them.
     static object JournalLines(GlBook gl, IQueryCollection q)

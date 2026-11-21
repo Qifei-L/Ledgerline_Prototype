@@ -213,6 +213,15 @@
       "hint": "BC：VAT Calculation Type。"
     },
     {
+      "key": "taxType",
+      "title": "税种",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hideIfEmpty": true,
+      "hint": "原型补充（税组，借自 Odoo）：税组里的哪个税写的这条分录（税种和名称，如 PLT 公共照明税）。空 = 单个税的行（增值税）。"
+    },
+    {
       "key": "vatIdentifier",
       "title": "增值税标识",
       "kind": "code",

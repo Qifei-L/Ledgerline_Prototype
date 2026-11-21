@@ -1,0 +1,227 @@
+{
+  "type": "Report",
+  "path": "/tax/wht-report",
+  "menu": {
+    "module": "税务",
+    "group": "预扣税",
+    "groupOrder": 45,
+    "order": 20
+  },
+  "title": "预扣税报表",
+  "bcName": "WHT Report",
+  "description": "按期间（通常一个月）列预扣税，用于月度申报：每张申报表（或申报表的一部分，如柬埔寨的居民 WHT-R、非居民 WHT-NR，泰国的 PND3 / PND53 / PND54）一行合计，下面每个收款人一行：税号、收入类型、税率、付款笔数、预扣税凭证号、基数和税额。默认只看「代扣」（我们要申报缴纳的）；「被代扣」是客户扣我们的，抵所得税，不在我们的预扣税申报上。点一行打开它的预扣税分录。",
+  "source": {
+    "name": "wht-report",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "期间",
+      "default": "本月",
+      "hint": "按付款的过账日期。申报截止按公司的申报日（下月）。"
+    },
+    {
+      "key": "type",
+      "kind": "choice",
+      "title": "类型",
+      "default": "代扣",
+      "width": 130,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "代扣",
+          "label": "代扣（我们扣的）"
+        },
+        {
+          "value": "被代扣",
+          "label": "被代扣（客户扣的）"
+        }
+      ]
+    },
+    {
+      "key": "returnForm",
+      "kind": "lookup",
+      "title": "申报表",
+      "placeholder": "全部",
+      "width": 120,
+      "lookup": {
+        "source": "wht-return-forms",
+        "value": "code",
+        "label": "label"
+      }
+    },
+    {
+      "key": "contact",
+      "kind": "lookup",
+      "title": "收款人",
+      "placeholder": "全部",
+      "width": 200,
+      "lookup": {
+        "source": "wht-contacts",
+        "value": "code",
+        "label": "label"
+      }
+    }
+  ],
+  "rowStyle": {
+    "bold": "heading",
+    "indent": "indent",
+    "indentColumn": "name"
+  },
+  "columns": [
+    {
+      "key": "returnForm",
+      "title": "申报表",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "申报表（或申报表的一部分）。"
+    },
+    {
+      "key": "contactNo",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "供应商（被代扣时为客户）编号。"
+    },
+    {
+      "key": "name",
+      "title": "收款人",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "合计行：申报表和它的收入类型；下面每个收款人一行。"
+    },
+    {
+      "key": "vatRegistrationNo",
+      "title": "税号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "收款人的纳税人识别号。"
+    },
+    {
+      "key": "country",
+      "title": "国家/地区",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard"
+    },
+    {
+      "key": "revenueType",
+      "title": "收入类型",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted"
+    },
+    {
+      "key": "percent",
+      "title": "税率",
+      "kind": "text",
+      "width": "xs",
+      "importance": "standard"
+    },
+    {
+      "key": "payments",
+      "title": "付款笔数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard"
+    },
+    {
+      "key": "certificates",
+      "title": "预扣税凭证号",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "代扣时每笔付款、每个设置行一个号（按申报表和月份连续）；交给收款人作扣税证明。"
+    },
+    {
+      "key": "base",
+      "title": "基数",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "付款所结发票金额（不含增值税，本位币）。"
+    },
+    {
+      "key": "amount",
+      "title": "预扣税额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "strong": true,
+      "hint": "要申报缴纳的税额（本位币）。"
+    },
+    {
+      "key": "dueDate",
+      "title": "申报截止",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "合计行：下月的申报日（公司信息的申报日，柬埔寨 20 日）；只提示。"
+    },
+    {
+      "key": "lastDate",
+      "title": "最后付款日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "additional"
+    }
+  ],
+  "open": {
+    "page": "tax.wht-entries",
+    "params": {
+      "contact": "{contact}",
+      "returnForm": "{returnForm}",
+      "from": "{from}",
+      "to": "{to}"
+    },
+    "if": "contact"
+  },
+  "actions": [
+    {
+      "key": "entries",
+      "title": "预扣税分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "WHT Entries",
+      "link": {
+        "page": "tax.wht-entries",
+        "params": {
+          "returnForm": "{returnForm}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      }
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    },
+    {
+      "key": "certificates",
+      "title": "打印预扣税凭证",
+      "placeholder": true,
+      "bcName": "Print WHT Certificates"
+    },
+    {
+      "key": "sendExcel",
+      "title": "Microsoft Excel 文档",
+      "group": "发送到",
+      "placeholder": true,
+      "bcName": "Send to… Microsoft Excel Document"
+    }
+  ],
+  "empty": "这个期间没有预扣税。"
+}

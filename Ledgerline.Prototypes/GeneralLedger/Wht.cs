@@ -21,6 +21,11 @@ public class WhtSetup
     public string RevenueType { get; set; } = "";
     /// 申报表 (e.g. PND53, PND3, PND54, FCT, PIT, WHT-R).
     public string ReturnForm { get; set; } = "";
+    /// 最低发票金额 (BC APAC: WHT Minimum Invoice Amount): an invoice whose base on this row (excl. VAT, LCY) is below it withholds
+    /// nothing (e.g. Thailand: payments under 1,000 THB). 0 = always.
+    public decimal MinimumAmount { get; set; }
+    /// 说明: what the row is for (shown on the setup page and the WHT report).
+    public string Description { get; set; } = "";
     public string Code => $"{WhtBus} × {WhtProd} {Percent:0.##}%";
 }
 
@@ -51,6 +56,8 @@ public class WhtEntry
     /// 预扣税凭证号 (e.g. Thai 50 Tawi): numbered per form and month; only on what we withheld.
     public string CertificateNo { get; set; } = "";
     public int TransactionNo { get; set; }
+    /// The payment journal line it came from (0 = a payment posted directly, GlBook.PostPayment).
+    public int JournalLineNo { get; set; }
 }
 
 public record WhtSetupReq(string? WhtBusPostingGroup, string? WhtProdPostingGroup, decimal Percent, string? PayableAccount = null,
@@ -89,6 +96,8 @@ public partial class GlBook
                      .Where(x => x.Setup != null).GroupBy(x => x.Setup!))
         {
             var bas = g.Sum(x => x.Base);
+            // 0% (an exempt combination) and an invoice under the row's minimum withhold nothing.
+            if (g.Key.Percent == 0 || (g.Key.MinimumAmount > 0 && Math.Abs(bas) < g.Key.MinimumAmount)) continue;
             var reps = g.Key.Repartition.Where(x => x.Use == use).ToList();
             if (reps.Count == 0) throw new ArgumentException($"预扣税过账设置 {g.Key.Code} 没有{(sale ? "被代扣（销售）" : "代扣（采购）")}的分配行");
             foreach (var p in TaxEngine.Split(reps, bas, Money.Round(bas * g.Key.Percent / 100))) wht.Add((g.Key, p));

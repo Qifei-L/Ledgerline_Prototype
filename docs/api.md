@@ -4,7 +4,7 @@ Slint 桌面端是唯一的界面，它只调用 `/api/ui/*`。本地用，不�
 
 - 请求体是 JSON。返回 JSON；请求头 `Accept: application/msgpack` 时返回 MessagePack（金额是字符串，桌面端精确解析）。
 - 出错时返回 `400` 和 `{ "error": "中文说明", "field": "出错的字段或 null" }`；没有这个页面 / 数据 / 写入 / 动作时返回 `404`。
-- 所有接口都作用于当前打开的公司。每次写入和动作之后，整本账存到 `data/` 下当前公司的文件（演示公司 `book.json`，其他公司 `book-TH.json` 等；`company.txt` 记打开的是哪家）。启动时先读这个文件，没有才载入这家公司的演示数据（`Demo/`）。
+- 所有接口都作用于当前打开的公司。每次写入和动作之后，整本账存到 `data/` 下当前公司的文件（`book-<公司>.json`，如 `book-KH.json`；`company.txt` 记打开的是哪家，没有时打开默认公司 KH）。启动时先读这个文件，没有才载入这家公司的起始数据（`Demo/`，只有主数据和设置）。
 
 ## 页面和菜单
 
@@ -36,7 +36,7 @@ curl -X POST $B/api/ui/write/purchase-draft-line -H 'Content-Type: application/j
 
 # 动作：preview=true 时在 GlBook.DryRun 里跑同一段代码，返回会生成的分录表，什么都不留下
 curl -X POST $B/api/ui/run/purchase-post -H 'Content-Type: application/json' -d '{"params":{"no":"PDI-037","option":"invoice"},"preview":true}'
-curl -X POST $B/api/ui/run/company-open  -H 'Content-Type: application/json' -d '{"params":{"code":"TH"}}'
+curl -X POST $B/api/ui/run/company-open  -H 'Content-Type: application/json' -d '{"params":{"code":"KH"}}'
 ```
 
 - `POST /api/ui/write/{name}` → `{ record }` 或 `{ rows }`（照对应数据源的样子）。

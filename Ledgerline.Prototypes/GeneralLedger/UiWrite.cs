@@ -24,7 +24,7 @@ public static class UiWrite
     public static readonly Dictionary<string, Func<GlBook, RunReq, object>> Runs = new();
 
     /// Modules that keep handlers in their own files register here once (called from MapUiWrite).
-    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register, UiWriteFx.Register, UiData.RegisterPricing, UiData.RegisterPeriodEnd, UiWriteItemCard.Register, UiData.RegisterSetupPages, UiData.RegisterCompanies, UiWriteBank.Register];
+    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register, UiWriteFx.Register, UiData.RegisterPricing, UiData.RegisterPeriodEnd, UiWriteItemCard.Register, UiData.RegisterSetupPages, UiData.RegisterCompanies, UiWriteBank.Register, UiData.RegisterWht];
 
     static IResult Error(ArgumentException e) => Results.BadRequest(e is UiFieldException f ? new { error = e.Message, field = (string?)f.Field } : new { error = e.Message, field = (string?)null });
 
@@ -109,6 +109,7 @@ public static class UiWrite
             {
                 ["date"] = D(v.PostingDate), ["doc"] = v.DocNo, ["type"] = v.Type.Text(), ["vatBus"] = v.VatBus, ["vatProd"] = v.VatProd, ["base"] = v.Base, ["amount"] = v.Amount
             }));
+        Add("预扣税分录", UiData.WhtPreviewColumns, UiData.WhtPreviewRows(gl, p.Wht));   // UiWht.cs
         Add("供应商/客户分类账分录", [Col("date", "过账日期", "date"), Col("docType", "单据类型", "status"), Col("doc", "单据编号", "code"), Col("contact", "往来方", "text"),
                 Col("currency", "币种", "code"), Col("amount", "金额", "money"), Col("amountLcy", "金额（本币）", "money"), Col("dueDate", "到期日", "date")],
             p.Cv.Select(e => new Dictionary<string, object?>

@@ -98,8 +98,11 @@ public partial class GlBook
             (decimal? Lcy, CvEntry? Cv)? bal = p.HasBal ? Side(p.BalType!.Value, p.BalNo!, -p.Amount, p.Currency) : null;
             // LCY: a LCY line is its amount; a foreign-currency line takes what its customer / vendor / bank entry posted at.
             var lcyMain = main.Lcy ?? (bal?.Lcy is { } bl ? -bl : ToLcy(p.Amount, RateAt(p.Currency, p.Date)));
-            rows.Add(Row(p.AccType, p.AccNo, lcyMain, p.Amount, main.Cv, p, vat));
-            if (bal != null) rows.Add(Row(p.BalType!.Value, p.BalNo!, -lcyMain, -p.Amount, bal.Value.Cv, p, ""));
+            // 预扣税 (WhtJournal.cs): the side that is not the vendor / customer was paid net of the WHT.
+            var wht = WhtOnPostedLine(d, p);
+            var partyMain = p.AccType is JnlAccType.Customer or JnlAccType.Vendor;
+            rows.Add(Row(p.AccType, p.AccNo, lcyMain + (partyMain ? 0 : wht), p.Amount + (partyMain ? 0 : wht), main.Cv, p, vat));
+            if (bal != null) rows.Add(Row(p.BalType!.Value, p.BalNo!, -lcyMain + (partyMain ? wht : 0), -p.Amount + (partyMain ? wht : 0), bal.Value.Cv, p, ""));
         }
         return rows;
 

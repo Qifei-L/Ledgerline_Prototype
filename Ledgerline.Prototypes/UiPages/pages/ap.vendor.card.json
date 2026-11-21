@@ -384,6 +384,22 @@
           }
         },
         {
+          "key": "whtBusPostingGroup",
+          "title": "WHT Business Posting Group",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "With the WHT Prod. Posting Group of the invoice lines, decides the withholding tax kept back when this vendor is paid. Blank = no WHT.",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "wht-bus-posting-groups"
+            }
+          }
+        },
+        {
           "key": "vendorPostingGroup",
           "title": "Vendor Posting Group",
           "kind": "code",

@@ -1,0 +1,249 @@
+{
+  "type": "List",
+  "path": "/setup/wht",
+  "menu": {
+    "module": "税务",
+    "group": "预扣税",
+    "groupOrder": 45,
+    "order": 30
+  },
+  "title": "预扣税过账设置",
+  "bcName": "WHT Posting Setup",
+  "description": "BC 亚太本地化的矩阵：预扣税业务过账组（供应商、客户卡片上：收款人是谁，如居民个人、居民企业、非居民）× 预扣税产品过账组（商品或发票行上：付的是什么，如服务、租金、特许权）的每个组合一行，定预扣税 %、最低发票金额、收入类型和申报表。税去哪里由分配行定（借自 Odoo）：采购（代扣）行 = 付款给供应商时扣下，贷应付预扣税科目；销售（被代扣）行 = 客户付款时扣下我们的，借预付预扣税科目；每行可带报表标签。这里的科目和标签是第一条分配行的简写；拆分或多行在卡片里改（双击一行）。预扣税在付款过账时实现（付款日记账行核销到发票）。0% = 这个组合不扣。已有预扣税分录的组合不能删除，也不能改组合。",
+  "source": {
+    "name": "wht-posting-setup",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "wht-posting-setup",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索过账组、收入类型或申报表"
+    }
+  ],
+  "open": {
+    "page": "setup.wht-posting-card",
+    "params": {
+      "id": "{id}"
+    },
+    "if": "whtProd"
+  },
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，选好两个过账组后写入。"
+    },
+    {
+      "key": "whtBus",
+      "title": "预扣税业务过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "wht-bus-posting-groups"
+        }
+      },
+      "hint": "BC：WHT Bus. Posting Group。收款人的身份（供应商、客户卡片上）。"
+    },
+    {
+      "key": "whtProd",
+      "title": "预扣税产品过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "wht-prod-posting-groups"
+        }
+      },
+      "hint": "BC：WHT Prod. Posting Group。付的是什么（商品卡片或发票行上）。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "edit": "text"
+    },
+    {
+      "key": "percent",
+      "title": "预扣税 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "number",
+      "decimals": 2,
+      "hint": "BC：WHT %。0 ~ 100；0 = 这个组合不扣。"
+    },
+    {
+      "key": "minimumAmount",
+      "title": "最低发票金额",
+      "kind": "money",
+      "width": "s",
+      "importance": "standard",
+      "edit": "number",
+      "blankZero": true,
+      "hint": "BC：WHT Minimum Invoice Amount。发票在这一行上的金额（不含增值税，本位币）低于它就不扣（如泰国 1,000 泰铢）；空 = 都扣。"
+    },
+    {
+      "key": "payableAccount",
+      "title": "应付预扣税科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Payable WHT Account Code。第一条采购（代扣）分配行的科目；清空 = 删掉采购分配行。"
+    },
+    {
+      "key": "payableTags",
+      "title": "代扣标签",
+      "kind": "text",
+      "width": "s",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "采购分配行的报表标签（如 WHT-R、PND53），几个用逗号分开。"
+    },
+    {
+      "key": "prepaidAccount",
+      "title": "预付预扣税科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Prepaid WHT Account Code。第一条销售（被代扣）分配行的科目：客户代扣我们的税，可抵所得税。"
+    },
+    {
+      "key": "prepaidTags",
+      "title": "被代扣标签",
+      "kind": "text",
+      "width": "s",
+      "importance": "additional",
+      "edit": "text"
+    },
+    {
+      "key": "revenueType",
+      "title": "收入类型",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Revenue Type。申报表上的所得类别（如 服务费 15%）。"
+    },
+    {
+      "key": "returnForm",
+      "title": "申报表",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "原型补充：申报表或它的一部分（柬埔寨 WHT-R / WHT-NR，泰国 PND3 / PND53 / PND54）；预扣税报表按它分组，凭证号按它和月份编。"
+    },
+    {
+      "key": "repartition",
+      "title": "分配行",
+      "kind": "text",
+      "width": "l",
+      "importance": "additional",
+      "hint": "全部分配行；在卡片里改。"
+    },
+    {
+      "key": "check",
+      "title": "检查",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：分配行和设置对不上的地方（只提示）。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "用这个组合的预扣税分录条数。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "card",
+      "title": "卡片和分配行",
+      "kind": "open",
+      "row": true,
+      "bcName": "Card",
+      "link": {
+        "page": "setup.wht-posting-card",
+        "params": {
+          "id": "{id}"
+        }
+      }
+    },
+    {
+      "key": "entries",
+      "title": "预扣税分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "WHT Entries",
+      "link": {
+        "page": "tax.wht-entries",
+        "params": {
+          "whtBus": "{whtBus}",
+          "whtProd": "{whtProd}"
+        }
+      }
+    }
+  ],
+  "empty": "还没有预扣税过账设置。点「新建」加一行。"
+}

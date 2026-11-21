@@ -20,7 +20,8 @@ public record CategoryReq(string Code, string? Parent, string? Description = nul
 public record TemplateReq(string Code, string? Category = null, string? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null,
-    string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? PurchPrepayments = null, string? PurchInvDisc = null, string? PurchLineDisc = null);
+    string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? PurchPrepayments = null, string? PurchInvDisc = null, string? PurchLineDisc = null,
+    string? CogsInterim = null);
 public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null, string? PurchVariance = null, string? MaterialVariance = null);
 /// A VAT posting setup row. Either give the repartition lines, or BC's shorthand (salesVat, purchaseVat, reverseChargeVat,
 /// nonDeductiblePercent, salesTags, purchaseTags, ...) and the lines are made from it.
@@ -51,13 +52,10 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null,
     string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null,
     string? Charge = null, string? AssignMethod = null, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
-    string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null, string? Unit = null, string? Uom = null,
+    decimal? VatBaseAmount = null, string? Unit = null, string? Uom = null,
     string? Bin = null, string? NewBin = null, string? Variant = null);
 /// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
 public record AssignReq(int Entry, decimal Qty);
-public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
-    string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
-    string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record PeriodReq(DateTime? From, DateTime? To);
 
@@ -288,9 +286,10 @@ public static class GlOps
         if (r.Cogs != null) g.CogsAccountId = Acc(m, r.Cogs);
         if (r.Purchase != null) g.PurchaseAccountId = Acc(m, r.Purchase);
         if (r.InventoryAdjustment != null) g.InvAdjAccountId = Acc(m, r.InventoryAdjustment);
-        var before2 = (g.DirectCostAppliedAccountId, g.InvtAccrualInterimAccountId);
+        var before2 = (g.DirectCostAppliedAccountId, g.InvtAccrualInterimAccountId, g.CogsInterimAccountId);
         if (r.DirectCostApplied != null) g.DirectCostAppliedAccountId = Acc(m, r.DirectCostApplied);
         if (r.InvtAccrualInterim != null) g.InvtAccrualInterimAccountId = Acc(m, r.InvtAccrualInterim);
+        if (r.CogsInterim != null) g.CogsInterimAccountId = r.CogsInterim == "" ? 0 : Acc(m, r.CogsInterim);
         var beforePrepmt = g.PurchPrepaymentsAccountId;
         if (r.PurchPrepayments != null) g.PurchPrepaymentsAccountId = r.PurchPrepayments == "" ? 0 : Acc(m, r.PurchPrepayments);
         // 采购发票折扣 / 采购行折扣科目 (PurchPricing.cs).
@@ -307,6 +306,7 @@ public static class GlOps
         m.Log("一般过账设置", rec, "存货调整科目", m.Code(before.InvAdjAccountId), m.Code(g.InvAdjAccountId), t);
         m.Log("一般过账设置", rec, "直接成本应用科目", m.Code(before2.DirectCostAppliedAccountId), m.Code(g.DirectCostAppliedAccountId), t);
         m.Log("一般过账设置", rec, "存货应计科目（暂估）", m.Code(before2.InvtAccrualInterimAccountId), m.Code(g.InvtAccrualInterimAccountId), t);
+        m.Log("一般过账设置", rec, "销售成本科目（暂估）", m.Code(before2.CogsInterimAccountId), m.Code(g.CogsInterimAccountId), t);
         m.Log("一般过账设置", rec, "采购预付款科目", m.Code(beforePrepmt), m.Code(g.PurchPrepaymentsAccountId), t);
         return g;
     }
@@ -533,96 +533,6 @@ public static class GlOps
     }
 
     // ---------- documents ----------
-    public static GlDoc Post(GlBook gl, DocReq r)
-    {
-        var m = gl.M;
-        var kind = r.Type switch
-        {
-            "purchase" => GlKind.PurchaseInvoice, "sale" => GlKind.SalesInvoice, "adjustment" => GlKind.Adjustment,
-            "transfer" => GlKind.Transfer, "manual" => GlKind.Journal, "receipt" => GlKind.PurchaseReceipt,
-            _ => throw new ArgumentException($"单据类型看不懂：{r.Type}（purchase / receipt / sale / adjustment / transfer / manual）")
-        };
-        var d = gl.NewDoc(kind, r.Date);
-        d.Dept = r.Dept; d.Project = r.Project; d.VatDate = r.VatDate;
-        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
-        d.ReasonCode = r.ReasonCode;
-        if (r.Location != null) d.LocationId = Find(m.Locations, l => l.Name, r.Location, "仓库").Id;
-        if (r.ToLocation != null) d.ToLocationId = Find(m.Locations, l => l.Name, r.ToLocation, "仓库").Id;
-        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt)
-            d.ContactId = Find(m.Contacts, c => c.Name, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id;
-        if (kind == GlKind.Transfer && (d.ToLocationId == 0 || d.ToLocationId == d.LocationId)) throw new ArgumentException("调入仓库必填，且不能和调出相同");
-        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt)
-        {
-            // Currency and payment terms: the document's, else the customer's / vendor's card (BC copies them onto the document).
-            var c = m.ContactById(d.ContactId)!;
-            d.Currency = r.CurrencyCode ?? c.Currency;
-            if (d.Currency != "") gl.Cur(d.Currency);
-            d.PaymentTerms = r.PaymentTermsCode ?? c.PaymentTerms;
-            d.ExtDocNo = r.ExternalDocNo ?? "";
-            if (r.PaymentTermsCode != null && gl.Terms(r.PaymentTermsCode) is { } t)
-            {
-                d.DueDate = DateFormula.Calc(t.DueDateCalc, r.Date);
-                if (t.DiscountPct != 0) { d.PmtDiscDate = DateFormula.Calc(t.DiscountDateCalc, r.Date); d.PmtDiscPct = t.DiscountPct; }
-            }
-            if (r.DueDate != null) d.DueDate = r.DueDate;
-        }
-        foreach (var l in r.Lines)
-        {
-            if (kind == GlKind.Journal)
-            {
-                var acc = Acc(m, l.Account ?? throw new ArgumentException("凭证行要有科目"));
-                if (gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException($"{l.Account} 不是过账科目");
-                if (l.Allocations is { Count: > 0 } al)
-                {
-                    // Allocation: one line becomes a line per share (account and dimensions from the share).
-                    var sign = l.Debit != 0 ? 1 : -1;
-                    foreach (var (a, amt) in GlBook.Allocate(l.Debit != 0 ? l.Debit : l.Credit, al.Select(x => new Alloc(x.Account, x.Percent, x.Dept, x.Project)).ToList()))
-                        d.Lines.Add(new GlLine
-                        {
-                            AccountId = Acc(m, a.Account), Debit = sign > 0 ? amt : 0, Credit = sign < 0 ? amt : 0,
-                            Memo = $"{l.Memo}（分摊 {a.Percent}%）", Dept = a.Dept, Project = a.Project
-                        });
-                    d.Origin = "分摊";
-                    continue;
-                }
-                d.Lines.Add(new GlLine { AccountId = acc, Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "", Dept = l.Dept, Project = l.Project });
-                continue;
-            }
-            if (l.Charge != null) { d.Lines.Add(InventoryCostOps.ChargeLine(gl, d, l)); continue; }
-            if (l.ReceiptNo != null) { d.Lines.Add(InventoryCostOps.ReceiptLine(gl, d, l)); continue; }
-            var item = FindItem(m, l.Item ?? throw new ArgumentException("行要有商品"));
-            if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException("数量要大于 0");
-            // 单位代码 (unit / uom): qty and price are in that unit; blank = the base unit (a sale: the item's 销售计量单位).
-            var uom = item.UomOf(l.Unit ?? l.Uom ?? (kind == GlKind.SalesInvoice ? item.SalesUom : null), "unit");
-            var baseQty = Uom.Base(l.Qty, uom.QtyPer);
-            // Item tracking: one document line per lot / serial (tracking quantities are in the base unit, as in BC).
-            var inbound = kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt || (kind == GlKind.Adjustment && l.Qty > 0);
-            var given = l.Tracking ?? (l.Lot != null || l.Serial != null ? [new TrackReq(l.Lot, l.Serial, l.Expiry, Math.Abs(baseQty))] : null);
-            var parts = item.Type == ItemType.Inventory ? gl.TrackingParts(item, baseQty, inbound, d.LocationId, given) : [new TrackPart(baseQty, null, null, null)];
-            var uomQtys = Uom.Split(l.Qty, uom.QtyPer, parts.Select(p => p.Qty).ToList());
-            foreach (var (part, uq) in parts.Zip(uomQtys))
-                d.Lines.Add(Uom.Mark(new GlLine
-                {
-                    // A sales line without a price takes the item's unit price (per its price/profit calculation), per the line's unit.
-                    ItemId = item.Id, Qty = part.Qty, Price = l.Price == 0 && kind == GlKind.SalesInvoice ? gl.EffectivePrice(item) * uom.QtyPer : l.Price,
-                    Dept = l.Dept, Project = l.Project, LotNo = part.Lot, SerialNo = part.Serial, Expiry = part.Expiry,
-                    // VAT comes from the VAT posting setup: the contact's VAT bus. group × the item's VAT prod. group
-                    // (the line may change the VAT prod. group, as in BC).
-                    TaxCodeId = kind is not (GlKind.PurchaseInvoice or GlKind.SalesInvoice) ? 0
-                        : l.VatProdPostingGroup != null ? m.VatRow(m.ContactById(d.ContactId)?.VatBus ?? "", l.VatProdPostingGroup).Id
-                        : m.VatRow(item, m.ContactById(d.ContactId)).Id,
-                    // WHT prod. group: the line's, else the item's; WHT itself is calculated at payment.
-                    WhtProd = l.WhtProdPostingGroup ?? (item.WhtProd == "" ? null : item.WhtProd),
-                    VatBase = l.VatBaseAmount,
-                    // 库位 (Warehouse.cs): bin / newBin at a bin-mandatory location; blank = the default bin.
-                    BinCode = string.IsNullOrEmpty(l.Bin) ? null : l.Bin, NewBinCode = string.IsNullOrEmpty(l.NewBin) ? null : l.NewBin,
-                    // 变体 (PurchPricing.cs): variant = one of the item's variant codes; blank = none.
-                    VariantCode = GlBook.CheckVariant(item, l.Variant, "variant")
-                }, item, uom, uq));
-        }
-        return Posted(gl, d);
-    }
-
     /// Credit memo for an invoice, reversal for a manual journal, an adjustment or a transfer.
     public static GlDoc Reverse(GlBook gl, string no, ReverseReq? r)
     {

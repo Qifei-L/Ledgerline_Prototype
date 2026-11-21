@@ -1,0 +1,153 @@
+{
+  "type": "List",
+  "path": "/tax/wht-parties",
+  "menu": {
+    "module": "税务",
+    "group": "预扣税",
+    "groupOrder": 45,
+    "order": 60
+  },
+  "title": "往来方预扣税",
+  "bcName": "Vendors / Customers – WHT Bus. Posting Group",
+  "description": "每个供应商和客户的预扣税业务过账组（BC：供应商、客户卡片上的 WHT Business Posting Group），在这里一起看和改；空 = 付款给它（或收它的款）不扣预扣税。供应商卡片上也能改。",
+  "source": {
+    "name": "wht-parties",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "wht-parties",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索名称、编号、税号或过账组"
+    }
+  ],
+  "columns": [
+    {
+      "key": "vendorNo",
+      "title": "供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted"
+    },
+    {
+      "key": "customerNo",
+      "title": "客户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted"
+    },
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted"
+    },
+    {
+      "key": "role",
+      "title": "角色",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard"
+    },
+    {
+      "key": "country",
+      "title": "国家/地区",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard"
+    },
+    {
+      "key": "vatRegistrationNo",
+      "title": "税号",
+      "kind": "code",
+      "width": "m",
+      "importance": "standard"
+    },
+    {
+      "key": "whtBus",
+      "title": "预扣税业务过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "wht-bus-posting-groups"
+        }
+      },
+      "hint": "BC：WHT Business Posting Group。空 = 不扣。"
+    },
+    {
+      "key": "setups",
+      "title": "适用的预扣税",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "这个组在预扣税过账设置里的行。"
+    },
+    {
+      "key": "entries",
+      "title": "预扣税分录",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true
+    }
+  ],
+  "actions": [
+    {
+      "key": "vendor",
+      "title": "供应商",
+      "kind": "open",
+      "row": true,
+      "if": "vendorPage",
+      "bcName": "Vendor",
+      "link": {
+        "page": "ap.vendor.card",
+        "params": {
+          "no": "{vendorNo}"
+        }
+      }
+    },
+    {
+      "key": "customer",
+      "title": "客户",
+      "kind": "open",
+      "row": true,
+      "if": "customerPage",
+      "bcName": "Customer",
+      "link": {
+        "page": "customer.card",
+        "params": {
+          "no": "{customerNo}"
+        }
+      }
+    },
+    {
+      "key": "entries",
+      "title": "预扣税分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "WHT Entries",
+      "link": {
+        "page": "tax.wht-entries",
+        "params": {
+          "contact": "{name}"
+        }
+      }
+    }
+  ],
+  "empty": "没有供应商或客户。"
+}

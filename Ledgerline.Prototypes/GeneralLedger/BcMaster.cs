@@ -13,12 +13,12 @@ public static class Money
 /// 公司信息 (Company Information) plus the 总账设置 fields that differ per country.
 public class CompanyInfo
 {
-    public string Code { get; set; } = "DEMO";
-    public string Name { get; set; } = "演示公司（中国）";
+    public string Code { get; set; } = "KH";
+    public string Name { get; set; } = "金边贸易有限公司（柬埔寨）";
     /// Two-letter country code.
-    public string Country { get; set; } = "CN";
+    public string Country { get; set; } = "KH";
     /// 本位币 (LCY Code).
-    public string Currency { get; set; } = "CNY";
+    public string Currency { get; set; } = "USD";
     /// 金额小数位: amounts round to this many decimals.
     public int AmountDecimals { get; set; } = 2;
     /// 增值税申报截止日: day of the month after the period.
@@ -333,14 +333,31 @@ public class VatSetup
     /// 增值税条款: the legal text printed on documents (e.g. why 0%).
     public string Clause { get; set; } = "";
     public bool Blocked { get; set; }
-    public string Code => $"{(VatBus == "" ? "（空）" : VatBus)} × {(VatProd == "" ? "（空）" : VatProd)} {Rate:P0}";
+    /// 税组（借自 Odoo 的 group of taxes）: when not empty, the row computes these taxes in order instead of its own single tax
+    /// (TaxEngine.ComputeGroup); Rate then holds their combined rate (for display and price-incl. conversions) and Repartition is unused.
+    public List<GroupTax> Taxes { get; set; } = new();
+    public bool IsGroup => Taxes.Count > 0;
+    public string Code => $"{(VatBus == "" ? "（空）" : VatBus)} × {(VatProd == "" ? "（空）" : VatProd)} "
+        + (IsGroup ? $"税组（{string.Join(" + ", Taxes.Select(t => t.Label))}）" : $"{Rate:P0}");
+
+    /// 税组: the tax a VAT entry's TaxNo points at (null for the row's own single tax).
+    public GroupTax? TaxAt(int no) => no >= 1 && no <= Taxes.Count ? Taxes[no - 1] : null;
+
+    /// A group's combined rate on the net amount (fixed-amount taxes left out): 5% PLT that affects the base + 10% VAT = 15.5%.
+    public decimal GroupRate()
+    {
+        decimal b = 1, total = 0;
+        foreach (var t in Taxes)
+        {
+            var a = b * (t.AmountType switch { TaxAmountType.Percent => t.Rate, TaxAmountType.Division when t.Rate < 1 => t.Rate / (1 - t.Rate), _ => 0 });
+            total += a;
+            if (t.AffectsBase) b += a;
+        }
+        return Math.Round(total, 6);
+    }
 
     /// The repartition lines for a document: its own lines, else the invoice lines (a credit memo's amounts carry the opposite sign).
-    public List<TaxRep> Reps(TaxUse use, TaxDoc doc)
-    {
-        var own = Repartition.Where(r => r.Use == use && r.Doc == doc).ToList();
-        return own.Count > 0 || doc == TaxDoc.Invoice ? own : Repartition.Where(r => r.Use == use && r.Doc == TaxDoc.Invoice).ToList();
-    }
+    public List<TaxRep> Reps(TaxUse use, TaxDoc doc) => TaxRep.For(Repartition, use, doc);
 
     /// BC's 销项税科目 / 进项税科目 / 反向征收科目 / 不可抵扣 %, read off the invoice repartition lines (display only).
     public int SalesAccountId => Reps(TaxUse.Sale, TaxDoc.Invoice).FirstOrDefault(r => r.Percent > 0)?.AccountId ?? 0;
@@ -717,19 +734,6 @@ public partial class BcMaster
         Walk(null, 0);
         return list;
     }
-
-    /// Basic setup: chart of accounts only (setup tables start empty).
-    public static BcMaster Basic() => Basic(new()
-        {
-            ("1002", "银行存款"), ("1122", "应收账款"), ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
-            ("1901", "待处理财产损溢"), ("2202", "应付账款"), ("2211", "应付职工薪酬"), ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
-            ("222103", "应交税费—未交增值税"), ("222104", "应交税费—代扣代缴增值税"),
-            ("222105", "应交税费—待转销项税额（收款时实现）"),
-            ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
-            ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"), ("600104", "服务收入"),
-            ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),
-            ("6301", "营业外收入"), ("6403", "税金及附加"), ("6711", "营业外支出"), ("6801", "所得税费用"),
-        }, "工行");
 
     /// A chart of accounts plus the source codes, reason codes and one bank account every company starts with.
     public static BcMaster Basic(List<(string Code, string Name)> chart, string bank)

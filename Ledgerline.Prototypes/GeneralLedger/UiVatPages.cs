@@ -9,6 +9,10 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 //                                                           division, unrealized VAT and the tax-payment form)
 //   write  vat-repartition-line     key { lineNo }, params { id }   insert / update / delete one repartition line
 //   run    vat-setup-relayout       params { id }           lay the lines out again from BC's shorthand (explicit, asks first)
+//   run    vat-group-tax-add / -up / -delete   params { id, taxNo }   税组（借自 Odoo）: add a tax, move one up, delete one. On a
+//                                                           group row the card's lines are the taxes' repartition lines, in order
+//                                                           (税 1's lines, then 税 2's ...); each line also shows its tax's fields
+//                                                           (name, 税种, rate, 计算方式, 计入后续税的税基), editable there.
 //
 //   source vat-statement-templates, vat-statement-names     the lookups of the VAT statement page; vat-statement-names is also
 //                                                           the editable list 增值税报表名称 (write key { id = "<template>|<name>" })
@@ -38,6 +42,41 @@ public static partial class UiData
             VatSetupTable.Relayout(gl, v);
             return new { message = $"已按计算类型（{v.CalcType.Text()}）重排 {VatSetupTable.Rec(v)} 的分配行", open = new { page = "setup.vat-posting-card", @params = new Dictionary<string, string> { ["id"] = $"{v.VatBus}|{v.VatProd}" } } };
         };
+        UiWrite.Runs["vat-group-tax-add"] = (gl, r) => GroupRun(gl, r, "添加税", (c, _) =>
+        {
+            // A single-tax row becomes a group: its own tax is 税 1. The new tax goes first (PLT, duty, consumption tax come before VAT).
+            if (!c.IsGroup)
+                c.Taxes.Add(new GroupTax { Name = "增值税", TaxType = "VAT", Identifier = c.Identifier, Rate = c.Rate, Repartition = c.Repartition.Select(x => x.Clone()).ToList() });
+            c.Repartition = [];
+            c.Taxes.Insert(0, new GroupTax
+            {
+                Name = "新税", TaxType = "TAX", AffectsBase = true,
+                Repartition = [new() { Use = TaxUse.Sale }, new() { Use = TaxUse.Purchase }]
+            });
+            return "已在税组最前面加一个税（0%）：填名称、税种、税率和分配行的科目";
+        });
+        UiWrite.Runs["vat-group-tax-up"] = (gl, r) => GroupRun(gl, r, "上移税", (c, no) =>
+        {
+            if (no < 2) throw new ArgumentException("选的是第一个税（或没选税），不能再上移");
+            (c.Taxes[no - 2], c.Taxes[no - 1]) = (c.Taxes[no - 1], c.Taxes[no - 2]);
+            return $"税 {no} 已上移";
+        });
+        UiWrite.Runs["vat-group-tax-delete"] = (gl, r) => GroupRun(gl, r, "删除税", (c, no) =>
+        {
+            var t = c.TaxAt(no) ?? throw new ArgumentException("先选一个税的行");
+            c.Taxes.RemoveAt(no - 1);
+            // One tax left: the row is a single tax again (its rate, identifier and lines).
+            if (c.Taxes.Count == 1)
+            {
+                var last = c.Taxes[0];
+                c.Rate = last.AmountType == TaxAmountType.Fixed ? 0 : last.Rate;
+                c.Repartition = last.Repartition;
+                if (c.Identifier == "") c.Identifier = last.Identifier;
+                c.Taxes = [];
+                return $"已删除 {t.Label}：只剩一个税，这一行回到单个税";
+            }
+            return $"已删除 {t.Label}";
+        });
 
         var names = new StatementNameTable();
         Sources[names.Name] = (gl, q) => List(AllRows(names, gl, null), q, names.Search);
@@ -66,20 +105,60 @@ public static partial class UiData
         return what;
     }
 
-    static List<Row> RepRows(GlBook gl, VatSetup v) => v.Repartition.Select((r, i) => R(("lineNo", i + 1), ("use", r.Use.Text()), ("doc", r.Doc.Text()),
+    static List<Row> RepRows(GlBook gl, VatSetup v, List<TaxRep>? reps = null) => (reps ?? v.Repartition).Select((r, i) => R(("lineNo", i + 1), ("use", r.Use.Text()), ("doc", r.Doc.Text()),
         ("percent", r.Percent), ("account", gl.M.Code(r.AccountId)), ("nonDeductible", r.IsNonDeductible ? "是" : "否"),
         ("unrealized", r.Unrealized ? "是" : "否"), ("tags", string.Join(", ", r.Tags)), ("where", RepWhere(gl, v, r)))).ToList();
+
+    // ---------- 税组（借自 Odoo）: the taxes of a group row, in order, each with its repartition lines ----------
+
+    /// The card's lines of a group row: each tax's repartition lines in order (a tax without lines shows one empty line).
+    static List<(int Tax, int Rep)> GroupLayout(VatSetup v) => v.Taxes.SelectMany((t, i) =>
+        t.Repartition.Count == 0 ? [(i, -1)] : t.Repartition.Select((_, j) => (i, j))).ToList();
+
+    static List<Row> GroupRows(GlBook gl, VatSetup v) => GroupLayout(v).Select((x, k) =>
+    {
+        var t = v.Taxes[x.Tax];
+        var row = x.Rep < 0
+            ? R(("lineNo", k + 1), ("where", "这个税还没有分配行：点「新建行」"))
+            : RepRows(gl, v, t.Repartition)[x.Rep];
+        row["lineNo"] = k + 1;
+        row["id"] = $"{v.VatBus}|{v.VatProd}";
+        row["taxNo"] = x.Tax + 1;
+        row["taxName"] = t.Name; row["taxType"] = t.TaxType; row["taxIdentifier"] = t.Identifier;
+        row["taxRate"] = t.AmountType == TaxAmountType.Fixed ? t.Rate : t.Rate * 100;
+        row["taxCalc"] = t.AmountType.Text(); row["affectsBase"] = t.AffectsBase ? "是" : "否";
+        return row;
+    }).ToList();
 
     static Row VatCardOut(GlBook gl, VatSetup v)
     {
         var rec = VatSetupTable.RowOf(gl, v, gl.VatEntries.Count(e => e.VatBus == v.VatBus && e.VatProd == v.VatProd));
-        var lines = RepRows(gl, v);
+        var lines = v.IsGroup ? GroupRows(gl, v) : RepRows(gl, v);
+        rec["isGroup"] = v.IsGroup; rec["notGroup"] = !v.IsGroup;
+        rec["taxGroup"] = v.IsGroup ? string.Join(" → ", v.Taxes.Select(t => t.Label + (t.AffectsBase ? "（计入后续税基）" : ""))) : null;
+        for (var i = 0; i < 6; i++) rec[$"tax{i + 1}"] = v.TaxAt(i + 1) is { } t ? TaxGroups.TaxText1(gl.M, t, i + 1) : null;
         return R(("record", rec), ("lines", lines), ("rows", lines), ("key", R(("id", rec["id"]))));
+    }
+
+    /// A 税组 action on a copy of the row (refused → nothing changes), then on the row, logged; the card opens again.
+    static object GroupRun(GlBook gl, RunReq r, string what, Func<VatSetup, int, string> change)
+    {
+        var v = SetupVat(gl, r.Params.Str("id"));
+        var no = int.TryParse(r.Params.Str("taxNo"), out var n) ? n : 0;
+        var c = CloneVat(v);
+        var msg = change(c, no);
+        TaxGroups.Sync(c);
+        ValidateVat(c);
+        var before = v.IsGroup ? TaxGroups.Text(gl.M, v) : GlOps.RepText(gl.M, v.Repartition);
+        v.Taxes = c.Taxes; v.Repartition = c.Repartition; v.Rate = c.Rate;
+        gl.M.Log("增值税过账设置", VatSetupTable.Rec(v), $"税组（{what}）", before, v.IsGroup ? TaxGroups.Text(gl.M, v) : GlOps.RepText(gl.M, v.Repartition));
+        return new { message = $"{VatSetupTable.Rec(v)}：{msg}", open = new { page = "setup.vat-posting-card", @params = new Dictionary<string, string> { ["id"] = $"{v.VatBus}|{v.VatProd}" } } };
     }
 
     /// What the row's lines look like against what its calculation type expects (shown, not enforced: the lines are the truth).
     static string VatSetupCheck(VatSetup v)
     {
+        if (v.IsGroup) return TaxGroups.Check(v);
         var notes = new List<string>();
         foreach (var use in new[] { TaxUse.Sale, TaxUse.Purchase })
         {
@@ -108,12 +187,24 @@ public static partial class UiData
         Id = v.Id, VatBus = v.VatBus, VatProd = v.VatProd, Identifier = v.Identifier, Rate = v.Rate, CalcType = v.CalcType, PriceIncluded = v.PriceIncluded,
         Division = v.Division, Unrealized = v.Unrealized, UnrealizedSalesAccountId = v.UnrealizedSalesAccountId, UnrealizedPurchAccountId = v.UnrealizedPurchAccountId,
         TaxPaymentForm = v.TaxPaymentForm, Clause = v.Clause, Blocked = v.Blocked,
-        Repartition = v.Repartition.Select(r => new TaxRep { Use = r.Use, Doc = r.Doc, Percent = r.Percent, AccountId = r.AccountId, NonDeductible = r.NonDeductible, Unrealized = r.Unrealized, Tags = r.Tags.ToList() }).ToList()
+        Repartition = v.Repartition.Select(r => r.Clone()).ToList(), Taxes = v.Taxes.Select(t => t.Clone()).ToList()
     };
 
     /// The rules a row must keep (the same as GlOps.PutVatSetup's), checked on the changed copy.
     static void ValidateVat(VatSetup c)
     {
+        if (c.IsGroup)
+        {
+            // 税组: each tax's lines; the unrealized accounts below look at every tax's lines.
+            TaxGroups.Validate(c);
+            var all = c.Taxes.SelectMany(t => t.Repartition).ToList();
+            if (c.Unrealized != UnrealizedType.None && all.Any(x => x.Unrealized && x.Use == TaxUse.Purchase) && c.UnrealizedPurchAccountId == 0)
+                throw new ArgumentException("有采购分配行标了未实现：先填采购未实现增值税科目");
+            if (c.Unrealized != UnrealizedType.None && all.Any(x => x.Unrealized && x.Use == TaxUse.Sale) && c.UnrealizedSalesAccountId == 0)
+                throw new ArgumentException("有销售分配行标了未实现：先填销售未实现增值税科目");
+            if (c.Unrealized == UnrealizedType.TaxPayment && c.TaxPaymentForm == "") throw new ArgumentException("缴税时实现：先填缴税单据（如 PP36）");
+            return;
+        }
         if (c.Rate < 0 || c.Rate > 1) throw new ArgumentException("增值税 % 要在 0 ~ 100");
         for (var i = 0; i < c.Repartition.Count; i++)
         {
@@ -137,8 +228,10 @@ public static partial class UiData
     {
         var c = CloneVat(v);
         apply(c);
+        TaxGroups.Sync(c);
         ValidateVat(c);
         apply(v);
+        TaxGroups.Sync(v);
         gl.M.Log("增值税过账设置", VatSetupTable.Rec(v), field, old == "" ? null : old, nu == "" ? null : nu);
     }
 
@@ -163,6 +256,7 @@ public static partial class UiData
     {
         var m = gl.M;
         var v = SetupVat(gl, r.Params.Str("id"));
+        if (v.IsGroup) return GroupLineWrite(gl, v, r);
         var c = CloneVat(v);
         int? at = r.Key.Int("lineNo") is { } k && k >= 1 && k <= c.Repartition.Count ? k - 1 : null;
         int index;
@@ -211,6 +305,91 @@ public static partial class UiData
         m.Log("增值税过账设置", VatSetupTable.Rec(v), "分配行", before == "" ? null : before, GlOps.RepText(m, v.Repartition));
         var o = VatCardOut(gl, v);
         o["key"] = r.Op == "delete" ? null : R(("lineNo", index + 1));
+        return o;
+    }
+
+    /// A line of a group row: its tax's fields (taxName, taxType, taxIdentifier, taxRate, taxCalc, affectsBase) or one of its
+    /// repartition lines (insert before it in the same tax / update / delete), on a copy first.
+    static object GroupLineWrite(GlBook gl, VatSetup v, WriteReq r)
+    {
+        var m = gl.M;
+        var c = CloneVat(v);
+        var layout = GroupLayout(c);
+        (int Tax, int Rep)? at = r.Key.Int("lineNo") is { } k && k >= 1 && k <= layout.Count ? layout[k - 1] : null;
+        int ti, ri;
+        switch (r.Op)
+        {
+            case "insert":
+            {
+                // In the tax of the line it is inserted before (else the last tax); like that line; the % that is left.
+                ti = at?.Tax ?? c.Taxes.Count - 1;
+                var reps = c.Taxes[ti].Repartition;
+                ri = at is { Rep: >= 0 } a ? a.Rep : reps.Count;
+                var like = ri < reps.Count ? reps[ri] : reps.LastOrDefault();
+                var rep = new TaxRep { Use = like?.Use ?? TaxUse.Purchase, Doc = like?.Doc ?? TaxDoc.Invoice, AccountId = like?.AccountId ?? 0 };
+                rep.Percent = Math.Max(0, 100 - reps.Where(x => x.Use == rep.Use && x.Doc == rep.Doc && x.Percent > 0).Sum(x => x.Percent));
+                reps.Insert(ri, rep);
+                break;
+            }
+            case "update" or "delete":
+                (ti, ri) = at ?? throw new UiFieldException("lineNo", $"{VatSetupTable.Rec(v)} 没有第 {r.Key.Int("lineNo")} 行（请刷新）");
+                if (r.Op == "delete")
+                {
+                    if (ri < 0) throw new UiFieldException("lineNo", "这个税没有分配行可删；要删掉这个税用「删除税」");
+                    c.Taxes[ti].Repartition.RemoveAt(ri);
+                }
+                break;
+            default: throw new UiFieldException("op", $"op 看不懂：{r.Op}（insert / update / delete）");
+        }
+        if (r.Op != "delete")
+        {
+            var t = c.Taxes[ti];
+            foreach (var (f, x) in Values(r.Values))
+                OnField(f, () =>
+                {
+                    switch (f)
+                    {
+                        case "taxName": t.Name = x.Trim(); return 0;
+                        case "taxType": t.TaxType = x.Trim().ToUpperInvariant(); return 0;
+                        case "taxIdentifier": t.Identifier = x.Trim(); return 0;
+                        case "taxRate": { var p = x == "" ? 0 : Num(x); t.Rate = t.AmountType == TaxAmountType.Fixed ? p : p / 100; return 0; }
+                        case "taxCalc":
+                        {
+                            var nu = TaxText.ParseAmountType(x);
+                            // The number shown stays: 5 (%) becomes 5 per unit and back.
+                            if ((nu == TaxAmountType.Fixed) != (t.AmountType == TaxAmountType.Fixed)) t.Rate = nu == TaxAmountType.Fixed ? t.Rate * 100 : t.Rate / 100;
+                            t.AmountType = nu;
+                            return 0;
+                        }
+                        case "affectsBase": t.AffectsBase = YesNo(x); return 0;
+                    }
+                    // A repartition field on a tax that has no lines yet starts its first line.
+                    if (ri < 0) { t.Repartition.Add(new TaxRep { Use = TaxUse.Sale }); ri = 0; }
+                    var rep = t.Repartition[ri];
+                    switch (f)
+                    {
+                        case "use": rep.Use = TaxText.ParseUse(x); break;
+                        case "doc": rep.Doc = TaxText.ParseDoc(x); break;
+                        case "percent": rep.Percent = x == "" ? 0 : Num(x); break;
+                        case "account": rep.AccountId = PostingAcc(gl, x); break;
+                        case "nonDeductible": rep.NonDeductible = YesNo(x); break;
+                        case "unrealized": rep.Unrealized = YesNo(x); break;
+                        case "tags": rep.Tags = ParseTags(x); break;
+                        default: throw new ArgumentException($"税组的行上没有这个字段：{f}");
+                    }
+                    if (f == "account" && rep.AccountId == 0 && rep.Use == TaxUse.Purchase) rep.NonDeductible = false;
+                    return 0;
+                });
+        }
+        TaxGroups.Sync(c);
+        OnField(r.Op == "update" ? Values(r.Values).Keys.FirstOrDefault() ?? "percent" : "lineNo", () => { ValidateVat(c); return 0; });
+        var before = TaxGroups.Text(m, v);
+        v.Taxes = c.Taxes; v.Rate = c.Rate;
+        m.Log("增值税过账设置", VatSetupTable.Rec(v), "税组", before, TaxGroups.Text(m, v));
+        var o = VatCardOut(gl, v);
+        // The line written: the inserted one is where it went in the new layout.
+        var index = GroupLayout(v).FindIndex(x => x.Tax == ti && x.Rep == Math.Max(ri, 0));
+        o["key"] = r.Op == "delete" || index < 0 ? null : R(("lineNo", index + 1));
         return o;
     }
 

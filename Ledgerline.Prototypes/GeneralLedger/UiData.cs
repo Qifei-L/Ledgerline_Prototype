@@ -613,7 +613,7 @@ public static partial class UiData
                 var tax = m.Tax(l.TaxCodeId);
                 var amount = Money.Round(Math.Abs(l.PriceQty) * l.Price, dec);
                 // 发票折扣 (PurchPricing.cs): the totals are after it, as posting worked them out.
-                var calc = trade ? GlBook.LineTax(d, tax, amount - (l.InvDiscAmount ?? 0), l.VatBase) : null;
+                var calc = trade ? GlBook.LineTax(d, tax, amount - (l.InvDiscAmount ?? 0), l.VatBase, l.Qty) : null;
                 var lineNet = GlBook.NetOf(calc, amount - (l.InvDiscAmount ?? 0));
                 net += lineNet; vat += calc?.Charged ?? 0;
                 var glLine = l.ItemId == 0 && l.ChargeNo == null && l.AccountId != 0;

@@ -215,7 +215,10 @@ public partial class GlBook
         if (b.Lines.Count == 0) errors.Add("日记账批是空的");
         foreach (var g in b.Lines.GroupBy(l => (l.DocNo, l.Date)))
         {
-            var diff = Unbalanced(g);
+            // A payment line without a balancing account keeps its WHT back from the other lines (WhtJournal.cs).
+            decimal wht = 0;
+            try { wht = WhtUnbalanced(g); } catch (ArgumentException e) { errors.Add(e.Message); }
+            var diff = Unbalanced(g) - wht;
             if (diff != 0) errors.Add($"单据 {g.Key.DocNo} 在 {g.Key.Date:yyyy-MM-dd} 借贷不平，差额（本位币）{diff:N2}");
         }
         foreach (var d in b.Lines.Select(l => l.Date).Distinct())
@@ -272,6 +275,7 @@ public partial class GlBook
                     preview.Add(e);
                 }
             }
+        AddWhtDrafts(b, preview, src);   // 预扣税 on payments applied to invoices (WhtJournal.cs)
         return preview;
 
         static GlEntry Draft(JournalLine l, Cell acc, int contact, decimal dmc, string memo, string src) => new()
@@ -335,6 +339,7 @@ public partial class GlBook
                     posted.ContactId = e.ContactId;
                     posted.GenPostingType = e.GenPostingType; posted.VatBus = e.VatBus; posted.VatProd = e.VatProd; posted.VatAmount = e.VatAmount;
                 }
+                PostWhtDraft(d, e);   // a WHT draft writes its WHT entry (WhtJournal.cs)
                 if (_vatDrafts.TryGetValue(e, out var vats))
                 {
                     var docType = b.Lines.FirstOrDefault(x => x.DocNo == d.No && x.Date == d.Date)?.DocType is { Length: > 0 } t ? t : "日记账";
