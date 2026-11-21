@@ -1,6 +1,6 @@
-# 桌面页面骨架规范（采购和应付）
+# 桌面页面骨架规范
 
-目的：先照 BC 把「采购和应付」模块的页面搭出来，学 BC 的页面长什么样。**后端不管**：骨架页不取数据，只显示结构。以后一页一页接数据。
+目的：先照 BC 把各模块的页面搭出来，学 BC 的页面长什么样。**后端不管**：骨架页不取数据，只显示结构。以后一页一页接数据。已搭：采购和应付（第 3 节）、总账（第 4 节）。
 
 所有页面描述在 `Ledgerline.Prototypes/UiPages/pages/`，写法沿用现有描述（`ap.entries.json`、`customer.card.json`、`doc.trade.json` 是范例），下面只写新增的部分。
 
@@ -121,3 +121,70 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 - `ap.entries`：加 `menu`；按钮栏在「查找分录」后加占位按钮：已核销分录、明细分录、核销、撤销核销、冲销交易。「未结清金额」两列改回 BC 的「剩余金额」。
 - `ap.aging`：加 `menu`；标题改为「账龄应付款」。
 - 「供应商对账单」不是 BC 标准页面，不进新菜单。
+
+## 4. 总账（BC：财务）
+
+### 4.1 本节新增的写法
+
+**树形列表 `"rowStyle": { "tree": true, "indent": "indent", ... }`**：按 `indent` 字段的层级，标题行（`bold` 为真的行）前面有 ▸/▾，点它展开或收起下级；按钮栏可放 `"kind": "expandAll"` / `"collapseAll"` 两个动作（真按钮，不是占位）。用于「科目表概览」。
+
+**矩阵页 `"type": "Matrix"`**：BC 的预算、科目余额这类「行 × 期间」的页面。
+```json
+{
+  "type": "Matrix",
+  "filters": [
+    { "key": "from", "kind": "date", "title": "起始日期", "default": "2026-01-01" },
+    { "key": "periodType", "kind": "choice", "title": "查看方式", "default": "month",
+      "options": [ { "value": "day", "label": "日" }, { "value": "week", "label": "周" }, { "value": "month", "label": "月" }, { "value": "quarter", "label": "季" }, { "value": "year", "label": "年" } ] }
+  ],
+  "columns": [ ...左边的行标题列，例如科目编号、名称... ],
+  "matrix": { "periods": 12, "kind": "money", "hint": "BC：…。…" }
+}
+```
+- 桌面按 `from` 和 `periodType` 生成 `periods` 个期间列，标题如「2026-01」「2026 Q1」「2026」；改筛选，列标题跟着变。
+- 骨架页没有行；有数据源时，每行的期间值放在 `values` 数组里（以后接数据再定）。
+
+**处理作业 `"type": "Report", "processing": true`**：BC 里只有请求页、运行后直接过账或修改数据的「报表」（例如结转损益、汇率调整）。只显示筛选（请求页的选项），表格位置显示「这是处理作业：运行后直接生成分录，不出报表」，按钮栏一个占位按钮「确定」（bcName: OK）。不写 `columns`。
+
+### 4.2 页面清单
+
+菜单（模块「总账」）：
+
+| groupOrder | 分组 | order | 页面 id | 标题 | BC | 类型 |
+|---|---|---|---|---|---|---|
+| 10 | 科目 | 10 | gl.chart | 科目表 | Chart of Accounts | List（已有，path /gl/coa） |
+| 10 | 科目 | 20 | gl.chart-overview | 科目表概览 | Chart of Accounts Overview | List，树形，数据源 chart（真数据） |
+| 20 | 日记账 | 10 | gl.general-journal | 一般日记账 | General Journals | Journal |
+| 20 | 日记账 | 20 | gl.recurring-journal | 定期一般日记账 | Recurring General Journals | Journal |
+| 20 | 日记账 | 30 | gl.posted-journals | 已过账一般日记账 | Posted General Journals | List |
+| 30 | 账簿 | 10 | gl.entries | 总账分录 | General Ledger Entries | List（已有） |
+| 30 | 账簿 | 20 | gl.registers | 总账登记 | G/L Registers | List |
+| 30 | 账簿 | 30 | gl.documents | 已过账单据（临时） | Posted Documents | List（已有；BC 没有这一页，等应收、应付的已过账单据都接上数据后从菜单拿掉） |
+| 30 | 账簿 | 40 | gl.navigate | 查找分录 | Find Entries | Navigate（已有） |
+| 40 | 预算和分析 | 10 | gl.budgets | 总账预算 | G/L Budgets | List |
+| 40 | 预算和分析 | 20 | gl.account-balance | 总账科目余额 | G/L Account Balance | Matrix |
+| 40 | 预算和分析 | 30 | gl.balance-budget | 余额/预算 | G/L Balance/Budget | Matrix |
+| 40 | 预算和分析 | 40 | gl.balance-by-dimension | 按维度看余额 | G/L Balance by Dimension | Matrix |
+| 50 | 财务报表 | 10 | gl.fin-reports | 财务报表 | Financial Reports | List |
+| 50 | 财务报表 | 20 | gl.row-definitions | 行定义 | Row Definitions | List |
+| 50 | 财务报表 | 30 | gl.column-definitions | 列定义 | Column Definitions | List |
+| 60 | 报表 | 10 | gl.tb | 试算平衡 | Trial Balance | Report（已有） |
+| 60 | 报表 | 20 | gl.detail-trial-balance | 明细试算平衡 | Detail Trial Balance | Report |
+| 60 | 报表 | 30 | gl.income-statement | 利润表 | Income Statement | Report |
+| 60 | 报表 | 40 | gl.balance-sheet | 资产负债表 | Balance Sheet | Report |
+| 60 | 报表 | 50 | gl.cash-flow | 现金流量表 | Statement of Cash Flows | Report |
+| 60 | 报表 | 60 | gl.register-report | 总账登记报表 | G/L Register | Report |
+| 70 | 期末 | 10 | gl.accounting-periods | 会计期间 | Accounting Periods | List |
+| 70 | 期末 | 20 | gl.close-income-statement | 结转损益 | Close Income Statement | Report，processing |
+| 70 | 期末 | 30 | gl.currencies | 币种 | Currencies | List |
+| 70 | 期末 | 40 | gl.adjust-exchange-rates | 汇率调整 | Adjust Exchange Rates | Report，processing |
+
+不进菜单的（`parent` 指向列表）：
+
+| 页面 id | 标题 | BC | 类型 | parent |
+|---|---|---|---|---|
+| gl.account.card | 总账科目卡片 | G/L Account Card | Card | gl.chart |
+| gl.budget | 总账预算 | G/L Budget | Matrix | gl.budgets |
+| gl.fin-report | 财务报表（查看） | Financial Report | Matrix | gl.fin-reports |
+
+已有页面的调整：`gl.chart`、`gl.entries`、`gl.documents`、`gl.navigate`、`gl.tb` 加 `menu`；`gl.chart` 双击改成打开 `gl.account.card`（BC 的做法），净变动/余额链接保留；各页按钮栏补 BC 的主要按钮（占位）。新页 path 用 `/gl/<id 去掉 gl. 前缀>`。
