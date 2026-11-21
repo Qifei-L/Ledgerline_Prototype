@@ -44,7 +44,9 @@ public static partial class UiData
             var r = R(("lineNo", l.LineNo), ("postingDate", D(l.PostingDate)), ("documentDate", D(l.DocumentDate ?? l.PostingDate)),
                 ("entryType", l.EntryType.Text()), ("documentNo", l.DocNo), ("externalDocumentNo", l.ExtDocNo),
                 ("itemNo", item?.No), ("description", l.Description), ("locationCode", l.LocationId == 0 ? null : m.LocName(l.LocationId)),
-                ("quantity", l.Quantity), ("unitOfMeasureCode", item?.Unit), ("unitAmount", l.UnitAmount), ("amount", amount),
+                ("quantity", l.Quantity), ("unitOfMeasureCode", item == null ? null : l.Uom != "" ? l.Uom : item.Unit),
+                ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom), ("quantityBase", item == null ? null : Uom.Base(l.Quantity, l.QtyPerUom)),
+                ("unitAmount", l.UnitAmount), ("amount", amount),
                 ("unitCost", item == null ? null : gl.UnitCost(item)), ("appliesToEntry", l.AppliesToEntry == 0 ? null : l.AppliesToEntry),
                 ("reasonCode", l.ReasonCode), ("shortcutDimension1Code", l.Dept), ("shortcutDimension2Code", l.Project),
                 ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("expirationDate", D(l.Expiry)), ("itemDescription", item?.Name));
@@ -128,7 +130,9 @@ public static partial class UiData
         {
             var item = m.ItemById(l.ItemId);
             var onHand = item == null ? (decimal?)null : gl.ItemIles(item.Id).Where(e => e.LocationId == t.FromId).Sum(e => e.Qty);
-            return R(("lineNo", l.LineNo), ("itemNo", item?.No), ("description", l.Description), ("quantity", l.Quantity), ("unitOfMeasureCode", item?.Unit),
+            return R(("lineNo", l.LineNo), ("itemNo", item?.No), ("description", l.Description), ("quantity", l.Quantity),
+                ("unitOfMeasureCode", item == null ? null : l.Uom != "" ? l.Uom : item.Unit), ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom),
+                ("quantityBase", item == null ? null : Uom.Base(l.Quantity, l.QtyPerUom)),
                 ("qtyToShip", l.QtyToShip), ("quantityShipped", l.QtyShipped), ("qtyToReceive", l.QtyToReceive), ("quantityReceived", l.QtyReceived),
                 ("qtyInTransit", l.QtyShipped - l.QtyReceived), ("outstandingQuantity", l.Quantity - l.QtyShipped),
                 ("shipmentDate", D(l.ShipmentDate)), ("receiptDate", D(l.ReceiptDate)), ("lotNo", l.LotNo), ("serialNo", l.SerialNo),
@@ -164,7 +168,8 @@ public static partial class UiData
             var item = m.ItemById(l.ItemId);
             // The document's own leg: shipment = the outbound entry; receipt = the inbound entry (cost actually received).
             var ileNo = ship ? l.IleNo : l.IleNo + 1;
-            return R(("lineNo", (i + 1) * 10000), ("itemNo", item?.No), ("description", item?.Name), ("quantity", l.Qty), ("unitOfMeasureCode", item?.Unit),
+            return R(("lineNo", (i + 1) * 10000), ("itemNo", item?.No), ("description", item?.Name), ("quantity", l.PriceQty), ("unitOfMeasureCode", l.Uom ?? item?.Unit),
+                ("qtyPerUnitOfMeasure", l.QtyPerUom ?? 1), ("quantityBase", l.Qty),
                 ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("itemLedgerEntryNo", ileNo), ("costAmount", Math.Abs(values.GetValueOrDefault(ileNo))));
         }).ToList();
         return R(("record", rec), ("lines", lines));

@@ -38,7 +38,8 @@ public static class GlApi
         vatEntries = gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => VatOut(gl, v)),
         lines = d.Lines.Select(l => new
         {
-            item = gl.M.ItemById(l.ItemId)?.Name, itemCharge = l.ChargeNo, qty = l.Qty, price = l.Price,
+            item = gl.M.ItemById(l.ItemId)?.Name, itemCharge = l.ChargeNo, qty = l.PriceQty, price = l.Price,
+            unit = l.Uom ?? gl.M.ItemById(l.ItemId)?.Unit, qtyPerUnitOfMeasure = l.QtyPerUom, quantityBase = l.Uom == null ? (decimal?)null : l.Qty,
             receipt = l.ReceiptIleNo == 0 ? null : gl.Iles[l.ReceiptIleNo - 1].DocNo, receiptItemLedgerEntryNo = l.ReceiptIleNo == 0 ? (int?)null : l.ReceiptIleNo,
             assignmentMethod = l.ChargeNo == null ? null : InventoryCostOps.MethodText(l.AssignMethod),
             assignments = l.ChargeNo == null ? null : l.Assign.Select(a => new { itemLedgerEntryNo = a.IleNo, doc = gl.Iles[a.IleNo - 1].DocNo, item = gl.M.ItemById(gl.Iles[a.IleNo - 1].ItemId)?.Name, qtyToAssign = a.Qty, amountToAssign = a.Amount }), tax = gl.M.Tax(l.TaxCodeId)?.Code, whtProdPostingGroup = l.WhtProd,
@@ -186,7 +187,9 @@ public static class GlApi
         unitPrice = i.UnitPrice, profitPercent = gl.ShownProfitPercent(i), priceProfitCalc = i.PriceCalc.Text(), priceForSales = gl.EffectivePrice(i),
         blocked = i.Blocked, salesBlocked = i.SalesBlocked, purchaseBlocked = i.PurchaseBlocked, trackingCode = i.Tracking.Text(),
         tracking = gl.OnHand(i.Id).Select(x => new { lot = x.Lot, serial = x.Serial, location = gl.M.LocName(x.Location), qty = x.Qty, expiry = x.Expiry?.ToString("yyyy-MM-dd") }),
-        inventory = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id), grossWeight = i.GrossWeight, netWeight = i.NetWeight, unitVolume = i.UnitVolume
+        inventory = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id), grossWeight = i.GrossWeight, netWeight = i.NetWeight, unitVolume = i.UnitVolume,
+        unitsOfMeasure = i.Uoms.Select(u => new { code = u.Code, qtyPerUnitOfMeasure = u.QtyPer }),
+        purchUnitOfMeasure = i.PurchUom == "" ? i.Unit : i.PurchUom, salesUnitOfMeasure = i.SalesUom == "" ? i.Unit : i.SalesUom
     };
 
     static object ContactOut(Contact c) => new

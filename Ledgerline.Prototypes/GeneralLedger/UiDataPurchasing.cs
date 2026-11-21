@@ -186,8 +186,10 @@ public static partial class UiData
             l["shortcutDim1"] = l["dept"]; l["shortcutDim2"] = l["project"];
             if (invoiced != null)
             {
-                var inv = invoiced.GetValueOrDefault(dl.IleNo);
-                l["quantityInvoiced"] = inv; l["qtyRcdNotInvoiced"] = dl.Qty - inv; l["correction"] = YesNoText(d.Correction);
+                // In the line's unit of measure (the entries count base units).
+                var per = dl.QtyPerUom ?? 1;
+                var inv = Uom.FromBase(invoiced.GetValueOrDefault(dl.IleNo), per);
+                l["quantityInvoiced"] = inv; l["qtyRcdNotInvoiced"] = dl.PriceQty - inv; l["correction"] = YesNoText(d.Correction);
             }
         }
         return doc;

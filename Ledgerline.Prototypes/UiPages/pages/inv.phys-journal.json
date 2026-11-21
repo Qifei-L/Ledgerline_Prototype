@@ -158,7 +158,23 @@
       "kind": "code",
       "width": "xs",
       "importance": "promoted",
-      "hint": "BC：Unit of Measure Code。数量的计量单位。"
+      "hint": "BC：Unit of Measure Code。实物库存日记账按基本计量单位盘点。"
+    },
+    {
+      "key": "qtyPerUnitOfMeasure",
+      "title": "单位数量",
+      "kind": "qty",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Qty. per Unit of Measure。一个这种单位等于多少基本计量单位（基本单位为 1）；来自商品计量单位，只读。"
+    },
+    {
+      "key": "quantityBase",
+      "title": "数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Quantity (Base)。数量 × 单位数量，按基本计量单位；商品分类账分录记的就是它（舍入到 0.00001）。"
     },
     {
       "key": "qtyCalculated",

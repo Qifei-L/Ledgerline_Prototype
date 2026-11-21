@@ -80,6 +80,8 @@
       {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
       {"key": "quantity", "title": "数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity。这一行的数量。"},
       {"key": "unitOfMeasureCode", "title": "计量单位代码", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Unit of Measure Code。数量的单位。"},
+      {"key": "qtyPerUnitOfMeasure", "title": "单位数量", "kind": "qty", "width": "xs", "importance": "standard", "hint": "BC：Qty. per Unit of Measure。一个这种单位等于多少基本计量单位（基本单位为 1）。"},
+      {"key": "quantityBase", "title": "数量（基本）", "kind": "qty", "width": "s", "importance": "additional", "hint": "BC：Quantity (Base)。数量 × 单位数量；商品分类账分录按它记。"},
       {"key": "directUnitCost", "title": "直接单位成本（不含增值税）", "kind": "unit", "width": "m", "importance": "promoted", "hint": "BC：Direct Unit Cost Excl. VAT。每单位的采购价，不含增值税。", "titleFrom": "costTitle", "currency": "currency"},
       {"key": "lineDiscountPct", "title": "行折扣 %", "kind": "amount", "width": "xs", "importance": "standard", "hint": "BC：Line Discount %。这一行的折扣百分比。原型未实现。"},
       {"key": "lineAmount", "title": "行金额（不含增值税）", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Line Amount Excl. VAT。数量 × 单价 − 行折扣，不含增值税。", "titleFrom": "lineAmountTitle", "currency": "currency"},

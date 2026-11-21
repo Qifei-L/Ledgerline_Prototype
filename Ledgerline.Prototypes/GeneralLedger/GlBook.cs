@@ -43,6 +43,8 @@ public partial class GlBook
         _version++;
         // Older books: give items without a number one, in creation order.
         for (var i = 0; i < M.Items.Count; i++) if (M.Items[i].No == "") M.Items[i].No = (10001 + i).ToString();
+        // Older books: every item gets its base unit as its (only) unit of measure, and 计量单位 the codes in use.
+        M.EnsureUoms();
         foreach (var d in Docs)
             if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
         _byItem.Clear();
@@ -171,7 +173,8 @@ public partial class GlBook
             if (charge == null) CheckBlocked(item, d.Kind);
             var tax = M.Tax(l.TaxCodeId);
             // A foreign-currency document: the line amount (and its tax) in the currency, then in LCY at the document's rate.
-            var amountF = Money.Round(Math.Abs(l.Qty) * l.Price, DecimalsOf(d.Currency));
+            // Qty is the base quantity; the price is per the line's unit of measure (PriceQty = the quantity in that unit).
+            var amountF = Money.Round(Math.Abs(l.PriceQty) * l.Price, DecimalsOf(d.Currency));
             var amount = fcy ? ToLcy(amountF, d.Rate) : amountF;
             // The tax engine decides the net amount (a price-included row peels the tax off; a full-VAT line has none).
             var calc = LineTax(d, tax, amount, l.VatBase);
@@ -307,7 +310,7 @@ public partial class GlBook
                     if (ol != null) ile.ApplyFromIle = ol.IleNo;
                     else if (l.ApplToIleNo != 0) ile.ApplyFromIle = l.ApplToIleNo;
                     // An item journal's positive adjustment comes in at its unit amount (BC: Unit Amount → Cost Amount).
-                    if (l.Qty > 0 && ile.ApplyFromIle == 0 && l.UnitCost is decimal uc) ile.FixedAmount = Money.Round(l.Qty * uc);
+                    if (l.Qty > 0 && ile.ApplyFromIle == 0 && l.UnitCost is decimal uc) ile.FixedAmount = Money.Round(l.PriceQty * uc);
                     break;
             }
             l.IleNo = ile.No;
@@ -772,7 +775,8 @@ public partial class GlBook
         {
             ItemId = l.ItemId, Qty = kind == GlKind.Adjustment ? -l.Qty : l.Qty, Price = l.Price, TaxCodeId = l.TaxCodeId,
             AccountId = l.AccountId, Debit = l.Credit, Credit = l.Debit, Memo = "冲销 " + orig.No, OrigLine = i,
-            LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
+            LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry,
+            Uom = l.Uom, QtyPerUom = l.QtyPerUom, UomQty = l.UomQty is decimal u && kind == GlKind.Adjustment ? -u : l.UomQty
         }).ToList();
         return d;
     }
@@ -838,6 +842,7 @@ public partial class GlBook
         AllowFrom = def.AllowFrom;
         AllowTo = def.AllowTo;
         if (!empty) def.Seed(this);
+        M.EnsureUoms();
     }
 
 }

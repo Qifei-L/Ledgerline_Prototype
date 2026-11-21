@@ -200,6 +200,12 @@ public static class DemoBook
         // Serial-tracked, specific costing: each unit keeps its own cost
         GlOps.AddItem(m, new("精密仪器", "台", Template: "成品", CostingMethod: "specific", TrackingCode: "serial", UnitPrice: 18000, PriceProfitCalc: "none"));
         GlOps.SetItem(m, GlOps.FindItem(m, "精密轴承"), new("精密轴承", UnitPrice: 150, PriceProfitCalc: "profit=price-cost", StandardCost: 80));
+        // 商品计量单位 (ItemUoms.cs): a second unit besides the base one (purchase / sales units stay the base unit)
+        GlOps.SetItem(m, GlOps.FindItem(m, "热轧钢板"), new("热轧钢板", UnitsOfMeasure: [new("千克", 0.001m)]));
+        GlOps.SetItem(m, GlOps.FindItem(m, "白银锭"), new("白银锭", UnitsOfMeasure: [new("千克", 1000)]));
+        GlOps.SetItem(m, GlOps.FindItem(m, "精密轴承"), new("精密轴承", UnitsOfMeasure: [new("箱", 50)]));
+        foreach (var (code, d) in new[] { ("千克", "千克（公斤）"), ("克", "克"), ("吨", "吨（1000 千克）"), ("箱", "箱（包装）"), ("件", "件"), ("台", "台"), ("次", "次（服务）"), ("年", "年（服务期）") })
+            if (m.UnitsOfMeasure.FirstOrDefault(u => u.Code == code) is { } g) g.Description = d;
 
         // A service and a non-inventory item: they post straight to the general posting setup accounts, without stock or COGS
         GlOps.PutGeneralSetup(m, new("国内", "服务", "600104", null, "6601", null));

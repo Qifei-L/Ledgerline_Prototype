@@ -40,6 +40,9 @@ public class TransferLine
     public int LineNo { get; set; }
     public int ItemId { get; set; }
     public string Description { get; set; } = "";
+    /// 单位代码 / 每单位数量 (ItemUoms.cs): "" = the item's base unit. The line's quantities are in this unit; the legs in base units.
+    public string Uom { get; set; } = "";
+    public decimal QtyPerUom { get; set; } = 1;
     public decimal Quantity { get; set; }
     public decimal QtyToShip { get; set; }
     public decimal QtyShipped { get; set; }
@@ -51,7 +54,7 @@ public class TransferLine
     public string? LotNo { get; set; }
     public string? SerialNo { get; set; }
     public string? Dept { get; set; }
-    /// What each shipment put in transit: the in-transit item ledger entry, its quantity and how much of it was received.
+    /// What each shipment put in transit: the in-transit item ledger entry, its quantity and how much of it was received (base units).
     public List<TransferLeg> Legs { get; set; } = new();
 }
 
@@ -200,30 +203,46 @@ public partial class GlBook
         {
             var item = M.ItemById(l.ItemId) ?? throw new ArgumentException($"第 {l.LineNo} 行没有商品编号");
             if (item.Type != ItemType.Inventory) throw new ArgumentException($"{item.Name} 不是库存商品，不能调拨");
+            // The item ledger counts base units (数量（基本）= 数量 × 每单位数量).
+            var u = item.UomOf(l.Uom, "unitOfMeasureCode");
+            if (u.QtyPer != l.QtyPerUom) throw new UiFieldException("unitOfMeasureCode", $"第 {l.LineNo} 行：计量单位 {u.Code} 的每单位数量已改成 {u.QtyPer:0.#####}，请重新选单位代码");
             if (ship)
             {
-                List<TrackReq>? given = l.LotNo != null || l.SerialNo != null ? [new TrackReq(l.LotNo, l.SerialNo, null, l.QtyToShip)] : null;
-                foreach (var p in TrackingParts(item, -l.QtyToShip, false, t.FromId, given))
+                var baseQty = Uom.Base(l.QtyToShip, u.QtyPer);
+                List<TrackReq>? given = l.LotNo != null || l.SerialNo != null ? [new TrackReq(l.LotNo, l.SerialNo, null, baseQty)] : null;
+                var parts = TrackingParts(item, -baseQty, false, t.FromId, given);
+                var uomQtys = Uom.Split(l.QtyToShip, u.QtyPer, parts.Select(p => -p.Qty).ToList());
+                for (var i = 0; i < parts.Count; i++)
                 {
-                    var g = new GlLine { ItemId = item.Id, Qty = -p.Qty, LotNo = p.Lot, SerialNo = p.Serial, Expiry = p.Expiry, Dept = l.Dept, Memo = l.Description };
+                    var p = parts[i];
+                    var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = -p.Qty, LotNo = p.Lot, SerialNo = p.Serial, Expiry = p.Expiry, Dept = l.Dept, Memo = l.Description }, item, u, uomQtys[i]);
                     d.Lines.Add(g);
                     map.Add((l, g, null));
                 }
                 continue;
             }
             // Receive from what is in transit, oldest shipment first; each part takes its shipment's in-transit entry (and lot).
-            var left = l.QtyToReceive;
-            foreach (var leg in l.Legs.Where(x => x.Qty > x.Received))
+            // Receiving all that is in transit takes exactly what the legs have left, whatever the rounding of the base quantities.
+            var open = l.Legs.Where(x => x.Qty > x.Received).ToList();
+            var left = l.QtyToReceive == l.QtyShipped - l.QtyReceived ? open.Sum(x => x.Qty - x.Received) : Uom.Base(l.QtyToReceive, u.QtyPer);
+            var takes = new List<(TransferLeg Leg, decimal Qty)>();
+            foreach (var leg in open)
             {
                 if (left == 0) break;
                 var q = Math.Min(left, leg.Qty - leg.Received);
-                var e = Iles[leg.IleNo - 1];
-                var g = new GlLine { ItemId = item.Id, Qty = q, ApplToIleNo = leg.IleNo, LotNo = e.LotNo, SerialNo = e.SerialNo, Expiry = e.Expiry, Dept = l.Dept, Memo = l.Description };
-                d.Lines.Add(g);
-                map.Add((l, g, leg));
+                takes.Add((leg, q));
                 left -= q;
             }
-            if (left != 0) throw new ArgumentException($"第 {l.LineNo} 行：在途只有 {l.QtyToReceive - left:0.#####}");
+            if (left != 0) throw new ArgumentException($"第 {l.LineNo} 行：在途只有 {Uom.FromBase(takes.Sum(x => x.Qty), u.QtyPer):0.#####}");
+            var recQtys = Uom.Split(l.QtyToReceive, u.QtyPer, takes.Select(x => x.Qty).ToList());
+            for (var i = 0; i < takes.Count; i++)
+            {
+                var (leg, q) = takes[i];
+                var e = Iles[leg.IleNo - 1];
+                var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = q, ApplToIleNo = leg.IleNo, LotNo = e.LotNo, SerialNo = e.SerialNo, Expiry = e.Expiry, Dept = l.Dept, Memo = l.Description }, item, u, recQtys[i]);
+                d.Lines.Add(g);
+                map.Add((l, g, leg));
+            }
         }
         if (Post(d) is { } err) { Docs.Remove(d); throw new ArgumentException(err); }
         foreach (var (l, g, leg) in map)

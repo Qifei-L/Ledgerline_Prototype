@@ -15,6 +15,7 @@ public static class UiWriteInventory
     public static void Register()
     {
         UiData.RegisterInventory2();
+        UiData.RegisterUoms();
         UiWrite.Writes["item-journal-lines"] = JournalLines;
         UiWrite.Runs["item-journal-post"] = (gl, r) => gl.InvUnit(() =>
         {
@@ -160,7 +161,7 @@ public static class UiWriteInventory
 
     // ---------- lines ----------
 
-    static readonly string[] LineOrder = ["itemNo", "description", "quantity", "qtyToShip", "qtyToReceive"];
+    static readonly string[] LineOrder = ["itemNo", "description", "unitOfMeasureCode", "quantity", "qtyToShip", "qtyToReceive"];
 
     static object TransferLineWrite(GlBook gl, WriteReq r) => gl.InvUnit(() =>
     {
@@ -200,15 +201,22 @@ public static class UiWriteInventory
         {
             case "itemNo":
                 if (l.QtyShipped != 0) throw new UiFieldException(k, "已经发货的行不能改商品");
-                if (S() == null) { (l.ItemId, l.Description) = (0, ""); break; }
+                if (S() == null) { (l.ItemId, l.Description, l.Uom, l.QtyPerUom) = (0, "", "", 1); break; }
                 var item = GlOps.FindItem(gl.M, S()!);
                 if (item.Type != ItemType.Inventory) throw new UiFieldException(k, $"{item.Name} 不是库存商品，不能调拨");
                 var oldName = gl.M.ItemById(l.ItemId)?.Name;
                 l.ItemId = item.Id;
+                (l.Uom, l.QtyPerUom) = ("", 1);   // BC: a transfer line starts in the item's base unit
                 if (l.Description == "" || l.Description == oldName) l.Description = item.Name;
                 if (item.Tracking == TrackingCode.None) (l.LotNo, l.SerialNo) = (null, null);
                 break;
             case "description": l.Description = S() ?? ""; break;
+            case "unitOfMeasureCode":
+                if (l.QtyShipped != 0) throw new UiFieldException(k, "已经发货的行不能改单位代码");
+                var it = gl.M.ItemById(l.ItemId) ?? throw new UiFieldException(k, "先填商品编号，再选单位代码");
+                var u = it.UomOf(S(), k);
+                (l.Uom, l.QtyPerUom) = (u.Code == it.Unit ? "" : u.Code, u.QtyPer);
+                break;
             case "quantity": gl.SetTransferQty(l, N()); break;
             case "qtyToShip": gl.SetQtyToShip(l, N()); break;
             case "qtyToReceive": gl.SetQtyToReceive(l, N()); break;

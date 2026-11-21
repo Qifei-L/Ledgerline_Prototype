@@ -132,6 +132,11 @@ public class Item
     public decimal GrossWeight { get; set; }
     public decimal NetWeight { get; set; }
     public decimal UnitVolume { get; set; }
+    /// 商品计量单位 (Item Units of Measure, ItemUoms.cs): the base unit (每单位数量 1) and any others; 采购 / 销售计量单位
+    /// (Purch. / Sales Unit of Measure) are the defaults of purchase / sales lines ("" = the base unit).
+    public List<ItemUom> Uoms { get; set; } = new();
+    public string PurchUom { get; set; } = "";
+    public string SalesUom { get; set; } = "";
 }
 
 /// 商品附加费 (Item Charge): freight, insurance, customs duty ... added to the cost of items already received.
@@ -422,6 +427,8 @@ public class BcMaster
     public List<ItemCategory> Categories { get; set; } = new();
     public List<Location> Locations { get; set; } = new();
     public List<Item> Items { get; set; } = new();
+    /// 计量单位 (Units of Measure): the codes item units of measure may use (description = what the code means).
+    public List<GroupCode> UnitsOfMeasure { get; set; } = new();
     /// 商品附加费 (Item Charges) and 存货设置 (Inventory Setup).
     public List<ItemCharge> ItemCharges { get; set; } = new();
     public InventorySettings InvSetup { get; set; } = new();

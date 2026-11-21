@@ -1,0 +1,74 @@
+{
+  "type": "List",
+  "path": "/inv/uoms",
+  "title": "计量单位",
+  "bcName": "Units of Measure",
+  "menu": {
+    "module": "存货",
+    "group": "商品",
+    "groupOrder": 10,
+    "order": 60
+  },
+  "description": "计量单位代码表（个、箱、千克……）。商品计量单位只能用这里有的代码；每个商品一个单位等于多少基本单位在「商品计量单位」里定（商品卡片 › 计量单位）。原型：点单元格直接改，「新建行」加一个代码。被商品用着的代码不能改代码、不能删除。",
+  "source": {
+    "name": "uoms",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "uom",
+    "key": [
+      "code"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明",
+      "width": 240
+    }
+  ],
+  "columns": [
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Code。计量单位代码，单据行上的单位代码就是它。",
+      "edit": "code"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Description。这个单位是什么。",
+      "edit": "text"
+    },
+    {
+      "key": "items",
+      "title": "使用的商品数",
+      "kind": "int",
+      "width": "s",
+      "importance": "standard",
+      "blankZero": true,
+      "sort": true,
+      "hint": "原型补充（BC 列表没有这一列）：有多少个商品把这个代码作为商品计量单位。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "translations",
+      "title": "翻译",
+      "placeholder": true,
+      "bcName": "Translations"
+    }
+  ],
+  "empty": "还没有计量单位"
+}

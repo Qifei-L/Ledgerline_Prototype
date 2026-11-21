@@ -529,14 +529,15 @@ public static partial class UiData
                 var item = m.ItemById(l.ItemId);
                 var charge = l.ChargeNo == null ? null : m.ItemCharges.FirstOrDefault(c => c.No == l.ChargeNo);
                 var tax = m.Tax(l.TaxCodeId);
-                var amount = Money.Round(Math.Abs(l.Qty) * l.Price, dec);
+                var amount = Money.Round(Math.Abs(l.PriceQty) * l.Price, dec);
                 var calc = trade ? GlBook.LineTax(d, tax, amount, l.VatBase) : null;
                 var lineNet = GlBook.NetOf(calc, amount);
                 net += lineNet; vat += calc?.Charged ?? 0;
                 var glLine = l.ItemId == 0 && l.ChargeNo == null && l.AccountId != 0;
                 rows.Add(R(("type", charge != null ? "附加费（商品）" : glLine ? "总账科目" : "商品"), ("no", l.ChargeNo ?? item?.No ?? (glLine ? m.Code(l.AccountId) : null)),
                     ("description", charge?.Description ?? item?.Name ?? (glLine ? m.Acc(l.AccountId)?.Name : null)),
-                    ("location", m.LocName(d.LocationId)), ("qty", l.Qty), ("unit", item?.Unit), ("price", l.Price), ("lineAmount", amount), ("netAmount", lineNet),
+                    ("location", m.LocName(d.LocationId)), ("qty", l.PriceQty), ("unit", l.Uom ?? item?.Unit), ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom ?? 1m),
+                    ("quantityBase", item == null ? null : l.Qty), ("price", l.Price), ("lineAmount", amount), ("netAmount", lineNet),
                     ("vatProd", tax == null ? "" : CodeName(tax.VatProd, null)), ("taxCode", tax?.Code), ("lot", l.LotNo ?? l.SerialNo),
                     ("receipt", l.ReceiptIleNo == 0 ? null : gl.Iles[l.ReceiptIleNo - 1].DocNo), ("dept", l.Dept), ("project", l.Project), ("currency", d.Currency)));
             }
@@ -651,6 +652,8 @@ public static partial class UiData
             ("priceForSales", gl.EffectivePrice(i)), ("salesBlocked", YesNo(i.SalesBlocked)),
             // 补货
             ("purchasingBlocked", YesNo(i.PurchaseBlocked)),
+            // 计量单位 (ItemUoms.cs): the defaults of purchase / sales lines
+            ("purchUnitOfMeasure", i.PurchUom == "" ? i.Unit : i.PurchUom), ("salesUnitOfMeasure", i.SalesUom == "" ? i.Unit : i.SalesUom),
             // 商品跟踪
             ("trackingCode", i.Tracking.Text()),
             // FactBox: statistics this year (to the work date) and counts
@@ -658,7 +661,7 @@ public static partial class UiData
             ("qtySoldThisYear", y.QtySold), ("qtyBoughtThisYear", y.QtyBought),
             ("ileCount", iles.Count), ("valueEntryCount", values.Count), ("lastPostingDate", D(lastPost)),
             ("pendingAdjustments", gl.PendingAdjustments([i.Id]).Count));
-        return R(("record", rec));
+        return R(("record", rec), ("lines", ItemUomRows(gl, i)));
     }
 
     static object ItemCategories(GlBook gl, IQueryCollection q)

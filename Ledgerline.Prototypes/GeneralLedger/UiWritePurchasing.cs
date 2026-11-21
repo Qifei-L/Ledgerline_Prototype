@@ -149,7 +149,7 @@ public static class UiWritePurchasing
 
     // ---------- lines ----------
 
-    static readonly string[] LineOrder = ["type", "no", "description", "quantity", "directUnitCost", "lineDiscountPercent"];
+    static readonly string[] LineOrder = ["type", "no", "description", "unitOfMeasureCode", "quantity", "directUnitCost", "lineDiscountPercent"];
 
     static object Line(GlBook gl, WriteReq r) => gl.PurchUnit(() =>
     {
@@ -201,6 +201,7 @@ public static class UiWritePurchasing
                 gl.SetLineNo(d, l, S());
                 break;
             case "description": l.Description = S(); break;
+            case "unitOfMeasureCode": gl.SetLineUom(d, l, S()); break;
             case "quantity": gl.SetQuantity(d, l, N()); break;
             case "directUnitCost":
                 if (N() < 0) throw new UiFieldException(k, "直接单位成本不能是负数");

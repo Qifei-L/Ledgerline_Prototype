@@ -86,7 +86,7 @@ public partial class GlBook
         var use = sale ? TaxUse.Sale : TaxUse.Purchase;
         var wht = new List<(WhtSetup S, TaxPart P)>();
         foreach (var g in inv.Lines.Select(l => (Setup: WhtRow(contact.WhtBus, l.WhtProd ?? M.ItemById(l.ItemId)?.WhtProd ?? ""),
-                         Base: l.NetAmount != 0 ? l.NetAmount : Money.Round(Math.Abs(l.Qty) * l.Price)))
+                         Base: l.NetAmount != 0 ? l.NetAmount : Money.Round(Math.Abs(l.PriceQty) * l.Price)))
                      .Where(x => x.Setup != null).GroupBy(x => x.Setup!))
         {
             var bas = g.Sum(x => x.Base);

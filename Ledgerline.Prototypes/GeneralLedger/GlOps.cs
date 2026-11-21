@@ -8,7 +8,8 @@ public record ItemReq(string Name, string? Unit = null, string? Template = null,
     string? Type = null, decimal? UnitPrice = null, decimal? ProfitPercent = null, string? PriceProfitCalc = null,
     decimal? StandardCost = null, decimal? IndirectCostPercent = null,
     bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null, string? WhtProdPostingGroup = null,
-    decimal? GrossWeight = null, decimal? NetWeight = null, decimal? UnitVolume = null);
+    decimal? GrossWeight = null, decimal? NetWeight = null, decimal? UnitVolume = null,
+    List<UomReq>? UnitsOfMeasure = null, string? PurchUnitOfMeasure = null, string? SalesUnitOfMeasure = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null, string? VatBusPostingGroup = null,
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null,
     string? Country = null, string? WhtBusPostingGroup = null, string? CurrencyCode = null, string? PaymentTermsCode = null,
@@ -56,7 +57,7 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null,
     string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null,
     string? Charge = null, string? AssignMethod = null, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
-    string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null);
+    string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null, string? Unit = null, string? Uom = null);
 /// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
 public record AssignReq(int Entry, decimal Qty);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
@@ -278,6 +279,8 @@ public static class GlOps
         m.Log("商品", item.Name, "毛重", N(beforeW.GrossWeight), N(item.GrossWeight), t);
         m.Log("商品", item.Name, "净重", N(beforeW.NetWeight), N(item.NetWeight), t);
         m.Log("商品", item.Name, "单位体积", N(beforeW.UnitVolume), N(item.UnitVolume), t);
+        // 商品计量单位: the base unit is always one (ItemUoms.cs); the request may add others and set the purchase / sales unit.
+        Uom.SetUoms(m, item, r.UnitsOfMeasure, r.PurchUnitOfMeasure, r.SalesUnitOfMeasure);
     }
 
     public static Item FindItem(BcMaster m, string name) =>
@@ -578,15 +581,19 @@ public static class GlOps
             if (l.ReceiptNo != null) { d.Lines.Add(InventoryCostOps.ReceiptLine(gl, d, l)); continue; }
             var item = FindItem(m, l.Item ?? throw new ArgumentException("行要有商品"));
             if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException("数量要大于 0");
-            // Item tracking: one document line per lot / serial.
+            // 单位代码 (unit / uom): qty and price are in that unit; blank = the base unit (a sale: the item's 销售计量单位).
+            var uom = item.UomOf(l.Unit ?? l.Uom ?? (kind == GlKind.SalesInvoice ? item.SalesUom : null), "unit");
+            var baseQty = Uom.Base(l.Qty, uom.QtyPer);
+            // Item tracking: one document line per lot / serial (tracking quantities are in the base unit, as in BC).
             var inbound = kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt || (kind == GlKind.Adjustment && l.Qty > 0);
-            var given = l.Tracking ?? (l.Lot != null || l.Serial != null ? [new TrackReq(l.Lot, l.Serial, l.Expiry, Math.Abs(l.Qty))] : null);
-            var parts = item.Type == ItemType.Inventory ? gl.TrackingParts(item, l.Qty, inbound, d.LocationId, given) : [new TrackPart(l.Qty, null, null, null)];
-            foreach (var part in parts)
-                d.Lines.Add(new GlLine
+            var given = l.Tracking ?? (l.Lot != null || l.Serial != null ? [new TrackReq(l.Lot, l.Serial, l.Expiry, Math.Abs(baseQty))] : null);
+            var parts = item.Type == ItemType.Inventory ? gl.TrackingParts(item, baseQty, inbound, d.LocationId, given) : [new TrackPart(baseQty, null, null, null)];
+            var uomQtys = Uom.Split(l.Qty, uom.QtyPer, parts.Select(p => p.Qty).ToList());
+            foreach (var (part, uq) in parts.Zip(uomQtys))
+                d.Lines.Add(Uom.Mark(new GlLine
                 {
-                    // A sales line without a price takes the item's unit price (per its price/profit calculation).
-                    ItemId = item.Id, Qty = part.Qty, Price = l.Price == 0 && kind == GlKind.SalesInvoice ? gl.EffectivePrice(item) : l.Price,
+                    // A sales line without a price takes the item's unit price (per its price/profit calculation), per the line's unit.
+                    ItemId = item.Id, Qty = part.Qty, Price = l.Price == 0 && kind == GlKind.SalesInvoice ? gl.EffectivePrice(item) * uom.QtyPer : l.Price,
                     Dept = l.Dept, Project = l.Project, LotNo = part.Lot, SerialNo = part.Serial, Expiry = part.Expiry,
                     // VAT comes from the VAT posting setup: the contact's VAT bus. group × the item's VAT prod. group
                     // (the line may change the VAT prod. group, as in BC).
@@ -596,7 +603,7 @@ public static class GlOps
                     // WHT prod. group: the line's, else the item's; WHT itself is calculated at payment.
                     WhtProd = l.WhtProdPostingGroup ?? (item.WhtProd == "" ? null : item.WhtProd),
                     VatBase = l.VatBaseAmount
-                });
+                }, item, uom, uq));
         }
         return Posted(gl, d);
     }

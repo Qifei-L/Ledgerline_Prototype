@@ -73,7 +73,10 @@ public class ItemJnlLine
     public int NewLocationId { get; set; }
     /// 数量: always ≥ 0, the entry type gives the direction (a physical inventory line: the difference).
     public decimal Quantity { get; set; }
-    /// 单位金额 (Unit Amount): a positive adjustment's unit cost.
+    /// 单位代码 / 每单位数量 (ItemUoms.cs): "" = the item's base unit. 数量 and 单位金额 are in this unit; posting converts to base units.
+    public string Uom { get; set; } = "";
+    public decimal QtyPerUom { get; set; } = 1;
+    /// 单位金额 (Unit Amount): a positive adjustment's unit cost (per the line's unit).
     public decimal UnitAmount { get; set; }
     /// 应用到分录 (Applies-to Entry): the inbound item ledger entry a negative adjustment / reclassification takes.
     public int AppliesToEntry { get; set; }
@@ -223,14 +226,15 @@ public partial class GlBook
         Field("itemNo", s =>
         {
             NotOnCalculated("商品");
-            if (s == null) { (l.ItemId, l.Description, l.UnitAmount) = (0, "", 0); return; }
+            if (s == null) { (l.ItemId, l.Description, l.UnitAmount, l.Uom, l.QtyPerUom) = (0, "", 0, "", 1); return; }
             var item = GlOps.FindItem(M, s);
             if (item.Type != ItemType.Inventory) throw new ArgumentException($"{item.Name} 是{item.Type.Text()}商品，没有库存，不能用商品日记账");
             if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
             var oldName = M.ItemById(l.ItemId)?.Name;
             l.ItemId = item.Id;
             if (l.Description == "" || l.Description == oldName) l.Description = item.Name;
-            // BC: Unit Amount defaults to the item's unit cost on an adjustment line.
+            // BC: Unit Amount defaults to the item's unit cost on an adjustment line; the line starts in the base unit.
+            (l.Uom, l.QtyPerUom) = ("", 1);
             l.UnitAmount = UnitCost(item);
             if (item.Tracking == TrackingCode.None) (l.LotNo, l.SerialNo, l.Expiry, l.NewLotNo, l.NewSerialNo, l.NewExpiry) = (null, null, null, null, null, null);
         });
@@ -248,6 +252,17 @@ public partial class GlBook
             var loc = s == null ? null : LocationByCode(s, "newLocationCode");
             if (loc is { UseAsInTransit: true }) throw new ArgumentException($"{loc.Name} 是在途地点，只能由调拨单使用");
             l.NewLocationId = loc?.Id ?? 0;
+        });
+        Field("unitOfMeasureCode", s =>
+        {
+            if (phys) throw new ArgumentException("实物库存日记账按基本计量单位盘点");
+            if (l.ItemId == 0) throw new ArgumentException("先填商品编号，再选单位代码");
+            var item = M.ItemById(l.ItemId)!;
+            var u = item.UomOf(s, "unitOfMeasureCode");
+            if (u.QtyPer == l.QtyPerUom && (u.Code == item.Unit ? "" : u.Code) == l.Uom) return;
+            l.Uom = u.Code == item.Unit ? "" : u.Code; l.QtyPerUom = u.QtyPer;
+            // BC: the unit amount follows the unit (the item's unit cost × 每单位数量).
+            l.UnitAmount = UnitCost(item) * u.QtyPer;
         });
         Field("quantity", s =>
         {
@@ -403,23 +418,28 @@ public partial class GlBook
     {
         var item = M.ItemById(l.ItemId)!;
         var outbound = reclass || l.EntryType == ItemEntryType.NegativeAdjmt;
+        // 数量（基本）: the item ledger counts base units; the unit amount stays per the line's unit.
+        var u = item.UomOf(l.Uom, "unitOfMeasureCode");
+        if (u.QtyPer != l.QtyPerUom) throw new UiFieldException("unitOfMeasureCode", $"行 {l.LineNo}：计量单位 {u.Code} 的每单位数量已改成 {u.QtyPer:0.#####}，请重新选单位代码");
+        var baseQty = Uom.Base(l.Quantity, u.QtyPer);
         if (l.AppliesToEntry != 0 && outbound)
         {
             var e = Iles[l.AppliesToEntry - 1];
             var left = RemainingQtys(item.Id).GetValueOrDefault(e.No);
             if (e.LocationId != l.LocationId) throw new UiFieldException("appliesToEntry", $"行 {l.LineNo}：商品分类账分录 {e.No} 在 {M.LocName(e.LocationId)}，不在 {M.LocName(l.LocationId)}");
-            if (left < l.Quantity) throw new UiFieldException("appliesToEntry", $"行 {l.LineNo}：商品分类账分录 {e.No} 只剩 {left:0.#####}");
+            if (left < baseQty) throw new UiFieldException("appliesToEntry", $"行 {l.LineNo}：商品分类账分录 {e.No} 只剩 {left:0.#####} {item.Unit}");
         }
-        List<TrackReq>? given = l.LotNo != null || l.SerialNo != null ? [new TrackReq(l.LotNo, l.SerialNo, l.Expiry, l.Quantity)] : null;
-        var parts = TrackingParts(item, outbound ? -l.Quantity : l.Quantity, !outbound, l.LocationId, given);
-        return parts.Select(p => new GlLine
+        List<TrackReq>? given = l.LotNo != null || l.SerialNo != null ? [new TrackReq(l.LotNo, l.SerialNo, l.Expiry, baseQty)] : null;
+        var parts = TrackingParts(item, outbound ? -baseQty : baseQty, !outbound, l.LocationId, given);
+        var uomQtys = Uom.Split(outbound && !reclass ? -l.Quantity : l.Quantity, u.QtyPer, parts.Select(p => reclass ? Math.Abs(p.Qty) : p.Qty).ToList());
+        return parts.Select((p, i) => Uom.Mark(new GlLine
         {
             ItemId = item.Id, Qty = reclass ? Math.Abs(p.Qty) : p.Qty, LocationId = l.LocationId, NewLocationId = reclass ? l.NewLocationId : 0,
             LotNo = p.Lot, SerialNo = p.Serial, Expiry = p.Expiry,
             NewLotNo = reclass ? l.NewLotNo : null, NewSerialNo = reclass ? l.NewSerialNo : null, NewExpiry = reclass ? l.NewExpiry : null,
             UnitCost = !outbound && l.UnitAmount > 0 ? l.UnitAmount : null, ApplToIleNo = outbound ? l.AppliesToEntry : 0,
             ReasonCode = l.ReasonCode, Dept = l.Dept, Project = l.Project, Memo = l.Description
-        }).ToList();
+        }, item, u, uomQtys[i])).ToList();
     }
 
     // ---------- 剩余数量 (Remaining Quantity) ----------

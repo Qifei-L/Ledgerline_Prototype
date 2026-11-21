@@ -50,6 +50,9 @@ curl $B/items/热轧钢板                                                      
 curl -X POST $B/items -H 'Content-Type: application/json' -d '{"name":"安装服务","baseUnit":"次","type":"service","genProdPostingGroup":"服务","vatProdPostingGroup":"6%","unitPrice":2000}'
 curl -X POST $B/items -H 'Content-Type: application/json' -d '{"name":"精密仪器","baseUnit":"台","template":"成品","costingMethod":"specific","trackingCode":"serial","unitPrice":18000}'
 curl -X PUT  $B/items/白银锭 -H 'Content-Type: application/json' -d '{"salesBlocked":true}'     # 之后开销售发票：商品 白银锭 已冻结销售
+# 商品计量单位：基本单位总在（每单位数量 1）；可加别的单位（代码不在「计量单位」表里就新建），设采购 / 销售计量单位。
+# 已有的单位不能在这里改每单位数量（桌面「商品计量单位」页会检查有没有单据在用）。商品卡片返回 unitsOfMeasure、purchUnitOfMeasure、salesUnitOfMeasure。
+curl -X PUT  $B/items/精密轴承 -H 'Content-Type: application/json' -d '{"unitsOfMeasure":[{"code":"箱","qtyPerUnitOfMeasure":50}],"purchUnitOfMeasure":"箱"}'
 
 # 客户 / 供应商
 curl -X POST $B/contacts -H 'Content-Type: application/json' -d '{"name":"华东机械","genBusPostingGroup":"国内","vatBusPostingGroup":"国内一般","customerPostingGroup":"国内客户"}'
@@ -78,6 +81,9 @@ curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"sale"
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"transfer","date":"2026-11-21","location":"主仓库","toLocation":"寄售仓","lines":[{"item":"钢板","qty":2}]}'
 
 # 销售行不写单价（price=0）就按商品卡片带出单价
+# 计量单位：行上写 unit（商品计量单位的代码），qty 和 price 都按这个单位；不写 = 基本单位（销售行 = 商品的销售计量单位）。
+# 过账换算成基本单位（数量 × 每单位数量，舍入到 0.00001），商品分类账总是基本单位；追踪的 tracking 数量按基本单位。单据返回的行带 unit、qtyPerUnitOfMeasure、quantityBase。
+curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"sale","date":"2026-11-21","contact":"华东机械","location":"主仓库","lines":[{"item":"精密轴承","qty":1,"price":0,"unit":"箱"}]}'
 # 追踪：采购要写明批号/序列号（lot、serial、expiry，或 tracking 列表）；出库时序列号要写，批号不写就按到期日最早的出（FEFO）
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-11-04","contact":"上海钢材供应","location":"主仓库","lines":[{"item":"白银锭","qty":2000,"price":5.8,"lot":"AG202611","expiry":"2029-11-03"}]}'
 curl -X POST $B/documents -H 'Content-Type: application/json' -d '{"type":"purchase","date":"2026-11-04","contact":"上海钢材供应","location":"主仓库","lines":[{"item":"精密仪器","qty":2,"price":12000,"tracking":[{"serial":"SN-101","qty":1},{"serial":"SN-102","qty":1}]}]}'

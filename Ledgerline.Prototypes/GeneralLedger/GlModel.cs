@@ -97,6 +97,18 @@ public class GlLine
     public DateTime? NewExpiry { get; set; }
     /// 单位金额 (Unit Amount) of a positive adjustment from an item journal: its inbound cost (blank = the replay's average).
     public decimal? UnitCost { get; set; }
+    /// 单位代码 / 每单位数量 / 数量 in that unit (ItemUoms.cs), on an item line in a unit other than the item's base unit
+    /// (blank = base unit, as every line posted before units of measure). Qty stays the base quantity (BC: Quantity (Base)) that the
+    /// item ledger uses; Price (and UnitCost) are per this unit, so the line amount = UomQty × Price.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Uom { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? QtyPerUom { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? UomQty { get; set; }
+    /// The quantity the price is per: the quantity in the line's unit (the base quantity on a base-unit line).
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal PriceQty => UomQty ?? Qty;
 
     public GlLine Copy() => (GlLine)MemberwiseClone();
 }

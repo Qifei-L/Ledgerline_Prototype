@@ -4,7 +4,7 @@
   "parent": "inv.items",
   "title": "商品卡片",
   "bcName": "Item Card",
-  "description": "一个商品的主数据：类型和单位、计价方法和过账组、价格、补货和计划参数、商品跟踪。右边是开票成本、库存可用量、本年统计和分录条数，点条数打开分录。原型没有的 BC 字段显示为空（提示里写「原型未实现」）。",
+  "description": "一个商品的主数据：类型和单位、计价方法和过账组、价格、补货和计划参数、商品跟踪；下面是商品计量单位（基本单位和其他单位，「计量单位」按钮打开可编辑的列表）。右边是开票成本、库存可用量、本年统计和分录条数，点条数打开分录。原型没有的 BC 字段显示为空（提示里写「原型未实现」）。",
   "source": {
     "name": "item",
     "params": {
@@ -51,7 +51,7 @@
           "title": "基本计量单位",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Base Unit of Measure。库存数量和成本都按这个单位记。"
+          "hint": "BC：Base Unit of Measure。库存数量和成本都按这个单位记；单据和日记账行上的其他单位过账时按每单位数量换算成它。"
         },
         {
           "key": "lastDateModified",
@@ -414,7 +414,7 @@
           "title": "销售计量单位",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Sales Unit of Measure。销售单据默认的单位。原型未实现。"
+          "hint": "BC：Sales Unit of Measure。销售单据（原型：POST /api/documents 的销售行）默认的单位，商品计量单位之一；在「计量单位」里改。"
         },
         {
           "key": "salesBlocked",
@@ -461,7 +461,7 @@
           "title": "采购计量单位",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Purch. Unit of Measure。采购单据默认的单位。原型未实现。"
+          "hint": "BC：Purch. Unit of Measure。采购单据行默认的单位（直接单位成本按它），商品计量单位之一；在「计量单位」里改。"
         },
         {
           "key": "purchasingBlocked",
@@ -648,6 +648,51 @@
       ]
     }
   ],
+  "lines": {
+    "title": "商品计量单位",
+    "columns": [
+      {
+        "key": "code",
+        "title": "代码",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Code（Item Units of Measure）。计量单位代码；改动在「计量单位」按钮打开的「商品计量单位」页。"
+      },
+      {
+        "key": "qtyPerUnitOfMeasure",
+        "title": "每单位数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Qty. per Unit of Measure。一个这种单位等于多少基本计量单位；基本计量单位为 1。"
+      },
+      {
+        "key": "isBase",
+        "title": "基本计量单位",
+        "kind": "text",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "原型补充：这一行是不是商品的基本计量单位。"
+      },
+      {
+        "key": "purchUnit",
+        "title": "采购计量单位",
+        "kind": "text",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "原型补充：采购单据行默认用这个单位（BC 卡片上的 Purch. Unit of Measure）。"
+      },
+      {
+        "key": "salesUnit",
+        "title": "销售计量单位",
+        "kind": "text",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "原型补充：销售行默认用这个单位（BC 卡片上的 Sales Unit of Measure）。"
+      }
+    ]
+  },
   "factboxes": [
     {
       "key": "invoicing",
@@ -965,8 +1010,14 @@
       "key": "unitsOfMeasure",
       "title": "计量单位",
       "group": "商品",
-      "placeholder": true,
-      "bcName": "Units of Measure"
+      "bcName": "Units of Measure",
+      "kind": "open",
+      "link": {
+        "page": "inv.item-uoms",
+        "params": {
+          "item": "{no}"
+        }
+      }
     },
     {
       "key": "variants",

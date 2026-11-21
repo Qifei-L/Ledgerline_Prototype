@@ -28,7 +28,8 @@ public partial class GlBook
         if (_lastCost != null && _lastCostKey == (Docs.Count, Registers.Count, _version)) return _lastCost;
         var d = new Dictionary<int, decimal>();
         foreach (var doc in Docs.Where(x => x.Posted && x.Kind == GlKind.PurchaseInvoice).OrderBy(x => x.Date).ThenBy(x => x.RegisterNo))
-            foreach (var l in doc.Lines) d[l.ItemId] = l.Price;
+            // Per base unit: a line in another unit divides its price by 每单位数量.
+            foreach (var l in doc.Lines) d[l.ItemId] = l.QtyPerUom is decimal per && per != 0 ? Math.Round(l.Price / per, 5, MidpointRounding.AwayFromZero) : l.Price;
         _lastCostKey = (Docs.Count, Registers.Count, _version);
         return _lastCost = d;
     }
@@ -54,7 +55,7 @@ public partial class GlBook
         foreach (var d in Docs.Where(d => d.Posted && d.Date >= from && d.Date <= to))
             foreach (var l in d.Lines.Where(l => l.ItemId == i.Id))
             {
-                var net = Money.Round(Math.Abs(l.Qty) * l.Price);
+                var net = Money.Round(Math.Abs(l.PriceQty) * l.Price);
                 switch (d.Kind)
                 {
                     case GlKind.SalesInvoice: sales += net; sold += l.Qty; saleDocs.Add(d.Id); break;

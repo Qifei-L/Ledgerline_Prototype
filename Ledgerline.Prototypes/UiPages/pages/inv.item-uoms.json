@@ -1,0 +1,142 @@
+{
+  "type": "List",
+  "path": "/inv/item-uoms",
+  "title": "商品计量单位",
+  "bcName": "Item Units of Measure",
+  "parent": "inv.item.card",
+  "description": "一个商品能用哪些计量单位：基本计量单位（每单位数量 1，库存和成本都按它记）和其他单位（如 箱 = 50 件、千克 = 1000 克）。采购单据、商品日记账、调拨单的行可以选这里的单位，过账时按每单位数量换算成基本计量单位。从商品卡片的「计量单位」打开。原型：点单元格直接改（「新建行」先放一个还没用过的单位，改成要的代码和每单位数量）；采购 / 销售计量单位在这里勾（BC 在商品卡片上）。已用在单据、日记账或已过账行上的单位不能改每单位数量、不能删除。",
+  "source": {
+    "name": "item-uoms",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "item-uom",
+    "key": [
+      "code"
+    ],
+    "params": {
+      "item": "{item}"
+    }
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "选商品",
+      "width": 220,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "name"
+      }
+    }
+  ],
+  "columns": [
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Code。计量单位代码，从「计量单位」列表里选。基本计量单位的代码在商品卡片上，不在这里改。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "uoms",
+        "value": "code",
+        "label": "label"
+      }
+    },
+    {
+      "key": "qtyPerUnitOfMeasure",
+      "title": "每单位数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Qty. per Unit of Measure。一个这种单位等于多少基本计量单位（箱 = 50 件就填 50；千克对克填 1000，千克对吨填 0.001）。基本计量单位固定为 1。",
+      "edit": "number"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：「计量单位」列表上这个代码的说明。"
+    },
+    {
+      "key": "isBase",
+      "title": "基本计量单位",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "原型补充：这一行是不是商品的基本计量单位（BC 卡片上的 Base Unit of Measure）。"
+    },
+    {
+      "key": "purchUnit",
+      "title": "采购计量单位",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Purch. Unit of Measure（商品卡片字段）。采购单据行默认用这个单位；改成「是」就换成这一行，原来的改为否；改成「否」回到基本计量单位。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "salesUnit",
+      "title": "销售计量单位",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Sales Unit of Measure（商品卡片字段）。销售行默认用这个单位（原型：POST /api/documents 的销售行不写单位时）。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "itemCard",
+      "title": "商品卡片",
+      "kind": "open",
+      "bcName": "Item Card",
+      "link": {
+        "page": "inv.item.card",
+        "params": {
+          "no": "{item}"
+        }
+      }
+    },
+    {
+      "key": "unitsOfMeasure",
+      "title": "计量单位",
+      "kind": "open",
+      "bcName": "Units of Measure",
+      "link": {
+        "page": "inv.uoms",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "先在上面选商品"
+}

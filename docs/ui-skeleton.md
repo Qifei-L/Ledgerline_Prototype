@@ -233,6 +233,7 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 10 | 商品 | 30 | inv.templates | 商品模板 | Item Templates | List | 一 |
 | 10 | 商品 | 40 | inv.charges | 商品附加费 | Item Charges | List | 一 |
 | 10 | 商品 | 50 | inv.locations | 地点 | Locations | List | 一 |
+| 10 | 商品 | 60 | inv.uoms | 计量单位 | Units of Measure | List，可录入 | 二b（已实现） |
 | 20 | 日记账 | 10 | inv.item-journal | 商品日记账 | Item Journals | Journal，可录入 | 二a（已实现） |
 | 20 | 日记账 | 20 | inv.phys-journal | 实物库存日记账 | Physical Inventory Journals | Journal，可录入 | 二a（已实现） |
 | 20 | 日记账 | 30 | inv.reclass-journal | 商品重分类日记账 | Item Reclassification Journals | Journal，可录入 | 二a（已实现） |
@@ -248,9 +249,11 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 60 | 报表 | 30 | inv.landed-cost | 到岸成本明细 | Landed cost (supplement) | Report | 一 |
 | 70 | 期末 | 10 | inv.adjust-cost | 调整成本 - 商品分录 | Adjust Cost - Item Entries | Report，processing | 一（只读说明，运行在第二期） |
 
-不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据）；`inv.transfer-order` 调拨单 Transfer Order（Document，可录入，parent inv.transfer-orders）；`inv.posted-transfer-shipment` / `inv.posted-transfer-receipt` 已过账调拨发货 / 收货（Document，只读）。
+不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据；二b 加「商品计量单位」行和采购 / 销售计量单位，只读）；`inv.item-uoms` 商品计量单位 Item Units of Measure（List，可录入，按商品筛选，从商品卡片的「计量单位」打开）；`inv.transfer-order` 调拨单 Transfer Order（Document，可录入，parent inv.transfer-orders）；`inv.posted-transfer-shipment` / `inv.posted-transfer-receipt` 已过账调拨发货 / 收货（Document，只读）。
 
 第二期分两步：二a = 商品日记账、实物库存日记账（计算库存）、商品重分类日记账、调拨单（发货 / 收货经在途地点）、商品分类账分录的剩余数量 / 未结，录入和过账按第 7 节；二b = 多计量单位。
+
+**二b 多计量单位（已做，照 BC）**：每个商品有基本计量单位（每单位数量 1，库存和成本都按它记）和其他商品计量单位（如 精密轴承 箱 = 50 件、热轧钢板 千克 = 0.001 吨、白银锭 千克 = 1000 克，演示账簿新建时种上；旧账簿打开时每个商品只补上基本单位，「计量单位」表由在用的单位生成）。商品上的采购 / 销售计量单位是采购行 / 销售行的默认单位（不填 = 基本单位）。采购单据行（默认采购计量单位）、商品日记账和重分类日记账行、调拨单行（默认基本单位）有「单位代码」（查找数据源 `item-uoms?item={编号}`）和只读的「单位数量」「数量（基本）」；数量、待收货 / 待开票 / 已收货 / 已开票数量、直接单位成本 / 单位金额都按行上的单位，换单位时成本按单位成本 × 单位数量重算，过账过的行不能换单位。过账换算成基本单位：数量（基本）= 数量 × 单位数量，舍入到 0.00001；商品分类账分录总是基本单位，每基本单位成本 = 行金额 ÷ 数量（基本）；已过账行记下单位代码、单位数量和按单位的数量（显示在已过账单据上）。实物库存日记账只按基本单位。REST `POST /api/documents` 的行可写 `unit`（不写 = 基本单位，销售行 = 销售计量单位）。商品计量单位用在未过账单据、日记账或已过账行上后不能改每单位数量、不能删除；基本单位、采购 / 销售计量单位不能删除。和 BC 的差别：没有按计量单位的重量 / 体积、单位舍入精度和条码；采购 / 销售计量单位在「商品计量单位」页上勾（商品卡片原型只读）；实物库存日记账不能换单位。
 
 原生页进菜单：在 JSON 里写一个只有 `"native": true`、`path`、`title`、`bcName`、`menu` 的描述，菜单就把原生页放到指定位置。
 

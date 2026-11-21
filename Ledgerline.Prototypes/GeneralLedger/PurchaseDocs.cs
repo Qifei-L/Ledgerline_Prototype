@@ -111,6 +111,10 @@ public class PurchDraftLine
     public string No { get; set; } = "";
     public string Description { get; set; } = "";
     public decimal Quantity { get; set; }
+    /// 单位代码 / 每单位数量 (Unit of Measure Code, Qty. per Unit of Measure) of an item line ("" = the item's base unit, 1):
+    /// 数量, the quantities to handle / handled and 直接单位成本 are in this unit (BC); posting converts to base units (ItemUoms.cs).
+    public string Uom { get; set; } = "";
+    public decimal QtyPerUom { get; set; } = 1;
     public decimal DirectUnitCost { get; set; }
     public decimal LineDiscountPct { get; set; }
     public decimal QtyToReceive { get; set; }
@@ -248,19 +252,43 @@ public partial class GlBook
                 var item = GlOps.FindItem(M, no);
                 if (item.Blocked || item.PurchaseBlocked) throw new UiFieldException("no", $"商品 {item.Name} 已冻结{(item.Blocked ? "" : "采购")}");
                 l.No = item.No; l.Description = item.Name; l.VatProd = item.VatProd;
-                var q = ItemQty(item.Id);
-                l.DirectUnitCost = q > 0 ? Money.Round(ItemValue(item.Id) / q) : 0;
+                // BC: the line takes the item's 采购计量单位, and the cost per that unit.
+                var u = item.PurchUomOf();
+                l.Uom = u.Code; l.QtyPerUom = u.QtyPer;
+                l.DirectUnitCost = ItemCostPer(item, u.QtyPer);
                 break;
             case PurchLineType.GlAccount:
                 var acc = M.Accounts.FirstOrDefault(a => a.Code == no) ?? throw new UiFieldException("no", $"找不到总账科目：{no}");
                 if (InfoOf(acc.Id).Type != AccType.Posting) throw new UiFieldException("no", $"{acc.Code} 不是过账科目");
-                l.No = acc.Code; l.Description = acc.Name;
+                l.No = acc.Code; l.Description = acc.Name; l.Uom = ""; l.QtyPerUom = 1;
                 break;
             default:
                 var ch = M.Charge(no);
-                l.No = ch.No; l.Description = ch.Description; l.VatProd = ch.VatProd;
+                l.No = ch.No; l.Description = ch.Description; l.VatProd = ch.VatProd; l.Uom = ""; l.QtyPerUom = 1;
                 break;
         }
+    }
+
+    /// The item's current average cost per base unit (stock value ÷ quantity), times 每单位数量: a line's default 直接单位成本.
+    decimal ItemCostPer(Item item, decimal qtyPer)
+    {
+        var q = ItemQty(item.Id);
+        return q > 0 ? Money.Round(ItemValue(item.Id) / q * qtyPer) : 0;
+    }
+
+    /// 单位代码 on an item line: one of the item's units (商品计量单位); 每单位数量 follows and 直接单位成本 is recalculated for the unit
+    /// (BC). Not once the line has posted anything: its received / invoiced quantities are counted in its unit.
+    public void SetLineUom(PurchDraft d, PurchDraftLine l, string code)
+    {
+        if (l.Type != PurchLineType.Item || l.No == "") throw new UiFieldException("unitOfMeasureCode", "只有商品行有单位代码（先填编号）");
+        if (l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0) throw new UiFieldException("unitOfMeasureCode", "这一行已经过账过，不能改单位代码");
+        if (d.Type == PurchDocType.BlanketOrder && QtyOnOrders(d, l) != 0) throw new UiFieldException("unitOfMeasureCode", "这一行已经生成了订单，不能改单位代码");
+        if (l.BlanketOrderNo != "") throw new UiFieldException("unitOfMeasureCode", $"这一行来自一揽子订单 {l.BlanketOrderNo}，单位代码跟着一揽子订单行");
+        var item = GlOps.FindItem(M, l.No);
+        var u = item.UomOf(code, "unitOfMeasureCode");
+        if (u.Code == l.Uom && u.QtyPer == l.QtyPerUom) return;
+        l.Uom = u.Code; l.QtyPerUom = u.QtyPer;
+        l.DirectUnitCost = ItemCostPer(item, u.QtyPer);
     }
 
     /// 数量 changed: the quantities to handle default to what is still outstanding (BC: InitOutstanding / InitQtyToReceive / InitQtyToInvoice).
@@ -383,7 +411,7 @@ public partial class GlBook
             var n = NewDraftLine(o);
             n.Type = l.Type; n.No = l.No; n.Description = l.Description; n.DirectUnitCost = l.DirectUnitCost; n.LineDiscountPct = l.LineDiscountPct;
             n.VatProd = l.VatProd; n.Dept = l.Dept; n.Project = l.Project; n.ExpectedReceiptDate = l.ExpectedReceiptDate;
-            n.AssignTo = l.AssignTo; n.AssignMethod = l.AssignMethod;
+            n.AssignTo = l.AssignTo; n.AssignMethod = l.AssignMethod; n.Uom = l.Uom; n.QtyPerUom = l.QtyPerUom;
             n.Quantity = quote ? l.Quantity : l.QtyToReceive;
             if (!quote) { n.BlanketOrderNo = src.No; n.BlanketOrderLineNo = l.LineNo; }
             InitQtys(o, n);
@@ -431,7 +459,7 @@ public partial class GlBook
                 var n = NewDraftLine(d);
                 n.Type = l.Type; n.No = l.No; n.Description = l.Description; n.DirectUnitCost = l.DirectUnitCost; n.LineDiscountPct = l.LineDiscountPct;
                 n.VatProd = l.VatProd; n.Dept = l.Dept; n.Project = l.Project; n.ExpectedReceiptDate = l.ExpectedReceiptDate;
-                n.AssignTo = l.AssignTo; n.AssignMethod = l.AssignMethod; n.Quantity = l.Quantity;
+                n.AssignTo = l.AssignTo; n.AssignMethod = l.AssignMethod; n.Quantity = l.Quantity; n.Uom = l.Uom; n.QtyPerUom = l.QtyPerUom;
                 InitQtys(d, n);
                 added++;
             }
@@ -440,7 +468,7 @@ public partial class GlBook
             {
                 var n = NewDraftLine(d);
                 n.Type = g.Type; n.No = g.No; n.Description = g.Description; n.DirectUnitCost = g.Cost; n.VatProd = g.VatProd; n.Dept = g.Line.Dept; n.Project = g.Line.Project;
-                n.Quantity = g.Qty;
+                n.Quantity = g.Qty; n.Uom = g.Uom; n.QtyPerUom = g.QtyPer;
                 InitQtys(d, n);
                 added++;
             }
@@ -449,7 +477,8 @@ public partial class GlBook
 
     /// The lines of a posted purchase document as a draft would have them: type, no., description, cost, VAT group, the entry
     /// it received / invoiced (for reversing) and the quantity.
-    record PostedLine(GlLine Line, PurchLineType Type, string No, string Description, decimal Qty, decimal Cost, string VatProd, int Ile);
+    /// Qty and Cost are in the line's unit of measure (Uom "" = base, QtyPer 1).
+    record PostedLine(GlLine Line, PurchLineType Type, string No, string Description, decimal Qty, decimal Cost, string VatProd, int Ile, string Uom = "", decimal QtyPer = 1);
 
     List<PostedLine> PostedLines(GlDoc p) => p.Lines.Select(l =>
     {
@@ -458,7 +487,8 @@ public partial class GlBook
         if (l.ItemId == 0) return new PostedLine(l, PurchLineType.GlAccount, M.Code(l.AccountId) ?? "", M.Acc(l.AccountId)?.Name ?? "", l.Qty, l.Price, vatProd, 0);
         var item = M.ItemById(l.ItemId)!;
         if (p.Kind is GlKind.PurchaseReceipt or GlKind.ReturnShipment) vatProd = item.VatProd;
-        return new PostedLine(l, PurchLineType.Item, item.No, item.Name, Math.Abs(l.Qty), l.Price, vatProd, l.ReceiptIleNo != 0 ? l.ReceiptIleNo : l.IleNo);
+        return new PostedLine(l, PurchLineType.Item, item.No, item.Name, Math.Abs(l.PriceQty), l.Price, vatProd, l.ReceiptIleNo != 0 ? l.ReceiptIleNo : l.IleNo,
+            l.Uom ?? item.Unit, l.QtyPerUom ?? 1);
     }).ToList();
 
     // ---------- 获取要冲销的已过账单据行 (Get Posted Document Lines to Reverse) ----------
@@ -473,7 +503,7 @@ public partial class GlBook
         var added = 0;
         // What open credit memos / return orders already took from each entry.
         var onDrafts = PurchDrafts.SelectMany(x => x.Lines).Where(l => l.ApplToItemEntry != 0).GroupBy(l => l.ApplToItemEntry)
-            .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity - l.ReturnQtyShipped));
+            .ToDictionary(g => g.Key, g => g.Sum(l => Uom.Base(l.Quantity - l.ReturnQtyShipped, l.QtyPerUom)));
         foreach (var no in fromNos.Where(s => s.Trim() != "").Select(s => s.Trim()))
         {
             var p = Doc(no) is { Posted: true } x && x.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice ? x
@@ -489,13 +519,16 @@ public partial class GlBook
                 var qty = g.Qty;
                 if (g.Ile != 0)
                 {
-                    qty = Math.Min(qty, ReturnableQty(g.Ile) - onDrafts.GetValueOrDefault(g.Ile));
-                    if (qty <= 0) continue;
-                    onDrafts[g.Ile] = onDrafts.GetValueOrDefault(g.Ile) + qty;
+                    // What is left of the entry, in base units, back in the line's unit.
+                    var full = Uom.Base(qty, g.QtyPer);
+                    var left = Math.Min(full, ReturnableQty(g.Ile) - onDrafts.GetValueOrDefault(g.Ile));
+                    if (left <= 0) continue;
+                    if (left != full) qty = Uom.FromBase(left, g.QtyPer);
+                    onDrafts[g.Ile] = onDrafts.GetValueOrDefault(g.Ile) + left;
                 }
                 var n = NewDraftLine(d);
                 n.Type = g.Type; n.No = g.No; n.Description = $"{g.Description}（{p.No}）"; n.DirectUnitCost = g.Cost; n.VatProd = g.VatProd;
-                n.Dept = g.Line.Dept; n.Project = g.Line.Project; n.ApplToItemEntry = g.Ile; n.Quantity = qty;
+                n.Dept = g.Line.Dept; n.Project = g.Line.Project; n.ApplToItemEntry = g.Ile; n.Quantity = qty; n.Uom = g.Uom; n.QtyPerUom = g.QtyPer;
                 InitQtys(d, n);
                 added++;
             }
@@ -608,8 +641,11 @@ public partial class GlBook
             if (l.Type != PurchLineType.Item) continue;
             var item = DraftItem(l);
             if (item.Type != ItemType.Inventory) continue;
-            if (ret && l.ApplToItemEntry != 0) CheckApplTo(l, item, q);
-            var gl = new GlLine { ItemId = item.Id, Qty = q, Price = NetCost(l), Dept = l.Dept, Project = l.Project, ApplToIleNo = ret ? l.ApplToItemEntry : 0 };
+            // The item ledger counts base units: 数量（基本）= the quantity × 每单位数量; the cost stays per the line's unit.
+            var u = LineUom(l, item);
+            var baseQ = Uom.Base(q, u.QtyPer);
+            if (ret && l.ApplToItemEntry != 0) CheckApplTo(l, item, baseQ);
+            var gl = Uom.Mark(new GlLine { ItemId = item.Id, Qty = baseQ, Price = NetCost(l), Dept = l.Dept, Project = l.Project, ApplToIleNo = ret ? l.ApplToItemEntry : 0 }, item, u, q);
             g.Lines.Add(gl);
             map.Add((l, gl));
         }
@@ -626,6 +662,15 @@ public partial class GlBook
         return g;
     }
 
+    /// The line's unit as the item has it now (blank = base). A unit the item no longer has is refused on the line.
+    static ItemUom LineUom(PurchDraftLine l, Item item)
+    {
+        var u = item.UomOf(l.Uom, "unitOfMeasureCode");
+        if (u.QtyPer != l.QtyPerUom) throw new UiFieldException("unitOfMeasureCode", $"第 {l.LineNo} 行：商品 {item.Name} 的计量单位 {u.Code} 每单位数量已改成 {u.QtyPer:0.#####}，行上是 {l.QtyPerUom:0.#####}：请重新选单位代码");
+        return u;
+    }
+
+    /// qty in base units.
     void CheckApplTo(PurchDraftLine l, Item item, decimal qty)
     {
         if (l.ApplToItemEntry < 1 || l.ApplToItemEntry > Iles.Count) throw new UiFieldException("applToItemEntry", $"第 {l.LineNo} 行：没有商品分类账分录 {l.ApplToItemEntry}");
@@ -685,29 +730,46 @@ public partial class GlBook
                 default:
                     var item = DraftItem(l);
                     gl.ItemId = item.Id; gl.TaxCodeId = tax(l); gl.WhtProd = item.WhtProd == "" ? null : item.WhtProd;
+                    var u = LineUom(l, item);
+                    var baseQ = Uom.Base(q, u.QtyPer);
                     if (item.Type != ItemType.Inventory || direct)
                     {
-                        if (ret && item.Type == ItemType.Inventory && l.ApplToItemEntry != 0) { CheckApplTo(l, item, q); gl.ApplToIleNo = l.ApplToItemEntry; }
-                        g.Lines.Add(gl);
+                        if (ret && item.Type == ItemType.Inventory && l.ApplToItemEntry != 0) { CheckApplTo(l, item, baseQ); gl.ApplToIleNo = l.ApplToItemEntry; }
+                        gl.Qty = baseQ;
+                        g.Lines.Add(Uom.Mark(gl, item, u, q));
                         break;
                     }
-                    // Order / return order: invoice what the receipts / return shipments of this line moved, oldest first.
-                    var left = q;
+                    // Order / return order: invoice what the receipts / return shipments of this line moved, oldest first, in base units
+                    // (invoicing all that is left takes exactly what the entries still have open, whatever the rounding of the parts).
+                    var opens = new List<(int Ile, decimal Open)>();
                     foreach (var ileNo in l.Iles)
                     {
-                        if (left == 0) break;
                         var e = Iles[ileNo - 1];
                         var open = Math.Abs(e.Qty) - Math.Abs(invoiced.GetValueOrDefault(ileNo));
-                        if (open <= 0) continue;
+                        if (open > 0) opens.Add((ileNo, open));
+                    }
+                    var handledNotInvoiced = (ret ? l.ReturnQtyShipped : l.QtyReceived) - l.QtyInvoiced;
+                    var left = q == handledNotInvoiced ? opens.Sum(x => x.Open) : baseQ;
+                    var takes = new List<(int Ile, decimal Take)>();
+                    foreach (var (ileNo, open) in opens)
+                    {
+                        if (left == 0) break;
                         var take = Math.Min(open, left);
-                        var part = gl.Copy();
-                        part.Qty = take;
-                        if (ret) part.ShipmentIleNo = ileNo; else part.ReceiptIleNo = ileNo;
-                        g.Lines.Add(part);
-                        invoiced[ileNo] = invoiced.GetValueOrDefault(ileNo) + (ret ? -take : take);
+                        takes.Add((ileNo, take));
                         left -= take;
                     }
                     if (left != 0) throw new ArgumentException($"第 {l.LineNo} 行（{item.Name}）：找不到还没开票的{(ret ? "退货发货" : "收货")}数量 {left:0.#####}");
+                    var uomQtys = Uom.Split(q, u.QtyPer, takes.Select(x => x.Take).ToList());
+                    for (var k = 0; k < takes.Count; k++)
+                    {
+                        var (ileNo, take) = takes[k];
+                        var part = gl.Copy();
+                        part.Qty = take;
+                        Uom.Mark(part, item, u, uomQtys[k]);
+                        if (ret) part.ShipmentIleNo = ileNo; else part.ReceiptIleNo = ileNo;
+                        g.Lines.Add(part);
+                        invoiced[ileNo] = invoiced.GetValueOrDefault(ileNo) + (ret ? -take : take);
+                    }
                     break;
             }
         }
@@ -726,7 +788,7 @@ public partial class GlBook
             if (direct)
                 // Not posted yet: a stand-in entry per inventory line of this invoice (-n = line n), weighed by its amount / quantity.
                 targets = g.Lines.Select((x, i) => (x, i)).Where(t => t.x.ItemId != 0 && M.ItemById(t.x.ItemId)!.Type == ItemType.Inventory)
-                    .Select(t => new Ile { No = -(t.i + 1), ItemId = t.x.ItemId, Qty = t.x.Qty, FixedAmount = Money.Round(t.x.Qty * t.x.Price) }).ToList();
+                    .Select(t => new Ile { No = -(t.i + 1), ItemId = t.x.ItemId, Qty = t.x.Qty, FixedAmount = Money.Round(t.x.PriceQty * t.x.Price) }).ToList();
             else
                 targets = d.Lines.Where(x => x.Type == PurchLineType.Item).SelectMany(x => x.Iles).Distinct().Select(n => Iles[n - 1]).ToList();
             if (targets.Count == 0) throw new UiFieldException("assignTo", $"第 {l.LineNo} 行（附加费 {l.No}）：本单据没有可分配的库存商品{(direct ? "行" : "收货")}，请在「分配到」填收货单号");

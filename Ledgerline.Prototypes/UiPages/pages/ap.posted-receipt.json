@@ -73,6 +73,8 @@
       {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
       {"key": "quantity", "title": "数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity。这一行的数量。"},
       {"key": "unitOfMeasureCode", "title": "计量单位代码", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Unit of Measure Code。数量的单位。"},
+      {"key": "qtyPerUnitOfMeasure", "title": "单位数量", "kind": "qty", "width": "xs", "importance": "standard", "hint": "BC：Qty. per Unit of Measure。一个这种单位等于多少基本计量单位（基本单位为 1）。"},
+      {"key": "quantityBase", "title": "数量（基本）", "kind": "qty", "width": "s", "importance": "additional", "hint": "BC：Quantity (Base)。数量 × 单位数量；商品分类账分录按它记。"},
       {"key": "quantityInvoiced", "title": "已开票数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity Invoiced。这一行已经开过发票的数量（含工作日期以后过账的发票）。"},
       {"key": "qtyRcdNotInvoiced", "title": "已收货未开票数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Qty. Rcd. Not Invoiced。收了货、还没开发票的数量（暂估）。"},
       {"key": "expectedReceiptDate", "title": "预计收货日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Expected Receipt Date。预计到货日期。原型未实现。"},

@@ -116,7 +116,9 @@ public static partial class UiData
             var charge = l.Type == PurchLineType.ChargeItem;
             var r = R(("lineNo", l.LineNo), ("type", l.Type.Text()), ("typeKey", l.Type.Key()), ("no", l.No), ("description", l.Description),
                 ("locationCode", l.Type == PurchLineType.Item && d.LocationId != 0 ? m.LocName(d.LocationId) : null),
-                ("quantity", l.Quantity), ("unitOfMeasureCode", item?.Unit), ("directUnitCost", l.DirectUnitCost), ("lineDiscountPercent", l.LineDiscountPct),
+                ("quantity", l.Quantity), ("unitOfMeasureCode", item == null ? null : l.Uom != "" ? l.Uom : item.Unit),
+                ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom), ("quantityBase", item == null ? null : Uom.Base(l.Quantity, l.QtyPerUom)),
+                ("directUnitCost", l.DirectUnitCost), ("lineDiscountPercent", l.LineDiscountPct),
                 ("lineAmount", amounts[i].Amount), ("vatProdPostingGroup", l.VatProd), ("vatAmount", amounts[i].Vat),
                 ("expectedReceiptDate", D(l.ExpectedReceiptDate)), ("shortcutDimension1Code", l.Dept), ("shortcutDimension2Code", l.Project),
                 ("applToItemEntry", l.ApplToItemEntry == 0 ? null : l.ApplToItemEntry),
@@ -194,9 +196,9 @@ public static partial class UiData
         for (var i = 0; i < lines.Count && i < d.Lines.Count; i++)
         {
             var l = lines[i]; var dl = d.Lines[i];
-            var inv = -invoiced.GetValueOrDefault(dl.IleNo);
-            l["quantity"] = dl.Qty; l["unitOfMeasureCode"] = l["unit"]; l["locationCode"] = l["location"];
-            l["quantityInvoiced"] = inv; l["returnQtyShippedNotInvd"] = dl.Qty - inv; l["correction"] = YesNoText(d.Correction);
+            var inv = Uom.FromBase(-invoiced.GetValueOrDefault(dl.IleNo), dl.QtyPerUom ?? 1);
+            l["quantity"] = dl.PriceQty; l["unitOfMeasureCode"] = l["unit"]; l["locationCode"] = l["location"];
+            l["quantityInvoiced"] = inv; l["returnQtyShippedNotInvd"] = dl.PriceQty - inv; l["correction"] = YesNoText(d.Correction);
             l["shortcutDim1"] = l["dept"]; l["shortcutDim2"] = l["project"]; l["applToItemEntry"] = dl.ApplToIleNo == 0 ? null : dl.ApplToIleNo;
         }
         return doc;

@@ -145,12 +145,17 @@ public static class InventoryCostOps
             : rc.Lines.FirstOrDefault(x => (l.Item == null || GlOps.FindItem(m, l.Item).Id == x.ItemId) && Open(x) > 0)
               ?? throw new ArgumentException($"{rc.No} 没有还没开票的{(l.Item == null ? "" : " " + l.Item + " ")}行");
         var open = Open(src);
-        var qty = l.Qty > 0 ? l.Qty : open;
-        if (qty > open) throw new ArgumentException($"{rc.No} 的这一行只剩 {open:0.###} 没开票");
+        // The invoice line keeps the receipt line's unit of measure (qty and price in it); the receipt's entry counts base units.
+        var per = src.QtyPerUom ?? 1;
+        var openUom = Uom.FromBase(open, per);
+        var qtyUom = l.Qty > 0 ? l.Qty : openUom;
+        var qty = qtyUom == openUom ? open : Uom.Base(qtyUom, per);
+        if (qty > open) throw new ArgumentException($"{rc.No} 的这一行只剩 {openUom:0.###} 没开票");
         var item = m.ItemById(src.ItemId)!;
         var contact = m.ContactById(d.ContactId);
         return new GlLine
         {
+            Uom = src.Uom, QtyPerUom = src.QtyPerUom, UomQty = src.Uom == null ? null : qtyUom,
             ItemId = item.Id, Qty = qty, Price = l.Price != 0 ? l.Price : src.Price, ReceiptIleNo = src.IleNo,
             LotNo = src.LotNo, SerialNo = src.SerialNo, Expiry = src.Expiry, Dept = l.Dept, Project = l.Project,
             TaxCodeId = l.VatProdPostingGroup != null ? m.VatRow(contact?.VatBus ?? "", l.VatProdPostingGroup).Id : m.VatRow(item, contact).Id,
