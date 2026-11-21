@@ -37,7 +37,7 @@ public class DataCol<T>
     public string? Format { get; init; }
     public int MinWidth { get; init; }
     /// Longer text is cut with "…" (full text in the tooltip and the detail panel).
-    public int MaxWidth { get; init; } = 320;
+    public int MaxWidth { get; init; } = 220;
     public bool Sortable { get; init; } = true;
     public bool Filterable { get; init; } = true;
     /// Extra class per cell (e.g. "b" for bold, "muted").
@@ -82,7 +82,7 @@ public class DataCol<T>
     }
 
     public static DataCol<T> Text(string key, string title, Expression<Func<T, string?>> value, bool Default = true, Func<T, string?>? Href = null,
-        Func<T, RenderFragment>? Cell = null, int MinWidth = 0, int MaxWidth = 320, bool Sortable = true, bool Filterable = true, Func<T, string?>? CellClass = null) =>
+        Func<T, RenderFragment>? Cell = null, int MinWidth = 0, int MaxWidth = 220, bool Sortable = true, bool Filterable = true, Func<T, string?>? CellClass = null) =>
         new() { Key = key, Title = title, Kind = ColKind.Text, TextExpr = value, Default = Default, Href = Href, Cell = Cell, MinWidth = MinWidth,
             MaxWidth = MaxWidth, Sortable = Sortable, Filterable = Filterable, CellClass = CellClass };
 

@@ -11,7 +11,7 @@
              Filterable="@Filterable" FilterMode="DataGridFilterMode.ColumnFilterMenu" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" SortMode="@(Sortable ? SortMode.Single : SortMode.None)"
              Groupable="@Groupable" GroupExpanded="true" QuickFilter="@(ServerData == null && Search ? QuickFilter : null)"
              RowsPerPage="@_rowsPerPage" RowClick="RowClicked" RowClassFunc="RowCss" ChildRowContent="@(Detail != null || ShowDetail ? DetailRow : null)"
-             ShowMenuIcon="false" ExpandSingleRow="true" Breakpoint="Breakpoint.None" Class="@($"ll-dt {(Clickable ? "ll-dt-click" : "")} {Class}")" Style="@($"--ll-dt-max:{MaxHeight};{Style}")">
+             ShowMenuIcon="false" ShowColumnOptions="false" ExpandSingleRow="true" Breakpoint="Breakpoint.None" Class="@($"ll-dt {(Clickable ? "ll-dt-click" : "")} {Class}")" Style="@($"--ll-dt-max:{MaxHeight};{Style}")">
     <ToolBarContent>
         @if (ShowToolbar)
         {
@@ -65,7 +65,7 @@
         {
             var col = c;
             var hidden = !Visible.Contains(col.Key);
-            var cellStyle = $"min-width:{col.MinWidth}px;max-width:{col.MaxWidth}px";
+            var cellStyle = $"min-width:{col.MinWidth}px";
             var headClass = col.IsNumeric ? "ll-dt-num" : "";
             var agg = col.Sum && Totals && ServerData == null;
             switch (col.Kind)
@@ -75,7 +75,7 @@
                                     Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="@Groupable"
                                     Grouping="@(_groupBy == col.Key)" GroupingChanged="@(g => OnGrouping(col.Key, g))" GroupTemplate="GroupOf(col)"
                                     HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))">
-                        <CellTemplate>@CellOf(col, context.Item)</CellTemplate>
+                        <CellTemplate>@Clip(col, context.Item)</CellTemplate>
                     </PropertyColumn>
                     break;
                 case ColKind.Date:
@@ -83,7 +83,7 @@
                                     Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="@Groupable"
                                     Grouping="@(_groupBy == col.Key)" GroupingChanged="@(g => OnGrouping(col.Key, g))" GroupTemplate="GroupOf(col)"
                                     HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))">
-                        <CellTemplate>@CellOf(col, context.Item)</CellTemplate>
+                        <CellTemplate>@Clip(col, context.Item)</CellTemplate>
                     </PropertyColumn>
                     break;
                 case ColKind.Int:
@@ -91,7 +91,7 @@
                                     Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="false"
                                     HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))"
                                     FooterClass="ll-dt-num" FooterTemplate="@(agg ? FooterOf(col) : null)">
-                        <CellTemplate>@CellOf(col, context.Item)</CellTemplate>
+                        <CellTemplate>@Clip(col, context.Item)</CellTemplate>
                     </PropertyColumn>
                     break;
                 default:
@@ -99,7 +99,7 @@
                                     Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="false"
                                     HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))"
                                     FooterClass="ll-dt-num" FooterTemplate="@(agg ? FooterOf(col) : null)">
-                        <CellTemplate>@CellOf(col, context.Item)</CellTemplate>
+                        <CellTemplate>@Clip(col, context.Item)</CellTemplate>
                     </PropertyColumn>
                     break;
             }
@@ -271,8 +271,15 @@
         }
         else
         {
-            <span title="@(c.Kind == ColKind.Text && text.Length > 12 ? text : null)">@text</span>
+            <span title="@(c.Kind == ColKind.Text && text.Length > 8 ? text : null)">@text</span>
         }
+    };
+
+    /// Text cells are cut at the column's MaxWidth with "…" (a td ignores max-width, so the limit sits on a block inside).
+    RenderFragment Clip(DataCol<T> c, T row) => __builder =>
+    {
+        if (c.Kind == ColKind.Text) { <div class="ll-dt-clip" style="max-width:@(c.MaxWidth)px">@CellOf(c, row)</div> }
+        else { @CellOf(c, row) }
     };
 
     string CellCss(DataCol<T> c, T row)

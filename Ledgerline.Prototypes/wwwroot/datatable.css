@@ -53,7 +53,7 @@
 
 @media (max-width: 600px) {
     .ll-dt-search { flex: 1 1 100%; order: 10; }
-    .ll-dt .mud-table-body .mud-table-cell { max-width: 220px !important; }
+    .ll-dt .ll-dt-clip { max-width: 160px !important; }
 }
 
 /* Filter funnel only on header hover, or while the column has a filter (touch screens always show it). */
@@ -62,3 +62,17 @@
 @media (hover: none) { .ll-dt th .filter-button[aria-label="添加筛选"] { opacity: .45; } }
 .ll-dt-group { display: inline-flex; gap: 14px; align-items: baseline; flex-wrap: wrap; font-size: 0.8rem; }
 .ll-dt-group .n { color: var(--ll-muted); font-weight: 400; }
+
+/* Text cells: cut at the column's max width with "…"; the full text is in the tooltip and the detail panel. */
+.ll-dt-clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Header sort / filter buttons float over the header edge instead of widening every column by ~60px;
+   they show on hover, and stay (with room kept for them) while the column is sorted or filtered. */
+.ll-dt th .column-header { position: relative; }
+.ll-dt th .column-options { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); display: flex; border-radius: 4px; }
+.ll-dt th.ll-dt-num .column-options { right: auto; left: -6px; }
+.ll-dt th:hover .column-options { background: #f6f6fa; }
+.ll-dt th .column-options .mud-icon-button { padding: 2px; }
+.ll-dt th .column-options .mud-icon-button .mud-icon-root { font-size: 1rem; width: 1rem; height: 1rem; }
+.ll-dt th:has(.mud-direction-asc, .mud-direction-desc, .filter-button:not([aria-label="添加筛选"])) { padding-right: 46px; }
+.ll-dt th.ll-dt-num:has(.mud-direction-asc, .mud-direction-desc, .filter-button:not([aria-label="添加筛选"])) { padding-right: 8px; padding-left: 46px; }
