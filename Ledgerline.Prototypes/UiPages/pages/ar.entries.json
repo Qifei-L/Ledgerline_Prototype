@@ -7,11 +7,9 @@
   "source": { "name": "customer-entries", "paging": "client" },
   "filters": [
     { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
-    { "key": "customer", "kind": "lookup", "title": "客户", "placeholder": "全部客户", "width": 200,
-      "lookup": { "source": "customers", "value": "no", "label": "name" } },
+    { "key": "customer", "kind": "text", "title": "客户", "placeholder": "客户编号", "width": 110 },
     { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号", "width": 110 },
-    { "key": "status", "kind": "choice", "title": "状态", "default": "", "width": 110,
-      "options": [ { "value": "", "label": "全部" }, { "value": "open", "label": "未结清" }, { "value": "overdue", "label": "已逾期" }, { "value": "closed", "label": "已结清" } ] },
+    { "key": "open", "kind": "toggle", "title": "只看未结清" },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据号、客户或说明" }
   ],
   "rowStyle": { "muted": "reversed" },

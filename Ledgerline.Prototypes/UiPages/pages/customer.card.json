@@ -14,7 +14,7 @@
       { "key": "name2", "title": "名称 2", "importance": "additional" },
       { "key": "searchName", "title": "搜索名称", "importance": "additional" },
       { "key": "balance", "title": "余额（应收，本位币）", "kind": "money", "importance": "promoted", "hint": "正数 = 客户欠我们",
-        "link": { "page": "ar.entries", "params": { "customer": "{no}", "status": "open" } } },
+        "link": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } } },
       { "key": "balanceDue", "title": "逾期余额（本位币）", "kind": "money", "hint": "到期日早于工作日期的剩余金额" },
       { "key": "creditLimit", "title": "信用额度（本位币）", "kind": "money", "blankText": "（不限）", "blankZero": true, "hint": "只显示，不拦截过账" },
       { "key": "blocked", "title": "冻结", "blankText": "否" },
@@ -69,7 +69,7 @@
   ],
   "factboxes": [
     { "key": "stats", "title": "客户统计", "hint": "本位币，截至工作日期", "rows": [
-      { "key": "balance", "title": "余额（应收）", "kind": "money", "strong": true, "link": { "page": "ar.entries", "params": { "customer": "{no}", "status": "open" } } },
+      { "key": "balance", "title": "余额（应收）", "kind": "money", "strong": true, "link": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } } },
       { "key": "balanceDue", "title": "逾期余额", "kind": "money" },
       { "key": "invoicedThisYear", "title": "本年开票", "kind": "money" },
       { "key": "receivedThisYear", "title": "本年收款", "kind": "money", "hint": "BC 叫 Payments" },
@@ -87,7 +87,7 @@
       { "key": "unapplied", "title": "未核销收款/贷项", "kind": "money", "hint": "收了钱或开了贷项、还没核销到发票的部分" }
     ]},
     { "key": "entries", "title": "分录", "kind": "navigate", "rows": [
-      { "key": "openEntries", "title": "未结清分录", "kind": "int", "link": { "page": "ar.entries", "params": { "customer": "{no}", "status": "open" } } },
+      { "key": "openEntries", "title": "未结清分录", "kind": "int", "link": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } } },
       { "key": "allEntries", "title": "全部分类账分录", "kind": "int", "link": { "page": "ar.entries", "params": { "customer": "{no}" } } },
       { "key": "detailedEntries", "title": "明细分类账分录", "kind": "int" },
       { "key": "openInvoices", "title": "未结清发票", "kind": "int" },

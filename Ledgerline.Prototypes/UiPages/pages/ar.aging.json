@@ -9,7 +9,7 @@
     { "key": "asOf", "kind": "date", "title": "截至", "default": "workdate" },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索客户" }
   ],
-  "open": { "page": "ar.entries", "params": { "customer": "{no}", "status": "open" } },
+  "open": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } },
   "columns": [
     { "key": "no", "title": "客户编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "link": { "page": "customer.card", "params": { "no": "{no}" } } },
     { "key": "name", "title": "客户名称", "kind": "text", "width": "l", "importance": "promoted", "sort": true },
