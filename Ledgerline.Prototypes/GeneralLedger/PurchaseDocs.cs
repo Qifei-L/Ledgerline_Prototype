@@ -381,6 +381,7 @@ public partial class GlBook
         if (d.Lines.Any(l => l.QtyReceived != l.QtyInvoiced || l.ReturnQtyShipped != l.QtyInvoiced && d.Type == PurchDocType.ReturnOrder))
             throw new ArgumentException($"{d.No} 有已收货（或已退货发货）但还没开票的行，不能删除：先开票");
         PurchDrafts.Remove(d);
+        DeleteApprovalEntries(d);
     }
 
     // ---------- 生成订单 (Make Order) ----------
@@ -394,6 +395,9 @@ public partial class GlBook
     {
         if (src.Type is not (PurchDocType.Quote or PurchDocType.BlanketOrder)) throw new ArgumentException("只有采购报价和一揽子采购订单能生成订单");
         if (src.Status == PurchStatus.PendingApproval) throw new ArgumentException($"{src.No} 正在等待审批，不能生成订单");
+        // BC (Purch.-Quote to Order, Blanket Purch. Order to Order): with an enabled approval workflow the document must be approved.
+        if (src.Status == PurchStatus.Open && WorkflowEnabled(src.Type))
+            throw new ArgumentException($"{src.Type.Text()} {src.No} 要先审批通过（已发布）才能生成订单：请「发送审批请求」（BC：... must be approved and released before you can perform this action.）");
         VendorOf(src);
         var quote = src.Type == PurchDocType.Quote;
         var lines = quote ? src.Lines.Where(l => l.No != "").ToList() : src.Lines.Where(l => l.QtyToReceive != 0).ToList();
@@ -420,9 +424,16 @@ public partial class GlBook
             if (!quote) { n.BlanketOrderNo = src.No; n.BlanketOrderLineNo = l.LineNo; }
             InitQtys(o, n);
         }
-        if (quote) PurchDrafts.Remove(src);
+        var moved = 0;
+        if (quote)
+        {
+            // BC moves the quote's approval entries along: they become posted approval entries of the order made from it.
+            moved = PostApprovalEntries(src, PurchDocType.Order.Text(), o.No);
+            PurchDrafts.Remove(src);
+            DeleteApprovalEntries(src);
+        }
         else foreach (var l in src.Lines) l.QtyToReceive = 0;
-        return new(quote ? $"已从报价 {src.No} 生成采购订单 {o.No}，报价已删除" : $"已从一揽子订单 {src.No} 生成采购订单 {o.No}", Open(o.Type, o.No));
+        return new(quote ? $"已从报价 {src.No} 生成采购订单 {o.No}，报价已删除" + (moved > 0 ? $"；它的 {moved} 条审批分录已移到已过账审批分录" : "") : $"已从一揽子订单 {src.No} 生成采购订单 {o.No}", Open(o.Type, o.No));
     }
 
     // ---------- 复制单据 (Copy Document) ----------
@@ -588,7 +599,10 @@ public partial class GlBook
                 var kind = ret ? GlKind.PurchaseCreditMemo : GlKind.PurchaseInvoice;
                 if (Docs.FirstOrDefault(x => x.Posted && x.Kind == kind && x.ContactId == d.VendorId && x.ExtDocNo == extNo) is { } dup)
                     throw new UiFieldException(ret ? "vendorCrMemoNo" : "vendorInvoiceNo", $"供应商{(ret ? "贷项通知单" : "发票")}编号 {extNo} 已经用在 {dup.No} 上（BC 不允许同一供应商重复）");
-                posted.Add(PostInvoiceSide(d, vendor, lines));
+                var inv = PostInvoiceSide(d, vendor, lines);
+                posted.Add(inv);
+                // BC: the approval entries are copied to posted approval entries of the posted invoice / credit memo.
+                PostApprovalEntries(d, inv.Kind == GlKind.PurchaseCreditMemo ? "已过账采购贷项通知单" : "已过账采购发票", inv.No);
             }
         }
         if (posted.Count == 0 && !handled) throw new ArgumentException($"没有要过账的内容（BC：There is nothing to post）：检查行上的{(d.Type == PurchDocType.ReturnOrder ? "待退货发货数量" : "待收货数量")}/待开票数量");
@@ -596,7 +610,7 @@ public partial class GlBook
         // Fully handled: delete (an invoice / credit memo always; an order / return order once everything is received and invoiced).
         var done = d.Type is PurchDocType.Invoice or PurchDocType.CreditMemo
             || d.Lines.All(l => l.QtyInvoiced == l.Quantity && (d.Type == PurchDocType.ReturnOrder ? l.ReturnQtyShipped : l.QtyReceived) == l.Quantity);
-        if (done) PurchDrafts.Remove(d);
+        if (done) { PurchDrafts.Remove(d); DeleteApprovalEntries(d); }
         else foreach (var l in d.Lines) InitQtys(d, l);
         var last = posted.LastOrDefault();
         var msg = (posted.Count == 0 ? "已记为已收货（这些行没有分录）" : $"已过账：{string.Join("、", posted.Select(p => $"{p.Kind.Text()} {p.No}"))}") + (done && d.Type is PurchDocType.Order or PurchDocType.ReturnOrder ? $"；{d.Type.Text()} {d.No} 已全部收发并开票，已删除" : "");

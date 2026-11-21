@@ -1,42 +1,37 @@
 {
   "type": "Report",
-  "skeleton": true,
   "path": "/ap/trial-balance",
   "title": "供应商 - 试算平衡",
   "bcName": "Vendor - Trial Balance",
-  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 30 },
-  "description": "BC 报表 329：按供应商过账组列出每家供应商在所选期间和本财年至今的期初余额、借方 / 贷方发生额、期末余额（本位币）。用来核对应付子账和总账应付科目是否一致。",
+  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 30},
+  "source": { "name": "vendor-trial-balance", "paging": "client" },
+  "description": "BC 报表 329：每家供应商在所选期间和本财年至今（1 月 1 日到期间结束）的期初余额、借方 / 贷方发生额、期末余额（本位币）。余额按「我们欠供应商」为正；借方主要是付款和贷项通知单，贷方主要是采购发票（核销只是在分录之间转，不算发生额）。期末余额合计应等于期间结束日应付账款科目（供应商过账组的科目）的总账余额。用来核对应付子账和总账是否一致。",
   "filters": [
-    { "key": "dateFilter", "kind": "period", "title": "日期筛选", "default": "本月",
-      "hint": "BC：Date Filter。必填：要看的期间。期初余额取期间开始前的余额，本年至今从财年开始算。" },
-    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200,
-      "lookup": { "source": "vendors", "value": "no", "label": "name" },
+    { "key": "dateFilter", "kind": "period", "title": "日期筛选", "default": "本月", "hint": "BC：Date Filter。必填：要看的期间。期初余额取期间开始前的余额，本年至今从财年开始算。" },
+    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": { "source": "vendors", "value": "no", "label": "name" },
       "hint": "BC：No.（供应商筛选）。只打印选中的供应商；不选为全部。" },
-    { "key": "postingGroup", "kind": "choice", "title": "供应商过账组", "default": "", "width": 140,
-      "options": [ { "value": "", "label": "全部" }, { "value": "DOMESTIC", "label": "DOMESTIC 国内" }, { "value": "FOREIGN", "label": "FOREIGN 国外" } ],
-      "hint": "BC：Vendor Posting Group。报表按过账组分组小计；这里可只看某一组。选项为示例。" }
+    { "key": "postingGroup", "kind": "lookup", "title": "供应商过账组", "width": 160,
+      "hint": "BC：Vendor Posting Group。只看这个供应商过账组的供应商（BC 按过账组分组小计；原型不分组，可在这里筛选）。", "placeholder": "全部过账组", "lookup": { "source": "vendor-posting-groups", "value": "code", "label": "label" } }
   ],
   "columns": [
-    { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted",
-      "hint": "BC：No.。供应商编号。" },
-    { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted",
-      "hint": "BC：Name。供应商名称。" },
+    { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。供应商编号。" },
+    { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Name。供应商名称。" },
     { "key": "periodBeginBalance", "title": "期间期初余额", "kind": "money", "width": "m", "importance": "promoted", "sum": true,
-      "hint": "BC：Beginning Balance（Period）。日期筛选开始日之前的余额（本位币）。" },
+      "hint": "BC：Beginning Balance（Period）。日期筛选开始日之前的余额（本位币）。", "sign": "negate" },
     { "key": "periodDebit", "title": "期间借方", "kind": "money", "width": "m", "importance": "promoted", "sum": true,
       "hint": "BC：Net Change Debit（Period）。期间内借方发生额，主要是付款和贷项通知单。" },
     { "key": "periodCredit", "title": "期间贷方", "kind": "money", "width": "m", "importance": "promoted", "sum": true,
       "hint": "BC：Net Change Credit（Period）。期间内贷方发生额，主要是采购发票。" },
     { "key": "periodEndBalance", "title": "期间期末余额", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "strong": true,
-      "hint": "BC：Ending Balance（Period）。期初余额加借方减贷方后的余额。" },
+      "hint": "BC：Ending Balance（Period）。期初余额加借方减贷方后的余额。", "sign": "negate" },
     { "key": "ytdBeginBalance", "title": "本年期初余额", "kind": "money", "width": "m", "importance": "standard", "sum": true,
-      "hint": "BC：Beginning Balance（Fiscal Year-To-Date）。财年开始日的余额。" },
+      "hint": "BC：Beginning Balance（Fiscal Year-To-Date）。财年开始日的余额。", "sign": "negate" },
     { "key": "ytdDebit", "title": "本年借方", "kind": "money", "width": "m", "importance": "standard", "sum": true,
       "hint": "BC：Net Change Debit（Fiscal Year-To-Date）。财年开始到期间结束的借方发生额。" },
     { "key": "ytdCredit", "title": "本年贷方", "kind": "money", "width": "m", "importance": "standard", "sum": true,
       "hint": "BC：Net Change Credit（Fiscal Year-To-Date）。财年开始到期间结束的贷方发生额。" },
     { "key": "ytdEndBalance", "title": "本年期末余额", "kind": "money", "width": "m", "importance": "standard", "sum": true,
-      "hint": "BC：Ending Balance（Fiscal Year-To-Date）。应与期间期末余额相同。" }
+      "hint": "BC：Ending Balance（Fiscal Year-To-Date）。应与期间期末余额相同。", "sign": "negate" }
   ],
   "actions": [
     { "key": "preview", "title": "预览", "placeholder": true, "bcName": "Preview" },
@@ -44,5 +39,6 @@
     { "key": "sendExcel", "title": "Microsoft Excel 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… Microsoft Excel Document" },
     { "key": "sendPdf", "title": "PDF 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… PDF Document" }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "这个期间没有供应商余额或发生额。",
+  "open": { "page": "ap.detail-trial-balance", "params": { "vendor": "{no}", "from": "{from}", "to": "{to}" } }
 }

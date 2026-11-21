@@ -170,6 +170,7 @@ public static partial class UiData
                     ("appliesToDocNo", corrects?.No), ("remainingAmount", e?.Remaining), ("closed", e == null ? null : YesNoText(!e.Open)));
                 break;
         }
+        if (kind != GlKind.PurchaseReceipt) PostedApprovalFields(gl, rec, d.No);
         if (kind != GlKind.PurchaseReceipt)
         {
             // BC titles the cost columns by the document's Prices Including VAT.

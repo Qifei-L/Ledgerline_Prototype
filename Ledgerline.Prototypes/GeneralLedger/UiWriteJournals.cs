@@ -13,6 +13,27 @@ public static class UiWriteJournals
     {
         UiWrite.Writes["journal-lines"] = Lines;
         UiWrite.Runs["journal-post"] = Post;
+        UiWrite.Runs["vendor-suggest-payments"] = Suggest;
+    }
+
+    /// 建议供应商付款 on the payment journal (GlBook.SuggestVendorPayments): params batch and the request page's options from the
+    /// journal's filter bar: lastPaymentDate (required), findPaymentDiscounts, postingDate (blank = work date), startingDocNo,
+    /// vendor (no. or name; blank = all), bank (the balancing bank account; blank = the first), summarizePerVendor.
+    static object Suggest(GlBook gl, RunReq req)
+    {
+        var p = req.Params;
+        var batch = p.Str("batch") is { Length: > 0 } b ? b : throw new ArgumentException("请先选一个批名（batch）");
+        var last = p.Date("lastPaymentDate") ?? throw new UiFieldException("lastPaymentDate", "请填最后付款日期（BC：Last Payment Date）");
+        var posting = p.Date("postingDate") ?? gl.WorkDate;
+        var vendor = p.Str("vendor") is { Length: > 0 } v ? gl.JournalAccount(JnlAccType.Vendor, v).Name : null;
+        var bank = p.Str("bank") is { Length: > 0 } bk ? gl.JournalAccount(JnlAccType.Bank, bk).No : null;
+        var r = new SuggestReq(last, posting, bank, p.Bool("findPaymentDiscounts") ?? false, p.Bool("summarizePerVendor") ?? false,
+            vendor == null ? null : [vendor], null, p.Str("startingDocNo"));
+        var lines = gl.SuggestVendorPayments(batch, r);
+        if (lines.Count == 0)
+            return new { message = $"没有要建议的付款：到 {last:yyyy-MM-dd} 到期（或可享付款折扣）的未结清供应商分录都已暂挂、已在日记账里核销，或没有。" };
+        var byCur = lines.GroupBy(l => l.Currency).Select(g => $"{g.Sum(l => l.Amount):#,0.00} {(g.Key == "" ? "本位币" : g.Key)}");
+        return new { message = $"已建议 {lines.Count} 行付款（{lines.Select(l => l.AccNo).Distinct().Count()} 家供应商，{string.Join(" + ", byCur)}），单据号 {lines[0].DocNo}–{lines[^1].DocNo}。检查后「预览过账」/「过账」。" };
     }
 
     static (string Template, string Batch) Where(JsonObject? p) =>

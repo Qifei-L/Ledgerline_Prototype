@@ -100,6 +100,17 @@
   },
   "factboxes": [
     {
+      "key": "approval",
+      "title": "审批",
+      "hint": "BC：Posted Approval Entries（单据上的「审批」）。过账前这张单据的审批请求，过账时移到已过账审批分录。",
+      "rows": [
+        {"key": "approvedBy", "title": "批准人", "kind": "text", "strong": true, "hint": "最后一次审批请求里依次批准的审批人；没有审批请求时显示「没有审批」。"},
+        {"key": "approvalSender", "title": "发送者", "kind": "code", "hint": "BC：Sender ID。谁发的审批请求。"},
+        {"key": "approvedAt", "title": "批准时间", "kind": "text", "hint": "最后一步批准的时间。"},
+        {"key": "postedApprovalEntries", "title": "已过账审批分录", "kind": "int", "hint": "BC：Posted Approval Entries。点数字打开这张单据的已过账审批分录。", "link": {"page": "approvals.posted-entries", "params": {"postedNo": "{no}"}}}
+      ]
+    },
+    {
       "key": "attachments",
       "title": "附件",
       "rows": [
@@ -136,7 +147,7 @@
     {"key": "statistics", "title": "统计", "group": "发票", "placeholder": true, "bcName": "Statistics"},
     {"key": "comments", "title": "备注", "group": "发票", "placeholder": true, "bcName": "Co&mments"},
     {"key": "dimensions", "title": "维度", "group": "发票", "placeholder": true, "bcName": "Dimensions"},
-    {"key": "approvals", "title": "审批", "group": "发票", "placeholder": true, "bcName": "Approvals"},
+    {"key": "approvals", "title": "审批", "group": "发票", "kind": "open", "bcName": "Approvals", "if": "hasPostedApprovals", "link": {"page": "approvals.posted-entries", "params": {"postedNo": "{no}"}}},
     {"key": "updateDocument", "title": "更新单据", "group": "发票", "placeholder": true, "bcName": "Update Document"}
   ],
   "empty": "找不到这张单据。"

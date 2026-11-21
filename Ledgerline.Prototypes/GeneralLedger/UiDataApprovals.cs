@@ -73,4 +73,48 @@ public static partial class UiData
             ("pending", gl.PurchDrafts.Count(d => d.Type == t && d.Status == PurchStatus.PendingApproval))));
         return List(rows, q, ["code", "description"]);
     }
+
+    /// 已过账审批分录 (Posted Approval Entries), newest first; filters postedNo (the posted document: invoice, credit memo, or the
+    /// order a quote was made into), no (the unposted document it was on), approver (sender or approver), search.
+    static object PostedApprovalEntries(GlBook gl, IQueryCollection q)
+    {
+        var posted = Str(q, "postedNo");
+        var no = Str(q, "no");
+        var user = Str(q, "approver");
+        var rows = gl.M.Approvals.Posted.Where(e => (posted == null || e.PostedDocNo.Equals(posted, StringComparison.OrdinalIgnoreCase))
+                && (no == null || e.DocNo.Equals(no, StringComparison.OrdinalIgnoreCase)) && (user == null || e.ApproverId == user || e.SenderId == user))
+            .OrderByDescending(e => e.EntryNo).Select(e => PostedApprovalRow(gl, e));
+        return List(rows, q, ["postedDocNo", "documentNo", "senderId", "approverId", "comment"], "amountLcy");
+    }
+
+    static Row PostedApprovalRow(GlBook gl, PostedApprovalEntry e)
+    {
+        var c = gl.M.ContactById(e.VendorId);
+        var postedPage = e.PostedDocType switch
+        {
+            "已过账采购发票" => "ap.posted-invoice", "已过账采购贷项通知单" => "ap.posted-credit-memo",
+            _ => gl.PurchDrafts.Any(d => d.No == e.PostedDocNo) ? PurchDocType.Order.Page() : null
+        };
+        return R(("entryNo", e.EntryNo), ("approvalEntryNo", e.ApprovalEntryNo), ("tableName", "采购单据"),
+            ("postedDocType", e.PostedDocType), ("postedDocNo", e.PostedDocNo), ("postedPage", postedPage),
+            ("documentType", e.DocType.Text()), ("documentNo", e.DocNo), ("iterationNo", e.IterationNo), ("sequenceNo", e.SequenceNo),
+            ("details", c == null ? null : $"{c.Vend.No} {c.Name}"),
+            ("senderId", e.SenderId), ("approverId", e.ApproverId), ("status", e.Status.Text()), ("statusKey", e.Status.Key()),
+            ("dateTimeSentForApproval", e.SentAt.ToString("yyyy-MM-dd HH:mm")), ("lastDateTimeModified", e.LastModifiedAt.ToString("yyyy-MM-dd HH:mm")),
+            ("lastModifiedById", e.LastModifiedBy), ("dueDate", D(e.DueDate)), ("amount", e.Amount), ("amountLcy", e.AmountLcy), ("currencyCode", e.Currency),
+            ("delegatedFrom", e.DelegatedFrom == 0 ? null : e.DelegatedFrom), ("comment", e.Comment == "" ? null : e.Comment));
+    }
+
+    /// The approval FactBox of a posted invoice / credit memo: how many posted approval entries it has and who approved.
+    public static void PostedApprovalFields(GlBook gl, Row rec, string postedNo)
+    {
+        var mine = gl.M.Approvals.Posted.Where(e => e.PostedDocNo == postedNo).ToList();
+        var last = mine.Count == 0 ? 0 : mine.Max(e => e.IterationNo);
+        var approved = mine.Where(e => e.IterationNo == last && e.Status == ApprovalStatus.Approved).OrderBy(e => e.SequenceNo).ToList();
+        rec["postedApprovalEntries"] = mine.Count;
+        rec["hasPostedApprovals"] = mine.Count > 0;
+        rec["approvedBy"] = approved.Count == 0 ? (mine.Count == 0 ? "没有审批" : null) : string.Join(" → ", approved.Select(e => e.ApproverId));
+        rec["approvalSender"] = mine.FirstOrDefault(e => e.IterationNo == last)?.SenderId;
+        rec["approvedAt"] = approved.Count == 0 ? null : approved.Max(e => e.LastModifiedAt).ToString("yyyy-MM-dd HH:mm");
+    }
 }

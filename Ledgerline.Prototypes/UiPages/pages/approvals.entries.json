@@ -9,7 +9,7 @@
     "groupOrder": 90,
     "order": 30
   },
-  "description": "所有审批请求的每一步：谁发的、谁审批、现在什么状态。发送审批请求时按审批人链生成，第一步「未结」，后面的「已创建」，前一步批准后下一步才「未结」。",
+  "description": "所有还没过账的采购单据的审批请求的每一步：谁发的、谁审批、现在什么状态。发送审批请求时按审批人链生成，第一步「未结」，后面的「已创建」，前一步批准后下一步才「未结」。单据过账（开票）时审批分录复制到「已过账审批分录」，单据全部过账或删除后从这里去掉；报价生成订单时移到已过账审批分录。",
   "source": {
     "name": "approval-entries",
     "paging": "client"
@@ -292,9 +292,13 @@
     {
       "key": "postedApprovalEntries",
       "title": "已过账审批分录",
-      "placeholder": true,
-      "bcName": "Posted Approval Entries"
+      "bcName": "Posted Approval Entries",
+      "kind": "open",
+      "link": {
+        "page": "approvals.posted-entries",
+        "params": {}
+      }
     }
   ],
-  "empty": "还没有审批分录。在采购订单或采购发票上点「发送审批请求」。"
+  "empty": "还没有审批分录。在采购单据（报价、一揽子订单、订单、发票、贷项通知单、退货订单）上点「发送审批请求」；单据过账后，它的审批分录在「已过账审批分录」。"
 }

@@ -30,6 +30,13 @@ public static partial class UiData
         ["payment-journal-batches"] = PaymentJournalBatches,
         ["purchase-journal-batches"] = PurchaseJournalBatches,
         ["journal-batch-lines"] = JournalBatchLines,
+        // 供应商报表 (VendorReports.cs)
+        ["vendor-balance-to-date"] = VendorBalanceToDate,
+        ["vendor-trial-balance"] = VendorTrialBalance,
+        ["vendor-detail-trial-balance"] = VendorDetailTrialBalance,
+        ["vendor-payments-on-hold"] = VendorPaymentsOnHold,
+        ["vendor-posting-groups"] = VendorPostingGroups,
+        ["bank-accounts"] = BankAccountRows,
         // 日记账录入 (UiWriteJournals.cs)
         ["journal-lines"] = JournalLines,
         ["general-journal-batches"] = GeneralJournalBatches,
@@ -62,6 +69,7 @@ public static partial class UiData
         ["approval-entries"] = ApprovalEntries,
         ["approval-requests"] = ApprovalRequests,
         ["approval-workflows"] = ApprovalWorkflows,
+        ["posted-approval-entries"] = PostedApprovalEntries,
     };
 
     public static IResult Serve(GlBook gl, string source, IQueryCollection q)
@@ -421,7 +429,7 @@ public static partial class UiData
                     ("vendorNo", c?.Vend.No), ("vendorName", c?.Name), ("description", e.Description), ("externalDocNo", e.ExtDocNo),
                     ("currency", e.Currency), ("amount", e.Amount), ("amountLcy", e.AmountLcy), ("remaining", e.Remaining), ("remainingLcy", e.RemainingLcy),
                     ("dueDate", e.DocType == CvDocType.Payment ? "" : D(e.DueDate)), ("daysOverdue", late > 0 ? late : null),
-                    ("open", e.Open ? "未结清" : "已结清"), ("isOpen", e.Open),
+                    ("open", e.Open ? "未结清" : "已结清"), ("isOpen", e.Open), ("onHold", e.OnHold),
                     ("pmtDiscDate", D(e.PmtDiscDate)), ("remPmtDisc", e.Open && e.PmtDiscDate >= asOf ? e.RemPmtDiscPossible : 0m),
                     ("closedBy", e.ClosedByNo == 0 ? null : e.ClosedByNo), ("closedAt", D(e.ClosedAt)),
                     ("postingGroup", e.PostingGroup), ("reversed", e.Reversed));

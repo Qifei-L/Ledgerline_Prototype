@@ -1,41 +1,30 @@
 {
   "type": "Report",
-  "skeleton": true,
   "path": "/ap/detail-trial-balance",
   "title": "供应商 - 明细试算平衡",
   "bcName": "Vendor - Detail Trial Balance",
-  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 40 },
-  "description": "BC 报表 304：按供应商逐笔列出所选期间的分类账分录，从期初余额开始累计出每笔后的余额，期末给出供应商余额。用来解释某家供应商余额是怎么变过来的，也用于对账。",
+  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 40},
+  "source": { "name": "vendor-detail-trial-balance", "paging": "client" },
+  "description": "BC 报表 304：每家供应商一组：标题行（供应商编号和名称）、期初余额、期间内的每条分类账分录和对它们记的付款折扣 / 付款容差 / 汇兑损益（逐笔累计出余额），最后是期末余额；报表末尾是各供应商期末余额的合计。余额按「我们欠供应商」为正（本位币）。报表没有分组，用行区分：粗体是标题、期末余额和合计，缩进一级是期初余额和分录。金额列的合计 = 期间净变动。",
   "filters": [
-    { "key": "dateFilter", "kind": "period", "title": "日期筛选", "default": "本月",
-      "hint": "BC：Date Filter。要列出明细的期间；期间开始前的余额作为每家供应商的起始余额。" },
-    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200,
-      "lookup": { "source": "vendors", "value": "no", "label": "name" },
+    { "key": "dateFilter", "kind": "period", "title": "日期筛选", "default": "本月", "hint": "BC：Date Filter。要列出明细的期间；期间开始前的余额作为每家供应商的起始余额。" },
+    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": { "source": "vendors", "value": "no", "label": "name" },
       "hint": "BC：No.（供应商筛选）。只打印选中的供应商；不选为全部。" },
-    { "key": "amountsInLcy", "kind": "toggle", "title": "显示金额（本位币）",
-      "hint": "BC：Show Amounts in LCY。打开后金额列换成本位币；余额列始终是本位币。" },
-    { "key": "newPagePerVendor", "kind": "toggle", "title": "每家供应商另起一页",
-      "hint": "BC：New Page per Vendor。打印时每家供应商从新的一页开始。" },
-    { "key": "excludeBalanceOnly", "kind": "toggle", "title": "排除仅有余额的供应商",
-      "hint": "BC：Exclude Vendors That Have A Balance Only。期间内没有发生额、只有余额的供应商不打印。" }
+    { "key": "amountsInLcy", "kind": "toggle", "title": "显示金额（本位币）", "hint": "BC：Show Amounts in LCY。打开后金额列换成本位币；余额列始终是本位币。" },
+    { "key": "newPagePerVendor", "kind": "toggle", "title": "每家供应商另起一页", "hint": "BC：New Page per Vendor。打印时每家供应商从新的一页开始。原型只影响打印，屏幕上不分页。" },
+    { "key": "excludeBalanceOnly", "kind": "toggle", "title": "排除仅有余额的供应商", "hint": "BC：Exclude Vendors That Have A Balance Only。期间内没有发生额、只有余额的供应商不打印。" }
   ],
   "columns": [
-    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted",
-      "hint": "BC：Posting Date。分录记账的日期。" },
-    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted",
-      "hint": "BC：Document Type。发票、付款、贷项通知单、退款等。" },
-    { "key": "documentNo", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted",
-      "hint": "BC：Document No.。过账后的单据编号。" },
-    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted",
-      "hint": "BC：Description。分录的说明文字。" },
-    { "key": "amount", "title": "金额", "kind": "money", "width": "m", "importance": "promoted", "sum": true,
-      "hint": "BC：Amount / Amount (LCY)。这笔分录的金额；选了「显示金额（本位币）」时为本位币金额。" },
+    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。分录记账的日期。" },
+    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。发票、付款、贷项通知单、退款等。" },
+    { "key": "documentNo", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。过账后的单据编号。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。分录的说明文字。" },
+    { "key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "sum": true,
+      "hint": "BC：Amount / Amount (LCY)。这笔分录（或折扣、汇兑损益）的金额，按单据币种；选了「显示金额（本位币）」时为本位币。列合计 = 期间净变动（多币种时显示「多币种」）。", "currency": "currency", "sign": "negate" },
     { "key": "balanceLcy", "title": "余额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "strong": true,
-      "hint": "BC：Balance (LCY)。从期初余额起逐笔累计到这一行后的供应商余额。" },
-    { "key": "dueDate", "title": "到期日", "kind": "date", "width": "s", "importance": "promoted",
-      "hint": "BC：Due Date。这笔应付按付款条件应该付的日期。" },
-    { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard",
-      "hint": "BC：Entry No.。供应商分类账分录的流水号。" }
+      "hint": "BC：Balance (LCY)。期初余额行是期间开始前的余额；之后逐笔累计；期末余额行是期间结束时的余额；最后一行是各供应商期末余额合计。", "sign": "negate" },
+    { "key": "dueDate", "title": "到期日", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Due Date。这笔应付按付款条件应该付的日期。" },
+    { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Entry No.。供应商分类账分录的流水号。" }
   ],
   "actions": [
     { "key": "preview", "title": "预览", "placeholder": true, "bcName": "Preview" },
@@ -43,5 +32,7 @@
     { "key": "sendExcel", "title": "Microsoft Excel 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… Microsoft Excel Document" },
     { "key": "sendPdf", "title": "PDF 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… PDF Document" }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "这个期间没有供应商余额或发生额。",
+  "rowStyle": { "bold": "bold", "indent": "indent", "indentColumn": "description" },
+  "open": { "page": "ap.entries", "params": { "vendor": "{vendorNo}", "search": "{documentNo}" }, "if": "entryNo" }
 }

@@ -137,6 +137,15 @@ curl $B/journals/计提                       # 行、合计余额、过不了�
 curl -X POST $B/journals/计提/preview       # 预览过账：会生成的总账分录
 curl -X POST $B/journals/计提/post          # 过账：一个过账记录，然后清空这个批
 curl $B/posted-journals                     # 已过账日记账
+
+# 建议供应商付款（BC 报表 393；桌面付款日记账的同名按钮走同一段代码）：批要是付款模板（没有就新建）
+#   到期日 ≤ lastPaymentDate 的未结清供应商分录，findPaymentDiscounts=true 时付款折扣日期在 postingDate..lastPaymentDate 的也算；
+#   跳过暂挂（On Hold）的、已被未过账日记账行核销的、postingDate 之后过账的分录。每行按分录币种，金额 = 剩余 − 还能享受的折扣，
+#   对方账户 bank，按核销单据编号核销；summarizePerVendor=true 每家供应商（每个币种）一行，按核销 ID 核销并冲减未核销的付款 / 贷项。
+#   startingDocNo：第一行的单据号，之后每行加 1（不给按批的编号系列）；vendors 是供应商名称列表；availableAmount 本位币上限。
+curl -X PUT $B/journal-batches/付款 -H 'Content-Type: application/json' -d '{"template":"付款"}'
+curl -X POST $B/journals/付款/suggest-vendor-payments -H 'Content-Type: application/json' -d '{"lastPaymentDate":"2026-12-31","postingDate":"2026-11-21","bank":"工行","findPaymentDiscounts":true,"summarizePerVendor":false,"startingDocNo":"PV00100"}'
+curl -X POST $B/journals/付款/post
 ```
 
 ## 总账功能

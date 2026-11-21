@@ -1,0 +1,268 @@
+{
+  "type": "List",
+  "path": "/approvals/posted-entries",
+  "title": "已过账审批分录",
+  "bcName": "Posted Approval Entries",
+  "menu": {
+    "module": "设置",
+    "group": "审批",
+    "groupOrder": 90,
+    "order": 40
+  },
+  "description": "已经过账的采购单据当时的审批记录（BC 的 Posted Approval Entries）：采购发票、贷项通知单过账时（订单 / 退货订单每次开票时）把单据的审批分录复制过来，链接到已过账发票 / 贷项通知单；采购报价生成订单时，报价的审批分录移过来，链接到生成的订单。只读，不能再批准或拒绝。",
+  "source": {
+    "name": "posted-approval-entries",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "postedNo",
+      "kind": "text",
+      "title": "过账单据编号",
+      "placeholder": "全部",
+      "width": 130,
+      "hint": "BC：Document No.（已过账记录）。只看这张已过账发票 / 贷项通知单（或报价生成的订单）的审批分录。"
+    },
+    {
+      "key": "approver",
+      "kind": "lookup",
+      "title": "用户",
+      "placeholder": "全部用户",
+      "width": 160,
+      "hint": "发送者或审批人是这个用户的分录。",
+      "lookup": {
+        "source": "users",
+        "value": "userId",
+        "label": "label"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据编号、发送者、审批人或注释",
+      "width": 240
+    }
+  ],
+  "open": {
+    "page": "{postedPage}",
+    "params": {
+      "no": "{postedDocNo}"
+    },
+    "if": "postedPage"
+  },
+  "columns": [
+    {
+      "key": "entryNo",
+      "title": "分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "sort": true,
+      "hint": "BC：Entry No.。已过账审批分录的编号。"
+    },
+    {
+      "key": "tableName",
+      "title": "表名",
+      "kind": "text",
+      "width": "s",
+      "importance": "additional",
+      "sort": true,
+      "hint": "BC：Table ID。这里都是采购单据头。"
+    },
+    {
+      "key": "postedDocType",
+      "title": "过账单据类型",
+      "kind": "status",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "原型补充：审批分录跟到哪一类单据上：已过账采购发票、已过账采购贷项通知单；报价是生成的采购订单。"
+    },
+    {
+      "key": "postedDocNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Document No.。已过账的单据（报价是生成的订单）。",
+      "link": {
+        "page": "{postedPage}",
+        "params": {
+          "no": "{postedDocNo}"
+        }
+      },
+      "linkIf": "postedPage"
+    },
+    {
+      "key": "documentType",
+      "title": "原单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "原型补充：审批时的单据类型（过账前的采购订单、发票……）。"
+    },
+    {
+      "key": "documentNo",
+      "title": "原单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "原型补充：审批时的单据编号（过账前的草稿编号）。"
+    },
+    {
+      "key": "iterationNo",
+      "title": "迭代编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Iteration No.。这张单据第几次发送审批请求（被拒绝或取消后重新发送算新的一次）。"
+    },
+    {
+      "key": "sequenceNo",
+      "title": "序号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Sequence No.。审批链里的第几步。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Status。过账时这一步的状态：已批准，或之前被拒绝、取消、委托的。"
+    },
+    {
+      "key": "senderId",
+      "title": "发送者 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Sender ID。发送审批请求的用户。"
+    },
+    {
+      "key": "approverId",
+      "title": "审批人 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Approver ID。这一步由谁审批。"
+    },
+    {
+      "key": "details",
+      "title": "供应商",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "sort": true,
+      "hint": "原型补充：单据的供应商。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Currency Code。单据币种；空白 = 本位币。",
+      "blankText": "本位币"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Amount。单据含增值税金额（单据币种），发送请求时的值。",
+      "currency": "currencyCode"
+    },
+    {
+      "key": "amountLcy",
+      "title": "金额（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Amount (LCY)。含增值税金额折本位币：审批限额和它比。"
+    },
+    {
+      "key": "dateTimeSentForApproval",
+      "title": "发送审批日期时间",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Date-Time Sent for Approval。请求发出的时间。"
+    },
+    {
+      "key": "lastDateTimeModified",
+      "title": "上次修改日期时间",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Last Date-Time Modified。这一步最后一次变化（批准、拒绝……）的时间。"
+    },
+    {
+      "key": "lastModifiedById",
+      "title": "上次修改者 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Last Modified By ID。最后改这一步的用户。"
+    },
+    {
+      "key": "comment",
+      "title": "注释",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Posted Approval Comment Line。发送、批准、拒绝、委托时写的注释。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Due Date。审批人应在这天前处理。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "record",
+      "title": "打开记录",
+      "kind": "open",
+      "row": true,
+      "if": "postedPage",
+      "bcName": "Open Record",
+      "link": {
+        "page": "{postedPage}",
+        "params": {
+          "no": "{postedDocNo}"
+        }
+      }
+    },
+    {
+      "key": "comments",
+      "title": "注释",
+      "placeholder": true,
+      "bcName": "Comments"
+    }
+  ],
+  "empty": "还没有已过账审批分录。审批通过的采购单据过账（开票）后，或审批通过的报价生成订单后，审批分录出现在这里。"
+}

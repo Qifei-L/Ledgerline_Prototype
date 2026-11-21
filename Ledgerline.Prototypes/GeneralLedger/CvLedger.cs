@@ -92,6 +92,8 @@ public class CvEntry
     public DateTime? LastFinChargeDate { get; set; }
     public bool Reversed { get; set; }
     public int ReversalOfNo { get; set; }
+    /// 暂挂 (On Hold): a code (up to 3 characters, e.g. DSP); blank = not on hold. 建议供应商付款 skips entries on hold.
+    public string OnHold { get; set; } = "";
 }
 
 /// 明细客户 / 供应商分类账分录 (Detailed Cust. / Vendor Ledg. Entry): appended, never changed (an unapplication appends the opposite).

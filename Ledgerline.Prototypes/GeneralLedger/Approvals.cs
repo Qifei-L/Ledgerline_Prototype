@@ -58,6 +58,38 @@ public class ApprovalComment
     public string Comment { get; set; } = "";
 }
 
+/// BC: Posted Approval Entry. When a document is posted (or a quote made into an order), its approval entries are kept here,
+/// linked to the posted document (BC: Posted Record ID / Document No.), and taken off the approval entries.
+public class PostedApprovalEntry
+{
+    public int EntryNo { get; set; }
+    /// The approval entry it was (its number there) and the unposted document it was on.
+    public int ApprovalEntryNo { get; set; }
+    public PurchDocType DocType { get; set; }
+    public string DocNo { get; set; } = "";
+    /// The posted document (采购发票 PI-033, 采购贷项通知单 PC-004, or for a quote the order made from it).
+    public string PostedDocType { get; set; } = "";
+    public string PostedDocNo { get; set; } = "";
+    /// 迭代编号 (Iteration No.): which request of the document (1 = the first send).
+    public int IterationNo { get; set; }
+    public int SequenceNo { get; set; }
+    public string SenderId { get; set; } = "";
+    public string ApproverId { get; set; } = "";
+    public ApprovalStatus Status { get; set; }
+    public DateTime SentAt { get; set; }
+    public DateTime LastModifiedAt { get; set; }
+    public string LastModifiedBy { get; set; } = "";
+    public DateTime DueDate { get; set; }
+    public decimal Amount { get; set; }
+    public decimal AmountLcy { get; set; }
+    public string Currency { get; set; } = "";
+    public int VendorId { get; set; }
+    public int DelegatedFrom { get; set; }
+    /// BC: Posted Approval Comment Line, kept on the entry as text.
+    public string Comment { get; set; } = "";
+    public DateTime PostedAt { get; set; }
+}
+
 /// Everything about approvals that a book keeps (in BcMaster, so it is saved with the book; absent in older books = seeded on use).
 public class ApprovalData
 {
@@ -68,6 +100,8 @@ public class ApprovalData
     public List<ApprovalEntry> Entries { get; set; } = new();
     public List<ApprovalComment> Comments { get; set; } = new();
     public int LastEntryNo { get; set; }
+    /// 已过账审批分录 (Posted Approval Entries); absent in older books.
+    public List<PostedApprovalEntry> Posted { get; set; } = new();
 }
 
 public static class ApprovalText
@@ -287,6 +321,39 @@ public partial class GlBook
         Appr.Entries.Add(n);
         Comment(n, d, u.UserId, comment);
         return new($"{u.UserId} 已把 {d.No} 的审批委托给 {sub.UserId}", Open(d.Type, d.No));
+    }
+
+    // ---------- 已过账审批分录 (Posted Approval Entries) ----------
+
+    /// BC's PostApprovalEntries: copy every approval entry of the document (all its requests) to posted approval entries, linked to
+    /// the posted document. Called when an invoice / credit memo is posted from it (an order posted in parts gets a copy per invoice),
+    /// and for a quote when the order is made from it.
+    public int PostApprovalEntries(PurchDraft d, string postedType, string postedNo)
+    {
+        if (M.Approvals is not { } a) return 0;
+        var mine = a.Entries.Where(e => e.DocType == d.Type && e.DocNo == d.No).OrderBy(e => e.EntryNo).ToList();
+        if (mine.Count == 0) return 0;
+        var requests = mine.Select(e => e.RequestNo).Distinct().Order().ToList();
+        foreach (var e in mine)
+            a.Posted.Add(new PostedApprovalEntry
+            {
+                EntryNo = a.Posted.Select(x => x.EntryNo).DefaultIfEmpty(0).Max() + 1, ApprovalEntryNo = e.EntryNo, DocType = e.DocType, DocNo = e.DocNo,
+                PostedDocType = postedType, PostedDocNo = postedNo, IterationNo = requests.IndexOf(e.RequestNo) + 1, SequenceNo = e.SequenceNo,
+                SenderId = e.SenderId, ApproverId = e.ApproverId, Status = e.Status, SentAt = e.SentAt, LastModifiedAt = e.LastModifiedAt,
+                LastModifiedBy = e.LastModifiedBy, DueDate = e.DueDate, Amount = e.Amount, AmountLcy = e.AmountLcy, Currency = e.Currency,
+                VendorId = e.VendorId, DelegatedFrom = e.DelegatedFrom, PostedAt = DateTime.Now,
+                Comment = string.Join("；", a.Comments.Where(c => c.EntryNo == e.EntryNo).Select(c => $"{c.UserId}：{c.Comment}"))
+            });
+        return mine.Count;
+    }
+
+    /// BC's DeleteApprovalEntries: the document is gone (fully posted, made into an order, or deleted), so are its approval entries
+    /// and comments (what was posted is in the posted approval entries).
+    public void DeleteApprovalEntries(PurchDraft d)
+    {
+        if (M.Approvals is not { } a) return;
+        a.Entries.RemoveAll(e => e.DocType == d.Type && e.DocNo == d.No);
+        a.Comments.RemoveAll(c => c.DocType == d.Type && c.DocNo == d.No);
     }
 
     /// The document's approval state in one line (the FactBox / field on the document pages).

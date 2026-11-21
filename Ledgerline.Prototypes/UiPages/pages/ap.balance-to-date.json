@@ -1,45 +1,33 @@
 {
   "type": "Report",
-  "skeleton": true,
   "path": "/ap/balance-to-date",
   "title": "供应商 - 截至日期余额",
   "bcName": "Vendor - Balance to Date",
-  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 20 },
-  "description": "BC 报表 321：按供应商列出截至某一天还没结清的分录（原始金额、剩余金额），每家供应商一个小计。用来核对某个日期（如月末）应付余额由哪些单据构成，日期可以往回选。",
+  "menu": { "module": "应付", "group": "报表", "groupOrder": 60, "order": 20},
+  "source": { "name": "vendor-balance-to-date", "paging": "client" },
+  "description": "BC 报表 321：按供应商列出截至某一天还没结清的分录（原始金额、截至这一天的剩余金额、到期日），每条分录下面列出到这一天为止对它的核销（以及付款折扣、汇兑损益），每家供应商一个合计，末尾按币种总计。金额按「我们欠供应商」为正（发票正数，付款、贷项负数）。日期可以往回选：剩余金额按这一天重算。报表没有分组，用行区分：粗体行是供应商标题和合计，缩进一级是分录，缩进两级是对它的核销。总计（本位币）应等于同一天应付账款科目（供应商过账组的科目）的余额。",
   "filters": [
-    { "key": "endingDate", "kind": "date", "title": "截至日期", "default": "workdate",
-      "hint": "BC：Ending Date（Date Filter）。只算这一天及以前过账的分录，余额按这一天重算。" },
-    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200,
-      "lookup": { "source": "vendors", "value": "no", "label": "name" },
+    { "key": "endingDate", "kind": "date", "title": "截至日期", "default": "workdate", "hint": "BC：Ending Date（Date Filter）。只算这一天及以前过账的分录，余额按这一天重算。" },
+    { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200, "lookup": { "source": "vendors", "value": "no", "label": "name" },
       "hint": "BC：No.（供应商筛选）。只打印选中的供应商；不选为全部。" },
-    { "key": "amountsInLcy", "kind": "toggle", "title": "显示金额（本位币）",
-      "hint": "BC：Show Amounts in LCY。打开后金额都换算成本位币；关着按单据币种显示。" },
-    { "key": "newPagePerVendor", "kind": "toggle", "title": "每家供应商另起一页",
-      "hint": "BC：New Page per Vendor。打印时每家供应商从新的一页开始。" },
-    { "key": "includeUnapplied", "kind": "toggle", "title": "包括未核销的分录",
-      "hint": "BC：Include Unapplied Entries。把撤销核销后又变成未结清的分录也列出来。" },
-    { "key": "showZeroBalance", "kind": "toggle", "title": "显示余额为零的分录",
-      "hint": "BC：Show Entries with Zero Balance。截至日期已结清（剩余金额为 0）的分录也打印。" }
+    { "key": "amountsInLcy", "kind": "toggle", "title": "显示金额（本位币）", "hint": "BC：Show Amounts in LCY。打开后金额都换算成本位币；关着按单据币种显示。" },
+    { "key": "newPagePerVendor", "kind": "toggle", "title": "每家供应商另起一页", "hint": "BC：New Page per Vendor。打印时每家供应商从新的一页开始。原型只影响打印，屏幕上不分页。" },
+    { "key": "includeUnapplied", "kind": "toggle", "title": "包括未核销的分录", "hint": "BC：Include Unapplied Entries。分录下面的核销行也列出后来撤销了的核销（和撤销它的那一行）；不勾时只列有效的核销。" },
+    { "key": "showZeroBalance", "kind": "toggle", "title": "显示余额为零的分录", "hint": "BC：Show Entries with Zero Balance。截至日期已结清（剩余金额为 0）的分录也列出。" }
   ],
   "columns": [
-    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted",
-      "hint": "BC：Posting Date。分录记账的日期。" },
-    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted",
-      "hint": "BC：Document Type。发票、付款、贷项通知单、退款等。" },
-    { "key": "documentNo", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted",
-      "hint": "BC：Document No.。过账后的单据编号。" },
-    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted",
-      "hint": "BC：Description。分录的说明文字。" },
-    { "key": "originalAmount", "title": "原始金额", "kind": "money", "width": "m", "importance": "promoted",
-      "hint": "BC：Original Amount。过账时这张单据的金额。" },
-    { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard",
-      "hint": "BC：Entry No.。供应商分类账分录的流水号。" },
-    { "key": "dueDate", "title": "到期日", "kind": "date", "width": "s", "importance": "promoted",
-      "hint": "BC：Due Date。这笔应付按付款条件应该付的日期。" },
-    { "key": "remainingAmount", "title": "剩余金额", "kind": "money", "width": "m", "importance": "promoted", "sum": true,
-      "hint": "BC：Remaining Amount。截至日期还没核销的部分；每家供应商有小计，报表末尾有总计。" },
+    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。分录记账的日期。" },
+    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。发票、付款、贷项通知单、退款等。" },
+    { "key": "documentNo", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。过账后的单据编号。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。分录的说明文字。" },
+    { "key": "originalAmount", "title": "原始金额", "kind": "amount", "width": "m", "importance": "promoted",
+      "hint": "BC：Original Amount。过账时这张单据的金额；核销行（缩进两级）是这次核销、折扣或汇兑损益的金额。", "currency": "currency", "sign": "negate" },
+    { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Entry No.。供应商分类账分录的流水号。" },
+    { "key": "dueDate", "title": "到期日", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Due Date。这笔应付按付款条件应该付的日期。" },
+    { "key": "remainingAmount", "title": "剩余金额", "kind": "amount", "width": "m", "importance": "promoted",
+      "hint": "BC：Remaining Amount。截至日期还没核销的部分；供应商合计行和末尾的总计行（按币种）在这一列。原型：因为有合计行，表尾不再自动求和。", "currency": "currency", "sign": "negate" },
     { "key": "currency", "title": "币种代码", "kind": "code", "width": "xs", "importance": "standard",
-      "hint": "BC：Currency Code。单据币种；空 = 本位币。选了「显示金额（本位币）」时不印。" }
+      "hint": "BC：Currency Code。单据币种；空 = 本位币。选了「显示金额（本位币）」时不印。", "blankText": "本位币" }
   ],
   "actions": [
     { "key": "preview", "title": "预览", "placeholder": true, "bcName": "Preview" },
@@ -47,5 +35,6 @@
     { "key": "sendExcel", "title": "Microsoft Excel 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… Microsoft Excel Document" },
     { "key": "sendPdf", "title": "PDF 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… PDF Document" }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "截至这一天没有未结清的供应商分录。",
+  "rowStyle": { "bold": "bold", "indent": "indent", "indentColumn": "description" }
 }
