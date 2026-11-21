@@ -1188,7 +1188,12 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
         Some(Value::Array(a)) => a,
         _ => Vec::new(),
     };
-    let record = json.get("record").cloned().unwrap_or(Value::Null);
+    let mut record = json.get("record").cloned().unwrap_or(Value::Null);
+    // Column titles from data (titleFrom): the response's record, else the first row (e.g. a report's dates on every row).
+    let titled = with(|v| v.page.as_ref().map(|p| p.columns.iter().any(|c| !c.title_from.is_empty())).unwrap_or(false)).unwrap_or(false);
+    if titled && record.is_null() {
+        record = rows_v.first().cloned().unwrap_or(Value::Null);
+    }
     let restore = with(|v| {
         let Some(p) = v.page.clone() else { return None };
         let rows: Vec<LocalRow> = rows_v.into_iter().map(|x| local_row(build_row(x, &p.columns, &p.row_style, v, &cx), &p.columns)).collect();
@@ -1235,6 +1240,16 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
     .flatten();
     if let Some(ch) = choices {
         s.set_choices(vm(ch));
+    } else if titled {
+        with(|v| {
+            let rec = v.record.clone();
+            if let Some(spec) = v.specs.get_mut("page") {
+                let w = spec.width;
+                if w > 0.0 {
+                    spec.layout(w, &rec);
+                }
+            }
+        });
     }
     // Navigate: one line about the document.
     if let Some(p) = with(|v| v.page.clone()).flatten() {
