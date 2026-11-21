@@ -537,6 +537,7 @@ pub fn init(ui: &AppWindow) {
     s.on_cell_link(|t, i, j| cell_link(&t, i, j as usize));
     s.on_column_toggled(|j, on| column_toggled(j as usize, on));
     s.on_action(action);
+    s.on_action_enabled(|k, sel, _rev| action_enabled(k.max(0) as usize, sel));
     let sh = ui.global::<Shell>();
     sh.on_nav_go(|id| open(&id, BTreeMap::new()));
     sh.on_back(back);
@@ -938,6 +939,9 @@ fn render(p: Rc<Page>, entry: Entry) {
     load_lookups(&p);
     s.set_open_text(if p.open.is_some() { "打开".into() } else { "选择".into() });
     let title = if is_list(&p.kind) { p.title.clone() } else { String::new() };
+    if is_list(&p.kind) {
+        s.set_actions(vm(action_models(&p, |a| Some(a.title.clone()))));
+    }
     let snap = entry.snap.clone();
     with(|v| {
         v.page = Some(p.clone());
@@ -1148,10 +1152,16 @@ fn apply_restore(s: &PageState, sn: &Snap) {
     let _ = s;
 }
 
+/// The page table's rows were rebuilt or filled in: the row under the cursor may be another one now.
+fn rows_changed(s: &PageState) {
+    s.set_rows_rev(s.get_rows_rev().wrapping_add(1));
+}
+
 /// Count and totals of what the client list shows now (after search).
 fn refresh_local_totals() {
     let Some(ui) = ui() else { return };
     let s = ps(&ui);
+    rows_changed(&s);
     let cx = ctx();
     let Some((tot, count, sort_vis, label_text)) = with(|v| {
         if v.paged_on {
@@ -1211,6 +1221,7 @@ fn page_arrived(gen: u64, p: usize, res: Result<http::Reply, String>) {
         return;
     }
     s.set_loading(false);
+    rows_changed(&s);
     if first {
         let Some((tot, sort_vis, title, opened, restore)) = with(|v| {
             let pg = v.page.clone()?;
@@ -1637,13 +1648,10 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
                     .collect()),
             })
             .collect();
-        let actions: Vec<PField> = p
-            .actions
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| a.cond.is_empty() || truthy(rec.get(&a.cond)))
-            .map(|(k, a)| PField { label: Some(get(&a.title_from)).filter(|x| !x.is_empty()).unwrap_or_else(|| a.title.clone()).into(), target: k.to_string().into(), ..Default::default() })
-            .collect();
+        // A preview the record does not allow stays hidden; an "open" action shows disabled instead.
+        let actions = action_models(&p, |a| {
+            (a.kind == "open" || a.cond.is_empty() || truthy(rec.get(&a.cond))).then(|| Some(get(&a.title_from)).filter(|x| !x.is_empty()).unwrap_or_else(|| a.title.clone()))
+        });
         // 3. Lines (documents): core columns, columns nobody filled stay hidden, totals.
         let mut line_rows = 0;
         let mut doc_totals: Vec<PTotal> = Vec::new();
@@ -1704,10 +1712,58 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
     crate::status(format!("{}：{:.0} ms", title, crate::ms(opened.elapsed())), false);
 }
 
-// ---------- actions (preview only) ----------
+// ---------- actions ----------
+
+/// The actions this client can run, as buttons (target = index into the description's actions); other kinds are
+/// skipped. `title` gives the label, or None to leave the action out.
+fn action_models(p: &Page, title: impl Fn(&desc::Action) -> Option<String>) -> Vec<PField> {
+    p.actions
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| matches!(a.kind.as_str(), "preview" | "open"))
+        .filter_map(|(k, a)| Some(PField { label: title(a)?.into(), target: k.to_string().into(), ..Default::default() }))
+        .collect()
+}
+
+/// Where an "open" action goes now ("" = it cannot): templates from the selected row when it needs one,
+/// else from the record, the filters and the parameters, as page links do.
+fn open_target(v: &View, a: &desc::Action, sel: i32) -> String {
+    let Some(link) = &a.link else { return String::new() };
+    if !a.row {
+        return v.target(link, &a.cond, &v.record);
+    }
+    match usize::try_from(sel).ok().and_then(|i| row_raw(v, "page", i)) {
+        Some(raw) => v.target(link, &a.cond, &raw),
+        None => String::new(),
+    }
+}
+
+fn action_enabled(k: usize, sel: i32) -> bool {
+    with(|v| {
+        let p = v.page.clone()?;
+        let a = p.actions.get(k)?;
+        Some(a.kind != "open" || !open_target(v, a, sel).is_empty())
+    })
+    .flatten()
+    .unwrap_or(false)
+}
 
 fn action(k: i32) {
     let Some(ui) = ui() else { return };
+    let kind = with(|v| v.page.as_ref().and_then(|p| p.actions.get(k.max(0) as usize)).map(|a| a.kind.clone())).flatten().unwrap_or_default();
+    if kind == "open" {
+        let sel = ps(&ui).get_selected();
+        let target = with(|v| {
+            let p = v.page.clone()?;
+            Some(open_target(v, p.actions.get(k.max(0) as usize)?, sel))
+        })
+        .flatten()
+        .unwrap_or_default();
+        if !target.is_empty() {
+            go(&target);
+        }
+        return;
+    }
     let Some((a, path, title)) = with(|v| {
         let p = v.page.clone()?;
         let a = p.actions.get(k.max(0) as usize)?.clone();

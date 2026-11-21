@@ -45,5 +45,9 @@
     { "key": "closedAt", "title": "结清日期", "kind": "date", "width": "s", "importance": "additional", "sort": true },
     { "key": "postingGroup", "title": "供应商过账组", "kind": "code", "width": "s", "importance": "additional", "sort": true }
   ],
+  "actions": [
+    { "key": "navigate", "title": "查找分录", "kind": "open", "row": true,
+      "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } }
+  ],
   "empty": "没有符合条件的供应商分录。"
 }

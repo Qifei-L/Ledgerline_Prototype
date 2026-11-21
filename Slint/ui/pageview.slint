@@ -123,6 +123,10 @@ export global PageState {
     callback go(string);
     callback column-toggled(int, bool);
     callback action(int);
+    // (action, selected row, rows-rev): whether the action can run now; re-asked when the selection moves or the rows change
+    pure callback action-enabled(int, int, int) -> bool;
+    // bumped by Rust whenever the page table's rows change, so action-enabled is asked again
+    in-out property <int> rows-rev;
     callback back();
 }
 
@@ -670,10 +674,11 @@ component CardBody inherits Rectangle {
                     height: 40px;
                     spacing: 8px;
                     alignment: start;
-                    for a[k] in PageState.actions: Button {
+                    for a in PageState.actions: Button {
                         text: a.label;
+                        enabled: PageState.action-enabled(a.target.to-float(), PageState.selected, PageState.rows-rev);
                         clicked => {
-                            PageState.action(k);
+                            PageState.action(a.target.to-float());
                         }
                     }
                 }

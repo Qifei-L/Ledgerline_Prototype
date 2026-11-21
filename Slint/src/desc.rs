@@ -182,11 +182,16 @@ pub struct Action {
     pub key: String,
     pub title: String,
     pub title_from: String,
+    /// preview (what a correction would post) | open (opens `link`); other kinds are not shown.
     pub kind: String,
+    /// A field that must be truthy (on the selected row when `row`, else on the record).
     #[serde(rename = "if")]
     pub cond: String,
     pub source: Source,
     pub columns: Vec<Col>,
+    /// Needs a selected row: templates fill from it and the button is disabled without one.
+    pub row: bool,
+    pub link: Option<Link>,
 }
 
 #[derive(Deserialize, Default, Clone)]
