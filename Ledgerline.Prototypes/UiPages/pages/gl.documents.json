@@ -1,8 +1,9 @@
 {
   "type": "List",
   "path": "/gl",
-  "title": "已过账单据",
+  "title": "已过账单据（临时）",
   "bcName": "Posted Documents",
+  "menu": { "module": "总账", "group": "账簿", "groupOrder": 30, "order": 30 },
   "description": "每张已过账的单据一行；过账后不能修改，更正要开贷项或冲销。双击打开单据。",
   "source": { "name": "documents", "paging": "client" },
   "filters": [

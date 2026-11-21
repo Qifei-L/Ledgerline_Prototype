@@ -1,0 +1,31 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/gl/budgets",
+  "title": "总账预算",
+  "bcName": "G/L Budgets",
+  "description": "BC 页面 121（G/L Budget Names）：所有总账预算的名称清单，每个预算可指定 4 个预算维度。双击（或「编辑预算」）打开预算矩阵录入各科目各期间的预算金额。",
+  "menu": {"module": "总账", "group": "预算和分析", "groupOrder": 40, "order": 10},
+  "filters": [
+    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索名称或说明"}
+  ],
+  "open": {"page": "gl.budget", "params": {"name": "{name}"}},
+  "columns": [
+    {"key": "name", "title": "名称", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Name。预算的代码，例如 2026。"},
+    {"key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。预算的说明。"},
+    {"key": "blocked", "title": "已冻结", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Blocked。冻结后不能再修改这个预算的分录。"},
+    {"key": "budgetDimension1Code", "title": "预算维度 1 代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Budget Dimension 1 Code。除全局维度外，预算额外可按哪个维度录入（第 1 个）。"},
+    {"key": "budgetDimension2Code", "title": "预算维度 2 代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Budget Dimension 2 Code。预算额外可用的第 2 个维度。"},
+    {"key": "budgetDimension3Code", "title": "预算维度 3 代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Budget Dimension 3 Code。预算额外可用的第 3 个维度。"},
+    {"key": "budgetDimension4Code", "title": "预算维度 4 代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Budget Dimension 4 Code。预算额外可用的第 4 个维度。"}
+  ],
+  "actions": [
+    {"key": "editBudget", "title": "编辑预算", "placeholder": true, "bcName": "Edit Budget"},
+    {"key": "copyBudget", "title": "复制总账预算", "group": "处理", "placeholder": true, "bcName": "Copy G/L Budget"},
+    {"key": "importExcel", "title": "从 Excel 导入", "group": "处理", "placeholder": true, "bcName": "Import from Excel"},
+    {"key": "exportExcel", "title": "导出到 Excel", "group": "处理", "placeholder": true, "bcName": "Export to Excel"},
+    {"key": "trialBalanceBudget", "title": "试算平衡/预算", "group": "报表", "placeholder": true, "bcName": "Trial Balance/Budget"},
+    {"key": "budgetReport", "title": "预算", "group": "报表", "placeholder": true, "bcName": "Budget"}
+  ],
+  "empty": "示例页，暂无数据"
+}

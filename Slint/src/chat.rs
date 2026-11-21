@@ -333,6 +333,7 @@ fn table_model(head: &[(String, bool)], rows: &[Vec<String>]) -> (ModelRc<Column
             muted: false,
             indent: 0,
             selected: false,
+            toggle: 0,
             links: Default::default(),
         })
         .collect();

@@ -1,0 +1,37 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/gl/accounting-periods",
+  "title": "会计期间",
+  "bcName": "Accounting Periods",
+  "description": "公司的财年和会计期间（通常每月一期）。用「创建年度」生成新财年的期间，年末用「关闭年度」关闭财年，然后运行「结转损益」。期间决定报表的「会计期间」查看方式和本年累计从哪天算起。",
+  "menu": { "module": "总账", "group": "期末", "groupOrder": 70, "order": 10 },
+  "filters": [
+    { "key": "period", "kind": "period", "title": "开始日期", "default": "全部",
+      "hint": "BC：Starting Date（筛选）。只看开始日期落在这个范围的期间。" }
+  ],
+  "columns": [
+    { "key": "startingDate", "title": "开始日期", "kind": "date", "width": "s", "importance": "promoted",
+      "hint": "BC：Starting Date。期间的第一天；期间到下一期间开始日的前一天结束。" },
+    { "key": "name", "title": "名称", "kind": "text", "width": "m", "importance": "promoted",
+      "hint": "BC：Name。期间名称，默认是月份名，例如「一月」。" },
+    { "key": "newFiscalYear", "title": "新财政年度", "kind": "status", "width": "xs", "importance": "promoted",
+      "hint": "BC：New Fiscal Year。这一期是不是财年的第一期；本年累计和结转损益都按它划分财年。" },
+    { "key": "closed", "title": "已关闭", "kind": "status", "width": "xs", "importance": "promoted",
+      "hint": "BC：Closed。所在财年是否已用「关闭年度」关闭；关闭后才能结转损益。仍可过账，除非另有日期限制。" },
+    { "key": "dateLocked", "title": "日期已锁定", "kind": "status", "width": "xs", "importance": "promoted",
+      "hint": "BC：Date Locked。期间已锁定，不能再修改开始日期或删除；财年关闭时自动锁定。" },
+    { "key": "inventoryPeriodClosed", "title": "库存期间已关闭", "kind": "status", "width": "xs", "importance": "standard",
+      "hint": "BC：Inventory Period Closed。这一期对应的库存期间是否已关闭（库存期间在「库存期间」页面里关闭）。" }
+  ],
+  "actions": [
+    { "key": "createYear", "title": "创建年度", "placeholder": true, "bcName": "Create Year" },
+    { "key": "closeYear", "title": "关闭年度", "placeholder": true, "bcName": "Close Year" },
+    { "key": "closeIncomeStatement", "title": "结转损益", "kind": "open", "bcName": "Close Income Statement",
+      "link": { "page": "gl.close-income-statement", "params": {} } },
+    { "key": "inventoryPeriods", "title": "库存期间", "placeholder": true, "bcName": "Inventory Periods" },
+    { "key": "tbByPeriod", "title": "按期间试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance by Period" },
+    { "key": "fiscalYearBalance", "title": "财政年度余额", "group": "报表", "placeholder": true, "bcName": "Fiscal Year Balance" }
+  ],
+  "empty": "示例页，暂无数据"
+}

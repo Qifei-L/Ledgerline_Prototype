@@ -1,0 +1,107 @@
+{
+  "type": "Card",
+  "skeleton": true,
+  "module": "总账",
+  "parent": "gl.chart",
+  "title": "总账科目卡片",
+  "bcName": "G/L Account Card",
+  "description": "一个总账科目的设置：属于损益还是资产负债、科目类型（过账/标题/合计）、能否直接过账，以及过账时默认带出的一般过账组和增值税过账组。",
+  "header": { "no": "no", "name": "name", "badge": "blocked" },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {"key": "no", "title": "编号", "kind": "code", "importance": "promoted", "hint": "BC：No.。科目编号；决定它在科目表里的位置和层级归属。"},
+        {"key": "name", "title": "名称", "kind": "text", "importance": "promoted", "hint": "BC：Name。科目名称。"},
+        {"key": "incomeBalance", "title": "损益/资产负债", "kind": "status", "importance": "promoted", "hint": "BC：Income/Balance。损益表科目（Income Statement）年末结转；资产负债表科目（Balance Sheet）余额带到下一年。"},
+        {"key": "accountCategory", "title": "科目类别", "kind": "status", "importance": "standard", "hint": "BC：Account Category。资产、负债、权益、收入、销售成本、费用六大类之一；用于生成财务报表。"},
+        {"key": "accountSubcategory", "title": "科目子类别", "kind": "text", "importance": "standard", "hint": "BC：Account Subcategory Descript.。类别下的细分（如「流动资产」「现金」），决定在报表里归到哪一行。"},
+        {"key": "debitCredit", "title": "借/贷", "kind": "status", "importance": "standard", "hint": "BC：Debit/Credit。这个科目通常记借方、贷方还是都可以（Both）；只用于提示。"},
+        {"key": "accountType", "title": "科目类型", "kind": "status", "importance": "promoted", "hint": "BC：Account Type。过账（Posting）可以记账；标题、合计、起始合计、结束合计只用于分组和汇总。"},
+        {"key": "totaling", "title": "合计", "kind": "code", "importance": "standard", "hint": "BC：Totaling。合计类科目汇总哪些科目编号（如 1000..1999）。"},
+        {"key": "noOfBlankLines", "title": "空行数", "kind": "int", "importance": "standard", "hint": "BC：No. of Blank Lines。打印科目表时在这个科目前空几行。"},
+        {"key": "newPage", "title": "新页", "kind": "status", "importance": "standard", "hint": "BC：New Page。打印科目表时从这个科目开始换新页。"},
+        {"key": "searchName", "title": "搜索名称", "kind": "text", "importance": "standard", "hint": "BC：Search Name。用于搜索的另一个名称；默认等于名称。"},
+        {"key": "balance", "title": "余额", "kind": "money", "importance": "promoted", "hint": "BC：Balance。这个科目当前的余额（借方为正）；点开看分录。"},
+        {"key": "reconciliationAccount", "title": "对账科目", "kind": "status", "importance": "standard", "hint": "BC：Reconciliation Account。是否在日记账的「调节」窗口里显示这个科目。"},
+        {"key": "automaticExtTexts", "title": "自动扩展文本", "kind": "status", "importance": "standard", "hint": "BC：Automatic Ext. Texts。用到这个科目时自动加上它的扩展文本。"},
+        {"key": "directPosting", "title": "直接过账", "kind": "status", "importance": "promoted", "hint": "BC：Direct Posting。能否在日记账里直接记这个科目；应收、应付、存货这类统驭科目通常关掉，只能通过子账过账。"},
+        {"key": "blocked", "title": "已冻结", "kind": "status", "importance": "standard", "hint": "BC：Blocked。冻结后不能再往这个科目过账。"},
+        {"key": "lastDateModified", "title": "上次修改日期", "kind": "date", "importance": "standard", "hint": "BC：Last Date Modified。卡片最后一次修改的日期。"},
+        {"key": "omitDefaultDescrInJnl", "title": "在日记账中省略默认说明", "kind": "status", "importance": "standard", "hint": "BC：Omit Default Descr. in Jnl.。在日记账里选这个科目时不自动把科目名称填进描述。"}
+      ]
+    },
+    {
+      "key": "posting",
+      "title": "过账",
+      "collapsed": true,
+      "fields": [
+        {"key": "genPostingType", "title": "一般过账类型", "kind": "status", "importance": "promoted", "hint": "BC：Gen. Posting Type。采购（Purchase）或销售（Sale）；决定按哪类一般过账设置计算增值税。"},
+        {"key": "genBusPostingGroup", "title": "一般业务过账组", "kind": "code", "importance": "standard", "hint": "BC：Gen. Bus. Posting Group。在日记账里用这个科目时默认带出的一般业务过账组。"},
+        {"key": "genProdPostingGroup", "title": "一般产品过账组", "kind": "code", "importance": "standard", "hint": "BC：Gen. Prod. Posting Group。默认带出的一般产品过账组。"},
+        {"key": "vatBusPostingGroup", "title": "增值税业务过账组", "kind": "code", "importance": "standard", "hint": "BC：VAT Bus. Posting Group。默认带出的增值税业务过账组。"},
+        {"key": "vatProdPostingGroup", "title": "增值税产品过账组", "kind": "code", "importance": "standard", "hint": "BC：VAT Prod. Posting Group。默认带出的增值税产品过账组；和业务组一起决定税率。"},
+        {"key": "defaultIcPartnerGlAccNo", "title": "默认 IC 合作伙伴总账科目编号", "kind": "code", "importance": "standard", "hint": "BC：Default IC Partner G/L Acc. No。公司间交易时对应到合作伙伴科目表里的哪个科目。"},
+        {"key": "defaultDeferralTemplateCode", "title": "默认递延模板", "kind": "code", "importance": "standard", "hint": "BC：Default Deferral Template。记这个科目时默认用哪个递延模板把金额分摊到多个期间。"}
+      ]
+    },
+    {
+      "key": "reporting",
+      "title": "报表",
+      "collapsed": true,
+      "fields": [
+        {"key": "exchangeRateAdjustment", "title": "汇率调整", "kind": "status", "importance": "standard", "hint": "BC：Exchange Rate Adjustment。运行汇率调整时对这个科目怎么处理（报告币种用）：不调整、调整金额或调整附加币种金额。"},
+        {"key": "consolTranslationMethod", "title": "合并换算方法", "kind": "status", "importance": "standard", "hint": "BC：Consol. Translation Method。合并报表时用哪种汇率换算：平均汇率、期末汇率、历史汇率等。"},
+        {"key": "consolDebitAcc", "title": "合并借方科目", "kind": "code", "importance": "standard", "hint": "BC：Consol. Debit Acc.。合并时借方余额转到合并公司的哪个科目。"},
+        {"key": "consolCreditAcc", "title": "合并贷方科目", "kind": "code", "importance": "standard", "hint": "BC：Consol. Credit Acc.。合并时贷方余额转到合并公司的哪个科目。"}
+      ]
+    },
+    {
+      "key": "costAccounting",
+      "title": "成本会计",
+      "collapsed": true,
+      "fields": [
+        {"key": "costTypeNo", "title": "成本类型编号", "kind": "code", "importance": "standard", "hint": "BC：Cost Type No.。对应到成本会计里的哪个成本类型；从总账传到成本会计时用。"}
+      ]
+    }
+  ],
+  "factboxes": [
+    {
+      "key": "attachments",
+      "title": "附件",
+      "hint": "BC：Attachments。附在这个科目上的文件",
+      "rows": [
+        {"key": "documents", "title": "单据", "kind": "int", "hint": "BC：Documents。附件个数。"}
+      ]
+    },
+    {
+      "key": "glAccountStatistics",
+      "title": "总账科目统计",
+      "hint": "BC：G/L Account Statistics。本位币",
+      "rows": [
+        {"key": "netChange", "title": "净变动", "kind": "money", "hint": "BC：Net Change。本期借方减贷方。"},
+        {"key": "balanceAtDate", "title": "截至日期余额", "kind": "money", "hint": "BC：Balance at Date。截至筛选日期的余额。"},
+        {"key": "balance", "title": "余额", "kind": "money", "strong": true, "hint": "BC：Balance。全部分录的余额。"},
+        {"key": "budgetedAmount", "title": "预算金额", "kind": "money", "hint": "BC：Budgeted Amount。本期的预算金额。"}
+      ]
+    }
+  ],
+  "actions": [
+    {"key": "ledgerEntries", "title": "分类账分录", "group": "科目", "placeholder": true, "bcName": "Ledger Entries"},
+    {"key": "comments", "title": "注释", "group": "科目", "placeholder": true, "bcName": "Comments"},
+    {"key": "dimensions", "title": "维度", "group": "科目", "placeholder": true, "bcName": "Dimensions"},
+    {"key": "extendedTexts", "title": "扩展文本", "group": "科目", "placeholder": true, "bcName": "Extended Texts"},
+    {"key": "receivablesPayables", "title": "应收-应付", "group": "科目", "placeholder": true, "bcName": "Receivables-Payables"},
+    {"key": "whereUsedList", "title": "使用位置列表", "group": "科目", "placeholder": true, "bcName": "Where-Used List"},
+    {"key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "placeholder": true, "bcName": "G/L Account Balance"},
+    {"key": "glBalance", "title": "总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance"},
+    {"key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance by Dimension"},
+    {"key": "applyTemplate", "title": "应用模板", "placeholder": true, "bcName": "Apply Template"},
+    {"key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance"},
+    {"key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance"},
+    {"key": "trialBalanceByPeriod", "title": "按期间试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance by Period"},
+    {"key": "glRegister", "title": "总账登记", "group": "报表", "placeholder": true, "bcName": "G/L Register"}
+  ],
+  "empty": "找不到这个科目。"
+}

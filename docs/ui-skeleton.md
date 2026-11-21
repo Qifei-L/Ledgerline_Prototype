@@ -162,8 +162,8 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 30 | 账簿 | 30 | gl.documents | 已过账单据（临时） | Posted Documents | List（已有；BC 没有这一页，等应收、应付的已过账单据都接上数据后从菜单拿掉） |
 | 30 | 账簿 | 40 | gl.navigate | 查找分录 | Find Entries | Navigate（已有） |
 | 40 | 预算和分析 | 10 | gl.budgets | 总账预算 | G/L Budgets | List |
-| 40 | 预算和分析 | 20 | gl.account-balance | 总账科目余额 | G/L Account Balance | Matrix |
-| 40 | 预算和分析 | 30 | gl.balance-budget | 余额/预算 | G/L Balance/Budget | Matrix |
+| 40 | 预算和分析 | 20 | gl.account-balance | 总账科目余额 | G/L Account Balance | List（BC 是一个科目、期间为行） |
+| 40 | 预算和分析 | 30 | gl.balance-budget | 余额/预算 | G/L Balance/Budget | List（BC 是科目为行、一个期间的固定列） |
 | 40 | 预算和分析 | 40 | gl.balance-by-dimension | 按维度看余额 | G/L Balance by Dimension | Matrix |
 | 50 | 财务报表 | 10 | gl.fin-reports | 财务报表 | Financial Reports | List |
 | 50 | 财务报表 | 20 | gl.row-definitions | 行定义 | Row Definitions | List |

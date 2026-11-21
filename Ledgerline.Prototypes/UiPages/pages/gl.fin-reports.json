@@ -1,0 +1,30 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/gl/fin-reports",
+  "title": "财务报表",
+  "bcName": "Financial Reports",
+  "description": "BC 页面 108（旧名「账户计划」Account Schedules）：自定义财务报表的清单。每张报表 = 一个行定义（报哪些科目/公式）× 一个列定义（报哪些期间/金额），双击查看报表结果。",
+  "menu": {"module": "总账", "group": "财务报表", "groupOrder": 50, "order": 10},
+  "filters": [
+    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索名称或说明"}
+  ],
+  "open": {"page": "gl.fin-report", "params": {"name": "{name}"}},
+  "columns": [
+    {"key": "name", "title": "名称", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Name。财务报表的代码，例如 I_ACCOUNTS、BALANCE。"},
+    {"key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。报表的标题，打印时显示。"},
+    {"key": "rowDefinition", "title": "行定义", "kind": "code", "width": "m", "importance": "promoted", "hint": "BC：Row Definition（Financial Report Row Group）。报表用哪个行定义：每行汇总哪些科目或公式。"},
+    {"key": "columnDefinition", "title": "列定义", "kind": "code", "width": "m", "importance": "promoted", "hint": "BC：Column Definition（Financial Report Column Group）。报表用哪个列定义：每列是什么期间、实际还是预算。"}
+  ],
+  "actions": [
+    {"key": "viewReport", "title": "查看财务报表", "placeholder": true, "bcName": "View Financial Report"},
+    {"key": "editRowDefinition", "title": "编辑行定义", "placeholder": true, "bcName": "Edit Row Definition"},
+    {"key": "editColumnDefinition", "title": "编辑列定义", "placeholder": true, "bcName": "Edit Column Definition"},
+    {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
+    {"key": "copy", "title": "复制财务报表", "group": "处理", "placeholder": true, "bcName": "Copy Financial Report"},
+    {"key": "import", "title": "导入财务报表", "group": "处理", "placeholder": true, "bcName": "Import Financial Report"},
+    {"key": "export", "title": "导出财务报表", "group": "处理", "placeholder": true, "bcName": "Export Financial Report"},
+    {"key": "exportExcel", "title": "导出到 Excel", "group": "处理", "placeholder": true, "bcName": "Export to Excel"}
+  ],
+  "empty": "示例页，暂无数据"
+}

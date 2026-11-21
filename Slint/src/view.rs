@@ -1,5 +1,5 @@
 // Every described page: the menu, history (back / forward with list state), and the page types
-// (List / Report / Worksheet / Journal, Card, Document, Navigate) drawn from a page description plus /api/ui/data/{source}.
+// (List / Report / Worksheet / Journal / Matrix, Card, Document, Navigate) drawn from a page description plus /api/ui/data/{source}.
 // A skeleton page ("skeleton": true) is drawn from its description alone: no data request, empty values.
 // The rules from the UI audit live here once, so every page gets them:
 // - amounts keep their width; text columns shrink with "…" and show in full on hover; minor columns drop out before an amount would;
@@ -396,7 +396,17 @@ impl Spec {
 
 // ---------- rows ----------
 
-fn build_row(v: Value, cols: &[Col], style: &desc::RowStyle, view: &View, cx: &Ctx) -> Row {
+fn build_row(mut v: Value, cols: &[Col], style: &desc::RowStyle, view: &View, cx: &Ctx) -> Row {
+    // A matrix row's period values come as one array; its period columns read them as "values.0", "values.1", ...
+    if cols.iter().any(|c| c.key.starts_with(PERIOD_KEY)) {
+        if let Some(Value::Array(a)) = v.get("values").cloned() {
+            if let Some(o) = v.as_object_mut() {
+                for (i, x) in a.into_iter().enumerate() {
+                    o.insert(format!("{}{}", PERIOD_KEY, i), x);
+                }
+            }
+        }
+    }
     let cells: Vec<SharedString> = cols.iter().map(|c| show(c, &v, cx).into()).collect();
     let links: Vec<bool> = if cols.iter().any(|c| c.link.is_some()) {
         cols.iter().map(|c| c.link.as_ref().map(|l| !view.target(l, &c.link_if, &v).is_empty()).unwrap_or(false)).collect()
@@ -468,6 +478,57 @@ fn totals(cols: &[Col], rows: &[&Row], cx: &Ctx, label: &str) -> Vec<SharedStrin
     if any { out } else { Vec::new() }
 }
 
+// ---------- matrix ----------
+
+const PERIOD_KEY: &str = "values.";
+
+/// A filter's current value by key (a period filter gives its start for "from").
+fn filter_value(p: &Page, vals: &[FVal], key: &str) -> String {
+    p.filters.iter().zip(vals).find(|(f, _)| f.key == key || (f.kind == "period" && key == "from")).map(|(f, x)| if f.kind == "period" { x.from.clone() } else { x.value.clone() }).unwrap_or_default()
+}
+
+/// Titles of `n` periods from a date: day 2026-01-05, week 2026-W02, month 2026-01, quarter 2026 Q1, year 2026.
+fn period_titles(from: &str, kind: &str, n: usize) -> Vec<String> {
+    use chrono::{Datelike, Days, NaiveDate};
+    let d = NaiveDate::parse_from_str(from.trim(), "%Y-%m-%d").unwrap_or_else(|_| dates::work_date());
+    (0..n as i32)
+        .map(|i| match kind {
+            "day" => d.checked_add_days(Days::new(i as u64)).map(|x| x.format("%Y-%m-%d").to_string()).unwrap_or_default(),
+            "week" => d.checked_add_days(Days::new(7 * i as u64)).map(|x| x.format("%G-W%V").to_string()).unwrap_or_default(),
+            "quarter" => {
+                let q = d.year() * 4 + d.month0() as i32 / 3 + i;
+                format!("{} Q{}", q.div_euclid(4), q.rem_euclid(4) + 1)
+            }
+            "year" => (d.year() + i).to_string(),
+            // month, and anything unknown
+            _ => {
+                let m = d.year() * 12 + d.month0() as i32 + i;
+                format!("{}-{:02}", m.div_euclid(12), m.rem_euclid(12) + 1)
+            }
+        })
+        .collect()
+}
+
+/// The page with its period columns for the current filters (the description's own columns first). Re-run on a
+/// filter change: the period columns it added last time are replaced.
+fn with_periods(p: &Page, vals: &[FVal]) -> Page {
+    let Some(m) = &p.matrix else { return p.clone() };
+    let mut out = p.clone();
+    out.columns.retain(|c| !c.key.starts_with(PERIOD_KEY));
+    let titles = period_titles(&filter_value(p, vals, "from"), &filter_value(p, vals, "periodType"), m.periods);
+    out.columns.extend(titles.into_iter().enumerate().map(|(i, t)| Col {
+        key: format!("{}{}", PERIOD_KEY, i),
+        title: t,
+        kind: if m.kind.is_empty() { "money".into() } else { m.kind.clone() },
+        width: "m".into(),
+        // Not promoted: when the window is narrow the last periods drop out (and can be chosen back), the row titles stay.
+        importance: "standard".into(),
+        hint: m.hint.clone(),
+        ..Default::default()
+    }));
+    out
+}
+
 // ---------- init ----------
 
 pub fn init(ui: &AppWindow) {
@@ -536,6 +597,7 @@ pub fn init(ui: &AppWindow) {
     s.on_sort_clicked(|t, j, add| sort_clicked(&t, j, add));
     s.on_open_row(|t, i| open_row(&t, i));
     s.on_cell_link(|t, i, j| cell_link(&t, i, j as usize));
+    s.on_tree_toggle(|i| tree_toggle(i.max(0) as usize));
     s.on_column_toggled(|j, on| column_toggled(j as usize, on));
     s.on_action(action);
     s.on_action_enabled(|k, sel, _rev| action_enabled(k.max(0) as usize, sel));
@@ -904,8 +966,10 @@ fn lookup_query(i: usize, text: String) {
 }
 
 fn is_list(kind: &str) -> bool {
-    matches!(kind, "List" | "Report" | "Worksheet" | "Journal" | "Navigate")
+    matches!(kind, "List" | "Report" | "Worksheet" | "Journal" | "Navigate" | "Matrix")
 }
+
+const PROCESSING_TEXT: &str = "这是处理作业：运行后直接生成分录，不出报表";
 
 const SKELETON_EMPTY: &str = "示例页，暂无数据";
 
@@ -924,6 +988,8 @@ fn render(p: Rc<Page>, entry: Entry) {
         Some(sn) if sn.filters.len() == p.filters.len() => sn.filters.clone(),
         _ => initial_filters(&p, &entry.params),
     };
+    // A matrix's period columns follow its filters.
+    let p = if p.matrix.is_some() { Rc::new(with_periods(&p, &filters)) } else { p };
     // 1. Where we are: module tab and menu item.
     let (mi, nav_id) = with(|v| {
         let own = v.module_of(&p.id);
@@ -943,7 +1009,7 @@ fn render(p: Rc<Page>, entry: Entry) {
     sh.set_page_title(p.title.clone().into());
     sh.set_page_en(p.bc_name.clone().into());
     // 2. Page state.
-    s.set_kind(p.kind.clone().into());
+    s.set_kind(if p.processing { "Processing".into() } else { p.kind.clone().into() });
     s.set_description(p.description.clone().into());
     s.set_empty_text(if p.skeleton { SKELETON_EMPTY.into() } else if p.empty.is_empty() { "没有数据".into() } else { p.empty.clone().into() });
     with(|v| {
@@ -972,12 +1038,18 @@ fn render(p: Rc<Page>, entry: Entry) {
         v.record = Rc::new(Value::Null);
         v.restore = snap.clone();
         v.sort = snap.as_ref().and_then(|s| s.sort);
+        v.local.tree = p.row_style.tree && p.source.paging != "server";
+        v.local.collapsed.clear();
         if let Some(e) = v.history.get_mut(v.idx) {
             e.title = title;
         }
     });
-    // 3. Columns and data.
-    if is_list(&p.kind) {
+    // 3. Columns and data. A processing job has neither: its filters are the request page, it fetches nothing.
+    if p.processing {
+        s.set_message(PROCESSING_TEXT.into());
+        s.set_loading(false);
+        crate::status(format!("{}：处理作业，不出报表", p.title), false);
+    } else if is_list(&p.kind) {
         let server = p.source.paging == "server" && !p.skeleton;
         let visible = with(|v| v.prefs.get(&p.id).cloned()).flatten().filter(|x| x.len() == p.columns.len()).unwrap_or_else(|| p.columns.iter().map(|c| c.importance != "additional").collect());
         let mut spec = Spec::new(p.columns.clone(), visible, server);
@@ -1219,7 +1291,8 @@ fn refresh_local_totals() {
             return None;
         }
         let p = v.page.clone()?;
-        let rows: Vec<&Row> = v.local.view.iter().filter_map(|i| v.local.all.get(*i)).map(|r| &r.row).collect();
+        // Folded rows still count: what the search lets through, not what is unfolded.
+        let rows: Vec<&Row> = v.local.matched.iter().filter_map(|i| v.local.all.get(*i)).map(|r| &r.row).collect();
         let label = p.totals_label.as_ref().map(|l| v.fill(&l.text, &Value::Null)).unwrap_or_else(|| "合计".into());
         let tot = totals(&p.columns, &rows, &cx, &label);
         let all = v.local.all.len();
@@ -1318,7 +1391,10 @@ fn filter_changed(i: usize, f: impl FnOnce(&mut FVal)) {
         let fl = p.filters.get(i)?;
         let val = v.filters.get_mut(i)?;
         f(val);
-        Some((fl.kind.clone(), p.source.paging != "server", p.skeleton))
+        if p.matrix.is_some() {
+            retitle_periods(v, &p);
+        }
+        Some((fl.kind.clone(), p.source.paging != "server", p.skeleton || p.processing))
     })
     .flatten() else { return };
     if skeleton {
@@ -1341,6 +1417,39 @@ fn filter_changed(i: usize, f: impl FnOnce(&mut FVal)) {
     }
     with(|v| v.gen += 1);
     load_list();
+}
+
+/// New period columns for the matrix's current filters; the table's column model updates in place.
+fn retitle_periods(v: &mut View, p: &Page) {
+    let np = Rc::new(with_periods(p, &v.filters));
+    let rec = v.record.clone();
+    if let Some(spec) = v.specs.get_mut("page") {
+        if spec.cols.len() == np.columns.len() {
+            spec.cols = np.columns.clone();
+            let w = spec.width;
+            if w > 0.0 {
+                spec.layout(w, &rec);
+            }
+        }
+    }
+    v.page = Some(np);
+}
+
+/// A tree heading's toggle: fold or unfold it, and select it (the click did not reach the row).
+fn tree_toggle(i: usize) {
+    let Some(ui) = ui() else { return };
+    let done = with(|v| {
+        if v.paged_on || !v.local.tree_on() {
+            return false;
+        }
+        v.local.toggle(i);
+        v.local.select(i, false, false);
+        true
+    });
+    if done == Some(true) {
+        ps(&ui).set_selected(i as i32);
+        refresh_local_totals();
+    }
 }
 
 fn sort_clicked(table: &str, j: i32, add: bool) {
@@ -1801,7 +1910,7 @@ fn action_models(p: &Page, title: impl Fn(&desc::Action) -> Option<String>) -> V
     for (k, a) in p.actions.iter().enumerate() {
         let label = if a.placeholder {
             a.title.clone()
-        } else if matches!(a.kind.as_str(), "preview" | "open") {
+        } else if matches!(a.kind.as_str(), "preview" | "open" | "expandAll" | "collapseAll") {
             match title(a) {
                 Some(t) => t,
                 None => continue,
@@ -1851,7 +1960,9 @@ fn action_enabled(k: usize, sel: i32) -> bool {
     with(|v| {
         let p = v.page.clone()?;
         let a = p.actions.get(k)?;
-        Some(!a.placeholder && (a.kind != "open" || !open_target(v, a, sel).is_empty()))
+        // Expand / collapse all: while the tree can show (not while searching; a sort they undo).
+        let fold_ok = !matches!(a.kind.as_str(), "expandAll" | "collapseAll") || (!v.paged_on && v.local.tree && v.local.query.trim().is_empty());
+        Some(!a.placeholder && fold_ok && (a.kind != "open" || !open_target(v, a, sel).is_empty()))
     })
     .flatten()
     .unwrap_or(false)
@@ -1862,6 +1973,20 @@ fn action(k: i32) {
     let Some((kind, placeholder)) = with(|v| v.page.as_ref().and_then(|p| p.actions.get(k.max(0) as usize)).map(|a| (a.kind.clone(), a.placeholder))).flatten() else { return };
     // Disabled in the UI already; a placeholder has nothing to run.
     if placeholder {
+        return;
+    }
+    if kind == "expandAll" || kind == "collapseAll" {
+        let done = with(|v| {
+            v.local.fold_all(kind == "collapseAll");
+            v.sort = None;
+        });
+        if done.is_some() {
+            let s = ps(&ui);
+            s.set_sort_col(-1);
+            s.set_selected(-1);
+            s.set_scroll_y(0.0);
+            refresh_local_totals();
+        }
         return;
     }
     if kind == "open" {

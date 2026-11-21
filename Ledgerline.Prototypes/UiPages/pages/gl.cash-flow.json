@@ -1,0 +1,48 @@
+{
+  "type": "Report",
+  "skeleton": true,
+  "path": "/gl/cash-flow",
+  "title": "现金流量表",
+  "bcName": "Statement of Cash Flows",
+  "menu": { "module": "总账", "group": "报表", "groupOrder": 60, "order": 50 },
+  "description": "BC 的「现金流量表」：运行财务报表（Financial Report，报表 25）CASHFLOW——间接法：从净利润出发，按行定义加回非现金项目、调整营运资本各科目的变动，再列投资和筹资活动，得出现金净增加额。它是从总账科目的变动推出来的，和「现金流量预测」（Cash Flow Forecast）不是一回事。",
+  "filters": [
+    { "key": "rowDefinition", "kind": "choice", "title": "行定义", "default": "CASHFLOW", "width": 160,
+      "options": [ { "value": "CASHFLOW", "label": "CASHFLOW 现金流量表" } ],
+      "hint": "BC：Row Definition。这张现金流量表用哪套行定义；代码为假设的示例。" },
+    { "key": "columnDefinition", "kind": "choice", "title": "列定义", "default": "PERIODS", "width": 160,
+      "options": [ { "value": "PERIODS", "label": "本期 / 本年累计" } ],
+      "hint": "BC：Column Definition。打印哪些金额列；这里假设为本期净变动和本年累计两列。选项为示例。" },
+    { "key": "dateFilter", "kind": "period", "title": "日期筛选", "default": "本月",
+      "hint": "BC：Date Filter。必填：报表期间；各行取科目在这个期间的净变动。" },
+    { "key": "viewBy", "kind": "choice", "title": "查看方式", "default": "month",
+      "options": [ { "value": "day", "label": "日" }, { "value": "week", "label": "周" }, { "value": "month", "label": "月" }, { "value": "quarter", "label": "季度" }, { "value": "year", "label": "年" }, { "value": "accountingPeriod", "label": "会计期间" } ],
+      "hint": "BC：View by。在财务报表页面上按什么期间长度前后翻页。" },
+    { "key": "dim1", "kind": "text", "title": "部门筛选", "placeholder": "全部", "width": 120,
+      "hint": "BC：Dimension 1 Filter（Global Dimension 1，演示公司是 DEPARTMENT 部门）。只汇总带这些维度值的分录。" },
+    { "key": "dim2", "kind": "text", "title": "项目筛选", "placeholder": "全部", "width": 120,
+      "hint": "BC：Dimension 2 Filter（Global Dimension 2，演示公司是 PROJECT 项目）。只汇总带这些维度值的分录。" },
+    { "key": "roundingFactor", "kind": "choice", "title": "舍入因子", "default": "none", "width": 120,
+      "options": [ { "value": "none", "label": "无" }, { "value": "1", "label": "1" }, { "value": "1000", "label": "1000" }, { "value": "1000000", "label": "1000000" } ],
+      "hint": "BC：Rounding Factor。金额按元、千元或百万元显示；在 BC 里是列定义上每一列的设置，这里放在请求页方便看。" },
+    { "key": "addCurrency", "kind": "toggle", "title": "以附加报告币种显示金额",
+      "hint": "BC：Show Amounts in Add. Reporting Currency。设置了附加报告币种时，改用该币种的金额。" }
+  ],
+  "columns": [
+    { "key": "rowNo", "title": "行号", "kind": "code", "width": "xs", "importance": "standard",
+      "hint": "BC：Row No.。行定义里这一行的编号，小计和合计行的公式引用它。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "xl", "importance": "promoted",
+      "hint": "BC：Description。行定义里这一行的说明，例如「净利润」「应收账款的增加」「经营活动产生的现金净额」「现金净增加额」。" },
+    { "key": "netChange", "title": "本期", "kind": "money", "width": "m", "importance": "promoted",
+      "hint": "BC：Net Change（列类型 Net Change）。日期筛选期间内对应科目的变动。" },
+    { "key": "yearToDate", "title": "本年累计", "kind": "money", "width": "m", "importance": "promoted",
+      "hint": "BC：Year to Date（列类型 Year to Date）。财年开始到期间结束的累计变动。" }
+  ],
+  "actions": [
+    { "key": "preview", "title": "预览", "placeholder": true, "bcName": "Preview" },
+    { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" },
+    { "key": "sendExcel", "title": "Microsoft Excel 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… Microsoft Excel Document" },
+    { "key": "sendPdf", "title": "PDF 文档", "group": "发送到", "placeholder": true, "bcName": "Send to… PDF Document" }
+  ],
+  "empty": "示例页，暂无数据"
+}

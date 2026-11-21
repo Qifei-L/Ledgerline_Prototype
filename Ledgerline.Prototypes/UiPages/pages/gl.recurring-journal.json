@@ -1,0 +1,71 @@
+{
+  "type": "Journal",
+  "skeleton": true,
+  "path": "/gl/recurring-journal",
+  "title": "定期一般日记账",
+  "bcName": "Recurring General Journals",
+  "description": "每期都要过的分录（房租、折旧、费用分摊等）放在这里：每行有定期方法和定期频率，过账后行不删除，过账日期自动推到下一期；「分摊」可把一行金额按比例分到多个科目或维度。",
+  "menu": {"module": "总账", "group": "日记账", "groupOrder": 20, "order": 20},
+  "filters": [
+    {
+      "key": "batch",
+      "kind": "choice",
+      "title": "批名",
+      "default": "DEFAULT",
+      "width": 160,
+      "hint": "BC：Batch Name。定期日记账的批；同一批的行一起过账。",
+      "options": [
+        {"value": "DEFAULT", "label": "默认"},
+        {"value": "MONTHLY", "label": "每月"}
+      ]
+    }
+  ],
+  "columns": [
+    {"key": "recurringMethod", "title": "定期方法", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Recurring Method。过账后怎么处理金额：F 固定（金额保留）、V 可变（过账后清零）、B 余额（按科目余额）、RF/RV 冲回固定/可变（下期第一天自动冲回）等。"},
+    {"key": "recurringFrequency", "title": "定期频率", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Recurring Frequency。日期公式（如 1M），每次过账后过账日期按它往后推。"},
+    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。这一行写入分类账的日期。"},
+    {"key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。空白、付款、发票、贷项通知单、财务费用、提醒或退款；一般业务调整通常留空。"},
+    {"key": "documentNo", "title": "单据编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。凭证号，按批的编号系列生成；同一编号、同一日期的行要借贷平衡。"},
+    {"key": "externalDocumentNo", "title": "外部单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：External Document No.。对方或外部来源的单据号。"},
+    {"key": "accountType", "title": "账户类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Account Type。这一行记到哪类账户：总账科目、客户、供应商、银行账户、固定资产、员工等。"},
+    {"key": "accountNo", "title": "账户编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Account No.。按账户类型对应的科目、客户、供应商等编号。"},
+    {"key": "description", "title": "描述", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。行的说明；默认带出账户名称，过账后进入分录的说明。"},
+    {"key": "genPostingType", "title": "一般过账类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Gen. Posting Type。采购或销售；有增值税时决定按哪边计算。"},
+    {"key": "genBusPostingGroup", "title": "一般业务过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Gen. Bus. Posting Group。从科目或往来方带出；和产品组一起决定过账设置。"},
+    {"key": "genProdPostingGroup", "title": "一般产品过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Gen. Prod. Posting Group。从科目带出的一般产品过账组。"},
+    {"key": "vatBusPostingGroup", "title": "增值税业务过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：VAT Bus. Posting Group。和增值税产品过账组一起决定税率和税金科目。"},
+    {"key": "vatProdPostingGroup", "title": "增值税产品过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：VAT Prod. Posting Group。增值税产品过账组。"},
+    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。这一行的币种；空 = 本位币。"},
+    {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount。行金额（行币种）；正数记借方，负数记贷方。"},
+    {"key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "hint": "BC：Amount (LCY)。折成本位币的金额。"},
+    {"key": "allocatedAmtLcy", "title": "已分摊金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "hint": "BC：Allocated Amt. (LCY)。通过「分摊」分到其他科目的合计金额（本位币）；应等于行金额的相反数。"},
+    {"key": "balAccountType", "title": "对方账户类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Bal. Account Type。对方账户的类型；填了对方账户，这一行自己就借贷平衡。"},
+    {"key": "balAccountNo", "title": "对方账户编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Bal. Account No.。对方账户编号；留空则要用别的行来平衡。"},
+    {"key": "balGenPostingType", "title": "对方一般过账类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Posting Type。对方账户的一般过账类型。"},
+    {"key": "balGenBusPostingGroup", "title": "对方一般业务过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Bus. Posting Group。对方账户的一般业务过账组。"},
+    {"key": "balGenProdPostingGroup", "title": "对方一般产品过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. Gen. Prod. Posting Group。对方账户的一般产品过账组。"},
+    {"key": "balVatBusPostingGroup", "title": "对方增值税业务过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. VAT Bus. Posting Group。对方账户的增值税业务过账组。"},
+    {"key": "balVatProdPostingGroup", "title": "对方增值税产品过账组", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. VAT Prod. Posting Group。对方账户的增值税产品过账组。"},
+    {"key": "deferralCode", "title": "递延代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Deferral Code。用哪个递延模板把金额分摊到以后的期间（如预付费用按月摊销）。"},
+    {"key": "shortcutDimension1Code", "title": "部门代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（演示公司里是部门）。"},
+    {"key": "shortcutDimension2Code", "title": "项目代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（演示公司里是客户组或项目）。"},
+    {"key": "expirationDate", "title": "过期日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Expiration Date。到这一天后这一行不再过账；留空表示一直有效。"}
+  ],
+  "footer": [
+    {"key": "accountName", "title": "账户名称", "kind": "text", "hint": "BC：Account Name。当前行账户编号对应的名称。"},
+    {"key": "balAccountName", "title": "对方账户名称", "kind": "text", "hint": "BC：Bal. Account Name。当前行对方账户的名称。"},
+    {"key": "balance", "title": "余额", "kind": "money", "hint": "BC：Balance。到当前行为止这一批的余额（本位币）。"},
+    {"key": "totalBalance", "title": "总余额", "kind": "money", "hint": "BC：Total Balance。整批的余额；不为 0 不能过账（除非每行都有对方账户）。"}
+  ],
+  "actions": [
+    {"key": "allocations", "title": "分摊", "placeholder": true, "bcName": "Allocations"},
+    {"key": "post", "title": "过账", "group": "过账", "placeholder": true, "bcName": "Post"},
+    {"key": "previewPosting", "title": "预览过账", "group": "过账", "placeholder": true, "bcName": "Preview Posting"},
+    {"key": "postAndPrint", "title": "过账并打印", "group": "过账", "placeholder": true, "bcName": "Post and Print"},
+    {"key": "testReport", "title": "测试报告", "group": "过账", "placeholder": true, "bcName": "Test Report"},
+    {"key": "dimensions", "title": "维度", "group": "行", "placeholder": true, "bcName": "Dimensions"},
+    {"key": "card", "title": "卡片", "group": "账户", "placeholder": true, "bcName": "Card"},
+    {"key": "ledgerEntries", "title": "分类账分录", "group": "账户", "placeholder": true, "bcName": "Ledger Entries"}
+  ],
+  "empty": "示例页，暂无数据"
+}

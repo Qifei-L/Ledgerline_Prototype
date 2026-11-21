@@ -1,0 +1,36 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/gl/posted-journals",
+  "title": "已过账一般日记账",
+  "bcName": "Posted General Journals",
+  "description": "过账后保留下来的一般日记账行（日记账批勾选了「复制到已过账日记账行」才会保留），只读；可以把选中的行或整个总账登记复制回日记账，再次使用或更正。",
+  "menu": {"module": "总账", "group": "日记账", "groupOrder": 20, "order": 30},
+  "filters": [
+    {"key": "period", "kind": "period", "title": "过账日期", "default": "本年"},
+    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据编号、账户或描述"}
+  ],
+  "open": {"page": "gl.navigate", "params": {"doc": "{documentNo}", "date": "{postingDate}"}},
+  "columns": [
+    {"key": "journalTemplateName", "title": "日记账模板名称", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Journal Template Name。这一行来自哪个日记账模板（如 GENERAL）。"},
+    {"key": "journalBatchName", "title": "日记账批名称", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Journal Batch Name。这一行来自哪个批。"},
+    {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。写入分类账的日期。"},
+    {"key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。行上的单据类型；一般调整为空白。"},
+    {"key": "documentNo", "title": "单据编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。过账时的凭证号。"},
+    {"key": "accountType", "title": "账户类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Account Type。总账科目、客户、供应商、银行账户等。"},
+    {"key": "accountNo", "title": "账户编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Account No.。记到哪个账户。"},
+    {"key": "description", "title": "描述", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。行的说明。"},
+    {"key": "currencyCode", "title": "货币代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Currency Code。行币种；空 = 本位币。"},
+    {"key": "amount", "title": "金额", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Amount。行金额（行币种），借方为正。"},
+    {"key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "standard", "hint": "BC：Amount (LCY)。折成本位币的金额。"},
+    {"key": "balAccountType", "title": "对方账户类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Bal. Account Type。对方账户的类型。"},
+    {"key": "balAccountNo", "title": "对方账户编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Bal. Account No.。对方账户编号。"},
+    {"key": "glRegisterNo", "title": "总账登记编号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：G/L Register No.。这一行过账时生成的总账登记号；同一次过账的行编号相同。"}
+  ],
+  "actions": [
+    {"key": "copySelectedLines", "title": "将所选行复制到日记账", "group": "复制", "placeholder": true, "bcName": "Copy Selected Lines to Journal"},
+    {"key": "copyGlRegister", "title": "将总账登记复制到日记账", "group": "复制", "placeholder": true, "bcName": "Copy G/L Register to Journal"},
+    {"key": "navigate", "title": "查找分录", "placeholder": true, "bcName": "Find entries"}
+  ],
+  "empty": "示例页，暂无数据"
+}

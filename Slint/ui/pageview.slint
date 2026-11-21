@@ -87,7 +87,7 @@ export struct PChoice {
 }
 
 export global PageState {
-    // List | Report | Worksheet | Card | Document | Navigate | Todo | Error
+    // List | Report | Worksheet | Journal | Matrix | Processing (a report that only posts) | Card | Document | Navigate | Todo | Error
     in-out property <string> kind;
     in-out property <string> description;
     in-out property <bool> loading;
@@ -143,6 +143,8 @@ export global PageState {
     callback sort-clicked(string, int, bool);
     callback open-row(string, int);
     callback cell-link(string, int, int);
+    // tree list: fold / unfold the heading at this row
+    callback tree-toggle(int);
     callback go(string);
     callback column-toggled(int, bool);
     callback action(int);
@@ -939,7 +941,7 @@ export component PageView inherits Rectangle {
                 }
             }
         }
-        if PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate" || PageState.kind == "Journal": DataTable {
+        if PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate" || PageState.kind == "Journal" || PageState.kind == "Matrix": DataTable {
             vertical-stretch: 1;
             table-id: "page";
             columns: PageState.columns;
@@ -966,11 +968,26 @@ export component PageView inherits Rectangle {
             link-clicked(i, j) => {
                 PageState.cell-link("page", i, j);
             }
+            toggle-clicked(i) => {
+                PageState.tree-toggle(i);
+            }
             back => {
                 PageState.back();
             }
         }
         if PageState.kind == "Journal" && PageState.footer.length > 0: JournalFooter { }
+        // A processing job has no table: where it would be, what running it does.
+        if PageState.kind == "Processing": Rectangle {
+            vertical-stretch: 1;
+            Text {
+                y: 60px;
+                width: parent.width;
+                height: 30px;
+                text: PageState.message;
+                color: Theme.muted;
+                horizontal-alignment: center;
+            }
+        }
         if PageState.kind == "Card" || PageState.kind == "Document": CardBody {
             vertical-stretch: 1;
             document: PageState.kind == "Document";

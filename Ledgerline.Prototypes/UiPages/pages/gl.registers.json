@@ -1,0 +1,42 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/gl/registers",
+  "title": "总账登记",
+  "bcName": "G/L Registers",
+  "description": "每过一次账一行：记下这次过账生成的总账分录号范围（以及增值税分录号范围）、谁过的、用的哪个来源代码和日记账批。从这里可以打开这次过账的所有分录，或整批冲销。",
+  "menu": {"module": "总账", "group": "账簿", "groupOrder": 30, "order": 20},
+  "filters": [
+    {"key": "period", "kind": "period", "title": "创建日期", "default": "全部"},
+    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索用户、来源代码或批名称"}
+  ],
+  "columns": [
+    {"key": "no", "title": "编号", "kind": "int", "width": "xs", "importance": "promoted", "hint": "BC：No.。登记编号，每次过账加 1。"},
+    {"key": "creationDate", "title": "创建日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Creation Date。实际过账的日期（系统日期，不是过账日期）。"},
+    {"key": "creationTime", "title": "创建时间", "kind": "text", "width": "xs", "importance": "standard", "hint": "BC：Creation Time。实际过账的时间。"},
+    {"key": "userId", "title": "用户 ID", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：User ID。谁过的账。"},
+    {"key": "sourceCode", "title": "来源代码", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Source Code。分录从哪里来：GENJNL 一般日记账、PURCHASES 采购、SALES 销售、PAYMENTJNL 付款日记账等。"},
+    {"key": "journalBatchName", "title": "日记账批名称", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Journal Batch Name。从日记账过账时用的批；从单据过账则为空。"},
+    {"key": "fromEntryNo", "title": "起始分录号", "kind": "int", "width": "xs", "importance": "promoted", "hint": "BC：From Entry No.。这次过账的第一条总账分录号。"},
+    {"key": "toEntryNo", "title": "截止分录号", "kind": "int", "width": "xs", "importance": "promoted", "hint": "BC：To Entry No.。这次过账的最后一条总账分录号。"},
+    {"key": "fromVatEntryNo", "title": "起始增值税分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：From VAT Entry No.。这次过账的第一条增值税分录号。"},
+    {"key": "toVatEntryNo", "title": "截止增值税分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：To VAT Entry No.。这次过账的最后一条增值税分录号。"},
+    {"key": "reversed", "title": "已冲销", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Reversed。这次过账是否已用「冲销登记」整批冲掉。"}
+  ],
+  "actions": [
+    {"key": "generalLedger", "title": "总账", "group": "登记", "placeholder": true, "bcName": "General Ledger"},
+    {"key": "customerLedger", "title": "客户分类账", "group": "登记", "placeholder": true, "bcName": "Customer Ledger"},
+    {"key": "vendorLedger", "title": "供应商分类账", "group": "登记", "placeholder": true, "bcName": "Vendor Ledger"},
+    {"key": "bankAccountLedger", "title": "银行账户分类账", "group": "登记", "placeholder": true, "bcName": "Bank Account Ledger"},
+    {"key": "itemLedgerRelation", "title": "商品分类账", "group": "登记", "placeholder": true, "bcName": "Item Ledger Relation"},
+    {"key": "vatEntries", "title": "增值税分录", "group": "登记", "placeholder": true, "bcName": "VAT Entries"},
+    {"key": "employeeLedger", "title": "员工分类账", "group": "登记", "placeholder": true, "bcName": "Employee Ledger"},
+    {"key": "reverseRegister", "title": "冲销登记", "placeholder": true, "bcName": "Reverse Register"},
+    {"key": "deleteEmptyRegisters", "title": "删除空登记", "placeholder": true, "bcName": "Delete Empty Registers"},
+    {"key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance"},
+    {"key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance"},
+    {"key": "trialBalanceByPeriod", "title": "按期间试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance by Period"},
+    {"key": "glRegister", "title": "总账登记", "group": "报表", "placeholder": true, "bcName": "G/L Register"}
+  ],
+  "empty": "示例页，暂无数据"
+}

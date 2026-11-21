@@ -1,0 +1,23 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/gl/column-definitions",
+  "title": "列定义",
+  "bcName": "Column Definitions",
+  "description": "BC 页面 488（旧名 Column Layout Names）：财务报表列定义的清单，只有名称和说明。「编辑列定义」打开列编辑页（BC 页面 489 Column Definition），每列列出：列号 Column No.、列标题 Column Header、列类型 Column Type（净变动 / 截至日期余额 / 期初余额 / 本年至今 / 公式…）、分类账分录类型 Ledger Entry Type（分录 / 预算分录）、金额类型 Amount Type（净额 / 借方 / 贷方）、公式 Formula、显示相反符号 Show Opposite Sign、比较日期公式 Comparison Date Formula（如 -1Y）、显示 Show、舍入系数 Rounding Factor、比较期间公式 Comparison Period Formula。原型还没有列编辑页。",
+  "menu": {"module": "总账", "group": "财务报表", "groupOrder": 50, "order": 30},
+  "filters": [
+    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索名称或说明"}
+  ],
+  "columns": [
+    {"key": "name", "title": "名称", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Name。列定义的代码，财务报表按它引用，例如 PERIODS。"},
+    {"key": "description", "title": "说明", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。列定义的说明。"}
+  ],
+  "actions": [
+    {"key": "editColumnDefinition", "title": "编辑列定义", "placeholder": true, "bcName": "Edit Column Definition"},
+    {"key": "copy", "title": "复制列定义", "group": "处理", "placeholder": true, "bcName": "Copy Column Definition"},
+    {"key": "import", "title": "导入列定义", "group": "处理", "placeholder": true, "bcName": "Import Column Definition"},
+    {"key": "export", "title": "导出列定义", "group": "处理", "placeholder": true, "bcName": "Export Column Definition"}
+  ],
+  "empty": "示例页，暂无数据"
+}

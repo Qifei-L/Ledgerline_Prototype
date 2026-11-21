@@ -3,6 +3,7 @@
   "path": "/gl/tb",
   "title": "试算平衡",
   "bcName": "Trial Balance",
+  "menu": { "module": "总账", "group": "报表", "groupOrder": 60, "order": 10 },
   "description": "截至某日每个有余额的科目一行；借方合计应等于贷方合计。双击科目看截至该日的分录。",
   "source": { "name": "trial-balance", "paging": "client" },
   "filters": [
@@ -15,6 +16,11 @@
     { "key": "name", "title": "科目名称", "kind": "text", "width": "xl", "importance": "promoted", "sort": true },
     { "key": "debit", "title": "借方余额", "kind": "money", "width": "l", "importance": "promoted", "blankZero": true, "sum": true, "sort": true },
     { "key": "credit", "title": "贷方余额", "kind": "money", "width": "l", "importance": "promoted", "blankZero": true, "sum": true, "sort": true }
+  ],
+  "actions": [
+    { "key": "preview", "title": "预览", "placeholder": true, "bcName": "Preview" },
+    { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" },
+    { "key": "sendTo", "title": "发送到…", "placeholder": true, "bcName": "Send to..." }
   ],
   "totalsLabel": { "column": "name", "field": "balanced", "text": "合计（{balanced}）" },
   "empty": "截至这一天没有任何余额。"

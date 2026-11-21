@@ -1,0 +1,53 @@
+{
+  "type": "Matrix",
+  "skeleton": true,
+  "module": "总账",
+  "parent": "gl.fin-reports",
+  "title": "财务报表（查看）",
+  "bcName": "Financial Report",
+  "description": "BC 页面 490（Acc. Schedule Overview）：按所选行定义和列定义算出一张财务报表的结果，可换期间、按维度筛选后重算。注意：BC 里的列标题和列数来自列定义（例如「本期实际」「本期预算」「本年至今」），这里用期间列代替。",
+  "filters": [
+    {"key": "rowDefinition", "kind": "choice", "title": "行定义", "default": "I_ACCOUNTS", "width": 140,
+      "options": [{"value": "I_ACCOUNTS", "label": "I_ACCOUNTS 利润表"}, {"value": "BALANCE", "label": "BALANCE 资产负债表"}],
+      "hint": "BC：Row Definition。用哪个行定义；默认是报表自带的。选项为示例。"},
+    {"key": "columnDefinition", "kind": "choice", "title": "列定义", "default": "PERIODS", "width": 140,
+      "options": [{"value": "PERIODS", "label": "PERIODS 按期间"}, {"value": "BUDGANALYS", "label": "BUDGANALYS 预算分析"}],
+      "hint": "BC：Column Definition。用哪个列定义；决定有哪些列。选项为示例。"},
+    {"key": "from", "kind": "date", "title": "日期筛选", "default": "2026-01-01",
+      "hint": "BC：Date Filter。报表期间；列定义里的比较公式（如 -1Y）都相对这个日期计算。"},
+    {"key": "periodType", "kind": "choice", "title": "查看方式", "default": "month",
+      "options": [{"value": "day", "label": "日"}, {"value": "week", "label": "周"}, {"value": "month", "label": "月"}, {"value": "quarter", "label": "季"}, {"value": "year", "label": "年"}],
+      "hint": "BC：View by。「上一期间 / 下一期间」每次移动多长；BC 还有「会计期间」。"},
+    {"key": "dim1Filter", "kind": "search", "title": "部门筛选", "placeholder": "维度值代码",
+      "hint": "BC：Dimension 1 Filter（演示数据里是 Department Code）。只算这个全局维度 1 值的金额。"},
+    {"key": "dim2Filter", "kind": "search", "title": "项目筛选", "placeholder": "维度值代码",
+      "hint": "BC：Dimension 2 Filter（演示数据里是 Project Code）。只算这个全局维度 2 值的金额。"},
+    {"key": "glBudgetFilter", "kind": "choice", "title": "总账预算筛选", "default": "", "width": 140,
+      "options": [{"value": "", "label": "（无）"}, {"value": "2026", "label": "2026 年度预算"}],
+      "hint": "BC：G/L Budget Filter。列定义里取预算分录的列用哪个预算。"},
+    {"key": "showError", "kind": "choice", "title": "显示错误", "default": "none", "width": 120,
+      "options": [{"value": "none", "label": "无"}, {"value": "divisionByZero", "label": "被零除"}, {"value": "periodError", "label": "期间错误"}, {"value": "both", "label": "两者"}],
+      "hint": "BC：Show Error。公式出错的格子显示错误提示还是留空。"},
+    {"key": "addCurrency", "kind": "toggle", "title": "使用附加报告货币金额",
+      "hint": "BC：Use Amounts in Additional Currency。用附加报告货币（ACY）而不是本位币显示。"}
+  ],
+  "columns": [
+    {"key": "rowNo", "title": "行号", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Row No.。行定义里的行号，公式按行号引用（例如 10+20）。"},
+    {"key": "description", "title": "说明", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行的说明，例如「营业收入」「毛利」。"}
+  ],
+  "matrix": {"periods": 12, "kind": "money", "hint": "BC：列定义中的列（ColumnValues1…）。真实 BC 中列标题、列数和每列算法来自列定义；这里用期间代替。"},
+  "actions": [
+    {"key": "recalculate", "title": "重新计算", "placeholder": true, "bcName": "Recalculate"},
+    {"key": "previousPeriod", "title": "上一期间", "group": "浏览", "placeholder": true, "bcName": "Previous Period"},
+    {"key": "nextPeriod", "title": "下一期间", "group": "浏览", "placeholder": true, "bcName": "Next Period"},
+    {"key": "previousColumn", "title": "上一列", "group": "浏览", "placeholder": true, "bcName": "Previous Column"},
+    {"key": "nextColumn", "title": "下一列", "group": "浏览", "placeholder": true, "bcName": "Next Column"},
+    {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
+    {"key": "exportExcelNew", "title": "创建新文档", "group": "导出到 Excel", "placeholder": true, "bcName": "Export to Excel… Create New Document"},
+    {"key": "exportExcelCopy", "title": "更新现有文档的副本", "group": "导出到 Excel", "placeholder": true, "bcName": "Export to Excel… Update Copy of Existing Document"},
+    {"key": "exportExcelExisting", "title": "更新现有文档", "group": "导出到 Excel", "placeholder": true, "bcName": "Export to Excel… Update Existing Document"},
+    {"key": "editRowDefinition", "title": "编辑行定义", "group": "编辑", "placeholder": true, "bcName": "Edit Row Definition"},
+    {"key": "editColumnDefinition", "title": "编辑列定义", "group": "编辑", "placeholder": true, "bcName": "Edit Column Definition"}
+  ],
+  "empty": "示例页，暂无数据"
+}

@@ -1,0 +1,40 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/gl/account-balance",
+  "title": "总账科目余额",
+  "bcName": "G/L Account Balance",
+  "description": "BC 页面 415：一个总账科目按期间逐行列出借方、贷方和净变动（行是期间，所以这里用列表而不是矩阵）。在 BC 里通常从科目卡片的「余额」打开；双击某期间的金额下钻到该期间的总账分录。",
+  "menu": {"module": "总账", "group": "预算和分析", "groupOrder": 40, "order": 20},
+  "filters": [
+    {"key": "account", "kind": "search", "title": "科目", "placeholder": "科目编号，例如 1100",
+      "hint": "BC：No.（G/L Account）。要看哪个科目；在 BC 里页面顶部就是这个科目。"},
+    {"key": "periodType", "kind": "choice", "title": "查看方式", "default": "month",
+      "options": [{"value": "day", "label": "日"}, {"value": "week", "label": "周"}, {"value": "month", "label": "月"}, {"value": "quarter", "label": "季"}, {"value": "year", "label": "年"}],
+      "hint": "BC：View by。每行一个多长的期间；BC 还有「会计期间」。"},
+    {"key": "amountType", "kind": "choice", "title": "金额类型", "default": "netChange", "width": 140,
+      "options": [{"value": "netChange", "label": "净变动"}, {"value": "balanceAtDate", "label": "截至日期余额"}],
+      "hint": "BC：View as。净变动 = 期间内发生额；截至日期余额 = 从最早到期间末的累计。"},
+    {"key": "closingEntries", "kind": "choice", "title": "结账分录", "default": "include", "width": 120,
+      "options": [{"value": "include", "label": "包括"}, {"value": "exclude", "label": "不包括"}],
+      "hint": "BC：Closing Entries。是否算上年末结转损益时在结账日（C 日期）过账的分录。"},
+    {"key": "debitCreditTotals", "kind": "toggle", "title": "借贷合计",
+      "hint": "BC：Debit & Credit Totals。打开后借方/贷方列显示总发生额；关着时只按净额分到借方或贷方。"}
+  ],
+  "columns": [
+    {"key": "periodStart", "title": "期间开始", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Period Start。这一行期间的第一天。"},
+    {"key": "periodName", "title": "期间名称", "kind": "text", "width": "m", "importance": "promoted", "hint": "BC：Period Name。期间的名称，例如「一月」或「2026 Q1」。"},
+    {"key": "debitAmount", "title": "借方金额", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "hint": "BC：Debit Amount。期间内借方金额；下钻看分录。"},
+    {"key": "creditAmount", "title": "贷方金额", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "hint": "BC：Credit Amount。期间内贷方金额；下钻看分录。"},
+    {"key": "netChange", "title": "净变动", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "strong": true, "hint": "BC：Net Change。借方减贷方；金额类型为截至日期余额时是累计余额。"}
+  ],
+  "actions": [
+    {"key": "card", "title": "卡片", "group": "科目", "placeholder": true, "bcName": "Card"},
+    {"key": "ledgerEntries", "title": "分类账分录", "group": "科目", "placeholder": true, "bcName": "Ledger E&ntries"},
+    {"key": "comments", "title": "备注", "group": "科目", "placeholder": true, "bcName": "Co&mments"},
+    {"key": "dimensions", "title": "维度", "group": "科目", "placeholder": true, "bcName": "Dimensions"},
+    {"key": "receivables", "title": "应收账款-应付账款", "group": "余额", "placeholder": true, "bcName": "Receivables-Payables"},
+    {"key": "glBalanceBudget", "title": "余额/预算", "group": "余额", "placeholder": true, "bcName": "G/L Balance/Budget"}
+  ],
+  "empty": "示例页，暂无数据"
+}

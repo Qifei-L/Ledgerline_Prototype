@@ -32,12 +32,13 @@ pub fn to_table_row(r: &Row, selected: bool) -> TableRow {
         muted: r.muted,
         indent: r.indent,
         selected,
+        toggle: 0,
         links: if r.links.is_empty() { ModelRc::default() } else { ModelRc::new(VecModel::from(r.links.clone())) },
     }
 }
 
 fn placeholder(selected: bool) -> TableRow {
-    TableRow { cells: ModelRc::default(), loaded: false, bold: false, muted: true, indent: 0, selected, links: ModelRc::default() }
+    TableRow { cells: ModelRc::default(), loaded: false, bold: false, muted: true, indent: 0, selected, toggle: 0, links: ModelRc::default() }
 }
 
 // ---------- selection (row indexes in the current view) ----------
@@ -292,6 +293,12 @@ pub struct LocalRow {
 pub struct LocalTable {
     pub all: Vec<LocalRow>,
     pub view: Vec<usize>,
+    /// The rows the search lets through (before folding): what the count and totals are about.
+    pub matched: Vec<usize>,
+    /// A tree list: headings fold their deeper-indented rows, while the list is neither searched nor sorted.
+    pub tree: bool,
+    /// Folded headings (indexes into `all`).
+    pub collapsed: HashSet<usize>,
     pub model: Rc<VecModel<TableRow>>,
     pub sort_col: i32,
     pub asc: bool,
@@ -302,12 +309,75 @@ pub struct LocalTable {
 
 impl LocalTable {
     pub fn new() -> Self {
-        LocalTable { all: Vec::new(), view: Vec::new(), model: Rc::new(VecModel::default()), sort_col: -1, asc: true, sort2: None, query: String::new(), sel: Selection::default() }
+        LocalTable { all: Vec::new(), view: Vec::new(), matched: Vec::new(), tree: false, collapsed: HashSet::new(), model: Rc::new(VecModel::default()), sort_col: -1, asc: true, sort2: None, query: String::new(), sel: Selection::default() }
+    }
+
+    /// Whether the tree shows now: a searched or sorted list is flat (a row's parent may be filtered or sorted away).
+    pub fn tree_on(&self) -> bool {
+        self.tree && self.sort_col < 0 && self.query.trim().is_empty()
+    }
+
+    /// A heading that has rows to fold: bold, and the next row is indented deeper.
+    fn has_children(&self, k: usize) -> bool {
+        let r = &self.all[k].row;
+        r.bold && self.all.get(k + 1).map(|n| n.row.indent > r.indent).unwrap_or(false)
+    }
+
+    /// 1 = tree leaf (keeps the toggle's room so siblings line up), 2 = unfolded heading, 3 = folded; 0 = flat list.
+    fn toggle_of(&self, k: usize) -> i32 {
+        if !self.tree_on() {
+            0
+        } else if !self.has_children(k) {
+            1
+        } else if self.collapsed.contains(&k) {
+            3
+        } else {
+            2
+        }
+    }
+
+    fn table_row(&self, k: usize, selected: bool) -> TableRow {
+        TableRow { toggle: self.toggle_of(k), ..to_table_row(&self.all[k].row, selected) }
+    }
+
+    /// Fold or unfold the heading at view row `i`.
+    pub fn toggle(&mut self, i: usize) {
+        let Some(&k) = self.view.get(i) else { return };
+        if self.tree_on() && self.has_children(k) {
+            if !self.collapsed.remove(&k) {
+                self.collapsed.insert(k);
+            }
+            self.apply();
+        }
+    }
+
+    /// Fold every heading (or none); also back to the tree order when the list was sorted.
+    pub fn fold_all(&mut self, fold: bool) {
+        self.sort_col = -1;
+        self.sort2 = None;
+        self.collapsed = if fold { (0..self.all.len()).filter(|k| self.has_children(*k)).collect() } else { HashSet::new() };
+        self.apply();
     }
 
     pub fn apply(&mut self) {
         let q = self.query.trim().to_lowercase();
         let mut view: Vec<usize> = (0..self.all.len()).filter(|i| q.is_empty() || self.all[*i].search.contains(&q)).collect();
+        self.matched = view.clone();
+        if self.tree_on() && !self.collapsed.is_empty() {
+            // Skip the rows under a folded heading: everything after it until a row indented no deeper than it.
+            let mut fold: Option<i32> = None;
+            view.retain(|k| {
+                let indent = self.all[*k].row.indent;
+                match fold {
+                    Some(d) if indent > d => return false,
+                    _ => fold = None,
+                }
+                if self.collapsed.contains(k) && self.has_children(*k) {
+                    fold = Some(indent);
+                }
+                true
+            });
+        }
         if self.sort_col >= 0 {
             let all = &self.all;
             let cmp = |a: usize, b: usize, c: i32| match (all[a].keys.get(c as usize), all[b].keys.get(c as usize)) {
@@ -329,7 +399,7 @@ impl LocalTable {
             });
         }
         self.sel = Selection::default();
-        self.model.set_vec(view.iter().map(|i| to_table_row(&self.all[*i].row, false)).collect::<Vec<_>>());
+        self.model.set_vec(view.iter().map(|i| self.table_row(*i, false)).collect::<Vec<_>>());
         self.view = view;
     }
 
@@ -367,7 +437,7 @@ impl LocalTable {
     fn refresh_rows(&self, rows: Vec<usize>) {
         for r in rows {
             if let Some(k) = self.view.get(r) {
-                self.model.set_row_data(r, to_table_row(&self.all[*k].row, self.sel.set.contains(&r)));
+                self.model.set_row_data(r, self.table_row(*k, self.sel.set.contains(&r)));
             }
         }
     }

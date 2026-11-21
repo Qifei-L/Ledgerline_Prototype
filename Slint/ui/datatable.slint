@@ -2,7 +2,7 @@
 // select on pointer-down, Ctrl/Shift multi-select, Ctrl+A / Ctrl+C, keyboard navigation, context menu,
 // row-snapped wheel scrolling, totals row, loading bar.
 import { ListView } from "std-widgets.slint";
-import { Theme, SortArrow, BusyBar } from "theme.slint";
+import { Theme, SortArrow, BusyBar, Chevron } from "theme.slint";
 
 export struct ColumnDef {
     title: string,
@@ -24,6 +24,8 @@ export struct TableRow {
     muted: bool,
     indent: int,
     selected: bool,
+    // Tree list: 0 flat, 1 leaf (room for the toggle), 2 unfolded heading (▾), 3 folded (▸).
+    toggle: int,
     // Per cell (by src): may this cell be a link? Empty = every cell of a link column.
     links: [bool],
 }
@@ -57,7 +59,16 @@ component Cell inherits Rectangle {
     in property <bool> bold;
     in property <color> fg: Theme.text;
     in property <length> pad-left: 0px;
+    // The tree toggle sits just before the text (see TableRow.toggle); only the indent column passes it.
+    in property <int> toggle;
     callback link-clicked();
+    callback toggle-clicked();
+    if root.toggle >= 2: Chevron {
+        x: 6px + root.pad-left - 14px;
+        y: (root.height - self.height) / 2;
+        dir: root.toggle == 2 ? 0 : 1;
+        tint: Theme.text;
+    }
     Text {
         x: 6px + root.pad-left;
         width: root.width - 12px - root.pad-left;
@@ -74,6 +85,15 @@ component Cell inherits Rectangle {
         mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
         clicked => {
             root.link-clicked();
+        }
+    }
+    // Over the link area, so a heading that is also a link still folds from its toggle.
+    if root.toggle >= 2: TouchArea {
+        x: root.pad-left - 12px;
+        width: 20px;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.toggle-clicked();
         }
     }
 }
@@ -176,6 +196,7 @@ export component DataTable inherits Rectangle {
     callback sort-clicked(int, bool);
     callback row-activated(int);
     callback link-clicked(int, int);
+    callback toggle-clicked(int);
     callback back();
     callback find();
     background: Theme.surface;
@@ -407,10 +428,14 @@ export component DataTable inherits Rectangle {
                                     link: c.link && (r.links.length == 0 || (c.src < r.links.length && r.links[c.src]));
                                     bold: r.bold;
                                     fg: r.muted ? Theme.muted : Theme.text;
-                                    pad-left: c.src == root.indent-col ? r.indent * 16px : 0px;
+                                    pad-left: c.src == root.indent-col ? r.indent * 16px + (r.toggle > 0 ? 14px : 0px) : 0px;
+                                    toggle: c.src == root.indent-col ? r.toggle : 0;
                                     link-clicked => {
                                         root.selected = i;
                                         root.link-clicked(i, c.src);
+                                    }
+                                    toggle-clicked => {
+                                        root.toggle-clicked(i);
                                     }
                                 }
                             }

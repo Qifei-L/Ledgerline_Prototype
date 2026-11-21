@@ -38,6 +38,20 @@ pub struct Page {
     pub skeleton: bool,
     /// Journal: read-only totals under the lines (e.g. 余额, 总余额).
     pub footer: Vec<Col>,
+    /// Report: a BC processing job (request page only): filters, no table, it posts when run.
+    pub processing: bool,
+    /// Matrix: rows × periods; the period columns follow the `from` and `periodType` filters.
+    pub matrix: Option<Matrix>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Matrix {
+    /// How many period columns.
+    pub periods: usize,
+    /// Kind of every period column (e.g. money).
+    pub kind: String,
+    pub hint: String,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -129,6 +143,8 @@ pub struct RowStyle {
     pub indent: String,
     pub indent_column: String,
     pub muted: String,
+    /// Bold rows with deeper-indented rows below them fold and unfold (▸/▾ before the text in the indent column).
+    pub tree: bool,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -186,7 +202,8 @@ pub struct Action {
     pub key: String,
     pub title: String,
     pub title_from: String,
-    /// preview (what a correction would post) | open (opens `link`); other kinds are not shown unless `placeholder`.
+    /// preview (what a correction would post) | open (opens `link`) | expandAll / collapseAll (a tree list);
+    /// other kinds are not shown unless `placeholder`.
     pub kind: String,
     /// A field that must be truthy (on the selected row when `row`, else on the record).
     #[serde(rename = "if")]

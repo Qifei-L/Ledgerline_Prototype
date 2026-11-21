@@ -3,6 +3,7 @@
   "path": "/gl/navigate",
   "title": "查找分录",
   "bcName": "Find Entries",
+  "menu": { "module": "总账", "group": "账簿", "groupOrder": 30, "order": 40 },
   "description": "输入单据号（可加过账日期），看这张单据在各个账里写了多少条分录；点条数打开这些分录。",
   "source": { "name": "navigate", "paging": "client" },
   "filters": [
@@ -14,6 +15,11 @@
   "columns": [
     { "key": "table", "title": "相关表", "kind": "text", "width": "xl", "importance": "promoted", "link": { "page": "{page}", "paramsFrom": "params" }, "linkIf": "page" },
     { "key": "count", "title": "条数", "kind": "int", "width": "s", "importance": "promoted", "link": { "page": "{page}", "paramsFrom": "params" }, "linkIf": "page" }
+  ],
+  "actions": [
+    { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" },
+    { "key": "findByDocument", "title": "按单据查找", "group": "查找方式", "placeholder": true, "bcName": "Find by Document" },
+    { "key": "findByBusinessContact", "title": "按业务联系人查找", "group": "查找方式", "placeholder": true, "bcName": "Find by Business Contact" }
   ],
   "empty": "输入单据号后按回车。"
 }

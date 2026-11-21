@@ -1,0 +1,38 @@
+{
+  "type": "Report",
+  "processing": true,
+  "skeleton": true,
+  "path": "/gl/close-income-statement",
+  "title": "结转损益",
+  "bcName": "Close Income Statement",
+  "menu": { "module": "总账", "group": "期末", "groupOrder": 70, "order": 20 },
+  "description": "BC 报表 94：年末把所有损益类科目的余额结平，差额转入留存收益科目。它不直接过账，而是在所选一般日记账批里生成结账日记账行（过账日期是结账日期，在日期前加 C，如 C12/31/26），检查后再由你过账。运行前该财年必须已在「会计期间」里关闭。",
+  "filters": [
+    { "key": "fiscalYearEndingDate", "kind": "date", "title": "财政年度结束日期", "default": "",
+      "hint": "BC：Fiscal Year Ending Date。要结转的财年最后一天；生成的行用它对应的结账日期过账。" },
+    { "key": "journalTemplate", "kind": "choice", "title": "一般日记账模板", "default": "GENERAL", "width": 140,
+      "options": [ { "value": "GENERAL", "label": "GENERAL 一般" } ],
+      "hint": "BC：Gen. Journal Template。结账行放进哪个日记账模板。选项为示例。" },
+    { "key": "journalBatch", "kind": "choice", "title": "一般日记账批", "default": "DEFAULT", "width": 140,
+      "options": [ { "value": "DEFAULT", "label": "DEFAULT 默认" } ],
+      "hint": "BC：Gen. Journal Batch。结账行放进哪个批；建议单独建一个空批，方便检查后整批过账。选项为示例。" },
+    { "key": "documentNo", "kind": "text", "title": "单据号", "placeholder": "", "width": 140,
+      "hint": "BC：Document No.。生成的结账行用的单据号；批设置了编号系列时自动带出。" },
+    { "key": "retainedEarningsAcc", "kind": "lookup", "title": "留存收益科目", "placeholder": "选择科目", "width": 200,
+      "lookup": { "source": "chart", "value": "code", "label": "name" },
+      "hint": "BC：Retained Earnings Acc.。损益结平后的差额（本年利润）转入的资产负债类科目。" },
+    { "key": "postToRetainedEarnings", "kind": "choice", "title": "过账到留存收益科目", "default": "balance", "width": 140,
+      "options": [ { "value": "balance", "label": "余额" }, { "value": "details", "label": "明细" } ],
+      "hint": "BC：Post to Retained Earnings Acc.。余额（Balance）：留存收益只生成一行合计；明细（Details）：每个损益科目各生成一行对应的留存收益行。" },
+    { "key": "postingDescription", "kind": "text", "title": "过账说明", "placeholder": "", "width": 200,
+      "hint": "BC：Posting Description。写到每条结账分录说明里的文字，默认带出科目名称。" },
+    { "key": "closeByBusinessUnit", "kind": "toggle", "title": "按业务单位代码结转",
+      "hint": "BC：Close Business Unit Code。合并报表场景下，按业务单位分别结转，每个业务单位各自生成留存收益行。" },
+    { "key": "dimensions", "kind": "text", "title": "按维度结转", "placeholder": "不按维度", "width": 160,
+      "hint": "BC：Dimensions（Close by）。选哪些维度，就按这些维度值分别结平损益并转入留存收益，留存收益行带上同样的维度。" }
+  ],
+  "actions": [
+    { "key": "ok", "title": "确定", "placeholder": true, "bcName": "OK" }
+  ],
+  "empty": "这是处理作业：运行后直接生成分录，不出报表"
+}

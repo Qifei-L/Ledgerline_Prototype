@@ -1,0 +1,44 @@
+{
+  "type": "List",
+  "path": "/gl/chart-overview",
+  "title": "科目表概览",
+  "bcName": "Chart of Accounts Overview",
+  "menu": { "module": "总账", "group": "科目", "groupOrder": 10, "order": 20 },
+  "description": "按层级（树形）看科目表：标题科目和合计科目可以展开、折叠，只看到需要的层级；每个科目显示期间净变动和余额。只能查看，不能编辑科目。双击科目看它的总账分录。",
+  "source": { "name": "chart", "paging": "client" },
+  "filters": [
+    { "key": "period", "kind": "period", "title": "期间", "default": "本年", "hint": "BC：Date Filter。净变动和余额按这个期间计算。" },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号或名称" }
+  ],
+  "rowStyle": { "tree": true, "bold": "heading", "indent": "indent", "indentColumn": "name" },
+  "open": { "page": "gl.entries", "params": { "account": "{accountFilter}", "from": "{from}", "to": "{to}" }, "if": "hasAmounts" },
+  "columns": [
+    { "key": "code", "title": "编号", "kind": "code", "width": "s", "importance": "promoted",
+      "hint": "BC：No.。科目编号；按编号排序决定科目在科目表里的位置。" },
+    { "key": "name", "title": "名称", "kind": "text", "width": "xl", "importance": "promoted",
+      "hint": "BC：Name。科目名称；按「缩进」显示层级，标题行前的 ▸/▾ 展开或折叠下级。" },
+    { "key": "incomeStatement", "title": "损益/资产负债", "kind": "status", "width": "s", "importance": "standard",
+      "hint": "BC：Income/Balance。损益类科目年末结转到留存收益；资产负债类科目余额结转到下一年。" },
+    { "key": "type", "title": "科目类型", "kind": "status", "width": "xs", "importance": "standard",
+      "hint": "BC：Account Type。过账（Posting）可记账；标题（Heading）、合计（Total）、起始合计（Begin-Total）、结束合计（End-Total）只用于分组和汇总。" },
+    { "key": "totaling", "title": "合计", "kind": "code", "width": "m", "importance": "standard",
+      "hint": "BC：Totaling。合计类科目汇总哪些科目编号（如 1000..1999）。" },
+    { "key": "netChange", "title": "净变动", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true,
+      "hint": "BC：Net Change。期间内借方减贷方：正数是借方净额，负数是贷方净额；点开看分录。",
+      "link": { "page": "gl.entries", "params": { "account": "{accountFilter}", "from": "{from}", "to": "{to}" } }, "linkIf": "hasAmounts" },
+    { "key": "balance", "title": "余额", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true,
+      "hint": "BC：Balance。截至期末的借方减贷方；点开看分录。",
+      "link": { "page": "gl.entries", "params": { "account": "{accountFilter}", "to": "{to}" } }, "linkIf": "hasAmounts" }
+  ],
+  "actions": [
+    { "key": "expandAll", "title": "全部展开", "kind": "expandAll", "bcName": "Expand All" },
+    { "key": "collapseAll", "title": "全部折叠", "kind": "collapseAll", "bcName": "Collapse All" },
+    { "key": "card", "title": "卡片", "group": "科目", "placeholder": true, "bcName": "Card" },
+    { "key": "ledgerEntries", "title": "分类账分录", "group": "科目", "placeholder": true, "bcName": "Ledger Entries" },
+    { "key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "placeholder": true, "bcName": "G/L Account Balance" },
+    { "key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance by Dimension" },
+    { "key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance" },
+    { "key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance" }
+  ],
+  "empty": "这家公司还没有科目。"
+}

@@ -3,14 +3,15 @@
   "path": "/gl/coa",
   "title": "科目表",
   "bcName": "Chart of Accounts",
-  "description": "全部科目和层级；按期间看每个科目的净变动和期末余额，双击科目看它的总账分录。",
+  "menu": { "module": "总账", "group": "科目", "groupOrder": 10, "order": 10 },
+  "description": "全部科目和层级；按期间看每个科目的净变动和期末余额。双击打开总账科目卡片；点净变动或余额看它的总账分录。",
   "source": { "name": "chart", "paging": "client" },
   "filters": [
     { "key": "period", "kind": "period", "title": "期间", "default": "本年" },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号或名称" }
   ],
   "rowStyle": { "bold": "heading", "indent": "indent", "indentColumn": "name" },
-  "open": { "page": "gl.entries", "params": { "account": "{accountFilter}", "from": "{from}", "to": "{to}" }, "if": "hasAmounts" },
+  "open": { "page": "gl.account.card", "params": { "no": "{code}" } },
   "columns": [
     { "key": "code", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true },
     { "key": "name", "title": "名称", "kind": "text", "width": "xl", "importance": "promoted", "sort": true },
@@ -23,6 +24,25 @@
     { "key": "balance", "title": "余额（借方为正）", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sort": true,
       "hint": "截至期末的借方减贷方",
       "link": { "page": "gl.entries", "params": { "account": "{accountFilter}", "to": "{to}" } }, "linkIf": "hasAmounts" }
+  ],
+  "actions": [
+    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
+    { "key": "indentChartOfAccounts", "title": "缩进科目表", "placeholder": true, "bcName": "Indent Chart of Accounts" },
+    { "key": "ledgerEntries", "title": "分类账分录", "kind": "open", "row": true, "bcName": "Ledger Entries",
+      "link": { "page": "gl.entries", "params": { "account": "{accountFilter}", "from": "{from}", "to": "{to}" } } },
+    { "key": "dimensions", "title": "维度", "group": "科目", "placeholder": true, "bcName": "Dimensions" },
+    { "key": "extendedTexts", "title": "扩展文本", "group": "科目", "placeholder": true, "bcName": "Extended Texts" },
+    { "key": "receivablesPayables", "title": "应收-应付", "group": "科目", "placeholder": true, "bcName": "Receivables-Payables" },
+    { "key": "whereUsedList", "title": "使用位置列表", "group": "科目", "placeholder": true, "bcName": "Where-Used List" },
+    { "key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "placeholder": true, "bcName": "G/L Account Balance" },
+    { "key": "glBalance", "title": "总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance" },
+    { "key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance by Dimension" },
+    { "key": "glAccountBalanceBudget", "title": "总账科目余额/预算", "group": "余额", "placeholder": true, "bcName": "G/L Account Balance/Budget" },
+    { "key": "chartOfAccountsReport", "title": "科目表", "group": "报表", "placeholder": true, "bcName": "Chart of Accounts" },
+    { "key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance" },
+    { "key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance" },
+    { "key": "trialBalanceByPeriod", "title": "按期间试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance by Period" },
+    { "key": "glRegister", "title": "总账登记", "group": "报表", "placeholder": true, "bcName": "G/L Register" }
   ],
   "empty": "这家公司还没有科目。"
 }

@@ -1,0 +1,50 @@
+{
+  "type": "List",
+  "skeleton": true,
+  "path": "/gl/balance-budget",
+  "title": "余额/预算",
+  "bcName": "G/L Balance/Budget",
+  "description": "BC 页面 422：每个总账科目一行，并排比较所选期间的实际发生额和预算金额，算出预算完成百分比。一次只看一个期间（行是科目、列是固定的金额字段，所以这里用列表而不是矩阵），用「上一期间 / 下一期间」翻页。",
+  "menu": {"module": "总账", "group": "预算和分析", "groupOrder": 40, "order": 30},
+  "filters": [
+    {"key": "budgetFilter", "kind": "choice", "title": "预算筛选", "default": "2026", "width": 140,
+      "options": [{"value": "2026", "label": "2026 年度预算"}],
+      "hint": "BC：Budget Filter。和哪个总账预算比较。选项为示例。"},
+    {"key": "periodType", "kind": "choice", "title": "查看方式", "default": "month",
+      "options": [{"value": "day", "label": "日"}, {"value": "week", "label": "周"}, {"value": "month", "label": "月"}, {"value": "quarter", "label": "季"}, {"value": "year", "label": "年"}],
+      "hint": "BC：View by。「上一期间 / 下一期间」每次移动多长；BC 还有「会计期间」。"},
+    {"key": "dateFilter", "kind": "period", "title": "日期", "default": "本月",
+      "hint": "BC：Date Filter。要比较的期间。"},
+    {"key": "amountType", "kind": "choice", "title": "金额类型", "default": "netChange", "width": 140,
+      "options": [{"value": "netChange", "label": "净变动"}, {"value": "balanceAtDate", "label": "截至日期余额"}],
+      "hint": "BC：View as。期间发生额，还是截至期末的累计余额。"},
+    {"key": "closingEntries", "kind": "choice", "title": "结账分录", "default": "include", "width": 120,
+      "options": [{"value": "include", "label": "包括"}, {"value": "exclude", "label": "不包括"}],
+      "hint": "BC：Closing Entries。是否算上结账日（C 日期）过账的结转分录。"},
+    {"key": "search", "kind": "search", "title": "总账科目筛选", "placeholder": "科目编号或范围",
+      "hint": "BC：G/L Account Filter。只看这些科目。"}
+  ],
+  "columns": [
+    {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。总账科目编号。"},
+    {"key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Name。科目名称；标题和合计科目加粗。"},
+    {"key": "incomeBalance", "title": "损益/资产负债", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Income/Balance。科目属于损益表还是资产负债表。"},
+    {"key": "debitAmount", "title": "借方金额", "kind": "money", "width": "m", "importance": "standard", "hint": "BC：Debit Amount。期间内实际借方金额。"},
+    {"key": "creditAmount", "title": "贷方金额", "kind": "money", "width": "m", "importance": "standard", "hint": "BC：Credit Amount。期间内实际贷方金额。"},
+    {"key": "netChange", "title": "净变动", "kind": "money", "width": "m", "importance": "promoted", "hint": "BC：Net Change。期间内实际借方减贷方。"},
+    {"key": "budgetedDebitAmount", "title": "预算借方金额", "kind": "money", "width": "m", "importance": "standard", "hint": "BC：Budgeted Debit Amount。期间内借方方向的预算金额。"},
+    {"key": "budgetedCreditAmount", "title": "预算贷方金额", "kind": "money", "width": "m", "importance": "standard", "hint": "BC：Budgeted Credit Amount。期间内贷方方向的预算金额。"},
+    {"key": "budgetedAmount", "title": "预算金额", "kind": "money", "width": "m", "importance": "promoted", "hint": "BC：Budgeted Amount。期间内的预算净额；在 BC 里可直接改，会生成预算分录。"},
+    {"key": "budgetPct", "title": "预算 %", "kind": "rate", "width": "xs", "importance": "promoted", "hint": "BC：Budget %。净变动占预算金额的百分比。"}
+  ],
+  "actions": [
+    {"key": "previousPeriod", "title": "上一期间", "placeholder": true, "bcName": "Previous Period"},
+    {"key": "nextPeriod", "title": "下一期间", "placeholder": true, "bcName": "Next Period"},
+    {"key": "copyBudget", "title": "复制总账预算", "group": "处理", "placeholder": true, "bcName": "Copy G/L Budget"},
+    {"key": "card", "title": "卡片", "group": "科目", "placeholder": true, "bcName": "Card"},
+    {"key": "ledgerEntries", "title": "分类账分录", "group": "科目", "placeholder": true, "bcName": "Ledger E&ntries"},
+    {"key": "comments", "title": "备注", "group": "科目", "placeholder": true, "bcName": "Co&mments"},
+    {"key": "dimensions", "title": "维度", "group": "科目", "placeholder": true, "bcName": "Dimensions"},
+    {"key": "trialBalanceBudget", "title": "试算平衡/预算", "group": "报表", "placeholder": true, "bcName": "Trial Balance/Budget"}
+  ],
+  "empty": "示例页，暂无数据"
+}

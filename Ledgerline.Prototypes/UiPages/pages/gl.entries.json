@@ -3,6 +3,7 @@
   "path": "/gl/entries",
   "title": "总账分录",
   "bcName": "General Ledger Entries",
+  "menu": { "module": "总账", "group": "账簿", "groupOrder": 30, "order": 10 },
   "description": "每次过账写下的总账分录，只追加、不修改；可按期间、科目、单据号筛选，双击看单据。",
   "source": { "name": "gl-entries", "paging": "server", "pageSize": 200 },
   "filters": [
@@ -30,6 +31,15 @@
     { "key": "sourceCode", "title": "来源代码", "kind": "code", "width": "s", "importance": "additional" },
     { "key": "transaction", "title": "交易号", "kind": "int", "width": "xs", "importance": "additional" },
     { "key": "register", "title": "过账记录", "kind": "int", "width": "xs", "importance": "additional" }
+  ],
+  "actions": [
+    { "key": "navigate", "title": "查找分录", "kind": "open", "row": true, "bcName": "Find entries",
+      "link": { "page": "gl.navigate", "params": { "doc": "{doc}", "date": "{date}" } } },
+    { "key": "reverseTransaction", "title": "冲销交易", "group": "处理", "placeholder": true, "bcName": "Reverse Transaction" },
+    { "key": "dimensions", "title": "维度", "group": "分录", "placeholder": true, "bcName": "Dimensions" },
+    { "key": "glDimensionOverview", "title": "总账维度概览", "group": "分录", "placeholder": true, "bcName": "G/L Dimension Overview" },
+    { "key": "valueEntries", "title": "价值分录", "group": "分录", "placeholder": true, "bcName": "Value Entries" },
+    { "key": "changeDimensions", "title": "更改维度", "group": "分录", "placeholder": true, "bcName": "Change Dimensions" }
   ],
   "empty": "这个期间没有符合条件的总账分录。"
 }
