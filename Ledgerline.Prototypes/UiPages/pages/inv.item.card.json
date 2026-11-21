@@ -173,10 +173,17 @@
         },
         {
           "key": "qtyOnAssemblyOrder",
-          "title": "装配订单数量",
+          "title": "组装单数量",
           "kind": "qty",
           "importance": "additional",
-          "hint": "BC：Qty. on Assembly Order。装配订单将产出的数量。原型未实现。"
+          "hint": "BC：Qty. on Assembly Order。未结组装单还要产出的数量（数量 − 已组装数量），基本计量单位。"
+        },
+        {
+          "key": "qtyOnAsmComponent",
+          "title": "组装组件数量",
+          "kind": "qty",
+          "importance": "additional",
+          "hint": "BC：Qty. on Asm. Component。未结组装单还要消耗这个商品的数量（作为组件），基本计量单位；计划把它算作需求。"
         },
         {
           "key": "qtyOnJobOrder",
@@ -245,7 +252,7 @@
           "kind": "unit",
           "importance": "standard",
           "blankZero": true,
-          "hint": "BC：Standard Cost。计价方法为标准时的单位成本：入库（采购、收货、正调整）按标准成本 × 数量记存货，出库按标准成本；发票、附加费和标准成本的差额记采购差异科目。有库存时不能直接改，用重估日记账（过账时改成重估后的单位成本）。"
+          "hint": "BC：Standard Cost。计价方法为标准时的单位成本：入库（采购、收货、正调整）按标准成本 × 数量记存货，出库按标准成本；发票、附加费和标准成本的差额记采购差异科目。有库存时不能直接改，用重估日记账（过账时改成重估后的单位成本）。组装商品可在「组装物料清单」页「计算标准成本」按组件卷积；组装产出按标准成本入库，和组件实际成本的差额记材料差异科目。"
         },
         {
           "key": "purchVarianceAccount",
@@ -436,7 +443,7 @@
           "key": "replenishmentSystem",
           "title": "补货系统",
           "importance": "promoted",
-          "hint": "BC：Replenishment System。采购（原型没有生产订单、装配；调拨只在库存单位上）；申请工作表按它建议采购订单或调拨单。在「补货和计划参数」里改。"
+          "hint": "BC：Replenishment System。采购或组装（组装：申请工作表建议组装单，按「组装物料清单」组装；原型没有生产订单；调拨只在库存单位上）。在「补货和计划参数」里改。"
         },
         {
           "key": "leadTimeCalculation",
@@ -494,9 +501,16 @@
         },
         {
           "key": "assemblyPolicy",
-          "title": "装配策略",
-          "importance": "additional",
-          "hint": "BC：Assembly Policy。按库存装配或按订单装配。原型未实现。"
+          "title": "组装策略",
+          "importance": "standard",
+          "hint": "BC：Assembly Policy。按库存组装（Assemble-to-Stock）：用组装单组装入库再卖。原型只有按库存组装（按订单组装要销售订单）。"
+        },
+        {
+          "key": "assemblyBom",
+          "title": "组装物料清单",
+          "kind": "status",
+          "importance": "standard",
+          "hint": "BC：Assembly BOM。这个商品有没有组装物料清单（商品卡片「组装物料清单」按钮打开）。"
         }
       ]
     },
@@ -1045,6 +1059,32 @@
         "page": "inv.item-planning",
         "params": {
           "item": "{no}"
+        }
+      }
+    },
+    {
+      "key": "assemblyBom",
+      "title": "组装物料清单",
+      "group": "组装",
+      "kind": "open",
+      "bcName": "Assembly BOM",
+      "link": {
+        "page": "inv.assembly-boms",
+        "params": {
+          "item": "{no}"
+        }
+      }
+    },
+    {
+      "key": "assemblyOrders",
+      "title": "组装单",
+      "group": "组装",
+      "kind": "open",
+      "bcName": "Assembly Orders",
+      "link": {
+        "page": "inv.assembly-orders",
+        "params": {
+          "search": "{no}"
         }
       }
     },

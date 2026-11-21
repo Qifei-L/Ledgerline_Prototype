@@ -1,0 +1,235 @@
+{
+  "type": "List",
+  "path": "/inv/assembly-boms",
+  "title": "组装物料清单",
+  "bcName": "Assembly BOM",
+  "parent": "inv.item.card",
+  "description": "一个商品由哪些组件组装：每个组件的每单位数量（组装 1 个基本单位要多少）和单位。组装单按它展开行；「计算标准成本」按组件的单位成本（标准成本商品取标准成本，其他取平均成本；本身是组装商品且没有库存的取它自己的卷积）卷积出这个商品的标准成本。从商品卡片的「组装物料清单」打开。原型只有商品组件（没有资源），不能循环（组件不能直接或间接由这个商品组装）。",
+  "source": {
+    "name": "assembly-bom",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "assembly-bom",
+    "key": [
+      "lineNo"
+    ],
+    "params": {
+      "item": "{item}"
+    }
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "选商品",
+      "width": 220,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "name"
+      }
+    }
+  ],
+  "columns": [
+    {
+      "key": "type",
+      "title": "类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Type。商品或资源；原型只有商品。"
+    },
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。组件商品的编号（库存商品）。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。组件名称，选编号时带出。",
+      "edit": "text"
+    },
+    {
+      "key": "quantityPer",
+      "title": "每单位数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity per。组装 1 个（基本计量单位）这个商品要多少这个组件，按右边的单位代码。",
+      "edit": "number"
+    },
+    {
+      "key": "unitOfMeasureCode",
+      "title": "单位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Unit of Measure Code。每单位数量的单位，组件的商品计量单位之一（如 千克 = 0.001 吨）；默认基本计量单位。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-uoms",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "item": "{no}"
+        }
+      }
+    },
+    {
+      "key": "quantityPerBase",
+      "title": "每单位数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：每单位数量 × 单位数量，按组件的基本计量单位（消耗时的商品分类账分录按它记）。"
+    },
+    {
+      "key": "assemblyBom",
+      "title": "组装物料清单",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Assembly BOM。组件自己是不是组装商品（多层）。"
+    },
+    {
+      "key": "unitCost",
+      "title": "单位成本",
+      "kind": "unit",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Unit Cost。组件按这一行单位的单位成本：标准成本商品 = 标准成本，其他 = 现在的平均成本（没有库存时取最近直接成本）。"
+    },
+    {
+      "key": "costAmount",
+      "title": "成本金额",
+      "kind": "money",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：每单位数量 × 单位成本，卷积时这个组件的份额。"
+    },
+    {
+      "key": "position",
+      "title": "位置",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Position。组件在成品上的位置（只作说明）。",
+      "edit": "code"
+    },
+    {
+      "key": "costingMethod",
+      "title": "计价方法",
+      "kind": "status",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "原型补充：组件的计价方法，组装消耗按它出库。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "rolledUpCost",
+      "title": "卷积单位成本",
+      "kind": "unit",
+      "strong": true,
+      "hint": "原型补充：Σ 每单位数量 × 单位成本，「计算标准成本」会把它写到商品卡片的标准成本。"
+    },
+    {
+      "key": "standardCost",
+      "title": "标准成本",
+      "kind": "unit",
+      "hint": "BC：Standard Cost。商品卡片上现在的标准成本。"
+    },
+    {
+      "key": "unitCost",
+      "title": "单位成本",
+      "kind": "unit",
+      "hint": "BC：Unit Cost。商品卡片上现在的单位成本（标准成本商品 = 标准成本，其他按库存价值 ÷ 数量）。"
+    },
+    {
+      "key": "costingMethod",
+      "title": "计价方法",
+      "kind": "text",
+      "hint": "商品的计价方法。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "calcStdCost",
+      "title": "计算标准成本",
+      "group": "处理",
+      "kind": "run",
+      "action": "assembly-calc-std-cost",
+      "params": {
+        "item": "{item}"
+      },
+      "bcName": "Calc. Standard Cost",
+      "confirm": "按组件现在的单位成本卷积，改商品卡片的标准成本？（标准成本商品有库存时不能改，要用重估日记账）"
+    },
+    {
+      "key": "calcUnitCost",
+      "title": "计算单位成本",
+      "group": "处理",
+      "kind": "run",
+      "action": "assembly-calc-unit-cost",
+      "params": {
+        "item": "{item}"
+      },
+      "bcName": "Calc. Unit Cost"
+    },
+    {
+      "key": "calcUnitPrice",
+      "title": "计算单价",
+      "group": "处理",
+      "placeholder": true,
+      "bcName": "Calc. Unit Price"
+    },
+    {
+      "key": "itemCard",
+      "title": "商品卡片",
+      "kind": "open",
+      "bcName": "Item Card",
+      "link": {
+        "page": "inv.item.card",
+        "params": {
+          "no": "{item}"
+        }
+      }
+    },
+    {
+      "key": "assemblyOrders",
+      "title": "组装单",
+      "kind": "open",
+      "bcName": "Assembly Orders",
+      "link": {
+        "page": "inv.assembly-orders",
+        "params": {
+          "search": "{item}"
+        }
+      }
+    },
+    {
+      "key": "whereUsed",
+      "title": "使用位置",
+      "placeholder": true,
+      "bcName": "Where-Used"
+    }
+  ],
+  "empty": "先在上面选商品；没有组件时点「新建行」加一个。"
+}

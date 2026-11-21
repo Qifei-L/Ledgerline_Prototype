@@ -52,6 +52,9 @@ public class GlSnapshot
     /// 补货计划 (Planning.cs): stockkeeping units and requisition worksheets; absent in older books (= none) and not written while empty.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PlanningData? Planning { get; set; }
+    /// 组装单 (Assembly.cs): open assembly orders; absent in older books (= none) and not written while empty.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AssemblyOrder>? AssemblyOrders { get; set; }
     /// Book format: a book saved by an older format (before customer / vendor / bank ledgers, before the full customer / vendor cards) is rebuilt from the starter data.
     public int Format { get; set; }
     public const int CurrentFormat = 4;
@@ -121,7 +124,8 @@ public partial class GlBook
         VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
         FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, PurchDrafts = PurchDrafts, PurchSeq = PurchSeq,
-        ItemJnlBatches = ItemJnlBatches, TransferOrders = TransferOrders, InvSeq = InvSeq, RevalBatches = RevalBatches.Count == 0 ? null : RevalBatches, Planning = Plan.IsEmpty ? null : Plan, Format = GlSnapshot.CurrentFormat
+        ItemJnlBatches = ItemJnlBatches, TransferOrders = TransferOrders, InvSeq = InvSeq, RevalBatches = RevalBatches.Count == 0 ? null : RevalBatches, Planning = Plan.IsEmpty ? null : Plan,
+        AssemblyOrders = AssemblyOrders.Count == 0 ? null : AssemblyOrders, Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -164,6 +168,7 @@ public partial class GlBook
         InvSeq.Clear(); foreach (var (k, v) in s.InvSeq ?? new()) InvSeq[k] = v;
         RevalBatches.Clear(); RevalBatches.AddRange(s.RevalBatches ?? []);
         Plan = s.Planning ?? new();
+        AssemblyOrders.Clear(); AssemblyOrders.AddRange(s.AssemblyOrders ?? []);
         _undo.Clear();
         Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();

@@ -17,6 +17,7 @@
         DataCol<InventorySetup>.Text("account", "存货科目", s => Gl.M.AccLabel(s.InventoryAccountId), MinWidth: 160),
         DataCol<InventorySetup>.Text("interim", "存货科目（暂估）", s => s.InterimAccountId == 0 ? "" : Gl.M.AccLabel(s.InterimAccountId), MinWidth: 160),
         DataCol<InventorySetup>.Text("purchVariance", "采购差异科目", s => s.PurchVarianceAccountId == 0 ? "" : Gl.M.AccLabel(s.PurchVarianceAccountId), MinWidth: 160),
+        DataCol<InventorySetup>.Text("materialVariance", "材料差异科目", s => s.MaterialVarianceAccountId == 0 ? "" : Gl.M.AccLabel(s.MaterialVarianceAccountId), MinWidth: 160),
     ];
     List<DataCol<InventorySetup>>? _cols;
 }

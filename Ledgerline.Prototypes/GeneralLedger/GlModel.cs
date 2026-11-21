@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt, ReturnShipment, TransferShipment, TransferReceipt }
+public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt, ReturnShipment, TransferShipment, TransferReceipt, Assembly }
 
 public static class GlKindText
 {
@@ -17,6 +17,7 @@ public static class GlKindText
         GlKind.ReturnShipment => "退货发货",
         GlKind.TransferShipment => "调拨发货",
         GlKind.TransferReceipt => "调拨收货",
+        GlKind.Assembly => "组装单",
         _ => "?"
     };
 
@@ -24,7 +25,7 @@ public static class GlKindText
     {
         GlKind.PurchaseInvoice => "PI", GlKind.SalesInvoice => "SI", GlKind.SalesCreditMemo => "SCM",
         GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", GlKind.PurchaseReceipt => "RCPT",
-        GlKind.ReturnShipment => "RSHP", GlKind.TransferShipment => "TSHP", GlKind.TransferReceipt => "TRCP", _ => "ADJ"
+        GlKind.ReturnShipment => "RSHP", GlKind.TransferShipment => "TSHP", GlKind.TransferReceipt => "TRCP", GlKind.Assembly => "PAO", _ => "ADJ"
     };
 
     public static bool HasItems(this GlKind k) => k != GlKind.Journal;
@@ -242,6 +243,10 @@ public class Ile
     public int AccrualAccountId { get; set; }
     /// Posted return shipment (not credited yet): its expected cost, like a receipt's, until the credit memo comes.
     public bool FromShipment { get; set; }
+    /// 组装产出 (Assembly Output, Assembly.cs): the assembled item's inbound entry; its cost is what the consumption entries of the same
+    /// posted assembly order cost (a standard cost item: standard, the difference is material variance). Older books: never set.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AsmOutput { get; set; }
 }
 
 /// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.

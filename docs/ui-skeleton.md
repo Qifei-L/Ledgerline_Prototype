@@ -243,6 +243,8 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 30 | 单据 | 10 | inv.transfer-orders | 调拨单 | Transfer Orders | List | 二a（已实现） |
 | 30 | 单据 | 20 | inv.posted-transfer-shipments | 已过账调拨发货 | Posted Transfer Shipments | List | 二a（已实现） |
 | 30 | 单据 | 30 | inv.posted-transfer-receipts | 已过账调拨收货 | Posted Transfer Receipts | List | 二a（已实现） |
+| 35 | 组装 | 10 | inv.assembly-orders | 组装单 | Assembly Orders | List | 三c（已实现） |
+| 35 | 组装 | 20 | inv.posted-assembly-orders | 已过账组装单 | Posted Assembly Orders | List | 三c（已实现） |
 | 40 | 账簿 | 10 | inv.item-ledger | 商品分类账分录 | Item Ledger Entries | List | 一 |
 | 40 | 账簿 | 20 | inv.value-entries | 价值分录 | Value Entries | List | 一 |
 | 50 | 计划 | 10 | inv.requisition | 申请工作表 | Requisition Worksheets | Journal，可录入 | 三b（已实现） |
@@ -252,7 +254,7 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 60 | 报表 | 30 | inv.landed-cost | 到岸成本明细 | Landed cost (supplement) | Report | 一 |
 | 70 | 期末 | 10 | inv.adjust-cost | 调整成本 - 商品分录 | Adjust Cost - Item Entries | Report，processing | 一（只读说明，运行在第二期） |
 
-不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据；二b 加「商品计量单位」行和采购 / 销售计量单位，只读）；`inv.item-uoms` 商品计量单位 Item Units of Measure（List，可录入，按商品筛选，从商品卡片的「计量单位」打开）；`inv.transfer-order` 调拨单 Transfer Order（Document，可录入，parent inv.transfer-orders）；`inv.posted-transfer-shipment` / `inv.posted-transfer-receipt` 已过账调拨发货 / 收货（Document，只读）；`inv.item-planning` 商品补货和计划参数（List，可录入，一个库存商品一行，从商品卡片的「补货和计划参数」打开；三b）；`inv.skus` 库存单位 Stockkeeping Units（List，可录入，按商品筛选，从商品卡片的「库存单位」打开；三b）。
+不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据；二b 加「商品计量单位」行和采购 / 销售计量单位，只读）；`inv.item-uoms` 商品计量单位 Item Units of Measure（List，可录入，按商品筛选，从商品卡片的「计量单位」打开）；`inv.transfer-order` 调拨单 Transfer Order（Document，可录入，parent inv.transfer-orders）；`inv.posted-transfer-shipment` / `inv.posted-transfer-receipt` 已过账调拨发货 / 收货（Document，只读）；`inv.item-planning` 商品补货和计划参数（List，可录入，一个库存商品一行，从商品卡片的「补货和计划参数」打开；三b）；`inv.skus` 库存单位 Stockkeeping Units（List，可录入，按商品筛选，从商品卡片的「库存单位」打开；三b）；`inv.assembly-boms` 组装物料清单 Assembly BOM（List，可录入，按商品筛选，从商品卡片的「组装物料清单」打开；三c）；`inv.assembly-order` 组装单 Assembly Order（Document，可录入，parent inv.assembly-orders；三c）；`inv.posted-assembly-order` 已过账组装单 Posted Assembly Order（Document，只读；三c）。
 
 第二期分两步：二a = 商品日记账、实物库存日记账（计算库存）、商品重分类日记账、调拨单（发货 / 收货经在途地点）、商品分类账分录的剩余数量 / 未结，录入和过账按第 7 节；二b = 多计量单位。
 
@@ -274,6 +276,16 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 - 「商品可用量」（数据源 `item-availability?endingDate=&location=&item=&all=`）：每个商品的库存、计划收货、计划中的收货、总需求、预计可用余额、再订购点和「需要补货」。
 - 演示：新建的 CN 演示账簿给精密轴承（固定再订购数量 300 / 200，安全库存 50，上海钢材供应）、镀锌钢管（最大数量 20 → 50，倍数 5，10D）、进口不锈钢板（批对批，安全库存 20，Overseas Steel Mill，1M）设参数，精密轴承在寄售仓有库存单位（调拨自主仓库，最大数量 20 → 40，2D）。旧账簿打开时不加任何计划参数；没有计划数据时账簿文件和以前一样。
 - 和 BC 的差别：没有销售 / 生产 / 装配需求和预测，只按到结束日期的总量算（不按日期逐笔排，没有重新计划、订单跟踪、抑制期间 / 数量、计划灵活性、时间段）；不改已发布或待审批的采购订单；调拨的提前期只用库存单位的提前期计算（没有调拨路线、运输时间）；商品卡片没有调拨（BC 也是），库存单位没有变体；采购行的单价取平均成本（BC 取采购价格 / 上次直接成本），外币供应商也是本位币单价；一个工作表模板（申请），没有计划工作表。
+
+**三c 组装（已做，照 BC 的按库存组装；代码 `Assembly.cs`、`UiWriteAssembly.cs`、`UiDataAssembly.cs`）**：
+- 组装物料清单（`inv.assembly-boms`，数据源 `assembly-bom?item=`，写入 `assembly-bom`，键 `lineNo`，参数 item）：商品组件的编号、说明、每单位数量（组装 1 个基本单位要多少）、单位代码（组件的商品计量单位，如 冷轧钢板 8 千克 = 0.008 吨）、位置；组件只能是库存商品，不能循环（组件不能直接或间接由这个商品组装，按物料清单和已过账的组装查）。「计算标准成本」（`run assembly-calc-std-cost`，参数 item）= Σ 每单位数量（基本）× 组件的单位成本（标准成本商品取标准成本，其他取平均成本 / 最近直接成本；本身是组装商品、有物料清单、没有库存的取它自己的卷积 = 多层），写到商品卡片的标准成本（标准成本商品有库存时拒绝，用重估日记账）；「计算单位成本」（`run assembly-calc-unit-cost`）只报卷积结果（原型的单位成本按库存算，不存）。物料清单改动记变更日志；用在物料清单或组装单行上的商品计量单位不能改每单位数量。
+- 商品卡片：补货系统加「组装」（在「补货和计划参数」或库存单位上选），组装策略固定「按库存组装」，「组装物料清单」「组装单数量」「组装组件数量」显示真实数据；按钮「组装物料清单」「组装单」。
+- 组装单（`inv.assembly-orders` / `inv.assembly-order`，数据源 `assembly-orders?status=`、`assembly-order?no=`；写入 `assembly-order` 键 `no`、`assembly-order-line` 键 `lineNo` 参数 no；动作 `assembly-new`、`assembly-release`、`assembly-reopen`、`assembly-refresh-lines`、`assembly-post`（预览走同一段过账代码））：表头商品、数量、待组装数量、已组装 / 剩余数量、地点、过账日期、到期日、开始 / 结束日期、状态（未结 / 已发布）、产出的批号 / 序列号 / 到期日期；选商品时按物料清单展开行（「刷新行」重新展开），行数量 = 表头数量 × 每单位数量，待消耗数量 = 待组装数量 × 每单位数量（可改）；行可改编号、地点、单位代码、每单位数量、待消耗数量、批号 / 序列号（不写批号按到期日先出）。发布后只能改过账日期、待组装 / 待消耗数量和追踪。编号系列 AO。
+- 过账：一张「组装单」单据（GlKind.Assembly，编号 PAO，来源代码 ASSEMBLY），走过账引擎：每个组件（和批号 / 序列号）一条负的「组装消耗」商品分类账分录，按组件自己的计价方法出库（先进先出成本层、平均成本池、标准成本、个别计价的批号 / 序列号）；成品一条正的「组装产出」分录，成本 = 这次消耗的成本合计（成本重放先算组件、再算成品）。总账（照 BC）：消耗 贷 组件存货科目 / 借 存货调整科目（一般过账设置：空业务组 × 组件的产品组），产出 借 成品存货科目 / 贷 存货调整科目；存货调整科目相同时净额为 0，只在存货科目之间转、不进损益。标准成本的成品按标准成本入库：直接成本 = 消耗成本，差额是「差异」价值分录，借 / 贷存货、对方记**材料差异科目**（存货过账设置 Material Variance Account；CN 账簿加 640106 材料差异，新建和打开旧账簿时补到每一行；REST `PUT /api/setup/inventory` 的 `materialVariance`，`GET` 也返回它；网页版「存货过账设置」加了这一列）。可以分批过账；过账后待组装数量 = 剩余数量，全部组装后组装单删除。已过账组装单（`posted-assembly-orders`、`posted-assembly-order?no=`）显示成品数量和成本（组件成本、直接成本、材料差异、调整后）和每个组件的出库成本。商品分类账分录页「分录类型」加组装消耗 / 组装产出。
+- 成本以后变（组件发票和收货的预期成本不同、附加费、重估、组件自己的调整）：成本重放让组装产出跟着消耗变，「调整成本」把差额记到消耗、产出和之后卖出 / 调走的成品（一次运行逐层传到底）；标准成本的成品不改存货价值，记一对价值分录：直接成本（对存货调整科目）+ 材料差异（对材料差异科目）。
+- 计划：补货系统「组装」的商品，申请工作表「计算计划」照常按再订购策略建议新建行（单位成本 = 现在的单位成本，没库存时取卷积），没有物料清单的行不勾接受；「执行操作消息」每行建一张组装单（开始日期 = 订单日期，到期日 = 到期日，按物料清单展开）。预计可用量加上组装单的产出（按到期日）、减去组装单行要消耗的组件（按行的到期日）。
+- 旧账簿打开时不变（没有组装单时账簿文件不写这一项，没有物料清单的商品不写，存货过账设置只补材料差异科目）。
+- 和 BC 的差别：只有按库存组装（没有按订单组装和销售行上的组装）；组件只有商品（没有资源、文本行，也就没有资源 / 间接费用成本和产能差异，只有材料差异）；表头数量固定为成品的基本计量单位；没有撤销组装（已过账组装单不能冲销，用商品日记账调整）、没有组装可用量检查和警告（库存不够的非追踪组件照样过账，按负库存的规则计成本）、没有库位和仓库拣货；一次过账的成品只能一个批号或一个序列号；「计算单位成本」不改商品卡片（原型的单位成本按库存算）；计划只有补货（没有按组装需求逐日排的计划）。
 
 原生页进菜单：在 JSON 里写一个只有 `"native": true`、`path`、`title`、`bcName`、`menu` 的描述，菜单就把原生页放到指定位置。
 

@@ -118,6 +118,7 @@ public partial class GlBook
             InvSeq.Clear(); foreach (var (k, v) in s.Seq) InvSeq[k] = v;
             RevalBatches.Clear(); RevalBatches.AddRange(s.Reval);
         });
+        AsmUndo();
     }
 
     /// Run a change or a posting as one unit: if it throws, the ledgers, number series, batches and transfer orders are as before.

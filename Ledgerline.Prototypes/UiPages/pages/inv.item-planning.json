@@ -93,7 +93,7 @@
       "kind": "status",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Replenishment System。采购（商品卡片只有采购：原型没有生产、装配）；调拨只在库存单位上有。",
+      "hint": "BC：Replenishment System。采购或组装（组装：申请工作表建议组装单，商品要有组装物料清单）；调拨只在库存单位上有。原型没有生产。",
       "edit": "choice",
       "options": [
         {
@@ -103,6 +103,10 @@
         {
           "value": "调拨",
           "label": "调拨"
+        },
+        {
+          "value": "组装",
+          "label": "组装"
         }
       ]
     },

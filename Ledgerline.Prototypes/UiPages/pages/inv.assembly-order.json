@@ -1,0 +1,543 @@
+{
+  "type": "Document",
+  "module": "存货",
+  "parent": "inv.assembly-orders",
+  "title": "组装单",
+  "bcName": "Assembly Order",
+  "description": "一张组装单：表头是要组装的商品、数量、地点和日期，行是组件（选商品编号时按组装物料清单展开，可改）。「过账」把待组装数量入库（组装产出）、把每行的待消耗数量出库（组装消耗），可以分批；先「预览过账」看分录。表头只能在「未结」时改；发布后仍可改过账日期、待组装数量和待消耗数量。全部组装后组装单删除。",
+  "source": {
+    "name": "assembly-order",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "assembly-order",
+    "key": [
+      "no"
+    ]
+  },
+  "header": {
+    "no": "no",
+    "name": "description"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "no",
+          "title": "编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：No.。组装单编号。"
+        },
+        {
+          "key": "itemNo",
+          "title": "商品编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Item No.。要组装的商品；选了以后行按它的组装物料清单重新生成。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "inv-items",
+            "value": "no",
+            "label": "name"
+          }
+        },
+        {
+          "key": "description",
+          "title": "说明",
+          "kind": "text",
+          "importance": "promoted",
+          "hint": "BC：Description。",
+          "edit": "text"
+        },
+        {
+          "key": "quantity",
+          "title": "数量",
+          "kind": "qty",
+          "importance": "promoted",
+          "hint": "BC：Quantity。要组装多少（基本计量单位）；行的数量 = 它 × 每单位数量。",
+          "edit": "number"
+        },
+        {
+          "key": "quantityToAssemble",
+          "title": "待组装数量",
+          "kind": "qty",
+          "importance": "promoted",
+          "hint": "BC：Quantity to Assemble。这次过账组装多少；默认等于剩余数量，改小可以分批；行的待消耗数量跟着变。",
+          "edit": "number"
+        },
+        {
+          "key": "unitOfMeasureCode",
+          "title": "单位代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Unit of Measure Code。原型固定为组装商品的基本计量单位。"
+        },
+        {
+          "key": "assembledQuantity",
+          "title": "已组装数量",
+          "kind": "qty",
+          "importance": "standard",
+          "hint": "BC：Assembled Quantity。已过账组装的数量。"
+        },
+        {
+          "key": "remainingQuantity",
+          "title": "剩余数量",
+          "kind": "qty",
+          "importance": "standard",
+          "hint": "BC：Remaining Quantity。还要组装的数量。"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。",
+          "edit": "date"
+        },
+        {
+          "key": "dueDate",
+          "title": "到期日",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Due Date。组装好入库的日期（计划按它算预计收货）。",
+          "edit": "date"
+        },
+        {
+          "key": "startingDate",
+          "title": "开始日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Starting Date。开始组装的日期；行的到期日默认等于它（计划按它算组件需求）。",
+          "edit": "date"
+        },
+        {
+          "key": "endingDate",
+          "title": "结束日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Ending Date。",
+          "edit": "date"
+        },
+        {
+          "key": "locationCode",
+          "title": "地点代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Location Code。组装到哪个地点；改了以后跟表头地点相同的行一起改。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "inv-locations",
+            "value": "code",
+            "label": "name"
+          }
+        },
+        {
+          "key": "status",
+          "title": "状态",
+          "kind": "status",
+          "importance": "promoted",
+          "hint": "BC：Status。未结或已发布。"
+        },
+        {
+          "key": "assemblyPolicy",
+          "title": "组装策略",
+          "kind": "status",
+          "importance": "additional",
+          "hint": "BC：Assembly Policy（商品卡片）。原型只有按库存组装。"
+        },
+        {
+          "key": "assignedUserId",
+          "title": "分配的用户 ID",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Assigned User ID。",
+          "edit": "code"
+        }
+      ]
+    },
+    {
+      "key": "tracking",
+      "title": "追踪和维度",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "lotNo",
+          "title": "批号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Lot No.（组装产出的商品跟踪行）。批号追踪的商品必须填；原型一次过账一个批号。",
+          "edit": "code"
+        },
+        {
+          "key": "serialNo",
+          "title": "序列号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Serial No.。序列号商品每次组装 1 个，填它的序列号。",
+          "edit": "code"
+        },
+        {
+          "key": "expirationDate",
+          "title": "到期日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Expiration Date。批号带到期日的商品要填。",
+          "edit": "date"
+        },
+        {
+          "key": "shortcutDimension1Code",
+          "title": "部门代码",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Shortcut Dimension 1 Code。",
+          "edit": "code"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {
+        "key": "type",
+        "title": "类型",
+        "kind": "status",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Type。原型只有商品（没有资源）。"
+      },
+      {
+        "key": "no",
+        "title": "编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：No.。组件商品。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "inv-items",
+          "value": "no",
+          "label": "name"
+        }
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "l",
+        "importance": "promoted",
+        "hint": "BC：Description。",
+        "edit": "text"
+      },
+      {
+        "key": "locationCode",
+        "title": "地点代码",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Location Code。从哪个地点消耗；默认表头地点。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "inv-locations",
+          "value": "code",
+          "label": "name"
+        }
+      },
+      {
+        "key": "quantityPer",
+        "title": "每单位数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity per。组装 1 个要多少（按行的单位）。",
+        "edit": "number"
+      },
+      {
+        "key": "quantity",
+        "title": "数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity。= 表头数量 × 每单位数量。"
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Unit of Measure Code。组件的商品计量单位之一；消耗按单位数量换算成基本计量单位。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "item-uoms",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "item": "{no}"
+          }
+        }
+      },
+      {
+        "key": "qtyPerUnitOfMeasure",
+        "title": "单位数量",
+        "kind": "qty",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Qty. per Unit of Measure。"
+      },
+      {
+        "key": "quantityToConsume",
+        "title": "待消耗数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity to Consume。这次过账消耗多少；= 待组装数量 × 每单位数量，可以改。",
+        "edit": "number"
+      },
+      {
+        "key": "consumedQuantity",
+        "title": "已消耗数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Consumed Quantity。已过账消耗的数量。"
+      },
+      {
+        "key": "remainingQuantity",
+        "title": "剩余数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Remaining Quantity。还要消耗的数量。"
+      },
+      {
+        "key": "availability",
+        "title": "地点库存",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "原型补充（BC 在 FactBox 显示可用量）：这个组件在行地点现在的数量（基本计量单位）。"
+      },
+      {
+        "key": "unitCost",
+        "title": "单位成本",
+        "kind": "unit",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Unit Cost。组件现在的单位成本（按行的单位）；过账按计价方法的实际出库成本。"
+      },
+      {
+        "key": "costAmount",
+        "title": "成本金额",
+        "kind": "money",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Cost Amount。数量 × 单位成本（预计）。"
+      },
+      {
+        "key": "dueDate",
+        "title": "到期日",
+        "kind": "date",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Due Date。组件要到位的日期（计划的需求日期）。",
+        "edit": "date"
+      },
+      {
+        "key": "lotNo",
+        "title": "批号",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Lot No.（商品跟踪行）。消耗哪个批号；不写按到期日先出（FEFO）。",
+        "edit": "code"
+      },
+      {
+        "key": "serialNo",
+        "title": "序列号",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Serial No.。序列号组件每行一个序列号。",
+        "edit": "code"
+      },
+      {
+        "key": "position",
+        "title": "位置",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Position。",
+        "edit": "code"
+      }
+    ],
+    "write": {
+      "name": "assembly-order-line",
+      "key": [
+        "lineNo"
+      ],
+      "params": {
+        "no": "{no}"
+      }
+    }
+  },
+  "factboxes": [
+    {
+      "key": "statistics",
+      "title": "组装统计",
+      "hint": "成本预估",
+      "rows": [
+        {
+          "key": "expectedCost",
+          "title": "组件成本（预计）",
+          "kind": "money",
+          "strong": true,
+          "hint": "原型补充：各行数量 × 组件现在的单位成本；过账时按组件的计价方法算实际成本，成品按实际成本入库。"
+        },
+        {
+          "key": "unitCostExpected",
+          "title": "单位成本（预计）",
+          "kind": "unit",
+          "hint": "组件成本（预计）÷ 数量。"
+        },
+        {
+          "key": "standardCostTotal",
+          "title": "标准成本",
+          "kind": "money",
+          "hint": "标准成本 × 数量。标准成本商品按它入库，和实际组件成本的差额记材料差异。"
+        },
+        {
+          "key": "costingMethod",
+          "title": "计价方法",
+          "kind": "text",
+          "hint": "组装商品的计价方法。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "group": "行",
+      "kind": "newLine",
+      "if": "isOpen",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "group": "行",
+      "kind": "deleteLine",
+      "if": "isOpen",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "refreshLines",
+      "title": "刷新行",
+      "group": "行",
+      "kind": "run",
+      "action": "assembly-refresh-lines",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Refresh Lines",
+      "confirm": "按商品的组装物料清单重新生成行？手工改过的行会丢掉。"
+    },
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "kind": "run",
+      "action": "assembly-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "kind": "run",
+      "action": "assembly-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "kind": "post",
+      "action": "assembly-post",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Post"
+    },
+    {
+      "key": "preview",
+      "title": "预览过账",
+      "group": "过账",
+      "kind": "preview",
+      "action": "assembly-post",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "assemblyBom",
+      "title": "组装物料清单",
+      "group": "相关",
+      "kind": "open",
+      "bcName": "Assembly BOM",
+      "link": {
+        "page": "inv.assembly-boms",
+        "params": {
+          "item": "{itemNo}"
+        }
+      }
+    },
+    {
+      "key": "posted",
+      "title": "已过账组装单",
+      "group": "相关",
+      "kind": "open",
+      "bcName": "Posted Assembly Orders",
+      "link": {
+        "page": "inv.posted-assembly-orders",
+        "params": {
+          "search": "{no}"
+        }
+      }
+    },
+    {
+      "key": "itemTrackingLines",
+      "title": "商品跟踪行",
+      "group": "行",
+      "placeholder": true,
+      "bcName": "Item Tracking Lines"
+    },
+    {
+      "key": "statistics",
+      "title": "统计",
+      "placeholder": true,
+      "bcName": "Statistics"
+    }
+  ],
+  "empty": "找不到这张组装单（全部组装后组装单会删除，请看已过账组装单）。"
+}

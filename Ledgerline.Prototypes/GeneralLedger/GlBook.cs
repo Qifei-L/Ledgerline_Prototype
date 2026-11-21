@@ -103,6 +103,7 @@ public partial class GlBook
         GlKind.Adjustment => d.Origin switch { ItemJnlOrigin.Item => "ITEMJNL", ItemJnlOrigin.Phys => "PHYSINVJNL", _ => "INVTADJ" },
         GlKind.Transfer => d.Origin == ItemJnlOrigin.Reclass ? "RECLASSJNL" : "TRANSFER",
         GlKind.TransferShipment or GlKind.TransferReceipt => "TRANSFER",
+        GlKind.Assembly => "ASSEMBLY",
         _ => d.Origin.StartsWith("定期") ? "RECURRING" : "GENJNL"
     };
     void Close() { _reg!.To = Entries.Count; Registers.Add(_reg); }
@@ -304,6 +305,13 @@ public partial class GlBook
                 case GlKind.ReturnShipment:
                     ReturnShipmentEntry(d, l, item, contact!, ile);
                     break;
+                case GlKind.Assembly:
+                    // Consumption (negative) and output (positive), both against the inventory adjustment account (BC);
+                    // the output's cost is the consumption's (Assembly.cs), worked out by the replay.
+                    ile.Qty = l.Qty;
+                    ile.OffsetAccountId = M.InvAdj(item).Id;
+                    ile.AsmOutput = l.Qty > 0;
+                    break;
                 case GlKind.Adjustment:
                     ile.Qty = l.Qty;
                     ile.OffsetAccountId = M.InvAdj(item).Id;
@@ -350,9 +358,11 @@ public partial class GlBook
                     continue;
                 }
                 Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line);
-                if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
+                if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {d.Kind switch { GlKind.Adjustment => "调整", GlKind.Assembly => "组装", _ => "成本" }}", ile.LocationId, item.Id, line);
                 // Standard cost: the invoiced amount is the direct cost; the difference to standard is a variance entry.
                 if (d.Kind == GlKind.PurchaseInvoice && IsStandard(item)) PostVariance(d, ile, item, StdValue(item, ile.Qty) - amount, line);
+                // An assembled standard cost item: the output is at standard; the difference to the consumption is material variance.
+                if (ile.AsmOutput && IsStandard(item)) PostMaterialVariance(d, ile, item, StdValue(item, ile.Qty) - amount, line);
             }
         }
         foreach (var g in transferGl.GroupBy(x => (x.Acc, x.Item.Id)))
@@ -466,6 +476,7 @@ public partial class GlBook
         GlKind.SalesInvoice => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
         GlKind.SalesCreditMemo => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
         GlKind.Adjustment => "② 调整科目",
+        GlKind.Assembly => "② 存货调整科目（组装）",
         _ => "② 成本科目"
     };
 
@@ -498,16 +509,18 @@ public partial class GlBook
         // An inbound purchase costs what was posted to it directly: the invoice, or the receipt's expected cost and its invoice,
         // plus item charges assigned to it later (BC: direct cost value entries; Adjust Cost carries them to what was sold).
         var direct = DirectCosts();
-        decimal Fixed(Ile e, decimal f) => direct.TryGetValue(e.No, out var posted) ? posted : f;
+        decimal Fixed(Ile e, decimal f) => e.AsmOutput ? AsmOutputCost(e, direct, Total) : direct.TryGetValue(e.No, out var posted) ? posted : f;
+        // Assembly (Assembly.cs): components before the items assembled from them; components not asked for are replayed but not returned.
+        var order = ReplayOrder(itemIds, out var extra);
 
-        foreach (var id in itemIds ?? _byItem.Keys)
+        foreach (var id in order)
         {
             IEnumerable<Ile> g = _byItem.GetValueOrDefault(id) ?? [];
             if (asOf is { } cut) g = g.Where(e => e.Date <= cut);
             var rq = new RevalQueue(revals.GetValueOrDefault(id), asOf);
             var st = states == null ? null : states[id] = new CostState();
             if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, AddExp, Total, getIle, Fixed, rq, st); continue; }
-            if (M.ItemById(id) is { Costing: CostingMethod.Fifo }) { ReplayFifo(g, Add, AddExp, Total, getIle, Fixed, apps, rq, st); continue; }
+            if (M.ItemById(id) is { Costing: CostingMethod.Fifo }) { ReplayFifo(g, Add, AddExp, Total, getIle, Fixed, extra?.Contains(id) == true ? null : apps, rq, st); continue; }
             // Average and standard cost: a pool per inventory account (a standard cost item's inbound entries are all at standard).
             var pools = new List<Pool>();
             decimal lastUnit = 0;
@@ -532,7 +545,7 @@ public partial class GlBook
                 if (e.Qty > 0)
                 {
                     decimal amount;
-                    if (e.FixedAmount is decimal f) amount = Fixed(e, f);
+                    if (e.FixedAmount is decimal f || e.AsmOutput) amount = Fixed(e, e.FixedAmount ?? 0);
                     else if (e.ApplyFromIle != 0 && Get(e.ApplyFromIle, out var from) && from.Qty != 0)
                         amount = Money.Round(e.Qty * Total(from.No) / from.Qty);
                     else amount = Money.Round(e.Qty * avg);
@@ -574,6 +587,8 @@ public partial class GlBook
             foreach (var v in rq.Before(null)) Revalue(v);
             if (st != null) foreach (var p in pools) st.Pools[p.Acc] = (p.Qty, p.Value);
         }
+        if (extra != null)
+            foreach (var k in exp.Keys.Where(k => extra.Contains(Iles[k.Ile - 1].ItemId)).ToList()) exp.Remove(k);
         return exp;
     }
 
@@ -597,7 +612,7 @@ public partial class GlBook
             (decimal Qty, decimal Value, int Acc) b = buckets.GetValueOrDefault(key, (0m, 0m, e.InvAccountId));
             if (e.Qty > 0)
             {
-                var amount = (e.FixedAmount is decimal f ? fixedOf(e, f) : (decimal?)null)
+                var amount = (e.FixedAmount is decimal || e.AsmOutput ? fixedOf(e, e.FixedAmount ?? 0) : (decimal?)null)
                     ?? (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var from) && from.Qty != 0 ? Money.Round(e.Qty * total(from.No) / from.Qty) : 0m);
                 b = (b.Qty + e.Qty, b.Value + amount, e.InvAccountId);
                 add(e.No, e.InvAccountId, amount);
@@ -688,7 +703,7 @@ public partial class GlBook
                     layers.Add(l); mine.Add(l);
                     add(e.No, l.Acc, v);
                 }
-                if (e.FixedAmount is decimal f) New(e.Qty, fixedOf(e, f));
+                if (e.FixedAmount is decimal || e.AsmOutput) New(e.Qty, fixedOf(e, e.FixedAmount ?? 0));
                 else if (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var from) && from.Qty != 0)
                 {
                     if (from.DocId == e.DocId && from.Qty == -e.Qty && shipped.TryGetValue(from.No, out var took))
@@ -791,7 +806,8 @@ public partial class GlBook
     public int AdjustCost(HashSet<int>? items = null)
     {
         var pending = PendingAdjustments(items);
-        if (pending.Count == 0) return 0;
+        var asm = AsmVariancePending(items);
+        if (pending.Count == 0 && asm.Count == 0) return 0;
         var reg = Open("调整成本", "ADJCOST");
         var pseudo = new GlDoc { Id = 0, No = $"调整成本#{reg.No}" };
         foreach (var p in pending)
@@ -804,8 +820,9 @@ public partial class GlBook
             if (p.Ile.OffsetAccountId != 0)
                 Gl(pseudo, p.Date, new Cell(p.Ile.OffsetAccountId, "过账时记下的成本/调整科目"), -p.Diff, memo, p.Ile.LocationId, item.Id);
         }
+        foreach (var a in asm) AdjustAsmVariance(pseudo, a);
         Close();
-        return pending.Count;
+        return pending.Count + asm.Count * 2;
     }
 
     // ---------- corrections ----------
@@ -814,6 +831,7 @@ public partial class GlBook
     {
         if (orig.Kind == GlKind.PurchaseReceipt) throw new ArgumentException("本原型不做撤销收货（Undo Receipt）");
         if (orig.Kind == GlKind.ReturnShipment) throw new ArgumentException("本原型不做撤销退货发货（Undo Return Shipment）");
+        if (orig.Kind == GlKind.Assembly) throw new ArgumentException("本原型不做撤销组装（Undo Assembly）：用商品日记账调整");
         if (orig.Kind is GlKind.TransferShipment or GlKind.TransferReceipt) throw new ArgumentException("本原型不做撤销调拨发货 / 收货：另开一张反向的调拨单");
         if (orig.Lines.Any(l => l.ChargeNo != null || l.ReceiptIleNo != 0)) throw new ArgumentException("本原型不给带附加费行或收货行的发票开贷项");
         var kind = orig.Kind switch
@@ -891,7 +909,7 @@ public partial class GlBook
         CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.Clear();
         _dtlIdx = null; _undo.Clear();
         PurchDrafts.Clear(); PurchSeq.Clear();
-        ItemJnlBatches.Clear(); TransferOrders.Clear(); InvSeq.Clear(); RevalBatches.Clear();
+        ItemJnlBatches.Clear(); TransferOrders.Clear(); InvSeq.Clear(); RevalBatches.Clear(); AssemblyOrders.Clear();
         ResetFeatures();
         _id = 1;
         AllowFrom = def.AllowFrom;

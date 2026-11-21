@@ -450,6 +450,7 @@ public static partial class UiData
         GlKind.Journal => "doc.journal",
         GlKind.TransferShipment => "inv.posted-transfer-shipment",
         GlKind.TransferReceipt => "inv.posted-transfer-receipt",
+        GlKind.Assembly => "inv.posted-assembly-order",
         _ => "doc.trade"
     };
 
@@ -485,7 +486,7 @@ public static partial class UiData
             ("currency", d.Currency), ("lcy", gl.Company.Currency), ("rate", d.Currency == "" ? null : d.Rate),
             ("dueDate", D(d.DueDate)), ("pmtDiscDate", D(d.PmtDiscDate)), ("pmtDiscPercent", d.PmtDiscPct == 0 ? null : d.PmtDiscPct), ("paymentTerms", d.PaymentTerms),
             ("register", d.RegisterNo), ("entryRange", es.Count == 0 ? "" : $"{es.First().No} – {es.Last().No}"), ("entryDebit", es.Sum(e => e.Debit)),
-            ("canCorrect", d.AppliesToDocId == 0 && gl.CorrectedBy(d) == null && d.Origin == "" && d.Kind is not (GlKind.PurchaseReceipt or GlKind.ReturnShipment)
+            ("canCorrect", d.AppliesToDocId == 0 && gl.CorrectedBy(d) == null && d.Origin == "" && d.Kind is not (GlKind.PurchaseReceipt or GlKind.ReturnShipment or GlKind.Assembly)
                 && d.Lines.All(l => l.ChargeNo == null && l.ReceiptIleNo == 0)),
             ("correctionTitle", d.Kind switch { GlKind.SalesInvoice => "预览销售贷项过账", GlKind.PurchaseInvoice => "预览采购贷项过账", _ => "预览冲销过账" }));
         // 查找分录: one count per table, each linked to the list page that shows them (when that page exists).
@@ -559,7 +560,7 @@ public static partial class UiData
         GlKind.PurchaseInvoice => "Posted Purchase Invoice", GlKind.PurchaseCreditMemo => "Posted Purchase Credit Memo",
         GlKind.Journal => "Posted General Journal", GlKind.Transfer => "Posted Transfer", GlKind.PurchaseReceipt => "Posted Purchase Receipt",
         GlKind.ReturnShipment => "Posted Return Shipment", GlKind.TransferShipment => "Posted Transfer Shipment",
-        GlKind.TransferReceipt => "Posted Transfer Receipt", _ => "Posted Item Journal"
+        GlKind.TransferReceipt => "Posted Transfer Receipt", GlKind.Assembly => "Posted Assembly Order", _ => "Posted Item Journal"
     };
 
     /// 查找分录 (Navigate): the document, then one row per table that has its entries.
@@ -604,10 +605,11 @@ public static partial class UiData
         GlKind.PurchaseInvoice or GlKind.PurchaseReceipt or GlKind.PurchaseCreditMemo or GlKind.ReturnShipment => "采购",
         GlKind.SalesInvoice or GlKind.SalesCreditMemo => "销售",
         GlKind.Transfer or GlKind.TransferShipment or GlKind.TransferReceipt => "调拨",
+        GlKind.Assembly => qty < 0 ? "组装消耗" : "组装产出",
         _ => qty >= 0 ? "正调整" : "负调整"
     };
 
-    static string IleTypeKey(string text) => text switch { "采购" => "purchase", "销售" => "sale", "调拨" => "transfer", "正调整" => "positiveAdjmt", _ => "negativeAdjmt" };
+    static string IleTypeKey(string text) => text switch { "采购" => "purchase", "销售" => "sale", "调拨" => "transfer", "正调整" => "positiveAdjmt", "组装消耗" => "assemblyConsumption", "组装产出" => "assemblyOutput", _ => "negativeAdjmt" };
 
     static Dictionary<int, GlDoc> DocsById(GlBook gl) => gl.Docs.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First());
 

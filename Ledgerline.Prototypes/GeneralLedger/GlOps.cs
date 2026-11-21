@@ -21,7 +21,7 @@ public record TemplateReq(string Code, string? Category = null, string? CostingM
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null,
     string? DirectCostApplied = null, string? InvtAccrualInterim = null);
-public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null, string? PurchVariance = null);
+public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null, string? PurchVariance = null, string? MaterialVariance = null);
 /// A VAT posting setup row. Either give the repartition lines, or BC's shorthand (salesVat, purchaseVat, reverseChargeVat,
 /// nonDeductiblePercent, salesTags, purchaseTags, ...) and the lines are made from it.
 public record VatSetupReq(string? VatBusPostingGroup, string? VatProdPostingGroup, decimal Percent, string? SalesVat = null, string? PurchaseVat = null,
@@ -334,6 +334,12 @@ public static class GlOps
             var oldV = s.PurchVarianceAccountId;
             s.PurchVarianceAccountId = r.PurchVariance == "" ? 0 : Acc(m, r.PurchVariance);
             m.Log("存货过账设置", $"{(loc == "" ? "（空）" : loc)} × {grp}", "采购差异科目", m.Code(oldV), m.Code(s.PurchVarianceAccountId), isNew ? "新增" : "修改");
+        }
+        if (r.MaterialVariance != null)
+        {
+            var oldM = s.MaterialVarianceAccountId;
+            s.MaterialVarianceAccountId = r.MaterialVariance == "" ? 0 : Acc(m, r.MaterialVariance);
+            m.Log("存货过账设置", $"{(loc == "" ? "（空）" : loc)} × {grp}", "材料差异科目", m.Code(oldM), m.Code(s.MaterialVarianceAccountId), isNew ? "新增" : "修改");
         }
         return s;
     }

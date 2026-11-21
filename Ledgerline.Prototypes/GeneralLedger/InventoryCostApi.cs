@@ -103,7 +103,8 @@ public static class InventoryCostApi
         {
             location = s.Location, inventoryPostingGroup = s.InvGroup, inventory = gl.M.AccLabel(s.InventoryAccountId),
             inventoryInterim = s.InterimAccountId == 0 ? null : gl.M.AccLabel(s.InterimAccountId),
-            purchVariance = s.PurchVarianceAccountId == 0 ? null : gl.M.AccLabel(s.PurchVarianceAccountId)
+            purchVariance = s.PurchVarianceAccountId == 0 ? null : gl.M.AccLabel(s.PurchVarianceAccountId),
+            materialVariance = s.MaterialVarianceAccountId == 0 ? null : gl.M.AccLabel(s.MaterialVarianceAccountId)
         }).ToList()));
         api.MapGet("/reports/landed-cost", (GlBook gl, string? doc) => Do(gl, () => gl.LandedCosts(doc).Select(r => new
         {

@@ -11,7 +11,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // PurchaseDocs.cs) and transfer orders (one per from + to location, TransferOrders.cs) and removes the lines. Planning never posts.
 
 /// BC: Item / Stockkeeping Unit."Replenishment System" (the ones the prototype has; 调拨 only on stockkeeping units, as in BC).
-public enum ReplenishmentSystem { Purchase, Transfer }
+public enum ReplenishmentSystem { Purchase, Transfer, Assembly }
 
 /// BC: "Reordering Policy" (blank = the item is not planned).
 public enum ReorderingPolicy { None, FixedReorderQty, MaximumQty, Order, LotForLot }
@@ -21,15 +21,16 @@ public enum ReqAction { New, ChangeQty, Cancel }
 
 public static class PlanningText
 {
-    public static string Text(this ReplenishmentSystem r) => r == ReplenishmentSystem.Purchase ? "采购" : "调拨";
-    public static string Key(this ReplenishmentSystem r) => r == ReplenishmentSystem.Purchase ? "purchase" : "transfer";
+    public static string Text(this ReplenishmentSystem r) => r switch { ReplenishmentSystem.Purchase => "采购", ReplenishmentSystem.Assembly => "组装", _ => "调拨" };
+    public static string Key(this ReplenishmentSystem r) => r switch { ReplenishmentSystem.Purchase => "purchase", ReplenishmentSystem.Assembly => "assembly", _ => "transfer" };
 
     public static ReplenishmentSystem ParseReplenishment(string? s, string field) => s switch
     {
         null or "" or "purchase" or "采购" => ReplenishmentSystem.Purchase,
         "transfer" or "调拨" => ReplenishmentSystem.Transfer,
-        "prodOrder" or "生产订单" or "assembly" or "装配" => throw new UiFieldException(field, "原型没有生产和装配：补货系统只有采购、调拨"),
-        _ => throw new UiFieldException(field, $"补货系统看不懂：{s}（采购 / 调拨）")
+        "assembly" or "组装" or "装配" => ReplenishmentSystem.Assembly,
+        "prodOrder" or "生产订单" => throw new UiFieldException(field, "原型没有生产：补货系统只有采购、调拨、组装"),
+        _ => throw new UiFieldException(field, $"补货系统看不懂：{s}（采购 / 调拨 / 组装）")
     };
 
     public static string Text(this ReorderingPolicy p) => p switch
@@ -235,7 +236,9 @@ public partial class GlBook
         var baseQty = Uom.Base(l.Quantity, l.QtyPerUom);
         l.Uom = u.Code == item.Unit ? "" : u.Code; l.QtyPerUom = u.QtyPer;
         l.Quantity = Uom.FromBase(baseQty, u.QtyPer);
-        l.DirectUnitCost = l.Replenishment == ReplenishmentSystem.Purchase ? ItemCostPer(item, u.QtyPer) : 0;
+        // An assembly line: the item's cost now (its rolled-up cost when it has no stock yet).
+        l.DirectUnitCost = l.Replenishment == ReplenishmentSystem.Purchase ? ItemCostPer(item, u.QtyPer)
+            : l.Replenishment == ReplenishmentSystem.Assembly ? AsmPlanningCost(item) : 0;
     }
 
     public void SetReqReplenishment(ReqLine l, ReplenishmentSystem r)
@@ -243,7 +246,8 @@ public partial class GlBook
         if (l.Action != ReqAction.New) throw new UiFieldException("replenishmentSystem", "更改数量、取消的行改的是采购订单，补货系统固定为采购");
         if (l.Replenishment == r) return;
         l.Replenishment = r;
-        if (r == ReplenishmentSystem.Purchase) l.TransferFromId = 0; else l.VendorId = 0;
+        if (r != ReplenishmentSystem.Transfer) l.TransferFromId = 0;
+        if (r != ReplenishmentSystem.Purchase) l.VendorId = 0;
         if (M.ItemById(l.ItemId) is { } item) SetReqUnit(l, item);
     }
 
@@ -301,7 +305,9 @@ public partial class GlBook
                         break;
                 }
             }
-        return new Availability(inv, po + tin, planned, tout + ret + plannedOut + extraDemand);
+        // Assembly orders (Assembly.cs): what they will output is a scheduled receipt; what their lines will consume is demand.
+        var (asmIn, asmOut) = AssemblyAvailability(item, locs, to);
+        return new Availability(inv, po + tin + asmIn, planned, tout + ret + plannedOut + extraDemand + asmOut);
     }
 
     // ---------- 计算计划 (Calculate Plan) ----------
@@ -358,6 +364,7 @@ public partial class GlBook
                     var l = AddReqLine(w);
                     l.Action = ReqAction.New; l.ItemId = t.Item.Id; l.Description = t.Item.Name; l.LocationId = t.OrderLocId;
                     l.Replenishment = p.Replenishment; l.VendorId = p.Replenishment == ReplenishmentSystem.Purchase ? p.VendorId : 0;
+                    if (p.Replenishment == ReplenishmentSystem.Assembly && (t.Item.AssemblyBom?.Count ?? 0) == 0) { l.Accept = false; l.Note = "商品没有组装物料清单；"; }
                     l.TransferFromId = p.Replenishment == ReplenishmentSystem.Transfer ? p.TransferFromId : 0;
                     l.Quantity = q; l.Uom = ""; l.QtyPerUom = 1;
                     SetReqUnit(l, t.Item);
@@ -365,7 +372,7 @@ public partial class GlBook
                     if (l.QtyPerUom > 1 && l.Quantity != Math.Ceiling(l.Quantity)) l.Quantity = Math.Ceiling(l.Quantity);
                     l.OrderDate = start;
                     l.DueDate = DateFormula.Calc(LeadTimeOf(p, l.Replenishment, l.VendorId), start);
-                    l.Note = $"预计可用 {proj:0.#####}{where}：{why}";
+                    l.Note += $"预计可用 {proj:0.#####}{where}：{why}";
                     if (l.Replenishment == ReplenishmentSystem.Purchase && l.VendorId == 0) { l.Accept = false; l.Note += "；没有供应商编号，填上再接受"; }
                     if (l.Replenishment == ReplenishmentSystem.Transfer)
                     {
@@ -496,6 +503,8 @@ public partial class GlBook
                     throw new ArgumentException($"{At()}没有供应商编号（BC：Vendor No. must have a value）");
                 if (l.Replenishment == ReplenishmentSystem.Transfer && (l.TransferFromId == 0 || l.TransferFromId == l.LocationId))
                     throw new ArgumentException($"{At()}要有调出地点代码，且不能等于地点代码");
+                if (l.Replenishment == ReplenishmentSystem.Assembly && (M.ItemById(l.ItemId)!.AssemblyBom?.Count ?? 0) == 0)
+                    throw new ArgumentException($"{At()}：商品没有组装物料清单，不能建组装单（在商品卡片「组装物料清单」里建）");
             }
         }
         var made = new List<string>();
@@ -569,9 +578,20 @@ public partial class GlBook
             open ??= new { page = "inv.transfer-order", @params = new Dictionary<string, string> { ["no"] = t.No } };
             transfers++;
         }
+        // 组装: one assembly order per line (BC makes one supply order per planning line).
+        var assemblies = 0;
+        foreach (var l in lines.Where(l => l.Action == ReqAction.New && l.Replenishment == ReplenishmentSystem.Assembly))
+        {
+            var a = AssemblyFromPlan(l);
+            made.Add($"组装单 {a.No}（{l.Description} {a.Quantity:0.#####}，{M.LocName(a.LocationId)}）");
+            open ??= new { page = "inv.assembly-order", @params = new Dictionary<string, string> { ["no"] = a.No } };
+            assemblies++;
+        }
         foreach (var l in lines) w.Lines.Remove(l);
-        if (orders + transfers > 1)
-            open = orders > 0 ? new { page = "ap.orders", @params = new Dictionary<string, string>() } : new { page = "inv.transfer-orders", @params = new Dictionary<string, string>() };
+        if (orders + transfers + assemblies > 1)
+            open = orders > 0 ? new { page = "ap.orders", @params = new Dictionary<string, string>() }
+                : transfers > 0 ? new { page = "inv.transfer-orders", @params = new Dictionary<string, string>() }
+                : new { page = "inv.assembly-orders", @params = new Dictionary<string, string>() };
         return new InvResult($"已执行 {lines.Count} 行操作消息：{string.Join("；", made)}", open);
     }
 }

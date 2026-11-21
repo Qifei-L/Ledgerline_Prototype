@@ -56,6 +56,9 @@ public static class StandardCostSetup
         {
             var acc = m.Accounts.FirstOrDefault(a => a.Code == VarianceCode) ?? GlOps.AddGlAccount(gl, new(VarianceCode, VarianceName));
             foreach (var s in m.InventorySetups.Where(s => s.PurchVarianceAccountId == 0)) s.PurchVarianceAccountId = acc.Id;
+            // 组装 (Assembly.cs): the material variance account of standard cost items that are assembled.
+            var mat = m.Accounts.FirstOrDefault(a => a.Code == AssemblySetup.MaterialVarianceCode) ?? GlOps.AddGlAccount(gl, new(AssemblySetup.MaterialVarianceCode, AssemblySetup.MaterialVarianceName));
+            foreach (var s in m.InventorySetups.Where(s => s.MaterialVarianceAccountId == 0)) s.MaterialVarianceAccountId = mat.Id;
         }
         finally { m.Quiet = quiet; }
     }

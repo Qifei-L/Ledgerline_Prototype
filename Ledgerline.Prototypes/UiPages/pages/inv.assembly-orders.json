@@ -1,0 +1,230 @@
+{
+  "type": "List",
+  "path": "/inv/assembly-orders",
+  "title": "组装单",
+  "bcName": "Assembly Orders",
+  "menu": {
+    "module": "存货",
+    "group": "组装",
+    "groupOrder": 35,
+    "order": 10
+  },
+  "description": "按库存组装：把组件（按商品的组装物料清单展开到行上）组装成一个商品入库。过账时组件按各自的计价方法出库（组装消耗），成品按组件成本入库（组装产出），总账在存货科目之间转，不产生损益；标准成本商品按标准成本入库，差额记材料差异科目。可以分批过账（待组装数量），全部组装后组装单删除，留下已过账组装单。",
+  "source": {
+    "name": "assembly-orders",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "status",
+      "kind": "choice",
+      "title": "状态",
+      "default": "",
+      "width": 110,
+      "hint": "BC：Status。",
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "released",
+          "label": "已发布"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、商品或地点"
+    }
+  ],
+  "open": {
+    "page": "inv.assembly-order",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。组装单编号（原型编号系列 AO）。",
+      "sort": true
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。要组装的商品。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity。要组装的数量（基本计量单位）。"
+    },
+    {
+      "key": "remainingQuantity",
+      "title": "剩余数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Remaining Quantity。还没组装的数量。"
+    },
+    {
+      "key": "unitOfMeasureCode",
+      "title": "单位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Unit of Measure Code。原型：组装商品的基本计量单位。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Location Code。组装到哪个地点。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Due Date。组装好要入库的日期。",
+      "sort": true
+    },
+    {
+      "key": "startingDate",
+      "title": "开始日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Starting Date。开始组装（组件要到位）的日期。"
+    },
+    {
+      "key": "endingDate",
+      "title": "结束日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Ending Date。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Status。未结或已发布。"
+    },
+    {
+      "key": "assembledQuantity",
+      "title": "已组装数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Assembled Quantity。已过账的数量。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "assembly-new",
+      "params": {},
+      "bcName": "New"
+    },
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "kind": "run",
+      "action": "assembly-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release",
+      "row": true
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "kind": "run",
+      "action": "assembly-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen",
+      "row": true
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "kind": "post",
+      "action": "assembly-post",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Post",
+      "row": true
+    },
+    {
+      "key": "preview",
+      "title": "预览过账",
+      "group": "过账",
+      "kind": "preview",
+      "action": "assembly-post",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Preview Posting",
+      "row": true
+    },
+    {
+      "key": "posted",
+      "title": "已过账组装单",
+      "group": "单据",
+      "kind": "open",
+      "row": true,
+      "bcName": "Posted Assembly Orders",
+      "link": {
+        "page": "inv.posted-assembly-orders",
+        "params": {
+          "search": "{no}"
+        }
+      }
+    }
+  ],
+  "empty": "没有组装单。点「新建」开始，或在申请工作表里给补货系统为组装的商品计算计划后执行。"
+}

@@ -1,0 +1,151 @@
+{
+  "type": "List",
+  "path": "/inv/posted-assembly-orders",
+  "title": "已过账组装单",
+  "bcName": "Posted Assembly Orders",
+  "menu": {
+    "module": "存货",
+    "group": "组装",
+    "groupOrder": 35,
+    "order": 20
+  },
+  "description": "组装单每次过账生成一张：组件出库（组装消耗）、成品入库（组装产出）。成本金额 = 过账时的成品价值；调整后 = 加上调整成本（组件后来的发票差价、附加费、重估）带过来的金额。只读，双击看单据。",
+  "source": {
+    "name": "posted-assembly-orders",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "期间",
+      "default": "全部"
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、组装单号或商品",
+      "width": 240
+    }
+  ],
+  "open": {
+    "page": "inv.posted-assembly-order",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。已过账组装单的编号（原型编号系列 PAO）。",
+      "sort": true
+    },
+    {
+      "key": "orderNo",
+      "title": "组装单号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Order No.。来源组装单。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity。这次组装入库的数量。"
+    },
+    {
+      "key": "unitOfMeasureCode",
+      "title": "单位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Unit of Measure Code。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Location Code。"
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。",
+      "sort": true
+    },
+    {
+      "key": "costAmount",
+      "title": "成本金额",
+      "kind": "money",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Cost Amount（价值分录）。过账时成品入库的价值（标准成本商品 = 标准成本）。"
+    },
+    {
+      "key": "costAmountAdjusted",
+      "title": "成本金额（调整后）",
+      "kind": "money",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：加上调整成本后的成品价值。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{no}",
+          "date": "{postingDate}"
+        }
+      }
+    },
+    {
+      "key": "undo",
+      "title": "撤销组装",
+      "placeholder": true,
+      "bcName": "Undo Assembly"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有已过账组装单。"
+}

@@ -1,0 +1,294 @@
+{
+  "type": "Document",
+  "module": "存货",
+  "parent": "inv.posted-assembly-orders",
+  "title": "已过账组装单",
+  "bcName": "Posted Assembly Order",
+  "description": "一次组装过账：表头是组装入库的商品、数量和成本，行是消耗的组件和各自的出库成本。成品成本 = 组件成本合计（标准成本商品：标准成本，差额是材料差异）。「调整后」包括调整成本后来带过来的差额。只读。",
+  "source": {
+    "name": "posted-assembly-order",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "header": {
+    "no": "no",
+    "name": "description"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "no",
+          "title": "编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：No.。"
+        },
+        {
+          "key": "orderNo",
+          "title": "组装单号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Order No.。来源组装单（全部组装后已删除）。"
+        },
+        {
+          "key": "itemNo",
+          "title": "商品编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Item No.。"
+        },
+        {
+          "key": "description",
+          "title": "说明",
+          "kind": "text",
+          "importance": "promoted",
+          "hint": "BC：Description。"
+        },
+        {
+          "key": "quantity",
+          "title": "数量",
+          "kind": "qty",
+          "importance": "promoted",
+          "hint": "BC：Quantity。组装入库的数量（基本计量单位）。"
+        },
+        {
+          "key": "unitOfMeasureCode",
+          "title": "单位代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Unit of Measure Code。"
+        },
+        {
+          "key": "locationCode",
+          "title": "地点代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Location Code。"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。"
+        },
+        {
+          "key": "lotNo",
+          "title": "批号",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Lot No.。"
+        },
+        {
+          "key": "serialNo",
+          "title": "序列号",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Serial No.。"
+        },
+        {
+          "key": "itemLedgerEntryNo",
+          "title": "商品分类账分录编号",
+          "kind": "int",
+          "importance": "additional",
+          "hint": "原型补充：组装产出的商品分类账分录。"
+        }
+      ]
+    },
+    {
+      "key": "cost",
+      "title": "成本",
+      "fields": [
+        {
+          "key": "consumptionCost",
+          "title": "组件成本",
+          "kind": "money",
+          "importance": "promoted",
+          "hint": "过账时组件出库的成本合计（组装消耗的价值分录）。"
+        },
+        {
+          "key": "directCost",
+          "title": "产出直接成本",
+          "kind": "money",
+          "importance": "standard",
+          "hint": "成品价值分录的直接成本 = 组件成本。"
+        },
+        {
+          "key": "materialVariance",
+          "title": "材料差异",
+          "kind": "money",
+          "importance": "standard",
+          "hint": "标准成本商品：组件成本 − 标准成本，记材料差异科目（正数 = 实际比标准贵）。"
+        },
+        {
+          "key": "costAmount",
+          "title": "成本金额",
+          "kind": "money",
+          "importance": "promoted",
+          "hint": "BC：Cost Amount。过账时成品入库的价值。"
+        },
+        {
+          "key": "costAdjustment",
+          "title": "调整成本",
+          "kind": "money",
+          "importance": "standard",
+          "hint": "调整成本后来带过来的金额（组件发票差价、附加费、重估）；标准成本商品记成直接成本和材料差异，成品价值不变。"
+        },
+        {
+          "key": "costAmountAdjusted",
+          "title": "成本金额（调整后）",
+          "kind": "money",
+          "importance": "promoted",
+          "hint": "成本金额 + 调整成本。"
+        },
+        {
+          "key": "consumptionCostAdjusted",
+          "title": "组件成本（调整后）",
+          "kind": "money",
+          "importance": "standard",
+          "hint": "组件出库成本加调整成本。"
+        },
+        {
+          "key": "costingMethod",
+          "title": "计价方法",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "成品的计价方法。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {
+        "key": "type",
+        "title": "类型",
+        "kind": "status",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Type。"
+      },
+      {
+        "key": "no",
+        "title": "编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：No.。组件。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "l",
+        "importance": "promoted",
+        "hint": "BC：Description。"
+      },
+      {
+        "key": "locationCode",
+        "title": "地点代码",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Location Code。"
+      },
+      {
+        "key": "quantity",
+        "title": "数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity。消耗的数量（按行的单位）。"
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Unit of Measure Code。"
+      },
+      {
+        "key": "quantityBase",
+        "title": "数量（基本）",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Quantity (Base)。"
+      },
+      {
+        "key": "lotNo",
+        "title": "批号",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Lot No.。"
+      },
+      {
+        "key": "serialNo",
+        "title": "序列号",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Serial No.。"
+      },
+      {
+        "key": "costAmount",
+        "title": "成本金额",
+        "kind": "money",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Cost Amount。过账时这个组件出库的成本（按它的计价方法）。"
+      },
+      {
+        "key": "costAmountAdjusted",
+        "title": "成本金额（调整后）",
+        "kind": "money",
+        "width": "s",
+        "importance": "standard",
+        "hint": "原型补充：加上调整成本。"
+      },
+      {
+        "key": "itemLedgerEntryNo",
+        "title": "商品分类账分录编号",
+        "kind": "int",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "原型补充：组装消耗的商品分类账分录。"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{no}",
+          "date": "{postingDate}"
+        }
+      }
+    },
+    {
+      "key": "undo",
+      "title": "撤销组装",
+      "placeholder": true,
+      "bcName": "Undo Assembly"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "找不到这张已过账组装单。"
+}

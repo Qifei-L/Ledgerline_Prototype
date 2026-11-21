@@ -65,7 +65,7 @@ public static class UiWritePlanning
                     throw new UiFieldException(k, "商品卡片的补货系统没有「调拨」（BC 只在库存单位上有）：先建这个地点的库存单位，在那里选调拨");
                 Log("补货系统", p.Replenishment.Text(), r.Text());
                 p.Replenishment = r;
-                if (r == ReplenishmentSystem.Purchase) p.TransferFromId = 0;
+                if (r != ReplenishmentSystem.Transfer) p.TransferFromId = 0;
                 break;
             case "vendorNo":
                 var vid = 0;
@@ -245,14 +245,14 @@ public static class UiWritePlanning
                 break;
             case "vendorNo":
                 NewOnly("供应商");
-                if (l.Replenishment != ReplenishmentSystem.Purchase) throw new UiFieldException(k, "补货系统是调拨的行没有供应商");
+                if (l.Replenishment != ReplenishmentSystem.Purchase) throw new UiFieldException(k, $"补货系统是{l.Replenishment.Text()}的行没有供应商");
                 if (S() == "") { l.VendorId = 0; break; }
                 l.VendorId = (m.Contacts.FirstOrDefault(x => x.IsVendor && (x.Vend.No == S() || x.Name == S())) ?? throw new UiFieldException(k, $"找不到供应商：{S()}")).Id;
                 gl.RecalcReqDueDate(l);
                 break;
             case "transferFromCode":
                 NewOnly("调出地点");
-                if (l.Replenishment != ReplenishmentSystem.Transfer) throw new UiFieldException(k, "补货系统是采购的行没有调出地点");
+                if (l.Replenishment != ReplenishmentSystem.Transfer) throw new UiFieldException(k, $"补货系统是{l.Replenishment.Text()}的行没有调出地点");
                 if (S() == "") { l.TransferFromId = 0; break; }
                 var f = m.Locations.FirstOrDefault(x => x.Name == S() && !x.UseAsInTransit) ?? throw new UiFieldException(k, $"找不到地点：{S()}");
                 l.TransferFromId = f.Id;

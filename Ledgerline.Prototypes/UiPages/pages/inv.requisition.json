@@ -243,7 +243,7 @@
       "kind": "status",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Replenishment System。采购或调拨（调拨来自库存单位）。",
+      "hint": "BC：Replenishment System。采购、调拨（来自库存单位）或组装（执行时每行一张组装单）。",
       "edit": "choice",
       "options": [
         {
@@ -253,6 +253,10 @@
         {
           "value": "调拨",
           "label": "调拨"
+        },
+        {
+          "value": "组装",
+          "label": "组装"
         }
       ]
     },

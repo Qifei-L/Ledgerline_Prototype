@@ -126,6 +126,7 @@ public partial class GlBook
         if (PurchDrafts.FirstOrDefault(d => d.Lines.Any(l => l.Type == PurchLineType.Item && l.No == item.No && Is(l.Uom))) is { } pd) return $"{pd.Type.Text()} {pd.No}";
         if (ItemJnlBatches.FirstOrDefault(b => b.Lines.Any(l => l.ItemId == item.Id && Is(l.Uom))) is { } b) return $"{b.Template.Origin()}批 {b.Name}";
         if (TransferOrders.FirstOrDefault(t => t.Lines.Any(l => l.ItemId == item.Id && Is(l.Uom))) is { } t) return $"调拨单 {t.No}";
+        if (AsmUomInUse(item, code) is { } asm) return asm;
         if (Docs.FirstOrDefault(d => d.Posted && d.Lines.Any(l => l.ItemId == item.Id && Is(l.Uom))) is { } doc) return $"已过账单据 {doc.No}";
         return null;
     }

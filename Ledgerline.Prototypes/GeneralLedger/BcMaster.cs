@@ -140,6 +140,9 @@ public class Item
     /// 补货 / 计划 (Replenishment / Planning FastTabs, Planning.cs): null = never set (not planned; older books save as before).
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PlanningParams? Planning { get; set; }
+    /// 组装物料清单 (Assembly BOM, Assembly.cs): the components one base unit of this item is assembled from; null = none (older books).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<BomComponent>? AssemblyBom { get; set; }
 }
 
 /// 商品附加费 (Item Charge): freight, insurance, customs duty ... added to the cost of items already received.
@@ -258,6 +261,9 @@ public class InventorySetup
     public int InterimAccountId { get; set; }
     /// 采购差异科目 (Purchase Variance Account): standard cost items' difference between standard and actual direct cost.
     public int PurchVarianceAccountId { get; set; }
+    /// 材料差异科目 (Material Variance Account): a standard cost item assembled (Assembly.cs) — standard cost vs what the components cost.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int MaterialVarianceAccountId { get; set; }
 }
 
 /// 计算类型 (VAT Calculation Type).
