@@ -70,8 +70,10 @@ public static class UiPages
         foreach (var id in AllIds())
             if (Get(id) is { } d) versions[id] = d.Version;
         int Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : 0;
+        // "menu" is the page's home; "alsoIn" lists more places it shows (e.g. the journals under 银行 → 录入, as BC's Cash Management).
         var placed = AllIds().Select(id => (Id: id, D: Get(id))).Where(x => x.D?.Json["menu"] is JsonObject)
-            .Select(x => (x.Id, Json: x.D!.Value.Json, Menu: (JsonObject)x.D!.Value.Json["menu"]!))
+            .SelectMany(x => new[] { x.D!.Value.Json["menu"] }.Concat(x.D!.Value.Json["alsoIn"] as JsonArray ?? [])
+                .OfType<JsonObject>().Select(m => (x.Id, Json: x.D!.Value.Json, Menu: m)))
             .Select(x => (x.Id, x.Json, Module: x.Menu["module"]?.GetValue<string>() ?? "", Group: x.Menu["group"]?.GetValue<string>() ?? "",
                 GroupOrder: Num(x.Menu["groupOrder"]), Order: Num(x.Menu["order"])))
             .Where(x => x.Module != "").ToList();

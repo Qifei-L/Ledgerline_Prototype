@@ -859,6 +859,18 @@ impl View {
 
     /// Module index and menu title of a page, if the menu has it.
     fn module_of(&self, page: &str) -> Option<(usize, String)> {
+        self.module_of_from(page, usize::MAX)
+    }
+
+    /// The same, the module `cur` first: a page placed in several modules (the journals also under 银行) stays in the one shown.
+    fn module_of_from(&self, page: &str, cur: usize) -> Option<(usize, String)> {
+        if let Some(m) = self.nav.modules.get(cur) {
+            for g in &m.groups {
+                if let Some(n) = g.items.iter().find(|n| n.page == page) {
+                    return Some((cur, n.title.clone()));
+                }
+            }
+        }
         for (mi, m) in self.nav.modules.iter().enumerate() {
             for g in &m.groups {
                 if let Some(n) = g.items.iter().find(|n| n.page == page) {
@@ -1160,8 +1172,9 @@ fn render(p: Rc<Page>, entry: Entry) {
     // A matrix's period columns follow its filters.
     let p = if p.matrix.is_some() { Rc::new(with_periods(&p, &filters)) } else { p };
     // 1. Where we are: module tab and menu item.
+    let cur = usize::try_from(sh.get_module()).unwrap_or(usize::MAX);
     let (mi, nav_id) = with(|v| {
-        let own = v.module_of(&p.id);
+        let own = v.module_of_from(&p.id, cur);
         let parent = if p.parent.is_empty() { None } else { v.module_of(&p.parent) };
         let by_title = v.nav.modules.iter().position(|m| m.title == p.module);
         // A card opened from a list keeps that list (and its module) selected.

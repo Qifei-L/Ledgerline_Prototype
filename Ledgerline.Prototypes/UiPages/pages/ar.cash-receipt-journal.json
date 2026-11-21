@@ -28,6 +28,7 @@
     "groupOrder": 40,
     "order": 10
   },
+  "alsoIn": [{"module": "银行", "group": "录入", "groupOrder": 5, "order": 10}],
   "filters": [
     {
       "key": "batch",

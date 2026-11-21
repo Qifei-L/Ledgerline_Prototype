@@ -8,6 +8,7 @@
   "editable": true,
   "write": {"name": "journal-lines", "key": ["lineNo"], "params": {"template": "一般", "batch": "{batch}"}},
   "menu": {"module": "总账", "group": "日记账", "groupOrder": 20, "order": 10},
+  "alsoIn": [{"module": "银行", "group": "录入", "groupOrder": 5, "order": 30}],
   "filters": [
     {"key": "batch", "kind": "lookup", "title": "批名", "default": "默认", "width": 160, "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批，各自有编号系列和默认对方账户。", "placeholder": "第一个批", "lookup": {"source": "general-journal-batches", "value": "name", "label": "label"}}
   ],

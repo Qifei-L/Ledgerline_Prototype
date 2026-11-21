@@ -8,6 +8,7 @@
   "editable": true,
   "write": {"name": "journal-lines", "key": ["lineNo"], "params": {"template": "付款", "batch": "{batch}"}},
   "menu": {"module": "应付", "group": "日记账", "groupOrder": 40, "order": 10},
+  "alsoIn": [{"module": "银行", "group": "录入", "groupOrder": 5, "order": 20}],
   "filters": [
     {"key": "batch", "kind": "lookup", "title": "批名", "default": "付款", "width": 160, "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。", "placeholder": "第一个批", "lookup": {"source": "payment-journal-batches", "value": "name", "label": "label"}},
     {"key": "lastPaymentDate", "kind": "date", "title": "最后付款日期", "default": "workdate", "width": 130, "hint": "BC：Last Payment Date（建议供应商付款的请求页）。到期日不晚于这一天的未结清供应商分录会被建议付款。只用于「建议供应商付款」，不筛选下面的行。"},

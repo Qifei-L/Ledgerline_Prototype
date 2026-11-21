@@ -109,7 +109,7 @@ public static class UiI18n
     /// Properties whose strings are user-visible text. "label" only in options, "group" only on actions (keyed by its text).
     static readonly HashSet<string> TextProps = ["title", "hint", "description", "placeholder", "empty", "confirm", "blankText", "note", "text", "leftTitle", "rightTitle"];
     /// Objects that hold field names, parameters or structure, never text.
-    static readonly HashSet<string> SkipProps = ["menu", "source", "link", "lookup", "params", "write", "open", "header", "rowStyle", "id", "version", "sourceLanguage"];
+    static readonly HashSet<string> SkipProps = ["menu", "alsoIn", "source", "link", "lookup", "params", "write", "open", "header", "rowStyle", "id", "version", "sourceLanguage"];
 
     /// Calls visit(key, text) for every translatable string; a non-null result replaces it.
     static void Walk(JsonObject o, string path, string? arrayName, string arrayPath, Func<string, string, string?> visit)
