@@ -386,15 +386,32 @@ public class FrCalc
     public FrRange CellRange(int r, int c) => RowRange(Rows.Lines[r], ColRange(Cols.Lines[c]));
 
     /// BC date formulas: -1Y, +3M, -2Q, -1W, 10D, combined (-1Y+1D). Months clamp to the month's last day, as BC's CalcDate does.
+    /// C = the current period: CY / CQ / CM / CW = its last day, -CY / -CQ / -CM / -CW = its first day (weeks start on Monday);
+    /// so -CY-1D = the last day of the previous fiscal year (fiscal years are calendar years here).
     public static DateTime DateFormula(string f, DateTime d)
     {
         var s = f.Replace(" ", "").ToUpperInvariant();
-        var ms = Regex.Matches(s, @"([+-]?\d*)([DWMQY])");
-        if (ms.Count == 0 || string.Concat(ms.Select(m => m.Value)) != s) throw new FrError($"日期公式看不懂：{f}（例：-1Y、-3M、-1Y+1D）");
+        var ms = Regex.Matches(s, @"([+-]?)(C|\d*)([DWMQY])");
+        if (ms.Count == 0 || string.Concat(ms.Select(m => m.Value)) != s) throw new FrError($"日期公式看不懂：{f}（例：-1Y、-3M、-1Y+1D、-CY-1D）");
         foreach (Match m in ms)
         {
-            var n = m.Groups[1].Value is "" or "+" ? 1 : m.Groups[1].Value == "-" ? -1 : int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-            d = m.Groups[2].Value switch
+            var neg = m.Groups[1].Value == "-";
+            var unit = m.Groups[3].Value;
+            if (m.Groups[2].Value == "C")
+            {
+                var (start, months) = unit switch
+                {
+                    "D" => (d, 0),
+                    "W" => (d.AddDays(-(((int)d.DayOfWeek + 6) % 7)), 0),
+                    "M" => (new DateTime(d.Year, d.Month, 1), 1),
+                    "Q" => (new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1), 3),
+                    _ => (new DateTime(d.Year, 1, 1), 12),
+                };
+                d = neg || unit == "D" ? start : unit == "W" ? start.AddDays(6) : start.AddMonths(months).AddDays(-1);
+                continue;
+            }
+            var n = (m.Groups[2].Value == "" ? 1 : int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)) * (neg ? -1 : 1);
+            d = unit switch
             {
                 "D" => d.AddDays(n), "W" => d.AddDays(7 * n), "M" => d.AddMonths(n), "Q" => d.AddMonths(3 * n), _ => d.AddYears(n)
             };
@@ -619,8 +636,15 @@ public static class FinReports
     static FrRowLine F(string no, string desc, string formula, bool bold = true) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, Bold = bold };
 
-    /// Starter data written at company setup (and added to a saved book that has none): one 利润表 in the Chinese format.
+    /// Starter data written at company setup (and added to a saved book that has none): one 利润表 in the Chinese format;
+    /// then the IFRS statement of financial position, added by name to any CN-chart book that lacks it.
     public static void Seed(GlBook gl)
+    {
+        SeedIncomeStatement(gl);
+        EnsureIfrs(gl);
+    }
+
+    static void SeedIncomeStatement(GlBook gl)
     {
         var m = gl.M;
         if (m.FinReports.Count > 0) return;
@@ -668,6 +692,94 @@ public static class FinReports
         {
             Name = "利润表", Description = "利润表：本期 | 本年累计 | 上年同期 | 预算 | 差异", RowDefinition = "利润表", ColumnDefinition = "本期-累计-预算", DateFilter = "本月"
         });
+    }
+
+    public const string IfrsBalanceSheet = "IFRS 财务状况表";
+    public const string IfrsColumns = "IFRS 期末对比";
+
+    static FrRowLine H(string no, string desc, int indent, bool bold = true) => new() { RowNo = no, Description = desc, Indentation = indent, Bold = bold };
+    /// A balance sheet line: balance at the date, shown only when a column has an amount.
+    static FrRowLine B(string no, string desc, string filter, bool opp, int indent = 2) => new()
+    {
+        RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, RowType = FrRowType.BalanceAtDate,
+        ShowOppositeSign = opp, Indentation = indent, Show = FrRowShow.IfAnyColumnNotZero
+    };
+    static FrRowLine T(string no, string desc, string formula, int indent, bool bold = true, bool single = false, bool dbl = false) => new()
+    {
+        RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, RowType = FrRowType.BalanceAtDate,
+        Indentation = indent, Bold = bold, Underline = single, DoubleUnderline = dbl
+    };
+
+    /// IFRS (IAS 1) statement of financial position mapped onto the CN demo chart: current / non-current split, every
+    /// posting account of 1000..1999, 2000..2999, 4000..4999 in exactly one line (ranges, codes compare as text) plus the
+    /// P&L accounts' balance (profit of the year not yet closed into 4104) so it balances before the year-end close.
+    /// Filters use only codes, "a..b" and "|" so the G/L entries list (AccountMatches) reads them too.
+    /// Added by name if missing; existing definitions are not touched. CN chart only (the other countries' charts differ).
+    public static void EnsureIfrs(GlBook gl)
+    {
+        var m = gl.M;
+        if (m.Company.Country != "CN") return;
+        if (m.FinRowDefs.All(x => x.Name != IfrsBalanceSheet))
+            m.FinRowDefs.Add(new FrRowDef
+            {
+                Name = IfrsBalanceSheet, Description = "IFRS (IAS 1) 财务状况表，按演示科目表映射",
+                Lines =
+                [
+                    H("A00", "资产", 0),
+                    H("A10", "非流动资产", 1),
+                    B("A11", "不动产、厂场和设备", "1600..1699", false),
+                    B("A12", "无形资产", "1700..1799", false),
+                    B("A13", "递延所得税资产", "1811..181199", false),
+                    B("A14", "其他非流动资产", "1500..1599|1800..181099|1812..1899", false),
+                    T("A19", "非流动资产合计", "A11..A14", 1, single: true),
+                    H("A20", "流动资产", 1),
+                    B("A21", "存货", "1300..1499", false),
+                    B("A22", "贸易及其他应收款", "1100..1299", false),
+                    B("A23", "其他应收税项（增值税净额）", "222101..222103", false),
+                    B("A24", "其他流动资产", "1900..1999", false),
+                    B("A25", "现金及现金等价物", "1001..1099", false),
+                    T("A29", "流动资产合计", "A21..A25", 1, single: true),
+                    T("A90", "资产总计", "A19+A29", 0, dbl: true),
+                    H("L00", "权益和负债", 0),
+                    H("L10", "权益", 1),
+                    B("L11", "股本（实收资本）", "4001..400199", true),
+                    B("L12", "其他储备（资本公积、盈余公积等）", "4002..410299|4200..4999", true),
+                    B("L13", "未分配利润（已结转）", "4103..419999", true, 3),
+                    B("L14", "本年利润（未结转）", "6000..6999", true, 3),
+                    T("L15", "留存收益", "L13+L14", 2, bold: false),
+                    T("L19", "权益合计", "L11+L12+L15", 1, single: true),
+                    H("L30", "非流动负债", 1),
+                    B("L31", "借款（非流动）", "2500..2599", true),
+                    B("L32", "递延所得税负债", "2901..290199", true),
+                    B("L33", "其他非流动负债", "2400..2499|2600..2900|2902..2999", true),
+                    T("L39", "非流动负债合计", "L31..L33", 1, single: true),
+                    H("L40", "流动负债", 1),
+                    B("L41", "借款（流动）", "2001..2099", true),
+                    B("L42", "贸易及其他应付款", "2100..2220|2222..2299", true),
+                    B("L43", "当期税项负债（应交税费）", "2221|222104..222199", true),
+                    B("L44", "其他流动负债", "2300..2399", true),
+                    T("L49", "流动负债合计", "L41..L44", 1, single: true),
+                    T("L50", "负债合计", "L39+L49", 1),
+                    T("L90", "权益和负债总计", "L19+L50", 0, dbl: true),
+                    new() { RowNo = "L99", Description = "核对：资产总计 − 权益和负债总计（应为 0）", TotalingType = FrTotalingType.Formula, Totaling = "A90-L90",
+                            RowType = FrRowType.BalanceAtDate, Italic = true },
+                ]
+            });
+        if (m.FinColDefs.All(x => x.Name != IfrsColumns))
+            m.FinColDefs.Add(new FrColDef
+            {
+                Name = IfrsColumns, Description = "本期末与上年末余额（IAS 1 比较信息）",
+                Lines =
+                [
+                    new() { ColumnNo = "A", Header = "本期末", ColumnType = FrColumnType.BalanceAtDate },
+                    new() { ColumnNo = "B", Header = "上年末", ColumnType = FrColumnType.BalanceAtDate, ComparisonDateFormula = "-CY-1D" },
+                ]
+            });
+        if (m.FinReports.All(x => x.Name != IfrsBalanceSheet))
+            m.FinReports.Add(new FinancialReport
+            {
+                Name = IfrsBalanceSheet, Description = "IFRS 财务状况表：本期末 | 上年末", RowDefinition = IfrsBalanceSheet, ColumnDefinition = IfrsColumns, DateFilter = "本月"
+            });
     }
 
     /// "本月" ... or "2026-01-01..2026-12-31" → dates (today = the day the report runs).

@@ -14,6 +14,7 @@ public static class UiData
         ["chart"] = Chart,
         ["gl-entries"] = GlEntries,
         ["trial-balance"] = TrialBalance,
+        ["fin-report"] = FinReportRows,
         ["customers"] = Customers,
         ["customer"] = Customer,
         ["customer-entries"] = CustomerEntries,
@@ -112,6 +113,33 @@ public static class UiData
                 ("incomeStatement", x.Info.IncomeStatement ? "损益" : "资产负债"), ("accountFilter", x.Info.Totaling != "" ? x.Info.Totaling : x.Acc.Code));
         });
         return List(rows, q, ["code", "name"]);
+    }
+
+    /// A financial report (row definition × column definition) as of one date, run by the report engine (FrCalc):
+    /// current = column 1, prior = column 2 (e.g. 「IFRS 期末对比」: 本期末 / 上年末). The date filter runs from 1 January to asOf
+    /// and includes the closing entries dated asOf (C date), so a year-end balance sheet shows the closed year.
+    /// Rows hidden by their Show setting are left out; headings have no amounts.
+    static object FinReportRows(GlBook gl, IQueryCollection q)
+    {
+        var name = Str(q, "name") ?? throw new ArgumentException("请指定财务报表名称（name）");
+        var asOf = Date(q, "asOf") ?? gl.WorkDate;
+        var report = gl.M.FinReports.FirstOrDefault(r => r.Name == name) ?? throw new ArgumentException($"没有财务报表：{name}");
+        var calc = new FrCalc(gl, report, new FrFilters(new DateTime(asOf.Year, 1, 1), asOf, true,
+            report.DeptFilter == "" ? null : report.DeptFilter, report.ProjectFilter == "" ? null : report.ProjectFilter));
+        int? cur = calc.Cols.Lines.Count > 0 ? 0 : null, prior = calc.Cols.Lines.Count > 1 ? 1 : null;
+        string? priorDate = prior is int p0 && calc.ColRange(calc.Cols.Lines[p0]) is { IsEmpty: false } pr ? D(pr.To) : null;
+        decimal? Val(int r, int? c) => c is int j && calc.Cell(r, j) is { Hidden: false } x ? x.Value : null;
+        string? Err(int r) => new[] { cur, prior }.OfType<int>().Select(j => calc.Cell(r, j).Error).FirstOrDefault(e => e != null);
+        var rows = Enumerable.Range(0, calc.Rows.Lines.Count).Where(calc.ShowRow).Select(r =>
+        {
+            var l = calc.Rows.Lines[r];
+            return R(("rowNo", l.RowNo), ("description", l.Description), ("indent", l.Indentation), ("bold", l.Bold), ("italic", l.Italic),
+                ("underline", l.DoubleUnderline ? "double" : l.Underline ? "single" : ""),
+                ("current", Val(r, cur)), ("prior", Val(r, prior)), ("error", Err(r)),
+                ("accountFilter", l.TotalingType == FrTotalingType.PostingAccounts && !FrCalc.IsHeading(l) ? l.Totaling : null),
+                ("asOf", D(asOf)), ("priorDate", priorDate));
+        });
+        return List(rows, q, ["rowNo", "description"]);
     }
 
     /// Large: filtered and sorted on typed entries, only the asked page becomes rows.
