@@ -1,0 +1,297 @@
+#include "editors.h"
+
+#include "model.h"
+#include "trace.h"
+#include "view.h"
+
+#include <QFrame>
+#include <QHeaderView>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QPainter>
+#include <QTimer>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+static constexpr int kMaxShown = 200;
+
+LookupEditor::LookupEditor(QWidget* parent) : QLineEdit(parent)
+{
+    setFrame(false);
+    connect(this, &QLineEdit::textEdited, this, [this] { openPopup(false); });
+}
+
+LookupEditor::~LookupEditor()
+{
+    delete m_popup.data();
+}
+
+void LookupEditor::setItems(const QVector<Item>& items)
+{
+    m_items = items;
+    m_loading = false;
+    if (popupVisible()) { refilter(); place(); }
+}
+
+bool LookupEditor::popupVisible() const
+{
+    return m_popup && m_popup->isVisible();
+}
+
+QVector<int> LookupEditor::matches(const QString& text) const
+{
+    const QString t = text.trimmed();
+    QVector<int> exact, prefix, rest;
+    for (int i = 0; i < m_items.size(); ++i) {
+        const Item& it = m_items[i];
+        if (t.isEmpty()) { rest.append(i); continue; }
+        if (it.value.compare(t, Qt::CaseInsensitive) == 0 || it.label.compare(t, Qt::CaseInsensitive) == 0) exact.append(i);
+        else if (it.value.startsWith(t, Qt::CaseInsensitive)) prefix.append(i);
+        else if (it.value.contains(t, Qt::CaseInsensitive) || it.label.contains(t, Qt::CaseInsensitive)) rest.append(i);
+    }
+    return exact + prefix + rest;
+}
+
+void LookupEditor::openPopup(bool all)
+{
+    m_all = all;
+    if (!isVisible()) { m_wantPopup = true; return; }
+    if (!m_popup) {
+        m_popup = new QFrame(window());
+        m_popup->setFrameShape(QFrame::Box);
+        m_popup->setFocusPolicy(Qt::NoFocus);
+        m_popup->setAutoFillBackground(true);
+        m_popup->setStyleSheet("QFrame { background: white; border: 1px solid #7a8ca5; }");
+        auto* lay = new QVBoxLayout(m_popup);
+        lay->setContentsMargins(1, 1, 1, 1);
+        lay->setSpacing(0);
+        m_list = new QTreeWidget(m_popup);
+        m_list->setColumnCount(2);
+        m_list->setHeaderHidden(true);
+        m_list->setRootIsDecorated(false);
+        m_list->setUniformRowHeights(true);
+        m_list->setFocusPolicy(Qt::NoFocus);
+        m_list->setFrameShape(QFrame::NoFrame);
+        m_list->setStyleSheet("QTreeWidget { border: none; } QTreeWidget::item:selected { background: #cce4ff; color: black; }");
+        m_list->setColumnWidth(0, 120);
+        m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_count = new QLabel(m_popup);
+        m_count->setStyleSheet("QLabel { color: #666; border: none; border-top: 1px solid #ddd; padding: 2px 6px; }");
+        lay->addWidget(m_list);
+        lay->addWidget(m_count);
+        connect(m_list, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
+            setText(item->text(0));
+            m_popup->hide();
+            emit picked();
+        });
+    }
+    refilter();
+    place();
+    m_popup->show();
+    m_popup->raise();
+}
+
+void LookupEditor::refilter()
+{
+    if (!m_list) return;
+    m_shown = matches(m_all ? QString() : text());
+    m_list->setUpdatesEnabled(false);
+    m_list->clear();
+    QList<QTreeWidgetItem*> items;
+    QTreeWidgetItem* current = nullptr;
+    for (int k = 0; k < m_shown.size() && k < kMaxShown; ++k) {
+        const Item& it = m_items[m_shown[k]];
+        auto* w = new QTreeWidgetItem(QStringList{it.value, it.label});
+        if (!current && it.value.compare(text().trimmed(), Qt::CaseInsensitive) == 0) current = w;
+        items.append(w);
+    }
+    m_list->addTopLevelItems(items);
+    if (!current && !items.isEmpty()) current = items.first();
+    if (current) { m_list->setCurrentItem(current); m_list->scrollToItem(current); }
+    m_list->setUpdatesEnabled(true);
+    if (m_loading && m_items.isEmpty()) m_count->setText(QStringLiteral("加载中…"));
+    else if (m_shown.isEmpty()) m_count->setText(QStringLiteral("无匹配"));
+    else if (m_shown.size() > kMaxShown) m_count->setText(QStringLiteral("%1 条匹配（显示前 %2 条）").arg(m_shown.size()).arg(kMaxShown));
+    else m_count->setText(QStringLiteral("%1 条匹配").arg(m_shown.size()));
+}
+
+void LookupEditor::place()
+{
+    if (!m_popup) return;
+    QWidget* host = m_popup->parentWidget();
+    const int rowH = qMax(18, fontMetrics().height() + 6);
+    const int rows = qBound(1, int(qMin<qsizetype>(m_shown.size(), 10)), 10);
+    const int h = rows * rowH + m_count->sizeHint().height() + 4;
+    const int w = qMax(width(), 360);
+    QPoint p = mapTo(host, QPoint(0, height()));
+    if (p.y() + h > host->height()) p.setY(mapTo(host, QPoint(0, 0)).y() - h);
+    if (p.x() + w > host->width()) p.setX(qMax(0, host->width() - w));
+    m_popup->setGeometry(p.x(), p.y(), w, h);
+}
+
+void LookupEditor::step(int by)
+{
+    m_stepped = true;
+    if (!popupVisible()) { openPopup(text().trimmed().isEmpty()); return; }
+    const int n = m_list->topLevelItemCount();
+    if (n == 0) return;
+    int i = m_list->indexOfTopLevelItem(m_list->currentItem());
+    i = qBound(0, i + by, n - 1);
+    m_list->setCurrentItem(m_list->topLevelItem(i));
+    m_list->scrollToItem(m_list->topLevelItem(i));
+}
+
+void LookupEditor::acceptCurrent()
+{
+    if (text().trimmed().isEmpty() && !m_stepped) return;   // empty stays empty unless a row was chosen with the arrows
+    if (popupVisible() && m_list->currentItem()) setText(m_list->currentItem()->text(0));
+    else setText(resolved());
+    if (m_popup) m_popup->hide();
+}
+
+QString LookupEditor::resolved() const
+{
+    const QString t = text().trimmed();
+    if (t.isEmpty()) return t;
+    const QVector<int> m = matches(t);
+    if (!m.isEmpty()) {
+        const Item& first = m_items[m.first()];
+        if (first.value.compare(t, Qt::CaseInsensitive) == 0 || first.label.compare(t, Qt::CaseInsensitive) == 0) return first.value;
+        if (m.size() == 1) return first.value;
+    }
+    return t;
+}
+
+void LookupEditor::keyPressEvent(QKeyEvent* e)
+{
+    switch (e->key()) {
+    case Qt::Key_Down: step(1); return;
+    case Qt::Key_Up: step(-1); return;
+    case Qt::Key_PageDown: step(8); return;
+    case Qt::Key_PageUp: step(-8); return;
+    default: QLineEdit::keyPressEvent(e);
+    }
+}
+
+void LookupEditor::showEvent(QShowEvent* e)
+{
+    QLineEdit::showEvent(e);
+    if (m_wantPopup) { m_wantPopup = false; openPopup(m_all); }
+}
+
+void LookupEditor::hideEvent(QHideEvent* e)
+{
+    if (m_popup) m_popup->hide();
+    QLineEdit::hideEvent(e);
+}
+
+// ---------------------------------------------------------------- Delegate
+
+Delegate::Delegate(JournalModel* model, JournalView* view, LookupFn lookup)
+    : QStyledItemDelegate(view), m_model(model), m_view(view), m_lookup(std::move(lookup))
+{
+}
+
+QWidget* Delegate::createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex& index) const
+{
+    const Column& c = JournalModel::columns()[index.column()];
+    QLineEdit* w = nullptr;
+    if (c.kind == Kind::Choice || c.kind == Kind::Lookup) {
+        auto* e = new LookupEditor(parent);
+        if (c.kind == Kind::Choice) {
+            QVector<LookupEditor::Item> items;
+            for (const QString& o : c.options) items.append({o, QString()});
+            e->setItems(items);
+        } else {
+            e->setLoading();
+            m_lookup(m_model->lookupFor(index), e);
+        }
+        auto* self = const_cast<Delegate*>(this);
+        connect(e, &LookupEditor::picked, self, [self, e] {
+            emit self->commitData(e);
+            emit self->closeEditor(e, QAbstractItemDelegate::SubmitModelCache);
+        });
+        w = e;
+    } else {
+        w = new QLineEdit(parent);
+        w->setFrame(false);
+        if (c.kind == Kind::Credit) w->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    }
+    w->setStyleSheet("QLineEdit { background: #fffbe6; padding: 0 3px; }");
+    return w;
+}
+
+void Delegate::setEditorData(QWidget* editor, const QModelIndex& index) const
+{
+    // Filled once: a reply that changes this row later must not overwrite what is being typed.
+    if (editor->property("ll_init").toBool()) return;
+    editor->setProperty("ll_init", true);
+    auto* le = qobject_cast<QLineEdit*>(editor);
+    if (!le) return;
+    if (m_view->lastTrigger() == QAbstractItemView::AnyKeyPressed) {
+        le->clear();   // the key that opened the editor is typed into it next: typing replaces the value
+        return;
+    }
+    le->setText(index.data(Qt::EditRole).toString());
+    QTimer::singleShot(0, le, [le] { le->deselect(); le->end(false); });
+    if (auto* lk = qobject_cast<LookupEditor*>(le)) lk->openPopup(true);
+}
+
+void Delegate::setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const
+{
+    Trace::commit.start();
+    auto* le = qobject_cast<QLineEdit*>(editor);
+    if (!le) return;
+    QString t = le->text();
+    if (auto* lk = qobject_cast<LookupEditor*>(editor)) t = lk->resolved();
+    model->setData(index, t, Qt::EditRole);
+}
+
+void Delegate::paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const
+{
+    QStyleOptionViewItem opt(option);
+    const bool focus = opt.state & QStyle::State_HasFocus;
+    opt.state &= ~QStyle::State_HasFocus;
+    QStyledItemDelegate::paint(p, opt, index);
+    const bool error = !m_model->errorAt(index).isEmpty();
+    if (focus || error) {
+        p->save();
+        p->setPen(QPen(error ? QColor(0xd0, 0x10, 0x30) : QColor(0x1f, 0x6f, 0xd0), 2));
+        p->drawRect(opt.rect.adjusted(1, 1, -1, -1));
+        p->restore();
+    }
+}
+
+bool Delegate::eventFilter(QObject* obj, QEvent* ev)
+{
+    auto* ed = qobject_cast<QWidget*>(obj);
+    if (!ed) return QStyledItemDelegate::eventFilter(obj, ev);
+    if (ev->type() == QEvent::Paint && Trace::key.armed) Trace::sample(QStringLiteral("key→editor shown"), Trace::key.take());
+    if (ev->type() != QEvent::KeyPress) return QStyledItemDelegate::eventFilter(obj, ev);
+    auto* k = static_cast<QKeyEvent*>(ev);
+    auto* lk = qobject_cast<LookupEditor*>(ed);
+    auto commitAndClose = [&](QAbstractItemDelegate::EndEditHint hint) {
+        if (lk) lk->acceptCurrent();
+        emit commitData(ed);
+        emit closeEditor(ed, hint);
+        return true;
+    };
+    switch (k->key()) {
+    case Qt::Key_Tab: return commitAndClose(EditNextItem);
+    case Qt::Key_Backtab: return commitAndClose(EditPreviousItem);
+    case Qt::Key_Return:
+    case Qt::Key_Enter: return commitAndClose(SubmitModelCache);
+    case Qt::Key_Escape:
+        emit closeEditor(ed, RevertModelCache);
+        return true;
+    case Qt::Key_Up:
+    case Qt::Key_Down:
+        if (lk) return false;   // the drop-down's selection
+        emit commitData(ed);
+        emit closeEditor(ed, NoHint);
+        m_view->moveVertical(k->key() == Qt::Key_Up ? -1 : 1);
+        return true;
+    default:
+        return QStyledItemDelegate::eventFilter(obj, ev);
+    }
+}
