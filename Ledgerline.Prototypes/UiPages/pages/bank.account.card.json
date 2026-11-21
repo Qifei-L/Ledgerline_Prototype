@@ -109,7 +109,7 @@
           "lookup": {
             "source": "bank-posting-groups",
             "value": "code",
-            "label": "label"
+            "label": "glAccountName"
           },
           "hint": "BC：Bank Acc. Posting Group。"
         },
