@@ -63,18 +63,24 @@ export global Editing {
     in-out property <bool> numeric;
     // Bumped on every start, so a still-open editor takes the new text and focus.
     in-out property <int> serial;
-    // choice / lookup: the options, already narrowed to what was typed.
+    // choice / lookup: the options, already narrowed to what was typed (at most a few hundred; the list scrolls), and
+    // how many match in all.
     in-out property <[EditOption]> options;
+    in-out property <int> matches;
+    // What the open editor holds now (a click on another cell writes it first).
+    in-out property <string> typed;
     // The server's refusal for this cell ("" = none).
     in-out property <string> error;
     // A write is on its way.
     in-out property <bool> busy;
     // Click at x on row (table, row, x): Rust starts editing when that cell is editable.
     callback click(string, int, length);
-    // (table, row, visible column or -1 = the first editable one)
+    // (table, row, visible column; -1 = the first editable one, -2 / -3 = the one after / before the cell edited last)
     callback start(string, int, int);
-    // (text, move: 0 stay / 1 next field / -1 previous / 2 row below / -2 row above)
+    // (text, move: 0 close / 1 next field / -1 previous / 2 row below / -2 row above / 3 stay on this cell)
     callback commit(string, int);
+    // The editor lost the keyboard: (text, the editor's serial).
+    callback blur(string, int);
     callback cancel();
     callback query(string);
     callback delete-row(string, int);
@@ -245,6 +251,12 @@ export component DataTable inherits Rectangle {
     callback back();
     callback find();
     background: Theme.surface;
+    // The table takes the width its parent gives it; the columns are laid out for that width (Tables.layout). Without
+    // these, the columns' fixed widths would become the table's own min / max width: the table would shrink to its
+    // columns, Rust would lay them out again for the narrower table (hiding some), and clicks right of its edge would
+    // reach nothing although the cells are drawn there.
+    min-width: 0px;
+    max-width: 100000px;
     changed width => {
         Tables.layout(root.table-id, root.width);
     }
@@ -352,6 +364,11 @@ export component DataTable inherits Rectangle {
             }
             if e.text == Key.End {
                 root.move-to(root.rows.length - 1, e.modifiers.shift);
+                return accept;
+            }
+            // Tab on the rows (e.g. after a value was picked): on to the next editable cell, as in BC.
+            if root.editable && e.text == Key.Tab && !e.modifiers.control && root.selected >= 0 {
+                Editing.start(root.table-id, root.selected, e.modifiers.shift ? -3 : -2);
                 return accept;
             }
             if root.editable && (e.text == Key.Return || e.text == Key.F2) && root.selected >= 0 {
@@ -558,9 +575,13 @@ export component DataTable inherits Rectangle {
     // The cell editor, over the cell being edited; choice / lookup list their options under it (above it near the bottom).
     if root.editing: ed := Rectangle {
         property <int> serial: Editing.serial;
+        // The serial of the cell this editor holds (set when it takes the cell's text).
+        property <int> mine: -1;
         property <int> hi: 0;
         property <bool> listing: (Editing.kind == "choice" || Editing.kind == "lookup") && Editing.options.length > 0;
-        property <length> list-h: Math.min(Editing.options.length, 10) * 26px + 8px;
+        // More than fit: the list scrolls and a line under it says how many there are.
+        property <bool> more: Editing.options.length > 10 || Editing.matches > Editing.options.length;
+        property <length> list-h: Math.min(Editing.options.length, 10) * 26px + 8px + (self.more ? 22px : 0px);
         property <length> cell-y: root.head-h + Editing.row * Theme.row-h + lv.content-y;
         property <bool> list-above: self.cell-y + Theme.row-h + self.list-h > root.height && self.cell-y > self.list-h;
         x: Editing.x;
@@ -568,6 +589,7 @@ export component DataTable inherits Rectangle {
         width: Math.max(Editing.w, 120px);
         height: Theme.row-h;
         function take() {
+            self.mine = Editing.serial;
             ti.text = Editing.text;
             ti.focus();
             ti.select-all();
@@ -596,7 +618,12 @@ export component DataTable inherits Rectangle {
                     return accept;
                 }
                 if e.text == Key.Return {
-                    Editing.commit(ed.listing && ed.hi >= 0 && ed.hi < Editing.options.length ? Editing.options[ed.hi].value : ti.text, 0);
+                    // A highlighted option: pick it and stay on the cell (Tab goes on); else write and close.
+                    if ed.listing && ed.hi >= 0 && ed.hi < Editing.options.length {
+                        Editing.commit(Editing.options[ed.hi].value, 3);
+                    } else {
+                        Editing.commit(ti.text, 0);
+                    }
                     return accept;
                 }
                 if e.text == Key.DownArrow {
@@ -628,12 +655,14 @@ export component DataTable inherits Rectangle {
                 selection-background-color: Theme.selected;
                 edited => {
                     ed.hi = 0;
+                    Editing.typed = self.text;
                     Editing.query(self.text);
                 }
-                // Leaving the cell (a click elsewhere) keeps what was typed, as in BC.
+                // Leaving the cell (a click outside the table) keeps what was typed, as in BC. A click on another cell
+                // is handled by Editing.click; Rust ignores a blur of an editor that is no longer the open one.
                 changed has-focus => {
-                    if !self.has-focus && root.editing && !Editing.busy {
-                        Editing.commit(self.text, 0);
+                    if !self.has-focus && root.editing {
+                        Editing.blur(self.text, ed.mine);
                     }
                 }
             }
@@ -657,8 +686,20 @@ export component DataTable inherits Rectangle {
             border-radius: 4px;
             drop-shadow-blur: 8px;
             drop-shadow-color: #00000030;
-            VerticalLayout {
-                padding: 4px;
+            // Keep the highlighted option in view while arrowing through a long list.
+            property <int> hi: ed.hi;
+            changed hi => {
+                if self.hi >= 0 && self.hi * 26px < -olv.content-y {
+                    olv.content-y = -self.hi * 26px;
+                } else if self.hi >= 0 && (self.hi + 1) * 26px > -olv.content-y + olv.visible-height {
+                    olv.content-y = -((self.hi + 1) * 26px - olv.visible-height);
+                }
+            }
+            olv := ListView {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: Math.min(Editing.options.length, 10) * 26px;
                 for o[k] in Editing.options: Rectangle {
                     height: 26px;
                     background: k == ed.hi ? Theme.selected : ota.has-hover ? Theme.hover : transparent;
@@ -671,11 +712,21 @@ export component DataTable inherits Rectangle {
                     }
                     ota := TouchArea {
                         mouse-cursor: pointer;
+                        // A pick stays on the cell (the cursor stays in the grid; Tab goes on to the next cell).
                         clicked => {
-                            Editing.commit(o.value, 0);
+                            Editing.commit(o.value, 3);
                         }
                     }
                 }
+            }
+            if ed.more: Text {
+                x: 12px;
+                y: parent.height - 24px;
+                height: 20px;
+                text: Editing.matches > Editing.options.length ? "共 " + Editing.matches + " 项，显示前 " + Editing.options.length + " 项；输入以筛选" : "共 " + Editing.matches + " 项，滚动查看更多；输入以筛选";
+                color: Theme.muted;
+                font-size: 12px;
+                vertical-alignment: center;
             }
         }
         if Editing.error != "": Rectangle {

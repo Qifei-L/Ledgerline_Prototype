@@ -110,6 +110,9 @@ pub struct View {
     /// The cell being edited (editable pages), the serial of the last editor opened, editor lookups by request path.
     edit: Option<edit::EditSess>,
     edit_serial: i32,
+    /// The rows about to be shown answer an edit: the columns keep their widths and visibility (BC does not re-fit
+    /// columns while you type); a reload or a new page measures them again.
+    keep_layout: bool,
     edit_lookups: HashMap<String, Rc<Vec<(String, String)>>>,
     /// Card fields the server refused, with its message (shown on the field until a value goes through).
     field_errors: HashMap<String, String>,
@@ -477,7 +480,10 @@ impl Spec {
                 }
             })
             .collect();
-        self.model.set_vec(defs);
+        // Unchanged columns: leave the model alone (a new one makes every row build its cells again).
+        if defs.len() != self.model.row_count() || defs.iter().enumerate().any(|(k, d)| self.model.row_data(k).as_ref() != Some(d)) {
+            self.model.set_vec(defs);
+        }
     }
 
     fn choices(&self) -> Vec<PChoice> {
@@ -681,6 +687,7 @@ pub fn init(ui: &AppWindow) {
             below: LocalTable::new(),
             edit: None,
             edit_serial: 0,
+            keep_layout: false,
             edit_lookups: HashMap::new(),
             field_errors: HashMap::new(),
             confirm: None,
@@ -733,6 +740,7 @@ pub fn init(ui: &AppWindow) {
     e.on_click(|t, i, x| edit::click(&t, i, x));
     e.on_start(|t, i, j| edit::start(&t, i, j));
     e.on_commit(|t, mv| edit::commit(&t, mv));
+    e.on_blur(|t, serial| edit::blur(&t, serial));
     e.on_cancel(edit::escape);
     e.on_query(|t| edit::query(&t));
     e.on_delete_row(|t, i| edit::delete_row(&t, i));
@@ -1544,7 +1552,10 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
     }
     // Tabs of tables: the page's own source gives the record (the header line); the tabs' sources give the rows.
     if let Some(p) = with(|v| v.page.clone()).flatten().filter(|p| p.tab_tables.is_some()) {
-        with(|v| v.record = Rc::new(record.clone()));
+        with(|v| {
+            v.record = Rc::new(record.clone());
+            v.keep_layout = false;
+        });
         nav_header(&s, &p, &record);
         let asked = with(|v| v.asked).unwrap_or_else(Instant::now);
         crate::log_line(&format!("open {}: record {:.0} ms (server {} ms), total {:.0} ms", p.title, r.ms, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(asked.elapsed())));
@@ -1564,21 +1575,26 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
         }
         v.local.apply();
         v.record = Rc::new(record.clone());
+        let keep = std::mem::take(&mut v.keep_layout);
         let refs: Vec<&Row> = v.local.all.iter().map(|r| &r.row).collect();
         let tot = totals(&p.columns, &refs, &cx, "合计");
         if let Some(spec) = v.specs.get_mut("page") {
-            spec.measure(&refs, &tot);
+            // After an edit the widths come from what was measured before (titles from data may still change).
+            if !keep {
+                spec.measure(&refs, &tot);
+            }
             if spec.width > 0.0 {
                 spec.layout(spec.width, &record);
             }
         }
-        v.restore.take()
+        Some((v.restore.take(), keep))
     })
     .flatten();
+    let (restore, keep) = restore.unwrap_or((None, false));
     // hideIfEmpty columns start hidden when no row has a value (until the user picks the page's columns).
     let choices = with(|v| {
         let p = v.page.clone()?;
-        if v.prefs.contains_key(&p.id) || !p.columns.iter().any(|c| c.hide_if_empty) {
+        if keep || v.prefs.contains_key(&p.id) || !p.columns.iter().any(|c| c.hide_if_empty) {
             return None;
         }
         let want: Vec<Option<bool>> = p
@@ -2171,6 +2187,9 @@ pub fn manages(table: &str) -> bool {
 }
 
 pub fn layout(table: &str, width: f32) {
+    if crate::tracing() {
+        eprintln!("trace layout {}: width {:.0}", table, width);
+    }
     let t = table.to_string();
     let done = with(|v| {
         let rec = v.record.clone();
@@ -2519,13 +2538,17 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
             }
             let refs: Vec<&Row> = v.lines.all.iter().map(|r| &r.row).collect();
             let tot = totals(&lines.columns, &refs, &cx, "合计");
-            let mut spec = Spec::new(lines.columns.clone(), visible, false);
-            spec.measure(&refs, &tot);
-            let w = v.specs.get("lines").map(|s| s.width).unwrap_or(0.0);
-            if w > 0.0 {
-                spec.layout(w, &rec);
+            // After an edit the lines keep their columns as they are (widths, which are shown); else they are measured.
+            let keep_cols = std::mem::take(&mut v.keep_layout) && v.specs.get("lines").is_some_and(|sp| !sp.shown.is_empty() && sp.cols.iter().map(|c| &c.key).eq(lines.columns.iter().map(|c| &c.key)));
+            if !keep_cols {
+                let mut spec = Spec::new(lines.columns.clone(), visible, false);
+                spec.measure(&refs, &tot);
+                let w = v.specs.get("lines").map(|s| s.width).unwrap_or(0.0);
+                if w > 0.0 {
+                    spec.layout(w, &rec);
+                }
+                v.specs.insert("lines".into(), spec);
             }
-            v.specs.insert("lines".into(), spec);
             doc_totals = lines
                 .totals
                 .iter()

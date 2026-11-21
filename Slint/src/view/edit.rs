@@ -21,10 +21,21 @@ pub(super) struct EditSess {
     serial: i32,
     /// choice / lookup: every option as (value, label).
     options: Rc<Vec<(String, String)>>,
+    /// Its value is being written: a second commit (Enter, then the editor losing focus) sends nothing.
+    committing: bool,
 }
 
-/// Leave at most this many options in the dropdown (typing narrows it).
-const MAX_OPTIONS: usize = 10;
+/// Where the editor goes once a value is written (or nothing changed).
+#[derive(Clone)]
+enum After {
+    /// 0 close, 1 / -1 next / previous editable cell, 2 / -2 same column a row down / up, 3 stay on this cell.
+    Move(i32),
+    /// Open this cell (table, row, src): a click on another cell while one was being edited.
+    Open(String, usize, usize),
+}
+
+/// The dropdown lists at most this many options (it scrolls; typing narrows it).
+const MAX_OPTIONS: usize = 200;
 
 thread_local! {
     /// Continuations waiting for a worker thread: they hold UI-thread state (Rc), so only an id travels.
@@ -33,6 +44,10 @@ thread_local! {
     /// The line just added (table, key) while nothing has been written to it: Esc on it takes it away again (BC: a new line
     /// left blank is not kept).
     static FRESH: RefCell<Option<(String, Value)>> = const { RefCell::new(None) };
+    /// The cell edited last (table, row, src): Tab on the rows goes on from there.
+    static LAST: RefCell<Option<(String, usize, usize)>> = const { RefCell::new(None) };
+    /// A click on another cell while a write was on its way: that cell opens when the write is done.
+    static NEXT_OPEN: RefCell<Option<(String, usize, usize)>> = const { RefCell::new(None) };
 }
 
 /// crate::run_bg for a `done` that is not Send (it runs on the UI thread, as run_bg's always does).
@@ -150,6 +165,12 @@ fn narrowed(all: &[(String, String)], text: &str) -> Vec<EditOption> {
         .collect()
 }
 
+/// How many options the typed text lets through (the dropdown says so when it lists fewer).
+fn matches(all: &[(String, String)], text: &str) -> i32 {
+    let q = text.trim().to_lowercase();
+    all.iter().filter(|(x, l)| q.is_empty() || x.to_lowercase().contains(&q) || l.to_lowercase().contains(&q)).count() as i32
+}
+
 // ---------- lookups (options from a data source, params filled from the row) ----------
 
 fn lookup_path(v: &View, l: &desc::LookupSource, row: &Value) -> String {
@@ -191,6 +212,7 @@ fn rows_of(v: &View, table: &str) -> usize {
 /// A click on row `i` at `x`: edit that cell when its column is editable.
 pub(super) fn click(table: &str, i: i32, x: f32) {
     let t0 = Instant::now();
+    let row = i.max(0) as usize;
     let src = with(|v| {
         let p = v.page.clone()?;
         if !table_editable(&p, table) {
@@ -208,21 +230,57 @@ pub(super) fn click(table: &str, i: i32, x: f32) {
         (!spec.cols[*src].edit.is_empty()).then_some(*src)
     })
     .flatten();
+    // A cell is being edited: a click on it again leaves it open; a click elsewhere writes what was typed there first
+    // (as leaving a cell does in BC), then opens the clicked cell (or just closes the editor).
+    let open = with(|v| v.edit.as_ref().map(|s| (s.table.clone(), s.row, s.src, s.committing))).flatten();
+    if let Some((t, r, s, committing)) = open {
+        if t == table && r == row && Some(s) == src {
+            return;
+        }
+        let target = src.map(|s| (table.to_string(), row, s));
+        if committing {
+            NEXT_OPEN.with(|n| *n.borrow_mut() = target);
+            return;
+        }
+        let typed = ui().map(|ui| ed(&ui).get_typed().to_string()).unwrap_or_default();
+        let after = match target {
+            Some((t, r, s)) => After::Open(t, r, s),
+            None => After::Move(0),
+        };
+        finish(&typed, after);
+        crate::trace("click (other cell) -> editor set", t0);
+        crate::trace_render("click (other cell) -> editor drawn", t0);
+        return;
+    }
     if let Some(src) = src {
-        start_src(table, i.max(0) as usize, src);
+        start_src(table, row, src);
         crate::trace("click -> editor set", t0);
         crate::trace_render("click -> editor drawn", t0);
     }
 }
 
+/// The editor lost the keyboard (a click outside the table, another window): keep what was typed, as BC does. `serial`
+/// is the editor's own: a blur that arrives after another cell was opened is ignored.
+pub(super) fn blur(text: &str, serial: i32) {
+    let live = with(|v| v.edit.as_ref().is_some_and(|s| s.serial == serial && !s.committing)).unwrap_or(false);
+    if live {
+        finish(text, After::Move(0));
+    }
+}
+
 /// Enter / F2 on a row: column `j` (visible index), or the first editable one.
+/// j = -2 / -3 (Tab / Shift+Tab on the rows): the editable cell after / before the one edited last on this row.
 pub(super) fn start(table: &str, i: i32, j: i32) {
+    let last = LAST.with(|l| l.borrow().clone()).filter(|(t, r, _)| t == table && *r as i32 == i).map(|(_, _, s)| s);
     let src = with(|v| {
         let spec = v.specs.get(table)?;
-        if j >= 0 {
-            spec.shown.get(j as usize).map(|(s, _)| *s).filter(|s| !spec.cols[*s].edit.is_empty())
-        } else {
-            spec.shown.iter().map(|(s, _)| *s).find(|s| !spec.cols[*s].edit.is_empty())
+        let editable: Vec<usize> = spec.shown.iter().map(|(s, _)| *s).filter(|s| !spec.cols[*s].edit.is_empty()).collect();
+        let at = last.and_then(|s| editable.iter().position(|x| *x == s));
+        match j {
+            j if j >= 0 => spec.shown.get(j as usize).map(|(s, _)| *s).filter(|s| !spec.cols[*s].edit.is_empty()),
+            -2 => at.and_then(|p| editable.get(p + 1)).or(editable.first()).copied(),
+            -3 => at.and_then(|p| p.checked_sub(1)).and_then(|p| editable.get(p)).or(editable.last()).copied(),
+            _ => editable.first().copied(),
         }
     })
     .flatten();
@@ -244,6 +302,12 @@ fn cell_box(spec: &Spec, src: usize) -> Option<(f32, f32)> {
 }
 
 fn start_src(table: &str, row: usize, src: usize) {
+    open_cell(table, row, src, true);
+}
+
+/// Open the editor on a cell; `list`: show a choice / lookup's options at once (false: only once something is typed,
+/// e.g. on the cell a value was just picked for).
+fn open_cell(table: &str, row: usize, src: usize, list: bool) {
     let Some(ui) = ui() else { return };
     let Some((sess, col, x, w, text, lookup)) = with(|v| {
         let p = v.page.clone()?;
@@ -258,21 +322,25 @@ fn start_src(table: &str, row: usize, src: usize) {
         v.edit_serial += 1;
         let options: Vec<(String, String)> = if col.edit == "choice" { col.options.iter().map(|o| (o.label.clone(), o.value.clone())).map(|(l, x)| (x, l)).collect() } else { Vec::new() };
         let orig = normalize(&col, &text, &[]).unwrap_or_else(|_| text.clone());
-        let sess = EditSess { table: table.to_string(), row, src, orig, serial: v.edit_serial, options: Rc::new(options) };
+        let sess = EditSess { table: table.to_string(), row, src, orig, serial: v.edit_serial, options: Rc::new(options), committing: false };
         v.edit = Some(sess.clone());
         let lp = col.lookup.as_ref().filter(|_| col.edit == "lookup").map(|l| (lookup_path(v, l, &raw), l.clone()));
         Some((sess, col, x, w, text, lp))
     })
     .flatten() else { return };
+    LAST.with(|l| *l.borrow_mut() = Some((table.to_string(), row, src)));
+    NEXT_OPEN.with(|n| *n.borrow_mut() = None);
     let e = ed(&ui);
     e.set_error(SharedString::new());
     e.set_busy(false);
     e.set_kind(col.edit.clone().into());
     e.set_numeric(is_numeric(&col.kind) || col.edit == "number");
+    e.set_typed(text.clone().into());
     e.set_text(text.into());
     e.set_x(x);
     e.set_w(w);
-    e.set_options(vm(if col.edit == "choice" { narrowed(&sess.options, "") } else { Vec::new() }));
+    e.set_options(vm(if col.edit == "choice" && list { narrowed(&sess.options, "") } else { Vec::new() }));
+    e.set_matches(if col.edit == "choice" && list { sess.options.len() as i32 } else { 0 });
     e.set_row(row as i32);
     e.set_table(table.into());
     e.set_serial(sess.serial);
@@ -286,9 +354,10 @@ fn start_src(table: &str, row: usize, src: usize) {
                 }
                 _ => false,
             });
-            if same == Some(true) {
+            if same == Some(true) && list {
                 if let Some(ui) = crate::win() {
                     ed(&ui).set_options(vm(narrowed(&opts, "")));
+                    ed(&ui).set_matches(opts.len() as i32);
                 }
             }
         });
@@ -313,6 +382,7 @@ pub(super) fn query(text: &str) {
     let Some(ui) = ui() else { return };
     let Some(opts) = with(|v| v.edit.as_ref().map(|s| s.options.clone())).flatten() else { return };
     ed(&ui).set_options(vm(narrowed(&opts, text)));
+    ed(&ui).set_matches(matches(&opts, text));
 }
 
 pub(super) fn cancel() {
@@ -324,6 +394,7 @@ pub(super) fn cancel() {
         e.set_error(SharedString::new());
         e.set_busy(false);
         e.set_options(ModelRc::default());
+        e.set_matches(0);
     }
 }
 
@@ -350,11 +421,30 @@ pub(super) fn escape() {
     }
 }
 
-/// After an edit: stay closed (0), or open the next / previous editable cell (±1), or the same column a row down / up (±2).
+/// After an edit: close (0), open the next / previous editable cell (1 / -1), the same column a row down / up (2 / -2),
+/// the same cell again (3: a value picked from the dropdown stays in its cell, Tab goes on), or the cell clicked meanwhile.
 /// Tab past the last cell of the last row adds a line, as BC does.
-fn step(table: &str, row: usize, src: usize, mv: i32) {
+fn step(table: &str, row: usize, src: usize, after: After) {
+    // A click on another cell while the write was on its way wins.
+    let after = match NEXT_OPEN.with(|n| n.borrow_mut().take()) {
+        Some((t, r, s)) => After::Open(t, r, s),
+        None => after,
+    };
+    let mv = match after {
+        After::Open(t, r, s) => {
+            if !with(|v| r < rows_of(v, &t)).unwrap_or(false) {
+                return cancel();
+            }
+            focus_row(&t, r);
+            return start_src(&t, r, s);
+        }
+        After::Move(m) => m,
+    };
     if mv == 0 {
         return cancel();
+    }
+    if mv == 3 {
+        return if with(|v| row < rows_of(v, table)).unwrap_or(false) { open_cell(table, row, src, false) } else { cancel() };
     }
     let Some((editable, n)) = with(|v| {
         let spec = v.specs.get(table)?;
@@ -404,11 +494,15 @@ fn focus_row(table: &str, r: usize) {
     }
 }
 
-/// Enter / Tab / leaving the cell: write the value when it changed, then move on.
+/// Enter / Tab / a pick from the dropdown: write the value when it changed, then move on.
 pub(super) fn commit(text: &str, mv: i32) {
+    finish(text, After::Move(mv));
+}
+
+fn finish(text: &str, after: After) {
     let Some(ui) = ui() else { return };
     let Some((sess, col, w, key, params, value)) = with(|v| {
-        let sess = v.edit.clone()?;
+        let sess = v.edit.clone().filter(|s| !s.committing)?;
         let p = v.page.clone()?;
         let w = write_of(&p, &sess.table)?;
         let col = v.specs.get(&sess.table)?.cols.get(sess.src)?.clone();
@@ -416,7 +510,13 @@ pub(super) fn commit(text: &str, mv: i32) {
         let rec = v.record.clone();
         Some((sess.clone(), col.clone(), w.clone(), key_of(&w, &raw), params_of(v, &w.params, &rec), normalize(&col, text, &sess.options)))
     })
-    .flatten() else { return cancel() };
+    .flatten() else {
+        // Nothing open, or its value is already on its way (Enter, then the editor losing focus): nothing more to send.
+        if !with(|v| v.edit.as_ref().is_some_and(|s| s.committing)).unwrap_or(false) {
+            cancel();
+        }
+        return;
+    };
     let value = match value {
         Ok(x) => x,
         Err(e) => {
@@ -425,8 +525,13 @@ pub(super) fn commit(text: &str, mv: i32) {
         }
     };
     if value == sess.orig {
-        return step(&sess.table, sess.row, sess.src, mv);
+        return step(&sess.table, sess.row, sess.src, after);
     }
+    with(|v| {
+        if let Some(s) = v.edit.as_mut().filter(|s| s.serial == sess.serial) {
+            s.committing = true;
+        }
+    });
     FRESH.with(|f| {
         let mut f = f.borrow_mut();
         if f.as_ref().is_some_and(|(t, k)| *t == sess.table && *k == key) {
@@ -439,7 +544,14 @@ pub(super) fn commit(text: &str, mv: i32) {
     ed(&ui).set_error(SharedString::new());
     send_write(w.name.clone(), body, sess.table.clone(), move |res| {
         let Some(ui) = crate::win() else { return };
-        let still = with(|v| v.edit.as_ref().map(|s| s.serial == sess.serial).unwrap_or(false)).unwrap_or(false);
+        let still = with(|v| match v.edit.as_mut() {
+            Some(s) if s.serial == sess.serial => {
+                s.committing = false;
+                true
+            }
+            _ => false,
+        })
+        .unwrap_or(false);
         if still {
             ed(&ui).set_busy(false);
         }
@@ -447,7 +559,7 @@ pub(super) fn commit(text: &str, mv: i32) {
             Ok(()) => {
                 crate::status(format!("已保存：{}", col.title), false);
                 if still {
-                    step(&sess.table, sess.row, sess.src, mv);
+                    step(&sess.table, sess.row, sess.src, after);
                 }
                 crate::trace("commit -> rows shown", t0);
                 crate::trace_render("commit -> redrawn", t0);
@@ -455,6 +567,8 @@ pub(super) fn commit(text: &str, mv: i32) {
             Err(r) => {
                 let msg = if r.field.is_empty() || r.field == col.key { r.error.clone() } else { format!("{}（{}）", r.error, r.field) };
                 crate::status(msg.clone(), true);
+                // The refused cell stays open with its message; a cell clicked meanwhile is not opened.
+                NEXT_OPEN.with(|n| *n.borrow_mut() = None);
                 if still {
                     ed(&ui).set_error(msg.into());
                 } else {
@@ -492,6 +606,8 @@ fn show_written(table: &str, r: http::Reply) {
     let s = ps(&ui);
     let Some((p, gen)) = with(|v| {
         v.asked = Instant::now();
+        // What the write answers is shown in the columns as they are.
+        v.keep_layout = true;
         v.page.clone().map(|p| (p, v.gen))
     })
     .flatten() else { return };
@@ -501,11 +617,15 @@ fn show_written(table: &str, r: http::Reply) {
         if r.json.get("rows").is_some() {
             let sel = s.get_selected();
             list_arrived(gen, Ok(r));
+            with(|v| v.keep_layout = false);
             if sel >= 0 {
                 with(|v| v.local.select(sel as usize, false, false));
             }
         } else {
-            with(|v| v.gen += 1);
+            with(|v| {
+                v.gen += 1;
+                v.keep_layout = false;
+            });
             load_list();
         }
         return;
@@ -518,9 +638,13 @@ fn show_written(table: &str, r: http::Reply) {
                 _ => Vec::new(),
             };
             show_record(&p, rec, lines);
+            with(|v| v.keep_layout = false);
         }
         _ => {
-            with(|v| v.gen += 1);
+            with(|v| {
+                v.gen += 1;
+                v.keep_layout = false;
+            });
             load_record();
         }
     }
@@ -690,10 +814,12 @@ fn field_refused(p: &Page, key: &str, msg: String) {
     crate::status(msg.clone(), true);
     let Some((rec, lines)) = with(|v| {
         v.field_errors.insert(key.to_string(), msg.clone());
+        v.keep_layout = true;
         Some(((*v.record).clone(), v.lines.all.iter().map(|r| (*r.row.raw).clone()).collect::<Vec<_>>()))
     })
     .flatten() else { return };
     show_record(p, rec, lines);
+    with(|v| v.keep_layout = false);
 }
 
 // ---------- dialogs ----------

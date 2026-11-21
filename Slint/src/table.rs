@@ -397,7 +397,16 @@ impl LocalTable {
             });
         }
         self.sel = Selection::default();
-        self.model.set_vec(view.iter().map(|i| self.table_row(*i, false)).collect::<Vec<_>>());
+        let rows: Vec<TableRow> = view.iter().map(|i| self.table_row(*i, false)).collect();
+        if rows.len() == self.model.row_count() {
+            // Same number of rows (an edit, a re-sort): update them in place, so the table keeps its row items instead
+            // of building every row and cell again.
+            for (i, r) in rows.into_iter().enumerate() {
+                self.model.set_row_data(i, r);
+            }
+        } else {
+            self.model.set_vec(rows);
+        }
         self.view = view;
     }
 
