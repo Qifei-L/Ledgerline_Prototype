@@ -149,7 +149,7 @@ public partial class GlBook
         foreach (var e in Iles.Where(e => e.Date <= asOf))
         {
             qty[e.ItemId] = qty.GetValueOrDefault(e.ItemId) + e.Qty;
-            invoiced[e.ItemId] = invoiced.GetValueOrDefault(e.ItemId) + (e.FromReceipt ? inv.GetValueOrDefault(e.No) : e.Qty);
+            invoiced[e.ItemId] = invoiced.GetValueOrDefault(e.ItemId) + (e.FromReceipt || e.FromShipment ? inv.GetValueOrDefault(e.No) : e.Qty);
         }
         var exp = new Dictionary<int, decimal>();
         var act = new Dictionary<int, decimal>();

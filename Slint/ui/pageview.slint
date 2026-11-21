@@ -3,7 +3,7 @@
 // server's page description; Rust turns it into the models below.
 import { ScrollView, CheckBox, Button, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Chevron, CloseMark } from "theme.slint";
-import { DataTable, ColumnDef, TableRow, Tip } from "datatable.slint";
+import { DataTable, ColumnDef, TableRow, Tip, Editing } from "datatable.slint";
 import { DateField, PeriodSelector, FilterBox, LinkButton } from "widgets.slint";
 
 export struct PFilter {
@@ -37,6 +37,14 @@ export struct PField {
     target: string,
     hint: string,
     strong: bool,
+    // Editable field: its row key and edit kind (text | code | number | date | choice | lookup; "" = read-only).
+    key: string,
+    edit: string,
+    // choice: option labels and the current one
+    labels: [string],
+    index: int,
+    // the server refused the last value typed here
+    error: string,
 }
 
 export struct PTab {
@@ -145,6 +153,26 @@ export global PageState {
     in-out property <[ColumnDef]> preview-columns;
     in-out property <[TableRow]> preview-rows;
     in-out property <[string]> preview-totals;
+    // A run's preview has one table per ledger (tabs); a posting's preview has the button that posts (「确认过账」).
+    in-out property <[string]> preview-tabs;
+    in-out property <int> preview-tab;
+    in-out property <string> preview-confirm;
+    in-out property <bool> preview-busy;
+    callback preview-tab-chosen(int);
+    callback preview-confirmed();
+    // A question (OK / Cancel) or, with confirm-ok-only, a message to acknowledge.
+    in-out property <bool> confirm-open;
+    in-out property <string> confirm-title;
+    in-out property <string> confirm-text;
+    in-out property <bool> confirm-ok-only;
+    in-out property <bool> confirm-error;
+    callback confirm-answer(bool);
+    // Editable pages (§7): the page table / document lines edit in place; card fields edit through field-commit.
+    in-out property <bool> editable;
+    in-out property <bool> lines-editable;
+    in-out property <[POption]> field-options;
+    callback field-commit(string, string);
+    callback field-query(string, string);
     callback filter-text(int, string);
     callback filter-period(int, int, string, string);
     callback filter-toggle(int, bool);
@@ -491,7 +519,107 @@ component FieldRow inherits Rectangle {
         }
         Rectangle {
             width: root.value-w;
-            if root.field.target == "": TextInput {
+            if root.field.edit != "" && root.field.edit != "choice": Rectangle {
+                border-width: 1px;
+                border-radius: 3px;
+                border-color: root.field.error != "" ? Theme.danger : fti.has-focus ? Theme.accent : Theme.line;
+                background: Theme.surface;
+                fti := TextInput {
+                    x: 6px;
+                    width: parent.width - 12px - (root.field.edit == "lookup" ? 22px : 0px);
+                    height: parent.height;
+                    text: root.field.value;
+                    single-line: true;
+                    color: Theme.text;
+                    selection-background-color: Theme.selected;
+                    horizontal-alignment: root.field.numeric ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                    vertical-alignment: center;
+                    accepted => {
+                        PageState.field-commit(root.field.key, self.text);
+                    }
+                    changed has-focus => {
+                        if !self.has-focus && self.text != root.field.value {
+                            PageState.field-commit(root.field.key, self.text);
+                        }
+                    }
+                }
+                if root.field.edit == "lookup": Rectangle {
+                    x: parent.width - 24px;
+                    width: 22px;
+                    background: lkta.has-hover ? Theme.hover : transparent;
+                    Chevron { }
+                    lkta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            PageState.field-query(root.field.key, "");
+                            lkpop.show();
+                        }
+                    }
+                }
+                lkpop := PopupWindow {
+                    y: parent.height + 2px;
+                    width: Math.max(parent.width, 320px);
+                    close-policy: close-on-click-outside;
+                    Rectangle {
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 4px;
+                        drop-shadow-blur: 8px;
+                        drop-shadow-color: #00000030;
+                        VerticalLayout {
+                            padding: 6px;
+                            spacing: 4px;
+                            LineEdit {
+                                placeholder-text: "输入编号或名称筛选";
+                                init => {
+                                    self.focus();
+                                }
+                                edited(t) => {
+                                    PageState.field-query(root.field.key, t);
+                                }
+                                accepted(t) => {
+                                    if PageState.field-options.length > 0 {
+                                        PageState.field-commit(root.field.key, PageState.field-options[0].value);
+                                        lkpop.close();
+                                    }
+                                }
+                            }
+                            ListView {
+                                height: Math.min(PageState.field-options.length * 26px, 286px);
+                                for o in PageState.field-options: Rectangle {
+                                    height: 26px;
+                                    background: fota.has-hover ? Theme.hover : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 12px;
+                                        Text { text: o.value; color: Theme.text; vertical-alignment: center; horizontal-stretch: 0; }
+                                        Text { text: o.label; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    }
+                                    fota := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            PageState.field-commit(root.field.key, o.value);
+                                            lkpop.close();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.field.edit == "choice": ComboBox {
+                width: parent.width;
+                height: parent.height;
+                model: root.field.labels;
+                current-index: root.field.index;
+                selected(v) => {
+                    PageState.field-commit(root.field.key, v);
+                }
+            }
+            if root.field.edit == "" && root.field.target == "": TextInput {
                 width: parent.width;
                 height: parent.height;
                 text: root.field.value;
@@ -503,7 +631,7 @@ component FieldRow inherits Rectangle {
                 horizontal-alignment: root.field.numeric ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                 vertical-alignment: center;
             }
-            if root.field.target != "": LinkText {
+            if root.field.edit == "" && root.field.target != "": LinkText {
                 width: parent.width;
                 height: parent.height;
                 text: root.field.value;
@@ -513,7 +641,7 @@ component FieldRow inherits Rectangle {
                     PageState.go(root.field.target);
                 }
             }
-            Rectangle {
+            if root.field.edit == "": Rectangle {
                 y: parent.height - 3px;
                 height: 1px;
                 background: #eceef1;
@@ -722,6 +850,7 @@ component CardBody inherits Rectangle {
                     DataTable {
                         height: PageState.lines-height;
                         table-id: "lines";
+                        editable: PageState.lines-editable;
                         columns: PageState.line-columns;
                         rows: PageState.line-rows;
                         totals: PageState.line-totals;
@@ -1064,6 +1193,7 @@ export component PageView inherits Rectangle {
         if (PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate" || PageState.kind == "Journal" || PageState.kind == "Matrix") && PageState.layout == "": DataTable {
             vertical-stretch: 1;
             table-id: "page";
+            editable: PageState.editable;
             columns: PageState.columns;
             rows: PageState.rows;
             totals: PageState.totals;
@@ -1166,13 +1296,114 @@ export component PageView inherits Rectangle {
                     color: Theme.muted;
                     wrap: word-wrap;
                 }
+                // One tab per ledger the posting writes to (总账分录, 供应商分类账分录, …).
+                if PageState.preview-tabs.length > 0: HorizontalLayout {
+                    height: 32px;
+                    spacing: 4px;
+                    alignment: start;
+                    for t[k] in PageState.preview-tabs: Rectangle {
+                        width: ptt.preferred-width + 24px;
+                        background: ptta.has-hover && k != PageState.preview-tab ? Theme.hover : transparent;
+                        ptt := Text {
+                            text: t;
+                            color: k == PageState.preview-tab ? Theme.accent : Theme.text;
+                            font-weight: k == PageState.preview-tab ? 600 : 400;
+                        }
+                        Rectangle {
+                            y: parent.height - 3px;
+                            height: 3px;
+                            background: k == PageState.preview-tab ? Theme.accent : transparent;
+                        }
+                        ptta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                PageState.preview-tab-chosen(k);
+                            }
+                        }
+                    }
+                }
                 DataTable {
                     vertical-stretch: 1;
                     table-id: "preview";
                     columns: PageState.preview-columns;
                     rows: PageState.preview-rows;
                     totals: PageState.preview-totals;
+                    loading: PageState.preview-busy;
                     empty-text: "不会写任何分录";
+                }
+                if PageState.preview-confirm != "": HorizontalLayout {
+                    height: 36px;
+                    spacing: 8px;
+                    alignment: end;
+                    Button {
+                        text: PageState.preview-confirm;
+                        primary: true;
+                        enabled: !PageState.preview-busy;
+                        clicked => {
+                            PageState.preview-confirmed();
+                        }
+                    }
+                    Button {
+                        text: "取消";
+                        enabled: !PageState.preview-busy;
+                        clicked => {
+                            PageState.preview-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A question before an action (OK / Cancel), or what an action did (OK).
+    if PageState.confirm-open: Rectangle {
+        background: #00000040;
+        TouchArea { }
+        FocusScope {
+            init => {
+                self.focus();
+            }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    PageState.confirm-answer(false);
+                    return accept;
+                }
+                if e.text == Key.Return {
+                    PageState.confirm-answer(true);
+                    return accept;
+                }
+                reject
+            }
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: Math.max(40px, (parent.height - self.height) / 3);
+            width: 460px;
+            height: cbody.preferred-height;
+            background: Theme.surface;
+            border-radius: 6px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000050;
+            cbody := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                Text { text: PageState.confirm-title; font-size: 16px; font-weight: 600; color: PageState.confirm-error ? Theme.danger : Theme.text; }
+                Text { text: PageState.confirm-text; color: Theme.text; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Button {
+                        text: PageState.confirm-ok-only ? "确定" : "是";
+                        primary: true;
+                        clicked => {
+                            PageState.confirm-answer(true);
+                        }
+                    }
+                    if !PageState.confirm-ok-only: Button {
+                        text: "否";
+                        clicked => {
+                            PageState.confirm-answer(false);
+                        }
+                    }
                 }
             }
         }

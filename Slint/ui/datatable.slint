@@ -44,6 +44,43 @@ export global Tables {
     callback layout(string, length);
 }
 
+export struct EditOption {
+    value: string,
+    label: string,
+}
+
+// The one cell being edited (an editable page's table or document lines). Rust decides which cells are editable, where the
+// cell is (x / w from its column layout) and what the editor starts with; the table draws the editor over that cell.
+export global Editing {
+    // Table id being edited ("" = none) and the row.
+    in-out property <string> table;
+    in-out property <int> row: -1;
+    in-out property <length> x;
+    in-out property <length> w;
+    // What the editor starts with, and its kind: text | code | number | date | choice | lookup.
+    in-out property <string> text;
+    in-out property <string> kind;
+    in-out property <bool> numeric;
+    // Bumped on every start, so a still-open editor takes the new text and focus.
+    in-out property <int> serial;
+    // choice / lookup: the options, already narrowed to what was typed.
+    in-out property <[EditOption]> options;
+    // The server's refusal for this cell ("" = none).
+    in-out property <string> error;
+    // A write is on its way.
+    in-out property <bool> busy;
+    // Click at x on row (table, row, x): Rust starts editing when that cell is editable.
+    callback click(string, int, length);
+    // (table, row, visible column or -1 = the first editable one)
+    callback start(string, int, int);
+    // (text, move: 0 stay / 1 next field / -1 previous / 2 row below / -2 row above)
+    callback commit(string, int);
+    callback cancel();
+    callback query(string);
+    callback delete-row(string, int);
+    callback insert-row(string, int);
+}
+
 // One tooltip for the whole window (cut-off cell text, header and field hints).
 export global Tip {
     in-out property <bool> shown;
@@ -194,6 +231,10 @@ export component DataTable inherits Rectangle {
     in property <bool> show-header: true;
     // The table is as tall as its rows and an outer view scrolls: the wheel goes on to that view.
     in property <bool> fit-rows;
+    // Cells of editable columns edit on click / Enter / F2; Delete removes the row, Insert adds one.
+    in property <bool> editable;
+    property <bool> editing: Editing.table == root.table-id && Editing.row >= 0;
+    property <length> head-h: (root.show-header ? 30px : 0px) + 2px;
     in-out property <int> selected: -1;
     in-out property <length> scroll-y <=> lv.content-y;
     property <length> wheel-acc: 0px;
@@ -209,6 +250,12 @@ export component DataTable inherits Rectangle {
     }
     init => {
         Tables.layout(root.table-id, root.width);
+    }
+    // The editor closed (committed or cancelled): the keyboard goes back to the rows.
+    changed editing => {
+        if !self.editing && self.editable {
+            fs.focus();
+        }
     }
 
     public function focus-table() {
@@ -307,6 +354,18 @@ export component DataTable inherits Rectangle {
                 root.move-to(root.rows.length - 1, e.modifiers.shift);
                 return accept;
             }
+            if root.editable && (e.text == Key.Return || e.text == Key.F2) && root.selected >= 0 {
+                Editing.start(root.table-id, root.selected, -1);
+                return accept;
+            }
+            if root.editable && e.text == Key.Delete && root.selected >= 0 {
+                Editing.delete-row(root.table-id, root.selected);
+                return accept;
+            }
+            if root.editable && e.text == Key.Insert {
+                Editing.insert-row(root.table-id, root.selected);
+                return accept;
+            }
             if e.text == Key.Return && root.selected >= 0 {
                 root.row-activated(root.selected);
                 return accept;
@@ -390,6 +449,9 @@ export component DataTable inherits Rectangle {
                                         root.selected = i;
                                         fs.focus();
                                         Tables.select(root.table-id, i, e.modifiers.control, e.modifiers.shift);
+                                        if root.editable && !e.modifiers.control && !e.modifiers.shift {
+                                            Editing.click(root.table-id, i, self.mouse-x);
+                                        }
                                     } else if e.button == PointerEventButton.right && !r.selected {
                                         root.selected = i;
                                         fs.focus();
@@ -490,6 +552,146 @@ export component DataTable inherits Rectangle {
                 clicked => {
                     root.empty-link-clicked();
                 }
+            }
+        }
+    }
+    // The cell editor, over the cell being edited; choice / lookup list their options under it (above it near the bottom).
+    if root.editing: ed := Rectangle {
+        property <int> serial: Editing.serial;
+        property <int> hi: 0;
+        property <bool> listing: (Editing.kind == "choice" || Editing.kind == "lookup") && Editing.options.length > 0;
+        property <length> list-h: Math.min(Editing.options.length, 10) * 26px + 8px;
+        property <length> cell-y: root.head-h + Editing.row * Theme.row-h + lv.content-y;
+        property <bool> list-above: self.cell-y + Theme.row-h + self.list-h > root.height && self.cell-y > self.list-h;
+        x: Editing.x;
+        y: self.cell-y;
+        width: Math.max(Editing.w, 120px);
+        height: Theme.row-h;
+        function take() {
+            ti.text = Editing.text;
+            ti.focus();
+            ti.select-all();
+            self.hi = -1;
+        }
+        init => {
+            self.take();
+        }
+        changed serial => {
+            self.take();
+        }
+        Rectangle {
+            background: Theme.surface;
+            border-width: 2px;
+            border-color: Editing.error != "" ? Theme.danger : Theme.accent;
+        }
+        FocusScope {
+            capture-key-pressed(e) => {
+                if e.text == Key.Tab {
+                    Editing.commit(ti.text, e.modifiers.shift ? -1 : 1);
+                    return accept;
+                }
+                if e.text == Key.Escape {
+                    Editing.cancel();
+                    fs.focus();
+                    return accept;
+                }
+                if e.text == Key.Return {
+                    Editing.commit(ed.listing && ed.hi >= 0 && ed.hi < Editing.options.length ? Editing.options[ed.hi].value : ti.text, 0);
+                    return accept;
+                }
+                if e.text == Key.DownArrow {
+                    if ed.listing {
+                        ed.hi = Math.min(ed.hi + 1, Editing.options.length - 1);
+                    } else {
+                        Editing.commit(ti.text, 2);
+                    }
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    if ed.listing {
+                        ed.hi = Math.max(ed.hi - 1, 0);
+                    } else {
+                        Editing.commit(ti.text, -2);
+                    }
+                    return accept;
+                }
+                reject
+            }
+            ti := TextInput {
+                x: 6px;
+                width: parent.width - 12px;
+                height: parent.height;
+                single-line: true;
+                vertical-alignment: center;
+                horizontal-alignment: Editing.numeric ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                color: Theme.text;
+                selection-background-color: Theme.selected;
+                edited => {
+                    ed.hi = 0;
+                    Editing.query(self.text);
+                }
+                // Leaving the cell (a click elsewhere) keeps what was typed, as in BC.
+                changed has-focus => {
+                    if !self.has-focus && root.editing && !Editing.busy {
+                        Editing.commit(self.text, 0);
+                    }
+                }
+            }
+        }
+        if Editing.busy: Rectangle {
+            x: 2px;
+            y: parent.height - 3px;
+            width: parent.width - 4px;
+            height: 2px;
+            BusyBar { width: parent.width; }
+        }
+        if ed.listing: Rectangle {
+            // Kept inside the table at its right edge.
+            x: Math.min(0px, root.width - 16px - Editing.x - self.width);
+            y: ed.list-above ? -ed.list-h - 2px : parent.height + 2px;
+            width: Math.max(parent.width, 300px);
+            height: ed.list-h;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000030;
+            VerticalLayout {
+                padding: 4px;
+                for o[k] in Editing.options: Rectangle {
+                    height: 26px;
+                    background: k == ed.hi ? Theme.selected : ota.has-hover ? Theme.hover : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 12px;
+                        Text { text: o.value; color: Theme.text; vertical-alignment: center; horizontal-stretch: 0; }
+                        Text { text: o.label; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    }
+                    ota := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Editing.commit(o.value, 0);
+                        }
+                    }
+                }
+            }
+        }
+        if Editing.error != "": Rectangle {
+            y: ed.listing && !ed.list-above ? -self.height - 2px : parent.height + 2px;
+            width: Math.min(et.preferred-width + 16px, 520px);
+            height: et.preferred-height + 8px;
+            background: Theme.danger-bg;
+            border-width: 1px;
+            border-color: Theme.danger;
+            border-radius: 3px;
+            et := Text {
+                x: 8px;
+                width: parent.width - 16px;
+                text: Editing.error;
+                color: Theme.danger;
+                wrap: word-wrap;
             }
         }
     }

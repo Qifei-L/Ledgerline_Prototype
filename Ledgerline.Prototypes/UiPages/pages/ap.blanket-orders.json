@@ -1,6 +1,5 @@
 {
   "type": "List",
-  "skeleton": true,
   "path": "/ap/blanket-orders",
   "title": "一揽子采购订单",
   "bcName": "Blanket Purchase Orders",
@@ -11,6 +10,13 @@
     "order": 20
   },
   "description": "和供应商约定一段时间内的总采购量（框架协议）；需要时用「生成订单」按每行的待收货数量拆出一张张采购订单。本身不过账。",
+  "source": {
+    "name": "purchase-drafts",
+    "params": {
+      "type": "blanketOrder"
+    },
+    "paging": "client"
+  },
   "filters": [
     {
       "key": "status",
@@ -104,7 +110,7 @@
       "width": "s",
       "importance": "standard",
       "sort": true,
-      "hint": "BC：Purchaser Code。负责的采购员。"
+      "hint": "BC：Purchaser Code。负责的采购员。原型未实现。"
     },
     {
       "key": "assignedUserId",
@@ -157,24 +163,52 @@
   ],
   "actions": [
     {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "purchase-new",
+      "params": {
+        "type": "blanketOrder"
+      },
+      "bcName": "New"
+    },
+    {
       "key": "release",
       "title": "发布",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Release"
+      "kind": "run",
+      "action": "purchase-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release",
+      "row": true
     },
     {
       "key": "reopen",
       "title": "重新打开",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Reopen"
+      "kind": "run",
+      "action": "purchase-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen",
+      "row": true
     },
     {
       "key": "makeOrder",
       "title": "生成订单",
-      "placeholder": true,
-      "bcName": "Make Order"
+      "kind": "run",
+      "action": "purchase-make-order",
+      "params": {
+        "no": "{no}"
+      },
+      "confirm": "按各行的「待收货数量」生成采购订单？",
+      "bcName": "Make Order",
+      "row": true
     },
     {
       "key": "print",

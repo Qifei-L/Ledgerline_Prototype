@@ -40,6 +40,9 @@ public class GlSnapshot
     public List<ReminderDoc> Reminders { get; set; } = new();
     public List<ReminderDoc> FinChargeMemos { get; set; } = new();
     public List<ExchAdjRegister> ExchAdjRegisters { get; set; } = new();
+    /// Unposted purchase documents (drafts) and their number series; absent in older books (= none).
+    public List<PurchDraft> PurchDrafts { get; set; } = new();
+    public Dictionary<string, int> PurchSeq { get; set; } = new();
     /// Book format: a book saved by an older format (before customer / vendor / bank ledgers, before the full customer / vendor cards) is rebuilt from the starter data.
     public int Format { get; set; }
     public const int CurrentFormat = 4;
@@ -108,7 +111,7 @@ public partial class GlBook
         Batches = Batches, PostedJournals = PostedJournals, Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
         VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
-        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, Format = GlSnapshot.CurrentFormat
+        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, PurchDrafts = PurchDrafts, PurchSeq = PurchSeq, Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -144,6 +147,8 @@ public partial class GlBook
         Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);
         FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos ?? []);
         ExchAdjRegisters.Clear(); ExchAdjRegisters.AddRange(s.ExchAdjRegisters ?? []);
+        PurchDrafts.Clear(); PurchDrafts.AddRange(s.PurchDrafts ?? []);
+        PurchSeq.Clear(); foreach (var (k, v) in s.PurchSeq ?? new()) PurchSeq[k] = v;
         _undo.Clear();
         Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();

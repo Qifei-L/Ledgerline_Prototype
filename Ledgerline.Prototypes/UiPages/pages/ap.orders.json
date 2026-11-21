@@ -1,6 +1,5 @@
 {
   "type": "List",
-  "skeleton": true,
   "path": "/ap/orders",
   "title": "采购订单",
   "bcName": "Purchase Orders",
@@ -11,6 +10,13 @@
     "order": 30
   },
   "description": "向供应商下的订单：到货时过账收货（入库），收到供应商发票时过账发票（记应付）；两步可以一起做，也可以分多次。",
+  "source": {
+    "name": "purchase-drafts",
+    "params": {
+      "type": "order"
+    },
+    "paging": "client"
+  },
   "filters": [
     {
       "key": "status",
@@ -135,7 +141,7 @@
       "width": "s",
       "importance": "standard",
       "sort": true,
-      "hint": "BC：Purchaser Code。负责的采购员。"
+      "hint": "BC：Purchaser Code。负责的采购员。原型未实现。"
     },
     {
       "key": "assignedUserId",
@@ -172,7 +178,7 @@
       "width": "s",
       "importance": "standard",
       "sort": true,
-      "hint": "BC：Job Queue Status。在后台过账时的进度。"
+      "hint": "BC：Job Queue Status。在后台过账时的进度。原型未实现。"
     },
     {
       "key": "amount",
@@ -197,25 +203,82 @@
   ],
   "actions": [
     {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "purchase-new",
+      "params": {
+        "type": "order"
+      },
+      "bcName": "New"
+    },
+    {
       "key": "release",
       "title": "发布",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Release"
+      "kind": "run",
+      "action": "purchase-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release",
+      "row": true
     },
     {
       "key": "reopen",
       "title": "重新打开",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Reopen"
+      "kind": "run",
+      "action": "purchase-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen",
+      "row": true
+    },
+    {
+      "key": "postReceive",
+      "title": "收货",
+      "group": "过账",
+      "kind": "post",
+      "action": "purchase-post",
+      "params": {
+        "no": "{no}",
+        "option": "receive"
+      },
+      "if": "canPost",
+      "bcName": "Post (Receive)",
+      "row": true
+    },
+    {
+      "key": "postInvoice",
+      "title": "开票",
+      "group": "过账",
+      "kind": "post",
+      "action": "purchase-post",
+      "params": {
+        "no": "{no}",
+        "option": "invoice"
+      },
+      "if": "canPost",
+      "bcName": "Post (Invoice)",
+      "row": true
     },
     {
       "key": "post",
-      "title": "过账",
+      "title": "收货并开票",
       "group": "过账",
-      "placeholder": true,
-      "bcName": "Post"
+      "kind": "post",
+      "action": "purchase-post",
+      "params": {
+        "no": "{no}",
+        "option": "receiveAndInvoice"
+      },
+      "if": "canPost",
+      "bcName": "Post (Receive and Invoice)",
+      "row": true
     },
     {
       "key": "postBatch",
@@ -226,10 +289,17 @@
     },
     {
       "key": "previewPosting",
-      "title": "预览过账",
+      "title": "预览过账（收货并开票）",
       "group": "过账",
-      "placeholder": true,
-      "bcName": "Preview Posting"
+      "kind": "preview",
+      "action": "purchase-post",
+      "params": {
+        "no": "{no}",
+        "option": "receiveAndInvoice"
+      },
+      "if": "canPost",
+      "bcName": "Preview Posting",
+      "row": true
     },
     {
       "key": "postAndPrint",

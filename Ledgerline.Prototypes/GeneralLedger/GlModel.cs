@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt }
+public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt, ReturnShipment }
 
 public static class GlKindText
 {
@@ -14,13 +14,15 @@ public static class GlKindText
         GlKind.Adjustment => "库存调整",
         GlKind.Transfer => "仓库调拨",
         GlKind.PurchaseReceipt => "采购收货",
+        GlKind.ReturnShipment => "退货发货",
         _ => "?"
     };
 
     public static string Prefix(this GlKind k) => k switch
     {
         GlKind.PurchaseInvoice => "PI", GlKind.SalesInvoice => "SI", GlKind.SalesCreditMemo => "SCM",
-        GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", GlKind.PurchaseReceipt => "RCPT", _ => "ADJ"
+        GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", GlKind.PurchaseReceipt => "RCPT",
+        GlKind.ReturnShipment => "RSHP", _ => "ADJ"
     };
 
     public static bool HasItems(this GlKind k) => k != GlKind.Journal;
@@ -77,6 +79,10 @@ public class GlLine
     /// 增值税基数 (VAT Base) stated on a 全额税 (Full VAT) line: the whole line is VAT, so its base comes from the source document
     /// (e.g. import VAT: customs value + duty from the customs declaration). Written to the VAT entries; nothing posts to G/L from it.
     public decimal? VatBase { get; set; }
+    /// 应用到商品分录 (Appl.-to Item Entry): a credit memo / return shipment line takes the cost of this inbound entry (exact cost reversing).
+    public int ApplToIleNo { get; set; }
+    /// Credit memo line made from a posted return shipment line: the shipment's item ledger entry.
+    public int ShipmentIleNo { get; set; }
 
     public GlLine Copy() => (GlLine)MemberwiseClone();
 }
@@ -116,6 +122,8 @@ public class GlDoc
     public decimal PmtDiscPct { get; set; }
     /// 外部单据号 (the vendor's invoice no., the customer's order no.).
     public string ExtDocNo { get; set; } = "";
+    /// 订单编号 / 退货订单编号 (Order No. / Return Order No.): the purchase order / return order this was posted from.
+    public string OrderNo { get; set; } = "";
 }
 
 /// G/L entry: appended at posting, never changed.
@@ -202,6 +210,8 @@ public class Ile
     public bool FromReceipt { get; set; }
     public int InterimAccountId { get; set; }
     public int AccrualAccountId { get; set; }
+    /// Posted return shipment (not credited yet): its expected cost, like a receipt's, until the credit memo comes.
+    public bool FromShipment { get; set; }
 }
 
 /// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.

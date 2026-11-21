@@ -1,6 +1,5 @@
 {
   "type": "List",
-  "skeleton": true,
   "path": "/ap/quotes",
   "title": "采购报价",
   "bcName": "Purchase Quotes",
@@ -11,6 +10,13 @@
     "order": 10
   },
   "description": "向供应商询价的单据：列出要买的东西，发给供应商报价；谈妥后用「生成订单」转成采购订单。报价不过账，不产生分录。",
+  "source": {
+    "name": "purchase-drafts",
+    "params": {
+      "type": "quote"
+    },
+    "paging": "client"
+  },
   "filters": [
     {
       "key": "status",
@@ -104,7 +110,7 @@
       "width": "s",
       "importance": "standard",
       "sort": true,
-      "hint": "BC：Requested Receipt Date。希望到货的日期。"
+      "hint": "BC：Requested Receipt Date。希望到货的日期。原型未实现。"
     },
     {
       "key": "locationCode",
@@ -122,7 +128,7 @@
       "width": "s",
       "importance": "standard",
       "sort": true,
-      "hint": "BC：Purchaser Code。负责的采购员。"
+      "hint": "BC：Purchaser Code。负责的采购员。原型未实现。"
     },
     {
       "key": "assignedUserId",
@@ -175,24 +181,52 @@
   ],
   "actions": [
     {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "purchase-new",
+      "params": {
+        "type": "quote"
+      },
+      "bcName": "New"
+    },
+    {
       "key": "release",
       "title": "发布",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Release"
+      "kind": "run",
+      "action": "purchase-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release",
+      "row": true
     },
     {
       "key": "reopen",
       "title": "重新打开",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Reopen"
+      "kind": "run",
+      "action": "purchase-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen",
+      "row": true
     },
     {
       "key": "makeOrder",
       "title": "生成订单",
-      "placeholder": true,
-      "bcName": "Make Order"
+      "kind": "run",
+      "action": "purchase-make-order",
+      "params": {
+        "no": "{no}"
+      },
+      "confirm": "要把报价转换成订单吗？报价会被删除。",
+      "bcName": "Make Order",
+      "row": true
     },
     {
       "key": "print",

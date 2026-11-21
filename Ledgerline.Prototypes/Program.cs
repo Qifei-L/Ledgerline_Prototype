@@ -24,6 +24,7 @@ app.MapFinanceApi();
 app.MapPartyCardApi();
 app.MapUiApi();
 app.MapUiPages();
+app.MapUiWrite();
 app.MapFinReportApi();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();

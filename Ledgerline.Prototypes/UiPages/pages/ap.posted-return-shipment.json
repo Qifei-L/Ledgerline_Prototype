@@ -1,11 +1,11 @@
 {
   "type": "Document",
-  "skeleton": true,
   "module": "应付",
   "parent": "ap.posted-return-shipments",
   "title": "已过账退货发货",
   "bcName": "Posted Return Shipment",
   "description": "一张已过账的退货发货单：退回给供应商的货和数量，以及已开贷项通知单的数量。只读；发错了用「撤销退货发货」冲回。",
+  "source": {"name": "posted-return-shipment", "params": {"no": "{no}"}},
   "header": {"no": "no", "name": "buyFromVendorName"},
   "tabs": [
     {
@@ -21,10 +21,10 @@
         {"key": "documentDate", "title": "单据日期", "kind": "date", "importance": "standard", "hint": "BC：Document Date。单据上的日期。"},
         {"key": "returnOrderNo", "title": "退货订单编号", "kind": "code", "importance": "promoted", "hint": "BC：Return Order No.。来源采购退货订单。"},
         {"key": "vendorAuthorizationNo", "title": "供应商授权编号", "kind": "code", "importance": "standard", "hint": "BC：Vendor Authorization No.。供应商给的退货授权号（RMA）。"},
-        {"key": "orderAddressCode", "title": "订单地址代码", "kind": "code", "importance": "standard", "hint": "BC：Order Address Code。供应商的订货地址。"},
-        {"key": "purchaserCode", "title": "采购员代码", "kind": "code", "importance": "standard", "hint": "BC：Purchaser Code。负责的采购员。"},
-        {"key": "responsibilityCenter", "title": "责任中心", "kind": "code", "importance": "standard", "hint": "BC：Responsibility Center。负责的责任中心。"},
-        {"key": "noPrinted", "title": "打印次数", "kind": "int", "importance": "standard", "hint": "BC：No. Printed。打印过几次。"}
+        {"key": "orderAddressCode", "title": "订单地址代码", "kind": "code", "importance": "standard", "hint": "BC：Order Address Code。供应商的订货地址。原型未实现。"},
+        {"key": "purchaserCode", "title": "采购员代码", "kind": "code", "importance": "standard", "hint": "BC：Purchaser Code。负责的采购员。原型未实现。"},
+        {"key": "responsibilityCenter", "title": "责任中心", "kind": "code", "importance": "standard", "hint": "BC：Responsibility Center。负责的责任中心。原型未实现。"},
+        {"key": "noPrinted", "title": "打印次数", "kind": "int", "importance": "standard", "hint": "BC：No. Printed。打印过几次。原型未实现。"}
       ]
     },
     {
@@ -46,13 +46,13 @@
       "title": "发货",
       "collapsed": true,
       "fields": [
-        {"key": "shipToCode", "title": "收货方代码", "kind": "code", "importance": "standard", "hint": "BC：Ship-to Code。收货地址代码；空 = 公司地址或仓库地址。"},
-        {"key": "shipToName", "title": "收货方名称", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Name。收货方名称。"},
-        {"key": "shipToAddress", "title": "收货方地址", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Address。收货地址。"},
-        {"key": "shipToCity", "title": "收货方城市", "kind": "text", "importance": "standard", "hint": "BC：Ship-to City。收货城市。"},
-        {"key": "shipToContact", "title": "收货方联系人", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Contact。收货方联系人。"},
+        {"key": "shipToCode", "title": "收货方代码", "kind": "code", "importance": "standard", "hint": "BC：Ship-to Code。收货地址代码；空 = 公司地址或仓库地址。原型未实现。"},
+        {"key": "shipToName", "title": "收货方名称", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Name。收货方名称。原型未实现。"},
+        {"key": "shipToAddress", "title": "收货方地址", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Address。收货地址。原型未实现。"},
+        {"key": "shipToCity", "title": "收货方城市", "kind": "text", "importance": "standard", "hint": "BC：Ship-to City。收货城市。原型未实现。"},
+        {"key": "shipToContact", "title": "收货方联系人", "kind": "text", "importance": "standard", "hint": "BC：Ship-to Contact。收货方联系人。原型未实现。"},
         {"key": "locationCode", "title": "仓库代码", "kind": "code", "importance": "promoted", "hint": "BC：Location Code。退货发出的仓库。"},
-        {"key": "shipmentMethodCode", "title": "装运方式代码", "kind": "code", "importance": "standard", "hint": "BC：Shipment Method Code。交货条款。"}
+        {"key": "shipmentMethodCode", "title": "装运方式代码", "kind": "code", "importance": "standard", "hint": "BC：Shipment Method Code。交货条款。原型未实现。"}
       ]
     }
   ],
@@ -61,9 +61,9 @@
     "columns": [
       {"key": "type", "title": "类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Type。行的类型：科目、商品、资源、固定资产、费用/附加费。"},
       {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。按类型对应的科目、商品等编号。"},
-      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。供应商对这个商品的编号。"},
+      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。供应商对这个商品的编号。原型未实现。"},
       {"key": "description", "title": "描述", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行的描述。"},
-      {"key": "returnReasonCode", "title": "退货原因代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Return Reason Code。为什么退货。"},
+      {"key": "returnReasonCode", "title": "退货原因代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Return Reason Code。为什么退货。原型未实现。"},
       {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
       {"key": "quantity", "title": "数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity。这一行的数量。"},
       {"key": "unitOfMeasureCode", "title": "计量单位代码", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Unit of Measure Code。数量的单位。"},
@@ -96,7 +96,7 @@
   ],
   "actions": [
     {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
-    {"key": "navigate", "title": "查找", "placeholder": true, "bcName": "Find entries"},
+    {"key": "navigate", "title": "查找", "bcName": "Find entries", "kind": "open", "link": {"page": "gl.navigate", "params": {"doc": "{no}", "date": "{postingDate}"}}},
     {"key": "undoReturnShipment", "title": "撤销退货发货", "group": "行", "placeholder": true, "bcName": "Undo Return Shipment"},
     {"key": "itemTracking", "title": "商品跟踪行", "group": "行", "placeholder": true, "bcName": "Item Tracking Lines"},
     {"key": "itemCreditMemoLines", "title": "商品贷项通知单行", "group": "行", "placeholder": true, "bcName": "Item Credit Memo Lines"},

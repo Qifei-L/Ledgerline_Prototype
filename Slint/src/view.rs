@@ -7,6 +7,8 @@
 //   own-currency totals only when all rows share one currency;
 // - one period picker, one-line descriptions, the same empty states; links only where the target page exists.
 
+mod edit;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -97,6 +99,17 @@ pub struct View {
     left: LocalTable,
     right: LocalTable,
     below: LocalTable,
+    /// The cell being edited (editable pages), the serial of the last editor opened, editor lookups by request path.
+    edit: Option<edit::EditSess>,
+    edit_serial: i32,
+    edit_lookups: HashMap<String, Rc<Vec<(String, String)>>>,
+    /// Card fields the server refused, with its message (shown on the field until a value goes through).
+    field_errors: HashMap<String, String>,
+    /// The open yes / no dialog's continuation.
+    confirm: Option<Box<dyn FnOnce(bool)>>,
+    /// A run's preview: one (title, columns, rows) per table; and the action 「确认过账」 runs (action, params, title).
+    preview_tables: Vec<(String, Vec<Col>, Vec<Value>)>,
+    pending_post: Option<(String, Value, String)>,
 }
 
 thread_local! {
@@ -587,6 +600,13 @@ pub fn init(ui: &AppWindow) {
             left: LocalTable::new(),
             right: LocalTable::new(),
             below: LocalTable::new(),
+            edit: None,
+            edit_serial: 0,
+            edit_lookups: HashMap::new(),
+            field_errors: HashMap::new(),
+            confirm: None,
+            preview_tables: Vec::new(),
+            pending_post: None,
         })
     });
     let s = ps(ui);
@@ -615,6 +635,19 @@ pub fn init(ui: &AppWindow) {
     s.on_column_toggled(|j, on| column_toggled(j as usize, on));
     s.on_action(action);
     s.on_action_enabled(|k, sel, _rev| k <= LAYOUT_KEY0 || action_enabled(k.max(0) as usize, sel));
+    s.on_preview_tab_chosen(|k| edit::preview_tab(k.max(0) as usize));
+    s.on_preview_confirmed(edit::preview_confirmed);
+    s.on_confirm_answer(edit::confirm_answer);
+    s.on_field_commit(|k, t| edit::field_commit(&k, &t));
+    s.on_field_query(|k, t| edit::field_query(&k, &t));
+    let e = ui.global::<crate::Editing>();
+    e.on_click(|t, i, x| edit::click(&t, i, x));
+    e.on_start(|t, i, j| edit::start(&t, i, j));
+    e.on_commit(|t, mv| edit::commit(&t, mv));
+    e.on_cancel(edit::cancel);
+    e.on_query(|t| edit::query(&t));
+    e.on_delete_row(|t, i| edit::delete_row(&t, i));
+    e.on_insert_row(|t, i| edit::insert_row(&t, i));
     let sh = ui.global::<Shell>();
     sh.on_nav_go(|id| open(&id, BTreeMap::new()));
     sh.on_back(back);
@@ -844,6 +877,13 @@ fn reset(s: &PageState) {
     s.set_sample_target(SharedString::new());
     s.set_footer(ModelRc::default());
     s.set_preview_open(false);
+    s.set_preview_tabs(ModelRc::default());
+    s.set_preview_confirm(SharedString::new());
+    s.set_confirm_open(false);
+    s.set_editable(false);
+    s.set_lines_editable(false);
+    s.set_field_options(ModelRc::default());
+    edit::cancel();
     s.set_selected(-1);
     s.set_scroll_y(0.0);
     s.set_sort_col(-1);
@@ -1038,7 +1078,11 @@ fn render(p: Rc<Page>, entry: Entry) {
     with(|v| {
         v.lookups.clear();
         v.lookup_query = None;
+        v.edit_lookups.clear();
+        v.field_errors.clear();
     });
+    s.set_editable(edit::table_editable(&p, "page"));
+    s.set_lines_editable(edit::table_editable(&p, "lines"));
     s.set_filters(vm(filter_models(&p, &filters, &HashMap::new())));
     s.set_lookup_options(ModelRc::default());
     // A skeleton's filters work but ask the server for nothing, lookup options included.
@@ -1652,7 +1696,9 @@ pub fn layout(table: &str, width: f32) {
                 ps(&ui).set_choices(vm(ch));
                 refresh_local_totals();
             }
+            edit::relayout(table);
         }
+        Some(Some(_)) => edit::relayout(table),
         _ => {}
     }
 }
@@ -1797,6 +1843,7 @@ fn field(c: &Col, rec: &Value, v: &View, cx: &Ctx) -> PField {
         target: c.link.as_ref().map(|l| v.target(l, &c.link_if, rec)).unwrap_or_default().into(),
         hint: c.hint.clone().into(),
         strong: c.strong,
+        ..Default::default()
     }
 }
 
@@ -1860,7 +1907,7 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
         sh.set_badge(get(&p.header.badge).into());
     }
     let shown = |c: &&Col| skel || !(c.hide_if_empty && empty_value(c, &rec));
-    let field_of = |c: &Col, v: &View| if skel { PField { value: SharedString::new(), target: SharedString::new(), ..field(c, &rec, v, &cx) } } else { field(c, &rec, v, &cx) };
+    let field_of = |c: &Col, v: &View| if skel { PField { value: SharedString::new(), target: SharedString::new(), ..field(c, &rec, v, &cx) } } else { edit::editable_field(v, p, c, &rec, field(c, &rec, v, &cx)) };
     // 2. FastTabs, FactBoxes, actions (all from the description).
     let built = with(|v| {
         v.record = Rc::new(rec.clone());
@@ -1903,7 +1950,7 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
             .collect();
         // A preview the record does not allow stays hidden; an "open" action shows disabled instead.
         let actions = action_models(&p, |a| {
-            (a.kind == "open" || a.cond.is_empty() || truthy(rec.get(&a.cond))).then(|| Some(get(&a.title_from)).filter(|x| !x.is_empty()).unwrap_or_else(|| a.title.clone()))
+            (a.kind == "open" || edit::is_write_kind(a) || a.cond.is_empty() || truthy(rec.get(&a.cond))).then(|| Some(get(&a.title_from)).filter(|x| !x.is_empty()).unwrap_or_else(|| a.title.clone()))
         });
         // 3. Lines (documents): core columns, columns nobody filled stay hidden, totals.
         let mut line_rows = 0;
@@ -1977,7 +2024,7 @@ fn action_models(p: &Page, title: impl Fn(&desc::Action) -> Option<String>) -> V
     for (k, a) in p.actions.iter().enumerate() {
         let label = if a.placeholder {
             a.title.clone()
-        } else if matches!(a.kind.as_str(), "preview" | "open" | "expandAll" | "collapseAll") {
+        } else if matches!(a.kind.as_str(), "preview" | "open" | "expandAll" | "collapseAll") || edit::is_write_kind(a) {
             match title(a) {
                 Some(t) => t,
                 None => continue,
@@ -2028,6 +2075,9 @@ fn action_enabled(k: usize, sel: i32) -> bool {
         let p = v.page.clone()?;
         let a = p.actions.get(k)?;
         // Expand / collapse all: while the tree can show (not while searching; a sort they undo).
+        if edit::is_write_kind(a) {
+            return Some(!a.placeholder && edit::enabled(v, a, sel));
+        }
         let fold_ok = !matches!(a.kind.as_str(), "expandAll" | "collapseAll") || (!v.paged_on && v.local.tree && v.local.query.trim().is_empty());
         Some(!a.placeholder && fold_ok && (a.kind != "open" || !open_target(v, a, sel).is_empty()))
     })
@@ -2040,10 +2090,13 @@ fn action(k: i32) {
         return choose_layout((LAYOUT_KEY0 - k) as usize);
     }
     let Some(ui) = ui() else { return };
-    let Some((kind, placeholder)) = with(|v| v.page.as_ref().and_then(|p| p.actions.get(k.max(0) as usize)).map(|a| (a.kind.clone(), a.placeholder))).flatten() else { return };
+    let Some((kind, placeholder, write)) = with(|v| v.page.as_ref().and_then(|p| p.actions.get(k.max(0) as usize)).map(|a| (a.kind.clone(), a.placeholder, edit::is_write_kind(a)))).flatten() else { return };
     // Disabled in the UI already; a placeholder has nothing to run.
     if placeholder {
         return;
+    }
+    if write {
+        return edit::run(k.max(0) as usize);
     }
     if kind == "expandAll" || kind == "collapseAll" {
         let done = with(|v| {

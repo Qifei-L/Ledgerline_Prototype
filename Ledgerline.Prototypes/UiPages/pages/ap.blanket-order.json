@@ -1,11 +1,23 @@
 {
   "type": "Document",
-  "skeleton": true,
   "module": "应付",
   "parent": "ap.blanket-orders",
   "title": "一揽子采购订单",
   "bcName": "Blanket Purchase Order",
   "description": "框架协议：约定总数量和价格；每次要货时填行上的「待收货数量」，点「生成订单」拆出一张采购订单，已收货/已开票数量跟着累计。",
+  "source": {
+    "name": "purchase-draft",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "purchase-draft",
+    "key": [
+      "no"
+    ]
+  },
   "header": {
     "no": "no",
     "name": "buyFromVendorName"
@@ -20,14 +32,21 @@
           "title": "购货供应商编号",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Buy-from Vendor No.。向哪家供应商采购；选了供应商，付款条件、过账组等默认值都从供应商卡片带过来。"
+          "hint": "BC：Buy-from Vendor No.。向哪家供应商采购；选了供应商，付款条件、过账组等默认值都从供应商卡片带过来。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "vendors",
+            "value": "no",
+            "label": "name"
+          }
         },
         {
           "key": "buyFromVendorName",
           "title": "购货供应商名称",
           "kind": "text",
           "importance": "promoted",
-          "hint": "BC：Buy-from Vendor Name。供应商名称；也可以直接输名称来查找供应商。"
+          "hint": "BC：Buy-from Vendor Name。供应商名称；也可以直接输名称来查找供应商。",
+          "edit": "text"
         },
         {
           "key": "buyFromContact",
@@ -41,70 +60,76 @@
           "title": "存档版本数",
           "kind": "int",
           "importance": "standard",
-          "hint": "BC：No. of Archived Versions。这张单据存档过几次；改单前可以先存档留底。"
+          "hint": "BC：No. of Archived Versions。这张单据存档过几次；改单前可以先存档留底。原型未实现。"
         },
         {
           "key": "orderDate",
           "title": "订单日期",
           "kind": "date",
           "importance": "standard",
-          "hint": "BC：Order Date。下单的日期。"
+          "hint": "BC：Order Date。下单的日期。",
+          "edit": "date"
         },
         {
           "key": "documentDate",
           "title": "单据日期",
           "kind": "date",
           "importance": "standard",
-          "hint": "BC：Document Date。单据上的日期；到期日和付款折扣日期从这一天起算。"
+          "hint": "BC：Document Date。单据上的日期；到期日和付款折扣日期从这一天起算。",
+          "edit": "date"
         },
         {
           "key": "dueDate",
           "title": "到期日",
           "kind": "date",
           "importance": "standard",
-          "hint": "BC：Due Date。协议的到期日。"
+          "hint": "BC：Due Date。协议的到期日。",
+          "edit": "date"
         },
         {
           "key": "vendorOrderNo",
           "title": "供应商订单编号",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Vendor Order No.。供应商那边的订单号，方便对照。"
+          "hint": "BC：Vendor Order No.。供应商那边的订单号，方便对照。",
+          "edit": "code"
         },
         {
           "key": "vendorShipmentNo",
           "title": "供应商发货编号",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Vendor Shipment No.。供应商的送货单号；过账收货时记到已过账收货上。"
+          "hint": "BC：Vendor Shipment No.。供应商的送货单号；过账收货时记到已过账收货上。",
+          "edit": "code"
         },
         {
           "key": "orderAddressCode",
           "title": "订单地址代码",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Order Address Code。供应商有多个下单地址时，选这张单据用哪一个。"
+          "hint": "BC：Order Address Code。供应商有多个下单地址时，选这张单据用哪一个。原型未实现。"
         },
         {
           "key": "purchaserCode",
           "title": "采购员代码",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Purchaser Code。负责这张单据的采购员。"
+          "hint": "BC：Purchaser Code。负责这张单据的采购员。原型未实现。"
         },
         {
           "key": "responsibilityCenter",
           "title": "责任中心",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Responsibility Center。单据归属的责任中心（如某个分公司或采购部门）。"
+          "hint": "BC：Responsibility Center。单据归属的责任中心（如某个分公司或采购部门）。原型未实现。"
         },
         {
           "key": "assignedUserId",
           "title": "已分配用户 ID",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Assigned User ID。负责处理这张单据的用户。"
+          "hint": "BC：Assigned User ID。负责处理这张单据的用户。",
+          "edit": "code"
         },
         {
           "key": "status",
@@ -112,6 +137,14 @@
           "kind": "status",
           "importance": "promoted",
           "hint": "BC：Status。未结（Open）可修改；已发布（Released）锁定，可以收货/过账；还有待审批、待预付。"
+        },
+        {
+          "key": "sourceDocNo",
+          "title": "来源单据编号",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "code",
+          "hint": "BC 的「复制单据」「获取要冲销的已过账单据行」在请求页里选来源单据；原型在这里填编号（草稿或已过账单据，多张用逗号隔开），再点按钮。"
         }
       ]
     },
@@ -126,14 +159,16 @@
           "kind": "code",
           "importance": "promoted",
           "blankText": "本位币",
-          "hint": "BC：Currency Code。单据金额的币种；空白 = 本位币。"
+          "hint": "BC：Currency Code。单据金额的币种；空白 = 本位币。",
+          "edit": "code"
         },
         {
           "key": "expectedReceiptDate",
           "title": "预计收货日期",
           "kind": "date",
           "importance": "standard",
-          "hint": "BC：Expected Receipt Date。预计货物到达的日期，用于计划和可用量计算。"
+          "hint": "BC：Expected Receipt Date。预计货物到达的日期，用于计划和可用量计算。",
+          "edit": "date"
         },
         {
           "key": "pricesIncludingVat",
@@ -154,28 +189,31 @@
           "title": "付款条件代码",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Payment Terms Code。决定到期日和付款折扣。"
+          "hint": "BC：Payment Terms Code。决定到期日和付款折扣。",
+          "edit": "code"
         },
         {
           "key": "paymentMethodCode",
           "title": "付款方式代码",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Payment Method Code。怎么付给供应商：银行转账、现金等。"
+          "hint": "BC：Payment Method Code。怎么付给供应商：银行转账、现金等。原型未实现。"
         },
         {
           "key": "shortcutDimension1Code",
           "title": "部门代码",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（演示公司里是部门），带到每一行。"
+          "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（演示公司里是部门），带到每一行。",
+          "edit": "code"
         },
         {
           "key": "shortcutDimension2Code",
           "title": "项目代码",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（演示公司里是项目），带到每一行。"
+          "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（演示公司里是项目），带到每一行。",
+          "edit": "code"
         },
         {
           "key": "paymentDiscountPercent",
@@ -197,7 +235,7 @@
           "title": "装运方式代码",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Shipment Method Code。交货条款（如 FOB、EXW）。"
+          "hint": "BC：Shipment Method Code。交货条款（如 FOB、EXW）。原型未实现。"
         }
       ]
     },
@@ -218,35 +256,41 @@
           "title": "位置代码",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Location Code。收货入哪个仓库/位置；行上默认用这个。"
+          "hint": "BC：Location Code。收货入哪个仓库/位置；行上默认用这个。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "locations",
+            "value": "code",
+            "label": "name"
+          }
         },
         {
           "key": "shipToName",
           "title": "收货方名称",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Ship-to Name。收货地址上的名称。"
+          "hint": "BC：Ship-to Name。收货地址上的名称。原型未实现。"
         },
         {
           "key": "shipToAddress",
           "title": "收货方地址",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Ship-to Address。收货地址。"
+          "hint": "BC：Ship-to Address。收货地址。原型未实现。"
         },
         {
           "key": "shipToCity",
           "title": "收货方城市",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Ship-to City。收货城市。"
+          "hint": "BC：Ship-to City。收货城市。原型未实现。"
         },
         {
           "key": "shipToContact",
           "title": "收货方联系人",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Ship-to Contact。收货地址的联系人。"
+          "hint": "BC：Ship-to Contact。收货地址的联系人。原型未实现。"
         },
         {
           "key": "payToOption",
@@ -295,35 +339,35 @@
           "title": "交易规范",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Transaction Specification。Intrastat 申报用的交易规范代码。"
+          "hint": "BC：Transaction Specification。Intrastat 申报用的交易规范代码。原型未实现。"
         },
         {
           "key": "transactionType",
           "title": "交易类型",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Transaction Type。Intrastat 申报用的交易类型。"
+          "hint": "BC：Transaction Type。Intrastat 申报用的交易类型。原型未实现。"
         },
         {
           "key": "transportMethod",
           "title": "运输方式",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Transport Method。Intrastat 申报用的运输方式。"
+          "hint": "BC：Transport Method。Intrastat 申报用的运输方式。原型未实现。"
         },
         {
           "key": "entryPoint",
           "title": "入境点",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Entry Point。货物进入本国的口岸。"
+          "hint": "BC：Entry Point。货物进入本国的口岸。原型未实现。"
         },
         {
           "key": "area",
           "title": "区域",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Area。Intrastat 申报用的区域代码。"
+          "hint": "BC：Area。Intrastat 申报用的区域代码。原型未实现。"
         }
       ]
     }
@@ -337,7 +381,22 @@
         "kind": "status",
         "width": "s",
         "importance": "standard",
-        "hint": "BC：Type。这一行买的是什么：商品、总账科目、资源、固定资产、费用（Charge (Item)）；空白 = 备注行。"
+        "hint": "BC：Type。这一行买的是什么：商品、总账科目、资源、固定资产、费用（Charge (Item)）；空白 = 备注行。",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "商品",
+            "label": "商品"
+          },
+          {
+            "value": "总账科目",
+            "label": "总账科目"
+          },
+          {
+            "value": "附加费（商品）",
+            "label": "附加费（商品）"
+          }
+        ]
       },
       {
         "key": "no",
@@ -345,7 +404,16 @@
         "kind": "code",
         "width": "s",
         "importance": "promoted",
-        "hint": "BC：No.。商品编号、科目编号等，取决于类型。"
+        "hint": "BC：No.。商品编号、科目编号等，取决于类型。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "purchase-line-nos",
+          "value": "no",
+          "label": "name",
+          "params": {
+            "type": "{typeKey}"
+          }
+        }
       },
       {
         "key": "description",
@@ -353,7 +421,8 @@
         "kind": "text",
         "width": "xl",
         "importance": "promoted",
-        "hint": "BC：Description。这一行的说明，默认取商品或科目名称。"
+        "hint": "BC：Description。这一行的说明，默认取商品或科目名称。",
+        "edit": "text"
       },
       {
         "key": "locationCode",
@@ -369,7 +438,8 @@
         "kind": "qty",
         "width": "s",
         "importance": "promoted",
-        "hint": "BC：Quantity。采购数量（按行上的单位）。"
+        "hint": "BC：Quantity。采购数量（按行上的单位）。",
+        "edit": "number"
       },
       {
         "key": "unitOfMeasureCode",
@@ -386,7 +456,8 @@
         "width": "m",
         "importance": "promoted",
         "currency": "currencyCode",
-        "hint": "BC：Direct Unit Cost Excl. VAT。供应商的单价，不含增值税；单据设了价格含税时标题变为含税。"
+        "hint": "BC：Direct Unit Cost Excl. VAT。供应商的单价，不含增值税；单据设了价格含税时标题变为含税。",
+        "edit": "number"
       },
       {
         "key": "lineDiscountPercent",
@@ -395,7 +466,8 @@
         "width": "xs",
         "importance": "standard",
         "decimals": 2,
-        "hint": "BC：Line Discount %。这一行的折扣比例。"
+        "hint": "BC：Line Discount %。这一行的折扣比例。",
+        "edit": "number"
       },
       {
         "key": "lineAmount",
@@ -412,7 +484,8 @@
         "kind": "qty",
         "width": "s",
         "importance": "promoted",
-        "hint": "BC：Qty. to Receive。这次过账收货要收多少；默认等于剩余未收数量。"
+        "hint": "BC：Qty. to Receive。这次过账收货要收多少；默认等于剩余未收数量。",
+        "edit": "number"
       },
       {
         "key": "quantityReceived",
@@ -436,7 +509,8 @@
         "kind": "date",
         "width": "s",
         "importance": "standard",
-        "hint": "BC：Expected Receipt Date。这一行预计到货的日期。"
+        "hint": "BC：Expected Receipt Date。这一行预计到货的日期。",
+        "edit": "date"
       },
       {
         "key": "shortcutDimension1Code",
@@ -444,7 +518,8 @@
         "kind": "code",
         "width": "xs",
         "importance": "standard",
-        "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（部门）。"
+        "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（部门）。",
+        "edit": "code"
       },
       {
         "key": "shortcutDimension2Code",
@@ -452,7 +527,17 @@
         "kind": "code",
         "width": "xs",
         "importance": "standard",
-        "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（项目）。"
+        "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（项目）。",
+        "edit": "code"
+      },
+      {
+        "key": "vatProdPostingGroup",
+        "title": "增值税产品过账组",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：VAT Prod. Posting Group。和供应商的增值税业务过账组一起决定税率；总账科目行要填。",
+        "edit": "code"
       }
     ],
     "totals": [
@@ -499,7 +584,16 @@
         "strong": true,
         "hint": "BC：Total Incl. VAT。要付给供应商的总额。"
       }
-    ]
+    ],
+    "write": {
+      "name": "purchase-draft-line",
+      "key": [
+        "lineNo"
+      ],
+      "params": {
+        "no": "{no}"
+      }
+    }
   },
   "factboxes": [
     {
@@ -511,31 +605,31 @@
           "key": "itemNo",
           "title": "商品编号",
           "kind": "code",
-          "hint": "BC：Item No.。当前行的商品。"
+          "hint": "BC：Item No.。当前行的商品。原型未实现。"
         },
         {
           "key": "availability",
           "title": "可用量",
           "kind": "qty",
-          "hint": "BC：Availability。这个商品在该位置的预计可用数量。"
+          "hint": "BC：Availability。这个商品在该位置的预计可用数量。原型未实现。"
         },
         {
           "key": "substitutions",
           "title": "替代项",
           "kind": "int",
-          "hint": "BC：Substitutions。这个商品有几个替代商品。"
+          "hint": "BC：Substitutions。这个商品有几个替代商品。原型未实现。"
         },
         {
           "key": "purchasePrices",
           "title": "采购价格",
           "kind": "int",
-          "hint": "BC：Purchase Prices。为这个商品设置的采购价格条数。"
+          "hint": "BC：Purchase Prices。为这个商品设置的采购价格条数。原型未实现。"
         },
         {
           "key": "purchaseLineDiscounts",
           "title": "采购行折扣",
           "kind": "int",
-          "hint": "BC：Purchase Line Discounts。为这个商品设置的采购行折扣条数。"
+          "hint": "BC：Purchase Line Discounts。为这个商品设置的采购行折扣条数。原型未实现。"
         }
       ]
     },
@@ -591,31 +685,31 @@
           "key": "outstandingOrdersLcy",
           "title": "未结订单（本位币）",
           "kind": "money",
-          "hint": "BC：Outstanding Orders (LCY)。已下单还没收货的金额。"
+          "hint": "BC：Outstanding Orders (LCY)。已下单还没收货的金额。原型未实现。"
         },
         {
           "key": "amtRcdNotInvdLcy",
           "title": "已收货未开票金额（本位币）",
           "kind": "money",
-          "hint": "BC：Amt. Rcd. Not Invd. (LCY)。已收货、发票还没过账的金额。"
+          "hint": "BC：Amt. Rcd. Not Invd. (LCY)。已收货、发票还没过账的金额。原型未实现。"
         },
         {
           "key": "outstandingInvoicesLcy",
           "title": "未结发票（本位币）",
           "kind": "money",
-          "hint": "BC：Outstanding Invoices (LCY)。已录入还没过账的发票金额。"
+          "hint": "BC：Outstanding Invoices (LCY)。已录入还没过账的发票金额。原型未实现。"
         },
         {
           "key": "totalLcy",
           "title": "总计（本位币）",
           "kind": "money",
-          "hint": "BC：Total (LCY)。余额加上以上未结金额。"
+          "hint": "BC：Total (LCY)。余额加上以上未结金额。原型未实现。"
         },
         {
           "key": "overdueAmountsLcy",
           "title": "逾期金额（本位币）",
           "kind": "money",
-          "hint": "BC：Overdue Amounts (LCY)。已过到期日还没付的金额。"
+          "hint": "BC：Overdue Amounts (LCY)。已过到期日还没付的金额。原型未实现。"
         }
       ]
     },
@@ -629,91 +723,130 @@
           "key": "quotes",
           "title": "报价",
           "kind": "int",
-          "hint": "BC：Quotes。未结采购报价张数。"
+          "hint": "BC：Quotes。未结采购报价张数。原型未实现。"
         },
         {
           "key": "blanketOrders",
           "title": "一揽子订单",
           "kind": "int",
-          "hint": "BC：Blanket Orders。一揽子采购订单张数。"
+          "hint": "BC：Blanket Orders。一揽子采购订单张数。原型未实现。"
         },
         {
           "key": "orders",
           "title": "订单",
           "kind": "int",
-          "hint": "BC：Orders。未结采购订单张数。"
+          "hint": "BC：Orders。未结采购订单张数。原型未实现。"
         },
         {
           "key": "invoices",
           "title": "发票",
           "kind": "int",
-          "hint": "BC：Invoices。未过账采购发票张数。"
+          "hint": "BC：Invoices。未过账采购发票张数。原型未实现。"
         },
         {
           "key": "returnOrders",
           "title": "退货订单",
           "kind": "int",
-          "hint": "BC：Return Orders。未结采购退货订单张数。"
+          "hint": "BC：Return Orders。未结采购退货订单张数。原型未实现。"
         },
         {
           "key": "creditMemos",
           "title": "贷项通知单",
           "kind": "int",
-          "hint": "BC：Credit Memos。未过账采购贷项通知单张数。"
+          "hint": "BC：Credit Memos。未过账采购贷项通知单张数。原型未实现。"
         },
         {
           "key": "pstdReceipts",
           "title": "已过账收货",
           "kind": "int",
-          "hint": "BC：Pstd. Receipts。已过账采购收货张数。"
+          "hint": "BC：Pstd. Receipts。已过账采购收货张数。原型未实现。"
         },
         {
           "key": "pstdInvoices",
           "title": "已过账发票",
           "kind": "int",
-          "hint": "BC：Pstd. Invoices。已过账采购发票张数。"
+          "hint": "BC：Pstd. Invoices。已过账采购发票张数。原型未实现。"
         },
         {
           "key": "pstdReturnShipments",
           "title": "已过账退货发货",
           "kind": "int",
-          "hint": "BC：Pstd. Return Shipments。已过账退货发货张数。"
+          "hint": "BC：Pstd. Return Shipments。已过账退货发货张数。原型未实现。"
         },
         {
           "key": "pstdCreditMemos",
           "title": "已过账贷项通知单",
           "kind": "int",
-          "hint": "BC：Pstd. Credit Memos。已过账采购贷项通知单张数。"
+          "hint": "BC：Pstd. Credit Memos。已过账采购贷项通知单张数。原型未实现。"
         }
       ]
     }
   ],
   "actions": [
     {
+      "key": "newLine",
+      "title": "新建行",
+      "group": "行",
+      "kind": "newLine",
+      "if": "isOpen",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "group": "行",
+      "kind": "deleteLine",
+      "if": "isOpen",
+      "bcName": "Delete Line"
+    },
+    {
       "key": "makeOrder",
       "title": "生成订单",
-      "placeholder": true,
+      "kind": "run",
+      "action": "purchase-make-order",
+      "params": {
+        "no": "{no}"
+      },
+      "confirm": "按各行的「待收货数量」生成采购订单？",
       "bcName": "Make Order"
     },
     {
       "key": "release",
       "title": "发布",
       "group": "发布",
-      "placeholder": true,
+      "kind": "run",
+      "action": "purchase-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
       "bcName": "Release"
     },
     {
       "key": "reopen",
       "title": "重新打开",
       "group": "发布",
-      "placeholder": true,
+      "kind": "run",
+      "action": "purchase-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
       "bcName": "Reopen"
     },
     {
       "key": "copyDocument",
       "title": "复制单据",
       "group": "准备",
-      "placeholder": true,
+      "kind": "run",
+      "action": "purchase-copy-document",
+      "params": {
+        "no": "{no}",
+        "fromNo": "{sourceDocNo}",
+        "includeHeader": "true"
+      },
+      "if": "isOpen",
+      "confirm": "从「来源单据编号」复制单据头和行？本单据现有的行会被替换。",
       "bcName": "Copy Document"
     },
     {

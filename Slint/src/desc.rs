@@ -48,6 +48,19 @@ pub struct Page {
     pub layouts: Vec<LayoutChoice>,
     /// Key of the layout shown until the user picks one (else the first).
     pub default_layout: String,
+    /// A page the desktop writes to (docs/ui-skeleton.md §7): columns / fields with `edit` become editable.
+    pub editable: bool,
+    /// Where edits go: POST /api/ui/write/{name} with the row's (or record's) key fields and the params.
+    pub write: Option<Write>,
+}
+
+/// A write data source: `key` fields identify the row / record; `params` are templates (filters, record, page parameters).
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Write {
+    pub name: String,
+    pub key: Vec<String>,
+    pub params: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -124,6 +137,8 @@ pub struct LookupSource {
     pub source: String,
     pub value: String,
     pub label: String,
+    /// Templates filled from the row being edited (e.g. {"type": "{accountType}"}); filters ignore them.
+    pub params: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -154,6 +169,10 @@ pub struct Col {
     /// Hidden by default when no row has a value.
     pub hide_if_empty: bool,
     pub strong: bool,
+    /// Editable on an editable page: text | code | number | date | choice (with `options`) | lookup (with `lookup`).
+    pub edit: String,
+    pub options: Vec<FilterOption>,
+    pub lookup: Option<LookupSource>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -207,6 +226,8 @@ pub struct Lines {
     pub title: String,
     pub columns: Vec<Col>,
     pub totals: Vec<Col>,
+    /// Editable document lines: where line edits go (their key fields are row fields).
+    pub write: Option<Write>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -250,6 +271,12 @@ pub struct Action {
     pub placeholder: bool,
     /// Actions with the same group share one dropdown button.
     pub group: String,
+    /// run / post (and preview without `source`): the action's name, POST /api/ui/run/{action}.
+    pub action: String,
+    /// Templates for the run's params: the selected row when `row`, else the record; then filters and page parameters.
+    pub params: BTreeMap<String, String>,
+    /// run: asked (OK / Cancel) before it runs.
+    pub confirm: String,
 }
 
 #[derive(Deserialize, Default, Clone)]

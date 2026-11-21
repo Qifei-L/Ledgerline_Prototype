@@ -36,33 +36,51 @@ pub fn post(base: &str, path: &str) -> Result<Reply, String> {
     request(base, "POST", path)
 }
 
+/// A refused write: the API's message and, for a field-level error, the field it is about.
+pub struct Refusal {
+    pub error: String,
+    pub field: String,
+}
+
+/// POST a JSON body (the desktop's writes and runs); a 400 keeps the field the server names.
+pub fn post_json(base: &str, path: &str, body: &Value) -> Result<Reply, Refusal> {
+    send(base, "POST", path, &body.to_string()).map_err(|(error, json)| Refusal {
+        error,
+        field: json.get("field").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+    })
+}
+
 fn request(base: &str, method: &str, path: &str) -> Result<Reply, String> {
+    send(base, method, path, "{}").map_err(|(e, _)| e)
+}
+
+fn send(base: &str, method: &str, path: &str, body: &str) -> Result<Reply, (String, Value)> {
     let t = Instant::now();
     let url = format!("{}{}", base.trim_end_matches('/'), path);
     let accept = if FORCE_JSON.load(Ordering::Relaxed) { "application/json" } else { "application/msgpack" };
     // 1. Send.
     let req = agent().request(method, &url).set("Accept", accept);
-    let res = if method == "POST" { req.set("Content-Type", "application/json").send_string("{}") } else { req.call() };
+    let res = if method == "POST" { req.set("Content-Type", "application/json").send_string(body) } else { req.call() };
     let (status, resp) = match res {
         Ok(r) => (r.status(), r),
         Err(ureq::Error::Status(code, r)) => (code, r),
-        Err(e) => return Err(format!("连不上 API {}：{}", base, e)),
+        Err(e) => return Err((format!("连不上 API {}：{}", base, e), Value::Null)),
     };
     // 2. Body.
     let msgpack = resp.content_type().contains("msgpack");
     let mut buf = Vec::new();
-    resp.into_reader().read_to_end(&mut buf).map_err(|e| format!("读取失败：{}", e))?;
+    resp.into_reader().read_to_end(&mut buf).map_err(|e| (format!("读取失败：{}", e), Value::Null))?;
     // 3. Decode, or the API's { "error": "..." }.
     let json: Value = if buf.is_empty() {
         Value::Null
     } else if msgpack {
-        rmp_serde::from_slice(&buf).map_err(|e| format!("API 返回的 MessagePack 读不懂（HTTP {}）：{}", status, e))?
+        rmp_serde::from_slice(&buf).map_err(|e| (format!("API 返回的 MessagePack 读不懂（HTTP {}）：{}", status, e), Value::Null))?
     } else {
-        serde_json::from_slice(&buf).map_err(|e| format!("API 返回的不是 JSON（HTTP {}）：{}", status, e))?
+        serde_json::from_slice(&buf).map_err(|e| (format!("API 返回的不是 JSON（HTTP {}）：{}", status, e), Value::Null))?
     };
     if status >= 400 {
         let msg = json.get("error").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| format!("HTTP {}", status));
-        return Err(msg);
+        return Err((msg, json));
     }
     Ok(Reply { json, ms: t.elapsed().as_secs_f64() * 1000.0, bytes: buf.len(), msgpack })
 }

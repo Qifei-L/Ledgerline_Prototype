@@ -1,6 +1,5 @@
 {
   "type": "List",
-  "skeleton": true,
   "path": "/ap/invoices",
   "title": "采购发票",
   "bcName": "Purchase Invoices",
@@ -11,6 +10,13 @@
     "order": 40
   },
   "description": "还没过账的供应商发票。不走订单的采购直接在这里录发票，过账后记入应付并（对商品行）入库，变成已过账采购发票。",
+  "source": {
+    "name": "purchase-drafts",
+    "params": {
+      "type": "invoice"
+    },
+    "paging": "client"
+  },
   "filters": [
     {
       "key": "status",
@@ -131,7 +137,7 @@
       "width": "s",
       "importance": "standard",
       "sort": true,
-      "hint": "BC：Purchaser Code。负责的采购员。"
+      "hint": "BC：Purchaser Code。负责的采购员。原型未实现。"
     },
     {
       "key": "assignedUserId",
@@ -168,7 +174,7 @@
       "width": "s",
       "importance": "standard",
       "sort": true,
-      "hint": "BC：Job Queue Status。在后台过账时的进度。"
+      "hint": "BC：Job Queue Status。在后台过账时的进度。原型未实现。"
     },
     {
       "key": "amount",
@@ -193,25 +199,53 @@
   ],
   "actions": [
     {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "purchase-new",
+      "params": {
+        "type": "invoice"
+      },
+      "bcName": "New"
+    },
+    {
       "key": "release",
       "title": "发布",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Release"
+      "kind": "run",
+      "action": "purchase-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release",
+      "row": true
     },
     {
       "key": "reopen",
       "title": "重新打开",
       "group": "发布",
-      "placeholder": true,
-      "bcName": "Reopen"
+      "kind": "run",
+      "action": "purchase-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen",
+      "row": true
     },
     {
       "key": "post",
       "title": "过账",
       "group": "过账",
-      "placeholder": true,
-      "bcName": "Post"
+      "kind": "post",
+      "action": "purchase-post",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Post",
+      "row": true
     },
     {
       "key": "postBatch",
@@ -224,8 +258,14 @@
       "key": "previewPosting",
       "title": "预览过账",
       "group": "过账",
-      "placeholder": true,
-      "bcName": "Preview Posting"
+      "kind": "preview",
+      "action": "purchase-post",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Preview Posting",
+      "row": true
     },
     {
       "key": "postAndPrint",
