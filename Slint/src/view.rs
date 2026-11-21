@@ -733,7 +733,7 @@ pub fn init(ui: &AppWindow) {
     e.on_click(|t, i, x| edit::click(&t, i, x));
     e.on_start(|t, i, j| edit::start(&t, i, j));
     e.on_commit(|t, mv| edit::commit(&t, mv));
-    e.on_cancel(edit::cancel);
+    e.on_cancel(edit::escape);
     e.on_query(|t| edit::query(&t));
     e.on_delete_row(|t, i| edit::delete_row(&t, i));
     e.on_insert_row(|t, i| edit::insert_row(&t, i));
@@ -2437,6 +2437,8 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
     }
     let shown = |c: &&Col| skel || !(c.hide_if_empty && empty_value(c, &rec));
     let field_of = |c: &Col, v: &View| if skel { PField { value: SharedString::new(), target: SharedString::new(), ..field(c, &rec, v, &cx) } } else { edit::editable_field(v, p, c, &rec, field(c, &rec, v, &cx)) };
+    // The selected line (PageState.selected) survives the lines being drawn again after a write; gone when it no longer exists.
+    let keep = s.get_selected();
     // 2. FastTabs, FactBoxes, actions (all from the description).
     let built = with(|v| {
         v.record = Rc::new(rec.clone());
@@ -2496,6 +2498,9 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
             v.lines.sort_col = -1;
             v.lines.apply();
             line_rows = v.lines.all.len();
+            if let Some(k) = usize::try_from(keep).ok().filter(|k| *k < v.lines.view.len()) {
+                v.lines.select(k, false, false);
+            }
             let refs: Vec<&Row> = v.lines.all.iter().map(|r| &r.row).collect();
             let tot = totals(&lines.columns, &refs, &cx, "合计");
             let mut spec = Spec::new(lines.columns.clone(), visible, false);
@@ -2525,11 +2530,16 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
     s.set_factboxes(vm(boxes));
     set_actions(&s, actions);
     if let Some((title, tot)) = lines {
+        if keep >= n_lines as i32 {
+            s.set_selected(-1);
+        }
         s.set_lines_title(title.into());
         if let Some(m) = with(|v| v.specs.get("lines").map(|sp| sp.model.clone())).flatten() {
             s.set_line_columns(ModelRc::from(m));
         }
         s.set_line_rows(ModelRc::from(lines_model));
+        // Row actions read the selected line's values, which the write may have changed.
+        rows_changed(&s);
         let has_tot = !tot.is_empty();
         s.set_line_totals(vm(tot));
         // No lines: room for the empty text under the header.

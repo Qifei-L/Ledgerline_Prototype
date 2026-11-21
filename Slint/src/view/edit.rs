@@ -30,6 +30,9 @@ thread_local! {
     /// Continuations waiting for a worker thread: they hold UI-thread state (Rc), so only an id travels.
     static WAITING: RefCell<HashMap<u64, Box<dyn FnOnce(Box<dyn std::any::Any>)>>> = RefCell::new(HashMap::new());
     static NEXT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The line just added (table, key) while nothing has been written to it: Esc on it takes it away again (BC: a new line
+    /// left blank is not kept).
+    static FRESH: RefCell<Option<(String, Value)>> = const { RefCell::new(None) };
 }
 
 /// crate::run_bg for a `done` that is not Send (it runs on the UI thread, as run_bg's always does).
@@ -321,6 +324,29 @@ pub(super) fn cancel() {
     }
 }
 
+/// Esc in the cell editor: nothing is written; on a line just added and still blank, the line goes away again.
+pub(super) fn escape() {
+    let blank = with(|v| {
+        let sess = v.edit.clone()?;
+        let p = v.page.clone()?;
+        let w = write_of(&p, &sess.table)?;
+        let key = key_of(&w, &*row_raw(v, &sess.table, sess.row)?);
+        let fresh = FRESH.with(|f| f.borrow().as_ref().is_some_and(|(t, k)| *t == sess.table && *k == key));
+        let rec = v.record.clone();
+        fresh.then(|| (w.name.clone(), json!({ "op": "delete", "key": key, "values": {}, "params": params_of(v, &w.params, &rec) }), sess.table.clone()))
+    })
+    .flatten();
+    cancel();
+    if let Some((name, body, table)) = blank {
+        FRESH.with(|f| *f.borrow_mut() = None);
+        send_write(name, body, table, |res| {
+            if res.is_ok() {
+                crate::status("空行没有保留".into(), false);
+            }
+        });
+    }
+}
+
 /// After an edit: stay closed (0), or open the next / previous editable cell (±1), or the same column a row down / up (±2).
 /// Tab past the last cell of the last row adds a line, as BC does.
 fn step(table: &str, row: usize, src: usize, mv: i32) {
@@ -353,18 +379,25 @@ fn step(table: &str, row: usize, src: usize, mv: i32) {
     };
     match target {
         Some((r, s)) => {
-            if let Some(ui) = ui() {
-                if table == "page" {
-                    ps(&ui).set_selected(r as i32);
-                }
-            }
-            with(|v| match table {
-                "lines" => v.lines.select(r, false, false),
-                _ => v.local.select(r, false, false),
-            });
+            focus_row(table, r);
             start_src(table, r, s)
         }
         None => cancel(),
+    }
+}
+
+/// Make row `r` the current row: highlighted, and the row the page's row actions (删除行, 删除匹配, …) act on. Both the page table
+/// and the document lines report their current row as PageState.selected.
+fn focus_row(table: &str, r: usize) {
+    if let Some(ui) = ui() {
+        ps(&ui).set_selected(r as i32);
+    }
+    with(|v| match table {
+        "lines" => v.lines.select(r, false, false),
+        _ => v.local.select(r, false, false),
+    });
+    if let Some(ui) = ui() {
+        rows_changed(&ps(&ui));
     }
 }
 
@@ -391,6 +424,12 @@ pub(super) fn commit(text: &str, mv: i32) {
     if value == sess.orig {
         return step(&sess.table, sess.row, sess.src, mv);
     }
+    FRESH.with(|f| {
+        let mut f = f.borrow_mut();
+        if f.as_ref().is_some_and(|(t, k)| *t == sess.table && *k == key) {
+            *f = None;
+        }
+    });
     let body = json!({ "op": "update", "key": key, "values": { col.key.clone(): value }, "params": params });
     ed(&ui).set_busy(true);
     ed(&ui).set_error(SharedString::new());
@@ -510,15 +549,8 @@ pub(super) fn insert_row(table: &str, at: i32) {
                 })
                 .flatten();
                 if let Some(i) = found {
-                    if let Some(ui) = crate::win() {
-                        if table == "page" {
-                            ps(&ui).set_selected(i as i32);
-                        }
-                    }
-                    with(|v| match table.as_str() {
-                        "lines" => v.lines.select(i, false, false),
-                        _ => v.local.select(i, false, false),
-                    });
+                    FRESH.with(|f| *f.borrow_mut() = Some((table.clone(), new_key.clone())));
+                    focus_row(&table, i);
                     start(&table, i as i32, -1);
                 }
                 crate::status("已新建一行".into(), false);
