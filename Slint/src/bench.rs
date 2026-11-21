@@ -67,7 +67,7 @@ pub fn bench(ui: &AppWindow) {
         view::unhover();
     }));
     add(1500, Box::new(|_| view::open("ar.customers", p(&[]))));
-    add(1500, Box::new(|_| view::open("customer.card", p(&[("no", "C00010")]))));
+    add(1500, Box::new(|_| view::open("ar.customer.card", p(&[("no", "C00010")]))));
     add(1500, Box::new(|_| view::open("doc.trade", p(&[("no", "SI-001")]))));
     add(1500, Box::new(|_| view::open("doc.journal", p(&[("no", "JV-001")]))));
     add(1500, Box::new(|_| view::open("gl.navigate", p(&[("doc", "SI-001")]))));

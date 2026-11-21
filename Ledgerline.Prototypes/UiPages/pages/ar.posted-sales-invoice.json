@@ -28,7 +28,7 @@
           "importance": "promoted",
           "hint": "BC：Sell-to Customer No.。",
           "link": {
-            "page": "customer.card",
+            "page": "ar.customer.card",
             "params": {
               "no": "{sellToCustomerNo}"
             }
@@ -197,7 +197,7 @@
           "importance": "standard",
           "hint": "BC：Bill-to Customer No.。",
           "link": {
-            "page": "customer.card",
+            "page": "ar.customer.card",
             "params": {
               "no": "{billToCustomerNo}"
             }
@@ -439,7 +439,7 @@
           "kind": "code",
           "hint": "BC：Customer No.。",
           "link": {
-            "page": "customer.card",
+            "page": "ar.customer.card",
             "params": {
               "no": "{customerNo}"
             }
@@ -545,7 +545,7 @@
       "group": "单据",
       "kind": "open",
       "link": {
-        "page": "customer.card",
+        "page": "ar.customer.card",
         "params": {
           "no": "{sellToCustomerNo}"
         }

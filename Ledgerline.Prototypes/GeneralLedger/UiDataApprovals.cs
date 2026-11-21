@@ -3,6 +3,16 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // 审批 (Approvals.cs): read sources for the approval pages and the desktop's current-user choice.
 public static partial class UiData
 {
+    public static void RegisterApprovals()
+    {
+        Sources["users"] = Users;
+        Sources["approval-users"] = ApprovalUsers;
+        Sources["approval-entries"] = ApprovalEntries;
+        Sources["approval-requests"] = ApprovalRequests;
+        Sources["approval-workflows"] = ApprovalWorkflows;
+        Sources["posted-approval-entries"] = PostedApprovalEntries;
+    }
+
     /// The users the desktop can act as (no login in the prototype): { rows: [{ userId, userName, label }] }.
     static object Users(GlBook gl, IQueryCollection q) =>
         List(gl.Appr.Users.Select(u => R(("userId", u.UserId), ("userName", u.UserName), ("label", u.UserName == "" ? u.UserId : $"{u.UserName}（{u.UserId}）"))), q, ["userId", "userName"]);

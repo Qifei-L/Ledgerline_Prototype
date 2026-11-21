@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// Purchasing's writes and actions for the desktop (docs/ui-skeleton.md §7), on the drafts of PurchaseDocs.cs.
+/// Purchasing's writes and actions for the desktop (docs/api.md), on the drafts of PurchaseDocs.cs.
 ///   write purchase-draft       key { no }; insert takes params / values.type; values keyed like the document page's fields
 ///   write purchase-draft-line  key { no, lineNo }; values keyed like the lines' columns
 ///   run purchase-release / purchase-reopen / purchase-make-order          { no }
@@ -35,12 +35,6 @@ public static class UiWritePurchasing
             null or "" or "invoice" => false, "creditMemo" => true,
             var o => throw new UiFieldException("option", $"预付款过账选项看不懂：{o}（invoice / creditMemo）")
         }));
-        // 审批 (Approvals.cs, UiWriteApprovals.cs)
-        UiWriteApprovals.Register();
-        // 核销 / 撤销核销 / 冲销交易 on vendor ledger entries (VendorApply.cs)
-        UiWriteVendorApply.Register();
-        // 商品追踪行, 获取收货 / 退货发货行, 撤销收货 / 退货发货, 更正 / 取消已过账发票 (PurchTracking.cs, UiWritePurchTracking.cs)
-        UiWritePurchTracking.Register();
     }
 
     static IEnumerable<string> FromList(JsonObject? p) => p.Get("from") switch

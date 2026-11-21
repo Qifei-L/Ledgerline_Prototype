@@ -1,0 +1,66 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+// Sources of 收款日记账 and 核销客户分录 (CashReceipts.cs): cash-receipt-journal-batches, cash-receipt-lines?batch=,
+// customer-apply-entries?entry= | ?template=&batch=&lineNo=.
+
+public static partial class UiData
+{
+    public static void RegisterCashReceipts()
+    {
+        Sources["cash-receipt-journal-batches"] = (gl, q) => BatchesOf(gl, q, GlBook.CashReceiptTemplate);
+        Sources["cash-receipt-lines"] = (gl, q) => CashReceiptLines(gl, Str(q, "batch") ?? gl.Batches.FirstOrDefault(b => b.Template == GlBook.CashReceiptTemplate)?.Name);
+        Sources["customer-apply-entries"] = (gl, q) => CustApplyOut(gl, gl.CustApplyContext(QueryJson(q)));
+    }
+
+    /// 付款 is BC's Payment; on a cash receipt it reads 收款.
+    public static string ReceiptDocTypeOut(string? t) => t == "付款" ? "收款" : t ?? "";
+    public static string? ReceiptDocTypeIn(string? t) => t == "收款" ? "付款" : t;
+
+    public static Row CashReceiptLines(GlBook gl, string? batch)
+    {
+        var r = batch == null ? R(("total", 0), ("rows", new List<Row>()), ("totals", new Row()), ("record", R(("template", GlBook.CashReceiptTemplate), ("lineCount", 0))))
+            : (Row)JournalLines(gl, Query(("template", GlBook.CashReceiptTemplate), ("batch", batch)));
+        return DecorateReceipts(gl, r);
+    }
+
+    /// The journal rows as the cash receipt journal shows them: 收款, and which lines can open Apply Customer Entries.
+    public static Row DecorateReceipts(GlBook gl, Row r)
+    {
+        foreach (var row in (List<Row>)r["rows"]!)
+        {
+            row["documentType"] = ReceiptDocTypeOut(row.GetValueOrDefault("documentType") as string);
+            row["isCustomerLine"] = row.GetValueOrDefault("accountType") as string == JnlAccType.Customer.Text() && row.GetValueOrDefault("accountName") != null
+                && !string.IsNullOrEmpty(row.GetValueOrDefault("documentNo") as string);
+        }
+        return r;
+    }
+
+    /// Apply Customer Entries: like Apply Vendor Entries (VendorApply.cs ApplyOut), with the customer's sign: an invoice positive
+    /// (the customer owes us), a payment negative; 核销金额 typed positive.
+    public static Row CustApplyOut(GlBook gl, GlBook.ApplyFrom a)
+    {
+        var cands = gl.CustApplyCandidates(a);
+        var rows = cands.Select(e => R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType == CvDocType.Payment ? "收款" : e.DocType.Text()),
+            ("documentNo", e.DocNo), ("externalDocNo", e.ExtDocNo), ("description", e.Description), ("currency", e.Currency), ("amount", e.Amount),
+            ("remaining", e.Remaining), ("remainingLcy", e.RemainingLcy), ("dueDate", e.DocType == CvDocType.Payment ? "" : D(e.DueDate)),
+            ("pmtDiscDate", D(e.PmtDiscDate)), ("remPmtDisc", e.PmtDiscDate >= a.Date ? e.RemPmtDiscPossible : 0m),
+            ("appliesToId", e.AppliesToId), ("marked", GlBook.Marked(a, e)),
+            ("amountToApply", GlBook.Marked(a, e) ? Math.Abs(GlBook.ToApply(e)) : 0m))).ToList();
+        var r = List(rows, new QueryCollection(), ["documentNo", "description", "externalDocNo"], "amountToApply");
+        var marked = cands.Where(e => GlBook.Marked(a, e)).ToList();
+        var available = a.Entry?.Remaining ?? a.Line?.Amount ?? 0;
+        var applied = marked.Sum(e => gl.Exchange(GlBook.ToApply(e), e.Currency, a.Currency, a.Date));
+        var disc = marked.Sum(e => GlBook.DiscOf(a, e));
+        var sgn = available != 0 ? Math.Sign(available) : applied != 0 ? -Math.Sign(applied) : 1;
+        r["record"] = R(("entry", a.Entry?.No), ("template", a.Batch?.Template), ("batch", a.Batch?.Name), ("lineNo", a.Line?.LineNo),
+            ("isLedger", a.Entry != null), ("isJournal", a.Line != null), ("canPost", a.Entry is { Open: true } && marked.Count > 0),
+            ("applyingDoc", a.Entry is { } x ? $"#{x.No} {(x.DocType == CvDocType.Payment ? "收款" : x.DocType.Text())} {x.DocNo}（{D(x.Date)}）"
+                : $"日记账 {a.Batch!.Name} 第 {a.Line!.LineNo} 行 {ReceiptDocTypeOut(a.Line.DocType)} {a.Line.DocNo}（{D(a.Line.Date)}）"),
+            ("customerNo", a.Vendor.Cust.No), ("customerName", a.Vendor.Name), ("applnCurrency", a.Currency == "" ? "本位币" : a.Currency),
+            ("appliesToIdValue", a.Id),
+            ("availableAmount", available * sgn), ("appliedAmount", -applied * sgn), ("pmtDiscAmount", -disc * sgn),
+            ("balance", available * sgn + applied * sgn - disc * sgn),
+            ("markedCount", marked.Count));
+        return r;
+    }
+}

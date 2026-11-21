@@ -10,69 +10,6 @@ public partial class GlBook
     /// Runs inside the next document posting, after its lines (same register and transaction): ledger entries and applications.
     Action<GlDoc>? _hook;
 
-    /// 付款 / 收款 of one invoice: a payment entry applied to the invoice's entry. The amount it settles includes WHT, which is kept
-    /// back (vendor) or left with the customer (prepaid WHT) in proportion; the last payment takes what is left of the WHT.
-    public GlDoc PostPayment(WhtPaymentReq r) => Atomic(() =>
-    {
-        // 1. The invoice's open ledger entry and how much this payment settles.
-        var inv = Doc(r.Invoice) ?? throw new ArgumentException($"找不到单据：{r.Invoice}");
-        if (!inv.Posted || inv.Kind is not (GlKind.PurchaseInvoice or GlKind.SalesInvoice)) throw new ArgumentException($"{inv.No} 不是已过账的采购或销售发票");
-        var sale = inv.Kind == GlKind.SalesInvoice;
-        var side = sale ? CvSide.Customer : CvSide.Vendor;
-        var o = CvEntries.FirstOrDefault(e => e.Side == side && e.DocId == inv.Id && e.DocNo == inv.No) ?? throw new ArgumentException($"{inv.No} 没有{side.Text()}分类账分录");
-        if (!o.Open) throw new ArgumentException($"{inv.No} 已经结清（{o.ClosedAt:yyyy-MM-dd}，结清分录 #{o.ClosedByNo}）");
-        var contact = M.ContactById(inv.ContactId)!;
-        var bank = Bank(r.Bank);
-        if (bank.Currency != "" && bank.Currency != o.Currency) throw new ArgumentException($"银行账户 {bank.Code} 是 {bank.Currency} 户，发票是 {Show(o.Currency)}");
-        var remO = Math.Abs(o.Remaining);
-        var discAmt = Math.Abs(o.RemPmtDiscPossible);
-        var discOk = discAmt != 0 && o.PmtDiscDate is { } dd && r.Date <= dd;
-        var a = r.Amount ?? (discOk ? remO - discAmt : remO);
-        if (a <= 0 || a > remO) throw new ArgumentException($"付款金额要在 0 ~ {remO:N2} 之间");
-        var closes = a == remO || (discOk && a >= remO - discAmt) || (o.MaxPaymentTolerance > 0 && remO - a <= o.MaxPaymentTolerance);
-        var settled = closes ? remO : a;
-
-        // 2. WHT for this payment: its share of the invoice's WHT (the rest when it settles the invoice).
-        var wht = WhtShareOf(inv, o, contact, sale, settled, closes);   // WhtJournal.cs, shared with the payment journal
-
-        // 3. The payment: the receivables / payables line, WHT, the bank gets the rest; the hook writes the payment entry and applies it.
-        var d = NewDoc(GlKind.Journal, r.Date);
-        if (r.DocNo != null) d.No = r.DocNo;
-        d.ContactId = contact.Id;
-        d.Origin = PayOrigin(inv);
-        d.Currency = o.Currency;
-        d.Rate = RateAt(o.Currency, r.Date);
-        var aLcy = ToLcy(a, d.Rate);
-        var kept = wht.Sum(x => x.P.Amount);
-        var memo = $"{d.Origin}{(kept == 0 ? "" : "（含预扣税）")}";
-        GlLine J(int acc, decimal dmc, string m) => new() { AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
-        var s = sale ? -1 : 1;   // a vendor payment debits payables; a receipt credits receivables
-        var control = sale ? M.Receivables(contact) : M.Payables(contact);
-        d.Lines.Add(J(control.Id, s * aLcy, memo));
-        (d.Lines[^1].AccType, d.Lines[^1].AccNo) = (sale ? JnlAccType.Customer : JnlAccType.Vendor, contact.Name);
-        foreach (var (w, p) in wht)
-        {
-            if (p.Rep.AccountId == 0) throw new ArgumentException($"预扣税过账设置 {w.Code} 的分配行没有科目");
-            d.Lines.Add(J(p.Rep.AccountId, -s * p.Amount, $"预扣税 {w.Code}（{w.ReturnForm} {w.RevenueType}）"));
-        }
-        var bankLine = J(bank.AccountId, -s * (aLcy - kept), memo);
-        bankLine.BankCode = bank.Code;
-        (bankLine.AccType, bankLine.AccNo) = (JnlAccType.Bank, bank.Code);
-        bankLine.BankAmount = bank.Currency == "" ? -s * (aLcy - kept) : -s * (a - kept);
-        d.Lines.Add(bankLine);
-        _hook = doc =>
-        {
-            var n = NewCv(side, doc, contact, CvDocType.Payment, s * a, s * aLcy, control, memo);
-            ApplySet(doc, n, [new ApplyTarget(o)], r.Date, NextApplicationNo());
-        };
-        if (Post(d) is { } err) throw new ArgumentException(err);
-
-        // 4. WHT entries (one per repartition share); what we withheld gets a certificate number per form and month.
-        var txn = Entries.First(e => e.DocId == d.Id).TransactionNo;
-        foreach (var (w, p) in wht) AddWhtEntry(d, inv, contact, sale, w, p, txn);
-        return d;
-    });
-
     /// What a payment made on a date would settle of an entry: the remaining amount less the payment discount still possible.
     public decimal DueOn(CvEntry e, DateTime date) =>
         Math.Abs(e.Remaining) - (e.PmtDiscDate is { } dd && date <= dd ? Math.Abs(e.RemPmtDiscPossible) : 0);
@@ -172,5 +109,4 @@ public partial class GlBook
 
     /// 工作日期 (Work Date): today, kept inside the allowed posting period (the pages' default "as of" date).
     public DateTime WorkDate => DateTime.Today > AllowTo ? AllowTo : DateTime.Today < AllowFrom ? AllowFrom : DateTime.Today;
-
 }

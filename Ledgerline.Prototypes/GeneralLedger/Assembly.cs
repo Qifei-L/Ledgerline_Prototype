@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 存货第三期 C (docs/ui-skeleton.md §5): 组装 (Assembly), BC style, assemble-to-stock only.
+// 存货第三期 C (docs/ui-skeleton.md §8): 组装 (Assembly), BC style, assemble-to-stock only.
 // 组装物料清单 (Assembly BOM) on an item: the item components one base unit is assembled from (quantity per, in a unit of measure of the
 // component). 组装单 (Assembly Order): header = the item, quantity, location, dates, status; lines exploded from the BOM (quantity =
 // quantity to assemble × quantity per), editable. Posting (partial by 待组装数量 / 待消耗数量) is a 组装单 document of the book
@@ -133,7 +133,7 @@ public partial class GlBook
         var n = M.ChangeLog.Count;
         OnUndo(() =>
         {
-            item.AssemblyBom = JsonSerializer.Deserialize<List<BomComponent>?>(json);
+            item.AssemblyBom = JsonSerializer.Deserialize<List<BomComponent>>(json)!;
             item.StandardCost = std;
             if (M.ChangeLog.Count > n) M.ChangeLog.RemoveRange(n, M.ChangeLog.Count - n);
         });

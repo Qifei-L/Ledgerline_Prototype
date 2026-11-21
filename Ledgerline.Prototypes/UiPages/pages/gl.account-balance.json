@@ -34,7 +34,7 @@
     {"key": "comments", "title": "备注", "group": "科目", "placeholder": true, "bcName": "Co&mments"},
     {"key": "dimensions", "title": "维度", "group": "科目", "placeholder": true, "bcName": "Dimensions"},
     {"key": "receivables", "title": "应收账款-应付账款", "group": "余额", "placeholder": true, "bcName": "Receivables-Payables"},
-    {"key": "glBalanceBudget", "title": "余额/预算", "group": "余额", "placeholder": true, "bcName": "G/L Balance/Budget"}
+    { "key": "glBalanceBudget", "title": "余额/预算", "group": "余额", "bcName": "G/L Balance/Budget", "kind": "open", "link": { "page": "gl.balance-budget" } }
   ],
   "empty": "示例页，暂无数据"
 }

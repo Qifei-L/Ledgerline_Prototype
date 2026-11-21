@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 存货第三期 D (docs/ui-skeleton.md §5): 预留 (Reservations), BC style. The prototype has no sales orders, so the demand that can be
+// 存货第三期 D (docs/ui-skeleton.md §8): 预留 (Reservations), BC style. The prototype has no sales orders, so the demand that can be
 // reserved is what exists: 调拨单行 (outbound from the transfer-from location) and 组装单行 (component consumption). Supply: inventory
 // (an item ledger entry with remaining quantity at the demand's location) and open purchase order lines for that location.
 // A 预留分录 (Reservation Entry) pairs one demand line with one supply for a quantity in base units (BC keeps the pair as two

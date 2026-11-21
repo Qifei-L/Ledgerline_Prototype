@@ -1,6 +1,6 @@
 {
   "type": "Report",
-  "path": "/gl/received-not-invoiced",
+  "path": "/inv/received-not-invoiced",
   "title": "收货未开票",
   "bcName": "Received Not Invoiced",
   "menu": { "module": "存货", "group": "报表", "groupOrder": 60, "order": 20 },

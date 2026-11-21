@@ -9,10 +9,10 @@
   "filters": [
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号、名称、城市或电话", "width": 280 }
   ],
-  "open": { "page": "customer.card", "params": { "no": "{no}" } },
+  "open": { "page": "ar.customer.card", "params": { "no": "{no}" } },
   "columns": [
-    { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "link": { "page": "customer.card", "params": { "no": "{no}" } } },
-    { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "sort": true, "link": { "page": "customer.card", "params": { "no": "{no}" } } },
+    { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "link": { "page": "ar.customer.card", "params": { "no": "{no}" } } },
+    { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "sort": true, "link": { "page": "ar.customer.card", "params": { "no": "{no}" } } },
     { "key": "currency", "title": "币种", "kind": "code", "width": "xs", "importance": "standard", "sort": true, "blankText": "本位币" },
     { "key": "paymentTerms", "title": "付款条件", "kind": "code", "width": "m", "importance": "standard", "sort": true },
     { "key": "postingGroup", "title": "客户过账组", "kind": "code", "width": "s", "importance": "additional", "sort": true },

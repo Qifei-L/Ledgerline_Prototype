@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/ar/detailed",
+  "path": "/ar/detailed-entries",
   "title": "明细客户分类账分录",
   "bcName": "Detailed Cust. Ledg. Entries",
   "description": "客户分类账分录金额的每一次变动：初始分录一行，之后每次核销、汇率调整（未实现收益/损失）、已实现收益/损失、付款折扣、付款容差、核销舍入各一行。一条客户分类账分录的剩余金额 = 它所有明细分录的金额之和。从核销行可以「撤销核销」（先预览）：撤销这一次核销（它必须是相关分录最近的一次核销），分录重新打开。金额按总账方向：发票为正，收款为负。",
@@ -33,7 +33,7 @@
     { "key": "documentNo", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "hint": "BC：Document No.。造成这次变动的单据号；点开「查找分录」。",
       "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } },
     { "key": "customerNo", "title": "客户编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "hint": "BC：Customer No.。",
-      "link": { "page": "customer.card", "params": { "no": "{customerNo}" } } },
+      "link": { "page": "ar.customer.card", "params": { "no": "{customerNo}" } } },
     { "key": "currencyCode", "title": "币种代码", "kind": "code", "width": "xs", "importance": "standard", "sort": true, "blankText": "本位币", "hint": "BC：Currency Code。客户分类账分录的币种；空 = 本位币。" },
     { "key": "amount", "title": "金额", "kind": "amount", "currency": "currencyCode", "width": "m", "importance": "promoted", "sum": true, "sort": true, "hint": "BC：Amount。这次变动按分录币种的金额：发票为正，收款为负。汇率调整只改本位币金额，这里为 0。" },
     { "key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true, "hint": "BC：Amount (LCY)。这次变动的本位币金额。" },

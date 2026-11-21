@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 存货第三期 b (docs/ui-skeleton.md §5): 补货计划 (replenishment planning), BC style, without sales / production / assembly demand
+// 存货第三期 b (docs/ui-skeleton.md §8): 补货计划 (replenishment planning), BC style, without sales / production / assembly demand
 // (the prototype has no sales orders). Items (商品卡片「补货」「计划」) and stockkeeping units (库存单位, per location) carry the
 // reordering policy; 申请工作表「计算计划」nets each planning unit's projected available inventory (inventory + open purchase orders +
 // inbound transfers + other worksheet lines − outbound transfers − open return orders) as of the planning horizon's ending date,
@@ -168,7 +168,7 @@ public partial class GlBook
         if (_depth == 0) return;
         var json = JsonSerializer.Serialize(item.Planning);
         var purch = item.PurchUom;
-        OnUndo(() => { item.Planning = JsonSerializer.Deserialize<PlanningParams?>(json); item.PurchUom = purch; });
+        OnUndo(() => { item.Planning = JsonSerializer.Deserialize<PlanningParams>(json)!; item.PurchUom = purch; });
     }
 
     // ---------- worksheets ----------

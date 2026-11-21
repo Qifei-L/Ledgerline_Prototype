@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// 存货第二期's writes and actions for the desktop (docs/ui-skeleton.md §7), on ItemJournals.cs and TransferOrders.cs:
+/// 存货第二期's writes and actions for the desktop (docs/api.md), on ItemJournals.cs and TransferOrders.cs:
 ///   write item-journal-lines     key { lineNo }, params { template: item | phys | reclass, batch }; answers the batch as item-journal-lines
 ///   run   item-journal-post      { template, batch } (preview supported: the same posting inside GlBook.DryRun)
 ///   run   phys-calculate-inventory { batch, postingDate, item?, location?, includeZero? }
@@ -14,10 +14,6 @@ public static class UiWriteInventory
 {
     public static void Register()
     {
-        UiData.RegisterInventory2();
-        UiData.RegisterUoms();
-        UiWriteRevaluation.Register();
-        UiWriteAssembly.Register();
         UiWrite.Writes["item-journal-lines"] = JournalLines;
         UiWrite.Runs["item-journal-post"] = (gl, r) => gl.InvUnit(() =>
         {
@@ -42,7 +38,6 @@ public static class UiWriteInventory
         UiWrite.Runs["transfer-release"] = (gl, r) => Run(gl, r, t => gl.ReleaseTransfer(t));
         UiWrite.Runs["transfer-reopen"] = (gl, r) => Run(gl, r, t => gl.ReopenTransfer(t));
         UiWrite.Runs["transfer-post"] = (gl, r) => Run(gl, r, t => gl.PostTransfer(t, r.Params.Str("option")));
-        UiWarehouse.Register();
     }
 
     static (ItemJnlTemplate Template, string Batch) Where(JsonObject? p) =>

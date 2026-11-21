@@ -129,7 +129,7 @@
       "if": "customerPage",
       "bcName": "Customer",
       "link": {
-        "page": "customer.card",
+        "page": "ar.customer.card",
         "params": {
           "no": "{customerNo}"
         }

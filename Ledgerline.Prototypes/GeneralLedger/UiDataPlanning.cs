@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// 补货计划's data sources (registered from UiWritePlanning.Register):
+/// 补货计划's data sources (writes and runs: UiWritePlanning.cs):
 ///   requisition-lines?batch=          申请工作表 lines (Journal page); record = the footer
 ///   requisition-batches               the batch filter's options
 ///   item-planning?item=               商品补货和计划参数: one row per inventory item with the card's replenishment / planning fields

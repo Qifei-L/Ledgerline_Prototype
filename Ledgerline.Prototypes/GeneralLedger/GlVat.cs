@@ -138,8 +138,6 @@ public record SettleLine(int AccountId, string VatBus, string VatProd, VatEntryT
 public record SettleResult(List<SettleLine> Lines, decimal NetPayable, GlRegister? Register, string DocNo);
 /// Return currency conversion: each entry's amount × Rate, rounded to Decimals (half away from zero).
 public record ReturnConv(string Currency, decimal Rate, int Decimals, DateTime RateDate, string Source);
-/// 缴税 (tax payment, e.g. PP36): pays the VAT owed on the form's entries in [From, To] and realizes their unrealized input VAT.
-public record TaxPaymentReq(string Form, DateTime From, DateTime To, DateTime Date, string? Bank = null, string? DocNo = null);
 
 public partial class GlBook
 {
@@ -298,72 +296,6 @@ public partial class GlBook
     }
 
     // ---------- unrealized VAT ----------
-    /// G/L lines that realize unrealized entries: the tax moves from the unrealized account to its real account.
-    public static List<(int Acc, decimal Amount, string Memo)> RealizeLines(IEnumerable<VatEntry> pending) => pending.SelectMany(u => new[]
-    {
-        (u.RealAccountId, u.RemainingUnrealizedAmount, $"实现增值税（分录 #{u.No} {u.DocNo}）"),
-        (u.AccountId, -u.RemainingUnrealizedAmount, $"转出未实现增值税（分录 #{u.No} {u.DocNo}）")
-    }).ToList();
-
-    /// After the realizing document is posted: one realized VAT entry per unrealized entry, dated the realization date.
-    void Realize(GlDoc d, string docType, List<VatEntry> pending, DateTime date)
-    {
-        foreach (var u in pending)
-        {
-            var setup = M.Tax(u.VatSetupId)!;
-            AddVatEntry(d, docType, new VatDraft(u.Type, setup, u.RemainingUnrealizedBase, u.RealNonDeductible ? 0 : u.RemainingUnrealizedAmount,
-                u.RealNonDeductible ? u.RemainingUnrealizedAmount : 0, u.RealAccountId, u.RepIndex, u.Tags, TaxNo: u.TaxNo), date);
-            var e = VatEntries[^1];
-            e.UnrealizedEntryNo = u.No; e.ContactId = u.ContactId; e.VatRegNo = u.VatRegNo;
-            u.RemainingUnrealizedBase = 0; u.RemainingUnrealizedAmount = 0;
-        }
-    }
-
-    /// Unrealized entries of an invoice that its payment realizes (未实现增值税类型 = 收付款时实现).
-    public List<VatEntry> PendingAtPayment(GlDoc inv) => VatEntries.Where(v => v.DocId == inv.Id && v.DocNo == inv.No && v.RemainingUnrealizedAmount != 0
-        && M.Tax(v.VatSetupId)?.Unrealized == UnrealizedType.Payment).ToList();
-
-    /// 缴税 (e.g. PP36): pay the VAT owed on the form's entries of [From, To] to the tax office and realize the matching unrealized
-    /// input VAT, dated the payment date (so it is credited on that month's return).
-    public GlDoc PostTaxPayment(TaxPaymentReq r)
-    {
-        // 1. What the form owes, and what it realizes.
-        var owed = VatEntries.Where(v => v.PaidWith == r.Form && !v.IsUnrealized && !v.Closed && v.Type != VatEntryType.Settlement
-            && v.VatDate >= r.From && v.VatDate <= r.To).ToList();
-        var pending = VatEntries.Where(v => v.RemainingUnrealizedAmount != 0 && v.VatDate >= r.From && v.VatDate <= r.To
-            && M.Tax(v.VatSetupId) is { Unrealized: UnrealizedType.TaxPayment } s && s.TaxPaymentForm == r.Form).ToList();
-        if (owed.Count == 0 && pending.Count == 0) throw new ArgumentException($"{r.From:yyyy-MM-dd} ~ {r.To:yyyy-MM-dd} 没有要用 {r.Form} 缴的增值税");
-        CheckVatPeriod(r.Date);
-        var bank = (r.Bank == null ? M.BankAccounts.FirstOrDefault() : M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank))
-            ?? throw new ArgumentException($"找不到银行账户：{r.Bank}");
-
-        // 2. The document: the owed VAT accounts are cleared against the bank; unrealized input VAT moves to its real account.
-        var d = NewDoc(GlKind.Journal, r.Date);
-        if (r.DocNo != null) d.No = r.DocNo;
-        d.Origin = $"缴税 {r.Form} {r.From:yyyy-MM}";
-        GlLine J(int acc, decimal dmc, string m) => new() { AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
-        foreach (var g in owed.GroupBy(v => v.AccountId)) d.Lines.Add(J(g.Key, -g.Sum(v => v.Amount), $"缴纳 {r.Form} 增值税"));
-        var paid = -owed.Sum(v => v.Amount);
-        if (paid != 0) d.Lines.Add(J(bank.AccountId, -paid, $"缴纳 {r.Form} 增值税"));
-        foreach (var (acc, amt, memo) in RealizeLines(pending)) d.Lines.Add(J(acc, amt, memo));
-        if (Post(d) is { } err) { Docs.Remove(d); throw new ArgumentException(err); }
-
-        // 3. The owed entries are closed by this payment (like a settlement); the input VAT is realized.
-        if (owed.Count > 0)
-        {
-            var s = new VatEntry
-            {
-                No = VatEntries.Count + 1, PostingDate = r.Date, VatDate = r.Date, DocId = d.Id, DocNo = d.No, DocType = "缴税", Type = VatEntryType.Settlement,
-                Base = -owed.Sum(v => v.Base), Amount = -owed.Sum(v => v.Amount), VatBus = owed[0].VatBus, VatProd = owed[0].VatProd,
-                Identifier = owed[0].Identifier, CalcType = owed[0].CalcType, VatSetupId = owed[0].VatSetupId, AccountId = owed[0].AccountId,
-                TransactionNo = _txn, RegisterNo = _reg?.No ?? 0, Closed = true, PaidWith = r.Form
-            };
-            VatEntries.Add(s);
-            foreach (var v in owed) { v.Closed = true; v.ClosedByNo = s.No; }
-        }
-        Realize(d, "缴税", pending, r.Date);
-        return d;
-    }
 
     // ---------- VAT statement ----------
     public List<VatStatementLine> StatementLines(string template, string name) =>

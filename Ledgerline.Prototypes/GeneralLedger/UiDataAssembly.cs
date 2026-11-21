@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// 组装's data sources (Assembly.cs; registered from UiWriteAssembly.Register):
+/// 组装's data sources (Assembly.cs; writes and runs: UiWriteAssembly.cs):
 ///   assembly-bom?item=                          组装物料清单 of an item (record: roll-up)
 ///   assembly-orders?status=, assembly-order?no= 组装单 (list, document)
 ///   posted-assembly-orders, posted-assembly-order?no=

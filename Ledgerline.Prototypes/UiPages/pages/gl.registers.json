@@ -29,14 +29,14 @@
     {"key": "vendorLedger", "title": "供应商分类账", "group": "登记", "placeholder": true, "bcName": "Vendor Ledger"},
     {"key": "bankAccountLedger", "title": "银行账户分类账", "group": "登记", "placeholder": true, "bcName": "Bank Account Ledger"},
     {"key": "itemLedgerRelation", "title": "商品分类账", "group": "登记", "placeholder": true, "bcName": "Item Ledger Relation"},
-    {"key": "vatEntries", "title": "增值税分录", "group": "登记", "placeholder": true, "bcName": "VAT Entries"},
+    { "key": "vatEntries", "title": "增值税分录", "group": "登记", "bcName": "VAT Entries", "kind": "open", "link": { "page": "tax.vat-entries" } },
     {"key": "employeeLedger", "title": "员工分类账", "group": "登记", "placeholder": true, "bcName": "Employee Ledger"},
     {"key": "reverseRegister", "title": "冲销登记", "placeholder": true, "bcName": "Reverse Register"},
     {"key": "deleteEmptyRegisters", "title": "删除空登记", "placeholder": true, "bcName": "Delete Empty Registers"},
-    {"key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance"},
-    {"key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance"},
+    { "key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "bcName": "Detail Trial Balance", "kind": "open", "link": { "page": "gl.detail-trial-balance" } },
+    { "key": "trialBalance", "title": "试算平衡", "group": "报表", "bcName": "Trial Balance", "kind": "open", "link": { "page": "gl.tb" } },
     {"key": "trialBalanceByPeriod", "title": "按期间试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance by Period"},
-    {"key": "glRegister", "title": "总账登记", "group": "报表", "placeholder": true, "bcName": "G/L Register"}
+    { "key": "glRegister", "title": "总账登记", "group": "报表", "bcName": "G/L Register", "kind": "open", "row": true, "link": { "page": "gl.register-report", "params": { "registerNo": "{no}" } } }
   ],
   "empty": "示例页，暂无数据"
 }

@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 存货第二期 (docs/ui-skeleton.md §5): 商品日记账 (Item Journal), 实物库存日记账 (Physical Inventory Journal) and 商品重分类日记账
+// 存货第二期 (docs/ui-skeleton.md §8): 商品日记账 (Item Journal), 实物库存日记账 (Physical Inventory Journal) and 商品重分类日记账
 // (Item Reclassification Journal), BC style. A batch is a draft that changes in place; posting turns its lines into ordinary
 // documents of the book — 库存调整 (Adjustment) for item / physical inventory journals, 仓库调拨 (Transfer) for reclassification —
 // so item ledger entries, value entries, FIFO layers, tracking and G/L go through the existing posting code (GlBook.PostCore),

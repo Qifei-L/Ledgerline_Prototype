@@ -1,6 +1,6 @@
 {
   "type": "Report",
-  "path": "/gl/landed-cost",
+  "path": "/inv/landed-cost",
   "title": "到岸成本明细",
   "bcName": "Landed cost (supplement)",
   "menu": { "module": "存货", "group": "报表", "groupOrder": 60, "order": 30 },

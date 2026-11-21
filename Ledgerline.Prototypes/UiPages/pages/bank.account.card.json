@@ -2,7 +2,7 @@
   "type": "Card",
   "module": "银行",
   "parent": "bank.accounts",
-  "path": "/bank/account",
+  "path": "/bank/account/card",
   "title": "银行账户卡片",
   "bcName": "Bank Account Card",
   "description": "一个银行账户：名称、银行账号、币种和过账组；余额和上次对账单。字段离开即保存（BC 没有保存按钮）。「银行对账」新建或打开这个账户的对账单，「对账单」看已过账的对账单，「分类账分录」看每笔进出。",

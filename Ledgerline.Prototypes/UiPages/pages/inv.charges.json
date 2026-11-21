@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/items/charges",
+  "path": "/inv/charges",
   "title": "商品附加费",
   "bcName": "Item Charges",
   "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 40 },

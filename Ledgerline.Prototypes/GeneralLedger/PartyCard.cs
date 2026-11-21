@@ -253,7 +253,7 @@ public record LookupReq(string? Description = null, string? JobTitle = null, str
     string? BalAccountNo = null, bool? DirectDebit = null, string? Url = null, List<AgentServiceReq>? Services = null);
 public record AgentServiceReq(string Code, string? Description = null, string? ShippingTime = null);
 
-/// Writes the card fields and the lookup tables (shared by the API and the starter data).
+/// Writes the card fields and the lookup tables (shared by the card writes and the starter data).
 public static class PartyCardOps
 {
     /// Lookup tables by their API name; the simple ones are code + description.

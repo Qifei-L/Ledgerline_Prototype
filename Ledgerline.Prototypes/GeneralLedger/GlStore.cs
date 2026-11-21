@@ -20,16 +20,11 @@ public class GlSnapshot
     public Dictionary<int, AccInfo> Info { get; set; } = new();
     public Dictionary<int, DimPair> ItemDims { get; set; } = new();
     public Dictionary<int, DimPair> ContactDims { get; set; } = new();
-    public List<Recurring> Recurring { get; set; } = new();
     public List<BudgetEntry> Budget { get; set; } = new();
     public bool ShowReversed { get; set; }
     public bool CorrectionDefault { get; set; }
-    public List<string> Notes { get; set; } = new();
     public List<JournalBatch> Batches { get; set; } = new();
     public List<PostedJournalLine> PostedJournals { get; set; } = new();
-    public List<SavedView> Views { get; set; } = new();
-    public List<SavedAnalysis> Analyses { get; set; } = new();
-    public Dictionary<string, List<string>> ColumnPrefs { get; set; } = new();
     public List<VatEntry> VatEntries { get; set; } = new();
     public List<VatReturnPeriod> VatPeriods { get; set; } = new();
     public List<VatReturn> VatReturns { get; set; } = new();
@@ -85,7 +80,7 @@ public static class GlStore
 
     static readonly JsonSerializerOptions Options = new()
     {
-        IncludeFields = true, // value tuples (recurring runs)
+        IncludeFields = true, // public fields and value tuples
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new JsonStringEnumConverter() } // enums by name
     };
@@ -125,8 +120,8 @@ public partial class GlBook
         AllowFrom = AllowFrom, AllowTo = AllowTo, Info = Info,
         ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
-        Recurring = RecurringLines, Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
-        Batches = Batches, PostedJournals = PostedJournals, Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
+        Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault,
+        Batches = Batches, PostedJournals = PostedJournals,
         VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
         FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, PurchDrafts = PurchDrafts, PurchSeq = PurchSeq,
@@ -146,16 +141,11 @@ public partial class GlBook
         Info.Clear(); foreach (var (k, v) in s.Info) Info[k] = v;
         ItemDims.Clear(); foreach (var (k, v) in s.ItemDims) ItemDims[k] = (v.Dept, v.Project);
         ContactDims.Clear(); foreach (var (k, v) in s.ContactDims) ContactDims[k] = (v.Dept, v.Project);
-        RecurringLines.Clear(); RecurringLines.AddRange(s.Recurring);
         Budget.Clear(); Budget.AddRange(s.Budget);
         ShowReversed = s.ShowReversed;
         CorrectionDefault = s.CorrectionDefault;
-        Notes.Clear(); Notes.AddRange(s.Notes);
         Batches.Clear(); Batches.AddRange(s.Batches);
         PostedJournals.Clear(); PostedJournals.AddRange(s.PostedJournals);
-        Views.Clear(); Views.AddRange(s.Views);
-        Analyses.Clear(); Analyses.AddRange(s.Analyses);
-        ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs) ColumnPrefs[k] = v;
         VatEntries.Clear(); VatEntries.AddRange(s.VatEntries);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods);
         VatReturns.Clear(); VatReturns.AddRange(s.VatReturns);

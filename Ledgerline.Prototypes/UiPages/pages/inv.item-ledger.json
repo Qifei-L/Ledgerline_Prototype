@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/gl/ile",
+  "path": "/inv/item-ledger",
   "title": "商品分类账分录",
   "bcName": "Item Ledger Entries",
   "menu": { "module": "存货", "group": "账簿", "groupOrder": 40, "order": 10 },

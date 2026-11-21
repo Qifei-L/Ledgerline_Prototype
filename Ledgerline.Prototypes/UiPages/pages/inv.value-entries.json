@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/gl/values",
+  "path": "/inv/value-entries",
   "title": "价值分录",
   "bcName": "Value Entries",
   "menu": { "module": "存货", "group": "账簿", "groupOrder": 40, "order": 20 },

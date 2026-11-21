@@ -46,7 +46,7 @@
     {"key": "deleteBudget", "title": "删除预算", "group": "处理", "placeholder": true, "bcName": "Delete Budget"},
     {"key": "importExcel", "title": "从 Excel 导入", "group": "处理", "placeholder": true, "bcName": "Import from Excel"},
     {"key": "exportExcel", "title": "导出到 Excel", "group": "处理", "placeholder": true, "bcName": "Export to Excel"},
-    {"key": "glBalanceBudget", "title": "余额/预算", "group": "相关", "placeholder": true, "bcName": "G/L Balance/Budget"},
+    { "key": "glBalanceBudget", "title": "余额/预算", "group": "相关", "bcName": "G/L Balance/Budget", "kind": "open", "link": { "page": "gl.balance-budget" } },
     {"key": "budgetReport", "title": "预算", "group": "报表", "placeholder": true, "bcName": "Budget"},
     {"key": "trialBalanceBudget", "title": "试算平衡/预算", "group": "报表", "placeholder": true, "bcName": "Trial Balance/Budget"}
   ],

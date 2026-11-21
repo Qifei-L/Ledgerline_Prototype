@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/tax/settlement",
+  "path": "/tax/vat-settlement",
   "menu": {
     "module": "税务",
     "group": "期末",

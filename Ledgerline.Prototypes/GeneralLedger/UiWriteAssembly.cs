@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// 组装's writes and actions for the desktop (docs/ui-skeleton.md §5, §7), on Assembly.cs:
+/// 组装's writes and actions for the desktop (docs/ui-skeleton.md §8), on Assembly.cs:
 ///   write assembly-bom             key { lineNo }, params { item }; answers the BOM as assembly-bom reads it
 ///   write assembly-order           key { no }; insert makes a new order; values keyed like the document page's fields
 ///   write assembly-order-line      key { lineNo }, params { no }
@@ -13,7 +13,6 @@ public static class UiWriteAssembly
 {
     public static void Register()
     {
-        UiData.RegisterAssembly();
         UiWrite.Writes["assembly-bom"] = Bom;
         UiWrite.Writes["assembly-order"] = Header;
         UiWrite.Writes["assembly-order-line"] = LineWrite;

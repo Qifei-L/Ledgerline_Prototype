@@ -1,9 +1,8 @@
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Primitives;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 商品卡片录入 (BC: Item Card) for the desktop, on the vendor card's pattern (VendorCard.cs):
+// 商品卡片录入 (BC: Item Card) for the desktop, on the vendor card's pattern (UiWriteVendorCard.cs):
 //   run   item-new                  新建商品 (BC: New on the Item List / Item Card): next number, BC's defaults, opens the card
 //   write item-card       key { no }   insert / update: the card's fields (values keyed like the item source's record)
 // The item source ("item") gets the raw codes of the lookup fields and the fields this file adds; setup-codes?table= gets the
@@ -11,108 +10,8 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // wht-prod-posting-groups, item-tracking-codes, no-series, costing-methods). BC's checks (Item table OnValidate):
 //   计价方法 / 基本计量单位 / 类型: not once the item has item ledger entries (BC: TestNoEntriesExist);
 //   单位成本: only while there are no entries, and never for 标准 (it is the standard cost);
-//   过账组: must exist (the card does not create them, unlike the REST API);
+//   过账组: must exist (the card does not create them);
 //   商品跟踪代码: not while lots / serials are on hand or on open document lines.
-
-/// The Item Card fields the prototype had no place for. Stored and shown; posting does not read them (see each).
-public partial class Item
-{
-    /// 单位成本 (Unit Cost) entered on the card while the item has no ledger entries (BC); afterwards it is computed (GlBook.UnitCost).
-    public decimal UnitCost { get; set; }
-    /// 供应商商品编号 (Vendor Item No.): the vendor's number for this item (the item vendor catalog has one per vendor).
-    public string VendorItemNo { get; set; } = "";
-    /// 关税号 (Tariff No.) and 原产国/地区代码 (Country/Region of Origin Code): Intrastat fields.
-    public string TariffNo { get; set; } = "";
-    public string CountryOfOrigin { get; set; } = "";
-    /// 防止负库存 (Prevent Negative Inventory): stored only; posting does not enforce it yet.
-    public bool PreventNegativeInventory { get; set; }
-}
-
-public partial class BcMaster
-{
-    /// After an item's No. or description changed: the lookups by id / name are rebuilt on next use.
-    public void ItemsRenamed() => _itemById = null;
-}
-
-public static partial class UiData
-{
-    /// Item numbers changed on the card (old → new): a card still open on the old number finds the item.
-    static readonly Dictionary<string, string> RenamedItems = new();
-
-    public static void RegisterItemCard()
-    {
-        var item = Sources["item"];
-        Sources["item"] = (gl, q) => ItemCardRecord(gl, item(gl, ItemQuery(gl, q)));
-        var codes = Sources["setup-codes"];
-        Sources["setup-codes"] = (gl, q) => ItemSetupCodes(gl, q) ?? codes(gl, q);
-    }
-
-    public static void ItemRenamed(string from, string to)
-    {
-        foreach (var k in RenamedItems.Where(x => x.Value == from).Select(x => x.Key).ToList()) RenamedItems[k] = to;
-        RenamedItems[from] = to;
-    }
-
-    static IQueryCollection ItemQuery(GlBook gl, IQueryCollection q)
-    {
-        var no = Str(q, "no");
-        if (no == null || gl.M.Items.Any(i => i.No == no) || !RenamedItems.TryGetValue(no, out var now)) return q;
-        var d = q.ToDictionary(x => x.Key, x => x.Value);
-        d["no"] = now;
-        return new QueryCollection(d);
-    }
-
-    /// The item card's record (source "item"), as the card writes answer it.
-    public static object ItemCardRecordOut(GlBook gl, Item i) =>
-        Sources["item"](gl, new QueryCollection(new Dictionary<string, StringValues> { ["no"] = i.No }));
-
-    /// The lookup fields carry their codes (BC shows the code; the lookup shows the description), plus the fields of this file
-    /// and what the card needs to tell why a field is locked.
-    static object ItemCardRecord(GlBook gl, object inner)
-    {
-        if (inner is not Row r || r.GetValueOrDefault("record") is not Row rec || rec.GetValueOrDefault("no") is not string no) return inner;
-        var i = gl.M.Items.FirstOrDefault(x => x.No == no);
-        if (i == null) return inner;
-        rec["category"] = i.Category;
-        rec["genProd"] = i.GenProd;
-        rec["vatProd"] = i.VatProd;
-        rec["invGroup"] = i.InvGroup;
-        rec["whtProd"] = i.WhtProd;
-        rec["baseUnit"] = i.Unit == "" ? null : i.Unit;
-        rec["vendorItemNo"] = i.VendorItemNo;
-        rec["tariffNo"] = i.TariffNo;
-        rec["countryRegionOfOriginCode"] = i.CountryOfOrigin;
-        rec["preventNegativeInventory"] = YesNoText(i.PreventNegativeInventory);
-        rec["hasEntries"] = gl.ItemIles(i.Id).Count > 0;
-        if (i.Unit == "") { rec["purchUnitOfMeasure"] = null; rec["salesUnitOfMeasure"] = null; }
-        return r;
-    }
-
-    /// setup-codes?table= for the item card; null = not an item table (the vendor card's tables answer).
-    static object? ItemSetupCodes(GlBook gl, IQueryCollection q)
-    {
-        var m = gl.M;
-        IEnumerable<(string Code, string Label)>? rows = Str(q, "table") switch
-        {
-            "units-of-measure" => m.UnitsOfMeasure.Select(x => (x.Code, x.Description)),
-            "item-categories" => m.CategoryTree().Select(x => (x.Cat.Code, x.Cat.Description)),
-            "gen-prod-posting-groups" => m.GenProdGroups.Select(x => (x.Code, x.Description)),
-            "inventory-posting-groups" => m.InvGroups.Select(x => (x.Code, x.Description)),
-            "vat-prod-posting-groups" => m.VatProdGroups.Select(x => (x.Code, x.Description)),
-            "wht-prod-posting-groups" => m.WhtProdGroups.Select(x => (x.Code, x.Description)),
-            "no-series" => (m.NoSeries ?? []).Select(x => (x.Code, $"{x.Description}（下一个 {(x.LastNoUsed == null ? x.StartingNo : GlBook.IncStr(x.LastNoUsed))}）")),
-            // The prototype's item tracking codes are fixed (BC: Item Tracking Codes table): 无 / 批号 / 序列号 / 批号+到期日.
-            "item-tracking-codes" => new[] { TrackingCode.None, TrackingCode.Lot, TrackingCode.Serial, TrackingCode.LotExpiry }.Select(t => (t.Text(), t switch
-            {
-                TrackingCode.Lot => "按批号跟踪（BC：LOTALL）", TrackingCode.Serial => "按序列号跟踪（BC：SNALL）",
-                TrackingCode.LotExpiry => "按批号跟踪，要填到期日期", _ => "不跟踪"
-            })),
-            "costing-methods" => new[] { CostingMethod.Fifo, CostingMethod.Average, CostingMethod.Standard, CostingMethod.Specific }.Select(c => (c.Text(), c.Text())),
-            _ => null
-        };
-        return rows == null ? null : List(rows.Select(x => R(("code", x.Code), ("label", x.Label == "" ? x.Code : x.Label))), q, ["code", "label"]);
-    }
-}
 
 public static class UiWriteItemCard
 {
@@ -121,7 +20,6 @@ public static class UiWriteItemCard
 
     public static void Register()
     {
-        UiData.RegisterItemCard();
         UiWrite.Writes["item-card"] = Card;
         UiWrite.Runs["item-new"] = (gl, r) =>
         {

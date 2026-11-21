@@ -12,7 +12,7 @@
   ],
   "open": { "page": "ar.entries", "params": { "customer": "{no}", "open": "true" } },
   "columns": [
-    { "key": "no", "title": "客户编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "link": { "page": "customer.card", "params": { "no": "{no}" } } },
+    { "key": "no", "title": "客户编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "link": { "page": "ar.customer.card", "params": { "no": "{no}" } } },
     { "key": "name", "title": "客户名称", "kind": "text", "width": "l", "importance": "promoted", "sort": true },
     { "key": "notDue", "title": "未到期", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true },
     { "key": "overdue1", "title": "逾期 1-30 天", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": true },

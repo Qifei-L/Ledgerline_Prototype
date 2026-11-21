@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/tax/entries",
+  "path": "/tax/vat-entries",
   "menu": { "module": "税务", "group": "账簿", "groupOrder": 10, "order": 10 },
   "title": "增值税分录",
   "bcName": "VAT Entries",

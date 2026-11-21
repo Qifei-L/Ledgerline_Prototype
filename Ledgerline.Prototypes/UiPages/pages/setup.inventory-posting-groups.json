@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/setup/inventory-groups",
+  "path": "/setup/inventory-posting-groups",
   "title": "存货过账组",
   "bcName": "Inventory Posting Groups",
   "menu": {

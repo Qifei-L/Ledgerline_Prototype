@@ -224,10 +224,6 @@ public partial class GlBook
     public decimal RemainingAt(CvEntry e, DateTime asOf) => DtlOf(e).Where(x => x.Date <= asOf).Sum(x => x.Amount);
     public decimal RemainingLcyAt(CvEntry e, DateTime asOf) => DtlOf(e).Where(x => x.Date <= asOf).Sum(x => x.AmountLcy);
 
-    /// The contact's balance in LCY (all entries, or up to a date).
-    public decimal BalanceLcy(CvSide side, int contactId, DateTime? asOf = null) =>
-        CvEntries.Where(e => e.Side == side && e.ContactId == contactId).Sum(e => asOf is { } d ? RemainingLcyAt(e, d) : e.RemainingLcy);
-
     /// After loading: Remaining amounts from the detailed entries.
     void RecalcRemaining()
     {
@@ -726,5 +722,17 @@ public partial class GlBook
         return new CvStats(bal, due, inv, pays.Where(e => e.Date >= year).Sum(e => e.AmountLcy), last?.Date, last?.AmountLcy ?? 0,
             es.Count(e => e.DocType == CvDocType.Invoice && RemainingAt(e, asOf) != 0),
             es.Count(e => e.DocType == CvDocType.Invoice && RemainingAt(e, asOf) != 0 && e.DueDate < asOf), disc);
+    }
+}
+
+public partial class GlBook
+{
+    /// 暂挂 (On Hold): a code of up to 3 characters (BC), blank = not on hold. Only an open entry can be put on hold.
+    public void SetOnHold(CvEntry e, string? code)
+    {
+        var v = (code ?? "").Trim().ToUpperInvariant();
+        if (v.Length > 3) throw new UiFieldException("onHold", "暂挂代码最多 3 个字符（BC：On Hold，例如 DSP）");
+        if (v != "" && !e.Open) throw new UiFieldException("onHold", $"分录 #{e.No}（{e.DocNo}）已经结清，不用暂挂");
+        e.OnHold = v;
     }
 }

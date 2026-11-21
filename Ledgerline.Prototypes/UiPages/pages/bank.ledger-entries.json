@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/bank/entries",
+  "path": "/bank/ledger-entries",
   "menu": { "module": "银行", "group": "银行账户", "groupOrder": 10, "order": 20 },
   "title": "银行账户分类账分录",
   "bcName": "Bank Account Ledger Entries",

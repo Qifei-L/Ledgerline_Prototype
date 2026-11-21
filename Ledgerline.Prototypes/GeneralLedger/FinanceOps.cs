@@ -15,7 +15,7 @@ public record PartyGroupFullReq(string Code, string Account, string? PaymentDisc
 public record PartyFinanceReq(string? CurrencyCode = null, string? PaymentTermsCode = null, string? ReminderTermsCode = null,
     string? FinChargeTermsCode = null, decimal? CreditLimit = null, string? ApplicationMethod = null);
 
-/// Name-based setup operations for receivables, payables, bank and currencies (shared by the API and the starter data).
+/// Name-based setup operations for receivables, payables, bank and currencies (shared by the setup writes and the starter data).
 public static class FinanceOps
 {
     static int Acc(BcMaster m, string? code) => code == null ? 0 : m.AccByCode(code);

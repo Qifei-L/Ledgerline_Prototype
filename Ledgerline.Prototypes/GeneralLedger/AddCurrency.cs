@@ -158,7 +158,4 @@ public partial class GlBook
         }
         finally { _noAcyResidual = false; }
     });
-
-    /// 预览 of the batch: what it would append, nothing kept.
-    public PostingPreview PreviewAddReportingCurrency(AddCurrReq r) => DryRun($"调整附加报告币种 {r.Currency}", () => AdjustAddReportingCurrency(r));
 }

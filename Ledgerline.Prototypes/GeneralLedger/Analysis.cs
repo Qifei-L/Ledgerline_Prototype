@@ -1,43 +1,5 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-public class AnaValue
-{
-    public string Field { get; set; } = "";
-    /// sum / count / avg / min / max
-    public string Agg { get; set; } = "sum";
-}
-
-public class AnaFilter
-{
-    public string Field { get; set; } = "";
-    public List<string> Values { get; set; } = new();
-}
-
-/// What sits in the four drop zones: 行 / 列 / 值 / 筛选.
-public class AnaLayout
-{
-    public List<string> Rows { get; set; } = new();
-    public List<string> Columns { get; set; } = new();
-    public List<AnaValue> Values { get; set; } = new();
-    public List<AnaFilter> Filters { get; set; } = new();
-}
-
-/// A saved analysis tab of a list page.
-public class SavedAnalysis
-{
-    public string Page { get; set; } = "";
-    public string Name { get; set; } = "";
-    public AnaLayout Layout { get; set; } = new();
-}
-
-/// A saved view (named filters) of a list page.
-public class SavedView
-{
-    public string Page { get; set; } = "";
-    public string Name { get; set; } = "";
-    public Dictionary<string, string> Filters { get; set; } = new();
-}
-
 /// The item list's filters (search box, category tree, filter pane), as one object that saved views store.
 public class ItemFilter
 {
@@ -87,14 +49,4 @@ public class ItemFilter
             (Costing == null || i.Costing.Text() == Costing) &&
             Is(GenProd, i.GenProd) && Is(InvGroup, i.InvGroup) && Is(VatProd, i.VatProd)).ToList();
     }
-
-}
-
-public partial class GlBook
-{
-    public List<SavedView> Views { get; } = new();
-    /// Columns the user picked per list page (LedgerGrid's column chooser).
-    public Dictionary<string, List<string>> ColumnPrefs { get; } = new();
-    public List<SavedAnalysis> Analyses { get; } = new();
-
 }

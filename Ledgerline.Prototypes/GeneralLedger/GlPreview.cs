@@ -19,7 +19,6 @@ public partial class GlBook
     public PostingPreview DryRun(string what, Func<object?> post)
     {
         var mark = MarkNow();
-        var runs = RecurringLines.ToDictionary(r => r, r => r.Runs.Count);
         string? error = null;
         _depth++;
         try { post(); }
@@ -35,7 +34,6 @@ public partial class GlBook
         Rollback(mark, true);
         _depth--;
         if (_depth == 0) _undo.Clear();
-        foreach (var (r, n) in runs) if (r.Runs.Count > n) r.Runs.RemoveRange(n, r.Runs.Count - n);
         return new PostingPreview(entries, vat, iles, error, what) { Cv = cv, Dtl = dtl, Bank = bank, Whse = whse, Wht = wht };
     }
 
@@ -45,17 +43,5 @@ public partial class GlBook
         var date = InRange(orig.Date) ? orig.Date : AllowFrom;
         var kind = orig.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销单" };
         return DryRun($"{orig.No} 的{kind}（过账日期 {date:yyyy-MM-dd}）", () => GlOps.Reverse(this, orig.No, new ReverseReq(date)));
-    }
-
-    /// Preview a journal batch: what posting it would append (ledger entries, applications, gains / losses), nothing kept.
-    public PostingPreview PreviewBatch(string batch)
-    {
-        var b = Batch(batch);
-        var errors = JournalErrors(b);
-        if (errors.Count == 0) return DryRun($"日记账批 {b.Template}/{batch}", () => PostJournal(batch));
-        List<GlEntry> drafts = [];
-        try { drafts = PreviewJournal(batch); }
-        catch (ArgumentException e) { errors.Add(e.Message); }
-        return new PostingPreview(drafts, [], [], string.Join("；", errors), $"日记账批 {b.Template}/{batch}");
     }
 }

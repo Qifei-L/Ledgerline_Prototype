@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 采购单据审批 (docs/ui-skeleton.md §6 phase 3), BC style: Approval User Setup (审批用户设置), the purchase approval workflows
+// 采购单据审批 (docs/ui-skeleton.md §6), BC style: Approval User Setup (审批用户设置), the purchase approval workflows
 // with approver type "Approver" and limit type "Approver Chain", approval entries (审批分录) and Requests to Approve (请求待我审批).
 // The prototype has no login: the desktop picks a current user and sends it as params.user; nothing here is security.
 

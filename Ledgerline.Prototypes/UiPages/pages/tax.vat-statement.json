@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/tax/statement",
+  "path": "/tax/vat-statement",
   "menu": {
     "module": "税务",
     "group": "报表",

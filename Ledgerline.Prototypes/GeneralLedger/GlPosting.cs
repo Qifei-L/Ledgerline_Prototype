@@ -1,0 +1,476 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+// Posting (GlBook.cs): every posted document goes through Post / PostCore here: the G/L lines, item ledger and value entries,
+// VAT, customer / vendor ledger entries, the register and the transaction no.
+
+public partial class GlBook
+{
+    // ---------- posting ----------
+    GlRegister? _reg;
+
+    void Gl(GlDoc d, DateTime date, Cell acc, decimal dmc, string memo, int loc = 0, int item = 0, GlLine? line = null)
+    {
+        if (dmc == 0) return;
+        var (dept, proj) = Dims(d, line, item, acc.Id);
+        var (debit, credit) = Sides(dmc, d.Correction);
+        var ge = new GlEntry
+        {
+            No = Entries.Count + 1, Date = date, DocId = d.Id, DocNo = d.No, AccountId = acc.Id,
+            Debit = debit, Credit = credit, ContactId = d.ContactId, LocationId = loc,
+            Memo = memo, Source = acc.Source, RegisterNo = _reg!.No, TransactionNo = _txn, Dept = dept, Project = proj,
+            SourceCode = _reg.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction,
+            AddCurrAmount = AcyOf(d, dmc, date, line)
+        };
+        // Inventory cost (InventoryPosting.cs): with 自动成本过账 off it waits in 过账值分录到总账; otherwise it is related to its value entries.
+        if (_cost is { Length: > 0 } cost && DeferCost) { Defer(cost[0], ge); return; }
+        Entries.Add(ge);
+        if (_cost != null) foreach (var v in _cost) Relate(ge, v.No);
+        BankFromGl(Entries[^1], d, dmc);
+    }
+
+    /// Debit/credit for an amount (+ debit, − credit). A correction (red ink) keeps the amount on the side
+    /// the original entry was on, negative: debit −500 instead of credit 500.
+    public static (decimal Debit, decimal Credit) Sides(decimal dmc, bool correction) => correction
+        ? (dmc < 0 ? dmc : 0, dmc > 0 ? -dmc : 0)
+        : (dmc > 0 ? dmc : 0, dmc < 0 ? -dmc : 0);
+
+    int _txn, _lastTxn;
+    void NewTransaction() => _txn = ++_lastTxn;
+
+    GlRegister Open(string what, string sourceCode)
+    {
+        NewTransaction();
+        NoCost();
+        return _reg = new GlRegister { No = Registers.Count + 1, What = what, From = Entries.Count + 1, SourceCode = sourceCode };
+    }
+
+    static string SourceCodeOf(GlDoc d) => d.Kind switch
+    {
+        GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment or GlKind.SalesReturnReceipt => "SALES",
+        GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseReceipt or GlKind.ReturnShipment => "PURCHASES",
+        GlKind.Adjustment => d.Origin switch { ItemJnlOrigin.Item => "ITEMJNL", ItemJnlOrigin.Phys => "PHYSINVJNL", _ => "INVTADJ" },
+        GlKind.Transfer => d.Origin == ItemJnlOrigin.Reclass ? "RECLASSJNL" : "TRANSFER",
+        GlKind.TransferShipment or GlKind.TransferReceipt => "TRANSFER",
+        GlKind.Assembly => "ASSEMBLY",
+        _ => d.Origin.StartsWith("定期") ? "RECURRING" : "GENJNL"
+    };
+    void Close() { NoCost(); AcyResiduals(); _reg!.To = Entries.Count; Registers.Add(_reg); }
+
+    /// Post a draft. Returns an error, or null.
+    public string? Post(GlDoc d)
+    {
+        if (d.Posted) return $"{d.No} 已过账，不能再改";
+        if (!InRange(d.Date)) return $"{d.Date:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}";
+        if (d.Lines.Count == 0) return "没有行";
+        if (d.Kind == GlKind.Journal && d.Lines.Sum(l => l.Debit - l.Credit) != 0) return "凭证借贷不平";
+        var orig = d.AppliesToDocId == 0 ? null : Doc(d.AppliesToDocId);
+        if (d.AppliesToDocId != 0 && (orig == null || !orig.Posted)) return "原单据不存在或没过账";
+
+        var mark = MarkNow();
+        _depth++;
+        try
+        {
+            var err = PostCore(d, orig);
+            // 自动调整成本 (Automatic Cost Adjustment): within the period from the work date, Adjust Cost runs for the items just posted.
+            if (err == null) AutoAdjustCost(d.Date, Values.Skip(mark.Counts[3]).Select(v => v.ItemId).ToHashSet());
+            return err;
+        }
+        catch (ArgumentException e)
+        {
+            // Nothing half-posted stays behind: cut every list back to where it was and undo what changed in place.
+            Rollback(mark, false);
+            Docs.Remove(d);
+            d.Posted = false;
+            return e.Message;
+        }
+        finally { _hook = null; _bankCtx = null; _depth--; if (_depth == 0) _undo.Clear(); }
+    }
+
+    /// Blocked items can't be bought or sold (BC's 冻结 / 销售冻结 / 采购冻结).
+    static void CheckBlocked(Item item, GlKind kind)
+    {
+        if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
+        // A new item from the card has no base unit until it is filled in (BC: Base Unit of Measure must have a value in Item).
+        if (item.Unit == "" && item.Id != 0) throw new ArgumentException($"商品 {item.No} {item.Name} 没有基本计量单位：先在商品卡片上填基本计量单位再过账（BC：Base Unit of Measure must have a value in Item）");
+        if (item.SalesBlocked && kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment or GlKind.SalesReturnReceipt) throw new ArgumentException($"商品 {item.Name} 已冻结销售");
+        if (item.PurchaseBlocked && kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo) throw new ArgumentException($"商品 {item.Name} 已冻结采购");
+    }
+
+    string? PostCore(GlDoc d, GlDoc? orig)
+    {
+        if (d.VatDate != null && d.VatDate != d.Date && !M.Vat.UseVatDate) throw new ArgumentException("总账设置没有开「使用增值税日期」，增值税日期只能等于过账日期");
+        if (d.Lines.Any(l => l.TaxCodeId != 0)) CheckVatPeriod(d.VatDate ?? d.Date);
+        if (!Docs.Contains(d)) Docs.Add(d);
+        var reg = Open($"过账 {d.No}", SourceCodeOf(d));
+        d.RegisterNo = reg.No;
+        var contact = M.ContactById(d.ContactId);
+        var newIles = new List<Ile>();
+        decimal gross = 0, grossF = 0;
+        if (d.Kind != GlKind.Journal && d.Currency != "") d.Rate = RateAt(d.Currency, d.Date);
+        var fcy = d.Kind != GlKind.Journal && d.Currency != "";
+        // Charge (Item) lines and lines invoicing a posted receipt: their value entries are appended after the new item ledger entries.
+        var charges = new List<(GlLine Line, ItemCharge Charge, decimal Total)>();
+        var invoiced = new List<(GlLine Line, decimal Actual)>();
+        // Credit memo lines crediting a posted return shipment: the cost comes off the shipment's entry afterwards.
+        var returned = new List<GlLine>();
+
+        foreach (var l in d.Lines)
+        {
+            if (d.Kind == GlKind.Journal)
+            {
+                if (l.BankCode != null) _bankCtx = (l.BankCode, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? "付款" : "");
+                Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l);
+                _bankCtx = null;
+                continue;
+            }
+            var charge = l.ChargeNo == null ? null : M.Charge(l.ChargeNo);
+            // A G/L account line (purchase documents): goes through the same VAT lookup with a stand-in item.
+            var item = charge != null ? ChargeItem(charge) : l.ItemId == 0 && l.AccountId != 0 ? AccountItem(l) : M.ItemById(l.ItemId)!;
+            if (charge == null) CheckBlocked(item, d.Kind);
+            var tax = M.Tax(l.TaxCodeId);
+            // A foreign-currency document: the line amount (and its tax) in the currency, then in LCY at the document's rate.
+            // Qty is the base quantity; the price is per the line's unit of measure (PriceQty = the quantity in that unit).
+            // 发票折扣 (PurchPricing.cs): the line's invoice discount comes off its amount (VAT base and cost follow).
+            var amountF = Money.Round(Math.Abs(l.PriceQty) * l.Price, DecimalsOf(d.Currency)) - (l.InvDiscAmount ?? 0);
+            var amount = fcy ? l.LcyAmount ?? ToLcy(amountF, d.Rate) : amountF;
+            // The tax engine decides the net amount (a price-included row peels the tax off; a full-VAT line has none).
+            // A prepayment deduction line (negative, PurchaseDocs.cs): VAT worked out on the positive amount and turned around.
+            var calc = l.PrepmtDeduction ? LineTax(d, tax, -amount, l.VatBase, l.Qty)?.Negate() : LineTax(d, tax, amount, l.VatBase, l.Qty);
+            var net = NetOf(calc, amount);
+            l.NetAmount = net;
+            var keepDec = Money.Decimals;
+            Money.Decimals = DecimalsOf(d.Currency);
+            var calcF = fcy ? l.PrepmtDeduction ? LineTax(d, tax, -amountF, l.VatBase, l.Qty)?.Negate() : LineTax(d, tax, amountF, l.VatBase, l.Qty) : calc;
+            Money.Decimals = keepDec;
+            var grossSign = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseCreditMemo ? 1 : -1;
+            if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo)
+                grossF += grossSign * (NetOf(calcF, amountF) + (calcF?.Charged ?? 0));
+            // 折扣过账 (PurchPricing.cs): discounts on accounts of their own when the purchases setup separates them.
+            if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo) PostPurchDiscounts(d, l, item, contact, fcy);
+            var ol = orig != null && l.OrigLine >= 0 ? orig.Lines[l.OrigLine] : null;
+            if (charge != null)
+            {
+                if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("本原型只在采购发票上过账商品附加费行");
+                charges.Add((l, charge, PostChargeLine(d, l, item, contact!, tax, calc, net, ref gross)));
+                continue;
+            }
+            if (l.ItemId == 0 && l.AccountId != 0)
+            {
+                PostAccountLine(d, l, item, tax, calc, net, ref gross);
+                continue;
+            }
+            // 销售发票行给已过账销售发货开票 (SalesDocs.cs): revenue and VAT; the shipment's cost turns actual after the lines.
+            if (l.SalesShipmentIleNo != 0 || l.ReturnReceiptIleNo != 0) { gross += PostShippedSalesLine(d, l, item, contact!, tax, calc, net); continue; }
+            if (l.ShipmentIleNo != 0)
+            {
+                if (d.Kind != GlKind.PurchaseCreditMemo) throw new ArgumentException("只有采购贷项能从退货发货行开贷项");
+                var (vat, _) = PostLineVat(d, l, item, tax, calc, Iles[l.ShipmentIleNo - 1].InvAccountId);
+                gross += net + vat;
+                returned.Add(l);
+                continue;
+            }
+            if (l.ReceiptIleNo != 0)
+            {
+                if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("只有采购发票能从收货行开票");
+                invoiced.Add((l, PostReceiptInvoiceLine(d, l, item, tax, calc, net, ref gross)));
+                continue;
+            }
+            if (d.Kind is GlKind.PurchaseReceipt or GlKind.ReturnShipment && item.Type != ItemType.Inventory)
+                throw new ArgumentException($"{item.Name} 不是库存商品：本原型的采购收货 / 退货发货只收发库存商品");
+            if (item.Type != ItemType.Inventory)
+            {
+                // 服务 / 非库存: straight to the general posting setup accounts; no stock, no item ledger, no COGS.
+                PostNonStock(d, l, item, contact, ol, orig, tax, calc, net, ref gross);
+                continue;
+            }
+            // A line may name its own location (item journals); else the document's.
+            var lineLoc = l.LocationId != 0 ? l.LocationId : d.LocationId;
+            var inv = M.Inventory(item, lineLoc);
+            var ile = new Ile
+            {
+                No = Iles.Count + newIles.Count + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id,
+                LocationId = lineLoc, InvAccountId = inv.Id, SourceCode = reg.SourceCode,
+                LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry, VariantCode = l.VariantCode
+            };
+            switch (d.Kind)
+            {
+                case GlKind.PurchaseInvoice:
+                {
+                    // Non-deductible VAT is part of the cost: it goes into the inventory value with the net amount.
+                    var (vat, nd) = PostLineVat(d, l, item, tax, calc, inv.Id);
+                    ile.Qty = l.Qty; ile.FixedAmount = net + nd;
+                    ile.OffsetAccountId = M.Cogs(item, contact).Id;
+                    gross -= net + vat;
+                    break;
+                }
+                case GlKind.SalesInvoice:
+                {
+                    var s = M.Sales(item, contact); var c = M.Cogs(item, contact);
+                    l.SalesAccountId = s.Id; l.SalesSource = s.Source; l.CogsAccountId = c.Id; l.CogsSource = c.Source;
+                    ile.Qty = -l.Qty; ile.OffsetAccountId = c.Id;
+                    Gl(d, d.Date, s, -net, $"{item.Name} 收入", 0, item.Id, l);
+                    var (vat, _) = PostLineVat(d, l, item, tax, calc, s.Id);
+                    gross += net + vat;
+                    break;
+                }
+                case GlKind.SalesCreditMemo:
+                {
+                    // A credit memo line of its own (SalesDocs.cs): the posting setup's accounts, applied from 应用自商品分录.
+                    if (ol == null) { gross += SalesReturnEntry(d, l, item, contact!, tax, calc, net, ile); break; }
+                    // Revenue, tax and COGS go back exactly where the original line posted them.
+                    l.SalesAccountId = ol!.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
+                    l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
+                    ile.Qty = l.Qty; ile.ApplyFromIle = ol.IleNo; ile.OffsetAccountId = ol.CogsAccountId;
+                    Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
+                    var (vat, _) = PostLineVat(d, l, item, tax, calc, l.SalesAccountId);
+                    gross -= net + vat;
+                    break;
+                }
+                case GlKind.PurchaseCreditMemo:
+                {
+                    // The entry it reverses: the original line's (corrective credit memo), or 应用到商品分录 on the line; none = at average cost.
+                    var src = ol != null ? Iles[ol.IleNo - 1] : l.ApplToIleNo != 0 ? Iles[l.ApplToIleNo - 1] : null;
+                    ile.Qty = -l.Qty; ile.ApplyFromIle = src?.No ?? 0; ile.InvAccountId = src?.InvAccountId ?? inv.Id;
+                    ile.OffsetAccountId = M.Cogs(item, contact).Id;
+                    var (vat, _) = PostLineVat(d, l, item, tax, calc, ile.InvAccountId);
+                    gross += net + vat;
+                    break;
+                }
+                case GlKind.Transfer:
+                case GlKind.TransferShipment:
+                case GlKind.TransferReceipt:
+                    // Two entries: out of one location, into the other at the same cost. 应用到商品分录 on the line: the outbound
+                    // takes that inbound entry's cost (a transfer receipt takes what its shipment put in transit). A reclassification
+                    // line may give a new lot / serial / expiry for the inbound entry.
+                    ile.Qty = -l.Qty;
+                    if (l.ApplToIleNo != 0) ile.ApplyFromIle = l.ApplToIleNo;
+                    var toLoc = l.NewLocationId != 0 ? l.NewLocationId : d.ToLocationId;
+                    var into = new Ile
+                    {
+                        No = ile.No + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id, LocationId = toLoc,
+                        Qty = l.Qty, ApplyFromIle = ile.No, InvAccountId = M.Inventory(item, toLoc).Id, SourceCode = reg.SourceCode,
+                        LotNo = l.NewLotNo ?? l.LotNo, SerialNo = l.NewSerialNo ?? l.SerialNo, Expiry = l.NewExpiry ?? l.Expiry, VariantCode = l.VariantCode
+                    };
+                    l.IleNo = ile.No;
+                    newIles.Add(ile);
+                    newIles.Add(into);
+                    continue;
+                case GlKind.PurchaseReceipt:
+                    // 预期成本 (expected cost): the receipt's amount until the invoice comes.
+                    ile.Qty = l.Qty; ile.FixedAmount = net; ile.FromReceipt = true;
+                    ile.OffsetAccountId = M.Cogs(item, contact).Id;
+                    if (M.InvSetup.ExpectedCostPostingToGl)
+                    {
+                        ile.InterimAccountId = M.InventoryInterim(item, lineLoc).Id;
+                        ile.AccrualAccountId = M.InvtAccrualInterim(item, contact).Id;
+                    }
+                    break;
+                case GlKind.ReturnShipment:
+                    ReturnShipmentEntry(d, l, item, contact!, ile);
+                    break;
+                case GlKind.SalesShipment:
+                    SalesShipmentEntry(d, l, item, contact!, ile);
+                    break;
+                case GlKind.SalesReturnReceipt:
+                    SalesReturnReceiptEntry(d, l, item, contact!, ile);
+                    break;
+                case GlKind.Assembly:
+                    // Consumption (negative) and output (positive), both against the inventory adjustment account (BC);
+                    // the output's cost is the consumption's (Assembly.cs), worked out by the replay.
+                    ile.Qty = l.Qty;
+                    ile.OffsetAccountId = M.InvAdj(item).Id;
+                    ile.AsmOutput = l.Qty > 0;
+                    // A reserved component (Reservations.cs): the consumption takes the reserved entry (FIFO: its cost layer).
+                    if (l.Qty < 0 && l.ApplToIleNo != 0) ile.ApplyFromIle = l.ApplToIleNo;
+                    break;
+                case GlKind.Adjustment:
+                    ile.Qty = l.Qty;
+                    ile.OffsetAccountId = M.InvAdj(item).Id;
+                    if (ol != null) ile.ApplyFromIle = ol.IleNo;
+                    else if (l.ApplToIleNo != 0) ile.ApplyFromIle = l.ApplToIleNo;
+                    // An item journal's positive adjustment comes in at its unit amount (BC: Unit Amount → Cost Amount).
+                    if (l.Qty > 0 && ile.ApplyFromIle == 0 && l.UnitCost is decimal uc) ile.FixedAmount = Money.Round(l.PriceQty * uc);
+                    // A standard cost item comes in at its standard cost, whatever the unit amount (BC: no variance on adjustments).
+                    if (l.Qty > 0 && ile.ApplyFromIle == 0 && IsStandard(item)) ile.FixedAmount = StdValue(item, l.Qty);
+                    break;
+            }
+            l.IleNo = ile.No;
+            newIles.Add(ile);
+        }
+        if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.SalesInvoice or GlKind.SalesCreditMemo)
+            PartyEntry(d, orig, contact!, gross, fcy ? grossF : gross);
+
+        // Inventory value: purchases at their invoiced amount; everything else at the cost the replay gives now.
+        Iles.AddRange(newIles);
+        foreach (var e in newIles) Index(e);
+        // Bins (Warehouse.cs): warehouse entries at bin-mandatory locations; reserved stock is not free (Reservations.cs).
+        PostWhse(d, newIles);
+        CheckReservedStock(d, newIles);
+        var exp = Replay(newIles.Select(e => e.ItemId).Distinct());
+        // Transfers: the G/L lines of both legs are netted per account and item (BC's posting buffer), so a move between
+        // locations on the same inventory account (or a reclassification of lot / serial) posts no G/L entries.
+        var transferGl = new List<(int Acc, Item Item, Ile Ile, GlLine? Line, decimal Amount, ValueEntry Ve)>();
+        foreach (var ile in newIles)
+        {
+            if (ile.FromReceipt) { PostReceiptValue(d, ile); continue; }
+            var first = true;
+            var parts = ile.FixedAmount is decimal f
+                ? [(ile.InvAccountId, f)]
+                : exp.Where(kv => kv.Key.Ile == ile.No).Select(kv => (kv.Key.Acc, kv.Value)).ToList();
+            if (ile.FromShipment && d.Kind is GlKind.SalesShipment or GlKind.SalesReturnReceipt) { PostSalesShipmentValue(d, ile, parts); continue; }
+            if (ile.FromShipment) { PostReturnShipmentValue(d, ile, parts); continue; }
+            foreach (var (acc, amount) in parts)
+            {
+                var item = M.ItemById(ile.ItemId)!;
+                // 自动成本过账 off: a purchase invoice's inventory cost is posted later against 直接成本应用科目 (InventoryPosting.cs).
+                var dca = d.Kind == GlKind.PurchaseInvoice ? DeferredDca(d, item) : null;
+                var offset = dca?.Id ?? (d.Kind == GlKind.PurchaseInvoice || d.Kind.IsTransfer() ? 0 : ile.OffsetAccountId);
+                var ve = AddValue(d, ile, d.Date, acc, offset, amount, false);
+                // Shipped / received and invoiced at once: the first value entry carries the quantity, invoiced in full.
+                if (first) { ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty; first = false; }
+                var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
+                if (d.Kind.IsTransfer())
+                {
+                    transferGl.Add((acc, item, ile, line ?? d.Lines.FirstOrDefault(x => x.IleNo == ile.ApplyFromIle), amount, ve));
+                    continue;
+                }
+                Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line);
+                if (dca != null) DeferredPurchase(d, item, dca, amount, ile.LocationId, line);
+                else if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {d.Kind switch { GlKind.Adjustment => "调整", GlKind.Assembly => "组装", _ => "成本" }}", ile.LocationId, item.Id, line);
+                // Standard cost: the invoiced amount is the direct cost; the difference to standard is a variance entry.
+                if (d.Kind == GlKind.PurchaseInvoice && IsStandard(item)) PostVariance(d, ile, item, StdValue(item, ile.Qty) - amount, line);
+                // An assembled standard cost item: the output is at standard; the difference to the consumption is material variance.
+                if (ile.AsmOutput && IsStandard(item)) PostMaterialVariance(d, ile, item, StdValue(item, ile.Qty) - amount, line);
+            }
+        }
+        foreach (var g in transferGl.GroupBy(x => (x.Acc, x.Item.Id)))
+        {
+            var (acc, item, ile, line, _, _) = g.First();
+            if (DeferCost)
+            {
+                // Waiting for 过账存货成本到总账: each leg on its own value entry; the batch nets the document's legs again per account.
+                foreach (var x in g) { CostOf(x.Ve); _costGroup = d.No; Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), x.Amount, $"{item.Name} 存货", ile.LocationId, item.Id, line); }
+                continue;
+            }
+            _cost = g.Select(x => x.Ve).ToArray();
+            Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), g.Sum(x => x.Amount), $"{item.Name} 存货", ile.LocationId, item.Id, line);
+        }
+        NoCost();
+        foreach (var (l, actual) in invoiced) InvoiceReceipt(d, l, actual);
+        foreach (var l in returned) InvoiceReturnShipment(d, l);
+        foreach (var l in d.Lines.Where(x => x.SalesShipmentIleNo != 0 || x.ReturnReceiptIleNo != 0)) InvoiceSalesShipment(d, l);
+        // Charge lines assigned to this document's own item lines (-n = line n): their entries exist now.
+        foreach (var a in charges.SelectMany(c => c.Line.Assign).Where(a => a.IleNo < 0)) a.IleNo = d.Lines[-a.IleNo - 1].IleNo;
+        foreach (var (l, ch, total) in charges) AssignCharge(d, contact!, l, ch, total);
+        // A vendor return at a cost different from its price: the difference goes to COGS so the entry balances.
+        if (d.Kind == GlKind.PurchaseCreditMemo && (newIles.Count > 0 || returned.Count > 0))
+        {
+            NoCost();
+            var diff = Entries.Where(e => e.RegisterNo == reg.No).Sum(e => e.Debit - e.Credit);
+            var offset = newIles.Count > 0 ? newIles[0].OffsetAccountId : Iles[returned[0].ShipmentIleNo - 1].OffsetAccountId;
+            if (diff != 0) Gl(d, d.Date, new Cell(offset, "差额"), -diff, "退货成本差额");
+        }
+        NoCost();
+        var hook = _hook;
+        _hook = null;
+        hook?.Invoke(d);
+        d.Posted = true;
+        Close();
+        return null;
+    }
+
+    /// The receivables / payables line of a sales or purchase document and its customer / vendor ledger entry; a credit memo
+    /// is applied to the invoice it corrects (BC: 核销到单据号 on a corrective credit memo).
+    void PartyEntry(GlDoc d, GlDoc? orig, Contact contact, decimal gross, decimal grossF)
+    {
+        var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo;
+        var control = sale ? M.Receivables(contact) : M.Payables(contact);
+        // In the additional reporting currency a document in that currency takes its own amount (BC: the source currency amount).
+        if (Arc != null && d.Currency == Arc && gross != 0) _acyNext = grossF;
+        Gl(d, d.Date, control, gross, sale ? "应收" : "应付");
+        var side = sale ? CvSide.Customer : CvSide.Vendor;
+        var type = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice ? CvDocType.Invoice : CvDocType.CreditMemo;
+        var (due, discDate, pct) = d.DueDate != null || d.PmtDiscDate != null ? (d.DueDate ?? d.Date, d.PmtDiscDate, d.PmtDiscPct) : DueDates(contact, d.Date, type);
+        if (type == CvDocType.Invoice) { d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = pct; }
+        // BC: the entry's description is the document's 过账说明 (Posting Description).
+        var e = NewCv(side, d, contact, type, grossF, gross, control, d.PostingDescription is { Length: > 0 } pd ? pd : $"{d.Kind.Text()} {d.No}", due, discDate, pct);
+        if (orig != null && type == CvDocType.CreditMemo
+            && CvEntries.FirstOrDefault(x => x.Side == side && x.DocId == orig.Id && x.DocNo == orig.No && x.Open) is { } inv && e.Remaining != 0)
+            ApplySet(d, e, [new ApplyTarget(inv)], d.Date, NextApplicationNo());
+    }
+
+    void PostNonStock(GlDoc d, GlLine l, Item item, Contact? contact, GlLine? ol, GlDoc? orig, VatSetup? tax, TaxCalc? calc, decimal net, ref decimal gross)
+    {
+        var what = item.Type.Text();
+        // 全额税: the whole line amount is VAT, nothing goes to purchases / revenue.
+        var full = calc?.FullVat == true;
+        switch (d.Kind)
+        {
+            case GlKind.PurchaseInvoice:
+            {
+                var (vat, nd) = PostLineVat(d, l, item, tax, calc, full ? 0 : M.Purchase(item, contact).Id);
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, $"{item.Name} 采购（{what}）{(nd != 0 ? "，含不可抵扣进项税" : "")}", 0, item.Id, l);
+                gross -= net + vat;
+                break;
+            }
+            case GlKind.SalesInvoice:
+            {
+                if (!full)
+                {
+                    var s = M.Sales(item, contact);
+                    l.SalesAccountId = s.Id; l.SalesSource = s.Source;
+                    Gl(d, d.Date, s, -net, $"{item.Name} 收入（{what}）", 0, item.Id, l);
+                }
+                var (vat, _) = PostLineVat(d, l, item, tax, calc, l.SalesAccountId);
+                gross += net + vat;
+                break;
+            }
+            case GlKind.SalesCreditMemo:
+            {
+                var so = ol != null ? new Cell(ol.SalesAccountId, ol.SalesSource + $"（原 {orig!.No}）") : M.Sales(item, contact);
+                l.SalesAccountId = so.Id; l.SalesSource = so.Source;
+                if (!full) Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
+                var (vat, _) = PostLineVat(d, l, item, tax, calc, l.SalesAccountId);
+                gross -= net + vat;
+                break;
+            }
+            case GlKind.PurchaseCreditMemo:
+            {
+                var (vat, nd) = PostLineVat(d, l, item, tax, calc, full ? 0 : M.Purchase(item, contact).Id);
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), -(net + nd), $"{item.Name} 冲采购", 0, item.Id, l);
+                gross += net + vat;
+                break;
+            }
+            default:
+                throw new ArgumentException($"{item.Name} 是{what}商品，不能做库存调整或调拨");
+        }
+    }
+
+    ValueEntry AddValue(GlDoc d, Ile ile, DateTime date, int acc, int offset, decimal amount, bool adj)
+    {
+        var v = new ValueEntry
+        {
+            No = Values.Count + 1, IleNo = ile.No, Date = date, DocNo = d.No, ItemId = ile.ItemId,
+            Amount = amount, InvAccountId = acc, OffsetAccountId = offset, IsAdjustment = adj, ValuationDate = ile.Date,
+            SourceCode = _reg!.SourceCode, VariantCode = ile.VariantCode
+        };
+        Values.Add(v);
+        CostOf(v);
+        return v;
+    }
+
+    string InvSource(Item item, Ile ile, int acc)
+    {
+        try { var c = M.Inventory(item, ile.LocationId); return c.Id == acc ? c.Source : "入库时的存货科目"; }
+        catch (ArgumentException) { return "入库时的存货科目"; }
+    }
+
+    string OffsetSource(GlDoc d, Ile ile) => d.Kind switch
+    {
+        GlKind.SalesInvoice => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
+        GlKind.SalesCreditMemo => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
+        GlKind.Adjustment => "② 调整科目",
+        GlKind.Assembly => "② 存货调整科目（组装）",
+        _ => "② 成本科目"
+    };
+}

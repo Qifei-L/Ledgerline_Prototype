@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/setup/vendor-groups",
+  "path": "/setup/vendor-posting-groups",
   "title": "供应商过账组",
   "bcName": "Vendor Posting Groups",
   "menu": {

@@ -22,38 +22,18 @@ public class AccInfo
     public string? Project { get; set; }
 }
 
-public record Alloc(string Account, decimal Percent, string? Dept, string? Project);
-
-/// A recurring journal line: posted once per month by "run recurring".
-public class Recurring
-{
-    public int Id { get; set; }
-    public string Name { get; set; } = "";
-    public int AccountId { get; set; }
-    public int BalAccountId { get; set; }
-    public decimal Amount { get; set; }
-    public string? Dept { get; set; }
-    public string? Project { get; set; }
-    public List<Alloc> Allocations { get; set; } = new();
-    public List<(DateTime Date, string DocNo)> Runs { get; set; } = new();
-}
-
 /// A budget amount for one account and month; optionally for one 部门.
 public record BudgetEntry(int AccountId, DateTime Month, decimal Amount, string? Dept = null);
 
-/// Business Central G/L features: chart of accounts, dimensions, reversal, recurring, allocation, year-end close, budget.
+/// Business Central G/L features: chart of accounts, dimensions, reversal, budget.
 public partial class GlBook
 {
     public Dictionary<int, AccInfo> Info { get; } = new();
     public Dictionary<int, (string? Dept, string? Project)> ItemDims { get; } = new();
     public Dictionary<int, (string? Dept, string? Project)> ContactDims { get; } = new();
-    public List<Recurring> RecurringLines { get; } = new();
     public List<BudgetEntry> Budget { get; } = new();
-    /// Lists show reversed pairs (struck through) when on; hide them when off.
+    /// 总账设置 · 显示已冲销分录 (shown and set on setup.general-ledger).
     public bool ShowReversed { get; set; }
-    /// What the demo set up on purpose (shown on the home page).
-    public List<string> Notes { get; } = new();
-    public int RetainedEarningsId => M.AccByCode(M.RetainedEarningsAcc is { Length: > 0 } re ? re : "4104");   // 总账设置 · 留存收益科目 (UiSetupPages2.cs)
 
     public AccInfo InfoOf(int accId) => Info.TryGetValue(accId, out var i) ? i : Info[accId] = new AccInfo
     {
@@ -63,7 +43,7 @@ public partial class GlBook
     /// Basic setup: extra accounts and the chart's headings and totals.
     void ResetFeatures()
     {
-        Info.Clear(); ItemDims.Clear(); ContactDims.Clear(); RecurringLines.Clear(); Budget.Clear(); Notes.Clear();
+        Info.Clear(); ItemDims.Clear(); ContactDims.Clear(); Budget.Clear();
         Plan = new();   // 补货计划 (Planning.cs): stockkeeping units and requisition worksheets
         // Setup data: show reversed pairs by default; reversals post on the opposite side by default.
         ShowReversed = true;
@@ -152,18 +132,6 @@ public partial class GlBook
     /// Default for reversals: red ink (更正) or the opposite side. Each reversal can override it.
     public bool CorrectionDefault { get; set; }
 
-    public GlRegister ReverseTransaction(int entryNo, bool? correction = null, string? reason = null)
-    {
-        var e = Entries.ElementAtOrDefault(entryNo - 1) ?? throw new ArgumentException($"没有分录 #{entryNo}");
-        return ReverseEntries(Entries.Where(x => x.TransactionNo == e.TransactionNo).ToList(), $"冲销交易 #{e.TransactionNo}", correction ?? CorrectionDefault, reason);
-    }
-
-    public GlRegister ReverseRegister(int regNo, bool? correction = null, string? reason = null)
-    {
-        var r = Registers.FirstOrDefault(x => x.No == regNo) ?? throw new ArgumentException($"没有过账记录 #{regNo}");
-        return ReverseEntries(Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList(), $"冲销过账记录 #{regNo}", correction ?? CorrectionDefault, reason);
-    }
-
     GlRegister ReverseEntries(List<GlEntry> es, string what, bool correction, string? reason) => Atomic(() =>
     {
         if (reason != null && M.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
@@ -205,77 +173,18 @@ public partial class GlBook
         Close();
         return reg;
     });
+}
 
-    // ---------- hiding reversed pairs ----------
+/// 总账设置 · 留存收益科目 (Retained Earnings Acc.), set on the desktop's 总账设置 card.
+public partial class BcMaster
+{
+    /// Blank = 4104 (利润分配—未分配利润 of the starter charts).
+    public string RetainedEarningsAcc { get; set; } = "";
+}
 
-    /// Hidden by default: entries marked reversed, and entries of documents that cancel out.
-    public bool Hidden(GlEntry e, HashSet<int> cancelled) => e.Reversed || (e.DocId != 0 && cancelled.Contains(e.DocId));
-    public bool Hidden(Ile e, HashSet<int> cancelled) => cancelled.Contains(e.DocId);
-    public bool Hidden(ValueEntry v, HashSet<int> cancelled) => v.IleNo >= 1 && v.IleNo <= Iles.Count && cancelled.Contains(Iles[v.IleNo - 1].DocId);
-
-    // ---------- allocation ----------
-    /// Split an amount by percentages; the rounding remainder goes to the last share.
-    public static List<(Alloc A, decimal Amount)> Allocate(decimal amount, List<Alloc> parts)
-    {
-        if (parts.Sum(p => p.Percent) != 100) throw new ArgumentException("分摊比例合计要等于 100");
-        var list = parts.Select(p => (p, Money.Round(amount * p.Percent / 100))).ToList();
-        var diff = amount - list.Sum(x => x.Item2);
-        list[^1] = (list[^1].p, list[^1].Item2 + diff);
-        return list;
-    }
-
-    // ---------- recurring ----------
-    /// Post every recurring line not yet run in that month, dated on the given date.
-    public List<GlDoc> RunRecurring(DateTime date)
-    {
-        var posted = new List<GlDoc>();
-        foreach (var r in RecurringLines.Where(r => !r.Runs.Any(x => x.Date.Year == date.Year && x.Date.Month == date.Month)))
-        {
-            var d = NewDoc(GlKind.Journal, date);
-            d.Origin = $"定期日记账「{r.Name}」";
-            if (r.Allocations.Count == 0)
-                d.Lines.Add(new GlLine { AccountId = r.AccountId, Debit = r.Amount, Memo = r.Name, Dept = r.Dept, Project = r.Project });
-            else
-                foreach (var (a, amt) in Allocate(r.Amount, r.Allocations))
-                    d.Lines.Add(new GlLine { AccountId = M.AccByCode(a.Account), Debit = amt, Memo = $"{r.Name}（分摊 {a.Percent}%）", Dept = a.Dept, Project = a.Project });
-            d.Lines.Add(new GlLine { AccountId = r.BalAccountId, Credit = r.Amount, Memo = r.Name });
-            if (Post(d) is { } err) { Docs.Remove(d); throw new ArgumentException($"「{r.Name}」：{err}"); }
-            r.Runs.Add((date, d.No));
-            posted.Add(d);
-        }
-        return posted;
-    }
-
-    // ---------- year-end close ----------
-    /// Close the income statement: zero every P&L account into retained earnings on the closing date.
-    public GlRegister CloseYear(int year, int retainedEarningsId)
-    {
-        var date = new DateTime(year, 12, 31);
-        if (!InRange(date)) throw new ArgumentException($"结转日期 C{date:yyyy-MM-dd} 不在允许过账期间");
-        if (Entries.Any(e => e.Closing && e.Date.Year == year)) throw new ArgumentException($"{year} 年已经结转过");
-        // With an additional reporting currency the ACY balances close too (an account can have one without an LCY balance).
-        var bal = Entries.Where(e => e.Date.Year == year && InfoOf(e.AccountId).IncomeStatement)
-            .GroupBy(e => e.AccountId).Select(g => (Acc: g.Key, Bal: g.Sum(e => e.Debit - e.Credit), Acy: g.Sum(e => e.AddCurrAmount ?? 0)))
-            .Where(x => x.Bal != 0 || Arc != null && x.Acy != 0).ToList();
-        if (bal.Count == 0) throw new ArgumentException("没有损益余额");
-        var reg = Open($"结转损益 C{date:yyyy-MM-dd}", "CLOSEINC");
-        var doc = new GlDoc { Id = 0, No = $"结转{year}" };
-        void Add(int acc, decimal dmc, decimal? acy, string memo) => Entries.Add(new GlEntry
-        {
-            No = Entries.Count + 1, Date = date, DocNo = doc.No, AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,
-            Memo = memo, Source = "结转损益", RegisterNo = reg.No, TransactionNo = _txn, Closing = true, SourceCode = "CLOSEINC", AddCurrAmount = acy
-        });
-        foreach (var (acc, b, acy) in bal) Add(acc, -b, Arc == null ? null : -acy, "结转损益");
-        Add(retainedEarningsId, bal.Sum(x => x.Bal), Arc == null ? null : bal.Sum(x => x.Acy), "本年利润转入未分配利润");
-        Close();
-        return reg;
-    }
-
-    // ---------- budget ----------
-    public void SetBudget(int accountId, DateTime month, decimal amount, string? dept = null)
-    {
-        var m = new DateTime(month.Year, month.Month, 1);
-        Budget.RemoveAll(b => b.AccountId == accountId && b.Month == m && b.Dept == dept);
-        Budget.Add(new BudgetEntry(accountId, m, amount, dept));
-    }
+public partial class GlBook
+{
+    /// The retained earnings account, or 0 when neither the setting nor 4104 exists.
+    public int RetainedEarningsIdOrZero() =>
+        M.Accounts.FirstOrDefault(a => a.Code == (M.RetainedEarningsAcc is { Length: > 0 } c ? c : "4104"))?.Id ?? 0;
 }

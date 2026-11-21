@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/gl/coa",
+  "path": "/gl/chart",
   "title": "科目表",
   "bcName": "Chart of Accounts",
   "menu": { "module": "总账", "group": "科目", "groupOrder": 10, "order": 10 },

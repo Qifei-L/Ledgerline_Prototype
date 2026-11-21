@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/setup/customer-groups",
+  "path": "/setup/customer-posting-groups",
   "title": "客户过账组",
   "bcName": "Customer Posting Groups",
   "menu": {

@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/items/templates",
+  "path": "/inv/templates",
   "title": "商品模板",
   "bcName": "Item Templates",
   "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 30 },

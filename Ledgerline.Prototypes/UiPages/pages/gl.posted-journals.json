@@ -30,7 +30,7 @@
   "actions": [
     {"key": "copySelectedLines", "title": "将所选行复制到日记账", "group": "复制", "placeholder": true, "bcName": "Copy Selected Lines to Journal"},
     {"key": "copyGlRegister", "title": "将总账登记复制到日记账", "group": "复制", "placeholder": true, "bcName": "Copy G/L Register to Journal"},
-    {"key": "navigate", "title": "查找分录", "placeholder": true, "bcName": "Find entries"}
+    { "key": "navigate", "title": "查找分录", "bcName": "Find entries", "kind": "open", "row": true, "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } }
   ],
   "empty": "示例页，暂无数据"
 }

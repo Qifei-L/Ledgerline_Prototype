@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// 补货计划's writes and actions for the desktop (docs/ui-skeleton.md §5, §7), on Planning.cs:
+/// 补货计划's writes and actions for the desktop (docs/ui-skeleton.md §8), on Planning.cs:
 ///   write item-planning        key { itemNo }; values = the item card's replenishment / planning fields (商品补货和计划参数 page)
 ///   write sku                  key { itemNo, locationCode }, params { item }; insert makes a stockkeeping unit from the item card
 ///   write requisition-lines    key { lineNo }, params { batch }; answers the batch as requisition-lines
@@ -12,7 +12,6 @@ public static class UiWritePlanning
 {
     public static void Register()
     {
-        UiData.RegisterPlanning();
         UiWrite.Writes["item-planning"] = ItemPlanning;
         UiWrite.Writes["sku"] = Sku;
         UiWrite.Writes["requisition-lines"] = ReqLines;

@@ -116,5 +116,4 @@ public partial class GlBook
         CloseRegister();
         return made;
     });
-
 }

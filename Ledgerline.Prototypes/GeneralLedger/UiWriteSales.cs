@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
@@ -15,11 +14,10 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 ///   run sales-make-order { no }                       销售报价 → 销售订单 (SalesReturns.cs)
 ///   run sales-undo-shipment / sales-undo-return-receipt { no, lineNo }   on a posted shipment / return receipt line
 ///   run sales-tracking-open { no, lineNo } / sales-tracking-select { no, lineNo, serialNo | lotNo }
-/// The handlers and the read sources (UiDataSalesDrafts.cs) register themselves when the assembly loads.
+/// Read sources: UiDataSalesDrafts.cs.
 public static class UiWriteSales
 {
-    [ModuleInitializer]
-    internal static void Init()
+    public static void Register()
     {
         UiWrite.Writes["sales-draft"] = Header;
         UiWrite.Writes["sales-draft-line"] = Line;
@@ -46,7 +44,6 @@ public static class UiWriteSales
             var t = gl.SelectSalesTrackEntry(d, l, r.Params.Str("lotNo"), r.Params.Str("serialNo"));
             return new { message = $"已选择 {t.SerialNo ?? t.LotNo}（{t.Qty:0.#####}）", open = (object?)null };
         });
-        UiData.RegisterSales();
     }
 
     static object New(GlBook gl, string? type, string? customer)

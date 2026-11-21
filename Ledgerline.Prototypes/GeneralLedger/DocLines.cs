@@ -2,7 +2,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// One line of a posted journal-type document as it was entered (BC's posted journal line): 科目类型 + 编号 / 名称,
 /// 借方 / 贷方 in LCY, the amount in the line's currency, 摘要, 核销到, 增值税组 and dimensions.
-public record EnteredLine(JnlAccType Type, string No, string Name, string? Href, decimal Debit, decimal Credit, string Memo,
+public record EnteredLine(JnlAccType Type, string No, string Name, decimal Debit, decimal Credit, string Memo,
     string Currency, decimal Amount, string AppliesTo, string Vat, string? Dept, string? Project);
 
 /// A G/L entry of a posted journal document that no entered line explains: what posting added (realized / unrealized FX on an
@@ -161,15 +161,13 @@ public partial class GlBook
 
     EnteredLine Entered(JnlAccType t, string no, decimal lcy, string currency, decimal amount, string memo, string applies, string vat, string? dept, string? project)
     {
-        var c = t is JnlAccType.Customer or JnlAccType.Vendor ? M.Contacts.FirstOrDefault(x => x.Name == no) : null;
-        var (name, href) = t switch
+        var name = t switch
         {
-            JnlAccType.Customer => (no, c == null ? null : $"/ar/customers/{c.Id}"),
-            JnlAccType.Vendor => (no, c == null ? null : $"/ap/vendors/{c.Id}"),
-            JnlAccType.Bank => (M.BankAccounts.FirstOrDefault(b => b.Code == no)?.Name ?? "", $"/bank/accounts/{Uri.EscapeDataString(no)}"),
-            _ => (M.Accounts.FirstOrDefault(a => a.Code == no)?.Name ?? "", (string?)null)
+            JnlAccType.Customer or JnlAccType.Vendor => no,
+            JnlAccType.Bank => M.BankAccounts.FirstOrDefault(b => b.Code == no)?.Name ?? "",
+            _ => M.Accounts.FirstOrDefault(a => a.Code == no)?.Name ?? ""
         };
-        return new EnteredLine(t, no, name, href, lcy > 0 ? lcy : 0, lcy < 0 ? -lcy : 0, memo, currency, amount, applies, vat, dept, project);
+        return new EnteredLine(t, no, name, lcy > 0 ? lcy : 0, lcy < 0 ? -lcy : 0, memo, currency, amount, applies, vat, dept, project);
     }
 
     /// The documents a customer / vendor entry was applied to by the document that posted it (applications still in force).

@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 存货第二期 b (docs/ui-skeleton.md §5): 计量单位 (Units of Measure), BC style. Every item has its 基本计量单位 (base unit, 每单位数量 1)
+// 存货第二期 b (docs/ui-skeleton.md §8): 计量单位 (Units of Measure), BC style. Every item has its 基本计量单位 (base unit, 每单位数量 1)
 // and may have others (箱 = 50 个, 千克 = 1000 克); 采购 / 销售计量单位 on the item are the defaults of purchase / sales lines.
 // Document and journal lines carry 单位代码 and 每单位数量; their quantities, 直接单位成本 / 单位金额 / 单价 are in that unit.
 // Posting converts to the base unit: GlLine.Qty is 数量（基本）= 数量 × 每单位数量 rounded to 0.00001 (BC's default rounding
@@ -89,7 +89,7 @@ public static class Uom
         foreach (var i in m.Items) m.EnsureUoms(i, known);
     }
 
-    /// REST (ItemReq): add units of measure (a code not in 计量单位 yet is created there, as posting groups are) and set the
+    /// ItemReq (the starter data): add units of measure (a code not in 计量单位 yet is created there, as posting groups are) and set the
     /// purchase / sales unit. A unit that exists keeps its 每单位数量: change it on the desktop's 商品计量单位 page, which checks use.
     public static void SetUoms(BcMaster m, Item item, List<UomReq>? list, string? purch, string? sales)
     {
@@ -240,85 +240,4 @@ public partial class GlBook
         M.UnitsOfMeasure.Remove(g);
         M.Log("计量单位", g.Code, "代码", g.Code, null, "删除");
     }
-}
-
-/// Data sources and writes of the two pages (registered from UiWriteInventory.Register):
-///   item-uoms?item=        the item's units of measure (商品计量单位 page, the item card's lines, the 单位代码 lookups of lines)
-///   uoms                   计量单位 (code, description, how many items use it)
-///   write item-uom         key { code }, params { item }
-///   write uom              key { code }
-public static partial class UiData
-{
-    public static void RegisterUoms()
-    {
-        Sources["item-uoms"] = (gl, q) => ItemUomList(gl, q);
-        Sources["uoms"] = UomRows;
-        UiWrite.Writes["item-uom"] = ItemUomWrite;
-        UiWrite.Writes["uom"] = UomWrite;
-    }
-
-    public static List<Row> ItemUomRows(GlBook gl, Item i) => i.Uoms.Select(u => R(("itemNo", i.No), ("code", u.Code),
-        ("description", gl.M.UnitsOfMeasure.FirstOrDefault(g => g.Code == u.Code)?.Description), ("qtyPerUnitOfMeasure", u.QtyPer),
-        ("isBase", YesNoText(u.Code == i.Unit)), ("purchUnit", YesNoText((i.PurchUom == "" ? i.Unit : i.PurchUom) == u.Code)),
-        ("salesUnit", YesNoText((i.SalesUom == "" ? i.Unit : i.SalesUom) == u.Code)), ("label", i.Label(u)))).ToList();
-
-    /// No item (a lookup on a line without an item yet): no rows.
-    static Row ItemUomList(GlBook gl, IQueryCollection? q)
-    {
-        var no = q == null ? null : Str(q, "item");
-        var item = no == null ? null : gl.M.Items.FirstOrDefault(i => i.No == no) ?? gl.M.ItemByName(no);
-        var res = List(item == null ? [] : ItemUomRows(gl, item), q ?? Query(), ["code", "description"]);
-        if (item != null) res["record"] = R(("itemNo", item.No), ("itemName", item.Name), ("baseUnit", item.Unit));
-        return res;
-    }
-
-    static object UomRows(GlBook gl, IQueryCollection q)
-    {
-        var used = gl.M.Items.SelectMany(i => i.Uoms.Select(u => u.Code)).GroupBy(c => c).ToDictionary(g => g.Key, g => g.Count());
-        return List(gl.M.UnitsOfMeasure.Select(g => R(("code", g.Code), ("description", g.Description), ("items", used.GetValueOrDefault(g.Code)),
-            ("label", g.Description == "" || g.Description == g.Code ? g.Code : $"{g.Code} {g.Description}"))), q, ["code", "description"]);
-    }
-
-    static object ItemUomWrite(GlBook gl, WriteReq r) => gl.InvUnit(() =>
-    {
-        var no = r.Params.Str("item") ?? r.Key.Str("itemNo") ?? throw new UiFieldException("item", "请先选商品（item）");
-        var item = GlOps.FindItem(gl.M, no);
-        ItemUom u;
-        switch (r.Op)
-        {
-            case "insert": u = gl.AddItemUom(item); break;
-            case "update":
-                u = item.FindUom(r.Key.Str("code") ?? "") ?? throw new UiFieldException("code", $"商品 {item.Name} 没有计量单位 {r.Key.Str("code")}");
-                break;
-            case "delete":
-                u = item.FindUom(r.Key.Str("code") ?? "") ?? throw new UiFieldException("code", $"商品 {item.Name} 没有计量单位 {r.Key.Str("code")}");
-                gl.DeleteItemUom(item, u);
-                return (object)new { rows = ItemUomRows(gl, item), deleted = u.Code };
-            default: throw new UiFieldException("op", $"op 看不懂：{r.Op}（insert / update / delete）");
-        }
-        var v = r.Values;
-        // The code first (a new row's placeholder becomes the real code), then its quantity.
-        foreach (var k in (v?.Select(kv => kv.Key).ToList() ?? []).OrderBy(k => k == "code" ? 0 : 1)) gl.SetItemUom(item, u, k, v);
-        return (object)new { rows = ItemUomRows(gl, item), key = new Dictionary<string, object> { ["code"] = u.Code } };
-    });
-
-    static object UomWrite(GlBook gl, WriteReq r) => gl.InvUnit(() =>
-    {
-        var m = gl.M;
-        GroupCode Find() => m.UnitsOfMeasure.FirstOrDefault(x => x.Code == r.Key.Str("code")) ?? throw new UiFieldException("code", $"找不到计量单位：{r.Key.Str("code")}");
-        GroupCode g;
-        switch (r.Op)
-        {
-            case "insert": g = gl.AddUnitOfMeasure(); break;
-            case "update": g = Find(); break;
-            case "delete":
-                g = Find();
-                gl.DeleteUnitOfMeasure(g);
-                return (object)new { rows = ((Row)UomRows(gl, Query()))["rows"], deleted = g.Code };
-            default: throw new UiFieldException("op", $"op 看不懂：{r.Op}（insert / update / delete）");
-        }
-        var v = r.Values;
-        foreach (var k in v?.Select(kv => kv.Key).ToList() ?? []) gl.SetUnitOfMeasure(g, k, v);
-        return (object)new { rows = ((Row)UomRows(gl, Query()))["rows"], key = new Dictionary<string, object> { ["code"] = g.Code } };
-    });
 }

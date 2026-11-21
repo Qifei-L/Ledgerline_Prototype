@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// 银行's data sources for the desktop (registered from UiWriteBank.Register):
+/// 银行's data sources for the desktop (writes and runs: UiWriteBank.cs):
 ///   bank-account-list?search=            银行账户 (Bank Account List, BC page 371)
 ///   bank-account?no=                     银行账户卡片 (Bank Account Card, BC page 370)
 ///   bank-posting-groups                  银行账户过账组 (the card's lookup)
@@ -14,6 +14,7 @@ public static partial class UiData
 {
     public static void RegisterBank()
     {
+        Sources["bank-ledger-entries"] = BankLedgerRows;
         Sources["bank-account-list"] = (gl, q) => BankAccountList(gl, q);
         Sources["bank-account"] = (gl, q) => BankAccountCard(gl, Str(q, "no") ?? throw new ArgumentException("请指定银行账户编号（no）"));
         Sources["bank-posting-groups"] = (gl, q) => List(gl.M.BankGroups.Select(g => R(("code", g.Code), ("label", CodeName(gl.M.Code(g.AccountId), gl.M.Acc(g.AccountId)?.Name)))), q, ["code"]);
@@ -146,5 +147,26 @@ public static partial class UiData
         var rows = gl.CvOf(cust ? CvSide.Customer : CvSide.Vendor).Where(e => e.ContactId == c.Id && e.Open && (cur == null || e.Currency == cur))
             .Select(e => R(("entryNo", e.No.ToString()), ("label", $"#{e.No} {e.DocType.Text()} {e.DocNo} {D(e.Date)} 剩余 {e.Remaining:N2} {e.Currency}".TrimEnd())));
         return List(rows, q, ["label"]);
+    }
+
+    // ---------- 银行账户分类账分录 (Bank Account Ledger Entries), read-only ----------
+
+    static string StatusText(BankStmtStatus s) => s switch { BankStmtStatus.Applied => "已匹配", BankStmtStatus.Closed => "已对账", _ => "未对账" };
+
+    static object BankLedgerRows(GlBook gl, IQueryCollection q)
+    {
+        var m = gl.M;
+        DateTime? from = Date(q, "from"), to = Date(q, "to"), day = Date(q, "date");
+        string? bank = Str(q, "bank"), doc = Str(q, "doc"), status = Str(q, "status");
+        var rows = gl.BankEntries.Where(e => (bank == null || e.Bank == bank) && (from == null || e.Date >= from) && (to == null || e.Date <= to)
+                && (day == null || e.Date.Date == day.Value.Date) && (doc == null || e.DocNo.Equals(doc, StringComparison.OrdinalIgnoreCase))
+                && (status == null || (status == "open") == e.Open))
+            .OrderBy(e => e.No)
+            .Select(e => R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType), ("documentNo", e.DocNo),
+                ("bankAccountNo", e.Bank), ("description", e.Description), ("currency", e.Currency), ("amount", e.Amount), ("amountLcy", e.AmountLcy),
+                ("open", e.Open ? "是" : "否"), ("statementStatus", StatusText(e.StatementStatus)), ("statementNo", e.StatementNo == "" ? null : e.StatementNo),
+                ("statementLineNo", e.StatementLineNo == 0 ? null : e.StatementLineNo), ("contact", m.ContactById(e.ContactId)?.Name),
+                ("reversed", e.Reversed ? "是" : "否"), ("isReversed", e.Reversed), ("transactionNo", e.TransactionNo), ("docPage", DocPage(gl.Doc(e.DocNo)))));
+        return List(rows, q, ["documentNo", "description", "contact"], "amount", "amountLcy");
     }
 }

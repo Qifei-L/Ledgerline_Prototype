@@ -43,7 +43,7 @@ public static class Companies
     public static bool Exists(string code) => File.Exists(GlStore.FileOf(code));
 }
 
-/// Shorthand the company books share. They only call the same operations as the API.
+/// Shorthand the company books share. They only call the same operations as the setup writes.
 static class Kit
 {
     public static void Groups(BcMaster m, string kind, params (string Code, string Desc)[] groups)

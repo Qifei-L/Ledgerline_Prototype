@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/tax/returns",
+  "path": "/tax/vat-returns",
   "menu": {
     "module": "税务",
     "group": "申报",

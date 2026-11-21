@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// Approvals' writes and actions for the desktop (docs/ui-skeleton.md §7, Approvals.cs). Every one takes params.user, the
+/// Approvals' writes and actions for the desktop (docs/api.md, Approvals.cs). Every one takes params.user, the
 /// desktop's current user (no login; it only says who acts).
 ///   run purchase-send-approval / purchase-cancel-approval     { no, user, comment? }
 ///   run approval-approve / approval-reject / approval-delegate { entryNo | no, user, comment? }

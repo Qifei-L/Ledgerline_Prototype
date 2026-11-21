@@ -3,7 +3,6 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 public record ItemStats(decimal Sales, decimal Cogs, decimal QtySold, decimal QtyBought)
 {
     public decimal Profit => Sales - Cogs;
-    public decimal? Margin => Sales == 0 ? null : Profit / Sales;
 }
 
 /// Item card figures, computed from the posted ledgers.
@@ -79,4 +78,24 @@ public partial class GlBook
         var cogs = -Values.Where(v => v.ItemId == i.Id && saleDocs.Contains(Iles[v.IleNo - 1].DocId)).Sum(v => v.Amount);
         return new(sales, cogs, sold, bought);
     }
+}
+
+/// The Item Card fields the prototype had no place for. Stored and shown; posting does not read them (see each).
+public partial class Item
+{
+    /// 单位成本 (Unit Cost) entered on the card while the item has no ledger entries (BC); afterwards it is computed (GlBook.UnitCost).
+    public decimal UnitCost { get; set; }
+    /// 供应商商品编号 (Vendor Item No.): the vendor's number for this item (the item vendor catalog has one per vendor).
+    public string VendorItemNo { get; set; } = "";
+    /// 关税号 (Tariff No.) and 原产国/地区代码 (Country/Region of Origin Code): Intrastat fields.
+    public string TariffNo { get; set; } = "";
+    public string CountryOfOrigin { get; set; } = "";
+    /// 防止负库存 (Prevent Negative Inventory): stored only; posting does not enforce it yet.
+    public bool PreventNegativeInventory { get; set; }
+}
+
+public partial class BcMaster
+{
+    /// After an item's No. or description changed: the lookups by id / name are rebuilt on next use.
+    public void ItemsRenamed() => _itemById = null;
 }

@@ -37,8 +37,6 @@ public static class TaxGroupsDemo
             L("L2", "PLT 税额 5%", VatStmtLineType.TagTotaling, "PLT", VatEntryType.Sale, VatAmountType.Amount, "L2"),
             L("L3", "参考：采购时供应商收的 PLT（计入成本）", VatStmtLineType.TagTotaling, "PLT-IN", VatEntryType.Purchase, VatAmountType.NonDeductible),
         ]);
-        gl.Notes.Add("税组（借自 Odoo）：增值税过账设置 国内 × 酒类 是一个税组——公共照明税（PLT）5%，计入后续税的税基，记 222105（标签 PLT）；"
-            + "再增值税 10%，税基含 PLT，记 222101 / 222102（标签 S10 / P10）。卖 1,000 的啤酒：PLT 50，增值税 105，应收 1,155。"
-            + "采购时供应商收的 PLT 没有可抵扣科目（分配行科目空），计入商品成本。月度申报的 L1 / L2 按标签 PLT 汇总。");
+        // 税组（借自 Odoo）：增值税过账设置 国内 × 酒类 是一个税组——公共照明税（PLT）5%，计入后续税的税基，记 222105（标签 PLT）；再增值税 10%，税基含 PLT，记 222101 / 222102（标签 S10 / P10）。卖 1,000 的啤酒：PLT 50，增值税 105，应收 1,155。采购时供应商收的 PLT 没有可抵扣科目（分配行科目空），计入商品成本。月度申报的 L1 / L2 按标签 PLT 汇总。
     }
 }

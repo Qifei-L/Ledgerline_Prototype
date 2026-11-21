@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// Foreign currency's desktop actions (docs/ui-skeleton.md §7), on ExchAdjust.cs and AddCurrency.cs:
+/// Foreign currency's desktop actions (docs/api.md), on ExchAdjust.cs and AddCurrency.cs:
 ///   run exch-rate-adjust               { endingDate, postingDate?, documentNo?, currency? (codes, comma-separated), adjustCustomers,
 ///                                        adjustVendors, adjustBankAccounts ("true" / "" from the request page's toggles; absent = true) }
 ///                                        汇率调整 (Adjust Exchange Rates); preview supported (the same posting inside GlBook.DryRun)

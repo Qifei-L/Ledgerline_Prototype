@@ -32,10 +32,12 @@ pub fn get(base: &str, path: &str) -> Result<Reply, String> {
     request(base, "GET", path)
 }
 
-/// A refused write: the API's message and, for a field-level error, the field it is about.
+/// A refused write: the API's message and, for a field-level error, the field it is about. `confirm`: the server asks for the
+/// user's go-ahead first (a delete of something in use); the same write sent again with values { confirmed: true } goes through.
 pub struct Refusal {
     pub error: String,
     pub field: String,
+    pub confirm: bool,
 }
 
 /// POST a JSON body (the desktop's writes and runs); a 400 keeps the field the server names.
@@ -43,6 +45,7 @@ pub fn post_json(base: &str, path: &str, body: &Value) -> Result<Reply, Refusal>
     send(base, "POST", path, &body.to_string()).map_err(|(error, json)| Refusal {
         error,
         field: json.get("field").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+        confirm: json.get("confirm").and_then(|v| v.as_bool()).unwrap_or(false),
     })
 }
 

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
@@ -172,26 +171,6 @@ public partial class GlBook
             EndingBalance = r.EndingBalance ?? 0
         };
         BankRecs.Add(rec);
-        return rec;
-    });
-
-    /// Import statement lines: a JSON array of {date, description, amount, reference, name}, or CSV text with the header
-    /// date,description,amount[,reference][,name] (dates yyyy-MM-dd, amounts with a dot).
-    public BankRec ImportStatement(string bank, string no, string body) => Atomic(() =>
-    {
-        var rec = Rec(bank, no);
-        if (rec.Posted) throw new ArgumentException("对账单已过账");
-        var lines = body.TrimStart().StartsWith('[')
-            ? JsonSerializer.Deserialize<List<StmtLineReq>>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? []
-            : ParseCsv(body);
-        Touch(rec);
-        rec.Lines = rec.Lines.ToList();
-        foreach (var l in lines)
-            rec.Lines.Add(new BankRecLine
-            {
-                LineNo = (rec.Lines.Count + 1) * 10000, Date = l.Date, Description = l.Description ?? "", Amount = l.Amount,
-                Reference = l.Reference ?? "", Name = l.Name ?? ""
-            });
         return rec;
     });
 

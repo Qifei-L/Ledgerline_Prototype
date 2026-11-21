@@ -1023,8 +1023,9 @@
       "key": "itemTracing",
       "title": "商品追溯",
       "group": "分录",
-      "placeholder": true,
-      "bcName": "Item Tracing"
+      "bcName": "Item Tracing",
+      "kind": "open",
+      "link": { "page": "inv.item-tracing", "params": { "item": "{no}" } }
     },
     {
       "key": "itemJournal",

@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/items/categories",
+  "path": "/inv/categories",
   "title": "商品类别",
   "bcName": "Item Categories",
   "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 20 },

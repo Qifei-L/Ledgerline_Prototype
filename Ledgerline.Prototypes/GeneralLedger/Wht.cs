@@ -63,10 +63,6 @@ public class WhtEntry
 public record WhtSetupReq(string? WhtBusPostingGroup, string? WhtProdPostingGroup, decimal Percent, string? PayableAccount = null,
     string? PrepaidAccount = null, string? RevenueType = null, string? ReturnForm = null, List<TaxRepReq>? Repartition = null,
     List<string>? PayableTags = null, List<string>? PrepaidTags = null);
-/// Pay a posted purchase invoice (or receive a posted sales invoice): a payment applied to the invoice's ledger entry. Amount = what
-/// the payment settles of the invoice, WHT included (blank = all that is left, less the payment discount if paid by the discount date).
-/// WHT is withheld in proportion; unrealized VAT (收付款时实现) is realized in proportion by the application.
-public record WhtPaymentReq(string Invoice, DateTime Date, string? Bank = null, decimal? Amount = null, string? DocNo = null);
 
 public static class WhtText
 {
@@ -76,8 +72,6 @@ public static class WhtText
 public partial class GlBook
 {
     public List<WhtEntry> WhtEntries { get; } = new();
-
-    static string PayOrigin(GlDoc inv) => $"{(inv.Kind == GlKind.SalesInvoice ? "收款" : "付款")} {inv.No}";
 
     public WhtSetup? WhtRow(string bus, string prod)
     {
@@ -104,5 +98,4 @@ public partial class GlBook
         }
         return wht;
     }
-
 }

@@ -94,14 +94,14 @@
     {"key": "extendedTexts", "title": "扩展文本", "group": "科目", "placeholder": true, "bcName": "Extended Texts"},
     {"key": "receivablesPayables", "title": "应收-应付", "group": "科目", "placeholder": true, "bcName": "Receivables-Payables"},
     {"key": "whereUsedList", "title": "使用位置列表", "group": "科目", "placeholder": true, "bcName": "Where-Used List"},
-    {"key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "placeholder": true, "bcName": "G/L Account Balance"},
+    { "key": "glAccountBalance", "title": "总账科目余额", "group": "余额", "bcName": "G/L Account Balance", "kind": "open", "link": { "page": "gl.account-balance", "params": { "account": "{no}" } } },
     {"key": "glBalance", "title": "总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance"},
-    {"key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "placeholder": true, "bcName": "G/L Balance by Dimension"},
+    { "key": "glBalanceByDimension", "title": "按维度的总账余额", "group": "余额", "bcName": "G/L Balance by Dimension", "kind": "open", "link": { "page": "gl.balance-by-dimension", "params": { "glAccountFilter": "{no}" } } },
     {"key": "applyTemplate", "title": "应用模板", "placeholder": true, "bcName": "Apply Template"},
-    {"key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "placeholder": true, "bcName": "Detail Trial Balance"},
-    {"key": "trialBalance", "title": "试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance"},
+    { "key": "detailTrialBalance", "title": "明细试算平衡", "group": "报表", "bcName": "Detail Trial Balance", "kind": "open", "link": { "page": "gl.detail-trial-balance", "params": { "account": "{no}" } } },
+    { "key": "trialBalance", "title": "试算平衡", "group": "报表", "bcName": "Trial Balance", "kind": "open", "link": { "page": "gl.tb" } },
     {"key": "trialBalanceByPeriod", "title": "按期间试算平衡", "group": "报表", "placeholder": true, "bcName": "Trial Balance by Period"},
-    {"key": "glRegister", "title": "总账登记", "group": "报表", "placeholder": true, "bcName": "G/L Register"}
+    { "key": "glRegister", "title": "总账登记", "group": "报表", "bcName": "G/L Register", "kind": "open", "link": { "page": "gl.register-report" } }
   ],
   "empty": "找不到这个科目。"
 }

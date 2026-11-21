@@ -41,7 +41,7 @@
       "link": { "page": "inv.bins", "params": { "location": "{code}" } } },
     { "key": "binContents", "title": "库位内容", "group": "地点", "kind": "open", "row": true, "bcName": "Bin Contents",
       "link": { "page": "inv.bin-contents", "params": { "location": "{code}" } } },
-    { "key": "inventoryPostingSetup", "title": "存货过账设置", "group": "地点", "placeholder": true, "bcName": "Inventory Posting Setup" },
+    { "key": "inventoryPostingSetup", "title": "存货过账设置", "group": "地点", "bcName": "Inventory Posting Setup", "kind": "open", "link": { "page": "setup.inventory-posting" } },
     { "key": "warehouseEmployees", "title": "仓库员工", "group": "地点", "placeholder": true, "bcName": "Warehouse Employees" },
     { "key": "transferRoutes", "title": "调拨路线", "group": "地点", "placeholder": true, "bcName": "Transfer Routes" }
   ],

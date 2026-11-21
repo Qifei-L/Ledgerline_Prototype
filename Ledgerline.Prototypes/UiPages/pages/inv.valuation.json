@@ -1,6 +1,6 @@
 {
   "type": "Report",
-  "path": "/gl/inventory-valuation",
+  "path": "/inv/valuation",
   "title": "存货估价",
   "bcName": "Inventory Valuation",
   "menu": { "module": "存货", "group": "报表", "groupOrder": 60, "order": 10 },

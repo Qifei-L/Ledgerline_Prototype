@@ -1,7 +1,7 @@
 {
   "type": "Report",
   "processing": true,
-  "path": "/gl/adjust",
+  "path": "/inv/adjust-cost",
   "title": "调整成本 - 商品分录",
   "bcName": "Adjust Cost - Item Entries",
   "menu": { "module": "存货", "group": "期末", "groupOrder": 70, "order": 10 },

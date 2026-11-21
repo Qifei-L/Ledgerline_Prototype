@@ -62,7 +62,7 @@
       "sort": true,
       "hint": "BC：Customer No.。",
       "link": {
-        "page": "customer.card",
+        "page": "ar.customer.card",
         "params": {
           "no": "{customerNo}"
         }

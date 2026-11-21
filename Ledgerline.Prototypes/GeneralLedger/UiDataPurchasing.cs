@@ -1,11 +1,25 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 采购和应付 (Purchasing / Payables), phase 1 of docs/ui-skeleton.md §6: read-only sources for the vendor card, the posted
-// purchase receipts / invoices / credit memos, the detailed vendor ledger entries and the payment / purchase journals.
+// 采购和应付 (Purchasing / Payables): read-only sources for vendors and the vendor card, vendor ledger entries and the aged payables,
+// the posted purchase receipts / invoices / credit memos, the detailed vendor ledger entries and the payment / purchase journals.
 // Every source reads the book as it is; nothing is posted or changed. Fields the book does not keep are left out of the
 // rows (the page descriptions show them empty with the hint 「原型未实现」).
 public static partial class UiData
 {
+    public static void RegisterPurchasing()
+    {
+        Sources["vendors"] = Vendors;
+        Sources["vendor-entries"] = VendorEntries;
+        Sources["aged-payables"] = AgedPayables;
+        Sources["vendor"] = VendorRecord;
+        Sources["posted-purchase-docs"] = PostedPurchaseDocs;
+        Sources["posted-purchase-doc"] = PostedPurchaseDoc;
+        Sources["vendor-detailed-entries"] = VendorDetailedEntries;
+        Sources["payment-journal-batches"] = PaymentJournalBatches;
+        Sources["purchase-journal-batches"] = PurchaseJournalBatches;
+        Sources["journal-batch-lines"] = JournalBatchLines;
+    }
+
     static string YesNoText(bool b) => b ? "是" : "否";
 
     // ---------- 供应商卡片 (Vendor Card) ----------
@@ -165,7 +179,8 @@ public static partial class UiData
             case GlKind.PurchaseInvoice:
                 Set(("vendorInvoiceNo", d.ExtDocNo), ("paymentTermsCode", CodeName(d.PaymentTerms, m.PaymentTermsList.FirstOrDefault(t => t.Code == d.PaymentTerms)?.Description)),
                     ("dueDate", D(d.DueDate)), ("paymentDiscountPct", d.PmtDiscPct == 0 ? null : d.PmtDiscPct), ("pmtDiscountDate", D(d.PmtDiscDate)),
-                    ("remainingAmount", e == null ? null : -e.Remaining), ("closed", e == null ? null : YesNoText(!e.Open)));
+                    ("remainingAmount", e == null ? null : -e.Remaining), ("closed", e == null ? null : YesNoText(!e.Open)),
+                    ("onHold", e?.OnHold is { Length: > 0 } hold ? hold : null));
                 break;
             default:
                 Set(("vendorCrMemoNo", d.ExtDocNo), ("appliesToDocType", corrects == null ? null : corrects.Kind == GlKind.PurchaseInvoice ? "发票" : corrects.Kind.Text()),
@@ -187,6 +202,8 @@ public static partial class UiData
             var l = lines[i]; var dl = d.Lines[i];
             l["quantity"] = l["qty"]; l["unitOfMeasureCode"] = l["unit"]; l["directUnitCost"] = l["price"]; l["locationCode"] = l["location"];
             l["shortcutDim1"] = l["dept"]; l["shortcutDim2"] = l["project"];
+            // 行折扣 %: a discounted line keeps its direct unit cost before the discount (Price is the net cost).
+            if (dl.DirectUnitCost is { } duc && duc != 0) { l["directUnitCost"] = duc; l["lineDiscountPct"] = Math.Round((1 - dl.Price / duc) * 100, 5); }
             if (invoiced != null)
             {
                 // In the line's unit of measure (the entries count base units).
@@ -317,5 +334,107 @@ public static partial class UiData
             ("accountName", last?["accountName"]), ("balAccountName", last?["balAccountName"]), ("balance", balance), ("totalBalance", balance),
             ("errors", b == null || b.Lines.Count == 0 ? "" : string.Join("；", gl.JournalErrors(b))));
         return r;
+    }
+
+    // ---------- 应付 ----------
+    // Amounts keep BC's sign (a vendor invoice is negative); the page descriptions show them negated, so "we owe" reads positive.
+
+    static Contact VendorByNo(GlBook gl, string? no) =>
+        gl.M.Contacts.FirstOrDefault(c => c.IsVendor && (c.Vend.No == no || c.Name == no)) ?? throw new ArgumentException($"找不到供应商：{no}");
+
+    static object Vendors(GlBook gl, IQueryCollection q)
+    {
+        var asOf = gl.WorkDate;
+        var m = gl.M;
+        var aging = gl.Aging(CvSide.Vendor, asOf).ToDictionary(r => r.Contact.Id);
+        var rows = m.Contacts.Where(c => c.IsVendor).Select(c =>
+        {
+            var s = gl.Stats(CvSide.Vendor, c.Id, asOf);
+            var person = m.Salespeople.FirstOrDefault(p => p.Code == c.Vend.PersonCode);
+            var method = m.PaymentMethods.FirstOrDefault(p => p.Code == c.Vend.PaymentMethod);
+            // Still to pay, by due date: the earliest open invoice, and what falls due within the next 7 days (overdue included).
+            var debts = aging.TryGetValue(c.Id, out var a) ? a.Items.Where(i => i.Entry.DocType == CvDocType.Invoice && i.RemainingLcy < 0).ToList() : [];
+            var next = debts.MinBy(i => i.Entry.DueDate);
+            var terms = m.PaymentTermsList.FirstOrDefault(t => t.Code == c.PaymentTerms)?.Description;
+            return R(("no", c.Vend.No), ("name", c.Name), ("currency", c.Currency),
+                ("paymentTerms", string.IsNullOrEmpty(terms) ? c.PaymentTerms : terms),
+                ("paymentMethod", CodeName(c.Vend.PaymentMethod, method?.Description)), ("postingGroup", c.VendorGroup),
+                ("balance", s.Balance), ("balanceDue", debts.Where(i => i.Entry.DueDate < asOf).Sum(i => i.RemainingLcy)), ("dueIn7", debts.Where(i => i.Entry.DueDate <= asOf.AddDays(7)).Sum(i => i.RemainingLcy)),
+                ("nextDueDate", next == null ? "" : D(next.Entry.DueDate)), ("openInvoices", s.OpenInvoices), ("overdueInvoices", s.OverdueInvoices),
+                ("purchasesThisYear", s.InvoicedThisYear), ("paidThisYear", s.PaidThisYear),
+                ("lastPayment", s.LastPayment == null ? "" : D(s.LastPayment.Value)),
+                ("applicationMethod", c.ApplyToOldest ? "核销到最早" : "手动"), ("preferredBank", c.Vend.PreferredBankAccount),
+                ("vatRegNo", c.VatRegNo), ("country", Lk(m.Countries, c.Country)), ("city", c.City), ("phone", c.Phone),
+                ("contact", c.People.FirstOrDefault(p => p.No == c.PrimaryContactNo)?.Name),
+                ("purchaser", person == null ? c.Vend.PersonCode : CodeName(person.Code, person.Name)),
+                ("blocked", c.Vend.Blocked == PartyBlocked.None ? "" : c.Vend.Blocked.Text()), ("asOf", D(asOf)));
+        });
+        return List(rows, q, ["no", "name", "city", "phone", "vatRegNo"],
+            "balance", "balanceDue", "dueIn7", "openInvoices", "overdueInvoices", "purchasesThisYear", "paidThisYear");
+    }
+
+    static object VendorEntries(GlBook gl, IQueryCollection q)
+    {
+        var who = Str(q, "vendor") is { } no ? VendorByNo(gl, no).Id : (int?)null;
+        // The page sends status=open|overdue|closed (absent = all); older callers send open=true/false and overdue=true,
+        // which still work and stack with it.
+        bool? open = Bool(q, "open");
+        var overdue = Bool(q, "overdue") == true;
+        var status = Str(q, "status");
+        if (status is not (null or "open" or "overdue" or "closed")) throw new ArgumentException($"状态看不懂：{status}（open / overdue / closed）");
+        // The page sends docType=invoice|payment|creditMemo (absent = all); refund is accepted too, since a vendor can refund us.
+        var docType = Str(q, "docType") switch
+        {
+            null => (CvDocType?)null,
+            "invoice" => CvDocType.Invoice, "payment" => CvDocType.Payment, "creditMemo" => CvDocType.CreditMemo, "refund" => CvDocType.Refund,
+            var x => throw new ArgumentException($"单据类型看不懂：{x}（invoice / payment / creditMemo / refund）")
+        };
+        DateTime? from = Date(q, "from"), to = Date(q, "to");
+        var doc = Str(q, "doc");
+        var asOf = gl.WorkDate;
+        // Only an invoice is a debt to a vendor, so only an open invoice past its due date is overdue.
+        bool Late(CvEntry e) => e.Open && e.DocType == CvDocType.Invoice && e.DueDate < asOf;
+        var docsById = DocsById(gl);
+        var rows = gl.CvOf(CvSide.Vendor)
+            .Where(e => (who == null || e.ContactId == who) && (open == null || e.Open == open) && (doc == null || e.DocNo == doc)
+                && (from == null || e.Date >= from) && (to == null || e.Date <= to)
+                && (!overdue || Late(e)) && (docType == null || e.DocType == docType)
+                && status switch { "open" => e.Open, "closed" => !e.Open, "overdue" => Late(e), _ => true })
+            .OrderBy(e => e.No)
+            .Select(e =>
+            {
+                var c = gl.M.ContactById(e.ContactId);
+                var doc0 = e.DocId == 0 ? null : docsById.GetValueOrDefault(e.DocId);
+                var late = Late(e) ? (asOf - e.DueDate).Days : 0;
+                return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType.Text()), ("documentNo", e.DocNo), ("docPage", DocPage(gl.Doc(e.DocNo))),
+                    ("vendorNo", c?.Vend.No), ("vendorName", c?.Name), ("description", e.Description), ("externalDocNo", e.ExtDocNo),
+                    ("currency", e.Currency), ("amount", e.Amount), ("amountLcy", e.AmountLcy), ("remaining", e.Remaining), ("remainingLcy", e.RemainingLcy),
+                    ("dueDate", e.DocType == CvDocType.Payment ? "" : D(e.DueDate)), ("daysOverdue", late > 0 ? late : null),
+                    ("open", e.Open ? "未结清" : "已结清"), ("isOpen", e.Open), ("onHold", e.OnHold),
+                    ("pmtDiscDate", D(e.PmtDiscDate)), ("remPmtDisc", e.Open && e.PmtDiscDate >= asOf ? e.RemPmtDiscPossible : 0m),
+                    ("closedBy", e.ClosedByNo == 0 ? null : e.ClosedByNo), ("closedAt", D(e.ClosedAt)),
+                    ("postingGroup", e.PostingGroup), ("reversed", e.Reversed),
+                    // 购货供应商编号 (Buy-from Vendor No.) of a document posted to another pay-to vendor; 预付款 (Prepayment).
+                    ("buyFromVendorNo", doc0 is { BuyFromId: not null } ? gl.M.ContactById(doc0.BuyFrom)?.Vend.No : c?.Vend.No),
+                    ("prepayment", YesNoText(doc0?.PrepaymentOrderNo != null)),
+                    // 核销分录 / 撤销核销 / 冲销交易 (Apply Entries, Unapply Entries, Reverse Transaction) on this row.
+                    ("appliesToId", e.AppliesToId), ("canApply", e.Open && !e.Reversed),
+                    ("canUnapply", !e.Reversed && gl.LatestApplication(e) != 0),
+                    ("canReverse", !e.Reversed && e.ReversalOfNo == 0 && doc0?.Kind == GlKind.Journal));
+            });
+        return List(rows, q, ["documentNo", "vendorName", "description", "externalDocNo"], "amountLcy", "remainingLcy", "amount", "remaining", "remPmtDisc");
+    }
+
+    static object AgedPayables(GlBook gl, IQueryCollection q)
+    {
+        var asOf = Date(q, "asOf") ?? gl.WorkDate;
+        var rows = gl.Aging(CvSide.Vendor, asOf).Select(r =>
+        {
+            var (b, un) = AgingOf(r, CvSide.Vendor);
+            var due7 = r.Items.Where(i => i.Entry.DocType == CvDocType.Invoice && i.RemainingLcy < 0 && i.Entry.DueDate >= asOf && i.Entry.DueDate <= asOf.AddDays(7)).Sum(i => i.RemainingLcy);
+            return R(("no", r.Contact.Vend.No), ("name", r.Contact.Name), ("notDue", b[0]), ("dueIn7", due7), ("overdue1", b[1]), ("overdue2", b[2]), ("overdue3", b[3]), ("overdue4", b[4]),
+                ("overdue", b[1] + b[2] + b[3] + b[4]), ("unapplied", un), ("total", b.Sum() + un), ("currency", r.Currency == "*" ? "多币种" : r.Currency), ("asOf", D(asOf)));
+        });
+        return List(rows, q, ["no", "name"], "notDue", "dueIn7", "overdue1", "overdue2", "overdue3", "overdue4", "overdue", "unapplied", "total");
     }
 }

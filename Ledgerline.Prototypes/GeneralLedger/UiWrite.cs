@@ -9,13 +9,17 @@ public record WriteReq(string? Op, JsonObject? Key, JsonObject? Values, JsonObje
 /// POST /api/ui/run/{action}: { params, preview } → { preview: { tables } } or { result: { message, open? } }.
 public record RunReq(JsonObject? Params, bool Preview);
 
+/// A delete that needs the user's go-ahead (BC: "... is used ... Do you want to delete it?"): 400 { error, field: null, confirm: true }.
+/// The desktop asks with the error text and sends the same delete again with values { confirmed: true }.
+public class UiConfirmException(string message) : ArgumentException(message);
+
 /// A refused write that belongs to one field: 400 { error, field }.
 public class UiFieldException(string field, string message) : ArgumentException(message)
 {
     public string Field { get; } = field;
 }
 
-/// The desktop's write and run contract (docs/ui-skeleton.md §7). Each module registers its handlers by name; the routes lock
+/// The desktop's write and run contract (docs/api.md). Each module registers its handlers by name (UiModules.cs); the routes lock
 /// the book, turn ArgumentException into 400 { error, field? }, save the book after a write / run, and run a preview through
 /// GlBook.DryRun: the same handler, the same posting code, then everything is cut back ("preview what is posted").
 public static class UiWrite
@@ -23,14 +27,16 @@ public static class UiWrite
     public static readonly Dictionary<string, Func<GlBook, WriteReq, object>> Writes = new();
     public static readonly Dictionary<string, Func<GlBook, RunReq, object>> Runs = new();
 
-    /// Modules that keep handlers in their own files register here once (called from MapUiWrite).
-    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register, UiWriteFx.Register, UiData.RegisterPricing, UiData.RegisterPeriodEnd, UiWriteItemCard.Register, UiData.RegisterSetupPages, UiData.RegisterCompanies, UiWriteBank.Register, UiData.RegisterWht, UiData.RegisterSetupPages2];
-
-    static IResult Error(ArgumentException e) => Results.BadRequest(e is UiFieldException f ? new { error = e.Message, field = (string?)f.Field } : new { error = e.Message, field = (string?)null });
+    static IResult Error(ArgumentException e) => Results.BadRequest(e switch
+    {
+        UiFieldException f => new { error = e.Message, field = (string?)f.Field, confirm = false },
+        UiConfirmException => new { error = e.Message, field = (string?)null, confirm = true },
+        _ => new { error = e.Message, field = (string?)null, confirm = false }
+    });
 
     public static void MapUiWrite(this WebApplication app)
     {
-        foreach (var r in Registrations) r();
+        UiModules.RegisterAll();   // every module's sources, writes and runs (UiModules.cs)
         var ui = app.MapGroup("/api/ui");
         ui.MapPost("/write/{name}", (GlBook gl, string name, WriteReq req) =>
         {
@@ -109,7 +115,7 @@ public static class UiWrite
             {
                 ["date"] = D(v.PostingDate), ["doc"] = v.DocNo, ["type"] = v.Type.Text(), ["vatBus"] = v.VatBus, ["vatProd"] = v.VatProd, ["base"] = v.Base, ["amount"] = v.Amount
             }));
-        Add("预扣税分录", UiData.WhtPreviewColumns, UiData.WhtPreviewRows(gl, p.Wht));   // UiWht.cs
+        Add("预扣税分录", UiData.WhtPreviewColumns, UiData.WhtPreviewRows(gl, p.Wht));   // UiDataWht.cs
         Add("供应商/客户分类账分录", [Col("date", "过账日期", "date"), Col("docType", "单据类型", "status"), Col("doc", "单据编号", "code"), Col("contact", "往来方", "text"),
                 Col("currency", "币种", "code"), Col("amount", "金额", "money"), Col("amountLcy", "金额（本币）", "money"), Col("dueDate", "到期日", "date")],
             p.Cv.Select(e => new Dictionary<string, object?>

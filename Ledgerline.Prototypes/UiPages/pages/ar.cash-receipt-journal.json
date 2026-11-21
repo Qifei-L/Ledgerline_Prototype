@@ -433,7 +433,7 @@
       "if": "isCustomerLine",
       "bcName": "Customer",
       "link": {
-        "page": "customer.card",
+        "page": "ar.customer.card",
         "params": {
           "no": "{accountNo}"
         }

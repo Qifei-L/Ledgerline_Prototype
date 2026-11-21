@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/gl",
+  "path": "/gl/documents",
   "title": "已过账单据（临时）",
   "bcName": "Posted Documents",
   "menu": { "module": "总账", "group": "账簿", "groupOrder": 30, "order": 30 },

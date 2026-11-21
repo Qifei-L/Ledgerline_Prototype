@@ -7,7 +7,6 @@ public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, bool? A
 /// Name-based operations for item charges, receipts and the inventory setup (API and demo seed share them).
 public static class InventoryCostOps
 {
-
     /// 商品附加费: create or change (no., description, gen. prod. / VAT prod. posting group).
     public static ItemCharge PutCharge(BcMaster m, string no, ItemChargeReq r)
     {
@@ -71,29 +70,22 @@ public static class InventoryCostOps
         SetInventorySettings(m, new(true));
     }
 
-    /// A 附加费 (Charge (Item)) line on a purchase invoice, with its assignment: explicit lines (entry + qty to assign), or suggested
-    /// over the given receipts / invoices / entries by a method (BC: 建议商品附加费分配 / Suggest Item Charge Assignment).
-    public static GlLine ChargeLine(GlBook gl, GlDoc d, LineReq l)
+    /// A 附加费 (Charge (Item)) line on a purchase invoice, its assignment suggested over the given receipts / invoices / entries
+    /// (assignTo) by a method (BC: 建议商品附加费分配 / Suggest Item Charge Assignment).
+    public static GlLine ChargeLine(GlBook gl, GlDoc d, string chargeNo, decimal qty, decimal price, string? vatProd, string? assignMethod, List<string> assignTo)
     {
         var m = gl.M;
-        var ch = m.Charge(l.Charge!);
+        var ch = m.Charge(chargeNo);
         if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("商品附加费行只能开在采购发票上（本原型）");
-        if (l.Qty <= 0) throw new ArgumentException("附加费行数量要大于 0");
+        if (qty <= 0) throw new ArgumentException("附加费行数量要大于 0");
         var contact = m.ContactById(d.ContactId)!;
         var line = new GlLine
         {
-            ChargeNo = ch.No, Qty = l.Qty, Price = l.Price, Dept = l.Dept, Project = l.Project,
-            TaxCodeId = m.VatRow(contact.VatBus, l.VatProdPostingGroup ?? ch.VatProd).Id
+            ChargeNo = ch.No, Qty = qty, Price = price,
+            TaxCodeId = m.VatRow(contact.VatBus, vatProd ?? ch.VatProd).Id
         };
-        if (l.Assignments is { Count: > 0 } given)
-        {
-            foreach (var a in given) Target(gl, a.Entry);
-            line.Assign = given.Select(a => new ChargeAssign { IleNo = a.Entry, Qty = a.Qty }).ToList();
-            line.AssignMethod = "manual";
-            return line;
-        }
         var targets = new List<Ile>();
-        foreach (var t in l.AssignTo ?? throw new ArgumentException($"附加费 {ch.No} 要分配：给 assignTo（收货单/发票号或分录号）或 assignments"))
+        foreach (var t in assignTo)
         {
             if (int.TryParse(t.TrimStart('#'), out var no)) { targets.Add(Target(gl, no)); continue; }
             var doc = gl.Doc(t) ?? throw new ArgumentException($"找不到单据：{t}");
@@ -101,9 +93,9 @@ public static class InventoryCostOps
             if (iles.Count == 0) throw new ArgumentException($"{t} 没有可以分配附加费的入库商品分类账分录");
             targets.AddRange(iles);
         }
-        var method = l.AssignMethod ?? (targets.Count == 1 ? "equally" : throw new ArgumentException("分配到多行时要给 assignMethod：equally / amount / weight / volume"));
+        var method = assignMethod ?? (targets.Count == 1 ? "equally" : throw new ArgumentException("分配到多行时要给 assignMethod：equally / amount / weight / volume"));
         line.AssignMethod = method;
-        line.Assign = Suggest(gl, targets.DistinctBy(e => e.No).ToList(), l.Qty, method);
+        line.Assign = Suggest(gl, targets.DistinctBy(e => e.No).ToList(), qty, method);
         return line;
     }
 

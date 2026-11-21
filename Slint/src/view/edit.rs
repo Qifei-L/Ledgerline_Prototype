@@ -547,10 +547,24 @@ pub(super) fn delete_row(table: &str, i: i32) {
     let table = table.to_string();
     ask("删除行", &format!("删除这一行？\n{}", what), move || {
         let body = json!({ "op": "delete", "key": key, "values": {}, "params": params });
-        send_write(w.name.clone(), body, table, |res| match res {
-            Ok(()) => crate::status("已删除一行".into(), false),
-            Err(e) => tell("不能删除", &e.error, true),
-        });
+        send_delete(w.name.clone(), body, table);
+    });
+}
+
+/// Send a delete; when the server asks first (the row is in use, BC's warning), ask with its text and send it again confirmed.
+fn send_delete(name: String, body: Value, table: String) {
+    let (again, t2) = (name.clone(), table.clone());
+    let mut confirmed = body.clone();
+    confirmed["values"] = json!({ "confirmed": true });
+    send_write(name, body, table, move |res| match res {
+        Ok(()) => crate::status("已删除一行".into(), false),
+        Err(e) if e.confirm => ask("删除行", &e.error, move || {
+            send_write(again, confirmed, t2, |res| match res {
+                Ok(()) => crate::status("已删除一行".into(), false),
+                Err(e) => tell("不能删除", &e.error, true),
+            })
+        }),
+        Err(e) => tell("不能删除", &e.error, true),
     });
 }
 

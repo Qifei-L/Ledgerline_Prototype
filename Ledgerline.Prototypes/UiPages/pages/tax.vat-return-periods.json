@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/tax/periods",
+  "path": "/tax/vat-return-periods",
   "menu": {
     "module": "税务",
     "group": "申报",

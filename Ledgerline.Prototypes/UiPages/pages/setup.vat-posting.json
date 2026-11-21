@@ -1,6 +1,6 @@
 {
   "type": "List",
-  "path": "/setup/vat",
+  "path": "/setup/vat-posting",
   "title": "增值税过账设置",
   "bcName": "VAT Posting Setup",
   "menu": {

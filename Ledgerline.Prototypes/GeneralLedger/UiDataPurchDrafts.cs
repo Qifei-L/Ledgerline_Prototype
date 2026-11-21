@@ -1,8 +1,17 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 采购和应付 phase 2: read sources for the unposted purchase documents (drafts, PurchaseDocs.cs) and the posted return shipments.
+// 采购和应付: read sources for the unposted purchase documents (drafts, PurchaseDocs.cs) and the posted return shipments.
 public static partial class UiData
 {
+    public static void RegisterPurchDrafts()
+    {
+        Sources["purchase-drafts"] = PurchaseDrafts;
+        Sources["purchase-draft"] = PurchaseDraft;
+        Sources["purchase-line-nos"] = PurchaseLineNos;
+        Sources["posted-return-shipments"] = PostedReturnShipments;
+        Sources["posted-return-shipment"] = PostedReturnShipment;
+    }
+
     // ---------- 未过账采购单据 (drafts) ----------
 
     /// The draft's totals in its currency, by the same tax engine call posting uses (a line whose VAT setup is missing counts no VAT).

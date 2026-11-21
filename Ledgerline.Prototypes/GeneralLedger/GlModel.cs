@@ -31,8 +31,6 @@ public static class GlKindText
         GlKind.SalesReturnReceipt => "RRCPT", _ => "ADJ"
     };
 
-    public static bool HasItems(this GlKind k) => k != GlKind.Journal;
-
     /// Moves stock between locations at the same cost (two item ledger entries per line, no offset account).
     public static bool IsTransfer(this GlKind k) => k is GlKind.Transfer or GlKind.TransferShipment or GlKind.TransferReceipt;
 }
@@ -184,7 +182,7 @@ public class GlDoc
     public int TransferToId { get; set; }
     /// 购货供应商 (Buy-from Vendor) of a purchase document whose 付款供应商 (Pay-to Vendor) is another vendor: ContactId is then the
     /// pay-to vendor (vendor ledger entry, payables, posting groups, VAT), this the vendor the goods come from (item / value entries'
-    /// source). Blank = the same vendor (and on every REST-posted document).
+    /// source). Blank = the same vendor.
     public int? BuyFromId { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public int BuyFrom => BuyFromId ?? ContactId;

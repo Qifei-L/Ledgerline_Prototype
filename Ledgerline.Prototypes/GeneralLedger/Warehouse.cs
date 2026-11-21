@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 存货第三期 D (docs/ui-skeleton.md §5): 库位 (Bins), BC basic warehouse. A location with 库位强制 (Bin Mandatory) keeps its stock
+// 存货第三期 D (docs/ui-skeleton.md §8): 库位 (Bins), BC basic warehouse. A location with 库位强制 (Bin Mandatory) keeps its stock
 // in bins: every item ledger entry posted there writes a 仓库分录 (Warehouse Entry) on one bin, appended like the other ledgers
 // (GlBook.PostCore → PostWhse, so preview and posting run the same code and a failed posting cuts them back). A line names its bin
 // (GlLine.BinCode; a transfer / reclassification line's inbound leg NewBinCode); blank = the item's default bin content at the
