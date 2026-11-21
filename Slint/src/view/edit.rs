@@ -190,6 +190,7 @@ fn rows_of(v: &View, table: &str) -> usize {
 
 /// A click on row `i` at `x`: edit that cell when its column is editable.
 pub(super) fn click(table: &str, i: i32, x: f32) {
+    let t0 = Instant::now();
     let src = with(|v| {
         let p = v.page.clone()?;
         if !table_editable(&p, table) {
@@ -209,6 +210,8 @@ pub(super) fn click(table: &str, i: i32, x: f32) {
     .flatten();
     if let Some(src) = src {
         start_src(table, i.max(0) as usize, src);
+        crate::trace("click -> editor set", t0);
+        crate::trace_render("click -> editor drawn", t0);
     }
 }
 
@@ -431,6 +434,7 @@ pub(super) fn commit(text: &str, mv: i32) {
         }
     });
     let body = json!({ "op": "update", "key": key, "values": { col.key.clone(): value }, "params": params });
+    let t0 = Instant::now();
     ed(&ui).set_busy(true);
     ed(&ui).set_error(SharedString::new());
     send_write(w.name.clone(), body, sess.table.clone(), move |res| {
@@ -445,6 +449,8 @@ pub(super) fn commit(text: &str, mv: i32) {
                 if still {
                     step(&sess.table, sess.row, sess.src, mv);
                 }
+                crate::trace("commit -> rows shown", t0);
+                crate::trace_render("commit -> redrawn", t0);
             }
             Err(r) => {
                 let msg = if r.field.is_empty() || r.field == col.key { r.error.clone() } else { format!("{}（{}）", r.error, r.field) };
@@ -464,11 +470,15 @@ fn send_write(name: String, body: Value, table: String, done: impl FnOnce(Result
     let base = crate::api();
     let path = format!("/api/ui/write/{}", http::enc(&name));
     crate::busy(1);
+    let t0 = Instant::now();
     bg(move || http::post_json(&base, &path, &body), move |res| {
         crate::busy(-1);
+        crate::trace("write answered", t0);
         match res {
             Ok(r) => {
+                let t1 = Instant::now();
                 show_written(&table, r);
+                crate::trace("show_written", t1);
                 done(Ok(()));
             }
             Err(e) => done(Err(e)),

@@ -1622,6 +1622,7 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
         apply_restore(&s, &sn);
     }
     let build = crate::ms(t.elapsed());
+    crate::trace("list_arrived (rows, columns, totals)", t);
     let (title, n, asked) = with(|v| (v.page.as_ref().map(|p| p.title.clone()).unwrap_or_default(), v.local.all.len(), v.asked)).unwrap_or_else(|| (String::new(), 0, Instant::now()));
     crate::log_line(&format!("open {}: data {:.0} ms ({} KB {}, server {} ms), build {:.1} ms, total {:.0} ms", title, r.ms, r.bytes / 1024, if r.msgpack { "msgpack" } else { "json" }, json.get("ms").map(text_of).unwrap_or_default(), build, crate::ms(asked.elapsed())));
     crate::mark_render(format!("{} rows", title));
@@ -2279,6 +2280,7 @@ pub fn autofit(table: &str, j: usize) {
 
 /// Selection, select-all and copy for the managed tables.
 pub fn select(table: &str, i: usize, ctrl: bool, shift: bool) {
+    let t0 = Instant::now();
     select_rows(table, i, ctrl, shift);
     // Actions on the selected rows ("multi") are asked again: a Ctrl-click may change the set but not the current row.
     if matches!(table, "page" | "lines") {
@@ -2286,6 +2288,7 @@ pub fn select(table: &str, i: usize, ctrl: bool, shift: bool) {
             rows_changed(&ps(&ui));
         }
     }
+    crate::trace("select row", t0);
 }
 
 /// The rows of a table that are selected (in view order); none selected: the current row `sel`, if any.

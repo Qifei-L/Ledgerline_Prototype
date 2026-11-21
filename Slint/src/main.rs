@@ -103,6 +103,28 @@ pub(crate) fn mark_render(label: String) {
     RENDER_MARK.with(|m| *m.borrow_mut() = Some((Instant::now(), label)));
 }
 
+/// LL_TRACE=1: timing lines on stderr and in metrics.log (grid clicks and edits).
+pub(crate) fn tracing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LL_TRACE").map(|x| x == "1").unwrap_or(false))
+}
+
+/// One timing line: `what` took the time since `t0`.
+pub(crate) fn trace(what: &str, t0: Instant) {
+    if tracing() {
+        let line = format!("trace {}: {:.1} ms", what, ms(t0.elapsed()));
+        eprintln!("{}", line);
+        log_line(&line);
+    }
+}
+
+/// Under LL_TRACE: the next rendered frame is logged with the time since `t0`.
+pub(crate) fn trace_render(what: &str, t0: Instant) {
+    if tracing() {
+        RENDER_MARK.with(|m| *m.borrow_mut() = Some((t0, format!("trace {}", what))));
+    }
+}
+
 pub(crate) fn log_line(s: &str) {
     let path = std::env::current_exe()
         .ok()
@@ -252,12 +274,19 @@ fn main() -> Result<(), slint::PlatformError> {
             RenderingState::BeforeRendering => frame_start.set(Some(Instant::now())),
             RenderingState::AfterRendering => {
                 let frame = frame_start.take().map(|s| ms(s.elapsed())).unwrap_or(0.0);
+                if tracing() && frame > 30.0 {
+                    eprintln!("trace slow frame: {:.1} ms", frame);
+                }
                 if !first.get() {
                     first.set(true);
                     log_line(&format!("first frame after {:.1} ms (from main), frame {:.1} ms", ms(t0.elapsed()), frame));
                 }
                 if let Some((t, label)) = RENDER_MARK.with(|m| m.borrow_mut().take()) {
-                    log_line(&format!("render {}: {:.1} ms after data, frame {:.1} ms", label, ms(t.elapsed()), frame));
+                    let line = format!("render {}: {:.1} ms after data, frame {:.1} ms", label, ms(t.elapsed()), frame);
+                    if tracing() {
+                        eprintln!("{}", line);
+                    }
+                    log_line(&line);
                 }
             }
             _ => {}
