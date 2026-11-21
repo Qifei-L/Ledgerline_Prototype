@@ -1,0 +1,103 @@
+{
+  "type": "List",
+  "path": "/setup/source-codes",
+  "title": "来源代码",
+  "bcName": "Source Codes",
+  "menu": {
+    "module": "设置",
+    "group": "常规",
+    "groupOrder": 10,
+    "order": 30
+  },
+  "description": "每条总账分录、过账记录、商品分类账分录都带一个来源代码，说明它从哪里过账来（销售、采购、一般日记账、冲销……）。标「系统」的代码由过账程序直接写（BC：来源代码设置），不能改代码、不能删除；已有分录用的代码也不能改或删除。「新建」加一行，填代码时写入（代码存大写）。",
+  "source": {
+    "name": "source-codes",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "source-codes",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。来源代码。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "fixed",
+      "title": "系统",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "原型补充：过账程序直接写的代码（BC 在来源代码设置里配）。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：带这个代码的总账分录、过账记录、商品分类账分录和价值分录数。不为 0 时不能删除、不能改代码。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "registers",
+      "title": "总账过账记录",
+      "kind": "open",
+      "bcName": "G/L Registers",
+      "link": {
+        "page": "gl.registers",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "还没有来源代码。"
+}

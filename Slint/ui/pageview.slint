@@ -88,6 +88,13 @@ export struct PAction {
     items: [PActionItem],
 }
 
+// One tab of a tabs-of-tables page: its title, how many rows its table has, and which tab it is (index into the description's tabs).
+export struct PTabItem {
+    label: string,
+    count: string,
+    key: int,
+}
+
 export struct PChoice {
     title: string,
     visible: bool,
@@ -209,6 +216,12 @@ export global PageState {
     pure callback action-enabled(int, int, int) -> bool;
     // bumped by Rust whenever the page table's rows change, so action-enabled is asked again
     in-out property <int> rows-rev;
+    // Tabs of tables: the tabs shown above the table and the one shown (its key); a click asks for another.
+    in-out property <[PTabItem]> table-tabs;
+    in-out property <int> table-tab: -1;
+    callback table-tab-chosen(int);
+    // The room the title row leaves the actions (the ones that do not fit go under 「更多 ▾」).
+    callback actions-room(length);
     callback back();
 }
 
@@ -1233,6 +1246,64 @@ component SideBySideView inherits Rectangle {
     }
 }
 
+// ---------- tabs of tables ----------
+
+// One table per tab (e.g. 查找分录: 总账分录 8 · 供应商分类账分录 1 ...); the table below shows the chosen tab.
+component TableTabs inherits Rectangle {
+    height: 38px;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 2px;
+        alignment: start;
+        for t in PageState.table-tabs: tab := Rectangle {
+            property <bool> on: t.key == PageState.table-tab;
+            width: tl.preferred-width + tc.preferred-width + 34px;
+            background: tta.has-hover && !self.on ? Theme.hover : transparent;
+            border-radius: 3px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 6px;
+                tl := Text {
+                    text: t.label;
+                    color: tab.on ? Theme.text : Theme.muted;
+                    font-weight: tab.on ? 600 : 400;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 18px;
+                        width: tc.preferred-width + 12px;
+                        border-radius: 9px;
+                        background: tab.on ? Theme.accent : #e5e8ec;
+                        tc := Text {
+                            text: t.count;
+                            font-size: 11px;
+                            color: tab.on ? #ffffff : Theme.muted;
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                x: 8px;
+                y: parent.height - 3px;
+                width: parent.width - 16px;
+                height: 2px;
+                background: tab.on ? Theme.accent : transparent;
+            }
+            tta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    PageState.table-tab-chosen(t.key);
+                }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+}
+
 // ---------- the view ----------
 
 export component PageView inherits Rectangle {
@@ -1264,6 +1335,7 @@ export component PageView inherits Rectangle {
                 }
             }
         }
+        if PageState.table-tabs.length > 0: TableTabs { }
         if PageState.kind == "Report" && PageState.layout == "sideBySide": SideBySideView {
             vertical-stretch: 1;
         }

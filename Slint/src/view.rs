@@ -23,7 +23,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use crate::desc::{self, Col, Page};
 use crate::table::{Key, LocalRow, LocalTable, PagedModel, Row};
 use crate::{dates, http, num};
-use crate::{AppWindow, ActionMenu, ColumnDef, NavEntry, NavGroup, NavModule, PAction, PActionItem, PChoice, PCue, PCueGroup, PFactBox, PField, PFilter, POption, PTab, PTotal, PageState, Shell, Tip, HomeState};
+use crate::{AppWindow, ActionMenu, ColumnDef, NavEntry, NavGroup, NavModule, PAction, PActionItem, PChoice, PCue, PCueGroup, PFactBox, PField, PFilter, POption, PTab, PTabItem, PTotal, PageState, Shell, Tip, HomeState};
 
 // ---------- state ----------
 
@@ -43,6 +43,8 @@ struct Snap {
     sort: Option<(usize, bool)>,
     scroll: f32,
     selected: i32,
+    /// Tabs of tables: the tab shown (its key).
+    tab: String,
 }
 
 #[derive(Clone)]
@@ -63,6 +65,8 @@ struct Spec {
     user_w: HashMap<usize, f32>,
     /// Per column: the width its title and longest value need (Spec::measure).
     need: Vec<f32>,
+    /// `need` counts rows (else only the titles: the columns keep their width class until data comes).
+    measured: bool,
     model: Rc<VecModel<ColumnDef>>,
     server_sort: bool,
 }
@@ -116,6 +120,23 @@ pub struct View {
     pending_post: Option<(String, Value, String)>,
     /// The home page's role center: bumped each time it reloads, so late numbers of an older load are dropped.
     home_gen: u64,
+    /// Tabs of tables (`tabTables`): the page as described (v.page is it with the shown tab's columns and row link),
+    /// what each tab's source answered, the tab shown, the tab to show (default, or the one shown before), when they were asked.
+    tab_base: Option<Rc<Page>>,
+    tabs: Vec<TabData>,
+    tab_cur: Option<usize>,
+    tab_want: String,
+    tab_asked: Instant,
+    /// The title row's actions as the page has them, and the room they have (the ones that do not fit go under 「更多」).
+    actions_all: Vec<PAction>,
+    actions_room: f32,
+}
+
+/// One tab of a tabs-of-tables page: None until its source answers.
+#[derive(Default, Clone)]
+struct TabData {
+    total: Option<usize>,
+    rows: Vec<Value>,
 }
 
 thread_local! {
@@ -325,25 +346,40 @@ fn class_w(c: &Col) -> f32 {
     }
 }
 
-/// Width of `s` in the table's 13px font (CJK characters full width).
+/// Width of `s` in the table's 13px font (Microsoft YaHei UI; CJK characters full width). On the generous side, so a
+/// code or a date measured to fit is never cut by a pixel.
 fn text_w(s: &str) -> f32 {
-    s.chars().map(|c| if c.is_ascii() { 7.4 } else { 13.4 }).sum()
+    s.chars()
+        .map(|c| match c {
+            'A'..='Z' => if matches!(c, 'I' | 'J') { 4.6 } else if matches!(c, 'M' | 'W') { 11.6 } else { 8.8 },
+            '0'..='9' => 7.6,
+            'i' | 'j' | 'l' | 'f' | 't' | 'r' => 4.6,
+            'm' | 'w' => 10.6,
+            'a'..='z' => 7.3,
+            ' ' => 3.8,
+            '.' | ',' | ':' | ';' | '\'' | '|' | '!' => 3.6,
+            '-' | '(' | ')' | '[' | ']' | '/' => 4.8,
+            c if c.is_ascii() => 7.6,
+            _ => 13.4,
+        })
+        .sum()
 }
 
 impl Spec {
     fn new(cols: Vec<Col>, visible: Vec<bool>, server_sort: bool) -> Spec {
         let n = cols.len();
-        let mut spec = Spec { cols, visible, auto_hidden: vec![false; n], shown: Vec::new(), width: 0.0, user_w: HashMap::new(), need: Vec::new(), model: Rc::new(VecModel::default()), server_sort };
+        let mut spec = Spec { cols, visible, auto_hidden: vec![false; n], shown: Vec::new(), width: 0.0, user_w: HashMap::new(), need: Vec::new(), measured: false, model: Rc::new(VecModel::default()), server_sort };
         spec.measure(&[], &[]);
         spec
     }
 
     /// What each column needs for its title (12px bold, sort arrow) and its longest value in `rows` and `totals` (bold).
     fn measure(&mut self, rows: &[&Row], totals: &[SharedString]) {
-        self.need = self.cols.iter().map(|c| text_w(&c.title) * 12.0 / 13.0 + 24.0).collect();
+        self.need = self.cols.iter().map(|c| text_w(&c.title) * 12.0 / 13.0 + 26.0).collect();
+        self.measured = !rows.is_empty();
         let mut fit = |i: usize, s: &str, k: f32| {
             if let Some(n) = self.need.get_mut(i) {
-                *n = n.max(text_w(s) * k + 14.0);
+                *n = n.max(text_w(s) * k + 16.0);
             }
         };
         for r in rows {
@@ -361,8 +397,9 @@ impl Spec {
         self.need[i].min(if self.cols[i].kind == "text" { 320.0 } else { 480.0 })
     }
 
+    /// The width a column asks for: its content (title and longest value) once rows are measured, else its width class.
     fn pref(&self, i: usize) -> f32 {
-        self.user_w.get(&i).copied().unwrap_or_else(|| class_w(&self.cols[i]).max(self.fit(i)))
+        self.user_w.get(&i).copied().unwrap_or_else(|| if self.measured { self.fit(i) } else { class_w(&self.cols[i]).max(self.fit(i)) })
     }
 
     /// The narrowest a column gets before it is hidden: its content (codes, dates, numbers are never cut); free text
@@ -648,6 +685,13 @@ pub fn init(ui: &AppWindow) {
             preview_tables: Vec::new(),
             pending_post: None,
             home_gen: 0,
+            tab_base: None,
+            tabs: Vec::new(),
+            tab_cur: None,
+            tab_want: String::new(),
+            tab_asked: Instant::now(),
+            actions_all: Vec::new(),
+            actions_room: f32::MAX,
         })
     });
     let s = ps(ui);
@@ -677,6 +721,8 @@ pub fn init(ui: &AppWindow) {
     s.on_action(action);
     s.on_action_enabled(|k, sel, _rev| k <= LAYOUT_KEY0 || action_enabled(k.max(0) as usize, sel));
     s.on_preview_tab_chosen(|k| edit::preview_tab(k.max(0) as usize));
+    s.on_table_tab_chosen(table_tab_chosen);
+    s.on_actions_room(|w| actions_room(w));
     s.on_preview_confirmed(edit::preview_confirmed);
     s.on_confirm_answer(edit::confirm_answer);
     s.on_field_commit(|k, t| edit::field_commit(&k, &t));
@@ -804,7 +850,7 @@ impl View {
         let s = ps(&ui);
         if let Some(e) = self.history.get_mut(self.idx) {
             if self.page.as_ref().map(|p| p.id == e.page).unwrap_or(false) {
-                e.snap = Some(Snap { filters: self.filters.clone(), sort: self.sort, scroll: s.get_scroll_y(), selected: s.get_selected() });
+                e.snap = Some(Snap { filters: self.filters.clone(), sort: self.sort, scroll: s.get_scroll_y(), selected: s.get_selected(), tab: self.tab_want.clone() });
             }
         }
     }
@@ -845,6 +891,8 @@ fn show_current() {
         with(|v| {
             v.page = None;
             v.params.clear();
+            // Answers still on their way for the page left behind are dropped (they would set the status bar).
+            v.gen += 1;
         });
         home_cues();
         return;
@@ -857,7 +905,10 @@ fn show_current() {
         sh.set_nav_id(id.clone().into());
         sh.set_page_title(title.into());
         sh.set_page_en(SharedString::new());
-        with(|v| v.page = None);
+        with(|v| {
+            v.page = None;
+            v.gen += 1;
+        });
         let s = ps(&ui);
         reset(&s);
         s.set_kind("Todo".into());
@@ -943,6 +994,8 @@ fn reset(s: &PageState) {
     s.set_left_rows(ModelRc::default());
     s.set_right_rows(ModelRc::default());
     s.set_below_rows(ModelRc::default());
+    s.set_table_tabs(ModelRc::default());
+    s.set_table_tab(-1);
 }
 
 fn initial_filters(p: &Page, params: &BTreeMap<String, String>) -> Vec<FVal> {
@@ -1146,7 +1199,9 @@ fn render(p: Rc<Page>, entry: Entry) {
     let side = side_by_side(&p, &lay);
     // A record's actions wait for the record (their conditions read it); a skeleton has no record to wait for.
     if is_list(&p.kind) || p.skeleton {
-        s.set_actions(vm(page_actions(&p, chosen)));
+        set_actions(&s, page_actions(&p, chosen));
+    } else {
+        set_actions(&s, Vec::new());
     }
     s.set_footer(vm(footer_models(&p, &Value::Null, &ctx())));
     let snap = entry.snap.clone();
@@ -1161,6 +1216,10 @@ fn render(p: Rc<Page>, entry: Entry) {
         v.local.tree = p.row_style.tree && p.source.paging != "server";
         v.local.collapsed.clear();
         v.layout = side.clone();
+        v.tab_base = p.tab_tables.is_some().then(|| p.clone());
+        v.tabs.clear();
+        v.tab_cur = None;
+        v.tab_want = snap.as_ref().map(|s| s.tab.clone()).filter(|t| !t.is_empty()).or_else(|| p.tab_tables.as_ref().map(|t| t.default.clone())).unwrap_or_default();
         if let Some(e) = v.history.get_mut(v.idx) {
             e.title = title;
         }
@@ -1468,6 +1527,15 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
     if titled && record.is_null() {
         record = rows_v.first().cloned().unwrap_or(Value::Null);
     }
+    // Tabs of tables: the page's own source gives the record (the header line); the tabs' sources give the rows.
+    if let Some(p) = with(|v| v.page.clone()).flatten().filter(|p| p.tab_tables.is_some()) {
+        with(|v| v.record = Rc::new(record.clone()));
+        nav_header(&s, &p, &record);
+        let asked = with(|v| v.asked).unwrap_or_else(Instant::now);
+        crate::log_line(&format!("open {}: record {:.0} ms (server {} ms), total {:.0} ms", p.title, r.ms, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(asked.elapsed())));
+        load_tabs(gen);
+        return;
+    }
     let restore = with(|v| {
         let Some(p) = v.page.clone() else { return None };
         let rows: Vec<LocalRow> = rows_v.into_iter().map(|x| local_row(build_row(x, &p.columns, &p.row_style, v, &cx), &p.columns)).collect();
@@ -1523,14 +1591,8 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
     if let Some(ch) = choices.or_else(|| with(|v| v.specs.get("page").map(|sp| sp.choices())).flatten()) {
         s.set_choices(vm(ch));
     }
-    // Navigate: one line about the document.
     if let Some(p) = with(|v| v.page.clone()).flatten() {
-        if p.kind == "Navigate" {
-            let text = if p.header.text.is_empty() { String::new() } else { record.get(&p.header.text).map(text_of).unwrap_or_default() };
-            s.set_header_text(text.into());
-            let target = with(|v| p.header.link.as_ref().map(|l| v.target(l, &p.header.link_if, &record)).unwrap_or_default()).unwrap_or_default();
-            s.set_header_target(target.into());
-        }
+        nav_header(&s, &p, &record);
     }
     if let Some(p) = with(|v| v.page.clone()).flatten() {
         if !p.footer.is_empty() {
@@ -1549,6 +1611,221 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
     crate::log_line(&format!("open {}: data {:.0} ms ({} KB {}, server {} ms), build {:.1} ms, total {:.0} ms", title, r.ms, r.bytes / 1024, if r.msgpack { "msgpack" } else { "json" }, json.get("ms").map(text_of).unwrap_or_default(), build, crate::ms(asked.elapsed())));
     crate::mark_render(format!("{} rows", title));
     crate::status(format!("{}：{} 行 · {:.0} ms", title, n, crate::ms(asked.elapsed())), false);
+}
+
+/// Navigate: one line about the document.
+fn nav_header(s: &PageState, p: &Page, record: &Value) {
+    if p.kind != "Navigate" {
+        return;
+    }
+    let text = if p.header.text.is_empty() { String::new() } else { record.get(&p.header.text).map(text_of).unwrap_or_default() };
+    s.set_header_text(text.into());
+    let target = with(|v| p.header.link.as_ref().map(|l| v.target(l, &p.header.link_if, record)).unwrap_or_default()).unwrap_or_default();
+    s.set_header_target(target.into());
+}
+
+// ---------- tabs of tables ----------
+
+/// Ask every tab's source for its rows (all of them), after the page's record arrived or its filters changed.
+fn load_tabs(gen: u64) {
+    let Some(jobs) = with(|v| {
+        let base = v.tab_base.clone()?;
+        let tt = base.tab_tables.as_ref()?;
+        v.tabs = vec![TabData::default(); tt.tabs.len()];
+        v.tab_asked = Instant::now();
+        // The tab shown stays the one to show again (unless the new answer has no rows for it).
+        if let Some(k) = v.tab_cur.take().and_then(|i| tt.tabs.get(i)) {
+            v.tab_want = k.key.clone();
+        }
+        Some(
+            tt.tabs
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    let qs: Vec<String> = t.source.params.iter().map(|(k, x)| (k, v.fill(x, &Value::Null))).filter(|(_, x)| !x.is_empty()).map(|(k, x)| format!("{}={}", k, http::enc(&x))).collect();
+                    (i, format!("/api/ui/data/{}?{}", http::enc(&t.source.name), qs.join("&")))
+                })
+                .collect::<Vec<_>>(),
+        )
+    })
+    .flatten() else { return };
+    if let Some(ui) = ui() {
+        ps(&ui).set_loading(true);
+    }
+    for (i, path) in jobs {
+        let base = crate::api();
+        crate::busy(1);
+        crate::run_bg(move || http::get(&base, &path), move |res| {
+            crate::busy(-1);
+            tab_arrived(gen, i, res);
+        });
+    }
+}
+
+fn tab_arrived(gen: u64, i: usize, res: Result<http::Reply, String>) {
+    let Some(ui) = ui() else { return };
+    if with(|v| v.gen) != Some(gen) {
+        return;
+    }
+    let (total, rows) = match res {
+        Ok(mut r) => {
+            let rows = match r.json.get_mut("rows").map(Value::take) {
+                Some(Value::Array(a)) => a,
+                _ => Vec::new(),
+            };
+            crate::log_line(&format!("tab {}: {} rows, data {:.0} ms ({} KB, server {} ms)", i, rows.len(), r.ms, r.bytes / 1024, r.json.get("ms").map(text_of).unwrap_or_default()));
+            (r.json.get("total").and_then(|x| x.as_u64()).map(|x| x as usize).unwrap_or(rows.len()), rows)
+        }
+        Err(e) => {
+            crate::status(e, true);
+            (0, Vec::new())
+        }
+    };
+    // Which tab to show: the one wanted once it answered with rows; when every tab answered, else the first shown.
+    let Some(show) = with(|v| {
+        let tt = v.tab_base.clone()?.tab_tables.clone()?;
+        let d = v.tabs.get_mut(i)?;
+        d.total = Some(total);
+        d.rows = rows;
+        let shown = |v: &View, k: usize| v.tabs[k].total.map(|n| n > 0 || !tt.hide_empty).unwrap_or(false);
+        let all = v.tabs.iter().all(|t| t.total.is_some());
+        if v.tab_cur.is_some() {
+            // A tab shows already: the others only join the strip.
+            return Some(None);
+        }
+        let want = tt.tabs.iter().position(|t| t.key == v.tab_want);
+        let pick = match want {
+            Some(w) if shown(v, w) => Some(w),
+            Some(w) if v.tabs[w].total.is_none() && !all => None,
+            _ if all => (0..tt.tabs.len()).find(|k| shown(v, *k)),
+            _ => None,
+        };
+        Some(pick)
+    })
+    .flatten() else { return };
+    match show {
+        Some(k) => show_tab(k),
+        None => {
+            let all = with(|v| v.tabs.iter().all(|t| t.total.is_some()) && v.tab_cur.is_none()).unwrap_or(false);
+            if all {
+                // No tab has rows: an empty table under the page's empty text.
+                let s = ps(&ui);
+                s.set_loading(false);
+                s.set_columns(ModelRc::default());
+                s.set_rows(ModelRc::default());
+                s.set_totals(ModelRc::default());
+                s.set_count_text(SharedString::new());
+                s.set_empty_text(with(|v| v.tab_base.as_ref().map(|p| p.empty.clone())).flatten().filter(|e| !e.is_empty()).unwrap_or_else(|| "没有数据".into()).into());
+                let title = with(|v| v.page.as_ref().map(|p| p.title.clone())).flatten().unwrap_or_default();
+                crate::status(format!("{}：没有分录", title), false);
+            }
+        }
+    }
+    tab_strip();
+}
+
+/// The tab strip: the tabs whose source answered (without the empty ones when `hideEmpty`), each with its row count.
+fn tab_strip() {
+    let Some(ui) = ui() else { return };
+    let Some((items, cur)) = with(|v| {
+        let tt = v.tab_base.clone()?.tab_tables.clone()?;
+        let items: Vec<PTabItem> = tt
+            .tabs
+            .iter()
+            .zip(&v.tabs)
+            .enumerate()
+            .filter_map(|(k, (t, d))| d.total.filter(|n| *n > 0 || !tt.hide_empty).map(|n| PTabItem { label: t.title.clone().into(), count: n.to_string().into(), key: k as i32 }))
+            .collect();
+        Some((items, v.tab_cur.map(|c| c as i32).unwrap_or(-1)))
+    })
+    .flatten() else { return };
+    let s = ps(&ui);
+    s.set_table_tabs(vm(items));
+    s.set_table_tab(cur);
+}
+
+/// The key the column choices of the page table are kept under (per tab on a tabs-of-tables page).
+fn prefs_key(v: &View) -> Option<String> {
+    let id = v.page.as_ref()?.id.clone();
+    match (v.tab_cur, v.tab_base.as_ref().and_then(|b| b.tab_tables.as_ref())) {
+        (Some(i), Some(tt)) => Some(format!("{}#{}", id, tt.tabs.get(i).map(|t| t.key.as_str()).unwrap_or(""))),
+        _ => Some(id),
+    }
+}
+
+/// Show tab `i`: the page table takes its columns, rows and row link (v.page becomes the page with them).
+fn show_tab(i: usize) {
+    let Some(ui) = ui() else { return };
+    let s = ps(&ui);
+    let cx = ctx();
+    let Some((cols, choices, rows, restore, title, n, asked)) = with(|v| {
+        let base = v.tab_base.clone()?;
+        let tab = base.tab_tables.as_ref()?.tabs.get(i)?.clone();
+        let eff = Rc::new(Page {
+            columns: tab.columns.clone(),
+            open: tab.open.clone(),
+            empty: if tab.empty.is_empty() { base.empty.clone() } else { tab.empty.clone() },
+            ..(*base).clone()
+        });
+        let switched = v.tab_cur != Some(i);
+        if switched && v.restore.is_none() {
+            v.sort = None;
+        }
+        v.tab_cur = Some(i);
+        v.tab_want = tab.key.clone();
+        v.page = Some(eff.clone());
+        let rows_v = v.tabs.get(i)?.rows.clone();
+        let rows: Vec<LocalRow> = rows_v.into_iter().map(|x| local_row(build_row(x, &eff.columns, &eff.row_style, v, &cx), &eff.columns)).collect();
+        v.local.all = rows;
+        v.local.tree = false;
+        v.local.query = eff.filters.iter().zip(&v.filters).find(|(f, _)| f.kind == "search").map(|(_, x)| x.value.clone()).unwrap_or_default();
+        v.local.sort_col = -1;
+        v.local.sort2 = None;
+        if let Some((src, asc)) = v.sort.filter(|(src, _)| *src < eff.columns.len()) {
+            v.local.sort_col = src as i32;
+            v.local.asc = asc;
+        }
+        v.local.apply();
+        let key = prefs_key(v).unwrap_or_default();
+        let visible = v.prefs.get(&key).cloned().filter(|x| x.len() == eff.columns.len()).unwrap_or_else(|| eff.columns.iter().map(|c| c.importance != "additional").collect());
+        let width = v.specs.get("page").map(|sp| sp.width).unwrap_or(0.0);
+        let mut spec = Spec::new(eff.columns.clone(), visible, false);
+        let refs: Vec<&Row> = v.local.all.iter().map(|r| &r.row).collect();
+        let tot = totals(&eff.columns, &refs, &cx, "合计");
+        spec.measure(&refs, &tot);
+        if width > 0.0 {
+            let rec = v.record.clone();
+            spec.layout(width, &rec);
+        }
+        let out = (spec.model.clone(), spec.choices(), v.local.model.clone(), v.restore.take(), format!("{} · {}", base.title, tab.title), v.local.all.len(), v.tab_asked);
+        v.specs.insert("page".into(), spec);
+        Some(out)
+    })
+    .flatten() else { return };
+    s.set_loading(false);
+    s.set_columns(ModelRc::from(cols));
+    s.set_choices(vm(choices));
+    s.set_rows(ModelRc::from(rows));
+    s.set_sort_col(-1);
+    s.set_selected(-1);
+    s.set_scroll_y(0.0);
+    s.set_empty_text(with(|v| v.page.as_ref().map(|p| p.empty.clone())).flatten().unwrap_or_default().into());
+    refresh_local_totals();
+    if let Some(sn) = restore {
+        apply_restore(&s, &sn);
+    }
+    tab_strip();
+    crate::mark_render(format!("{} rows", title));
+    crate::status(format!("{}：{} 行 · {:.0} ms", title, n, crate::ms(asked.elapsed())), false);
+}
+
+/// A tab of the strip was clicked.
+fn table_tab_chosen(k: i32) {
+    if with(|v| v.tab_cur == Some(k.max(0) as usize)) == Some(true) {
+        return;
+    }
+    with(|v| v.tab_asked = Instant::now());
+    show_tab(k.max(0) as usize);
 }
 
 fn apply_restore(s: &PageState, sn: &Snap) {
@@ -1846,7 +2123,7 @@ fn column_toggled(j: usize, on: bool) {
     let Some(ui) = ui() else { return };
     let rec = with(|v| v.record.clone()).unwrap_or_default();
     let choices = with(|v| {
-        let id = v.page.as_ref().map(|p| p.id.clone())?;
+        let id = prefs_key(v)?;
         let spec = v.specs.get_mut("page")?;
         *spec.visible.get_mut(j)? = on;
         let w = spec.width;
@@ -1984,6 +2261,28 @@ pub fn autofit(table: &str, j: usize) {
 
 /// Selection, select-all and copy for the managed tables.
 pub fn select(table: &str, i: usize, ctrl: bool, shift: bool) {
+    select_rows(table, i, ctrl, shift);
+    // Actions on the selected rows ("multi") are asked again: a Ctrl-click may change the set but not the current row.
+    if matches!(table, "page" | "lines") {
+        if let Some(ui) = ui() {
+            rows_changed(&ps(&ui));
+        }
+    }
+}
+
+/// The rows of a table that are selected (in view order); none selected: the current row `sel`, if any.
+fn selected_raws(v: &View, table: &str, sel: i32) -> Vec<Arc<Value>> {
+    let set: Vec<usize> = match table {
+        "page" if v.paged_on => v.paged.sel.borrow().set.iter().copied().collect(),
+        "page" => v.local.sel.set.iter().copied().collect(),
+        "lines" => v.lines.sel.set.iter().copied().collect(),
+        _ => Vec::new(),
+    };
+    let set = if set.is_empty() { usize::try_from(sel).ok().into_iter().collect() } else { set };
+    set.into_iter().filter_map(|i| row_raw(v, table, i)).collect()
+}
+
+fn select_rows(table: &str, i: usize, ctrl: bool, shift: bool) {
     with(|v| match table {
         "page" if v.paged_on => v.paged.select(i, ctrl, shift),
         "page" => v.local.select(i, ctrl, shift),
@@ -2009,7 +2308,11 @@ pub fn select_all(table: &str) {
         "lines" => v.lines.select_all(),
         t if is_side(t) => side_mut(v, t).select_all(),
         _ => v.preview.select_all(),
-    });
+    });    if matches!(table, "page" | "lines") {
+        if let Some(ui) = ui() {
+            rows_changed(&ps(&ui));
+        }
+    }
 }
 
 /// Selected rows as tab-separated text (visible columns, header first).
@@ -2215,7 +2518,7 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
     }
     s.set_tabs(vm(tabs));
     s.set_factboxes(vm(boxes));
-    s.set_actions(vm(actions));
+    set_actions(&s, actions);
     if let Some((title, tot)) = lines {
         s.set_lines_title(title.into());
         if let Some(m) = with(|v| v.specs.get("lines").map(|sp| sp.model.clone())).flatten() {
@@ -2277,6 +2580,66 @@ fn action_models(p: &Page, title: impl Fn(&desc::Action) -> Option<String>) -> V
         out[at].items = vm(items);
     }
     out
+}
+
+/// The title row's actions: kept whole, shown as far as they fit (fit_actions).
+fn set_actions(s: &PageState, actions: Vec<PAction>) {
+    with(|v| v.actions_all = actions);
+    fit_actions(s);
+}
+
+/// The room the title row leaves the actions changed (the window, or the title, changed width).
+fn actions_room(w: f32) {
+    let Some(ui) = ui() else { return };
+    let changed = with(|v| {
+        let c = (v.actions_room - w).abs() >= 1.0;
+        v.actions_room = w;
+        c
+    });
+    if changed == Some(true) {
+        fit_actions(&ps(&ui));
+    }
+}
+
+/// A button's width in the title row: its label in the button font, the button's padding, a dropdown's chevron.
+fn button_w(a: &PAction) -> f32 {
+    text_w(&a.label) * 14.0 / 13.0 + 30.0 + if a.items.row_count() > 0 { 28.0 } else { 0.0 }
+}
+
+const MORE: &str = "更多";
+
+/// Actions that do not fit the title row go, whole groups at a time and from the right, under one 「更多 ▾」 dropdown
+/// (a group's actions listed as 「组 · 动作」).
+fn fit_actions(s: &PageState) {
+    let Some((all, room)) = with(|v| (v.actions_all.clone(), v.actions_room)) else { return };
+    let gap = 8.0;
+    let total: f32 = all.iter().map(|a| button_w(a) + gap).sum();
+    if total <= room || all.len() < 2 {
+        s.set_actions(vm(all));
+        return;
+    }
+    let more_w = text_w(MORE) * 14.0 / 13.0 + 30.0 + 28.0 + gap;
+    let mut used = more_w;
+    let mut keep = 0;
+    for a in &all {
+        let w = button_w(a) + gap;
+        if used + w > room {
+            break;
+        }
+        used += w;
+        keep += 1;
+    }
+    let mut items: Vec<PActionItem> = Vec::new();
+    for a in &all[keep..] {
+        if a.items.row_count() > 0 {
+            items.extend(a.items.iter().map(|it| PActionItem { label: format!("{} · {}", a.label, it.label.trim_start_matches(['√', '　', ' '])).into(), ..it }));
+        } else {
+            items.push(PActionItem { label: a.label.clone(), key: a.key, placeholder: a.placeholder, tip: a.tip.clone() });
+        }
+    }
+    let mut shown: Vec<PAction> = all[..keep].to_vec();
+    shown.push(PAction { label: MORE.into(), key: -1, items: vm(items), ..Default::default() });
+    s.set_actions(vm(shown));
 }
 
 /// Where an "open" action goes now ("" = it cannot): templates from the selected row when it needs one,
@@ -2640,7 +3003,7 @@ fn choose_layout(i: usize) {
     .flatten() else { return };
     save_layout_prefs(&prefs);
     let s = ps(&ui);
-    s.set_actions(vm(actions));
+    set_actions(&s, actions);
     s.set_selected(-1);
     s.set_scroll_y(0.0);
     show_layout(&s);

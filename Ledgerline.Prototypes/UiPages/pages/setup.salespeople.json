@@ -1,0 +1,112 @@
+{
+  "type": "List",
+  "path": "/setup/salespeople",
+  "title": "销售员/采购员",
+  "bcName": "Salespeople/Purchasers",
+  "menu": {
+    "module": "设置",
+    "group": "代码表",
+    "groupOrder": 50,
+    "order": 10
+  },
+  "description": "客户卡片的销售员、供应商卡片的采购员从这里选。卡片在用的不能删除、不能改代码。「新建」加一行，填代码时写入（代码存大写）。",
+  "source": {
+    "name": "salespeople",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "salespeople",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码、名称或邮件"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。"
+    },
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Name。"
+    },
+    {
+      "key": "jobTitle",
+      "title": "职务",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：Job Title。"
+    },
+    {
+      "key": "email",
+      "title": "电子邮件",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：E-Mail。"
+    },
+    {
+      "key": "phoneNo",
+      "title": "电话",
+      "kind": "text",
+      "width": "s",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：Phone No.。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用它的客户 / 供应商卡片数。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "还没有销售员/采购员。"
+}

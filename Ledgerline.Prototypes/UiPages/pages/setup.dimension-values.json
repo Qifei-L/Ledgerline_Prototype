@@ -1,0 +1,119 @@
+{
+  "type": "List",
+  "path": "/setup/dimension-values",
+  "title": "维度值",
+  "bcName": "Dimension Values",
+  "menu": {
+    "module": "设置",
+    "group": "维度",
+    "groupOrder": 30,
+    "order": 20
+  },
+  "description": "只读：两个固定维度（部门 DEPT、项目 PROJECT）正在用的值，按总账分录和默认维度统计。原型没有维度表和维度值表（维度值是行、单据、默认维度上填的文字），所以这里不能新建或冻结维度值。",
+  "source": {
+    "name": "dimension-values",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "dimension",
+      "kind": "choice",
+      "title": "维度",
+      "default": "",
+      "width": 100,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "部门",
+          "label": "部门"
+        },
+        {
+          "value": "项目",
+          "label": "项目"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索维度值"
+    }
+  ],
+  "columns": [
+    {
+      "key": "dimension",
+      "title": "维度",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Dimension Code。部门 = 全局维度 1，项目 = 全局维度 2。"
+    },
+    {
+      "key": "dimensionCode",
+      "title": "维度代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Dimension Code。"
+    },
+    {
+      "key": "code",
+      "title": "维度值代码",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Code。"
+    },
+    {
+      "key": "entries",
+      "title": "总账分录数",
+      "kind": "int",
+      "width": "s",
+      "importance": "promoted",
+      "blankZero": true,
+      "sort": true,
+      "hint": "原型补充：带这个值的总账分录条数。"
+    },
+    {
+      "key": "defaults",
+      "title": "默认维度数",
+      "kind": "int",
+      "width": "s",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：把它作默认值的科目、往来方、商品数。"
+    }
+  ],
+  "open": {
+    "page": "gl.entries",
+    "params": {}
+  },
+  "actions": [
+    {
+      "key": "defaults",
+      "title": "默认维度",
+      "kind": "open",
+      "bcName": "Default Dimensions",
+      "link": {
+        "page": "setup.default-dimensions",
+        "params": {}
+      }
+    },
+    {
+      "key": "byDim",
+      "title": "按维度的总账余额",
+      "kind": "open",
+      "bcName": "G/L Balance by Dimension",
+      "link": {
+        "page": "gl.balance-by-dimension",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "还没有用过维度值。"
+}

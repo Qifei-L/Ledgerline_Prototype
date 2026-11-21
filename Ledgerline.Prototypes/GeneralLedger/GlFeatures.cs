@@ -53,7 +53,7 @@ public partial class GlBook
     public bool ShowReversed { get; set; }
     /// What the demo set up on purpose (shown on the home page).
     public List<string> Notes { get; } = new();
-    public int RetainedEarningsId => M.AccByCode("4104");
+    public int RetainedEarningsId => M.AccByCode(M.RetainedEarningsAcc is { Length: > 0 } re ? re : "4104");   // 总账设置 · 留存收益科目 (UiSetupPages2.cs)
 
     public AccInfo InfoOf(int accId) => Info.TryGetValue(accId, out var i) ? i : Info[accId] = new AccInfo
     {

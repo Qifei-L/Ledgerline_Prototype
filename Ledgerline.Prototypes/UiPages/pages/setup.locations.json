@@ -1,0 +1,149 @@
+{
+  "type": "List",
+  "path": "/setup/locations",
+  "title": "地点",
+  "bcName": "Locations",
+  "menu": {
+    "module": "设置",
+    "group": "存货",
+    "groupOrder": 60,
+    "order": 10
+  },
+  "description": "新建、改名、删除地点（BC：Location List / Card）。原型的地点只有代码（= 名称）。「新建」加一行，填代码时写入；新地点还要在存货过账设置里配存货科目才能收发货。用作在途：调拨单在途用的虚拟地点，只在没用过时能改。地点有分录、单据、调拨单、库位、存货过账设置或卡片用它时不能改代码、不能删除。库位强制和默认库位在 存货 › 地点 上改。",
+  "source": {
+    "name": "setup-locations",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "setup-locations",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。地点代码（原型 = 名称）。"
+    },
+    {
+      "key": "useAsInTransit",
+      "title": "用作在途",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ],
+      "hint": "BC：Use As In-Transit。只在没用过时能改。"
+    },
+    {
+      "key": "binMandatory",
+      "title": "库位强制",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Bin Mandatory。在 存货 › 地点 上改。"
+    },
+    {
+      "key": "defaultBinCode",
+      "title": "默认库位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Default Bin Code。在 存货 › 地点 上改。"
+    },
+    {
+      "key": "inventorySetups",
+      "title": "存货过账设置行",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：这个地点的存货过账设置行数。0 = 还不能收发货。"
+    },
+    {
+      "key": "entries",
+      "title": "商品分类账分录数",
+      "kind": "int",
+      "width": "s",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：引用这个地点的分录、单据、调拨单、库位、库存单位、存货过账设置和卡片数。不为 0 时不能删除、不能改代码。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "invPosting",
+      "title": "存货过账设置",
+      "kind": "open",
+      "bcName": "Inventory Posting Setup",
+      "link": {
+        "page": "setup.inventory-posting",
+        "params": {}
+      }
+    },
+    {
+      "key": "invLocations",
+      "title": "地点（库位）",
+      "kind": "open",
+      "bcName": "Locations",
+      "link": {
+        "page": "inv.locations",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "还没有地点。点「新建」加一行。"
+}

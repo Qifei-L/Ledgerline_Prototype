@@ -3,23 +3,909 @@
   "path": "/gl/navigate",
   "title": "查找分录",
   "bcName": "Find Entries",
-  "menu": { "module": "总账", "group": "账簿", "groupOrder": 30, "order": 40 },
-  "description": "输入单据号（可加过账日期），看这张单据在各个账里写了多少条分录；点条数打开这些分录。",
-  "source": { "name": "navigate", "paging": "client" },
+  "menu": {
+    "module": "总账",
+    "group": "账簿",
+    "groupOrder": 30,
+    "order": 40
+  },
+  "description": "输入单据号（可加过账日期）：每个有这张单据分录的账一个标签页（标签上是条数），默认总账；每页列出全部分录，双击一行打开那个账的标准页面（筛选到这张单据）。",
+  "source": {
+    "name": "navigate",
+    "paging": "client"
+  },
   "filters": [
-    { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号，回车查找", "width": 160 },
-    { "key": "date", "kind": "date", "title": "过账日期（可选）", "default": "" }
+    {
+      "key": "doc",
+      "kind": "text",
+      "title": "单据号",
+      "placeholder": "单据号，回车查找",
+      "width": 160
+    },
+    {
+      "key": "date",
+      "kind": "date",
+      "title": "过账日期（可选）",
+      "default": ""
+    }
   ],
-  "header": { "text": "summary", "link": { "page": "{docPage}", "params": { "no": "{doc}" } }, "linkIf": "docPage" },
-  "open": { "page": "{page}", "paramsFrom": "params", "if": "page" },
-  "columns": [
-    { "key": "table", "title": "相关表", "kind": "text", "width": "xl", "importance": "promoted", "link": { "page": "{page}", "paramsFrom": "params" }, "linkIf": "page" },
-    { "key": "count", "title": "条数", "kind": "int", "width": "s", "importance": "promoted", "link": { "page": "{page}", "paramsFrom": "params" }, "linkIf": "page" }
-  ],
+  "header": {
+    "text": "summary",
+    "link": {
+      "page": "{docPage}",
+      "params": {
+        "no": "{doc}"
+      }
+    },
+    "linkIf": "docPage"
+  },
+  "tabTables": {
+    "hideEmpty": true,
+    "default": "gl",
+    "tabs": [
+      {
+        "key": "gl",
+        "title": "总账",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "gl"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "account",
+            "title": "科目",
+            "kind": "text",
+            "width": "l",
+            "importance": "promoted",
+            "hint": "BC：G/L Account No. 和名称。"
+          },
+          {
+            "key": "memo",
+            "title": "说明",
+            "kind": "text",
+            "width": "l",
+            "importance": "standard"
+          },
+          {
+            "key": "debit",
+            "title": "借方金额",
+            "kind": "money",
+            "width": "m",
+            "importance": "promoted",
+            "sum": true,
+            "blankZero": true,
+            "hint": "BC：Debit Amount。"
+          },
+          {
+            "key": "credit",
+            "title": "贷方金额",
+            "kind": "money",
+            "width": "m",
+            "importance": "promoted",
+            "sum": true,
+            "blankZero": true,
+            "hint": "BC：Credit Amount。"
+          },
+          {
+            "key": "contact",
+            "title": "客户 / 供应商",
+            "kind": "text",
+            "width": "m",
+            "importance": "standard"
+          }
+        ]
+      },
+      {
+        "key": "cust",
+        "title": "客户",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "cust"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "docType",
+            "title": "单据类型",
+            "kind": "code",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "contact",
+            "title": "客户",
+            "kind": "text",
+            "width": "m",
+            "importance": "promoted"
+          },
+          {
+            "key": "description",
+            "title": "说明",
+            "kind": "text",
+            "width": "l",
+            "importance": "standard"
+          },
+          {
+            "key": "amount",
+            "title": "金额",
+            "kind": "amount",
+            "width": "m",
+            "importance": "promoted",
+            "currency": "currencyCode",
+            "sum": true,
+            "hint": "BC：Amount（原币）。"
+          },
+          {
+            "key": "remaining",
+            "title": "剩余金额",
+            "kind": "amount",
+            "width": "m",
+            "importance": "promoted",
+            "currency": "currencyCode",
+            "sum": true,
+            "hint": "BC：Remaining Amount。"
+          },
+          {
+            "key": "dueDate",
+            "title": "到期日",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "open",
+            "title": "未结",
+            "kind": "code",
+            "width": "xs",
+            "importance": "standard"
+          }
+        ]
+      },
+      {
+        "key": "custDtl",
+        "title": "明细客户",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "custDtl"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "type",
+            "title": "分录类型",
+            "kind": "code",
+            "width": "s",
+            "importance": "promoted",
+            "hint": "BC：Entry Type。"
+          },
+          {
+            "key": "docType",
+            "title": "单据类型",
+            "kind": "code",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "cvEntryNo",
+            "title": "分类账分录号",
+            "kind": "int",
+            "width": "s",
+            "importance": "standard",
+            "hint": "BC：Cust./Vendor Ledger Entry No.。"
+          },
+          {
+            "key": "contact",
+            "title": "名称",
+            "kind": "text",
+            "width": "m",
+            "importance": "standard"
+          },
+          {
+            "key": "amount",
+            "title": "金额",
+            "kind": "amount",
+            "width": "m",
+            "importance": "promoted",
+            "currency": "currencyCode",
+            "sum": true
+          },
+          {
+            "key": "amountLcy",
+            "title": "金额（本位币）",
+            "kind": "money",
+            "width": "m",
+            "importance": "standard",
+            "sum": true
+          }
+        ]
+      },
+      {
+        "key": "vend",
+        "title": "供应商",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "vend"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "docType",
+            "title": "单据类型",
+            "kind": "code",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "contact",
+            "title": "供应商",
+            "kind": "text",
+            "width": "m",
+            "importance": "promoted"
+          },
+          {
+            "key": "description",
+            "title": "说明",
+            "kind": "text",
+            "width": "l",
+            "importance": "standard"
+          },
+          {
+            "key": "amount",
+            "title": "金额",
+            "kind": "amount",
+            "width": "m",
+            "importance": "promoted",
+            "currency": "currencyCode",
+            "sum": true,
+            "hint": "BC：Amount（原币）。"
+          },
+          {
+            "key": "remaining",
+            "title": "剩余金额",
+            "kind": "amount",
+            "width": "m",
+            "importance": "promoted",
+            "currency": "currencyCode",
+            "sum": true,
+            "hint": "BC：Remaining Amount。"
+          },
+          {
+            "key": "dueDate",
+            "title": "到期日",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "open",
+            "title": "未结",
+            "kind": "code",
+            "width": "xs",
+            "importance": "standard"
+          }
+        ]
+      },
+      {
+        "key": "vendDtl",
+        "title": "明细供应商",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "vendDtl"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "type",
+            "title": "分录类型",
+            "kind": "code",
+            "width": "s",
+            "importance": "promoted",
+            "hint": "BC：Entry Type。"
+          },
+          {
+            "key": "docType",
+            "title": "单据类型",
+            "kind": "code",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "cvEntryNo",
+            "title": "分类账分录号",
+            "kind": "int",
+            "width": "s",
+            "importance": "standard",
+            "hint": "BC：Cust./Vendor Ledger Entry No.。"
+          },
+          {
+            "key": "contact",
+            "title": "名称",
+            "kind": "text",
+            "width": "m",
+            "importance": "standard"
+          },
+          {
+            "key": "amount",
+            "title": "金额",
+            "kind": "amount",
+            "width": "m",
+            "importance": "promoted",
+            "currency": "currencyCode",
+            "sum": true
+          },
+          {
+            "key": "amountLcy",
+            "title": "金额（本位币）",
+            "kind": "money",
+            "width": "m",
+            "importance": "standard",
+            "sum": true
+          }
+        ]
+      },
+      {
+        "key": "bank",
+        "title": "银行",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "bank"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "bank",
+            "title": "银行账户",
+            "kind": "code",
+            "width": "s",
+            "importance": "promoted"
+          },
+          {
+            "key": "description",
+            "title": "说明",
+            "kind": "text",
+            "width": "l",
+            "importance": "standard"
+          },
+          {
+            "key": "amount",
+            "title": "金额",
+            "kind": "amount",
+            "width": "m",
+            "importance": "promoted",
+            "currency": "currencyCode",
+            "sum": true
+          },
+          {
+            "key": "amountLcy",
+            "title": "金额（本位币）",
+            "kind": "money",
+            "width": "m",
+            "importance": "standard",
+            "sum": true
+          },
+          {
+            "key": "open",
+            "title": "未结",
+            "kind": "code",
+            "width": "xs",
+            "importance": "standard"
+          }
+        ]
+      },
+      {
+        "key": "vat",
+        "title": "增值税",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "vat"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "type",
+            "title": "类型",
+            "kind": "code",
+            "width": "xs",
+            "importance": "promoted"
+          },
+          {
+            "key": "vatBus",
+            "title": "业务过账组",
+            "kind": "code",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "vatProd",
+            "title": "产品过账组",
+            "kind": "code",
+            "width": "s",
+            "importance": "promoted"
+          },
+          {
+            "key": "taxType",
+            "title": "税种",
+            "kind": "code",
+            "width": "xs",
+            "importance": "standard",
+            "hideIfEmpty": true
+          },
+          {
+            "key": "base",
+            "title": "税基",
+            "kind": "money",
+            "width": "m",
+            "importance": "promoted",
+            "sum": true
+          },
+          {
+            "key": "amount",
+            "title": "税额",
+            "kind": "money",
+            "width": "m",
+            "importance": "promoted",
+            "sum": true
+          },
+          {
+            "key": "contact",
+            "title": "客户 / 供应商",
+            "kind": "text",
+            "width": "m",
+            "importance": "standard"
+          }
+        ]
+      },
+      {
+        "key": "wht",
+        "title": "预扣税",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "wht"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "invoiceNo",
+            "title": "发票号",
+            "kind": "code",
+            "width": "s",
+            "importance": "promoted"
+          },
+          {
+            "key": "whtBus",
+            "title": "业务过账组",
+            "kind": "code",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "whtProd",
+            "title": "产品过账组",
+            "kind": "code",
+            "width": "s",
+            "importance": "promoted"
+          },
+          {
+            "key": "base",
+            "title": "税基",
+            "kind": "money",
+            "width": "m",
+            "importance": "promoted",
+            "sum": true
+          },
+          {
+            "key": "percent",
+            "title": "税率 %",
+            "kind": "rate",
+            "width": "xs",
+            "importance": "standard"
+          },
+          {
+            "key": "amount",
+            "title": "税额",
+            "kind": "money",
+            "width": "m",
+            "importance": "promoted",
+            "sum": true
+          },
+          {
+            "key": "contact",
+            "title": "客户 / 供应商",
+            "kind": "text",
+            "width": "m",
+            "importance": "standard"
+          }
+        ]
+      },
+      {
+        "key": "item",
+        "title": "商品",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "item"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "itemNo",
+            "title": "商品编号",
+            "kind": "code",
+            "width": "s",
+            "importance": "promoted"
+          },
+          {
+            "key": "description",
+            "title": "说明",
+            "kind": "text",
+            "width": "l",
+            "importance": "standard"
+          },
+          {
+            "key": "location",
+            "title": "位置",
+            "kind": "text",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "quantity",
+            "title": "数量",
+            "kind": "qty",
+            "width": "s",
+            "importance": "promoted",
+            "sum": true
+          },
+          {
+            "key": "lotNo",
+            "title": "批号 / 序列号",
+            "kind": "code",
+            "width": "m",
+            "importance": "standard",
+            "hideIfEmpty": true
+          }
+        ]
+      },
+      {
+        "key": "value",
+        "title": "价值",
+        "source": {
+          "name": "navigate-entries",
+          "params": {
+            "doc": "{doc}",
+            "date": "{date}",
+            "ledger": "value"
+          }
+        },
+        "open": {
+          "page": "{page}",
+          "paramsFrom": "params",
+          "if": "page"
+        },
+        "columns": [
+          {
+            "key": "entryNo",
+            "title": "分录号",
+            "kind": "int",
+            "width": "xs",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Entry No.。"
+          },
+          {
+            "key": "date",
+            "title": "过账日期",
+            "kind": "date",
+            "width": "s",
+            "importance": "standard",
+            "sort": true,
+            "hint": "BC：Posting Date。"
+          },
+          {
+            "key": "itemNo",
+            "title": "商品编号",
+            "kind": "code",
+            "width": "s",
+            "importance": "promoted"
+          },
+          {
+            "key": "ileNo",
+            "title": "商品分类账分录号",
+            "kind": "int",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "entryType",
+            "title": "分录类型",
+            "kind": "code",
+            "width": "s",
+            "importance": "standard"
+          },
+          {
+            "key": "expected",
+            "title": "成本金额（预期）",
+            "kind": "money",
+            "width": "m",
+            "importance": "promoted",
+            "sum": true,
+            "blankZero": true
+          },
+          {
+            "key": "actual",
+            "title": "成本金额（实际）",
+            "kind": "money",
+            "width": "m",
+            "importance": "promoted",
+            "sum": true,
+            "blankZero": true
+          },
+          {
+            "key": "invoicedQty",
+            "title": "已开票数量",
+            "kind": "qty",
+            "width": "s",
+            "importance": "standard"
+          }
+        ]
+      }
+    ]
+  },
   "actions": [
-    { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" },
-    { "key": "findByDocument", "title": "按单据查找", "group": "查找方式", "placeholder": true, "bcName": "Find by Document" },
-    { "key": "findByBusinessContact", "title": "按业务联系人查找", "group": "查找方式", "placeholder": true, "bcName": "Find by Business Contact" }
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    },
+    {
+      "key": "findByDocument",
+      "title": "按单据查找",
+      "group": "查找方式",
+      "placeholder": true,
+      "bcName": "Find by Document"
+    },
+    {
+      "key": "findByBusinessContact",
+      "title": "按业务联系人查找",
+      "group": "查找方式",
+      "placeholder": true,
+      "bcName": "Find by Business Contact"
+    }
   ],
   "empty": "输入单据号后按回车。"
 }

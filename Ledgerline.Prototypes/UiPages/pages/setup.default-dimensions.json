@@ -1,0 +1,200 @@
+{
+  "type": "List",
+  "path": "/setup/default-dimensions",
+  "title": "默认维度",
+  "bcName": "Default Dimensions",
+  "menu": {
+    "module": "设置",
+    "group": "维度",
+    "groupOrder": 30,
+    "order": 10
+  },
+  "description": "原型有两个固定维度：部门、项目（BC 的全局维度 1 / 2），维度值是自由文字（没有维度值表）。这里设科目、客户、供应商、商品的默认部门 / 项目：过账时行、单据没有填的维度依次取往来方、商品、科目的默认值。客户、供应商另可设值过账规则（必须有代码 / 代码相同 / 不能有代码；原型只存，过账还不检查）。原型的客户和供应商是同一个往来方时共用一份默认维度。「新建」后先选表、编号，再填部门或项目时写入；「删除」清空这条记录的默认维度。",
+  "source": {
+    "name": "default-dimensions",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "default-dimensions",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索表、编号、名称或维度值"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "tableName",
+      "title": "表",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "科目",
+          "label": "科目"
+        },
+        {
+          "value": "客户",
+          "label": "客户"
+        },
+        {
+          "value": "供应商",
+          "label": "供应商"
+        },
+        {
+          "value": "商品",
+          "label": "商品"
+        }
+      ],
+      "hint": "BC：Table ID。科目 / 客户 / 供应商 / 商品。只在新行上选。"
+    },
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "default-dim-targets",
+          "type": "{tableName}"
+        }
+      },
+      "hint": "BC：No.。科目编号、客户编号、供应商编号或商品编号。只在新行上填。"
+    },
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "原型补充。"
+    },
+    {
+      "key": "dept",
+      "title": "部门",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Dimension Value Code（部门维度）。空 = 没有默认部门。存大写。"
+    },
+    {
+      "key": "project",
+      "title": "项目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Dimension Value Code（项目维度）。空 = 没有默认项目。存大写。"
+    },
+    {
+      "key": "deptValuePosting",
+      "title": "部门值过账",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "",
+          "label": "（空）"
+        },
+        {
+          "value": "必须有代码",
+          "label": "必须有代码"
+        },
+        {
+          "value": "代码相同",
+          "label": "代码相同"
+        },
+        {
+          "value": "不能有代码",
+          "label": "不能有代码"
+        }
+      ],
+      "hint": "BC：Value Posting（部门）。只有客户 / 供应商可设；原型只存不检查。"
+    },
+    {
+      "key": "projectValuePosting",
+      "title": "项目值过账",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "",
+          "label": "（空）"
+        },
+        {
+          "value": "必须有代码",
+          "label": "必须有代码"
+        },
+        {
+          "value": "代码相同",
+          "label": "代码相同"
+        },
+        {
+          "value": "不能有代码",
+          "label": "不能有代码"
+        }
+      ],
+      "hint": "BC：Value Posting（项目）。只有客户 / 供应商可设；原型只存不检查。"
+    },
+    {
+      "key": "sharedWith",
+      "title": "共用",
+      "kind": "text",
+      "width": "s",
+      "importance": "additional",
+      "hint": "原型补充：同一个往来方的另一张卡片，默认维度和它共用。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "values",
+      "title": "维度值",
+      "kind": "open",
+      "bcName": "Dimension Values",
+      "link": {
+        "page": "setup.dimension-values",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "还没有默认维度。点「新建」加一行。"
+}

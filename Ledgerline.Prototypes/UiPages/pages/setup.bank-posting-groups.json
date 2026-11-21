@@ -1,0 +1,119 @@
+{
+  "type": "List",
+  "path": "/setup/bank-posting-groups",
+  "title": "银行账户过账组",
+  "bcName": "Bank Account Posting Groups",
+  "menu": {
+    "module": "设置",
+    "group": "过账设置",
+    "groupOrder": 20,
+    "order": 95
+  },
+  "description": "银行账户卡片上的过账组决定银行账户记到哪个总账科目。改科目时这个组的银行账户跟着改（以后的过账记到新科目，已过账的分录不变）。有银行账户用的组不能删除、不能改代码。「新建」加一行，填代码时写入，再填总账科目。",
+  "source": {
+    "name": "bank-posting-groups",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "bank-posting-groups",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。过账组代码。"
+    },
+    {
+      "key": "glAccount",
+      "title": "总账科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：G/L Account No.。银行账户的进出记到这里。"
+    },
+    {
+      "key": "glAccountName",
+      "title": "科目名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充。"
+    },
+    {
+      "key": "bankAccounts",
+      "title": "银行账户",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：用这个组的银行账户。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用它的银行账户数。不为 0 时不能删除、不能改代码。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "banks",
+      "title": "银行账户",
+      "kind": "open",
+      "bcName": "Bank Accounts",
+      "link": {
+        "page": "bank.accounts",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "还没有银行账户过账组。"
+}

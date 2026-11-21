@@ -1,0 +1,137 @@
+{
+  "type": "List",
+  "path": "/setup/payment-terms",
+  "title": "付款条件",
+  "bcName": "Payment Terms",
+  "menu": {
+    "module": "设置",
+    "group": "付款和催款",
+    "groupOrder": 40,
+    "order": 10
+  },
+  "description": "付款条件决定单据的到期日和付款折扣：到期日 = 单据日期按到期日计算公式推；折扣日期同理，折扣日期之前付款可享受折扣 %。客户 / 供应商卡片和单据上填它。示例列按今天（工作日期）算。卡片或未过账单据在用的条件不能删除；用过的不能改代码。「新建」加一行，填代码时写入。",
+  "source": {
+    "name": "payment-terms",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "payment-terms",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。付款条件代码（存大写）。"
+    },
+    {
+      "key": "dueDateCalculation",
+      "title": "到期日计算公式",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Due Date Calculation。日期公式：30D、2W、1M、1Y、CM（本月末），可用 + − 连接，如 CM+1M。空 = 单据日期当天到期。"
+    },
+    {
+      "key": "discountDateCalculation",
+      "title": "折扣日期计算公式",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Discount Date Calculation。日期公式：30D、2W、1M、1Y、CM（本月末），可用 + − 连接，如 CM+1M。有折扣 % 时不能清空。"
+    },
+    {
+      "key": "discountPct",
+      "title": "折扣 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "number",
+      "hint": "BC：Discount %。折扣日期之前付款可少付的百分比（0 ~ 100 以下）。要先有折扣日期计算公式。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "exampleDueDate",
+      "title": "示例到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：今天（工作日期）开的单据的到期日。"
+    },
+    {
+      "key": "exampleDiscountDate",
+      "title": "示例折扣日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "additional",
+      "hint": "原型补充：今天开的单据的付款折扣日期。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用它的客户 / 供应商卡片和未过账单据数。不为 0 时不能删除。"
+    },
+    {
+      "key": "posted",
+      "title": "已过账单据",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "blankZero": true,
+      "hint": "原型补充：用过它的已过账单据数（不能改代码）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "还没有付款条件。"
+}

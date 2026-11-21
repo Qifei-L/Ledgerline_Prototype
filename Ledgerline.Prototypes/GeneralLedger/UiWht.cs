@@ -480,7 +480,7 @@ public static partial class UiData
         var due = to is { } t ? new DateTime(t.Year, t.Month, 1).AddMonths(1).AddDays(Math.Max(1, gl.Company.VatDueDay) - 1) : (DateTime?)null;
         foreach (var f in entries.GroupBy(w => (w.Type, w.ReturnForm)).OrderBy(g => g.Key.Type).ThenBy(g => g.Key.ReturnForm, StringComparer.Ordinal))
         {
-            var setups = m.WhtSetups.Where(s => s.ReturnForm == f.Key.ReturnForm).ToList();
+            var setups = m.WhtSetups.Where(s => s.ReturnForm == f.Key.ReturnForm && s.Percent != 0).ToList();
             var payees = f.GroupBy(w => w.ContactId).ToList();
             rows.Add(R(("heading", true), ("returnForm", f.Key.ReturnForm), ("type", f.Key.Type.Text()),
                 ("name", $"{f.Key.ReturnForm}{(f.Key.Type == WhtEntryType.Sale ? "（客户代扣我们的，抵所得税）" : setups.Count == 0 ? "" : "：" + string.Join("、", setups.Select(s => s.RevenueType == "" ? s.Code : s.RevenueType).Distinct()))}"),

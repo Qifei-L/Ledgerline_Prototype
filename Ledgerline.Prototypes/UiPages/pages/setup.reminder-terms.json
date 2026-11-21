@@ -1,0 +1,129 @@
+{
+  "type": "List",
+  "path": "/setup/reminder-terms",
+  "title": "催款条件",
+  "bcName": "Reminder Terms",
+  "menu": {
+    "module": "设置",
+    "group": "付款和催款",
+    "groupOrder": 40,
+    "order": 20
+  },
+  "description": "催款条件决定给逾期客户发几次催款单、每次隔多久、收多少附加费。级别在「催款级别」里设（选中一行点「级别」）：第 1 级从发票到期日起算宽限期，以后各级从上一张催款单的到期日起算。最大催款次数 0 = 不限。客户卡片或未发出的催款单在用的条件不能删除。",
+  "source": {
+    "name": "reminder-terms",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "reminder-terms",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。催款条件代码（存大写）。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "maxReminders",
+      "title": "最大催款次数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "number",
+      "hint": "BC：Max. No. of Reminders。0 = 不限。"
+    },
+    {
+      "key": "levels",
+      "title": "级别数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "原型补充：有几个级别。点「级别」改。"
+    },
+    {
+      "key": "levelsText",
+      "title": "级别",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "原型补充：各级别的宽限期和附加费。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用它的客户卡片和未发出的催款单数。不为 0 时不能删除。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "levels",
+      "title": "级别",
+      "kind": "open",
+      "row": true,
+      "bcName": "Levels",
+      "link": {
+        "page": "setup.reminder-levels",
+        "params": {
+          "terms": "{code}"
+        }
+      }
+    }
+  ],
+  "empty": "还没有催款条件。",
+  "open": {
+    "page": "setup.reminder-levels",
+    "params": {
+      "terms": "{code}"
+    }
+  }
+}

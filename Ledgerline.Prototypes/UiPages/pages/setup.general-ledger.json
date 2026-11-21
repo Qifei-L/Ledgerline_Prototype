@@ -1,0 +1,331 @@
+{
+  "type": "Card",
+  "path": "/setup/general-ledger",
+  "title": "总账设置",
+  "bcName": "General Ledger Setup",
+  "menu": {
+    "module": "设置",
+    "group": "常规",
+    "groupOrder": 10,
+    "order": 10
+  },
+  "description": "总账的全局设置（只列原型用到的字段）。允许过账从 / 到：单据、日记账、结算的过账日期必须在这个期间内（BC：Allow Posting From / To）。本位币代码和金额小数位在还没有总账分录时才能改。附加报告币种用处理作业「调整附加报告币种」设置（只读）。显示已冲销分录、冲销默认更正决定列表和冲销的默认做法。增值税：最大增值税差额、使用增值税日期、增值税结算科目。付款容差和核销舍入精度用于客户 / 供应商分录的核销。字段离开即保存，改了只影响以后的过账。",
+  "source": {
+    "name": "general-ledger-setup",
+    "params": {}
+  },
+  "editable": true,
+  "write": {
+    "name": "general-ledger-setup",
+    "key": []
+  },
+  "header": {
+    "no": "lcyCode",
+    "name": "allowPostingTo"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "allowPostingFrom",
+          "title": "允许过账从",
+          "kind": "date",
+          "importance": "promoted",
+          "edit": "date",
+          "hint": "BC：Allow Posting From。早于这一天的过账日期被拒绝（单据、日记账、增值税结算、调整成本…）。原型要求填日期。"
+        },
+        {
+          "key": "allowPostingTo",
+          "title": "允许过账到",
+          "kind": "date",
+          "importance": "promoted",
+          "edit": "date",
+          "hint": "BC：Allow Posting To。晚于这一天的过账日期被拒绝。不能早于允许过账从。"
+        },
+        {
+          "key": "workDate",
+          "title": "工作日期",
+          "kind": "date",
+          "importance": "additional",
+          "hint": "原型补充：今天，限在允许过账期间内；新单据和日记账默认用它。"
+        },
+        {
+          "key": "retainedEarningsAccount",
+          "title": "留存收益科目",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "gl-accounts"
+            }
+          },
+          "hint": "BC：Retained Earnings Acc.（结转损益的请求页）。结转损益时本年利润转入的资产负债类科目。空 = 4104。"
+        },
+        {
+          "key": "retainedEarningsAccountName",
+          "title": "留存收益科目名称",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "原型补充。"
+        },
+        {
+          "key": "showReversed",
+          "title": "显示已冲销分录",
+          "kind": "status",
+          "importance": "standard",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "是",
+              "label": "是"
+            },
+            {
+              "value": "否",
+              "label": "否"
+            }
+          ],
+          "hint": "原型补充（BC 的列表筛选）：是 = 总账分录等列表显示冲销对（划掉）；否 = 不显示。"
+        },
+        {
+          "key": "correctionDefault",
+          "title": "冲销默认更正",
+          "kind": "status",
+          "importance": "standard",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "是",
+              "label": "是"
+            },
+            {
+              "value": "否",
+              "label": "否"
+            }
+          ],
+          "hint": "BC：冲销日记账的 Correction 默认值。是 = 冲销用红字（同方向负数）过账；否 = 记到相反方向。每次冲销仍可改。"
+        }
+      ]
+    },
+    {
+      "key": "currency",
+      "title": "币种",
+      "fields": [
+        {
+          "key": "lcyCode",
+          "title": "本位币代码",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "code",
+          "hint": "BC：LCY Code。本位币。币种表里不能有同一代码；有总账分录后不能改（原型）。"
+        },
+        {
+          "key": "amountDecimals",
+          "title": "金额小数位",
+          "kind": "int",
+          "importance": "promoted",
+          "edit": "number",
+          "hint": "BC：Amount Decimal Places / Amount Rounding Precision。本位币金额舍入到几位小数（0 ~ 4）；有总账分录后不能改（原型）。"
+        },
+        {
+          "key": "amountRoundingPrecision",
+          "title": "金额舍入精度",
+          "kind": "qty",
+          "importance": "standard",
+          "hint": "BC：Amount Rounding Precision。由金额小数位推出（只读）。"
+        },
+        {
+          "key": "additionalReportingCurrency",
+          "title": "附加报告币种",
+          "kind": "code",
+          "importance": "promoted",
+          "link": {
+            "page": "gl.adjust-add-reporting-currency",
+            "params": {}
+          },
+          "hint": "BC：Additional Reporting Currency。只读：用「调整附加报告币种」设置，它同时折算以前的分录。点开处理作业。"
+        },
+        {
+          "key": "applnRoundingPrecision",
+          "title": "核销舍入精度",
+          "kind": "qty",
+          "importance": "standard",
+          "edit": "number",
+          "hint": "BC：Appln. Rounding Precision。本位币付款核销到外币分录时，差额不超过这个数就记核销舍入，两边都结清。0 = 不用。"
+        },
+        {
+          "key": "lcyEmuCurrency",
+          "title": "欧洲货币联盟货币",
+          "kind": "status",
+          "importance": "additional",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "是",
+              "label": "是"
+            },
+            {
+              "value": "否",
+              "label": "否"
+            }
+          ],
+          "hint": "BC：EMU Currency。本位币是不是欧洲货币联盟货币（币种间核销 = 欧洲货币联盟 时用）。"
+        }
+      ]
+    },
+    {
+      "key": "vat",
+      "title": "增值税",
+      "fields": [
+        {
+          "key": "vatRounding",
+          "title": "增值税舍入",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：VAT Rounding Type。原型固定 0.01、四舍五入（半数远离零），不能改。"
+        },
+        {
+          "key": "maxVatDifference",
+          "title": "最大增值税差额",
+          "kind": "money",
+          "importance": "standard",
+          "edit": "number",
+          "hint": "BC：Max. VAT Difference Allowed。允许手工改计算出的增值税金额的上限。原型的单据还不能改增值税金额。"
+        },
+        {
+          "key": "useVatDate",
+          "title": "使用增值税日期",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "是",
+              "label": "是"
+            },
+            {
+              "value": "否",
+              "label": "否"
+            }
+          ],
+          "hint": "BC：VAT Reporting Date Usage。是 = 单据可以有不同于过账日期的增值税日期（决定归哪个申报期间）；否 = 增值税日期只能等于过账日期。已有不同日期的单据时不能关。"
+        },
+        {
+          "key": "vatSettlementAccount",
+          "title": "增值税结算科目",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "gl-accounts"
+            }
+          },
+          "hint": "原型补充（BC 在增值税结算报表的请求页选）：结算增值税时应交 / 留抵的差额记到这里。"
+        },
+        {
+          "key": "vatSettlementAccountName",
+          "title": "增值税结算科目名称",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "原型补充。"
+        }
+      ]
+    },
+    {
+      "key": "application",
+      "title": "核销",
+      "fields": [
+        {
+          "key": "paymentTolerancePct",
+          "title": "付款容差 %",
+          "kind": "rate",
+          "importance": "promoted",
+          "edit": "number",
+          "hint": "BC：Payment Tolerance %。过账发票时按金额的这个百分比给出最大付款容差；付款差额在容差内时核销后发票结清，差额记客户 / 供应商过账组的付款容差科目。只影响以后过账的发票。"
+        },
+        {
+          "key": "maxPaymentTolerance",
+          "title": "最大付款容差金额",
+          "kind": "money",
+          "importance": "promoted",
+          "edit": "number",
+          "hint": "BC：Max. Payment Tolerance Amount。付款容差的上限（本位币）。0 = 不限（只看 %）。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "adjustArc",
+      "title": "调整附加报告币种",
+      "kind": "open",
+      "bcName": "Adjust Add. Reporting Currency",
+      "link": {
+        "page": "gl.adjust-add-reporting-currency",
+        "params": {}
+      }
+    },
+    {
+      "key": "currencies",
+      "title": "币种",
+      "kind": "open",
+      "bcName": "Currencies",
+      "link": {
+        "page": "gl.currencies",
+        "params": {}
+      }
+    },
+    {
+      "key": "accountingPeriods",
+      "title": "会计期间",
+      "kind": "open",
+      "bcName": "Accounting Periods",
+      "link": {
+        "page": "gl.accounting-periods",
+        "params": {}
+      }
+    },
+    {
+      "key": "currencyAppl",
+      "title": "币种间核销",
+      "kind": "open",
+      "bcName": "Appln. between Currencies",
+      "link": {
+        "page": "setup.currency-application",
+        "params": {}
+      }
+    },
+    {
+      "key": "sourceCodes",
+      "title": "来源代码",
+      "group": "设置",
+      "kind": "open",
+      "bcName": "Source Codes",
+      "link": {
+        "page": "setup.source-codes",
+        "params": {}
+      }
+    },
+    {
+      "key": "reasonCodes",
+      "title": "原因代码",
+      "group": "设置",
+      "kind": "open",
+      "bcName": "Reason Codes",
+      "link": {
+        "page": "setup.reason-codes",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有总账设置。"
+}

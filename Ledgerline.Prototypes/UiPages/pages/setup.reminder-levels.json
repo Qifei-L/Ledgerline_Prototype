@@ -1,0 +1,120 @@
+{
+  "type": "List",
+  "path": "/setup/reminder-levels",
+  "title": "催款级别",
+  "bcName": "Reminder Levels",
+  "description": "一个催款条件的级别。先在上面选催款条件，「新建」直接加下一个级别（级别号按顺序编），再填宽限期、到期日计算公式和附加费。只能删除最后一个级别；有未发出的催款单在这个级别时不能删除。日期公式：30D、2W、1M、1Y、CM（本月末），可用 + − 连接，如 CM+1M。",
+  "source": {
+    "name": "reminder-levels",
+    "paging": "client",
+    "params": {
+      "terms": "{terms}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "reminder-levels",
+    "key": [
+      "id"
+    ],
+    "params": {
+      "terms": "{terms}"
+    }
+  },
+  "filters": [
+    {
+      "key": "terms",
+      "kind": "lookup",
+      "title": "催款条件",
+      "placeholder": "全部催款条件",
+      "width": 160,
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "reminder-terms"
+        }
+      },
+      "hint": "BC 从催款条件的「级别」打开这一页。先选催款条件才能新建。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "terms",
+      "title": "催款条件",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Reminder Terms Code。"
+    },
+    {
+      "key": "no",
+      "title": "级别",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：No.。按顺序编号。"
+    },
+    {
+      "key": "gracePeriod",
+      "title": "宽限期",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Grace Period。第 1 级：发票到期日之后多久发催款单；以后各级：上一张催款单到期日之后多久。"
+    },
+    {
+      "key": "dueDateCalculation",
+      "title": "到期日计算公式",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Due Date Calculation。催款单本身的到期日（从催款单日期起算）。"
+    },
+    {
+      "key": "additionalFee",
+      "title": "附加费（本位币）",
+      "kind": "money",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "number",
+      "hint": "BC：Additional Fee (LCY)。发出这一级催款单时加收的费用，记到客户过账组的附加费科目。"
+    },
+    {
+      "key": "reminders",
+      "title": "催款单数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：这一级别的催款单张数（含已发出）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "这个催款条件还没有级别。先在上面选催款条件，再点「新建」。",
+  "parent": "setup.reminder-terms"
+}

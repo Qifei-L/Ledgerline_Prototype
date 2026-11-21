@@ -695,6 +695,11 @@ pub(super) fn enabled(v: &View, a: &desc::Action, sel: i32) -> bool {
     match a.kind.as_str() {
         "newLine" => table_editable(p, table),
         "deleteLine" => table_editable(p, table) && action_row(v, a, sel).is_some(),
+        // Every selected row must allow it.
+        _ if a.multi && a.row => {
+            let rows = selected_raws(v, table, sel);
+            !rows.is_empty() && (a.cond.is_empty() || rows.iter().all(|r| truthy(r.get(&a.cond))))
+        }
         _ => match action_row(v, a, sel) {
             Some(row) => a.cond.is_empty() || truthy(row.get(&a.cond)),
             None => false,
@@ -711,7 +716,18 @@ pub(super) fn run(k: usize) {
         let row = action_row(v, &a, sel).unwrap_or(Value::Null);
         let title = Some(v.record.get(&a.title_from).map(text_of).unwrap_or_default()).filter(|x| !x.is_empty()).unwrap_or_else(|| a.title.clone());
         let table = if is_list(&p.kind) { "page" } else { "lines" };
-        Some((a.clone(), params_of(v, &a.params, &row), title, table))
+        let mut params = params_of(v, &a.params, &row);
+        // A multi action: the first selected row's params, and every selected row's in `rows`.
+        if a.multi && a.row {
+            let rows: Vec<Value> = selected_raws(v, table, sel).iter().map(|r| params_of(v, &a.params, r)).collect();
+            if let (Some(first), Some(m)) = (rows.first().cloned(), params.as_object_mut()) {
+                if let Some(f) = first.as_object() {
+                    m.extend(f.clone());
+                }
+                m.insert("rows".into(), Value::Array(rows));
+            }
+        }
+        Some((a.clone(), params, title, table))
     })
     .flatten() else { return };
     match a.kind.as_str() {
@@ -874,6 +890,7 @@ pub(super) fn preview_tab(k: usize) {
         let tot = totals(&cols, &refs, &cx, "合计");
         let w = v.specs.get("preview").map(|s| s.width).unwrap_or(0.0);
         let mut spec = Spec::new(cols.clone(), vec![true; cols.len()], false);
+        spec.measure(&refs, &tot);
         if w > 0.0 {
             spec.layout(w, &Value::Null);
         }

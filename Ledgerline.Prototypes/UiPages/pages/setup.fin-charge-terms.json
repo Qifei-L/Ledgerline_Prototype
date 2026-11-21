@@ -1,0 +1,139 @@
+{
+  "type": "List",
+  "path": "/setup/fin-charge-terms",
+  "title": "财务费用条件",
+  "bcName": "Finance Charge Terms",
+  "menu": {
+    "module": "设置",
+    "group": "付款和催款",
+    "groupOrder": 40,
+    "order": 30
+  },
+  "description": "财务费用条件决定逾期利息：利息 = 到期余额 × 利率 % × 逾期天数 ÷ 利息期间（天），加附加费；不到最小金额不出通知单。宽限期内不计息。客户卡片或未发出的财务费用通知单在用的条件不能删除。「新建」加一行，填代码时写入（利息期间默认 30 天）。日期公式：30D、2W、1M、1Y、CM（本月末），可用 + − 连接，如 CM+1M。",
+  "source": {
+    "name": "fin-charge-terms",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "fin-charge-terms",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。财务费用条件代码（存大写）。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "interestRate",
+      "title": "利率 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "number",
+      "hint": "BC：Interest Rate。每个利息期间的利率。"
+    },
+    {
+      "key": "interestPeriodDays",
+      "title": "利息期间（天）",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "number",
+      "hint": "BC：Interest Period (Days)。要大于 0。"
+    },
+    {
+      "key": "gracePeriod",
+      "title": "宽限期",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：Grace Period。到期后多久内不计息。"
+    },
+    {
+      "key": "dueDateCalculation",
+      "title": "到期日计算公式",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：Due Date Calculation。通知单本身的到期日。"
+    },
+    {
+      "key": "additionalFee",
+      "title": "附加费（本位币）",
+      "kind": "money",
+      "width": "s",
+      "importance": "standard",
+      "edit": "number",
+      "hint": "BC：Additional Fee (LCY)。"
+    },
+    {
+      "key": "minimumAmount",
+      "title": "最小金额（本位币）",
+      "kind": "money",
+      "width": "s",
+      "importance": "standard",
+      "edit": "number",
+      "hint": "BC：Minimum Amount (LCY)。利息低于它时不出通知单。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用它的客户卡片和未发出的财务费用通知单数。不为 0 时不能删除。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "还没有财务费用条件。"
+}

@@ -1,0 +1,163 @@
+{
+  "type": "Document",
+  "path": "/setup/currency-application",
+  "title": "币种间核销",
+  "bcName": "Appln. between Currencies",
+  "menu": {
+    "module": "设置",
+    "group": "常规",
+    "groupOrder": 10,
+    "order": 20
+  },
+  "description": "BC 把「币种间核销」放在销售和应收设置、采购和应付设置上，这里把两个放在一起。无 = 只有同币种的分录能互相核销；欧洲货币联盟 = 两边都是欧洲货币联盟币种时也行（本位币看总账设置的「欧洲货币联盟货币」，外币看币种卡片）；全部 = 任何币种之间都能核销，被核销分录的剩余金额按核销日期的汇率换成付款的币种。下面列出各币种的欧洲货币联盟标记和核销舍入精度（在币种卡片上改）。改了只影响以后的核销。",
+  "source": {
+    "name": "currency-application",
+    "params": {}
+  },
+  "editable": true,
+  "write": {
+    "name": "currency-application",
+    "key": []
+  },
+  "header": {
+    "no": "salesApplnBetweenCurrencies",
+    "name": "purchApplnBetweenCurrencies"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "salesApplnBetweenCurrencies",
+          "title": "币种间核销（销售）",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "无",
+              "label": "无"
+            },
+            {
+              "value": "欧洲货币联盟",
+              "label": "欧洲货币联盟"
+            },
+            {
+              "value": "全部",
+              "label": "全部"
+            }
+          ],
+          "hint": "BC：销售和应收设置 › Appln. between Currencies。客户分录核销时允许哪些币种之间核销。"
+        },
+        {
+          "key": "purchApplnBetweenCurrencies",
+          "title": "币种间核销（采购）",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "无",
+              "label": "无"
+            },
+            {
+              "value": "欧洲货币联盟",
+              "label": "欧洲货币联盟"
+            },
+            {
+              "value": "全部",
+              "label": "全部"
+            }
+          ],
+          "hint": "BC：采购和应付设置 › Appln. between Currencies。供应商分录核销时允许哪些币种之间核销。"
+        },
+        {
+          "key": "lcyCode",
+          "title": "本位币代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "总账设置的本位币。"
+        },
+        {
+          "key": "lcyEmuCurrency",
+          "title": "本位币是欧洲货币联盟货币",
+          "kind": "status",
+          "importance": "standard",
+          "link": {
+            "page": "setup.general-ledger",
+            "params": {}
+          },
+          "hint": "BC：总账设置 › EMU Currency。在总账设置上改。"
+        },
+        {
+          "key": "applnRoundingPrecision",
+          "title": "核销舍入精度（本位币）",
+          "kind": "qty",
+          "importance": "standard",
+          "hint": "BC：总账设置 › Appln. Rounding Precision。在总账设置上改。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "币种",
+    "columns": [
+      {
+        "key": "code",
+        "title": "代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Code。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Description。"
+      },
+      {
+        "key": "emuCurrency",
+        "title": "欧洲货币联盟货币",
+        "kind": "status",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：EMU Currency。在币种卡片上改。"
+      },
+      {
+        "key": "applnRoundingPrecision",
+        "title": "核销舍入精度",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Appln. Rounding Precision。用这个币种付款核销别的币种的分录时的舍入差额上限。在币种卡片上改。"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "key": "currencies",
+      "title": "币种",
+      "kind": "open",
+      "bcName": "Currencies",
+      "link": {
+        "page": "gl.currencies",
+        "params": {}
+      }
+    },
+    {
+      "key": "glSetup",
+      "title": "总账设置",
+      "kind": "open",
+      "bcName": "General Ledger Setup",
+      "link": {
+        "page": "setup.general-ledger",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有设置。"
+}

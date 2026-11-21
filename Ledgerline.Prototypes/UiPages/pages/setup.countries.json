@@ -1,0 +1,85 @@
+{
+  "type": "List",
+  "path": "/setup/countries",
+  "title": "国家/地区",
+  "bcName": "Countries/Regions",
+  "menu": {
+    "module": "设置",
+    "group": "代码表",
+    "groupOrder": 50,
+    "order": 40
+  },
+  "description": "地址、往来方卡片上的国家/地区代码（两位字母，如 CN、KH）。卡片或公司信息在用的不能删除、不能改代码。「新建」加一行，填代码时写入（代码存大写）。",
+  "source": {
+    "name": "countries",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "countries",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description / Name。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用它的卡片数。不为 0 时不能删除、不能改代码。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "还没有国家/地区。"
+}

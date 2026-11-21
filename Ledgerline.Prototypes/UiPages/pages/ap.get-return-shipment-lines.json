@@ -153,6 +153,7 @@
       "title": "获取",
       "kind": "run",
       "row": true,
+      "multi": true,
       "action": "purchase-get-return-shipment-lines",
       "params": {
         "no": "{no}",

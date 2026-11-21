@@ -6,10 +6,10 @@ import { StatusBar, DateLogic, DateRange } from "widgets.slint";
 import { ColumnDef, TableRow, Tables, Tip, Editing, EditOption } from "datatable.slint";
 import { ChatState, ChatBlock, ChatMsg, ChatConv } from "chat.slint";
 import { HomePage, HomeState, HomeNav, DeleteConvDialog } from "home.slint";
-import { PageView, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionBar, ActionMenu, ActionMenuView } from "pageview.slint";
+import { PageView, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, PTabItem, ActionBar, ActionMenu, ActionMenuView } from "pageview.slint";
 import { BackArrow } from "theme.slint";
 
-export { Tables, Tip, Editing, EditOption, ChatState, ChatBlock, ChatMsg, ChatConv, HomeState, DateLogic, DateRange, ColumnDef, TableRow, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionMenu }
+export { Tables, Tip, Editing, EditOption, ChatState, ChatBlock, ChatMsg, ChatConv, HomeState, DateLogic, DateRange, ColumnDef, TableRow, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, PTabItem, ActionMenu }
 
 export struct Company {
     code: string,
@@ -347,8 +347,16 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 horizontal-stretch: 1;
                 // One title row: back / forward, title, BC name, ⓘ description, badge; the page's actions at the right end.
-                Rectangle {
+                // What the title leaves (row padding 8 + 16, arrows 58, the bar's own padding 12) is the actions' room.
+                titlerow := Rectangle {
                     height: 52px;
+                    property <length> room: self.width - 94px - tb.preferred-width;
+                    changed room => {
+                        PageState.actions-room(self.room);
+                    }
+                    init => {
+                        PageState.actions-room(self.room);
+                    }
                     background: Theme.surface;
                     HorizontalLayout {
                         padding-left: 8px;
@@ -372,7 +380,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        HorizontalLayout {
+                        tb := HorizontalLayout {
                             horizontal-stretch: 1;
                             padding-left: 12px;
                             spacing: 10px;
