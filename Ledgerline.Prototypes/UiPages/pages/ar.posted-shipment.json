@@ -309,6 +309,22 @@
         }
       },
       {
+        "key": "correction",
+        "title": "更正",
+        "kind": "status",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Correction。撤销后，原来的行和撤销产生的冲回行都标「是」。"
+      },
+      {
+        "key": "lineNo",
+        "title": "行号",
+        "kind": "int",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Line No.。撤销产生的更正行排在最后。"
+      },
+      {
         "key": "vatProd",
         "title": "增值税产品过账组",
         "kind": "code",
@@ -457,6 +473,21 @@
         }
       },
       "bcName": "Customer Ledger Entries"
+    },
+    {
+      "key": "undoShipment",
+      "title": "撤销发货",
+      "group": "行",
+      "kind": "post",
+      "row": true,
+      "action": "sales-undo-shipment",
+      "params": {
+        "no": "{docNo}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "canUndo",
+      "bcName": "Undo Shipment",
+      "confirm": "撤销选中的发货行？货回到库存，订单的已发货数量减回去。"
     },
     {
       "key": "itemLedger",

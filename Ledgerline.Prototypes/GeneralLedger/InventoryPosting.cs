@@ -232,13 +232,16 @@ public partial class GlBook
 
     // ---------- 存货 - 总账对账 (Inventory - G/L Reconciliation) ----------
 
-    /// The rows that apply to the prototype (no production, no sales shipments) and their accounts from the posting setups; an account
-    /// that plays several parts counts in the first row only (the G/L cannot be split between them).
+    /// The rows that apply to the prototype (no production) and their accounts from the posting setups; an account that plays several
+    /// parts counts in the first row only (the G/L cannot be split between them). The second interim account of an entry is its
+    /// 存货应计科目（暂估）(purchase receipts / return shipments) or its 销售成本科目（暂估）(sales shipments / return receipts).
     List<(string Key, string Title, string En, List<int> Accounts)> ReconAccounts()
     {
         var m = M;
         IEnumerable<int> Gen(Func<GeneralSetup, int> f) => m.GeneralSetups.Select(f);
         IEnumerable<int> Inv(Func<InventorySetup, int> f) => m.InventorySetups.Select(f);
+        var salesDocs = Docs.Where(d => d.Kind is GlKind.SalesShipment or GlKind.SalesReturnReceipt).Select(d => d.Id).ToHashSet();
+        var accrual = Iles.Where(e => e.AccrualAccountId != 0).ToLookup(e => salesDocs.Contains(e.DocId), e => e.AccrualAccountId);
         var rows = new List<(string, string, string, IEnumerable<int>)>
         {
             ("inventory", "存货", "Inventory", Inv(s => s.InventoryAccountId).Concat(Values.Select(v => v.InvAccountId))),
@@ -246,8 +249,9 @@ public partial class GlBook
             ("directCostApplied", "直接成本应用", "Direct Cost Applied", Gen(g => g.DirectCostAppliedAccountId)),
             ("purchaseVariance", "采购差异", "Purchase Variance", Inv(s => s.PurchVarianceAccountId)),
             ("inventoryAdjmt", "存货调整", "Inventory Adjmt.", Gen(g => g.InvAdjAccountId)),
-            ("invtAccrualInterim", "存货应计（暂估）", "Invt. Accrual (Interim)", Gen(g => g.InvtAccrualInterimAccountId).Concat(Iles.Select(e => e.AccrualAccountId))),
+            ("invtAccrualInterim", "存货应计（暂估）", "Invt. Accrual (Interim)", Gen(g => g.InvtAccrualInterimAccountId).Concat(accrual[false])),
             ("cogs", "销售成本", "COGS", Gen(g => g.CogsAccountId)),
+            ("cogsInterim", "销售成本（暂估）", "COGS (Interim)", Gen(g => g.CogsInterimAccountId).Concat(accrual[true])),
             ("materialVariance", "材料差异", "Material Variance", Inv(s => s.MaterialVarianceAccountId)),
         };
         var seen = new HashSet<int>();

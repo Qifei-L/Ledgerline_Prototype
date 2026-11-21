@@ -1,0 +1,132 @@
+{
+  "type": "List",
+  "path": "/bank/statements",
+  "title": "银行对账单",
+  "bcName": "Bank Account Statement List",
+  "menu": {
+    "module": "银行",
+    "group": "对账",
+    "groupOrder": 20,
+    "order": 30
+  },
+  "description": "已过账的银行对账单（BC：Bank Account Statement，银行账户对账过账后生成；付款对账日记账过账后也在这里，类型列区分）。只读；双击打开看对账单行和对上的分录。",
+  "source": {
+    "name": "bank-statements",
+    "params": {
+      "bank": "{bank}"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "bank",
+      "kind": "lookup",
+      "title": "银行账户",
+      "placeholder": "全部银行账户",
+      "width": 180,
+      "lookup": {
+        "source": "bank-accounts",
+        "value": "code",
+        "label": "name"
+      }
+    }
+  ],
+  "open": {
+    "page": "bank.statement",
+    "params": {
+      "bank": "{bank}",
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "bankAccountNo",
+      "title": "银行账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Bank Account No.。"
+    },
+    {
+      "key": "bankName",
+      "title": "银行账户名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard"
+    },
+    {
+      "key": "statementNo",
+      "title": "对账单编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Statement No.。"
+    },
+    {
+      "key": "statementDate",
+      "title": "对账单日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Statement Date。"
+    },
+    {
+      "key": "balanceLastStatement",
+      "title": "上次对账单余额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Balance Last Statement。"
+    },
+    {
+      "key": "statementEndingBalance",
+      "title": "对账单期末余额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Statement Ending Balance。"
+    },
+    {
+      "key": "lineCount",
+      "title": "行数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard"
+    },
+    {
+      "key": "type",
+      "title": "类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "银行账户对账 / 付款对账日记账。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "ledgerEntries",
+      "title": "银行账户分类账分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Bank Account Ledger Entries",
+      "link": {
+        "page": "bank.ledger-entries",
+        "params": {
+          "bank": "{bank}"
+        }
+      }
+    },
+    {
+      "key": "undo",
+      "title": "撤销",
+      "placeholder": true,
+      "bcName": "Undo"
+    }
+  ],
+  "empty": "还没有已过账的银行对账单。"
+}

@@ -268,7 +268,7 @@ public static partial class UiData
         ("boxNo", l.BoxNo), ("amount", amount), ("check", check), ("bold", l.Type is VatStmtLineType.Description or VatStmtLineType.RowTotaling or VatStmtLineType.Formula),
         ("drill", l.Type is VatStmtLineType.TagTotaling or VatStmtLineType.VatEntryTotaling or VatStmtLineType.RowTotaling or VatStmtLineType.Formula));
 
-    static DateTime? Day(string? s) => s == null ? null : DateTime.TryParse(s, out var d) ? d : throw new ArgumentException($"日期看不懂：{s}");
+    static DateTime? Day(string? s) => string.IsNullOrWhiteSpace(s) ? null : DateTime.TryParse(s, out var d) ? d : throw new ArgumentException($"日期看不懂：{s}");
 
     /// The lines with their amounts for the period (GlBook.CalcStatement, the code the VAT return uses). A statement that does not add
     /// up yet (a formula on a missing row, a loop) shows its lines without amounts and says why.
@@ -507,7 +507,7 @@ public static partial class UiData
         ("selection", r.Selection), ("status", r.Status.Text()), ("dueDate", D(gl.VatPeriods.FirstOrDefault(p => p.No == r.PeriodNo)?.Due)),
         ("suggestedAt", r.SuggestedAt?.ToString("yyyy-MM-dd HH:mm")), ("releasedAt", r.ReleasedAt?.ToString("yyyy-MM-dd HH:mm")),
         ("submittedAt", r.SubmittedAt?.ToString("yyyy-MM-dd HH:mm")), ("currency", r.Currency == "" ? gl.Company.Currency : r.Currency), ("rate", r.Rate),
-        ("total", r.Lines.Count), ("isOpen", r.Status == VatReturnStatus.Open), ("isReleased", r.Status == VatReturnStatus.Released),
+        ("boxCount", r.Lines.Count), ("isOpen", r.Status == VatReturnStatus.Open), ("isReleased", r.Status == VatReturnStatus.Released),
         ("isSubmitted", r.Status == VatReturnStatus.Submitted), ("canClose", r.Status is VatReturnStatus.Submitted or VatReturnStatus.Accepted));
 
     static Row ReturnOut(GlBook gl, VatReturn r)

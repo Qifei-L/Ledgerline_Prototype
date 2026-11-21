@@ -1,0 +1,529 @@
+{
+  "type": "Document",
+  "module": "应收",
+  "parent": "ar.posted-return-receipts",
+  "title": "已过账退货收货",
+  "bcName": "Posted Return Receipt",
+  "description": "销售退货订单过账收货生成的退货收货单：收回了什么货、多少，每行的序列号 / 批号、应用自的销售分录和商品分类账分录；成本先记预期成本（按售出时的成本），开贷项通知单时转为实际。只读；收错了用「撤销退货收货」冲回。",
+  "source": {
+    "name": "posted-sales-doc",
+    "params": {
+      "no": "{no}",
+      "kind": "returnReceipt"
+    }
+  },
+  "header": {
+    "no": "no",
+    "name": "sellToCustomerName"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "sellToCustomerNo",
+          "title": "客户编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Sell-to Customer No.。",
+          "link": {
+            "page": "customer.card",
+            "params": {
+              "no": "{sellToCustomerNo}"
+            }
+          }
+        },
+        {
+          "key": "sellToCustomerName",
+          "title": "客户名称",
+          "kind": "text",
+          "importance": "promoted",
+          "hint": "BC：Sell-to Customer Name。"
+        },
+        {
+          "key": "sellToContact",
+          "title": "联系人",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Sell-to Contact。"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。"
+        },
+        {
+          "key": "documentDate",
+          "title": "单据日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Document Date。"
+        },
+        {
+          "key": "externalDocumentNo",
+          "title": "外部单据编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：External Document No.。客户的订单号。"
+        },
+        {
+          "key": "returnOrderNo",
+          "title": "退货订单编号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Return Order No.。来源销售退货订单。"
+        },
+        {
+          "key": "yourReference",
+          "title": "您的参考",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Your Reference。"
+        },
+        {
+          "key": "currencyCode",
+          "title": "币种代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Currency Code。",
+          "blankText": "本位币"
+        },
+        {
+          "key": "locationCode",
+          "title": "位置代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Location Code。"
+        },
+        {
+          "key": "shortcutDim1",
+          "title": "部门代码",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Shortcut Dimension 1 Code。"
+        },
+        {
+          "key": "shortcutDim2",
+          "title": "项目代码",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Shortcut Dimension 2 Code。"
+        }
+      ]
+    },
+    {
+      "key": "cost",
+      "title": "成本和毛利",
+      "fields": [
+        {
+          "key": "costOfSales",
+          "title": "销售成本（实际）",
+          "kind": "money",
+          "importance": "promoted",
+          "hint": "BC：Cost (LCY)（统计）。各行商品分类账分录的实际成本：个别计价取所选序列号入库时的成本；贷项通知单为负（成本回到库存）。"
+        },
+        {
+          "key": "costExpected",
+          "title": "成本（预期，未开票）",
+          "kind": "money",
+          "importance": "standard",
+          "hint": "BC：Cost Amount (Expected)。还没开票的发货行的预期成本；开票后转为实际。"
+        }
+      ]
+    },
+    {
+      "key": "billing",
+      "title": "开票",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "billToCustomerNo",
+          "title": "收单客户编号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Bill-to Customer No.。",
+          "link": {
+            "page": "customer.card",
+            "params": {
+              "no": "{billToCustomerNo}"
+            }
+          }
+        },
+        {
+          "key": "billToName",
+          "title": "收单客户名称",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Bill-to Name。"
+        },
+        {
+          "key": "billToAddress",
+          "title": "收单客户地址",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Bill-to Address。"
+        },
+        {
+          "key": "billToCity",
+          "title": "收单客户城市",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Bill-to City。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {
+        "key": "type",
+        "title": "类型",
+        "kind": "status",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Type。"
+      },
+      {
+        "key": "no",
+        "title": "编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：No.。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "xl",
+        "importance": "promoted",
+        "hint": "BC：Description。"
+      },
+      {
+        "key": "locationCode",
+        "title": "位置代码",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Location Code。"
+      },
+      {
+        "key": "quantity",
+        "title": "数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity。"
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Unit of Measure Code。"
+      },
+      {
+        "key": "serialNo",
+        "title": "序列号",
+        "kind": "code",
+        "width": "l",
+        "importance": "promoted",
+        "hint": "BC：Item Tracking（序列号）。这一行发出 / 开票 / 收回的序列号（每个序列号一行）。",
+        "hideIfEmpty": true
+      },
+      {
+        "key": "lotNo",
+        "title": "批号",
+        "kind": "code",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Item Tracking（批号）。",
+        "hideIfEmpty": true
+      },
+      {
+        "key": "unitPrice",
+        "title": "单价（不含税）",
+        "kind": "amount",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Unit Price Excl. VAT。行折扣后。",
+        "currency": "currency"
+      },
+      {
+        "key": "quantityInvoiced",
+        "title": "已开票数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Quantity Invoiced。已经开过贷项通知单的数量。"
+      },
+      {
+        "key": "returnQtyRcdNotInvd",
+        "title": "已收货未开票退货数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Return Qty. Rcd. Not Invd.。收回了、还没开贷项通知单的数量。"
+      },
+      {
+        "key": "costAmountExpected",
+        "title": "成本金额（预期）",
+        "kind": "money",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Cost Amount (Expected)。还没开票的部分的成本。"
+      },
+      {
+        "key": "costAmount",
+        "title": "成本金额（实际）",
+        "kind": "money",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Cost Amount (Actual)。开票后的销售成本（含之后的成本调整）。"
+      },
+      {
+        "key": "unitCost",
+        "title": "单位成本",
+        "kind": "money",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Unit Cost (LCY)。成本金额 ÷ 数量。"
+      },
+      {
+        "key": "itemLedgerEntryNo",
+        "title": "商品分类账分录",
+        "kind": "int",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Item Ledger Entry No.。这一行的商品分类账分录（开票发货的行：发货的分录）。",
+        "link": {
+          "page": "inv.item-ledger",
+          "params": {
+            "doc": "{docNo}"
+          }
+        }
+      },
+      {
+        "key": "applToItemEntry",
+        "title": "应用自商品分录",
+        "kind": "int",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Appl.-from Item Entry。货从哪条销售出库分录退回（按它的成本回到库存）。"
+      },
+      {
+        "key": "correction",
+        "title": "更正",
+        "kind": "status",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Correction。撤销后，原来的行和撤销产生的冲回行都标「是」。"
+      },
+      {
+        "key": "lineNo",
+        "title": "行号",
+        "kind": "int",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Line No.。撤销产生的更正行排在最后。"
+      },
+      {
+        "key": "vatProd",
+        "title": "增值税产品过账组",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：VAT Prod. Posting Group。"
+      },
+      {
+        "key": "shortcutDim1",
+        "title": "部门代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Shortcut Dimension 1 Code。"
+      },
+      {
+        "key": "shortcutDim2",
+        "title": "项目代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Shortcut Dimension 2 Code。"
+      }
+    ]
+  },
+  "factboxes": [
+    {
+      "key": "customerDetails",
+      "title": "客户详细信息",
+      "rows": [
+        {
+          "key": "customerNo",
+          "title": "客户编号",
+          "kind": "code",
+          "hint": "BC：Customer No.。",
+          "link": {
+            "page": "customer.card",
+            "params": {
+              "no": "{customerNo}"
+            }
+          }
+        },
+        {
+          "key": "customerName",
+          "title": "名称",
+          "kind": "text",
+          "hint": "BC：Name。"
+        },
+        {
+          "key": "phone",
+          "title": "电话号码",
+          "kind": "text",
+          "hint": "BC：Phone No.。"
+        },
+        {
+          "key": "email",
+          "title": "电子邮件",
+          "kind": "text",
+          "hint": "BC：Email。"
+        }
+      ]
+    },
+    {
+      "key": "entries",
+      "title": "分录",
+      "rows": [
+        {
+          "key": "navGl",
+          "title": "总账分录",
+          "kind": "int",
+          "hint": "这张单据的总账分录条数。",
+          "link": {
+            "page": "{navGlPage}",
+            "paramsFrom": "navGlParams"
+          }
+        },
+        {
+          "key": "navIle",
+          "title": "商品分类账分录",
+          "kind": "int",
+          "hint": "这张单据的商品分类账分录条数。",
+          "link": {
+            "page": "{navIlePage}",
+            "paramsFrom": "navIleParams"
+          }
+        },
+        {
+          "key": "navValue",
+          "title": "价值分录",
+          "kind": "int",
+          "hint": "这张单据的价值分录条数。",
+          "link": {
+            "page": "{navValuePage}",
+            "paramsFrom": "navValueParams"
+          }
+        },
+        {
+          "key": "navCust",
+          "title": "客户分类账分录",
+          "kind": "int",
+          "hint": "这张单据的客户分类账分录条数。",
+          "link": {
+            "page": "{navCustPage}",
+            "paramsFrom": "navCustParams"
+          }
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找",
+      "kind": "open",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{no}",
+          "date": "{postingDate}"
+        }
+      },
+      "bcName": "Find entries"
+    },
+    {
+      "key": "customer",
+      "title": "客户",
+      "group": "单据",
+      "kind": "open",
+      "link": {
+        "page": "customer.card",
+        "params": {
+          "no": "{sellToCustomerNo}"
+        }
+      },
+      "bcName": "Customer"
+    },
+    {
+      "key": "customerEntries",
+      "title": "客户分类账分录",
+      "group": "单据",
+      "kind": "open",
+      "link": {
+        "page": "ar.entries",
+        "params": {
+          "customer": "{billToCustomerNo}"
+        }
+      },
+      "bcName": "Customer Ledger Entries"
+    },
+    {
+      "key": "undoReturnReceipt",
+      "title": "撤销退货收货",
+      "group": "行",
+      "kind": "post",
+      "row": true,
+      "action": "sales-undo-return-receipt",
+      "params": {
+        "no": "{docNo}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "canUndo",
+      "bcName": "Undo Return Receipt",
+      "confirm": "撤销选中的退货收货行？货重新出库，退货订单的已收货退货数量减回去。"
+    },
+    {
+      "key": "itemLedger",
+      "title": "商品分类账分录",
+      "group": "行",
+      "kind": "open",
+      "row": true,
+      "link": {
+        "page": "inv.item-ledger",
+        "params": {
+          "item": "{no}"
+        }
+      },
+      "bcName": "Item Ledger Entries"
+    },
+    {
+      "key": "statistics",
+      "title": "统计",
+      "group": "单据",
+      "placeholder": true,
+      "bcName": "Statistics"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "找不到这张单据。"
+}

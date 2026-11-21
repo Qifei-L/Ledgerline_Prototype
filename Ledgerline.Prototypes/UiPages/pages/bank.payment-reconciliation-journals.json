@@ -1,0 +1,146 @@
+{
+  "type": "List",
+  "path": "/bank/payment-reconciliation-journals",
+  "title": "付款对账日记账",
+  "bcName": "Payment Reconciliation Journals",
+  "menu": {
+    "module": "银行",
+    "group": "对账",
+    "groupOrder": 20,
+    "order": 20
+  },
+  "description": "BC 的付款对账日记账：导入银行流水，把每一行直接核销到客户 / 供应商的未结清分录（或记到总账科目），过账时生成收款 / 付款并在对账单上关闭。进行中的在这里，双击打开；过账后的在「银行对账单」。",
+  "source": {
+    "name": "bank-recs",
+    "params": {
+      "type": "payment",
+      "bank": "{bank}"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "bank",
+      "kind": "lookup",
+      "title": "银行账户",
+      "placeholder": "全部银行账户",
+      "width": 180,
+      "lookup": {
+        "source": "bank-accounts",
+        "value": "code",
+        "label": "name"
+      }
+    }
+  ],
+  "open": {
+    "page": "{page}",
+    "params": {
+      "bank": "{bank}",
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "bankAccountNo",
+      "title": "银行账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Bank Account No.。"
+    },
+    {
+      "key": "bankName",
+      "title": "银行账户名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Bank Account Name。"
+    },
+    {
+      "key": "statementNo",
+      "title": "对账单编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Statement No.。"
+    },
+    {
+      "key": "statementDate",
+      "title": "对账单日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Statement Date。"
+    },
+    {
+      "key": "balanceLastStatement",
+      "title": "上次对账单余额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Balance Last Statement。"
+    },
+    {
+      "key": "statementEndingBalance",
+      "title": "对账单期末余额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Statement Ending Balance。"
+    },
+    {
+      "key": "lineCount",
+      "title": "行数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "对账单行的条数。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "bank-rec-new",
+      "params": {
+        "bank": "{bank}",
+        "type": "payment"
+      },
+      "bcName": "New",
+      "confirm": "为筛选栏选的银行账户新建一张对账单？编号 = 上次对账单编号 + 1，对账单日期 = 工作日期（可以在单据上改）。没选银行账户时会提示先选。"
+    },
+    {
+      "key": "delete",
+      "title": "删除",
+      "kind": "run",
+      "row": true,
+      "action": "bank-rec-delete",
+      "params": {
+        "bank": "{bank}",
+        "no": "{no}"
+      },
+      "bcName": "Delete",
+      "confirm": "删除这张没过账的对账单？匹配到它的银行分类账分录回到「未对账」。"
+    },
+    {
+      "key": "ledgerEntries",
+      "title": "银行账户分类账分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Bank Account Ledger Entries",
+      "link": {
+        "page": "bank.ledger-entries",
+        "params": {
+          "bank": "{bank}"
+        }
+      }
+    }
+  ],
+  "empty": "没有进行中的对账单。在筛选栏选银行账户后点「新建」。"
+}

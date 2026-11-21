@@ -269,7 +269,7 @@ public partial class GlBook
         CustomerOf(d);
         var b = no == "" ? CustomerOf(d) : FindCustomer(no, "billToCustomerNo");
         if (b.Id == d.BillTo) return;
-        if (d.Lines.Any(l => l.QtyShipped != 0 || l.QtyInvoiced != 0)) throw new UiFieldException("billToCustomerNo", "单据已经过账过（发货 / 开票），不能再改收单客户");
+        if (d.Lines.Any(Posted)) throw new UiFieldException("billToCustomerNo", "单据已经过账过（发货 / 开票），不能再改收单客户");
         if (b.Cust.Blocked == PartyBlocked.All) throw new UiFieldException("billToCustomerNo", $"客户 {b.Name} 已冻结");
         if (d.Lines.Count > 0 && (b.Currency != d.Currency || b.Cust.PricesIncludingVat != d.PricesInclVat))
             throw new UiFieldException("billToCustomerNo", $"收单客户 {b.Name} 的币种或「价格含增值税」和单据不同，单据已经有行：先删掉行（BC 会按新设置重算行）");
@@ -283,7 +283,7 @@ public partial class GlBook
     public void SetPricesInclVat(SalesDraft d, bool incl)
     {
         if (incl == d.PricesInclVat) return;
-        if (d.Lines.Any(l => l.QtyShipped != 0 || l.QtyInvoiced != 0)) throw new UiFieldException("pricesIncludingVat", "单据已经过账过，不能改「价格含增值税」");
+        if (d.Lines.Any(Posted)) throw new UiFieldException("pricesIncludingVat", "单据已经过账过，不能改「价格含增值税」");
         foreach (var l in d.Lines.Where(l => l.Type == SalesLineType.Item && l.No != ""))
         {
             var r = VatRateOf(d, l);
@@ -550,6 +550,8 @@ public partial class GlBook
             if (d.CustomerId == 0) { d.CustomerId = p.BuyFrom; d.BillToId = p.BuyFromId != null ? p.ContactId : 0; ApplyBillTo(d, BillToOf(d)); d.Currency = p.Currency; d.LocationId = p.LocationId; }
             else if (d.CustomerId != p.BuyFrom) throw new UiFieldException("from", $"{no} 是 {M.ContactById(p.BuyFrom)?.Name} 的单据，和本单据的客户不同");
             if (p.Currency != d.Currency) throw new UiFieldException("from", $"{no} 的币种和本单据不同");
+            // No lines yet: the goods come back to where they left from (BC copies the location onto the lines).
+            if (d.Lines.Count == 0 && p.LocationId != d.LocationId) d.LocationId = p.LocationId;
             if (p.LocationId != d.LocationId) throw new UiFieldException("from", $"{no} 的位置是 {M.LocName(p.LocationId)}，本单据是 {M.LocName(d.LocationId)}：本原型一张单据只用一个位置");
             if (p.Kind == GlKind.SalesInvoice && d.AppliesToDocNo == "") d.AppliesToDocNo = p.No;
             foreach (var g in PostedSalesLines(p))

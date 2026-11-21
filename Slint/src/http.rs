@@ -32,10 +32,6 @@ pub fn get(base: &str, path: &str) -> Result<Reply, String> {
     request(base, "GET", path)
 }
 
-pub fn post(base: &str, path: &str) -> Result<Reply, String> {
-    request(base, "POST", path)
-}
-
 /// A refused write: the API's message and, for a field-level error, the field it is about.
 pub struct Refusal {
     pub error: String,

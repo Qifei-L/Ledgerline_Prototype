@@ -1,0 +1,263 @@
+{
+  "type": "Card",
+  "module": "银行",
+  "parent": "bank.accounts",
+  "path": "/bank/account",
+  "title": "银行账户卡片",
+  "bcName": "Bank Account Card",
+  "description": "一个银行账户：名称、银行账号、币种和过账组；余额和上次对账单。字段离开即保存（BC 没有保存按钮）。「银行对账」新建或打开这个账户的对账单，「对账单」看已过账的对账单，「分类账分录」看每笔进出。",
+  "source": {
+    "name": "bank-account",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "bank-account-card",
+    "key": [
+      "no"
+    ]
+  },
+  "header": {
+    "no": "no",
+    "name": "name"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "no",
+          "title": "编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：No.。在银行账户列表上改。"
+        },
+        {
+          "key": "name",
+          "title": "名称",
+          "kind": "text",
+          "importance": "promoted",
+          "edit": "text",
+          "hint": "BC：Name。"
+        },
+        {
+          "key": "bankAccountNo",
+          "title": "银行账号",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "text",
+          "hint": "BC：Bank Account No.。"
+        },
+        {
+          "key": "balance",
+          "title": "余额",
+          "kind": "amount",
+          "currency": "currencyCode",
+          "importance": "promoted",
+          "hint": "BC：Balance。银行账户币种。",
+          "link": {
+            "page": "bank.ledger-entries",
+            "params": {
+              "bank": "{no}"
+            }
+          }
+        },
+        {
+          "key": "balanceLcy",
+          "title": "余额（本位币）",
+          "kind": "money",
+          "importance": "promoted",
+          "hint": "BC：Balance (LCY)。"
+        },
+        {
+          "key": "balanceAtWorkDate",
+          "title": "截至工作日期的余额",
+          "kind": "amount",
+          "currency": "currencyCode",
+          "importance": "standard",
+          "hint": "BC：Balance at Date（统计）。过账日期不晚于工作日期的分录合计。"
+        }
+      ]
+    },
+    {
+      "key": "posting",
+      "title": "过账",
+      "fields": [
+        {
+          "key": "currencyCode",
+          "title": "货币代码",
+          "kind": "code",
+          "importance": "promoted",
+          "blankText": "本位币",
+          "edit": "lookup",
+          "lookup": {
+            "source": "currencies",
+            "value": "code",
+            "label": "description"
+          },
+          "hint": "BC：Currency Code。有分录后不能改。"
+        },
+        {
+          "key": "bankAccPostingGroup",
+          "title": "银行账户过账组",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "lookup",
+          "lookup": {
+            "source": "bank-posting-groups",
+            "value": "code",
+            "label": "label"
+          },
+          "hint": "BC：Bank Acc. Posting Group。"
+        },
+        {
+          "key": "glAccount",
+          "title": "总账科目",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "过账组对应的总账科目（BC：银行账户过账组的 G/L Account No.）。"
+        }
+      ]
+    },
+    {
+      "key": "reconciliation",
+      "title": "对账",
+      "fields": [
+        {
+          "key": "lastStatementNo",
+          "title": "上次对账单编号",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "code",
+          "hint": "BC：Last Statement No.。对账单过账时更新；新对账单编号 = 它 + 1。",
+          "link": {
+            "page": "bank.statements",
+            "params": {
+              "bank": "{no}"
+            }
+          }
+        },
+        {
+          "key": "balanceLastStatement",
+          "title": "上次对账单余额",
+          "kind": "amount",
+          "currency": "currencyCode",
+          "importance": "promoted",
+          "edit": "number",
+          "hint": "BC：Balance Last Statement。对账单过账时更新为它的期末余额；第一次对账前可以填开户时的余额。"
+        },
+        {
+          "key": "openEntries",
+          "title": "未对账分录",
+          "kind": "int",
+          "importance": "standard",
+          "hint": "还没在已过账对账单里对上的银行账户分类账分录条数。",
+          "link": {
+            "page": "bank.ledger-entries",
+            "params": {
+              "bank": "{no}",
+              "status": "open"
+            }
+          }
+        },
+        {
+          "key": "openAmount",
+          "title": "未对账金额",
+          "kind": "amount",
+          "currency": "currencyCode",
+          "importance": "standard",
+          "hint": "未对账分录的金额合计。"
+        },
+        {
+          "key": "openRec",
+          "title": "进行中的对账单",
+          "kind": "code",
+          "importance": "standard",
+          "hideIfEmpty": true,
+          "hint": "还没过账的银行账户对账。",
+          "link": {
+            "page": "bank.reconciliation",
+            "params": {
+              "bank": "{no}",
+              "no": "{openRec}"
+            }
+          },
+          "linkIf": "openRec"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "ledgerEntries",
+      "title": "分类账分录",
+      "kind": "open",
+      "bcName": "Ledger Entries",
+      "link": {
+        "page": "bank.ledger-entries",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "statements",
+      "title": "对账单",
+      "kind": "open",
+      "bcName": "Statements",
+      "link": {
+        "page": "bank.statements",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "reconciliations",
+      "title": "银行对账",
+      "group": "对账",
+      "kind": "open",
+      "bcName": "Bank Account Reconciliations",
+      "link": {
+        "page": "bank.reconciliations",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "newRec",
+      "title": "新建银行对账",
+      "group": "对账",
+      "kind": "run",
+      "action": "bank-rec-new",
+      "params": {
+        "bank": "{no}"
+      },
+      "bcName": "New Bank Reconciliation"
+    },
+    {
+      "key": "paymentRecs",
+      "title": "付款对账日记账",
+      "group": "对账",
+      "kind": "open",
+      "bcName": "Payment Reconciliation Journals",
+      "link": {
+        "page": "bank.payment-reconciliation-journals",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "statistics",
+      "title": "统计",
+      "placeholder": true,
+      "bcName": "Statistics"
+    }
+  ],
+  "empty": "找不到这个银行账户。"
+}

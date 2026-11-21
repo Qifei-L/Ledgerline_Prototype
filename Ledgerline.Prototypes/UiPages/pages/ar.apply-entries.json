@@ -1,0 +1,245 @@
+{
+  "type": "Journal",
+  "module": "应收",
+  "parent": "ar.entries",
+  "path": "/ar/apply-entries",
+  "title": "核销客户分录",
+  "bcName": "Apply Customer Entries",
+  "description": "BC 的「核销客户分录」：从收款日记账的一行或一条客户分类账分录（核销中的分录，例如一笔收款）打开，下面列出同一客户、同一币种的未结清分录。在要核销的行上「设置核销 ID」（再点一次取消），或直接填「核销金额」（填 0 取消）；页脚是核销中的分录和合计。从日记账行打开时只做标记，日记账过账时按每条分录的核销金额核销（日记账行金额等于原来的核销合计时，自动跟着变成新的核销合计减付款折扣）；从分类账分录打开时用「过账核销」（先预览）。金额按「客户欠我们」为正：发票正数，收款和贷项负数；核销金额填正数。",
+  "source": {
+    "name": "customer-apply-entries",
+    "params": {
+      "entry": "{entry}",
+      "template": "{template}",
+      "batch": "{batch}",
+      "lineNo": "{lineNo}",
+      "user": "{@user}"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "customer-apply-entry",
+    "key": [
+      "entryNo"
+    ],
+    "params": {
+      "entry": "{entry}",
+      "template": "{template}",
+      "batch": "{batch}",
+      "lineNo": "{lineNo}",
+      "user": "{@user}"
+    }
+  },
+  "rowStyle": {
+    "bold": "marked"
+  },
+  "columns": [
+    {
+      "key": "appliesToId",
+      "title": "核销 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Applies-to ID。标记要核销的分录：从日记账行打开时是那一行的单据编号，从分类账分录打开时是当前用户。点「设置核销 ID」设置或取消。"
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。"
+    },
+    {
+      "key": "documentType",
+      "title": "单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document Type。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。"
+    },
+    {
+      "key": "externalDocNo",
+      "title": "外部单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hideIfEmpty": true,
+      "hint": "BC：External Document No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "currency",
+      "title": "货币代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "blankText": "本位币",
+      "hint": "BC：Currency Code。只列和核销中的分录同币种的分录（或销售和应收设置允许币种间核销）。"
+    },
+    {
+      "key": "amount",
+      "title": "原始金额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Original Amount。客户欠我们为正。"
+    },
+    {
+      "key": "remaining",
+      "title": "剩余金额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Remaining Amount。还没核销的部分。"
+    },
+    {
+      "key": "amountToApply",
+      "title": "核销金额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "edit": "number",
+      "blankZero": true,
+      "hint": "BC：Amount to Apply。这次核销多少（正数，不超过剩余金额）；设置核销 ID 时默认为全部剩余金额。填了就标记，填 0 取消标记。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Due Date。"
+    },
+    {
+      "key": "pmtDiscDate",
+      "title": "付款折扣日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hideIfEmpty": true,
+      "hint": "BC：Pmt. Discount Date。到这一天（核销中的分录的日期）全额收款可以给付款折扣。"
+    },
+    {
+      "key": "remPmtDisc",
+      "title": "剩余可享付款折扣",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "standard",
+      "blankZero": true,
+      "hideIfEmpty": true,
+      "hint": "BC：Remaining Pmt. Disc. Possible。"
+    },
+    {
+      "key": "entryNo",
+      "title": "分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Entry No.。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "applyingDoc",
+      "title": "核销中的分录",
+      "kind": "text",
+      "hint": "BC：Applying Entry：从日记账打开时是那一行，从分类账分录打开时是那条分录。"
+    },
+    {
+      "key": "applnCurrency",
+      "title": "核销币种",
+      "kind": "code",
+      "hint": "BC：Appln. Currency。"
+    },
+    {
+      "key": "availableAmount",
+      "title": "可用金额",
+      "kind": "money",
+      "hint": "BC：Available Amount。核销中的分录的剩余金额（日记账行：行金额）。"
+    },
+    {
+      "key": "appliedAmount",
+      "title": "核销金额",
+      "kind": "money",
+      "hint": "BC：Applied Amount。标记的分录的核销金额合计。"
+    },
+    {
+      "key": "pmtDiscAmount",
+      "title": "付款折扣金额",
+      "kind": "money",
+      "hint": "BC：Pmt. Disc. Amount。全额核销、在折扣日期内的分录能给的付款折扣。"
+    },
+    {
+      "key": "balance",
+      "title": "余额",
+      "kind": "money",
+      "strong": true,
+      "hint": "BC：Balance。可用金额 − 核销金额 + 付款折扣；0 = 正好用完。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "setAppliesToId",
+      "title": "设置核销 ID",
+      "kind": "run",
+      "row": true,
+      "action": "customer-apply-set-id",
+      "bcName": "Set Applies-to ID",
+      "params": {
+        "entryNo": "{entryNo}",
+        "entry": "{entry}",
+        "template": "{template}",
+        "batch": "{batch}",
+        "lineNo": "{lineNo}"
+      }
+    },
+    {
+      "key": "postApplication",
+      "title": "过账核销",
+      "kind": "post",
+      "action": "customer-post-application",
+      "if": "canPost",
+      "bcName": "Post Application",
+      "params": {
+        "entry": "{entry}"
+      }
+    },
+    {
+      "key": "showEntry",
+      "title": "客户分类账分录",
+      "kind": "open",
+      "bcName": "Customer Ledger Entries",
+      "link": {
+        "page": "ar.entries",
+        "params": {
+          "customer": "{customerNo}",
+          "open": "true"
+        }
+      }
+    }
+  ],
+  "empty": "这个客户没有同币种的其他未结清分录。"
+}

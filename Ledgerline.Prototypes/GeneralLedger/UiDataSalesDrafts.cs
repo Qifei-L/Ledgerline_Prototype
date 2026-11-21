@@ -2,11 +2,11 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 
 // 销售和应收: read sources for the unposted sales documents (SalesDocs.cs), their item tracking (SalesTracking.cs) and the posted
 // sales shipments / invoices / credit memos (mirrors UiDataPurchDrafts.cs and the posted purchase document sources):
-//   sales-drafts?type=order|invoice|creditMemo&status=&customer=     list
+//   sales-drafts?type=quote|order|invoice|creditMemo|returnOrder&status=&customer=     list
 //   sales-draft?no=                                                 one draft: { record, lines, rows }
 //   sales-line-nos                                                  items a line can take
 //   sales-tracking-lines?no=&lineNo= / sales-tracking-available?no=&lineNo=
-//   posted-sales-docs?kind=shipment|invoice|creditMemo&customer=&from=&to=
+//   posted-sales-docs?kind=shipment|invoice|creditMemo|returnReceipt&customer=&from=&to=
 //   posted-sales-doc?no=&kind=                                      with per line: lot / serial, item ledger entry and cost of sales
 public static partial class UiData
 {
@@ -40,7 +40,7 @@ public static partial class UiData
                 var amount = l.Type == SalesLineType.Item ? gl.SalesLineAmount(d, l) : 0;
                 VatSetup? tax = null;
                 if (bill != null && l.No != "") { try { tax = m.VatRow(bill.VatBus, l.VatProd); } catch (ArgumentException) { } }
-                var calc = tax == null ? null : TaxEngine.Compute(tax, TaxUse.Sale, d.Type == SalesDocType.CreditMemo ? TaxDoc.CreditMemo : TaxDoc.Invoice, amount, d.PricesInclVat);
+                var calc = tax == null ? null : TaxEngine.Compute(tax, TaxUse.Sale, d.Type.Inbound() ? TaxDoc.CreditMemo : TaxDoc.Invoice, amount, d.PricesInclVat);
                 var n = GlBook.NetOf(calc, amount);
                 list.Add((amount, n, calc?.Charged ?? 0));
                 net += n; vat += calc?.Charged ?? 0;
@@ -61,16 +61,18 @@ public static partial class UiData
             var c = m.ContactById(d.CustomerId);
             var b = m.ContactById(d.BillTo);
             var (net, vat, _) = SalesTotals(gl, d);
-            return R(("no", d.No), ("sellToCustomerNo", c?.Cust.No), ("sellToCustomerName", c?.Name), ("billToCustomerNo", b?.Cust.No), ("billToName", b?.Name),
+            return R(("no", d.No), ("sellToCustomerNo", c?.Cust.No), ("sellToCustomerName", c?.Name ?? d.ContactName), ("billToCustomerNo", b?.Cust.No), ("billToName", b?.Name),
+                ("sellToContact", d.ContactName), ("quoteNo", d.QuoteNo), ("quoteValidUntilDate", D(d.QuoteValidUntil)),
                 ("externalDocumentNo", d.ExternalDocNo), ("yourReference", d.YourReference), ("orderDate", D(d.OrderDate)), ("postingDate", D(d.PostingDate)),
                 ("documentDate", D(d.DocumentDate)), ("dueDate", D(d.DueDate)), ("shipmentDate", D(d.ShipmentDate)),
                 ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)), ("assignedUserId", d.AssignedUser), ("currencyCode", d.Currency),
                 ("status", d.Status.Text()), ("statusKey", d.Status.Key()), ("appliesToDocNo", d.AppliesToDocNo == "" ? null : d.AppliesToDocNo),
                 ("amount", d.PricesInclVat ? net : net), ("amountIncludingVat", net + vat),
                 ("isOpen", d.Status == SalesStatus.Open), ("isReleased", d.Status == SalesStatus.Released), ("canPost", true),
-                ("completelyShipped", YesNoText(d.Lines.Count > 0 && d.Lines.All(l => l.QtyShipped == l.Quantity))));
+                ("completelyShipped", YesNoText(d.Lines.Count > 0 && d.Lines.All(l => l.QtyShipped == l.Quantity))),
+                ("completelyReceived", YesNoText(d.Lines.Count > 0 && d.Lines.All(l => l.ReturnQtyReceived == l.Quantity))));
         });
-        return List(rows, q, ["no", "sellToCustomerNo", "sellToCustomerName", "billToCustomerNo", "billToName", "externalDocumentNo", "yourReference"], "amount", "amountIncludingVat");
+        return List(rows, q, ["no", "sellToCustomerNo", "sellToCustomerName", "billToCustomerNo", "billToName", "externalDocumentNo", "yourReference", "quoteNo", "sellToContact"], "amount", "amountIncludingVat");
     }
 
     /// One draft: header fields keyed like the document pages, the lines, totals and the flags the actions use.
@@ -78,11 +80,12 @@ public static partial class UiData
     {
         var m = gl.M;
         var c = m.ContactById(d.CustomerId);
-        var contact = c?.People.FirstOrDefault(p => p.No == c.PrimaryContactNo)?.Name;
+        var contact = d.ContactName ?? c?.People.FirstOrDefault(p => p.No == c.PrimaryContactNo)?.Name;
         var b = m.ContactById(d.BillTo);
         var bContact = b?.People.FirstOrDefault(p => p.No == b.PrimaryContactNo)?.Name;
         var (net, vat, amounts) = SalesTotals(gl, d);
         var open = d.Status == SalesStatus.Open;
+        var inbound = d.Type.Inbound();
         var st = c == null ? null : gl.Stats(CvSide.Customer, b!.Id, gl.WorkDate);
         var rec = R(("no", d.No), ("type", d.Type.Text()), ("typeKey", d.Type.Key()),
             ("sellToCustomerNo", c?.Cust.No), ("sellToCustomerName", c?.Name), ("sellToContact", contact), ("sellToAddress", c?.Address), ("sellToCity", c?.City),
@@ -98,7 +101,9 @@ public static partial class UiData
             ("appliesToDocType", d.AppliesToDocNo == "" ? null : "发票"), ("appliesToDocNo", d.AppliesToDocNo == "" ? null : d.AppliesToDocNo),
             ("totalExclVat", net), ("totalVat", vat), ("totalInclVat", net + vat),
             ("isOpen", open), ("isReleased", d.Status == SalesStatus.Released), ("canPost", true), ("hasLines", d.Lines.Count > 0),
-            ("isCreditMemo", d.Type == SalesDocType.CreditMemo), ("canGetPostedLines", d.Type == SalesDocType.CreditMemo && open),
+            ("isCreditMemo", d.Type == SalesDocType.CreditMemo), ("canGetPostedLines", inbound && open),
+            ("isQuote", d.Type == SalesDocType.Quote), ("isReturnOrder", d.Type == SalesDocType.ReturnOrder), ("canMakeOrder", d.Type == SalesDocType.Quote),
+            ("quoteNo", d.QuoteNo), ("quoteValidUntilDate", D(d.QuoteValidUntil)), ("isProspect", d.CustomerId == 0 && d.ContactName != null),
             // 客户详细信息 / 客户统计 FactBoxes
             ("customerNo", c?.Cust.No), ("name", c?.Name), ("phoneNo", c?.Phone), ("email", c?.Email), ("contact", contact),
             ("balanceLcy", st?.Balance), ("balanceDueLcy", st?.BalanceDue), ("creditLimitLcy", b?.CreditLimit));
@@ -133,6 +138,12 @@ public static partial class UiData
                 r["qtyToShip"] = l.QtyToShip; r["quantityShipped"] = l.QtyShipped; r["qtyToInvoice"] = l.QtyToInvoice; r["quantityInvoiced"] = l.QtyInvoiced;
                 r["qtyShippedNotInvoiced"] = l.QtyShipped - l.QtyInvoiced;
             }
+            else if (d.Type == SalesDocType.ReturnOrder)
+            {
+                r["returnQtyToReceive"] = l.ReturnQtyToReceive; r["returnQtyReceived"] = l.ReturnQtyReceived; r["qtyToInvoice"] = l.QtyToInvoice;
+                r["quantityInvoiced"] = l.QtyInvoiced; r["returnQtyRcdNotInvd"] = l.ReturnQtyReceived - l.QtyInvoiced;
+            }
+            if (d.Type == SalesDocType.Quote) r["isTracked"] = false;
             return r;
         }).ToList();
         return R(("record", rec), ("lines", lines), ("rows", lines));
@@ -145,10 +156,13 @@ public static partial class UiData
     public static Row SalesTrackingOut(GlBook gl, SalesDraft d, SalesDraftLine l)
     {
         var item = gl.SalesTrackedItem(d, l);
-        var inbound = d.Type == SalesDocType.CreditMemo;
+        var inbound = d.Type.Inbound();
         var lineQty = Uom.Base(l.Quantity, l.QtyPerUom);
-        var lineHandle = d.Type == SalesDocType.Order ? Uom.Base(l.QtyToShip, l.QtyPerUom) : lineQty;
-        var lineInvoice = d.Type == SalesDocType.Order ? Uom.Base(l.QtyToInvoice, l.QtyPerUom) : lineQty;
+        var lineHandle = d.Type switch
+        {
+            SalesDocType.Order => Uom.Base(l.QtyToShip, l.QtyPerUom), SalesDocType.ReturnOrder => Uom.Base(l.ReturnQtyToReceive, l.QtyPerUom), _ => lineQty
+        };
+        var lineInvoice = d.Type is SalesDocType.Order or SalesDocType.ReturnOrder ? Uom.Base(l.QtyToInvoice, l.QtyPerUom) : lineQty;
         var rows = l.Tracking.Select(t =>
         {
             var e = t.ApplToItemEntry == 0 ? null : gl.Iles[t.ApplToItemEntry - 1];
@@ -168,7 +182,7 @@ public static partial class UiData
             ("lineQuantityBase", lineQty), ("lineQtyToHandleBase", lineHandle), ("lineQtyToInvoiceBase", lineInvoice),
             ("trackedQuantityBase", tq), ("trackedQtyToHandleBase", th), ("trackedQtyToInvoiceBase", ti),
             ("undefinedQuantityBase", lineQty - tq), ("undefinedQtyToHandleBase", lineHandle - th), ("undefinedQtyToInvoiceBase", lineInvoice - ti),
-            ("isOpen", editable), ("isEditable", d.Status == SalesStatus.Open || d.Type == SalesDocType.Order), ("canSelect", editable && lineQty > tq));
+            ("isOpen", editable), ("isEditable", d.Status == SalesStatus.Open || d.Type is SalesDocType.Order or SalesDocType.ReturnOrder), ("canSelect", editable && lineQty > tq));
         return r;
     }
 
@@ -180,7 +194,7 @@ public static partial class UiData
         var l = gl.SalesLine(d, int.TryParse(Str(q, "lineNo"), out var n) ? n : 0);
         var item = gl.SalesTrackedItem(d, l);
         List<Row> rows;
-        if (d.Type == SalesDocType.CreditMemo)
+        if (d.Type.Inbound())
         {
             var returnable = gl.ItemIles(item.Id).Where(e => e.Qty < 0 && (e.LotNo != null || e.SerialNo != null) && gl.Doc(e.DocId) is { Kind: GlKind.SalesShipment or GlKind.SalesInvoice } s
                 && s.BuyFrom == d.CustomerId && gl.SalesReturnableQty(e.No) > 0);
@@ -195,7 +209,7 @@ public static partial class UiData
         }
         else
         {
-            var others = gl.SalesDrafts.Where(x => x.Type != SalesDocType.CreditMemo && x.LocationId == d.LocationId)
+            var others = gl.SalesDrafts.Where(x => x.Type is SalesDocType.Order or SalesDocType.Invoice && x.LocationId == d.LocationId)
                 .SelectMany(x => x.Lines.Where(y => y.No == item.No && y != l)).SelectMany(y => y.Tracking).ToList();
             rows = gl.OnHand(item.Id).Where(x => x.Location == d.LocationId && x.Qty > 0).Select(x =>
             {
@@ -219,8 +233,8 @@ public static partial class UiData
 
     static GlKind SalesKind(IQueryCollection q) => Str(q, "kind") switch
     {
-        "shipment" => GlKind.SalesShipment, "invoice" => GlKind.SalesInvoice, "creditMemo" => GlKind.SalesCreditMemo,
-        var x => throw new ArgumentException($"单据种类看不懂：{x}（shipment / invoice / creditMemo）")
+        "shipment" => GlKind.SalesShipment, "invoice" => GlKind.SalesInvoice, "creditMemo" => GlKind.SalesCreditMemo, "returnReceipt" => GlKind.SalesReturnReceipt,
+        var x => throw new ArgumentException($"单据种类看不懂：{x}（shipment / invoice / creditMemo / returnReceipt）")
     };
 
     static Dictionary<int, CvEntry> CustomerEntryByDoc(GlBook gl) =>
@@ -231,14 +245,15 @@ public static partial class UiData
     /// entry, the entry's actual cost incl. later adjustments); a credit memo line the cost the entry came back at.
     static (decimal Expected, decimal Actual, int Ile, decimal InvoicedQty) SalesLineCost(GlBook gl, GlDoc d, GlLine l)
     {
-        var ile = l.SalesShipmentIleNo != 0 ? l.SalesShipmentIleNo : l.IleNo;
+        var ile = l.SalesShipmentIleNo != 0 ? l.SalesShipmentIleNo : l.ReturnReceiptIleNo != 0 ? l.ReturnReceiptIleNo : l.IleNo;
         if (ile == 0) return (0, 0, 0, 0);
         var vs = gl.Values.Where(v => v.IleNo == ile).ToList();
-        var inv = -vs.Sum(v => v.InvoicedQty);
+        var inv = Math.Abs(vs.Sum(v => v.InvoicedQty));
         return d.Kind switch
         {
-            GlKind.SalesShipment => (-vs.Sum(v => v.ExpectedAmount), -vs.Sum(v => v.ActualAmount), ile, inv),
+            GlKind.SalesShipment or GlKind.SalesReturnReceipt => (-vs.Sum(v => v.ExpectedAmount), -vs.Sum(v => v.ActualAmount), ile, inv),
             GlKind.SalesInvoice when l.SalesShipmentIleNo != 0 => (0, -vs.Where(v => v.DocNo == d.No).Sum(v => v.ActualAmount), ile, inv),
+            GlKind.SalesCreditMemo when l.ReturnReceiptIleNo != 0 => (0, -vs.Where(v => v.DocNo == d.No).Sum(v => v.ActualAmount), ile, inv),
             GlKind.SalesInvoice => (0, -vs.Sum(v => v.ActualAmount), ile, -gl.Iles[ile - 1].Qty),
             _ => (0, -vs.Sum(v => v.Amount), ile, 0)
         };
@@ -262,7 +277,7 @@ public static partial class UiData
                     ("yourReference", d.YourReference), ("currencyCode", d.Currency), ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)),
                     ("quantity", d.Lines.Where(l => l.ItemId != 0).Sum(l => l.PriceQty)), ("costAmount", cost),
                     ("serialNos", string.Join("、", d.Lines.Select(l => l.SerialNo ?? l.LotNo).Where(x => x != null).Distinct())));
-                if (kind == GlKind.SalesShipment) return r;
+                if (kind is GlKind.SalesShipment or GlKind.SalesReturnReceipt) return r;
                 var (net, vat) = DocTotals(gl, d);
                 var e = cv.GetValueOrDefault(d.Id);
                 var sign = kind == GlKind.SalesInvoice ? 1 : -1;
@@ -303,9 +318,15 @@ public static partial class UiData
             ("customerNo", c?.Cust.No), ("customerName", c?.Name), ("phone", c?.Phone), ("email", c?.Email), ("contact", contact),
             ("yourReference", d.YourReference), ("postingDescription", e?.Description ?? d.PostingDescription), ("orderNo", d.OrderNo == "" ? null : d.OrderNo),
             ("currencyCode", d.Currency), ("locationCode", d.LocationId == 0 ? null : m.LocName(d.LocationId)), ("shortcutDim1", d.Dept), ("shortcutDim2", d.Project),
-            ("bcName", kind switch { GlKind.SalesShipment => "Posted Sales Shipment", GlKind.SalesInvoice => "Posted Sales Invoice", _ => "Posted Sales Credit Memo" }),
-            ("caption", kind == GlKind.SalesShipment ? "已过账销售发货" : rec["caption"]));
-        if (kind != GlKind.SalesShipment)
+            ("bcName", kind switch
+            {
+                GlKind.SalesShipment => "Posted Sales Shipment", GlKind.SalesInvoice => "Posted Sales Invoice", GlKind.SalesReturnReceipt => "Posted Return Receipt",
+                _ => "Posted Sales Credit Memo"
+            }),
+            ("caption", kind switch { GlKind.SalesShipment => "已过账销售发货", GlKind.SalesReturnReceipt => "已过账退货收货", _ => rec["caption"] }),
+            ("returnOrderNo", kind == GlKind.SalesReturnReceipt && d.OrderNo != "" ? d.OrderNo : null));
+        var moved = kind is GlKind.SalesShipment or GlKind.SalesReturnReceipt;
+        if (!moved)
             Set(("paymentTermsCode", CodeName(d.PaymentTerms, m.PaymentTermsList.FirstOrDefault(t => t.Code == d.PaymentTerms)?.Description)),
                 ("dueDate", D(d.DueDate)), ("paymentDiscountPct", d.PmtDiscPct == 0 ? null : d.PmtDiscPct), ("pmtDiscountDate", D(d.PmtDiscDate)),
                 ("remainingAmount", e == null ? null : kind == GlKind.SalesInvoice ? e.Remaining : -e.Remaining), ("closed", e == null ? null : YesNoText(!e.Open)),
@@ -323,14 +344,21 @@ public static partial class UiData
             l["serialNo"] = dl.SerialNo; l["lotNo"] = dl.LotNo; l["expirationDate"] = D(dl.Expiry);
             l["itemLedgerEntryNo"] = ile == 0 ? null : ile;
             l["shipmentNo"] = dl.SalesShipmentIleNo == 0 ? null : gl.Iles[dl.SalesShipmentIleNo - 1].DocNo;
+            l["returnReceiptNo"] = dl.ReturnReceiptIleNo == 0 ? null : gl.Iles[dl.ReturnReceiptIleNo - 1].DocNo;
             l["applToItemEntry"] = dl.ApplToIleNo == 0 ? null : dl.ApplToIleNo;
-            l["costAmountExpected"] = kind == GlKind.SalesShipment ? expected : null;
+            l["costAmountExpected"] = moved ? expected : null;
             l["costAmount"] = actual;
             l["unitCost"] = dl.Qty == 0 ? null : Math.Round(Math.Abs(expected + actual) / Uom.FromBase(dl.Qty, per), 2, MidpointRounding.AwayFromZero);
-            if (kind == GlKind.SalesShipment)
+            if (moved)
             {
-                var invU = Uom.FromBase(invQty, per);
-                l["quantityInvoiced"] = invU; l["qtyShippedNotInvoiced"] = dl.PriceQty - invU;
+                // 撤销发货 / 撤销退货收货 (SalesReturns.cs): the undone line and its correction line are both marked 更正 and done.
+                var invU = Math.Sign(dl.PriceQty) * Uom.FromBase(invQty, per);
+                var undone = d.Lines.Any(x => x.CorrectsLine == i + 1);
+                l["quantityInvoiced"] = invU;
+                l[kind == GlKind.SalesShipment ? "qtyShippedNotInvoiced" : "returnQtyRcdNotInvd"] = dl.PriceQty - invU;
+                l["correction"] = YesNoText(dl.CorrectsLine != null || undone);
+                l["muted"] = dl.CorrectsLine != null || undone;
+                l["canUndo"] = gl.SalesUndoRefusal(d, i + 1) == null;
             }
             else
             {
@@ -338,7 +366,7 @@ public static partial class UiData
             }
         }
         rec["costOfSales"] = totalCost;
-        if (kind == GlKind.SalesShipment) rec["costExpected"] = totalExpected;
+        if (moved) rec["costExpected"] = totalExpected;
         else
         {
             var net = (decimal)(rec["totalExclVat"] ?? 0m);

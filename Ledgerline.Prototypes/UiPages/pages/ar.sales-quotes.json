@@ -1,0 +1,254 @@
+{
+  "type": "List",
+  "path": "/ar/sales-quotes",
+  "title": "销售报价",
+  "bcName": "Sales Quotes",
+  "menu": {
+    "module": "应收",
+    "group": "单据",
+    "groupOrder": 20,
+    "order": 25
+  },
+  "description": "给客户（或还不是客户的联系人）的报价：不过账；客户同意后「生成订单」转成销售订单，报价随之删除。",
+  "source": {
+    "name": "sales-drafts",
+    "params": {
+      "type": "quote"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "status",
+      "kind": "choice",
+      "title": "状态",
+      "default": "",
+      "width": 110,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "released",
+          "label": "已发布"
+        }
+      ]
+    },
+    {
+      "key": "customer",
+      "kind": "lookup",
+      "title": "客户",
+      "placeholder": "全部客户",
+      "width": 200,
+      "lookup": {
+        "source": "customers",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、客户或外部单据号",
+      "width": 260
+    }
+  ],
+  "open": {
+    "page": "ar.sales-quote",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。单据编号，按编号系列自动生成。",
+      "sort": true
+    },
+    {
+      "key": "sellToCustomerNo",
+      "title": "客户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Sell-to Customer No.。",
+      "sort": true
+    },
+    {
+      "key": "sellToCustomerName",
+      "title": "客户名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Sell-to Customer Name。还不是客户时显示联系人名称。",
+      "sort": true
+    },
+    {
+      "key": "sellToContact",
+      "title": "联系人",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Sell-to Contact。报价可以先给联系人（潜在客户），生成订单前要建成客户。"
+    },
+    {
+      "key": "billToCustomerNo",
+      "title": "收单客户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Bill-to Customer No.。"
+    },
+    {
+      "key": "externalDocumentNo",
+      "title": "外部单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：External Document No.。客户的订单号。",
+      "sort": true
+    },
+    {
+      "key": "documentDate",
+      "title": "单据日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Document Date。",
+      "sort": true
+    },
+    {
+      "key": "quoteValidUntilDate",
+      "title": "报价有效期至",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Quote Valid Until Date。",
+      "sort": true
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Due Date。",
+      "sort": true
+    },
+    {
+      "key": "locationCode",
+      "title": "位置代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Location Code。",
+      "sort": true
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Currency Code。",
+      "blankText": "本位币",
+      "sort": true
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Status。未结 / 已发布。",
+      "sort": true
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount。不含增值税（单据币种）。",
+      "currency": "currencyCode",
+      "sort": true
+    },
+    {
+      "key": "amountIncludingVat",
+      "title": "含增值税金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount Including VAT。",
+      "currency": "currencyCode",
+      "sort": true
+    }
+  ],
+  "actions": [
+    {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "sales-new",
+      "params": {
+        "type": "quote"
+      },
+      "bcName": "New"
+    },
+    {
+      "key": "makeOrder",
+      "title": "生成订单",
+      "kind": "run",
+      "action": "sales-make-order",
+      "params": {
+        "no": "{no}"
+      },
+      "row": true,
+      "confirm": "要把报价转换成订单吗？报价会被删除。",
+      "bcName": "Make Order"
+    },
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "kind": "run",
+      "action": "sales-release",
+      "params": {
+        "no": "{no}"
+      },
+      "row": true,
+      "if": "isOpen",
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "kind": "run",
+      "action": "sales-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "row": true,
+      "if": "isReleased",
+      "bcName": "Reopen"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有销售报价。"
+}

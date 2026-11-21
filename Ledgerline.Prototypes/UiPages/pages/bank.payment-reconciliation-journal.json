@@ -1,0 +1,469 @@
+{
+  "type": "Document",
+  "module": "银行",
+  "parent": "bank.payment-reconciliation-journals",
+  "path": "/bank/payment-reconciliation-journal",
+  "title": "付款对账日记账",
+  "bcName": "Payment Reconciliation Journal",
+  "description": "BC 的付款对账日记账（Payment Reconciliation Journal）：导入银行流水（表头「导入银行对账单」字段），「自动核销」按单据号 + 金额、名称 + 金额、唯一金额把每行匹配到客户 / 供应商的未结清分录；匹配不上的手动选账户类型、账户编号和核销到分录（手续费记总账科目）。「过账」先预览：每行过账成一笔收款 / 付款（核销、付款折扣、汇兑损益照常）或总账分录，生成的银行分录在这张对账单上关闭，银行账户的上次对账单编号和余额更新。",
+  "source": {
+    "name": "bank-rec",
+    "params": {
+      "bank": "{bank}",
+      "no": "{no}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "bank-rec",
+    "key": [
+      "bank",
+      "no"
+    ]
+  },
+  "header": {
+    "no": "statementNo",
+    "name": "bankName",
+    "badge": "posted"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "bankAccountNo",
+          "title": "银行账户编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Bank Account No.。",
+          "link": {
+            "page": "bank.account.card",
+            "params": {
+              "no": "{bank}"
+            }
+          }
+        },
+        {
+          "key": "bankName",
+          "title": "银行账户名称",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Bank Account Name。"
+        },
+        {
+          "key": "statementNo",
+          "title": "对账单编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Statement No.。新建时 = 上次对账单编号 + 1。"
+        },
+        {
+          "key": "statementDate",
+          "title": "对账单日期",
+          "kind": "date",
+          "importance": "promoted",
+          "edit": "date",
+          "hint": "BC：Statement Date。「建议行」建议到这一天的分录。"
+        },
+        {
+          "key": "balanceLastStatement",
+          "title": "上次对账单余额",
+          "kind": "money",
+          "importance": "promoted",
+          "edit": "number",
+          "hint": "BC：Balance Last Statement。新建时取银行账户卡片上的值。"
+        },
+        {
+          "key": "statementEndingBalance",
+          "title": "对账单期末余额",
+          "kind": "money",
+          "importance": "promoted",
+          "edit": "number",
+          "hint": "BC：Statement Ending Balance。银行对账单上的期末余额；过账时要等于上次对账单余额 + 对账单行合计。"
+        },
+        {
+          "key": "currency",
+          "title": "币种",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "银行账户的币种；对账单金额都是这个币种。"
+        },
+        {
+          "key": "importCsv",
+          "title": "导入银行对账单（CSV）",
+          "kind": "text",
+          "importance": "promoted",
+          "edit": "text",
+          "hint": "BC：Import Bank Statement。粘贴 CSV 内容后离开字段即导入：每行「日期,说明,金额」（日期 yyyy-MM-dd，金额用小数点，存入为正），可带表头 date,description,amount[,reference][,name]；一行里粘贴多笔时用分号隔开。也可以填服务器上 CSV 文件的路径。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "对账单行",
+    "columns": [
+      {
+        "key": "transactionDate",
+        "title": "交易日期",
+        "kind": "date",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "date",
+        "hint": "BC：Transaction Date。银行记账的日期。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "l",
+        "importance": "promoted",
+        "edit": "text",
+        "hint": "BC：Description。银行流水的摘要。"
+      },
+      {
+        "key": "reference",
+        "title": "参考号",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "edit": "text",
+        "hint": "BC：Document No. / Transaction Text。银行流水号；「建议行」填银行分录的单据编号。自动匹配时说明或参考号里有单据编号的优先。"
+      },
+      {
+        "key": "statementAmount",
+        "title": "对账单金额",
+        "kind": "money",
+        "width": "m",
+        "importance": "promoted",
+        "sum": true,
+        "edit": "number",
+        "hint": "BC：Statement Amount。银行账户币种，存入为正、支出为负。"
+      },
+      {
+        "key": "accountType",
+        "title": "账户类型",
+        "kind": "status",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "",
+            "label": "空白"
+          },
+          {
+            "value": "客户",
+            "label": "客户"
+          },
+          {
+            "value": "供应商",
+            "label": "供应商"
+          },
+          {
+            "value": "总账科目",
+            "label": "总账科目"
+          }
+        ],
+        "hint": "BC：Account Type。存入一般是客户的收款，支出是给供应商的付款；手续费、利息记总账科目。「银行分录」= 已经过账、直接对上的银行分录。"
+      },
+      {
+        "key": "accountNo",
+        "title": "账户编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "lookup",
+        "lookup": {
+          "source": "journal-accounts",
+          "value": "no",
+          "label": "name",
+          "params": {
+            "type": "{accountType}"
+          }
+        },
+        "hint": "BC：Account No.。"
+      },
+      {
+        "key": "accountName",
+        "title": "账户名称",
+        "kind": "text",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Account Name。"
+      },
+      {
+        "key": "appliesToEntries",
+        "title": "核销到分录",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "lookup",
+        "lookup": {
+          "source": "bank-rec-apply-entries",
+          "value": "entryNo",
+          "label": "label",
+          "params": {
+            "bank": "{bank}",
+            "accountType": "{accountType}",
+            "accountNo": "{accountNo}"
+          }
+        },
+        "hint": "BC：Applied Entries（Apply Entries）。客户 / 供应商的未结清分录编号，几条用逗号隔开；过账时收款 / 付款核销到它们（付款折扣、汇兑损益照常）。"
+      },
+      {
+        "key": "appliesToDocs",
+        "title": "核销的单据",
+        "kind": "text",
+        "width": "m",
+        "importance": "standard",
+        "hint": "核销到的分录的单据编号和剩余金额。"
+      },
+      {
+        "key": "difference",
+        "title": "差额",
+        "kind": "money",
+        "width": "m",
+        "importance": "promoted",
+        "sum": true,
+        "blankZero": true,
+        "hint": "BC：Difference。还没指定账户的行，整行金额都是差额。"
+      },
+      {
+        "key": "matchConfidence",
+        "title": "匹配置信度",
+        "kind": "status",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Match Confidence。高 / 中 / 手动。"
+      },
+      {
+        "key": "matchRule",
+        "title": "匹配规则",
+        "kind": "text",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Match Details。自动核销用的是哪条规则。"
+      },
+      {
+        "key": "name",
+        "title": "相关方名称",
+        "kind": "text",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Related-Party Name。银行文件里的对方名称。"
+      }
+    ],
+    "totals": [
+      {
+        "key": "balanceLastStatement",
+        "title": "上次对账单余额",
+        "kind": "money",
+        "hint": "BC：Balance Last Statement。"
+      },
+      {
+        "key": "totalStatementLines",
+        "title": "对账单行合计",
+        "kind": "money",
+        "hint": "所有行的对账单金额合计。"
+      },
+      {
+        "key": "totalBalance",
+        "title": "合计余额",
+        "kind": "money",
+        "strong": true,
+        "hint": "BC：Total Balance。上次对账单余额 + 对账单行合计。"
+      },
+      {
+        "key": "statementEndingBalance",
+        "title": "对账单期末余额",
+        "kind": "money",
+        "hint": "BC：Statement Ending Balance。"
+      },
+      {
+        "key": "endingBalanceDifference",
+        "title": "期末余额差",
+        "kind": "money",
+        "blankZero": true,
+        "hint": "对账单期末余额 − 合计余额；不为 0 不能过账（BC：Statement Ending Balance is not equal to Total Balance）。"
+      },
+      {
+        "key": "totalAppliedAmount",
+        "title": "已核销合计",
+        "kind": "money",
+        "hint": "BC：Total Applied Amount。"
+      },
+      {
+        "key": "totalDifference",
+        "title": "差额合计",
+        "kind": "money",
+        "strong": true,
+        "hint": "BC：Total Difference。不为 0 不能过账。"
+      }
+    ],
+    "write": {
+      "name": "bank-rec-line",
+      "key": [
+        "lineNo"
+      ],
+      "params": {
+        "bank": "{bank}",
+        "no": "{no}"
+      }
+    }
+  },
+  "factboxes": [
+    {
+      "key": "check",
+      "title": "过账检查",
+      "hint": "BC 过账前检查的两件事。",
+      "rows": [
+        {
+          "key": "totalBalance",
+          "title": "合计余额",
+          "kind": "money",
+          "hint": "上次对账单余额 + 对账单行合计。"
+        },
+        {
+          "key": "statementEndingBalance",
+          "title": "对账单期末余额",
+          "kind": "money"
+        },
+        {
+          "key": "totalDifference",
+          "title": "差额合计",
+          "kind": "money",
+          "strong": true
+        },
+        {
+          "key": "matchedCount",
+          "title": "已匹配行",
+          "kind": "int"
+        },
+        {
+          "key": "lineCount",
+          "title": "行数",
+          "kind": "int"
+        },
+        {
+          "key": "bookBalance",
+          "title": "账面余额（到对账单日期）",
+          "kind": "money",
+          "hint": "银行账户分类账分录在对账单日期以前的合计。"
+        },
+        {
+          "key": "unmatchedBookEntries",
+          "title": "未匹配的账上分录",
+          "kind": "int",
+          "hint": "到对账单日期为止还没对账、也没匹配到对账单行的银行分录（未达账项）。",
+          "link": {
+            "page": "bank.ledger-entries",
+            "params": {
+              "bank": "{bank}",
+              "status": "open"
+            }
+          }
+        },
+        {
+          "key": "errors",
+          "title": "不能过账的原因",
+          "kind": "text",
+          "hint": "空 = 可以过账。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "applyAuto",
+      "title": "自动核销",
+      "group": "匹配",
+      "kind": "run",
+      "action": "bank-rec-match-auto",
+      "params": {
+        "bank": "{bank}",
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Apply Automatically"
+    },
+    {
+      "key": "removeMatch",
+      "title": "删除匹配",
+      "group": "匹配",
+      "kind": "run",
+      "row": true,
+      "action": "bank-rec-remove-match",
+      "params": {
+        "bank": "{bank}",
+        "no": "{no}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "canRemoveMatch",
+      "bcName": "Remove Match"
+    },
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "group": "行",
+      "kind": "newLine",
+      "if": "isOpen",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "group": "行",
+      "kind": "deleteLine",
+      "if": "isOpen",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "bankEntries",
+      "title": "未对账银行分录",
+      "kind": "open",
+      "bcName": "Bank Account Ledger Entries",
+      "link": {
+        "page": "bank.ledger-entries",
+        "params": {
+          "bank": "{bank}",
+          "status": "open"
+        }
+      }
+    },
+    {
+      "key": "preview",
+      "title": "预览过账",
+      "group": "过账",
+      "kind": "preview",
+      "action": "bank-rec-post",
+      "params": {
+        "bank": "{bank}",
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "kind": "post",
+      "action": "bank-rec-post",
+      "params": {
+        "bank": "{bank}",
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Post"
+    },
+    {
+      "key": "testReport",
+      "title": "测试报告",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Test Report"
+    }
+  ],
+  "empty": "找不到这张对账单（可能已过账：看「银行对账单」）。"
+}

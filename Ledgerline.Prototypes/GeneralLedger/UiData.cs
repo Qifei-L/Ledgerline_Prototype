@@ -514,7 +514,7 @@ public static partial class UiData
         GlKind.TransferShipment => "inv.posted-transfer-shipment",
         GlKind.TransferReceipt => "inv.posted-transfer-receipt",
         GlKind.Assembly => "inv.posted-assembly-order",
-        GlKind.SalesShipment or GlKind.SalesInvoice or GlKind.SalesCreditMemo => GlBook.SalesPostedPage(d.Kind),
+        GlKind.SalesShipment or GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt => GlBook.SalesPostedPage(d.Kind),
         GlKind.Journal => "doc.journal",
         _ => "doc.trade"
     };
@@ -698,7 +698,7 @@ public static partial class UiData
     static string IleType(GlDoc? d, decimal qty) => d?.Kind switch
     {
         GlKind.PurchaseInvoice or GlKind.PurchaseReceipt or GlKind.PurchaseCreditMemo or GlKind.ReturnShipment => "采购",
-        GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment => "销售",
+        GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment or GlKind.SalesReturnReceipt => "销售",
         GlKind.Transfer or GlKind.TransferShipment or GlKind.TransferReceipt => "调拨",
         GlKind.Assembly => qty < 0 ? "组装消耗" : "组装产出",
         _ => qty >= 0 ? "正调整" : "负调整"
@@ -882,7 +882,7 @@ public static partial class UiData
         return d.Kind switch
         {
             GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseReceipt or GlKind.ReturnShipment => ("供应商", c.Vend.No),
-            GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment => ("客户", c.Cust.No),
+            GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment or GlKind.SalesReturnReceipt => ("客户", c.Cust.No),
             _ => (null, null)
         };
     }

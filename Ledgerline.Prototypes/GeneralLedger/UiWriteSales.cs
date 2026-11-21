@@ -11,7 +11,9 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 ///   run sales-release / sales-reopen { no }
 ///   run sales-copy-document { no, fromNo, includeHeader }
 ///   run sales-get-posted-lines { no, from: "SI-001,SHPT-001" }
-///   run sales-post { no, option: ship | invoice | shipAndInvoice } (preview supported)
+///   run sales-post { no, option: ship | invoice | shipAndInvoice; return order: receive | invoice | receiveAndInvoice } (preview supported)
+///   run sales-make-order { no }                       销售报价 → 销售订单 (SalesReturns.cs)
+///   run sales-undo-shipment / sales-undo-return-receipt { no, lineNo }   on a posted shipment / return receipt line
 ///   run sales-tracking-open { no, lineNo } / sales-tracking-select { no, lineNo, serialNo | lotNo }
 /// The handlers and the read sources (UiDataSalesDrafts.cs) register themselves when the assembly loads.
 public static class UiWriteSales
@@ -31,6 +33,9 @@ public static class UiWriteSales
             r.Params.Str("fromNo") ?? throw new UiFieldException("fromNo", "请在「来源单据编号」填要复制的单据编号"), r.Params.Bool("includeHeader") ?? true));
         UiWrite.Runs["sales-get-posted-lines"] = (gl, r) => Run(gl, r, d => gl.GetSalesLinesToReverse(d, FromList(r.Params)));
         UiWrite.Runs["sales-post"] = (gl, r) => Run(gl, r, d => gl.PostSalesDraft(d, r.Params.Str("option")));
+        UiWrite.Runs["sales-make-order"] = (gl, r) => Run(gl, r, d => gl.MakeSalesOrder(d));
+        UiWrite.Runs["sales-undo-shipment"] = (gl, r) => Undo(gl, r, GlKind.SalesShipment);
+        UiWrite.Runs["sales-undo-return-receipt"] = (gl, r) => Undo(gl, r, GlKind.SalesReturnReceipt);
         UiWrite.Runs["sales-tracking-open"] = (gl, r) => Line(gl, r, (d, l) =>
         {
             gl.SalesTrackedItem(d, l);
@@ -66,6 +71,13 @@ public static class UiWriteSales
         return (object)new { message = res.Message, open = res.Open };
     });
 
+    static object Undo(GlBook gl, RunReq r, GlKind kind) => gl.SalesUnit(() =>
+    {
+        var doc = gl.Doc(r.Params.Str("no") ?? "") is { Posted: true } x && x.Kind == kind ? x : throw new UiFieldException("no", $"找不到已过账的{kind.Text()}：{r.Params.Str("no")}");
+        var res = gl.SalesUndoLine(doc, r.Params.Int("lineNo") ?? throw new UiFieldException("lineNo", "请先选一行"));
+        return (object)new { message = res.Message, open = res.Open };
+    });
+
     static object Line(GlBook gl, RunReq r, Func<SalesDraft, SalesDraftLine, object> f) => gl.SalesUnit(() =>
     {
         var d = gl.SalesDraft(r.Params.Str("no"));
@@ -82,7 +94,7 @@ public static class UiWriteSales
 
     /// Fields that may change on a released document (BC lets you set what to post and its posting date without reopening).
     static readonly HashSet<string> ReleasedOk = ["sourceDocNo", "postingDate", "externalDocumentNo", "assignedUserId", "yourReference", "postingDescription",
-        "qtyToShip", "qtyToInvoice", "binCode", "shipmentDate"];
+        "qtyToShip", "qtyToInvoice", "returnQtyToReceive", "binCode", "shipmentDate"];
 
     static void CheckStatus(SalesDraft d, IEnumerable<string> keys)
     {
@@ -136,13 +148,13 @@ public static class UiWriteSales
                 foreach (var l in d.Lines.Where(l => l.ShipmentDate == old)) l.ShipmentDate = d.ShipmentDate;
                 break;
             case "locationCode":
-                if (d.Lines.Any(l => l.QtyShipped != 0 || l.Tracking.Count > 0)) throw new UiFieldException(k, "已经发货或选了序列号 / 批号的单据不能改位置");
+                if (d.Lines.Any(l => l.QtyShipped != 0 || l.ReturnQtyReceived != 0 || l.Tracking.Count > 0)) throw new UiFieldException(k, "已经发货或选了序列号 / 批号的单据不能改位置");
                 d.LocationId = S() == "" ? 0 : (m.Locations.FirstOrDefault(x => x.Name == S()) ?? throw new UiFieldException(k, $"找不到位置：{S()}")).Id;
                 foreach (var l in d.Lines.Where(l => l.Type == SalesLineType.Item && l.No != ""))
                     l.BinCode = m.Items.FirstOrDefault(i => i.No == l.No) is { Type: ItemType.Inventory } it ? gl.DefaultBin(it.Id, d.LocationId) : null;
                 break;
             case "currencyCode":
-                if (d.Lines.Any(l => l.QtyShipped != 0 || l.QtyInvoiced != 0)) throw new UiFieldException(k, "已经过账过的单据不能改币种");
+                if (d.Lines.Any(l => l.QtyShipped != 0 || l.QtyInvoiced != 0 || l.ReturnQtyReceived != 0)) throw new UiFieldException(k, "已经过账过的单据不能改币种");
                 if (d.Lines.Any(l => l.No != "")) throw new UiFieldException(k, "单据已经有行：先删掉行再改币种（BC 会按新币种重算行）");
                 if (S() != "" && S() != gl.Company.Currency) gl.Cur(S());
                 d.Currency = S() == gl.Company.Currency ? "" : S();
@@ -153,11 +165,16 @@ public static class UiWriteSales
             case "yourReference": d.YourReference = S() == "" ? null : S(); break;
             case "postingDescription": d.PostingDescription = S() == "" ? null : S(); break;
             case "assignedUserId": d.AssignedUser = S(); break;
+            case "sellToContact": d.ContactName = S() == "" ? null : S(); break;
+            case "quoteValidUntilDate":
+                if (d.Type != SalesDocType.Quote) throw new UiFieldException(k, "只有销售报价有报价有效期至");
+                d.QuoteValidUntil = v.Date(k);
+                break;
             case "sourceDocNo": d.SourceDocNo = S(); break;
             case "shortcutDimension1Code": d.Dept = S() == "" ? null : S(); break;
             case "shortcutDimension2Code": d.Project = S() == "" ? null : S(); break;
             case "appliesToDocNo":
-                if (d.Type != SalesDocType.CreditMemo) throw new UiFieldException(k, "只有销售贷项通知单有核销到单据编号");
+                if (!d.Type.Inbound()) throw new UiFieldException(k, "只有销售贷项通知单和销售退货订单有核销到单据编号");
                 if (S() != "" && !(gl.Doc(S()) is { Posted: true, Kind: GlKind.SalesInvoice } inv && inv.ContactId == d.BillTo))
                     throw new UiFieldException(k, $"{S()} 不是这个客户的已过账销售发票");
                 d.AppliesToDocNo = S() == "" ? "" : gl.Doc(S())!.No;
@@ -191,7 +208,7 @@ public static class UiWriteSales
             case "delete":
                 l = gl.SalesLine(d, r.Key.Int("lineNo") ?? throw new UiFieldException("lineNo", "请给行号（lineNo）"));
                 CheckStatus(d, ["no"]);
-                if (l.QtyShipped != 0 || l.QtyInvoiced != 0) throw new ArgumentException($"第 {l.LineNo} 行已经过账过（已发货 / 已开票），不能删除");
+                if (l.QtyShipped != 0 || l.QtyInvoiced != 0 || l.ReturnQtyReceived != 0) throw new ArgumentException($"第 {l.LineNo} 行已经过账过（已发货 / 已收货 / 已开票），不能删除");
                 d.Lines.Remove(l);
                 return UiData.SalesDraftOut(gl, d);
             default: throw new UiFieldException("op", $"op 看不懂：{r.Op}（insert / update / delete）");
@@ -219,7 +236,7 @@ public static class UiWriteSales
                 break;
             case "variantCode":
                 if (l.Type != SalesLineType.Item || l.No == "") throw new UiFieldException(k, "只有商品行有变体代码（先填编号）");
-                if (l.QtyShipped != 0 || l.QtyInvoiced != 0) throw new UiFieldException(k, "这一行已经过账过，不能改变体代码");
+                if (l.QtyShipped != 0 || l.QtyInvoiced != 0 || l.ReturnQtyReceived != 0) throw new UiFieldException(k, "这一行已经过账过，不能改变体代码");
                 l.VariantCode = GlBook.CheckVariant(GlOps.FindItem(gl.M, l.No), S(), k);
                 break;
             case "description": l.Description = S(); break;
@@ -239,6 +256,7 @@ public static class UiWriteSales
                 break;
             case "qtyToShip": gl.SetQtyToShip(d, l, N()); break;
             case "qtyToInvoice": gl.SetSalesQtyToInvoice(d, l, N()); break;
+            case "returnQtyToReceive": gl.SetReturnQtyToReceive(d, l, N()); break;
             case "shipmentDate": l.ShipmentDate = v.Date(k); break;
             case "binCode":
                 if (S() != "" && (l.Type != SalesLineType.Item || l.No == "")) throw new UiFieldException(k, "只有商品行有库位代码（先填编号）");
@@ -252,7 +270,7 @@ public static class UiWriteSales
             case "shortcutDimension2Code": l.Project = S() == "" ? null : S(); break;
             case "applToItemEntry":
             {
-                if (d.Type == SalesDocType.CreditMemo) throw new UiFieldException(k, "贷项通知单的行用「应用自商品分录」");
+                if (d.Type.Inbound()) throw new UiFieldException(k, "贷项通知单 / 退货订单的行用「应用自商品分录」");
                 var n = v.Int(k) ?? 0;
                 if (n != 0 && (n < 1 || n > gl.Iles.Count || gl.Iles[n - 1].Qty <= 0 || gl.M.ItemById(gl.Iles[n - 1].ItemId)?.No != l.No))
                     throw new UiFieldException(k, $"商品分类账分录 {n} 不是这一行商品的入库分录");
@@ -261,7 +279,7 @@ public static class UiWriteSales
             }
             case "applFromItemEntry":
             {
-                if (d.Type != SalesDocType.CreditMemo) throw new UiFieldException(k, "只有销售贷项通知单的行有应用自商品分录");
+                if (!d.Type.Inbound()) throw new UiFieldException(k, "只有销售贷项通知单和销售退货订单的行有应用自商品分录");
                 var n = v.Int(k) ?? 0;
                 if (n != 0 && (n < 1 || n > gl.Iles.Count || gl.Iles[n - 1].Qty >= 0 || gl.M.ItemById(gl.Iles[n - 1].ItemId)?.No != l.No))
                     throw new UiFieldException(k, $"商品分类账分录 {n} 不是这一行商品的出库（销售）分录");

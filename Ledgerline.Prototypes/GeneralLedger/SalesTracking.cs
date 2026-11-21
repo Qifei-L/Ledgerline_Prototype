@@ -5,16 +5,18 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 //   from the lots / serials on hand less what other open sales documents chose. An order ships the tracking lines' 待处理数量 and
 //   invoices their 待开票数量 (what they shipped and did not invoice). With 个别计价 (Specific) costing each serial leaves at the cost of
 //   its own inbound entry (Costing.cs, ReplaySpecific).
-// - Credit memo (inbound): the serials / lots that come back: from 获取要冲销的已过账单据行 (with 应用自商品分录 = the entry they left on,
+// - Credit memo / return order (inbound): the serials / lots that come back (a return order receives the tracking lines' 待处理数量
+//   and invoices their 待开票数量, as an order ships and invoices them): from 获取要冲销的已过账单据行 (with 应用自商品分录 = the entry they left on,
 //   so the cost comes back exactly), 选择分录 from what this customer was sold and did not return, or typed in.
 
 public partial class GlBook
 {
-    static bool SalesInbound(SalesDraft d) => d.Type == SalesDocType.CreditMemo;
+    static bool SalesInbound(SalesDraft d) => d.Type.Inbound();
 
     public Item SalesTrackedItem(SalesDraft d, SalesDraftLine l)
     {
         if (l.Type != SalesLineType.Item || l.No == "") throw new ArgumentException($"第 {l.LineNo} 行不是商品行");
+        if (d.Type == SalesDocType.Quote) throw new ArgumentException("销售报价不用商品追踪：生成订单后在订单行上选序列号 / 批号");
         var item = GlOps.FindItem(M, l.No);
         if (item.Tracking == TrackingCode.None) throw new ArgumentException($"商品 {item.No} {item.Name} 没有商品跟踪代码，不用追踪");
         if (item.Type != ItemType.Inventory) throw new ArgumentException($"商品 {item.Name} 不是库存商品");
@@ -41,7 +43,7 @@ public partial class GlBook
 
     /// What open sales orders / invoices (other tracking lines) already chose of a lot / serial at a location and did not ship yet.
     decimal SalesOutboundChosen(int itemId, string? lot, string? serial, int loc, PurchTrackLine? except) =>
-        SalesDrafts.Where(x => x.Type != SalesDocType.CreditMemo && x.LocationId == loc)
+        SalesDrafts.Where(x => x.Type is SalesDocType.Order or SalesDocType.Invoice && x.LocationId == loc)
             .SelectMany(x => x.Lines.Where(y => y.Type == SalesLineType.Item && M.Items.FirstOrDefault(i => i.No == y.No)?.Id == itemId))
             .SelectMany(y => y.Tracking).Where(t => t != except && t.LotNo == lot && t.SerialNo == serial).Sum(t => t.Qty - t.QtyHandled);
 
@@ -116,8 +118,8 @@ public partial class GlBook
             case "qtyToHandleBase":
             {
                 var v = n ?? 0;
-                if (d.Type != SalesDocType.Order) throw new UiFieldException(k, $"{d.Type.Text()}过账时全部处理：待处理数量（基本）= 数量（基本）");
-                if (v < 0 || v > t.Qty - t.QtyHandled) throw new UiFieldException(k, $"待处理数量（基本）要在 0 ~ {t.Qty - t.QtyHandled:0.#####}（数量减去已发货）");
+                if (d.Type is not (SalesDocType.Order or SalesDocType.ReturnOrder)) throw new UiFieldException(k, $"{d.Type.Text()}过账时全部处理：待处理数量（基本）= 数量（基本）");
+                if (v < 0 || v > t.Qty - t.QtyHandled) throw new UiFieldException(k, $"待处理数量（基本）要在 0 ~ {t.Qty - t.QtyHandled:0.#####}（数量减去已{(inbound ? "收货" : "发货")}）");
                 if (serial && v is not (0 or 1)) throw new UiFieldException(k, "序列号的待处理数量只能是 0 或 1");
                 t.QtyToHandle = v;
                 break;
@@ -125,7 +127,7 @@ public partial class GlBook
             case "qtyToInvoiceBase":
             {
                 var v = n ?? 0;
-                if (d.Type != SalesDocType.Order) throw new UiFieldException(k, $"{d.Type.Text()}过账时全部开票：待开票数量（基本）= 数量（基本）");
+                if (d.Type is not (SalesDocType.Order or SalesDocType.ReturnOrder)) throw new UiFieldException(k, $"{d.Type.Text()}过账时全部开票：待开票数量（基本）= 数量（基本）");
                 if (v < 0 || v > t.Qty - t.QtyInvoiced) throw new UiFieldException(k, $"待开票数量（基本）要在 0 ~ {t.Qty - t.QtyInvoiced:0.#####}（数量减去已开票）");
                 t.QtyToInvoice = v;
                 break;
@@ -215,7 +217,7 @@ public partial class GlBook
         return res;
     }
 
-    /// Invoicing a tracked order line: the shipment entries of the lots / serials whose 待开票数量（基本）say so (at most what each shipped
+    /// Invoicing a tracked order (return order) line: the shipment (return receipt) entries of the lots / serials whose 待开票数量（基本）say so (at most what each shipped
     /// and did not invoice), in the tracking lines' order.
     List<(int Ile, decimal Take)> SalesTrackedTakes(SalesDraftLine l, Item item, List<(int Ile, decimal Open)> opens, decimal baseQty)
     {
@@ -261,7 +263,7 @@ public partial class GlBook
         var inv = InvoicedQtys();
         foreach (var t in l.Tracking)
         {
-            t.QtyInvoiced = -l.Iles.Where(n => Iles[n - 1].LotNo == t.LotNo && Iles[n - 1].SerialNo == t.SerialNo).Sum(n => inv.GetValueOrDefault(n));
+            t.QtyInvoiced = Math.Abs(l.Iles.Where(n => Iles[n - 1].LotNo == t.LotNo && Iles[n - 1].SerialNo == t.SerialNo).Sum(n => inv.GetValueOrDefault(n)));
             t.QtyToInvoice = t.Qty - t.QtyInvoiced;
         }
     }

@@ -599,9 +599,10 @@ public partial class GlBook
                 CalcType = first.CalcType, VatSetupId = first.VatSetupId, AccountId = first.AccountId, TransactionNo = _txn, RegisterNo = reg.No, Closed = true
             };
             VatEntries.Add(s);
-            foreach (var v in g) { v.Closed = true; v.ClosedByNo = s.No; }
+            // Touch: a preview (DryRun) puts the entries and periods back.
+            foreach (var v in g) { Touch(v); v.Closed = true; v.ClosedByNo = s.No; }
         }
-        foreach (var p in VatPeriods.Where(p => p.Start >= from && p.End <= to)) p.Status = VatPeriodStatus.Closed;
+        foreach (var p in VatPeriods.Where(p => p.Start >= from && p.End <= to)) { Touch(p); p.Status = VatPeriodStatus.Closed; }
         Close();
         return new(lines, net, reg, no);
     }

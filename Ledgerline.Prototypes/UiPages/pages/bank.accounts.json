@@ -1,0 +1,217 @@
+{
+  "type": "List",
+  "path": "/bank/accounts",
+  "title": "银行账户",
+  "bcName": "Bank Accounts",
+  "menu": {
+    "module": "银行",
+    "group": "银行账户",
+    "groupOrder": 10,
+    "order": 10
+  },
+  "description": "每个银行账户一行：余额是银行账户币种的余额（所有银行账户分类账分录合计），余额（本位币）按过账时的汇率；上次对账单编号和余额是最近一张已过账对账单的。可以直接在列表上改（「新建」按编号系列加一个银行账户 B010、B020…；有分录的不能删除）。双击打开银行账户卡片。",
+  "source": {
+    "name": "bank-account-list",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "bank-accounts",
+    "key": [
+      "no"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、名称或银行账号"
+    }
+  ],
+  "open": {
+    "page": "bank.account.card",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "code",
+      "hint": "BC：No.。银行账户编号；用过（有分录、对账单、日记账行）后不能改。"
+    },
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "text",
+      "hint": "BC：Name。"
+    },
+    {
+      "key": "bankAccountNo",
+      "title": "银行账号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Bank Account No.。银行给的账号。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "货币代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "blankText": "本位币",
+      "edit": "lookup",
+      "lookup": {
+        "source": "currencies",
+        "value": "code",
+        "label": "description"
+      },
+      "hint": "BC：Currency Code。空 = 本位币。外币账户只能用带这个币种的银行账户行过账；有分录后不能改。"
+    },
+    {
+      "key": "bankAccPostingGroup",
+      "title": "银行账户过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "bank-posting-groups",
+        "value": "code",
+        "label": "label"
+      },
+      "hint": "BC：Bank Acc. Posting Group。决定过账到哪个总账科目。"
+    },
+    {
+      "key": "balance",
+      "title": "余额",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Balance。银行账户币种。",
+      "link": {
+        "page": "bank.ledger-entries",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "balanceLcy",
+      "title": "余额（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sort": true,
+      "sum": true,
+      "hint": "BC：Balance (LCY)。"
+    },
+    {
+      "key": "lastStatementNo",
+      "title": "上次对账单编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Last Statement No.。最近一张已过账的银行对账单；新对账单的编号在它上面加 1。",
+      "link": {
+        "page": "bank.statements",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "balanceLastStatement",
+      "title": "上次对账单余额",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Balance Last Statement。最近一张已过账对账单的期末余额，新对账单从它开始。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "ledgerEntries",
+      "title": "分类账分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Ledger Entries",
+      "link": {
+        "page": "bank.ledger-entries",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "reconciliations",
+      "title": "银行对账",
+      "group": "银行账户",
+      "kind": "open",
+      "row": true,
+      "bcName": "Bank Account Reconciliations",
+      "link": {
+        "page": "bank.reconciliations",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "statements",
+      "title": "对账单",
+      "group": "银行账户",
+      "kind": "open",
+      "row": true,
+      "bcName": "Statements",
+      "link": {
+        "page": "bank.statements",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    },
+    {
+      "key": "paymentRecs",
+      "title": "付款对账日记账",
+      "group": "银行账户",
+      "kind": "open",
+      "row": true,
+      "bcName": "Payment Reconciliation Journals",
+      "link": {
+        "page": "bank.payment-reconciliation-journals",
+        "params": {
+          "bank": "{no}"
+        }
+      }
+    }
+  ],
+  "empty": "还没有银行账户。点「新建」加一个。"
+}

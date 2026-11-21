@@ -1,0 +1,433 @@
+{
+  "type": "Journal",
+  "path": "/ar/cash-receipt-journal",
+  "title": "收款日记账",
+  "bcName": "Cash Receipt Journal",
+  "description": "录入并过账客户的收款：账户类型选「客户」，用「核销单据编号」选一张未结清的发票（金额自动填剩余金额，付款折扣日期内扣掉付款折扣），或用「核销分录」一次选几张；对方账户是收款的银行账户（筛选栏选了「对方账户（银行）」时新行自动带出，BC：批的对方账户）。外币发票按收款日的汇率核销，和开票时的差额过账为已实现汇兑损益；付款折扣日期内全额收款时折扣过账到客户过账组的付款折扣科目。单据类型是 BC 的 Payment（付款），这里叫「收款」。点单元格直接录入（Enter / Tab 保存，Esc 取消；Insert 或「新建行」加行，Delete 或「删除行」删行），「预览过账」看会写哪些分录，「过账」先预览、确认后过账；过账后的凭证在「已过账日记账」页（客户分类账分录、查找分录里点单据号打开）。",
+  "source": {
+    "name": "cash-receipt-lines",
+    "params": {
+      "batch": "{batch}"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "cash-receipt-lines",
+    "key": [
+      "lineNo"
+    ],
+    "params": {
+      "batch": "{batch}",
+      "bank": "{bank}"
+    }
+  },
+  "menu": {
+    "module": "应收",
+    "group": "日记账",
+    "groupOrder": 40,
+    "order": 10
+  },
+  "filters": [
+    {
+      "key": "batch",
+      "kind": "lookup",
+      "title": "批名",
+      "default": "收款",
+      "width": 160,
+      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板（收款）下可以有多个批。",
+      "placeholder": "第一个批",
+      "lookup": {
+        "source": "cash-receipt-journal-batches",
+        "value": "name",
+        "label": "label"
+      }
+    },
+    {
+      "key": "bank",
+      "kind": "lookup",
+      "title": "对方账户（银行）",
+      "placeholder": "按上一行",
+      "width": 180,
+      "hint": "BC：日记账批的 Bal. Account Type / Bal. Account No.。选了以后，新行的对方账户类型 = 银行账户、对方账户编号 = 这个银行账户；不选时新行沿用上一行的对方账户。外币银行账户只能收同币种的款。",
+      "lookup": {
+        "source": "bank-accounts",
+        "value": "code",
+        "label": "name"
+      }
+    }
+  ],
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。这一行写入分类账的日期；外币按这一天的汇率折算，也是判断付款折扣的日期。",
+      "edit": "date"
+    },
+    {
+      "key": "documentDate",
+      "title": "单据日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Document Date。原型不单独存单据日期，等于过账日期。"
+    },
+    {
+      "key": "documentType",
+      "title": "单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document Type。收客户的钱是「收款」（BC：Payment）；退款给客户填「退款」（BC：Refund）。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "",
+          "label": "空白"
+        },
+        {
+          "value": "收款",
+          "label": "收款"
+        },
+        {
+          "value": "退款",
+          "label": "退款"
+        },
+        {
+          "value": "发票",
+          "label": "发票"
+        },
+        {
+          "value": "贷项通知单",
+          "label": "贷项通知单"
+        }
+      ]
+    },
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。凭证号（编号系列 CR00001…）；同一编号的行要借贷平衡。",
+      "edit": "code"
+    },
+    {
+      "key": "externalDocumentNo",
+      "title": "外部单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：External Document No.。银行流水号或客户的付款单号。",
+      "edit": "code"
+    },
+    {
+      "key": "accountType",
+      "title": "账户类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Account Type。收客户的钱选「客户」。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "总账科目",
+          "label": "总账科目"
+        },
+        {
+          "value": "客户",
+          "label": "客户"
+        },
+        {
+          "value": "供应商",
+          "label": "供应商"
+        },
+        {
+          "value": "银行账户",
+          "label": "银行账户"
+        }
+      ]
+    },
+    {
+      "key": "accountNo",
+      "title": "账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Account No.。客户编号（后端按名称存），带出客户名称和币种。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "journal-accounts",
+        "value": "no",
+        "label": "name",
+        "params": {
+          "type": "{accountType}"
+        }
+      }
+    },
+    {
+      "key": "description",
+      "title": "描述",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。默认带出账户名称。",
+      "edit": "text"
+    },
+    {
+      "key": "currencyCode",
+      "title": "货币代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Currency Code。这一行的币种；空 = 本位币。选客户时带出客户卡片的币种，选核销单据时跟单据的币种。",
+      "blankText": "本位币",
+      "edit": "code"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount。收款金额（行币种）；收客户的钱是负数（贷客户）。选了核销单据而金额为空时自动填剩余金额（减可享的付款折扣）。",
+      "currency": "currencyCode",
+      "edit": "number"
+    },
+    {
+      "key": "amountLcy",
+      "title": "金额（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Amount (LCY)。按过账日期的汇率折成本位币。"
+    },
+    {
+      "key": "balAccountType",
+      "title": "对方账户类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Bal. Account Type。收款日记账通常是「银行账户」。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "总账科目",
+          "label": "总账科目"
+        },
+        {
+          "value": "客户",
+          "label": "客户"
+        },
+        {
+          "value": "供应商",
+          "label": "供应商"
+        },
+        {
+          "value": "银行账户",
+          "label": "银行账户"
+        }
+      ]
+    },
+    {
+      "key": "balAccountNo",
+      "title": "对方账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Bal. Account No.。收款进哪个银行账户；填了这一行自己就借贷平衡，过账时写银行账户分类账分录。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "journal-accounts",
+        "value": "no",
+        "label": "name",
+        "params": {
+          "type": "{balAccountType}"
+        }
+      }
+    },
+    {
+      "key": "appliedYesNo",
+      "title": "已核销（是/否）",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Applied (Yes/No)。这一行是否已指定要核销的客户分录。"
+    },
+    {
+      "key": "appliesToDocType",
+      "title": "核销单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Applies-to Doc. Type。"
+    },
+    {
+      "key": "appliesToDocNo",
+      "title": "核销单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Applies-to Doc. No.。过账时核销到哪张单据（客户的未结清分录）。金额为空时填成单据的剩余金额（付款折扣日期内减掉付款折扣），币种跟单据。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "journal-apply-docs",
+        "value": "documentNo",
+        "label": "label",
+        "params": {
+          "accountType": "{accountType}",
+          "accountNo": "{accountNo}"
+        }
+      }
+    },
+    {
+      "key": "appliesToId",
+      "title": "核销 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Applies-to ID。用「核销分录」一次选多张单据时的标识（行的单据编号）。过账时每条标记的分录按它的核销金额核销，然后清掉标记。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "accountName",
+      "title": "账户名称",
+      "kind": "text",
+      "hint": "BC：Account Name。原型：页脚不跟随选中行，按最后一行显示。"
+    },
+    {
+      "key": "balAccountName",
+      "title": "对方账户名称",
+      "kind": "text",
+      "hint": "BC：Bal. Account Name。原型：按最后一行显示。"
+    },
+    {
+      "key": "balance",
+      "title": "余额",
+      "kind": "money",
+      "hint": "BC：Balance。到当前行为止这一批的余额（本位币）。"
+    },
+    {
+      "key": "totalBalance",
+      "title": "总余额",
+      "kind": "money",
+      "hint": "BC：Total Balance。整批的余额；不为 0 不能过账（除非每行都有对方账户）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "applyEntries",
+      "title": "核销分录",
+      "kind": "open",
+      "row": true,
+      "if": "isCustomerLine",
+      "bcName": "Apply Entries",
+      "link": {
+        "page": "ar.apply-entries",
+        "params": {
+          "template": "收款",
+          "batch": "{batch}",
+          "lineNo": "{lineNo}"
+        }
+      }
+    },
+    {
+      "key": "testReport",
+      "title": "测试报告",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Test Report"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "kind": "preview",
+      "action": "journal-post",
+      "params": {
+        "template": "收款",
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "kind": "post",
+      "action": "journal-post",
+      "params": {
+        "template": "收款",
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
+      "bcName": "Post"
+    },
+    {
+      "key": "postAndPrint",
+      "title": "过账并打印",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post and Print"
+    },
+    {
+      "key": "postedJournals",
+      "title": "已过账日记账",
+      "group": "过账",
+      "kind": "open",
+      "bcName": "Posted General Journals",
+      "link": {
+        "page": "gl.posted-journals",
+        "params": {}
+      }
+    },
+    {
+      "key": "customer",
+      "title": "客户",
+      "group": "账户",
+      "kind": "open",
+      "row": true,
+      "if": "isCustomerLine",
+      "bcName": "Customer",
+      "link": {
+        "page": "customer.card",
+        "params": {
+          "no": "{accountNo}"
+        }
+      }
+    },
+    {
+      "key": "ledgerEntries",
+      "title": "分类账分录",
+      "group": "账户",
+      "kind": "open",
+      "row": true,
+      "if": "isCustomerLine",
+      "bcName": "Ledger Entries",
+      "link": {
+        "page": "ar.entries",
+        "params": {
+          "customer": "{accountNo}"
+        }
+      }
+    }
+  ],
+  "empty": "这个批里没有未过账的行。点「新建行」录入一笔收款。"
+}

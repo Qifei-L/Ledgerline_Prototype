@@ -97,9 +97,11 @@
     ]}
   ],
   "actions": [
+    { "key": "newSalesQuote", "title": "销售报价", "group": "新建单据", "bcName": "Sales Quote", "kind": "run", "action": "customer-new-sales-doc", "params": { "customer": "{no}", "type": "quote" } },
     { "key": "newSalesOrder", "title": "销售订单", "group": "新建单据", "bcName": "Sales Order", "kind": "run", "action": "customer-new-sales-doc", "params": { "customer": "{no}", "type": "order" } },
     { "key": "newSalesInvoice", "title": "销售发票", "group": "新建单据", "bcName": "Sales Invoice", "kind": "run", "action": "customer-new-sales-doc", "params": { "customer": "{no}", "type": "invoice" } },
     { "key": "newSalesCreditMemo", "title": "销售贷项通知单", "group": "新建单据", "bcName": "Sales Credit Memo", "kind": "run", "action": "customer-new-sales-doc", "params": { "customer": "{no}", "type": "creditMemo" } },
+    { "key": "newSalesReturnOrder", "title": "销售退货订单", "group": "新建单据", "bcName": "Sales Return Order", "kind": "run", "action": "customer-new-sales-doc", "params": { "customer": "{no}", "type": "returnOrder" } },
     { "key": "postedSalesInvoices", "title": "已过账销售发票", "group": "历史记录", "bcName": "Posted Sales Invoices", "kind": "open", "link": { "page": "ar.posted-sales-invoices", "params": { "customer": "{no}" } } },
     { "key": "ledgerEntries", "title": "分类账分录", "group": "历史记录", "bcName": "Ledger Entries", "kind": "open", "link": { "page": "ar.entries", "params": { "customer": "{no}" } } }
   ],

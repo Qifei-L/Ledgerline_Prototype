@@ -117,6 +117,14 @@
           "edit": "code"
         },
         {
+          "key": "quoteNo",
+          "title": "报价编号",
+          "kind": "code",
+          "importance": "standard",
+          "hideIfEmpty": true,
+          "hint": "BC：Quote No.。这张订单由哪张销售报价「生成订单」而来（报价已删除）。"
+        },
+        {
           "key": "yourReference",
           "title": "您的参考",
           "kind": "text",
