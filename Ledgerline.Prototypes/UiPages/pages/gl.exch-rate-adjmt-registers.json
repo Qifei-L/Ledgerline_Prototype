@@ -1,0 +1,229 @@
+{
+  "type": "List",
+  "path": "/gl/exch-rate-adjmt-registers",
+  "title": "汇率调整登记",
+  "bcName": "Exch. Rate Adjmt. Registers",
+  "menu": {
+    "module": "总账",
+    "group": "账簿",
+    "groupOrder": 30,
+    "order": 50
+  },
+  "description": "BC 页面 106：每次运行「汇率调整」按账户类型（客户 / 供应商 / 银行账户）× 过账组（银行是银行账户）× 币种各一行：调整基数（外币剩余金额 / 余额）、调整前的本位币金额、调整金额。只读。双击（或「分录」）看这一行调整了哪些分录；「总账分录」看这次运行过的账。",
+  "source": {
+    "name": "exch-adj-registers",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "过账日期",
+      "default": "全部"
+    },
+    {
+      "key": "currency",
+      "kind": "text",
+      "title": "币种",
+      "placeholder": "全部",
+      "width": 80
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据号、过账组或币种"
+    }
+  ],
+  "open": {
+    "page": "gl.exch-rate-adjmt-entries",
+    "params": {
+      "register": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：No.。",
+      "sort": true
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Creation Date / Posting Date。",
+      "sort": true
+    },
+    {
+      "key": "endDate",
+      "title": "结束日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "汇率调整请求页上的结束日期：按这一天的调整汇率重估。",
+      "sort": true
+    },
+    {
+      "key": "documentNo",
+      "title": "单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。",
+      "sort": true,
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{documentNo}",
+          "date": "{postingDate}"
+        }
+      }
+    },
+    {
+      "key": "accountType",
+      "title": "账户类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Account Type。客户 / 供应商 / 银行账户。",
+      "sort": true
+    },
+    {
+      "key": "postingGroup",
+      "title": "过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Group。客户 / 供应商过账组；银行是银行账户编号。",
+      "sort": true
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Currency Code。",
+      "sort": true
+    },
+    {
+      "key": "adjustmentRate",
+      "title": "调整汇率",
+      "kind": "rate",
+      "width": "s",
+      "importance": "standard",
+      "hint": "这次用的调整汇率（1 外币 = 本位币）。",
+      "decimals": 6
+    },
+    {
+      "key": "adjustedBase",
+      "title": "调整基数",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Adjusted Base。被重估的外币剩余金额 / 余额（总账方向：供应商发票为负）。",
+      "currency": "currencyCode"
+    },
+    {
+      "key": "adjustedBaseLcy",
+      "title": "调整基数（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Adjusted Base (LCY)。重估前的本位币金额。"
+    },
+    {
+      "key": "adjustedAmount",
+      "title": "调整金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Adjusted Amt. (LCY)。记到未实现收益（正）/ 未实现损失（负）的金额。",
+      "sum": true,
+      "strong": true
+    },
+    {
+      "key": "newBaseLcy",
+      "title": "调整后（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "调整基数（本位币）+ 调整金额。"
+    },
+    {
+      "key": "entries",
+      "title": "分录数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "这一行调整了几条分录。"
+    },
+    {
+      "key": "registerNo",
+      "title": "总账登记号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "这次运行的总账登记。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "entries",
+      "title": "分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Exch. Rate Adjmt. Ledger Entries",
+      "link": {
+        "page": "gl.exch-rate-adjmt-entries",
+        "params": {
+          "register": "{no}"
+        }
+      }
+    },
+    {
+      "key": "glEntries",
+      "title": "总账分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "General Ledger",
+      "link": {
+        "page": "gl.entries",
+        "params": {
+          "doc": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "detailed",
+      "title": "明细分类账分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Detailed Ledger Entries",
+      "if": "detailedPage",
+      "link": {
+        "page": "{detailedPage}",
+        "params": {
+          "doc": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "run",
+      "title": "汇率调整",
+      "kind": "open",
+      "bcName": "Adjust Exchange Rates",
+      "link": {
+        "page": "gl.adjust-exchange-rates",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "还没有运行过汇率调整。"
+}

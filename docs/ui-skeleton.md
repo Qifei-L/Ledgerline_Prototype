@@ -98,6 +98,33 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 - `sideBySide`：`key` 字段等于 `splitAt` 的那一行起放右边；`pinBottom` 的两行拿出来放在最底下同一行左右对齐；`below` 的行放在两栏下面占满整行。两边用同一套列。
 - 只有一种特殊排版的页面也可以直接写单个 `"layout": {...}`。
 
+### 1.8 标签页表格 `"tabTables"`（一页几张表，每张一个标签）
+
+照 BC「查找分录」（Find Entries）：页面自己的 `source` 只给记录（例如表格上面那一行说明），表格放在一排标签页里，每个标签是一张表，各有自己的数据源、列和双击打开的页面。
+
+```json
+"source": { "name": "navigate", "paging": "client" },
+"tabTables": { "hideEmpty": true, "default": "gl", "tabs": [
+  { "key": "gl", "title": "总账",
+    "source": { "name": "navigate-entries", "params": { "doc": "{doc}", "date": "{date}", "ledger": "gl" } },
+    "open": { "page": "{page}", "paramsFrom": "params", "if": "page" },
+    "columns": [ { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs" }, ... ] },
+  { "key": "vend", "title": "供应商", "source": { ... "ledger": "vend" }, "open": { ... }, "columns": [ ... ] } ] }
+```
+
+- 页面的记录一到（筛选改了也一样），桌面同时向每个标签的 `source` 要**全部**行（参数是模板，从筛选和页面参数取值）。标签上显示表名和行数；`hideEmpty` 时没有行的标签不显示。
+- 先显示 `default` 那个标签（它没有行时显示第一个有行的）；点标签换表，不重新取数。返回 / 前进时回到离开时的标签。都没有行时表格显示页面的 `empty`。
+- 每个标签的表和列表页的表一样：列宽、排序、搜索、选列（按标签记住）、复制、合计（`sum`）、`hideIfEmpty`；双击一行打开这个标签的 `open`（标签可写自己的 `empty`）。
+- 现在用在 `gl.navigate`（查找分录）：数据源 `navigate-entries?doc=&date=&ledger=gl|cust|custDtl|vend|vendDtl|bank|vat|wht|item|value`（`GeneralLedger/UiDataNavEntries.cs`），每个账一个标签，列是各账最要紧的几列；每行带 `page` / `params`，双击打开那个账的标准列表页（筛选到这张单据）。
+
+### 1.9 多选动作 `"multi": true`
+
+列表 / 工作表上按 Ctrl 点选、Shift 连选几行。动作写 `"row": true, "multi": true` 时作用于所有选中的行：`params` 先按第一行填好，另外加一个 `rows` 数组，每个选中的行一份按这一行填好的 `params`；`if` 要每个选中的行都满足，按钮才可用。服务器的动作看到 `rows` 就逐行做（现在：`purchase-get-receipt-lines` / `purchase-get-return-shipment-lines`，「获取收货行」「获取退货发货行」的「获取」）。
+
+### 1.10 标题行放不下的按钮
+
+窗口不够宽时，标题行右边放不下的按钮（整个下拉组一起，从右往左）收进最后一个「更多 ▾」，里面的组内按钮写成「组 · 按钮」。不用在描述里写什么。
+
 ## 2. 内容规则
 
 - **照 BC 默认显示的字段和列**，「显示更多」里的不放。中文名用 BC 简体中文版的叫法；拿不准的在 hint 里写英文原名。

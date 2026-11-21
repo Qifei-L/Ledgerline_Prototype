@@ -1,53 +1,343 @@
 {
-  "type": "Matrix",
-  "skeleton": true,
+  "type": "Report",
   "module": "总账",
   "parent": "gl.fin-reports",
+  "path": "/gl/fin-report",
   "title": "财务报表（查看）",
   "bcName": "Financial Report",
-  "description": "BC 页面 490（Acc. Schedule Overview）：按所选行定义和列定义算出一张财务报表的结果，可换期间、按维度筛选后重算。注意：BC 里的列标题和列数来自列定义（例如「本期实际」「本期预算」「本年至今」），这里用期间列代替。",
+  "description": "BC 页面 490（Acc. Schedule Overview）：按报表的行定义和列定义算出结果（报表引擎 FrCalc，和利润表、资产负债表同一套）。列数和列标题来自列定义；行按「显示」设置隐藏。点金额下钻到这个单元格背后的总账分录，分录合计等于单元格。期间不填时用报表自己的日期筛选。",
+  "source": {
+    "name": "fin-report-view",
+    "paging": "client"
+  },
   "filters": [
-    {"key": "rowDefinition", "kind": "choice", "title": "行定义", "default": "I_ACCOUNTS", "width": 140,
-      "options": [{"value": "I_ACCOUNTS", "label": "I_ACCOUNTS 利润表"}, {"value": "BALANCE", "label": "BALANCE 资产负债表"}],
-      "hint": "BC：Row Definition。用哪个行定义；默认是报表自带的。选项为示例。"},
-    {"key": "columnDefinition", "kind": "choice", "title": "列定义", "default": "PERIODS", "width": 140,
-      "options": [{"value": "PERIODS", "label": "PERIODS 按期间"}, {"value": "BUDGANALYS", "label": "BUDGANALYS 预算分析"}],
-      "hint": "BC：Column Definition。用哪个列定义；决定有哪些列。选项为示例。"},
-    {"key": "from", "kind": "date", "title": "日期筛选", "default": "2026-01-01",
-      "hint": "BC：Date Filter。报表期间；列定义里的比较公式（如 -1Y）都相对这个日期计算。"},
-    {"key": "periodType", "kind": "choice", "title": "查看方式", "default": "month",
-      "options": [{"value": "day", "label": "日"}, {"value": "week", "label": "周"}, {"value": "month", "label": "月"}, {"value": "quarter", "label": "季"}, {"value": "year", "label": "年"}],
-      "hint": "BC：View by。「上一期间 / 下一期间」每次移动多长；BC 还有「会计期间」。"},
-    {"key": "dim1Filter", "kind": "search", "title": "部门筛选", "placeholder": "维度值代码",
-      "hint": "BC：Dimension 1 Filter（演示数据里是 Department Code）。只算这个全局维度 1 值的金额。"},
-    {"key": "dim2Filter", "kind": "search", "title": "项目筛选", "placeholder": "维度值代码",
-      "hint": "BC：Dimension 2 Filter（演示数据里是 Project Code）。只算这个全局维度 2 值的金额。"},
-    {"key": "glBudgetFilter", "kind": "choice", "title": "总账预算筛选", "default": "", "width": 140,
-      "options": [{"value": "", "label": "（无）"}, {"value": "2026", "label": "2026 年度预算"}],
-      "hint": "BC：G/L Budget Filter。列定义里取预算分录的列用哪个预算。"},
-    {"key": "showError", "kind": "choice", "title": "显示错误", "default": "none", "width": 120,
-      "options": [{"value": "none", "label": "无"}, {"value": "divisionByZero", "label": "被零除"}, {"value": "periodError", "label": "期间错误"}, {"value": "both", "label": "两者"}],
-      "hint": "BC：Show Error。公式出错的格子显示错误提示还是留空。"},
-    {"key": "addCurrency", "kind": "toggle", "title": "使用附加报告货币金额",
-      "hint": "BC：Use Amounts in Additional Currency。用附加报告货币（ACY）而不是本位币显示。"}
+    {
+      "key": "name",
+      "kind": "lookup",
+      "title": "财务报表",
+      "width": 220,
+      "lookup": {
+        "source": "fin-reports",
+        "value": "name",
+        "label": "label"
+      },
+      "hint": "BC：Name。"
+    },
+    {
+      "key": "dateFilter",
+      "kind": "period",
+      "title": "日期筛选",
+      "default": "本月",
+      "hint": "BC：Date Filter。列定义里的比较公式（如 -1Y）都相对这个期间。"
+    },
+    {
+      "key": "dept",
+      "kind": "text",
+      "title": "部门筛选",
+      "placeholder": "全部",
+      "width": 100,
+      "hint": "BC：Dimension 1 Filter。"
+    },
+    {
+      "key": "project",
+      "kind": "text",
+      "title": "项目筛选",
+      "placeholder": "全部",
+      "width": 100,
+      "hint": "BC：Dimension 2 Filter。"
+    }
   ],
+  "rowStyle": {
+    "bold": "bold",
+    "indent": "indent",
+    "indentColumn": "description"
+  },
   "columns": [
-    {"key": "rowNo", "title": "行号", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Row No.。行定义里的行号，公式按行号引用（例如 10+20）。"},
-    {"key": "description", "title": "说明", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行的说明，例如「营业收入」「毛利」。"}
+    {
+      "key": "rowNo",
+      "title": "行号",
+      "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Row No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "xl",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "c1",
+      "title": "列 1",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 1 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h1",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col1}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill1"
+    },
+    {
+      "key": "c2",
+      "title": "列 2",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 2 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h2",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col2}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill2"
+    },
+    {
+      "key": "c3",
+      "title": "列 3",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 3 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h3",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col3}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill3"
+    },
+    {
+      "key": "c4",
+      "title": "列 4",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 4 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h4",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col4}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill4"
+    },
+    {
+      "key": "c5",
+      "title": "列 5",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 5 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h5",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col5}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill5"
+    },
+    {
+      "key": "c6",
+      "title": "列 6",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 6 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h6",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col6}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill6"
+    },
+    {
+      "key": "c7",
+      "title": "列 7",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 7 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h7",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col7}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill7"
+    },
+    {
+      "key": "c8",
+      "title": "列 8",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 8 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h8",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col8}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill8"
+    },
+    {
+      "key": "c9",
+      "title": "列 9",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 9 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h9",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col9}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill9"
+    },
+    {
+      "key": "c10",
+      "title": "列 10",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "列定义的第 10 个显示的列（标题来自列定义，括号里是这一列的日期）。点金额看这个单元格背后的总账分录（或预算分录）；公式行 / 公式列不能下钻。",
+      "titleFrom": "h10",
+      "hideIfEmpty": true,
+      "blankZero": true,
+      "link": {
+        "page": "gl.fin-report-drill",
+        "params": {
+          "name": "{name}",
+          "row": "{rowIdx}",
+          "col": "{col10}",
+          "from": "{from}",
+          "to": "{to}"
+        }
+      },
+      "linkIf": "drill10"
+    },
+    {
+      "key": "error",
+      "title": "错误",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "公式出错的单元格（除以零、循环引用……）。",
+      "hideIfEmpty": true
+    }
   ],
-  "matrix": {"periods": 12, "kind": "money", "hint": "BC：列定义中的列（ColumnValues1…）。真实 BC 中列标题、列数和每列算法来自列定义；这里用期间代替。"},
   "actions": [
-    {"key": "recalculate", "title": "重新计算", "placeholder": true, "bcName": "Recalculate"},
-    {"key": "previousPeriod", "title": "上一期间", "group": "浏览", "placeholder": true, "bcName": "Previous Period"},
-    {"key": "nextPeriod", "title": "下一期间", "group": "浏览", "placeholder": true, "bcName": "Next Period"},
-    {"key": "previousColumn", "title": "上一列", "group": "浏览", "placeholder": true, "bcName": "Previous Column"},
-    {"key": "nextColumn", "title": "下一列", "group": "浏览", "placeholder": true, "bcName": "Next Column"},
-    {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
-    {"key": "exportExcelNew", "title": "创建新文档", "group": "导出到 Excel", "placeholder": true, "bcName": "Export to Excel… Create New Document"},
-    {"key": "exportExcelCopy", "title": "更新现有文档的副本", "group": "导出到 Excel", "placeholder": true, "bcName": "Export to Excel… Update Copy of Existing Document"},
-    {"key": "exportExcelExisting", "title": "更新现有文档", "group": "导出到 Excel", "placeholder": true, "bcName": "Export to Excel… Update Existing Document"},
-    {"key": "editRowDefinition", "title": "编辑行定义", "group": "编辑", "placeholder": true, "bcName": "Edit Row Definition"},
-    {"key": "editColumnDefinition", "title": "编辑列定义", "group": "编辑", "placeholder": true, "bcName": "Edit Column Definition"}
+    {
+      "key": "editRowDefinition",
+      "title": "编辑行定义",
+      "group": "编辑",
+      "kind": "open",
+      "bcName": "Edit Row Definition",
+      "link": {
+        "page": "gl.row-definition",
+        "params": {
+          "name": "{rowDefinition}"
+        }
+      }
+    },
+    {
+      "key": "editColumnDefinition",
+      "title": "编辑列定义",
+      "group": "编辑",
+      "kind": "open",
+      "bcName": "Edit Column Definition",
+      "link": {
+        "page": "gl.column-definition",
+        "params": {
+          "name": "{columnDefinition}"
+        }
+      }
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    },
+    {
+      "key": "exportExcel",
+      "title": "导出到 Excel",
+      "placeholder": true,
+      "bcName": "Export to Excel"
+    }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "选一张财务报表；或这张报表在这个期间没有要显示的行。"
 }

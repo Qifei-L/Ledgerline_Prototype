@@ -416,7 +416,7 @@ impl Spec {
     /// first, then numbers) so promoted columns stay on screen; spare room widens the text columns.
     fn layout(&mut self, width: f32, rec: &Value) {
         self.width = width;
-        let avail = (width - 22.0).max(200.0);
+        let avail = (width - 30.0).max(200.0);
         let mut vis: Vec<usize> = (0..self.cols.len()).filter(|i| self.visible[*i]).collect();
         self.auto_hidden = vec![false; self.cols.len()];
         loop {
@@ -427,7 +427,9 @@ impl Spec {
             let pick = |f: &dyn Fn(&Col) -> bool| vis.iter().rposition(|i| f(&self.cols[*i]));
             let victim = pick(&|c: &Col| c.importance != "promoted" && !is_numeric(&c.kind))
                 .or_else(|| pick(&|c: &Col| c.importance != "promoted"))
-                .or_else(|| vis.iter().enumerate().skip(2).rev().find(|(_, i)| !is_numeric(&self.cols[**i].kind)).map(|(p, _)| p));
+                .or_else(|| vis.iter().enumerate().skip(2).rev().find(|(_, i)| !is_numeric(&self.cols[**i].kind)).map(|(p, _)| p))
+                // Still too wide with only promoted amounts left: they go too, from the right (they can be chosen back).
+                .or_else(|| Some(vis.len() - 1));
             let Some(p) = victim else { break };
             self.auto_hidden[vis[p]] = true;
             vis.remove(p);
@@ -3043,4 +3045,11 @@ pub fn script_more() {
     m.set_x(w - 300.0);
     m.set_y(44.0 + 46.0);
     m.set_open(true);
+}
+
+/// Run the page action with this key, as its button would.
+pub fn script_action(key: &str) {
+    if let Some(Some(k)) = with(|v| v.page.as_ref().and_then(|p| p.actions.iter().position(|a| a.key == key))) {
+        action(k as i32);
+    }
 }

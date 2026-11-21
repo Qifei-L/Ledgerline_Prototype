@@ -30,7 +30,7 @@ export struct TableRow {
     links: [bool],
 }
 
-// Selection, copy and column sizes live in Rust, keyed by the table's id ("items", "gl", ...).
+// Selection, copy and column sizes live in Rust, keyed by the table's id ("page", "lines", "preview", ...).
 export global Tables {
     callback select(string, int, bool, bool);
     callback select-all(string);

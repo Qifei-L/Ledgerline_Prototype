@@ -1,0 +1,184 @@
+{
+  "type": "Report",
+  "path": "/inv/cost-composition",
+  "title": "成本构成",
+  "bcName": "Value Entries (by date, cumulative)",
+  "menu": {
+    "module": "存货",
+    "group": "报表",
+    "groupOrder": 60,
+    "order": 35
+  },
+  "description": "一条商品分类账分录的成本是怎么一步步构成的：它的价值分录按过账日期排（再按分录号），「变动后」是加上这条之后的累计成本（例如 VIN101：284,800 → 286,300 → 346,300 → … → 358,424.42），下面是按构成（直接成本、每种商品附加费、成本调整、重估……）的汇总和占比。在商品分类账分录上点「成本构成」打开，也可以直接填分录号。价值分录页本身不变。",
+  "source": {
+    "name": "ile-cost-composition",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "entryNo",
+      "kind": "text",
+      "title": "商品分类账分录号",
+      "placeholder": "分录号",
+      "width": 120,
+      "hint": "BC：Item Ledger Entry No.。"
+    }
+  ],
+  "rowStyle": {
+    "bold": "bold",
+    "indent": "indent",
+    "indentColumn": "component"
+  },
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。价值分录的过账日期。"
+    },
+    {
+      "key": "valuationDate",
+      "title": "估价日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Valuation Date。"
+    },
+    {
+      "key": "documentType",
+      "title": "单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Document Type。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。带来这笔成本的单据（附加费发票、调整成本……）。",
+      "link": {
+        "page": "{docPage}",
+        "params": {
+          "no": "{documentNo}"
+        }
+      },
+      "linkIf": "docPage"
+    },
+    {
+      "key": "component",
+      "title": "成本构成",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "直接成本 / 附加费（编号和说明）/ 成本调整 / 预期成本 / 重估……"
+    },
+    {
+      "key": "itemChargeNo",
+      "title": "商品附加费编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Item Charge No.。",
+      "hideIfEmpty": true
+    },
+    {
+      "key": "entryType",
+      "title": "分录类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Entry Type。"
+    },
+    {
+      "key": "costAmountExpected",
+      "title": "成本金额（预期）",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Cost Amount (Expected)。",
+      "blankZero": true
+    },
+    {
+      "key": "costAmountActual",
+      "title": "成本金额（实际）",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Cost Amount (Actual)。"
+    },
+    {
+      "key": "change",
+      "title": "变动",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "这条价值分录的成本金额（实际 + 预期）。"
+    },
+    {
+      "key": "after",
+      "title": "变动后",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "加上这条之后这条商品分类账分录的累计成本。",
+      "strong": true
+    },
+    {
+      "key": "unitCostAfter",
+      "title": "变动后单位成本",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "变动后 ÷ 分录数量。"
+    },
+    {
+      "key": "share",
+      "title": "占比 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "汇总行：这一构成占合计的百分比。",
+      "decimals": 2
+    },
+    {
+      "key": "valueEntryNo",
+      "title": "价值分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Entry No.。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "valueEntries",
+      "title": "价值分录",
+      "kind": "open",
+      "bcName": "Value Entries",
+      "link": {
+        "page": "inv.value-entries",
+        "params": {
+          "itemLedgerEntryNo": "{entryNo}"
+        }
+      }
+    },
+    {
+      "key": "itemLedger",
+      "title": "商品分类账分录",
+      "kind": "open",
+      "bcName": "Item Ledger Entries",
+      "link": {
+        "page": "inv.item-ledger",
+        "params": {
+          "entryNo": "{entryNo}"
+        }
+      }
+    }
+  ],
+  "empty": "填商品分类账分录号，或在商品分类账分录上点「成本构成」。"
+}

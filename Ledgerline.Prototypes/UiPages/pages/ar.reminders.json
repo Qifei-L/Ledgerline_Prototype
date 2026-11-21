@@ -1,0 +1,203 @@
+{
+  "type": "List",
+  "path": "/ar/reminders",
+  "title": "催款单",
+  "bcName": "Reminders",
+  "menu": {
+    "module": "应收",
+    "group": "催款",
+    "groupOrder": 45,
+    "order": 10
+  },
+  "description": "还没发出的催款单。BC 的流程：先「创建催款单」（请求页选日期和客户），系统按客户卡片上的催款条件：逾期发票过了这一级的宽限期就列上（第 1 级从到期日算，之后从上次催款单的到期日算），加这一级的附加费；检查后「发出」（先预览）：附加费记客户过账组的附加费科目，同时记一条单据类型为「催款单」的客户分类账分录，发票的催款级别加 1。已发出的在「已发出催款单」里。",
+  "source": {
+    "name": "reminders",
+    "params": {
+      "kind": "reminder"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "customer",
+      "kind": "lookup",
+      "title": "客户",
+      "placeholder": "全部客户",
+      "width": 200,
+      "lookup": {
+        "source": "customers",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号或客户"
+    }
+  ],
+  "open": {
+    "page": "ar.reminder",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：No.。草稿编号（RM- / FC-）；发出后换成已发出编号。"
+    },
+    {
+      "key": "customerNo",
+      "title": "客户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Customer No.。",
+      "link": {
+        "page": "customer.card",
+        "params": {
+          "no": "{customerNo}"
+        }
+      }
+    },
+    {
+      "key": "customerName",
+      "title": "名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Name。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "blankText": "本位币",
+      "hint": "BC：Currency Code。每个币种一张。"
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Posting Date。发出时附加费 / 利息的过账日期。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Due Date。按催款级别的到期日公式算。"
+    },
+    {
+      "key": "terms",
+      "title": "催款条件代码",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Reminder Terms Code。来自客户卡片。"
+    },
+    {
+      "key": "level",
+      "title": "催款级别",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Reminder Level。第几次催款（决定宽限期、附加费和到期日）。"
+    },
+    {
+      "key": "remainingAmount",
+      "title": "剩余金额",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Remaining Amount。所列逾期发票当时的剩余金额合计。"
+    },
+    {
+      "key": "additionalFee",
+      "title": "附加费",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Additional Fee。催款级别上的附加费。"
+    },
+    {
+      "key": "total",
+      "title": "合计",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "strong": true,
+      "hint": "BC：Total。发出时记到客户的金额（附加费）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "create",
+      "title": "创建催款单",
+      "kind": "open",
+      "bcName": "Create Reminders",
+      "link": {
+        "page": "ar.create-reminders",
+        "params": {}
+      }
+    },
+    {
+      "key": "issue",
+      "title": "发出",
+      "kind": "post",
+      "row": true,
+      "action": "reminder-issue",
+      "if": "canIssue",
+      "bcName": "Issue",
+      "params": {
+        "no": "{no}"
+      }
+    },
+    {
+      "key": "issued",
+      "title": "已发出催款单",
+      "kind": "open",
+      "bcName": "Issued Reminders",
+      "link": {
+        "page": "ar.issued-reminders",
+        "params": {}
+      }
+    },
+    {
+      "key": "suggestLines",
+      "title": "建议催款单行",
+      "group": "功能",
+      "placeholder": true,
+      "bcName": "Suggest Reminder Lines"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有未发出的催款单：点「创建催款单」。"
+}

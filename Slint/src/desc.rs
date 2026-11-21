@@ -368,7 +368,6 @@ pub struct NavItem {
     pub title: String,
     pub bc_name: String,
     pub ready: bool,
-    pub native: bool,
 }
 
 // ---------- cache ----------

@@ -1,0 +1,291 @@
+{
+  "type": "List",
+  "path": "/inv/tracking-nos",
+  "title": "序列号/批号信息",
+  "bcName": "Serial No. / Lot No. Information List",
+  "menu": {
+    "module": "存货",
+    "group": "账簿",
+    "groupOrder": 40,
+    "order": 40
+  },
+  "description": "BC 的序列号信息列表 / 批号信息列表合在一页：每个商品 × 序列号（或批号）一行：现有数量、在哪个地点、最早从谁那里入库、最后一次移动（卖给了谁）。搜索框可按序列号 / 批号查；双击或「商品追踪」看这个号码的所有商品分类账分录。",
+  "source": {
+    "name": "tracking-nos",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "label"
+      }
+    },
+    {
+      "key": "type",
+      "kind": "choice",
+      "title": "类型",
+      "default": "",
+      "width": 100,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "serial",
+          "label": "序列号"
+        },
+        {
+          "value": "lot",
+          "label": "批号"
+        }
+      ]
+    },
+    {
+      "key": "inStock",
+      "kind": "toggle",
+      "title": "只看在库"
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索序列号、批号、商品、供应商或客户"
+    }
+  ],
+  "open": {
+    "page": "inv.item-tracing",
+    "params": {
+      "item": "{itemNo}",
+      "serialNo": "{serialNo}",
+      "lotNo": "{lotNo}"
+    }
+  },
+  "columns": [
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。",
+      "sort": true,
+      "link": {
+        "page": "inv.item.card",
+        "params": {
+          "no": "{itemNo}"
+        }
+      }
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Description。",
+      "sort": true
+    },
+    {
+      "key": "trackingType",
+      "title": "类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "序列号或批号。",
+      "sort": true
+    },
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Serial No.。",
+      "sort": true,
+      "hideIfEmpty": true
+    },
+    {
+      "key": "lotNo",
+      "title": "批号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Lot No.。",
+      "sort": true,
+      "hideIfEmpty": true
+    },
+    {
+      "key": "inventory",
+      "title": "库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Inventory。现有数量。",
+      "sort": true,
+      "sum": true
+    },
+    {
+      "key": "unit",
+      "title": "单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "基本计量单位。"
+    },
+    {
+      "key": "location",
+      "title": "地点",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "现在在哪个地点。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "在库 / 已出库。",
+      "sort": true
+    },
+    {
+      "key": "expirationDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Expiration Date。",
+      "hideIfEmpty": true
+    },
+    {
+      "key": "firstDate",
+      "title": "入库日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "第一次入库的过账日期。",
+      "sort": true
+    },
+    {
+      "key": "fromName",
+      "title": "来自",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "第一次入库单据的供应商（或往来方）。",
+      "sort": true
+    },
+    {
+      "key": "firstDocumentNo",
+      "title": "入库单据",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "第一次入库的单据号。",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{firstDocumentNo}"
+        }
+      }
+    },
+    {
+      "key": "lastDate",
+      "title": "最后移动",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "最后一条分录的过账日期。",
+      "sort": true
+    },
+    {
+      "key": "lastEntryType",
+      "title": "最后分录类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "采购 / 销售 / 调拨 / 调整……"
+    },
+    {
+      "key": "toName",
+      "title": "去往",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "最后一次出库卖给了谁（客户）或交给了谁。",
+      "sort": true
+    },
+    {
+      "key": "lastDocumentNo",
+      "title": "最后单据",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "最后一条分录的单据号。",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{lastDocumentNo}"
+        }
+      }
+    },
+    {
+      "key": "entries",
+      "title": "分录数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "这个号码的商品分类账分录数。"
+    },
+    {
+      "key": "costAmount",
+      "title": "入库成本",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "入库分录的成本金额（含后来分配的附加费）。",
+      "sum": true
+    }
+  ],
+  "actions": [
+    {
+      "key": "itemTracing",
+      "title": "商品追踪",
+      "kind": "open",
+      "row": true,
+      "bcName": "Item Tracing",
+      "link": {
+        "page": "inv.item-tracing",
+        "params": {
+          "item": "{itemNo}",
+          "serialNo": "{serialNo}",
+          "lotNo": "{lotNo}"
+        }
+      }
+    },
+    {
+      "key": "itemLedger",
+      "title": "商品分类账分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Item Ledger Entries",
+      "link": {
+        "page": "inv.item-ledger",
+        "params": {
+          "item": "{itemNo}",
+          "search": "{trackingNo}"
+        }
+      }
+    }
+  ],
+  "empty": "没有带序列号或批号的商品分类账分录。"
+}

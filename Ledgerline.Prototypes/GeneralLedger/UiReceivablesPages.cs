@@ -195,7 +195,7 @@ public static partial class UiData
         var lines = d.Lines.Select((l, i) => R(("lineNo", (i + 1) * 10000), ("type", l.Type), ("entryNo", l.EntryNo == 0 ? null : l.EntryNo),
             ("documentType", l.EntryNo == 0 ? null : CustDocText(l.DocType)), ("documentNo", l.DocNo == "" ? null : l.DocNo), ("dueDate", D(l.DueDate)),
             ("originalAmount", l.EntryNo == 0 ? null : l.OriginalAmount), ("remainingAmount", l.EntryNo == 0 ? null : l.RemainingAmount),
-            ("days", l.EntryNo == 0 ? null : l.Days), ("amount", l.Amount), ("description", l.Description))).ToList();
+            ("days", l.EntryNo == 0 ? null : l.Days), ("amount", l.Amount), ("description", l.Description), ("currencyCode", d.Currency))).ToList();
         return R(("record", ReminderHead(gl, d)), ("lines", lines));
     }
 

@@ -1,0 +1,203 @@
+{
+  "type": "List",
+  "path": "/ar/issued-fin-charge-memos",
+  "title": "已发出财务费用通知单",
+  "bcName": "Issued Fin. Charge Memos",
+  "menu": {
+    "module": "应收",
+    "group": "催款",
+    "groupOrder": 45,
+    "order": 40
+  },
+  "description": "已发出的财务费用通知单（只读）。发出时记了附加费和利息和客户分类账分录；双击看行。",
+  "source": {
+    "name": "reminders",
+    "params": {
+      "kind": "finCharge",
+      "issued": "true"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "customer",
+      "kind": "lookup",
+      "title": "客户",
+      "placeholder": "全部客户",
+      "width": 200,
+      "lookup": {
+        "source": "customers",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号或客户"
+    }
+  ],
+  "open": {
+    "page": "ar.issued-fin-charge-memo",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：No.。发出后的编号（IRM- / IFC-）。"
+    },
+    {
+      "key": "customerNo",
+      "title": "客户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Customer No.。",
+      "link": {
+        "page": "customer.card",
+        "params": {
+          "no": "{customerNo}"
+        }
+      }
+    },
+    {
+      "key": "customerName",
+      "title": "名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Name。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "blankText": "本位币",
+      "hint": "BC：Currency Code。每个币种一张。"
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Posting Date。发出时附加费 / 利息的过账日期。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Due Date。按财务费用条件的到期日公式算。"
+    },
+    {
+      "key": "terms",
+      "title": "财务费用条件代码",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Fin. Charge Terms Code。来自客户卡片。"
+    },
+    {
+      "key": "remainingAmount",
+      "title": "剩余金额",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Remaining Amount。所列逾期发票当时的剩余金额合计。"
+    },
+    {
+      "key": "interestAmount",
+      "title": "利息金额",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Interest Amount。到期余额 × 利率 × 天数 ÷ 利息期间。"
+    },
+    {
+      "key": "total",
+      "title": "合计",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "strong": true,
+      "hint": "BC：Total。发出时记到客户的金额（附加费 + 利息）。"
+    },
+    {
+      "key": "draftNo",
+      "title": "原编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Pre-Assigned No.。发出前的草稿编号。"
+    },
+    {
+      "key": "entryNo",
+      "title": "客户分类账分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "发出时记的客户分类账分录（单据类型 财务费用通知单）；合计为 0 时不记账。",
+      "link": {
+        "page": "ar.entries",
+        "params": {
+          "customer": "{customerNo}",
+          "entryNo": "{entryNo}"
+        }
+      },
+      "linkIf": "entryNo"
+    },
+    {
+      "key": "entryOpen",
+      "title": "分录状态",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "这条客户分类账分录是否还没收回。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{no}",
+          "date": "{postingDate}"
+        }
+      }
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "还没有已发出的财务费用通知单。"
+}

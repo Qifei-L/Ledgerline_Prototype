@@ -230,6 +230,7 @@ public static partial class UiData
         foreach (var k in r.Values?.Select(kv => kv.Key).ToList() ?? [])
             try { set(line, k, r.Values); }
             catch (ArgumentException e) when (e is not UiFieldException) { throw new UiFieldException(k, e.Message); }
+            catch (Exception e) when (e is FrError or FormatException or OverflowException) { throw new UiFieldException(k, e.Message); }
         var res = (Row)Sources[source](gl, Q(("name", defName)));
         res["key"] = R(("lineIdx", at));
         return res;

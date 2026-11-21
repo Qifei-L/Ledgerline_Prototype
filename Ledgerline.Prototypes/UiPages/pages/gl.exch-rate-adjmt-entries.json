@@ -1,0 +1,186 @@
+{
+  "type": "List",
+  "module": "总账",
+  "parent": "gl.exch-rate-adjmt-registers",
+  "path": "/gl/exch-rate-adjmt-entries",
+  "title": "汇率调整分录",
+  "bcName": "Exch. Rate Adjmt. Ledger Entries",
+  "description": "一行汇率调整登记调整的每条分录：客户 / 供应商分类账分录（这次写的未实现收益 / 未实现损失明细分录），或银行账户（金额 0、本位币为差额的银行分类账分录）。基数是调整前的外币剩余金额 / 余额和它的本位币金额。只读。",
+  "source": {
+    "name": "exch-adj-entries",
+    "params": {
+      "register": "{register}"
+    },
+    "paging": "client"
+  },
+  "header": {
+    "text": "caption"
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索账户或单据号"
+    }
+  ],
+  "columns": [
+    {
+      "key": "accountType",
+      "title": "账户类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Account Type。"
+    },
+    {
+      "key": "accountNo",
+      "title": "账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Account No.。客户 / 供应商编号或银行账户。"
+    },
+    {
+      "key": "accountName",
+      "title": "名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Account Name。"
+    },
+    {
+      "key": "ledgerEntryNo",
+      "title": "分类账分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "被调整的客户 / 供应商 / 银行分类账分录。"
+    },
+    {
+      "key": "originalDocumentType",
+      "title": "单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "被调整分录的单据类型。"
+    },
+    {
+      "key": "originalDocumentNo",
+      "title": "单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "被调整分录的单据号。",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{originalDocumentNo}"
+        }
+      },
+      "linkIf": "originalDocumentNo"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "被调整分录的到期日。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Currency Code。"
+    },
+    {
+      "key": "base",
+      "title": "调整基数",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Base Amount。调整前的外币剩余金额 / 余额。",
+      "currency": "currencyCode"
+    },
+    {
+      "key": "baseLcy",
+      "title": "基数（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Base Amount (LCY)。调整前的本位币金额。",
+      "sum": true
+    },
+    {
+      "key": "adjustmentAmount",
+      "title": "调整金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Adjustment Amount。这条分录的本位币差额。",
+      "sum": true,
+      "strong": true
+    },
+    {
+      "key": "newLcy",
+      "title": "调整后（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "基数（本位币）+ 调整金额 = 外币金额 × 调整汇率。",
+      "sum": true
+    },
+    {
+      "key": "entryType",
+      "title": "分录类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "未实现收益 / 未实现损失。"
+    },
+    {
+      "key": "detailedEntryNo",
+      "title": "明细分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "这次写的明细分类账分录。"
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Posting Date。"
+    },
+    {
+      "key": "documentNo",
+      "title": "调整单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "汇率调整的单据号。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "detailed",
+      "title": "明细分类账分录",
+      "kind": "open",
+      "row": true,
+      "if": "detailedPage",
+      "bcName": "Detailed Ledger Entries",
+      "link": {
+        "page": "{detailedPage}",
+        "params": {
+          "entry": "{ledgerEntryNo}"
+        }
+      }
+    }
+  ],
+  "empty": "这一行没有分录。"
+}

@@ -1,0 +1,192 @@
+{
+  "type": "Report",
+  "path": "/inv/valuation-cost-spec",
+  "title": "库存估价 - 成本明细",
+  "bcName": "Inventory Valuation - Cost Spec.",
+  "menu": {
+    "module": "存货",
+    "group": "报表",
+    "groupOrder": 60,
+    "order": 15
+  },
+  "description": "BC 报表 5801：截至某天每个商品的库存数量和成本，按成本类型（价值分录的分录类型）分开：直接成本（含商品附加费，和 BC 一样）、间接成本、重估、舍入、差异；预期成本（已收货未开票）单列；合计等于库存估价。原型加了一列「其中：商品附加费」：还在库的入库分录上分配的附加费（按剩余数量折算）。",
+  "source": {
+    "name": "inventory-valuation-cost-spec",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "asOf",
+      "kind": "date",
+      "title": "估价日期",
+      "default": "workdate",
+      "hint": "BC：Valuation Date。"
+    },
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "label"
+      }
+    }
+  ],
+  "open": {
+    "page": "inv.item-ledger",
+    "params": {
+      "item": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "costingMethod",
+      "title": "计价方法",
+      "kind": "text",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Costing Method。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity。截至估价日期的库存。"
+    },
+    {
+      "key": "unit",
+      "title": "单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "基本计量单位。"
+    },
+    {
+      "key": "unitCost",
+      "title": "单位成本",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Unit Cost。合计 ÷ 数量。"
+    },
+    {
+      "key": "directCost",
+      "title": "直接成本",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Direct Cost。分录类型为直接成本的价值分录（采购、出库、成本调整、商品附加费）。",
+      "sum": true
+    },
+    {
+      "key": "itemChargesInStock",
+      "title": "其中：商品附加费",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "原型：直接成本里属于商品附加费的部分（在库入库分录上的附加费，按剩余数量折算；移动平均是近似）。",
+      "sum": true,
+      "blankZero": true
+    },
+    {
+      "key": "indirectCost",
+      "title": "间接成本",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Indirect Cost。",
+      "sum": true,
+      "blankZero": true
+    },
+    {
+      "key": "revaluation",
+      "title": "重估",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Revaluation。",
+      "sum": true,
+      "blankZero": true
+    },
+    {
+      "key": "rounding",
+      "title": "舍入",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Rounding。",
+      "sum": true,
+      "blankZero": true
+    },
+    {
+      "key": "variance",
+      "title": "差异",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Variance。标准成本商品的采购差异。",
+      "sum": true,
+      "blankZero": true
+    },
+    {
+      "key": "expectedCost",
+      "title": "预期成本",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Cost Amount (Expected)。已收货未开票。",
+      "sum": true,
+      "blankZero": true
+    },
+    {
+      "key": "total",
+      "title": "合计",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Total。等于库存估价的期末价值。",
+      "sum": true,
+      "strong": true
+    }
+  ],
+  "actions": [
+    {
+      "key": "valuation",
+      "title": "库存估价",
+      "kind": "open",
+      "bcName": "Inventory Valuation",
+      "link": {
+        "page": "inv.valuation",
+        "params": {}
+      }
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "估价日期没有库存或成本。"
+}

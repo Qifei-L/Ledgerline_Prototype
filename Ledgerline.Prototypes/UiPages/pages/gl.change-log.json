@@ -1,0 +1,167 @@
+{
+  "type": "List",
+  "path": "/gl/change-log",
+  "title": "变更日志分录",
+  "bcName": "Change Log Entries",
+  "menu": {
+    "module": "总账",
+    "group": "账簿",
+    "groupOrder": 30,
+    "order": 60
+  },
+  "description": "BC 页面 595：主数据和设置每改一个字段记一行（谁、什么时候、哪张表、哪条记录、哪个字段、旧值和新值；新增 / 修改 / 删除）。只读。过账的分录不记（它们只追加、不改）。原型把所有表都记录，没有 BC 的「变更日志设置」。",
+  "source": {
+    "name": "change-log",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "日期",
+      "default": "全部"
+    },
+    {
+      "key": "table",
+      "kind": "lookup",
+      "title": "表",
+      "placeholder": "全部表",
+      "width": 180,
+      "lookup": {
+        "source": "change-log-tables",
+        "value": "table",
+        "label": "label"
+      }
+    },
+    {
+      "key": "type",
+      "kind": "choice",
+      "title": "更改类型",
+      "default": "",
+      "width": 100,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "新增",
+          "label": "新增"
+        },
+        {
+          "value": "修改",
+          "label": "修改"
+        },
+        {
+          "value": "删除",
+          "label": "删除"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索表、记录、字段、值或用户"
+    }
+  ],
+  "columns": [
+    {
+      "key": "entryNo",
+      "title": "分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Entry No.。",
+      "sort": true
+    },
+    {
+      "key": "dateTime",
+      "title": "日期和时间",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Date and Time。改动的时间。",
+      "sort": true
+    },
+    {
+      "key": "userId",
+      "title": "用户 ID",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：User ID。谁改的（原型没有登录，都是演示用户）。",
+      "sort": true
+    },
+    {
+      "key": "tableCaption",
+      "title": "表标题",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Table Caption。",
+      "sort": true
+    },
+    {
+      "key": "primaryKey",
+      "title": "主键",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Primary Key。改的是哪条记录。",
+      "sort": true
+    },
+    {
+      "key": "fieldCaption",
+      "title": "字段标题",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Field Caption。",
+      "sort": true
+    },
+    {
+      "key": "typeOfChange",
+      "title": "更改类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Type of Change。新增 / 修改 / 删除。",
+      "sort": true
+    },
+    {
+      "key": "oldValue",
+      "title": "旧值",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Old Value。"
+    },
+    {
+      "key": "newValue",
+      "title": "新值",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：New Value。"
+    }
+  ],
+  "rowStyle": {
+    "muted": "muted"
+  },
+  "actions": [
+    {
+      "key": "setup",
+      "title": "变更日志设置",
+      "placeholder": true,
+      "bcName": "Change Log Setup"
+    },
+    {
+      "key": "deleteEntries",
+      "title": "删除变更日志分录",
+      "placeholder": true,
+      "bcName": "Delete Change Log Entries"
+    }
+  ],
+  "empty": "没有符合条件的变更日志分录。"
+}

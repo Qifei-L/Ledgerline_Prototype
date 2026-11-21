@@ -35,7 +35,7 @@
   "actions": [
     { "key": "itemLedger", "title": "商品分类账分录", "kind": "open", "row": true, "bcName": "Item Ledger Entries",
       "link": { "page": "inv.item-ledger", "params": { "location": "{code}" } } },
-    { "key": "new", "title": "新建", "placeholder": true, "bcName": "New" },
+    { "key": "new", "title": "新建", "kind": "open", "bcName": "New", "link": { "page": "setup.locations", "params": {} } },
     { "key": "zones", "title": "区域", "group": "地点", "placeholder": true, "bcName": "Zones" },
     { "key": "bins", "title": "库位", "group": "地点", "kind": "open", "row": true, "bcName": "Bins",
       "link": { "page": "inv.bins", "params": { "location": "{code}" } } },

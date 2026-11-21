@@ -1,0 +1,285 @@
+{
+  "type": "List",
+  "module": "总账",
+  "parent": "gl.column-definitions",
+  "path": "/gl/column-definition",
+  "title": "编辑列定义",
+  "bcName": "Column Definition",
+  "description": "BC 页面 489（Column Definition）：一个列定义的列，按顺序就是报表的列。单元格直接编辑；Insert 在选中行前插入，「新建行」加在最后，Delete 删除（先确认）。改动立即生效，并记入变更日志（表「列定义」）。",
+  "source": {
+    "name": "fin-col-lines",
+    "params": {
+      "name": "{name}"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "fin-col-line",
+    "key": [
+      "lineIdx"
+    ],
+    "params": {
+      "name": "{name}"
+    }
+  },
+  "filters": [
+    {
+      "key": "name",
+      "kind": "lookup",
+      "title": "名称",
+      "width": 220,
+      "lookup": {
+        "source": "fin-col-defs",
+        "value": "name",
+        "label": "label"
+      },
+      "hint": "BC：Name。要编辑的列定义。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "columnNo",
+      "title": "列号",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Column No.。列公式按列号引用（C1-C4）。",
+      "edit": "code"
+    },
+    {
+      "key": "columnHeader",
+      "title": "列标题",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Column Header。",
+      "edit": "text"
+    },
+    {
+      "key": "columnType",
+      "title": "列类型",
+      "kind": "status",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Column Type。公式 / 净变动 / 截至日余额 / 期初余额 / 本年累计 / 本年剩余 / 整个会计年度。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "公式",
+          "label": "公式"
+        },
+        {
+          "value": "净变动",
+          "label": "净变动"
+        },
+        {
+          "value": "截至日余额",
+          "label": "截至日余额"
+        },
+        {
+          "value": "期初余额",
+          "label": "期初余额"
+        },
+        {
+          "value": "本年累计",
+          "label": "本年累计"
+        },
+        {
+          "value": "本年剩余",
+          "label": "本年剩余"
+        },
+        {
+          "value": "整个会计年度",
+          "label": "整个会计年度"
+        }
+      ]
+    },
+    {
+      "key": "ledgerEntryType",
+      "title": "分类账分录类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Ledger Entry Type。总账分录 / 预算分录。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "总账分录",
+          "label": "总账分录"
+        },
+        {
+          "value": "预算分录",
+          "label": "预算分录"
+        }
+      ]
+    },
+    {
+      "key": "amountType",
+      "title": "金额类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Amount Type。净额 / 借方 / 贷方。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "净额",
+          "label": "净额"
+        },
+        {
+          "value": "借方",
+          "label": "借方"
+        },
+        {
+          "value": "贷方",
+          "label": "贷方"
+        }
+      ]
+    },
+    {
+      "key": "formula",
+      "title": "公式",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Formula。列类型为公式时：C1-C4、C5/C4*100。",
+      "edit": "text"
+    },
+    {
+      "key": "showOppositeSign",
+      "title": "显示相反符号",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Show Opposite Sign。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "comparisonDateFormula",
+      "title": "比较日期公式",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Comparison Date Formula。把报表日期移动：-1Y、-CY-1D。",
+      "edit": "code"
+    },
+    {
+      "key": "comparisonPeriodFormula",
+      "title": "比较期间公式",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Comparison Period Formula。按会计期间（月）移动：-1P。",
+      "edit": "code"
+    },
+    {
+      "key": "show",
+      "title": "显示",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Show。总是 / 从不 / 为正时 / 为负时。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "总是",
+          "label": "总是"
+        },
+        {
+          "value": "从不",
+          "label": "从不"
+        },
+        {
+          "value": "为正时",
+          "label": "为正时"
+        },
+        {
+          "value": "为负时",
+          "label": "为负时"
+        }
+      ]
+    },
+    {
+      "key": "roundingFactor",
+      "title": "舍入系数",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Rounding Factor。无 / 1 / 1000 / 1000000。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "无",
+          "label": "无"
+        },
+        {
+          "value": "1",
+          "label": "1"
+        },
+        {
+          "value": "1000",
+          "label": "1000"
+        },
+        {
+          "value": "1000000",
+          "label": "1000000"
+        }
+      ]
+    },
+    {
+      "key": "dim1Totaling",
+      "title": "部门汇总",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Dimension 1 Totaling。",
+      "edit": "text"
+    },
+    {
+      "key": "dim2Totaling",
+      "title": "项目汇总",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Dimension 2 Totaling。",
+      "edit": "text"
+    }
+  ],
+  "rowStyle": {},
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "reports",
+      "title": "财务报表",
+      "kind": "open",
+      "bcName": "Financial Reports",
+      "link": {
+        "page": "gl.fin-reports",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "这个列定义还没有列：点「新建行」。"
+}

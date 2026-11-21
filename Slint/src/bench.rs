@@ -3,7 +3,8 @@
 // --shots <dir>    one PNG per page of the env var SHOTS: "name|page|k=v,k=v;name2|page2|..." (run with --size 1440x900
 //                  and SLINT_SCALE_FACTOR=1 for 1:1 pixels). Keys starting with @ are steps after the page loaded, not
 //                  page parameters: @tab=vend (a tabs-of-tables tab), @sel=0+2+3 (Ctrl-select rows), @more=1 (open the
-//                  title row's last dropdown, e.g. 「更多 ▾」).
+//                  title row's last dropdown, e.g. 「更多 ▾」), @act=key (run that action);
+//                  they run in that order.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -99,7 +100,8 @@ pub fn shots(ui: &AppWindow, dir: String) {
     let dir = Rc::new(dir);
     let mut steps: Vec<Step> = vec![(2500, Box::new(|_| {}))];
     for (name, page, mut params) in list {
-        let script: Vec<(String, String)> = params.iter().filter(|(k, _)| k.starts_with('@')).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut script: Vec<(String, String)> = params.iter().filter(|(k, _)| k.starts_with('@')).map(|(k, v)| (k.clone(), v.clone())).collect();
+        script.sort_by_key(|(k, _)| ["@tab", "@sel", "@more", "@act"].iter().position(|x| x == k).unwrap_or(9));
         params.retain(|k, _| !k.starts_with('@'));
         steps.push((100, Box::new(move |_| view::open(&page, params.clone()))));
         if !script.is_empty() {
@@ -109,6 +111,7 @@ pub fn shots(ui: &AppWindow, dir: String) {
                         "@tab" => view::script_tab(v),
                         "@sel" => view::script_select(&v.split('+').filter_map(|x| x.trim().parse().ok()).collect::<Vec<usize>>()),
                         "@more" => view::script_more(),
+                        "@act" => view::script_action(v),
                         _ => log_line(&format!("shots: unknown step {}", k)),
                     }
                 }

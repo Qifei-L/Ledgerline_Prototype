@@ -1,0 +1,46 @@
+{
+  "type": "Report",
+  "processing": true,
+  "module": "应收",
+  "parent": "ar.fin-charge-memos",
+  "path": "/ar/create-fin-charge-memos",
+  "title": "创建财务费用通知单",
+  "bcName": "Create Finance Charge Memos",
+  "description": "BC 的「创建财务费用通知单」请求页（报表 191 Create Finance Charge Memos）。BC 的流程：先「创建财务费用通知单」（请求页选日期和客户），系统按客户卡片上的财务费用条件：逾期发票（过了宽限期）按 到期余额 × 利率 × 天数 ÷ 利息期间 计利息，加附加费，低于最小金额不建；检查后「发出」（先预览）：利息记客户过账组的利息科目，附加费记附加费科目，同时记一条单据类型为「财务费用通知单」的客户分类账分录，发票记下这次计息日期。已发出的在「已发出财务费用通知单」里。 已有未发出财务费用通知单的客户不再建。",
+  "filters": [
+    {
+      "key": "postingDate",
+      "kind": "date",
+      "title": "过账日期",
+      "default": "workdate",
+      "hint": "BC：Posting Date / Document Date。财务费用通知单的日期：逾期天数和利息算到这一天。"
+    },
+    {
+      "key": "customer",
+      "kind": "lookup",
+      "title": "客户",
+      "placeholder": "全部客户",
+      "width": 200,
+      "lookup": {
+        "source": "customers",
+        "value": "no",
+        "label": "name"
+      },
+      "hint": "BC：Customer 筛选。只给这个客户建；不选为所有有财务费用条件的客户。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "ok",
+      "title": "确定",
+      "kind": "run",
+      "action": "fin-charge-create",
+      "bcName": "OK",
+      "params": {
+        "postingDate": "{postingDate}",
+        "customer": "{customer}"
+      }
+    }
+  ],
+  "empty": "这是处理作业：运行后生成财务费用通知单（草稿），不出报表"
+}

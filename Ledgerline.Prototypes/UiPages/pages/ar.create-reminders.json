@@ -1,0 +1,46 @@
+{
+  "type": "Report",
+  "processing": true,
+  "module": "应收",
+  "parent": "ar.reminders",
+  "path": "/ar/create-reminders",
+  "title": "创建催款单",
+  "bcName": "Create Reminders",
+  "description": "BC 的「创建催款单」请求页（报表 188 Create Reminders）。BC 的流程：先「创建催款单」（请求页选日期和客户），系统按客户卡片上的催款条件：逾期发票过了这一级的宽限期就列上（第 1 级从到期日算，之后从上次催款单的到期日算），加这一级的附加费；检查后「发出」（先预览）：附加费记客户过账组的附加费科目，同时记一条单据类型为「催款单」的客户分类账分录，发票的催款级别加 1。已发出的在「已发出催款单」里。 已有未发出催款单的客户不再建。",
+  "filters": [
+    {
+      "key": "postingDate",
+      "kind": "date",
+      "title": "过账日期",
+      "default": "workdate",
+      "hint": "BC：Posting Date / Document Date。催款单的日期：逾期天数算到这一天。"
+    },
+    {
+      "key": "customer",
+      "kind": "lookup",
+      "title": "客户",
+      "placeholder": "全部客户",
+      "width": 200,
+      "lookup": {
+        "source": "customers",
+        "value": "no",
+        "label": "name"
+      },
+      "hint": "BC：Customer 筛选。只给这个客户建；不选为所有有催款条件的客户。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "ok",
+      "title": "确定",
+      "kind": "run",
+      "action": "reminder-create",
+      "bcName": "OK",
+      "params": {
+        "postingDate": "{postingDate}",
+        "customer": "{customer}"
+      }
+    }
+  ],
+  "empty": "这是处理作业：运行后生成催款单（草稿），不出报表"
+}

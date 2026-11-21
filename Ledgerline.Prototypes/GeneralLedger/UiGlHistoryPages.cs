@@ -40,6 +40,8 @@ public static partial class UiData
 
     static string AdjTypeKey(string t) => t == CvSide.Customer.Text() ? "customer" : t == CvSide.Vendor.Text() ? "vendor" : "bank";
 
+    static string? DetailedPage(string t) => t == CvSide.Customer.Text() ? "ar.detailed-entries" : t == CvSide.Vendor.Text() ? "ap.detailed-entries" : null;
+
     static object ExchAdjRegisterRows(GlBook gl, IQueryCollection q)
     {
         DateTime? from = Date(q, "from"), to = Date(q, "to");
@@ -48,7 +50,7 @@ public static partial class UiData
             .Where(x => (from == null || x.PostingDate >= from) && (to == null || x.PostingDate <= to) && (cur == null || x.Currency == cur))
             .OrderBy(x => x.No)
             .Select(x => R(("no", x.No), ("postingDate", D(x.PostingDate)), ("endDate", D(x.EndDate)), ("documentNo", x.DocNo),
-                ("accountType", x.AccountType), ("accountTypeKey", AdjTypeKey(x.AccountType)), ("postingGroup", x.Group), ("currencyCode", x.Currency),
+                ("accountType", x.AccountType), ("accountTypeKey", AdjTypeKey(x.AccountType)), ("detailedPage", DetailedPage(x.AccountType)), ("postingGroup", x.Group), ("currencyCode", x.Currency),
                 ("adjustmentRate", x.Rate), ("adjustedBase", x.AdjustedBase), ("adjustedBaseLcy", x.AdjustedBaseLcy), ("adjustedAmount", x.AdjustedAmount),
                 ("newBaseLcy", x.AdjustedBaseLcy + x.AdjustedAmount), ("entries", x.Entries), ("registerNo", x.RegisterNo),
                 ("glFrom", gl.Registers.FirstOrDefault(g => g.No == x.RegisterNo)?.From), ("glTo", gl.Registers.FirstOrDefault(g => g.No == x.RegisterNo)?.To)));
@@ -90,7 +92,7 @@ public static partial class UiData
                     ("ledgerEntryNo", e.No), ("postingDate", D(x.Date)), ("documentNo", x.DocNo), ("originalDocumentType", side == CvSide.Customer ? CustDocText(e.DocType) : e.DocType.Text()),
                     ("originalDocumentNo", e.DocNo), ("dueDate", D(e.DueDate)), ("currencyCode", e.Currency), ("base", before.Sum(d => d.Amount)),
                     ("baseLcy", baseLcy), ("adjustmentAmount", x.AmountLcy), ("newLcy", baseLcy + x.AmountLcy), ("entryType", x.Type.Text()),
-                    ("detailedEntryNo", x.No), ("side", side == CvSide.Customer ? "customer" : "vendor"), ("registerNo", reg.No)));
+                    ("detailedEntryNo", x.No), ("side", side == CvSide.Customer ? "customer" : "vendor"), ("detailedPage", side == CvSide.Customer ? "ar.detailed-entries" : "ap.detailed-entries"), ("registerNo", reg.No)));
             }
         }
         var r = List(rows, q, ["accountNo", "accountName", "originalDocumentNo"], "adjustmentAmount", "baseLcy", "newLcy");

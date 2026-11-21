@@ -1,0 +1,349 @@
+{
+  "type": "List",
+  "module": "总账",
+  "parent": "gl.row-definitions",
+  "path": "/gl/row-definition",
+  "title": "编辑行定义",
+  "bcName": "Row Definition",
+  "description": "BC 页面 104（Row Definition）：一个行定义的行，按顺序就是报表的行。单元格直接编辑；Insert 在选中行前插入，「新建行」加在最后，Delete 删除（先确认）。改动立即生效，并记入变更日志（表「行定义」）。",
+  "source": {
+    "name": "fin-row-lines",
+    "params": {
+      "name": "{name}"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "fin-row-line",
+    "key": [
+      "lineIdx"
+    ],
+    "params": {
+      "name": "{name}"
+    }
+  },
+  "filters": [
+    {
+      "key": "name",
+      "kind": "lookup",
+      "title": "名称",
+      "width": 220,
+      "lookup": {
+        "source": "fin-row-defs",
+        "value": "name",
+        "label": "label"
+      },
+      "hint": "BC：Name。要编辑的行定义。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "rowNo",
+      "title": "行号",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Row No.。公式按行号引用（R10-R20、R10..R30）。",
+      "edit": "code"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "xl",
+      "importance": "promoted",
+      "hint": "BC：Description。",
+      "edit": "text"
+    },
+    {
+      "key": "totalingType",
+      "title": "汇总类型",
+      "kind": "status",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Totaling Type。过账科目 / 合计科目 / 公式 / 设为百分比基数。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "过账科目",
+          "label": "过账科目"
+        },
+        {
+          "value": "合计科目",
+          "label": "合计科目"
+        },
+        {
+          "value": "公式",
+          "label": "公式"
+        },
+        {
+          "value": "设为百分比基数",
+          "label": "设为百分比基数"
+        }
+      ]
+    },
+    {
+      "key": "totaling",
+      "title": "汇总",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Totaling。科目筛选（6001*|6051、6401..6403），或公式（R10-R20，以 % 结尾 = 占百分比基数的百分比）。空 = 标题行。",
+      "edit": "text"
+    },
+    {
+      "key": "rowType",
+      "title": "行类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Row Type。净变动 / 截至日余额 / 期初余额。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "净变动",
+          "label": "净变动"
+        },
+        {
+          "value": "截至日余额",
+          "label": "截至日余额"
+        },
+        {
+          "value": "期初余额",
+          "label": "期初余额"
+        }
+      ]
+    },
+    {
+      "key": "amountType",
+      "title": "金额类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Amount Type。净额 / 借方 / 贷方。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "净额",
+          "label": "净额"
+        },
+        {
+          "value": "借方",
+          "label": "借方"
+        },
+        {
+          "value": "贷方",
+          "label": "贷方"
+        }
+      ]
+    },
+    {
+      "key": "showOppositeSign",
+      "title": "显示相反符号",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Show Opposite Sign。收入、负债按正数显示。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "show",
+      "title": "显示",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Show。是 / 否 / 任一列非零时 / 为正时 / 为负时。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        },
+        {
+          "value": "任一列非零时",
+          "label": "任一列非零时"
+        },
+        {
+          "value": "为正时",
+          "label": "为正时"
+        },
+        {
+          "value": "为负时",
+          "label": "为负时"
+        }
+      ]
+    },
+    {
+      "key": "bold",
+      "title": "粗体",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Bold。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "italic",
+      "title": "斜体",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Italic。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "underline",
+      "title": "下划线",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Underline。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "doubleUnderline",
+      "title": "双下划线",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Double Underline。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "newPage",
+      "title": "新页",
+      "kind": "status",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：New Page。打印时从这一行起新的一页。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
+    },
+    {
+      "key": "indentation",
+      "title": "缩进",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Indentation。",
+      "edit": "number"
+    },
+    {
+      "key": "dim1Totaling",
+      "title": "部门汇总",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Dimension 1 Totaling。只取这些部门（销售部|管理部；（空）= 没有部门的分录）。",
+      "edit": "text"
+    },
+    {
+      "key": "dim2Totaling",
+      "title": "项目汇总",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Dimension 2 Totaling。",
+      "edit": "text"
+    }
+  ],
+  "rowStyle": {
+    "bold": "isBold"
+  },
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "reports",
+      "title": "财务报表",
+      "kind": "open",
+      "bcName": "Financial Reports",
+      "link": {
+        "page": "gl.fin-reports",
+        "params": {}
+      }
+    },
+    {
+      "key": "insertGlAccounts",
+      "title": "插入总账科目",
+      "group": "功能",
+      "placeholder": true,
+      "bcName": "Insert G/L Accounts"
+    }
+  ],
+  "empty": "这个行定义还没有行：点「新建行」。"
+}

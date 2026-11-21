@@ -1,0 +1,170 @@
+{
+  "type": "List",
+  "module": "总账",
+  "parent": "gl.fin-report",
+  "path": "/gl/fin-report-drill",
+  "title": "财务报表单元格明细",
+  "bcName": "G/L Entries (drill-down)",
+  "description": "BC：在财务报表里点单元格打开的总账分录（或预算分录）：这一行的科目 × 这一列的日期和维度筛选。金额按单元格的方向（已按行和列的「显示相反符号」翻转），合计等于单元格。公式行 / 公式列没有分录。",
+  "source": {
+    "name": "fin-report-drill",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据号、科目或说明"
+    }
+  ],
+  "open": {
+    "page": "gl.navigate",
+    "params": {
+      "doc": "{documentNo}",
+      "date": "{postingDate}"
+    },
+    "if": "documentNo"
+  },
+  "columns": [
+    {
+      "key": "source",
+      "title": "来源",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "总账分录或预算分录。"
+    },
+    {
+      "key": "entryNo",
+      "title": "分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Entry No.。"
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。预算分录是预算月份。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{documentNo}",
+          "date": "{postingDate}"
+        }
+      },
+      "linkIf": "documentNo"
+    },
+    {
+      "key": "accountNo",
+      "title": "科目编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：G/L Account No.。"
+    },
+    {
+      "key": "accountName",
+      "title": "科目名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：G/L Account Name。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "amount",
+      "title": "单元格金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "这条分录在单元格里的金额（按金额类型取净额 / 借方 / 贷方，再按显示相反符号翻转）。",
+      "sum": true,
+      "strong": true
+    },
+    {
+      "key": "debit",
+      "title": "借方金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Debit Amount。",
+      "sum": true,
+      "blankZero": true
+    },
+    {
+      "key": "credit",
+      "title": "贷方金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Credit Amount。",
+      "sum": true,
+      "blankZero": true
+    },
+    {
+      "key": "dept",
+      "title": "部门",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "全局维度 1。",
+      "hideIfEmpty": true
+    },
+    {
+      "key": "project",
+      "title": "项目",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "全局维度 2。",
+      "hideIfEmpty": true
+    },
+    {
+      "key": "closing",
+      "title": "结账分录",
+      "kind": "status",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "C 日期的结转损益分录。",
+      "hideIfEmpty": true
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "row": true,
+      "if": "documentNo",
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{documentNo}",
+          "date": "{postingDate}"
+        }
+      }
+    }
+  ],
+  "empty": "这个单元格背后没有分录（或者是公式行 / 公式列）。"
+}

@@ -1,0 +1,231 @@
+{
+  "type": "Document",
+  "module": "应收",
+  "parent": "ar.reminders",
+  "title": "催款单",
+  "bcName": "Reminder",
+  "description": "一张未发出的催款单：抬头、被催的逾期发票和附加费行。检查后点「发出」（先预览）。",
+  "source": {
+    "name": "reminder",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "header": {
+    "no": "no",
+    "name": "customerName"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "no",
+          "title": "编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：No.。草稿编号（RM- / FC-）；发出后换成已发出编号。"
+        },
+        {
+          "key": "customerNo",
+          "title": "客户编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Customer No.。",
+          "link": {
+            "page": "customer.card",
+            "params": {
+              "no": "{customerNo}"
+            }
+          }
+        },
+        {
+          "key": "customerName",
+          "title": "名称",
+          "kind": "text",
+          "importance": "promoted",
+          "hint": "BC：Name。"
+        },
+        {
+          "key": "currencyCode",
+          "title": "币种代码",
+          "kind": "code",
+          "importance": "standard",
+          "blankText": "本位币",
+          "hint": "BC：Currency Code。每个币种一张。"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。发出时附加费 / 利息的过账日期。"
+        },
+        {
+          "key": "dueDate",
+          "title": "到期日",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Due Date。按催款级别的到期日公式算。"
+        },
+        {
+          "key": "terms",
+          "title": "催款条件代码",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Reminder Terms Code。来自客户卡片。"
+        },
+        {
+          "key": "level",
+          "title": "催款级别",
+          "kind": "int",
+          "importance": "promoted",
+          "hint": "BC：Reminder Level。第几次催款（决定宽限期、附加费和到期日）。"
+        },
+        {
+          "key": "remainingAmount",
+          "title": "剩余金额",
+          "kind": "amount",
+          "currency": "currencyCode",
+          "importance": "promoted",
+          "hint": "BC：Remaining Amount。所列逾期发票当时的剩余金额合计。"
+        },
+        {
+          "key": "additionalFee",
+          "title": "附加费",
+          "kind": "amount",
+          "currency": "currencyCode",
+          "importance": "promoted",
+          "hint": "BC：Additional Fee。催款级别上的附加费。"
+        },
+        {
+          "key": "total",
+          "title": "合计",
+          "kind": "amount",
+          "currency": "currencyCode",
+          "importance": "promoted",
+          "strong": true,
+          "hint": "BC：Total。发出时记到客户的金额（附加费）。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {
+        "key": "type",
+        "title": "类型",
+        "kind": "status",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Type。客户分类账分录（被催的发票）、附加费。"
+      },
+      {
+        "key": "documentType",
+        "title": "单据类型",
+        "kind": "status",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Document Type。"
+      },
+      {
+        "key": "documentNo",
+        "title": "单据号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Document No.。被催款的发票。",
+        "link": {
+          "page": "gl.navigate",
+          "params": {
+            "doc": "{documentNo}"
+          }
+        },
+        "linkIf": "documentNo"
+      },
+      {
+        "key": "dueDate",
+        "title": "到期日",
+        "kind": "date",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Due Date。"
+      },
+      {
+        "key": "originalAmount",
+        "title": "原始金额",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Original Amount。"
+      },
+      {
+        "key": "remainingAmount",
+        "title": "剩余金额",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "width": "m",
+        "importance": "promoted",
+        "sum": true,
+        "hint": "BC：Remaining Amount。创建时的剩余金额。"
+      },
+      {
+        "key": "days",
+        "title": "逾期天数",
+        "kind": "int",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "创建日期减到期日。"
+      },
+      {
+        "key": "amount",
+        "title": "金额",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "width": "m",
+        "importance": "promoted",
+        "sum": true,
+        "strong": true,
+        "hint": "BC：Amount。附加费或利息；发票行本身为 0。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "xl",
+        "importance": "promoted",
+        "hint": "BC：Description。"
+      },
+      {
+        "key": "entryNo",
+        "title": "分录号",
+        "kind": "int",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Entry No.。客户分类账分录号。"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "key": "issue",
+      "title": "发出",
+      "kind": "post",
+      "action": "reminder-issue",
+      "if": "canIssue",
+      "bcName": "Issue",
+      "params": {
+        "no": "{no}"
+      }
+    },
+    {
+      "key": "print",
+      "title": "测试报表",
+      "placeholder": true,
+      "bcName": "Test Report"
+    }
+  ]
+}

@@ -1,24 +1,109 @@
 {
   "type": "List",
-  "skeleton": true,
   "path": "/gl/row-definitions",
   "title": "行定义",
   "bcName": "Row Definitions",
-  "description": "BC 页面 103（旧名 Account Schedule Names）：财务报表行定义的清单，只有名称和说明。「编辑行定义」打开行编辑页（BC 页面 104 Row Definition），每行列出：行号 Row No.、说明 Description、汇总类型 Totaling Type（过账科目 / 合计科目 / 公式 / 成本类型…）、汇总 Totaling（科目范围或公式，如 40000..49990、10+20）、行类型 Row Type（净变动 / 截至日期余额 / 期初余额）、金额类型 Amount Type（净额 / 借方 / 贷方）、显示相反符号 Show Opposite Sign、显示 Show（是 / 否 / 非零时…）、粗体 Bold、斜体 Italic、下划线 Underline、双下划线 Double Underline、新页 New Page。原型还没有行编辑页。",
-  "menu": {"module": "总账", "group": "财务报表", "groupOrder": 50, "order": 20},
+  "menu": {
+    "module": "总账",
+    "group": "财务报表",
+    "groupOrder": 50,
+    "order": 20
+  },
+  "description": "BC 页面 103：财务报表行定义的清单。可新建、改名（使用它的财务报表跟着改）、改说明；被报表使用的不能删除。双击或「编辑行定义」打开行定义的行。改动记入变更日志。",
+  "source": {
+    "name": "fin-row-defs",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "fin-row-def",
+    "key": [
+      "name"
+    ]
+  },
   "filters": [
-    {"key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索名称或说明"}
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索名称或说明"
+    }
   ],
+  "open": {
+    "page": "gl.row-definition",
+    "params": {
+      "name": "{name}"
+    }
+  },
   "columns": [
-    {"key": "name", "title": "名称", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Name。行定义的代码，财务报表按它引用，例如 I_ACCOUNTS。"},
-    {"key": "description", "title": "说明", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行定义的说明。"}
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Name。财务报表按它引用。",
+      "edit": "text"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "xl",
+      "importance": "promoted",
+      "hint": "BC：Description。",
+      "edit": "text"
+    },
+    {
+      "key": "lines",
+      "title": "行数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "定义里有几行。"
+    },
+    {
+      "key": "usedBy",
+      "title": "使用它的财务报表",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "这些财务报表用这个行定义。"
+    }
   ],
   "actions": [
-    {"key": "editRowDefinition", "title": "编辑行定义", "placeholder": true, "bcName": "Edit Row Definition"},
-    {"key": "copy", "title": "复制行定义", "group": "处理", "placeholder": true, "bcName": "Copy Row Definition"},
-    {"key": "import", "title": "导入行定义", "group": "处理", "placeholder": true, "bcName": "Import Row Definition"},
-    {"key": "export", "title": "导出行定义", "group": "处理", "placeholder": true, "bcName": "Export Row Definition"},
-    {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"}
+    {
+      "key": "edit",
+      "title": "编辑行定义",
+      "kind": "open",
+      "row": true,
+      "bcName": "Edit Row Definition",
+      "link": {
+        "page": "gl.row-definition",
+        "params": {
+          "name": "{name}"
+        }
+      }
+    },
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "copy",
+      "title": "复制行定义",
+      "group": "处理",
+      "placeholder": true,
+      "bcName": "Copy Row Definition"
+    }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "还没有行定义：点「新建」。"
 }
