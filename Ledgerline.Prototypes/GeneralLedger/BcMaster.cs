@@ -170,6 +170,8 @@ public class InventorySettings
     public bool AutomaticCostPosting { get; set; } = true;
     /// 自动调整成本 (Automatic Cost Adjustment): 从不 (Never) by default.
     public AutoCostAdjustment AutomaticCostAdjustment { get; set; }
+    /// 默认计价方法 (Default Costing Method): a new item's costing method (商品卡片「新建」); FIFO as in BC.
+    public CostingMethod DefaultCostingMethod { get; set; } = CostingMethod.Fifo;
     [System.Text.Json.Serialization.JsonIgnore] public bool AutoCostPosting => AutomaticCostPosting;
     [System.Text.Json.Serialization.JsonIgnore] public AutoCostAdjustment AutoAdjust => AutomaticCostAdjustment;
 }
@@ -264,6 +266,10 @@ public class GeneralSetup
     public int DirectCostAppliedAccountId { get; set; }
     /// 存货应计科目（暂估）(Invt. Accrual Acc. (Interim)): the credit side of a receipt's expected cost.
     public int InvtAccrualInterimAccountId { get; set; }
+    /// 销售成本科目（暂估）(COGS Account (Interim)): the debit side of a sales shipment's expected cost (预期成本过账到总账), the
+    /// credit side of a sales return receipt's; reversed when the shipment is invoiced (SalesDocs.cs).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int CogsInterimAccountId { get; set; }
     /// 采购预付款科目 (Purch. Prepayments Account): a purchase order's prepayment invoice debits it; the final invoice credits it back.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int PurchPrepaymentsAccountId { get; set; }
@@ -583,7 +589,13 @@ public partial class BcMaster
     }
     public Item? ItemById(int id) { ItemIndex(); return _itemById!.GetValueOrDefault(id); }
     public Item? ItemByName(string name) { ItemIndex(); return _itemByName!.GetValueOrDefault(name); }
-    public string NextItemNo() => (10001 + Items.Count).ToString();
+    /// The item number series: 10001, 10002, ... by creation order; a number already taken (an item renumbered on its card) is skipped.
+    public string NextItemNo()
+    {
+        var n = 10001 + Items.Count;
+        while (Items.Any(i => i.No == n.ToString())) n++;
+        return n.ToString();
+    }
 
     /// Items directly in each category, and including everything below it.
     public (Dictionary<string, int> Direct, Dictionary<string, int> Total) CategoryCounts()
@@ -646,6 +658,7 @@ public partial class BcMaster
     public Cell DirectCostApplied(string genBus, string genProd) => GenCell(genBus, genProd, g => g.DirectCostAppliedAccountId, "直接成本应用");
     public Cell PurchPrepayments(string genBus, string genProd) => GenCell(genBus, genProd, g => g.PurchPrepaymentsAccountId, "采购预付款");
     public Cell InvtAccrualInterim(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.InvtAccrualInterimAccountId, "存货应计（暂估）");
+    public Cell CogsInterim(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.CogsInterimAccountId, "销售成本（暂估）");
 
     public Cell InventoryInterim(Item i, int locationId)
     {
@@ -688,9 +701,6 @@ public partial class BcMaster
         var g = VendorGroups.FirstOrDefault(x => x.Code == c.VendorGroup) ?? throw new ArgumentException($"{c.Name} 没有供应商过账组");
         return new(g.AccountId, $"供应商过账组 {g.Code}");
     }
-
-    /// Receivables and payables accounts, for "customer / vendor entries".
-    public HashSet<int> PartyAccounts() => CustomerGroups.Select(g => g.AccountId).Concat(VendorGroups.Select(g => g.AccountId)).ToHashSet();
 
     // ---------- category tree ----------
     public List<(ItemCategory Cat, int Depth)> CategoryTree()

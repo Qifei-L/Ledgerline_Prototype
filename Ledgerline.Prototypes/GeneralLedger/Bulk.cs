@@ -79,7 +79,8 @@ public static class Bulk
             var line = new LineReq(ItemName(g.Item), g.Qty, g.Price, null, null, 0, 0, null);
             var party = g.Type == "purchase" ? Vendors[g.Contact] : g.Type == "sale" ? Customers[g.Contact] : null;
             var req = new DocReq(g.Type, g.Date, party, Locs[g.Loc], g.Type == "transfer" ? Locs[g.ToLoc] : null, [line]);
-            try { GlOps.Post(gl, req); }
+            // Purchases go through a purchase invoice draft (approved and posted); the rest posts directly.
+            try { if (g.Type == "purchase") gl.PostPurchase(new(PurchDocType.Invoice, party!, g.Date, [line], Locs[g.Loc])); else GlOps.Post(gl, req); }
             catch (ArgumentException e) { if (failed.Count < 5) failed.Add(e.Message); }
         }
         var postMs = sw.ElapsedMilliseconds;

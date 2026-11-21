@@ -1,0 +1,178 @@
+{
+  "type": "List",
+  "path": "/tax/periods",
+  "menu": {
+    "module": "税务",
+    "group": "申报",
+    "groupOrder": 30,
+    "order": 20
+  },
+  "title": "增值税申报期间",
+  "bcName": "VAT Return Periods",
+  "description": "BC 的增值税申报期间：每月一个，有开始日期、结束日期、截止日期（下月 15 日）和状态（开 / 已关）。原型不连税务局（BC 从 HMRC 等取期间），用「新建期间」按年建 12 个。从一个期间点「创建增值税申报」，按选定的增值税报表建这一期的申报；计算并过账增值税结算（或关闭申报）后期间变为已关。",
+  "source": {
+    "name": "vat-return-periods",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索期间或申报编号"
+    }
+  ],
+  "rowStyle": {
+    "muted": "closed"
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "期间",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "原型补充：yyyy-MM。BC 用 Period Key（税务局给的期间代码）。"
+    },
+    {
+      "key": "startDate",
+      "title": "开始日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Start Date。"
+    },
+    {
+      "key": "endDate",
+      "title": "结束日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：End Date。"
+    },
+    {
+      "key": "dueDate",
+      "title": "截止日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Due Date。申报和缴税的截止日（下月的第 15 天，公司信息里的申报截止日）。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Status（Open / Closed）。结算过账或申报关闭后为已关。"
+    },
+    {
+      "key": "periodStatus",
+      "title": "详细状态",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "原型补充：开 / 已提交（申报已提交、还没结算）/ 已关。"
+    },
+    {
+      "key": "returnNo",
+      "title": "增值税申报",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "link": {
+        "page": "tax.vat-return",
+        "params": {
+          "no": "{returnNo}"
+        }
+      },
+      "linkIf": "hasReturn",
+      "hint": "BC：VAT Return No.。这一期的申报。"
+    },
+    {
+      "key": "returnStatus",
+      "title": "申报状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：VAT Return Status。"
+    },
+    {
+      "key": "openEntries",
+      "title": "未结增值税分录",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "link": {
+        "page": "tax.vat-entries",
+        "params": {
+          "from": "{startDate}",
+          "to": "{endDate}",
+          "closed": "open"
+        }
+      },
+      "hint": "原型补充：期间里还没结算的增值税分录条数（含未实现、缴税单据结的）。"
+    }
+  ],
+  "open": {
+    "page": "tax.vat-return",
+    "params": {
+      "no": "{returnNo}"
+    },
+    "if": "hasReturn"
+  },
+  "actions": [
+    {
+      "key": "createReturn",
+      "title": "创建增值税申报",
+      "kind": "run",
+      "row": true,
+      "action": "vat-return-create",
+      "params": {
+        "period": "{no}"
+      },
+      "if": "noReturn",
+      "bcName": "Create VAT Return"
+    },
+    {
+      "key": "openReturn",
+      "title": "打开增值税申报",
+      "kind": "open",
+      "row": true,
+      "link": {
+        "page": "tax.vat-return",
+        "params": {
+          "no": "{returnNo}"
+        }
+      },
+      "if": "hasReturn",
+      "bcName": "Open VAT Return Card"
+    },
+    {
+      "key": "newPeriods",
+      "title": "新建期间（一年）",
+      "kind": "run",
+      "action": "vat-periods-create",
+      "params": {},
+      "bcName": "Get VAT Return Periods",
+      "confirm": "建下一年（还没有期间时：今年）的 12 个按月申报期间？"
+    },
+    {
+      "key": "settlement",
+      "title": "计算并过账增值税结算",
+      "kind": "open",
+      "row": true,
+      "link": {
+        "page": "tax.vat-settlement",
+        "params": {
+          "from": "{startDate}",
+          "to": "{endDate}"
+        }
+      },
+      "bcName": "Calc. and Post VAT Settlement"
+    }
+  ],
+  "empty": "还没有申报期间。点「新建期间（一年）」。"
+}

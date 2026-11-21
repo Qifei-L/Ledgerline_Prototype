@@ -179,17 +179,6 @@ public partial class GlBook
         return Values.Where(v => v.Date <= asOf).Sum(v => ExpectedCostPostedToGl(v, pending));
     }
 
-    /// The inventory G/L accounts: the posting setup's inventory accounts (and any an entry used), and the interim accounts.
-    public (List<int> Inventory, List<int> Interim) InventoryAccounts()
-    {
-        var interim = M.InventorySetups.Select(s => s.InterimAccountId).Concat(Iles.Select(e => e.InterimAccountId)).Where(a => a != 0).Distinct().ToList();
-        var inv = M.InventorySetups.Select(s => s.InventoryAccountId).Concat(Values.Select(v => v.InvAccountId)).Where(a => a != 0 && !interim.Contains(a))
-            .Distinct().OrderBy(a => M.Acc(a)?.Code).ToList();
-        return (inv, interim.OrderBy(a => M.Acc(a)?.Code).ToList());
-    }
-
-    public decimal BalanceAt(int account, DateTime asOf) => Entries.Where(e => e.AccountId == account && e.Date <= asOf).Sum(e => e.Debit - e.Credit);
-
     /// 入库成本明细 (addition): every inbound purchase entry (receipt, or invoice that received goods) with its goods cost, each item charge
     /// and later cost adjustments, from its value entries.
     public List<LandedRow> LandedCosts(string? docNo = null)

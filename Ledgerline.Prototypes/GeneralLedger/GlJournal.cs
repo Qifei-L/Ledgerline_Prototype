@@ -94,7 +94,6 @@ public record JournalLineReq(DateTime Date, string? DocType = null, string? DocN
     string? BalAccountType = null, string? BalAccountNo = null, string? Dept = null, string? Project = null, string? ReasonCode = null,
     string? GenPostingType = null, string? VatBusPostingGroup = null, string? VatProdPostingGroup = null,
     string? CurrencyCode = null, string? AppliesToDocNo = null, List<int>? AppliesToEntries = null, DateTime? DueDate = null);
-public record BatchReq(string? Template = null);
 
 public partial class GlBook
 {

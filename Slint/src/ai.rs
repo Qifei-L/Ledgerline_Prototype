@@ -335,6 +335,11 @@ fn table(rows: &[Value], cols: &[(&str, &str, bool)], dec: u32) -> ToolTable {
     }
 }
 
+/// The rows of an /api/ui/data list ({ total, rows, totals }).
+fn rows(v: &Value) -> &[Value] {
+    v.get("rows").and_then(|a| a.as_array()).map(|a| a.as_slice()).unwrap_or(&[])
+}
+
 /// Model-facing text: compact JSON, cut to a sane size.
 fn for_model(v: &Value) -> String {
     let s = v.to_string();
@@ -351,14 +356,21 @@ pub fn run_tool(api: &str, dec: u32, name: &str, input: &Value) -> Result<(Strin
     let get = |path: String| http::get(api, &path).map(|r| r.json);
     match name {
         "list_companies" => {
-            let v = get("/api/companies".into())?;
-            let t = table(v.as_array().map(|a| a.as_slice()).unwrap_or(&[]), &[("code", "代码", false), ("name", "名称", false), ("country", "国家", false), ("currency", "币种", false), ("amountDecimals", "小数位", false), ("open", "当前打开", false)], dec);
+            let v = get("/api/ui/data/companies".into())?;
+            let t = table(rows(&v), &[("code", "代码", false), ("name", "名称", false), ("country", "国家", false), ("currency", "币种", false), ("amountDecimals", "小数位", false), ("open", "当前打开", false)], dec);
             Ok((for_model(&v), t))
         }
         "trial_balance" => {
-            let v = get(format!("/api/trial-balance?{}", qs(&[("asOf", arg(input, "as_of"))])))?;
-            let mut t = table(v.get("accounts").and_then(|a| a.as_array()).map(|a| a.as_slice()).unwrap_or(&[]), &[("account", "科目", false), ("debit", "借方余额", true), ("credit", "贷方余额", true)], dec);
-            t.rows.push(vec!["合计".into(), num::fmt(num::of(&v["totalDebit"]), dec), num::fmt(num::of(&v["totalCredit"]), dec)]);
+            let mut v = get(format!("/api/ui/data/trial-balance?{}", qs(&[("asOf", arg(input, "as_of"))])))?;
+            // 科目 = code and name, as the chat table shows it.
+            if let Some(a) = v.get_mut("rows").and_then(|a| a.as_array_mut()) {
+                for r in a.iter_mut() {
+                    let label = format!("{} {}", cell(&r["code"]), cell(&r["name"])).trim().to_string();
+                    r["account"] = Value::String(label);
+                }
+            }
+            let mut t = table(rows(&v), &[("account", "科目", false), ("debit", "借方余额", true), ("credit", "贷方余额", true)], dec);
+            t.rows.push(vec!["合计".into(), num::fmt(num::of(&v["totals"]["debit"]), dec), num::fmt(num::of(&v["totals"]["credit"]), dec)]);
             Ok((for_model(&v), t))
         }
         "gl_entries" => {
@@ -376,16 +388,16 @@ pub fn run_tool(api: &str, dec: u32, name: &str, input: &Value) -> Result<(Strin
             Ok((for_model(&v), t))
         }
         "chart_of_accounts" => {
-            let v = get(format!("/api/chart?{}", qs(&[("from", arg(input, "from")), ("to", arg(input, "to"))])))?;
-            let t = table(v.as_array().map(|a| a.as_slice()).unwrap_or(&[]), &[("code", "编号", false), ("name", "名称", false), ("type", "类型", false), ("netChange", "净变动", true), ("balance", "余额", true)], dec);
+            let v = get(format!("/api/ui/data/chart?{}", qs(&[("from", arg(input, "from")), ("to", arg(input, "to"))])))?;
+            let t = table(rows(&v), &[("code", "编号", false), ("name", "名称", false), ("type", "类型", false), ("netChange", "净变动", true), ("balance", "余额", true)], dec);
             Ok((for_model(&v), t))
         }
         "search_items" => {
             let limit = input.get("limit").and_then(|x| x.as_u64()).unwrap_or(20).clamp(1, 100);
-            let v = get(format!("/api/items?{}", qs(&[("search", arg(input, "search")), ("type", arg(input, "type")), ("pageSize", limit.to_string())])))?;
+            let v = get(format!("/api/ui/data/items?{}", qs(&[("search", arg(input, "search")), ("type", arg(input, "type")), ("page", "1".into()), ("pageSize", limit.to_string())])))?;
             let mut t = table(
-                v.get("items").and_then(|a| a.as_array()).map(|a| a.as_slice()).unwrap_or(&[]),
-                &[("no", "编号", false), ("item", "名称", false), ("category", "分类", false), ("unitPrice", "单价", true), ("inventory", "库存", false), ("value", "库存价值", true)],
+                rows(&v),
+                &[("no", "编号", false), ("name", "名称", false), ("category", "分类", false), ("unitPrice", "单价", true), ("inventory", "库存", false), ("value", "库存价值", true)],
                 dec,
             );
             t.note = format!("符合条件 {} 个", cell(&v["total"]));
@@ -393,23 +405,29 @@ pub fn run_tool(api: &str, dec: u32, name: &str, input: &Value) -> Result<(Strin
         }
         "item_card" => {
             let item = arg(input, "item");
-            let v = get(format!("/api/items/{}", http::enc(&item)))?;
+            let v = get(format!("/api/ui/data/item?{}", qs(&[("no", item)])))?;
+            let rec = &v["record"];
             let mut rows = Vec::new();
-            for (k, l) in [("item", "名称"), ("type", "类型"), ("category", "分类"), ("baseUnit", "单位"), ("costingMethod", "计价方法"), ("unitCost", "单位成本"), ("unitPrice", "单价"), ("inventory", "库存数量"), ("value", "库存价值"), ("blocked", "已冻结")] {
-                rows.push(vec![l.to_string(), cell(&v[k])]);
+            for (k, l) in [("name", "名称"), ("type", "类型"), ("category", "分类"), ("baseUnit", "单位"), ("costingMethod", "计价方法"), ("unitCost", "单位成本"), ("unitPrice", "单价"), ("inventory", "库存数量"), ("inventoryValue", "库存价值"), ("blockedYesNo", "已冻结")] {
+                rows.push(vec![l.to_string(), cell(&rec[k])]);
             }
             Ok((for_model(&v), ToolTable { columns: vec![("字段".into(), false), ("值".into(), false)], rows, note: String::new() }))
         }
         "vat_return_figures" => {
             let (from, to) = (arg(input, "from"), arg(input, "to"));
-            let st = get("/api/vat/statements".into())?;
-            let first = st.as_array().and_then(|a| a.first()).ok_or("没有增值税报表")?;
-            let (tpl, nm) = (cell(&first["template"]), cell(&first["name"]));
-            let v = get(format!("/api/vat/statements/{}/{}/preview?{}", http::enc(&tpl), http::enc(&nm), qs(&[("from", from), ("to", to)])))?;
-            let returns = get("/api/vat/returns".into()).unwrap_or(Value::Null);
-            let lines: Vec<Value> = v.get("lines").and_then(|a| a.as_array()).map(|a| a.iter().filter(|l| l["print"].as_bool().unwrap_or(true)).cloned().collect()).unwrap_or_default();
+            // The first VAT statement (as 增值税报表 opens it), its lines with the period's amounts.
+            let mut v = get(format!("/api/ui/data/vat-statement-lines?{}", qs(&[("from", from), ("to", to)])))?;
+            if v["record"].is_null() {
+                return Err("没有增值税报表".into());
+            }
+            let (tpl, nm) = (cell(&v["record"]["template"]), cell(&v["record"]["name"]));
+            let companies = get("/api/ui/data/companies".into()).unwrap_or(Value::Null);
+            let currency = rows(&companies).iter().find(|c| c["open"].as_bool().unwrap_or(false)).map(|c| cell(&c["currency"])).unwrap_or_default();
+            v["currency"] = Value::String(currency.clone());
+            let returns = get("/api/ui/data/vat-returns".into()).map(|r| r["rows"].clone()).unwrap_or(Value::Null);
+            let lines: Vec<Value> = rows(&v).iter().filter(|l| cell(&l["print"]) != "否").cloned().collect();
             let mut t = table(&lines, &[("rowNo", "行", false), ("boxNo", "申报栏", false), ("description", "说明", false), ("amount", "金额", true)], dec);
-            t.note = format!("报表 {} / {}，币种 {}", tpl, nm, cell(&v["currency"]));
+            t.note = format!("报表 {} / {}，币种 {}", tpl, nm, currency);
             Ok((for_model(&json!({"statement": v, "returns": returns})), t))
         }
         _ => Err(format!("没有这个工具：{}", name)),

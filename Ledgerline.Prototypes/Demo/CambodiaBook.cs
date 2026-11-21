@@ -13,7 +13,7 @@ public static class CambodiaBook
 
     public static BcMaster Basic() => BcMaster.Basic(
     [
-        ("1002", "银行存款（ABA Bank）"), ("1122", "应收账款"), ("1401", "商品采购"), ("1405", "库存商品"),
+        ("1002", "银行存款（ABA Bank）"), ("1122", "应收账款"), ("1401", "商品采购"), ("1405", "库存商品"), ("1408", "直接成本应用"),
         ("2202", "应付账款"), ("2241", "其他应付款"),
         ("222101", "销项税（Output VAT）"), ("222102", "进项税（Input VAT）"), ("222103", "应交增值税（结算）"), ("222104", "反向征收增值税（境外服务）"),
         ("222121", "应交预扣税—居民"), ("222122", "应交预扣税—非居民"),
@@ -65,9 +65,10 @@ public static class CambodiaBook
 
         // Expected cost (receipt before invoice): interim accounts in the chart and the posting setup, posted to G/L (starter data).
         InventoryCostOps.StarterInterim(gl, ("1409", "存货（暂估）"), ("220202", "应付账款—暂估"));
-        // Item charges (customs duty): purchase account and direct cost applied account are the same clearing account.
+        // Item charges (customs duty): the invoice debits the purchase account 1401; the assignment debits inventory and credits
+        // 直接成本应用 1408, its own account (BC: Direct Cost Applied ≠ Purch. Account, so the Inventory – G/L reconciliation adds up).
         Groups(m, "gen-prod", ("附加费", "商品附加费（关税、运费）"), ("进口增值税", "海关征收的进口增值税（全额税，不进成本）"));
-        GlOps.PutGeneralSetup(m, new("国内", "附加费", null, null, "1401", null, DirectCostApplied: "1401"));
+        GlOps.PutGeneralSetup(m, new("国内", "附加费", null, null, "1401", null, DirectCostApplied: "1408"));
         InventoryCostOps.PutCharge(m, "CUSTOMS", new("关税", "附加费", "不征税"));
 
         // VAT. Tags: S10 = taxable sales, S0 = export, NT = non-taxable, P10 = local purchases, RC / RCIN = reverse charge owed / credited, ND.
@@ -168,16 +169,16 @@ public static class CambodiaBook
     static void October(GlBook gl)
     {
         gl.M.Clock = new DateTime(2026, 10, 31, 17, 0, 0);
-        Bc(gl, "purchase", D(10, 2), "Golden Cement Co., Ltd.", L("水泥", 150, 160));
-        Bc(gl, "purchase", D(10, 3), "Kampot Farm", L("新鲜蔬菜", 1000, 1.5m));
-        var rent = Bc(gl, "purchase", D(10, 1), "Dara Chan（仓库业主）", L("仓库租金", 1, 1500));
+        Buy(gl, D(10, 2), "Golden Cement Co., Ltd.", L("水泥", 150, 160));
+        Buy(gl, D(10, 3), "Kampot Farm", L("新鲜蔬菜", 1000, 1.5m));
+        var rent = Buy(gl, D(10, 1), "Dara Chan（仓库业主）", L("仓库租金", 1, 1500));
         Bc(gl, "sale", D(10, 6), "Angkor Build Co., Ltd.", L("水泥", 100, 250));
         Bc(gl, "sale", D(10, 9), "Bangkok Import Co., Ltd.", L("水泥", 40, 240));
         Bc(gl, "sale", D(10, 11), "Phnom Penh Fresh Mart", L("新鲜蔬菜", 800, 2.5m));
         Bc(gl, "sale", D(10, 15), "Angkor Build Co., Ltd.", L("安装服务", 1, 3000));
-        Bc(gl, "purchase", D(10, 16), "Riverside Restaurant", L("商务招待", 1, 812.35m));
-        var advice = Bc(gl, "purchase", D(10, 18), "Sophea Lim（顾问）", L("咨询服务", 1, 1000));
-        var it = Bc(gl, "purchase", D(10, 20), "Bangkok IT Services Co., Ltd.", L("IT 支持服务", 1, 5000));
+        Buy(gl, D(10, 16), "Riverside Restaurant", L("商务招待", 1, 812.35m));
+        var advice = Buy(gl, D(10, 18), "Sophea Lim（顾问）", L("咨询服务", 1, 1000));
+        var it = Buy(gl, D(10, 20), "Bangkok IT Services Co., Ltd.", L("IT 支持服务", 1, 5000));
         foreach (var inv in new[] { rent, advice, it }) Pay(gl, inv, D(10, 25));
     }
 
@@ -190,15 +191,15 @@ public static class CambodiaBook
         // 1. The first import: the return gets its import rows (October's return was suggested before, without them).
         GlOps.PutVatStatement(m, "VAT", "月度申报", MonthlyReturn(true));
         // 2. Goods: 100 t × 500 = 50,000, received and invoiced; the foreign supplier charges no Cambodian VAT.
-        var goods = GlOps.Post(gl, new("purchase", D(11, 3), Steel, null, null, [L(Coil, 100, 500)], ExternalDocNo: "SSC-INV-2611-015"));
+        var goods = gl.PostPurchase(new(PurchDocType.Invoice, Steel, D(11, 3), [L(Coil, 100, 500)], VendorInvoiceNo: "SSC-INV-2611-015"));
         // 3. Customs declaration: customs value 55,000; duty 7% × 55,000 = 3,850 (item charge, by amount, to the goods);
         //    import VAT 10% × (55,000 + 3,850) = 5,885, the whole line is VAT, base 58,850.
         const decimal customsValue = 55000m, duty = 3850m;
-        var customs = GlOps.Post(gl, new("purchase", D(11, 6), Gdce, null, null,
+        var customs = gl.PostPurchase(new(PurchDocType.Invoice, Gdce, D(11, 6),
         [
             new(null, 1, duty, null, null, 0, 0, null, Charge: "CUSTOMS", AssignMethod: "amount", AssignTo: [goods.No]),
             new(ImportVat, 1, Money.Round((customsValue + duty) * 0.10m), null, null, 0, 0, null, VatBaseAmount: customsValue + duty),
-        ], ExternalDocNo: "GDCE SAD 2611-00873"));
+        ], VendorInvoiceNo: "GDCE SAD 2611-00873"));
         // 4. Paid to GDCE from the bank: 3,850 + 5,885 = 9,735.
         Pay(gl, customs, D(11, 10));
         gl.M.Clock = new DateTime(2026, 12, 5, 10, 0, 0);

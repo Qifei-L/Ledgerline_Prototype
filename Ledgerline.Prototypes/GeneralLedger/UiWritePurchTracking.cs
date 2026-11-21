@@ -89,7 +89,17 @@ public static class UiWritePurchTracking
     static object Undo(GlBook gl, RunReq r, GlKind kind) => gl.PurchUnit(() =>
     {
         var doc = gl.Doc(r.Params.Str("no") ?? "") is { Posted: true } x && x.Kind == kind ? x : throw new UiFieldException("no", $"找不到已过账的{kind.Text()}：{r.Params.Str("no")}");
-        return Result(gl.UndoLine(doc, r.Params.Int("lineNo") ?? throw new UiFieldException("lineNo", "请先选一行")));
+        // A shown line covers the posted lines of its lots / serials (GroupPostedLines): undo them together, as BC undoes the line.
+        var lineNo = r.Params.Int("lineNo") ?? throw new UiFieldException("lineNo", "请先选一行");
+        if (lineNo < 1 || lineNo > doc.Lines.Count) throw new UiFieldException("lineNo", $"{doc.No} 没有第 {lineNo} 行");
+        var group = GlBook.PostedLineGroup(doc, lineNo - 1);
+        foreach (var g in group) if (gl.UndoRefusal(doc, g + 1) is { } why) throw new ArgumentException(why);
+        PurchResult? last = null;
+        foreach (var g in group) last = gl.UndoLine(doc, g + 1);
+        if (group.Count == 1) return Result(last!);
+        var n = doc.Lines.Count;
+        var tail = last!.Message.IndexOf('；') is var at && at >= 0 ? last.Message[at..] : "";
+        return Result(new PurchResult($"已{(kind == GlKind.PurchaseReceipt ? "撤销收货" : "撤销退货发货")}：{doc.No} 第 {lineNo} 行（{group.Count} 个序列号 / 批号），更正行为第 {n - group.Count + 1}–{n} 行{tail}", last.Open));
     });
 
     static object TrackingWrite(GlBook gl, WriteReq r) => gl.PurchUnit(() =>
@@ -195,7 +205,45 @@ public static partial class UiData
             var why = gl.CorrectRefusal(d);
             rec["canCorrectInvoice"] = why == null; rec["correctRefusal"] = why;
         }
+        GroupPostedLines(gl, d, lines);
         return res;
+    }
+
+    /// One document line stays one line (BC): the lines a tracked line (one per lot / serial) or an invoiced order line (one per
+    /// receipt entry) posted as are shown together, with the quantities and amounts added up; 序列号 / 批号 name the one, or count
+    /// them ("5 个序列号"), and 商品追踪行 opens the item ledger entries of the line (ileNos). lineNos are the posted lines it covers.
+    static void GroupPostedLines(GlBook gl, GlDoc d, List<Row> lines)
+    {
+        var n = Math.Min(lines.Count, d.Lines.Count);
+        var res = new List<Row>();
+        string[] sums = ["qty", "quantity", "quantityBase", "lineAmount", "netAmount", "invDiscountAmount", "quantityInvoiced", "qtyRcdNotInvoiced", "returnQtyShippedNotInvd"];
+        for (var i = 0; i < n;)
+        {
+            var idx = GlBook.PostedLineGroup(d, i);
+            var r = lines[i];
+            foreach (var k in sums.Where(r.ContainsKey))
+                if (idx.Select(x => lines[x].GetValueOrDefault(k)).All(v => v is null or decimal or int))
+                    r[k] = idx.Any(x => lines[x].GetValueOrDefault(k) != null) ? idx.Sum(x => Convert.ToDecimal(lines[x].GetValueOrDefault(k) ?? 0m)) : null;
+            var ls = idx.Select(x => d.Lines[x]).ToList();
+            string? Count(IEnumerable<string?> xs, string what) => xs.Where(x => x != null).Distinct().ToList() is var v && v.Count == 0 ? null : v.Count == 1 ? v[0] : $"{v.Count} 个{what}";
+            // An invoice line made from a receipt has its lot / serial on the receipt's entry.
+            Ile? Of(GlLine x) => (x.ReceiptIleNo != 0 ? x.ReceiptIleNo : x.ShipmentIleNo) is var k && k > 0 && k <= gl.Iles.Count ? gl.Iles[k - 1] : null;
+            r["serialNo"] = Count(ls.Select(x => x.SerialNo ?? Of(x)?.SerialNo), "序列号");
+            r["lotNo"] = Count(ls.Select(x => x.LotNo ?? Of(x)?.LotNo), "批号");
+            if (ls.Select(x => x.Expiry).Distinct().Count() > 1) r["expirationDate"] = null;
+            if (r.ContainsKey("lot")) r["lot"] = Count(ls.Select(x => x.SerialNo), "序列号") ?? Count(ls.Select(x => x.LotNo), "批号");
+            var iles = ls.Select(x => x.ReceiptIleNo != 0 ? x.ReceiptIleNo : x.ShipmentIleNo != 0 ? x.ShipmentIleNo : x.IleNo).Where(x => x != 0).Distinct().ToList();
+            r["ileNos"] = iles.Count == 0 ? null : string.Join(",", iles);
+            r["hasEntries"] = iles.Count > 0;
+            r["isTracked"] = r["serialNo"] != null || r["lotNo"] != null;
+            r["lineNos"] = string.Join(",", idx.Select(x => x + 1));
+            if (r.ContainsKey("canUndo")) r["canUndo"] = idx.All(x => gl.UndoRefusal(d, x + 1) == null);
+            res.Add(r);
+            i = idx[^1] + 1;
+        }
+        res.AddRange(lines.Skip(n));
+        lines.Clear();
+        lines.AddRange(res);
     }
 
     /// The lines a draft shows, with what 商品追踪行 / 获取收货行 / 核销分录 need (called at the end of DraftOut).

@@ -1,0 +1,407 @@
+{
+  "type": "List",
+  "path": "/tax/statement",
+  "menu": {
+    "module": "税务",
+    "group": "报表",
+    "groupOrder": 20,
+    "order": 10
+  },
+  "title": "增值税报表",
+  "bcName": "VAT Statement",
+  "description": "BC 的增值税报表：上面选模板和报表名称，下面是报表行。每行一种算法：标签汇总（借自 Odoo 的税表格子：加总带这些标签的增值税分录和预扣税分录）、增值税分录汇总（BC：按过账类型、增值税业务组 / 产品组筛选）、科目汇总（总账科目在期间的净发生额）、行合计（把别的行号加起来）、公式（[10] - [20]、max(0, …)）、上期结转、说明。金额类型选税基、税额或不可抵扣税额；增值税分录带总账的符号（销项是负数），「按相反符号计算」翻成正数。右边的「金额」是选定期间的预览，用的就是增值税申报的计算（GlBook.CalcStatement）；点金额看背后的增值税分录。行可以直接改，改完金额马上重算。",
+  "source": {
+    "name": "vat-statement-lines",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "vat-statement-line",
+    "key": [
+      "lineNo"
+    ],
+    "params": {
+      "template": "{template}",
+      "name": "{name}",
+      "from": "{from}",
+      "to": "{to}",
+      "selection": "{selection}"
+    }
+  },
+  "filters": [
+    {
+      "key": "template",
+      "kind": "lookup",
+      "title": "模板",
+      "placeholder": "第一个",
+      "width": 120,
+      "lookup": {
+        "source": "vat-statement-templates",
+        "value": "code",
+        "label": "label"
+      },
+      "hint": "BC：VAT Statement Template。"
+    },
+    {
+      "key": "name",
+      "kind": "lookup",
+      "title": "报表名称",
+      "placeholder": "第一张",
+      "width": 200,
+      "lookup": {
+        "source": "vat-statement-names",
+        "value": "name",
+        "label": "label"
+      },
+      "hint": "BC：VAT Statement Name（Statement Name）。在「报表名称」里新建。"
+    },
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "期间",
+      "default": "本月",
+      "hint": "BC：Date Filter（预览的期间，按增值税日期）。"
+    },
+    {
+      "key": "selection",
+      "kind": "choice",
+      "title": "包括增值税分录",
+      "default": "all",
+      "width": 120,
+      "options": [
+        {
+          "value": "all",
+          "label": "未结和已结"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "closed",
+          "label": "已结"
+        }
+      ],
+      "hint": "BC：Include VAT Entries（Open / Closed / Open and Closed）。"
+    }
+  ],
+  "rowStyle": {
+    "bold": "bold"
+  },
+  "columns": [
+    {
+      "key": "rowNo",
+      "title": "行号",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Row No.。行合计和公式按它引用别的行。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "type",
+      "title": "类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "标签汇总",
+          "label": "标签汇总"
+        },
+        {
+          "value": "增值税分录汇总",
+          "label": "增值税分录汇总"
+        },
+        {
+          "value": "科目汇总",
+          "label": "科目汇总"
+        },
+        {
+          "value": "行合计",
+          "label": "行合计"
+        },
+        {
+          "value": "公式",
+          "label": "公式"
+        },
+        {
+          "value": "上期结转",
+          "label": "上期结转"
+        },
+        {
+          "value": "说明",
+          "label": "说明"
+        }
+      ],
+      "hint": "BC：Type（科目汇总 / 增值税分录汇总 / 行合计 / 说明）；「标签汇总」借自 Odoo 的税表格子，「公式」和「上期结转」是原型补充。"
+    },
+    {
+      "key": "tags",
+      "title": "标签",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "标签汇总：分配行上的报表标签，几个用 | 分开（如 PP30-5|PP30-6）。"
+    },
+    {
+      "key": "postingType",
+      "title": "常规过账类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "",
+          "label": "（全部）"
+        },
+        {
+          "value": "销售",
+          "label": "销售"
+        },
+        {
+          "value": "采购",
+          "label": "采购"
+        }
+      ],
+      "hint": "BC：Gen. Posting Type（销售 / 采购；空 = 都算）。增值税分录汇总和标签汇总都按它筛选。"
+    },
+    {
+      "key": "vatBus",
+      "title": "增值税业务过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "vat-bus-posting-groups"
+        }
+      },
+      "hint": "BC：VAT Bus. Posting Group。增值税分录汇总：空 = 任何。"
+    },
+    {
+      "key": "vatProd",
+      "title": "增值税产品过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "vat-prod-posting-groups"
+        }
+      },
+      "hint": "BC：VAT Prod. Posting Group。增值税分录汇总：空 = 任何。"
+    },
+    {
+      "key": "accountTotaling",
+      "title": "科目汇总",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：Account Totaling。科目筛选，如 222101|222102 或 222101..222104。"
+    },
+    {
+      "key": "rowTotaling",
+      "title": "行合计",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：Row Totaling。行号筛选，如 10|20 或 10..40。"
+    },
+    {
+      "key": "formula",
+      "title": "公式",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "原型补充：[行号]、数字、+ − × ÷、括号、max / min / abs，如 max(0, [50] - [70])。"
+    },
+    {
+      "key": "carryBox",
+      "title": "结转栏号",
+      "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "edit": "code",
+      "hint": "原型补充：上期结转取上一张已提交申报的这一栏。"
+    },
+    {
+      "key": "amountType",
+      "title": "金额类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "税额",
+          "label": "税额"
+        },
+        {
+          "value": "税基",
+          "label": "税基"
+        },
+        {
+          "value": "不可抵扣税额",
+          "label": "不可抵扣税额"
+        }
+      ],
+      "hint": "BC：Amount Type（税基 / 税额；不可抵扣税额是 BC 新版的 Non-Deductible Amount）。"
+    },
+    {
+      "key": "calcOppositeSign",
+      "title": "按相反符号计算",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ],
+      "hint": "BC：Calculate with（Opposite Sign）。增值税分录按总账的符号（销项是负数），选「是」显示成正数。"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ],
+      "hint": "BC：Print。否 = 只用来算别的行，报表上不显示。"
+    },
+    {
+      "key": "boxNo",
+      "title": "栏号",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "code",
+      "hint": "BC：Box No.。增值税申报上这一行填哪一栏。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "link": {
+        "page": "tax.vat-entries",
+        "params": {
+          "stmtTemplate": "{stmtTemplate}",
+          "stmtName": "{stmtName}",
+          "stmtLine": "{lineNo}",
+          "from": "{from}",
+          "to": "{to}",
+          "selection": "{selection}"
+        }
+      },
+      "linkIf": "drill",
+      "hint": "BC：预览（VAT Statement Preview）的 Column Amount：选定期间的金额。点它看背后的增值税分录。"
+    },
+    {
+      "key": "check",
+      "title": "检查",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：这一行还缺什么，或报表算不出来的原因（如公式引用了没有的行）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "names",
+      "title": "报表名称",
+      "kind": "open",
+      "bcName": "VAT Statement Names",
+      "link": {
+        "page": "tax.vat-statement-names",
+        "params": {}
+      }
+    },
+    {
+      "key": "entries",
+      "title": "增值税分录",
+      "kind": "open",
+      "bcName": "VAT Entries",
+      "link": {
+        "page": "tax.vat-entries",
+        "params": {
+          "from": "{from}",
+          "to": "{to}"
+        }
+      }
+    },
+    {
+      "key": "printReport",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    },
+    {
+      "key": "calcSettlement",
+      "title": "计算并过账增值税结算",
+      "bcName": "Calc. and Post VAT Settlement",
+      "kind": "open",
+      "link": {
+        "page": "tax.vat-settlement",
+        "params": {
+          "from": "{from}",
+          "to": "{to}"
+        }
+      }
+    }
+  ],
+  "empty": "这张报表还没有行。点「新建行」开始；还没有报表时先点「报表名称」新建一张。"
+}

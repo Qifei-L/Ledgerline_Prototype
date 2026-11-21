@@ -395,7 +395,13 @@
         "kind": "code",
         "width": "s",
         "importance": "standard",
-        "hint": "BC：Location Code。商品入（或出）哪个仓库/位置。"
+        "hint": "BC：Location Code。这一行收（或退）到哪个仓库/位置；新行取表头的位置，可以逐行改（已收发的行不能改）。改表头的位置会把各行一起改掉。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "locations",
+          "value": "code",
+          "label": "name"
+        }
       },
       {
         "key": "binCode",
@@ -688,26 +694,55 @@
     {
       "key": "approval",
       "title": "审批",
-      "hint": "BC：Pending Approval / Approval FactBox。这张单据当前的审批请求。",
       "rows": [
         {
-          "key": "approvalStatus",
-          "title": "审批状态",
+          "key": "approvalState",
+          "title": "状态",
           "kind": "text",
           "strong": true,
-          "hint": "请求进行到哪一步。"
+          "hint": "BC：Status。待审批 / 已批准 / 已拒绝 / 已取消；没有请求时「未发送」。"
         },
         {
-          "key": "approvalSender",
-          "title": "发送者",
-          "kind": "code",
-          "hint": "BC：Sent by。谁发的审批请求。"
+          "key": "approvalStep",
+          "title": "步骤",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "审批人链的第几步 / 共几步。"
         },
         {
           "key": "currentApprover",
           "title": "当前审批人",
           "kind": "code",
+          "hideIfEmpty": true,
           "hint": "BC：Approver ID。现在等谁审批。"
+        },
+        {
+          "key": "approvalSender",
+          "title": "发送者",
+          "kind": "code",
+          "hideIfEmpty": true,
+          "hint": "BC：Sender ID。谁发的审批请求。"
+        },
+        {
+          "key": "approvalActedBy",
+          "title": "处理人",
+          "kind": "code",
+          "hideIfEmpty": true,
+          "hint": "BC：Last Modified By User ID。拒绝、取消或最后批准这个请求的用户。"
+        },
+        {
+          "key": "approvalActedAt",
+          "title": "处理时间",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "BC：Last Date-Time Modified。"
+        },
+        {
+          "key": "approvalComment",
+          "title": "注释",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "BC：Comments。拒绝时写的注释；全文在「审批」页。"
         }
       ]
     },
@@ -716,41 +751,68 @@
       "title": "供应商详细信息",
       "rows": [
         {
-          "key": "vendorNo",
+          "key": "vendorDetailNo",
           "title": "供应商编号",
           "kind": "code",
-          "hint": "BC：Vendor No.。购货供应商。"
+          "hint": "BC：Vendor No.。购货供应商。",
+          "link": {
+            "page": "ap.vendor.card",
+            "params": {
+              "no": "{vendorDetailNo}"
+            }
+          },
+          "linkIf": "vendorDetailNo"
         },
         {
-          "key": "name",
+          "key": "vendorDetailName",
           "title": "名称",
           "kind": "text",
-          "hint": "BC：Name。供应商名称。"
+          "hint": "BC：Name。"
         },
         {
-          "key": "phoneNo",
+          "key": "vendorDetailAddress",
+          "title": "地址",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "BC：Address。"
+        },
+        {
+          "key": "vendorDetailCity",
+          "title": "城市",
+          "kind": "text",
+          "hideIfEmpty": true,
+          "hint": "BC：City / Post Code。"
+        },
+        {
+          "key": "vendorDetailCountry",
+          "title": "国家/地区",
+          "kind": "code",
+          "hideIfEmpty": true,
+          "hint": "BC：Country/Region Code。"
+        },
+        {
+          "key": "vendorDetailPhone",
           "title": "电话号码",
           "kind": "code",
-          "hint": "BC：Phone No.。供应商电话。"
+          "hint": "BC：Phone No.。"
         },
         {
-          "key": "email",
+          "key": "vendorDetailEmail",
           "title": "电子邮件",
           "kind": "text",
-          "hint": "BC：Email。供应商电子邮件。"
+          "hint": "BC：E-Mail。"
         },
         {
-          "key": "contact",
+          "key": "vendorDetailContact",
           "title": "联系人",
           "kind": "text",
-          "hint": "BC：Contact。供应商的默认联系人。"
+          "hint": "BC：Contact。默认联系人。"
         }
       ]
     },
     {
       "key": "vendorStats",
       "title": "供应商统计",
-      "hint": "付款供应商（Pay-to）的数字，本位币",
       "rows": [
         {
           "key": "balanceLcy",

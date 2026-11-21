@@ -1,0 +1,138 @@
+{
+  "type": "List",
+  "path": "/gl/currency-exch-rates",
+  "title": "货币汇率",
+  "bcName": "Currency Exchange Rates",
+  "parent": "gl.currencies",
+  "description": "每个币种按开始日期的汇率：从开始日期起，1 单位外币 = 相关汇率金额 本位币，直到下一条的开始日期。单据按过账日期取当天有效的汇率；汇率调整按调整汇率重估。先在上面选币种，「新建」加一行，填开始日期时写入（汇率先取那天有效的汇率，再改）；改相关汇率金额时调整汇率跟着改（BC 的做法），再单独改调整汇率。已过账的分录保留过账时的汇率，删除汇率不影响它们。",
+  "source": {
+    "name": "currency-exch-rates",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "currency-exch-rates",
+    "key": [
+      "id"
+    ],
+    "params": {
+      "currency": "{currency}"
+    }
+  },
+  "filters": [
+    {
+      "key": "currency",
+      "kind": "lookup",
+      "title": "币种",
+      "placeholder": "全部币种",
+      "width": 160,
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "currencies"
+        }
+      },
+      "hint": "BC 从币种列表的「汇率」打开这一页，只列这个币种的汇率；先选币种才能新建。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "currency",
+      "title": "货币代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Currency Code。哪个币种的汇率。"
+    },
+    {
+      "key": "startingDate",
+      "title": "开始日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "date",
+      "hint": "BC：Starting Date。这个汇率从哪天起有效。"
+    },
+    {
+      "key": "exchangeRateAmount",
+      "title": "汇率金额",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Exchange Rate Amount。外币金额，原型固定为 1。"
+    },
+    {
+      "key": "rate",
+      "title": "相关汇率金额",
+      "kind": "rate",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "number",
+      "hint": "BC：Relational Exch. Rate Amount。1 单位外币折合多少本位币。"
+    },
+    {
+      "key": "adjustmentExchRateAmount",
+      "title": "调整汇率金额",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Adjustment Exch. Rate Amount。原型固定为 1。"
+    },
+    {
+      "key": "adjustmentRate",
+      "title": "相关调整汇率金额",
+      "kind": "rate",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "number",
+      "hint": "BC：Relational Adjmt Exch Rate Amt。汇率调整重估未结清分录和银行余额用的汇率。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "currencies",
+      "title": "币种",
+      "kind": "open",
+      "bcName": "Currencies",
+      "link": {
+        "page": "gl.currencies",
+        "params": {}
+      }
+    },
+    {
+      "key": "adjust",
+      "title": "汇率调整",
+      "kind": "open",
+      "bcName": "Adjust Exchange Rates",
+      "link": {
+        "page": "gl.adjust-exchange-rates",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "这个币种还没有汇率。先在上面选币种，再点「新建」。"
+}

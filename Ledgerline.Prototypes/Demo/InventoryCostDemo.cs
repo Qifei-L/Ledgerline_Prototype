@@ -28,9 +28,11 @@ public static class InventoryCostDemo
         GlOps.PutVatSetup(m, new("海关", "不征税", 0, "222101", "222102", VatIdentifier: "NOVAT", VatClause: "关税不是增值税"));
         // A foreign goods vendor posts its goods with the 境外 business group.
         GlOps.PutGeneralSetup(m, new("境外", "钢材", null, "640103", "1401", "1901"));
-        // Item charges: purchase account and direct cost applied account (the same clearing account, as BC is usually set up).
+        // Item charges: the invoice debits the purchase account 1401; the assignment debits inventory and credits 直接成本应用 1408,
+        // its own account (BC: Direct Cost Applied is not the Purch. Account, so the Inventory – G/L reconciliation adds up).
+        GlOps.AddGlAccount(gl, new("1408", "直接成本应用"));
         foreach (var bus in new[] { "国内", "境外" })
-            GlOps.PutGeneralSetup(m, new(bus, "附加费", null, null, "1401", null, DirectCostApplied: "1401"));
+            GlOps.PutGeneralSetup(m, new(bus, "附加费", null, null, "1401", null, DirectCostApplied: "1408"));
         InventoryCostOps.StarterInterim(gl, ("1409", "存货（暂估）"), ("220202", "应付账款—暂估"));
         foreach (var (no, desc, vat) in new[] { ("FREIGHT", "运费", "6%"), ("INSURANCE", "保险", "6%"), ("CUSTOMS", "关税", "不征税"), ("HANDLING", "装卸", "6%") })
             InventoryCostOps.PutCharge(m, no, new(desc, "附加费", vat));
@@ -44,16 +46,19 @@ public static class InventoryCostDemo
             VatRegistrationNo: "KR-DEMO-0008", Country: "KR", PaymentTermsCode: "60天"));
         GlOps.AddContact(m, new(Forwarder, GenBusPostingGroup: "国内", VatBusPostingGroup: "国内一般", VendorPostingGroup: "国内供应商",
             VatRegistrationNo: "91310000DEMO00009F", Country: "CN", PaymentTermsCode: "30天"));
-        GlOps.AddContact(m, new(Customs, GenBusPostingGroup: "国内", VatBusPostingGroup: "海关", VendorPostingGroup: "国内供应商", Country: "CN"));
+        // Customs is paid at once: 立即付款 (due on the document date).
+        FinanceOps.PutPaymentTerms(m, "立即付款", new("立即付款", "0D"));
+        GlOps.AddContact(m, new(Customs, GenBusPostingGroup: "国内", VatBusPostingGroup: "海关", VendorPostingGroup: "国内供应商", Country: "CN",
+            PaymentTermsCode: "立即付款"));
     }
 
-    /// October (while October is open): the batch received with its expected cost, invoiced at the same price, part exported.
+    /// October (while October is open): a purchase order approved, received with its expected cost, invoiced at the same price; part exported.
     public static void October(GlBook gl)
     {
-        var rc = GlOps.Post(gl, new("receipt", D(2026, 10, 8), Mill, "主仓库", null, [L(Cr, 60, 4000), L(Ss, 40, 9000)], ExternalDocNo: "OSM-DN-2610"));
-        GlOps.Post(gl, new("purchase", D(2026, 10, 15), Mill, "主仓库", null,
-            [new(null, 0, 4000, null, null, 0, 0, null, ReceiptNo: rc.No, ReceiptLine: 1), new(null, 0, 9000, null, null, 0, 0, null, ReceiptNo: rc.No, ReceiptLine: 2)],
-            ExternalDocNo: "OSM-INV-2610"));
+        var po = gl.EnterDraft(new(PurchDocType.Order, Mill, D(2026, 10, 1), [L(Cr, 60, 4000), L(Ss, 40, 9000)], "主仓库"));
+        gl.ReleaseOrApprove(po);
+        gl.PostDraftOn(po, D(2026, 10, 8), "receive", "OSM-DN-2610");
+        gl.PostDraftOn(po, D(2026, 10, 15), "invoice", "OSM-INV-2610");
         GlOps.Post(gl, new("sale", D(2026, 10, 20), "Pacific Trading", "主仓库", null, [L(Cr, 20, 4800), L(Ss, 10, 10500)], ExternalDocNo: "PT-PO-1020"));
     }
 
@@ -64,19 +69,25 @@ public static class InventoryCostDemo
         var m = gl.M;
         var rc = gl.Docs.First(d => d.Posted && d.Kind == GlKind.PurchaseReceipt && d.ExtDocNo == "OSM-DN-2610").No;
         GlOps.Post(gl, new("sale", D(2026, 11, 10), "Pacific Trading", "主仓库", null, [L(Cr, 25, 4800), L(Ss, 15, 10500)], ExternalDocNo: "PT-PO-1110"));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 12), Forwarder, "主仓库", null,
+        gl.PostPurchase(new(PurchDocType.Invoice, Forwarder, D(2026, 11, 12),
             [new(null, 1, 15000, null, null, 0, 0, null, VatProdPostingGroup: "零税率", Charge: "FREIGHT", AssignMethod: "weight", AssignTo: [rc])],
-            ExternalDocNo: "YH-2611-088"));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 14), Customs, "主仓库", null,
+            "主仓库", VendorInvoiceNo: "YH-2611-088"));
+        gl.PostPurchase(new(PurchDocType.Invoice, Customs, D(2026, 11, 14),
             [new(null, 1, 36000, null, null, 0, 0, null, Charge: "CUSTOMS", AssignMethod: "amount", AssignTo: [rc])],
-            ExternalDocNo: "海关缴款书 2611-0042"));
+            "主仓库", VendorInvoiceNo: "海关缴款书 2611-0042"));
         gl.AdjustCost([GlOps.FindItem(m, Cr).Id, GlOps.FindItem(m, Ss).Id]);
 
-        // 货到票未到: received 11-28 at the order price; one part exported 12-01; the invoice comes 12-05 at 5,050.
-        var pipe = GlOps.Post(gl, new("receipt", D(2026, 11, 28), "上海钢材供应", "主仓库", null, [L(Pipe, 20, 5000)], ExternalDocNo: "SHGC-DN-1128"));
+        // 货到票未到: ordered and received 11-28 at the order price; one part exported 12-01; the invoice comes 12-05 at 5,050:
+        // the order is reopened, the cost changed, approved again and invoiced.
+        var po = gl.EnterDraft(new(PurchDocType.Order, "上海钢材供应", D(2026, 11, 25), [L(Pipe, 20, 5000)], "主仓库"));
+        gl.ReleaseOrApprove(po);
+        var pipe = gl.PostDraftOn(po, D(2026, 11, 28), "receive", "SHGC-DN-1128").Single();
         GlOps.Post(gl, new("sale", D(2026, 12, 1), "Pacific Trading", "主仓库", null, [L(Pipe, 8, 6500)], ExternalDocNo: "PT-PO-1201"));
-        GlOps.Post(gl, new("purchase", D(2026, 12, 5), "上海钢材供应", "主仓库", null,
-            [new(null, 20, 5050, null, null, 0, 0, null, ReceiptNo: pipe.No, ReceiptLine: 1)], ExternalDocNo: "SHGC-INV-1205"));
+        gl.Reopen(po);
+        po.Lines[0].DirectUnitCost = 5050;
+        po.DocumentDate = D(2026, 12, 5);
+        gl.ReleaseOrApprove(po);
+        gl.PostDraftOn(po, D(2026, 12, 5), "invoice", "SHGC-INV-1205");
         gl.AdjustCost([GlOps.FindItem(m, Pipe).Id]);
 
         gl.Notes.Add($"商品附加费：{Mill} 10-08 收货 {rc}（冷轧钢卷 60 吨 × 4,000，不锈钢板 40 吨 × 9,000，先记预期成本到 1409 / 220202），10-15 按收货行开票，"

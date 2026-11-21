@@ -157,7 +157,8 @@ public static class UiWritePurchasing
             case "locationCode":
                 if (d.Lines.Any(l => l.QtyReceived != 0 || l.ReturnQtyShipped != 0)) throw new UiFieldException(k, "已经收货（发货）的单据不能改位置");
                 d.LocationId = S() == "" ? 0 : (m.Locations.FirstOrDefault(x => x.Name == S()) ?? throw new UiFieldException(k, $"找不到位置：{S()}")).Id;
-                // 库位 (Warehouse.cs): the item lines take the new location's default bins.
+                // BC updates the lines' 位置代码 to the header's; 库位 (Warehouse.cs): the item lines take the new location's default bins.
+                foreach (var l in d.Lines) l.LocationId = null;
                 foreach (var l in d.Lines.Where(l => l.Type == PurchLineType.Item && l.No != ""))
                     l.BinCode = m.Items.FirstOrDefault(i => i.No == l.No) is { Type: ItemType.Inventory } it ? gl.DefaultBin(it.Id, d.LocationId) : null;
                 break;
@@ -194,7 +195,7 @@ public static class UiWritePurchasing
 
     // ---------- lines ----------
 
-    static readonly string[] LineOrder = ["type", "itemReferenceNo", "no", "variantCode", "description", "unitOfMeasureCode", "quantity", "directUnitCost", "lineDiscountPercent"];
+    static readonly string[] LineOrder = ["type", "itemReferenceNo", "no", "variantCode", "description", "locationCode", "unitOfMeasureCode", "quantity", "directUnitCost", "lineDiscountPercent"];
 
     static object Line(GlBook gl, WriteReq r) => gl.PurchUnit(() =>
     {
@@ -306,10 +307,21 @@ public static class UiWritePurchasing
                 break;
             case "expectedReceiptDate": l.ExpectedReceiptDate = v.Date(k); break;
             case "prepaymentPercent": gl.SetLinePrepaymentPct(d, l, N()); break;
+            case "locationCode":
+            {
+                // BC: Location Code per line (default the header's); a line already received / shipped keeps its location.
+                if (S() != "" && (l.Type != PurchLineType.Item || l.No == "")) throw new UiFieldException(k, "只有商品行有位置代码（先填编号）");
+                if (l.QtyReceived != 0 || l.ReturnQtyShipped != 0) throw new UiFieldException(k, $"第 {l.LineNo} 行已经{(d.Type == PurchDocType.ReturnOrder ? "退货发货" : "收货")}，不能改位置代码");
+                var loc = S() == "" ? 0 : (gl.M.Locations.FirstOrDefault(x => x.Name == S()) ?? throw new UiFieldException(k, $"找不到位置：{S()}")).Id;
+                if (loc != GlBook.LineLoc(d, l) && l.Tracking.Any(t => t.ApplToItemEntry != 0)) throw new UiFieldException(k, "商品追踪行已经应用到这个位置的分录：先删掉追踪行再改位置");
+                l.LocationId = loc == d.LocationId ? null : loc;
+                l.BinCode = GlOps.FindItem(gl.M, l.No) is { Type: ItemType.Inventory } li ? gl.DefaultBin(li.Id, loc) : null;
+                break;
+            }
             case "binCode":
                 if (S() != "" && (l.Type != PurchLineType.Item || l.No == "")) throw new UiFieldException(k, "只有商品行有库位代码（先填编号）");
                 if (l.QtyReceived != 0 && l.QtyReceived == l.Quantity || l.ReturnQtyShipped != 0 && l.ReturnQtyShipped == l.Quantity) throw new UiFieldException(k, "这一行已经全部收发");
-                l.BinCode = gl.CheckBinCode(d.LocationId, S(), k);
+                l.BinCode = gl.CheckBinCode(GlBook.LineLoc(d, l), S(), k);
                 break;
             case "vatProdPostingGroup":
                 if (S() != "" && gl.M.VatProdGroups.All(g => g.Code != S())) throw new UiFieldException(k, $"找不到增值税产品过账组：{S()}");

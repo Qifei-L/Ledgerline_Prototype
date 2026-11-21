@@ -48,7 +48,7 @@ public static class UiWarehouse
 
     static object LocationWrite(GlBook gl, WriteReq r) => gl.Atomic(() =>
     {
-        if (r.Op != "update") throw new ArgumentException("地点列表上只能改库位强制和默认库位（新建地点用 POST /api/locations）");
+        if (r.Op != "update") throw new ArgumentException("地点列表上只能改库位强制和默认库位（新建地点还没有桌面页面）");
         var loc = gl.LocationByCode(r.Key.Str("code") ?? "", "code");
         var v = r.Values;
         foreach (var k in (v?.Select(kv => kv.Key).ToList() ?? []).OrderBy(k => k == "binMandatory" ? 0 : 1))

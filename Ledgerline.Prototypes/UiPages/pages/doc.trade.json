@@ -43,7 +43,9 @@
       { "key": "price", "title": "单价", "titleFrom": "priceTitle", "kind": "unit", "width": "m", "importance": "promoted", "currency": "currency" },
       { "key": "lineAmount", "title": "行金额", "titleFrom": "amountTitle", "kind": "amount", "currency": "currency", "width": "m", "importance": "promoted" },
       { "key": "vatProd", "title": "增值税产品组", "kind": "code", "width": "m", "importance": "standard" },
-      { "key": "lot", "title": "批号/序列号", "kind": "code", "width": "s", "importance": "additional" },
+      { "key": "serialNo", "title": "序列号", "kind": "code", "width": "l", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Serial No.（商品追踪）。这一行出入库的序列号。" },
+      { "key": "lotNo", "title": "批号", "kind": "code", "width": "m", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Lot No.（商品追踪）。这一行出入库的批号。" },
+      { "key": "costOfSales", "title": "销售成本（本位币）", "kind": "money", "width": "m", "importance": "standard", "hideIfEmpty": true, "sum": true, "hint": "BC：Cost Amount (Actual)。这一行商品分类账分录的价值分录合计（含之后的成本调整），即这一行的销售成本。" },
       { "key": "receipt", "title": "收货单", "kind": "code", "width": "s", "importance": "additional" },
       { "key": "dept", "title": "部门", "kind": "code", "width": "xs", "importance": "additional" },
       { "key": "project", "title": "项目", "kind": "code", "width": "xs", "importance": "additional" }
@@ -51,7 +53,9 @@
     "totals": [
       { "key": "totalExclVat", "title": "不含税金额", "kind": "amount", "currency": "currency" },
       { "key": "totalVat", "title": "增值税", "kind": "amount", "currency": "currency" },
-      { "key": "totalInclVat", "title": "含税金额", "kind": "amount", "currency": "currency", "strong": true }
+      { "key": "totalInclVat", "title": "含税金额", "kind": "amount", "currency": "currency", "strong": true },
+      { "key": "totalCostOfSales", "title": "销售成本（本位币）", "kind": "money", "hint": "各行价值分录的成本合计。" },
+      { "key": "grossProfit", "title": "毛利（本位币）", "kind": "money", "hint": "不含税金额（本位币）减销售成本。" }
     ]
   },
   "factboxes": [

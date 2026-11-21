@@ -82,7 +82,9 @@
       {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。过账时行上的商品参考编号（供应商对这个商品的编号或条码）。"},
       {"key": "variantCode", "title": "变体代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。"},
       {"key": "description", "title": "描述", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行的描述。"},
-      {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
+      {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "m", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
+      {"key": "serialNo", "title": "序列号", "kind": "code", "width": "l", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Serial No.（商品追踪行）。这一行开票的序列号；几个序列号时显示「5 个序列号」，用「商品追踪行」看商品分类账分录。"},
+      {"key": "lotNo", "title": "批号", "kind": "code", "width": "m", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Lot No.（商品追踪行）。"},
       {"key": "quantity", "title": "数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity。这一行的数量。"},
       {"key": "unitOfMeasureCode", "title": "计量单位代码", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Unit of Measure Code。数量的单位。"},
       {"key": "qtyPerUnitOfMeasure", "title": "单位数量", "kind": "qty", "width": "xs", "importance": "standard", "hint": "BC：Qty. per Unit of Measure。一个这种单位等于多少基本计量单位（基本单位为 1）。"},
@@ -108,7 +110,6 @@
     {
       "key": "approval",
       "title": "审批",
-      "hint": "BC：Posted Approval Entries（单据上的「审批」）。过账前这张单据的审批请求，过账时移到已过账审批分录。",
       "rows": [
         {"key": "approvedBy", "title": "批准人", "kind": "text", "strong": true, "hint": "最后一次审批请求里依次批准的审批人；没有审批请求时显示「没有审批」。"},
         {"key": "approvalSender", "title": "发送者", "kind": "code", "hint": "BC：Sender ID。谁发的审批请求。"},
@@ -149,6 +150,7 @@
     {"key": "cancel", "title": "取消", "group": "更正", "bcName": "Cancel", "kind": "post", "action": "purchase-invoice-cancel", "params": {"no": "{no}"}, "if": "canCorrectInvoice", "confirm": "过账一张更正贷项通知单把这张发票全部冲掉（取消）？"},
     {"key": "createCreditMemo", "title": "创建更正贷项通知单", "group": "更正", "bcName": "Create Corrective Credit Memo", "kind": "run", "action": "purchase-invoice-create-corrective-cm", "params": {"no": "{no}"}, "if": "canCorrectInvoice", "confirm": "新建一张采购贷项通知单（核销到这张发票，行从发票复制），改好后自己过账？"},
     {"key": "showCreditMemo", "title": "显示已取消/更正的贷项通知单", "group": "更正", "bcName": "Show Canceled/Corrective Credit Memo", "kind": "open", "link": {"page": "{correctedByPage}", "params": {"no": "{correctedByNo}"}}, "if": "correctedByPage"},
+    {"key": "itemTracking", "title": "商品追踪行", "group": "行", "kind": "open", "row": true, "if": "hasEntries", "bcName": "Item Tracking Lines", "link": {"page": "inv.item-ledger", "params": {"entries": "{ileNos}"}}},
     {"key": "vendor", "title": "供应商", "group": "发票", "bcName": "Vendor", "kind": "open", "link": {"page": "ap.vendor.card", "params": {"no": "{buyFromVendorNo}"}}},
     {"key": "statistics", "title": "统计", "group": "发票", "placeholder": true, "bcName": "Statistics"},
     {"key": "comments", "title": "备注", "group": "发票", "placeholder": true, "bcName": "Co&mments"},

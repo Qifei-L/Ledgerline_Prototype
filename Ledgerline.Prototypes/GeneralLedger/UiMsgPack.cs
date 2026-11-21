@@ -10,12 +10,8 @@ public static class UiMsgPack
 {
     public const string Type = "application/msgpack";
 
-    /// Read endpoints the Slint client calls (others keep answering JSON only).
-    static readonly string[] Paths =
-    [
-        "/api/companies", "/api/company", "/api/items", "/api/item-ledger", "/api/item-categories",
-        "/api/chart", "/api/trial-balance", "/api/navigate", "/api/ui/"
-    ];
+    /// The endpoints the Slint client calls.
+    static readonly string[] Paths = ["/api/ui/"];
 
     public static bool Wants(HttpContext c) =>
         c.Request.Headers.Accept.Any(a => a != null && a.Contains(Type, StringComparison.OrdinalIgnoreCase));

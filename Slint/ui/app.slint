@@ -4,14 +4,12 @@ import { Theme, Chevron, Hamburger, InfoMark } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { StatusBar, DateLogic, DateRange } from "widgets.slint";
 import { ColumnDef, TableRow, Tables, Tip, Editing, EditOption } from "datatable.slint";
-import { CardData, TabData, Field, FactBoxData, FactRow } from "card.slint";
 import { ChatState, ChatBlock, ChatMsg, ChatConv } from "chat.slint";
 import { HomePage, HomeState, HomeNav, DeleteConvDialog } from "home.slint";
-import { ItemsPage, ItemsState } from "pages.slint";
 import { PageView, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionBar, ActionMenu, ActionMenuView } from "pageview.slint";
 import { BackArrow } from "theme.slint";
 
-export { Tables, Tip, Editing, EditOption, ChatState, ChatBlock, ChatMsg, ChatConv, HomeState, DateLogic, DateRange, ColumnDef, TableRow, CardData, TabData, Field, FactBoxData, FactRow, ItemsState, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionMenu }
+export { Tables, Tip, Editing, EditOption, ChatState, ChatBlock, ChatMsg, ChatConv, HomeState, DateLogic, DateRange, ColumnDef, TableRow, PageState, PFilter, PField, PTab, PFactBox, PTotal, PChoice, POption, PAction, PActionItem, PCue, PCueGroup, ActionMenu }
 
 export struct Company {
     code: string,
@@ -56,7 +54,7 @@ export global Shell {
     in-out property <string> right-text;
     in-out property <[NavModule]> modules: [{ title: "首页", groups: [{ title: "", items: [{ id: "home.chat", title: "AI 助手", en: "Copilot", ready: true }] }] }];
     in-out property <int> module: 0;
-    // "home.chat" and "inv.items" are drawn natively; every described page is "view".
+    // "home.chat" is drawn natively; every described page is "view".
     in-out property <string> page: "home.chat";
     in-out property <string> nav-id: "home.chat";
     in-out property <string> page-title: "AI 助手";
@@ -66,7 +64,6 @@ export global Shell {
     in-out property <bool> can-forward;
     callback open-company(string);
     callback pick-user(string);
-    callback page-shown(string);
     callback nav-go(string);
     callback back();
     callback forward();
@@ -191,9 +188,9 @@ export component AppWindow inherits Window {
     background: Theme.page-bg;
 
     in-out property <bool> nav-collapsed: false;
-    property <bool> card-shown: Shell.page == "inv.items" && ItemsState.card-open;
-    // The home page's title follows its selected entry: the role center's title, else the page's (AI 助手).
+    // The home page's title follows its selected entry: the role center's title, the open conversation's, else the page's (AI 助手).
     property <bool> home-rc: Shell.page == "home.chat" && HomeState.role-center && HomeState.cue-title != "";
+    property <bool> home-conv: Shell.page == "home.chat" && !root.home-rc && ChatState.current-title != "";
 
     VerticalLayout {
         // ---------- top bar ----------
@@ -381,14 +378,14 @@ export component AppWindow inherits Window {
                             spacing: 10px;
                             alignment: start;
                             Text {
-                                text: root.card-shown ? ItemsState.card.no + " · " + ItemsState.card.name : root.home-rc ? HomeState.cue-title : Shell.page-title;
+                                text: root.home-rc ? HomeState.cue-title : root.home-conv ? ChatState.current-title : Shell.page-title;
                                 font-size: 20px;
                                 font-weight: 600;
                                 color: Theme.text;
                                 vertical-alignment: center;
                             }
                             Text {
-                                text: root.card-shown ? ItemsState.card.caption + "  " + ItemsState.card.caption-en : root.home-rc ? HomeState.cue-en : Shell.page-en;
+                                text: root.home-rc ? HomeState.cue-en : Shell.page-en;
                                 color: Theme.muted;
                                 font-size: 13px;
                                 vertical-alignment: center;
@@ -398,7 +395,7 @@ export component AppWindow inherits Window {
                                 alignment: center;
                                 InfoTip { info: PageState.description; }
                             }
-                            if Shell.badge != "" && !root.card-shown: VerticalLayout {
+                            if Shell.badge != "": VerticalLayout {
                                 alignment: center;
                                 Rectangle {
                                     height: 22px;
@@ -409,7 +406,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        if Shell.page == "view" && !root.card-shown && PageState.actions.length > 0: ActionBar {
+                        if Shell.page == "view" && PageState.actions.length > 0: ActionBar {
                             horizontal-stretch: 0;
                             padding-left: 12px;
                         }
@@ -419,10 +416,6 @@ export component AppWindow inherits Window {
                 Rectangle {
                     vertical-stretch: 1;
                     if Shell.page == "home.chat": HomePage {
-                        width: parent.width;
-                        height: parent.height;
-                    }
-                    if Shell.page == "inv.items": ItemsPage {
                         width: parent.width;
                         height: parent.height;
                     }

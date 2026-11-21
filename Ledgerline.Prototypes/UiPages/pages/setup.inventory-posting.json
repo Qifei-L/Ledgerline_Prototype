@@ -1,0 +1,170 @@
+{
+  "type": "List",
+  "path": "/setup/inventory",
+  "title": "存货过账设置",
+  "bcName": "Inventory Posting Setup",
+  "menu": {
+    "module": "设置",
+    "group": "过账设置",
+    "groupOrder": 20,
+    "order": 20
+  },
+  "description": "地点 × 存货过账组（商品卡片上）的每个组合一行：存货科目、存货科目（暂估）、采购差异和材料差异科目。地点空 = 没有地点的过账。「新建」加一行，选好存货过账组时写入。已有商品分类账分录的组合不能删除，也不能改组合。",
+  "source": {
+    "name": "inventory-posting-setup",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "inventory-posting-setup",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索地点或过账组"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "locations"
+        }
+      },
+      "hint": "BC：Location Code。商品放在哪里；空 = 没有地点。"
+    },
+    {
+      "key": "invtPostingGroupCode",
+      "title": "存货过账组代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "inventory-posting-groups"
+        }
+      },
+      "hint": "BC：Invt. Posting Group Code。商品卡片上的存货过账组。"
+    },
+    {
+      "key": "inventoryAccount",
+      "title": "存货科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Inventory Account。这类商品在这个地点的存货价值记到这里。"
+    },
+    {
+      "key": "inventoryAccountInterim",
+      "title": "存货科目（暂估）",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Inventory Account (Interim)。收货未开票时暂估成本的借方。"
+    },
+    {
+      "key": "purchVarianceAccount",
+      "title": "采购差异科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Purch. Variance Account。标准成本商品的采购成本和标准成本之差。"
+    },
+    {
+      "key": "materialVarianceAccount",
+      "title": "材料差异科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Material Variance Account。标准成本商品组装时组件成本和标准成本之差。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：这个地点、这类商品的商品分类账分录条数。不为 0 时不能删除、不能改组合。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "还没有存货过账设置。点「新建」加一行。"
+}

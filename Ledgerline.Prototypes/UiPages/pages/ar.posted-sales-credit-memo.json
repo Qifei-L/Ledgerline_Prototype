@@ -1,0 +1,591 @@
+{
+  "type": "Document",
+  "module": "应收",
+  "parent": "ar.posted-sales-credit-memos",
+  "title": "已过账销售贷项通知单",
+  "bcName": "Posted Sales Credit Memo",
+  "description": "一张已过账的销售贷项通知单：冲掉的收入和税、收回库存的商品（序列号 / 批号、按什么成本回到库存）和它核销到的发票。",
+  "source": {
+    "name": "posted-sales-doc",
+    "params": {
+      "no": "{no}",
+      "kind": "creditMemo"
+    }
+  },
+  "header": {
+    "no": "no",
+    "name": "sellToCustomerName"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "sellToCustomerNo",
+          "title": "客户编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Sell-to Customer No.。",
+          "link": {
+            "page": "customer.card",
+            "params": {
+              "no": "{sellToCustomerNo}"
+            }
+          }
+        },
+        {
+          "key": "sellToCustomerName",
+          "title": "客户名称",
+          "kind": "text",
+          "importance": "promoted",
+          "hint": "BC：Sell-to Customer Name。"
+        },
+        {
+          "key": "sellToContact",
+          "title": "联系人",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Sell-to Contact。"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。"
+        },
+        {
+          "key": "documentDate",
+          "title": "单据日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Document Date。"
+        },
+        {
+          "key": "externalDocumentNo",
+          "title": "外部单据编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：External Document No.。客户的订单号。"
+        },
+        {
+          "key": "orderNo",
+          "title": "订单编号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Order No.。从哪张销售订单过账的。"
+        },
+        {
+          "key": "yourReference",
+          "title": "您的参考",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Your Reference。"
+        },
+        {
+          "key": "postingDescription",
+          "title": "过账说明",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Posting Description。客户分类账分录的说明。"
+        },
+        {
+          "key": "paymentTermsCode",
+          "title": "付款条件代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Payment Terms Code。"
+        },
+        {
+          "key": "dueDate",
+          "title": "到期日",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Due Date。"
+        },
+        {
+          "key": "remainingAmount",
+          "title": "剩余金额",
+          "kind": "amount",
+          "importance": "promoted",
+          "hint": "BC：Remaining Amount。客户分类账分录还没核销的金额（单据币种）。",
+          "currency": "currencyCode"
+        },
+        {
+          "key": "closed",
+          "title": "已结清",
+          "kind": "status",
+          "importance": "standard",
+          "hint": "BC：Closed。"
+        },
+        {
+          "key": "appliesToDocNo",
+          "title": "核销到单据编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Applies-to Doc. No.。过账时核销到的已过账销售发票。",
+          "link": {
+            "page": "{appliesToDocPage}",
+            "params": {
+              "no": "{appliesToDocNo}"
+            }
+          }
+        },
+        {
+          "key": "currencyCode",
+          "title": "币种代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Currency Code。",
+          "blankText": "本位币"
+        },
+        {
+          "key": "locationCode",
+          "title": "位置代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Location Code。"
+        },
+        {
+          "key": "shortcutDim1",
+          "title": "部门代码",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Shortcut Dimension 1 Code。"
+        },
+        {
+          "key": "shortcutDim2",
+          "title": "项目代码",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Shortcut Dimension 2 Code。"
+        }
+      ]
+    },
+    {
+      "key": "cost",
+      "title": "成本和毛利",
+      "fields": [
+        {
+          "key": "costOfSales",
+          "title": "销售成本（实际）",
+          "kind": "money",
+          "importance": "promoted",
+          "hint": "BC：Cost (LCY)（统计）。各行商品分类账分录的实际成本：个别计价取所选序列号入库时的成本；贷项通知单为负（成本回到库存）。"
+        },
+        {
+          "key": "totalExclVatLcy",
+          "title": "金额（本位币，不含税）",
+          "kind": "money",
+          "importance": "standard",
+          "hint": "BC：Amount (LCY)。"
+        },
+        {
+          "key": "profitLcy",
+          "title": "毛利（本位币）",
+          "kind": "money",
+          "importance": "promoted",
+          "hint": "BC：Profit (LCY)（统计）。金额减销售成本。"
+        },
+        {
+          "key": "profitPercent",
+          "title": "毛利 %",
+          "kind": "rate",
+          "importance": "standard",
+          "hint": "BC：Profit %。",
+          "decimals": 1
+        }
+      ]
+    },
+    {
+      "key": "billing",
+      "title": "开票",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "billToCustomerNo",
+          "title": "收单客户编号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Bill-to Customer No.。",
+          "link": {
+            "page": "customer.card",
+            "params": {
+              "no": "{billToCustomerNo}"
+            }
+          }
+        },
+        {
+          "key": "billToName",
+          "title": "收单客户名称",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Bill-to Name。"
+        },
+        {
+          "key": "billToAddress",
+          "title": "收单客户地址",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Bill-to Address。"
+        },
+        {
+          "key": "billToCity",
+          "title": "收单客户城市",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Bill-to City。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "columns": [
+      {
+        "key": "type",
+        "title": "类型",
+        "kind": "status",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Type。"
+      },
+      {
+        "key": "no",
+        "title": "编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：No.。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "xl",
+        "importance": "promoted",
+        "hint": "BC：Description。"
+      },
+      {
+        "key": "locationCode",
+        "title": "位置代码",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Location Code。"
+      },
+      {
+        "key": "quantity",
+        "title": "数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity。"
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Unit of Measure Code。"
+      },
+      {
+        "key": "serialNo",
+        "title": "序列号",
+        "kind": "code",
+        "width": "l",
+        "importance": "promoted",
+        "hint": "BC：Item Tracking（序列号）。这一行发出 / 开票 / 收回的序列号（每个序列号一行）。",
+        "hideIfEmpty": true
+      },
+      {
+        "key": "lotNo",
+        "title": "批号",
+        "kind": "code",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Item Tracking（批号）。",
+        "hideIfEmpty": true
+      },
+      {
+        "key": "unitPrice",
+        "title": "单价（不含税）",
+        "kind": "amount",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Unit Price Excl. VAT。行折扣后。",
+        "currency": "currency"
+      },
+      {
+        "key": "lineAmount",
+        "title": "行金额（不含税）",
+        "kind": "amount",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Line Amount Excl. VAT。",
+        "currency": "currency"
+      },
+      {
+        "key": "applToItemEntry",
+        "title": "应用自商品分录",
+        "kind": "int",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Appl.-from Item Entry。货按这条销售出库分录的成本回到库存。"
+      },
+      {
+        "key": "costAmount",
+        "title": "收回成本",
+        "kind": "money",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Cost Amount (Actual)（统计）。负数：成本回到库存（冲销售成本）。"
+      },
+      {
+        "key": "profit",
+        "title": "毛利",
+        "kind": "money",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Profit (LCY)。行金额（本位币）减销售成本。"
+      },
+      {
+        "key": "unitCost",
+        "title": "单位成本",
+        "kind": "money",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Unit Cost (LCY)。成本金额 ÷ 数量。"
+      },
+      {
+        "key": "itemLedgerEntryNo",
+        "title": "商品分类账分录",
+        "kind": "int",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Item Ledger Entry No.。这一行的商品分类账分录（开票发货的行：发货的分录）。",
+        "link": {
+          "page": "inv.item-ledger",
+          "params": {
+            "doc": "{docNo}"
+          }
+        }
+      },
+      {
+        "key": "vatProd",
+        "title": "增值税产品过账组",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：VAT Prod. Posting Group。"
+      },
+      {
+        "key": "shortcutDim1",
+        "title": "部门代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Shortcut Dimension 1 Code。"
+      },
+      {
+        "key": "shortcutDim2",
+        "title": "项目代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Shortcut Dimension 2 Code。"
+      }
+    ],
+    "totals": [
+      {
+        "key": "totalExclVat",
+        "title": "合计（不含增值税）",
+        "kind": "amount",
+        "currency": "currency",
+        "hint": "BC：Total Excl. VAT。"
+      },
+      {
+        "key": "totalVat",
+        "title": "增值税总额",
+        "kind": "amount",
+        "currency": "currency",
+        "hint": "BC：Total VAT。"
+      },
+      {
+        "key": "totalInclVat",
+        "title": "合计（含增值税）",
+        "kind": "amount",
+        "currency": "currency",
+        "strong": true,
+        "hint": "BC：Total Incl. VAT。"
+      },
+      {
+        "key": "costOfSales",
+        "title": "销售成本（本位币）",
+        "kind": "money",
+        "hint": "各行成本金额之和。"
+      },
+      {
+        "key": "profitLcy",
+        "title": "毛利（本位币）",
+        "kind": "money",
+        "hint": "BC：Profit (LCY)。"
+      }
+    ]
+  },
+  "factboxes": [
+    {
+      "key": "customerDetails",
+      "title": "客户详细信息",
+      "rows": [
+        {
+          "key": "customerNo",
+          "title": "客户编号",
+          "kind": "code",
+          "hint": "BC：Customer No.。",
+          "link": {
+            "page": "customer.card",
+            "params": {
+              "no": "{customerNo}"
+            }
+          }
+        },
+        {
+          "key": "customerName",
+          "title": "名称",
+          "kind": "text",
+          "hint": "BC：Name。"
+        },
+        {
+          "key": "phone",
+          "title": "电话号码",
+          "kind": "text",
+          "hint": "BC：Phone No.。"
+        },
+        {
+          "key": "email",
+          "title": "电子邮件",
+          "kind": "text",
+          "hint": "BC：Email。"
+        }
+      ]
+    },
+    {
+      "key": "entries",
+      "title": "分录",
+      "rows": [
+        {
+          "key": "navGl",
+          "title": "总账分录",
+          "kind": "int",
+          "hint": "这张单据的总账分录条数。",
+          "link": {
+            "page": "{navGlPage}",
+            "paramsFrom": "navGlParams"
+          }
+        },
+        {
+          "key": "navIle",
+          "title": "商品分类账分录",
+          "kind": "int",
+          "hint": "这张单据的商品分类账分录条数。",
+          "link": {
+            "page": "{navIlePage}",
+            "paramsFrom": "navIleParams"
+          }
+        },
+        {
+          "key": "navValue",
+          "title": "价值分录",
+          "kind": "int",
+          "hint": "这张单据的价值分录条数。",
+          "link": {
+            "page": "{navValuePage}",
+            "paramsFrom": "navValueParams"
+          }
+        },
+        {
+          "key": "navCust",
+          "title": "客户分类账分录",
+          "kind": "int",
+          "hint": "这张单据的客户分类账分录条数。",
+          "link": {
+            "page": "{navCustPage}",
+            "paramsFrom": "navCustParams"
+          }
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找",
+      "kind": "open",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{no}",
+          "date": "{postingDate}"
+        }
+      },
+      "bcName": "Find entries"
+    },
+    {
+      "key": "customer",
+      "title": "客户",
+      "group": "单据",
+      "kind": "open",
+      "link": {
+        "page": "customer.card",
+        "params": {
+          "no": "{sellToCustomerNo}"
+        }
+      },
+      "bcName": "Customer"
+    },
+    {
+      "key": "customerEntries",
+      "title": "客户分类账分录",
+      "group": "单据",
+      "kind": "open",
+      "link": {
+        "page": "ar.entries",
+        "params": {
+          "customer": "{billToCustomerNo}"
+        }
+      },
+      "bcName": "Customer Ledger Entries"
+    },
+    {
+      "key": "itemLedger",
+      "title": "商品分类账分录",
+      "group": "行",
+      "kind": "open",
+      "row": true,
+      "link": {
+        "page": "inv.item-ledger",
+        "params": {
+          "item": "{no}"
+        }
+      },
+      "bcName": "Item Ledger Entries"
+    },
+    {
+      "key": "statistics",
+      "title": "统计",
+      "group": "单据",
+      "placeholder": true,
+      "bcName": "Statistics"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "找不到这张单据。"
+}

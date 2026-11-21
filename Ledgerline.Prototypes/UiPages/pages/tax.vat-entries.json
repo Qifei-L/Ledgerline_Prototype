@@ -1,0 +1,345 @@
+{
+  "type": "List",
+  "path": "/tax/entries",
+  "menu": { "module": "税务", "group": "账簿", "groupOrder": 10, "order": 10 },
+  "title": "增值税分录",
+  "bcName": "VAT Entries",
+  "description": "每次带增值税的过账按分配行写一条（只追加，不能改）：销售的税额是负数、采购是正数；结算后标为已结。从「查找分录」点增值税分录的条数也打开这一页。",
+  "source": {
+    "name": "vat-entries",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "doc",
+      "kind": "text",
+      "title": "单据号",
+      "placeholder": "单据号",
+      "width": 140
+    },
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "期间",
+      "default": "全部"
+    },
+    {
+      "key": "type",
+      "kind": "choice",
+      "title": "类型",
+      "default": "",
+      "width": 100,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "销售",
+          "label": "销售"
+        },
+        {
+          "value": "采购",
+          "label": "采购"
+        },
+        {
+          "value": "结算",
+          "label": "结算"
+        }
+      ]
+    },
+    {
+      "key": "vatBus",
+      "kind": "lookup",
+      "title": "增值税业务过账组",
+      "placeholder": "全部",
+      "width": 150,
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "vat-bus-posting-groups"
+        }
+      }
+    },
+    {
+      "key": "vatProd",
+      "kind": "lookup",
+      "title": "增值税产品过账组",
+      "placeholder": "全部",
+      "width": 150,
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "vat-prod-posting-groups"
+        }
+      }
+    },
+    {
+      "key": "closed",
+      "kind": "choice",
+      "title": "已结",
+      "default": "",
+      "width": 90,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "closed",
+          "label": "已结"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据号、往来方或登记号"
+    }
+  ],
+  "rowStyle": {
+    "muted": "isReversed"
+  },
+  "open": {
+    "page": "{docPage}",
+    "params": {
+      "no": "{documentNo}"
+    },
+    "if": "docPage"
+  },
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Posting Date。"
+    },
+    {
+      "key": "vatDate",
+      "title": "增值税日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：VAT Date。这条税归哪个申报期间。"
+    },
+    {
+      "key": "documentType",
+      "title": "单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document Type。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Document No.。"
+    },
+    {
+      "key": "type",
+      "title": "类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Type。销售、采购或结算。"
+    },
+    {
+      "key": "vatBus",
+      "title": "增值税业务过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：VAT Bus. Posting Group。"
+    },
+    {
+      "key": "vatProd",
+      "title": "增值税产品过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：VAT Prod. Posting Group。"
+    },
+    {
+      "key": "base",
+      "title": "基数",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Base。计税金额（本位币）。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Amount。税额（本位币）。"
+    },
+    {
+      "key": "nonDeductibleAmount",
+      "title": "不可抵扣增值税金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "blankZero": true,
+      "sum": true,
+      "hint": "BC：Non-Deductible VAT Amount。计入成本的进项税。"
+    },
+    {
+      "key": "calcType",
+      "title": "增值税计算类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：VAT Calculation Type。"
+    },
+    {
+      "key": "vatIdentifier",
+      "title": "增值税标识",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：VAT Identifier。"
+    },
+    {
+      "key": "billToPayToNo",
+      "title": "账单寄往/付款对象编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Bill-to/Pay-to No.。客户或供应商编号。"
+    },
+    {
+      "key": "billToPayToName",
+      "title": "往来方名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "原型补充：客户或供应商名称。"
+    },
+    {
+      "key": "vatRegistrationNo",
+      "title": "增值税登记号",
+      "kind": "code",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：VAT Registration No.。"
+    },
+    {
+      "key": "account",
+      "title": "科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "原型补充：分配行把这条税记到的科目。"
+    },
+    {
+      "key": "tags",
+      "title": "标签",
+      "kind": "text",
+      "width": "s",
+      "importance": "additional",
+      "hint": "原型补充：分配行带的增值税报表标签。"
+    },
+    {
+      "key": "closed",
+      "title": "已结",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Closed。已被增值税结算结掉。"
+    },
+    {
+      "key": "closedByEntryNo",
+      "title": "结清分录编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Closed by Entry No.。"
+    },
+    {
+      "key": "reversed",
+      "title": "已冲销",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Reversed。"
+    },
+    {
+      "key": "reversalOf",
+      "title": "冲销的分录编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Reversed Entry No.。"
+    },
+    {
+      "key": "transactionNo",
+      "title": "交易编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Transaction No.。"
+    },
+    {
+      "key": "entryNo",
+      "title": "分录编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Entry No.。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "setup",
+      "title": "增值税过账设置",
+      "kind": "open",
+      "bcName": "VAT Posting Setup",
+      "link": {
+        "page": "setup.vat-posting",
+        "params": {}
+      }
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有符合条件的增值税分录。"
+}

@@ -1,0 +1,267 @@
+{
+  "type": "List",
+  "path": "/setup/vat",
+  "title": "增值税过账设置",
+  "bcName": "VAT Posting Setup",
+  "menu": {
+    "module": "设置",
+    "group": "过账设置",
+    "groupOrder": 20,
+    "order": 30
+  },
+  "description": "BC 的矩阵选税：增值税业务过账组（往来方卡片上）× 增值税产品过账组（商品、附加费、行上）的每个组合一行，定税率和计算类型（普通 / 反向征收 / 全额税）。税去哪里由每行的分配行定（借自 Odoo）：双击一行打开卡片，在「分配行」里给发票和贷项通知单的每一行填税额 %、科目（空 = 计入单据行自己的科目，即成本）和报表标签。销项税科目、进项税科目、反向征收科目、不可抵扣 % 是 BC 的简写，这里从分配行推出、只读；改字段从不改写分配行。「新建」加一行，选好增值税产品过账组时写入（0%、普通，分配行没有科目）；税率不为 0 前要先在卡片里给销售分配行填科目。已有增值税分录的组合不能删除，也不能改组合（BC：You cannot delete …）。",
+  "source": {
+    "name": "vat-posting-setup",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "vat-posting-setup",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索过账组"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完增值税产品过账组后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "vatBus",
+      "title": "增值税业务过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "vat-bus-posting-groups"
+        }
+      },
+      "hint": "BC：VAT Bus. Posting Group。往来方的增值税身份（国内一般、进口、出口）。"
+    },
+    {
+      "key": "vatProd",
+      "title": "增值税产品过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "vat-prod-posting-groups"
+        }
+      },
+      "hint": "BC：VAT Prod. Posting Group。商品或服务的税目（13%、9%、零税率）。"
+    },
+    {
+      "key": "vatIdentifier",
+      "title": "增值税标识",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：VAT Identifier。含义相同的几行用同一个标识，报表和单据按它汇总（如 VAT13、ZERO）。"
+    },
+    {
+      "key": "vatPercent",
+      "title": "增值税 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "number",
+      "hint": "BC：VAT %。税率，0 ~ 100。"
+    },
+    {
+      "key": "calcType",
+      "title": "增值税计算类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "普通",
+          "label": "普通"
+        },
+        {
+          "value": "反向征收",
+          "label": "反向征收"
+        },
+        {
+          "value": "全额税",
+          "label": "全额税"
+        }
+      ],
+      "hint": "BC：VAT Calculation Type。普通 = 在行金额上加税；反向征收 = 买方自己算销项和进项（采购分配行要有 +100% 进项和 −100% 应交税两边）；全额税 = 整行金额都是税（如海关代征的进口增值税）。只改类型，不改分配行：「检查」列说分配行和类型对不上的地方。"
+    },
+    {
+      "key": "salesVatAccount",
+      "title": "销项税科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Sales VAT Account（由分配行推出，只读：在这一行的卡片里改分配行）。销售发票第一条正数分配行的科目。"
+    },
+    {
+      "key": "purchaseVatAccount",
+      "title": "进项税科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Purchase VAT Account（由分配行推出，只读：在这一行的卡片里改分配行）。采购发票第一条可抵扣正数分配行的科目。"
+    },
+    {
+      "key": "reverseChrgVatAcc",
+      "title": "反向征收增值税科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Reverse Chrg. VAT Acc.（由分配行推出，只读：在这一行的卡片里改分配行）。采购发票负数分配行（−100% 应交税）的科目。"
+    },
+    {
+      "key": "nonDeductiblePercent",
+      "title": "不可抵扣 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Non-Deductible VAT %（由分配行推出，只读：在这一行的卡片里改分配行）。采购发票不可抵扣分配行（空科目 = 计入成本，或标了不可抵扣）的 % 合计。"
+    },
+    {
+      "key": "unrealizedVatType",
+      "title": "未实现增值税类型",
+      "kind": "text",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Unrealized VAT Type。税款在付款 / 收款时（或缴税时）才实现。在卡片里改。"
+    },
+    {
+      "key": "repartition",
+      "title": "分配行（借自 Odoo）",
+      "kind": "text",
+      "width": "xl",
+      "importance": "standard",
+      "hint": "Odoo 的 repartition lines，BC 没有：税额的百分之几记到哪个科目、带什么报表标签。双击打开卡片编辑。"
+    },
+    {
+      "key": "check",
+      "title": "检查",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "原型补充：分配行和计算类型对不上的地方（只提示，不拦）。例如正数行合计不是 100%、反向征收缺 −100% 的行。"
+    },
+    {
+      "key": "vatClause",
+      "title": "增值税条款",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "edit": "text",
+      "hint": "BC：VAT Clause Code。单据上印的说明，例如为什么是 0%（原型直接存条款文字）。"
+    },
+    {
+      "key": "blocked",
+      "title": "已冻结",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "否",
+          "label": "否"
+        },
+        {
+          "value": "是",
+          "label": "是"
+        }
+      ],
+      "hint": "BC：Blocked。冻结后不能再用这个组合过账。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用这个组合的增值税分录条数。不为 0 时不能删除、不能改组合。"
+    }
+  ],
+  "open": {
+    "page": "setup.vat-posting-card",
+    "params": {
+      "id": "{id}"
+    },
+    "if": "vatProd"
+  },
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "card",
+      "title": "卡片和分配行",
+      "kind": "open",
+      "row": true,
+      "bcName": "Card",
+      "link": {
+        "page": "setup.vat-posting-card",
+        "params": {
+          "id": "{id}"
+        }
+      }
+    },
+    {
+      "key": "vatEntries",
+      "title": "增值税分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "VAT Entries",
+      "link": {
+        "page": "tax.vat-entries",
+        "params": {
+          "vatBus": "{vatBus}",
+          "vatProd": "{vatProd}"
+        }
+      }
+    },
+    {
+      "key": "copy",
+      "title": "复制",
+      "placeholder": true,
+      "bcName": "Copy"
+    }
+  ],
+  "empty": "还没有增值税过账设置。点「新建」加一行。"
+}

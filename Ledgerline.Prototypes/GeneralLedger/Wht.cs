@@ -60,7 +60,6 @@ public record WhtSetupReq(string? WhtBusPostingGroup, string? WhtProdPostingGrou
 /// the payment settles of the invoice, WHT included (blank = all that is left, less the payment discount if paid by the discount date).
 /// WHT is withheld in proportion; unrealized VAT (收付款时实现) is realized in proportion by the application.
 public record WhtPaymentReq(string Invoice, DateTime Date, string? Bank = null, decimal? Amount = null, string? DocNo = null);
-public record WhtFormLine(string ReturnForm, string RevenueType, decimal Percent, int Count, decimal Base, decimal Amount);
 
 public static class WhtText
 {
@@ -97,12 +96,4 @@ public partial class GlBook
         return wht;
     }
 
-    public IEnumerable<WhtEntry> WhtIn(string? form, DateTime from, DateTime to) =>
-        WhtEntries.Where(w => w.Date >= from && w.Date <= to && (string.IsNullOrEmpty(form) || w.ReturnForm == form));
-
-    /// A WHT return's lines: per form, revenue type and %, the number of payees' entries, base and tax.
-    public List<WhtFormLine> WhtReport(string? form, DateTime from, DateTime to) => WhtIn(form, from, to)
-        .GroupBy(w => (w.ReturnForm, w.RevenueType, w.Percent))
-        .Select(g => new WhtFormLine(g.Key.ReturnForm, g.Key.RevenueType, g.Key.Percent, g.Count(), g.Sum(x => x.Base), g.Sum(x => x.Amount)))
-        .OrderBy(x => x.ReturnForm).ThenBy(x => x.RevenueType).ToList();
 }

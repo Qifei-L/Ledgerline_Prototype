@@ -133,8 +133,11 @@ public static partial class UiData
             ("canApprove", d.Status == PurchStatus.PendingApproval && gl.OpenEntryFor(d, user) != null),
             ("approvalSender", gl.CurrentRequest(d).FirstOrDefault()?.SenderId),
             ("currentApprover", gl.CurrentRequest(d).FirstOrDefault(e => e.Status == ApprovalStatus.Open)?.ApproverId),
-            // 供应商详细信息 / 供应商统计 FactBoxes
+            // 供应商详细信息 / 供应商统计 FactBoxes: the buy-from vendor's card.
             ("vendorNo", c?.Vend.No), ("name", c?.Name), ("phoneNo", c?.Phone), ("email", c?.Email), ("contact", contact),
+            ("vendorDetailNo", c?.Vend.No), ("vendorDetailName", c?.Name), ("vendorDetailAddress", c == null ? null : string.Join(" ", new[] { c.Address, c.Address2 }.Where(x => x != ""))),
+            ("vendorDetailCity", c == null ? null : string.Join(" ", new[] { c.PostCode, c.City }.Where(x => x != ""))), ("vendorDetailCountry", c?.Country),
+            ("vendorDetailPhone", c?.Phone), ("vendorDetailEmail", c?.Email), ("vendorDetailContact", contact),
             ("balanceLcy", c == null ? null : -gl.Stats(CvSide.Vendor, c.Id, gl.WorkDate).Balance));
         if (d.Type == PurchDocType.Order && gl.Terms(d.PrepmtPaymentTerms ?? d.PaymentTerms) is { DiscountPct: not 0 } pt)
         {
@@ -151,7 +154,8 @@ public static partial class UiData
             var item = l.Type == PurchLineType.Item && l.No != "" ? m.ItemByName(l.No) ?? m.Items.FirstOrDefault(x => x.No == l.No) : null;
             var charge = l.Type == PurchLineType.ChargeItem;
             var r = R(("lineNo", l.LineNo), ("type", l.Type.Text()), ("typeKey", l.Type.Key()), ("no", l.No), ("description", l.Description),
-                ("locationCode", l.Type == PurchLineType.Item && d.LocationId != 0 ? m.LocName(d.LocationId) : null),
+                ("locationCode", l.Type == PurchLineType.Item && GlBook.LineLoc(d, l) is var loc && loc != 0 ? m.LocName(loc) : null),
+                ("currencyCode", d.Currency == "" ? null : d.Currency),
                 ("quantity", l.Quantity), ("unitOfMeasureCode", item == null ? null : l.Uom != "" ? l.Uom : item.Unit),
                 ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom), ("quantityBase", item == null ? null : Uom.Base(l.Quantity, l.QtyPerUom)),
                 ("directUnitCost", l.DirectUnitCost), ("lineDiscountPercent", l.LineDiscountPct),
@@ -190,7 +194,31 @@ public static partial class UiData
         }).ToList();
         // 商品追踪行, 获取收货行, 核销分录 (UiWritePurchTracking.cs)
         DraftTrackingFields(gl, d, rec, lines);
+        ApprovalBoxFields(gl, d, rec);
         return R(("record", rec), ("lines", lines), ("rows", lines));
+    }
+
+    /// The 审批 FactBox of a draft, in short values that fit it: 状态 (待审批 / 已批准 / 已拒绝 / 已取消 / 未发送), the step, who sent it,
+    /// who it waits for; after a rejection who rejected it, when, and the comment (BC: Approval FactBox, Approval Entries' Comments).
+    static void ApprovalBoxFields(GlBook gl, PurchDraft d, Row rec)
+    {
+        var req = gl.CurrentRequest(d);
+        var open = req.FirstOrDefault(e => e.Status == ApprovalStatus.Open);
+        var rejected = req.FirstOrDefault(e => e.Status == ApprovalStatus.Rejected);
+        var steps = req.Count(e => e.Status != ApprovalStatus.Delegated);
+        var done = req.Count(e => e.Status == ApprovalStatus.Approved);
+        rec["approvalState"] = req.Count == 0 ? (gl.WorkflowEnabled(d.Type) ? "未发送" : "未启用工作流")
+            : open != null ? "待审批" : rejected != null ? "已拒绝"
+            : req.All(e => e.Status is ApprovalStatus.Approved or ApprovalStatus.Delegated) ? "已批准" : "已取消";
+        rec["approvalStep"] = open != null ? $"{done + 1} / {steps}" : null;
+        var acted = rejected ?? (open == null && req.Count > 0 ? req.OrderByDescending(e => e.LastModifiedAt).First() : null);
+        rec["approvalActedBy"] = acted?.LastModifiedBy;
+        rec["approvalActedAt"] = acted?.LastModifiedAt.ToString("yyyy-MM-dd HH:mm");
+        var ids = req.Select(e => e.EntryNo).ToHashSet();
+        var comment = gl.Appr.Comments.Where(x => x.DocType == d.Type && x.DocNo == d.No && ids.Contains(x.EntryNo) && (acted == null || x.UserId.Equals(acted.LastModifiedBy, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(x => x.At).LastOrDefault();
+        rec["approvalComment"] = rejected == null ? null : comment?.Comment;
+        rec["approvalRejected"] = rejected != null;
     }
 
     /// What a line's 编号 can be, by its type (type=item|glAccount|chargeItem; also the type's text): the lookup of the lines' no. column.

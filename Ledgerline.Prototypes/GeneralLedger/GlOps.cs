@@ -35,22 +35,16 @@ public record TaxRepReq(string Use, decimal Percent = 100, string? Account = nul
     bool NonDeductible = false, bool Unrealized = false);
 public record ReturnCurrencyReq(string? Currency = null, int? Decimals = null, string? RateSource = null, List<ReturnRateReq>? Rates = null);
 public record ReturnRateReq(DateTime Date, decimal Rate, string? Currency = null, string? Source = null);
-public record TaxCalcReq(string? VatBusPostingGroup, string? VatProdPostingGroup, string Use, decimal Amount, string? Doc = null, bool AmountIncludesTax = false);
 public record VatSettingsReq(bool? UseVatDate = null, decimal? MaxVatDifference = null, string? SettlementAccount = null);
 public record GroupReq(string Kind, string Code, string? Description);
 public record VatStmtLineReq(string? RowNo, string? Description, string Type, string? AccountTotaling = null, string? PostingType = null,
     string? VatBusPostingGroup = null, string? VatProdPostingGroup = null, string? AmountType = null, string? RowTotaling = null,
     bool CalcOppositeSign = false, bool Print = true, string? BoxNo = null, string? Tags = null, string? Formula = null, string? CarryBox = null);
 public record VatStatementReq(string? Description, List<VatStmtLineReq> Lines);
-public record VatPeriodsReq(int Year);
-public record VatReturnReq(string Period, string? Template = null, string? Statement = null);
-public record VatSettleReq(DateTime From, DateTime To, DateTime? PostingDate = null, string? DocNo = null, bool Post = false);
 public record PartyGroupReq(string Code, string Account);
 public record AllocReq(string Account, decimal Percent, string? Dept, string? Project);
 public record DimDefaultReq(string Table, string Key, string? Dept, string? Project);
 public record RecurringReq(string Name, string Account, string BalAccount, decimal Amount, string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null);
-public record RunRecurringReq(DateTime Date);
-public record CloseYearReq(int Year, string? Account);
 public record BudgetReq(string Account, string Month, decimal Amount, string? Dept = null);
 public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, string? Account, decimal Debit, decimal Credit, string? Memo,
     string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null,
@@ -65,10 +59,7 @@ public record DocReq(string Type, DateTime Date, string? Contact, string? Locati
     string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
     string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
-public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
-public record ResetReq(bool Empty);
-public record SettingsReq(bool? ShowReversed, bool? CorrectionDefault = null);
 
 /// Name-based operations on the G/L book, shared by the API and the demo seed. Errors throw ArgumentException.
 public static class GlOps
@@ -76,8 +67,6 @@ public static class GlOps
     static T Find<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) =>
         list.FirstOrDefault(x => name(x) == key) ?? list.FirstOrDefault(x => name(x).Contains(key))
         ?? throw new ArgumentException($"找不到{what}：{key}");
-
-    public static T Named<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) => Find(list, name, key, what);
 
     internal static int Acc(BcMaster m, string? code) => code == null ? 0
         : m.Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
@@ -721,9 +710,4 @@ public static class GlOps
         if (r.To is { } t) { gl.M.Log("总账设置", "总账设置", "允许过账到", gl.AllowTo.ToString("yyyy-MM-dd"), t.ToString("yyyy-MM-dd")); gl.AllowTo = t; }
     }
 
-    public static void SetSettings(GlBook gl, SettingsReq r)
-    {
-        if (r.ShowReversed is { } v) { gl.M.Log("总账设置", "总账设置", "显示已冲销", gl.ShowReversed ? "开" : "关", v ? "开" : "关"); gl.ShowReversed = v; }
-        if (r.CorrectionDefault is { } c) { gl.M.Log("总账设置", "总账设置", "冲销默认", gl.CorrectionDefault ? "红字" : "反方向", c ? "红字" : "反方向"); gl.CorrectionDefault = c; }
-    }
 }

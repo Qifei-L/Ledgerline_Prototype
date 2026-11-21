@@ -4,7 +4,7 @@
   "parent": "gl.documents",
   "title": "已过账日记账",
   "bcName": "Posted General Journal",
-  "description": "过账后的日记账凭证：每行按录入时的科目类型、借方和贷方显示；过账写下的分录在右边按表计数。",
+  "description": "过账后的日记账凭证：先按录入时的科目类型、借方和贷方列出录入的行，再列出过账时系统生成的总账行（汇兑损益、付款折扣、舍入、增值税等）和原因；过账写下的分录在右边按表计数。",
   "source": { "name": "document", "params": { "no": "{no}" } },
   "header": { "no": "no", "name": "type", "caption": "caption", "bcName": "bcName" },
   "tabs": [
@@ -22,12 +22,13 @@
     ]}
   ],
   "lines": {
-    "title": "行（按录入）",
+    "title": "行（录入 + 系统生成）",
     "columns": [
+      { "key": "lineSource", "title": "来源", "kind": "status", "width": "s", "importance": "promoted", "hint": "录入：日记账上录入的行。系统生成：过账时系统加的总账行（已实现 / 未实现汇兑损益、付款折扣、付款容差、核销舍入、增值税等），摘要写原因。两者合计等于借贷合计。" },
       { "key": "accountType", "title": "科目类型", "kind": "status", "width": "s", "importance": "promoted" },
       { "key": "account", "title": "科目/往来方", "kind": "code", "width": "l", "importance": "promoted",
         "link": { "page": "{page}", "params": { "no": "{customerNo}" } }, "linkIf": "page" },
-      { "key": "memo", "title": "摘要", "kind": "text", "width": "xl", "importance": "promoted" },
+      { "key": "memo", "title": "摘要 / 原因", "kind": "text", "width": "xl", "importance": "promoted" },
       { "key": "amount", "title": "金额（外币）", "kind": "amount", "currency": "currency", "width": "m", "importance": "standard", "sum": true, "hideIfEmpty": true },
       { "key": "debit", "title": "借方（本位币）", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true },
       { "key": "credit", "title": "贷方（本位币）", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true },

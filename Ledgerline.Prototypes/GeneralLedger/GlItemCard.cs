@@ -12,9 +12,11 @@ public partial class GlBook
     /// 单位成本: the current average (stock value / quantity) for 库存 items; else the last direct cost.
     public decimal UnitCost(Item i)
     {
-        if (i.Type != ItemType.Inventory) return LastDirectCost(i);
         // BC: a standard cost item's unit cost is its standard cost.
-        if (i.Costing == CostingMethod.Standard && i.StandardCost > 0) return i.StandardCost;
+        if (i.Costing == CostingMethod.Standard && i.StandardCost > 0 && i.Type == ItemType.Inventory) return i.StandardCost;
+        // 单位成本 entered on the card (UiWriteItemCard.cs) holds until the item has entries (BC).
+        if (i.UnitCost != 0 && ItemIles(i.Id).Count == 0 && LastDirectCost(i) == 0) return i.UnitCost;
+        if (i.Type != ItemType.Inventory) return LastDirectCost(i);
         var q = ItemQty(i.Id);
         return q > 0 ? Math.Round(ItemValue(i.Id) / q, 4, MidpointRounding.AwayFromZero) : LastDirectCost(i);
     }

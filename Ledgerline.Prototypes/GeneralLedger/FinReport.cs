@@ -146,18 +146,6 @@ public class FrCell
 }
 
 public record FrDrillLine(GlEntry? Entry, BudgetEntry? Budget, decimal Amount);
-public record FrRef(string Label, decimal? Value, int Row, int Col);
-
-/// What lies behind one cell: the filters that made it, and its entries (or the cells a formula is built from).
-public class FrDrill
-{
-    public string Kind { get; set; } = "none"; // entries | budget | formula | none
-    public List<(string Label, string Value)> Filters { get; } = new();
-    public List<FrDrillLine> Lines { get; } = new();
-    public List<FrRef> Refs { get; } = new();
-    public string? Formula { get; set; }
-    public FrCell Cell { get; set; } = new();
-}
 
 public class FrError(string msg) : Exception(msg);
 
@@ -549,58 +537,6 @@ public class FrCalc
 
     // ---------- drill-down ----------
 
-    /// Exactly what makes up the cell: the filters applied, and the entries (G/L or budget) whose amounts add up to it;
-    /// a formula cell lists the cells it is built from instead.
-    public FrDrill Drill(int r, int c)
-    {
-        var row = Rows.Lines[r]; var col = Cols.Lines[c];
-        var d = new FrDrill { Cell = Cell(r, c) };
-        d.Filters.Add(("行", $"{row.RowNo} {row.Description}".Trim()));
-        d.Filters.Add(("列", $"{col.ColumnNo} {col.Header}".Trim()));
-        if (IsHeading(row)) return d;
-        if (col.ColumnType == FrColumnType.Formula)
-        {
-            d.Kind = "formula";
-            d.Formula = $"列公式 {col.Formula}" + (col.ShowOppositeSign ? "，列显示相反符号" : "");
-            foreach (var w in Words(col.Formula)) foreach (var j in ColRefs(w))
-                d.Refs.Add(new($"{Cols.Lines[j].ColumnNo} {Cols.Lines[j].Header}", Cell(r, j).Value, r, j));
-            return d;
-        }
-        if (row.TotalingType is FrTotalingType.Formula or FrTotalingType.SetBaseForPercent)
-        {
-            d.Kind = "formula";
-            var (expr, pct) = SplitPercent(row.Totaling);
-            d.Formula = $"行公式 {row.Totaling}" + (pct && row.TotalingType == FrTotalingType.Formula && BaseRow(r) is int b
-                ? $"（末尾 % = 除以百分比基数行 {Rows.Lines[b].RowNo}「{Rows.Lines[b].Description}」再 × 100）" : "")
-                + (row.ShowOppositeSign ? "，行显示相反符号" : "") + (col.ShowOppositeSign ? "，列显示相反符号" : "");
-            foreach (var w in Words(expr)) foreach (var i in RowRefs(w))
-                d.Refs.Add(new($"{Rows.Lines[i].RowNo} {Rows.Lines[i].Description}", SafeRowValue(i, c), i, c));
-            if (pct && row.TotalingType == FrTotalingType.Formula && BaseRow(r) is int br)
-                foreach (var w in Words(Rows.Lines[br].Totaling)) foreach (var i in RowRefs(w))
-                    d.Refs.Add(new($"基数：{Rows.Lines[i].RowNo} {Rows.Lines[i].Description}", SafeRowValue(i, c), i, c));
-            return d;
-        }
-        var budget = col.LedgerEntryType == FrLedgerType.BudgetEntries;
-        d.Kind = budget ? "budget" : "entries";
-        var range = CellRange(r, c);
-        d.Filters.Add(("分类账", col.LedgerEntryType.Text()));
-        if (row.TotalingType == FrTotalingType.TotalAccounts)
-            d.Filters.Add(("合计科目", $"{row.Totaling} → {string.Join("、", TotalAccounts(row).Select(a => $"{a.Code}（{_gl.InfoOf(a.Id).Totaling} 的过账科目）"))}"));
-        else d.Filters.Add(("科目", row.Totaling));
-        d.Filters.Add(("日期", range.Text + DateNote(r, c)));
-        d.Filters.Add(("金额类型", AmountType(r, c).Text() + (row.AmountType != FrAmountType.Net ? "（行）" : col.AmountType != FrAmountType.Net ? "（列）" : "")));
-        foreach (var (label, f) in new[] { ("部门（行）", row.Dim1Totaling), ("部门（列）", col.Dim1Totaling), ("部门（报表）", Filters.Dept ?? ""),
-                                           ("项目（行）", row.Dim2Totaling), ("项目（列）", col.Dim2Totaling), ("项目（报表）", Filters.Project ?? "") })
-            if (!string.IsNullOrWhiteSpace(f)) d.Filters.Add((label, f));
-        if (budget) d.Filters.Add(("预算部门", AnyDeptFilter(row, col) ? "按部门分的预算行" : "全公司预算行（不含部门细分）"));
-        if (row.ShowOppositeSign || col.ShowOppositeSign)
-            d.Filters.Add(("符号", string.Join("，", new[] { row.ShowOppositeSign ? "行显示相反符号" : null, col.ShowOppositeSign ? "列显示相反符号" : null }.Where(x => x != null))));
-        var sign = (row.ShowOppositeSign ? -1 : 1) * (col.ShowOppositeSign ? -1 : 1);
-        d.Lines.AddRange(Lines(r, c).Select(l => l with { Amount = sign * l.Amount }));
-        if (!budget) d.Filters.Insert(d.Filters.FindIndex(f => f.Label == "日期") + 1, ("结转分录", ClosingNote(range, d.Lines)));
-        return d;
-    }
-
     decimal? SafeRowValue(int i, int c)
     {
         if (IsHeading(Rows.Lines[i])) return null;
@@ -617,15 +553,6 @@ public class FrCalc
         return $"（{string.Join("，", parts)}）";
     }
 
-    /// Which closing entries (C dates) the cell holds, and whether the one on the end date was left out.
-    string ClosingNote(FrRange r, List<FrDrillLine> lines)
-    {
-        if (r.IsEmpty) return "—";
-        var inside = lines.Where(l => l.Entry!.Closing).Select(l => l.Entry!.Date).Distinct().Order().ToList();
-        var text = inside.Count == 0 ? "不含结转分录" : "含 " + string.Join("、", inside.Select(x => $"C{x:yyyy-MM-dd}"));
-        if (!r.ToC && _gl.Entries.Any(e => e.Closing && e.Date == r.To)) text += $"；不含 C{r.To:yyyy-MM-dd}（日期筛选没写到 C 日期）";
-        return text;
-    }
 }
 
 /// Starter data and API operations.
@@ -802,86 +729,4 @@ public static class FinReports
 
     // ---------- API operations ----------
 
-    public static FrRowDef PutRowDef(BcMaster m, string name, string? description, List<FrRowLine> lines)
-    {
-        var d = m.FinRowDefs.FirstOrDefault(x => x.Name == name);
-        var isNew = d == null;
-        if (d == null) m.FinRowDefs.Add(d = new FrRowDef { Name = name });
-        if (description != null) d.Description = description;
-        d.Lines = lines;
-        m.Log("行定义", name, "行", isNew ? null : "（旧）", $"{lines.Count} 行", isNew ? "新增" : "修改");
-        return d;
-    }
-
-    public static FrColDef PutColDef(BcMaster m, string name, string? description, List<FrColLine> lines)
-    {
-        var d = m.FinColDefs.FirstOrDefault(x => x.Name == name);
-        var isNew = d == null;
-        if (d == null) m.FinColDefs.Add(d = new FrColDef { Name = name });
-        if (description != null) d.Description = description;
-        d.Lines = lines;
-        m.Log("列定义", name, "列", isNew ? null : "（旧）", $"{lines.Count} 列", isNew ? "新增" : "修改");
-        return d;
-    }
-
-    public static FinancialReport PutReport(BcMaster m, string name, string? description, string rowDef, string colDef, string? dateFilter, string? dept, string? project)
-    {
-        if (m.FinRowDefs.All(x => x.Name != rowDef)) throw new ArgumentException($"没有行定义：{rowDef}");
-        if (m.FinColDefs.All(x => x.Name != colDef)) throw new ArgumentException($"没有列定义：{colDef}");
-        if (dateFilter != null) DateFilter(dateFilter, DateTime.Today);
-        var r = m.FinReports.FirstOrDefault(x => x.Name == name);
-        if (r == null) { m.FinReports.Add(r = new FinancialReport { Name = name }); m.Log("财务报表", name, "名称", null, name, "新增"); }
-        if (description != null) r.Description = description;
-        m.Log("财务报表", name, "行定义", r.RowDefinition == "" ? null : r.RowDefinition, rowDef); r.RowDefinition = rowDef;
-        m.Log("财务报表", name, "列定义", r.ColumnDefinition == "" ? null : r.ColumnDefinition, colDef); r.ColumnDefinition = colDef;
-        if (dateFilter != null) { m.Log("财务报表", name, "日期筛选", r.DateFilter, dateFilter); r.DateFilter = dateFilter; }
-        if (dept != null) { m.Log("财务报表", name, "部门筛选", r.DeptFilter, dept); r.DeptFilter = dept; }
-        if (project != null) { m.Log("财务报表", name, "项目筛选", r.ProjectFilter, project); r.ProjectFilter = project; }
-        return r;
-    }
-
-    /// BC "Copy Financial Report": a new report with the same definitions and filters; optionally its own copies of the
-    /// row and column definitions (named after the new report) so they can be changed without touching the original.
-    public static FinancialReport CopyReport(BcMaster m, string from, string to, bool copyDefinitions)
-    {
-        var src = m.FinReports.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException($"没有财务报表：{from}");
-        if (string.IsNullOrWhiteSpace(to)) throw new ArgumentException("新报表名称不能为空");
-        if (m.FinReports.Any(x => x.Name == to)) throw new ArgumentException($"已经有财务报表：{to}");
-        var (rowDef, colDef) = (src.RowDefinition, src.ColumnDefinition);
-        if (copyDefinitions)
-        {
-            rowDef = CopyRowDef(m, src.RowDefinition, to).Name;
-            colDef = CopyColDef(m, src.ColumnDefinition, to).Name;
-        }
-        var r = new FinancialReport
-        {
-            Name = to, Description = src.Description, RowDefinition = rowDef, ColumnDefinition = colDef,
-            DateFilter = src.DateFilter, DeptFilter = src.DeptFilter, ProjectFilter = src.ProjectFilter
-        };
-        m.FinReports.Add(r);
-        m.Log("财务报表", to, "复制自", null, from, "新增");
-        return r;
-    }
-
-    public static FrRowDef CopyRowDef(BcMaster m, string from, string to)
-    {
-        var src = m.FinRowDefs.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException($"没有行定义：{from}");
-        if (m.FinRowDefs.Any(x => x.Name == to)) throw new ArgumentException($"已经有行定义：{to}");
-        var d = new FrRowDef { Name = to, Description = src.Description, Lines = src.Lines.Select(l => (FrRowLine)Clone(l)).ToList() };
-        m.FinRowDefs.Add(d);
-        m.Log("行定义", to, "复制自", null, from, "新增");
-        return d;
-    }
-
-    public static FrColDef CopyColDef(BcMaster m, string from, string to)
-    {
-        var src = m.FinColDefs.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException($"没有列定义：{from}");
-        if (m.FinColDefs.Any(x => x.Name == to)) throw new ArgumentException($"已经有列定义：{to}");
-        var d = new FrColDef { Name = to, Description = src.Description, Lines = src.Lines.Select(l => (FrColLine)Clone(l)).ToList() };
-        m.FinColDefs.Add(d);
-        m.Log("列定义", to, "复制自", null, from, "新增");
-        return d;
-    }
-
-    static object Clone(object o) => typeof(object).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(o, null)!;
 }

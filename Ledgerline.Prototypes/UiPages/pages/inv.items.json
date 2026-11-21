@@ -1,7 +1,36 @@
 {
-  "native": true,
+  "type": "List",
   "path": "/gl/items",
   "title": "商品",
   "bcName": "Items",
-  "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 10 }
+  "menu": { "module": "存货", "group": "商品", "groupOrder": 10, "order": 10 },
+  "description": "每个商品一行：库存是工作日期的现有数量，库存价值是它的成本金额（本位币）；双击打开商品卡片。",
+  "source": { "name": "items", "paging": "client" },
+  "filters": [
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索编号或名称", "width": 220 },
+    { "key": "type", "kind": "choice", "title": "类型", "default": "", "width": 90,
+      "options": [ { "value": "", "label": "全部类型" }, { "value": "库存", "label": "库存" }, { "value": "服务", "label": "服务" }, { "value": "非库存", "label": "非库存" } ] },
+    { "key": "blocked", "kind": "choice", "title": "冻结", "default": "", "width": 110,
+      "options": [ { "value": "", "label": "全部" }, { "value": "none", "label": "未冻结" }, { "value": "any", "label": "有冻结" },
+        { "value": "blocked", "label": "已冻结" }, { "value": "sales", "label": "销售冻结" }, { "value": "purchase", "label": "采购冻结" } ] },
+    { "key": "category", "kind": "lookup", "title": "商品分类", "placeholder": "全部分类", "width": 160,
+      "lookup": { "source": "item-categories", "value": "code", "label": "description" } }
+  ],
+  "open": { "page": "inv.item.card", "params": { "no": "{no}" } },
+  "columns": [
+    { "key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "link": { "page": "inv.item.card", "params": { "no": "{no}" } } },
+    { "key": "name", "title": "名称", "kind": "text", "width": "l", "importance": "promoted", "sort": true },
+    { "key": "type", "title": "类型", "kind": "status", "width": "xs", "importance": "standard", "sort": true },
+    { "key": "category", "title": "商品分类", "kind": "text", "width": "m", "importance": "standard", "sort": true },
+    { "key": "baseUnit", "title": "单位", "kind": "code", "width": "xs", "importance": "standard" },
+    { "key": "costingMethod", "title": "计价方法", "kind": "status", "width": "s", "importance": "standard", "sort": true },
+    { "key": "unitPrice", "title": "单价", "kind": "unit", "width": "m", "importance": "promoted", "sort": true },
+    { "key": "inventory", "title": "库存", "kind": "qty", "width": "s", "importance": "promoted", "sort": true },
+    { "key": "value", "title": "库存价值", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true },
+    { "key": "blocked", "title": "冻结", "kind": "status", "width": "s", "importance": "standard", "sort": true }
+  ],
+  "actions": [
+    { "key": "new", "title": "新建", "kind": "run", "action": "item-new", "bcName": "New" }
+  ],
+  "empty": "没有符合筛选的商品。"
 }

@@ -44,15 +44,6 @@ public partial class GlBook
         return DryRun($"{orig.No} 的{kind}（过账日期 {date:yyyy-MM-dd}）", () => GlOps.Reverse(this, orig.No, new ReverseReq(date)));
     }
 
-    /// Preview running the recurring journal on a date.
-    public PostingPreview PreviewRecurring(DateTime date) =>
-        DryRun($"运行定期日记账（{date:yyyy-MM-dd}）", () =>
-        {
-            var docs = RunRecurring(date);
-            if (docs.Count == 0) throw new ArgumentException($"{date:yyyy-MM} 的定期日记账都已经运行过，没有要过账的");
-            return docs;
-        });
-
     /// Preview a journal batch: what posting it would append (ledger entries, applications, gains / losses), nothing kept.
     public PostingPreview PreviewBatch(string batch)
     {

@@ -17,7 +17,7 @@ public class ItemUom
     public decimal QtyPer { get; set; } = 1;
 }
 
-/// One item unit of measure in an item request (POST / PUT /api/items): code and 每单位数量.
+/// One item unit of measure in an item request (ItemReq): code and 每单位数量.
 public record UomReq(string Code, decimal QtyPerUnitOfMeasure = 1);
 
 /// Quantity conversions between a line's unit and the base unit.
@@ -76,7 +76,8 @@ public static class Uom
     /// is in 计量单位 (seeded from the units in use).
     public static void EnsureUoms(this BcMaster m, Item i, HashSet<string>? known = null)
     {
-        if (i.FindUom(i.Unit) == null) i.Uoms.Insert(0, new ItemUom { Code = i.Unit, QtyPer = 1 });
+        // A new item from the card has no base unit until it is filled in (BC: required before posting).
+        if (i.Unit != "" && i.FindUom(i.Unit) == null) i.Uoms.Insert(0, new ItemUom { Code = i.Unit, QtyPer = 1 });
         known ??= m.UnitsOfMeasure.Select(u => u.Code).ToHashSet();
         foreach (var u in i.Uoms)
             if (known.Add(u.Code)) m.UnitsOfMeasure.Add(new GroupCode { Code = u.Code, Description = u.Code });

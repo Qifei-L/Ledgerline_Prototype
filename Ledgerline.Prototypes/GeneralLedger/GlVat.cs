@@ -4,13 +4,17 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 public enum VatEntryType { Purchase, Sale, Settlement }
 
 public enum VatPeriodStatus { Open, Submitted, Closed }
-public enum VatReturnStatus { Open, Released, Submitted }
+/// BC: Open → Released → Submitted → Accepted → Closed (Rejected is not modelled: reopen a released return instead).
+public enum VatReturnStatus { Open, Released, Submitted, Accepted, Closed }
 
 public static class VatText
 {
     public static string Text(this VatEntryType t) => t switch { VatEntryType.Sale => "销售", VatEntryType.Purchase => "采购", _ => "结算" };
     public static string Text(this VatPeriodStatus s) => s switch { VatPeriodStatus.Submitted => "已提交", VatPeriodStatus.Closed => "已关", _ => "开" };
-    public static string Text(this VatReturnStatus s) => s switch { VatReturnStatus.Released => "已发布", VatReturnStatus.Submitted => "已提交", _ => "未结" };
+    public static string Text(this VatReturnStatus s) => s switch
+    {
+        VatReturnStatus.Released => "已发布", VatReturnStatus.Submitted => "已提交", VatReturnStatus.Accepted => "已接受", VatReturnStatus.Closed => "已关闭", _ => "未结"
+    };
 
     public static VatEntryType? ParsePostingType(string? s) => s switch
     {
@@ -430,7 +434,7 @@ public partial class GlBook
     /// 上期结转: the box on the latest submitted return of the same statement that ended before this period.
     decimal CarriedBox(string template, string name, DateTime from, string box, bool returnCurrency)
     {
-        var prev = VatReturns.Where(r => r.Template == template && r.Statement == name && r.Status == VatReturnStatus.Submitted && r.End < from)
+        var prev = VatReturns.Where(r => r.Template == template && r.Statement == name && r.Status >= VatReturnStatus.Submitted && r.End < from)
             .OrderByDescending(r => r.End).FirstOrDefault();
         var line = prev?.Lines.FirstOrDefault(x => x.BoxNo == box);
         return line == null ? 0 : returnCurrency ? line.Amount : line.AmountLcy;
@@ -534,6 +538,27 @@ public partial class GlBook
         r.SubmittedAt = Now;
         var p = VatPeriod(r.PeriodNo);
         if (p.Status == VatPeriodStatus.Open) p.Status = VatPeriodStatus.Submitted;
+        return r;
+    }
+
+    /// 已接受 (manual): the tax authority accepted the submitted return (no connection to it: the user records it).
+    public VatReturn AcceptReturn(string no)
+    {
+        var r = Return(no);
+        if (r.Status != VatReturnStatus.Submitted) throw new ArgumentException($"{r.No} 状态是{r.Status.Text()}，只有已提交的申报能标为已接受");
+        r.Status = VatReturnStatus.Accepted;
+        return r;
+    }
+
+    /// 关闭: the period's VAT is settled (no open settleable entries left), so the return and its period are closed.
+    public VatReturn CloseReturn(string no)
+    {
+        var r = Return(no);
+        if (r.Status is not (VatReturnStatus.Submitted or VatReturnStatus.Accepted)) throw new ArgumentException($"{r.No} 状态是{r.Status.Text()}，要先提交（或标为已接受）再关闭");
+        if (Settleable(r.Start, r.End).Count() is > 0 and var n)
+            throw new ArgumentException($"{r.Start:yyyy-MM-dd} ~ {r.End:yyyy-MM-dd} 还有 {n} 条未结的增值税分录：先计算并过账增值税结算");
+        r.Status = VatReturnStatus.Closed;
+        VatPeriod(r.PeriodNo).Status = VatPeriodStatus.Closed;
         return r;
     }
 

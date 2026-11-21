@@ -1,0 +1,304 @@
+{
+  "type": "Document",
+  "parent": "tax.vat-returns",
+  "title": "增值税申报",
+  "bcName": "VAT Return",
+  "description": "一张增值税申报：表头是期间、报表和状态，下面是各栏金额。「建议行」按报表算这一期（和报表预览同一段计算），只取有栏号的行。未结时可以换报表或包括的分录（换了要重新建议行）；「发布」后不能改，「重新打开」回到未结；「提交」「标为已接受」是手工标记（原型不连税务局）；计算并过账增值税结算、结掉这一期的增值税分录后「关闭」。申报币种不是本位币时，金额按期末的申报汇率折算（右边一列是本位币）。",
+  "source": {
+    "name": "vat-return",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "vat-return",
+    "key": [
+      "no"
+    ]
+  },
+  "header": {
+    "no": "no",
+    "name": "status"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "no",
+          "title": "编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：No.。"
+        },
+        {
+          "key": "periodNo",
+          "title": "期间",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Return Period No.。"
+        },
+        {
+          "key": "startDate",
+          "title": "开始日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Start Date。"
+        },
+        {
+          "key": "endDate",
+          "title": "结束日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：End Date。"
+        },
+        {
+          "key": "dueDate",
+          "title": "截止日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "原型补充。"
+        },
+        {
+          "key": "statementId",
+          "title": "增值税报表",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "lookup",
+          "lookup": {
+            "source": "vat-statement-names",
+            "value": "id",
+            "label": "label"
+          },
+          "hint": "原型补充（BC 在建议行的请求页上选 VAT Statement Name）：只有未结时能换；换了清掉已建议的行。"
+        },
+        {
+          "key": "selection",
+          "title": "包括增值税分录",
+          "kind": "status",
+          "importance": "standard",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "all",
+              "label": "未结和已结"
+            },
+            {
+              "value": "open",
+              "label": "未结"
+            },
+            {
+              "value": "closed",
+              "label": "已结"
+            }
+          ],
+          "hint": "BC：Include VAT Entries（建议行的选项）。"
+        },
+        {
+          "key": "status",
+          "title": "状态",
+          "kind": "status",
+          "importance": "promoted",
+          "hint": "BC：Status。未结 → 已发布 → 已提交 → 已接受 → 已关闭。"
+        },
+        {
+          "key": "currency",
+          "title": "申报币种",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "原型补充：申报币种（公司信息）。"
+        },
+        {
+          "key": "rate",
+          "title": "申报汇率",
+          "kind": "rate",
+          "importance": "additional",
+          "hint": "原型补充：1 本位币 = 多少申报币种。"
+        },
+        {
+          "key": "suggestedAt",
+          "title": "建议时间",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "原型补充。"
+        },
+        {
+          "key": "releasedAt",
+          "title": "发布时间",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "原型补充。"
+        },
+        {
+          "key": "submittedAt",
+          "title": "提交时间",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Submitted Date。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "栏",
+    "columns": [
+      {
+        "key": "boxNo",
+        "title": "栏号",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Box No.。"
+      },
+      {
+        "key": "rowNo",
+        "title": "行号",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Row No.（报表行）。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "l",
+        "importance": "promoted",
+        "hint": "BC：Description。"
+      },
+      {
+        "key": "amount",
+        "title": "金额",
+        "kind": "money",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Amount。申报币种。"
+      },
+      {
+        "key": "amountLcy",
+        "title": "金额（本位币）",
+        "kind": "money",
+        "width": "m",
+        "importance": "standard",
+        "hint": "原型补充：本位币金额，和报表预览一致。"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "key": "suggestLines",
+      "title": "建议行",
+      "kind": "run",
+      "action": "vat-return-suggest",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Suggest Lines"
+    },
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "kind": "run",
+      "action": "vat-return-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "kind": "run",
+      "action": "vat-return-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen"
+    },
+    {
+      "key": "submit",
+      "title": "提交",
+      "kind": "run",
+      "action": "vat-return-submit",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Submit",
+      "confirm": "原型不连税务局：只把这张申报和它的期间标为已提交（请在税务局网站上手工申报）。继续？"
+    },
+    {
+      "key": "accept",
+      "title": "标为已接受",
+      "kind": "run",
+      "action": "vat-return-accept",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isSubmitted",
+      "bcName": "（Accepted：BC 由税务局回执设置）"
+    },
+    {
+      "key": "close",
+      "title": "关闭",
+      "kind": "run",
+      "action": "vat-return-close",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canClose",
+      "bcName": "（Closed）",
+      "confirm": "关闭申报和期间（这一期的增值税分录要先结算）？"
+    },
+    {
+      "key": "statement",
+      "title": "报表预览",
+      "kind": "open",
+      "link": {
+        "page": "tax.vat-statement",
+        "params": {
+          "template": "{template}",
+          "name": "{name}",
+          "from": "{startDate}",
+          "to": "{endDate}",
+          "selection": "{selection}"
+        }
+      },
+      "bcName": "VAT Statement Preview"
+    },
+    {
+      "key": "settlement",
+      "title": "计算并过账增值税结算",
+      "kind": "open",
+      "link": {
+        "page": "tax.vat-settlement",
+        "params": {
+          "from": "{startDate}",
+          "to": "{endDate}"
+        }
+      },
+      "bcName": "Calc. and Post VAT Settlement"
+    },
+    {
+      "key": "entries",
+      "title": "增值税分录",
+      "kind": "open",
+      "link": {
+        "page": "tax.vat-entries",
+        "params": {
+          "from": "{startDate}",
+          "to": "{endDate}"
+        }
+      },
+      "bcName": "VAT Entries"
+    }
+  ],
+  "empty": "找不到这张增值税申报。"
+}

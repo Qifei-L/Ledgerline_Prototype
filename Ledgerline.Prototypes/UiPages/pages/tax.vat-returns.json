@@ -1,0 +1,112 @@
+{
+  "type": "List",
+  "path": "/tax/returns",
+  "menu": {
+    "module": "税务",
+    "group": "申报",
+    "groupOrder": 30,
+    "order": 10
+  },
+  "title": "增值税申报",
+  "bcName": "VAT Returns",
+  "description": "BC 的增值税申报：每个申报期间一张，按选定的增值税报表「建议行」填各栏（有栏号的报表行）。状态：未结 → 已发布 → 已提交 → 已接受 → 已关闭。原型不连税务局：提交、接受都是手工标记。从「增值税申报期间」创建。",
+  "source": {
+    "name": "vat-return-docs",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、期间或报表"
+    }
+  ],
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：No.。"
+    },
+    {
+      "key": "periodNo",
+      "title": "期间",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Return Period No.。"
+    },
+    {
+      "key": "startDate",
+      "title": "开始日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Start Date。"
+    },
+    {
+      "key": "endDate",
+      "title": "结束日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：End Date。"
+    },
+    {
+      "key": "dueDate",
+      "title": "截止日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：期间的截止日期。"
+    },
+    {
+      "key": "statement",
+      "title": "增值税报表",
+      "kind": "code",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充（BC 在建议行的请求页上选）：建议行用哪张报表。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Status。"
+    },
+    {
+      "key": "submittedAt",
+      "title": "提交时间",
+      "kind": "text",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Submitted Date。"
+    }
+  ],
+  "open": {
+    "page": "tax.vat-return",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "actions": [
+    {
+      "key": "periods",
+      "title": "申报期间",
+      "kind": "open",
+      "link": {
+        "page": "tax.vat-return-periods",
+        "params": {}
+      },
+      "bcName": "VAT Return Periods"
+    }
+  ],
+  "empty": "还没有增值税申报。在「增值税申报期间」里从一个期间创建。"
+}

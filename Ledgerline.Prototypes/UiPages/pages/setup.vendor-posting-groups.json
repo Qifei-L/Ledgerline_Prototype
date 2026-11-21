@@ -1,0 +1,212 @@
+{
+  "type": "List",
+  "path": "/setup/vendor-groups",
+  "title": "供应商过账组",
+  "bcName": "Vendor Posting Groups",
+  "menu": {
+    "module": "设置",
+    "group": "过账设置",
+    "groupOrder": 20,
+    "order": 90
+  },
+  "description": "供应商卡片上的过账组决定应付账款记到哪个科目，以及付款折扣、付款容差、币种核销舍入、服务费的科目。「新建」加一行，填代码时写入；还有卡片用它时不能删除（BC：有分录时不能删除）。",
+  "source": {
+    "name": "setup-vendor-posting-groups",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "setup-vendor-posting-groups",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "code",
+      "hint": "BC：Code。过账组代码，客户 / 供应商卡片上填它。"
+    },
+    {
+      "key": "payablesAccount",
+      "title": "应付科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Payables Account。这类供应商的发票、付款记到这里。"
+    },
+    {
+      "key": "serviceChargeAcc",
+      "title": "服务费科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Service Charge Acc.。计算发票折扣时供应商发票折扣的服务费记到这里。"
+    },
+    {
+      "key": "pmtDiscDebitAcc",
+      "title": "付款折扣借方科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Payment Disc. Debit Acc.。付款折扣的借方。"
+    },
+    {
+      "key": "pmtDiscCreditAcc",
+      "title": "付款折扣贷方科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Payment Disc. Credit Acc.。付款折扣的贷方。"
+    },
+    {
+      "key": "paymentToleranceDebitAcc",
+      "title": "付款容差借方科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Payment Tolerance Debit Acc.。付款容差的借方。"
+    },
+    {
+      "key": "paymentToleranceCreditAcc",
+      "title": "付款容差贷方科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Payment Tolerance Credit Acc.。付款容差的贷方。"
+    },
+    {
+      "key": "debitCurrApplnRndgAcc",
+      "title": "币种核销舍入借方科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Debit Curr. Appln. Rndg. Acc.。不同币种分录核销时的舍入差额（借方）。"
+    },
+    {
+      "key": "creditCurrApplnRndgAcc",
+      "title": "币种核销舍入贷方科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Credit Curr. Appln. Rndg. Acc.。不同币种分录核销时的舍入差额（贷方）。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用它的供应商卡片数。不为 0 时不能删除、不能改代码。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "还没有过账组。点「新建」加一行。"
+}

@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt, ReturnShipment, TransferShipment, TransferReceipt, Assembly }
+public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt, ReturnShipment, TransferShipment, TransferReceipt, Assembly, SalesShipment, SalesReturnReceipt }
 
 public static class GlKindText
 {
@@ -18,6 +18,8 @@ public static class GlKindText
         GlKind.TransferShipment => "调拨发货",
         GlKind.TransferReceipt => "调拨收货",
         GlKind.Assembly => "组装单",
+        GlKind.SalesShipment => "销售发货",
+        GlKind.SalesReturnReceipt => "退货收货",
         _ => "?"
     };
 
@@ -25,7 +27,8 @@ public static class GlKindText
     {
         GlKind.PurchaseInvoice => "PI", GlKind.SalesInvoice => "SI", GlKind.SalesCreditMemo => "SCM",
         GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", GlKind.PurchaseReceipt => "RCPT",
-        GlKind.ReturnShipment => "RSHP", GlKind.TransferShipment => "TSHP", GlKind.TransferReceipt => "TRCP", GlKind.Assembly => "PAO", _ => "ADJ"
+        GlKind.ReturnShipment => "RSHP", GlKind.TransferShipment => "TSHP", GlKind.TransferReceipt => "TRCP", GlKind.Assembly => "PAO", GlKind.SalesShipment => "SHPT",
+        GlKind.SalesReturnReceipt => "RRCPT", _ => "ADJ"
     };
 
     public static bool HasItems(this GlKind k) => k != GlKind.Journal;

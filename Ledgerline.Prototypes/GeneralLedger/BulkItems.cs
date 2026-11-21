@@ -191,7 +191,12 @@ public static class BulkItems
             var nFailed = 0;
             foreach (var d in docs.OrderBy(x => x.Date).ThenBy(x => x.Type == "purchase" ? 0 : 1).ThenBy(x => x.Seq))
             {
-                try { GlOps.Post(gl, d.Req); }
+                try
+                {
+                    // Purchases go through a purchase invoice draft (approved and posted); sales post directly.
+                    if (d.Type == "purchase") gl.PostPurchase(new(PurchDocType.Invoice, d.Req.Contact!, d.Date, d.Req.Lines, d.Req.Location));
+                    else GlOps.Post(gl, d.Req);
+                }
                 catch (ArgumentException e) { nFailed++; if (failed.Count < 5) failed.Add(e.Message); }
             }
             var postMs = sw.ElapsedMilliseconds;

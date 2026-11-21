@@ -1,0 +1,92 @@
+{
+  "type": "List",
+  "path": "/setup/gen-prod-groups",
+  "title": "一般产品过账组",
+  "bcName": "Gen. Product Posting Groups",
+  "menu": {
+    "module": "设置",
+    "group": "过账设置",
+    "groupOrder": 20,
+    "order": 50
+  },
+  "description": "商品、附加费是哪类东西（成品、服务、附加费），和一般业务过账组一起在一般过账设置里决定科目。「新建」加一行，填代码时写入。原型补充：「在用」不为 0 时不能删除、不能改代码（BC 允许删除，卡片上留着代码，过账时才报错）。",
+  "source": {
+    "name": "gen-prod-posting-groups",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "gen-prod-posting-groups",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "code",
+      "hint": "BC：Code。过账组代码，卡片和设置行上填它。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "text",
+      "hint": "BC：Description。这个组是什么。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用它的商品、商品模板、商品附加费和一般过账设置行数。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "setup",
+      "title": "设置",
+      "placeholder": true,
+      "bcName": "Setup"
+    }
+  ],
+  "empty": "还没有过账组。点「新建」加一行。"
+}

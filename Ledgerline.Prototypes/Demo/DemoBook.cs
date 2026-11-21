@@ -13,6 +13,10 @@ public static class DemoBook
         new(item, qty, price, null, null, 0, 0, null, Lot: lot, Serial: serial, Expiry: expiry);
     static LineReq J(string acc, decimal debit, decimal credit, string memo, List<AllocReq>? alloc = null) =>
         new(null, 0, 0, null, acc, debit, credit, memo, Allocations: alloc);
+    /// A purchase invoice entered as a draft (采购发票), approved through the invoice approval workflow (BUYER → MANAGER → CFO by
+    /// amount) and posted, as a user does it (PurchaseDocs.cs). Sales, transfers, adjustments and journals still post directly.
+    public static GlDoc Buy(GlBook gl, DateTime date, string vendor, params LineReq[] lines) =>
+        gl.PostPurchase(new(PurchDocType.Invoice, vendor, date, lines.ToList(), "主仓库"));
 
     /// Move the allowed posting period the way an accountant would (logged in the change log).
     static void Period(GlBook gl, DateTime? from, DateTime? to, DateTime when)
@@ -70,13 +74,13 @@ public static class DemoBook
         // Late in December: sell silver, then enter a purchase dated before the sale.
         // Adjust Cost is NOT run before the year is closed, so the sale's cost difference is still pending.
         GlOps.Post(gl, new("sale", D(2025, 12, 5), "华东机械", "主仓库", null, [L("白银锭", 800, 7.5m)]));
-        GlOps.Post(gl, new("purchase", D(2025, 12, 1), "上海钢材供应", "主仓库", null, [T("白银锭", 1000, 6.5m, "AG202512", D(2028, 12, 1))]));
+        Buy(gl, D(2025, 12, 1), "上海钢材供应", T("白银锭", 1000, 6.5m, "AG202512", D(2028, 12, 1)));
         for (var m = 1; m <= 12; m++) VatMonth(gl, 2025, m);
         gl.CloseYear(2025, gl.RetainedEarningsId);
         Period(gl, D(2026, 1, 1), null, D(2026, 1, 5));
 
         // A 2025 invoice found in 2026: refused, because 2025 is outside the allowed posting period.
-        try { GlOps.Post(gl, new("purchase", D(2025, 12, 28), "上海钢材供应", "主仓库", null, [L("精密轴承", 10, 80)])); }
+        try { Buy(gl, D(2025, 12, 28), "上海钢材供应", L("精密轴承", 10, 80)); }
         catch (ArgumentException e) { gl.Notes.Add($"2026 年补录一张 2025-12-28 的采购发票：被拒绝（{e.Message}）。"); }
 
         // Adjust Cost now: the 2025-12-05 sale's difference lands on the first allowed date, 2026-01-01.
@@ -93,6 +97,13 @@ public static class DemoBook
         Period(gl, D(2026, 11, 1), D(2026, 12, 31), D(2026, 11, 2));
         InventoryCostDemo.NovemberDecember(gl);
         BankStatements(gl);
+        // Silver is blocked for sales: a new sale is refused.
+        gl.M.Clock = D(2026, 11, 19).AddHours(16);
+        GlOps.SetItem(gl.M, GlOps.FindItem(gl.M, "白银锭"), new("白银锭", SalesBlocked: true));
+        try { GlOps.Post(gl, new("sale", D(2026, 11, 20), "Pacific Trading", "主仓库", null, [L("白银锭", 100, 7.2m)])); }
+        catch (ArgumentException e) { gl.Notes.Add($"白银锭设了销售冻结，再开销售发票被拒绝：{e.Message}"); }
+        // The US car import (purchase order, item charges, import VAT, USD payment, two cars sold): CarImportDemo.cs.
+        CarImportDemo.Load(gl);
         // November is the open VAT period: a return with suggested lines, not released yet.
         gl.M.Clock = D(2026, 11, 20).AddHours(17);
         gl.SuggestReturnLines(gl.CreateVatReturn("2026-11").No);
@@ -107,11 +118,6 @@ public static class DemoBook
         gl.AddJournalLine("计提", JL(nov, "gl", "2241", -900, "11 月水费预提"));
         gl.Batch("期初", create: true);
 
-        // Silver is blocked for sales: a new sale is refused.
-        gl.M.Clock = D(2026, 11, 19).AddHours(16);
-        GlOps.SetItem(gl.M, GlOps.FindItem(gl.M, "白银锭"), new("白银锭", SalesBlocked: true));
-        try { GlOps.Post(gl, new("sale", D(2026, 11, 20), "Pacific Trading", "主仓库", null, [L("白银锭", 100, 7.2m)])); }
-        catch (ArgumentException e) { gl.Notes.Add($"白银锭设了销售冻结，再开销售发票被拒绝：{e.Message}"); }
         gl.Notes.Add("精密仪器按序列号追踪、个别计价：三台进价 12,000 / 12,500 / 13,000，2026-11-21 卖出 SN-002，销售成本正好 12,500。白银锭按批号+到期日追踪，销售时没写批号就按到期日最早的批号出（FEFO）。");
         gl.Notes.Add("2026-11-18 的销售发票 SI 里有一行安装服务（服务）和一行精密轴承（库存）：服务只有收入和税，没有存货和销售成本；单价都是从商品卡片带过来的。");
         gl.Notes.Add("增值税：2024-01 到 2026-10 每月都已申报（已提交）并过账增值税结算，期间已关；2026-11 是开着的期间，申报已建议行、还没发布。");
@@ -394,7 +400,7 @@ public static class DemoBook
         gl.Notes.Add("应收（华东机械，付款条件 2%10天净30）：06-30 收款核销到 2025-12 至 5 月的发票；08-10 一笔收款结清 5-7 月三张；09-15 部分付款 3,000（8 月发票剩 3,360）；10-16 收的 2,120 误核销到 8 月发票，10-17 撤销核销（明细里两行都标「已撤销」）后过账核销到 9 月发票；10-05 / 10-20 两级催款单（附加费 50、100），10-31 财务费用通知单（利息 62.16）；11-02 10 月发票在折扣期内付款，拿了 2% 折扣 84.80。看 应收 › 客户 › 华东机械，点分录号看明细。");
         gl.Notes.Add("付款容差：Pacific Trading 11-19 付 7,195（发票 7,200，对方银行扣 5 元），5 ≤ 容差（0.5%，最多 10 元），差额记 660306 并结清发票。未实现增值税：杭州设计院 11-06 发票用「13%收款时」，11-19 收一半，实现一半销项税 390（增值税分录有一条「收付款」类型的实现分录），11 月申报第 1 栏、第 4 栏含这笔实现的税基 3,000 和税额 390（报表行 15、45），未实现的一半不进申报。");
         gl.Notes.Add("应付：上海钢材供应 06-30 的 50,000 付款先核销到当时未付的发票，剩下的预付款 11-10 用「过账核销」核销到 11 月两张发票；10-15 用「建议供应商付款」付了 7、8 月的发票；11-20 的建议结果留在付款日记账批「付款」里没过账。收款日记账批「收款」里也留了一行（11-21 收华东机械 1,240）。");
-        gl.Notes.Add("未核销 / 多付的付款（BC：付款分录剩余金额不为 0，留在未结清分录里，冲减余额和账龄）：上海钢材供应 11-12 付 10,000 没有指定核销对象，整笔留着（付款，剩余 10,000）；11-16 付 15,000 核销到 PI-026（13,108），发票结清，多付的 1,892 留在付款分录上。华东机械 11-17 收 5,000 没有指定核销对象，整笔留着；11-21 收 9,000 核销到 SI-024（8,475），在折扣期内拿了 2% 折扣 169.50，发票结清，多收的 694.50 留在收款分录上。以后用「过账核销」把这些付款核销到新发票。看 应付 › 供应商 › 上海钢材供应、应收 › 客户 › 华东机械 的「未结清分录」。");
+        gl.Notes.Add($"未核销 / 多付的付款（BC：付款分录剩余金额不为 0，留在未结清分录里，冲减余额和账龄）：上海钢材供应 11-12 付 10,000 没有指定核销对象，整笔留着（付款，剩余 10,000）；11-16 付 15,000 核销到 {Pi(11, 3, "上海钢材供应")}（13,108），发票结清，多付的 1,892 留在付款分录上。华东机械 11-17 收 5,000 没有指定核销对象，整笔留着；11-21 收 9,000 核销到 SI-024（8,475），在折扣期内拿了 2% 折扣 169.50，发票结清，多收的 694.50 留在收款分录上。以后用「过账核销」把这些付款核销到新发票。看 应付 › 供应商 › 上海钢材供应、应收 › 客户 › 华东机械 的「未结清分录」。");
         gl.Notes.Add("外币（USD，汇率 08-01 7.10 → 09-01 7.15 → 09-30 7.20 → 10-31 7.05 → 11-15 7.12）：Lakeside Engineering 08-05 发票 USD 10,000（71,000）；09-05 收 4,000（已实现收益 200）；09-30 调整剩余 6,000（未实现收益 600），10-31 再调（未实现损失 900）；11-15 收 6,000（冲回未实现 300，已实现收益 120）。Global Freight（采购日记账 08-20 USD 5,000）同样走一遍，方向相反。中行美元户也按月调整。看 应收 › 客户分类账分录 #46、总账 › 汇率调整登记。11-30 的调整没过账：在 总账 › 汇率调整 里预览。");
         // 10. Open batches for the owner to look at: a receipt waiting in 收款, November's suggested vendor payments in 付款.
         gl.SuggestVendorPayments("付款", new(d(11, 30), d(11, 20), "工行", Vendors: ["上海钢材供应", "Global Soft Ltd"]));
@@ -495,14 +501,14 @@ public static class DemoBook
     static void Year(GlBook gl, int y, decimal up)
     {
         for (var m = 1; m <= 12; m++) gl.RunRecurring(D(y, m, 1));
-        GlOps.Post(gl, new("purchase", D(y, 1, 10), "上海钢材供应", "主仓库", null, [L("热轧钢板", 20, 4000 + up)]));
-        GlOps.Post(gl, new("purchase", D(y, 1, 12), "上海钢材供应", "主仓库", null, [L("精密轴承", 200, 78)]));
-        GlOps.Post(gl, new("purchase", D(y, 1, 15), "上海钢材供应", "主仓库", null, [T("白银锭", 3000, 5.5m + up / 1000, $"AG{y}01", D(y + 3, 1, 15))]));
+        Buy(gl, D(y, 1, 10), "上海钢材供应", L("热轧钢板", 20, 4000 + up));
+        Buy(gl, D(y, 1, 12), "上海钢材供应", L("精密轴承", 200, 78));
+        Buy(gl, D(y, 1, 15), "上海钢材供应", T("白银锭", 3000, 5.5m + up / 1000, $"AG{y}01", D(y + 3, 1, 15)));
         GlOps.Post(gl, new("sale", D(y, 3, 20), "华东机械", "主仓库", null, [L("热轧钢板", 8, 5600 + up)]));
         GlOps.Post(gl, new("sale", D(y, 4, 15), "华东机械", "主仓库", null, [L("精密轴承", 60, 140)]));
         GlOps.Post(gl, new("sale", D(y, 5, 10), "Pacific Trading", "主仓库", null, [L("白银锭", 1000, 7m)]));
         GlOps.Post(gl, new("adjustment", D(y, 6, 30), null, "主仓库", null, [L("精密轴承", -2)]));
-        GlOps.Post(gl, new("purchase", D(y, 7, 5), "上海钢材供应", "主仓库", null, [L("热轧钢板", 10, 4100 + up)]));
+        Buy(gl, D(y, 7, 5), "上海钢材供应", L("热轧钢板", 10, 4100 + up));
         GlOps.Post(gl, new("sale", D(y, 8, 20), "Pacific Trading", "主仓库", null, [L("热轧钢板", 10, 5800 + up)]));
         GlOps.Post(gl, new("transfer", D(y, 9, 10), null, "主仓库", "寄售仓", [L("精密轴承", 20)]));
         GlOps.Post(gl, new("sale", D(y, 10, 15), "华东机械", "寄售仓", null, [L("精密轴承", 15, 145)]));
@@ -536,35 +542,35 @@ public static class DemoBook
         // January to October: a monthly installation service and packaging purchase (so every VAT return has something)
         for (var m = 1; m <= 10; m++)
         {
-            GlOps.Post(gl, new("purchase", D(2026, m, 6), "上海钢材供应", "主仓库", null, [L("包装材料", 20 + m * 5, 5)]));
+            Buy(gl, D(2026, m, 6), "上海钢材供应", L("包装材料", 20 + m * 5, 5));
             GlOps.Post(gl, new("sale", D(2026, m, 25), "华东机械", "主仓库", null, [L("安装服务", 1 + m % 3)]));
         }
         // November VAT cases: reverse charge, non-deductible, a journal with VAT, import VAT (full VAT)
-        GlOps.Post(gl, new("purchase", D(2026, 11, 7), "Global Soft Ltd", "主仓库", null, [L("境外软件服务", 1, 30000)]));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 9), "上海钢材供应", "主仓库", null, [L("员工福利品", 50, 200)]));
+        Buy(gl, D(2026, 11, 7), "Global Soft Ltd", L("境外软件服务", 1, 30000));
+        Buy(gl, D(2026, 11, 9), "上海钢材供应", L("员工福利品", 50, 200));
         gl.AddJournalLine("增值税", JL(D(2026, 11, 15), "gl", "6602", 1060, "设备维护服务费（含 6% 增值税）", "bank", "工行", "发票", "管理部",
             postingType: "purchase", vatBus: "国内一般", vatProd: "6%"));
         gl.AddJournalLine("增值税", JL(D(2026, 11, 16), "gl", "222102", 13000, "海关进口增值税专用缴款书", "bank", "工行", "付款",
             postingType: "purchase", vatBus: "海关", vatProd: "全额"));
         gl.PostJournal("增值税");
-        GlOps.Post(gl, new("purchase", D(2026, 11, 2), "上海钢材供应", "主仓库", null, [L("热轧钢板", 10, 4200)]));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 1), "上海钢材供应", "主仓库", null, [L("精密轴承", 100, 80)]));
+        Buy(gl, D(2026, 11, 2), "上海钢材供应", L("热轧钢板", 10, 4200));
+        Buy(gl, D(2026, 11, 1), "上海钢材供应", L("精密轴承", 100, 80));
         GlOps.Post(gl, new("sale", D(2026, 11, 20), "华东机械", "主仓库", null, [L("热轧钢板", 5, 5000)]));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 8), "上海钢材供应", "主仓库", null, [L("热轧钢板", 10, 4500)]));   // entered late, dated early
+        Buy(gl, D(2026, 11, 8), "上海钢材供应", L("热轧钢板", 10, 4500));   // entered late, dated early
         gl.AdjustCost();
         GlOps.Post(gl, new("transfer", D(2026, 11, 9), null, "主仓库", "寄售仓", [L("精密轴承", 10)]));
         var wrong = GlOps.Post(gl, new("sale", D(2026, 11, 12), "华东机械", "主仓库", null, [L("精密轴承", 50, 160)]));
         GlOps.Reverse(gl, wrong.No, new(D(2026, 11, 14)));
         GlOps.Post(gl, new("sale", D(2026, 11, 14), "华东机械", "主仓库", null, [L("精密轴承", 50, 150)]));
         GlOps.Post(gl, new("sale", D(2026, 11, 5), "Pacific Trading", "主仓库", null, [L("白银锭", 1000, 7.2m)]));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 3), "上海钢材供应", "主仓库", null, [T("白银锭", 2000, 5.8m, "AG202611", D(2029, 11, 3))]));   // left for Adjust Cost
+        Buy(gl, D(2026, 11, 3), "上海钢材供应", T("白银锭", 2000, 5.8m, "AG202611", D(2029, 11, 3)));   // left for Adjust Cost
         // Three serial numbers bought at different prices; selling SN-002 costs exactly its own 12,500.
-        GlOps.Post(gl, new("purchase", D(2026, 11, 4), "上海钢材供应", "主仓库", null,
-            [T("精密仪器", 1, 12000, serial: "SN-001"), T("精密仪器", 1, 12500, serial: "SN-002"), T("精密仪器", 1, 13000, serial: "SN-003")]));
+        Buy(gl, D(2026, 11, 4), "上海钢材供应",
+            T("精密仪器", 1, 12000, serial: "SN-001"), T("精密仪器", 1, 12500, serial: "SN-002"), T("精密仪器", 1, 13000, serial: "SN-003"));
         GlOps.Post(gl, new("sale", D(2026, 11, 21), "华东机械", "主仓库", null, [T("精密仪器", 1, 18000, serial: "SN-002")]));
         gl.RunRecurring(D(2026, 11, 1));
         // Non-inventory purchase and a service sale: compare their entries with a stock item's (no inventory, no COGS)
-        GlOps.Post(gl, new("purchase", D(2026, 11, 6), "上海钢材供应", "主仓库", null, [L("包装材料", 100, 5)]));
+        Buy(gl, D(2026, 11, 6), "上海钢材供应", L("包装材料", 100, 5));
         GlOps.Post(gl, new("sale", D(2026, 11, 18), "华东机械", "主仓库", null, [L("安装服务", 1), L("精密轴承", 2)]));   // prices from the item cards
         GlOps.Post(gl, new("manual", D(2026, 11, 10), null, null, null,
         [

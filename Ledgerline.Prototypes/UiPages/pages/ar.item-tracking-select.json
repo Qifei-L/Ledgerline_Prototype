@@ -1,0 +1,124 @@
+{
+  "type": "List",
+  "module": "应收",
+  "parent": "ar.sales-orders",
+  "path": "/ar/item-tracking-select",
+  "title": "商品追踪摘要",
+  "bcName": "Item Tracking Summary",
+  "description": "BC 的「选择分录」打开的「商品追踪摘要」。发货（订单、发票）：这个商品在单据位置在库的序列号 / 批号、其他销售单据已选的和还可选的数量，以及入库成本（个别计价时就是结转的销售成本）。贷项通知单：卖给这个客户、还没退回的序列号 / 批号。选中一行点「选择」放到这一行的商品追踪行上。",
+  "source": {
+    "name": "sales-tracking-available",
+    "params": {
+      "no": "{no}",
+      "lineNo": "{lineNo}"
+    },
+    "paging": "client"
+  },
+  "columns": [
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Serial No.。"
+    },
+    {
+      "key": "lotNo",
+      "title": "批号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Lot No.。",
+      "hideIfEmpty": true
+    },
+    {
+      "key": "expirationDate",
+      "title": "到期日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Expiration Date。",
+      "hideIfEmpty": true
+    },
+    {
+      "key": "totalQuantity",
+      "title": "总数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Total Quantity。这个位置的库存（贷项：还没退回的售出数量）。"
+    },
+    {
+      "key": "selectedElsewhere",
+      "title": "其他单据已选",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Total Requested Quantity 的一部分。"
+    },
+    {
+      "key": "selectedHere",
+      "title": "本行已选",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Selected Quantity。"
+    },
+    {
+      "key": "available",
+      "title": "可用数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Total Available Quantity。"
+    },
+    {
+      "key": "unitCost",
+      "title": "单位成本",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "入库分录的单位成本（贷项：售出时的成本）。个别计价按它结转。"
+    },
+    {
+      "key": "entries",
+      "title": "分录",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "这个序列号 / 批号的入库（贷项：售出）商品分类账分录（编号 单据）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "select",
+      "title": "选择",
+      "kind": "run",
+      "row": true,
+      "action": "sales-tracking-select",
+      "params": {
+        "no": "{no}",
+        "lineNo": "{lineNo}",
+        "serialNo": "{serialNo}",
+        "lotNo": "{lotNo}"
+      },
+      "if": "canSelect",
+      "bcName": "Select"
+    },
+    {
+      "key": "trackingLines",
+      "title": "商品追踪行",
+      "kind": "open",
+      "link": {
+        "page": "ar.item-tracking-lines",
+        "params": {
+          "no": "{no}",
+          "lineNo": "{lineNo}"
+        }
+      },
+      "bcName": "Item Tracking Lines"
+    }
+  ],
+  "empty": "没有可以选的序列号 / 批号。"
+}

@@ -1,0 +1,770 @@
+{
+  "type": "Document",
+  "module": "应收",
+  "parent": "ar.sales-invoices",
+  "title": "销售发票",
+  "bcName": "Sales Invoice",
+  "description": "直接给客户开发票：过账时一次发货并开票（商品出库、记应收和收入、结转销售成本）。分次发货请用销售订单。",
+  "source": {
+    "name": "sales-draft",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "sales-draft",
+    "key": [
+      "no"
+    ]
+  },
+  "header": {
+    "no": "no",
+    "name": "sellToCustomerName"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "sellToCustomerNo",
+          "title": "客户编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Sell-to Customer No.。卖给哪个客户；选了客户，收单客户、币种、付款条件、价格含增值税、位置和过账组都从客户卡片带过来。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "customers",
+            "value": "no",
+            "label": "name"
+          }
+        },
+        {
+          "key": "sellToCustomerName",
+          "title": "客户名称",
+          "kind": "text",
+          "importance": "promoted",
+          "hint": "BC：Sell-to Customer Name。也可以直接输名称来查找客户。",
+          "edit": "text"
+        },
+        {
+          "key": "sellToContact",
+          "title": "联系人",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Sell-to Contact。客户卡片上的主要联系人。"
+        },
+        {
+          "key": "sellToAddress",
+          "title": "地址",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Sell-to Address。客户卡片上的地址。"
+        },
+        {
+          "key": "sellToCity",
+          "title": "城市",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Sell-to City。"
+        },
+        {
+          "key": "documentDate",
+          "title": "单据日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Document Date。到期日从这一天按付款条件算。",
+          "edit": "date"
+        },
+        {
+          "key": "postingDate",
+          "title": "过账日期",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Posting Date。分录记到哪一天。",
+          "edit": "date"
+        },
+        {
+          "key": "vatDate",
+          "title": "增值税日期",
+          "kind": "date",
+          "importance": "additional",
+          "hint": "BC：VAT Date。原型等于过账日期。"
+        },
+        {
+          "key": "dueDate",
+          "title": "到期日",
+          "kind": "date",
+          "importance": "promoted",
+          "hint": "BC：Due Date。应收款到期日：单据日期 + 付款条件。",
+          "edit": "date"
+        },
+        {
+          "key": "externalDocumentNo",
+          "title": "外部单据编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：External Document No.。客户的订单号；带到已过账单据和客户分类账分录上。",
+          "edit": "code"
+        },
+        {
+          "key": "yourReference",
+          "title": "您的参考",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Your Reference。",
+          "edit": "text"
+        },
+        {
+          "key": "postingDescription",
+          "title": "过账说明",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Posting Description。过账后成为客户分类账分录的「说明」（默认「单据类型 编号」）。",
+          "edit": "text"
+        },
+        {
+          "key": "assignedUserId",
+          "title": "已分配用户 ID",
+          "kind": "code",
+          "importance": "additional",
+          "hint": "BC：Assigned User ID。",
+          "edit": "code"
+        },
+        {
+          "key": "status",
+          "title": "状态",
+          "kind": "status",
+          "importance": "promoted",
+          "hint": "BC：Status。未结可修改；已发布锁定（可以改待发货 / 待开票数量和过账日期）。过账时自动发布。"
+        },
+        {
+          "key": "sourceDocNo",
+          "title": "来源单据编号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC 的「复制单据」「获取要冲销的已过账单据行」在请求页里选来源单据；原型在这里填编号（销售草稿或已过账销售发货 / 发票 / 贷项，多张用逗号隔开），再点按钮。",
+          "edit": "code"
+        }
+      ]
+    },
+    {
+      "key": "invoiceDetails",
+      "title": "开票明细",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "currencyCode",
+          "title": "币种代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Currency Code。空白 = 本位币；默认取收单客户卡片。",
+          "blankText": "本位币",
+          "edit": "code"
+        },
+        {
+          "key": "pricesIncludingVat",
+          "title": "价格含增值税",
+          "kind": "status",
+          "importance": "standard",
+          "hint": "BC：Prices Including VAT。是：行上的单价含增值税，过账时按行的税率拆出税额（原型：过账后的单据行显示不含税单价）。默认取收单客户卡片；改了会把已有行的单价换算到另一口径。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "是",
+              "label": "是"
+            },
+            {
+              "value": "否",
+              "label": "否"
+            }
+          ]
+        },
+        {
+          "key": "vatBusPostingGroup",
+          "title": "增值税业务过账组",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：VAT Bus. Posting Group。收单客户的；和行上的增值税产品过账组一起决定税率。"
+        },
+        {
+          "key": "genBusPostingGroup",
+          "title": "一般业务过账组",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Gen. Bus. Posting Group。收单客户的；和商品的一般产品过账组一起找销售科目和销售成本科目。"
+        },
+        {
+          "key": "customerPostingGroup",
+          "title": "客户过账组",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Customer Posting Group。收单客户的；决定应收账款科目。"
+        },
+        {
+          "key": "paymentTermsCode",
+          "title": "付款条件代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Payment Terms Code。决定到期日和付款折扣。",
+          "edit": "code"
+        },
+        {
+          "key": "paymentDiscountPercent",
+          "title": "付款折扣 %",
+          "kind": "rate",
+          "importance": "standard",
+          "hint": "BC：Payment Discount %。",
+          "decimals": 2
+        },
+        {
+          "key": "pmtDiscountDate",
+          "title": "付款折扣日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Pmt. Discount Date。"
+        },
+        {
+          "key": "shortcutDimension1Code",
+          "title": "部门代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Shortcut Dimension 1 Code。",
+          "edit": "code"
+        },
+        {
+          "key": "shortcutDimension2Code",
+          "title": "项目代码",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Shortcut Dimension 2 Code。",
+          "edit": "code"
+        }
+      ]
+    },
+    {
+      "key": "shippingBilling",
+      "title": "发货和开票",
+      "collapsed": true,
+      "fields": [
+        {
+          "key": "locationCode",
+          "title": "位置代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Location Code。从哪个仓库发货（贷项通知单：收回到哪个仓库）；默认取客户卡片的位置代码。选了序列号 / 批号后不能再改。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "locations",
+            "value": "code",
+            "label": "name"
+          }
+        },
+        {
+          "key": "shipmentDate",
+          "title": "发货日期",
+          "kind": "date",
+          "importance": "standard",
+          "hint": "BC：Shipment Date。计划发货日期，带到行上。",
+          "edit": "date"
+        },
+        {
+          "key": "billToOption",
+          "title": "收单客户",
+          "kind": "status",
+          "importance": "standard",
+          "hint": "BC：Bill-to。默认（客户自己）或另一个客户（客户卡片的收单客户编号）。"
+        },
+        {
+          "key": "billToCustomerNo",
+          "title": "收单客户编号",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Bill-to Customer No.。记应收、开发票的客户：币种、付款条件、价格含增值税和过账组都按收单客户；客户分类账分录记在它名下。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "customers",
+            "value": "no",
+            "label": "name"
+          }
+        },
+        {
+          "key": "billToName",
+          "title": "收单客户名称",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Bill-to Name。"
+        },
+        {
+          "key": "billToAddress",
+          "title": "收单客户地址",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Bill-to Address。"
+        },
+        {
+          "key": "billToCity",
+          "title": "收单客户城市",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Bill-to City。"
+        },
+        {
+          "key": "billToContact",
+          "title": "收单客户联系人",
+          "kind": "text",
+          "importance": "additional",
+          "hint": "BC：Bill-to Contact。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "totals": [
+      {
+        "key": "totalExclVat",
+        "title": "总计（不含增值税）",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "hint": "BC：Total Excl. VAT。"
+      },
+      {
+        "key": "totalVat",
+        "title": "增值税总额",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "hint": "BC：Total VAT。按收单客户的增值税业务过账组和行的产品过账组算。"
+      },
+      {
+        "key": "totalInclVat",
+        "title": "总计（含增值税）",
+        "kind": "amount",
+        "currency": "currencyCode",
+        "strong": true,
+        "hint": "BC：Total Incl. VAT。客户要付的总额。"
+      }
+    ],
+    "write": {
+      "name": "sales-draft-line",
+      "key": [
+        "lineNo"
+      ],
+      "params": {
+        "no": "{no}"
+      }
+    },
+    "columns": [
+      {
+        "key": "type",
+        "title": "类型",
+        "kind": "status",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Type。原型的销售行：商品，或空白（说明行）。",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "商品",
+            "label": "商品"
+          },
+          {
+            "value": "",
+            "label": "（说明）"
+          }
+        ]
+      },
+      {
+        "key": "no",
+        "title": "编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：No.。商品编号；填了带出说明、销售计量单位、单价（商品的销售价格）、增值税产品过账组和单位成本。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "sales-line-nos",
+          "value": "no",
+          "label": "name"
+        }
+      },
+      {
+        "key": "variantCode",
+        "title": "变体代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Variant Code。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "item-variants",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "item": "{no}"
+          }
+        }
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "xl",
+        "importance": "promoted",
+        "hint": "BC：Description。",
+        "edit": "text"
+      },
+      {
+        "key": "locationCode",
+        "title": "位置代码",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Location Code。单据的位置。"
+      },
+      {
+        "key": "binCode",
+        "title": "库位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Bin Code。库位强制的位置从哪个库位发出（贷项：收回）。",
+        "edit": "code"
+      },
+      {
+        "key": "quantity",
+        "title": "数量",
+        "kind": "qty",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Quantity。按行上的单位。",
+        "edit": "number"
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "promoted",
+        "hint": "BC：Unit of Measure Code。默认商品的销售计量单位；改了单价按单位重算。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "item-uoms",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "item": "{no}"
+          }
+        }
+      },
+      {
+        "key": "quantityBase",
+        "title": "数量（基本）",
+        "kind": "qty",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Quantity (Base)。商品分类账分录记的数量。"
+      },
+      {
+        "key": "itemTracking",
+        "title": "商品追踪",
+        "kind": "text",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Item Tracking Lines。有序列号 / 批号的商品：已选的序列号 / 批号数量 / 行的数量（基本）；选中行点「行 › 商品追踪行」分配。过账时追踪行的数量要和过账的数量一致。",
+        "hideIfEmpty": true
+      },
+      {
+        "key": "unitPrice",
+        "title": "单价",
+        "kind": "amount",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Unit Price Excl. VAT（单据设了价格含增值税时为含税）。默认取商品卡片的销售价格（按单位、换算到单据币种），可以改。",
+        "currency": "currencyCode",
+        "edit": "number"
+      },
+      {
+        "key": "lineDiscountPercent",
+        "title": "行折扣 %",
+        "kind": "rate",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Line Discount %。",
+        "decimals": 2,
+        "edit": "number"
+      },
+      {
+        "key": "lineAmount",
+        "title": "行金额",
+        "kind": "amount",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Line Amount。数量 × 单价 − 行折扣（口径同单价）。",
+        "currency": "currencyCode"
+      },
+      {
+        "key": "unitCostLcy",
+        "title": "单位成本（本位币）",
+        "kind": "amount",
+        "width": "m",
+        "importance": "standard",
+        "hint": "BC：Unit Cost (LCY)。商品当前的平均单位成本（参考）；过账的销售成本按计价方法算：个别计价取所选序列号入库时的成本。贷项通知单行没有应用自商品分录时按它收回库存。",
+        "edit": "number"
+      },
+      {
+        "key": "profitPercent",
+        "title": "利润 %",
+        "kind": "rate",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Profit %。按单位成本估算。",
+        "decimals": 1
+      },
+      {
+        "key": "vatProdPostingGroup",
+        "title": "增值税产品过账组",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：VAT Prod. Posting Group。默认取商品。",
+        "edit": "code"
+      },
+      {
+        "key": "applToItemEntry",
+        "title": "应用到商品分录",
+        "kind": "int",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Appl.-to Item Entry。原型：只在订单发货时起作用。"
+      },
+      {
+        "key": "shortcutDimension1Code",
+        "title": "部门代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Shortcut Dimension 1 Code。",
+        "edit": "code"
+      },
+      {
+        "key": "shortcutDimension2Code",
+        "title": "项目代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Shortcut Dimension 2 Code。",
+        "edit": "code"
+      }
+    ]
+  },
+  "factboxes": [
+    {
+      "key": "customerDetails",
+      "title": "客户详细信息",
+      "rows": [
+        {
+          "key": "customerNo",
+          "title": "客户编号",
+          "kind": "code",
+          "hint": "BC：Customer No.。",
+          "link": {
+            "page": "customer.card",
+            "params": {
+              "no": "{customerNo}"
+            }
+          }
+        },
+        {
+          "key": "name",
+          "title": "名称",
+          "kind": "text",
+          "hint": "BC：Name。"
+        },
+        {
+          "key": "phoneNo",
+          "title": "电话号码",
+          "kind": "code",
+          "hint": "BC：Phone No.。"
+        },
+        {
+          "key": "email",
+          "title": "电子邮件",
+          "kind": "text",
+          "hint": "BC：Email。"
+        },
+        {
+          "key": "contact",
+          "title": "联系人",
+          "kind": "text",
+          "hint": "BC：Contact。"
+        }
+      ]
+    },
+    {
+      "key": "customerStats",
+      "title": "客户统计",
+      "hint": "收单客户的数字，本位币",
+      "rows": [
+        {
+          "key": "balanceLcy",
+          "title": "余额（本位币）",
+          "kind": "money",
+          "strong": true,
+          "hint": "BC：Balance (LCY)。客户现在欠我们多少。"
+        },
+        {
+          "key": "balanceDueLcy",
+          "title": "到期余额（本位币）",
+          "kind": "money",
+          "hint": "BC：Balance Due (LCY)。"
+        },
+        {
+          "key": "creditLimitLcy",
+          "title": "信用额度（本位币）",
+          "kind": "money",
+          "hint": "BC：Credit Limit (LCY)。0 = 不限。原型不按它拦截。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "group": "行",
+      "kind": "newLine",
+      "if": "isOpen",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "group": "行",
+      "kind": "deleteLine",
+      "if": "isOpen",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "itemTracking",
+      "title": "商品追踪行",
+      "group": "行",
+      "kind": "run",
+      "row": true,
+      "action": "sales-tracking-open",
+      "params": {
+        "no": "{docNo}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "isTracked",
+      "bcName": "Item Tracking Lines"
+    },
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "kind": "run",
+      "action": "sales-release",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "kind": "run",
+      "action": "sales-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isReleased",
+      "bcName": "Reopen"
+    },
+    {
+      "key": "post",
+      "title": "过账",
+      "group": "过账",
+      "kind": "post",
+      "action": "sales-post",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Post"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "kind": "preview",
+      "action": "sales-post",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "canPost",
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "postAndPrint",
+      "title": "过账并打印",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post and Print"
+    },
+    {
+      "key": "copyDocument",
+      "title": "复制单据",
+      "group": "准备",
+      "kind": "run",
+      "action": "sales-copy-document",
+      "params": {
+        "no": "{no}",
+        "fromNo": "{sourceDocNo}",
+        "includeHeader": "true"
+      },
+      "confirm": "从「来源单据编号」复制单据头和行？本单据现有的行会被替换。",
+      "if": "isOpen",
+      "bcName": "Copy Document"
+    },
+    {
+      "key": "customer",
+      "title": "客户",
+      "group": "单据",
+      "kind": "open",
+      "link": {
+        "page": "customer.card",
+        "params": {
+          "no": "{sellToCustomerNo}"
+        }
+      },
+      "if": "sellToCustomerNo",
+      "bcName": "Customer"
+    },
+    {
+      "key": "statistics",
+      "title": "统计",
+      "group": "单据",
+      "placeholder": true,
+      "bcName": "Statistics"
+    },
+    {
+      "key": "approvals",
+      "title": "审批",
+      "group": "单据",
+      "placeholder": true,
+      "bcName": "Approvals"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "group": "打印/发送",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "找不到这张销售发票。"
+}

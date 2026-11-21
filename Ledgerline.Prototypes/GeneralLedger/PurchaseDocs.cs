@@ -503,7 +503,7 @@ public partial class GlBook
                 var u = item.PurchUomOf();
                 l.Uom = u.Code; l.QtyPerUom = u.QtyPer;
                 l.DirectUnitCost = DocCost(d, ItemCostPer(item, u.QtyPer));
-                l.BinCode = item.Type == ItemType.Inventory ? DefaultBin(item.Id, d.LocationId) : null;
+                l.BinCode = item.Type == ItemType.Inventory ? DefaultBin(item.Id, LineLoc(d, l)) : null;
                 l.PrepaymentPct = d.PrepaymentPct;
                 break;
             case PurchLineType.GlAccount:
@@ -935,7 +935,7 @@ public partial class GlBook
             // The item ledger counts base units: 数量（基本）= the quantity × 每单位数量; the cost stays per the line's unit.
             var u = LineUom(l, item);
             var baseQ = Uom.Base(q, u.QtyPer);
-            var proto = new GlLine { ItemId = item.Id, Qty = baseQ, Price = NetCost(l), Dept = l.Dept, Project = l.Project, ApplToIleNo = ret ? l.ApplToItemEntry : 0, BinCode = l.BinCode };
+            var proto = new GlLine { ItemId = item.Id, Qty = baseQ, Price = NetCost(l), Dept = l.Dept, Project = l.Project, ApplToIleNo = ret ? l.ApplToItemEntry : 0, BinCode = l.BinCode, LocationId = LineLoc(d, l), SrcLine = l.LineNo };
             // 变体, 商品参考 and the invoice discount's share of the expected cost (PurchPricing.cs; BC: Unit Cost is net of both discounts).
             proto.VariantCode = l.VariantCode; proto.ItemRefNo = l.ItemRefNo;
             var recDisc = l.InvDiscAmount != 0 && l.Quantity != 0 ? Money.Round(l.InvDiscAmount * q / l.Quantity, DecimalsOf(d.Currency)) : 0;
@@ -1021,11 +1021,11 @@ public partial class GlBook
                 if (q > handled - l.QtyInvoiced)
                     throw new UiFieldException("qtyToInvoice", $"第 {l.LineNo} 行（{l.Description}）：待开票数量 {q:0.#####} 大于已{(ret ? "退货发货" : "收货")}未开票数量 {handled - l.QtyInvoiced:0.#####}");
             }
-            var gl = new GlLine { Qty = q, Price = NetCost(l), Dept = l.Dept, Project = l.Project, DirectUnitCost = l.LineDiscountPct == 0 ? null : l.DirectUnitCost };
+            var gl = new GlLine { Qty = q, Price = NetCost(l), Dept = l.Dept, Project = l.Project, DirectUnitCost = l.LineDiscountPct == 0 ? null : l.DirectUnitCost, VatBase = l.VatBaseAmount, SrcLine = l.LineNo };
             // 发票折扣 (PurchPricing.cs): this posting's share of the line's invoice discount; 变体 and 商品参考 of an item line.
             var invDisc = InvDiscToPost(l, q, DecimalsOf(d.Currency));
             if (invDisc != 0) { gl.InvDiscAmount = invDisc; discs[l] = invDisc; }
-            if (l.Type == PurchLineType.Item) { gl.VariantCode = l.VariantCode; gl.ItemRefNo = l.ItemRefNo; }
+            if (l.Type == PurchLineType.Item) { gl.VariantCode = l.VariantCode; gl.ItemRefNo = l.ItemRefNo; gl.LocationId = LineLoc(d, l); }
             switch (l.Type)
             {
                 case PurchLineType.GlAccount:
@@ -1205,7 +1205,7 @@ public partial class GlBook
         ile.FromShipment = true;
         if (M.InvSetup.ExpectedCostPostingToGl)
         {
-            ile.InterimAccountId = M.InventoryInterim(item, d.LocationId).Id;
+            ile.InterimAccountId = M.InventoryInterim(item, ile.LocationId).Id;
             ile.AccrualAccountId = M.InvtAccrualInterim(item, contact).Id;
         }
     }
@@ -1251,5 +1251,140 @@ public partial class GlBook
         }
         Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), rev, $"{item.Name} 存货（实际成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
         if (dca != null) DeferredPurchase(d, item, dca, rev, ile.LocationId, l);
+    }
+}
+
+// ---------- purchase documents entered in code (demo seeds, bulk loaders) ----------
+
+public partial class PurchDraftLine
+{
+    /// 增值税基数 of a full-VAT line (the line amount is all VAT; the base is only reported on the VAT entry, e.g. customs' value + duty).
+    public decimal? VatBaseAmount { get; set; }
+}
+
+/// A purchase document as code enters it: the header (buy-from vendor, date, location; null location = blank) and its lines.
+/// Lines use LineReq: Item (with Unit, Lot / Serial / Expiry or Tracking for item tracking), Charge (+ AssignMethod, AssignTo) or
+/// Account; Qty, Price (direct unit cost), VatProdPostingGroup, VatBaseAmount, Dept / Project, Variant, Bin.
+public record PurchEntryReq(PurchDocType Type, string Vendor, DateTime Date, List<LineReq> Lines, string? Location = null,
+    string? VendorInvoiceNo = null, string? VendorShipmentNo = null, string? VendorCrMemoNo = null, string? AppliesToDocNo = null,
+    string? Dept = null, string? Project = null);
+
+public partial class GlBook
+{
+    /// A new draft filled the way a user fills it: vendor (its card fills currency, payment terms, due date), dates, lines, tracking lines.
+    public PurchDraft EnterDraft(PurchEntryReq r)
+    {
+        var d = NewDraft(r.Type);
+        SetVendor(d, r.Vendor);
+        d.LocationId = r.Location == null ? 0
+            : (M.Locations.FirstOrDefault(x => x.Name == r.Location) ?? throw new ArgumentException($"找不到仓库：{r.Location}")).Id;
+        d.OrderDate = d.DocumentDate = d.PostingDate = r.Date;
+        d.ExpectedReceiptDate = r.Date;
+        d.Dept = r.Dept; d.Project = r.Project;
+        d.VendorInvoiceNo = r.VendorInvoiceNo ?? ""; d.VendorShipmentNo = r.VendorShipmentNo ?? ""; d.VendorCrMemoNo = r.VendorCrMemoNo ?? "";
+        d.AppliesToDocNo = r.AppliesToDocNo ?? "";
+        CalcDueDate(d);
+        foreach (var x in r.Lines)
+        {
+            var l = NewDraftLine(d);
+            l.Type = x.Charge != null ? PurchLineType.ChargeItem : x.Item != null ? PurchLineType.Item
+                : x.Account != null ? PurchLineType.GlAccount : throw new ArgumentException("行要有商品、附加费或总账科目");
+            SetLineNo(d, l, x.Charge ?? x.Item ?? x.Account!);
+            if (l.Type == PurchLineType.Item && (x.Unit ?? x.Uom) is { } uom) SetLineUom(d, l, uom);
+            if (x.VatProdPostingGroup != null) l.VatProd = x.VatProdPostingGroup;
+            SetQuantity(d, l, x.Qty);
+            l.DirectUnitCost = x.Price;
+            l.Dept = x.Dept; l.Project = x.Project;
+            l.VatBaseAmount = x.VatBaseAmount;
+            if (!string.IsNullOrEmpty(x.Bin)) l.BinCode = x.Bin;
+            if (l.Type == PurchLineType.ChargeItem)
+            {
+                l.AssignTo = x.AssignTo is { Count: > 0 } to ? string.Join(",", to) : "";
+                l.AssignMethod = x.AssignMethod ?? "";
+                continue;
+            }
+            if (l.Type != PurchLineType.Item) continue;
+            var item = GlOps.FindItem(M, l.No);
+            if (!string.IsNullOrEmpty(x.Variant)) l.VariantCode = CheckVariant(item, x.Variant, "variant");
+            if (item.Tracking == TrackingCode.None || item.Type != ItemType.Inventory) continue;
+            // 商品追踪行: one per lot / serial given (quantities in base units, as in BC).
+            var given = x.Tracking ?? (x.Lot != null || x.Serial != null ? [new TrackReq(x.Lot, x.Serial, x.Expiry, Uom.Base(x.Qty, l.QtyPerUom))] : null);
+            foreach (var g in given ?? [])
+            {
+                var t = NewTrackLine(d, l);
+                if (g.Serial != null) SetTrackField(d, l, t, "serialNo", g.Serial, null, null);
+                if (g.Lot != null) SetTrackField(d, l, t, "lotNo", g.Lot, null, null);
+                if (g.Expiry != null && item.Tracking == TrackingCode.LotExpiry) SetTrackField(d, l, t, "expirationDate", null, null, g.Expiry);
+                SetTrackField(d, l, t, "quantityBase", null, g.Serial != null ? 1 : g.Qty, null);
+            }
+        }
+        return d;
+    }
+
+    /// Release the draft: with the type's approval workflow enabled, the sender sends the approval request and each approver in the
+    /// chain approves (the last approval releases it, BC); otherwise 发布. The approval entries are dated on the document date.
+    public void ReleaseOrApprove(PurchDraft d, string sender = "BUYER")
+    {
+        if (d.Status == PurchStatus.Released) return;
+        if (!WorkflowEnabled(d.Type)) { Release(d); return; }
+        SendApprovalRequest(d, sender, null);
+        while (d.Status == PurchStatus.PendingApproval)
+        {
+            var e = CurrentRequest(d).First(x => x.Status == ApprovalStatus.Open);
+            Approve(e.EntryNo, null, e.ApproverId, null);
+        }
+        var at = d.DocumentDate.AddHours(10);
+        foreach (var e in CurrentRequest(d))
+        {
+            e.SentAt = at; e.LastModifiedAt = at.AddMinutes(30 * e.SequenceNo); e.DueDate = d.DocumentDate.AddDays(2);
+        }
+    }
+
+    /// Post the draft on a date (posting and document date, due date again): option as PostDraft; extNo is the vendor's invoice /
+    /// credit memo no. when invoicing (blank: one made up, unique for the vendor) or its shipment no. when only receiving.
+    /// Returns the posted documents (receipt, invoice, ...).
+    public List<GlDoc> PostDraftOn(PurchDraft d, DateTime date, string? option = null, string? extNo = null)
+    {
+        d.PostingDate = d.DocumentDate = date;
+        CalcDueDate(d);
+        var invoicing = d.Type is PurchDocType.Invoice or PurchDocType.CreditMemo || option is null or "" or "invoice" or "receiveAndInvoice" or "shipAndInvoice";
+        var credit = d.Type is PurchDocType.CreditMemo or PurchDocType.ReturnOrder;
+        if (!invoicing) { if (extNo != null) d.VendorShipmentNo = extNo; }
+        else if (credit) d.VendorCrMemoNo = extNo ?? (d.VendorCrMemoNo != "" ? d.VendorCrMemoNo : MadeUpExtNo(d, GlKind.PurchaseCreditMemo, "CM"));
+        else d.VendorInvoiceNo = extNo ?? (d.VendorInvoiceNo != "" ? d.VendorInvoiceNo : MadeUpExtNo(d, GlKind.PurchaseInvoice, "INV"));
+        var before = Docs.Count;
+        PostDraft(d, option);
+        var posted = Docs.Skip(before).Where(x => x.Posted && x.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.ReturnShipment).ToList();
+        foreach (var p in Appr.Posted.Where(p => posted.Any(x => x.No == p.PostedDocNo))) p.PostedAt = date.AddHours(16);
+        return posted;
+    }
+
+    string MadeUpExtNo(PurchDraft d, GlKind kind, string prefix)
+    {
+        var pay = PayToOf(d);
+        for (var n = 1; ; n++)
+        {
+            var no = $"{prefix}-{d.DocumentDate:yyyyMMdd}{(n == 1 ? "" : $"-{n}")}";
+            if (!Docs.Any(x => x.Posted && x.Kind == kind && x.ContactId == pay.Id && x.ExtDocNo == no)) return no;
+        }
+    }
+
+    /// An invoice or credit memo entered, released (approved) and posted in one go; returns the posted invoice / credit memo.
+    /// If it cannot be posted, the draft is deleted again (nothing of it posted) and the error is thrown.
+    public GlDoc PostPurchase(PurchEntryReq r, string? extNo = null)
+    {
+        if (r.Type is not (PurchDocType.Invoice or PurchDocType.CreditMemo)) throw new ArgumentException("PostPurchase 只过账采购发票和采购贷项通知单；订单用 EnterDraft / PostDraftOn");
+        PurchDraft? d = null;
+        try
+        {
+            d = EnterDraft(r);
+            ReleaseOrApprove(d);
+            return PostDraftOn(d, r.Date, null, extNo ?? (r.Type == PurchDocType.Invoice ? r.VendorInvoiceNo : r.VendorCrMemoNo)).Last();
+        }
+        catch (ArgumentException)
+        {
+            if (d != null && PurchDrafts.Contains(d)) { PurchDrafts.Remove(d); DeleteApprovalEntries(d); }
+            throw;
+        }
     }
 }

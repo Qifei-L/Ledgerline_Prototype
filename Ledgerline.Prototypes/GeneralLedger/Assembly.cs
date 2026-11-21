@@ -41,7 +41,7 @@ public static class AssemblySetup
             ?? throw new ArgumentException($"缺少存货过账设置：{B(loc)} × {B(i.InvGroup)}");
         if (row.MaterialVarianceAccountId == 0)
             throw new ArgumentException($"存货过账设置 {B(loc)} × {B(i.InvGroup)} 没有填材料差异科目：标准成本商品 {i.Name} 组装产出按标准成本入库，" +
-                "和组件实际成本的差额要记到这个科目（PUT /api/setup/inventory 的 materialVariance）");
+                "和组件实际成本的差额要记到这个科目（设置 › 存货过账设置 的「材料差异科目」）");
         return new(row.MaterialVarianceAccountId, $"存货过账设置 {B(loc)} × {B(i.InvGroup)} · 材料差异科目");
     }
 }

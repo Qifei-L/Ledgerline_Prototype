@@ -169,8 +169,28 @@ public static class UiWriteVendorCard
         });
     }
 
+    /// The vendor card write's messages (multi-language pilot, UiI18n.cs): an id and BC-style English source; the language
+    /// files (UiPages/i18n/{lang}.json, section "messages") translate them, {0}.. are parameters.
+    static class Msg
+    {
+        public static readonly UiText OpNotSupported = new("vendor-card/opNotSupported", "A vendor card can only be inserted or updated (deleting a vendor is not implemented in the prototype).");
+        public static readonly UiText VendorNotFound = new("vendor-card/vendorNotFound", "Vendor {0} does not exist.");
+        public static readonly UiText YesNo = new("vendor-card/yesNo", "Choose Yes or No: {0}");
+        public static readonly UiText NameBlank = new("vendor-card/nameBlank", "Name must have a value.");
+        public static readonly UiText NameTaken = new("vendor-card/nameTaken", "There is already a contact named \"{0}\" (the prototype identifies contacts by name, so names must be unique).");
+        public static readonly UiText EmailInvalid = new("vendor-card/emailInvalid", "The email address is not valid: {0}");
+        public static readonly UiText GenBusNotFound = new("vendor-card/genBusPostingGroupNotFound", "Gen. Bus. Posting Group {0} does not exist.");
+        public static readonly UiText VatBusNotFound = new("vendor-card/vatBusPostingGroupNotFound", "VAT Bus. Posting Group {0} does not exist.");
+        public static readonly UiText VendorPostingGroupNotFound = new("vendor-card/vendorPostingGroupNotFound", "Vendor Posting Group {0} does not exist.");
+        public static readonly UiText CurrencyOpenEntries = new("vendor-card/currencyOpenEntries", "You cannot change Currency Code because there are one or more open ledger entries for vendor {0}.");
+        public static readonly UiText CurrencyOpenCustomerEntries = new("vendor-card/currencyOpenCustomerEntries", "{0} is also a customer and has open customer ledger entries, so the currency cannot be changed (customers and vendors share one currency in the prototype).");
+        public static readonly UiText PriorityNegative = new("vendor-card/priorityNegative", "Priority must not be negative.");
+        public static readonly UiText PaymentTermsNotFound = new("vendor-card/paymentTermsNotFound", "Payment Terms {0} does not exist.");
+        public static readonly UiText FieldNotEditable = new("vendor-card/fieldNotEditable", "The field {0} cannot be changed on the vendor card.");
+    }
+
     static Contact Vendor(GlBook gl, string? no) =>
-        gl.M.Contacts.FirstOrDefault(c => c.IsVendor && c.Vend.No == no) ?? throw new ArgumentException($"找不到供应商：{no}");
+        gl.M.Contacts.FirstOrDefault(c => c.IsVendor && c.Vend.No == no) ?? throw new ArgumentException(UiI18n.T(Msg.VendorNotFound, no));
 
     /// 新建 (BC: Vendor.OnInsert): the next number of the vendor series, Invoice Disc. Code = the number, application method 手动;
     /// everything else blank until filled in (BC without vendor templates). Name blank too: the card asks for it.
@@ -199,7 +219,7 @@ public static class UiWriteVendorCard
         {
             case "insert": c = NewVendor(gl); break;
             case "update": c = Vendor(gl, r.Key.Str("no")); break;
-            default: throw new UiFieldException("op", "供应商卡片只能新建或修改（删除供应商原型未实现）");
+            default: throw new UiFieldException("op", UiI18n.T(Msg.OpNotSupported));
         }
         var v = r.Values ?? new JsonObject();
         foreach (var k in v.Select(kv => kv.Key).ToList()) OnField(k, () => SetField(gl, c, k, v));
@@ -212,7 +232,7 @@ public static class UiWriteVendorCard
     static bool ParseYesNo(string k, string? s) => s switch
     {
         "是" or "true" or "1" => true, "否" or "false" or "0" or "" or null => false,
-        _ => throw new UiFieldException(k, $"请选 是 / 否：{s}")
+        _ => throw new UiFieldException(k, UiI18n.T(Msg.YesNo, s))
     };
 
     static void SetField(GlBook gl, Contact c, string k, JsonObject values)
@@ -225,8 +245,8 @@ public static class UiWriteVendorCard
         switch (k)
         {
             case "name":
-                if (s == "") throw new UiFieldException(k, "名称不能为空");
-                if (m.Contacts.Any(x => x != c && x.Name == s)) throw new UiFieldException(k, $"已经有往来方叫「{s}」（原型按名称识别往来方，名称不能重复）");
+                if (s == "") throw new UiFieldException(k, UiI18n.T(Msg.NameBlank));
+                if (m.Contacts.Any(x => x != c && x.Name == s)) throw new UiFieldException(k, UiI18n.T(Msg.NameTaken, s));
                 m.Log("往来方", c.Name == "" ? c.Vend.No : c.Name, "名称", c.Name == "" ? null : c.Name, s);
                 c.Name = s;
                 break;
@@ -245,7 +265,7 @@ public static class UiWriteVendorCard
             case "phoneNo": Card(new(PhoneNo: s)); break;
             case "mobilePhoneNo": Card(new(MobilePhoneNo: s)); break;
             case "email":
-                if (s != "" && !s.Contains('@')) throw new UiFieldException(k, $"电子邮件地址看不懂：{s}");
+                if (s != "" && !s.Contains('@')) throw new UiFieldException(k, UiI18n.T(Msg.EmailInvalid, s));
                 Card(new(Email: s));
                 break;
             case "homePage": Card(new(HomePage: s)); break;
@@ -260,18 +280,18 @@ public static class UiWriteVendorCard
             case "invoiceDiscCode": Side(new(InvoiceDiscCode: s)); break;
             case "pricesIncludingVat": Side(new(PricesIncludingVat: ParseYesNo(k, s))); break;
             case "genBusPostingGroup":
-                if (s != "" && m.GenBusGroups.All(g => g.Code != s)) throw new UiFieldException(k, $"找不到一般业务过账组：{s}");
+                if (s != "" && m.GenBusGroups.All(g => g.Code != s)) throw new UiFieldException(k, UiI18n.T(Msg.GenBusNotFound, s));
                 m.Log("往来方", c.Name, "一般业务过账组", c.GenBus == "" ? null : c.GenBus, s == "" ? null : s);
                 c.GenBus = s;
                 break;
             case "vatBusPostingGroup":
-                if (s != "" && m.VatBusGroups.All(g => g.Code != s)) throw new UiFieldException(k, $"找不到增值税业务过账组：{s}");
+                if (s != "" && m.VatBusGroups.All(g => g.Code != s)) throw new UiFieldException(k, UiI18n.T(Msg.VatBusNotFound, s));
                 m.Log("往来方", c.Name, "增值税业务过账组", c.VatBus == "" ? null : c.VatBus, s == "" ? null : s);
                 c.VatBus = s;
                 break;
             case "vendorPostingGroup":
                 // Posted entries keep the group they were posted with (CvEntry.PostingGroup); new postings use the new one.
-                if (s != "" && m.VendorGroups.All(g => g.Code != s)) throw new UiFieldException(k, $"找不到供应商过账组：{s}");
+                if (s != "" && m.VendorGroups.All(g => g.Code != s)) throw new UiFieldException(k, UiI18n.T(Msg.VendorPostingGroupNotFound, s));
                 m.Log("往来方", c.Name, "供应商过账组", c.VendorGroup, s == "" ? null : s);
                 c.VendorGroup = s == "" ? null : s;
                 break;
@@ -282,10 +302,10 @@ public static class UiWriteVendorCard
                 if (cur == c.Currency) break;
                 // BC: you cannot change the currency while the vendor has open ledger entries (they stay in the old currency).
                 if (gl.CvOf(CvSide.Vendor).Any(e => e.ContactId == c.Id && e.Open))
-                    throw new UiFieldException(k, $"供应商 {c.Vend.No} 还有未结清的分类账分录，不能改币种（BC：there are one or more open ledger entries for this vendor）");
+                    throw new UiFieldException(k, UiI18n.T(Msg.CurrencyOpenEntries, c.Vend.No));
                 // The prototype keeps one currency per contact: a contact that is also a customer has it on the customer card too.
                 if (c.IsCustomer && gl.CvOf(CvSide.Customer).Any(e => e.ContactId == c.Id && e.Open))
-                    throw new UiFieldException(k, $"{c.Name} 也是客户，客户那边还有未结清的分类账分录，不能改币种（原型的客户和供应商共用一个币种）");
+                    throw new UiFieldException(k, UiI18n.T(Msg.CurrencyOpenCustomerEntries, c.Name));
                 FinanceOps.SetFinance(m, c, new PartyFinanceReq(CurrencyCode: cur));
                 break;
             }
@@ -298,11 +318,11 @@ public static class UiWriteVendorCard
             case "paymentMethodCode": Side(new(PaymentMethodCode: s)); break;
             case "priority":
                 var p = values.Int(k) ?? 0;
-                if (p < 0) throw new UiFieldException(k, "优先级不能为负");
+                if (p < 0) throw new UiFieldException(k, UiI18n.T(Msg.PriorityNegative));
                 Side(new(Priority: p));
                 break;
             case "cashFlowPaymentTermsCode":
-                if (s != "" && m.PaymentTermsList.All(t => t.Code != s)) throw new UiFieldException(k, $"找不到付款条件：{s}");
+                if (s != "" && m.PaymentTermsList.All(t => t.Code != s)) throw new UiFieldException(k, UiI18n.T(Msg.PaymentTermsNotFound, s));
                 c.Vend.CashFlowPaymentTerms = s;
                 break;
             case "blockPaymentTolerance": Side(new(BlockPaymentTolerance: ParseYesNo(k, s))); break;
@@ -318,7 +338,7 @@ public static class UiWriteVendorCard
                 break;
             case "baseCalendarCode": Side(new(BaseCalendarCode: s)); break;
             default:
-                throw new UiFieldException(k, $"供应商卡片上的这个字段不能在这里改：{k}");
+                throw new UiFieldException(k, UiI18n.T(Msg.FieldNotEditable, k));
         }
     }
 

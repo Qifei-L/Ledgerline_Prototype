@@ -1,10 +1,11 @@
 {
   "type": "Card",
+  "sourceLanguage": "en-US",
   "module": "应付",
   "parent": "ap.vendors",
-  "title": "供应商卡片",
+  "title": "Vendor Card",
   "bcName": "Vendor Card",
-  "description": "一家供应商的主数据：名称地址、过账组、付款条件和收货设置；新建采购单据时这些值作为默认值带进单据。字段直接在卡片上改（离开字段即保存，和 BC 一样没有「保存」按钮）。右边是余额统计和各类单据张数。",
+  "description": "A vendor's master data: name and address, posting groups, payment terms and receiving setup; new purchase documents take these values as defaults. Edit the fields on the card (a field is saved when you leave it; as in BC there is no Save button). On the right: balance statistics and document counts.",
   "source": {
     "name": "vendor",
     "params": {
@@ -26,29 +27,29 @@
   "tabs": [
     {
       "key": "general",
-      "title": "常规",
+      "title": "General",
       "fields": [
         {
           "key": "no",
-          "title": "编号",
+          "title": "No.",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：No.。供应商编号，按编号系列生成。"
+          "hint": "The vendor no., from the number series."
         },
         {
           "key": "name",
-          "title": "名称",
+          "title": "Name",
           "kind": "text",
           "importance": "promoted",
-          "hint": "BC：Name。供应商名称，打印在单据上。新建的供应商先填这一项（原型按名称识别往来方，名称不能和别的客户 / 供应商重复）。",
+          "hint": "The vendor's name, printed on documents. Fill this in first on a new vendor (the prototype identifies contacts by name, so it must not repeat another customer's or vendor's name).",
           "edit": "text"
         },
         {
           "key": "balanceLcy",
-          "title": "余额（本位币）",
+          "title": "Balance (LCY)",
           "kind": "money",
           "importance": "promoted",
-          "hint": "BC：Balance (LCY)。我们欠这家供应商多少（本位币）；点开看分类账分录。",
+          "hint": "What we owe this vendor (LCY); click for the ledger entries.",
           "link": {
             "page": "ap.entries",
             "params": {
@@ -59,10 +60,10 @@
         },
         {
           "key": "balanceDueLcy",
-          "title": "逾期余额（本位币）",
+          "title": "Balance Due (LCY)",
           "kind": "money",
           "importance": "standard",
-          "hint": "BC：Balance Due (LCY)。已过到期日还没付的金额（原型只算未付发票，和供应商列表的「已逾期」一致）。",
+          "hint": "Amount past its due date and not yet paid (the prototype counts unpaid invoices only, like Balance Due on the vendor list).",
           "link": {
             "page": "ap.entries",
             "params": {
@@ -73,58 +74,58 @@
         },
         {
           "key": "blocked",
-          "title": "已冻结",
+          "title": "Blocked",
           "kind": "status",
           "importance": "standard",
-          "hint": "BC：Blocked。空白 = 不冻结；付款（Payment）= 不能付款给它（建议供应商付款也跳过），单据照常；全部（All）= 不能有任何交易，也不能新建采购单据。",
-          "blankText": "否",
+          "hint": "Blank = not blocked; Payment = cannot be paid (Suggest Vendor Payments skips it too), documents still allowed; All = no transactions at all, and no new purchase documents.",
+          "blankText": "No",
           "edit": "choice",
           "options": [
             {
               "value": "",
-              "label": "（空）"
+              "label": "(blank)"
             },
             {
               "value": "付款",
-              "label": "付款"
+              "label": "Payment"
             },
             {
               "value": "全部",
-              "label": "全部"
+              "label": "All"
             }
           ]
         },
         {
           "key": "privacyBlocked",
-          "title": "隐私冻结",
+          "title": "Privacy Blocked",
           "kind": "status",
           "importance": "standard",
-          "hint": "BC：Privacy Blocked。出于隐私原因冻结，不能参与任何交易。",
+          "hint": "Blocked for privacy reasons: no transactions of any kind.",
           "edit": "choice",
           "options": [
             {
               "value": "否",
-              "label": "否"
+              "label": "No"
             },
             {
               "value": "是",
-              "label": "是"
+              "label": "Yes"
             }
           ]
         },
         {
           "key": "lastDateModified",
-          "title": "上次修改日期",
+          "title": "Last Date Modified",
           "kind": "date",
           "importance": "standard",
-          "hint": "BC：Last Date Modified。卡片最后一次修改的日期。"
+          "hint": "The date the card was last changed."
         },
         {
           "key": "purchaserCode",
-          "title": "采购员代码",
+          "title": "Purchaser Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Purchaser Code。负责这家供应商的采购员。",
+          "hint": "The purchaser responsible for this vendor.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -137,10 +138,10 @@
         },
         {
           "key": "responsibilityCenter",
-          "title": "责任中心",
+          "title": "Responsibility Center",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Responsibility Center。默认的责任中心。",
+          "hint": "The default responsibility center.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -155,31 +156,31 @@
     },
     {
       "key": "addressContact",
-      "title": "地址和联系人",
+      "title": "Address & Contact",
       "collapsed": true,
       "fields": [
         {
           "key": "address",
-          "title": "地址",
+          "title": "Address",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Address。供应商地址。",
+          "hint": "The vendor's address.",
           "edit": "text"
         },
         {
           "key": "address2",
-          "title": "地址 2",
+          "title": "Address 2",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Address 2。地址补充行。",
+          "hint": "An additional address line.",
           "edit": "text"
         },
         {
           "key": "countryRegionCode",
-          "title": "国家/地区代码",
+          "title": "Country/Region Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Country/Region Code。所在国家/地区。",
+          "hint": "The country/region.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -192,66 +193,66 @@
         },
         {
           "key": "city",
-          "title": "城市",
+          "title": "City",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：City。所在城市。",
+          "hint": "The city.",
           "edit": "text"
         },
         {
           "key": "postCode",
-          "title": "邮政编码",
+          "title": "Post Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Post Code。邮政编码。",
+          "hint": "The post code.",
           "edit": "code"
         },
         {
           "key": "county",
-          "title": "省/市/自治区",
+          "title": "County",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：County。省、州或自治区。",
+          "hint": "The county, state or province.",
           "edit": "text"
         },
         {
           "key": "phoneNo",
-          "title": "电话号码",
+          "title": "Phone No.",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Phone No.。电话。",
+          "hint": "The phone number.",
           "edit": "code"
         },
         {
           "key": "mobilePhoneNo",
-          "title": "移动电话号码",
+          "title": "Mobile Phone No.",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Mobile Phone No.。手机。",
+          "hint": "The mobile phone number.",
           "edit": "code"
         },
         {
           "key": "email",
-          "title": "电子邮件",
+          "title": "Email",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Email。电子邮件；用于发送采购单据。",
+          "hint": "The email address; used to send purchase documents.",
           "edit": "text"
         },
         {
           "key": "homePage",
-          "title": "主页",
+          "title": "Home Page",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Home Page。网站。",
+          "hint": "The website.",
           "edit": "text"
         },
         {
           "key": "languageCode",
-          "title": "语言代码",
+          "title": "Language Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Language Code。打印单据用的语言。",
+          "hint": "The language printed documents use.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -264,10 +265,10 @@
         },
         {
           "key": "primaryContactNo",
-          "title": "主要联系人编号",
+          "title": "Primary Contact No.",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Primary Contact No.。联系人表里的主要联系人；原型从这家供应商的联系人里选。",
+          "hint": "The primary contact in the contact table; the prototype picks from this vendor's contacts.",
           "edit": "lookup",
           "lookup": {
             "source": "vendor-contacts",
@@ -280,24 +281,24 @@
         },
         {
           "key": "contact",
-          "title": "联系人",
+          "title": "Contact",
           "kind": "text",
           "importance": "standard",
-          "hint": "BC：Contact。主要联系人姓名。"
+          "hint": "The primary contact's name."
         }
       ]
     },
     {
       "key": "invoicing",
-      "title": "开票",
+      "title": "Invoicing",
       "collapsed": true,
       "fields": [
         {
           "key": "vatRegistrationNo",
-          "title": "增值税登记号",
+          "title": "VAT Registration No.",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：VAT Registration No.。供应商的税号（纳税人识别号）。",
+          "hint": "The vendor's tax ID.",
           "edit": "code"
         },
         {
@@ -305,15 +306,15 @@
           "title": "GLN",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：GLN。全球位置码，用于电子单据。",
+          "hint": "Global Location Number, for electronic documents.",
           "edit": "code"
         },
         {
           "key": "payToVendorNo",
-          "title": "付款供应商编号",
+          "title": "Pay-to Vendor No.",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Pay-to Vendor No.。付款给另一家供应商时填（例如经纪人、集团付款方）：新建采购单据时付款供应商默认是它，供应商分类账分录、应付、过账组、币种和付款条件都按它；商品分类账分录的来源仍是这家购货供应商。空 = 付给自己。",
+          "hint": "Fill in when another vendor is paid (a broker, a group payer): new purchase documents default to it as pay-to vendor, and the vendor ledger entries, payables, posting groups, currency and payment terms follow it; the item ledger entries still name this buy-from vendor. Blank = pay this vendor.",
           "edit": "lookup",
           "lookup": { "source": "vendors", "value": "no", "label": "name" },
           "link": {
@@ -326,36 +327,36 @@
         },
         {
           "key": "invoiceDiscCode",
-          "title": "发票折扣代码",
+          "title": "Invoice Disc. Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Invoice Disc. Code。取哪套发票折扣条件。",
+          "hint": "Which invoice discount terms apply.",
           "edit": "code"
         },
         {
           "key": "pricesIncludingVat",
-          "title": "价格含增值税",
+          "title": "Prices Including VAT",
           "kind": "status",
           "importance": "standard",
-          "hint": "BC：Prices Including VAT。这家供应商的单据默认按含税单价录入。",
+          "hint": "This vendor's documents take unit prices including VAT by default.",
           "edit": "choice",
           "options": [
             {
               "value": "否",
-              "label": "否"
+              "label": "No"
             },
             {
               "value": "是",
-              "label": "是"
+              "label": "Yes"
             }
           ]
         },
         {
           "key": "genBusPostingGroup",
-          "title": "一般业务过账组",
+          "title": "Gen. Bus. Posting Group",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Gen. Bus. Posting Group。和商品的一般产品过账组一起决定采购科目。",
+          "hint": "With the item's Gen. Prod. Posting Group, decides the purchase accounts.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -368,10 +369,10 @@
         },
         {
           "key": "vatBusPostingGroup",
-          "title": "增值税业务过账组",
+          "title": "VAT Bus. Posting Group",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：VAT Bus. Posting Group。和产品的增值税产品过账组一起决定税率。",
+          "hint": "With the VAT Prod. Posting Group, decides the VAT rate.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -384,10 +385,10 @@
         },
         {
           "key": "vendorPostingGroup",
-          "title": "供应商过账组",
+          "title": "Vendor Posting Group",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Vendor Posting Group。决定应付账款科目。改了只影响以后的过账：已过账的分录记着过账时的组。",
+          "hint": "Decides the payables account. A change affects later postings only: posted entries keep the group they were posted with.",
           "edit": "lookup",
           "lookup": {
             "source": "vendor-posting-groups",
@@ -399,16 +400,16 @@
     },
     {
       "key": "payments",
-      "title": "付款",
+      "title": "Payments",
       "collapsed": true,
       "fields": [
         {
           "key": "currencyCode",
-          "title": "币种代码",
+          "title": "Currency Code",
           "kind": "code",
           "importance": "promoted",
-          "blankText": "本位币",
-          "hint": "BC：Currency Code。和这家供应商交易的默认币种；空白 = 本位币。还有未结清的分类账分录时不能改（BC 同样拒绝）。原型的往来方只有一个币种：既是客户又是供应商时两边一起改。",
+          "blankText": "LCY",
+          "hint": "The default currency for this vendor; blank = LCY. Cannot be changed while the vendor has open ledger entries (BC refuses too). Contacts in the prototype have one currency: a contact that is both customer and vendor changes on both sides.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -421,59 +422,59 @@
         },
         {
           "key": "prepaymentPercent",
-          "title": "预付款 %",
+          "title": "Prepayment %",
           "kind": "rate",
           "importance": "standard",
           "decimals": 2,
-          "hint": "BC：Prepayment %。这家供应商的订单默认要预付的比例（0 ~ 100）。",
+          "hint": "The default prepayment share of this vendor's orders (0 to 100).",
           "edit": "number"
         },
         {
           "key": "applicationMethod",
-          "title": "核销方法",
+          "title": "Application Method",
           "kind": "status",
           "importance": "standard",
-          "hint": "BC：Application Method。手动（Manual）或付款自动核销最早的未结分录（Apply to Oldest）。",
+          "hint": "Manual, or Apply to Oldest: payments are applied to the oldest open entries automatically.",
           "edit": "choice",
           "options": [
             {
               "value": "手动",
-              "label": "手动"
+              "label": "Manual"
             },
             {
               "value": "核销到最早",
-              "label": "核销到最早"
+              "label": "Apply to Oldest"
             }
           ]
         },
         {
           "key": "partnerType",
-          "title": "合作伙伴类型",
+          "title": "Partner Type",
           "kind": "status",
           "importance": "standard",
-          "hint": "BC：Partner Type。公司或个人；SEPA 付款用。",
+          "hint": "Company or person; used for SEPA payments.",
           "edit": "choice",
           "options": [
             {
               "value": "",
-              "label": "（空）"
+              "label": "(blank)"
             },
             {
               "value": "公司",
-              "label": "公司"
+              "label": "Company"
             },
             {
               "value": "个人",
-              "label": "个人"
+              "label": "Person"
             }
           ]
         },
         {
           "key": "paymentTermsCode",
-          "title": "付款条件代码",
+          "title": "Payment Terms Code",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Payment Terms Code。默认付款条件，决定到期日和付款折扣。",
+          "hint": "The default payment terms; they set the due date and payment discount.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -486,10 +487,10 @@
         },
         {
           "key": "paymentMethodCode",
-          "title": "付款方式代码",
+          "title": "Payment Method Code",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Payment Method Code。默认付款方式。",
+          "hint": "The default payment method.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -502,18 +503,18 @@
         },
         {
           "key": "priority",
-          "title": "优先级",
+          "title": "Priority",
           "kind": "int",
           "importance": "standard",
-          "hint": "BC：Priority。资金紧张时付款的先后顺序（「建议供应商付款」会用到）。",
+          "hint": "The order of payment when cash is short (used by Suggest Vendor Payments).",
           "edit": "number"
         },
         {
           "key": "cashFlowPaymentTermsCode",
-          "title": "现金流付款条件代码",
+          "title": "Cash Flow Payment Terms Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Cash Flow Payment Terms Code。做现金流预测时用的付款条件。",
+          "hint": "The payment terms used for cash flow forecasts.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -526,28 +527,28 @@
         },
         {
           "key": "blockPaymentTolerance",
-          "title": "冻结付款容差",
+          "title": "Block Payment Tolerance",
           "kind": "status",
           "importance": "standard",
-          "hint": "BC：Block Payment Tolerance。不允许对这家供应商使用付款容差。",
+          "hint": "No payment tolerance for this vendor.",
           "edit": "choice",
           "options": [
             {
               "value": "否",
-              "label": "否"
+              "label": "No"
             },
             {
               "value": "是",
-              "label": "是"
+              "label": "Yes"
             }
           ]
         },
         {
           "key": "preferredBankAccountCode",
-          "title": "首选银行账户代码",
+          "title": "Preferred Bank Account Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Preferred Bank Account Code。付款时默认用供应商的哪个银行账户；只能从这家供应商自己的银行账户里选（「供应商 ▾ › 银行账户」里维护）。",
+          "hint": "The vendor bank account payments use by default; only this vendor's own bank accounts (maintained under Vendor > Bank Accounts).",
           "edit": "lookup",
           "lookup": {
             "source": "vendor-bank-accounts",
@@ -560,25 +561,25 @@
         },
         {
           "key": "creditorNo",
-          "title": "债权人编号",
+          "title": "Creditor No.",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Creditor No.。供应商在付款系统里的债权人号码。",
+          "hint": "The vendor's creditor number in the payment system.",
           "edit": "code"
         }
       ]
     },
     {
       "key": "receiving",
-      "title": "收货",
+      "title": "Receiving",
       "collapsed": true,
       "fields": [
         {
           "key": "locationCode",
-          "title": "位置代码",
+          "title": "Location Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Location Code。向这家采购时默认收货的仓库/位置。",
+          "hint": "The default warehouse/location for receipts from this vendor.",
           "edit": "lookup",
           "lookup": {
             "source": "locations",
@@ -588,10 +589,10 @@
         },
         {
           "key": "shipmentMethodCode",
-          "title": "装运方式代码",
+          "title": "Shipment Method Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Shipment Method Code。默认交货条款。",
+          "hint": "The default delivery terms.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -604,18 +605,18 @@
         },
         {
           "key": "leadTimeCalculation",
-          "title": "提前期计算",
+          "title": "Lead Time Calculation",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Lead Time Calculation。下单到到货一般要多久，日期公式（如 5D、1W），用于计算预计收货日期。",
+          "hint": "How long from order to delivery, as a date formula (e.g. 5D, 1W); used for the expected receipt date.",
           "edit": "code"
         },
         {
           "key": "baseCalendarCode",
-          "title": "基本日历代码",
+          "title": "Base Calendar Code",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Base Calendar Code。供应商的工作日历，计算日期时跳过非工作日。",
+          "hint": "The vendor's working calendar; date calculations skip non-working days.",
           "edit": "lookup",
           "lookup": {
             "source": "setup-codes",
@@ -632,14 +633,14 @@
   "factboxes": [
     {
       "key": "vendorStats",
-      "title": "供应商统计",
+      "title": "Vendor Statistics",
       "rows": [
         {
           "key": "balanceLcy",
-          "title": "余额（本位币）",
+          "title": "Balance (LCY)",
           "kind": "money",
           "strong": true,
-          "hint": "BC：Balance (LCY)。我们现在欠这家供应商多少。",
+          "hint": "What we owe this vendor now.",
           "link": {
             "page": "ap.entries",
             "params": {
@@ -650,33 +651,33 @@
         },
         {
           "key": "outstandingOrdersLcy",
-          "title": "未结订单（本位币）",
+          "title": "Outstanding Orders (LCY)",
           "kind": "money",
-          "hint": "BC：Outstanding Orders (LCY)。采购订单上还没收货的金额（含增值税，本位币）：各行金额 × 未收货数量 / 数量。"
+          "hint": "Amount on purchase orders not yet received (incl. VAT, LCY): line amount x quantity not received / quantity."
         },
         {
           "key": "amtRcdNotInvdLcy",
-          "title": "已收货未开票金额（本位币）",
+          "title": "Amt. Rcd. Not Invd. (LCY)",
           "kind": "money",
-          "hint": "BC：Amt. Rcd. Not Invd. (LCY)。已收货、发票还没过账的金额（按暂估成本，截至工作日期）。"
+          "hint": "Received but not yet invoiced (at expected cost, as of the work date)."
         },
         {
           "key": "outstandingInvoicesLcy",
-          "title": "未结发票（本位币）",
+          "title": "Outstanding Invoices (LCY)",
           "kind": "money",
-          "hint": "BC：Outstanding Invoices (LCY)。已录入还没过账的采购发票金额（含增值税，本位币）。"
+          "hint": "Purchase invoices entered but not yet posted (incl. VAT, LCY)."
         },
         {
           "key": "totalLcy",
-          "title": "总计（本位币）",
+          "title": "Total (LCY)",
           "kind": "money",
-          "hint": "BC：Total (LCY)。余额 + 未结订单 + 已收货未开票金额 + 未结发票。"
+          "hint": "Balance + outstanding orders + received not invoiced + outstanding invoices."
         },
         {
           "key": "overdueAmountsLcy",
-          "title": "逾期金额（本位币）",
+          "title": "Overdue Amounts (LCY)",
           "kind": "money",
-          "hint": "BC：Overdue Amounts (LCY)。已过到期日还没付的金额。",
+          "hint": "Amount past its due date and not yet paid.",
           "link": {
             "page": "ap.entries",
             "params": {
@@ -687,64 +688,64 @@
         },
         {
           "key": "purchasesLcy",
-          "title": "采购额（本位币）",
+          "title": "Purchases (LCY)",
           "kind": "money",
-          "hint": "BC：Purchases (LCY)。本财年的采购额：发票减贷项通知单，不含增值税（采购单据和采购日记账都算）。"
+          "hint": "Purchases this fiscal year: invoices less credit memos, excl. VAT (purchase documents and purchase journals)."
         },
         {
           "key": "lastPaymentDate",
-          "title": "上次付款日期",
+          "title": "Last Payment Date",
           "kind": "date",
-          "hint": "BC：Last Payment Date。最近一次付款给这家供应商的日期。"
+          "hint": "The date this vendor was last paid."
         }
       ]
     },
     {
       "key": "buyFromHistory",
-      "title": "购货供应商历史",
+      "title": "Buy-from Vendor History",
       "kind": "navigate",
       "rows": [
         {
           "key": "quotes",
-          "title": "报价",
+          "title": "Quotes",
           "kind": "int",
-          "hint": "BC：Quotes。这家供应商的未结采购报价张数（未过账单据）。原型的单据列表还不能按供应商筛选，数字不能点开。"
+          "hint": "Open purchase quotes of this vendor (unposted documents). The prototype's document lists cannot filter by vendor yet, so the number does not open."
         },
         {
           "key": "blanketOrders",
-          "title": "一揽子订单",
+          "title": "Blanket Orders",
           "kind": "int",
-          "hint": "BC：Blanket Orders。这家供应商的一揽子采购订单张数（未过账单据）。原型的单据列表还不能按供应商筛选，数字不能点开。"
+          "hint": "Blanket purchase orders of this vendor (unposted documents). The prototype's document lists cannot filter by vendor yet, so the number does not open."
         },
         {
           "key": "orders",
-          "title": "订单",
+          "title": "Orders",
           "kind": "int",
-          "hint": "BC：Orders。这家供应商的未结采购订单张数（未过账单据）。原型的单据列表还不能按供应商筛选，数字不能点开。"
+          "hint": "Open purchase orders of this vendor (unposted documents). The prototype's document lists cannot filter by vendor yet, so the number does not open."
         },
         {
           "key": "invoices",
-          "title": "发票",
+          "title": "Invoices",
           "kind": "int",
-          "hint": "BC：Invoices。这家供应商的未过账采购发票张数（未过账单据）。原型的单据列表还不能按供应商筛选，数字不能点开。"
+          "hint": "Unposted purchase invoices of this vendor. The prototype's document lists cannot filter by vendor yet, so the number does not open."
         },
         {
           "key": "returnOrders",
-          "title": "退货订单",
+          "title": "Return Orders",
           "kind": "int",
-          "hint": "BC：Return Orders。这家供应商的未结采购退货订单张数（未过账单据）。原型的单据列表还不能按供应商筛选，数字不能点开。"
+          "hint": "Open purchase return orders of this vendor (unposted documents). The prototype's document lists cannot filter by vendor yet, so the number does not open."
         },
         {
           "key": "creditMemos",
-          "title": "贷项通知单",
+          "title": "Credit Memos",
           "kind": "int",
-          "hint": "BC：Credit Memos。这家供应商的未过账采购贷项通知单张数（未过账单据）。原型的单据列表还不能按供应商筛选，数字不能点开。"
+          "hint": "Unposted purchase credit memos of this vendor. The prototype's document lists cannot filter by vendor yet, so the number does not open."
         },
         {
           "key": "pstdReceipts",
-          "title": "已过账收货",
+          "title": "Pstd. Receipts",
           "kind": "int",
-          "hint": "BC：Pstd. Receipts。已过账采购收货张数。",
+          "hint": "Posted purchase receipts.",
           "link": {
             "page": "ap.posted-receipts",
             "params": {
@@ -754,9 +755,9 @@
         },
         {
           "key": "pstdInvoices",
-          "title": "已过账发票",
+          "title": "Pstd. Invoices",
           "kind": "int",
-          "hint": "BC：Pstd. Invoices。已过账采购发票张数。",
+          "hint": "Posted purchase invoices.",
           "link": {
             "page": "ap.posted-invoices",
             "params": {
@@ -766,9 +767,9 @@
         },
         {
           "key": "pstdCreditMemos",
-          "title": "已过账贷项通知单",
+          "title": "Pstd. Credit Memos",
           "kind": "int",
-          "hint": "BC：Pstd. Credit Memos。已过账采购贷项通知单张数。",
+          "hint": "Posted purchase credit memos.",
           "link": {
             "page": "ap.posted-credit-memos",
             "params": {
@@ -782,8 +783,8 @@
   "actions": [
     {
       "key": "newBlanketOrder",
-      "title": "一揽子采购订单",
-      "group": "新建单据",
+      "title": "Blanket Purchase Order",
+      "group": "New Document",
       "bcName": "Blanket Purchase Order",
       "kind": "run",
       "action": "vendor-new-purchase-doc",
@@ -794,8 +795,8 @@
     },
     {
       "key": "newQuote",
-      "title": "采购报价",
-      "group": "新建单据",
+      "title": "Purchase Quote",
+      "group": "New Document",
       "bcName": "Purchase Quote",
       "kind": "run",
       "action": "vendor-new-purchase-doc",
@@ -806,8 +807,8 @@
     },
     {
       "key": "newInvoice",
-      "title": "采购发票",
-      "group": "新建单据",
+      "title": "Purchase Invoice",
+      "group": "New Document",
       "bcName": "Purchase Invoice",
       "kind": "run",
       "action": "vendor-new-purchase-doc",
@@ -818,8 +819,8 @@
     },
     {
       "key": "newOrder",
-      "title": "采购订单",
-      "group": "新建单据",
+      "title": "Purchase Order",
+      "group": "New Document",
       "bcName": "Purchase Order",
       "kind": "run",
       "action": "vendor-new-purchase-doc",
@@ -830,8 +831,8 @@
     },
     {
       "key": "newCreditMemo",
-      "title": "采购贷项通知单",
-      "group": "新建单据",
+      "title": "Purchase Credit Memo",
+      "group": "New Document",
       "bcName": "Purchase Credit Memo",
       "kind": "run",
       "action": "vendor-new-purchase-doc",
@@ -842,8 +843,8 @@
     },
     {
       "key": "newReturnOrder",
-      "title": "采购退货订单",
-      "group": "新建单据",
+      "title": "Purchase Return Order",
+      "group": "New Document",
       "bcName": "Purchase Return Order",
       "kind": "run",
       "action": "vendor-new-purchase-doc",
@@ -854,7 +855,7 @@
     },
     {
       "key": "ledgerEntries",
-      "title": "分类账分录",
+      "title": "Ledger Entries",
       "bcName": "Ledger Entries",
       "kind": "open",
       "link": {
@@ -866,14 +867,14 @@
     },
     {
       "key": "statistics",
-      "title": "统计",
+      "title": "Statistics",
       "placeholder": true,
       "bcName": "Statistics"
     },
     {
       "key": "bankAccounts",
-      "title": "银行账户",
-      "group": "供应商",
+      "title": "Bank Accounts",
+      "group": "Vendor",
       "bcName": "Bank Accounts",
       "kind": "open",
       "link": {
@@ -885,15 +886,15 @@
     },
     {
       "key": "contact",
-      "title": "联系人",
-      "group": "供应商",
+      "title": "Contact",
+      "group": "Vendor",
       "placeholder": true,
       "bcName": "Contact"
     },
     {
       "key": "orderAddresses",
-      "title": "订单地址",
-      "group": "供应商",
+      "title": "Order Addresses",
+      "group": "Vendor",
       "bcName": "Order Addresses",
       "kind": "open",
       "link": {
@@ -905,8 +906,8 @@
     },
     {
       "key": "items",
-      "title": "商品供应商目录",
-      "group": "供应商",
+      "title": "Item Vendor Catalog",
+      "group": "Vendor",
       "kind": "open",
       "bcName": "Item Vendor Catalog",
       "link": {
@@ -918,8 +919,8 @@
     },
     {
       "key": "purchasePrices",
-      "title": "价格",
-      "group": "价格和折扣",
+      "title": "Prices",
+      "group": "Prices & Discounts",
       "kind": "open",
       "bcName": "Prices (Purchase Price Lists)",
       "link": {
@@ -931,8 +932,8 @@
     },
     {
       "key": "invoiceDiscounts",
-      "title": "发票折扣",
-      "group": "价格和折扣",
+      "title": "Invoice Discounts",
+      "group": "Prices & Discounts",
       "kind": "open",
       "bcName": "Invoice Discounts",
       "link": {
@@ -944,13 +945,13 @@
     },
     {
       "key": "applyTemplate",
-      "title": "应用模板",
+      "title": "Apply Template",
       "placeholder": true,
       "bcName": "Apply Template"
     },
     {
       "key": "paymentJournal",
-      "title": "付款日记账",
+      "title": "Payment Journal",
       "bcName": "Payment Journal",
       "kind": "open",
       "link": {
@@ -960,8 +961,8 @@
     },
     {
       "key": "vendorBalanceToDate",
-      "title": "供应商 - 截至日期余额",
-      "group": "报表",
+      "title": "Vendor - Balance to Date",
+      "group": "Reports",
       "bcName": "Vendor - Balance to Date",
       "kind": "open",
       "link": {
@@ -973,8 +974,8 @@
     },
     {
       "key": "vendorDetailTrialBalance",
-      "title": "供应商 - 明细试算平衡",
-      "group": "报表",
+      "title": "Vendor - Detail Trial Balance",
+      "group": "Reports",
       "bcName": "Vendor - Detail Trial Balance",
       "kind": "open",
       "link": {
@@ -986,8 +987,8 @@
     },
     {
       "key": "agedAccountsPayable",
-      "title": "账龄应付款",
-      "group": "报表",
+      "title": "Aged Accounts Payable",
+      "group": "Reports",
       "bcName": "Aged Accounts Payable",
       "kind": "open",
       "link": {
@@ -997,8 +998,8 @@
     },
     {
       "key": "vendorOrderSummary",
-      "title": "供应商 - 订单汇总",
-      "group": "报表",
+      "title": "Vendor - Order Summary",
+      "group": "Reports",
       "bcName": "Vendor - Order Summary",
       "kind": "open",
       "link": {
@@ -1010,8 +1011,8 @@
     },
     {
       "key": "vendorPurchaseList",
-      "title": "供应商 - 采购清单",
-      "group": "报表",
+      "title": "Vendor - Purchase List",
+      "group": "Reports",
       "bcName": "Vendor - Purchase List",
       "kind": "open",
       "link": {
@@ -1023,8 +1024,8 @@
     },
     {
       "key": "vendorItemPurchases",
-      "title": "供应商/商品采购",
-      "group": "报表",
+      "title": "Vendor/Item Purchases",
+      "group": "Reports",
       "bcName": "Vendor/Item Purchases",
       "kind": "open",
       "link": {
@@ -1035,5 +1036,5 @@
       }
     }
   ],
-  "empty": "找不到这个供应商。"
+  "empty": "The vendor cannot be found."
 }

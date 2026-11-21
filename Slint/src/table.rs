@@ -9,12 +9,10 @@ use slint::{Model, ModelNotify, ModelRc, ModelTracker, SharedString, Timer, VecM
 
 use crate::TableRow;
 
-/// One row as the table shows it, plus a key the page needs to act on it (item no., doc no., account code).
+/// One row as the table shows it.
 #[derive(Clone, Default)]
 pub struct Row {
     pub cells: Vec<SharedString>,
-    pub key: String,
-    pub aux: String,
     pub bold: bool,
     pub muted: bool,
     pub indent: i32,

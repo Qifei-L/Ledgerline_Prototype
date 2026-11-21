@@ -24,7 +24,7 @@ public static class UiWrite
     public static readonly Dictionary<string, Func<GlBook, RunReq, object>> Runs = new();
 
     /// Modules that keep handlers in their own files register here once (called from MapUiWrite).
-    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register, UiWriteFx.Register, UiData.RegisterPricing, UiData.RegisterPeriodEnd];
+    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register, UiWriteFx.Register, UiData.RegisterPricing, UiData.RegisterPeriodEnd, UiWriteItemCard.Register, UiData.RegisterSetupPages, UiData.RegisterCompanies];
 
     static IResult Error(ArgumentException e) => Results.BadRequest(e is UiFieldException f ? new { error = e.Message, field = (string?)f.Field } : new { error = e.Message, field = (string?)null });
 

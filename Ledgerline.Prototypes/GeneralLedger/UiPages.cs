@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
-using Ledgerline.Prototypes.Components.Shared;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
@@ -20,19 +19,8 @@ public static class UiPages
     static string _dir = "";
     static readonly System.Text.Json.JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// Native pages the desktop draws itself (not from a description): menu path → page id.
-    static readonly Dictionary<string, (string Id, string Title, string En)> Native = new()
-    {
-        ["/gl/items"] = ("inv.items", "商品", "Items"),
-    };
-
-    /// A description that only places a native page in the menu: { "native": true, "path": "/gl/items", ... } → that native page.
-    static (string Id, string Title, string En)? NativeOf(JsonObject json) =>
-        json["native"] is JsonValue v && v.TryGetValue<bool>(out var b) && b && json["path"]?.GetValue<string>() is { } path && Native.TryGetValue(path, out var n) ? n : null;
-
-    /// Modules whose desktop menu keeps the web prototype's PageMap items (准备中 ones too) when pages also place themselves
-    /// there with `menu`; any other module with a `menu` page gets its menu from those pages alone.
-    static readonly HashSet<string> KeepPageMap = ["设置"];
+    /// The menu's module order after 首页; a module a page names that is not here comes after these.
+    static readonly string[] Modules = ["总账", "应收", "应付", "银行", "存货", "税务", "设置"];
 
     static string FileOf(string id) => Path.Combine(_dir, "pages", id + ".json");
 
@@ -74,62 +62,30 @@ public static class UiPages
         return null;
     }
 
-    /// Modules → groups → items, in the menu order of the web prototype; items without a description yet are listed as not ready.
+    /// Modules → groups → items. The menu is the pages that place themselves in it ("menu": { module, group, groupOrder, order });
+    /// a page without `menu` is reached only through links.
     static object Nav()
     {
-        var byPath = new Dictionary<string, (string Id, JsonObject Json, string Version)>();
         var versions = new Dictionary<string, string>();
         foreach (var id in AllIds())
-        {
-            if (Get(id) is not { } d) continue;
-            versions[id] = d.Version;
-            if (d.Json["path"]?.GetValue<string>() is { } path) byPath[path] = (id, d.Json, d.Version);
-        }
-        object Item(PageInfo p)
-        {
-            if (byPath.TryGetValue(p.Path, out var d) && NativeOf(d.Json) == null)
-                return new { page = d.Id, title = d.Json["title"]?.GetValue<string>() ?? p.Name, bcName = d.Json["bcName"]?.GetValue<string>() ?? p.En, ready = true, native = false };
-            if (Native.TryGetValue(p.Path, out var n)) return new { page = n.Id, title = n.Title, bcName = n.En, ready = true, native = true };
-            return new { page = "todo:" + p.Path, title = p.Name, bcName = p.En, ready = false, native = false };
-        }
-        // Pages that place themselves in the menu ("menu": { module, group, groupOrder, order }). A module with any of
-        // them gets its desktop menu from these alone, so a rebuilt module does not mix with the web prototype's list.
+            if (Get(id) is { } d) versions[id] = d.Version;
         int Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : 0;
         var placed = AllIds().Select(id => (Id: id, D: Get(id))).Where(x => x.D?.Json["menu"] is JsonObject)
             .Select(x => (x.Id, Json: x.D!.Value.Json, Menu: (JsonObject)x.D!.Value.Json["menu"]!))
             .Select(x => (x.Id, x.Json, Module: x.Menu["module"]?.GetValue<string>() ?? "", Group: x.Menu["group"]?.GetValue<string>() ?? "",
                 GroupOrder: Num(x.Menu["groupOrder"]), Order: Num(x.Menu["order"])))
             .Where(x => x.Module != "").ToList();
-        object Placed((string Id, JsonObject Json, string Module, string Group, int GroupOrder, int Order) x) => NativeOf(x.Json) is { } n
-            // A native stub ("native": true, path, title, bcName, menu): the page the desktop draws itself, placed like any other.
-            ? new { page = n.Id, title = x.Json["title"]?.GetValue<string>() ?? n.Title, bcName = x.Json["bcName"]?.GetValue<string>() ?? n.En, ready = true, native = true }
-            : new { page = x.Id, title = x.Json["title"]?.GetValue<string>() ?? x.Id, bcName = x.Json["bcName"]?.GetValue<string>() ?? "", ready = true, native = false };
-        object[] Groups(string m)
-        {
-            var mine = placed.Where(x => x.Module == m).ToList();
-            if (mine.Count == 0)
-                return PageMap.All.Where(p => p.Module == m).GroupBy(p => p.Group).Select(g => new { title = g.Key, items = g.Select(Item).ToArray() }).ToArray<object>();
-            // A module that keeps its PageMap menu (KeepPageMap): those groups and items first, in PageMap order; placed pages
-            // join a group of the same title (after its items) or add groups after them. Every other module: placed pages only.
-            var placedPaths = mine.Select(x => x.Json["path"]?.GetValue<string>()).ToHashSet();
-            var groups = KeepPageMap.Contains(m)
-                ? PageMap.All.Where(p => p.Module == m && !placedPaths.Contains(p.Path)).GroupBy(p => p.Group).Select(g => (Title: g.Key, Items: g.Select(Item).ToList())).ToList()
-                : [];
-            foreach (var g in mine.GroupBy(x => x.Group).OrderBy(g => g.Min(x => x.GroupOrder)).ThenBy(g => g.Key))
-            {
-                var items = g.OrderBy(x => x.Order).ThenBy(x => x.Id).Select(Placed).ToList();
-                var at = groups.FindIndex(x => x.Title == g.Key);
-                if (at >= 0) groups[at].Items.AddRange(items);
-                else groups.Add((g.Key, items));
-            }
-            return groups.Select(g => new { title = g.Title, items = g.Items.ToArray() }).ToArray<object>();
-        }
+        object Placed((string Id, JsonObject Json, string Module, string Group, int GroupOrder, int Order) x) =>
+            new { page = x.Id, title = x.Json["title"]?.GetValue<string>() ?? x.Id, bcName = x.Json["bcName"]?.GetValue<string>() ?? "", ready = true, native = false };
+        object[] Groups(string m) => placed.Where(x => x.Module == m).GroupBy(x => x.Group).OrderBy(g => g.Min(x => x.GroupOrder)).ThenBy(g => g.Key)
+            .Select(g => new { title = g.Key, items = g.OrderBy(x => x.Order).ThenBy(x => x.Id).Select(Placed).ToArray() }).ToArray<object>();
         // 首页: the AI 助手 the desktop draws itself (first, the page it opens at start; it shows the role center home.role-center
         // beside the chat), then any pages placed there.
         var homeItems = new object[] { new { page = "home.chat", title = "AI 助手", bcName = "Copilot", ready = true, native = true } }
             .Concat(placed.Where(x => x.Module == "首页").OrderBy(x => x.GroupOrder).ThenBy(x => x.Order).ThenBy(x => x.Id).Select(Placed)).ToArray();
         var home = new { key = "首页", title = "首页", groups = new[] { new { title = "", items = homeItems } } };
-        var modules = PageMap.Modules.Select(m => new { key = m, title = m, groups = Groups(m) });
+        var modules = Modules.Concat(placed.Select(x => x.Module).Where(m => m != "首页" && !Modules.Contains(m)).Distinct())
+            .Select(m => new { key = m, title = m, groups = Groups(m) }).Where(m => m.groups.Length > 0);
         return new { modules = new object[] { home }.Concat(modules), pages = versions };
     }
 
@@ -141,14 +97,14 @@ public static class UiPages
         var ui = app.MapGroup("/api/ui");
         ui.MapGet("/nav", () =>
         {
-            try { return Results.Ok(Nav()); }
+            try { return Results.Ok(UiI18n.Nav(Nav())); }   // titles in the request's language (UiI18n.cs)
             catch (Exception e) when (e is ArgumentException or System.Text.Json.JsonException) { return Results.BadRequest(new { error = e.Message }); }
         });
         ui.MapGet("/pages/{id}", (HttpContext ctx, string id) =>
         {
             try
             {
-                if (Get(id) is not { } d) return Results.NotFound(new { error = $"没有这个页面：{id}" });
+                if (UiI18n.Page(id, Get(id)) is not { } d) return Results.NotFound(new { error = $"没有这个页面：{id}" });
                 ctx.Response.Headers.ETag = $"\"{d.Version}\"";
                 if (ctx.Request.Headers.IfNoneMatch.ToString() == $"\"{d.Version}\"") return Results.StatusCode(304);
                 return Results.Text(d.Json.ToJsonString(Relaxed),"application/json; charset=utf-8");

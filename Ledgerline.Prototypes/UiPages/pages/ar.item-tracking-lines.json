@@ -1,0 +1,255 @@
+{
+  "type": "Journal",
+  "module": "应收",
+  "parent": "ar.sales-orders",
+  "path": "/ar/item-tracking-lines",
+  "title": "商品追踪行",
+  "bcName": "Item Tracking Lines",
+  "description": "BC 的「商品追踪行」（页面 6510），从销售订单、发票、贷项通知单的商品行打开（选中行 › 行 › 商品追踪行）。发货的单据（订单、发票）从库存选序列号 / 批号：「选择分录」列出这个位置在库的（和每个的入库成本），或直接输入；个别计价的商品按所选序列号入库时的成本结转销售成本。订单分次发货、开票时，在「待处理数量（基本）」「待开票数量（基本）」写这次发哪几个、开哪几个（过账时合计要等于行上的待发货 / 待开票数量）。贷项通知单写退回的序列号 / 批号：「获取要冲销的已过账单据行」自动带过来，或「选择分录」从卖给这个客户、还没退回的里选；「应用到商品分录」是它售出时的出库分录，货按那时的成本回到库存。",
+  "source": {
+    "name": "sales-tracking-lines",
+    "params": {
+      "no": "{no}",
+      "lineNo": "{lineNo}"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "sales-tracking-line",
+    "key": [
+      "entryNo"
+    ],
+    "params": {
+      "no": "{no}",
+      "lineNo": "{lineNo}"
+    }
+  },
+  "columns": [
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Serial No.。发货时要是这个位置在库、别的销售单据没选的；退回时要是不在库的。",
+      "edit": "code"
+    },
+    {
+      "key": "lotNo",
+      "title": "批号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Lot No.。",
+      "edit": "code"
+    },
+    {
+      "key": "expirationDate",
+      "title": "到期日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Expiration Date。取库存里这个批号的。"
+    },
+    {
+      "key": "quantityBase",
+      "title": "数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Quantity (Base)。合计不能超过行的数量（基本）。",
+      "edit": "number",
+      "sum": true
+    },
+    {
+      "key": "qtyToHandleBase",
+      "title": "待处理数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Qty. to Handle (Base)。订单这次发货的数量；合计要等于行上的待发货数量 × 单位数量。分次发货时把这次不发的改成 0。",
+      "edit": "number",
+      "sum": true
+    },
+    {
+      "key": "qtyToInvoiceBase",
+      "title": "待开票数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Qty. to Invoice (Base)。订单这次开票的；只开已发货的。",
+      "edit": "number",
+      "sum": true
+    },
+    {
+      "key": "quantityHandledBase",
+      "title": "已处理数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Quantity Handled (Base)。已经发货（贷项：收回）的。"
+    },
+    {
+      "key": "quantityInvoicedBase",
+      "title": "已开票数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Quantity Invoiced (Base)。"
+    },
+    {
+      "key": "applToItemEntry",
+      "title": "应用到商品分录",
+      "kind": "int",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Appl.-to Item Entry（发货：从哪条入库分录发出）/ Appl.-from Item Entry（贷项：按哪条销售出库分录的成本收回）。",
+      "edit": "number"
+    },
+    {
+      "key": "note",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "additional",
+      "hint": "应用的分录是哪张单据的。",
+      "hideIfEmpty": true
+    },
+    {
+      "key": "entryNo",
+      "title": "分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Entry No.。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "source",
+      "title": "来源",
+      "kind": "text",
+      "hint": "BC：Source。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "hint": "BC：Item No.。"
+    },
+    {
+      "key": "itemName",
+      "title": "说明",
+      "kind": "text",
+      "hint": "商品名称。"
+    },
+    {
+      "key": "trackingCode",
+      "title": "商品跟踪代码",
+      "kind": "text",
+      "hint": "BC：Item Tracking Code。"
+    },
+    {
+      "key": "costingMethod",
+      "title": "计价方法",
+      "kind": "text",
+      "hint": "BC：Costing Method。个别计价：每个序列号按自己的入库成本出库。"
+    },
+    {
+      "key": "direction",
+      "title": "方向",
+      "kind": "text",
+      "hint": "发货从库存选；贷项通知单写退回的。"
+    },
+    {
+      "key": "locationCode",
+      "title": "位置",
+      "kind": "code",
+      "hint": "BC：Location Code。"
+    },
+    {
+      "key": "lineQuantityBase",
+      "title": "行：数量（基本）",
+      "kind": "qty",
+      "hint": "BC：Quantity。"
+    },
+    {
+      "key": "lineQtyToHandleBase",
+      "title": "行：待处理数量（基本）",
+      "kind": "qty",
+      "hint": "BC：Qty. to Handle。"
+    },
+    {
+      "key": "lineQtyToInvoiceBase",
+      "title": "行：待开票数量（基本）",
+      "kind": "qty",
+      "hint": "BC：Qty. to Invoice。"
+    },
+    {
+      "key": "undefinedQuantityBase",
+      "title": "未定义：数量（基本）",
+      "kind": "qty",
+      "strong": true,
+      "hint": "BC：Undefined。还没分配序列号 / 批号的数量。"
+    },
+    {
+      "key": "undefinedQtyToHandleBase",
+      "title": "未定义：待处理数量（基本）",
+      "kind": "qty",
+      "hint": "不为 0 时发货过账会被拒绝。"
+    },
+    {
+      "key": "undefinedQtyToInvoiceBase",
+      "title": "未定义：待开票数量（基本）",
+      "kind": "qty",
+      "hint": "不为 0 时开票过账会被拒绝。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "group": "行",
+      "kind": "newLine",
+      "if": "isOpen",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "group": "行",
+      "kind": "deleteLine",
+      "if": "isOpen",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "selectEntries",
+      "title": "选择分录",
+      "group": "分配",
+      "kind": "open",
+      "link": {
+        "page": "ar.item-tracking-select",
+        "params": {
+          "no": "{no}",
+          "lineNo": "{lineNo}"
+        }
+      },
+      "if": "canSelect",
+      "bcName": "Select Entries"
+    },
+    {
+      "key": "document",
+      "title": "单据",
+      "kind": "open",
+      "link": {
+        "page": "{docPage}",
+        "params": {
+          "no": "{no}"
+        }
+      },
+      "bcName": "Document"
+    }
+  ],
+  "empty": "这一行还没有序列号 / 批号：点「选择分录」从库存选，或新建行输入。"
+}

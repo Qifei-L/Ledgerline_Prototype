@@ -3,7 +3,7 @@
   "path": "/gl/currencies",
   "title": "币种",
   "bcName": "Currencies",
-  "description": "公司用到的外币：工作日期的汇率、舍入精度，以及汇兑损益记到哪些科目（汇率调整的客户、供应商、银行账户差额都记未实现收益 / 损失科目，核销时的差额记已实现科目）。币种间核销的核销舍入精度、附加报告币种的残差科目也在这里。改币种卡片用 REST PUT /api/currencies/{code}。",
+  "description": "公司用到的外币：工作日期的汇率、舍入精度，以及汇兑损益记到哪些科目（汇率调整的客户、供应商、银行账户差额都记未实现收益 / 损失科目，核销时的差额记已实现科目）。币种间核销的核销舍入精度、附加报告币种的残差科目也在这里。改币种卡片用 REST PUT /api/currencies/{code}；选一个币种点「汇率」录入或修改它的汇率（开始日期、相关汇率金额、调整汇率）。",
   "menu": { "module": "总账", "group": "期末", "groupOrder": 70, "order": 30 },
   "filters": [
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索代码或说明", "hint": "BC：Search。按代码或说明查找币种。" }
@@ -28,7 +28,7 @@
     { "key": "additionalReportingCurrency", "title": "附加报告币种", "kind": "text", "width": "xs", "importance": "standard", "hint": "总账设置的附加报告币种是不是这个币种（用「调整附加报告币种」设置）。" }
   ],
   "actions": [
-    { "key": "exchRates", "title": "汇率", "placeholder": true, "bcName": "Exch. Rates" },
+    { "key": "exchRates", "title": "汇率", "kind": "open", "row": true, "bcName": "Exch. Rates", "link": { "page": "gl.currency-exch-rates", "params": { "currency": "{code}" } } },
     { "key": "adjustExchangeRate", "title": "汇率调整", "kind": "open", "bcName": "Adjust Exchange Rate", "link": { "page": "gl.adjust-exchange-rates", "params": {} } },
     { "key": "updateExchangeRates", "title": "更新汇率", "placeholder": true, "bcName": "Update Exchange Rates" },
     { "key": "exchRateServices", "title": "汇率服务", "placeholder": true, "bcName": "Exchange Rate Services" },

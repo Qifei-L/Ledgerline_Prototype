@@ -124,13 +124,6 @@ public partial class GlBook
         };
     }
 
-    /// Debit and credit turnover in [from, to], per account (red-ink corrections reduce the side they sit on).
-    public (Dictionary<int, decimal> Debit, Dictionary<int, decimal> Credit) Turnover(DateTime from, DateTime to, bool withClosing)
-    {
-        var es = Entries.Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing)).GroupBy(e => e.AccountId).ToList();
-        return (es.ToDictionary(g => g.Key, g => g.Sum(e => e.Debit)), es.ToDictionary(g => g.Key, g => g.Sum(e => e.Credit)));
-    }
-
     public (Dictionary<int, decimal> Net, Dictionary<int, decimal> Bal) Sums(DateTime from, DateTime to, bool withClosing) =>
         (Entries.Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing)).GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit)),
          Entries.Where(e => e.Date <= to).GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit)));
@@ -214,26 +207,6 @@ public partial class GlBook
     });
 
     // ---------- hiding reversed pairs ----------
-    /// Documents that cancel out: a correction that fully cancels its original (all lines, full quantity), and that original.
-    public HashSet<int> CancelledDocs()
-    {
-        var set = new HashSet<int>();
-        var fixesOf = Docs.Where(x => x.Posted && x.AppliesToDocId != 0).ToLookup(x => x.AppliesToDocId);
-        foreach (var o in Docs.Where(d => d.Posted && d.AppliesToDocId == 0))
-        {
-            var fixes = fixesOf[o.Id].ToList();
-            if (fixes.Count == 0) continue;
-            var full = o.Kind == GlKind.Journal || o.Lines.Select((l, i) =>
-                fixes.SelectMany(f => f.Lines).Where(x => x.OrigLine == i).Sum(x => Math.Abs(x.Qty)) >= Math.Abs(l.Qty)).All(b => b);
-            if (!full) continue;
-            set.Add(o.Id);
-            foreach (var f in fixes) set.Add(f.Id);
-        }
-        // Journals reversed entry by entry ("冲销交易" / "冲销过账记录"): every entry of the document reversed.
-        foreach (var g in Entries.Where(e => e.DocId != 0).GroupBy(e => e.DocId))
-            if (g.All(e => e.Reversed)) set.Add(g.Key);
-        return set;
-    }
 
     /// Hidden by default: entries marked reversed, and entries of documents that cancel out.
     public bool Hidden(GlEntry e, HashSet<int> cancelled) => e.Reversed || (e.DocId != 0 && cancelled.Contains(e.DocId));

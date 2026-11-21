@@ -45,13 +45,4 @@ public partial class GlBook
         return idx;
     }
 
-    /// The entries this entry is applied to (a payment: the invoices it paid; an invoice: the payments that paid it).
-    public IReadOnlyList<AppliedPart> AppliedOf(CvEntry e) => Applied().Parts.GetValueOrDefault((e.Side, e.No)) ?? [];
-
-    /// A customer / vendor ledger entry by number, or null.
-    public CvEntry? CvOrNull(CvSide side, int no) => Applied().ByNo.GetValueOrDefault((side, no));
-
-    /// The customer / vendor ledger entries a bank entry was posted with (same transaction and document).
-    public IReadOnlyList<CvEntry> CvOfBank(BankEntry b) =>
-        b.TransactionNo == 0 ? [] : (Applied().ByTxn.GetValueOrDefault(b.TransactionNo) ?? []).Where(e => e.DocNo == b.DocNo).ToList();
 }

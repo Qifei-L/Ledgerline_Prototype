@@ -88,7 +88,7 @@
       "link": { "page": "inv.item-ledger", "params": { "item": "{itemNo}", "entryNo": "{itemLedgerEntryNo}" } } },
     { "key": "glItemLedgerRelation", "title": "总账", "kind": "open", "row": true, "group": "分录", "bcName": "General Ledger",
       "link": { "page": "gl.entries", "params": { "valueEntryNo": "{entryNo}", "from": "", "to": "" } },
-      "hint": "BC：General Ledger（经 总账 - 商品分类账关系 G/L - Item Ledger Relation，表 5823）。选中价值分录记的总账分录。过账时（自动成本过账、调整成本、过账存货成本到总账）每条总账分录和它的价值分录记一条关系；旧账簿没有关系，按同一单据、日期、科目、地点和金额推断。自动成本过账关闭、还没过账到总账的价值分录没有总账分录。" },
+      "hint": "BC：General Ledger（经 总账 - 商品分类账关系 G/L - Item Ledger Relation，表 5823）。选中价值分录记的总账分录。过账时（自动成本过账、调整成本、过账存货成本到总账）每条总账分录和它的价值分录记一条关系；自动成本过账关闭、还没过账到总账的价值分录没有总账分录。" },
     { "key": "postValueEntryToGl", "title": "过账值分录到总账", "kind": "open", "group": "分录", "bcName": "Post Value Entry to G/L",
       "link": { "page": "inv.post-value-entry-to-gl", "params": {} } }
   ],

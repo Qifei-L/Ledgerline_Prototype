@@ -84,7 +84,6 @@
     {
       "key": "approval",
       "title": "审批",
-      "hint": "BC：Posted Approval Entries（单据上的「审批」）。过账前这张单据的审批请求，过账时移到已过账审批分录。",
       "rows": [
         {"key": "approvedBy", "title": "批准人", "kind": "text", "strong": true, "hint": "最后一次审批请求里依次批准的审批人；没有审批请求时显示「没有审批」。"},
         {"key": "approvalSender", "title": "发送者", "kind": "code", "hint": "BC：Sender ID。谁发的审批请求。"},

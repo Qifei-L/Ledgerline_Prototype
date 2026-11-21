@@ -1,0 +1,149 @@
+{
+  "type": "List",
+  "path": "/tax/settlement",
+  "menu": {
+    "module": "税务",
+    "group": "期末",
+    "groupOrder": 40,
+    "order": 10
+  },
+  "title": "计算并过账增值税结算",
+  "bcName": "Calc. and Post VAT Settlement",
+  "description": "BC 的增值税结算：选期间，下面是会结掉的未结增值税分录（按科目、业务组 × 产品组、类型汇总；未实现的和缴税单据结的不算）。「过账」先预览分录：每个增值税科目按合计反向冲平，差额记到总账设置的增值税结算科目（贷方 = 应交，借方 = 留抵）；分录标为已结，期间变为已关。过账日期空 = 期末。",
+  "source": {
+    "name": "vat-settlement",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "期间",
+      "default": "本月",
+      "hint": "BC：Starting Date / Ending Date（按增值税日期）。"
+    },
+    {
+      "key": "postingDate",
+      "kind": "date",
+      "title": "过账日期",
+      "width": 120,
+      "hint": "BC：Posting Date。空 = 期间的最后一天。"
+    },
+    {
+      "key": "docNo",
+      "kind": "text",
+      "title": "单据编号",
+      "placeholder": "VATSET-yyyyMM",
+      "width": 140,
+      "hint": "BC：Document No.。空 = VATSET-年月。"
+    }
+  ],
+  "rowStyle": {
+    "bold": "bold"
+  },
+  "columns": [
+    {
+      "key": "account",
+      "title": "科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "原型补充：增值税分录记到的科目（结算时冲平）。最后一行是增值税结算科目。"
+    },
+    {
+      "key": "accountName",
+      "title": "科目名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "原型补充。"
+    },
+    {
+      "key": "vatBus",
+      "title": "增值税业务过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：VAT Bus. Posting Group。"
+    },
+    {
+      "key": "vatProd",
+      "title": "增值税产品过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：VAT Prod. Posting Group。"
+    },
+    {
+      "key": "type",
+      "title": "类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Type（销售 / 采购）。"
+    },
+    {
+      "key": "calcType",
+      "title": "计算类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：VAT Calculation Type。"
+    },
+    {
+      "key": "base",
+      "title": "税基",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "sum": true,
+      "hint": "BC：Base。"
+    },
+    {
+      "key": "amount",
+      "title": "税额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount。总账的符号：销项负数、进项正数；最后一行是合计（负数 = 应交）。"
+    },
+    {
+      "key": "entries",
+      "title": "分录数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "原型补充。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "post",
+      "title": "过账",
+      "kind": "post",
+      "action": "vat-settlement-post",
+      "params": {
+        "from": "{from}",
+        "to": "{to}",
+        "postingDate": "{postingDate}",
+        "docNo": "{docNo}"
+      },
+      "bcName": "Post (Calc. and Post VAT Settlement)"
+    },
+    {
+      "key": "entries",
+      "title": "增值税分录",
+      "kind": "open",
+      "link": {
+        "page": "tax.vat-entries",
+        "params": {
+          "from": "{from}",
+          "to": "{to}",
+          "closed": "open"
+        }
+      },
+      "bcName": "VAT Entries"
+    }
+  ],
+  "empty": "这个期间没有未结的增值税分录。"
+}

@@ -1,0 +1,126 @@
+{
+  "type": "List",
+  "menu": {
+    "module": "税务",
+    "group": "设置",
+    "groupOrder": 50,
+    "order": 10
+  },
+  "parent": "tax.vat-statement",
+  "title": "增值税报表名称",
+  "bcName": "VAT Statement Names",
+  "description": "BC 的增值税报表模板和名称：一个模板（通常 VAT）下可以有几张报表（如月报、预扣税月报）。「新建」加一行，填名称时写入（模板空 = VAT，新的模板代码自动建模板）。双击打开这张报表的行。已有增值税申报用的报表不能删除、不能改名。",
+  "source": {
+    "name": "vat-statement-names",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "vat-statement-names",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索模板、名称或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进去，填好名称后才写入。"
+    },
+    {
+      "key": "template",
+      "title": "模板",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "code",
+      "hint": "BC：Statement Template Name。空 = VAT。"
+    },
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "code",
+      "hint": "BC：Name。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "linesCount",
+      "title": "行数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充。"
+    },
+    {
+      "key": "returns",
+      "title": "申报",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：用这张报表的增值税申报张数；不为 0 时不能删除、不能改名。"
+    }
+  ],
+  "open": {
+    "page": "tax.vat-statement",
+    "params": {
+      "template": "{template}",
+      "name": "{name}"
+    },
+    "if": "name"
+  },
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "editStatement",
+      "title": "编辑报表",
+      "kind": "open",
+      "row": true,
+      "bcName": "Edit VAT Statement",
+      "link": {
+        "page": "tax.vat-statement",
+        "params": {
+          "template": "{template}",
+          "name": "{name}"
+        }
+      }
+    }
+  ],
+  "empty": "还没有增值税报表。点「新建」加一张。"
+}

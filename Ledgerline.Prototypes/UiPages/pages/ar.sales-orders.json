@@ -1,0 +1,314 @@
+{
+  "type": "List",
+  "path": "/ar/sales-orders",
+  "title": "销售订单",
+  "bcName": "Sales Orders",
+  "menu": {
+    "module": "应收",
+    "group": "单据",
+    "groupOrder": 20,
+    "order": 30
+  },
+  "description": "客户的订单：可以先发货后开票，也可以发货并开票；可以分批发货、分批开票。",
+  "source": {
+    "name": "sales-drafts",
+    "params": {
+      "type": "order"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "status",
+      "kind": "choice",
+      "title": "状态",
+      "default": "",
+      "width": 110,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "released",
+          "label": "已发布"
+        }
+      ]
+    },
+    {
+      "key": "customer",
+      "kind": "lookup",
+      "title": "客户",
+      "placeholder": "全部客户",
+      "width": 200,
+      "lookup": {
+        "source": "customers",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、客户或外部单据号",
+      "width": 260
+    }
+  ],
+  "open": {
+    "page": "ar.sales-order",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。单据编号，按编号系列自动生成。",
+      "sort": true
+    },
+    {
+      "key": "sellToCustomerNo",
+      "title": "客户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Sell-to Customer No.。",
+      "sort": true
+    },
+    {
+      "key": "sellToCustomerName",
+      "title": "客户名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Sell-to Customer Name。",
+      "sort": true
+    },
+    {
+      "key": "billToCustomerNo",
+      "title": "收单客户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Bill-to Customer No.。"
+    },
+    {
+      "key": "externalDocumentNo",
+      "title": "外部单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：External Document No.。客户的订单号。",
+      "sort": true
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Posting Date。",
+      "sort": true
+    },
+    {
+      "key": "shipmentDate",
+      "title": "发货日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Shipment Date。",
+      "sort": true
+    },
+    {
+      "key": "documentDate",
+      "title": "单据日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Document Date。",
+      "sort": true
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Due Date。",
+      "sort": true
+    },
+    {
+      "key": "locationCode",
+      "title": "位置代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Location Code。",
+      "sort": true
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Currency Code。",
+      "blankText": "本位币",
+      "sort": true
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Status。未结 / 已发布。",
+      "sort": true
+    },
+    {
+      "key": "completelyShipped",
+      "title": "已全部发货",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Completely Shipped。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount。不含增值税（单据币种）。",
+      "currency": "currencyCode",
+      "sort": true
+    },
+    {
+      "key": "amountIncludingVat",
+      "title": "含增值税金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount Including VAT。",
+      "currency": "currencyCode",
+      "sort": true
+    }
+  ],
+  "actions": [
+    {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "sales-new",
+      "params": {
+        "type": "order"
+      },
+      "bcName": "New"
+    },
+    {
+      "key": "release",
+      "title": "发布",
+      "group": "发布",
+      "kind": "run",
+      "action": "sales-release",
+      "params": {
+        "no": "{no}"
+      },
+      "row": true,
+      "if": "isOpen",
+      "bcName": "Release"
+    },
+    {
+      "key": "reopen",
+      "title": "重新打开",
+      "group": "发布",
+      "kind": "run",
+      "action": "sales-reopen",
+      "params": {
+        "no": "{no}"
+      },
+      "row": true,
+      "if": "isReleased",
+      "bcName": "Reopen"
+    },
+    {
+      "key": "postShip",
+      "title": "发货",
+      "group": "过账",
+      "kind": "post",
+      "action": "sales-post",
+      "params": {
+        "no": "{no}",
+        "option": "ship"
+      },
+      "row": true,
+      "if": "canPost",
+      "bcName": "Post (Ship)"
+    },
+    {
+      "key": "postInvoice",
+      "title": "开票",
+      "group": "过账",
+      "kind": "post",
+      "action": "sales-post",
+      "params": {
+        "no": "{no}",
+        "option": "invoice"
+      },
+      "row": true,
+      "if": "canPost",
+      "bcName": "Post (Invoice)"
+    },
+    {
+      "key": "post",
+      "title": "发货并开票",
+      "group": "过账",
+      "kind": "post",
+      "action": "sales-post",
+      "params": {
+        "no": "{no}",
+        "option": "shipAndInvoice"
+      },
+      "row": true,
+      "if": "canPost",
+      "bcName": "Post (Ship and Invoice)"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账（发货并开票）",
+      "group": "过账",
+      "kind": "preview",
+      "action": "sales-post",
+      "params": {
+        "no": "{no}",
+        "option": "shipAndInvoice"
+      },
+      "row": true,
+      "if": "canPost",
+      "bcName": "Preview Posting"
+    },
+    {
+      "key": "postBatch",
+      "title": "批量过账",
+      "group": "过账",
+      "placeholder": true,
+      "bcName": "Post Batch"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有销售订单。"
+}

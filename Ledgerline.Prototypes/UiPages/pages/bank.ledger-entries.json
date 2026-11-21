@@ -1,0 +1,247 @@
+{
+  "type": "List",
+  "path": "/bank/entries",
+  "menu": { "module": "银行", "group": "银行账户", "groupOrder": 10, "order": 20 },
+  "title": "银行账户分类账分录",
+  "bcName": "Bank Account Ledger Entries",
+  "description": "银行账户每笔进出一行（只读）：金额是银行账户币种，金额（本位币）按过账时的汇率；汇率调整只写本位币差额。对账单状态：未对账、已匹配（在对账单里匹配了、还没过账）、已对账（对账单已过账，分录关闭）。从「查找分录」点银行账户分类账分录的条数也打开这一页。",
+  "source": {
+    "name": "bank-ledger-entries",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "bank",
+      "kind": "lookup",
+      "title": "银行账户",
+      "placeholder": "全部银行账户",
+      "width": 180,
+      "lookup": {
+        "source": "bank-accounts",
+        "value": "code",
+        "label": "name"
+      }
+    },
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "期间",
+      "default": "全部"
+    },
+    {
+      "key": "doc",
+      "kind": "text",
+      "title": "单据号",
+      "placeholder": "单据号",
+      "width": 140
+    },
+    {
+      "key": "date",
+      "kind": "date",
+      "title": "过账日期",
+      "default": "",
+      "hint": "只看这一天（「查找分录」带过来的过账日期）。"
+    },
+    {
+      "key": "status",
+      "kind": "choice",
+      "title": "未结",
+      "default": "",
+      "width": 90,
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "open",
+          "label": "未结"
+        },
+        {
+          "value": "closed",
+          "label": "已结"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据号、说明或往来方"
+    }
+  ],
+  "rowStyle": {
+    "muted": "isReversed"
+  },
+  "open": {
+    "page": "{docPage}",
+    "params": {
+      "no": "{documentNo}"
+    },
+    "if": "docPage"
+  },
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Posting Date。"
+    },
+    {
+      "key": "documentType",
+      "title": "单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document Type。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Document No.。"
+    },
+    {
+      "key": "bankAccountNo",
+      "title": "银行账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Bank Account No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "contact",
+      "title": "往来方",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：付款 / 收款的客户或供应商。"
+    },
+    {
+      "key": "currency",
+      "title": "货币代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "blankText": "本位币",
+      "hint": "BC：Currency Code。银行账户的币种。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Amount。银行账户币种的金额，存入为正、支出为负。"
+    },
+    {
+      "key": "amountLcy",
+      "title": "金额（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Amount (LCY)。"
+    },
+    {
+      "key": "open",
+      "title": "未结",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Open。还没有在已过账的对账单里对上（原型没有剩余金额，整条或未结或已结）。"
+    },
+    {
+      "key": "statementStatus",
+      "title": "对账单状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Statement Status。未对账 / 已匹配 / 已对账。"
+    },
+    {
+      "key": "statementNo",
+      "title": "对账单编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Statement No.。"
+    },
+    {
+      "key": "statementLineNo",
+      "title": "对账单行号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Statement Line No.。"
+    },
+    {
+      "key": "reversed",
+      "title": "已冲销",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Reversed。"
+    },
+    {
+      "key": "transactionNo",
+      "title": "交易编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Transaction No.。"
+    },
+    {
+      "key": "entryNo",
+      "title": "分录编号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "sort": true,
+      "hint": "BC：Entry No.。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Find entries",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "reverse",
+      "title": "冲销交易",
+      "placeholder": true,
+      "bcName": "Reverse Transaction"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有符合条件的银行账户分类账分录。"
+}

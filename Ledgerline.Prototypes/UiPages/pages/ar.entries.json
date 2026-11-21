@@ -3,6 +3,7 @@
   "path": "/ar/entries",
   "title": "客户分类账分录",
   "bcName": "Customer Ledger Entries",
+  "menu": { "module": "应收", "group": "账簿", "groupOrder": 50, "order": 10 },
   "description": "每张发票、贷项通知单、收款、催款单一行：正数是客户欠我们，负数是收到的钱或贷项；剩余金额为 0 即已结清。",
   "source": { "name": "customer-entries", "paging": "client" },
   "filters": [

@@ -1,0 +1,220 @@
+{
+  "type": "List",
+  "path": "/ar/posted-sales-credit-memos",
+  "title": "已过账销售贷项通知单",
+  "bcName": "Posted Sales Credit Memos",
+  "menu": {
+    "module": "应收",
+    "group": "已过账单据",
+    "groupOrder": 30,
+    "order": 30
+  },
+  "description": "已过账的销售贷项通知单，一张一行。",
+  "source": {
+    "name": "posted-sales-docs",
+    "params": {
+      "kind": "creditMemo"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "customer",
+      "kind": "lookup",
+      "title": "客户",
+      "placeholder": "全部客户",
+      "width": 200,
+      "lookup": {
+        "source": "customers",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "period",
+      "kind": "period",
+      "title": "过账日期",
+      "default": "全部"
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索编号、客户、外部单据号或序列号"
+    }
+  ],
+  "open": {
+    "page": "ar.posted-sales-credit-memo",
+    "params": {
+      "no": "{no}"
+    }
+  },
+  "columns": [
+    {
+      "key": "no",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。",
+      "sort": true
+    },
+    {
+      "key": "sellToCustomerNo",
+      "title": "客户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Sell-to Customer No.。",
+      "sort": true
+    },
+    {
+      "key": "sellToCustomerName",
+      "title": "客户名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Sell-to Customer Name。",
+      "sort": true
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Posting Date。",
+      "sort": true
+    },
+    {
+      "key": "orderNo",
+      "title": "订单编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Order No.。",
+      "sort": true
+    },
+    {
+      "key": "externalDocumentNo",
+      "title": "外部单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：External Document No.。",
+      "sort": true
+    },
+    {
+      "key": "serialNos",
+      "title": "序列号 / 批号",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "原型：行上的序列号 / 批号，方便按车架号搜索。"
+    },
+    {
+      "key": "locationCode",
+      "title": "位置代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Location Code。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Currency Code。",
+      "blankText": "本位币"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "additional",
+      "hint": "商品行数量合计。"
+    },
+    {
+      "key": "costAmount",
+      "title": "成本（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Cost (LCY)。各行商品分类账分录的成本（发货单：预期 + 实际）。",
+      "sort": true
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Due Date。",
+      "sort": true
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount。不含增值税（单据币种）。",
+      "currency": "currencyCode",
+      "sort": true
+    },
+    {
+      "key": "amountIncludingVat",
+      "title": "含增值税金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount Including VAT。",
+      "currency": "currencyCode",
+      "sort": true
+    },
+    {
+      "key": "remainingAmount",
+      "title": "剩余金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Remaining Amount。",
+      "currency": "currencyCode",
+      "sort": true
+    },
+    {
+      "key": "closed",
+      "title": "已结清",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Closed。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "navigate",
+      "title": "查找",
+      "kind": "open",
+      "row": true,
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{no}",
+          "date": "{postingDate}"
+        }
+      },
+      "bcName": "Find entries"
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    }
+  ],
+  "empty": "没有符合条件的已过账销售贷项通知单。"
+}

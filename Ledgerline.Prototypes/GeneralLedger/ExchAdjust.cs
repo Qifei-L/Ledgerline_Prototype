@@ -117,6 +117,4 @@ public partial class GlBook
         return made;
     });
 
-    /// 预览过账 of the adjustment.
-    public PostingPreview PreviewExchAdj(ExchAdjReq r) => DryRun($"汇率调整（截至 {r.EndDate:yyyy-MM-dd}）", () => AdjustExchRates(r));
 }

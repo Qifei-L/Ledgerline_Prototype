@@ -442,7 +442,7 @@ fn show_written(table: &str, r: http::Reply) {
     let Some(ui) = ui() else { return };
     let s = ps(&ui);
     let Some((p, gen)) = with(|v| {
-        v.opened = Instant::now();
+        v.asked = Instant::now();
         v.page.clone().map(|p| (p, v.gen))
     })
     .flatten() else { return };
@@ -774,10 +774,7 @@ fn open_page(page: &str, params: BTreeMap<String, String>) {
 /// Show the current page's data again (after a run): a list reloads its rows, a card its record.
 fn refresh_page() {
     let Some(p) = with(|v| v.page.clone()).flatten() else { return };
-    with(|v| {
-        v.gen += 1;
-        v.opened = Instant::now();
-    });
+    with(|v| v.gen += 1);
     if is_list(&p.kind) {
         load_lookups(&p);
         load_list();

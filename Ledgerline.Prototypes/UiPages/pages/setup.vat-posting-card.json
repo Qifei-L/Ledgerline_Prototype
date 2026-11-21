@@ -1,0 +1,447 @@
+{
+  "type": "Document",
+  "parent": "setup.vat-posting",
+  "title": "增值税过账设置卡片",
+  "bcName": "VAT Posting Setup Card",
+  "description": "一行增值税过账设置：表头是 BC 的字段（选税：税率、计算类型、未实现增值税、条款、冻结），下面的「分配行」借自 Odoo（BC 没有），决定税去哪里：销售 / 采购 × 发票 / 贷项通知单，每行税额的百分之几、记到哪个科目（空 = 单据行自己的科目，即计入成本）、带哪些报表标签（税表格子，增值税报表按标签汇总）。贷项通知单没有自己的行时用发票行。BC 的销项税 / 进项税 / 反向征收科目和不可抵扣 % 由分配行推出，只读。过账、核销、未实现增值税和结算照 BC：每条分配行写一条增值税分录。",
+  "source": {
+    "name": "vat-posting-setup-card",
+    "params": {
+      "id": "{id}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "vat-posting-setup-card",
+    "key": [
+      "id"
+    ]
+  },
+  "header": {
+    "no": "code",
+    "name": "vatIdentifier"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "vatBus",
+          "title": "增值税业务过账组",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：VAT Bus. Posting Group。在列表里改组合。"
+        },
+        {
+          "key": "vatProd",
+          "title": "增值税产品过账组",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：VAT Prod. Posting Group。在列表里改组合。"
+        },
+        {
+          "key": "vatIdentifier",
+          "title": "增值税标识",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "code",
+          "hint": "BC：VAT Identifier。"
+        },
+        {
+          "key": "vatPercent",
+          "title": "增值税 %",
+          "kind": "rate",
+          "importance": "promoted",
+          "edit": "number",
+          "hint": "BC：VAT %。0 ~ 100。不为 0 时销售分配行要有科目。"
+        },
+        {
+          "key": "calcType",
+          "title": "增值税计算类型",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "普通",
+              "label": "普通"
+            },
+            {
+              "value": "反向征收",
+              "label": "反向征收"
+            },
+            {
+              "value": "全额税",
+              "label": "全额税"
+            }
+          ],
+          "hint": "BC：VAT Calculation Type。普通 / 反向征收 / 全额税。只改类型，不改分配行；要按类型重新排分配行用「按计算类型重排分配行」。"
+        },
+        {
+          "key": "priceIncluded",
+          "title": "价格含税",
+          "kind": "status",
+          "importance": "standard",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "否",
+              "label": "否"
+            },
+            {
+              "value": "是",
+              "label": "是"
+            }
+          ],
+          "hint": "借自 Odoo（Included in Price），BC 在单据上用「价格含增值税」。是 = 行金额已含税，税从里面剥出来。"
+        },
+        {
+          "key": "division",
+          "title": "倒算",
+          "kind": "status",
+          "importance": "standard",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "否",
+              "label": "否"
+            },
+            {
+              "value": "是",
+              "label": "是"
+            }
+          ],
+          "hint": "借自 Odoo（Division）。价格含税时，税 = 金额 × 税率（而不是 金额 − 金额 ÷ (1 + 税率)）。"
+        },
+        {
+          "key": "vatClause",
+          "title": "增值税条款",
+          "kind": "text",
+          "importance": "standard",
+          "edit": "text",
+          "hint": "BC：VAT Clause Code。单据上印的说明。"
+        },
+        {
+          "key": "blocked",
+          "title": "已冻结",
+          "kind": "status",
+          "importance": "standard",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "否",
+              "label": "否"
+            },
+            {
+              "value": "是",
+              "label": "是"
+            }
+          ],
+          "hint": "BC：Blocked。"
+        },
+        {
+          "key": "used",
+          "title": "在用",
+          "kind": "int",
+          "importance": "standard",
+          "blankZero": true,
+          "hint": "原型补充：用这个组合的增值税分录条数。"
+        },
+        {
+          "key": "check",
+          "title": "检查",
+          "kind": "text",
+          "importance": "promoted",
+          "hint": "原型补充：分配行和计算类型对不上的地方（只提示，不拦）。"
+        }
+      ]
+    },
+    {
+      "key": "unrealized",
+      "title": "未实现增值税",
+      "fields": [
+        {
+          "key": "unrealizedVatType",
+          "title": "未实现增值税类型",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "无",
+              "label": "无"
+            },
+            {
+              "value": "收付款时实现",
+              "label": "收付款时实现"
+            },
+            {
+              "value": "缴税时实现",
+              "label": "缴税时实现"
+            }
+          ],
+          "hint": "BC：Unrealized VAT Type（BC 有 百分比 / 先 / 后 / 全部，原型按 Odoo 的现金制：收付款时实现；泰国 PP36：缴税时实现）。改成「缴税时实现」前先填缴税单据；标了「未实现」的分配行先记下面的未实现科目，实现时转到行自己的科目。"
+        },
+        {
+          "key": "unrealizedSalesAccount",
+          "title": "销售未实现增值税科目",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "gl-accounts"
+            }
+          },
+          "hint": "BC：Sales VAT Unreal. Account。"
+        },
+        {
+          "key": "unrealizedPurchAccount",
+          "title": "采购未实现增值税科目",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "gl-accounts"
+            }
+          },
+          "hint": "BC：Purch. VAT Unreal. Account。"
+        },
+        {
+          "key": "taxPaymentForm",
+          "title": "缴税单据",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "code",
+          "hint": "原型补充（泰国 PP36）：缴税时实现的行，过账这张缴税单据时实现。"
+        }
+      ]
+    },
+    {
+      "key": "shorthand",
+      "title": "BC 科目（由分配行推出）",
+      "fields": [
+        {
+          "key": "salesVatAccount",
+          "title": "销项税科目",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Sales VAT Account。只读：销售发票第一条正数分配行的科目。"
+        },
+        {
+          "key": "purchaseVatAccount",
+          "title": "进项税科目",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Purchase VAT Account。只读：采购发票第一条可抵扣正数分配行的科目。"
+        },
+        {
+          "key": "reverseChrgVatAcc",
+          "title": "反向征收增值税科目",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Reverse Chrg. VAT Acc.。只读：采购发票负数分配行的科目。"
+        },
+        {
+          "key": "nonDeductiblePercent",
+          "title": "不可抵扣 %",
+          "kind": "rate",
+          "importance": "standard",
+          "hint": "BC：Non-Deductible VAT %。只读：采购发票不可抵扣分配行的 % 合计。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "分配行（借自 Odoo，BC 没有）",
+    "write": {
+      "name": "vat-repartition-line",
+      "key": [
+        "lineNo"
+      ],
+      "params": {
+        "id": "{id}"
+      }
+    },
+    "columns": [
+      {
+        "key": "lineNo",
+        "title": "行",
+        "kind": "int",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "原型补充：分配行号，增值税分录上的「分配行」就是它。"
+      },
+      {
+        "key": "use",
+        "title": "用途",
+        "kind": "status",
+        "width": "xs",
+        "importance": "promoted",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "销售",
+            "label": "销售"
+          },
+          {
+            "value": "采购",
+            "label": "采购"
+          }
+        ],
+        "hint": "Odoo：Type tax use。销售单据还是采购单据用这一行。"
+      },
+      {
+        "key": "doc",
+        "title": "单据",
+        "kind": "status",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "发票",
+            "label": "发票"
+          },
+          {
+            "value": "贷项通知单",
+            "label": "贷项通知单"
+          }
+        ],
+        "hint": "Odoo：Distribution for Invoices / Refunds。发票或贷项通知单（Odoo 的退款）。贷项通知单没有自己的行时用发票行（金额反号）。"
+      },
+      {
+        "key": "percent",
+        "title": "税额 %",
+        "kind": "rate",
+        "width": "xs",
+        "importance": "promoted",
+        "edit": "number",
+        "decimals": 2,
+        "hint": "Odoo：%。税额的百分之几走这一行；可以是负数（反向征收：+100% 进项、−100% 应交税）。同一用途和单据的正数行合计应为 100%。"
+      },
+      {
+        "key": "account",
+        "title": "科目",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "lookup",
+        "lookup": {
+          "source": "setup-codes",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "table": "gl-accounts"
+          }
+        },
+        "blankText": "本行科目（计入成本）",
+        "hint": "Odoo：Account。空 = 单据行自己的科目（税计入成本，不可抵扣；只有采购能空）。"
+      },
+      {
+        "key": "nonDeductible",
+        "title": "不可抵扣",
+        "kind": "status",
+        "width": "xs",
+        "importance": "standard",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "否",
+            "label": "否"
+          },
+          {
+            "value": "是",
+            "label": "是"
+          }
+        ],
+        "hint": "借自 BC 的 Non-Deductible VAT：这一份不能抵扣。科目空时总是不可抵扣（计入成本）；填了科目又标不可抵扣 = 记到那个科目（如管理费用），增值税分录记为不可抵扣税额。"
+      },
+      {
+        "key": "unrealized",
+        "title": "未实现",
+        "kind": "status",
+        "width": "xs",
+        "importance": "standard",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "否",
+            "label": "否"
+          },
+          {
+            "value": "是",
+            "label": "是"
+          }
+        ],
+        "hint": "这一份先记未实现科目，收付款（或缴税）时才实现。先在表头选未实现增值税类型并填未实现科目。"
+      },
+      {
+        "key": "tags",
+        "title": "报表标签",
+        "kind": "text",
+        "width": "m",
+        "importance": "promoted",
+        "edit": "text",
+        "hint": "Odoo：Tax Grids。税表的格子（如 PP30-5、VN-25），几个用逗号分开。增值税报表的「标签汇总」行按它加总增值税分录。"
+      },
+      {
+        "key": "where",
+        "title": "去向",
+        "kind": "text",
+        "width": "l",
+        "importance": "standard",
+        "hint": "原型补充：这一行过账时做什么。"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "group": "行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "group": "行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "relayout",
+      "title": "按计算类型重排分配行",
+      "kind": "run",
+      "action": "vat-setup-relayout",
+      "params": {
+        "id": "{id}"
+      },
+      "confirm": "按计算类型和现在的销项税 / 进项税 / 反向征收科目、不可抵扣 % 重新排分配行：手工加的行（贷项通知单行、拆分的行）会被替换，标签保留。继续？",
+      "bcName": "（原型补充：BC 的科目字段 → 分配行）"
+    },
+    {
+      "key": "vatEntries",
+      "title": "增值税分录",
+      "kind": "open",
+      "bcName": "VAT Entries",
+      "link": {
+        "page": "tax.vat-entries",
+        "params": {
+          "vatBus": "{vatBus}",
+          "vatProd": "{vatProd}"
+        }
+      }
+    }
+  ],
+  "empty": "找不到这一行增值税过账设置。"
+}

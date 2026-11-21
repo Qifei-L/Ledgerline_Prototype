@@ -4,7 +4,7 @@
   "parent": "inv.items",
   "title": "商品卡片",
   "bcName": "Item Card",
-  "description": "一个商品的主数据：类型和单位、计价方法和过账组、价格、补货和计划参数（「补货和计划参数」按钮打开可编辑的列表）、商品跟踪；下面是商品计量单位（基本单位和其他单位，「计量单位」按钮打开可编辑的列表）。右边是开票成本、库存可用量、本年统计和分录条数，点条数打开分录。原型没有的 BC 字段显示为空（提示里写「原型未实现」）。",
+  "description": "一个商品的主数据：类型和单位、计价方法和过账组、价格、补货和计划参数、商品跟踪；下面是商品计量单位（「计量单位」按钮打开可编辑的列表）。字段直接在卡片上改（离开字段即保存，和 BC 一样没有「保存」按钮）；「新建」按商品编号系列建一个新商品（类型库存、计价方法取存货设置的默认计价方法），填说明、基本计量单位和过账组后就能用在单据上。有商品分类账分录后，计价方法、基本计量单位、类型和单位成本不能再改。右边是开票成本、库存可用量、本年统计和分录条数，点条数打开分录。原型没有的 BC 字段显示为空（提示里写「原型未实现」）。",
   "source": {
     "name": "item",
     "params": {
@@ -13,7 +13,7 @@
   },
   "editable": true,
   "write": {
-    "name": "item-tracking-nos",
+    "name": "item-card",
     "key": [
       "no"
     ]
@@ -33,32 +33,69 @@
           "title": "编号",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：No.。商品编号，按编号系列生成。"
+          "hint": "BC：No.。商品编号，「新建」时按商品编号系列取下一个号。原型只在商品还没被用过（没有分录、单据行、供应商目录、参考、价格）时能改编号（BC 会连带改名）。",
+          "edit": "code"
         },
         {
           "key": "name",
           "title": "说明",
           "importance": "promoted",
-          "hint": "BC：Description。商品名称，带到单据行上。"
+          "hint": "BC：Description。商品名称，带到单据行上。原型按说明识别商品，说明不能重复。",
+          "edit": "text"
         },
         {
           "key": "blockedYesNo",
           "title": "已冻结",
           "importance": "promoted",
-          "hint": "BC：Blocked。冻结后不能在任何单据和日记账上使用；只冻结销售或采购见「价格和销售」「补货」。"
+          "hint": "BC：Blocked。冻结后不能在任何单据和日记账上使用；只冻结销售或采购见「价格和销售」「补货」。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "否",
+              "label": "否"
+            },
+            {
+              "value": "是",
+              "label": "是"
+            }
+          ]
         },
         {
           "key": "type",
           "title": "类型",
           "importance": "promoted",
-          "hint": "BC：Type。库存（Inventory）：记数量和成本；服务（Service）、非库存（Non-Inventory）：不记库存。"
+          "hint": "BC：Type。库存（Inventory）：记数量和成本；服务（Service）、非库存（Non-Inventory）：不记库存。有商品分类账分录后不能改。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "库存",
+              "label": "库存"
+            },
+            {
+              "value": "服务",
+              "label": "服务"
+            },
+            {
+              "value": "非库存",
+              "label": "非库存"
+            }
+          ]
         },
         {
           "key": "baseUnit",
           "title": "基本计量单位",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Base Unit of Measure。库存数量和成本都按这个单位记；单据和日记账行上的其他单位过账时按每单位数量换算成它。"
+          "hint": "BC：Base Unit of Measure。库存数量和成本都按这个单位记；单据和日记账行上的其他单位过账时按每单位数量换算成它。新商品要先填它才能过账；有商品分类账分录后不能改。选的单位不在商品计量单位里时自动加一行（每单位数量 1）。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "units-of-measure"
+            }
+          }
         },
         {
           "key": "category",
@@ -69,7 +106,16 @@
             "page": "inv.categories",
             "params": {}
           },
-          "hint": "BC：Item Category Code。只用来分类和筛选，不决定过账科目。"
+          "hint": "BC：Item Category Code。只用来分类和筛选，不决定过账科目。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "item-categories"
+            }
+          }
         }
       ]
     },
@@ -140,7 +186,18 @@
           "key": "preventNegativeInventory",
           "title": "防止负库存",
           "importance": "additional",
-          "hint": "BC：Prevent Negative Inventory。不允许出库后库存变成负数。原型未实现。"
+          "hint": "BC：Prevent Negative Inventory。不允许出库后库存变成负数。原型只保存这个选项，过账还不检查。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "否",
+              "label": "否"
+            },
+            {
+              "value": "是",
+              "label": "是"
+            }
+          ]
         },
         {
           "key": "netWeight",
@@ -148,7 +205,8 @@
           "kind": "unit",
           "importance": "standard",
           "blankZero": true,
-          "hint": "BC：Net Weight。每个基本计量单位的净重；附加费按重量分配时用。"
+          "hint": "BC：Net Weight。每个基本计量单位的净重；附加费按重量分配时用。",
+          "edit": "number"
         },
         {
           "key": "grossWeight",
@@ -156,7 +214,8 @@
           "kind": "unit",
           "importance": "standard",
           "blankZero": true,
-          "hint": "BC：Gross Weight。每个基本计量单位的毛重。"
+          "hint": "BC：Gross Weight。每个基本计量单位的毛重。",
+          "edit": "number"
         },
         {
           "key": "unitVolume",
@@ -164,13 +223,38 @@
           "kind": "unit",
           "importance": "standard",
           "blankZero": true,
-          "hint": "BC：Unit Volume。每个基本计量单位的体积；附加费按体积分配时用。"
+          "hint": "BC：Unit Volume。每个基本计量单位的体积；附加费按体积分配时用。",
+          "edit": "number"
         },
         {
           "key": "searchDescription",
           "title": "搜索说明",
           "importance": "additional",
           "hint": "BC：Search Description。查找用的名称，默认等于说明（大写）。"
+        },
+        {
+          "key": "tariffNo",
+          "title": "关税号",
+          "kind": "code",
+          "importance": "additional",
+          "edit": "code",
+          "hint": "BC：Tariff No.。海关商品编码（Intrastat 用）。原型只保存。"
+        },
+        {
+          "key": "countryRegionOfOriginCode",
+          "title": "原产国/地区代码",
+          "kind": "code",
+          "importance": "additional",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "countries"
+            }
+          },
+          "hint": "BC：Country/Region of Origin Code。商品的原产国（Intrastat 用）。原型只保存。"
         }
       ]
     },
@@ -182,7 +266,16 @@
           "key": "costingMethod",
           "title": "计价方法",
           "importance": "promoted",
-          "hint": "BC：Costing Method。先进先出（FIFO）、后进先出、平均、标准、指定。原型有先进先出、平均（移动平均）、标准、个别计价；没有后进先出。"
+          "hint": "BC：Costing Method。先进先出（FIFO）、后进先出、平均、标准、指定。原型有先进先出、移动平均、标准、个别计价；没有后进先出。新商品取存货设置的默认计价方法（先进先出）。有商品分类账分录后不能改（BC 的「标准改平均」等特殊处理原型没有）；个别计价要先有商品跟踪代码。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "costing-methods"
+            }
+          }
         },
         {
           "key": "standardCost",
@@ -190,7 +283,8 @@
           "kind": "unit",
           "importance": "standard",
           "blankZero": true,
-          "hint": "BC：Standard Cost。计价方法为标准时的单位成本：入库（采购、收货、正调整）按标准成本 × 数量记存货，出库按标准成本；发票、附加费和标准成本的差额记采购差异科目。有库存时不能直接改，用重估日记账（过账时改成重估后的单位成本）。组装商品可在「组装物料清单」页「计算标准成本」按组件卷积；组装产出按标准成本入库，和组件实际成本的差额记材料差异科目。"
+          "hint": "BC：Standard Cost。计价方法为标准时的单位成本：入库（采购、收货、正调整）按标准成本 × 数量记存货，出库按标准成本；发票、附加费和标准成本的差额记采购差异科目。有库存时不能直接改（用重估日记账）。",
+          "edit": "number"
         },
         {
           "key": "purchVarianceAccount",
@@ -204,7 +298,8 @@
           "title": "单位成本",
           "kind": "unit",
           "importance": "promoted",
-          "hint": "BC：Unit Cost。当前的单位成本：库存商品 = 库存价值 ÷ 库存数量（平均）；没有库存时取上次直接成本。"
+          "hint": "BC：Unit Cost。当前的单位成本：库存商品 = 库存价值 ÷ 库存数量（平均）；没有库存时取上次直接成本。只有还没有商品分类账分录时能直接填（标准成本商品改「标准成本」）。",
+          "edit": "number"
         },
         {
           "key": "indirectCostPercent",
@@ -213,14 +308,15 @@
           "importance": "standard",
           "decimals": 2,
           "blankZero": true,
-          "hint": "BC：Indirect Cost %。按直接成本加成的间接成本比例。原型只显示，不计入成本。"
+          "hint": "BC：Indirect Cost %。按直接成本加成的间接成本比例。原型只显示，不计入成本。",
+          "edit": "number"
         },
         {
           "key": "lastDirectCost",
           "title": "上次直接成本",
           "kind": "unit",
           "importance": "standard",
-          "hint": "BC：Last Direct Cost。最近一张采购发票上的单价。"
+          "hint": "BC：Last Direct Cost。最近一张采购发票上的单价。只读。"
         },
         {
           "key": "netInvoicedQty",
@@ -258,28 +354,64 @@
           "title": "一般产品过账组",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Gen. Prod. Posting Group。和业务过账组组合，在一般过账设置里决定销售、采购、销货成本科目。"
+          "hint": "BC：Gen. Prod. Posting Group。和业务过账组组合，在一般过账设置里决定销售、采购、销货成本科目。只能选已有的过账组。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "gen-prod-posting-groups"
+            }
+          }
         },
         {
           "key": "vatProd",
           "title": "增值税产品过账组",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：VAT Prod. Posting Group。和增值税业务过账组组合，决定增值税税率。"
+          "hint": "BC：VAT Prod. Posting Group。和增值税业务过账组组合，决定增值税税率。只能选已有的过账组。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "vat-prod-posting-groups"
+            }
+          }
         },
         {
           "key": "invGroup",
           "title": "存货过账组",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Inventory Posting Group。和地点组合，在存货过账设置里决定存货科目。"
+          "hint": "BC：Inventory Posting Group。和地点组合，在存货过账设置里决定存货科目。只能选已有的过账组。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "inventory-posting-groups"
+            }
+          }
         },
         {
           "key": "whtProd",
           "title": "预扣税产品过账组",
           "kind": "code",
           "importance": "additional",
-          "hint": "BC：WHT Product Posting Group（亚太本地化）。决定预扣税。"
+          "hint": "BC：WHT Product Posting Group（亚太本地化）。决定预扣税。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "wht-prod-posting-groups"
+            }
+          }
         }
       ]
     },
@@ -293,13 +425,29 @@
           "title": "单价",
           "kind": "unit",
           "importance": "promoted",
-          "hint": "BC：Unit Price。销售单价（不含税，除非价格含增值税）。"
+          "hint": "BC：Unit Price。销售单价（不含税，除非价格含增值税）。",
+          "edit": "number"
         },
         {
           "key": "priceProfitCalc",
           "title": "价格/利润计算",
           "importance": "standard",
-          "hint": "BC：Price/Profit Calculation。利润=价格−成本、价格=成本+利润，或不计算。"
+          "hint": "BC：Price/Profit Calculation。利润=价格−成本（利润 % 算出来）、价格=成本+利润（按利润 % 算销售价），或不计算。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "利润=价格−成本",
+              "label": "利润=价格−成本"
+            },
+            {
+              "value": "价格=成本+利润",
+              "label": "价格=成本+利润"
+            },
+            {
+              "value": "不计算",
+              "label": "不计算"
+            }
+          ]
         },
         {
           "key": "profitPercent",
@@ -307,7 +455,8 @@
           "kind": "rate",
           "importance": "standard",
           "decimals": 2,
-          "hint": "BC：Profit %。按单价和单位成本算出（或按它算单价）。"
+          "hint": "BC：Profit %。按单价和单位成本算出（或按它算单价）。",
+          "edit": "number"
         },
         {
           "key": "priceForSales",
@@ -321,13 +470,33 @@
           "title": "销售计量单位",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Sales Unit of Measure。销售单据（原型：POST /api/documents 的销售行）默认的单位，商品计量单位之一；在「计量单位」里改。"
+          "hint": "BC：Sales Unit of Measure。销售单据默认的单位，商品计量单位之一（在「计量单位」里加单位）。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "item-uoms",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "item": "{no}"
+            }
+          }
         },
         {
           "key": "salesBlocked",
           "title": "销售冻结",
           "importance": "promoted",
-          "hint": "BC：Sales Blocked。是 = 不能用在销售单据上。"
+          "hint": "BC：Sales Blocked。是 = 不能用在销售单据上。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "否",
+              "label": "否"
+            },
+            {
+              "value": "是",
+              "label": "是"
+            }
+          ]
         }
       ]
     },
@@ -340,34 +509,80 @@
           "key": "replenishmentSystem",
           "title": "补货系统",
           "importance": "promoted",
-          "hint": "BC：Replenishment System。采购或组装（组装：申请工作表建议组装单，按「组装物料清单」组装；原型没有生产订单；调拨只在库存单位上）。在「补货和计划参数」里改。"
+          "hint": "BC：Replenishment System。采购或组装（组装：申请工作表建议组装单，按「组装物料清单」组装；原型没有生产订单；调拨只在库存单位上）。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "采购",
+              "label": "采购"
+            },
+            {
+              "value": "组装",
+              "label": "组装"
+            }
+          ]
         },
         {
           "key": "leadTimeCalculation",
           "title": "提前期计算",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Lead Time Calculation。从下单到到货要多久，如 7D、1W；空 = 取供应商卡片的提前期。计划建议的到期日 = 订单日期 + 它。"
+          "hint": "BC：Lead Time Calculation。从下单到到货要多久，如 7D、1W；空 = 取供应商卡片的提前期。计划建议的到期日 = 订单日期 + 它。",
+          "edit": "code"
         },
         {
           "key": "vendorNo",
           "title": "供应商编号",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Vendor No.。默认从哪家供应商采购：计划建议向它下采购订单。"
+          "hint": "BC：Vendor No.。默认从哪家供应商采购：计划建议向它下采购订单。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "vendors",
+            "value": "no",
+            "label": "name"
+          }
+        },
+        {
+          "key": "vendorItemNo",
+          "title": "供应商商品编号",
+          "kind": "code",
+          "importance": "standard",
+          "edit": "code",
+          "hint": "BC：Vendor Item No.。供应商对这个商品的编号。原型只保存在商品上；采购行上的供应商商品编号取「供应商」（商品供应商目录）。"
         },
         {
           "key": "purchUnitOfMeasure",
           "title": "采购计量单位",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Purch. Unit of Measure。采购单据行默认的单位（直接单位成本按它），商品计量单位之一；在「计量单位」里改。"
+          "hint": "BC：Purch. Unit of Measure。采购单据行默认的单位（直接单位成本按它），商品计量单位之一（在「计量单位」里加单位）。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "item-uoms",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "item": "{no}"
+            }
+          }
         },
         {
           "key": "purchasingBlocked",
           "title": "采购冻结",
           "importance": "promoted",
-          "hint": "BC：Purchasing Blocked。是 = 不能用在采购单据上。"
+          "hint": "BC：Purchasing Blocked。是 = 不能用在采购单据上。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "否",
+              "label": "否"
+            },
+            {
+              "value": "是",
+              "label": "是"
+            }
+          ]
         },
         {
           "key": "assemblyPolicy",
@@ -393,7 +608,30 @@
           "key": "reorderingPolicy",
           "title": "再订购策略",
           "importance": "promoted",
-          "hint": "BC：Reordering Policy。固定再订购数量、最大数量、订单、批对批；空 = 不参与计划。在「补货和计划参数」里改。"
+          "hint": "BC：Reordering Policy。固定再订购数量、最大数量、订单、批对批；空 = 不参与计划。",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "",
+              "label": "（空）"
+            },
+            {
+              "value": "固定再订购数量",
+              "label": "固定再订购数量"
+            },
+            {
+              "value": "最大数量",
+              "label": "最大数量"
+            },
+            {
+              "value": "批对批",
+              "label": "批对批"
+            },
+            {
+              "value": "订单",
+              "label": "订单"
+            }
+          ]
         },
         {
           "key": "stockkeepingUnitExists",
@@ -407,7 +645,8 @@
           "kind": "qty",
           "importance": "standard",
           "hint": "BC：Safety Stock Quantity。始终保留的库存；预计可用量低于它就补货。",
-          "blankZero": true
+          "blankZero": true,
+          "edit": "number"
         },
         {
           "key": "reorderPoint",
@@ -415,7 +654,8 @@
           "kind": "qty",
           "importance": "standard",
           "hint": "BC：Reorder Point。预计可用量不高于它时建议补货。",
-          "blankZero": true
+          "blankZero": true,
+          "edit": "number"
         },
         {
           "key": "reorderQuantity",
@@ -423,7 +663,8 @@
           "kind": "qty",
           "importance": "standard",
           "hint": "BC：Reorder Quantity。固定再订购数量策略每次补多少（不够就订它的倍数）。",
-          "blankZero": true
+          "blankZero": true,
+          "edit": "number"
         },
         {
           "key": "maximumInventory",
@@ -431,7 +672,8 @@
           "kind": "qty",
           "importance": "standard",
           "hint": "BC：Maximum Inventory。最大数量策略补到多少。",
-          "blankZero": true
+          "blankZero": true,
+          "edit": "number"
         },
         {
           "key": "minimumOrderQuantity",
@@ -439,7 +681,8 @@
           "kind": "qty",
           "importance": "standard",
           "hint": "BC：Minimum Order Quantity。每次至少订多少。",
-          "blankZero": true
+          "blankZero": true,
+          "edit": "number"
         },
         {
           "key": "maximumOrderQuantity",
@@ -447,7 +690,8 @@
           "kind": "qty",
           "importance": "standard",
           "hint": "BC：Maximum Order Quantity。每次最多订多少（多了拆成几张）。",
-          "blankZero": true
+          "blankZero": true,
+          "edit": "number"
         },
         {
           "key": "orderMultiple",
@@ -455,7 +699,8 @@
           "kind": "qty",
           "importance": "standard",
           "hint": "BC：Order Multiple。订单数量向上取整到它的倍数。",
-          "blankZero": true
+          "blankZero": true,
+          "edit": "number"
         }
       ]
     },
@@ -469,14 +714,23 @@
           "title": "商品跟踪代码",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Item Tracking Code。要不要记批号、序列号、到期日期。原型：无、批号、序列号、批号+到期日。"
+          "hint": "BC：Item Tracking Code。要不要记批号、序列号、到期日期。原型：无、批号、序列号、批号+到期日。还有带批号/序列号的库存或单据行上有追踪行时不能改。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "item-tracking-codes"
+            }
+          }
         },
         {
           "key": "serialNos",
           "title": "序列号编号系列",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Serial Nos.。「商品追踪行 › 分配序列号」从这个编号系列取下一个号（BC 的 IncStr：最后一段数字加 1）。只有序列号商品能填；可选的编号系列见下拉（新建 CN 演示账簿有 SN、LOT）。原型的商品卡片只能改这两个编号系列。",
+          "hint": "BC：Serial Nos.。「商品追踪行 › 分配序列号」从这个编号系列取下一个号（BC 的 IncStr：最后一段数字加 1）。只有序列号商品能填；可选的编号系列见下拉（新建 CN 演示账簿有 SN、LOT）。",
           "edit": "lookup",
           "lookup": {
             "source": "no-series",
@@ -725,6 +979,13 @@
     }
   ],
   "actions": [
+    {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "item-new",
+      "bcName": "New"
+    },
     {
       "key": "ledgerEntries",
       "title": "分类账分录",

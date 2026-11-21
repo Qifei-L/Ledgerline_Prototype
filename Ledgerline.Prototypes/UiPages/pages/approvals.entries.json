@@ -211,7 +211,7 @@
       "key": "comment",
       "title": "注释",
       "kind": "text",
-      "width": "l",
+      "width": "xl",
       "importance": "standard",
       "sort": true,
       "hint": "BC：Comment。发送、批准、拒绝、委托时写的注释。"

@@ -184,7 +184,17 @@ public partial class GlBook
                 if (l.AccType is not (JnlAccType.Customer or JnlAccType.Vendor)) throw new ArgumentException("只有客户、供应商行能核销到单据");
                 var side = l.AccType == JnlAccType.Customer ? CvSide.Customer : CvSide.Vendor;
                 var c = M.Contacts.FirstOrDefault(x => x.Name == l.AccNo) ?? throw new ArgumentException("请先填账户编号");
-                if (!CvOf(side).Any(e => e.ContactId == c.Id && e.DocNo == s && e.Open)) throw new ArgumentException($"{c.Name} 没有未结清的单据 {s}");
+                var open = CvOf(side).Where(e => e.ContactId == c.Id && e.DocNo == s && e.Open).ToList();
+                if (open.Count == 0) throw new ArgumentException($"{c.Name} 没有未结清的单据 {s}");
+                // BC (Applies-to Doc. No.): a line without an amount takes the entry's remaining amount, opposite sign, less the
+                // payment discount still possible at the line's posting date, in the entry's currency.
+                if (l.Amount == 0 && !(v.Has("amount") && v.Dec("amount") is { } given && given != 0))
+                {
+                    var cur = open[0].Currency;
+                    if (open.Any(e => e.Currency != cur)) throw new ArgumentException($"{s} 的未结分录币种不同，请用「核销分录」");
+                    l.Currency = cur;
+                    l.Amount = -open.Sum(e => e.Remaining - (e.PmtDiscDate is { } pd && l.Date <= pd ? e.RemPmtDiscPossible : 0));
+                }
             }
             l.AppliesToDocNo = s;
             l.AppliesToEntries = [];

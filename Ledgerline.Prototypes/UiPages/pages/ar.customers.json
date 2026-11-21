@@ -3,6 +3,7 @@
   "path": "/ar/customers",
   "title": "客户",
   "bcName": "Customers",
+  "menu": { "module": "应收", "group": "客户", "groupOrder": 10, "order": 10 },
   "description": "每个客户一行：余额是客户欠我们的钱（本位币，截至工作日期）；双击打开客户卡片。",
   "source": { "name": "customers", "paging": "client" },
   "filters": [
@@ -31,6 +32,13 @@
     { "key": "contact", "title": "联系人", "kind": "text", "width": "s", "importance": "additional", "sort": true },
     { "key": "salesperson", "title": "销售员", "kind": "code", "width": "m", "importance": "additional", "sort": true },
     { "key": "blocked", "title": "冻结", "kind": "status", "width": "s", "importance": "additional", "sort": true }
+  ],
+  "actions": [
+    { "key": "newSalesOrder", "title": "销售订单", "group": "新建单据", "bcName": "Sales Order", "kind": "run", "action": "customer-new-sales-doc", "params": { "customer": "{no}", "type": "order" }, "row": true },
+    { "key": "newSalesInvoice", "title": "销售发票", "group": "新建单据", "bcName": "Sales Invoice", "kind": "run", "action": "customer-new-sales-doc", "params": { "customer": "{no}", "type": "invoice" }, "row": true },
+    { "key": "newSalesCreditMemo", "title": "销售贷项通知单", "group": "新建单据", "bcName": "Sales Credit Memo", "kind": "run", "action": "customer-new-sales-doc", "params": { "customer": "{no}", "type": "creditMemo" }, "row": true },
+    { "key": "postedSalesInvoices", "title": "已过账销售发票", "group": "历史记录", "bcName": "Posted Sales Invoices", "kind": "open", "row": true, "link": { "page": "ar.posted-sales-invoices", "params": { "customer": "{no}" } } },
+    { "key": "ledgerEntries", "title": "分类账分录", "group": "历史记录", "bcName": "Ledger Entries", "kind": "open", "row": true, "link": { "page": "ar.entries", "params": { "customer": "{no}" } } }
   ],
   "empty": "还没有客户。"
 }

@@ -1,5 +1,3 @@
-using Ledgerline.Prototypes.Components.Shared;
-
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// The data behind page descriptions: GET /api/ui/data/{source}. Read-only; every source wraps the book's existing logic.
@@ -516,6 +514,7 @@ public static partial class UiData
         GlKind.TransferShipment => "inv.posted-transfer-shipment",
         GlKind.TransferReceipt => "inv.posted-transfer-receipt",
         GlKind.Assembly => "inv.posted-assembly-order",
+        GlKind.SalesShipment or GlKind.SalesInvoice or GlKind.SalesCreditMemo => GlBook.SalesPostedPage(d.Kind),
         GlKind.Journal => "doc.journal",
         _ => "doc.trade"
     };
@@ -524,7 +523,7 @@ public static partial class UiData
     {
         DateTime? from = Date(q, "from"), to = Date(q, "to");
         var rows = gl.Docs.Where(d => d.Posted && (from == null || d.Date >= from) && (to == null || d.Date <= to)).OrderBy(d => d.Id).Select(d => R(
-            ("no", d.No), ("type", d.Kind.Text()), ("date", D(d.Date)), ("contact", gl.M.ContactById(d.ContactId)?.Name), ("externalDocNo", d.ExtDocNo),
+            ("no", d.No), ("type", gl.DocTypeText(d)), ("date", D(d.Date)), ("contact", gl.M.ContactById(d.ContactId)?.Name), ("externalDocNo", d.ExtDocNo),
             ("currency", d.Currency), ("register", d.RegisterNo), ("corrects", d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId)?.No),
             ("correctedBy", gl.CorrectedBy(d)?.No), ("docPage", DocPage(d)), ("origin", d.Origin)));
         return List(rows, q, ["no", "type", "contact", "externalDocNo"]);
@@ -538,8 +537,8 @@ public static partial class UiData
         var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo;
         var trade = sale || d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo;
         var es = gl.Entries.Where(e => e.DocId == d.Id).ToList();
-        // A journal posted from the cash receipt / payment journal is a receipt / payment to the accountant (BC: Posted General Journal).
-        var caption = d.Kind != GlKind.Journal ? d.Kind.Text() : d.Origin.StartsWith("收款") ? "收款凭证" : d.Origin.StartsWith("付款") ? "付款凭证" : d.Kind.Text();
+        // A journal-posted document is named by its lines' Document Type (付款, 退款, 发票, ...; BC: Posted General Journal), else 普通凭证.
+        var caption = gl.DocTypeText(d);
         var rec = R(("no", d.No), ("type", caption), ("caption", caption), ("bcName", En(d.Kind)), ("date", D(d.Date)),
             ("vatDate", d.VatDate != null && d.VatDate != d.Date ? D(d.VatDate) : null),
             ("contactRole", trade || d.Kind == GlKind.PurchaseReceipt ? (sale ? "客户" : "供应商") : "往来方"),
@@ -551,7 +550,7 @@ public static partial class UiData
             ("dept", d.Dept), ("project", d.Project), ("reasonCode", d.ReasonCode), ("origin", d.Origin),
             ("currency", d.Currency), ("lcy", gl.Company.Currency), ("rate", d.Currency == "" ? null : d.Rate),
             ("dueDate", D(d.DueDate)), ("pmtDiscDate", D(d.PmtDiscDate)), ("pmtDiscPercent", d.PmtDiscPct == 0 ? null : d.PmtDiscPct), ("paymentTerms", d.PaymentTerms),
-            ("register", d.RegisterNo), ("entryRange", es.Count == 0 ? "" : $"{es.First().No} – {es.Last().No}"), ("entryDebit", es.Sum(e => e.Debit)),
+            ("register", d.RegisterNo), ("entryRange", es.Count == 0 ? "" : $"{es.First().No} – {es.Last().No}"), ("entryDebit", es.Where(e => e.ReversalOfNo == 0).Sum(e => e.Debit)),
             ("canCorrect", d.AppliesToDocId == 0 && gl.CorrectedBy(d) == null && d.Origin == "" && d.Kind is not (GlKind.PurchaseReceipt or GlKind.ReturnShipment or GlKind.Assembly)
                 && d.Lines.All(l => l.ChargeNo == null && l.ReceiptIleNo == 0)),
             ("correctionTitle", d.Kind switch { GlKind.SalesInvoice => "预览销售贷项过账", GlKind.PurchaseInvoice => "预览采购贷项过账", _ => "预览冲销过账" }));
@@ -572,8 +571,24 @@ public static partial class UiData
         "银行账户分类账分录" => "navBank", "增值税分录" => "navVat", "预扣税分录" => "navWht", "商品分类账分录" => "navIle", "价值分录" => "navValue", _ => "nav" + table
     };
 
-    static List<Row> JournalLines(GlBook gl, GlDoc d) => gl.EnteredLines(d).Select(l => R(
-        ("accountType", l.Type.Text()), ("no", l.No), ("name", l.Name),
+    /// The lines as entered (来源 录入), then the G/L lines posting added (系统生成: FX, discounts, rounding, VAT, ...) with the
+    /// reason, so the lines add up to the document's debit / credit total.
+    static List<Row> JournalLines(GlBook gl, GlDoc d)
+    {
+        var entered = gl.EnteredLines(d);
+        var rows = EnteredRows(gl, entered);
+        foreach (var x in gl.SystemLines(d, entered))
+        {
+            var code = gl.M.Code(x.AccountId);
+            rows.Add(R(("accountType", JnlAccType.GL.Text()), ("no", code), ("name", gl.M.Acc(x.AccountId)?.Name), ("account", CodeName(code, gl.M.Acc(x.AccountId)?.Name)),
+                ("memo", x.Reason), ("currency", ""), ("amount", null), ("debit", x.Debit), ("credit", x.Credit), ("appliesTo", null), ("vat", null),
+                ("dept", x.Dept), ("project", x.Project), ("lineSource", "系统生成"), ("entryNo", x.EntryNo), ("system", true)));
+        }
+        return rows;
+    }
+
+    static List<Row> EnteredRows(GlBook gl, List<EnteredLine> entered) => entered.Select(l => R(
+        ("lineSource", "录入"), ("accountType", l.Type.Text()), ("no", l.No), ("name", l.Name),
         ("account", l.Type == JnlAccType.Customer ? CodeName(gl.M.Contacts.FirstOrDefault(c => c.Name == l.No)?.Cust.No, l.Name)
             : l.Type == JnlAccType.Vendor ? CodeName(gl.M.Contacts.FirstOrDefault(c => c.Name == l.No)?.Vend.No, l.Name) : CodeName(l.No, l.Name)),
         ("page", l.Type == JnlAccType.Customer ? "customer.card" : null), ("customerNo", l.Type == JnlAccType.Customer ? gl.M.Contacts.FirstOrDefault(c => c.Name == l.No)?.Cust.No : null),
@@ -585,7 +600,7 @@ public static partial class UiData
     {
         var m = gl.M;
         var dec = gl.DecimalsOf(d.Currency);
-        decimal net = 0, vat = 0;
+        decimal net = 0, vat = 0, cost = 0;
         var keep = Money.Decimals;
         var rows = new List<Row>();
         try
@@ -604,14 +619,26 @@ public static partial class UiData
                 var glLine = l.ItemId == 0 && l.ChargeNo == null && l.AccountId != 0;
                 rows.Add(R(("type", charge != null ? "附加费（商品）" : glLine ? "总账科目" : "商品"), ("no", l.ChargeNo ?? item?.No ?? (glLine ? m.Code(l.AccountId) : null)),
                     ("description", charge?.Description ?? item?.Name ?? (glLine ? m.Acc(l.AccountId)?.Name : null)),
-                    ("location", m.LocName(d.LocationId)), ("qty", l.PriceQty), ("unit", l.Uom ?? item?.Unit), ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom ?? 1m),
+                    ("location", m.LocName(l.LocationId != 0 ? l.LocationId : l.ReceiptIleNo != 0 ? gl.Iles[l.ReceiptIleNo - 1].LocationId : d.LocationId)), ("qty", l.PriceQty), ("unit", l.Uom ?? item?.Unit), ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom ?? 1m),
                     ("quantityBase", item == null ? null : l.Qty), ("price", l.Price), ("lineAmount", amount), ("netAmount", lineNet),
                     ("vatProd", tax == null ? "" : CodeName(tax.VatProd, null)), ("taxCode", tax?.Code), ("lot", l.LotNo ?? l.SerialNo),
                     ("receipt", l.ReceiptIleNo == 0 ? null : gl.Iles[l.ReceiptIleNo - 1].DocNo), ("dept", l.Dept), ("project", l.Project), ("currency", d.Currency),
                     ("variantCode", l.VariantCode), ("itemReferenceNo", l.ItemRefNo), ("invDiscountAmount", l.InvDiscAmount)));
+                rows[^1]["serialNo"] = l.SerialNo; rows[^1]["lotNo"] = l.LotNo;
+                if (sale && item != null)
+                {
+                    // 销售成本 (cost of sales, LCY) of the line: the value entries of its item ledger entry.
+                    var r = rows[^1];
+                    if (l.IleNo != 0 && item.Type == ItemType.Inventory)
+                    {
+                        var c = -gl.Values.Where(v => v.IleNo == l.IleNo).Sum(v => v.Amount);
+                        r["costOfSales"] = c; cost += c;
+                    }
+                }
             }
         }
         finally { Money.Decimals = keep; }
+        if (sale) { rec["totalCostOfSales"] = cost; rec["grossProfit"] = Money.Round(net * (d.Currency == "" ? 1 : d.Rate)) - cost; }
         var included = d.Lines.Any(l => m.Tax(l.TaxCodeId)?.PriceIncluded == true);
         rec["priceTitle"] = included ? "单价（含税）" : "单价（不含税）";
         rec["amountTitle"] = included ? "行金额（含税）" : "行金额（不含税）";
@@ -644,9 +671,9 @@ public static partial class UiData
             var target = UiPages.PageOfHref(n.Href);
             return R(("table", n.Table), ("count", n.Count), ("page", target?.Page), ("params", target?.Params));
         }).ToList();
-        var rec = R(("doc", docNo), ("found", rows.Count > 0), ("type", d?.Kind.Text()), ("date", d == null ? null : D(d.Date)),
+        var rec = R(("doc", docNo), ("found", rows.Count > 0), ("type", gl.DocTypeText(d)), ("date", d == null ? null : D(d.Date)),
             ("contact", d == null ? null : gl.M.ContactById(d.ContactId)?.Name), ("docPage", DocPage(d)),
-            ("summary", rows.Count == 0 ? $"没有找到单据 {no} 的分录" : d == null ? $"{docNo}（没有单据卡片：成本调整或结转）" : $"{d.No} · {d.Kind.Text()} · {D(d.Date)}"
+            ("summary", rows.Count == 0 ? $"没有找到单据 {no} 的分录" : d == null ? $"{docNo}（没有单据卡片：成本调整或结转）" : $"{d.No} · {gl.DocTypeText(d)} · {D(d.Date)}"
                 + (d.ContactId == 0 ? "" : $" · {gl.M.ContactById(d.ContactId)?.Name}")));
         return R(("total", rows.Count), ("rows", rows), ("record", rec));
     }
@@ -671,7 +698,7 @@ public static partial class UiData
     static string IleType(GlDoc? d, decimal qty) => d?.Kind switch
     {
         GlKind.PurchaseInvoice or GlKind.PurchaseReceipt or GlKind.PurchaseCreditMemo or GlKind.ReturnShipment => "采购",
-        GlKind.SalesInvoice or GlKind.SalesCreditMemo => "销售",
+        GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment => "销售",
         GlKind.Transfer or GlKind.TransferShipment or GlKind.TransferReceipt => "调拨",
         GlKind.Assembly => qty < 0 ? "组装消耗" : "组装产出",
         _ => qty >= 0 ? "正调整" : "负调整"
@@ -681,9 +708,18 @@ public static partial class UiData
 
     static Dictionary<int, GlDoc> DocsById(GlBook gl) => gl.Docs.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First());
 
-    /// The lookup list of items (number and name only, so a large item table stays cheap).
-    static object Items(GlBook gl, IQueryCollection q) =>
-        List(gl.M.Items.OrderBy(i => i.No, StringComparer.Ordinal).Select(i => R(("no", i.No), ("name", i.Name), ("label", $"{i.No} {i.Name}"))), q, ["no", "name"]);
+    /// The items list (存货 › 商品) and the item lookups: type / category / blocked filter like the item views (ItemFilter).
+    static object Items(GlBook gl, IQueryCollection q)
+    {
+        var f = GeneralLedger.ItemFilter.From(new() { ["type"] = Str(q, "type") ?? "", ["category"] = Str(q, "category") ?? "", ["blocked"] = Str(q, "blocked") ?? "" });
+        var values = gl.ItemValues();
+        var m = gl.M;
+        return List(f.Apply(gl).OrderBy(i => i.No, StringComparer.Ordinal).Select(i => R(("no", i.No), ("name", i.Name), ("label", $"{i.No} {i.Name}"),
+            ("type", i.Type.Text()), ("category", CodeName(i.Category, m.Categories.FirstOrDefault(c => c.Code == i.Category)?.Description)),
+            ("baseUnit", i.Unit), ("costingMethod", i.Costing.Text()), ("unitPrice", i.UnitPrice),
+            ("inventory", gl.ItemQty(i.Id)), ("value", values.GetValueOrDefault(i.Id)), ("blocked", GeneralLedger.ItemFilter.BlockText(i) is var b && b != "否" ? b : ""))),
+            q, ["no", "name"], "value");
+    }
 
     /// Everything the item card shows: the item's fields, its stock and cost figures, and the FactBox counts.
     static object ItemRecord(GlBook gl, IQueryCollection q)
@@ -783,6 +819,8 @@ public static partial class UiData
         var item = Str(q, "item") is { } no ? ItemOf(gl, no) : null;
         var locId = loc == null ? (int?)null : gl.M.Locations.FirstOrDefault(l => l.Name == loc)?.Id ?? -1;
         int? only = int.TryParse(Str(q, "entryNo"), out var en) ? en : null;
+        // entries=1,2,3: the entries of one document line (商品追踪行 on a posted receipt / invoice line).
+        var among = Str(q, "entries") is { Length: > 0 } el ? el.Split(',', '，').Select(x => int.TryParse(x.Trim(), out var k) ? k : 0).ToHashSet() : null;
         // 变体代码 filter (PurchPricing.cs): "-" = entries without a variant.
         var variant = Str(q, "variant") is { } vf ? vf == "-" ? "" : vf : null;
         var docs = DocsById(gl);
@@ -790,7 +828,7 @@ public static partial class UiData
         GlDoc? DocOf(Ile e) => docs.GetValueOrDefault(e.DocId);
         var rows = (item == null ? (IEnumerable<Ile>)gl.Iles : gl.ItemIles(item.Id))
             .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to) && (doc == null || e.DocNo == doc) && (locId == null || e.LocationId == locId)
-                && (only == null || e.No == only) && (variant == null || (e.VariantCode ?? "") == variant))
+                && (only == null || e.No == only) && (among == null || among.Contains(e.No)) && (variant == null || (e.VariantCode ?? "") == variant))
             .Where(e => type == null || IleTypeKey(IleType(DocOf(e), e.Qty)) == type)
             .Where(e => s == null || e.DocNo.Contains(s, StringComparison.OrdinalIgnoreCase)
                 || items.GetValueOrDefault(e.ItemId)?.Name.Contains(s, StringComparison.OrdinalIgnoreCase) == true
@@ -824,7 +862,7 @@ public static partial class UiData
             var it = items.GetValueOrDefault(e.ItemId);
             var rem = remaining.GetValueOrDefault(e.No);
             var v = vals.GetValueOrDefault(e.No);
-            return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("entryType", IleType(d, e.Qty)), ("documentType", d?.Kind.Text()), ("documentNo", e.DocNo),
+            return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("entryType", IleType(d, e.Qty)), ("documentType", gl.DocTypeText(d)), ("documentNo", e.DocNo),
                 ("docPage", DocPage(d)), ("itemNo", it?.No), ("description", it?.Name), ("location", gl.M.LocName(e.LocationId)),
                 ("lotNo", e.LotNo), ("serialNo", e.SerialNo), ("expirationDate", D(e.Expiry)),
                 ("quantity", e.Qty), ("invoicedQuantity", Invoiced(e)), ("unit", it?.Unit),
@@ -844,7 +882,7 @@ public static partial class UiData
         return d.Kind switch
         {
             GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseReceipt or GlKind.ReturnShipment => ("供应商", c.Vend.No),
-            GlKind.SalesInvoice or GlKind.SalesCreditMemo => ("客户", c.Cust.No),
+            GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment => ("客户", c.Cust.No),
             _ => (null, null)
         };
     }
@@ -902,7 +940,7 @@ public static partial class UiData
             var valued = v.InvoicedQty != 0 ? v.InvoicedQty : v.IleQty;
             return R(("entryNo", v.No), ("postingDate", D(v.Date)), ("valuationDate", D(v.ValuationDate)), ("itemLedgerEntryType", IleType(docs.GetValueOrDefault(e.DocId), e.Qty)),
                 ("entryType", v.EntryType.Text()), ("entryTypeKey", v.EntryType.Key()), ("adjustment", v.IsAdjustment ? "是" : "否"), ("isAdjustment", v.IsAdjustment),
-                ("documentType", docsByNo.ContainsKey(v.DocNo) ? d?.Kind.Text() : v.IsAdjustment ? "成本调整" : v.EntryType == ValueEntryType.Revaluation ? "重估" : null), ("documentNo", v.DocNo),
+                ("documentType", docsByNo.ContainsKey(v.DocNo) ? gl.DocTypeText(d) : v.IsAdjustment ? "成本调整" : v.EntryType == ValueEntryType.Revaluation ? "重估" : null), ("documentNo", v.DocNo),
                 ("docPage", DocPage(docsByNo.GetValueOrDefault(v.DocNo))), ("itemNo", it?.No), ("description", it?.Name), ("location", gl.M.LocName(e.LocationId)),
                 ("itemLedgerEntryQuantity", v.IleQty), ("invoicedQuantity", v.InvoicedQty), ("valuedQuantity", valued),
                 // BC: Cost per Unit = the actual cost of an invoiced entry, else its expected cost, over the valued quantity.
@@ -921,7 +959,7 @@ public static partial class UiData
     }
 
     /// 存货估价 (BC report 1001 Inventory Valuation): per item, at the starting date, increases and decreases in the period, and at the ending date.
-    /// Quantity by item ledger entry date, value by value entry posting date — the same rules as /api/reports/inventory-valuation (its total = 期末价值 here).
+    /// Quantity by item ledger entry date, value by value entry posting date (its total = 期末价值 here).
     static object InventoryValuation(GlBook gl, IQueryCollection q)
     {
         var asOf = Date(q, "asOf") ?? gl.WorkDate;
@@ -982,7 +1020,7 @@ public static partial class UiData
         var rows = gl.LandedCosts(Str(q, "doc")).Select(r =>
         {
             var it = gl.M.ItemById(r.Ile.ItemId);
-            return R(("doc", r.Doc.No), ("docPage", DocPage(r.Doc)), ("docType", r.Doc.Kind.Text()), ("date", D(r.Ile.Date)), ("itemLedgerEntryNo", r.Ile.No),
+            return R(("doc", r.Doc.No), ("docPage", DocPage(r.Doc)), ("docType", gl.DocTypeText(r.Doc)), ("date", D(r.Ile.Date)), ("itemLedgerEntryNo", r.Ile.No),
                 ("itemNo", it?.No), ("item", it?.Name), ("quantity", r.Ile.Qty), ("unit", it?.Unit),
                 ("goods", r.Goods), ("expectedPart", r.ExpectedPart), ("charges", r.Charges.Values.Sum()),
                 ("chargeDetail", string.Join("；", r.Charges.Select(kv => $"{names.GetValueOrDefault(kv.Key, kv.Key)} {kv.Value:0.##}"))),

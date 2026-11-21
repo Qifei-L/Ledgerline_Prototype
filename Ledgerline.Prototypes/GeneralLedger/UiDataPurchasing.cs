@@ -1,5 +1,3 @@
-using Ledgerline.Prototypes.Components.Shared;
-
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 // 采购和应付 (Purchasing / Payables), phase 1 of docs/ui-skeleton.md §6: read-only sources for the vendor card, the posted

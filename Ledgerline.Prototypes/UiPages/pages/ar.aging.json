@@ -3,6 +3,7 @@
   "path": "/ar/aging",
   "title": "应收账龄",
   "bcName": "Aged Accounts Receivable",
+  "menu": { "module": "应收", "group": "报表", "groupOrder": 60, "order": 10 },
   "description": "截至某日每个客户还欠多少（本位币），按到期日分段；未核销的收款和贷项单独一列，不算逾期。",
   "source": { "name": "aged-receivables", "paging": "client" },
   "filters": [

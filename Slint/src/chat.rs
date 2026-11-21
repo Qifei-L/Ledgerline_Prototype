@@ -199,6 +199,7 @@ fn push_list(c: &Chat) {
     let st = ui.global::<ChatState>();
     st.set_conversations(ModelRc::new(VecModel::from(rows)));
     st.set_current_id(c.conv.id.clone().into());
+    st.set_current_title(c.conv.title.clone().into());
 }
 
 /// Leave the running turn (if any) to finish on its own: it is stopped and its late events no longer touch the page.

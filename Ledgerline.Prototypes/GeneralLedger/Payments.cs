@@ -10,9 +10,6 @@ public partial class GlBook
     /// Runs inside the next document posting, after its lines (same register and transaction): ledger entries and applications.
     Action<GlDoc>? _hook;
 
-    /// The old name (POST /api/wht/payments, the country books): now a payment applied to the invoice.
-    public GlDoc PostWhtPayment(WhtPaymentReq r) => PostPayment(r);
-
     /// 付款 / 收款 of one invoice: a payment entry applied to the invoice's entry. The amount it settles includes WHT, which is kept
     /// back (vendor) or left with the customer (prepaid WHT) in proportion; the last payment takes what is left of the WHT.
     public GlDoc PostPayment(WhtPaymentReq r) => Atomic(() =>
@@ -197,20 +194,4 @@ public partial class GlBook
     /// 工作日期 (Work Date): today, kept inside the allowed posting period (the pages' default "as of" date).
     public DateTime WorkDate => DateTime.Today > AllowTo ? AllowTo : DateTime.Today < AllowFrom ? AllowFrom : DateTime.Today;
 
-    /// What 建议供应商付款 would add to a batch, without keeping it.
-    public (List<JournalLine> Lines, string? Error) PreviewSuggest(string batch, SuggestReq r)
-    {
-        var counters = Batches.ToDictionary(b => b, b => (b.LastNo, b.LastLineNo));
-        var mark = MarkNow();
-        _depth++;
-        try { return (SuggestVendorPayments(batch, r).ToList(), null); }
-        catch (ArgumentException e) { return ([], e.Message); }
-        finally
-        {
-            Rollback(mark, true);
-            foreach (var (b, (no, line)) in counters) { b.LastNo = no; b.LastLineNo = line; }
-            _depth--;
-            if (_depth == 0) _undo.Clear();
-        }
-    }
 }

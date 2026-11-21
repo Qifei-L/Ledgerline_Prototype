@@ -100,7 +100,7 @@ public partial class GlBook
 
     static string SourceCodeOf(GlDoc d) => d.Kind switch
     {
-        GlKind.SalesInvoice or GlKind.SalesCreditMemo => "SALES",
+        GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment or GlKind.SalesReturnReceipt => "SALES",
         GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseReceipt or GlKind.ReturnShipment => "PURCHASES",
         GlKind.Adjustment => d.Origin switch { ItemJnlOrigin.Item => "ITEMJNL", ItemJnlOrigin.Phys => "PHYSINVJNL", _ => "INVTADJ" },
         GlKind.Transfer => d.Origin == ItemJnlOrigin.Reclass ? "RECLASSJNL" : "TRANSFER",
@@ -145,7 +145,9 @@ public partial class GlBook
     static void CheckBlocked(Item item, GlKind kind)
     {
         if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
-        if (item.SalesBlocked && kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo) throw new ArgumentException($"商品 {item.Name} 已冻结销售");
+        // A new item from the card has no base unit until it is filled in (BC: Base Unit of Measure must have a value in Item).
+        if (item.Unit == "" && item.Id != 0) throw new ArgumentException($"商品 {item.No} {item.Name} 没有基本计量单位：先在商品卡片上填基本计量单位再过账（BC：Base Unit of Measure must have a value in Item）");
+        if (item.SalesBlocked && kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment or GlKind.SalesReturnReceipt) throw new ArgumentException($"商品 {item.Name} 已冻结销售");
         if (item.PurchaseBlocked && kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo) throw new ArgumentException($"商品 {item.Name} 已冻结采购");
     }
 
@@ -212,6 +214,8 @@ public partial class GlBook
                 PostAccountLine(d, l, item, tax, calc, net, ref gross);
                 continue;
             }
+            // 销售发票行给已过账销售发货开票 (SalesDocs.cs): revenue and VAT; the shipment's cost turns actual after the lines.
+            if (l.SalesShipmentIleNo != 0 || l.ReturnReceiptIleNo != 0) { gross += PostShippedSalesLine(d, l, item, contact!, tax, calc, net); continue; }
             if (l.ShipmentIleNo != 0)
             {
                 if (d.Kind != GlKind.PurchaseCreditMemo) throw new ArgumentException("只有采购贷项能从退货发货行开贷项");
@@ -266,6 +270,8 @@ public partial class GlBook
                 }
                 case GlKind.SalesCreditMemo:
                 {
+                    // A credit memo line of its own (SalesDocs.cs): the posting setup's accounts, applied from 应用自商品分录.
+                    if (ol == null) { gross += SalesReturnEntry(d, l, item, contact!, tax, calc, net, ile); break; }
                     // Revenue, tax and COGS go back exactly where the original line posted them.
                     l.SalesAccountId = ol!.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
                     l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
@@ -310,12 +316,18 @@ public partial class GlBook
                     ile.OffsetAccountId = M.Cogs(item, contact).Id;
                     if (M.InvSetup.ExpectedCostPostingToGl)
                     {
-                        ile.InterimAccountId = M.InventoryInterim(item, d.LocationId).Id;
+                        ile.InterimAccountId = M.InventoryInterim(item, lineLoc).Id;
                         ile.AccrualAccountId = M.InvtAccrualInterim(item, contact).Id;
                     }
                     break;
                 case GlKind.ReturnShipment:
                     ReturnShipmentEntry(d, l, item, contact!, ile);
+                    break;
+                case GlKind.SalesShipment:
+                    SalesShipmentEntry(d, l, item, contact!, ile);
+                    break;
+                case GlKind.SalesReturnReceipt:
+                    SalesReturnReceiptEntry(d, l, item, contact!, ile);
                     break;
                 case GlKind.Assembly:
                     // Consumption (negative) and output (positive), both against the inventory adjustment account (BC);
@@ -360,6 +372,7 @@ public partial class GlBook
             var parts = ile.FixedAmount is decimal f
                 ? [(ile.InvAccountId, f)]
                 : exp.Where(kv => kv.Key.Ile == ile.No).Select(kv => (kv.Key.Acc, kv.Value)).ToList();
+            if (ile.FromShipment && d.Kind is GlKind.SalesShipment or GlKind.SalesReturnReceipt) { PostSalesShipmentValue(d, ile, parts); continue; }
             if (ile.FromShipment) { PostReturnShipmentValue(d, ile, parts); continue; }
             foreach (var (acc, amount) in parts)
             {
@@ -400,6 +413,7 @@ public partial class GlBook
         NoCost();
         foreach (var (l, actual) in invoiced) InvoiceReceipt(d, l, actual);
         foreach (var l in returned) InvoiceReturnShipment(d, l);
+        foreach (var l in d.Lines.Where(x => x.SalesShipmentIleNo != 0 || x.ReturnReceiptIleNo != 0)) InvoiceSalesShipment(d, l);
         // Charge lines assigned to this document's own item lines (-n = line n): their entries exist now.
         foreach (var a in charges.SelectMany(c => c.Line.Assign).Where(a => a.IleNo < 0)) a.IleNo = d.Lines[-a.IleNo - 1].IleNo;
         foreach (var (l, ch, total) in charges) AssignCharge(d, contact!, l, ch, total);
@@ -468,7 +482,8 @@ public partial class GlBook
             }
             case GlKind.SalesCreditMemo:
             {
-                l.SalesAccountId = ol!.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
+                var so = ol != null ? new Cell(ol.SalesAccountId, ol.SalesSource + $"（原 {orig!.No}）") : M.Sales(item, contact);
+                l.SalesAccountId = so.Id; l.SalesSource = so.Source;
                 if (!full) Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
                 var (vat, _) = PostLineVat(d, l, item, tax, calc, l.SalesAccountId);
                 gross -= net + vat;
@@ -519,6 +534,8 @@ public partial class GlBook
     public GlDoc Correction(GlDoc orig, DateTime date)
     {
         if (orig.Kind == GlKind.PurchaseReceipt) throw new ArgumentException("收货单不整张冲销：在已过账采购收货的行上用「撤销收货」（Undo Receipt，PurchTracking.cs）");
+        if (orig.Kind == GlKind.SalesShipment) throw new ArgumentException("销售发货单不整张冲销：在已过账销售发货的行上用「撤销发货」（Undo Shipment，SalesReturns.cs），或用销售退货订单把货收回");
+        if (orig.Kind == GlKind.SalesReturnReceipt) throw new ArgumentException("退货收货单不整张冲销：在已过账退货收货的行上用「撤销退货收货」（Undo Return Receipt，SalesReturns.cs）");
         if (orig.Kind == GlKind.ReturnShipment) throw new ArgumentException("退货发货单不整张冲销：在已过账退货发货的行上用「撤销退货发货」（Undo Return Shipment，PurchTracking.cs）");
         if (orig.Kind == GlKind.Assembly) throw new ArgumentException("本原型不做撤销组装（Undo Assembly）：用商品日记账调整");
         if (orig.Kind is GlKind.TransferShipment or GlKind.TransferReceipt) throw new ArgumentException("本原型不做撤销调拨发货 / 收货：另开一张反向的调拨单");
@@ -569,8 +586,6 @@ public partial class GlBook
         _valueKey = (Values.Count, _version);
         return _valueByItem = d;
     }
-    public Dictionary<int, decimal> ItemValueByAccount(int itemId) => Values.Where(v => v.ItemId == itemId)
-        .GroupBy(v => v.InvAccountId).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
 
     // ---------- demo ----------
     /// The open company (BC: one company per country; each has its own setup and entries).
@@ -608,6 +623,8 @@ public partial class GlBook
         AllowFrom = def.AllowFrom;
         AllowTo = def.AllowTo;
         if (!empty) def.Seed(this);
+        // An empty book still gets the starter financial report (利润表, and the IFRS statement on a CN chart), as company setup writes it.
+        else FinReports.Seed(this);
         // New CN demo books: number series for serials / lots and a serial-tracked imported car (PurchTracking.cs).
         if (!empty) SeedTrackingDemo(this);
         // New books only (a saved book is loaded as it was saved): every item has its base unit as a unit of measure,

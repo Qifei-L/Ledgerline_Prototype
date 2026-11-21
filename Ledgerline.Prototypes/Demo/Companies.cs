@@ -39,8 +39,13 @@ static class Kit
 
     public static LineReq L(string item, decimal qty, decimal price, string? vatProd = null) =>
         new(item, qty, price, null, null, 0, 0, null, VatProdPostingGroup: vatProd);
+    /// A sales document (sales still post directly; there is no draft path for them yet).
     public static GlDoc Bc(GlBook gl, string type, DateTime date, string contact, params LineReq[] lines) =>
-        GlOps.Post(gl, new DocReq(type, date, contact, null, null, lines.ToList()));
+        type == "sale" ? GlOps.Post(gl, new DocReq(type, date, contact, null, null, lines.ToList()))
+            : throw new ArgumentException($"Bc 只开销售单据；采购用 Buy（{type}）");
+    /// A purchase invoice entered as a draft, released and posted (PurchaseDocs.cs); blank location, as the country books have it.
+    public static GlDoc Buy(GlBook gl, DateTime date, string vendor, params LineReq[] lines) =>
+        gl.PostPurchase(new(PurchDocType.Invoice, vendor, date, lines.ToList()));
     /// A payment applied to the invoice: all that is left, or the amount given (WHT and unrealized VAT in proportion).
     public static GlDoc Pay(GlBook gl, GlDoc invoice, DateTime date, string? bank = null, decimal? amount = null) => gl.PostPayment(new(invoice.No, date, bank, amount));
 

@@ -50,6 +50,10 @@ public partial class PurchDraftLine
     public string? ReturnShipmentNo { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ReturnShipmentLineNo { get; set; }
+    /// 位置代码 (Location Code) of the line, as BC keeps it per line: copied from the header, changeable per line. Null = the
+    /// header's (a new line, or after the header's location changed: BC updates the lines). 0 = blank.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LocationId { get; set; }
 }
 
 public partial class GlLine
@@ -57,6 +61,10 @@ public partial class GlLine
     /// 更正 (Correction): this line undoes line n (1-based) of the same posted receipt / return shipment (撤销收货 / 撤销退货发货).
     /// Null on every other line.
     public int? CorrectsLine { get; set; }
+    /// The draft line (行号) a posted purchase line came from. A tracked line posts one line per lot / serial (one item ledger
+    /// entry each) and an invoiced order line one per receipt entry; the posted document pages show them as that one line (BC).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SrcLine { get; set; }
 }
 
 public partial class Item
@@ -253,7 +261,7 @@ public partial class GlBook
                     if (no < 1 || no > Iles.Count) throw new UiFieldException(k, $"没有商品分类账分录 {no}");
                     var e = Iles[no - 1];
                     if (e.ItemId != item.Id || e.Qty <= 0) throw new UiFieldException(k, $"商品分类账分录 {no} 不是 {item.Name} 的入库分录");
-                    if (e.LocationId != d.LocationId) throw new UiFieldException(k, $"商品分类账分录 {no} 在 {M.LocName(e.LocationId)}，单据在 {M.LocName(d.LocationId)}");
+                    if (e.LocationId != LineLoc(d, l)) throw new UiFieldException(k, $"商品分类账分录 {no} 在 {M.LocName(e.LocationId)}，这一行在 {M.LocName(LineLoc(d, l))}");
                     if (t.SerialNo == null && t.LotNo == null) { t.SerialNo = e.SerialNo; t.LotNo = e.LotNo; t.ExpirationDate = e.Expiry; }
                     else if (e.SerialNo != t.SerialNo || e.LotNo != t.LotNo) throw new UiFieldException(k, $"商品分类账分录 {no} 的序列号 / 批号是 {e.SerialNo ?? e.LotNo}，和这一行不同");
                     if (t.Qty == 0) Qty(Math.Min(ReturnableQty(no), lineQty - l.Tracking.Sum(x => x.Qty)));
@@ -267,20 +275,39 @@ public partial class GlBook
         }
     }
 
+    /// The posted lines (0-based) shown as the one document line that line i belongs to: the run of lines from the same draft line
+    /// (SrcLine) and item at the same location and cost, all corrections or all not, all undone or all not. A line without SrcLine
+    /// stands alone. i must be the run's first line or inside it.
+    public static List<int> PostedLineGroup(GlDoc d, int i)
+    {
+        var l = d.Lines[i];
+        if (l.SrcLine == null) return [i];
+        bool Undone(int k) => d.Lines.Any(x => x.CorrectsLine == k + 1);
+        bool Same(int k) => d.Lines[k] is var x && x.SrcLine == l.SrcLine && x.ItemId == l.ItemId && x.LocationId == l.LocationId && x.Price == l.Price
+            && x.ChargeNo == l.ChargeNo && x.AccountId == l.AccountId && (x.CorrectsLine != null) == (l.CorrectsLine != null) && Undone(k) == Undone(i);
+        var from = i; while (from > 0 && Same(from - 1)) from--;
+        var to = i; while (to + 1 < d.Lines.Count && Same(to + 1)) to++;
+        return Enumerable.Range(from, to - from + 1).ToList();
+    }
+
+    /// The line's location (位置代码): its own, else the header's.
+    public static int LineLoc(PurchDraft d, PurchDraftLine l) => l.LocationId ?? d.LocationId;
+
     /// An outbound lot / serial must be at the document's location: on hand less what other lines of open drafts already chose.
     void CheckStock(PurchDraft d, Item item, string? lot, string? serial, decimal qty, PurchTrackLine? self, PurchDraftLine l)
     {
         if (lot == null && serial == null) return;
-        var onHand = Remaining(item.Id, item.Tracking.UsesLot() ? lot : null, serial, d.LocationId);
-        var chosen = OutboundChosen(item.Id, lot, serial, d.LocationId, self);
+        var loc = LineLoc(d, l);
+        var onHand = Remaining(item.Id, item.Tracking.UsesLot() ? lot : null, serial, loc);
+        var chosen = OutboundChosen(item.Id, lot, serial, loc, self);
         if (onHand - chosen < qty)
-            throw new UiFieldException(serial != null ? "serialNo" : "lotNo", $"{(serial != null ? $"序列号 {serial}" : $"批号 {lot}")} 在 {M.LocName(d.LocationId)} 现有 {onHand:0.#####}，其他退货行已选 {chosen:0.#####}，不够 {qty:0.#####}");
+            throw new UiFieldException(serial != null ? "serialNo" : "lotNo", $"{(serial != null ? $"序列号 {serial}" : $"批号 {lot}")} 在 {M.LocName(loc)} 现有 {onHand:0.#####}，其他退货行已选 {chosen:0.#####}，不够 {qty:0.#####}");
     }
 
     /// What open credit memos / return orders already chose of a lot / serial (not shipped yet).
     decimal OutboundChosen(int itemId, string? lot, string? serial, int loc, PurchTrackLine? except) =>
-        PurchDrafts.Where(x => x.Type is PurchDocType.CreditMemo or PurchDocType.ReturnOrder && x.LocationId == loc)
-            .SelectMany(x => x.Lines.Where(y => y.Type == PurchLineType.Item && M.Items.FirstOrDefault(i => i.No == y.No)?.Id == itemId))
+        PurchDrafts.Where(x => x.Type is PurchDocType.CreditMemo or PurchDocType.ReturnOrder)
+            .SelectMany(x => x.Lines.Where(y => y.Type == PurchLineType.Item && LineLoc(x, y) == loc && M.Items.FirstOrDefault(i => i.No == y.No)?.Id == itemId))
             .SelectMany(y => y.Tracking).Where(t => t != except && t.LotNo == lot && t.SerialNo == serial).Sum(t => t.Qty - t.QtyHandled);
 
     /// 分配序列号 (Assign Serial No.): qty new serials (default: what is not defined yet) from the item's 序列号编号系列, one per unit.
@@ -361,9 +388,9 @@ public partial class GlBook
         if (l.Tracking.Any(t => t.SerialNo == serial && t.LotNo == lot)) throw new ArgumentException($"{serial ?? lot} 已经在这一行上了");
         var undefined = Uom.Base(l.Quantity, l.QtyPerUom) - l.Tracking.Sum(x => x.Qty);
         if (undefined <= 0) throw new ArgumentException("这一行的数量已经全部分配了（未定义数量为 0）：先加大行数量");
-        var onHand = Remaining(item.Id, string.IsNullOrEmpty(lot) ? null : lot, string.IsNullOrEmpty(serial) ? null : serial, d.LocationId)
-            - OutboundChosen(item.Id, string.IsNullOrEmpty(lot) ? null : lot, string.IsNullOrEmpty(serial) ? null : serial, d.LocationId, null);
-        if (onHand <= 0) throw new ArgumentException($"{serial ?? lot} 在 {M.LocName(d.LocationId)} 没有可用库存");
+        var onHand = Remaining(item.Id, string.IsNullOrEmpty(lot) ? null : lot, string.IsNullOrEmpty(serial) ? null : serial, LineLoc(d, l))
+            - OutboundChosen(item.Id, string.IsNullOrEmpty(lot) ? null : lot, string.IsNullOrEmpty(serial) ? null : serial, LineLoc(d, l), null);
+        if (onHand <= 0) throw new ArgumentException($"{serial ?? lot} 在 {M.LocName(LineLoc(d, l))} 没有可用库存");
         var t = NewTrackLine(d, l);
         t.SerialNo = string.IsNullOrEmpty(serial) ? null : serial;
         t.LotNo = string.IsNullOrEmpty(lot) ? null : lot;
@@ -397,7 +424,7 @@ public partial class GlBook
             throw new ArgumentException($"第 {l.LineNo} 行（{item.No} {item.Name}）：商品追踪行的{(all ? "数量（基本）" : "待处理数量（基本）")}合计是 {sum:0.#####}，必须是 {baseQty:0.#####}" +
                 $"（BC：{(all ? "Quantity (Base)" : "Qty. to Handle (Base)")} in the item tracking assigned to the document line for item {item.No} is currently {sum:0.#####}. It must be {baseQty:0.#####}.）请打开「商品追踪行」{(inbound ? "分配序列号 / 批号" : "选择要退的序列号 / 批号")}");
         var given = active.Select(x => new TrackReq(x.T.LotNo, x.T.SerialNo, x.T.ExpirationDate, x.Q)).ToList();
-        var parts = TrackingParts(item, inbound ? baseQty : -baseQty, inbound, d.LocationId, given);
+        var parts = TrackingParts(item, inbound ? baseQty : -baseQty, inbound, LineLoc(d, l), given);
         var uq = Uom.Split(uomQty, u.QtyPer, parts.Select(p => Math.Abs(p.Qty)).ToList());
         var res = new List<GlLine>();
         for (var i = 0; i < parts.Count; i++)
@@ -618,8 +645,8 @@ public partial class GlBook
     {
         if (l.Type == PurchLineType.Comment && keys.FirstOrDefault(k => k is not ("description" or "lineNo")) is { } bad)
             throw new UiFieldException(bad, "这是说明行（类型为空），只能改说明");
-        if ((l.ReceiptNo != null || l.ReturnShipmentNo != null) && keys.FirstOrDefault(k => k is "type" or "no" or "unitOfMeasureCode") is { } bad2)
-            throw new UiFieldException(bad2, $"这一行来自{(l.ReceiptNo != null ? $"收货 {l.ReceiptNo}" : $"退货发货 {l.ReturnShipmentNo}")} 第 {(l.ReceiptNo != null ? l.ReceiptLineNo : l.ReturnShipmentLineNo)} 行：不能改类型、编号和单位（只能改数量、成本等）");
+        if ((l.ReceiptNo != null || l.ReturnShipmentNo != null) && keys.FirstOrDefault(k => k is "type" or "no" or "unitOfMeasureCode" or "locationCode") is { } bad2)
+            throw new UiFieldException(bad2, $"这一行来自{(l.ReceiptNo != null ? $"收货 {l.ReceiptNo}" : $"退货发货 {l.ReturnShipmentNo}")} 第 {(l.ReceiptNo != null ? l.ReceiptLineNo : l.ReturnShipmentLineNo)} 行：不能改类型、编号、单位和位置（只能改数量、成本等）");
     }
 
     // ---------- 核销分录 (Apply Entries) of a credit memo / return order ----------

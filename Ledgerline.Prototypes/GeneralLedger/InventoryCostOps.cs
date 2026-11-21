@@ -3,16 +3,10 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 public record ItemChargeReq(string? Description = null, string? GenProdPostingGroup = null, string? VatProdPostingGroup = null);
 /// automaticCostAdjustment: never / day / week / month / quarter / year / always (or 从不 / 天 / 周 / 月 / 季度 / 年 / 始终).
 public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, bool? AutomaticCostPosting = null, string? AutomaticCostAdjustment = null);
-public record AdjustCostReq(List<string>? Items = null);
 
 /// Name-based operations for item charges, receipts and the inventory setup (API and demo seed share them).
 public static class InventoryCostOps
 {
-    public static string MethodText(string m) => m switch
-    {
-        "equally" => "平均 (Equally)", "amount" => "按金额 (By Amount)", "weight" => "按重量 (By Weight)", "volume" => "按体积 (By Volume)",
-        "manual" => "手动", _ => m
-    };
 
     /// 商品附加费: create or change (no., description, gen. prod. / VAT prod. posting group).
     public static ItemCharge PutCharge(BcMaster m, string no, ItemChargeReq r)

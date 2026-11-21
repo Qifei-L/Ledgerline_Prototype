@@ -3,9 +3,6 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 public record CurrencyReq(string? Description = null, int? Decimals = null, string? UnrealizedGainsAccount = null, string? RealizedGainsAccount = null,
     string? UnrealizedLossesAccount = null, string? RealizedLossesAccount = null, decimal? ApplnRoundingPrecision = null, bool? EmuCurrency = null,
     string? ResidualGainsAccount = null, string? ResidualLossesAccount = null);
-/// 销售和应收设置 / 采购和应付设置 · 币种间核销 (none / emu / all); 总账设置 · 核销舍入精度 (LCY) and 欧洲货币联盟货币.
-public record ApplnCurrencySetupReq(string? SalesApplnBetweenCurrencies = null, string? PurchApplnBetweenCurrencies = null,
-    decimal? ApplnRoundingPrecision = null, bool? EmuCurrency = null);
 /// 1 unit of the currency = rate LCY from the starting date; the adjustment rate (for 汇率调整) is the rate unless given.
 public record ExchRateReq(DateTime StartingDate, decimal Rate, decimal? AdjustmentRate = null);
 public record PaymentTermsReq(string? Description, string? DueDateCalculation, string? DiscountDateCalculation = null, decimal DiscountPercent = 0);
@@ -51,36 +48,6 @@ public static class FinanceOps
         }
         if (r.EmuCurrency is { } emu) { m.Log("币种", c.Code, "欧洲货币联盟货币", c.EmuCurrency ? "是" : "否", emu ? "是" : "否", isNew ? "新增" : "修改"); c.EmuCurrency = emu; }
         return c;
-    }
-
-    public static ApplnBetweenCurrencies ParseApplnBetween(string s) => s switch
-    {
-        "none" or "无" or "" => ApplnBetweenCurrencies.None, "emu" or "EMU" or "欧洲货币联盟" => ApplnBetweenCurrencies.Emu, "all" or "全部" => ApplnBetweenCurrencies.All,
-        _ => throw new ArgumentException($"币种间核销看不懂：{s}（none / emu / all）")
-    };
-
-    /// 币种间核销 (Sales & Receivables / Purchases & Payables Setup), 核销舍入精度 and 欧洲货币联盟货币 (General Ledger Setup).
-    public static void SetApplnCurrencies(BcMaster m, ApplnCurrencySetupReq r)
-    {
-        if (r.SalesApplnBetweenCurrencies is { } s)
-        {
-            var v = ParseApplnBetween(s);
-            m.Log("销售和应收设置", "销售和应收设置", "币种间核销", GlBook.ApplnBetweenText(m.SalesApplnBetweenCurrencies), GlBook.ApplnBetweenText(v));
-            m.SalesApplnBetweenCurrencies = v;
-        }
-        if (r.PurchApplnBetweenCurrencies is { } pu)
-        {
-            var v = ParseApplnBetween(pu);
-            m.Log("采购和应付设置", "采购和应付设置", "币种间核销", GlBook.ApplnBetweenText(m.PurchApplnBetweenCurrencies), GlBook.ApplnBetweenText(v));
-            m.PurchApplnBetweenCurrencies = v;
-        }
-        if (r.ApplnRoundingPrecision is { } p)
-        {
-            if (p < 0) throw new ArgumentException("核销舍入精度不能小于 0");
-            m.Log("总账设置", "总账设置", "核销舍入精度", m.ApplnRoundingPrecision.ToString("0.#####"), p.ToString("0.#####"));
-            m.ApplnRoundingPrecision = p;
-        }
-        if (r.EmuCurrency is { } e) { m.Log("总账设置", "总账设置", "欧洲货币联盟货币", m.LcyEmuCurrency ? "是" : "否", e ? "是" : "否"); m.LcyEmuCurrency = e; }
     }
 
     public static List<ExchRate> PutRates(BcMaster m, string code, List<ExchRateReq> rows)

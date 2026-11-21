@@ -40,7 +40,7 @@ public static class StandardCostSetup
             ?? throw new ArgumentException($"缺少存货过账设置：{B(loc)} × {B(i.InvGroup)}");
         if (row.PurchVarianceAccountId == 0)
             throw new ArgumentException($"存货过账设置 {B(loc)} × {B(i.InvGroup)} 没有填采购差异科目：标准成本商品 {i.Name} 入库时，" +
-                "实际成本和标准成本的差额要记到这个科目（PUT /api/setup/inventory 的 purchVariance）");
+                "实际成本和标准成本的差额要记到这个科目（设置 › 存货过账设置 的「采购差异科目」）");
         return new(row.PurchVarianceAccountId, $"存货过账设置 {B(loc)} × {B(i.InvGroup)} · 采购差异科目");
     }
 

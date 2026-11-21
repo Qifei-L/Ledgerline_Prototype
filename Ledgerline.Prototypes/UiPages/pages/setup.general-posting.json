@@ -1,0 +1,267 @@
+{
+  "type": "List",
+  "path": "/setup/general",
+  "title": "一般过账设置",
+  "bcName": "General Posting Setup",
+  "menu": {
+    "module": "设置",
+    "group": "过账设置",
+    "groupOrder": 20,
+    "order": 10
+  },
+  "description": "一般业务过账组（往来方卡片上）× 一般产品过账组（商品、附加费上）的每个组合一行：销售、采购、销售成本、存货调整、直接成本应用、存货应计（暂估）、采购预付款和采购折扣记到哪个科目。过账时按组合精确查找。「新建」加一个新行，选好一般产品过账组（业务组可空）时写入；科目必须是已有的过账科目，过账组必须已建好。已有过账单据用到的组合不能删除，也不能改组合（BC：You cannot delete …）；原型的总账分录不记过账组，按已过账单据行的往来方和商品 / 附加费现在的过账组判断「在用」。",
+  "source": {
+    "name": "general-posting-setup",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "general-posting-setup",
+    "key": [
+      "id"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索过账组"
+    }
+  ],
+  "columns": [
+    {
+      "key": "pending",
+      "title": "",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "「新行」：还没写进设置，填完决定这一行的字段后才写入（BC：离开新行时插入记录）。"
+    },
+    {
+      "key": "genBus",
+      "title": "一般业务过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gen-bus-posting-groups"
+        }
+      },
+      "hint": "BC：Gen. Bus. Posting Group。往来方是哪类业务（国内、境外、出口）；空 = 没有往来方的过账（商品日记账等）。"
+    },
+    {
+      "key": "genProd",
+      "title": "一般产品过账组",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gen-prod-posting-groups"
+        }
+      },
+      "hint": "BC：Gen. Prod. Posting Group。卖的、买的是哪类东西（成品、服务、附加费）。"
+    },
+    {
+      "key": "salesAccount",
+      "title": "销售科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Sales Account。销售发票行的收入记到这里。"
+    },
+    {
+      "key": "purchAccount",
+      "title": "采购科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Purch. Account。采购发票行（总账科目行以外）的对方科目；存货商品的采购科目在过账时立即转入存货。"
+    },
+    {
+      "key": "cogsAccount",
+      "title": "销售成本科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：COGS Account。卖出商品的成本记到这里。"
+    },
+    {
+      "key": "inventoryAdjmtAccount",
+      "title": "存货调整科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Inventory Adjmt. Account。盘盈盘亏、调整成本的对方科目。"
+    },
+    {
+      "key": "directCostAppliedAccount",
+      "title": "直接成本应用科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Direct Cost Applied Account。商品和附加费的采购成本记入存货时的对方科目。"
+    },
+    {
+      "key": "invtAccrualAccInterim",
+      "title": "存货应计科目（暂估）",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Invt. Accrual Acc. (Interim)。收货未开票时暂估成本的贷方（存货设置里开了预期成本过账时用）。"
+    },
+    {
+      "key": "purchPrepaymentsAccount",
+      "title": "采购预付款科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Purch. Prepayments Account。采购订单的预付款发票借记这里，最终发票冲回。"
+    },
+    {
+      "key": "purchInvDiscAccount",
+      "title": "采购发票折扣科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Purch. Inv. Disc. Account。采购和应付设置的「折扣过账」把发票折扣单独记账时用。"
+    },
+    {
+      "key": "purchLineDiscAccount",
+      "title": "采购行折扣科目",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "gl-accounts"
+        }
+      },
+      "hint": "BC：Purch. Line Disc. Account。采购和应付设置的「折扣过账」把行折扣单独记账时用。"
+    },
+    {
+      "key": "used",
+      "title": "在用",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "原型补充：已过账单据里用到这个组合的行数。不为 0 时不能删除、不能改组合。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "setupView",
+      "title": "建议科目",
+      "placeholder": true,
+      "bcName": "Suggest Accounts"
+    },
+    {
+      "key": "copy",
+      "title": "复制",
+      "placeholder": true,
+      "bcName": "Copy"
+    }
+  ],
+  "empty": "还没有一般过账设置。点「新建」加一行。"
+}

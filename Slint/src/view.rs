@@ -2,7 +2,8 @@
 // (List / Report / Worksheet / Journal / Matrix, Card, Document, Navigate) drawn from a page description plus /api/ui/data/{source}.
 // A skeleton page ("skeleton": true) is drawn from its description alone: no data request, empty values.
 // The rules from the UI audit live here once, so every page gets them:
-// - amounts keep their width; text columns shrink with "…" and show in full on hover; minor columns drop out before an amount would;
+// - columns get the width their content needs (codes, dates, amounts are never cut); only free text shrinks with "…" and
+//   shows in full on hover; minor columns drop out before a promoted one would;
 // - numbers right-aligned in company decimals, one minus sign, rates with fixed decimals, a currency code beside own-currency amounts,
 //   own-currency totals only when all rows share one currency;
 // - one period picker, one-line descriptions, the same empty states; links only where the target page exists.
@@ -52,7 +53,7 @@ struct Entry {
     title: String,
 }
 
-/// The columns of one table: all of them, which are chosen, which the width forced out, and their laid-out widths.
+/// The columns of one table: all of them, which are chosen, which the width forced out, what their content needs, and their laid-out widths.
 struct Spec {
     cols: Vec<Col>,
     visible: Vec<bool>,
@@ -60,6 +61,8 @@ struct Spec {
     shown: Vec<(usize, f32)>,
     width: f32,
     user_w: HashMap<usize, f32>,
+    /// Per column: the width its title and longest value need (Spec::measure).
+    need: Vec<f32>,
     model: Rc<VecModel<ColumnDef>>,
     server_sort: bool,
 }
@@ -84,7 +87,8 @@ pub struct View {
     sort: Option<(usize, bool)>,
     restore: Option<Snap>,
     prefs: HashMap<String, Vec<bool>>,
-    opened: Instant,
+    /// When the current data request was sent: the status bar and metrics.log time each request, not the visit.
+    asked: Instant,
     list_total: usize,
     server_totals: Value,
     /// Lookup filter options per data source as (value, label); fetched when a page opens, kept while it is open.
@@ -287,7 +291,7 @@ impl View {
     }
 
     fn page_exists(&self, id: &str) -> bool {
-        self.nav.pages.contains_key(id) || id == "home.chat" || id == "inv.items"
+        self.nav.pages.contains_key(id) || id == "home.chat"
     }
 
     /// The encoded target of a link for this row, or "" when the condition fails or the page does not exist yet.
@@ -321,30 +325,65 @@ fn class_w(c: &Col) -> f32 {
     }
 }
 
-fn rigid(c: &Col) -> bool {
-    is_numeric(&c.kind) || c.kind == "date"
+/// Width of `s` in the table's 13px font (CJK characters full width).
+fn text_w(s: &str) -> f32 {
+    s.chars().map(|c| if c.is_ascii() { 7.4 } else { 13.4 }).sum()
 }
 
 impl Spec {
     fn new(cols: Vec<Col>, visible: Vec<bool>, server_sort: bool) -> Spec {
         let n = cols.len();
-        Spec { cols, visible, auto_hidden: vec![false; n], shown: Vec::new(), width: 0.0, user_w: HashMap::new(), model: Rc::new(VecModel::default()), server_sort }
+        let mut spec = Spec { cols, visible, auto_hidden: vec![false; n], shown: Vec::new(), width: 0.0, user_w: HashMap::new(), need: Vec::new(), model: Rc::new(VecModel::default()), server_sort };
+        spec.measure(&[], &[]);
+        spec
+    }
+
+    /// What each column needs for its title (12px bold, sort arrow) and its longest value in `rows` and `totals` (bold).
+    fn measure(&mut self, rows: &[&Row], totals: &[SharedString]) {
+        self.need = self.cols.iter().map(|c| text_w(&c.title) * 12.0 / 13.0 + 24.0).collect();
+        let mut fit = |i: usize, s: &str, k: f32| {
+            if let Some(n) = self.need.get_mut(i) {
+                *n = n.max(text_w(s) * k + 14.0);
+            }
+        };
+        for r in rows {
+            for (i, c) in r.cells.iter().enumerate() {
+                fit(i, c, 1.0);
+            }
+        }
+        for (i, t) in totals.iter().enumerate() {
+            fit(i, t, 1.05);
+        }
+    }
+
+    /// The content width, up to a cap (longer text is cut with "…" and shows in full on hover).
+    fn fit(&self, i: usize) -> f32 {
+        self.need[i].min(if self.cols[i].kind == "text" { 320.0 } else { 480.0 })
     }
 
     fn pref(&self, i: usize) -> f32 {
-        self.user_w.get(&i).copied().unwrap_or_else(|| class_w(&self.cols[i]))
+        self.user_w.get(&i).copied().unwrap_or_else(|| class_w(&self.cols[i]).max(self.fit(i)))
     }
 
-    /// Amounts keep their width; text shrinks to 56px with "…"; when even that does not fit, standard columns drop
-    /// out from the right (then non-promoted numbers) so promoted amounts never leave the screen.
+    /// The narrowest a column gets before it is hidden: its content (codes, dates, numbers are never cut); free text
+    /// down to its width class.
+    fn min_w(&self, i: usize) -> f32 {
+        match self.user_w.get(&i) {
+            Some(w) => *w,
+            None if self.cols[i].kind == "text" => self.fit(i).min(class_w(&self.cols[i])),
+            None => self.fit(i),
+        }
+    }
+
+    /// Columns get their content width; when that does not fit, standard columns drop out from the right (text
+    /// first, then numbers) so promoted columns stay on screen; spare room widens the text columns.
     fn layout(&mut self, width: f32, rec: &Value) {
         self.width = width;
         let avail = (width - 22.0).max(200.0);
         let mut vis: Vec<usize> = (0..self.cols.len()).filter(|i| self.visible[*i]).collect();
         self.auto_hidden = vec![false; self.cols.len()];
-        let min_of = |s: &Spec, i: usize| if rigid(&s.cols[i]) || s.user_w.contains_key(&i) { s.pref(i) } else { s.pref(i).min(56.0) };
         loop {
-            let need: f32 = vis.iter().map(|i| min_of(self, *i)).sum();
+            let need: f32 = vis.iter().map(|i| self.min_w(*i)).sum();
             if need <= avail || vis.len() <= 2 {
                 break;
             }
@@ -356,26 +395,23 @@ impl Spec {
             self.auto_hidden[vis[p]] = true;
             vis.remove(p);
         }
-        let rigid_sum: f32 = vis.iter().filter(|i| rigid(&self.cols[**i]) || self.user_w.contains_key(i)).map(|i| self.pref(*i)).sum();
-        let flex: Vec<usize> = vis.iter().copied().filter(|i| !(rigid(&self.cols[*i]) || self.user_w.contains_key(i))).collect();
-        let pref_sum: f32 = flex.iter().map(|i| self.pref(*i)).sum();
-        let min_sum: f32 = flex.iter().map(|i| min_of(self, *i)).sum();
-        let room = avail - rigid_sum;
+        let pref_sum: f32 = vis.iter().map(|i| self.pref(*i)).sum();
+        let min_sum: f32 = vis.iter().map(|i| self.min_w(*i)).sum();
         let mut w: HashMap<usize, f32> = HashMap::new();
-        if room >= pref_sum {
-            // Spare room goes to the text columns, each up to 1.8 × its class width.
-            let growable: Vec<usize> = flex.iter().copied().filter(|i| self.cols[*i].kind == "text").collect();
+        if avail >= pref_sum {
+            // Spare room goes to the text columns, each up to 1.8 × its width.
+            let growable: Vec<usize> = vis.iter().copied().filter(|i| self.cols[*i].kind == "text" && !self.user_w.contains_key(i)).collect();
             let g_sum: f32 = growable.iter().map(|i| self.pref(*i)).sum();
-            let extra = room - pref_sum;
-            for i in &flex {
+            let extra = avail - pref_sum;
+            for i in &vis {
                 let p = self.pref(*i);
                 let add = if growable.contains(i) && g_sum > 0.0 { (extra * p / g_sum).min(p * 0.8) } else { 0.0 };
                 w.insert(*i, p + add);
             }
         } else {
-            let scale = if pref_sum > min_sum { ((room - min_sum) / (pref_sum - min_sum)).clamp(0.0, 1.0) } else { 0.0 };
-            for i in &flex {
-                let m = min_of(self, *i);
+            let scale = if pref_sum > min_sum { ((avail - min_sum) / (pref_sum - min_sum)).clamp(0.0, 1.0) } else { 0.0 };
+            for i in &vis {
+                let m = self.min_w(*i);
                 w.insert(*i, m + (self.pref(*i) - m) * scale);
             }
         }
@@ -444,8 +480,6 @@ fn build_row(mut v: Value, cols: &[Col], style: &desc::RowStyle, view: &View, cx
     let flag = |k: &str| !k.is_empty() && truthy(v.get(k));
     Row {
         cells,
-        key: String::new(),
-        aux: String::new(),
         bold: flag(&style.bold),
         muted: flag(&style.muted),
         indent: if style.indent.is_empty() { 0 } else { v.get(&style.indent).and_then(|x| x.as_i64()).unwrap_or(0) as i32 },
@@ -596,7 +630,7 @@ pub fn init(ui: &AppWindow) {
             sort: None,
             restore: None,
             prefs: HashMap::new(),
-            opened: Instant::now(),
+            asked: Instant::now(),
             list_total: 0,
             server_totals: Value::Null,
             lookups: HashMap::new(),
@@ -712,7 +746,7 @@ pub fn go(target: &str) {
     open(&page, params);
 }
 
-/// Whether the menu lists a description for this page (or it is a native page).
+/// Whether the menu lists a description for this page (or it is the home page).
 pub fn has_page(id: &str) -> bool {
     with(|v| v.page_exists(id)).unwrap_or(false)
 }
@@ -797,23 +831,22 @@ fn show_current() {
     sh.set_badge(SharedString::new());
     ui.global::<Tip>().set_shown(false);
     ui.global::<ActionMenu>().set_open(false);
+    // The status bar speaks for the page shown: the new one sets its own.
+    crate::status(String::new(), false);
     let id = entry.page.clone();
-    // 1. Pages the desktop draws itself.
-    if id == "home.chat" || id == "inv.items" {
+    // 1. The home page (AI 助手), drawn by the desktop itself.
+    if id == "home.chat" {
         let (mi, title) = with(|v| v.module_of(&id)).flatten().unwrap_or((0, "AI 助手".into()));
         sh.set_module(mi as i32);
         sh.set_page(id.clone().into());
         sh.set_nav_id(id.clone().into());
-        sh.set_page_title(title.clone().into());
-        sh.set_page_en(if id == "home.chat" { "Copilot".into() } else { "Items".into() });
+        sh.set_page_title(title.into());
+        sh.set_page_en("Copilot".into());
         with(|v| {
             v.page = None;
             v.params.clear();
         });
-        crate::page_shown(&id);
-        if id == "home.chat" {
-            home_cues();
-        }
+        home_cues();
         return;
     }
     // 2. Menu items not described yet.
@@ -832,9 +865,7 @@ fn show_current() {
         return;
     }
     // 3. A described page: from the cache when the menu says it is current, else from the server.
-    let t0 = Instant::now();
     let cached = with(|v| {
-        v.opened = t0;
         let ver = v.nav.pages.get(&id).cloned();
         v.cache.get(&id, ver.as_deref())
     })
@@ -1380,7 +1411,10 @@ fn query_of(v: &View) -> String {
 
 fn load_list() {
     let Some(ui) = ui() else { return };
-    let Some((path, server, gen, paged)) = with(|v| (query_of(v), v.page.as_ref().map(|p| p.source.paging == "server").unwrap_or(false), v.gen, v.paged.clone())) else { return };
+    let Some((path, server, gen, paged)) = with(|v| {
+        v.asked = Instant::now();
+        (query_of(v), v.page.as_ref().map(|p| p.source.paging == "server").unwrap_or(false), v.gen, v.paged.clone())
+    }) else { return };
     let s = ps(&ui);
     s.set_loading(true);
     s.set_totals(ModelRc::default());
@@ -1447,6 +1481,14 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
         }
         v.local.apply();
         v.record = Rc::new(record.clone());
+        let refs: Vec<&Row> = v.local.all.iter().map(|r| &r.row).collect();
+        let tot = totals(&p.columns, &refs, &cx, "合计");
+        if let Some(spec) = v.specs.get_mut("page") {
+            spec.measure(&refs, &tot);
+            if spec.width > 0.0 {
+                spec.layout(spec.width, &record);
+            }
+        }
         v.restore.take()
     })
     .flatten();
@@ -1478,18 +1520,8 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
         Some(spec.choices())
     })
     .flatten();
-    if let Some(ch) = choices {
+    if let Some(ch) = choices.or_else(|| with(|v| v.specs.get("page").map(|sp| sp.choices())).flatten()) {
         s.set_choices(vm(ch));
-    } else if titled {
-        with(|v| {
-            let rec = v.record.clone();
-            if let Some(spec) = v.specs.get_mut("page") {
-                let w = spec.width;
-                if w > 0.0 {
-                    spec.layout(w, &rec);
-                }
-            }
-        });
     }
     // Navigate: one line about the document.
     if let Some(p) = with(|v| v.page.clone()).flatten() {
@@ -1513,10 +1545,10 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
         apply_restore(&s, &sn);
     }
     let build = crate::ms(t.elapsed());
-    let (title, n, opened) = with(|v| (v.page.as_ref().map(|p| p.title.clone()).unwrap_or_default(), v.local.all.len(), v.opened)).unwrap_or_else(|| (String::new(), 0, Instant::now()));
-    crate::log_line(&format!("open {}: data {:.0} ms ({} KB {}, server {} ms), build {:.1} ms, total {:.0} ms", title, r.ms, r.bytes / 1024, if r.msgpack { "msgpack" } else { "json" }, json.get("ms").map(text_of).unwrap_or_default(), build, crate::ms(opened.elapsed())));
+    let (title, n, asked) = with(|v| (v.page.as_ref().map(|p| p.title.clone()).unwrap_or_default(), v.local.all.len(), v.asked)).unwrap_or_else(|| (String::new(), 0, Instant::now()));
+    crate::log_line(&format!("open {}: data {:.0} ms ({} KB {}, server {} ms), build {:.1} ms, total {:.0} ms", title, r.ms, r.bytes / 1024, if r.msgpack { "msgpack" } else { "json" }, json.get("ms").map(text_of).unwrap_or_default(), build, crate::ms(asked.elapsed())));
     crate::mark_render(format!("{} rows", title));
-    crate::status(format!("{}：{} 行 · {:.0} ms", title, n, crate::ms(opened.elapsed())), false);
+    crate::status(format!("{}：{} 行 · {:.0} ms", title, n, crate::ms(asked.elapsed())), false);
 }
 
 fn apply_restore(s: &PageState, sn: &Snap) {
@@ -1605,7 +1637,7 @@ fn page_arrived(gen: u64, p: usize, res: Result<http::Reply, String>) {
     s.set_loading(false);
     rows_changed(&s);
     if first {
-        let Some((tot, sort_vis, title, opened, restore)) = with(|v| {
+        let Some((tot, sort_vis, title, asked, restore)) = with(|v| {
             let pg = v.page.clone()?;
             let tv = v.server_totals.clone();
             let mut out: Vec<SharedString> = vec![SharedString::new(); pg.columns.len()];
@@ -1624,8 +1656,16 @@ fn page_arrived(gen: u64, p: usize, res: Result<http::Reply, String>) {
                     out[i] = "合计（全部筛选结果）".into();
                 }
             }
+            let loaded = v.paged.loaded_rows();
+            let rec = v.record.clone();
+            if let Some(spec) = v.specs.get_mut("page") {
+                spec.measure(&loaded.iter().collect::<Vec<_>>(), &out);
+                if spec.width > 0.0 {
+                    spec.layout(spec.width, &rec);
+                }
+            }
             let sort_vis = v.sort.and_then(|(src, asc)| v.specs.get("page").map(|sp| (sp.visible_index(src), asc)));
-            Some((if any { out } else { Vec::new() }, sort_vis, pg.title.clone(), v.opened, v.restore.take()))
+            Some((if any { out } else { Vec::new() }, sort_vis, pg.title.clone(), v.asked, v.restore.take()))
         })
         .flatten() else { return };
         s.set_totals(vm(tot));
@@ -1637,9 +1677,9 @@ fn page_arrived(gen: u64, p: usize, res: Result<http::Reply, String>) {
         if let Some(sn) = restore {
             apply_restore(&s, &sn);
         }
-        crate::log_line(&format!("open {}: first page {:.0} ms ({} KB, server {} ms), total {:.0} ms", title, r.ms, r.bytes / 1024, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(opened.elapsed())));
+        crate::log_line(&format!("open {}: first page {:.0} ms ({} KB, server {} ms), total {:.0} ms", title, r.ms, r.bytes / 1024, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(asked.elapsed())));
         crate::mark_render(format!("{} first page", title));
-        crate::status(format!("{}：{} 行 · {:.0} ms", title, total, crate::ms(opened.elapsed())), false);
+        crate::status(format!("{}：{} 行 · {:.0} ms", title, total, crate::ms(asked.elapsed())), false);
     }
 }
 
@@ -1891,8 +1931,7 @@ pub fn hover(table: &str, i: i32, x: f32, ax: f32, ay: f32) {
             _ => v.preview.row(i.max(0) as usize).cloned(),
         }?;
         let text = row.cells.get(*src)?.to_string();
-        let est: f32 = text.chars().map(|c| if c.is_ascii() { 7.3 } else { 13.3 }).sum::<f32>() + 12.0;
-        if est <= *w - 1.0 {
+        if text_w(&text) + 12.0 <= *w - 1.0 {
             return None;
         }
         Some((text, x0))
@@ -1922,6 +1961,20 @@ pub fn resize(table: &str, j: usize, w: f32) {
         if let Some(spec) = v.specs.get_mut(table) {
             if let Some((src, _)) = spec.shown.get(j).copied() {
                 spec.user_w.insert(src, w.max(40.0));
+                let width = spec.width;
+                spec.layout(width, &rec);
+            }
+        }
+    });
+}
+
+/// Double-click on a header edge: the column takes the width its title and longest value need.
+pub fn autofit(table: &str, j: usize) {
+    let rec = with(|v| v.record.clone()).unwrap_or_default();
+    with(|v| {
+        if let Some(spec) = v.specs.get_mut(table) {
+            if let Some((src, _)) = spec.shown.get(j).copied() {
+                spec.user_w.insert(src, spec.need[src].clamp(40.0, 600.0));
                 let width = spec.width;
                 spec.layout(width, &rec);
             }
@@ -1988,6 +2041,7 @@ pub fn copy_text(table: &str) -> String {
 
 fn load_record() {
     let Some((path, gen)) = with(|v| {
+        v.asked = Instant::now();
         let p = v.page.clone()?;
         let q: Vec<String> = p.source.params.iter().map(|(k, t)| (k, v.fill(t, &Value::Null))).filter(|(_, x)| !x.is_empty()).map(|(k, x)| format!("{}={}", k, http::enc(&x))).collect();
         Some((format!("/api/ui/data/{}?{}", http::enc(&p.source.name), q.join("&")), v.gen))
@@ -2046,10 +2100,10 @@ fn record_arrived(gen: u64, res: Result<http::Reply, String>) {
     };
     let Some(p) = with(|v| v.page.clone()).flatten() else { return };
     let Some(title) = show_record(&p, rec, lines_v) else { return };
-    let opened = with(|v| v.opened).unwrap_or_else(Instant::now);
-    crate::log_line(&format!("open {} {}: data {:.0} ms ({} KB, server {} ms), build {:.1} ms, total {:.0} ms", p.title, title, r.ms, r.bytes / 1024, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(t.elapsed()), crate::ms(opened.elapsed())));
+    let asked = with(|v| v.asked).unwrap_or_else(Instant::now);
+    crate::log_line(&format!("open {} {}: data {:.0} ms ({} KB, server {} ms), build {:.1} ms, total {:.0} ms", p.title, title, r.ms, r.bytes / 1024, json.get("ms").map(text_of).unwrap_or_default(), crate::ms(t.elapsed()), crate::ms(asked.elapsed())));
     crate::mark_render(format!("{} {}", p.title, title));
-    crate::status(format!("{}：{:.0} ms", title, crate::ms(opened.elapsed())), false);
+    crate::status(format!("{}：{:.0} ms", title, crate::ms(asked.elapsed())), false);
 }
 
 /// Fill a card or document from its record. A skeleton passes an empty record: every field and FactBox row shows
@@ -2129,11 +2183,6 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
                 .iter()
                 .map(|c| c.importance != "additional" && (skel || !(c.hide_if_empty && lines_v.iter().all(|x| empty_value(c, x)))))
                 .collect();
-            let mut spec = Spec::new(lines.columns.clone(), visible, false);
-            let w = v.specs.get("lines").map(|s| s.width).unwrap_or(0.0);
-            if w > 0.0 {
-                spec.layout(w, &rec);
-            }
             v.lines.all = rows.into_iter().map(|r| local_row(r, &lines.columns)).collect();
             v.lines.query.clear();
             v.lines.sort_col = -1;
@@ -2141,6 +2190,12 @@ fn show_record(p: &Page, rec: Value, lines_v: Vec<Value>) -> Option<String> {
             line_rows = v.lines.all.len();
             let refs: Vec<&Row> = v.lines.all.iter().map(|r| &r.row).collect();
             let tot = totals(&lines.columns, &refs, &cx, "合计");
+            let mut spec = Spec::new(lines.columns.clone(), visible, false);
+            spec.measure(&refs, &tot);
+            let w = v.specs.get("lines").map(|s| s.width).unwrap_or(0.0);
+            if w > 0.0 {
+                spec.layout(w, &rec);
+            }
             v.specs.insert("lines".into(), spec);
             doc_totals = lines
                 .totals
@@ -2340,6 +2395,7 @@ fn action(k: i32) {
             let tot = totals(&a.columns, &refs, &cx, "合计");
             let w = v.specs.get("preview").map(|s| s.width).unwrap_or(0.0);
             let mut spec = Spec::new(a.columns.clone(), vec![true; a.columns.len()], false);
+            spec.measure(&refs, &tot);
             if w > 0.0 {
                 spec.layout(w, &Value::Null);
             }
@@ -2528,16 +2584,17 @@ fn show_layout(s: &PageState) {
         let cols: Vec<Col> = p.columns.iter().map(|c| Col { sort: Value::Null, ..c.clone() }).collect();
         let rec = v.record.clone();
         let mut models = Vec::new();
+        split_rows(v);
         for id in SIDES {
             let w = v.specs.get(id).map(|sp| sp.width).unwrap_or(0.0);
             let mut spec = Spec::new(cols.clone(), visible.clone(), false);
+            spec.measure(&side(v, id).all.iter().map(|r| &r.row).collect::<Vec<_>>(), &[]);
             if w > 0.0 {
                 spec.layout(w, &rec);
             }
             models.push(spec.model.clone());
             v.specs.insert(id.into(), spec);
         }
-        split_rows(v);
         let choices = v.specs.get("left").filter(|sp| !sp.shown.is_empty()).map(|sp| sp.choices());
         Some(Ok((lay, models, [v.left.model.clone(), v.right.model.clone(), v.below.model.clone()], choices)))
     })
