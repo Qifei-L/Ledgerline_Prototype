@@ -4,8 +4,10 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // the adjustment rate of that date: remaining amount × rate − remaining amount (LCY) so far is appended as an 未实现收益 / 未实现损失
 // detailed entry (G/L: receivables / payables against the currency's unrealized gains / losses account, summed per posting group).
 // Foreign-currency bank accounts: balance × rate − balance (LCY) as a bank ledger entry of 0 in the currency, against the currency's
-// realized gains / losses account. Nothing is changed: a later run adds only the further difference, and an application reverses the
-// unrealized part it settles (see CvLedger). Each run writes 汇率调整登记 rows (Exch. Rate Adjmt. Register).
+// unrealized gains / losses account too (BC: bank, customer and vendor adjustments all go to 未实现收益 / 未实现损失 on the currency
+// card; a bank balance is never "realized" later, the adjustment simply stays). Nothing is changed: a later run adds only the further
+// difference, and an application reverses the unrealized part it settles (see CvLedger) — there is no reversal at the next period
+// start. Each run writes 汇率调整登记 rows (Exch. Rate Adjmt. Register).
 
 public class ExchAdjRegister
 {
@@ -90,14 +92,14 @@ public partial class GlBook
         foreach (var ((control, offset, cur), amt) in gl)
         {
             Gl(d, date, new Cell(control, "应收/应付科目"), amt, $"汇率调整 {cur} {r.EndDate:yyyy-MM-dd}");
-            Gl(d, date, new Cell(offset, $"币种 {cur} 未实现损益科目"), -amt, $"汇率调整 {cur} {r.EndDate:yyyy-MM-dd}");
+            Gl(d, date, new Cell(offset, $"币种 {cur} 未实现{(amt > 0 ? "收益" : "损失")}科目"), -amt, $"汇率调整 {cur} {r.EndDate:yyyy-MM-dd}");
         }
         foreach (var l in lines.Where(l => l.EntryNo == 0))
         {
             var b = Bank(l.Group);
-            var acc = GainAcc(b.Currency, true, l.Diff > 0);
+            var acc = GainAcc(b.Currency, false, l.Diff > 0);
             BankGl(d, date, b, 0, l.Diff, $"汇率调整 {b.Currency} {r.EndDate:yyyy-MM-dd}");
-            Gl(d, date, new Cell(acc, $"币种 {b.Currency} 已实现损益科目"), -l.Diff, $"汇率调整 {b.Code} {r.EndDate:yyyy-MM-dd}");
+            Gl(d, date, new Cell(acc, $"币种 {b.Currency} 未实现{(l.Diff > 0 ? "收益" : "损失")}科目"), -l.Diff, $"汇率调整 {b.Code} {r.EndDate:yyyy-MM-dd}");
         }
         var made = new List<ExchAdjRegister>();
         foreach (var g in lines.GroupBy(l => (l.AccountType, l.Group, l.Currency)))

@@ -12,7 +12,24 @@ public class Currency
     public int RealizedGainsAccId { get; set; }
     public int UnrealizedLossesAccId { get; set; }
     public int RealizedLossesAccId { get; set; }
+    /// 核销舍入精度 (Appln. Rounding Precision): when an entry in this currency (a payment / refund) is applied to an entry in another
+    /// currency, a difference up to this much is written off as 核销舍入 (Appln. Rounding) so both close. 0 = none. Absent in older books.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal ApplnRoundingPrecision { get; set; }
+    /// 欧洲货币联盟货币 (EMU Currency): with 币种间核销 = 欧洲货币联盟, only EMU currencies apply to each other.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EmuCurrency { get; set; }
+    /// 残差收益科目 / 残差损失科目 (Residual Gains / Losses Account): used when this currency is the 附加报告币种 (Additional Reporting
+    /// Currency): a transaction whose additional-currency amounts do not add up to zero gets an entry (amount 0) there.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ResidualGainsAccId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ResidualLossesAccId { get; set; }
 }
+
+/// 币种间核销 (Appln. between Currencies) of 销售和应收设置 / 采购和应付设置: 无 = only entries in the same currency apply to each other;
+/// 欧洲货币联盟 = also between EMU currencies; 全部 = any currencies (BC).
+public enum ApplnBetweenCurrencies { None, Emu, All }
 
 /// 货币汇率 (Currency Exchange Rate): from the starting date, 1 unit of the currency = Rate LCY; AdjustmentRate is what
 /// 汇率调整 (Exch. Rate Adjustment) values open entries at (BC: 调整汇率金额 / 相关调整汇率金额).

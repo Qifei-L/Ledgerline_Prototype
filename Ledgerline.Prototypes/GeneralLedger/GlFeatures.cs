@@ -197,7 +197,9 @@ public partial class GlBook
                 Debit = debit, Credit = credit, ContactId = x.ContactId, LocationId = x.LocationId,
                 Memo = "冲销 " + x.Memo, Source = $"冲销分录 #{x.No}", RegisterNo = reg.No, TransactionNo = _txn,
                 Dept = x.Dept, Project = x.Project, ReversalOfNo = x.No, Reversed = true,
-                SourceCode = "REVERSAL", ReasonCode = reason ?? x.ReasonCode, Correction = correction
+                SourceCode = "REVERSAL", ReasonCode = reason ?? x.ReasonCode, Correction = correction,
+                // 附加币种金额: the opposite of the original's (BC).
+                AddCurrAmount = x.AddCurrAmount is { } acy ? -acy : Acy(x.Credit - x.Debit, x.Date)
             });
             // Both sides of the pair are marked reversed.
             Touch(x);
@@ -278,18 +280,20 @@ public partial class GlBook
         var date = new DateTime(year, 12, 31);
         if (!InRange(date)) throw new ArgumentException($"结转日期 C{date:yyyy-MM-dd} 不在允许过账期间");
         if (Entries.Any(e => e.Closing && e.Date.Year == year)) throw new ArgumentException($"{year} 年已经结转过");
+        // With an additional reporting currency the ACY balances close too (an account can have one without an LCY balance).
         var bal = Entries.Where(e => e.Date.Year == year && InfoOf(e.AccountId).IncomeStatement)
-            .GroupBy(e => e.AccountId).Select(g => (Acc: g.Key, Bal: g.Sum(e => e.Debit - e.Credit))).Where(x => x.Bal != 0).ToList();
+            .GroupBy(e => e.AccountId).Select(g => (Acc: g.Key, Bal: g.Sum(e => e.Debit - e.Credit), Acy: g.Sum(e => e.AddCurrAmount ?? 0)))
+            .Where(x => x.Bal != 0 || Arc != null && x.Acy != 0).ToList();
         if (bal.Count == 0) throw new ArgumentException("没有损益余额");
         var reg = Open($"结转损益 C{date:yyyy-MM-dd}", "CLOSEINC");
         var doc = new GlDoc { Id = 0, No = $"结转{year}" };
-        void Add(int acc, decimal dmc, string memo) => Entries.Add(new GlEntry
+        void Add(int acc, decimal dmc, decimal? acy, string memo) => Entries.Add(new GlEntry
         {
             No = Entries.Count + 1, Date = date, DocNo = doc.No, AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,
-            Memo = memo, Source = "结转损益", RegisterNo = reg.No, TransactionNo = _txn, Closing = true, SourceCode = "CLOSEINC"
+            Memo = memo, Source = "结转损益", RegisterNo = reg.No, TransactionNo = _txn, Closing = true, SourceCode = "CLOSEINC", AddCurrAmount = acy
         });
-        foreach (var (acc, b) in bal) Add(acc, -b, "结转损益");
-        Add(retainedEarningsId, bal.Sum(x => x.Bal), "本年利润转入未分配利润");
+        foreach (var (acc, b, acy) in bal) Add(acc, -b, Arc == null ? null : -acy, "结转损益");
+        Add(retainedEarningsId, bal.Sum(x => x.Bal), Arc == null ? null : bal.Sum(x => x.Acy), "本年利润转入未分配利润");
         Close();
         return reg;
     }

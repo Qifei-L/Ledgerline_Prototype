@@ -4,10 +4,11 @@
   "title": "试算平衡",
   "bcName": "Trial Balance",
   "menu": { "module": "总账", "group": "报表", "groupOrder": 60, "order": 10 },
-  "description": "截至某日每个有余额的科目一行；借方合计应等于贷方合计。双击科目看截至该日的分录。",
+  "description": "截至某日每个有余额的科目一行；借方合计应等于贷方合计。勾「以附加报告币种显示金额」按附加币种金额出。双击科目看截至该日的分录。",
   "source": { "name": "trial-balance", "paging": "client" },
   "filters": [
     { "key": "asOf", "kind": "date", "title": "截至", "default": "" },
+    { "key": "acy", "kind": "toggle", "title": "以附加报告币种显示金额", "hint": "BC：Show Amounts in Add. Reporting Currency。按总账分录的附加币种金额出余额（总账设置要有附加报告币种）。" },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索科目" }
   ],
   "open": { "page": "gl.entries", "params": { "account": "{code}", "to": "{asOf}" } },

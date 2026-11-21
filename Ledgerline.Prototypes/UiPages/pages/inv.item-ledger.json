@@ -15,6 +15,14 @@
         { "value": "assemblyConsumption", "label": "组装消耗" }, { "value": "assemblyOutput", "label": "组装产出" } ] },
     { "key": "location", "kind": "lookup", "title": "地点", "placeholder": "全部地点", "width": 130,
       "lookup": { "source": "locations", "value": "code", "label": "name" } },
+    {
+      "key": "variant",
+      "kind": "text",
+      "title": "变体",
+      "placeholder": "全部变体",
+      "width": 90,
+      "hint": "BC：Variant Code 筛选。填变体代码只看这个变体的分录；填「-」只看没有变体的分录。"
+    },
     { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
     { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号", "width": 120 },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据号、商品或批号" }
@@ -33,6 +41,14 @@
     { "key": "itemNo", "title": "商品编号", "kind": "code", "width": "s", "importance": "promoted", "sort": "itemNo",
       "link": { "page": "inv.item.card", "params": { "no": "{itemNo}" } },
       "hint": "BC：Item No.。点开商品卡片。" },
+    {
+      "key": "variantCode",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。"
+    },
     { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted",
       "hint": "BC：Description。商品名称。" },
     { "key": "location", "title": "地点代码", "kind": "code", "width": "s", "importance": "promoted",

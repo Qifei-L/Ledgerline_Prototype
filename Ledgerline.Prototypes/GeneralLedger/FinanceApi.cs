@@ -77,11 +77,24 @@ public static partial class FinanceApi
             originalAmount = l.OriginalAmount, remainingAmount = l.RemainingAmount, days = l.Days, amount = l.Amount, description = l.Description })
     };
 
+    static object ApplnSetupOut(GlBook gl) => new
+    {
+        salesApplnBetweenCurrencies = GlBook.ApplnBetweenText(gl.M.SalesApplnBetweenCurrencies),
+        purchApplnBetweenCurrencies = GlBook.ApplnBetweenText(gl.M.PurchApplnBetweenCurrencies),
+        applnRoundingPrecision = gl.M.ApplnRoundingPrecision, emuCurrency = gl.M.LcyEmuCurrency
+    };
+
+    static object AddCurrOut(GlBook gl, AddCurrResult r) => new
+    {
+        currency = r.Currency, entriesFilled = r.EntriesFilled, residualEntries = r.ResidualEntries, residualTotal = r.ResidualTotal,
+        trialBalance = r.Balances.Select(b => new { code = b.Code, name = b.Name, balance = b.Lcy, additionalCurrencyBalance = b.Acy })
+    };
+
     static object PreviewOut(GlBook gl, PostingPreview p) => new
     {
         what = p.What, error = p.Error,
         glEntries = p.Entries.Select(e => new { date = D(e.Date), doc = e.DocNo, account = gl.M.AccLabel(e.AccountId), debit = e.Debit, credit = e.Credit,
-            contact = gl.M.ContactById(e.ContactId)?.Name, memo = e.Memo }),
+            contact = gl.M.ContactById(e.ContactId)?.Name, memo = e.Memo, additionalCurrencyAmount = e.AddCurrAmount }),
         detailedEntries = p.Dtl.Select(x => DtlOut(gl, x)), ledgerEntries = p.Cv.Select(x => CvOut(gl, x)), bankEntries = p.Bank.Select(BankEntryOut),
         vatEntries = p.Vat.Select(v => new { type = v.Type.Text(), @base = v.Base, amount = v.Amount, account = gl.M.AccLabel(v.AccountId), unrealizedEntryNo = v.UnrealizedEntryNo })
     };
@@ -112,6 +125,8 @@ public static partial class FinanceApi
             code = c.Code, description = c.Description, decimals = c.Decimals, unrealizedGainsAccount = gl.M.Code(c.UnrealizedGainsAccId),
             realizedGainsAccount = gl.M.Code(c.RealizedGainsAccId), unrealizedLossesAccount = gl.M.Code(c.UnrealizedLossesAccId),
             realizedLossesAccount = gl.M.Code(c.RealizedLossesAccId),
+            applnRoundingPrecision = c.ApplnRoundingPrecision, emuCurrency = c.EmuCurrency,
+            residualGainsAccount = gl.M.Code(c.ResidualGainsAccId), residualLossesAccount = gl.M.Code(c.ResidualLossesAccId),
             rates = gl.M.ExchRates.Where(r => r.Currency == c.Code).Select(r => new { startingDate = D(r.StartingDate), rate = r.Rate, adjustmentRate = r.AdjustmentRate })
         }).ToList()));
         api.MapPut("/currencies/{code}", (GlBook gl, string code, CurrencyReq r) => W(gl, () => FinanceOps.PutCurrency(gl.M, code, r).Code));
@@ -130,6 +145,18 @@ public static partial class FinanceApi
             FinanceOps.SetTolerance(gl.M, r);
             return new { percent = gl.M.PaymentTolerancePct, maxAmount = gl.M.MaxPaymentTolerance };
         }));
+        // 币种间核销 / 核销舍入精度 / 欧洲货币联盟货币 (Sales & Receivables, Purchases & Payables, General Ledger Setup).
+        api.MapGet("/setup/currency-application", (GlBook gl) => Do(gl, () => ApplnSetupOut(gl)));
+        api.MapPut("/setup/currency-application", (GlBook gl, ApplnCurrencySetupReq r) => W(gl, () => { FinanceOps.SetApplnCurrencies(gl.M, r); return ApplnSetupOut(gl); }));
+        // 附加报告币种 (AddCurrency.cs): the batch 调整附加报告币种 sets it; preview = the same batch inside DryRun.
+        api.MapGet("/setup/additional-reporting-currency", (GlBook gl) => Do(gl, () => new { additionalReportingCurrency = gl.Arc }));
+        api.MapPost("/additional-reporting-currency/preview", (GlBook gl, AddCurrReq r) => Do(gl, () =>
+        {
+            object? res = null;
+            var p = gl.DryRun($"调整附加报告币种 {r.Currency}", () => res = AddCurrOut(gl, gl.AdjustAddReportingCurrency(r)));
+            return new { result = res, posting = PreviewOut(gl, p) };
+        }));
+        api.MapPost("/additional-reporting-currency", (GlBook gl, AddCurrReq r) => W(gl, () => AddCurrOut(gl, gl.AdjustAddReportingCurrency(r))));
         api.MapPut("/setup/customer-posting-groups", (GlBook gl, PartyGroupFullReq r) => W(gl, () => FinanceOps.PutGroup(gl.M, true, r)));
         api.MapPut("/setup/vendor-posting-groups", (GlBook gl, PartyGroupFullReq r) => W(gl, () => FinanceOps.PutGroup(gl.M, false, r)));
         api.MapPut("/contacts/{name}/finance", (GlBook gl, string name, PartyFinanceReq r) => W(gl, () =>

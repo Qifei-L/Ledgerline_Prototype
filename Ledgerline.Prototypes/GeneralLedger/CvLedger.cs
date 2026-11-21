@@ -7,16 +7,24 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // payment discounts, exchange rate adjustments, realized gains and losses, unapplications) is appended as detailed entries.
 // Remaining Amount and Remaining Amt. (LCY) are the sums of the detailed entries (FlowFields in BC).
 //
-// Application of an amount A between an entry being paid (O, e.g. an invoice) and the paying entry (N, e.g. a payment), same currency:
-//   O: 核销 −A at O's original rate;  N: 核销 +A at the same LCY amount (applications post nothing to the G/L);
+// Application of an amount A between an entry being paid (O, the old entry, e.g. an invoice) and the applying entry (N, the new entry,
+// e.g. a payment), BC codeunit 12 (CalcApplication, CalcCurrencyUnrealizedGainLoss, CalcCurrencyRealizedGainLoss):
+//   O and N: the unrealized gain / loss earlier exchange rate adjustments put on them is reversed in proportion to what is applied
+//            (未实现收益 / 未实现损失 detailed entries with the opposite amount, G/L: receivables / payables ↔ the currency's unrealized
+//            account). Nothing is reversed at a period start: only an application (or unapplication) moves unrealized amounts;
+//   N: 核销 +A at N's original rate (BC: Applied Amount (LCY) = Applied Amount / N's Original Currency Factor);
+//   O: 核销 −A at that same LCY amount (applications post nothing to the G/L);
 //   O: 付款折扣 / 付款容差 (the rest of O that is let go), at N's rate, to the posting group's discount / tolerance account;
-//   N: 已实现收益/损失 = what N really gave in LCY − what O was booked at (to the currency's realized gains / losses account);
-//   O and N: the unrealized gain / loss earlier exchange rate adjustments put on them is reversed in proportion (BC behaviour).
+//   O: 已实现收益/损失 = what N gave in LCY − what O was booked at (A at O's original rate), to O's currency's realized account.
+// Entries in different currencies (币种间核销 = 全部 / 欧洲货币联盟 in 销售和应收设置 / 采购和应付设置): O's remaining is converted to
+// N's currency at the application date's exchange rates (BC: ExchangeAmount); a payment within 核销舍入精度 of it writes the
+// difference off as 核销舍入 (Appln. Rounding, to the posting group's 币种核销舍入科目) so both close. An LCY entry has no gain or loss:
+// when O is in LCY the realized gain / loss is N's (what O was worth in LCY − N's part at N's original rate).
 // Positive LCY on a gain / loss detailed entry = more receivable or less payable = a gain.
 
 public enum CvSide { Customer, Vendor }
 public enum CvDocType { None, Payment, Invoice, CreditMemo, FinanceChargeMemo, Reminder, Refund }
-public enum DtlType { InitialEntry, Application, UnrealizedLoss, UnrealizedGain, RealizedLoss, RealizedGain, PaymentDiscount, PaymentTolerance }
+public enum DtlType { InitialEntry, Application, UnrealizedLoss, UnrealizedGain, RealizedLoss, RealizedGain, PaymentDiscount, PaymentTolerance, ApplnRounding }
 
 public static class CvText
 {
@@ -29,7 +37,8 @@ public static class CvText
     public static string Text(this DtlType t) => t switch
     {
         DtlType.InitialEntry => "初始分录", DtlType.Application => "核销", DtlType.UnrealizedLoss => "未实现损失", DtlType.UnrealizedGain => "未实现收益",
-        DtlType.RealizedLoss => "已实现损失", DtlType.RealizedGain => "已实现收益", DtlType.PaymentDiscount => "付款折扣", _ => "付款容差"
+        DtlType.RealizedLoss => "已实现损失", DtlType.RealizedGain => "已实现收益", DtlType.PaymentDiscount => "付款折扣",
+        DtlType.ApplnRounding => "核销舍入", _ => "付款容差"
     };
     public static CvDocType ParseDocType(string? s) => s switch
     {
@@ -320,7 +329,8 @@ public partial class GlBook
         foreach (var e in all)
         {
             if (e.Side != applying.Side || e.ContactId != applying.ContactId) throw new ArgumentException($"分录 #{e.No} 不是同一个{applying.Side.Text()}的");
-            if (e.Currency != applying.Currency) throw new ArgumentException($"分录 #{e.No} 的币种 {Show(e.Currency)} 和 #{applying.No} 的 {Show(applying.Currency)} 不同（不支持跨币种核销）");
+            if (!CanApplyBetween(applying.Side, applying.Currency, e.Currency))
+                throw new ArgumentException($"分录 #{e.No} 的币种 {Show(e.Currency)} 和 #{applying.No} 的 {Show(applying.Currency)} 不同：{(applying.Side == CvSide.Customer ? "销售和应收设置" : "采购和应付设置")}的「币种间核销」是「{ApplnBetweenText(applying.Side == CvSide.Customer ? M.SalesApplnBetweenCurrencies : M.PurchApplnBetweenCurrencies)}」（BC：Appln. between Currencies）");
             if (!e.Open) throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已经结清");
             if (e.Date > date) throw new ArgumentException($"核销日期 {date:yyyy-MM-dd} 早于分录 #{e.No} 的过账日期 {e.Date:yyyy-MM-dd}");
         }
@@ -338,11 +348,11 @@ public partial class GlBook
                 var avail = left.TryGetValue(n.No, out var ln) ? ln : Math.Abs(n.Remaining);
                 decimal? cap = left.TryGetValue(o.No, out var lo) ? lo : null;
                 if (avail <= 0 || cap <= 0) continue;
-                var (a, x) = ApplyPair(d, n, o, avail, cap, date, appNo);
+                var (a, taken) = ApplyPair(d, n, o, avail, cap, date, appNo);
                 if (left.ContainsKey(n.No)) left[n.No] -= a;
-                if (left.ContainsKey(o.No)) left[o.No] -= a + x;
+                if (left.ContainsKey(o.No)) left[o.No] -= taken;
                 if (n == applying) total += a;
-                else if (o == applying) total += a + x;
+                else if (o == applying) total += taken;
             }
         if (total == 0 && DtlEntries.All(x => x.ApplicationNo != appNo)) throw new ArgumentException("没有可以核销的金额（方向相反、未结清的分录才能互相核销）");
         return total;
@@ -350,51 +360,102 @@ public partial class GlBook
 
     static string Show(string cur) => cur == "" ? "本位币" : cur;
 
-    /// One application between N (the paying side) and O (the paid side). Returns what N gave and what O let go (discount, tolerance).
-    (decimal A, decimal X) ApplyPair(GlDoc d, CvEntry n, CvEntry o, decimal avail, decimal? cap, DateTime date, int appNo)
+    public static string ApplnBetweenText(ApplnBetweenCurrencies v) => v switch { ApplnBetweenCurrencies.All => "全部", ApplnBetweenCurrencies.Emu => "欧洲货币联盟", _ => "无" };
+
+    /// BC CheckAgainstApplnCurrency: may entries in these two currencies be applied to each other (币种间核销 of the side's setup)?
+    public bool CanApplyBetween(CvSide side, string a, string b)
+    {
+        if (a == b) return true;
+        var s = side == CvSide.Customer ? M.SalesApplnBetweenCurrencies : M.PurchApplnBetweenCurrencies;
+        if (s == ApplnBetweenCurrencies.All) return true;
+        bool Emu(string c) => c == "" ? M.LcyEmuCurrency : Cur(c)!.EmuCurrency;
+        return s == ApplnBetweenCurrencies.Emu && Emu(a) && Emu(b);
+    }
+
+    /// An amount in one currency in another, at the exchange rates of a date (BC: CurrExchRate.ExchangeAmount), rounded to the
+    /// target currency's decimals.
+    public decimal Exchange(decimal amount, string from, string to, DateTime date) =>
+        from == to || amount == 0 ? amount : RoundIn(to, amount * RateAt(from, date) / RateAt(to, date));
+
+    /// 核销舍入精度 used when N is applied to an entry in another currency: N's currency's; for an LCY N, the G/L setup's (BC).
+    decimal ApplnRoundingPrecisionOf(CvEntry n) => n.Currency != "" ? Cur(n.Currency)!.ApplnRoundingPrecision : M.ApplnRoundingPrecision;
+
+    /// One application between N (the applying side) and O (the entry applied to). Returns what N gave (in N's currency) and what O
+    /// let go (applied, discount and tolerance, in O's currency).
+    (decimal A, decimal Taken) ApplyPair(GlDoc d, CvEntry n, CvEntry o, decimal avail, decimal? cap, DateTime date, int appNo)
     {
         int sO = Math.Sign(o.Remaining), sN = Math.Sign(n.Remaining);
         if (sO == 0 || sN == 0 || sO == sN) return (0, 0);
         decimal remO = Math.Abs(o.Remaining), remN = Math.Abs(n.Remaining);
         avail = Math.Min(avail, remN);
         var capO = Math.Min(remO, cap ?? remO);
+        var cross = n.Currency != o.Currency;
+        var paying = n.DocType is CvDocType.Payment or CvDocType.Refund;
+        var docNo = d.No; var dt = n.DocType;
+
+        // 0. Different currencies: a payment / refund whose remaining differs from O's (in N's currency) by no more than the
+        //    核销舍入精度 takes the difference as 核销舍入 (BC CalcCurrencyApplnRounding), at N's adjusted rate.
+        if (cross && paying && cap == null && avail == remN)
+        {
+            var diff = Math.Abs(Exchange(o.Remaining, o.Currency, n.Currency, date)) - remN;
+            if (diff != 0 && Math.Abs(diff) <= ApplnRoundingPrecisionOf(n))
+            {
+                var lcy = n.Currency == "" ? sN * diff : Money.Round(sN * diff * n.AdjustedRate);
+                var acc = GroupAcc(n, -lcy, g => g.CurrApplnRndgDebitAccId, g => g.CurrApplnRndgCreditAccId, "币种核销舍入");
+                AddDtl(n, DtlType.ApplnRounding, date, sN * diff, lcy, docNo, dt, o.No, appNo, acc);
+                DtlGl(d, date, n, lcy, acc, $"核销舍入 {n.DocNo}↔{o.DocNo}");
+                avail = remN = Math.Abs(n.Remaining);
+            }
+        }
 
         // 1. How much: payment discount if paid in full by the discount date; tolerance if the payment falls short by no more than allowed.
-        // (Only a payment or a refund earns a discount or a tolerance; a credit memo just applies its amount.)
-        decimal disc = 0, tol = 0, a;
-        var paying = n.DocType is CvDocType.Payment or CvDocType.Refund;
-        var discAmt = paying ? Math.Abs(o.RemPmtDiscPossible) : 0;
-        if (discAmt != 0 && o.PmtDiscDate is { } dd && date <= dd && capO == remO && avail >= remO - discAmt) { disc = discAmt; a = remO - disc; }
+        // (Only a payment or a refund earns a discount or a tolerance; a credit memo just applies its amount. Not between currencies.)
+        decimal disc = 0, tol = 0, a, aO;
+        if (!cross)
+        {
+            var discAmt = paying ? Math.Abs(o.RemPmtDiscPossible) : 0;
+            if (discAmt != 0 && o.PmtDiscDate is { } dd && date <= dd && capO == remO && avail >= remO - discAmt) { disc = discAmt; a = remO - disc; }
+            else
+            {
+                a = Math.Min(avail, capO);
+                if (paying && capO == remO && a == remN && a < remO && o.MaxPaymentTolerance > 0 && remO - a <= o.MaxPaymentTolerance) tol = remO - a;
+            }
+            aO = a;
+        }
         else
         {
-            a = Math.Min(avail, capO);
-            if (paying && capO == remO && a == remN && a < remO && o.MaxPaymentTolerance > 0 && remO - a <= o.MaxPaymentTolerance) tol = remO - a;
+            // BC: O's remaining (or what is to be applied of it) in N's currency at the date; all of it if N covers it, else what N has.
+            var capInN = Math.Abs(Exchange(capO, o.Currency, n.Currency, date));
+            if (capInN <= avail) { a = capInN; aO = capO; }
+            else { a = avail; aO = Math.Min(capO, Math.Abs(Exchange(a, n.Currency, o.Currency, date))); }
         }
         var x = disc + tol;
-        if (a <= 0 && x == 0) return (0, 0);
-        bool closeO = a + x == remO, closeN = a == remN;
+        if (a <= 0 && aO <= 0 && x == 0) return (0, 0);
+        bool closeO = aO + x == remO, closeN = a == remN;
 
-        // 2. Unrealized gains / losses from earlier adjustments, reversed in proportion.
+        // 2. Unrealized gains / losses from earlier adjustments, reversed in proportion (BC: Unrealized Gain / Loss × applied / remaining).
         var uO = UnrealizedOf(o); var uN = UnrealizedOf(n);
-        var revO = uO == 0 ? 0 : closeO ? -uO : -Money.Round(uO * (a + x) / remO);
+        var revO = uO == 0 ? 0 : closeO ? -uO : -Money.Round(uO * (aO + x) / remO);
         var revN = uN == 0 ? 0 : closeN ? -uN : -Money.Round(uN * a / remN);
 
-        // 3. LCY: O leaves at its own rate; the discount / tolerance at N's rate; N's own value against O's gives the realized gain / loss.
+        // 3. LCY: what each side is booked at (its original rate; all that is left when it closes); the discount / tolerance at N's rate.
         var extras = new List<(DtlType T, decimal F, decimal L)>();
         if (disc != 0) extras.Add((DtlType.PaymentDiscount, disc, -sO * Money.Round(disc * n.Rate)));
         if (tol != 0) extras.Add((DtlType.PaymentTolerance, tol, -sO * Money.Round(tol * n.Rate)));
-        var bookO = closeO ? o.RemainingLcy + revO : sO * Money.Round((a + x) * o.Rate);
-        var appLcy = -bookO - extras.Sum(e => e.L);
+        var extrasL = extras.Sum(e => e.L);
+        var bookO = closeO ? o.RemainingLcy + revO : sO * Money.Round((aO + x) * o.Rate);
         var bookN = closeN ? n.RemainingLcy + revN : sN * Money.Round(a * n.Rate);
-        var realized = appLcy - bookN;
+        // The application's LCY is N's (BC); the gain / loss lands on O. An LCY O leaves at its own amount; the gain / loss is N's.
+        decimal appLcyO, realO = 0, realN = 0;
+        if (o.Currency != "" || !cross) { appLcyO = bookN; realO = -bookO - appLcyO - extrasL; }
+        else { appLcyO = -bookO - extrasL; realN = appLcyO - bookN; }
 
         // 4. Write the detailed entries (and the G/L for those that have an account on the other side).
-        var docNo = d.No; var dt = n.DocType;
         if (revO != 0) Unreal(d, o, n, revO, uO > 0, date, appNo);
         if (revN != 0) Unreal(d, n, o, revN, uN > 0, date, appNo);
         var discBefore = o.RemPmtDiscPossible;
-        AddDtl(o, DtlType.Application, date, -sO * a, appLcy, docNo, dt, n.No, appNo).RemPmtDiscBefore = discBefore;
-        AddDtl(n, DtlType.Application, date, sO * a, -appLcy, docNo, dt, o.No, appNo);
+        AddDtl(o, DtlType.Application, date, -sO * aO, appLcyO, docNo, dt, n.No, appNo).RemPmtDiscBefore = discBefore;
+        AddDtl(n, DtlType.Application, date, sO * a, -appLcyO, docNo, dt, o.No, appNo);
         foreach (var (t, f, l) in extras)
         {
             var acc = t == DtlType.PaymentDiscount
@@ -403,23 +464,27 @@ public partial class GlBook
             AddDtl(o, t, date, -sO * f, l, docNo, dt, n.No, appNo, acc);
             DtlGl(d, date, o, l, acc, $"{t.Text()} {o.DocNo}");
         }
-        if (realized != 0)
-        {
-            var acc = GainAcc(n.Currency, true, realized > 0);
-            AddDtl(n, realized > 0 ? DtlType.RealizedGain : DtlType.RealizedLoss, date, 0, realized, docNo, dt, o.No, appNo, acc);
-            DtlGl(d, date, n, realized, acc, $"已实现汇兑{(realized > 0 ? "收益" : "损失")} {n.DocNo}↔{o.DocNo}");
-        }
+        Realized(d, o, n, realO, date, appNo, dt, $"{n.DocNo}↔{o.DocNo}");
+        Realized(d, n, o, realN, date, appNo, dt, $"{n.DocNo}↔{o.DocNo}");
 
         // 5. Unrealized VAT of either document is realized in proportion (BC: 未实现增值税 on partial payments).
-        RealizeVatPart(d, o, a + x, closeO, date, appNo);
+        RealizeVatPart(d, o, aO + x, closeO, date, appNo);
         RealizeVatPart(d, n, a, closeN, date, appNo);
 
         // 6. Closed?
-        CloseIfZero(o, n, date, a + x);
+        CloseIfZero(o, n, date, aO + x);
         CloseIfZero(n, o, date, a);
         if (o.Remaining == 0 && o.RemPmtDiscPossible != 0) { Touch(o); o.RemPmtDiscPossible = 0; }
-        if (o.Remaining != 0 && disc == 0 && o.PmtDiscDate is { } d2 && date > d2 && o.RemPmtDiscPossible != 0) { /* lapsed: kept as BC keeps it */ }
-        return (a, x);
+        return (a, aO + x);
+    }
+
+    /// 已实现收益 / 已实现损失 on an entry of the application (amount 0, LCY = the gain or loss), G/L to its currency's realized account.
+    void Realized(GlDoc d, CvEntry e, CvEntry other, decimal lcy, DateTime date, int appNo, CvDocType dt, string what)
+    {
+        if (lcy == 0) return;
+        var acc = GainAcc(e.Currency, true, lcy > 0);
+        AddDtl(e, lcy > 0 ? DtlType.RealizedGain : DtlType.RealizedLoss, date, 0, lcy, d.No, dt, other.No, appNo, acc);
+        DtlGl(d, date, e, lcy, acc, $"已实现汇兑{(lcy > 0 ? "收益" : "损失")} {what}");
     }
 
     void Unreal(GlDoc d, CvEntry e, CvEntry other, decimal lcy, bool wasGain, DateTime date, int appNo)
@@ -544,6 +609,7 @@ public partial class GlBook
     /// Close the open register; a register that appended no G/L entry is not kept (only detailed entries were written).
     void CloseRegister()
     {
+        AcyResiduals();
         _reg!.To = Entries.Count;
         if (_reg.To >= _reg.From) Registers.Add(_reg);
     }

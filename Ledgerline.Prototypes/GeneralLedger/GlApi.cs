@@ -157,7 +157,17 @@ public static class GlApi
         entries = gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).Select(e => EntryOut(gl, e))
     };
 
-    static object EntryOut(GlBook gl, GlEntry e) => new
+    /// A G/L entry; 附加币种金额 (additionalCurrencyAmount) only on entries that have one (a book with an additional reporting currency).
+    static object EntryOut(GlBook gl, GlEntry e)
+    {
+        var o = EntryBase(gl, e);
+        if (e.AddCurrAmount is not { } acy) return o;
+        var n = System.Text.Json.JsonSerializer.SerializeToNode(o)!.AsObject();
+        n["additionalCurrencyAmount"] = acy;
+        return n;
+    }
+
+    static object EntryBase(GlBook gl, GlEntry e) => new
     {
         no = e.No, date = e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, account = gl.M.AccLabel(e.AccountId),
         debit = e.Debit, credit = e.Credit, contact = gl.M.ContactById(e.ContactId)?.Name,
@@ -354,17 +364,29 @@ public static class GlApi
             return new
             {
                 template = b.Template, batch = b.Name, lines = b.Lines.Select(JnlOut),
-                totalBalance = GlBook.Unbalanced(b.Lines), errors = gl.JournalErrors(b)
+                totalBalance = gl.Unbalanced(b.Lines), errors = gl.JournalErrors(b)
             };
         }));
-        api.MapPost("/journals/{batch}/preview", (GlBook gl, string batch) => Do(gl, () => new
+        // 预览过账: the batch posted inside GlBook.DryRun (the same code as /post), so the applications' realized / unrealized gains and
+        // losses, discounts and tolerance are in it; with errors, only the lines' own G/L entries (nothing can post).
+        api.MapPost("/journals/{batch}/preview", (GlBook gl, string batch) => Do(gl, () =>
         {
-            errors = gl.JournalErrors(gl.Batch(batch)),
-            entries = gl.PreviewJournal(batch).Select(e => new
+            var p = gl.PreviewBatch(batch);
+            return new
             {
-                date = e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, account = gl.M.AccLabel(e.AccountId), debit = e.Debit, credit = e.Credit,
-                memo = e.Memo, source = e.Source, dept = e.Dept, project = e.Project, reasonCode = e.ReasonCode
-            })
+                errors = gl.JournalErrors(gl.Batch(batch)) is { Count: > 0 } errs ? errs : p.Error == null ? [] : [p.Error],
+                entries = p.Entries.Select(e => new
+                {
+                    date = e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, account = gl.M.AccLabel(e.AccountId), debit = e.Debit, credit = e.Credit,
+                    memo = e.Memo, source = e.Source, dept = e.Dept, project = e.Project, reasonCode = e.ReasonCode,
+                    additionalCurrencyAmount = e.AddCurrAmount
+                }),
+                detailedEntries = p.Dtl.Where(x => x.Type != DtlType.InitialEntry).Select(x => new
+                {
+                    side = x.Side.Text(), entryNo = x.EntryNo, type = x.Type.Text(), doc = x.DocNo, currency = x.Currency == "" ? null : x.Currency,
+                    amount = x.Amount, amountLcy = x.AmountLcy, appliedEntryNo = x.AppliedEntryNo == 0 ? (int?)null : x.AppliedEntryNo
+                })
+            };
         }));
         api.MapPost("/journals/{batch}/post", (GlBook gl, string batch) => W(gl, () => RegOut(gl, gl.PostJournal(batch))));
         api.MapGet("/posted-journals", (GlBook gl) => Do(gl, () => gl.PostedJournals.Select(l => new { batch = l.Batch, register = l.RegisterNo, line = JnlOut(l) }).ToList()));
@@ -557,9 +579,20 @@ public static class GlApi
             .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to))
             .Where(e => (dept == null || e.Dept == dept) && (project == null || e.Project == project))
             .Select(e => EntryOut(gl, e)).ToList()));
-        api.MapGet("/trial-balance", (GlBook gl, DateTime? asOf) => Do(gl, () =>
+        // acy=true: 以附加报告币种显示金额 (BC Trial Balance: Show Amounts in Add. Reporting Currency): the ACY balances.
+        api.MapGet("/trial-balance", (GlBook gl, DateTime? asOf, bool? acy) => Do(gl, () =>
         {
-            var bal = gl.Balances(asOf ?? DateTime.MaxValue).Where(kv => kv.Value != 0).OrderBy(kv => gl.M.Acc(kv.Key)?.Code).ToList();
+            if (acy == true && gl.Arc == null) throw new ArgumentException("总账设置没有附加报告币种（先运行「调整附加报告币种」）");
+            var bal = (acy == true ? gl.AcyBalances(asOf ?? DateTime.MaxValue) : gl.Balances(asOf ?? DateTime.MaxValue))
+                .Where(kv => kv.Value != 0).OrderBy(kv => gl.M.Acc(kv.Key)?.Code).ToList();
+            if (acy == true)
+                return (object)new
+                {
+                    asOf = asOf?.ToString("yyyy-MM-dd"), currency = gl.Arc,
+                    accounts = bal.Select(kv => new { account = gl.M.AccLabel(kv.Key), debit = Math.Max(kv.Value, 0), credit = Math.Max(-kv.Value, 0) }),
+                    totalDebit = bal.Where(x => x.Value > 0).Sum(x => x.Value),
+                    totalCredit = bal.Where(x => x.Value < 0).Sum(x => -x.Value)
+                };
             return new
             {
                 asOf = asOf?.ToString("yyyy-MM-dd"),

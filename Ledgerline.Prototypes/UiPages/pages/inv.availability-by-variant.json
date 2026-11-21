@@ -1,0 +1,128 @@
+{
+  "type": "List",
+  "path": "/inv/availability-by-variant",
+  "title": "商品可用量（按变体）",
+  "bcName": "Item Availability by Variant",
+  "parent": "inv.item.card",
+  "description": "一个商品每个变体的库存、计划收货（未收货的采购订单；选了地点时加调入的调拨单）、总需求（选了地点时为调出的调拨单）和预计可用余额。没有变体的分录一行（变体代码空）。简化：不按日期分期间，没有销售需求。",
+  "source": {
+    "name": "item-availability-by-variant",
+    "params": {},
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "选商品",
+      "width": 220,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "location",
+      "kind": "lookup",
+      "title": "地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "lookup": {
+        "source": "locations",
+        "value": "code",
+        "label": "name"
+      }
+    }
+  ],
+  "columns": [
+    {
+      "key": "code",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Code（Variant）。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "inventory",
+      "title": "库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Inventory。"
+    },
+    {
+      "key": "scheduledReceipt",
+      "title": "计划收货",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Scheduled Receipt。"
+    },
+    {
+      "key": "grossRequirement",
+      "title": "总需求",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Gross Requirement。"
+    },
+    {
+      "key": "projectedAvailableBalance",
+      "title": "预计可用余额",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "strong": true,
+      "hint": "BC：Projected Available Balance。"
+    },
+    {
+      "key": "inventoryValue",
+      "title": "库存价值",
+      "kind": "money",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：价值分录成本金额合计。"
+    },
+    {
+      "key": "unitCost",
+      "title": "单位成本",
+      "kind": "unit",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：库存价值 ÷ 库存。"
+    }
+  ],
+  "open": {
+    "page": "inv.item-ledger",
+    "params": {
+      "item": "{item}",
+      "variant": "{code}"
+    }
+  },
+  "actions": [
+    {
+      "key": "variants",
+      "title": "变体",
+      "kind": "open",
+      "bcName": "Variants",
+      "link": {
+        "page": "inv.item-variants",
+        "params": {
+          "item": "{item}"
+        }
+      }
+    }
+  ],
+  "empty": "先在上面选商品。"
+}

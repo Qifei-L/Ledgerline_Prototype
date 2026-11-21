@@ -1,0 +1,427 @@
+{
+  "type": "Document",
+  "module": "应付",
+  "parent": "ap.price-lists",
+  "title": "采购价格列表",
+  "bcName": "Purchase Price List",
+  "description": "一张采购价格列表：表头定来源（所有供应商 / 一家供应商）、币种、日期和定义（价格和折扣 / 价格 / 折扣），行定商品的价格和折扣。没勾「允许更新默认值」时，行的来源、币种和日期跟着表头。状态改成「有效」才参与计算（检查表头有来源、每行有产品编号）；有效的列表要先改回草稿才能改行。",
+  "source": {
+    "name": "price-list",
+    "params": {
+      "code": "{code}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "price-list",
+    "key": [
+      "code"
+    ]
+  },
+  "header": {
+    "no": "code",
+    "name": "description"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "code",
+          "title": "代码",
+          "kind": "code",
+          "importance": "promoted",
+          "hint": "BC：Code。"
+        },
+        {
+          "key": "description",
+          "title": "说明",
+          "kind": "text",
+          "importance": "promoted",
+          "edit": "text",
+          "hint": "BC：Description。"
+        },
+        {
+          "key": "sourceType",
+          "title": "分配给类型",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "所有供应商",
+              "label": "所有供应商"
+            },
+            {
+              "value": "供应商",
+              "label": "供应商"
+            }
+          ],
+          "hint": "BC：Assign-to Type。所有供应商：任何供应商的采购行都可以用；供应商：只用于这家供应商（购货供应商）的采购行。"
+        },
+        {
+          "key": "sourceNo",
+          "title": "分配给编号",
+          "kind": "code",
+          "importance": "promoted",
+          "edit": "lookup",
+          "lookup": {
+            "source": "vendors",
+            "value": "no",
+            "label": "name"
+          },
+          "hint": "BC：Assign-to No.。供应商编号。"
+        },
+        {
+          "key": "sourceName",
+          "title": "供应商名称",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "原型补充。"
+        },
+        {
+          "key": "currencyCode",
+          "title": "币种代码",
+          "kind": "code",
+          "importance": "promoted",
+          "blankText": "本位币",
+          "edit": "lookup",
+          "lookup": {
+            "source": "setup-codes",
+            "value": "code",
+            "label": "label",
+            "params": {
+              "table": "currencies"
+            }
+          },
+          "hint": "BC：Currency Code。空 = 本位币。"
+        },
+        {
+          "key": "startingDate",
+          "title": "开始日期",
+          "kind": "date",
+          "importance": "standard",
+          "edit": "date",
+          "hint": "BC：Starting Date。"
+        },
+        {
+          "key": "endingDate",
+          "title": "结束日期",
+          "kind": "date",
+          "importance": "standard",
+          "edit": "date",
+          "hint": "BC：Ending Date。"
+        },
+        {
+          "key": "amountType",
+          "title": "定义",
+          "kind": "status",
+          "importance": "standard",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "价格和折扣",
+              "label": "价格和折扣"
+            },
+            {
+              "value": "价格",
+              "label": "价格"
+            },
+            {
+              "value": "折扣",
+              "label": "折扣"
+            }
+          ],
+          "hint": "BC：Defines。价格和折扣：行可以有两者；价格 / 折扣：行只能是这一种。"
+        },
+        {
+          "key": "allowUpdatingDefaults",
+          "title": "允许更新默认值",
+          "kind": "status",
+          "importance": "standard",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "是",
+              "label": "是"
+            },
+            {
+              "value": "否",
+              "label": "否"
+            }
+          ],
+          "hint": "BC：Allow Updating Defaults。勾了以后行可以有自己的来源、币种和日期（一张列表放不同供应商 / 日期的价格）。"
+        },
+        {
+          "key": "status",
+          "title": "状态",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "草稿",
+              "label": "草稿"
+            },
+            {
+              "value": "有效",
+              "label": "有效"
+            },
+            {
+              "value": "无效",
+              "label": "无效"
+            }
+          ],
+          "hint": "BC：Status。草稿：不参与计算，可以改；有效：参与计算；无效：不参与计算。"
+        },
+        {
+          "key": "priceType",
+          "title": "价格类型",
+          "kind": "status",
+          "importance": "additional",
+          "hint": "BC：Price Type。采购。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "行",
+    "write": {
+      "name": "price-list-line",
+      "key": [
+        "lineNo"
+      ],
+      "params": {
+        "code": "{code}"
+      }
+    },
+    "columns": [
+      {
+        "key": "sourceType",
+        "title": "分配给类型",
+        "kind": "status",
+        "width": "s",
+        "importance": "standard",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "所有供应商",
+            "label": "所有供应商"
+          },
+          {
+            "value": "供应商",
+            "label": "供应商"
+          }
+        ],
+        "hint": "BC：Assign-to Type（Source Type）。所有供应商，或一家供应商。表头没勾「允许更新默认值」时跟着表头。"
+      },
+      {
+        "key": "sourceNo",
+        "title": "分配给编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "edit": "lookup",
+        "lookup": {
+          "source": "vendors",
+          "value": "no",
+          "label": "name"
+        },
+        "hint": "BC：Assign-to No.（Source No.）。来源类型是供应商时的供应商编号。"
+      },
+      {
+        "key": "assetType",
+        "title": "产品类型",
+        "kind": "status",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Product Type（Asset Type）。原型只有「商品」。"
+      },
+      {
+        "key": "productNo",
+        "title": "产品编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "lookup",
+        "lookup": {
+          "source": "items",
+          "value": "no",
+          "label": "name"
+        },
+        "hint": "BC：Product No.（Asset No.）。商品编号。"
+      },
+      {
+        "key": "description",
+        "title": "说明",
+        "kind": "text",
+        "width": "m",
+        "importance": "promoted",
+        "hint": "BC：Description。商品名称。"
+      },
+      {
+        "key": "variantCode",
+        "title": "变体代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "item-variants",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "item": "{productNo}"
+          }
+        }
+      },
+      {
+        "key": "unitOfMeasureCode",
+        "title": "计量单位代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "edit": "lookup",
+        "lookup": {
+          "source": "item-uoms",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "item": "{productNo}"
+          }
+        },
+        "hint": "BC：Unit of Measure Code。价格按这个单位；空 = 按基本计量单位（用在其他单位的行上时乘每单位数量）。"
+      },
+      {
+        "key": "minimumQuantity",
+        "title": "最小数量",
+        "kind": "qty",
+        "width": "xs",
+        "importance": "promoted",
+        "edit": "number",
+        "hint": "BC：Minimum Quantity。采购行的数量（按行的单位）达到它才用这一行：数量折扣 / 数量分段价格。"
+      },
+      {
+        "key": "startingDate",
+        "title": "开始日期",
+        "kind": "date",
+        "width": "s",
+        "importance": "standard",
+        "edit": "date",
+        "hint": "BC：Starting Date。从这天起有效；空 = 不限。报价 / 订单按订单日期比较，发票 / 贷项通知单按过账日期。"
+      },
+      {
+        "key": "endingDate",
+        "title": "结束日期",
+        "kind": "date",
+        "width": "s",
+        "importance": "standard",
+        "edit": "date",
+        "hint": "BC：Ending Date。到这天（含）为止有效；空 = 不限。"
+      },
+      {
+        "key": "currencyCode",
+        "title": "币种代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "blankText": "本位币",
+        "edit": "lookup",
+        "lookup": {
+          "source": "setup-codes",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "table": "currencies"
+          }
+        },
+        "hint": "BC：Currency Code。空 = 本位币价格，用在外币单据上时按单据日期的汇率换算；和单据币种相同的价格优先。"
+      },
+      {
+        "key": "directUnitCost",
+        "title": "直接单位成本",
+        "kind": "amount",
+        "width": "s",
+        "importance": "promoted",
+        "currency": "currencyCode",
+        "edit": "number",
+        "hint": "BC：Direct Unit Cost。采购单价（不含增值税）。几行都有效时取最低的。"
+      },
+      {
+        "key": "lineDiscountPercent",
+        "title": "行折扣 %",
+        "kind": "rate",
+        "width": "xs",
+        "importance": "promoted",
+        "decimals": 2,
+        "edit": "number",
+        "hint": "BC：Line Discount %。几行都有效时取最高的。"
+      },
+      {
+        "key": "amountType",
+        "title": "定义",
+        "kind": "status",
+        "width": "s",
+        "importance": "standard",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "价格和折扣",
+            "label": "价格和折扣"
+          },
+          {
+            "value": "价格",
+            "label": "价格"
+          },
+          {
+            "value": "折扣",
+            "label": "折扣"
+          }
+        ],
+        "hint": "BC：Defines（Amount Type）。这一行给价格、折扣，还是两者。"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "group": "行",
+      "kind": "newLine",
+      "if": "isDraft",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "group": "行",
+      "kind": "deleteLine",
+      "if": "isDraft",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "verifyLines",
+      "title": "验证行",
+      "group": "处理",
+      "placeholder": true,
+      "bcName": "Verify Lines"
+    },
+    {
+      "key": "copyLines",
+      "title": "复制行",
+      "group": "处理",
+      "placeholder": true,
+      "bcName": "Copy Lines"
+    },
+    {
+      "key": "suggestLines",
+      "title": "建议行",
+      "group": "处理",
+      "placeholder": true,
+      "bcName": "Suggest Lines"
+    }
+  ],
+  "empty": "找不到这张价格列表。"
+}

@@ -1,0 +1,115 @@
+{
+  "type": "List",
+  "module": "应付",
+  "parent": "ap.return-orders",
+  "path": "/ap/item-tracking-select",
+  "title": "商品追踪摘要",
+  "bcName": "Item Tracking Summary",
+  "description": "BC 的「选择分录」（Select Entries）打开的「商品追踪摘要」：退货（贷项通知单、退货订单）的这一行可以退哪些序列号 / 批号。列出这个商品在单据位置有库存的序列号 / 批号、其他退货单据已选的数量和还可选的数量；选中一行点「选择」放到这一行的商品追踪行上（批号取还没定义的数量和可选数量的较小者）。",
+  "source": {
+    "name": "purchase-tracking-available",
+    "params": {
+      "no": "{no}",
+      "lineNo": "{lineNo}"
+    },
+    "paging": "client"
+  },
+  "columns": [
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Serial No.。"
+    },
+    {
+      "key": "lotNo",
+      "title": "批号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Lot No.。"
+    },
+    {
+      "key": "expirationDate",
+      "title": "到期日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hideIfEmpty": true,
+      "hint": "BC：Expiration Date。"
+    },
+    {
+      "key": "totalQuantity",
+      "title": "总数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Total Quantity。这个位置的库存。"
+    },
+    {
+      "key": "selectedElsewhere",
+      "title": "其他单据已选",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Total Requested Quantity 的一部分：其他未过账的退货已选、还没发货的数量。"
+    },
+    {
+      "key": "selectedHere",
+      "title": "本行已选",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Selected Quantity。"
+    },
+    {
+      "key": "available",
+      "title": "可用数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Total Available Quantity。"
+    },
+    {
+      "key": "entries",
+      "title": "入库分录",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "这个序列号 / 批号的入库商品分类账分录（编号 单据）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "select",
+      "title": "选择",
+      "kind": "run",
+      "row": true,
+      "action": "purchase-tracking-select",
+      "params": {
+        "no": "{no}",
+        "lineNo": "{lineNo}",
+        "serialNo": "{serialNo}",
+        "lotNo": "{lotNo}"
+      },
+      "if": "canSelect",
+      "bcName": "Select"
+    },
+    {
+      "key": "trackingLines",
+      "title": "商品追踪行",
+      "kind": "open",
+      "bcName": "Item Tracking Lines",
+      "link": {
+        "page": "ap.item-tracking-lines",
+        "params": {
+          "no": "{no}",
+          "lineNo": "{lineNo}"
+        }
+      }
+    }
+  ],
+  "empty": "这个商品在单据的位置没有带序列号 / 批号的库存。"
+}

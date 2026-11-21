@@ -94,6 +94,9 @@ public class ItemJnlLine
     public string? BinCode { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? NewBinCode { get; set; }
+    /// 变体代码 (Variant Code, PurchPricing.cs); blank = none.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? VariantCode { get; set; }
     /// 实物库存日记账: 数量（计算）and 数量（实物）; a line made by 计算库存 has PhysInventory = true.
     public bool PhysInventory { get; set; }
     public decimal QtyCalculated { get; set; }
@@ -233,11 +236,12 @@ public partial class GlBook
         Field("itemNo", s =>
         {
             NotOnCalculated("商品");
-            if (s == null) { (l.ItemId, l.Description, l.UnitAmount, l.Uom, l.QtyPerUom) = (0, "", 0, "", 1); return; }
+            if (s == null) { (l.ItemId, l.Description, l.UnitAmount, l.Uom, l.QtyPerUom, l.VariantCode) = (0, "", 0, "", 1, null); return; }
             var item = GlOps.FindItem(M, s);
             if (item.Type != ItemType.Inventory) throw new ArgumentException($"{item.Name} 是{item.Type.Text()}商品，没有库存，不能用商品日记账");
             if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
             var oldName = M.ItemById(l.ItemId)?.Name;
+            if (l.ItemId != item.Id) l.VariantCode = null;
             l.ItemId = item.Id;
             if (l.Description == "" || l.Description == oldName) l.Description = item.Name;
             // BC: Unit Amount defaults to the item's unit cost on an adjustment line; the line starts in the base unit.
@@ -249,6 +253,12 @@ public partial class GlBook
             if (reclass) l.NewBinCode = l.NewLocationId != 0 && l.NewLocationId != l.LocationId ? DefaultBin(item.Id, l.NewLocationId) : null;
         });
         Field("description", s => l.Description = s ?? "");
+        Field("variantCode", s =>
+        {
+            NotOnCalculated("变体代码");
+            if (s != null && l.ItemId == 0) throw new ArgumentException("先填商品编号，再选变体代码");
+            l.VariantCode = s == null ? null : CheckVariant(M.ItemById(l.ItemId)!, s, "variantCode");
+        });
         Field("locationCode", s =>
         {
             NotOnCalculated("地点");
@@ -363,9 +373,10 @@ public partial class GlBook
             if (item.Type != ItemType.Inventory) throw new UiFieldException("item", $"{item.Name} 不是库存商品");
             var unit = UnitCost(item);
             var tracked = item.Tracking != TrackingCode.None;
+            // 变体 (PurchPricing.cs): one line per variant too (BC counts per item, variant, location).
             var groups = ItemIles(item.Id).Where(e => e.Date <= date)
-                .GroupBy(e => (e.LocationId, Lot: tracked ? e.LotNo : null, Serial: tracked ? e.SerialNo : null))
-                .Select(g => (g.Key.LocationId, g.Key.Lot, g.Key.Serial, Qty: g.Sum(e => e.Qty), Expiry: g.Max(e => e.Expiry)))
+                .GroupBy(e => (e.LocationId, Lot: tracked ? e.LotNo : null, Serial: tracked ? e.SerialNo : null, e.VariantCode))
+                .Select(g => (g.Key.LocationId, g.Key.Lot, g.Key.Serial, Qty: g.Sum(e => e.Qty), Expiry: g.Max(e => e.Expiry), g.Key.VariantCode))
                 .Where(x => x.Qty != 0 || includeZero).ToList();
             foreach (var loc in locs)
             {
@@ -374,19 +385,20 @@ public partial class GlBook
                 var here = loc.BinMandatory
                     ? Whse.Entries.Where(w => w.ItemId == item.Id && w.LocationId == loc.Id && w.Date <= date)
                         .GroupBy(w => (w.BinCode, Lot: tracked ? w.LotNo : null, Serial: tracked ? w.SerialNo : null))
-                        .Select(g => (Bin: (string?)g.Key.BinCode, g.Key.Lot, g.Key.Serial, Qty: g.Sum(w => w.Qty), Expiry: ExpiryOf(item.Id, g.Key.Lot)))
+                        .Select(g => (Bin: (string?)g.Key.BinCode, g.Key.Lot, g.Key.Serial, Qty: g.Sum(w => w.Qty), Expiry: ExpiryOf(item.Id, g.Key.Lot), VariantCode: (string?)null))
                         .Where(x => x.Qty != 0 || includeZero).OrderBy(x => x.Bin).ThenBy(x => x.Lot).ThenBy(x => x.Serial).ToList()
                     : groups.Where(x => x.LocationId == loc.Id).OrderBy(x => x.Lot).ThenBy(x => x.Serial)
-                        .Select(x => (Bin: (string?)null, x.Lot, x.Serial, x.Qty, x.Expiry)).ToList();
-                if (here.Count == 0 && includeZero && !tracked) here.Add((DefaultBin(item.Id, loc.Id), null, null, 0m, null));
+                        .Select(x => (Bin: (string?)null, x.Lot, x.Serial, x.Qty, x.Expiry, x.VariantCode)).ToList();
+                if (here.Count == 0 && includeZero && !tracked) here.Add((DefaultBin(item.Id, loc.Id), null, null, 0m, null, null));
                 foreach (var g in here)
                 {
-                    if (b.Lines.Any(l => l.ItemId == item.Id && l.LocationId == loc.Id && l.LotNo == g.Lot && l.SerialNo == g.Serial && l.BinCode == g.Bin)) continue;
+                    if (b.Lines.Any(l => l.ItemId == item.Id && l.LocationId == loc.Id && l.LotNo == g.Lot && l.SerialNo == g.Serial && l.BinCode == g.Bin && l.VariantCode == g.VariantCode)) continue;
                     b.Lines.Add(new ItemJnlLine
                     {
                         LineNo = b.LastLineNo += 10000, PostingDate = date, DocNo = docNo, ItemId = item.Id, Description = item.Name,
                         LocationId = loc.Id, PhysInventory = true, QtyCalculated = g.Qty, QtyPhys = g.Qty, Quantity = 0,
-                        EntryType = ItemEntryType.PositiveAdjmt, UnitAmount = unit, LotNo = g.Lot, SerialNo = g.Serial, Expiry = g.Expiry, BinCode = g.Bin
+                        EntryType = ItemEntryType.PositiveAdjmt, UnitAmount = unit, LotNo = g.Lot, SerialNo = g.Serial, Expiry = g.Expiry, BinCode = g.Bin,
+                        VariantCode = g.VariantCode
                     });
                     added++;
                 }
@@ -473,7 +485,7 @@ public partial class GlBook
             NewLotNo = reclass ? l.NewLotNo : null, NewSerialNo = reclass ? l.NewSerialNo : null, NewExpiry = reclass ? l.NewExpiry : null,
             UnitCost = !outbound && l.UnitAmount > 0 ? l.UnitAmount : null, ApplToIleNo = outbound ? l.AppliesToEntry : 0,
             ReasonCode = l.ReasonCode, Dept = l.Dept, Project = l.Project, Memo = l.Description,
-            BinCode = l.BinCode, NewBinCode = reclass ? l.NewBinCode : null
+            BinCode = l.BinCode, NewBinCode = reclass ? l.NewBinCode : null, VariantCode = l.VariantCode
         }, item, u, uomQtys[i])).ToList();
     }
 
@@ -505,7 +517,7 @@ public partial class GlBook
         {
             if (e.Qty > 0)
             {
-                foreach (var w in g.Where(w => w.Qty < 0 && rem[w.No] < 0 && open.Contains(w) && w.LocationId == e.LocationId
+                foreach (var w in g.Where(w => w.Qty < 0 && rem[w.No] < 0 && open.Contains(w) && w.LocationId == e.LocationId && w.VariantCode == e.VariantCode
                              && (w.LotNo == null || w.LotNo == e.LotNo) && (w.SerialNo == null || w.SerialNo == e.SerialNo)).ToList())
                 {
                     var fill = Math.Min(rem[e.No], -rem[w.No]);
@@ -519,7 +531,7 @@ public partial class GlBook
             IEnumerable<Ile> from = open.Where(x => x.Qty > 0 && rem[x.No] > 0);
             if (e.ApplyFromIle != 0 && rem.ContainsKey(e.ApplyFromIle) && Iles[e.ApplyFromIle - 1].Qty > 0)
                 from = from.Where(x => x.No == e.ApplyFromIle).Concat(from.Where(x => x.No != e.ApplyFromIle));
-            foreach (var x in from.Where(x => x.No == e.ApplyFromIle || (x.LocationId == e.LocationId
+            foreach (var x in from.Where(x => x.No == e.ApplyFromIle || (x.LocationId == e.LocationId && x.VariantCode == e.VariantCode
                          && (e.LotNo == null || x.LotNo == e.LotNo) && (e.SerialNo == null || x.SerialNo == e.SerialNo))).ToList())
             {
                 if (qty == 0) break;

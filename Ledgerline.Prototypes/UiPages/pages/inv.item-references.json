@@ -1,0 +1,159 @@
+{
+  "type": "List",
+  "path": "/inv/item-references",
+  "title": "商品参考",
+  "bcName": "Item References",
+  "parent": "inv.item.card",
+  "description": "一个商品的其他编号：供应商对它的编号（类型「供应商」，参考类型编号 = 供应商编号）和条码。采购行上输入购货供应商的参考编号或条码就带出商品（和变体、单位）；选商品时自动填上这家供应商的参考编号和说明。商品供应商目录里的供应商商品编号也作为供应商参考保存在这里。",
+  "source": {
+    "name": "item-references",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "item-reference",
+    "key": [
+      "id"
+    ],
+    "params": {
+      "item": "{item}"
+    }
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "选商品",
+      "width": 220,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "name"
+      }
+    }
+  ],
+  "columns": [
+    {
+      "key": "referenceType",
+      "title": "参考类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "供应商",
+          "label": "供应商"
+        },
+        {
+          "value": "条码",
+          "label": "条码"
+        }
+      ],
+      "hint": "BC：Reference Type。原型有供应商和条码。"
+    },
+    {
+      "key": "referenceTypeNo",
+      "title": "参考类型编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      },
+      "hint": "BC：Reference Type No.。供应商参考的供应商编号；条码留空。"
+    },
+    {
+      "key": "referenceTypeName",
+      "title": "供应商名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充。"
+    },
+    {
+      "key": "referenceNo",
+      "title": "参考编号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Reference No.。"
+    },
+    {
+      "key": "variantCode",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-variants",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "item": "{item}"
+        }
+      }
+    },
+    {
+      "key": "unitOfMeasure",
+      "title": "计量单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-uoms",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "item": "{item}"
+        }
+      },
+      "hint": "BC：Unit of Measure。输入这个参考时采购行用的单位；空 = 不改行的单位。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。填了就作为采购行的说明。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "itemVendors",
+      "title": "商品供应商目录",
+      "kind": "open",
+      "bcName": "Item Vendor Catalog",
+      "link": {
+        "page": "ap.item-vendors",
+        "params": {
+          "item": "{item}"
+        }
+      }
+    }
+  ],
+  "empty": "这个商品没有参考。先在上面选商品，再点「新建」。"
+}

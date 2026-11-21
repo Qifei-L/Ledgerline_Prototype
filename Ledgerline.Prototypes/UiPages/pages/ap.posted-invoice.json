@@ -79,7 +79,8 @@
     "columns": [
       {"key": "type", "title": "类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Type。行的类型：科目、商品、资源、固定资产、费用/附加费。"},
       {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。按类型对应的科目、商品等编号。"},
-      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。供应商对这个商品的编号。原型未实现。"},
+      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。过账时行上的商品参考编号（供应商对这个商品的编号或条码）。"},
+      {"key": "variantCode", "title": "变体代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。"},
       {"key": "description", "title": "描述", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行的描述。"},
       {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
       {"key": "quantity", "title": "数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity。这一行的数量。"},
@@ -89,14 +90,15 @@
       {"key": "directUnitCost", "title": "直接单位成本（不含增值税）", "kind": "unit", "width": "m", "importance": "promoted", "hint": "BC：Direct Unit Cost Excl. VAT。每单位的采购价，不含增值税。", "titleFrom": "costTitle", "currency": "currency"},
       {"key": "lineDiscountPct", "title": "行折扣 %", "kind": "amount", "width": "xs", "importance": "standard", "hint": "BC：Line Discount %。这一行的折扣百分比。原型未实现。"},
       {"key": "lineAmount", "title": "行金额（不含增值税）", "kind": "amount", "width": "m", "importance": "promoted", "hint": "BC：Line Amount Excl. VAT。数量 × 单价 − 行折扣，不含增值税。", "titleFrom": "lineAmountTitle", "currency": "currency"},
-      {"key": "allowInvoiceDisc", "title": "允许发票折扣", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Allow Invoice Disc.。这一行是否参与整单发票折扣。原型未实现。"},
+      {"key": "invDiscountAmount", "title": "发票折扣金额", "kind": "amount", "width": "s", "importance": "additional", "currency": "currency", "hint": "BC：Inv. Discount Amount。这一行分到的发票折扣，行金额减去它才是入账金额。"},
+      {"key": "allowInvoiceDisc", "title": "允许发票折扣", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Allow Invoice Disc.。这一行是否参与整单发票折扣。原型：已过账行不记这个开关，总是显示为空。"},
       {"key": "jobNo", "title": "项目编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Job No.。这一行计入哪个项目（Job）。原型未实现。"},
       {"key": "deferralCode", "title": "递延代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Deferral Code。把费用分摊到多个期间的递延模板。原型未实现。"},
       {"key": "shortcutDim1", "title": "全局维度 1 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。第一个全局维度（如部门）。"},
       {"key": "shortcutDim2", "title": "全局维度 2 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。第二个全局维度（如项目）。"}
     ],
     "totals": [
-      {"key": "invoiceDiscountAmount", "title": "发票折扣金额（不含增值税）", "kind": "amount", "hint": "BC：Invoice Discount Amount Excl. VAT。整单折扣。原型没有发票折扣，总是 0。", "currency": "currency"},
+      {"key": "invoiceDiscountAmount", "title": "发票折扣金额（不含增值税）", "kind": "amount", "hint": "BC：Invoice Discount Amount Excl. VAT。整单发票折扣：各行发票折扣金额之和，合计已经扣掉它。", "currency": "currency"},
       {"key": "totalExclVat", "title": "合计（不含增值税）", "kind": "amount", "hint": "BC：Total Excl. VAT。所有行金额之和，不含增值税。", "currency": "currency"},
       {"key": "totalVat", "title": "增值税总额", "kind": "amount", "hint": "BC：Total VAT。所有行的增值税。", "currency": "currency"},
       {"key": "totalInclVat", "title": "合计（含增值税）", "kind": "amount", "strong": true, "hint": "BC：Total Incl. VAT。应付供应商的总额。", "currency": "currency"}
@@ -143,9 +145,9 @@
   "actions": [
     {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
     {"key": "navigate", "title": "查找", "bcName": "Find entries", "kind": "open", "link": {"page": "gl.navigate", "params": {"doc": "{no}", "date": "{postingDate}"}}},
-    {"key": "correct", "title": "更正", "group": "更正", "placeholder": true, "bcName": "Correct"},
-    {"key": "cancel", "title": "取消", "group": "更正", "placeholder": true, "bcName": "Cancel"},
-    {"key": "createCreditMemo", "title": "创建更正贷项通知单", "group": "更正", "placeholder": true, "bcName": "Create Corrective Credit Memo"},
+    {"key": "correct", "title": "更正", "group": "更正", "bcName": "Correct", "kind": "post", "action": "purchase-invoice-correct", "params": {"no": "{no}"}, "if": "canCorrectInvoice", "confirm": "过账一张更正贷项通知单把这张发票全部冲掉（取消），再新建一张复制它的采购发票给你改好后过账？"},
+    {"key": "cancel", "title": "取消", "group": "更正", "bcName": "Cancel", "kind": "post", "action": "purchase-invoice-cancel", "params": {"no": "{no}"}, "if": "canCorrectInvoice", "confirm": "过账一张更正贷项通知单把这张发票全部冲掉（取消）？"},
+    {"key": "createCreditMemo", "title": "创建更正贷项通知单", "group": "更正", "bcName": "Create Corrective Credit Memo", "kind": "run", "action": "purchase-invoice-create-corrective-cm", "params": {"no": "{no}"}, "if": "canCorrectInvoice", "confirm": "新建一张采购贷项通知单（核销到这张发票，行从发票复制），改好后自己过账？"},
     {"key": "showCreditMemo", "title": "显示已取消/更正的贷项通知单", "group": "更正", "bcName": "Show Canceled/Corrective Credit Memo", "kind": "open", "link": {"page": "{correctedByPage}", "params": {"no": "{correctedByNo}"}}, "if": "correctedByPage"},
     {"key": "vendor", "title": "供应商", "group": "发票", "bcName": "Vendor", "kind": "open", "link": {"page": "ap.vendor.card", "params": {"no": "{buyFromVendorNo}"}}},
     {"key": "statistics", "title": "统计", "group": "发票", "placeholder": true, "bcName": "Statistics"},

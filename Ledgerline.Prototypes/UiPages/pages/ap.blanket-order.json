@@ -452,6 +452,40 @@
         }
       },
       {
+        "key": "itemReferenceNo",
+        "title": "商品参考编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "standard",
+        "hint": "BC：Item Reference No.。供应商对这个商品的编号（或条码）。输入购货供应商的参考编号或条码，带出商品、变体和单位代码；选了商品会自动填上这家供应商的参考编号和说明（商品卡片 › 商品参考）。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "purchase-line-references",
+          "value": "referenceNo",
+          "label": "label",
+          "params": {
+            "no": "{documentNo}"
+          }
+        }
+      },
+      {
+        "key": "variantCode",
+        "title": "变体代码",
+        "kind": "code",
+        "width": "xs",
+        "importance": "standard",
+        "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。",
+        "edit": "lookup",
+        "lookup": {
+          "source": "item-variants",
+          "value": "code",
+          "label": "label",
+          "params": {
+            "item": "{no}"
+          }
+        }
+      },
+      {
         "key": "description",
         "title": "说明",
         "kind": "text",
@@ -517,7 +551,7 @@
         "width": "m",
         "importance": "promoted",
         "currency": "currencyCode",
-        "hint": "BC：Direct Unit Cost Excl. VAT。供应商的单价，不含增值税；单据设了价格含税时标题变为含税。",
+        "hint": "BC：Direct Unit Cost Excl. VAT。供应商的单价，不含增值税；单据设了价格含税时标题变为含税。填编号、数量、单位代码、变体，或改表头的订单日期（发票 / 贷项通知单：过账日期）、币种时，按采购价格列表取最好的价格（最低的有效成本；没有价格时取商品卡片的上次直接成本），可以手工改。",
         "edit": "number"
       },
       {
@@ -527,8 +561,45 @@
         "width": "xs",
         "importance": "standard",
         "decimals": 2,
-        "hint": "BC：Line Discount %。这一行的折扣比例。",
+        "hint": "BC：Line Discount %。这一行的折扣比例；和直接单位成本同时按采购价格列表取最好的折扣（最高的有效折扣 %），可以手工改。",
         "edit": "number"
+      },
+      {
+        "key": "invDiscountAmount",
+        "title": "发票折扣金额",
+        "kind": "amount",
+        "width": "s",
+        "importance": "additional",
+        "currency": "currencyCode",
+        "hint": "BC：Inv. Discount Amount。整单发票折扣分到这一行的金额（按行金额分摊，最后一行取尾差）；行金额 − 它 = 计税和入账的金额。"
+      },
+      {
+        "key": "allowInvoiceDisc",
+        "title": "允许发票折扣",
+        "kind": "status",
+        "width": "xs",
+        "importance": "additional",
+        "hint": "BC：Allow Invoice Disc.。这一行是否参与发票折扣（计入发票折扣基数、分摊折扣）。",
+        "edit": "choice",
+        "options": [
+          {
+            "value": "是",
+            "label": "是"
+          },
+          {
+            "value": "否",
+            "label": "否"
+          }
+        ]
+      },
+      {
+        "key": "vendorItemNo",
+        "title": "供应商商品编号",
+        "kind": "code",
+        "width": "s",
+        "importance": "additional",
+        "hint": "BC：Vendor Item No.。选商品时从商品供应商目录（这家供应商 × 商品 × 变体）带出，可以改。",
+        "edit": "text"
       },
       {
         "key": "lineAmount",
@@ -1017,7 +1088,12 @@
       "key": "calcInvDiscount",
       "title": "计算发票折扣",
       "group": "准备",
-      "placeholder": true,
+      "kind": "run",
+      "action": "purchase-calc-inv-discount",
+      "params": {
+        "no": "{no}"
+      },
+      "if": "isOpen",
       "bcName": "Calculate Invoice Discount"
     },
     {

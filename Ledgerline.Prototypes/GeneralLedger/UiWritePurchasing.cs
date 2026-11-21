@@ -39,6 +39,8 @@ public static class UiWritePurchasing
         UiWriteApprovals.Register();
         // 核销 / 撤销核销 / 冲销交易 on vendor ledger entries (VendorApply.cs)
         UiWriteVendorApply.Register();
+        // 商品追踪行, 获取收货 / 退货发货行, 撤销收货 / 退货发货, 更正 / 取消已过账发票 (PurchTracking.cs, UiWritePurchTracking.cs)
+        UiWritePurchTracking.Register();
     }
 
     static IEnumerable<string> FromList(JsonObject? p) => p.Get("from") switch
@@ -135,9 +137,17 @@ public static class UiWritePurchasing
                 if (d.Type != PurchDocType.Order) throw new UiFieldException(k, "只有采购订单有预付款");
                 d.PrepaymentDueDate = v.Date(k);
                 break;
-            case "orderDate": d.OrderDate = Dt(); break;
+            case "orderDate":
+                d.OrderDate = Dt();
+                // 采购价格 (PurchPricing.cs): the price date of quotes / orders is the order date.
+                if (d.Type is not (PurchDocType.Invoice or PurchDocType.CreditMemo)) gl.RepriceLines(d);
+                break;
             case "documentDate": d.DocumentDate = Dt(); gl.CalcDueDate(d); break;
-            case "postingDate": d.PostingDate = Dt(); break;
+            case "postingDate":
+                d.PostingDate = Dt();
+                // Invoices / credit memos are priced at their posting date (open documents only).
+                if (d.Type is PurchDocType.Invoice or PurchDocType.CreditMemo && d.Status == PurchStatus.Open) gl.RepriceLines(d);
+                break;
             case "dueDate": d.DueDate = v.Date(k); break;
             case "expectedReceiptDate":
                 var old = d.ExpectedReceiptDate;
@@ -154,8 +164,10 @@ public static class UiWritePurchasing
             case "currencyCode":
                 if (d.Lines.Any(l => l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0)) throw new UiFieldException(k, "已经过账过的单据不能改币种");
                 if (S() != "" && S() != gl.Company.Currency) gl.Cur(S());
-                d.Currency = S() == gl.Company.Currency ? "" : S();
+                var newCur = S() == gl.Company.Currency ? "" : S();
+                if (newCur != d.Currency) { d.Currency = newCur; gl.RepriceLines(d); }
                 break;
+            case "invDiscountAmount": gl.SetInvDiscountAmount(d, v.Dec(k) ?? 0); break;
             case "paymentTermsCode":
                 gl.Terms(S());
                 d.PaymentTerms = S(); gl.CalcDueDate(d);
@@ -182,7 +194,7 @@ public static class UiWritePurchasing
 
     // ---------- lines ----------
 
-    static readonly string[] LineOrder = ["type", "no", "description", "unitOfMeasureCode", "quantity", "directUnitCost", "lineDiscountPercent"];
+    static readonly string[] LineOrder = ["type", "itemReferenceNo", "no", "variantCode", "description", "unitOfMeasureCode", "quantity", "directUnitCost", "lineDiscountPercent"];
 
     static object Line(GlBook gl, WriteReq r) => gl.PurchUnit(() =>
     {
@@ -200,6 +212,7 @@ public static class UiWritePurchasing
             case "update":
                 l = gl.DraftLine(d, r.Key.Int("lineNo") ?? throw new UiFieldException("lineNo", "请给行号（lineNo）"));
                 CheckStatus(d, keys);
+                GlBook.CheckLineEdit(l, keys);
                 break;
             case "delete":
                 l = gl.DraftLine(d, r.Key.Int("lineNo") ?? throw new UiFieldException("lineNo", "请给行号（lineNo）"));
@@ -209,11 +222,14 @@ public static class UiWritePurchasing
                 if (gl.PurchDrafts.Any(o => o.Lines.Any(x => x.BlanketOrderNo == d.No && x.BlanketOrderLineNo == l.LineNo)))
                     throw new ArgumentException($"第 {l.LineNo} 行已经生成了订单，不能删除");
                 d.Lines.Remove(l);
+                gl.RedistributeInvDisc(d);
                 return UiData.DraftOut(gl, d, r.Params.Str("user"));
             default:
                 throw new UiFieldException("op", $"op 看不懂：{r.Op}（insert / update / delete）");
         }
         foreach (var k in keys.OrderBy(k => Array.IndexOf(LineOrder, k) is var i && i >= 0 ? i : LineOrder.Length)) OnField(k, () => SetLine(gl, d, l, k, v));
+        // 发票折扣 (PurchPricing.cs): spread again over the changed lines.
+        OnField(keys.FirstOrDefault() ?? "quantity", () => gl.RedistributeInvDisc(d));
         // BC: a line whose prepayment is invoiced cannot go below it.
         OnField(keys.FirstOrDefault() ?? "quantity", () => gl.CheckPrepmt(d));
         var o = UiData.DraftOut(gl, d, r.Params.Str("user"));
@@ -234,11 +250,40 @@ public static class UiWritePurchasing
                 break;
             case "no":
                 if (S() == "") throw new UiFieldException(k, "编号不能为空");
+                var oldNo = l.No;
                 gl.SetLineNo(d, l, S());
+                // 变体, 商品参考 and the best price (PurchPricing.cs; BC: No. → item reference, ApplyPrice).
+                if (l.No != oldNo) l.VariantCode = null;
+                gl.UpdateLineReference(d, l);
+                gl.ApplyPurchPrice(d, l);
+                break;
+            case "itemReferenceNo":
+                if (l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0) throw new UiFieldException(k, "这一行已经过账过，不能改商品参考编号");
+                gl.SetLineReference(d, l, S());
+                gl.ApplyPurchPrice(d, l);
+                break;
+            case "variantCode":
+                if (l.Type != PurchLineType.Item || l.No == "") throw new UiFieldException(k, "只有商品行有变体代码（先填编号）");
+                if (l.QtyReceived != 0 || l.QtyInvoiced != 0 || l.ReturnQtyShipped != 0) throw new UiFieldException(k, "这一行已经过账过，不能改变体代码");
+                l.VariantCode = GlBook.CheckVariant(GlOps.FindItem(gl.M, l.No), S(), k);
+                gl.UpdateLineReference(d, l);
+                gl.ApplyPurchPrice(d, l);
+                break;
+            case "vendorItemNo": l.VendorItemNo = S() == "" ? null : S(); break;
+            case "allowInvoiceDisc":
+                l.AllowInvDisc = v.Bool(k) == false ? false : null;
+                if (l.AllowInvDisc == false) l.InvDiscAmount = l.InvDiscInvoiced;
                 break;
             case "description": l.Description = S(); break;
-            case "unitOfMeasureCode": gl.SetLineUom(d, l, S()); break;
-            case "quantity": gl.SetQuantity(d, l, N()); break;
+            case "unitOfMeasureCode":
+                gl.SetLineUom(d, l, S());
+                gl.UpdateLineReference(d, l);
+                gl.ApplyPurchPrice(d, l);
+                break;
+            case "quantity":
+                gl.SetQuantity(d, l, N());
+                gl.ApplyPurchPrice(d, l);
+                break;
             case "directUnitCost":
                 if (N() < 0) throw new UiFieldException(k, "直接单位成本不能是负数");
                 l.DirectUnitCost = N();

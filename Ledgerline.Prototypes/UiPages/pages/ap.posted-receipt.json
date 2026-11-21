@@ -69,7 +69,8 @@
     "columns": [
       {"key": "type", "title": "类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Type。行的类型：科目、商品、资源、固定资产、费用/附加费。"},
       {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。按类型对应的科目、商品等编号。"},
-      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。供应商对这个商品的编号。原型未实现。"},
+      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。过账时行上的商品参考编号（供应商对这个商品的编号或条码）。"},
+      {"key": "variantCode", "title": "变体代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。"},
       {"key": "description", "title": "描述", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行的描述。"},
       {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
       {"key": "quantity", "title": "数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity。这一行的数量。"},
@@ -81,8 +82,12 @@
       {"key": "expectedReceiptDate", "title": "预计收货日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Expected Receipt Date。预计到货日期。原型未实现。"},
       {"key": "promisedReceiptDate", "title": "承诺收货日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Promised Receipt Date。供应商承诺日期。原型未实现。"},
       {"key": "plannedReceiptDate", "title": "计划收货日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Planned Receipt Date。计划到货日期。原型未实现。"},
-      {"key": "orderNo", "title": "订单编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Order No.。来源采购订单。原型未实现。"},
-      {"key": "correction", "title": "更正", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Correction。是否是撤销收货产生的冲回行。"},
+      {"key": "orderNo", "title": "订单编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Order No.。来源采购订单（从订单收货时有值）。撤销收货时这张订单的已收货数量回来。"},
+      {"key": "correction", "title": "更正", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Correction。撤销收货后，原来的行和撤销产生的负数冲回行都标「是」（BC 也两行都勾）。"},
+      {"key": "serialNo", "title": "序列号", "kind": "code", "width": "m", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Serial No.（商品跟踪行）。这一行收的序列号：有追踪的商品每个序列号 / 批号一行（一条商品分类账分录）。"},
+      {"key": "lotNo", "title": "批号", "kind": "code", "width": "s", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Lot No.（商品跟踪行）。这一行收的批号。"},
+      {"key": "expirationDate", "title": "到期日期", "kind": "date", "width": "s", "importance": "additional", "hideIfEmpty": true, "hint": "BC：Expiration Date。批号的到期日期。"},
+      {"key": "lineNo", "title": "行号", "kind": "int", "width": "xs", "importance": "additional", "hint": "BC：Line No.。收货单上的第几行；撤销收货产生的更正行排在最后。"},
       {"key": "shortcutDim1", "title": "全局维度 1 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。第一个全局维度（如部门）。"},
       {"key": "shortcutDim2", "title": "全局维度 2 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。第二个全局维度（如项目）。"}
     ]
@@ -110,7 +115,7 @@
   "actions": [
     {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
     {"key": "navigate", "title": "查找", "bcName": "Find entries", "kind": "open", "link": {"page": "gl.navigate", "params": {"doc": "{no}", "date": "{postingDate}"}}},
-    {"key": "undoReceipt", "title": "撤销收货", "group": "行", "placeholder": true, "bcName": "Undo Receipt"},
+    {"key": "undoReceipt", "title": "撤销收货", "group": "行", "kind": "post", "row": true, "action": "purchase-undo-receipt", "params": {"no": "{docNo}", "lineNo": "{lineNo}"}, "if": "canUndo", "bcName": "Undo Receipt", "confirm": "撤销选中的收货行？"},
     {"key": "itemTracking", "title": "商品跟踪行", "group": "行", "placeholder": true, "bcName": "Item Tracking Lines"},
     {"key": "itemInvoiceLines", "title": "商品发票行", "group": "行", "placeholder": true, "bcName": "Item Invoice Lines"},
     {"key": "statistics", "title": "统计", "group": "收货", "placeholder": true, "bcName": "Statistics"},

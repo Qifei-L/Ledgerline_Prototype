@@ -177,8 +177,16 @@ public partial class GlBook
         if (b.Lines.RemoveAll(l => l.LineNo == lineNo) == 0) throw new ArgumentException($"日记账批 {batch} 没有行 {lineNo}");
     }
 
-    /// Lines with a balancing account balance themselves; the rest must add up to zero.
-    public static decimal Unbalanced(IEnumerable<JournalLine> lines) => lines.Where(l => !l.HasBal).Sum(l => l.Amount);
+    /// Lines with a balancing account balance themselves; the rest must add up to zero in LCY (BC: Balance (LCY) per document no. and
+    /// posting date), each line at its currency's rate on its posting date, so a USD line and a CNY line can balance each other.
+    /// A line whose currency has no rate that day counts at its amount (posting will refuse it anyway).
+    public decimal Unbalanced(IEnumerable<JournalLine> lines) => lines.Where(l => !l.HasBal).Sum(LineLcy);
+
+    decimal LineLcy(JournalLine l)
+    {
+        if (l.Currency == "") return l.Amount;
+        try { return ToLcy(l.Amount, RateAt(l.Currency, l.Date)); } catch (ArgumentException) { return l.Amount; }
+    }
 
     /// The account a journal line posts to, and the contact it concerns (customer / vendor).
     (Cell Acc, int ContactId) Resolve(JnlAccType t, string no)
@@ -209,7 +217,7 @@ public partial class GlBook
         foreach (var g in b.Lines.GroupBy(l => (l.DocNo, l.Date)))
         {
             var diff = Unbalanced(g);
-            if (diff != 0) errors.Add($"单据 {g.Key.DocNo} 在 {g.Key.Date:yyyy-MM-dd} 借贷不平，差额 {diff:N2}");
+            if (diff != 0) errors.Add($"单据 {g.Key.DocNo} 在 {g.Key.Date:yyyy-MM-dd} 借贷不平，差额（本位币）{diff:N2}");
         }
         foreach (var d in b.Lines.Select(l => l.Date).Distinct())
             if (!InRange(d)) errors.Add($"过账日期 {d:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}");

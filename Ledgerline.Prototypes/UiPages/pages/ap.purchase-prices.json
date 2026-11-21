@@ -1,0 +1,209 @@
+{
+  "type": "List",
+  "path": "/ap/purchase-prices",
+  "title": "采购价格",
+  "bcName": "Purchase Prices (Price List Line Review)",
+  "parent": "ap.price-lists",
+  "description": "所有采购价格列表的行，按商品或供应商看（BC 从商品卡片「采购价格」、供应商卡片「价格」打开 Price List Line Review）。从供应商卡片打开时只列分配给这家供应商的行，所有供应商的行在价格列表里看。只读：改价格请双击打开它所在的价格列表。",
+  "source": {
+    "name": "purchase-prices",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "vendor",
+      "kind": "lookup",
+      "title": "供应商",
+      "placeholder": "全部供应商",
+      "width": 200,
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索"
+    }
+  ],
+  "columns": [
+    {
+      "key": "priceListCode",
+      "title": "价格列表代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Price List Code。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Status。只有有效的行参与计算。"
+    },
+    {
+      "key": "sourceType",
+      "title": "分配给类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Assign-to Type（Source Type）。所有供应商，或一家供应商。表头没勾「允许更新默认值」时跟着表头。"
+    },
+    {
+      "key": "sourceNo",
+      "title": "分配给编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Assign-to No.（Source No.）。来源类型是供应商时的供应商编号。"
+    },
+    {
+      "key": "assetType",
+      "title": "产品类型",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Product Type（Asset Type）。原型只有「商品」。"
+    },
+    {
+      "key": "productNo",
+      "title": "产品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Product No.（Asset No.）。商品编号。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Description。商品名称。"
+    },
+    {
+      "key": "variantCode",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。"
+    },
+    {
+      "key": "unitOfMeasureCode",
+      "title": "计量单位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Unit of Measure Code。价格按这个单位；空 = 按基本计量单位（用在其他单位的行上时乘每单位数量）。"
+    },
+    {
+      "key": "minimumQuantity",
+      "title": "最小数量",
+      "kind": "qty",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Minimum Quantity。采购行的数量（按行的单位）达到它才用这一行：数量折扣 / 数量分段价格。"
+    },
+    {
+      "key": "startingDate",
+      "title": "开始日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Starting Date。从这天起有效；空 = 不限。报价 / 订单按订单日期比较，发票 / 贷项通知单按过账日期。"
+    },
+    {
+      "key": "endingDate",
+      "title": "结束日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Ending Date。到这天（含）为止有效；空 = 不限。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "blankText": "本位币",
+      "hint": "BC：Currency Code。空 = 本位币价格，用在外币单据上时按单据日期的汇率换算；和单据币种相同的价格优先。"
+    },
+    {
+      "key": "directUnitCost",
+      "title": "直接单位成本",
+      "kind": "amount",
+      "width": "s",
+      "importance": "promoted",
+      "currency": "currencyCode",
+      "hint": "BC：Direct Unit Cost。采购单价（不含增值税）。几行都有效时取最低的。"
+    },
+    {
+      "key": "lineDiscountPercent",
+      "title": "行折扣 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "promoted",
+      "decimals": 2,
+      "hint": "BC：Line Discount %。几行都有效时取最高的。"
+    },
+    {
+      "key": "amountType",
+      "title": "定义",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Defines（Amount Type）。这一行给价格、折扣，还是两者。"
+    }
+  ],
+  "open": {
+    "page": "ap.price-list",
+    "params": {
+      "code": "{priceListCode}"
+    }
+  },
+  "actions": [
+    {
+      "key": "priceList",
+      "title": "打开价格列表",
+      "kind": "open",
+      "row": true,
+      "bcName": "Open Price List",
+      "link": {
+        "page": "ap.price-list",
+        "params": {
+          "code": "{priceListCode}"
+        }
+      }
+    },
+    {
+      "key": "priceLists",
+      "title": "采购价格列表",
+      "kind": "open",
+      "bcName": "Purchase Price Lists",
+      "link": {
+        "page": "ap.price-lists",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有采购价格。"
+}

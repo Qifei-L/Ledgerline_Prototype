@@ -956,8 +956,40 @@
       "key": "items",
       "title": "商品供应商目录",
       "group": "供应商",
-      "placeholder": true,
-      "bcName": "Item References"
+      "kind": "open",
+      "bcName": "Item Vendor Catalog",
+      "link": {
+        "page": "ap.item-vendors",
+        "params": {
+          "vendor": "{no}"
+        }
+      }
+    },
+    {
+      "key": "purchasePrices",
+      "title": "价格",
+      "group": "价格和折扣",
+      "kind": "open",
+      "bcName": "Prices (Purchase Price Lists)",
+      "link": {
+        "page": "ap.purchase-prices",
+        "params": {
+          "vendor": "{no}"
+        }
+      }
+    },
+    {
+      "key": "invoiceDiscounts",
+      "title": "发票折扣",
+      "group": "价格和折扣",
+      "kind": "open",
+      "bcName": "Invoice Discounts",
+      "link": {
+        "page": "ap.vendor-invoice-discounts",
+        "params": {
+          "code": "{invoiceDiscCode}"
+        }
+      }
     },
     {
       "key": "applyTemplate",

@@ -35,6 +35,14 @@
     { "key": "itemNo", "title": "商品编号", "kind": "code", "width": "s", "importance": "promoted", "sort": "itemNo",
       "link": { "page": "inv.item.card", "params": { "no": "{itemNo}" } },
       "hint": "BC：Item No.。点开商品卡片。" },
+    {
+      "key": "variantCode",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。"
+    },
     { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted",
       "hint": "BC：Description。商品名称。" },
     { "key": "location", "title": "地点代码", "kind": "code", "width": "s", "importance": "standard",

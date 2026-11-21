@@ -50,7 +50,7 @@ public static partial class UiData
                 ("unitCost", item == null ? null : gl.UnitCost(item)), ("appliesToEntry", l.AppliesToEntry == 0 ? null : l.AppliesToEntry),
                 ("reasonCode", l.ReasonCode), ("shortcutDimension1Code", l.Dept), ("shortcutDimension2Code", l.Project),
                 ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("expirationDate", D(l.Expiry)), ("itemDescription", item?.Name),
-                ("binCode", l.BinCode), ("binMandatory", gl.IsBinMandatory(l.LocationId)));
+                ("binCode", l.BinCode), ("binMandatory", gl.IsBinMandatory(l.LocationId)), ("variantCode", l.VariantCode));
             if (t == ItemJnlTemplate.Reclass)
             {
                 r["newLocationCode"] = l.NewLocationId == 0 ? null : m.LocName(l.NewLocationId);
@@ -133,7 +133,7 @@ public static partial class UiData
         var lines = t.Lines.Select(l =>
         {
             var item = m.ItemById(l.ItemId);
-            var onHand = item == null ? (decimal?)null : gl.ItemIles(item.Id).Where(e => e.LocationId == t.FromId).Sum(e => e.Qty);
+            var onHand = item == null ? (decimal?)null : gl.ItemIles(item.Id).Where(e => e.LocationId == t.FromId && (l.VariantCode == null || e.VariantCode == l.VariantCode)).Sum(e => e.Qty);
             return R(("lineNo", l.LineNo), ("itemNo", item?.No), ("description", l.Description), ("quantity", l.Quantity),
                 ("unitOfMeasureCode", item == null ? null : l.Uom != "" ? l.Uom : item.Unit), ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom),
                 ("quantityBase", item == null ? null : Uom.Base(l.Quantity, l.QtyPerUom)),
@@ -146,7 +146,7 @@ public static partial class UiData
                 ("transferFromCode", t.FromId == 0 ? null : m.LocName(t.FromId)), ("transferToCode", t.ToId == 0 ? null : m.LocName(t.ToId)),
                 ("documentNo", t.No), ("reservedQuantity", gl.ReservedFor(ResDemandType.Transfer, t.No, l.LineNo)),
                 ("canReserve", item != null && Uom.Base(l.Quantity - l.QtyShipped, l.QtyPerUom) > gl.ReservedFor(ResDemandType.Transfer, t.No, l.LineNo)),
-                ("hasReservation", gl.ReservedFor(ResDemandType.Transfer, t.No, l.LineNo) != 0));
+                ("hasReservation", gl.ReservedFor(ResDemandType.Transfer, t.No, l.LineNo) != 0), ("variantCode", l.VariantCode));
         }).ToList();
         return R(("record", rec), ("lines", lines), ("rows", lines));
     }
@@ -181,7 +181,7 @@ public static partial class UiData
             return R(("lineNo", (i + 1) * 10000), ("itemNo", item?.No), ("description", item?.Name), ("quantity", l.PriceQty), ("unitOfMeasureCode", l.Uom ?? item?.Unit),
                 ("qtyPerUnitOfMeasure", l.QtyPerUom ?? 1), ("quantityBase", l.Qty),
                 ("lotNo", l.LotNo), ("serialNo", l.SerialNo), ("itemLedgerEntryNo", ileNo), ("costAmount", Math.Abs(values.GetValueOrDefault(ileNo))),
-                ("binCode", ship ? l.BinCode : l.NewBinCode));
+                ("binCode", ship ? l.BinCode : l.NewBinCode), ("variantCode", l.VariantCode));
         }).ToList();
         return R(("record", rec), ("lines", lines));
     }

@@ -1,0 +1,191 @@
+{
+  "type": "List",
+  "module": "应付",
+  "parent": "ap.invoices",
+  "path": "/ap/get-receipt-lines",
+  "title": "获取收货行",
+  "bcName": "Get Receipt Lines",
+  "description": "BC 的「获取收货行」：在采购发票上打开，列出同一付款供应商、同一币种的已过账采购收货里还没开票的行（已在别的未过账发票上的数量不再列）。选中一行点「获取」放到发票上（可以接着选别的行），或「全部获取」后回到发票。每张收货单的行上面加一行说明「收货 RCPT-xxx：」。发票过账时不再收货，只把这些收货的预期成本换成实际成本，来源订单的已开票数量跟着增加（全部收货并开票的订单删除）。",
+  "source": {
+    "name": "purchase-lines-to-get",
+    "params": {
+      "no": "{no}",
+      "returns": ""
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索单据编号、订单、商品、序列号 / 批号"
+    }
+  ],
+  "columns": [
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。已过账的收货单。",
+      "link": {
+        "page": "ap.posted-receipt",
+        "params": {
+          "no": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "receiptLineNo",
+      "title": "行号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Line No.。"
+    },
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Posting Date。"
+    },
+    {
+      "key": "orderNo",
+      "title": "订单编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hideIfEmpty": true,
+      "hint": "BC：Order No.。"
+    },
+    {
+      "key": "buyFromVendorName",
+      "title": "购货供应商名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Buy-from Vendor Name。"
+    },
+    {
+      "key": "itemNo",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "m",
+      "importance": "standard",
+      "hideIfEmpty": true,
+      "hint": "BC：Serial No.（这一行的商品追踪）。"
+    },
+    {
+      "key": "lotNo",
+      "title": "批号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hideIfEmpty": true,
+      "hint": "BC：Lot No.。"
+    },
+    {
+      "key": "locationCode",
+      "title": "位置代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Location Code。"
+    },
+    {
+      "key": "quantity",
+      "title": "数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Quantity。"
+    },
+    {
+      "key": "unitOfMeasureCode",
+      "title": "单位代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Unit of Measure Code。"
+    },
+    {
+      "key": "qtyNotInvoiced",
+      "title": "已收货未开票数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "sum": true,
+      "hint": "BC：Qty. Rcd. Not Invoiced。还没开票、也没在别的未过账单据上的数量。"
+    },
+    {
+      "key": "directUnitCost",
+      "title": "直接单位成本",
+      "kind": "amount",
+      "currency": "currencyCode",
+      "width": "m",
+      "importance": "standard",
+      "hint": "BC：Direct Unit Cost。收货时的成本（已扣行折扣）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "getLine",
+      "title": "获取",
+      "kind": "run",
+      "row": true,
+      "action": "purchase-get-receipt-lines",
+      "params": {
+        "no": "{no}",
+        "receiptNo": "{documentNo}",
+        "receiptLineNo": "{receiptLineNo}"
+      },
+      "bcName": "OK（选中的行）"
+    },
+    {
+      "key": "getAll",
+      "title": "全部获取",
+      "kind": "run",
+      "action": "purchase-get-receipt-lines",
+      "params": {
+        "no": "{no}",
+        "all": "true"
+      },
+      "if": "canGetAll",
+      "bcName": "OK（全部行）",
+      "confirm": "把列出的所有行都放到单据上？"
+    },
+    {
+      "key": "document",
+      "title": "单据",
+      "kind": "open",
+      "bcName": "Document",
+      "link": {
+        "page": "{docPage}",
+        "params": {
+          "no": "{no}"
+        }
+      }
+    }
+  ],
+  "empty": "这家（付款）供应商没有还没开票的收货行（同币种）。"
+}

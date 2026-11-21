@@ -1,0 +1,146 @@
+{
+  "type": "List",
+  "path": "/ap/item-vendors",
+  "title": "商品供应商目录",
+  "bcName": "Item Vendor Catalog",
+  "parent": "ap.vendors",
+  "description": "哪些供应商供应哪些商品（和变体）：供应商的商品编号和提前期。从商品卡片打开按商品筛选，从供应商卡片打开按供应商筛选。填了供应商商品编号就同时保存为这家供应商的商品参考（改了跟着改，删了跟着删），采购行选商品时带出它。",
+  "source": {
+    "name": "item-vendors",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "item-vendor",
+    "key": [
+      "id"
+    ],
+    "params": {
+      "item": "{item}",
+      "vendor": "{vendor}"
+    }
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "vendor",
+      "kind": "lookup",
+      "title": "供应商",
+      "placeholder": "全部供应商",
+      "width": 200,
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      }
+    }
+  ],
+  "columns": [
+    {
+      "key": "vendorNo",
+      "title": "供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      },
+      "hint": "BC：Vendor No.。"
+    },
+    {
+      "key": "vendorName",
+      "title": "供应商名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "name"
+      },
+      "hint": "BC：Item No.。"
+    },
+    {
+      "key": "itemName",
+      "title": "商品名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充。"
+    },
+    {
+      "key": "variantCode",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-variants",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "item": "{itemNo}"
+        }
+      }
+    },
+    {
+      "key": "leadTimeCalculation",
+      "title": "提前期计算",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Lead Time Calculation。日期公式（如 5D、2W）；新建时取供应商卡片的提前期。"
+    },
+    {
+      "key": "vendorItemNo",
+      "title": "供应商商品编号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Vendor Item No.。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "没有记录。从商品卡片或供应商卡片打开，再点「新建」。"
+}

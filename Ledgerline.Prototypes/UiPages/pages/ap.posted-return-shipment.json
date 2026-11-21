@@ -61,7 +61,8 @@
     "columns": [
       {"key": "type", "title": "类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Type。行的类型：科目、商品、资源、固定资产、费用/附加费。"},
       {"key": "no", "title": "编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：No.。按类型对应的科目、商品等编号。"},
-      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。供应商对这个商品的编号。原型未实现。"},
+      {"key": "itemReferenceNo", "title": "商品参考编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Item Reference No.。过账时行上的商品参考编号（供应商对这个商品的编号或条码）。"},
+      {"key": "variantCode", "title": "变体代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。"},
       {"key": "description", "title": "描述", "kind": "text", "width": "xl", "importance": "promoted", "hint": "BC：Description。行的描述。"},
       {"key": "returnReasonCode", "title": "退货原因代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Return Reason Code。为什么退货。原型未实现。"},
       {"key": "locationCode", "title": "仓库代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Location Code。收货/发货的仓库（地点）。"},
@@ -69,7 +70,10 @@
       {"key": "unitOfMeasureCode", "title": "计量单位代码", "kind": "code", "width": "xs", "importance": "promoted", "hint": "BC：Unit of Measure Code。数量的单位。"},
       {"key": "quantityInvoiced", "title": "已开票数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Quantity Invoiced。已经开过贷项通知单的数量。"},
       {"key": "returnQtyShippedNotInvd", "title": "已发货未开票退货数量", "kind": "qty", "width": "s", "importance": "promoted", "hint": "BC：Return Qty. Shipped Not Invd.。退了货、还没开贷项通知单的数量。"},
-      {"key": "correction", "title": "更正", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Correction。是否是撤销退货发货产生的冲回行。"},
+      {"key": "correction", "title": "更正", "kind": "status", "width": "xs", "importance": "standard", "hint": "BC：Correction。撤销退货发货后，原来的行和撤销产生的冲回行都标「是」。"},
+      {"key": "serialNo", "title": "序列号", "kind": "code", "width": "m", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Serial No.（商品跟踪行）。退回的序列号。"},
+      {"key": "lotNo", "title": "批号", "kind": "code", "width": "s", "importance": "standard", "hideIfEmpty": true, "hint": "BC：Lot No.（商品跟踪行）。退回的批号。"},
+      {"key": "lineNo", "title": "行号", "kind": "int", "width": "xs", "importance": "additional", "hint": "BC：Line No.。撤销产生的更正行排在最后。"},
       {"key": "shortcutDim1", "title": "全局维度 1 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。第一个全局维度（如部门）。"},
       {"key": "shortcutDim2", "title": "全局维度 2 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。第二个全局维度（如项目）。"}
     ]
@@ -97,7 +101,7 @@
   "actions": [
     {"key": "print", "title": "打印", "placeholder": true, "bcName": "Print"},
     {"key": "navigate", "title": "查找", "bcName": "Find entries", "kind": "open", "link": {"page": "gl.navigate", "params": {"doc": "{no}", "date": "{postingDate}"}}},
-    {"key": "undoReturnShipment", "title": "撤销退货发货", "group": "行", "placeholder": true, "bcName": "Undo Return Shipment"},
+    {"key": "undoReturnShipment", "title": "撤销退货发货", "group": "行", "kind": "post", "row": true, "action": "purchase-undo-return-shipment", "params": {"no": "{docNo}", "lineNo": "{lineNo}"}, "if": "canUndo", "bcName": "Undo Return Shipment", "confirm": "撤销选中的退货发货行？"},
     {"key": "itemTracking", "title": "商品跟踪行", "group": "行", "placeholder": true, "bcName": "Item Tracking Lines"},
     {"key": "itemCreditMemoLines", "title": "商品贷项通知单行", "group": "行", "placeholder": true, "bcName": "Item Credit Memo Lines"},
     {"key": "statistics", "title": "统计", "group": "退货发货", "placeholder": true, "bcName": "Statistics"},

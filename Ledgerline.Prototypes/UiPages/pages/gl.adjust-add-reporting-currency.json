@@ -1,0 +1,17 @@
+{
+  "type": "Report",
+  "processing": true,
+  "path": "/gl/adjust-add-reporting-currency",
+  "title": "调整附加报告币种",
+  "bcName": "Adjust Add. Reporting Currency",
+  "menu": { "module": "总账", "group": "期末", "groupOrder": 70, "order": 50 },
+  "description": "BC 报表 86：在总账设置里设附加报告币种（Additional Reporting Currency）时运行的批处理。把以前过账的每条总账分录按它过账日期的汇率折成附加币种金额（BC 的报表也是直接填已有分录），已结转的损益科目附加币种余额一并结平，每个过账日期折算后借贷不平的差额（金额 0）记到这个币种的残差收益 / 残差损失科目。之后每次过账都同时写附加币种金额，一笔交易不平的差额同样记残差科目。币种卡片要先填残差科目，货币汇率要覆盖最早的分录日期。设好以后不能换（原型）。先点「预览过账」：看残差分录和两种币种的试算平衡。",
+  "filters": [
+    { "key": "currency", "kind": "lookup", "title": "附加报告币种", "width": 120, "lookup": { "source": "currencies", "value": "code", "label": "description" }, "hint": "BC：总账设置 › Additional Reporting Currency。要设的附加报告币种。" },
+    { "key": "documentNo", "kind": "text", "title": "单据号", "placeholder": "ACY-币种", "width": 140, "hint": "BC：Document No.。残差分录用的单据号。" }
+  ],
+  "actions": [
+    { "key": "ok", "title": "确定", "kind": "post", "action": "adjust-add-reporting-currency", "bcName": "OK", "params": { "currency": "{currency}", "documentNo": "{documentNo}" } }
+  ],
+  "empty": "这是处理作业：运行后直接生成分录，不出报表"
+}

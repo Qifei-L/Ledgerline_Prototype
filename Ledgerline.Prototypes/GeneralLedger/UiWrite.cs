@@ -24,7 +24,7 @@ public static class UiWrite
     public static readonly Dictionary<string, Func<GlBook, RunReq, object>> Runs = new();
 
     /// Modules that keep handlers in their own files register here once (called from MapUiWrite).
-    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register];
+    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register, UiWriteFx.Register, UiData.RegisterPricing];
 
     static IResult Error(ArgumentException e) => Results.BadRequest(e is UiFieldException f ? new { error = e.Message, field = (string?)f.Field } : new { error = e.Message, field = (string?)null });
 
@@ -52,9 +52,16 @@ public static class UiWrite
                 {
                     var values = new List<ValueEntry>();
                     var before = gl.Values.Count;
-                    var p = gl.DryRun(action, () => { var r = f(gl, req); values = gl.Values.Skip(before).ToList(); gl.SyncReservations(); return r; });
+                    List<object> extra = [];
+                    var p = gl.DryRun(action, () =>
+                    {
+                        var r = f(gl, req); values = gl.Values.Skip(before).ToList(); gl.SyncReservations();
+                        // A batch that changes entries in place (调整附加报告币种) shows what it did in tables of its own.
+                        if (r is IPreviewExtra x) extra = x.Tables(gl);
+                        return r;
+                    });
                     if (p.Error != null) return Results.BadRequest(new { error = p.Error, field = (string?)null });
-                    return Results.Ok(new { preview = new { tables = PreviewTables(gl, p, values) } });
+                    return Results.Ok(new { preview = new { tables = PreviewTables(gl, p, values).Concat(extra).ToList() } });
                 }
                 try { var res = f(gl, req); gl.SyncReservations(); return Results.Ok(new { result = res }); }
                 catch (ArgumentException e) { return Error(e); }
@@ -77,12 +84,20 @@ public static class UiWrite
             if (list.Count > 0) tables.Add(new { title, columns = cols, rows = list });
         }
         static string D(DateTime d) => d.ToString("yyyy-MM-dd");
-        Add("总账分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("accountCode", "科目编号", "code"), Col("accountName", "科目名称", "text"),
-                Col("memo", "说明", "text"), Col("debit", "借方金额", "money"), Col("credit", "贷方金额", "money")],
-            p.Entries.Select(e => new Dictionary<string, object?>
+        object[] glCols = [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("accountCode", "科目编号", "code"), Col("accountName", "科目名称", "text"),
+                Col("memo", "说明", "text"), Col("debit", "借方金额", "money"), Col("credit", "贷方金额", "money")];
+        // With an additional reporting currency: 附加币种金额 (Additional-Currency Amount) too.
+        if (gl.Arc != null) glCols = [.. glCols, Col("acy", $"附加币种金额（{gl.Arc}）", "money")];
+        Add("总账分录", glCols,
+            p.Entries.Select(e =>
             {
-                ["date"] = D(e.Date), ["doc"] = e.DocNo, ["accountCode"] = m.Acc(e.AccountId)?.Code, ["accountName"] = m.Acc(e.AccountId)?.Name,
-                ["memo"] = e.Memo, ["debit"] = e.Debit, ["credit"] = e.Credit
+                var r = new Dictionary<string, object?>
+                {
+                    ["date"] = D(e.Date), ["doc"] = e.DocNo, ["accountCode"] = m.Acc(e.AccountId)?.Code, ["accountName"] = m.Acc(e.AccountId)?.Name,
+                    ["memo"] = e.Memo, ["debit"] = e.Debit, ["credit"] = e.Credit
+                };
+                if (gl.Arc != null) r["acy"] = e.AddCurrAmount;
+                return r;
             }));
         Add("增值税分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("type", "类型", "status"), Col("vatBus", "增值税业务过账组", "code"),
                 Col("vatProd", "增值税产品过账组", "code"), Col("base", "基数", "money"), Col("amount", "金额", "money")],
@@ -107,11 +122,11 @@ public static class UiWrite
                 ["amount"] = x.Amount, ["amountLcy"] = x.AmountLcy
             }));
         Add("商品分类账分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("itemNo", "商品编号", "code"), Col("description", "说明", "text"),
-                Col("location", "位置代码", "code"), Col("qty", "数量", "qty")],
+                Col("location", "位置代码", "code"), Col("qty", "数量", "qty"), Col("tracking", "序列号 / 批号", "code")],
             p.Iles.Select(e => new Dictionary<string, object?>
             {
                 ["date"] = D(e.Date), ["doc"] = e.DocNo, ["itemNo"] = m.ItemById(e.ItemId)?.No, ["description"] = m.ItemById(e.ItemId)?.Name,
-                ["location"] = m.LocName(e.LocationId), ["qty"] = e.Qty
+                ["location"] = m.LocName(e.LocationId), ["qty"] = e.Qty, ["tracking"] = e.SerialNo ?? e.LotNo
             }));
         Add("仓库分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("entryType", "分录类型", "status"), Col("itemNo", "商品编号", "code"),
                 Col("location", "地点代码", "code"), Col("bin", "库位代码", "code"), Col("lotNo", "批号", "code"), Col("qty", "数量", "qty"), Col("ileNo", "商品分类账分录编号", "int")],

@@ -1,0 +1,107 @@
+{
+  "type": "List",
+  "path": "/ap/vendor-invoice-discounts",
+  "title": "供应商发票折扣",
+  "bcName": "Vendor Invoice Discounts",
+  "parent": "ap.vendors",
+  "description": "按发票折扣代码（供应商卡片的「发票折扣代码」，默认是供应商编号）定整单折扣：单据的发票折扣基数（允许发票折扣的行的行金额之和）达到最小金额，就按折扣 % 算发票折扣，并加一行服务费（供应商过账组的服务费科目）。同一代码多行时取不超过基数的最大最小金额；单据是外币而没有这个币种的行时，用本位币的行按汇率换算。采购单据上点「计算发票折扣」，或在采购和应付设置勾「计算发票折扣」自动计算。",
+  "source": {
+    "name": "vendor-invoice-discs",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "vendor-invoice-disc",
+    "key": [
+      "id"
+    ],
+    "params": {
+      "code": "{code}"
+    }
+  },
+  "filters": [
+    {
+      "key": "code",
+      "kind": "text",
+      "title": "代码",
+      "placeholder": "全部代码",
+      "width": 120,
+      "hint": "BC：Code（发票折扣代码）。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Code。发票折扣代码。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "blankText": "本位币",
+      "edit": "lookup",
+      "lookup": {
+        "source": "setup-codes",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "table": "currencies"
+        }
+      },
+      "hint": "BC：Currency Code。最小金额和服务费的币种。"
+    },
+    {
+      "key": "minimumAmount",
+      "title": "最小金额",
+      "kind": "amount",
+      "width": "s",
+      "importance": "promoted",
+      "currency": "currencyCode",
+      "edit": "number",
+      "hint": "BC：Minimum Amount。发票折扣基数达到它才用这一行。"
+    },
+    {
+      "key": "discountPercent",
+      "title": "折扣 %",
+      "kind": "rate",
+      "width": "xs",
+      "importance": "promoted",
+      "decimals": 2,
+      "edit": "number",
+      "hint": "BC：Discount %。"
+    },
+    {
+      "key": "serviceCharge",
+      "title": "服务费",
+      "kind": "amount",
+      "width": "s",
+      "importance": "standard",
+      "currency": "currencyCode",
+      "edit": "number",
+      "hint": "BC：Service Charge。计算发票折扣时加一行总账科目（供应商过账组的服务费科目）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "没有发票折扣条件。在上面填代码，再点「新建」。"
+}

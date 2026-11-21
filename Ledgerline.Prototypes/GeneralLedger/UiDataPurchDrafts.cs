@@ -23,8 +23,9 @@ public static partial class UiData
                 var amount = gl.LineAmount(d, l);
                 VatSetup? tax = null;
                 if (vendor != null && l.No != "") { try { tax = m.VatRow(vendor.VatBus, l.VatProd); } catch (ArgumentException) { } }
-                var calc = GlBook.LineTax(doc, tax, amount);
-                var n = GlBook.NetOf(calc, amount);
+                // 发票折扣 (PurchPricing.cs): VAT and the totals are after the line's invoice discount.
+                var calc = GlBook.LineTax(doc, tax, amount - l.InvDiscAmount);
+                var n = GlBook.NetOf(calc, amount - l.InvDiscAmount);
                 list.Add((amount, n, calc?.Charged ?? 0));
                 net += n; vat += calc?.Charged ?? 0;
             }
@@ -117,10 +118,13 @@ public static partial class UiData
             ("canPostPrepmtCrMemo", d.Type == PurchDocType.Order && d.Status != PurchStatus.PendingApproval && d.Lines.Any(l => l.PrepmtAmtInv > l.PrepmtAmtDeducted)),
             ("shipToOption", "默认（公司地址）"),
             ("appliesToDocType", applies == null ? null : "发票"), ("appliesToDocNo", d.AppliesToDocNo == "" ? null : d.AppliesToDocNo),
-            ("subtotalExclVat", net), ("invDiscountAmount", 0m), ("invDiscountPercent", 0m), ("totalExclVat", net), ("totalVat", vat), ("totalInclVat", net + vat),
+            ("subtotalExclVat", net + d.Lines.Sum(l => l.InvDiscAmount)), ("invDiscountAmount", d.Lines.Sum(l => l.InvDiscAmount)),
+            ("invDiscountPercent", d.InvDiscCalc == InvDiscCalc.Percent ? d.InvDiscValue
+                : net + d.Lines.Sum(l => l.InvDiscAmount) is var sub && sub != 0 ? Math.Round(d.Lines.Sum(l => l.InvDiscAmount) / sub * 100, 2, MidpointRounding.AwayFromZero) : 0m),
+            ("totalExclVat", net), ("totalVat", vat), ("totalInclVat", net + vat),
             // flags for the buttons ("if") and the editable fields
             ("isOpen", open), ("isReleased", d.Status == PurchStatus.Released), ("canPost", d.Status != PurchStatus.PendingApproval),
-            ("hasLines", d.Lines.Count > 0),
+            ("hasLines", d.Lines.Count > 0), ("invDiscountCalculation", d.InvDiscCalc switch { InvDiscCalc.Percent => "%", InvDiscCalc.Amount => "金额", _ => "无" }),
             // 审批 (Approvals.cs): status line, and what the current user may do
             ("approvalStatus", gl.ApprovalStatusText(d)),
             ("workflowEnabled", gl.WorkflowEnabled(d.Type)),
@@ -165,7 +169,10 @@ public static partial class UiData
                 ("prepmtLineAmount", d.Type == PurchDocType.Order ? prepmt[i] : null),
                 ("prepmtAmtInv", d.Type == PurchDocType.Order ? l.PrepmtAmtInv : null),
                 ("prepmtAmtDeducted", d.Type == PurchDocType.Order ? l.PrepmtAmtDeducted : null),
-                ("reservedQuantity", d.Type == PurchDocType.Order && l.Type == PurchLineType.Item ? gl.ReservedOnPurchLine(d.No, l.LineNo) : null));
+                ("reservedQuantity", d.Type == PurchDocType.Order && l.Type == PurchLineType.Item ? gl.ReservedOnPurchLine(d.No, l.LineNo) : null),
+                // 变体, 商品参考, 发票折扣 (PurchPricing.cs)
+                ("variantCode", l.VariantCode), ("itemReferenceNo", l.ItemRefNo), ("vendorItemNo", l.VendorItemNo),
+                ("invDiscountAmount", l.InvDiscAmount), ("allowInvoiceDisc", YesNoText(l.AllowInvDisc != false)), ("documentNo", d.No));
             switch (d.Type)
             {
                 case PurchDocType.BlanketOrder:
@@ -181,6 +188,8 @@ public static partial class UiData
             }
             return r;
         }).ToList();
+        // 商品追踪行, 获取收货行, 核销分录 (UiWritePurchTracking.cs)
+        DraftTrackingFields(gl, d, rec, lines);
         return R(("record", rec), ("lines", lines), ("rows", lines));
     }
 

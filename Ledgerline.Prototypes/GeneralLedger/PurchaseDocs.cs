@@ -15,7 +15,7 @@ public enum PurchDocType { Quote, BlanketOrder, Order, Invoice, CreditMemo, Retu
 public enum PurchStatus { Open, Released, PendingApproval }
 
 /// BC: Purchase Line.Type (the ones the prototype posts).
-public enum PurchLineType { Item, GlAccount, ChargeItem }
+public enum PurchLineType { Item, GlAccount, ChargeItem, Comment }
 
 public static class PurchText
 {
@@ -59,14 +59,16 @@ public static class PurchText
     public static string Text(this PurchStatus s) => s switch { PurchStatus.Open => "未结", PurchStatus.Released => "已发布", _ => "待审批" };
     public static string Key(this PurchStatus s) => s switch { PurchStatus.Open => "open", PurchStatus.Released => "released", _ => "pendingApproval" };
 
-    public static string Text(this PurchLineType t) => t switch { PurchLineType.Item => "商品", PurchLineType.GlAccount => "总账科目", _ => "附加费（商品）" };
-    public static string Key(this PurchLineType t) => t switch { PurchLineType.Item => "item", PurchLineType.GlAccount => "glAccount", _ => "chargeItem" };
+    public static string Text(this PurchLineType t) => t switch { PurchLineType.Item => "商品", PurchLineType.GlAccount => "总账科目", PurchLineType.Comment => "", _ => "附加费（商品）" };
+    public static string Key(this PurchLineType t) => t switch { PurchLineType.Item => "item", PurchLineType.GlAccount => "glAccount", PurchLineType.Comment => "comment", _ => "chargeItem" };
 
     public static PurchLineType ParseLineType(string? s) => s switch
     {
         null or "" or "item" or "商品" => PurchLineType.Item,
         "glAccount" or "gl" or "总账科目" or "科目" => PurchLineType.GlAccount,
         "chargeItem" or "charge" or "附加费（商品）" or "附加费" => PurchLineType.ChargeItem,
+        // BC's blank type: a text-only line (e.g. the 「收货 RCPT-001：」 line Get Receipt Lines puts above the lines it takes).
+        "comment" or "备注" => PurchLineType.Comment,
         _ => throw new UiFieldException("type", $"行类型看不懂：{s}（item / glAccount / chargeItem）")
     };
 }
@@ -123,10 +125,16 @@ public class PurchDraft
     public DateTime? PrepaymentDueDate { get; set; }
     [JsonIgnore]
     public int PayTo => PayToId != 0 ? PayToId : VendorId;
+    /// 发票折扣计算 / 发票折扣值 (Invoice Discount Calculation / Value, PurchPricing.cs): % (计算发票折扣) or an amount entered;
+    /// null = none. The lines carry the amounts.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InvDiscCalc? InvDiscCalc { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal InvDiscValue { get; set; }
 }
 
 /// BC: Purchase Line.
-public class PurchDraftLine
+public partial class PurchDraftLine
 {
     public int LineNo { get; set; }
     public PurchLineType Type { get; set; }
@@ -171,6 +179,29 @@ public class PurchDraftLine
     public decimal PrepmtAmtInv { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal PrepmtAmtDeducted { get; set; }
+    /// 已开票预付款金额（本位币）(Prepmt. Amount Inv. (LCY)): the LCY the prepayment invoices posted for what is still invoiced and not
+    /// deducted (or credited). The final invoice takes the prepayment back at this amount, not at its own rate, so 采购预付款科目 ends
+    /// at 0 in LCY (BC); the rate difference stays on the vendor entry and is realized when it is paid. Blank on lines whose prepayment
+    /// was invoiced before it was kept (they deduct at the invoice's rate, as before).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PrepmtAmtInvLcy { get; set; }
+    /// 变体代码, 商品参考编号, 供应商商品编号 (PurchPricing.cs) of an item line; blank = none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VariantCode { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ItemRefNo { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VendorItemNo { get; set; }
+    /// 发票折扣金额 (Inv. Discount Amount) of the line and what invoices took of it so far; 允许发票折扣 (Allow Invoice Disc., null = yes);
+    /// 系统创建 (System-Created Entry): the service charge line 计算发票折扣 adds.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal InvDiscAmount { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal InvDiscInvoiced { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AllowInvDisc { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SystemCreated { get; set; }
 }
 
 /// What a draft-changing action did: message and the page to open.
@@ -401,6 +432,7 @@ public partial class GlBook
             if (Terms(g.PaymentTerms) is { DiscountPct: not 0 } t) { g.PmtDiscDate = DateFormula.Calc(t.DiscountDateCalc, d.DocumentDate); g.PmtDiscPct = t.DiscountPct; }
         }
         var compress = d.CompressPrepayment ?? true;
+        var groups = new List<(GlLine Line, List<(PurchDraftLine L, decimal Amount, int Acc, int Tax)> Parts)>();
         foreach (var grp in parts.GroupBy(x => compress ? (x.Acc, x.Tax, 0) : (x.Acc, x.Tax, x.L.LineNo)))
         {
             var first = grp.First().L;
@@ -408,11 +440,33 @@ public partial class GlBook
             {
                 AccountId = grp.Key.Acc, TaxCodeId = grp.Key.Tax, Qty = 1, Price = grp.Sum(x => x.Amount),
                 Dept = compress ? null : first.Dept, Project = compress ? null : first.Project,
-                Memo = compress ? "" : first.Description
+                Memo = compress ? "" : first.Description,
+                // A foreign-currency prepayment credit memo takes back what the prepayment invoices posted in LCY (BC: Prepmt. Amount Inv. (LCY)).
+                LcyAmount = creditMemo && d.Currency != "" && grp.All(x => x.L.PrepmtAmtInvLcy != null) ? grp.Sum(x => x.L.PrepmtAmtInvLcy!.Value) : null
             });
+            groups.Add((g.Lines[^1], grp.ToList()));
         }
         PostOrThrow(g);
-        foreach (var (l, amt, _, _) in parts) l.PrepmtAmtInv += creditMemo ? -amt : amt;
+        foreach (var (l, amt, _, _) in parts)
+        {
+            // Prepmt. Amount Inv. (LCY): kept from the first invoice of a line with nothing open; a credit memo takes it all back.
+            if (creditMemo) l.PrepmtAmtInvLcy = l.PrepmtAmtInvLcy == null ? null : 0;
+            else if (l.PrepmtAmtInv == l.PrepmtAmtDeducted) l.PrepmtAmtInvLcy ??= 0;
+            l.PrepmtAmtInv += creditMemo ? -amt : amt;
+        }
+        if (!creditMemo)
+            foreach (var (line, ps) in groups)
+            {
+                // The group's LCY (its net amount) split over its order lines by their amounts; the last takes what is left.
+                var left = line.NetAmount;
+                var total = ps.Sum(x => x.Amount);
+                for (var i = 0; i < ps.Count; i++)
+                {
+                    var share = i == ps.Count - 1 ? left : Money.Round(line.NetAmount * ps[i].Amount / total);
+                    left -= share;
+                    if (ps[i].L.PrepmtAmtInvLcy != null) ps[i].L.PrepmtAmtInvLcy += share;
+                }
+            }
         return new($"已过账{(creditMemo ? "预付款贷项通知单" : "预付款发票")} {g.No}（{g.Lines.Count} 行，不含税 {parts.Sum(x => x.Amount):N2}{(d.Currency == "" ? "" : " " + d.Currency)}）", Open(d.Type, d.No));
     }
 
@@ -460,7 +514,7 @@ public partial class GlBook
                 // BC: the line takes the item's 采购计量单位, and the cost per that unit.
                 var u = item.PurchUomOf();
                 l.Uom = u.Code; l.QtyPerUom = u.QtyPer;
-                l.DirectUnitCost = ItemCostPer(item, u.QtyPer);
+                l.DirectUnitCost = DocCost(d, ItemCostPer(item, u.QtyPer));
                 l.BinCode = item.Type == ItemType.Inventory ? DefaultBin(item.Id, d.LocationId) : null;
                 l.PrepaymentPct = d.PrepaymentPct;
                 break;
@@ -478,7 +532,16 @@ public partial class GlBook
         }
     }
 
-    /// The item's current average cost per base unit (stock value ÷ quantity), times 每单位数量: a line's default 直接单位成本.
+    /// An LCY unit cost in the document's currency at the posting date's rate (BC: Unit Cost (LCY) × Currency Factor), to 5 decimals
+    /// (unit-amount rounding); an LCY document keeps it.
+    decimal DocCost(PurchDraft d, decimal lcy)
+    {
+        if (d.Currency == "" || lcy == 0) return lcy;
+        try { return Math.Round(lcy / RateAt(d.Currency, d.PostingDate), 5, MidpointRounding.AwayFromZero); }
+        catch (ArgumentException) { return 0; }
+    }
+
+    /// The item's current average cost per base unit (stock value ÷ quantity), times 每单位数量: a line's default 直接单位成本 (LCY).
     decimal ItemCostPer(Item item, decimal qtyPer)
     {
         var q = ItemQty(item.Id);
@@ -497,7 +560,7 @@ public partial class GlBook
         var u = item.UomOf(code, "unitOfMeasureCode");
         if (u.Code == l.Uom && u.QtyPer == l.QtyPerUom) return;
         l.Uom = u.Code; l.QtyPerUom = u.QtyPer;
-        l.DirectUnitCost = ItemCostPer(item, u.QtyPer);
+        l.DirectUnitCost = DocCost(d, ItemCostPer(item, u.QtyPer));
     }
 
     /// 数量 changed: the quantities to handle default to what is still outstanding (BC: InitOutstanding / InitQtyToReceive / InitQtyToInvoice).
@@ -555,8 +618,9 @@ public partial class GlBook
     static decimal NetCost(PurchDraftLine l) => l.LineDiscountPct == 0 ? l.DirectUnitCost : l.DirectUnitCost * (100 - l.LineDiscountPct) / 100;
 
     /// Remaining quantity of an inbound item ledger entry for returns: its quantity less what returns / credit memos already took from it.
+    /// A return undone (撤销退货发货, PurchTracking.cs) gives its quantity back.
     public decimal ReturnableQty(int ileNo) =>
-        Iles[ileNo - 1].Qty + Iles.Where(x => x.ApplyFromIle == ileNo && x.Qty < 0).Sum(x => x.Qty);
+        Iles[ileNo - 1].Qty + Iles.Where(x => x.ApplyFromIle == ileNo && x.Qty < 0).Sum(x => x.Qty + Iles.Where(y => y.ApplyFromIle == x.No && y.Qty > 0).Sum(y => y.Qty));
 
     // ---------- status ----------
 
@@ -570,6 +634,7 @@ public partial class GlBook
         if (!d.Lines.Any(l => l.Quantity != 0)) throw new ArgumentException($"{d.Type.Text()} {d.No} 没有可发布的内容：至少要有一行数量不为 0");
         foreach (var l in d.Lines.Where(l => l.Quantity != 0 && l.No == ""))
             throw new ArgumentException($"第 {l.LineNo} 行有数量但没有编号");
+        AutoInvDisc(d);
         d.Status = PurchStatus.Released;
         return new($"{d.No} 已发布");
     }
@@ -628,6 +693,7 @@ public partial class GlBook
             n.Type = l.Type; n.No = l.No; n.Description = l.Description; n.DirectUnitCost = l.DirectUnitCost; n.LineDiscountPct = l.LineDiscountPct;
             n.VatProd = l.VatProd; n.Dept = l.Dept; n.Project = l.Project; n.ExpectedReceiptDate = l.ExpectedReceiptDate;
             n.AssignTo = l.AssignTo; n.AssignMethod = l.AssignMethod; n.Uom = l.Uom; n.QtyPerUom = l.QtyPerUom;
+            n.VariantCode = l.VariantCode; n.ItemRefNo = l.ItemRefNo; n.VendorItemNo = l.VendorItemNo; n.AllowInvDisc = l.AllowInvDisc;
             n.Quantity = quote ? l.Quantity : l.QtyToReceive;
             n.PrepaymentPct = PrepaysLine(n) ? o.PrepaymentPct : 0;
             if (!quote) { n.BlanketOrderNo = src.No; n.BlanketOrderLineNo = l.LineNo; }
@@ -685,6 +751,7 @@ public partial class GlBook
                 n.Type = l.Type; n.No = l.No; n.Description = l.Description; n.DirectUnitCost = l.DirectUnitCost; n.LineDiscountPct = l.LineDiscountPct;
                 n.VatProd = l.VatProd; n.Dept = l.Dept; n.Project = l.Project; n.ExpectedReceiptDate = l.ExpectedReceiptDate;
                 n.AssignTo = l.AssignTo; n.AssignMethod = l.AssignMethod; n.Quantity = l.Quantity; n.Uom = l.Uom; n.QtyPerUom = l.QtyPerUom;
+                n.VariantCode = l.VariantCode; n.ItemRefNo = l.ItemRefNo; n.VendorItemNo = l.VendorItemNo; n.AllowInvDisc = l.AllowInvDisc;
                 InitQtys(d, n);
                 added++;
             }
@@ -693,7 +760,7 @@ public partial class GlBook
             {
                 var n = NewDraftLine(d);
                 n.Type = g.Type; n.No = g.No; n.Description = g.Description; n.DirectUnitCost = g.Cost; n.VatProd = g.VatProd; n.Dept = g.Line.Dept; n.Project = g.Line.Project;
-                n.Quantity = g.Qty; n.Uom = g.Uom; n.QtyPerUom = g.QtyPer;
+                n.Quantity = g.Qty; n.Uom = g.Uom; n.QtyPerUom = g.QtyPer; n.VariantCode = g.Line.VariantCode; n.ItemRefNo = g.Line.ItemRefNo;
                 InitQtys(d, n);
                 added++;
             }
@@ -705,7 +772,8 @@ public partial class GlBook
     /// Qty and Cost are in the line's unit of measure (Uom "" = base, QtyPer 1).
     record PostedLine(GlLine Line, PurchLineType Type, string No, string Description, decimal Qty, decimal Cost, string VatProd, int Ile, string Uom = "", decimal QtyPer = 1);
 
-    List<PostedLine> PostedLines(GlDoc p) => p.Lines.Select(l =>
+    // Lines undone by 撤销收货 / 撤销退货发货 and their correction lines are left out (PurchTracking.cs).
+    List<PostedLine> PostedLines(GlDoc p) => p.Lines.Where((l, i) => l.CorrectsLine == null && !p.Lines.Any(x => x.CorrectsLine == i + 1)).Select(l =>
     {
         var vatProd = M.Tax(l.TaxCodeId)?.VatProd ?? "";
         if (l.ChargeNo != null) return new PostedLine(l, PurchLineType.ChargeItem, l.ChargeNo, M.Charge(l.ChargeNo).Description, l.Qty, l.Price, vatProd, 0);
@@ -754,7 +822,10 @@ public partial class GlBook
                 var n = NewDraftLine(d);
                 n.Type = g.Type; n.No = g.No; n.Description = $"{g.Description}（{p.No}）"; n.DirectUnitCost = g.Cost; n.VatProd = g.VatProd;
                 n.Dept = g.Line.Dept; n.Project = g.Line.Project; n.ApplToItemEntry = g.Ile; n.Quantity = qty; n.Uom = g.Uom; n.QtyPerUom = g.QtyPer;
+                n.VariantCode = g.Line.VariantCode; n.ItemRefNo = g.Line.ItemRefNo;
                 InitQtys(d, n);
+                // BC copies the item tracking of the entry being reversed (its lot / serial) onto the line.
+                TrackFromEntry(n, g.Ile, Uom.Base(qty, g.QtyPer));
                 added++;
             }
         }
@@ -794,6 +865,8 @@ public partial class GlBook
         };
         if (!InRange(d.PostingDate))
             throw new UiFieldException("postingDate", $"过账日期 {d.PostingDate:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}");
+        // 计算发票折扣 in the purchases setup: the invoice discount is worked out again before posting (PurchPricing.cs).
+        AutoInvDisc(d);
         // BC releases a document when posting it.
         d.Status = PurchStatus.Released;
         var posted = new List<GlDoc>();
@@ -851,10 +924,8 @@ public partial class GlBook
 
     Item DraftItem(PurchDraftLine l)
     {
-        var item = GlOps.FindItem(M, l.No);
-        if (item.Tracking != TrackingCode.None)
-            throw new ArgumentException($"商品 {item.Name} 有追踪代码（{item.Tracking.Text()}）：本原型的采购单据还不能录批号/序列号，请用 POST /api/documents");
-        return item;
+        // Tracked items take their lots / serials from the line's 商品追踪行 (Item Tracking Lines, PurchTracking.cs).
+        return GlOps.FindItem(M, l.No);
     }
 
     /// The receipt (order) or return shipment (return order) part: one posted document for the inventory lines; other lines
@@ -876,8 +947,21 @@ public partial class GlBook
             // The item ledger counts base units: 数量（基本）= the quantity × 每单位数量; the cost stays per the line's unit.
             var u = LineUom(l, item);
             var baseQ = Uom.Base(q, u.QtyPer);
+            var proto = new GlLine { ItemId = item.Id, Qty = baseQ, Price = NetCost(l), Dept = l.Dept, Project = l.Project, ApplToIleNo = ret ? l.ApplToItemEntry : 0, BinCode = l.BinCode };
+            // 变体, 商品参考 and the invoice discount's share of the expected cost (PurchPricing.cs; BC: Unit Cost is net of both discounts).
+            proto.VariantCode = l.VariantCode; proto.ItemRefNo = l.ItemRefNo;
+            var recDisc = l.InvDiscAmount != 0 && l.Quantity != 0 ? Money.Round(l.InvDiscAmount * q / l.Quantity, DecimalsOf(d.Currency)) : 0;
+            if (recDisc != 0) proto.InvDiscAmount = recDisc;
+            // A tracked item: one line (item ledger entry) per lot / serial of the tracking lines' 待处理数量 (PurchTracking.cs).
+            if (item.Tracking != TrackingCode.None)
+            {
+                var first = g.Lines.Count;
+                foreach (var part in TrackedLines(d, l, item, u, q, baseQ, proto, !ret, false)) { g.Lines.Add(part); map.Add((l, part)); }
+                SplitInvDisc(g.Lines, first, recDisc, DecimalsOf(d.Currency));
+                continue;
+            }
             if (ret && l.ApplToItemEntry != 0) CheckApplTo(l, item, baseQ);
-            var gl = Uom.Mark(new GlLine { ItemId = item.Id, Qty = baseQ, Price = NetCost(l), Dept = l.Dept, Project = l.Project, ApplToIleNo = ret ? l.ApplToItemEntry : 0, BinCode = l.BinCode }, item, u, q);
+            var gl = Uom.Mark(proto, item, u, q);
             g.Lines.Add(gl);
             map.Add((l, gl));
         }
@@ -887,6 +971,7 @@ public partial class GlBook
         if (!ret) foreach (var (dl, gl) in map) MoveReservationsToReceipt(d.No, dl.LineNo, Iles[gl.IleNo - 1]);
         foreach (var l in todo)
         {
+            TrackHandled(l);
             if (ret) { l.ReturnQtyShipped += l.ReturnQtyToShip; continue; }
             l.QtyReceived += l.QtyToReceive;
             if (l.BlanketOrderNo != "" && PurchDrafts.FirstOrDefault(b => b.No == l.BlanketOrderNo)?.Lines.FirstOrDefault(b => b.LineNo == l.BlanketOrderLineNo) is { } bl)
@@ -937,8 +1022,10 @@ public partial class GlBook
         var invoiced = InvoicedQtys();
         var tax = (PurchDraftLine l) => M.VatRow(vendor.VatBus, l.VatProd).Id;
         var charges = new List<(PurchDraftLine Draft, GlLine Line)>();
+        var discs = new Dictionary<PurchDraftLine, decimal>();
         foreach (var l in lines)
         {
+            var linesBefore = g.Lines.Count;
             var q = direct ? l.Quantity : l.QtyToInvoice;
             if (!direct)
             {
@@ -947,6 +1034,10 @@ public partial class GlBook
                     throw new UiFieldException("qtyToInvoice", $"第 {l.LineNo} 行（{l.Description}）：待开票数量 {q:0.#####} 大于已{(ret ? "退货发货" : "收货")}未开票数量 {handled - l.QtyInvoiced:0.#####}");
             }
             var gl = new GlLine { Qty = q, Price = NetCost(l), Dept = l.Dept, Project = l.Project, DirectUnitCost = l.LineDiscountPct == 0 ? null : l.DirectUnitCost };
+            // 发票折扣 (PurchPricing.cs): this posting's share of the line's invoice discount; 变体 and 商品参考 of an item line.
+            var invDisc = InvDiscToPost(l, q, DecimalsOf(d.Currency));
+            if (invDisc != 0) { gl.InvDiscAmount = invDisc; discs[l] = invDisc; }
+            if (l.Type == PurchLineType.Item) { gl.VariantCode = l.VariantCode; gl.ItemRefNo = l.ItemRefNo; }
             switch (l.Type)
             {
                 case PurchLineType.GlAccount:
@@ -966,6 +1057,15 @@ public partial class GlBook
                     gl.ItemId = item.Id; gl.TaxCodeId = tax(l); gl.WhtProd = item.WhtProd == "" ? null : item.WhtProd;
                     var u = LineUom(l, item);
                     var baseQ = Uom.Base(q, u.QtyPer);
+                    // A line from 获取收货行 / 获取退货发货行 (Get Receipt / Return Shipment Lines, PurchTracking.cs): invoices that posted line.
+                    if (l.ReceiptNo != null || l.ReturnShipmentNo != null) { g.Lines.Add(LinkedLine(d, l, item, q, gl, invoiced)); break; }
+                    if (direct && item.Type == ItemType.Inventory && item.Tracking != TrackingCode.None)
+                    {
+                        // Tracked: one line per lot / serial of the 商品追踪行 (all of them: an invoice / credit memo posts in full).
+                        gl.BinCode = l.BinCode; gl.ApplToIleNo = ret ? l.ApplToItemEntry : 0;
+                        g.Lines.AddRange(TrackedLines(d, l, item, u, q, baseQ, gl, !ret, true));
+                        break;
+                    }
                     if (item.Type != ItemType.Inventory || direct)
                     {
                         if (ret && item.Type == ItemType.Inventory && l.ApplToItemEntry != 0) { CheckApplTo(l, item, baseQ); gl.ApplToIleNo = l.ApplToItemEntry; }
@@ -983,30 +1083,43 @@ public partial class GlBook
                         var open = Math.Abs(e.Qty) - Math.Abs(invoiced.GetValueOrDefault(ileNo));
                         if (open > 0) opens.Add((ileNo, open));
                     }
-                    var handledNotInvoiced = (ret ? l.ReturnQtyShipped : l.QtyReceived) - l.QtyInvoiced;
-                    var left = q == handledNotInvoiced ? opens.Sum(x => x.Open) : baseQ;
-                    var takes = new List<(int Ile, decimal Take)>();
-                    foreach (var (ileNo, open) in opens)
+                    // Tracked: the entries of the lots / serials the 商品追踪行 say to invoice (待开票数量（基本）).
+                    var takes = item.Tracking != TrackingCode.None ? TrackedTakes(l, item, opens, baseQ) : new List<(int Ile, decimal Take)>();
+                    if (item.Tracking == TrackingCode.None)
                     {
-                        if (left == 0) break;
-                        var take = Math.Min(open, left);
-                        takes.Add((ileNo, take));
-                        left -= take;
+                        var handledNotInvoiced = (ret ? l.ReturnQtyShipped : l.QtyReceived) - l.QtyInvoiced;
+                        var left = q == handledNotInvoiced ? opens.Sum(x => x.Open) : baseQ;
+                        foreach (var (ileNo, open) in opens)
+                        {
+                            if (left == 0) break;
+                            var take = Math.Min(open, left);
+                            takes.Add((ileNo, take));
+                            left -= take;
+                        }
+                        if (left != 0) throw new ArgumentException($"第 {l.LineNo} 行（{item.Name}）：找不到还没开票的{(ret ? "退货发货" : "收货")}数量 {left:0.#####}");
                     }
-                    if (left != 0) throw new ArgumentException($"第 {l.LineNo} 行（{item.Name}）：找不到还没开票的{(ret ? "退货发货" : "收货")}数量 {left:0.#####}");
                     var uomQtys = Uom.Split(q, u.QtyPer, takes.Select(x => x.Take).ToList());
+                    var discLeft = gl.InvDiscAmount ?? 0;
                     for (var k = 0; k < takes.Count; k++)
                     {
                         var (ileNo, take) = takes[k];
                         var part = gl.Copy();
                         part.Qty = take;
                         Uom.Mark(part, item, u, uomQtys[k]);
+                        if (gl.InvDiscAmount is decimal disc)
+                        {
+                            // Each receipt part its share of the invoice discount, the last the rest.
+                            part.InvDiscAmount = k == takes.Count - 1 ? discLeft : Money.Round(disc * uomQtys[k] / q, DecimalsOf(d.Currency));
+                            discLeft -= part.InvDiscAmount.Value;
+                        }
                         if (ret) part.ShipmentIleNo = ileNo; else part.ReceiptIleNo = ileNo;
                         g.Lines.Add(part);
                         invoiced[ileNo] = invoiced.GetValueOrDefault(ileNo) + (ret ? -take : take);
                     }
                     break;
             }
+            // A line posted as several (lots / serials, receipts): each its share of the invoice discount (PurchPricing.cs).
+            if (discs.TryGetValue(l, out var lineDisc)) SplitInvDisc(g.Lines, linesBefore, lineDisc, DecimalsOf(d.Currency));
         }
         // Item charges: assigned to the given receipts / invoices / entries, else to this document's own item lines.
         foreach (var (l, gl) in charges)
@@ -1023,7 +1136,8 @@ public partial class GlBook
             if (direct)
                 // Not posted yet: a stand-in entry per inventory line of this invoice (-n = line n), weighed by its amount / quantity.
                 targets = g.Lines.Select((x, i) => (x, i)).Where(t => t.x.ItemId != 0 && M.ItemById(t.x.ItemId)!.Type == ItemType.Inventory)
-                    .Select(t => new Ile { No = -(t.i + 1), ItemId = t.x.ItemId, Qty = t.x.Qty, FixedAmount = Money.Round(t.x.PriceQty * t.x.Price) }).ToList();
+                    .Select(t => t.x.ReceiptIleNo != 0 ? Iles[t.x.ReceiptIleNo - 1]   // a line from 获取收货行: the receipt's entry
+                        : new Ile { No = -(t.i + 1), ItemId = t.x.ItemId, Qty = t.x.Qty, FixedAmount = Money.Round(t.x.PriceQty * t.x.Price) }).ToList();
             else
                 targets = d.Lines.Where(x => x.Type == PurchLineType.Item).SelectMany(x => x.Iles).Distinct().Select(n => Iles[n - 1]).ToList();
             if (targets.Count == 0) throw new UiFieldException("assignTo", $"第 {l.LineNo} 行（附加费 {l.No}）：本单据没有可分配的库存商品{(direct ? "行" : "收货")}，请在「分配到」填收货单号");
@@ -1033,7 +1147,9 @@ public partial class GlBook
         // 预付款扣除 (BC: the final invoice deducts the prepayment): per order line, what is invoiced and not deducted yet, in
         // proportion to the quantity invoiced now (all of it with the last quantity); as negative lines on the 采购预付款科目 with
         // the line's VAT, so the prepayment account, the VAT and the vendor's entry come down by what was prepaid.
-        var deducts = new List<(PurchDraftLine L, decimal Amount)>();
+        // A foreign-currency order: the deduction is at the LCY the prepayment invoices posted (Prepmt. Amount Inv. (LCY), in proportion),
+        // not at this invoice's rate, so the prepayment account ends at 0 LCY; the difference stays in the vendor entry's LCY (BC).
+        var deducts = new List<(PurchDraftLine L, decimal Amount, decimal? Lcy)>();
         if (d.Type == PurchDocType.Order)
         {
             foreach (var l in lines.Where(l => l.PrepmtAmtInv != l.PrepmtAmtDeducted))
@@ -1041,18 +1157,32 @@ public partial class GlBook
                 var open = l.PrepmtAmtInv - l.PrepmtAmtDeducted;
                 var left = l.Quantity - l.QtyInvoiced;
                 var amt = l.QtyToInvoice == left ? open : Money.Round(open * l.QtyToInvoice / left, DecimalsOf(d.Currency));
-                if (amt != 0) deducts.Add((l, amt));
+                decimal? lcy = d.Currency == "" || l.PrepmtAmtInvLcy is not { } inv ? null : amt == open ? inv : Money.Round(inv * amt / open);
+                if (amt != 0) deducts.Add((l, amt, lcy));
             }
             var compress = d.CompressPrepayment ?? true;
-            foreach (var grp in deducts.Select(x => (x.L, x.Amount, Key: PrepmtAccount(x.L, vendor))).GroupBy(x => compress ? (x.Key.Acc, x.Key.Tax, 0) : (x.Key.Acc, x.Key.Tax, x.L.LineNo)))
-                g.Lines.Add(new GlLine { AccountId = grp.Key.Acc, TaxCodeId = grp.Key.Tax, Qty = 1, Price = -grp.Sum(x => x.Amount), Memo = "预付款扣除", PrepmtDeduction = true });
+            foreach (var grp in deducts.Select(x => (x.L, x.Amount, x.Lcy, Key: PrepmtAccount(x.L, vendor))).GroupBy(x => compress ? (x.Key.Acc, x.Key.Tax, 0) : (x.Key.Acc, x.Key.Tax, x.L.LineNo)))
+                g.Lines.Add(new GlLine
+                {
+                    AccountId = grp.Key.Acc, TaxCodeId = grp.Key.Tax, Qty = 1, Price = -grp.Sum(x => x.Amount), Memo = "预付款扣除", PrepmtDeduction = true,
+                    LcyAmount = grp.All(x => x.Lcy != null) ? -grp.Sum(x => x.Lcy!.Value) : null
+                });
         }
         PostOrThrow(g);
-        foreach (var (l, amt) in deducts) l.PrepmtAmtDeducted += amt;
+        // 核销分录 (Apply Entries): vendor ledger entries marked with this document's 核销 ID are applied to it (PurchTracking.cs).
+        ApplyMarkedEntries(d, g);
+        foreach (var (l, amt, lcy) in deducts)
+        {
+            l.PrepmtAmtDeducted += amt;
+            if (l.PrepmtAmtInvLcy != null) l.PrepmtAmtInvLcy -= lcy ?? l.PrepmtAmtInvLcy;
+        }
+        foreach (var (l, disc) in discs) l.InvDiscInvoiced += disc;
         foreach (var l in lines)
         {
             var q = direct ? l.Quantity : l.QtyToInvoice;
             l.QtyInvoiced += q;
+            TrackInvoiced(l, direct);
+            if (l.ReceiptNo != null || l.ReturnShipmentNo != null) UpdateLinkedOrder(l, q);
             if (direct) { if (ret) l.ReturnQtyShipped = l.Quantity; else l.QtyReceived = l.Quantity; }
             if (l.BlanketOrderNo != "" && PurchDrafts.FirstOrDefault(b => b.No == l.BlanketOrderNo)?.Lines.FirstOrDefault(b => b.LineNo == l.BlanketOrderLineNo) is { } bl)
                 bl.QtyInvoiced += q;

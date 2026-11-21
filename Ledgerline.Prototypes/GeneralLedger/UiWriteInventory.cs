@@ -206,10 +206,11 @@ public static class UiWriteInventory
         {
             case "itemNo":
                 if (l.QtyShipped != 0) throw new UiFieldException(k, "已经发货的行不能改商品");
-                if (S() == null) { (l.ItemId, l.Description, l.Uom, l.QtyPerUom) = (0, "", "", 1); break; }
+                if (S() == null) { (l.ItemId, l.Description, l.Uom, l.QtyPerUom, l.VariantCode) = (0, "", "", 1, null); break; }
                 var item = GlOps.FindItem(gl.M, S()!);
                 if (item.Type != ItemType.Inventory) throw new UiFieldException(k, $"{item.Name} 不是库存商品，不能调拨");
                 var oldName = gl.M.ItemById(l.ItemId)?.Name;
+                if (l.ItemId != item.Id) l.VariantCode = null;
                 l.ItemId = item.Id;
                 (l.Uom, l.QtyPerUom) = ("", 1);   // BC: a transfer line starts in the item's base unit
                 if (l.Description == "" || l.Description == oldName) l.Description = item.Name;
@@ -224,6 +225,10 @@ public static class UiWriteInventory
                 break;
             case "transferToBinCode": l.ReceiveBinCode = gl.CheckBinCode(t.ToId, S(), k); break;
             case "description": l.Description = S() ?? ""; break;
+            case "variantCode":
+                if (l.QtyShipped != 0) throw new UiFieldException(k, "已经发货的行不能改变体代码");
+                l.VariantCode = S() == null ? null : GlBook.CheckVariant(gl.M.ItemById(l.ItemId) ?? throw new UiFieldException(k, "先填商品编号，再选变体代码"), S(), k);
+                break;
             case "unitOfMeasureCode":
                 if (l.QtyShipped != 0) throw new UiFieldException(k, "已经发货的行不能改单位代码");
                 var it = gl.M.ItemById(l.ItemId) ?? throw new UiFieldException(k, "先填商品编号，再选单位代码");

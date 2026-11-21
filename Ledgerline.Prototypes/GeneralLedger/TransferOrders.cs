@@ -59,6 +59,9 @@ public class TransferLine
     public string? BinCode { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ReceiveBinCode { get; set; }
+    /// 变体代码 (Variant Code, PurchPricing.cs); blank = none.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? VariantCode { get; set; }
     /// What each shipment put in transit: the in-transit item ledger entry, its quantity and how much of it was received (base units).
     public List<TransferLeg> Legs { get; set; } = new();
 }
@@ -225,7 +228,7 @@ public partial class GlBook
                 for (var i = 0; i < parts.Count; i++)
                 {
                     var p = parts[i];
-                    var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = -p.Qty, LotNo = p.Lot, SerialNo = p.Serial, Expiry = p.Expiry, Dept = l.Dept, Memo = l.Description, BinCode = l.BinCode }, item, u, uomQtys[i]);
+                    var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = -p.Qty, LotNo = p.Lot, SerialNo = p.Serial, Expiry = p.Expiry, Dept = l.Dept, Memo = l.Description, BinCode = l.BinCode, VariantCode = l.VariantCode }, item, u, uomQtys[i]);
                     if (i < reserved.Count) { MarkReserved(g, reserved[i].Res, reserved[i].Ile, item); used.Add((reserved[i].Res, reserved[i].Qty)); }
                     d.Lines.Add(g);
                     map.Add((l, g, null));
@@ -250,7 +253,7 @@ public partial class GlBook
             {
                 var (leg, q) = takes[i];
                 var e = Iles[leg.IleNo - 1];
-                var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = q, ApplToIleNo = leg.IleNo, LotNo = e.LotNo, SerialNo = e.SerialNo, Expiry = e.Expiry, Dept = l.Dept, Memo = l.Description, NewBinCode = l.ReceiveBinCode }, item, u, recQtys[i]);
+                var g = Uom.Mark(new GlLine { ItemId = item.Id, Qty = q, ApplToIleNo = leg.IleNo, LotNo = e.LotNo, SerialNo = e.SerialNo, Expiry = e.Expiry, Dept = l.Dept, Memo = l.Description, NewBinCode = l.ReceiveBinCode, VariantCode = e.VariantCode }, item, u, recQtys[i]);
                 d.Lines.Add(g);
                 map.Add((l, g, leg));
             }

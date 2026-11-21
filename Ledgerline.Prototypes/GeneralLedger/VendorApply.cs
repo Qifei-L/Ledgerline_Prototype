@@ -26,10 +26,20 @@ public partial class GlBook
     public static string ApplId(string? user) => string.IsNullOrWhiteSpace(user) ? "DEFAULT" : user.Trim().ToUpperInvariant();
 
     /// Where an Apply Vendor Entries page applies from: a vendor ledger entry, or an unposted payment journal line.
-    public record ApplyFrom(CvEntry? Entry, JournalBatch? Batch, JournalLine? Line, string Id, Contact Vendor, string Currency, DateTime Date);
+    public record ApplyFrom(CvEntry? Entry, JournalBatch? Batch, JournalLine? Line, string Id, Contact Vendor, string Currency, DateTime Date, PurchDraft? Draft = null);
 
     public ApplyFrom ApplyContext(JsonObject? p)
     {
+        // An unposted credit memo / return order (BC: Apply Entries on the purchase document): 核销 ID = the document no.; the entries
+        // marked with it are applied when the document posts (PurchTracking.cs).
+        if (p.Str("doc") is { Length: > 0 } docNo)
+        {
+            var d = Draft(docNo);
+            if (d.Type is not (PurchDocType.CreditMemo or PurchDocType.ReturnOrder)) throw new UiFieldException("doc", "只有采购贷项通知单和退货订单能在这里核销分录");
+            if (d.AppliesToDocNo != "") throw new UiFieldException("appliesToDocNo", $"{d.No} 已经填了核销到单据编号 {d.AppliesToDocNo}：先清空它再用核销 ID（BC 两者只能用一个）");
+            var v = PayToOf(d);
+            return new(null, null, null, d.No, v, d.Currency, d.PostingDate, d);
+        }
         if (p.Int("entry") is int no && no != 0)
         {
             var e = Cv(CvSide.Vendor, no);
@@ -47,9 +57,10 @@ public partial class GlBook
         return new(null, b, l, l.DocNo, c, l.Currency, l.Date);
     }
 
-    /// The entries the page can apply: open entries of the vendor in the applying currency (not the applying entry itself).
+    /// The entries the page can apply: open entries of the vendor in the applying currency, or in any currency 采购和应付设置 ·
+    /// 币种间核销 allows (not the applying entry itself).
     public List<CvEntry> ApplyCandidates(ApplyFrom a) => CvOf(CvSide.Vendor)
-        .Where(e => e.ContactId == a.Vendor.Id && e.Open && e.Currency == a.Currency && e != a.Entry).OrderBy(e => e.No).ToList();
+        .Where(e => e.ContactId == a.Vendor.Id && e.Open && CanApplyBetween(CvSide.Vendor, a.Currency, e.Currency) && e != a.Entry).OrderBy(e => e.No).ToList();
 
     /// Is the entry marked for this application (ledger: 核销 ID = the user's; journal: on the line's list)?
     public static bool Marked(ApplyFrom a, CvEntry e) => a.Line != null ? a.Line.AppliesToEntries.Contains(e.No) : e.AppliesToId == a.Id;
@@ -58,19 +69,19 @@ public partial class GlBook
     public static decimal ToApply(CvEntry e) => e.AmountToApply != 0 ? e.AmountToApply : e.Remaining;
 
     /// What the marked entries apply, with the applying side's sign turned around: the journal line's amount it calls for.
-    decimal AppliedSum(ApplyFrom a) => ApplyCandidates(a).Where(e => Marked(a, e)).Sum(ToApply);
+    decimal AppliedSum(ApplyFrom a) => ApplyCandidates(a).Where(e => Marked(a, e)).Sum(e => Exchange(ToApply(e), e.Currency, a.Currency, a.Date));
 
     /// BC's Set Applies-to ID: mark the entry (核销金额 = its remaining amount) or, when it is marked, unmark it.
     public void ToggleAppliesToId(ApplyFrom a, CvEntry e)
     {
-        if (!ApplyCandidates(a).Contains(e)) throw new UiFieldException("entryNo", $"分录 #{e.No} 不能核销到这里（要同一供应商、同一币种、未结清）");
+        if (!ApplyCandidates(a).Contains(e)) throw new UiFieldException("entryNo", $"分录 #{e.No} 不能核销到这里（要同一供应商、未结清，币种相同或采购和应付设置的币种间核销允许）");
         SetMark(a, e, !Marked(a, e), 0);
     }
 
     /// 核销金额 typed on an entry: marks it (0 unmarks it), as BC's page does. amount is positive, at most the remaining amount.
     public void SetAmountToApply(ApplyFrom a, CvEntry e, decimal amount)
     {
-        if (!ApplyCandidates(a).Contains(e)) throw new UiFieldException("entryNo", $"分录 #{e.No} 不能核销到这里（要同一供应商、同一币种、未结清）");
+        if (!ApplyCandidates(a).Contains(e)) throw new UiFieldException("entryNo", $"分录 #{e.No} 不能核销到这里（要同一供应商、未结清，币种相同或采购和应付设置的币种间核销允许）");
         amount = Math.Abs(amount);
         if (amount > Math.Abs(e.Remaining))
             throw new UiFieldException("amountToApply", $"核销金额 {amount:N2} 不能大于分录 #{e.No} 的剩余金额 {Math.Abs(e.Remaining):N2}（BC：Amount to Apply must not be larger than Remaining Amount）");
@@ -158,15 +169,18 @@ public static partial class UiData
         var r = List(rows, new QueryCollection(), ["documentNo", "description", "externalDocNo"], "amountToApply");
         var marked = cands.Where(e => GlBook.Marked(a, e)).ToList();
         // Applying side, BC's sign: a payment positive.
-        var available = a.Entry?.Remaining ?? a.Line!.Amount;
-        var applied = marked.Sum(GlBook.ToApply);
-        // A payment discount counts when the whole remaining amount is applied by the discount date (as posting will do).
-        var disc = marked.Where(e => e.AmountToApply == 0 && e.PmtDiscDate >= a.Date).Sum(e => e.RemPmtDiscPossible);
+        // A credit memo's entry will be positive (we owe less): its amount incl. VAT.
+        var available = a.Entry?.Remaining ?? a.Line?.Amount ?? (a.Draft != null ? DraftAmountInclVat(gl, a.Draft) : 0);
+        // Entries in another currency count in the applying currency at the application date's rates (BC: Appln. Currency).
+        var applied = marked.Sum(e => gl.Exchange(GlBook.ToApply(e), e.Currency, a.Currency, a.Date));
+        // A payment discount counts when the whole remaining amount is applied by the discount date (as posting will do; same currency only).
+        var disc = marked.Where(e => e.AmountToApply == 0 && e.PmtDiscDate >= a.Date && e.Currency == a.Currency).Sum(e => e.RemPmtDiscPossible);
         // Footer amounts on the applying side's sign (BC shows them so): 可用 positive, what the marked entries take positive.
         var sgn = available != 0 ? Math.Sign(available) : applied != 0 ? -Math.Sign(applied) : 1;
         r["record"] = R(("entry", a.Entry?.No), ("template", a.Batch?.Template), ("batch", a.Batch?.Name), ("lineNo", a.Line?.LineNo),
             ("isLedger", a.Entry != null), ("isJournal", a.Line != null), ("canPost", a.Entry is { Open: true } && marked.Count > 0),
-            ("applyingDoc", a.Entry is { } x ? $"#{x.No} {x.DocType.Text()} {x.DocNo}（{D(x.Date)}）" : $"日记账 {a.Batch!.Name} 第 {a.Line!.LineNo} 行 {a.Line.DocType} {a.Line.DocNo}（{D(a.Line.Date)}）"),
+            ("applyingDoc", a.Entry is { } x ? $"#{x.No} {x.DocType.Text()} {x.DocNo}（{D(x.Date)}）" : a.Draft is { } dr ? $"{dr.Type.Text()} {dr.No}（未过账，过账时核销）" : $"日记账 {a.Batch!.Name} 第 {a.Line!.LineNo} 行 {a.Line.DocType} {a.Line.DocNo}（{D(a.Line.Date)}）"),
+            ("doc", a.Draft?.No), ("isDoc", a.Draft != null), ("docPage", a.Draft?.Type.Page()),
             ("vendorNo", a.Vendor.Vend.No), ("vendorName", a.Vendor.Name), ("applnCurrency", a.Currency == "" ? "本位币" : a.Currency),
             ("appliesToIdValue", a.Id),
             ("availableAmount", available * sgn), ("appliedAmount", -applied * sgn), ("pmtDiscAmount", -disc * sgn),

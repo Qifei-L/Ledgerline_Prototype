@@ -19,7 +19,8 @@ public partial class GlBook
         return q > 0 ? Math.Round(ItemValue(i.Id) / q, 4, MidpointRounding.AwayFromZero) : LastDirectCost(i);
     }
 
-    /// 最近直接成本: the price on the most recent purchase invoice line (by posting date, then entry order).
+    /// 最近直接成本 (Last Direct Cost, LCY): the price on the most recent purchase invoice line (by posting date, then entry order);
+    /// a foreign-currency invoice's price in LCY at the invoice's rate (BC: Direct Unit Cost / Currency Factor).
     public decimal LastDirectCost(Item i) => LastDirectCosts().GetValueOrDefault(i.Id);
 
     // Last purchase price per item, recomputed when documents change.
@@ -31,7 +32,11 @@ public partial class GlBook
         var d = new Dictionary<int, decimal>();
         foreach (var doc in Docs.Where(x => x.Posted && x.Kind == GlKind.PurchaseInvoice).OrderBy(x => x.Date).ThenBy(x => x.RegisterNo))
             // Per base unit: a line in another unit divides its price by 每单位数量.
-            foreach (var l in doc.Lines) d[l.ItemId] = l.QtyPerUom is decimal per && per != 0 ? Math.Round(l.Price / per, 5, MidpointRounding.AwayFromZero) : l.Price;
+            foreach (var l in doc.Lines.Where(l => l.ItemId != 0))
+            {
+                var price = doc.Currency == "" ? l.Price : Math.Round(l.Price * doc.Rate, 5, MidpointRounding.AwayFromZero);
+                d[l.ItemId] = l.QtyPerUom is decimal per && per != 0 ? Math.Round(price / per, 5, MidpointRounding.AwayFromZero) : price;
+            }
         _lastCostKey = (Docs.Count, Registers.Count, _version);
         return _lastCost = d;
     }
@@ -57,7 +62,9 @@ public partial class GlBook
         foreach (var d in Docs.Where(d => d.Posted && d.Date >= from && d.Date <= to))
             foreach (var l in d.Lines.Where(l => l.ItemId == i.Id))
             {
+                // In LCY: a foreign-currency document's line amount at its rate.
                 var net = Money.Round(Math.Abs(l.PriceQty) * l.Price);
+                if (d.Currency != "" && d.Kind != GlKind.Journal) net = ToLcy(net, d.Rate);
                 switch (d.Kind)
                 {
                     case GlKind.SalesInvoice: sales += net; sold += l.Qty; saleDocs.Add(d.Id); break;

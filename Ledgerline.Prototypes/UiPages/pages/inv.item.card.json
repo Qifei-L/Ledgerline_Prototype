@@ -11,6 +11,13 @@
       "no": "{no}"
     }
   },
+  "editable": true,
+  "write": {
+    "name": "item-tracking-nos",
+    "key": [
+      "no"
+    ]
+  },
   "header": {
     "no": "no",
     "name": "name",
@@ -131,6 +138,19 @@
           },
           "strong": true,
           "hint": "BC：Inventory。所有地点的现有数量（基本计量单位）；点开看商品分类账分录。"
+        },
+        {
+          "key": "inventoryByVariant",
+          "title": "按变体的库存",
+          "kind": "text",
+          "importance": "standard",
+          "link": {
+            "page": "inv.availability-by-variant",
+            "params": {
+              "item": "{no}"
+            }
+          },
+          "hint": "原型补充：每个变体的现有数量（BC 在「商品可用量 › 按变体」里看）；点开看商品可用量（按变体）。商品没有变体时为空。"
         },
         {
           "key": "inventoryValue",
@@ -645,14 +665,26 @@
           "title": "序列号编号系列",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Serial Nos.。自动分配序列号用的编号系列。原型未实现。"
+          "hint": "BC：Serial Nos.。「商品追踪行 › 分配序列号」从这个编号系列取下一个号（BC 的 IncStr：最后一段数字加 1）。只有序列号商品能填；可选的编号系列见下拉（新建 CN 演示账簿有 SN、LOT）。原型的商品卡片只能改这两个编号系列。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "no-series",
+            "value": "code",
+            "label": "label"
+          }
         },
         {
           "key": "lotNos",
           "title": "批号编号系列",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Lot Nos.。自动分配批号用的编号系列。原型未实现。"
+          "hint": "BC：Lot Nos.。「商品追踪行 › 分配批号」从这个编号系列取下一个批号。只有批号商品能填。",
+          "edit": "lookup",
+          "lookup": {
+            "source": "no-series",
+            "value": "code",
+            "label": "label"
+          }
         },
         {
           "key": "expirationCalculation",
@@ -1030,6 +1062,19 @@
       "bcName": "Item Availability by Location"
     },
     {
+      "key": "availByVariant",
+      "title": "按变体",
+      "group": "可用量",
+      "kind": "open",
+      "bcName": "Item Availability by Variant",
+      "link": {
+        "page": "inv.availability-by-variant",
+        "params": {
+          "item": "{no}"
+        }
+      }
+    },
+    {
       "key": "availByUom",
       "title": "按计量单位",
       "group": "可用量",
@@ -1092,15 +1137,40 @@
       "key": "variants",
       "title": "变体",
       "group": "商品",
-      "placeholder": true,
-      "bcName": "Variants"
+      "kind": "open",
+      "bcName": "Variants",
+      "link": {
+        "page": "inv.item-variants",
+        "params": {
+          "item": "{no}"
+        }
+      }
     },
     {
       "key": "itemReferences",
       "title": "商品参考",
       "group": "商品",
-      "placeholder": true,
-      "bcName": "Item References"
+      "kind": "open",
+      "bcName": "Item References",
+      "link": {
+        "page": "inv.item-references",
+        "params": {
+          "item": "{no}"
+        }
+      }
+    },
+    {
+      "key": "itemVendors",
+      "title": "供应商",
+      "group": "商品",
+      "kind": "open",
+      "bcName": "Vendors (Item Vendor Catalog)",
+      "link": {
+        "page": "ap.item-vendors",
+        "params": {
+          "item": "{no}"
+        }
+      }
     },
     {
       "key": "substitutions",
@@ -1133,8 +1203,14 @@
       "key": "purchasePrices",
       "title": "采购价格",
       "group": "价格和折扣",
-      "placeholder": true,
-      "bcName": "Purchase Prices"
+      "kind": "open",
+      "bcName": "Purchase Prices",
+      "link": {
+        "page": "ap.purchase-prices",
+        "params": {
+          "item": "{no}"
+        }
+      }
     }
   ],
   "empty": "找不到这个商品。"

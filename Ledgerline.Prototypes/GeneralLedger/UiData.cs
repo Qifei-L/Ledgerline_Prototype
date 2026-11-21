@@ -14,6 +14,7 @@ public static partial class UiData
         ["chart"] = Chart,
         ["gl-entries"] = GlEntries,
         ["trial-balance"] = TrialBalance,
+        ["currencies"] = Currencies,
         ["fin-report"] = FinReportRows,
         ["customers"] = Customers,
         ["customer"] = Customer,
@@ -219,14 +220,44 @@ public static partial class UiData
             ("debit", e.Debit), ("credit", e.Credit), ("amount", e.Debit - e.Credit), ("contact", gl.M.ContactById(e.ContactId)?.Name),
             ("dept", e.Dept), ("project", e.Project), ("transaction", e.TransactionNo), ("sourceCode", e.SourceCode), ("register", e.RegisterNo),
             ("reversed", e.ReversedByNo != 0 || e.ReversalOfNo != 0), ("closing", e.Closing))).ToList();
+        // 附加币种金额 (Additional-Currency Amount): only while the book has an additional reporting currency.
+        if (gl.Arc != null)
+            foreach (var (row, e) in items.Zip(sorted.Skip((p - 1) * size).Take(size)))
+            {
+                row["additionalCurrencyAmount"] = e.AddCurrAmount;
+                row["acyDebit"] = e.AddCurrAmount > 0 ? e.AddCurrAmount : 0m;
+                row["acyCredit"] = e.AddCurrAmount < 0 ? -e.AddCurrAmount : 0m;
+            }
         return R(("total", rows.Count), ("rows", items), ("totals", R(("debit", rows.Sum(e => e.Debit)), ("credit", rows.Sum(e => e.Credit)),
             ("amount", rows.Sum(e => e.Debit - e.Credit)))));
+    }
+
+    /// 币种 (Currencies): the currency card, the exchange rate in force on the work date, the last adjustment.
+    static object Currencies(GlBook gl, IQueryCollection q)
+    {
+        var m = gl.M; var asOf = gl.WorkDate;
+        var rows = m.Currencies.Select(c =>
+        {
+            var rate = m.ExchRates.Where(r => r.Currency == c.Code && r.StartingDate <= asOf).MaxBy(r => r.StartingDate);
+            var adj = gl.ExchAdjRegisters.Where(x => x.Currency == c.Code).Select(x => (DateTime?)x.EndDate).Max();
+            return R(("code", c.Code), ("description", c.Description), ("isoCode", c.Code),
+                ("exchangeRateDate", D(rate?.StartingDate)), ("exchangeRate", rate?.Rate), ("adjustmentExchRate", rate?.AdjustmentRate),
+                ("unrealizedGainsAcc", m.Code(c.UnrealizedGainsAccId)), ("realizedGainsAcc", m.Code(c.RealizedGainsAccId)),
+                ("unrealizedLossesAcc", m.Code(c.UnrealizedLossesAccId)), ("realizedLossesAcc", m.Code(c.RealizedLossesAccId)),
+                ("amountRoundingPrecision", 1m / (decimal)Math.Pow(10, c.Decimals)), ("applnRoundingPrecision", c.ApplnRoundingPrecision),
+                ("emuCurrency", c.EmuCurrency ? "是" : "否"), ("residualGainsAccount", m.Code(c.ResidualGainsAccId)), ("residualLossesAccount", m.Code(c.ResidualLossesAccId)),
+                ("additionalReportingCurrency", gl.Arc == c.Code ? "是" : "否"), ("lastDateAdjusted", D(adj)));
+        });
+        return List(rows, q, ["code", "description"]);
     }
 
     static object TrialBalance(GlBook gl, IQueryCollection q)
     {
         var asOf = Date(q, "asOf") ?? DateTime.MaxValue;
-        var bal = gl.Balances(asOf).Where(kv => kv.Value != 0).OrderBy(kv => gl.M.Acc(kv.Key)?.Code, StringComparer.Ordinal).ToList();
+        // 以附加报告币种显示金额 (BC: Show Amounts in Add. Reporting Currency): the ACY balances instead of LCY.
+        var acy = Bool(q, "acy") == true;
+        if (acy && gl.Arc == null) throw new ArgumentException("总账设置没有附加报告币种：先在 总账 › 期末 › 调整附加报告币种 里设置");
+        var bal = (acy ? gl.AcyBalances(asOf) : gl.Balances(asOf)).Where(kv => kv.Value != 0).OrderBy(kv => gl.M.Acc(kv.Key)?.Code, StringComparer.Ordinal).ToList();
         var rows = bal.Select(kv => R(("code", gl.M.Acc(kv.Key)?.Code ?? ""), ("name", gl.M.Acc(kv.Key)?.Name ?? ""),
             ("debit", Math.Max(kv.Value, 0)), ("credit", Math.Max(-kv.Value, 0)), ("asOf", asOf == DateTime.MaxValue ? "" : D(asOf))));
         var r = List(rows, q, ["code", "name"], "debit", "credit");
@@ -548,8 +579,9 @@ public static partial class UiData
                 var charge = l.ChargeNo == null ? null : m.ItemCharges.FirstOrDefault(c => c.No == l.ChargeNo);
                 var tax = m.Tax(l.TaxCodeId);
                 var amount = Money.Round(Math.Abs(l.PriceQty) * l.Price, dec);
-                var calc = trade ? GlBook.LineTax(d, tax, amount, l.VatBase) : null;
-                var lineNet = GlBook.NetOf(calc, amount);
+                // 发票折扣 (PurchPricing.cs): the totals are after it, as posting worked them out.
+                var calc = trade ? GlBook.LineTax(d, tax, amount - (l.InvDiscAmount ?? 0), l.VatBase) : null;
+                var lineNet = GlBook.NetOf(calc, amount - (l.InvDiscAmount ?? 0));
                 net += lineNet; vat += calc?.Charged ?? 0;
                 var glLine = l.ItemId == 0 && l.ChargeNo == null && l.AccountId != 0;
                 rows.Add(R(("type", charge != null ? "附加费（商品）" : glLine ? "总账科目" : "商品"), ("no", l.ChargeNo ?? item?.No ?? (glLine ? m.Code(l.AccountId) : null)),
@@ -557,7 +589,8 @@ public static partial class UiData
                     ("location", m.LocName(d.LocationId)), ("qty", l.PriceQty), ("unit", l.Uom ?? item?.Unit), ("qtyPerUnitOfMeasure", item == null ? null : l.QtyPerUom ?? 1m),
                     ("quantityBase", item == null ? null : l.Qty), ("price", l.Price), ("lineAmount", amount), ("netAmount", lineNet),
                     ("vatProd", tax == null ? "" : CodeName(tax.VatProd, null)), ("taxCode", tax?.Code), ("lot", l.LotNo ?? l.SerialNo),
-                    ("receipt", l.ReceiptIleNo == 0 ? null : gl.Iles[l.ReceiptIleNo - 1].DocNo), ("dept", l.Dept), ("project", l.Project), ("currency", d.Currency)));
+                    ("receipt", l.ReceiptIleNo == 0 ? null : gl.Iles[l.ReceiptIleNo - 1].DocNo), ("dept", l.Dept), ("project", l.Project), ("currency", d.Currency),
+                    ("variantCode", l.VariantCode), ("itemReferenceNo", l.ItemRefNo), ("invDiscountAmount", l.InvDiscAmount)));
             }
         }
         finally { Money.Decimals = keep; }
@@ -655,6 +688,10 @@ public static partial class UiData
             ("inventory", gl.ItemQty(i.Id)), ("inventoryValue", gl.ItemValue(i.Id)), ("searchDescription", i.Name.ToUpperInvariant()),
             ("netWeight", i.NetWeight), ("grossWeight", i.GrossWeight), ("unitVolume", i.UnitVolume),
             ("lotLines", gl.OnHand(i.Id).Count(x => x.Qty != 0)),
+            // 变体 (PurchPricing.cs): how many, and the inventory of each.
+            ("variantsCount", GlBook.VariantsOf(i).Count),
+            ("inventoryByVariant", GlBook.VariantsOf(i).Count == 0 ? null : string.Join("；", gl.InventoryByVariant(i).OrderBy(x => x.Key, StringComparer.Ordinal)
+                .Select(x => $"{(x.Key == "" ? "无变体" : x.Key)} {x.Value.Qty:0.#####}"))),
             // 成本和过账
             ("costingMethod", i.Costing.Text()),
             ("purchVarianceAccount", PurchVarianceText(gl, i)),
@@ -728,12 +765,14 @@ public static partial class UiData
         var item = Str(q, "item") is { } no ? ItemOf(gl, no) : null;
         var locId = loc == null ? (int?)null : gl.M.Locations.FirstOrDefault(l => l.Name == loc)?.Id ?? -1;
         int? only = int.TryParse(Str(q, "entryNo"), out var en) ? en : null;
+        // 变体代码 filter (PurchPricing.cs): "-" = entries without a variant.
+        var variant = Str(q, "variant") is { } vf ? vf == "-" ? "" : vf : null;
         var docs = DocsById(gl);
         var items = gl.M.Items.ToDictionary(i => i.Id);
         GlDoc? DocOf(Ile e) => docs.GetValueOrDefault(e.DocId);
         var rows = (item == null ? (IEnumerable<Ile>)gl.Iles : gl.ItemIles(item.Id))
             .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to) && (doc == null || e.DocNo == doc) && (locId == null || e.LocationId == locId)
-                && (only == null || e.No == only))
+                && (only == null || e.No == only) && (variant == null || (e.VariantCode ?? "") == variant))
             .Where(e => type == null || IleTypeKey(IleType(DocOf(e), e.Qty)) == type)
             .Where(e => s == null || e.DocNo.Contains(s, StringComparison.OrdinalIgnoreCase)
                 || items.GetValueOrDefault(e.ItemId)?.Name.Contains(s, StringComparison.OrdinalIgnoreCase) == true
@@ -775,7 +814,7 @@ public static partial class UiData
                 ("completelyInvoiced", Invoiced(e) == e.Qty ? "是" : "否"), ("account", gl.M.AccLabel(e.InvAccountId)), ("sourceCode", e.SourceCode),
                 ("remainingQuantity", rem), ("open", rem != 0 ? "是" : "否"),
                 // 来源类型 / 来源编号 (Source Type / No.): the buy-from vendor of a purchase (not its pay-to vendor), the customer of a sale.
-                ("sourceType", SourceOf(gl, d).Type), ("sourceNo", SourceOf(gl, d).No));
+                ("sourceType", SourceOf(gl, d).Type), ("sourceNo", SourceOf(gl, d).No), ("variantCode", e.VariantCode));
         }).ToList();
         return R(("total", rows.Count), ("rows", page), ("totals", R(("quantity", rows.Sum(e => e.Qty)), ("invoicedQuantity", rows.Sum(Invoiced)),
             ("costAmountExpected", rows.Sum(e => vals.GetValueOrDefault(e.No).Exp)), ("costAmountActual", rows.Sum(e => vals.GetValueOrDefault(e.No).Act)))));
@@ -838,7 +877,8 @@ public static partial class UiData
                 ("costPerUnit", valued == 0 ? null : Math.Round(v.Amount / valued, 4, MidpointRounding.AwayFromZero)),
                 ("costAmountExpected", v.ExpectedAmount), ("costAmountActual", v.ActualAmount),
                 ("costPostedToGl", v.ActualAmount), ("expectedCostPostedToGl", v.ExpectedPostedToGl), ("expectedCost", v.ExpectedCost ? "是" : "否"),
-                ("itemChargeNo", v.ChargeNo), ("itemLedgerEntryNo", v.IleNo), ("account", gl.M.AccLabel(v.InvAccountId)), ("sourceCode", v.SourceCode));
+                ("itemChargeNo", v.ChargeNo), ("itemLedgerEntryNo", v.IleNo), ("account", gl.M.AccLabel(v.InvAccountId)), ("sourceCode", v.SourceCode),
+                ("variantCode", v.VariantCode ?? e.VariantCode));
         }).ToList();
         return R(("total", rows.Count), ("rows", page), ("totals", R(("costAmountExpected", rows.Sum(v => v.ExpectedAmount)), ("costAmountActual", rows.Sum(v => v.ActualAmount)),
             ("costPostedToGl", rows.Sum(v => v.ActualAmount)), ("expectedCostPostedToGl", rows.Sum(v => v.ExpectedPostedToGl)),
@@ -852,6 +892,8 @@ public static partial class UiData
         var asOf = Date(q, "asOf") ?? gl.WorkDate;
         var start = Date(q, "from");
         if (start > asOf) throw new ArgumentException("起始日期晚于结束日期");
+        // 按变体细分 (Breakdown by Variants, PurchPricing.cs): one row per item and variant.
+        if (Bool(q, "byVariant") == true) return InventoryValuationByVariant(gl, q, asOf, start);
         var end = gl.InventoryValuation(asOf).ToDictionary(r => r.Item.Id);
         var before = start is { } f ? gl.InventoryValuation(f.AddDays(-1)).ToDictionary(r => r.Item.Id) : new Dictionary<int, ValuationRow>();
         var inbound = new Dictionary<int, (decimal Qty, decimal Value)>();

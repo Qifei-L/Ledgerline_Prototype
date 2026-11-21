@@ -1,0 +1,160 @@
+{
+  "type": "List",
+  "path": "/inv/item-variants",
+  "title": "商品变体",
+  "bcName": "Item Variants",
+  "parent": "inv.item.card",
+  "description": "一个商品的变体（如规格、颜色）：代码和说明。采购单据、商品日记账、调拨单的行可以选变体；商品分类账分录和价值分录记着变体，库存和成本（先进先出的成本层、平均成本池）按商品 + 变体 + 地点分开。用在单据或分录上的变体不能改代码、不能删除（可以冻结）。库存、库存价值、采购订单数量是原型补充。",
+  "source": {
+    "name": "item-variants",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "item-variant",
+    "key": [
+      "code"
+    ],
+    "params": {
+      "item": "{item}"
+    }
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "选商品",
+      "width": 220,
+      "lookup": {
+        "source": "items",
+        "value": "no",
+        "label": "name"
+      }
+    }
+  ],
+  "columns": [
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Code。变体代码，最多 10 个字符（存大写）。「新建」先放 NEW1，改成要的代码。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "blocked",
+      "title": "已冻结",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ],
+      "hint": "BC：Blocked。冻结的变体不能再用在新的单据行上。"
+    },
+    {
+      "key": "inventory",
+      "title": "库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "原型补充：这个变体所有地点的现有数量（基本计量单位）。"
+    },
+    {
+      "key": "inventoryValue",
+      "title": "库存价值",
+      "kind": "money",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：这个变体的价值分录成本金额合计。"
+    },
+    {
+      "key": "qtyOnPurchOrder",
+      "title": "采购订单数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：采购订单上这个变体还没收货的数量。"
+    }
+  ],
+  "open": {
+    "page": "inv.item-ledger",
+    "params": {
+      "item": "{itemNo}",
+      "variant": "{code}"
+    }
+  },
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "ledger",
+      "title": "分类账分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Item Ledger Entries",
+      "link": {
+        "page": "inv.item-ledger",
+        "params": {
+          "item": "{itemNo}",
+          "variant": "{code}"
+        }
+      }
+    },
+    {
+      "key": "availability",
+      "title": "商品可用量（按变体）",
+      "kind": "open",
+      "bcName": "Item Availability by Variant",
+      "link": {
+        "page": "inv.availability-by-variant",
+        "params": {
+          "item": "{item}"
+        }
+      }
+    },
+    {
+      "key": "itemCard",
+      "title": "商品卡片",
+      "kind": "open",
+      "bcName": "Item Card",
+      "link": {
+        "page": "inv.item.card",
+        "params": {
+          "no": "{item}"
+        }
+      }
+    }
+  ],
+  "empty": "这个商品没有变体。先在上面选商品，再点「新建」。"
+}

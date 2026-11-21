@@ -187,7 +187,7 @@ public static partial class UiData
             var incl = (string?)rec["priceTitle"] == "单价（含税）";
             rec["costTitle"] = incl ? "直接单位成本（含增值税）" : "直接单位成本（不含增值税）";
             rec["lineAmountTitle"] = incl ? "行金额（含增值税）" : "行金额（不含增值税）";
-            rec["invoiceDiscountAmount"] = 0m;
+            rec["invoiceDiscountAmount"] = d.Lines.Sum(l => l.InvDiscAmount ?? 0);
         }
         var invoiced = kind == GlKind.PurchaseReceipt ? gl.InvoicedQtys() : null;
         for (var i = 0; i < lines.Count && i < d.Lines.Count; i++)
@@ -213,8 +213,8 @@ public static partial class UiData
         null => null,
         "initialEntry" => DtlType.InitialEntry, "application" => DtlType.Application, "unrealizedLoss" => DtlType.UnrealizedLoss,
         "unrealizedGain" => DtlType.UnrealizedGain, "realizedLoss" => DtlType.RealizedLoss, "realizedGain" => DtlType.RealizedGain,
-        "paymentDiscount" => DtlType.PaymentDiscount, "paymentTolerance" => DtlType.PaymentTolerance,
-        // BC's other entry types (rounding, the VAT parts of discounts and tolerances, ...): the book never writes them.
+        "paymentDiscount" => DtlType.PaymentDiscount, "paymentTolerance" => DtlType.PaymentTolerance, "applnRounding" => DtlType.ApplnRounding,
+        // BC's other entry types (correction of remaining amount, the VAT parts of discounts and tolerances, ...): the book never writes them.
         _ => (DtlType)(-1)
     };
 

@@ -5,10 +5,10 @@
   "path": "/ap/apply-entries",
   "title": "核销供应商分录",
   "bcName": "Apply Vendor Entries",
-  "description": "BC 的「核销供应商分录」：从一条供应商分类账分录（核销中的分录，例如一笔付款）或付款日记账的一行打开，下面列出同一供应商、同一币种的未结清分录。在要核销的行上「设置核销 ID」（再点一次取消），或直接填「核销金额」（填 0 取消）；页脚是核销中的分录和合计。从分类账分录打开时用「过账核销」（先预览）；从日记账行打开时只做标记，日记账过账时按每条分录的核销金额核销（日记账行金额为 0 时自动填成核销合计）。金额按「我们欠供应商」为正：发票正数，付款和贷项负数；核销金额填正数。",
-  "source": { "name": "vendor-apply-entries", "params": { "entry": "{entry}", "template": "{template}", "batch": "{batch}", "lineNo": "{lineNo}", "user": "{@user}" }, "paging": "client" },
+  "description": "BC 的「核销供应商分录」：从一条供应商分类账分录（核销中的分录，例如一笔付款）或付款日记账的一行打开，下面列出同一供应商、同一币种的未结清分录。在要核销的行上「设置核销 ID」（再点一次取消），或直接填「核销金额」（填 0 取消）；页脚是核销中的分录和合计。从分类账分录打开时用「过账核销」（先预览）；从采购贷项通知单 / 退货订单的「核销分录」打开时核销 ID 是单据编号，单据过账时按每条分录的核销金额核销；从日记账行打开时只做标记，日记账过账时按每条分录的核销金额核销（日记账行金额为 0 时自动填成核销合计）。金额按「我们欠供应商」为正：发票正数，付款和贷项负数；核销金额填正数。",
+  "source": { "name": "vendor-apply-entries", "params": { "entry": "{entry}", "template": "{template}", "batch": "{batch}", "lineNo": "{lineNo}", "doc": "{doc}", "user": "{@user}" }, "paging": "client" },
   "editable": true,
-  "write": { "name": "vendor-apply-entry", "key": ["entryNo"], "params": { "entry": "{entry}", "template": "{template}", "batch": "{batch}", "lineNo": "{lineNo}", "user": "{@user}" } },
+  "write": { "name": "vendor-apply-entry", "key": ["entryNo"], "params": { "entry": "{entry}", "template": "{template}", "batch": "{batch}", "lineNo": "{lineNo}", "doc": "{doc}", "user": "{@user}" } },
   "rowStyle": { "bold": "marked" },
   "columns": [
     { "key": "appliesToId", "title": "核销 ID", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Applies-to ID。标记要核销的分录：从分类账分录打开时是当前用户，从日记账行打开时是那一行的单据编号。点「设置核销 ID」设置或取消。" },
@@ -38,11 +38,13 @@
   ],
   "actions": [
     { "key": "setAppliesToId", "title": "设置核销 ID", "kind": "run", "row": true, "action": "vendor-apply-set-id", "bcName": "Set Applies-to ID",
-      "params": { "entryNo": "{entryNo}", "entry": "{entry}", "template": "{template}", "batch": "{batch}", "lineNo": "{lineNo}" } },
+      "params": { "entryNo": "{entryNo}", "entry": "{entry}", "template": "{template}", "batch": "{batch}", "lineNo": "{lineNo}", "doc": "{doc}" } },
     { "key": "postApplication", "title": "过账核销", "kind": "post", "action": "vendor-post-application", "if": "canPost", "bcName": "Post Application",
       "params": { "entry": "{entry}" } },
     { "key": "appliedEntries", "title": "已核销分录", "kind": "open", "if": "isLedger", "bcName": "Applied Entries",
       "link": { "page": "ap.applied-entries", "params": { "entry": "{entry}" } } },
+    { "key": "showDocument", "title": "单据", "kind": "open", "if": "isDoc", "bcName": "Document",
+      "link": { "page": "{docPage}", "params": { "no": "{doc}" } } },
     { "key": "showEntry", "title": "供应商分类账分录", "kind": "open", "bcName": "Vendor Ledger Entries",
       "link": { "page": "ap.entries", "params": { "vendor": "{vendorNo}", "status": "open" } } }
   ],

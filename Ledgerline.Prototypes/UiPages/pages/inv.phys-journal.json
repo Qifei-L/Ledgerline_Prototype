@@ -115,6 +115,23 @@
       }
     },
     {
+      "key": "variantCode",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-variants",
+        "value": "code",
+        "label": "label",
+        "params": {
+          "item": "{itemNo}"
+        }
+      }
+    },
+    {
       "key": "description",
       "title": "说明",
       "kind": "text",

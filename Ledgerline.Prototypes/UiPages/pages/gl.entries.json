@@ -17,14 +17,14 @@
   "columns": [
     { "key": "no", "title": "分录号", "kind": "int", "width": "xs", "importance": "promoted", "sort": "no" },
     { "key": "date", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "sort": "date" },
-    { "key": "doc", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "sort": "doc",
-      "link": { "page": "{docPage}", "params": { "no": "{doc}" } }, "linkIf": "hasDoc" },
+    { "key": "doc", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "sort": "doc", "link": { "page": "{docPage}", "params": { "no": "{doc}" } }, "linkIf": "hasDoc" },
     { "key": "accountCode", "title": "科目编号", "kind": "code", "width": "xs", "importance": "promoted", "sort": "accountCode" },
     { "key": "accountName", "title": "科目名称", "kind": "text", "width": "l", "importance": "promoted" },
     { "key": "memo", "title": "说明", "kind": "text", "width": "xl", "importance": "promoted" },
     { "key": "debit", "title": "借方金额", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": "debit" },
     { "key": "credit", "title": "贷方金额", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true, "sum": true, "sort": "credit" },
     { "key": "amount", "title": "金额（借方为正）", "kind": "money", "width": "m", "importance": "additional", "sum": true, "sort": "amount" },
+    { "key": "additionalCurrencyAmount", "title": "附加币种金额", "kind": "money", "width": "m", "importance": "additional", "blankZero": false, "hint": "BC：Additional-Currency Amount。这条分录在附加报告币种里的金额（借正贷负）；总账设置没有附加报告币种时为空。" },
     { "key": "contact", "title": "往来方", "kind": "text", "width": "m", "importance": "standard" },
     { "key": "dept", "title": "部门", "kind": "code", "width": "xs", "importance": "standard" },
     { "key": "project", "title": "项目", "kind": "code", "width": "xs", "importance": "additional" },
@@ -33,8 +33,7 @@
     { "key": "register", "title": "过账记录", "kind": "int", "width": "xs", "importance": "additional" }
   ],
   "actions": [
-    { "key": "navigate", "title": "查找分录", "kind": "open", "row": true, "bcName": "Find entries",
-      "link": { "page": "gl.navigate", "params": { "doc": "{doc}", "date": "{date}" } } },
+    { "key": "navigate", "title": "查找分录", "kind": "open", "row": true, "bcName": "Find entries", "link": { "page": "gl.navigate", "params": { "doc": "{doc}", "date": "{date}" } } },
     { "key": "reverseTransaction", "title": "冲销交易", "group": "处理", "placeholder": true, "bcName": "Reverse Transaction" },
     { "key": "dimensions", "title": "维度", "group": "分录", "placeholder": true, "bcName": "Dimensions" },
     { "key": "glDimensionOverview", "title": "总账维度概览", "group": "分录", "placeholder": true, "bcName": "G/L Dimension Overview" },

@@ -1,0 +1,170 @@
+{
+  "type": "List",
+  "path": "/ap/price-lists",
+  "title": "采购价格列表",
+  "bcName": "Purchase Price Lists",
+  "menu": {
+    "module": "应付",
+    "group": "价格和折扣",
+    "groupOrder": 15,
+    "order": 10
+  },
+  "description": "BC 的新版价格体验（Price Lists）：每张采购价格列表给一组供应商（所有供应商或一家供应商）定商品的直接单位成本和行折扣 %，可按变体、计量单位、最小数量、日期和币种分开。只有状态「有效」的列表参与计算。采购行填编号、数量、单位、变体，或改订单日期 / 币种时，取所有有效行里最低的成本和最高的折扣；没有价格时取商品卡片的上次直接成本。双击打开价格列表。",
+  "source": {
+    "name": "price-lists",
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "status",
+      "kind": "choice",
+      "title": "状态",
+      "default": "",
+      "width": 100,
+      "hint": "BC：Status。",
+      "options": [
+        {
+          "value": "",
+          "label": "全部"
+        },
+        {
+          "value": "draft",
+          "label": "草稿"
+        },
+        {
+          "value": "active",
+          "label": "有效"
+        },
+        {
+          "value": "inactive",
+          "label": "无效"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码、说明或供应商"
+    }
+  ],
+  "columns": [
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "sort": true,
+      "hint": "BC：Code。按采购价格列表编号系列生成（P00001 …）。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "sourceType",
+      "title": "分配给类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Assign-to Type。所有供应商或供应商。"
+    },
+    {
+      "key": "sourceNo",
+      "title": "分配给编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Assign-to No.。"
+    },
+    {
+      "key": "sourceName",
+      "title": "供应商名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：分配给编号的供应商名称。"
+    },
+    {
+      "key": "currencyCode",
+      "title": "币种代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "blankText": "本位币",
+      "hint": "BC：Currency Code。"
+    },
+    {
+      "key": "startingDate",
+      "title": "开始日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Starting Date。"
+    },
+    {
+      "key": "endingDate",
+      "title": "结束日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Ending Date。"
+    },
+    {
+      "key": "amountType",
+      "title": "定义",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Defines。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Status。草稿 / 有效 / 无效。"
+    },
+    {
+      "key": "linesCount",
+      "title": "行数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "原型补充：列表的行数。"
+    }
+  ],
+  "open": {
+    "page": "ap.price-list",
+    "params": {
+      "code": "{code}"
+    }
+  },
+  "actions": [
+    {
+      "key": "new",
+      "title": "新建",
+      "kind": "run",
+      "action": "price-list-new",
+      "params": {},
+      "bcName": "New"
+    },
+    {
+      "key": "purchasePrices",
+      "title": "采购价格（所有行）",
+      "kind": "open",
+      "bcName": "Price List Lines",
+      "link": {
+        "page": "ap.purchase-prices",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有采购价格列表。点「新建」开始。"
+}

@@ -1,0 +1,315 @@
+{
+  "type": "Journal",
+  "module": "应付",
+  "parent": "ap.orders",
+  "path": "/ap/item-tracking-lines",
+  "title": "商品追踪行",
+  "bcName": "Item Tracking Lines",
+  "description": "BC 的「商品追踪行」（页面 6510）：从采购订单、发票、贷项通知单、退货订单的商品行打开（选中行 › 行 › 商品追踪行），给这一行分配序列号或批号。一行可以有多个序列号 / 批号，每个带自己的数量（基本单位）。收货的单据（订单、发票）写新的序列号 / 批号：直接输入，或「分配序列号 / 分配批号」按商品卡片上的编号系列生成，或「创建自定义序列号」从筛选栏的第一个号起递增（例如车架号 VIN）；退货的单据（贷项通知单、退货订单）用「选择分录」从库存里选。订单 / 退货订单分次收发和开票时，在「待处理数量（基本）」「待开票数量（基本）」写这次收发 / 开票哪几个：过账时它们的合计必须等于行上的待收货（待退货发货）/ 待开票数量换成基本单位，否则不能过账（BC 一样检查）。过账时每个序列号 / 批号一条商品分类账分录。页脚是行的数量、已分配的和未定义的数量。",
+  "source": {
+    "name": "purchase-tracking-lines",
+    "params": {
+      "no": "{no}",
+      "lineNo": "{lineNo}"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "purchase-tracking-line",
+    "key": [
+      "entryNo"
+    ],
+    "params": {
+      "no": "{no}",
+      "lineNo": "{lineNo}"
+    }
+  },
+  "filters": [
+    {
+      "key": "qtyToCreate",
+      "kind": "text",
+      "title": "要创建的数量",
+      "placeholder": "未定义的数量",
+      "width": 110,
+      "hint": "BC：Quantity to Create（「分配序列号」「创建自定义序列号」的请求页）。要生成几个序列号；不填 = 还没定义的数量。不筛选下面的行。"
+    },
+    {
+      "key": "customizedSn",
+      "kind": "text",
+      "title": "自定义序列号",
+      "placeholder": "例如 1HGCM82633A000001",
+      "width": 200,
+      "hint": "BC：Customized SN（「创建自定义序列号」）。第一个序列号，要带数字；后面的按「增量」递增最后一段数字（BC 的 IncStr）。不筛选下面的行。"
+    },
+    {
+      "key": "increment",
+      "kind": "text",
+      "title": "增量",
+      "placeholder": "1",
+      "width": 70,
+      "hint": "BC：Increment（「创建自定义序列号」）。每个序列号比上一个大多少，默认 1。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "serialNo",
+      "title": "序列号",
+      "kind": "code",
+      "width": "l",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Serial No.。序列号商品每个序列号一行、数量 1。收货时不能是已经在库的序列号；退货时要是这个位置在库的。"
+    },
+    {
+      "key": "lotNo",
+      "title": "批号",
+      "kind": "code",
+      "width": "m",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Lot No.。批号商品每个批号一行，带数量。"
+    },
+    {
+      "key": "expirationDate",
+      "title": "到期日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "edit": "date",
+      "hint": "BC：Expiration Date。「批号+到期日」的商品收货时必填；退货时取库存里这个批号的。"
+    },
+    {
+      "key": "quantityBase",
+      "title": "数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "number",
+      "sum": true,
+      "hint": "BC：Quantity (Base)。这个序列号 / 批号的数量，按商品的基本计量单位。合计不能超过行的数量（基本）。改了以后待处理、待开票数量跟着变。"
+    },
+    {
+      "key": "qtyToHandleBase",
+      "title": "待处理数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "number",
+      "sum": true,
+      "hint": "BC：Qty. to Handle (Base)。订单 / 退货订单这次收货 / 退货发货的数量；合计要等于行上的待收货（待退货发货）数量 × 单位数量。发票、贷项通知单过账时全部处理。"
+    },
+    {
+      "key": "qtyToInvoiceBase",
+      "title": "待开票数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "number",
+      "sum": true,
+      "hint": "BC：Qty. to Invoice (Base)。订单 / 退货订单这次开票的数量；合计要等于行上的待开票数量 × 单位数量，每个不能超过已收发未开票的。"
+    },
+    {
+      "key": "quantityHandledBase",
+      "title": "已处理数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Quantity Handled (Base)。已经收货 / 退货发货的。撤销收货后回到 0。"
+    },
+    {
+      "key": "quantityInvoicedBase",
+      "title": "已开票数量（基本）",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Quantity Invoiced (Base)。已经开票的（含从发票的「获取收货行」开的）。"
+    },
+    {
+      "key": "applToItemEntry",
+      "title": "应用到商品分录",
+      "kind": "int",
+      "width": "s",
+      "importance": "standard",
+      "edit": "number",
+      "hint": "BC：Appl.-to Item Entry。退货时退回哪条入库分录（按它的成本退）；从「获取要冲销的已过账单据行」或「创建更正贷项通知单」来的行自动填。"
+    },
+    {
+      "key": "note",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "additional",
+      "hideIfEmpty": true,
+      "hint": "来自收货 / 退货发货行的行：序列号 / 批号就是那一行的，不能改。"
+    },
+    {
+      "key": "entryNo",
+      "title": "分录号",
+      "kind": "int",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Entry No.。追踪行的编号。"
+    }
+  ],
+  "footer": [
+    {
+      "key": "source",
+      "title": "来源",
+      "kind": "text",
+      "hint": "BC：Source。哪张单据的哪一行。"
+    },
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "hint": "BC：Item No.。"
+    },
+    {
+      "key": "itemName",
+      "title": "说明",
+      "kind": "text",
+      "hint": "商品名称。"
+    },
+    {
+      "key": "trackingCode",
+      "title": "商品跟踪代码",
+      "kind": "text",
+      "hint": "BC：Item Tracking Code。"
+    },
+    {
+      "key": "direction",
+      "title": "方向",
+      "kind": "text",
+      "hint": "收货写新的序列号 / 批号；退货从库存选。"
+    },
+    {
+      "key": "lineQuantityBase",
+      "title": "行：数量（基本）",
+      "kind": "qty",
+      "hint": "BC：Quantity（Line 行）。"
+    },
+    {
+      "key": "lineQtyToHandleBase",
+      "title": "行：待处理数量（基本）",
+      "kind": "qty",
+      "hint": "BC：Qty. to Handle（Line 行）。"
+    },
+    {
+      "key": "lineQtyToInvoiceBase",
+      "title": "行：待开票数量（基本）",
+      "kind": "qty",
+      "hint": "BC：Qty. to Invoice（Line 行）。"
+    },
+    {
+      "key": "undefinedQuantityBase",
+      "title": "未定义：数量（基本）",
+      "kind": "qty",
+      "strong": true,
+      "hint": "BC：Undefined。还没分配序列号 / 批号的数量。"
+    },
+    {
+      "key": "undefinedQtyToHandleBase",
+      "title": "未定义：待处理数量（基本）",
+      "kind": "qty",
+      "hint": "不为 0 时收发过账会被拒绝。"
+    },
+    {
+      "key": "undefinedQtyToInvoiceBase",
+      "title": "未定义：待开票数量（基本）",
+      "kind": "qty",
+      "hint": "不为 0 时开票过账会被拒绝。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建行",
+      "group": "行",
+      "kind": "newLine",
+      "if": "isOpen",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "group": "行",
+      "kind": "deleteLine",
+      "if": "isOpen",
+      "bcName": "Delete Line"
+    },
+    {
+      "key": "assignSerialNo",
+      "title": "分配序列号",
+      "group": "分配",
+      "kind": "run",
+      "action": "purchase-tracking-assign-serial",
+      "params": {
+        "no": "{no}",
+        "lineNo": "{lineNo}",
+        "qtyToCreate": "{qtyToCreate}"
+      },
+      "if": "canAssignSerial",
+      "bcName": "Assign Serial No.",
+      "confirm": "按商品卡片上的序列号编号系列，给还没定义的数量（或筛选栏「要创建的数量」）每件生成一个序列号？"
+    },
+    {
+      "key": "assignLotNo",
+      "title": "分配批号",
+      "group": "分配",
+      "kind": "run",
+      "action": "purchase-tracking-assign-lot",
+      "params": {
+        "no": "{no}",
+        "lineNo": "{lineNo}"
+      },
+      "if": "canAssignLot",
+      "bcName": "Assign Lot No."
+    },
+    {
+      "key": "createCustomizedSn",
+      "title": "创建自定义序列号",
+      "group": "分配",
+      "kind": "run",
+      "action": "purchase-tracking-create-customized-sn",
+      "params": {
+        "no": "{no}",
+        "lineNo": "{lineNo}",
+        "customizedSn": "{customizedSn}",
+        "increment": "{increment}",
+        "qtyToCreate": "{qtyToCreate}"
+      },
+      "if": "canAssignSerial",
+      "bcName": "Create Customized SN",
+      "confirm": "从筛选栏的「自定义序列号」起，按「增量」递增，生成「要创建的数量」个序列号？"
+    },
+    {
+      "key": "selectEntries",
+      "title": "选择分录",
+      "group": "分配",
+      "kind": "open",
+      "if": "canSelect",
+      "bcName": "Select Entries",
+      "link": {
+        "page": "ap.item-tracking-select",
+        "params": {
+          "no": "{no}",
+          "lineNo": "{lineNo}"
+        }
+      }
+    },
+    {
+      "key": "document",
+      "title": "单据",
+      "kind": "open",
+      "bcName": "Document",
+      "link": {
+        "page": "{docPage}",
+        "params": {
+          "no": "{no}"
+        }
+      }
+    }
+  ],
+  "empty": "这一行还没有序列号 / 批号：新建行输入，或用「分配」。"
+}

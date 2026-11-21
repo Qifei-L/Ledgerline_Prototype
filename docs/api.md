@@ -133,8 +133,8 @@ curl -X POST $B/journals/计提/lines -H 'Content-Type: application/json' -d '[
 # 一行自己配平：给对方科目（balAccountType = gl / customer / vendor / bank）
 curl -X POST $B/journals/默认/lines -H 'Content-Type: application/json' -d '{"date":"2026-11-25","accountType":"customer","accountNo":"华东机械","description":"收货款","amount":-10000,"balAccountType":"bank","balAccountNo":"工行","docType":"付款"}'
 curl -X DELETE $B/journals/计提/lines/10000
-curl $B/journals/计提                       # 行、合计余额、过不了账的原因
-curl -X POST $B/journals/计提/preview       # 预览过账：会生成的总账分录
+curl $B/journals/计提                       # 行、合计余额（本位币：每行按它的币种在过账日期的汇率折算）、过不了账的原因
+curl -X POST $B/journals/计提/preview       # 预览过账：和 post 同一段代码（核销的已实现 / 未实现损益、折扣都在），多给 detailedEntries
 curl -X POST $B/journals/计提/post          # 过账：一个过账记录，然后清空这个批
 curl $B/posted-journals                     # 已过账日记账
 
@@ -159,6 +159,25 @@ curl -X PUT  $B/budget -H 'Content-Type: application/json' -d '[{"account":"6602
 curl -X PUT  $B/periods -H 'Content-Type: application/json' -d '{"from":"2026-11-01","to":"2026-12-31"}'
 curl $B/settings
 curl -X PUT  $B/settings -H 'Content-Type: application/json' -d '{"showReversed":false,"correctionDefault":true}'
+```
+
+## 外币（docs/ui-skeleton.md §6「外币」）
+
+```bash
+# 币种卡片：四个汇兑损益科目，核销舍入精度、欧洲货币联盟货币、残差收益 / 损失科目（附加报告币种用）
+curl -X PUT $B/currencies/USD -H 'Content-Type: application/json' -d '{"applnRoundingPrecision":0.05,"residualGainsAccount":"660307","residualLossesAccount":"660307"}'
+curl -X PUT $B/currencies/USD/rates -H 'Content-Type: application/json' -d '[{"startingDate":"2026-11-30","rate":7.20}]'
+# 汇率调整：客户、供应商未结清分录和银行余额，差额都记未实现收益 / 损失科目
+curl -X POST $B/exch-rate-adjustments/preview -H 'Content-Type: application/json' -d '{"endDate":"2026-11-30"}'
+curl -X POST $B/exch-rate-adjustments -H 'Content-Type: application/json' -d '{"endDate":"2026-11-30","banks":true}'
+# 币种间核销（销售和应收 / 采购和应付设置：none / emu / all）、总账设置的核销舍入精度和欧洲货币联盟货币
+curl -X PUT $B/setup/currency-application -H 'Content-Type: application/json' -d '{"purchApplnBetweenCurrencies":"all","applnRoundingPrecision":0.01}'
+# 核销舍入记到客户 / 供应商过账组的币种核销舍入借方 / 贷方科目
+curl -X PUT $B/setup/vendor-posting-groups -H 'Content-Type: application/json' -d '{"code":"国内供应商","account":"2202","currApplnRoundingDebit":"660302","currApplnRoundingCredit":"660302"}'
+# 附加报告币种（BC 报表 86「调整附加报告币种」）：先预览（填了多少分录、残差分录、两种币种的试算平衡），再运行；设好后不能换
+curl -X POST $B/additional-reporting-currency/preview -H 'Content-Type: application/json' -d '{"currency":"USD"}'
+curl -X POST $B/additional-reporting-currency -H 'Content-Type: application/json' -d '{"currency":"USD","docNo":"ACY-USD"}'
+curl "$B/trial-balance?asOf=2026-12-31&acy=true"     # 以附加报告币种显示金额；gl-entries 每条带 additionalCurrencyAmount
 ```
 
 ## 读取

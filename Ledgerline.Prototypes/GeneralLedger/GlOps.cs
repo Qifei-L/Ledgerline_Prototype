@@ -20,7 +20,7 @@ public record CategoryReq(string Code, string? Parent, string? Description = nul
 public record TemplateReq(string Code, string? Category = null, string? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null, string? VatProdPostingGroup = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null,
-    string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? PurchPrepayments = null);
+    string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? PurchPrepayments = null, string? PurchInvDisc = null, string? PurchLineDisc = null);
 public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null, string? PurchVariance = null, string? MaterialVariance = null);
 /// A VAT posting setup row. Either give the repartition lines, or BC's shorthand (salesVat, purchaseVat, reverseChargeVat,
 /// nonDeductiblePercent, salesTags, purchaseTags, ...) and the lines are made from it.
@@ -58,7 +58,7 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? VatProdPostingGroup = null, string? WhtProdPostingGroup = null,
     string? Charge = null, string? AssignMethod = null, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
     string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null, string? Unit = null, string? Uom = null,
-    string? Bin = null, string? NewBin = null);
+    string? Bin = null, string? NewBin = null, string? Variant = null);
 /// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
 public record AssignReq(int Entry, decimal Qty);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
@@ -304,8 +304,14 @@ public static class GlOps
         if (r.InvtAccrualInterim != null) g.InvtAccrualInterimAccountId = Acc(m, r.InvtAccrualInterim);
         var beforePrepmt = g.PurchPrepaymentsAccountId;
         if (r.PurchPrepayments != null) g.PurchPrepaymentsAccountId = r.PurchPrepayments == "" ? 0 : Acc(m, r.PurchPrepayments);
+        // 采购发票折扣 / 采购行折扣科目 (PurchPricing.cs).
+        var beforeDisc = (g.PurchInvDiscAccountId, g.PurchLineDiscAccountId);
+        if (r.PurchInvDisc != null) g.PurchInvDiscAccountId = r.PurchInvDisc == "" ? 0 : Acc(m, r.PurchInvDisc);
+        if (r.PurchLineDisc != null) g.PurchLineDiscAccountId = r.PurchLineDisc == "" ? 0 : Acc(m, r.PurchLineDisc);
         var rec = $"{(bus == "" ? "（空）" : bus)} × {(prod == "" ? "（空）" : prod)}";
         var t = isNew ? "新增" : "修改";
+        m.Log("一般过账设置", rec, "采购发票折扣科目", m.Code(beforeDisc.PurchInvDiscAccountId), m.Code(g.PurchInvDiscAccountId), t);
+        m.Log("一般过账设置", rec, "采购行折扣科目", m.Code(beforeDisc.PurchLineDiscAccountId), m.Code(g.PurchLineDiscAccountId), t);
         m.Log("一般过账设置", rec, "销售科目", m.Code(before.SalesAccountId), m.Code(g.SalesAccountId), t);
         m.Log("一般过账设置", rec, "销售成本科目", m.Code(before.CogsAccountId), m.Code(g.CogsAccountId), t);
         m.Log("一般过账设置", rec, "采购科目", m.Code(before.PurchaseAccountId), m.Code(g.PurchaseAccountId), t);
@@ -620,7 +626,9 @@ public static class GlOps
                     WhtProd = l.WhtProdPostingGroup ?? (item.WhtProd == "" ? null : item.WhtProd),
                     VatBase = l.VatBaseAmount,
                     // 库位 (Warehouse.cs): bin / newBin at a bin-mandatory location; blank = the default bin.
-                    BinCode = string.IsNullOrEmpty(l.Bin) ? null : l.Bin, NewBinCode = string.IsNullOrEmpty(l.NewBin) ? null : l.NewBin
+                    BinCode = string.IsNullOrEmpty(l.Bin) ? null : l.Bin, NewBinCode = string.IsNullOrEmpty(l.NewBin) ? null : l.NewBin,
+                    // 变体 (PurchPricing.cs): variant = one of the item's variant codes; blank = none.
+                    VariantCode = GlBook.CheckVariant(item, l.Variant, "variant")
                 }, item, uom, uq));
         }
         return Posted(gl, d);

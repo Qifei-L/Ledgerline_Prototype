@@ -34,7 +34,7 @@ public static class GlKindText
     public static bool IsTransfer(this GlKind k) => k is GlKind.Transfer or GlKind.TransferShipment or GlKind.TransferReceipt;
 }
 
-public class GlLine
+public partial class GlLine
 {
     // Item lines
     public int ItemId { get; set; }
@@ -126,9 +126,24 @@ public class GlLine
     [System.Text.Json.Serialization.JsonIgnore]
     public int ResNo { get; set; }
 
+    /// 变体代码 (Variant Code, PurchPricing.cs) of an item line; its item ledger entries carry it. Blank = none (every line before variants).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? VariantCode { get; set; }
+    /// 商品参考编号 (Item Reference No.) of a purchase line posted from a draft (shown on the posted document). Blank = none.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ItemRefNo { get; set; }
+    /// 发票折扣金额 (Inv. Discount Amount) of the line, in the document's currency: the line amount (and VAT base, cost) is
+    /// |数量| × 单价 − this (PurchPricing.cs). Blank = none (every line before invoice discounts).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? InvDiscAmount { get; set; }
+
     /// 预付款扣除 (prepayment deduction) line of a final invoice (PurchaseDocs.cs), while posting: its VAT stays purchase VAT.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PrepmtDeduction { get; set; }
+    /// The line amount (excl. VAT) in LCY when the posting gives it instead of the document's rate: a foreign-currency prepayment
+    /// deduction or prepayment credit memo takes back what the prepayment invoices posted (BC: Prepmt. Amount Inv. (LCY)). Posting only.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? LcyAmount { get; set; }
 
     public GlLine Copy() => (GlLine)MemberwiseClone();
 }
@@ -229,6 +244,10 @@ public class GlEntry
     public string? VatBus { get; set; }
     public string? VatProd { get; set; }
     public decimal VatAmount { get; set; }
+    /// 附加币种金额 (Additional-Currency Amount): the amount in the 附加报告币种, with the amount's sign (debit +). Blank while the book
+    /// has no additional reporting currency (and on every entry of an older book).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AddCurrAmount { get; set; }
 }
 
 /// One posting batch and the entry numbers it appended.
@@ -282,6 +301,9 @@ public class Ile
     /// posted assembly order cost (a standard cost item: standard, the difference is material variance). Older books: never set.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool AsmOutput { get; set; }
+    /// 变体代码 (Variant Code, PurchPricing.cs): the variant this entry moved; the cost replay keeps each variant apart. Blank = none.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? VariantCode { get; set; }
 }
 
 /// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.
@@ -314,5 +336,8 @@ public class ValueEntry
     public ValueEntryType EntryType { get; set; }
     /// 重估 entries: how many item ledger entries existed when it was posted; the cost replay puts it after them on its date.
     public int RevalAfterIle { get; set; }
+    /// 变体代码 (Variant Code): its item ledger entry's. Blank = none.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? VariantCode { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public decimal ActualAmount => Amount - ExpectedAmount;
 }

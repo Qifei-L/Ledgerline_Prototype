@@ -106,7 +106,7 @@ public class Location
 }
 
 /// 商品卡片 (Item Card): the posting groups are fields on the item itself.
-public class Item
+public partial class Item
 {
     public int Id { get; set; }
     /// 编号 (No.): 10001, 10002, ... in the order items were created.
@@ -149,6 +149,9 @@ public class Item
     /// 组装物料清单 (Assembly BOM, Assembly.cs): the components one base unit of this item is assembled from; null = none (older books).
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<BomComponent>? AssemblyBom { get; set; }
+    /// 商品变体 (Item Variants, PurchPricing.cs); null = none (older books).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ItemVariant>? Variants { get; set; }
 }
 
 /// 商品附加费 (Item Charge): freight, insurance, customs duty ... added to the cost of items already received.
@@ -258,6 +261,12 @@ public class GeneralSetup
     /// 采购预付款科目 (Purch. Prepayments Account): a purchase order's prepayment invoice debits it; the final invoice credits it back.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int PurchPrepaymentsAccountId { get; set; }
+    /// 采购发票折扣科目 / 采购行折扣科目 (Purch. Inv. Disc. Account / Purch. Line Disc. Account, PurchPricing.cs): where discounts post
+    /// when 采购和应付设置 · 折扣过账 separates them.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int PurchInvDiscAccountId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int PurchLineDiscAccountId { get; set; }
 }
 
 /// 存货过账设置 row: location × inventory posting group → inventory account.
@@ -416,6 +425,15 @@ public class PartyGroup
     public int PmtTolCreditAccId { get; set; }
     public int InterestAccId { get; set; }
     public int AddFeeAccId { get; set; }
+    /// 币种核销舍入借方 / 贷方科目 (Debit / Credit Curr. Appln. Rndg. Acc.): where a 核销舍入 (Appln. Rounding) detailed entry posts.
+    /// Absent in older books.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int CurrApplnRndgDebitAccId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int CurrApplnRndgCreditAccId { get; set; }
+    /// 服务费科目 (Service Charge Acc.), vendor posting groups: the G/L line 计算发票折扣 adds for a vendor invoice discount's service charge.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ServiceChargeAccId { get; set; }
 }
 
 /// 变更日志 row: one changed field of master data or setup.
@@ -435,7 +453,7 @@ public class ChangeLogEntry
 
 /// Business Central master data and setup tables. Lookups are exact matches on the combination:
 /// a blank group is its own row; a missing row is an error at posting.
-public class BcMaster
+public partial class BcMaster
 {
     public int NextIdValue { get; set; } = 1;
     public List<Account> Accounts { get; set; } = new();
@@ -472,6 +490,21 @@ public class BcMaster
     /// 总账设置 · 付款容差 % / 最大付款容差金额 (Payment Tolerance %, Max. Payment Tolerance Amount); 0 = none.
     public decimal PaymentTolerancePct { get; set; }
     public decimal MaxPaymentTolerance { get; set; }
+    /// 总账设置 · 核销舍入精度 (Appln. Rounding Precision): applying an LCY payment to an entry in another currency, a difference up to
+    /// this much is written off as 核销舍入. 总账设置 · 欧洲货币联盟货币 (EMU Currency): the LCY is an EMU currency. Absent in older books.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal ApplnRoundingPrecision { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LcyEmuCurrency { get; set; }
+    /// 销售和应收设置 / 采购和应付设置 · 币种间核销 (Appln. between Currencies). Absent in older books (= 无).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ApplnBetweenCurrencies SalesApplnBetweenCurrencies { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ApplnBetweenCurrencies PurchApplnBetweenCurrencies { get; set; }
+    /// 总账设置 · 附加报告币种 (Additional Reporting Currency, ACY): set by the batch 调整附加报告币种 (AddCurrency.cs), which fills
+    /// 附加币种金额 on the G/L entries posted before it. Blank = none (older books).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AddReportingCurrency { get; set; }
     /// 来源代码 (Source Codes) and 原因代码 (Reason Codes).
     public List<GroupCode> SourceCodes { get; set; } = new();
     public List<GroupCode> ReasonCodes { get; set; } = new();
@@ -506,6 +539,9 @@ public class BcMaster
     public List<FinancialReport> FinReports { get; set; } = new();
     /// 审批 (Approvals.cs): approval user setup, enabled purchase workflows, approval entries and comments.
     public ApprovalData Approvals { get; set; } = new();
+    /// 采购价格和折扣、商品参考、商品供应商目录、采购和应付设置 (PurchPricing.cs); null in older books (= none).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PurchPricingData? Pricing { get; set; }
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
     /// Bulk generation: no row per field (one summary row is logged instead).

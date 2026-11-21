@@ -17,8 +17,8 @@
     var errors = Gl.JournalErrors(batch);
     // 余额: running total of the lines without a balancing account.
     decimal running = 0;
-    _running = batch.Lines.ToDictionary(l => l.LineNo, l => l.HasBal ? running : running += l.Amount);
-    var unbalanced = GlBook.Unbalanced(batch.Lines);
+    _running = batch.Lines.ToDictionary(l => l.LineNo, l => l.HasBal ? running : running += Gl.Unbalanced([l]));
+    var unbalanced = Gl.Unbalanced(batch.Lines);
     @if (batch.Lines.Count > 0 && errors.Count > 0)
     {
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@foreach (var e in errors) { <div>@e</div> }</MudAlert>

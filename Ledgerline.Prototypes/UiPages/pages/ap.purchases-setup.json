@@ -1,0 +1,183 @@
+{
+  "type": "Document",
+  "path": "/setup/purchases-payables",
+  "title": "采购和应付设置",
+  "bcName": "Purchases & Payables Setup",
+  "menu": {
+    "module": "设置",
+    "group": "采购和应付",
+    "groupOrder": 80,
+    "order": 10
+  },
+  "description": "采购的全局设置（只列原型用到的字段）。折扣过账：无折扣 = 行折扣和发票折扣都直接减少入账金额（存货成本、费用）；发票折扣 / 行折扣 / 所有折扣 = 这种折扣另记到一般过账设置的采购发票折扣科目 / 采购行折扣科目（贷方），采购科目借同样金额。计算发票折扣：勾上后采购单据改行、发布、过账时按供应商发票折扣自动重算。下面的行是一般过账设置里两个折扣科目（可改）。供应商过账组的服务费科目用 REST PUT /api/setup/vendor-posting-groups 的 serviceChargeAccount 设。",
+  "source": {
+    "name": "purchases-setup",
+    "params": {}
+  },
+  "editable": true,
+  "write": {
+    "name": "purchases-setup",
+    "key": []
+  },
+  "header": {
+    "no": "discountPosting",
+    "name": "calcInvDiscount"
+  },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        {
+          "key": "discountPosting",
+          "title": "折扣过账",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "无折扣",
+              "label": "无折扣"
+            },
+            {
+              "value": "发票折扣",
+              "label": "发票折扣"
+            },
+            {
+              "value": "行折扣",
+              "label": "行折扣"
+            },
+            {
+              "value": "所有折扣",
+              "label": "所有折扣"
+            }
+          ],
+          "hint": "BC：Discount Posting。哪些折扣单独过账到折扣科目。只影响以后的过账。"
+        },
+        {
+          "key": "calcInvDiscount",
+          "title": "计算发票折扣",
+          "kind": "status",
+          "importance": "promoted",
+          "edit": "choice",
+          "options": [
+            {
+              "value": "是",
+              "label": "是"
+            },
+            {
+              "value": "否",
+              "label": "否"
+            }
+          ],
+          "hint": "BC：Calc. Inv. Discount。勾上后不用点「计算发票折扣」：改行、发布、过账时自动按供应商发票折扣算（手工输入了发票折扣金额的单据除外）。"
+        },
+        {
+          "key": "priceListNos",
+          "title": "价格列表编号",
+          "kind": "code",
+          "importance": "standard",
+          "hint": "BC：Price List Nos.。采购价格列表的编号系列。原型固定为 P00001 起。"
+        },
+        {
+          "key": "serviceChargeAccounts",
+          "title": "服务费科目（供应商过账组）",
+          "kind": "text",
+          "importance": "standard",
+          "hint": "BC：Vendor Posting Group 的 Service Charge Acc.。供应商发票折扣有服务费时，计算发票折扣加的那一行的科目。"
+        }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "一般过账设置 · 折扣科目",
+    "write": {
+      "name": "purchases-setup-line",
+      "key": [
+        "genBus",
+        "genProd"
+      ]
+    },
+    "columns": [
+      {
+        "key": "genBus",
+        "title": "一般业务过账组",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Gen. Bus. Posting Group。"
+      },
+      {
+        "key": "genProd",
+        "title": "一般产品过账组",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Gen. Prod. Posting Group。"
+      },
+      {
+        "key": "purchaseAccount",
+        "title": "采购科目",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "hint": "BC：Purch. Account。单独过账折扣时借方记在这里。"
+      },
+      {
+        "key": "purchaseAccountName",
+        "title": "采购科目名称",
+        "kind": "text",
+        "width": "m",
+        "importance": "standard",
+        "hint": "原型补充。"
+      },
+      {
+        "key": "purchInvDiscAccount",
+        "title": "采购发票折扣科目",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "lookup",
+        "lookup": {
+          "source": "purchase-line-nos",
+          "value": "no",
+          "label": "name",
+          "params": {
+            "type": "glAccount"
+          }
+        },
+        "hint": "BC：Purch. Inv. Disc. Account。折扣过账含发票折扣时，发票折扣贷记这里。"
+      },
+      {
+        "key": "purchLineDiscAccount",
+        "title": "采购行折扣科目",
+        "kind": "code",
+        "width": "s",
+        "importance": "promoted",
+        "edit": "lookup",
+        "lookup": {
+          "source": "purchase-line-nos",
+          "value": "no",
+          "label": "name",
+          "params": {
+            "type": "glAccount"
+          }
+        },
+        "hint": "BC：Purch. Line Disc. Account。折扣过账含行折扣时，行折扣贷记这里。"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "key": "priceLists",
+      "title": "采购价格列表",
+      "kind": "open",
+      "bcName": "Purchase Price Lists",
+      "link": {
+        "page": "ap.price-lists",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有设置。"
+}

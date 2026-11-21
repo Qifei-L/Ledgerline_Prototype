@@ -76,7 +76,8 @@ public partial class GlBook
             No = Entries.Count + 1, Date = date, DocId = d.Id, DocNo = d.No, AccountId = acc.Id,
             Debit = debit, Credit = credit, ContactId = d.ContactId, LocationId = loc,
             Memo = memo, Source = acc.Source, RegisterNo = _reg!.No, TransactionNo = _txn, Dept = dept, Project = proj,
-            SourceCode = _reg.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction
+            SourceCode = _reg.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction,
+            AddCurrAmount = AcyOf(d, dmc, date, line)
         });
         BankFromGl(Entries[^1], d, dmc);
     }
@@ -106,7 +107,7 @@ public partial class GlBook
         GlKind.Assembly => "ASSEMBLY",
         _ => d.Origin.StartsWith("定期") ? "RECURRING" : "GENJNL"
     };
-    void Close() { _reg!.To = Entries.Count; Registers.Add(_reg); }
+    void Close() { AcyResiduals(); _reg!.To = Entries.Count; Registers.Add(_reg); }
 
 
     /// Post a draft. Returns an error, or null.
@@ -175,8 +176,9 @@ public partial class GlBook
             var tax = M.Tax(l.TaxCodeId);
             // A foreign-currency document: the line amount (and its tax) in the currency, then in LCY at the document's rate.
             // Qty is the base quantity; the price is per the line's unit of measure (PriceQty = the quantity in that unit).
-            var amountF = Money.Round(Math.Abs(l.PriceQty) * l.Price, DecimalsOf(d.Currency));
-            var amount = fcy ? ToLcy(amountF, d.Rate) : amountF;
+            // 发票折扣 (PurchPricing.cs): the line's invoice discount comes off its amount (VAT base and cost follow).
+            var amountF = Money.Round(Math.Abs(l.PriceQty) * l.Price, DecimalsOf(d.Currency)) - (l.InvDiscAmount ?? 0);
+            var amount = fcy ? l.LcyAmount ?? ToLcy(amountF, d.Rate) : amountF;
             // The tax engine decides the net amount (a price-included row peels the tax off; a full-VAT line has none).
             // A prepayment deduction line (negative, PurchaseDocs.cs): VAT worked out on the positive amount and turned around.
             var calc = l.PrepmtDeduction ? LineTax(d, tax, -amount, l.VatBase)?.Negate() : LineTax(d, tax, amount, l.VatBase);
@@ -189,6 +191,8 @@ public partial class GlBook
             var grossSign = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseCreditMemo ? 1 : -1;
             if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo)
                 grossF += grossSign * (NetOf(calcF, amountF) + (calcF?.Charged ?? 0));
+            // 折扣过账 (PurchPricing.cs): discounts on accounts of their own when the purchases setup separates them.
+            if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo) PostPurchDiscounts(d, l, item, contact, fcy);
             var ol = orig != null && l.OrigLine >= 0 ? orig.Lines[l.OrigLine] : null;
             if (charge != null)
             {
@@ -230,7 +234,7 @@ public partial class GlBook
             {
                 No = Iles.Count + newIles.Count + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id,
                 LocationId = lineLoc, InvAccountId = inv.Id, SourceCode = reg.SourceCode,
-                LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
+                LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry, VariantCode = l.VariantCode
             };
             switch (d.Kind)
             {
@@ -287,7 +291,7 @@ public partial class GlBook
                     {
                         No = ile.No + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id, LocationId = toLoc,
                         Qty = l.Qty, ApplyFromIle = ile.No, InvAccountId = M.Inventory(item, toLoc).Id, SourceCode = reg.SourceCode,
-                        LotNo = l.NewLotNo ?? l.LotNo, SerialNo = l.NewSerialNo ?? l.SerialNo, Expiry = l.NewExpiry ?? l.Expiry
+                        LotNo = l.NewLotNo ?? l.LotNo, SerialNo = l.NewSerialNo ?? l.SerialNo, Expiry = l.NewExpiry ?? l.Expiry, VariantCode = l.VariantCode
                     };
                     l.IleNo = ile.No;
                     newIles.Add(ile);
@@ -402,6 +406,8 @@ public partial class GlBook
     {
         var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo;
         var control = sale ? M.Receivables(contact) : M.Payables(contact);
+        // In the additional reporting currency a document in that currency takes its own amount (BC: the source currency amount).
+        if (Arc != null && d.Currency == Arc && gross != 0) _acyNext = grossF;
         Gl(d, d.Date, control, gross, sale ? "应收" : "应付");
         var side = sale ? CvSide.Customer : CvSide.Vendor;
         var type = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice ? CvDocType.Invoice : CvDocType.CreditMemo;
@@ -466,7 +472,7 @@ public partial class GlBook
         {
             No = Values.Count + 1, IleNo = ile.No, Date = date, DocNo = adj ? $"调整成本#{_reg!.No}" : d.No, ItemId = ile.ItemId,
             Amount = amount, InvAccountId = acc, OffsetAccountId = offset, IsAdjustment = adj, ValuationDate = ile.Date,
-            SourceCode = _reg.SourceCode
+            SourceCode = _reg.SourceCode, VariantCode = ile.VariantCode
         };
         Values.Add(v);
         return v;
@@ -520,12 +526,13 @@ public partial class GlBook
         // Assembly (Assembly.cs): components before the items assembled from them; components not asked for are replayed but not returned.
         var order = ReplayOrder(itemIds, out var extra);
 
-        foreach (var id in order)
+        // 变体 (PurchPricing.cs): each variant of an item is a cost unit of its own; an item without variants is one unit, as before.
+        foreach (var (id, unit) in order.SelectMany(id => VariantUnits((IEnumerable<Ile>?)_byItem.GetValueOrDefault(id) ?? []).Select(u => (id, u))))
         {
-            IEnumerable<Ile> g = _byItem.GetValueOrDefault(id) ?? [];
+            IEnumerable<Ile> g = unit;
             if (asOf is { } cut) g = g.Where(e => e.Date <= cut);
-            var rq = new RevalQueue(revals.GetValueOrDefault(id), asOf);
-            var st = states == null ? null : states[id] = new CostState();
+            var rq = new RevalQueue(RevalsOfUnit(revals.GetValueOrDefault(id), unit), asOf);
+            var st = states == null ? null : states.TryGetValue(id, out var st0) ? st0 : states[id] = new CostState();
             if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, AddExp, Total, getIle, Fixed, rq, st); continue; }
             if (M.ItemById(id) is { Costing: CostingMethod.Fifo }) { ReplayFifo(g, Add, AddExp, Total, getIle, Fixed, extra?.Contains(id) == true ? null : apps, rq, st); continue; }
             // Average and standard cost: a pool per inventory account (a standard cost item's inbound entries are all at standard).
@@ -592,7 +599,7 @@ public partial class GlBook
                 if (q > 0) lastUnit = pools.Sum(p => p.Value) / q;
             }
             foreach (var v in rq.Before(null)) Revalue(v);
-            if (st != null) foreach (var p in pools) st.Pools[p.Acc] = (p.Qty, p.Value);
+            if (st != null) foreach (var p in pools) st.Pools[p.Acc] = st.Pools.TryGetValue(p.Acc, out var had) ? (had.Qty + p.Qty, had.Value + p.Value) : (p.Qty, p.Value);
         }
         if (extra != null)
             foreach (var k in exp.Keys.Where(k => extra.Contains(Iles[k.Ile - 1].ItemId)).ToList()) exp.Remove(k);
@@ -836,8 +843,8 @@ public partial class GlBook
     /// Credit memo for an invoice, or reversal of a journal / adjustment, as a new document copying the lines.
     public GlDoc Correction(GlDoc orig, DateTime date)
     {
-        if (orig.Kind == GlKind.PurchaseReceipt) throw new ArgumentException("本原型不做撤销收货（Undo Receipt）");
-        if (orig.Kind == GlKind.ReturnShipment) throw new ArgumentException("本原型不做撤销退货发货（Undo Return Shipment）");
+        if (orig.Kind == GlKind.PurchaseReceipt) throw new ArgumentException("收货单不整张冲销：在已过账采购收货的行上用「撤销收货」（Undo Receipt，PurchTracking.cs）");
+        if (orig.Kind == GlKind.ReturnShipment) throw new ArgumentException("退货发货单不整张冲销：在已过账退货发货的行上用「撤销退货发货」（Undo Return Shipment，PurchTracking.cs）");
         if (orig.Kind == GlKind.Assembly) throw new ArgumentException("本原型不做撤销组装（Undo Assembly）：用商品日记账调整");
         if (orig.Kind is GlKind.TransferShipment or GlKind.TransferReceipt) throw new ArgumentException("本原型不做撤销调拨发货 / 收货：另开一张反向的调拨单");
         if (orig.Lines.Any(l => l.ChargeNo != null || l.ReceiptIleNo != 0)) throw new ArgumentException("本原型不给带附加费行或收货行的发票开贷项");
@@ -859,7 +866,8 @@ public partial class GlBook
             LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry,
             // Bins: back into the bin it came from (a transfer / reclassification reversed: from its inbound bin to its outbound bin).
             BinCode = orig.Kind == GlKind.Transfer ? l.NewBinCode : l.BinCode, NewBinCode = orig.Kind == GlKind.Transfer ? l.BinCode : null,
-            Uom = l.Uom, QtyPerUom = l.QtyPerUom, UomQty = l.UomQty is decimal u && kind == GlKind.Adjustment ? -u : l.UomQty
+            Uom = l.Uom, QtyPerUom = l.QtyPerUom, UomQty = l.UomQty is decimal u && kind == GlKind.Adjustment ? -u : l.UomQty,
+            VariantCode = l.VariantCode, ItemRefNo = l.ItemRefNo, InvDiscAmount = l.InvDiscAmount, DirectUnitCost = l.DirectUnitCost
         }).ToList();
         return d;
     }
@@ -925,6 +933,8 @@ public partial class GlBook
         AllowFrom = def.AllowFrom;
         AllowTo = def.AllowTo;
         if (!empty) def.Seed(this);
+        // New CN demo books: number series for serials / lots and a serial-tracked imported car (PurchTracking.cs).
+        if (!empty) SeedTrackingDemo(this);
         M.EnsureUoms();
         StandardCostSetup.Ensure(this);
     }

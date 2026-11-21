@@ -11,6 +11,24 @@
       "hint": "BC：Starting Date。期初 = 这一天之前；空 = 从头算（期初为 0）。" },
     { "key": "asOf", "kind": "date", "title": "结束日期", "default": "workdate",
       "hint": "BC：Ending Date。期末 = 截至这一天（含）。" },
+    {
+      "key": "byVariant",
+      "kind": "choice",
+      "title": "按变体细分",
+      "default": "",
+      "width": 110,
+      "hint": "BC：Breakdown by Variants。选「是」时每个商品的每个变体一行（没有变体的分录一行，变体代码空），数量和价值的规则不变。",
+      "options": [
+        {
+          "value": "",
+          "label": "否"
+        },
+        {
+          "value": "true",
+          "label": "是"
+        }
+      ]
+    },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索商品" }
   ],
   "open": { "page": "inv.value-entries", "params": { "item": "{no}" } },
@@ -20,6 +38,14 @@
       "hint": "BC：No.。点开商品卡片。" },
     { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "sort": true,
       "hint": "BC：Description。商品名称。" },
+    {
+      "key": "variantCode",
+      "title": "变体代码",
+      "kind": "code",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "BC：Variant Code。商品的变体（如规格、颜色），在商品卡片的「变体」里定义；没有变体的商品留空。库存和成本按商品 + 变体 + 地点分开记（BC 的成本键）。"
+    },
     { "key": "unit", "title": "基本计量单位", "kind": "code", "width": "xs", "importance": "promoted",
       "hint": "BC：Base Unit of Measure。数量的单位。" },
     { "key": "startQty", "title": "期初数量", "kind": "qty", "width": "s", "importance": "promoted", "blankZero": true, "sort": true,
