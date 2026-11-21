@@ -54,6 +54,7 @@ public static class Bulk
         GlOps.AddLocation(m, new("分仓"));
         GlOps.PutInventorySetup(m, new("分仓", "原材料", "1403"));
         GlOps.PutInventorySetup(m, new("分仓", "库存商品", "1405"));
+        StandardCostSetup.Ensure(gl);
         for (var i = 0; i < Customers.Length; i++)
             GlOps.AddContact(m, i == 4
                 ? new(Customers[i], GenBusPostingGroup: "出口", VatBusPostingGroup: "出口", CustomerPostingGroup: "国外客户")

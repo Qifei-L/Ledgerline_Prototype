@@ -47,6 +47,11 @@ public class GlSnapshot
     public List<ItemJnlBatch> ItemJnlBatches { get; set; } = new();
     public List<TransferOrder> TransferOrders { get; set; } = new();
     public Dictionary<string, int> InvSeq { get; set; } = new();
+    /// 存货第三期 A: revaluation journal batches (Revaluation.cs); absent in older books (= none).
+    public List<RevalBatch>? RevalBatches { get; set; }
+    /// 补货计划 (Planning.cs): stockkeeping units and requisition worksheets; absent in older books (= none) and not written while empty.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlanningData? Planning { get; set; }
     /// Book format: a book saved by an older format (before customer / vendor / bank ledgers, before the full customer / vendor cards) is rebuilt from the starter data.
     public int Format { get; set; }
     public const int CurrentFormat = 4;
@@ -116,7 +121,7 @@ public partial class GlBook
         VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
         FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, PurchDrafts = PurchDrafts, PurchSeq = PurchSeq,
-        ItemJnlBatches = ItemJnlBatches, TransferOrders = TransferOrders, InvSeq = InvSeq, Format = GlSnapshot.CurrentFormat
+        ItemJnlBatches = ItemJnlBatches, TransferOrders = TransferOrders, InvSeq = InvSeq, RevalBatches = RevalBatches.Count == 0 ? null : RevalBatches, Planning = Plan.IsEmpty ? null : Plan, Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -157,10 +162,14 @@ public partial class GlBook
         ItemJnlBatches.Clear(); ItemJnlBatches.AddRange(s.ItemJnlBatches ?? []);
         TransferOrders.Clear(); TransferOrders.AddRange(s.TransferOrders ?? []);
         InvSeq.Clear(); foreach (var (k, v) in s.InvSeq ?? new()) InvSeq[k] = v;
+        RevalBatches.Clear(); RevalBatches.AddRange(s.RevalBatches ?? []);
+        Plan = s.Planning ?? new();
         _undo.Clear();
         Money.Decimals = M.Company.AmountDecimals;
         RestoreCounters();
         // Books saved before financial reports existed get the starter report (setup data only; no entries change).
         FinReports.Seed(this);
+        // 标准成本: CN books get the purchase variance account on their inventory posting setup (setup only; no entries change).
+        StandardCostSetup.Ensure(this);
     }
 }

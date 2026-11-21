@@ -13,6 +13,8 @@ public partial class GlBook
     public decimal UnitCost(Item i)
     {
         if (i.Type != ItemType.Inventory) return LastDirectCost(i);
+        // BC: a standard cost item's unit cost is its standard cost.
+        if (i.Costing == CostingMethod.Standard && i.StandardCost > 0) return i.StandardCost;
         var q = ItemQty(i.Id);
         return q > 0 ? Math.Round(ItemValue(i.Id) / q, 4, MidpointRounding.AwayFromZero) : LastDirectCost(i);
     }

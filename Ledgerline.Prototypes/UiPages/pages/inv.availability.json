@@ -1,0 +1,230 @@
+{
+  "type": "List",
+  "path": "/inv/availability",
+  "title": "商品可用量",
+  "bcName": "Item Availability by Period",
+  "menu": {
+    "module": "存货",
+    "group": "计划",
+    "groupOrder": 50,
+    "order": 20
+  },
+  "description": "每个商品到「结束日期」为止的可用量：库存、计划收货（未收货的采购订单和调入，含在途）、计划中的收货（申请工作表的行）、总需求（未发货的调出和采购退货订单），预计可用余额 = 库存 + 计划收货 + 计划中的收货 − 总需求，和再订购点比较。BC 的「按期间」是一个商品按期间排的表；原型简化为一个日期、每个商品一行。原型没有销售订单，所以没有销售需求。只读。",
+  "source": {
+    "name": "item-availability",
+    "params": {},
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "endingDate",
+      "kind": "date",
+      "title": "结束日期",
+      "width": 130,
+      "hint": "BC：Date Filter。算到这一天为止的供应和需求；空 = 工作日期 + 3 个月。"
+    },
+    {
+      "key": "location",
+      "kind": "lookup",
+      "title": "地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "hint": "BC：Location Filter。只看这个地点（参数取这个地点的库存单位，没有就取商品卡片）；空 = 全部地点（不含在途）。",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
+    },
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "有再订购策略的商品",
+      "width": 180,
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "all",
+      "kind": "choice",
+      "title": "范围",
+      "default": "",
+      "width": 150,
+      "options": [
+        {
+          "value": "",
+          "label": "有再订购策略的"
+        },
+        {
+          "value": "true",
+          "label": "全部库存商品"
+        }
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "key": "itemNo",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "baseUnit",
+      "title": "单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Base Unit of Measure。"
+    },
+    {
+      "key": "inventory",
+      "title": "库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Inventory。现有数量。",
+      "link": {
+        "page": "inv.item-ledger",
+        "params": {
+          "item": "{itemNo}"
+        }
+      }
+    },
+    {
+      "key": "grossRequirement",
+      "title": "总需求",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Gross Requirement。到结束日期要出去的：未发货的调出、采购退货订单、计划中的调出（原型没有销售订单）。"
+    },
+    {
+      "key": "scheduledReceipts",
+      "title": "计划收货",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Scheduled Receipt。到结束日期会进来的：未收货的采购订单（按预计收货日期）、调入（含在途）。",
+      "link": {
+        "page": "ap.orders",
+        "params": {}
+      }
+    },
+    {
+      "key": "plannedReceipts",
+      "title": "计划中的收货",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Planned Order Receipt。申请工作表里的行（新建，以及更改数量 / 取消的增减）。",
+      "link": {
+        "page": "inv.requisition",
+        "params": {}
+      }
+    },
+    {
+      "key": "projectedAvailableBalance",
+      "title": "预计可用余额",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Projected Available Balance。库存 + 计划收货 + 计划中的收货 − 总需求。",
+      "strong": true
+    },
+    {
+      "key": "reorderingPolicy",
+      "title": "再订购策略",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Reordering Policy。"
+    },
+    {
+      "key": "safetyStockQuantity",
+      "title": "安全库存数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Safety Stock Quantity。",
+      "blankZero": true
+    },
+    {
+      "key": "reorderPoint",
+      "title": "再订购点",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reorder Point。",
+      "blankZero": true
+    },
+    {
+      "key": "maximumInventory",
+      "title": "最大库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Maximum Inventory。",
+      "blankZero": true
+    },
+    {
+      "key": "belowReorderPoint",
+      "title": "需要补货",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "hint": "原型补充：是 = 按再订购策略，这个预计可用余额要补货（固定、最大数量：不高于再订购点或低于安全库存；批对批：低于安全库存；订单：小于 0），计算计划会建议新建。"
+    },
+    {
+      "key": "vendorNo",
+      "title": "供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Vendor No.。"
+    }
+  ],
+  "open": {
+    "page": "inv.item.card",
+    "params": {
+      "no": "{itemNo}"
+    }
+  },
+  "actions": [
+    {
+      "key": "requisition",
+      "title": "申请工作表",
+      "kind": "open",
+      "bcName": "Requisition Worksheets",
+      "link": {
+        "page": "inv.requisition",
+        "params": {}
+      }
+    },
+    {
+      "key": "itemPlanning",
+      "title": "商品补货和计划参数",
+      "kind": "open",
+      "bcName": "Item Card (Planning)",
+      "link": {
+        "page": "inv.item-planning",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有设了再订购策略的商品（范围选「全部库存商品」看全部）。"
+}

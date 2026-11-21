@@ -311,6 +311,8 @@ public partial class GlBook
                     else if (l.ApplToIleNo != 0) ile.ApplyFromIle = l.ApplToIleNo;
                     // An item journal's positive adjustment comes in at its unit amount (BC: Unit Amount → Cost Amount).
                     if (l.Qty > 0 && ile.ApplyFromIle == 0 && l.UnitCost is decimal uc) ile.FixedAmount = Money.Round(l.PriceQty * uc);
+                    // A standard cost item comes in at its standard cost, whatever the unit amount (BC: no variance on adjustments).
+                    if (l.Qty > 0 && ile.ApplyFromIle == 0 && IsStandard(item)) ile.FixedAmount = StdValue(item, l.Qty);
                     break;
             }
             l.IleNo = ile.No;
@@ -349,6 +351,8 @@ public partial class GlBook
                 }
                 Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line);
                 if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
+                // Standard cost: the invoiced amount is the direct cost; the difference to standard is a variance entry.
+                if (d.Kind == GlKind.PurchaseInvoice && IsStandard(item)) PostVariance(d, ile, item, StdValue(item, ile.Qty) - amount, line);
             }
         }
         foreach (var g in transferGl.GroupBy(x => (x.Acc, x.Item.Id)))
@@ -472,7 +476,11 @@ public partial class GlBook
     /// Cost: moving average within each account's pool; outbound drains the oldest account's pool first,
     /// so stock received into an old account is relieved from that account.
     /// FIFO items: see ReplayFifo; apps, when given, collects their item applications.
-    public Dictionary<(int Ile, int Acc), decimal> Replay(IEnumerable<int>? itemIds = null, List<ItemApplication>? apps = null)
+    /// 重估 (Revaluation.cs): a revaluation value entry is put in at its date (after the entries that existed when it was posted):
+    /// it adds to the pool / layer / lot of the entry it revalues, so later outbounds take the revalued cost; earlier ones keep theirs.
+    /// asOf: only entries up to that date; states, when given, gets each item's open pools / layers / lots at the end (计算存货价值).
+    public Dictionary<(int Ile, int Acc), decimal> Replay(IEnumerable<int>? itemIds = null, List<ItemApplication>? apps = null,
+        DateTime? asOf = null, Dictionary<int, CostState>? states = null)
     {
         var exp = new Dictionary<(int Ile, int Acc), decimal>();
         var totals = new Dictionary<int, decimal>();
@@ -482,6 +490,9 @@ public partial class GlBook
             exp[(no, acc)] = exp.GetValueOrDefault((no, acc)) + v;
             totals[no] = totals.GetValueOrDefault(no) + v;
         }
+        // A revaluation is what the entry should hold, but not part of its own cost (a correction applied from it takes that).
+        void AddExp(int no, int acc, decimal v) => exp[(no, acc)] = exp.GetValueOrDefault((no, acc)) + v;
+        var revals = Revaluations();
         bool Get(int no, out Ile e) { e = no >= 1 && no <= Iles.Count ? Iles[no - 1] : null!; return e != null; }
         GetIle getIle = Get;
         // An inbound purchase costs what was posted to it directly: the invoice, or the receipt's expected cost and its invoice,
@@ -491,9 +502,13 @@ public partial class GlBook
 
         foreach (var id in itemIds ?? _byItem.Keys)
         {
-            var g = _byItem.GetValueOrDefault(id) ?? [];
-            if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, Total, getIle, Fixed); continue; }
-            if (M.ItemById(id) is { Costing: CostingMethod.Fifo }) { ReplayFifo(g, Add, Total, getIle, Fixed, apps); continue; }
+            IEnumerable<Ile> g = _byItem.GetValueOrDefault(id) ?? [];
+            if (asOf is { } cut) g = g.Where(e => e.Date <= cut);
+            var rq = new RevalQueue(revals.GetValueOrDefault(id), asOf);
+            var st = states == null ? null : states[id] = new CostState();
+            if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, AddExp, Total, getIle, Fixed, rq, st); continue; }
+            if (M.ItemById(id) is { Costing: CostingMethod.Fifo }) { ReplayFifo(g, Add, AddExp, Total, getIle, Fixed, apps, rq, st); continue; }
+            // Average and standard cost: a pool per inventory account (a standard cost item's inbound entries are all at standard).
             var pools = new List<Pool>();
             decimal lastUnit = 0;
             Pool P(int acc)
@@ -502,8 +517,16 @@ public partial class GlBook
                 if (p == null) pools.Add(p = new Pool { Acc = acc });
                 return p;
             }
+            void Revalue(ValueEntry v)
+            {
+                var p = P(v.InvAccountId);
+                if (p.Qty <= 0) return;   // nothing left to revalue: Adjust Cost takes it back to the entry's offset
+                p.Value += v.Amount;
+                AddExp(v.IleNo, v.InvAccountId, v.Amount);
+            }
             foreach (var e in g)
             {
+                foreach (var v in rq.Before(e)) Revalue(v);
                 var tq = pools.Sum(p => p.Qty);
                 var avg = tq > 0 ? pools.Sum(p => p.Value) / tq : lastUnit;
                 if (e.Qty > 0)
@@ -548,16 +571,28 @@ public partial class GlBook
                 var q = pools.Sum(p => p.Qty);
                 if (q > 0) lastUnit = pools.Sum(p => p.Value) / q;
             }
+            foreach (var v in rq.Before(null)) Revalue(v);
+            if (st != null) foreach (var p in pools) st.Pools[p.Acc] = (p.Qty, p.Value);
         }
         return exp;
     }
 
     /// 个别计价: every lot / serial is its own cost bucket; outbound takes the cost of the same lot / serial.
-    static void ReplaySpecific(IEnumerable<Ile> g, Action<int, int, decimal> add, Func<int, decimal> total, GetIle get, Func<Ile, decimal, decimal> fixedOf)
+    static void ReplaySpecific(IEnumerable<Ile> g, Action<int, int, decimal> add, Action<int, int, decimal> addExp, Func<int, decimal> total,
+        GetIle get, Func<Ile, decimal, decimal> fixedOf, RevalQueue rq, CostState? st)
     {
         var buckets = new Dictionary<string, (decimal Qty, decimal Value, int Acc)>();
+        void Revalue(ValueEntry v)
+        {
+            if (!get(v.IleNo, out var ie)) return;
+            var k = ie.SerialNo ?? ie.LotNo ?? "";
+            if (!buckets.TryGetValue(k, out var bk) || bk.Qty <= 0) return;
+            buckets[k] = (bk.Qty, bk.Value + v.Amount, bk.Acc);
+            addExp(v.IleNo, v.InvAccountId, v.Amount);
+        }
         foreach (var e in g)
         {
+            foreach (var v in rq.Before(e)) Revalue(v);
             var key = e.SerialNo ?? e.LotNo ?? "";
             (decimal Qty, decimal Value, int Acc) b = buckets.GetValueOrDefault(key, (0m, 0m, e.InvAccountId));
             if (e.Qty > 0)
@@ -576,6 +611,8 @@ public partial class GlBook
             }
             buckets[key] = b;
         }
+        foreach (var v in rq.Before(null)) Revalue(v);
+        if (st != null) foreach (var (k, b) in buckets) st.Buckets[k] = b;
     }
 
     /// A FIFO cost layer: what is left of one inbound item ledger entry at its location (and lot / serial). A transfer receipt
@@ -598,8 +635,8 @@ public partial class GlBook
     /// No stock: the outbound is costed at the last known unit cost (open layers' average, as the average path) and waits;
     /// the next inbound at that location is applied to it and the outbound takes that inbound's cost (BC: Adjust Cost revalues
     /// it). A transfer shipped with no stock keeps what it carried to its receipt; the difference stays in the inbound's layer.
-    static void ReplayFifo(IEnumerable<Ile> g, Action<int, int, decimal> add, Func<int, decimal> total, GetIle get,
-        Func<Ile, decimal, decimal> fixedOf, List<ItemApplication>? apps)
+    static void ReplayFifo(IEnumerable<Ile> g, Action<int, int, decimal> add, Action<int, int, decimal> addExp, Func<int, decimal> total, GetIle get,
+        Func<Ile, decimal, decimal> fixedOf, List<ItemApplication>? apps, RevalQueue rq, CostState? st)
     {
         var layers = new List<Layer>();
         // Transfer shipments: the quantity and cost each layer gave, for the receipt that follows.
@@ -621,8 +658,24 @@ public partial class GlBook
             return parts;
         }
 
+        // A revaluation changes the value of what is left of the entry's layer(s), so its unit cost; spread by quantity.
+        void Revalue(ValueEntry v)
+        {
+            var mine = layers.Where(l => l.Ile == v.IleNo && l.Qty > 0).ToList();
+            if (mine.Count == 0) return;   // the layer is gone: Adjust Cost takes it back to the entry's offset
+            var q = mine.Sum(l => l.Qty);
+            var left = v.Amount;
+            for (var i = 0; i < mine.Count; i++)
+            {
+                var part = i == mine.Count - 1 ? left : Money.Round(v.Amount * mine[i].Qty / q);
+                mine[i].Value += part; left -= part;
+            }
+            addExp(v.IleNo, v.InvAccountId, v.Amount);
+        }
+
         foreach (var e in g)
         {
+            foreach (var v in rq.Before(e)) Revalue(v);
             decimal oq = 0, ov = 0;
             foreach (var l in layers) if (l.Qty > 0) { oq += l.Qty; ov += l.Value; }
             var avg = oq > 0 ? ov / oq : lastUnit;
@@ -698,6 +751,8 @@ public partial class GlBook
             foreach (var l in layers) if (l.Qty > 0) { oq += l.Qty; ov += l.Value; }
             if (oq > 0) lastUnit = ov / oq;
         }
+        foreach (var v in rq.Before(null)) Revalue(v);
+        if (st != null) st.Layers.AddRange(layers.Where(l => l.Qty > 0).Select(l => (l.Ile, l.Acc, l.Qty, l.Value)));
     }
 
     /// 商品应用分录 (Item Application Entries) of a FIFO item, from the cost replay: which outbound entry took how much of which
@@ -836,13 +891,14 @@ public partial class GlBook
         CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.Clear();
         _dtlIdx = null; _undo.Clear();
         PurchDrafts.Clear(); PurchSeq.Clear();
-        ItemJnlBatches.Clear(); TransferOrders.Clear(); InvSeq.Clear();
+        ItemJnlBatches.Clear(); TransferOrders.Clear(); InvSeq.Clear(); RevalBatches.Clear();
         ResetFeatures();
         _id = 1;
         AllowFrom = def.AllowFrom;
         AllowTo = def.AllowTo;
         if (!empty) def.Seed(this);
         M.EnsureUoms();
+        StandardCostSetup.Ensure(this);
     }
 
 }

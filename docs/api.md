@@ -67,6 +67,9 @@ curl -X PUT  $B/items/广告服务 -H 'Content-Type: application/json' -d '{"wht
 ```bash
 curl -X PUT $B/setup/general   -H 'Content-Type: application/json' -d '{"genBusPostingGroup":"国内","genProdPostingGroup":"钢材","sales":"600103","cogs":"640103","purchase":"1401","inventoryAdjustment":"1901"}'
 curl -X PUT $B/setup/inventory -H 'Content-Type: application/json' -d '{"location":"寄售仓","inventoryPostingGroup":"原材料","inventory":"1406"}'
+# 采购差异科目（标准成本商品的差异）：purchVariance；"" 清空。CN 账簿已在每一行填 640105 采购差异
+curl -X PUT $B/setup/inventory -H 'Content-Type: application/json' -d '{"location":"寄售仓","inventoryPostingGroup":"原材料","inventory":"1406","purchVariance":"640105"}'
+curl $B/setup/inventory                                # 每行：location、inventoryPostingGroup、inventory、inventoryInterim、purchVariance
 curl -X PUT $B/setup/vat       -H 'Content-Type: application/json' -d '{"vatBusPostingGroup":"出口","vatProdPostingGroup":"13%","percent":0,"salesVat":"222101","purchaseVat":"222102"}'
 curl -X PUT $B/setup/customer-groups -H 'Content-Type: application/json' -d '{"code":"国内客户","account":"1122"}'
 curl -X PUT $B/setup/vendor-groups   -H 'Content-Type: application/json' -d '{"code":"国内供应商","account":"2202"}'
@@ -98,6 +101,26 @@ curl -X POST $B/gl-entries/46/reverse-transaction -H 'Content-Type: application/
 curl -X POST $B/registers/16/reverse -H 'Content-Type: application/json' -d '{"correction":true}'
 
 curl -X POST $B/adjust-cost
+```
+
+## 标准成本和重估日记账
+
+```bash
+# 标准成本商品：入库按 standardCost × 数量；发票 / 附加费和标准成本的差额是「差异」价值分录，记采购差异科目
+curl -X POST $B/items -H 'Content-Type: application/json' -d '{"name":"标准齿轮","unit":"件","template":"成品","costingMethod":"standard","standardCost":100}'
+curl -X PUT  $B/items/标准齿轮 -H 'Content-Type: application/json' -d '{"standardCost":120}'   # 有库存时 400：请用重估日记账
+curl "$B/value-entries?item=标准齿轮"                  # 每条带 entryType（直接成本 / 差异 / 重估）和 offsetAccount
+
+# 重估日记账（批默认「默认」）：计算存货价值 → 改重估后的单位成本或价值 → 预览 / 过账
+# calcBase = item / entry（按商品分类账分录，只用于先进先出、个别计价）；byLocation（先进先出、个别计价）；item、location 筛选
+curl -X POST $B/revaluation-journal/calculate -H 'Content-Type: application/json' -d '{"batch":"默认","postingDate":"2026-11-23","item":"标准齿轮","calcBase":"item"}'
+curl "$B/revaluation-journal?batch=默认"               # rows：quantity、unitCostCalculated、inventoryValueCalculated、unitCostRevalued、inventoryValueRevalued、amount
+curl -X PUT  "$B/revaluation-journal/lines/10000?batch=默认" -H 'Content-Type: application/json' -d '{"unitCostRevalued":120}'   # 或 inventoryValueRevalued / amount
+curl -X POST "$B/revaluation-journal/lines?batch=默认" -H 'Content-Type: application/json' -d '{"itemNo":"白银锭","appliesToEntry":12,"postingDate":"2026-11-23"}'
+curl -X DELETE "$B/revaluation-journal/lines/20000?batch=默认"
+curl -X POST "$B/revaluation-journal/post?batch=默认&preview=true"   # 预览：将要生成的总账 / 价值分录（同一段过账代码），不保存
+curl -X POST "$B/revaluation-journal/post?batch=默认"                # 过账：重估价值分录（借 / 贷存货、对方存货调整科目）；标准成本商品的标准成本改成重估后的单位成本
+curl -X POST $B/adjust-cost                                          # 重估日期以后已过账的出库调到新成本
 ```
 
 ## 一般日记账

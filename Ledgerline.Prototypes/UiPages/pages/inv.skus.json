@@ -1,0 +1,263 @@
+{
+  "type": "List",
+  "path": "/inv/skus",
+  "title": "库存单位",
+  "bcName": "Stockkeeping Units",
+  "parent": "inv.item-planning",
+  "description": "一个商品在某个地点的补货和计划参数，替代商品卡片上的：有库存单位的地点按它单独计划，其他地点合在一起按商品卡片计划。补货系统可以选「调拨」并填调出地点代码：计划建议调拨单，调出的数量算作调出地点的需求。原型：先在上面选商品，「新建行」从商品卡片复制参数到一个还没有库存单位的地点（BC：创建库存单位），再改地点代码和参数。原型没有变体，库存单位卡片上其他字段（库位、仓库）不做。",
+  "source": {
+    "name": "skus",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "sku",
+    "key": [
+      "itemNo",
+      "locationCode"
+    ],
+    "params": {
+      "item": "{item}"
+    }
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    }
+  ],
+  "columns": [
+    {
+      "key": "itemNo",
+      "title": "商品编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Item No.。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "locationCode",
+      "title": "地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Location Code。这组参数用于哪个地点。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
+    },
+    {
+      "key": "inventory",
+      "title": "库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Inventory。这个地点的现有数量。"
+    },
+    {
+      "key": "replenishmentSystem",
+      "title": "补货系统",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Replenishment System。采购（商品卡片只有采购：原型没有生产、装配）；调拨只在库存单位上有。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "采购",
+          "label": "采购"
+        },
+        {
+          "value": "调拨",
+          "label": "调拨"
+        }
+      ]
+    },
+    {
+      "key": "transferFromCode",
+      "title": "调出地点代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Transfer-from Code。补货系统为调拨时从哪个地点调。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
+    },
+    {
+      "key": "vendorNo",
+      "title": "供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Vendor No.。计划建议向哪家供应商采购。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "vendorName",
+      "title": "供应商名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：供应商的名称。"
+    },
+    {
+      "key": "leadTimeCalculation",
+      "title": "提前期计算",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Lead Time Calculation。从下单到到货要多久（日期公式，如 7D、2W、1M）；空 = 采购时取供应商卡片的提前期。到期日 = 订单日期 + 它。",
+      "edit": "code"
+    },
+    {
+      "key": "reorderingPolicy",
+      "title": "再订购策略",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reordering Policy。固定再订购数量：不高于再订购点时订再订购数量（不够就订它的倍数）；最大数量：补到最大库存；批对批：补净需求加安全库存（原型没有需求，只补安全库存）；订单：只补负的可用量；空 = 不参与计划。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "",
+          "label": "（空）"
+        },
+        {
+          "value": "固定再订购数量",
+          "label": "固定再订购数量"
+        },
+        {
+          "value": "最大数量",
+          "label": "最大数量"
+        },
+        {
+          "value": "批对批",
+          "label": "批对批"
+        },
+        {
+          "value": "订单",
+          "label": "订单"
+        }
+      ]
+    },
+    {
+      "key": "safetyStockQuantity",
+      "title": "安全库存数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Safety Stock Quantity。始终保留的库存；预计可用量低于它就补货（订单策略不用）。",
+      "edit": "number"
+    },
+    {
+      "key": "reorderPoint",
+      "title": "再订购点",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reorder Point。预计可用量不高于它时补货（固定再订购数量、最大数量）。",
+      "edit": "number"
+    },
+    {
+      "key": "reorderQuantity",
+      "title": "再订购数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reorder Quantity。固定再订购数量策略每次订多少。",
+      "edit": "number"
+    },
+    {
+      "key": "maximumInventory",
+      "title": "最大库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Maximum Inventory。最大数量策略补到多少；也是多余供应的上限（超过就建议减少采购订单）。",
+      "edit": "number"
+    },
+    {
+      "key": "minimumOrderQuantity",
+      "title": "最小订单数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Minimum Order Quantity。每次至少订多少。",
+      "edit": "number"
+    },
+    {
+      "key": "maximumOrderQuantity",
+      "title": "最大订单数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Maximum Order Quantity。每次最多订多少；多了拆成几行。",
+      "edit": "number"
+    },
+    {
+      "key": "orderMultiple",
+      "title": "订单倍数",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Order Multiple。订购数量向上取整到它的倍数。",
+      "edit": "number"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "itemPlanning",
+      "title": "商品补货和计划参数",
+      "kind": "open",
+      "bcName": "Item Card",
+      "link": {
+        "page": "inv.item-planning",
+        "params": {
+          "item": "{item}"
+        }
+      }
+    }
+  ],
+  "empty": "没有库存单位。先在上面选商品，再点「新建」。"
+}

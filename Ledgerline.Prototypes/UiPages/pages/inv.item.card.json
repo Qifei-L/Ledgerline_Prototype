@@ -4,7 +4,7 @@
   "parent": "inv.items",
   "title": "商品卡片",
   "bcName": "Item Card",
-  "description": "一个商品的主数据：类型和单位、计价方法和过账组、价格、补货和计划参数、商品跟踪；下面是商品计量单位（基本单位和其他单位，「计量单位」按钮打开可编辑的列表）。右边是开票成本、库存可用量、本年统计和分录条数，点条数打开分录。原型没有的 BC 字段显示为空（提示里写「原型未实现」）。",
+  "description": "一个商品的主数据：类型和单位、计价方法和过账组、价格、补货和计划参数（「补货和计划参数」按钮打开可编辑的列表）、商品跟踪；下面是商品计量单位（基本单位和其他单位，「计量单位」按钮打开可编辑的列表）。右边是开票成本、库存可用量、本年统计和分录条数，点条数打开分录。原型没有的 BC 字段显示为空（提示里写「原型未实现」）。",
   "source": {
     "name": "item",
     "params": {
@@ -144,7 +144,11 @@
           "title": "采购订单数量",
           "kind": "qty",
           "importance": "promoted",
-          "hint": "BC：Qty. on Purch. Order。已下采购订单、还没收货的数量。原型未实现。"
+          "hint": "BC：Qty. on Purch. Order。采购订单上还没收货的数量（基本计量单位）。",
+          "link": {
+            "page": "ap.orders",
+            "params": {}
+          }
         },
         {
           "key": "qtyOnSalesOrder",
@@ -233,15 +237,7 @@
           "key": "costingMethod",
           "title": "计价方法",
           "importance": "promoted",
-          "hint": "BC：Costing Method。先进先出（FIFO）、后进先出、平均、标准、指定。原型：标准成本未实现，标准成本的商品按移动平均计算；先进先出正在实现。"
-        },
-        {
-          "key": "costingNote",
-          "title": "计价说明",
-          "importance": "promoted",
-          "hideIfEmpty": true,
-          "strong": true,
-          "hint": "原型：按移动平均计算（标准成本未实现）。"
+          "hint": "BC：Costing Method。先进先出（FIFO）、后进先出、平均、标准、指定。原型有先进先出、平均（移动平均）、标准、个别计价；没有后进先出。"
         },
         {
           "key": "standardCost",
@@ -249,7 +245,14 @@
           "kind": "unit",
           "importance": "standard",
           "blankZero": true,
-          "hint": "BC：Standard Cost。计价方法为标准时的单位成本；差异记到差异科目。原型只显示，不参与计算。"
+          "hint": "BC：Standard Cost。计价方法为标准时的单位成本：入库（采购、收货、正调整）按标准成本 × 数量记存货，出库按标准成本；发票、附加费和标准成本的差额记采购差异科目。有库存时不能直接改，用重估日记账（过账时改成重估后的单位成本）。"
+        },
+        {
+          "key": "purchVarianceAccount",
+          "title": "采购差异科目",
+          "importance": "standard",
+          "hideIfEmpty": true,
+          "hint": "BC：Purch. Variance Account（在存货过账设置上，地点 × 存货过账组）。标准成本商品入库时，实际直接成本（发票、附加费）和标准成本的差额记到这里；显示空地点那一行的科目。原型补充：卡片上 BC 没有这个字段。"
         },
         {
           "key": "unitCost",
@@ -433,21 +436,21 @@
           "key": "replenishmentSystem",
           "title": "补货系统",
           "importance": "promoted",
-          "hint": "BC：Replenishment System。采购、生产订单或装配；计划工作表按它建议补货方式。原型未实现。"
+          "hint": "BC：Replenishment System。采购（原型没有生产订单、装配；调拨只在库存单位上）；申请工作表按它建议采购订单或调拨单。在「补货和计划参数」里改。"
         },
         {
           "key": "leadTimeCalculation",
           "title": "提前期计算",
           "kind": "code",
           "importance": "standard",
-          "hint": "BC：Lead Time Calculation。从下单到到货要多久，如 1W。原型未实现。"
+          "hint": "BC：Lead Time Calculation。从下单到到货要多久，如 7D、1W；空 = 取供应商卡片的提前期。计划建议的到期日 = 订单日期 + 它。"
         },
         {
           "key": "vendorNo",
           "title": "供应商编号",
           "kind": "code",
           "importance": "promoted",
-          "hint": "BC：Vendor No.。默认从哪家供应商采购。原型未实现。"
+          "hint": "BC：Vendor No.。默认从哪家供应商采购：计划建议向它下采购订单。"
         },
         {
           "key": "vendorItemNo",
@@ -506,7 +509,7 @@
           "key": "reorderingPolicy",
           "title": "再订购策略",
           "importance": "promoted",
-          "hint": "BC：Reordering Policy。固定再订购数量、最大数量、订单、批对批；空 = 不参与计划。原型未实现。"
+          "hint": "BC：Reordering Policy。固定再订购数量、最大数量、订单、批对批；空 = 不参与计划。在「补货和计划参数」里改。"
         },
         {
           "key": "reserve",
@@ -524,7 +527,7 @@
           "key": "stockkeepingUnitExists",
           "title": "存在库存单位",
           "importance": "standard",
-          "hint": "BC：Stockkeeping Unit Exists。是否按地点/变体建了库存单位卡片。原型未实现。"
+          "hint": "BC：Stockkeeping Unit Exists。是否按地点建了库存单位（有库存单位的地点按库存单位的参数计划）。"
         },
         {
           "key": "dampenerPeriod",
@@ -558,49 +561,56 @@
           "title": "安全库存数量",
           "kind": "qty",
           "importance": "standard",
-          "hint": "BC：Safety Stock Quantity。始终保留的库存。原型未实现。"
+          "hint": "BC：Safety Stock Quantity。始终保留的库存；预计可用量低于它就补货。",
+          "blankZero": true
         },
         {
           "key": "reorderPoint",
           "title": "再订购点",
           "kind": "qty",
           "importance": "standard",
-          "hint": "BC：Reorder Point。库存低于它时建议补货。原型未实现。"
+          "hint": "BC：Reorder Point。预计可用量不高于它时建议补货。",
+          "blankZero": true
         },
         {
           "key": "reorderQuantity",
           "title": "再订购数量",
           "kind": "qty",
           "importance": "standard",
-          "hint": "BC：Reorder Quantity。固定再订购数量策略每次补多少。原型未实现。"
+          "hint": "BC：Reorder Quantity。固定再订购数量策略每次补多少（不够就订它的倍数）。",
+          "blankZero": true
         },
         {
           "key": "maximumInventory",
           "title": "最大库存",
           "kind": "qty",
           "importance": "standard",
-          "hint": "BC：Maximum Inventory。最大数量策略补到多少。原型未实现。"
+          "hint": "BC：Maximum Inventory。最大数量策略补到多少。",
+          "blankZero": true
         },
         {
           "key": "minimumOrderQuantity",
           "title": "最小订单数量",
           "kind": "qty",
           "importance": "standard",
-          "hint": "BC：Minimum Order Quantity。每次至少订多少。原型未实现。"
+          "hint": "BC：Minimum Order Quantity。每次至少订多少。",
+          "blankZero": true
         },
         {
           "key": "maximumOrderQuantity",
           "title": "最大订单数量",
           "kind": "qty",
           "importance": "standard",
-          "hint": "BC：Maximum Order Quantity。每次最多订多少。原型未实现。"
+          "hint": "BC：Maximum Order Quantity。每次最多订多少（多了拆成几张）。",
+          "blankZero": true
         },
         {
           "key": "orderMultiple",
           "title": "订单倍数",
           "kind": "qty",
           "importance": "standard",
-          "hint": "BC：Order Multiple。订单数量取整到它的倍数。原型未实现。"
+          "hint": "BC：Order Multiple。订单数量向上取整到它的倍数。",
+          "blankZero": true
         }
       ]
     },
@@ -989,8 +999,14 @@
       "key": "availByPeriod",
       "title": "按期间",
       "group": "可用量",
-      "placeholder": true,
-      "bcName": "Item Availability by Period"
+      "bcName": "Item Availability by Period",
+      "kind": "open",
+      "link": {
+        "page": "inv.availability",
+        "params": {
+          "item": "{no}"
+        }
+      }
     },
     {
       "key": "availByLocation",
@@ -1014,6 +1030,19 @@
       "kind": "open",
       "link": {
         "page": "inv.item-uoms",
+        "params": {
+          "item": "{no}"
+        }
+      }
+    },
+    {
+      "key": "planningParams",
+      "title": "补货和计划参数",
+      "group": "商品",
+      "kind": "open",
+      "bcName": "Replenishment / Planning",
+      "link": {
+        "page": "inv.item-planning",
         "params": {
           "item": "{no}"
         }
@@ -1044,8 +1073,14 @@
       "key": "stockkeepingUnits",
       "title": "库存单位",
       "group": "商品",
-      "placeholder": true,
-      "bcName": "Stockkeeping Units"
+      "bcName": "Stockkeeping Units",
+      "kind": "open",
+      "link": {
+        "page": "inv.skus",
+        "params": {
+          "item": "{no}"
+        }
+      }
     },
     {
       "key": "salesPrices",

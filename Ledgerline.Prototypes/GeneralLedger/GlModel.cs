@@ -270,5 +270,9 @@ public class ValueEntry
     public decimal InvoicedQty { get; set; }
     /// 商品附加费编号 (Item Charge No.).
     public string? ChargeNo { get; set; }
+    /// 分录类型 (Entry Type): 直接成本 / 差异 / 重估 / 舍入 / 间接成本 (StandardCost.cs). Older books: all 直接成本.
+    public ValueEntryType EntryType { get; set; }
+    /// 重估 entries: how many item ledger entries existed when it was posted; the cost replay puts it after them on its date.
+    public int RevalAfterIle { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public decimal ActualAmount => Amount - ExpectedAmount;
 }

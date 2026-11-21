@@ -56,6 +56,8 @@ public partial class GlBook
             var memo = $"{item.Name} 附加费 {ch.No}（{ile.DocNo}）";
             Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), amt, memo, ile.LocationId, item.Id, l);
             Gl(d, d.Date, dca, -amt, memo, ile.LocationId, item.Id, l);
+            // Standard cost item: the charge does not change the standard value; it all goes to the purchase variance.
+            if (IsStandard(item)) PostVariance(d, ile, item, -amt, l);
         }
     }
 
@@ -63,8 +65,9 @@ public partial class GlBook
     /// Dr 存货科目（暂估）/ Cr 存货应计科目（暂估）.
     void PostReceiptValue(GlDoc d, Ile ile)
     {
-        var amount = ile.FixedAmount ?? 0;
         var item = M.ItemById(ile.ItemId)!;
+        // A standard cost item's expected cost is its standard cost (the variance comes with the invoice).
+        var amount = IsStandard(item) ? StdValue(item, ile.Qty) : ile.FixedAmount ?? 0;
         var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
         var ve = AddValue(d, ile, d.Date, ile.InvAccountId, ile.AccrualAccountId, amount, false);
         ve.ExpectedAmount = amount; ve.ExpectedCost = true; ve.IleQty = ile.Qty;
@@ -104,6 +107,7 @@ public partial class GlBook
             Gl(d, d.Date, new Cell(ile.InterimAccountId, "收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
         }
         Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 存货（实际成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
+        if (IsStandard(item)) ReceiptVariance(d, ile, item, l, vs, open, actual);
     }
 
     // What was posted directly (not by Adjust Cost) to each item ledger entry; kept up to date as value entries are appended.
@@ -115,7 +119,8 @@ public partial class GlBook
         for (; _directCount < Values.Count; _directCount++)
         {
             var v = Values[_directCount];
-            if (!v.IsAdjustment) _direct[v.IleNo] = _direct.GetValueOrDefault(v.IleNo) + v.Amount;
+            // Revaluations are not the entry's own cost: the replay puts them in at their date (Revaluation.cs).
+            if (!v.IsAdjustment && v.EntryType != ValueEntryType.Revaluation) _direct[v.IleNo] = _direct.GetValueOrDefault(v.IleNo) + v.Amount;
         }
         return _direct;
     }
@@ -189,8 +194,11 @@ public partial class GlBook
             if (doc == null || doc.Kind is not (GlKind.PurchaseReceipt or GlKind.PurchaseInvoice)) continue;
             var vs = byIle[e.No].ToList();
             var charges = vs.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-            list.Add(new LandedRow(e, doc, vs.Where(v => v.ChargeNo == null && !v.IsAdjustment).Sum(v => v.Amount),
-                vs.Sum(v => v.ExpectedAmount), charges, vs.Where(v => v.IsAdjustment).Sum(v => v.Amount)));
+            // Goods and charges: what was paid (直接成本); variances, revaluations and cost adjustments are later adjustments.
+            bool Direct(ValueEntry v) => !v.IsAdjustment && v.EntryType == ValueEntryType.DirectCost;
+            charges = vs.Where(v => v.ChargeNo != null && Direct(v)).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+            list.Add(new LandedRow(e, doc, vs.Where(v => v.ChargeNo == null && Direct(v)).Sum(v => v.Amount),
+                vs.Sum(v => v.ExpectedAmount), charges, vs.Where(v => !Direct(v)).Sum(v => v.Amount)));
         }
         return list;
     }

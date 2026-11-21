@@ -1,0 +1,286 @@
+{
+  "type": "List",
+  "path": "/inv/item-planning",
+  "title": "商品补货和计划参数",
+  "bcName": "Item Card (Replenishment / Planning)",
+  "parent": "inv.item.card",
+  "description": "商品卡片「补货」「计划」快速选项卡的字段，一个商品一行（只列库存商品）。BC 在商品卡片上直接改；原型商品卡片只读，所以和「商品计量单位」一样放在可录入的列表里改：点单元格直接改，改动记在变更日志。申请工作表「计算计划」按这里的再订购策略算建议。按地点不同的参数在「库存单位」里设（有库存单位的地点不再用这里的参数）。数量都按基本计量单位。",
+  "source": {
+    "name": "item-planning",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "item-planning",
+    "key": [
+      "itemNo"
+    ]
+  },
+  "filters": [
+    {
+      "key": "item",
+      "kind": "lookup",
+      "title": "商品",
+      "placeholder": "全部商品",
+      "width": 200,
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索商品、供应商或策略"
+    }
+  ],
+  "columns": [
+    {
+      "key": "itemNo",
+      "title": "编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：No.。商品编号。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "baseUnit",
+      "title": "基本计量单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Base Unit of Measure。下面的数量都按它。"
+    },
+    {
+      "key": "inventory",
+      "title": "库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Inventory。所有地点的现有数量。"
+    },
+    {
+      "key": "purchUnitOfMeasure",
+      "title": "采购计量单位",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Purch. Unit of Measure。计划建议和采购订单行用的单位（大于基本单位时取整到整单位）。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-uoms",
+        "params": {
+          "item": "{itemNo}"
+        },
+        "value": "code",
+        "label": "label"
+      }
+    },
+    {
+      "key": "replenishmentSystem",
+      "title": "补货系统",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Replenishment System。采购（商品卡片只有采购：原型没有生产、装配）；调拨只在库存单位上有。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "采购",
+          "label": "采购"
+        },
+        {
+          "value": "调拨",
+          "label": "调拨"
+        }
+      ]
+    },
+    {
+      "key": "vendorNo",
+      "title": "供应商编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Vendor No.。计划建议向哪家供应商采购。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "vendorName",
+      "title": "供应商名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：供应商的名称。"
+    },
+    {
+      "key": "leadTimeCalculation",
+      "title": "提前期计算",
+      "kind": "code",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Lead Time Calculation。从下单到到货要多久（日期公式，如 7D、2W、1M）；空 = 采购时取供应商卡片的提前期。到期日 = 订单日期 + 它。",
+      "edit": "code"
+    },
+    {
+      "key": "reorderingPolicy",
+      "title": "再订购策略",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reordering Policy。固定再订购数量：不高于再订购点时订再订购数量（不够就订它的倍数）；最大数量：补到最大库存；批对批：补净需求加安全库存（原型没有需求，只补安全库存）；订单：只补负的可用量；空 = 不参与计划。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "",
+          "label": "（空）"
+        },
+        {
+          "value": "固定再订购数量",
+          "label": "固定再订购数量"
+        },
+        {
+          "value": "最大数量",
+          "label": "最大数量"
+        },
+        {
+          "value": "批对批",
+          "label": "批对批"
+        },
+        {
+          "value": "订单",
+          "label": "订单"
+        }
+      ]
+    },
+    {
+      "key": "safetyStockQuantity",
+      "title": "安全库存数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Safety Stock Quantity。始终保留的库存；预计可用量低于它就补货（订单策略不用）。",
+      "edit": "number"
+    },
+    {
+      "key": "reorderPoint",
+      "title": "再订购点",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reorder Point。预计可用量不高于它时补货（固定再订购数量、最大数量）。",
+      "edit": "number"
+    },
+    {
+      "key": "reorderQuantity",
+      "title": "再订购数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Reorder Quantity。固定再订购数量策略每次订多少。",
+      "edit": "number"
+    },
+    {
+      "key": "maximumInventory",
+      "title": "最大库存",
+      "kind": "qty",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Maximum Inventory。最大数量策略补到多少；也是多余供应的上限（超过就建议减少采购订单）。",
+      "edit": "number"
+    },
+    {
+      "key": "minimumOrderQuantity",
+      "title": "最小订单数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Minimum Order Quantity。每次至少订多少。",
+      "edit": "number"
+    },
+    {
+      "key": "maximumOrderQuantity",
+      "title": "最大订单数量",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Maximum Order Quantity。每次最多订多少；多了拆成几行。",
+      "edit": "number"
+    },
+    {
+      "key": "orderMultiple",
+      "title": "订单倍数",
+      "kind": "qty",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Order Multiple。订购数量向上取整到它的倍数。",
+      "edit": "number"
+    },
+    {
+      "key": "skuCount",
+      "title": "库存单位",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "原型补充：这个商品有几个库存单位（按地点的参数）。",
+      "blankZero": true
+    }
+  ],
+  "open": {
+    "page": "inv.item.card",
+    "params": {
+      "no": "{itemNo}"
+    }
+  },
+  "actions": [
+    {
+      "key": "skus",
+      "title": "库存单位",
+      "kind": "open",
+      "bcName": "Stockkeeping Units",
+      "link": {
+        "page": "inv.skus",
+        "params": {
+          "item": "{itemNo}"
+        }
+      },
+      "row": true
+    },
+    {
+      "key": "requisition",
+      "title": "申请工作表",
+      "kind": "open",
+      "bcName": "Requisition Worksheets",
+      "link": {
+        "page": "inv.requisition",
+        "params": {}
+      }
+    },
+    {
+      "key": "availability",
+      "title": "商品可用量",
+      "kind": "open",
+      "bcName": "Item Availability by Period",
+      "link": {
+        "page": "inv.availability",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有库存商品。"
+}

@@ -24,7 +24,7 @@ public static class UiWrite
     public static readonly Dictionary<string, Func<GlBook, RunReq, object>> Runs = new();
 
     /// Modules that keep handlers in their own files register here once (called from MapUiWrite).
-    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register];
+    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register];
 
     static IResult Error(ArgumentException e) => Results.BadRequest(e is UiFieldException f ? new { error = e.Message, field = (string?)f.Field } : new { error = e.Message, field = (string?)null });
 
@@ -104,10 +104,10 @@ public static class UiWrite
                 ["location"] = m.LocName(e.LocationId), ["qty"] = e.Qty
             }));
         Add("价值分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("itemNo", "商品编号", "code"), Col("ileNo", "商品分类账分录编号", "int"),
-                Col("expected", "成本金额（预期）", "money"), Col("actual", "成本金额（实际）", "money"), Col("invoicedQty", "已开票数量", "qty"), Col("chargeNo", "商品附加费编号", "code")],
+                Col("entryType", "分录类型", "status"), Col("expected", "成本金额（预期）", "money"), Col("actual", "成本金额（实际）", "money"), Col("invoicedQty", "已开票数量", "qty"), Col("chargeNo", "商品附加费编号", "code")],
             values.Select(v => new Dictionary<string, object?>
             {
-                ["date"] = D(v.Date), ["doc"] = v.DocNo, ["itemNo"] = m.ItemById(v.ItemId)?.No, ["ileNo"] = v.IleNo,
+                ["date"] = D(v.Date), ["doc"] = v.DocNo, ["itemNo"] = m.ItemById(v.ItemId)?.No, ["ileNo"] = v.IleNo, ["entryType"] = v.EntryType.Text(),
                 ["expected"] = v.ExpectedAmount, ["actual"] = v.ActualAmount, ["invoicedQty"] = v.InvoicedQty, ["chargeNo"] = v.ChargeNo
             }));
         Add("银行账户分类账分录", [Col("date", "过账日期", "date"), Col("doc", "单据编号", "code"), Col("bank", "银行账户", "code"), Col("amount", "金额", "money")],

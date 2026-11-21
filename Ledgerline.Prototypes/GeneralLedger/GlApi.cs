@@ -304,6 +304,10 @@ public static class GlApi
         api.MapPut("/items/{name}", (GlBook gl, string name, ItemReq r) => W(gl, () =>
         {
             var i = GlOps.FindItem(gl.M, name);
+            // 标准成本: not changed directly while there is stock (BC: revaluation journal / standard cost worksheet).
+            if (r.StandardCost is { } sc) gl.CheckStandardCostChange(i, sc);
+            if (r.CostingMethod is { } cm && (cm is "standard" or "标准") != (i.Costing == CostingMethod.Standard) && gl.ItemQty(i.Id) != 0)
+                throw new ArgumentException($"{i.Name} 还有库存，不能改成或改掉标准成本计价（BC：有分录后不能改计价方法）");
             GlOps.SetItem(gl.M, i, r);
             return new { item = ItemOut(gl, i), note = "只影响以后过账" };
         }));

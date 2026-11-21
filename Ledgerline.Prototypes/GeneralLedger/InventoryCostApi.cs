@@ -30,7 +30,8 @@ public static class InventoryCostApi
         itemLedgerEntryNo = v.IleNo, item = gl.M.ItemById(v.ItemId)?.Name,
         itemLedgerEntryQuantity = v.IleQty, invoicedQuantity = v.InvoicedQty,
         costAmountExpected = v.ExpectedAmount, costAmountActual = v.ActualAmount, expectedCostPostedToGl = v.ExpectedPostedToGl,
-        expectedCost = v.ExpectedCost, itemChargeNo = v.ChargeNo, adjustment = v.IsAdjustment, account = gl.M.AccLabel(v.InvAccountId)
+        expectedCost = v.ExpectedCost, itemChargeNo = v.ChargeNo, adjustment = v.IsAdjustment, account = gl.M.AccLabel(v.InvAccountId),
+        entryType = v.EntryType.Text(), offsetAccount = v.OffsetAccountId == 0 ? null : gl.M.AccLabel(v.OffsetAccountId)
     };
 
     public static void MapInventoryCostApi(this WebApplication app)
@@ -96,6 +97,14 @@ public static class InventoryCostApi
                 difference = rows.Sum(r => r.Actual) + gl.ExpectedPostedToGl(asOf) - glInv - glInterim
             };
         }));
+        RevaluationApi.Map(api);
+        // 存货过账设置 rows (PUT /setup/inventory changes one): inventory, interim and purchase variance accounts.
+        api.MapGet("/setup/inventory", (GlBook gl) => Do(gl, () => gl.M.InventorySetups.Select(s => new
+        {
+            location = s.Location, inventoryPostingGroup = s.InvGroup, inventory = gl.M.AccLabel(s.InventoryAccountId),
+            inventoryInterim = s.InterimAccountId == 0 ? null : gl.M.AccLabel(s.InterimAccountId),
+            purchVariance = s.PurchVarianceAccountId == 0 ? null : gl.M.AccLabel(s.PurchVarianceAccountId)
+        }).ToList()));
         api.MapGet("/reports/landed-cost", (GlBook gl, string? doc) => Do(gl, () => gl.LandedCosts(doc).Select(r => new
         {
             doc = r.Doc.No, date = r.Ile.Date.ToString("yyyy-MM-dd"), itemLedgerEntryNo = r.Ile.No, item = gl.M.ItemById(r.Ile.ItemId)?.Name, quantity = r.Ile.Qty,

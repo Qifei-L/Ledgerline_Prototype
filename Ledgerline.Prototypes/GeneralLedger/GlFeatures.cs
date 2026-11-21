@@ -64,6 +64,7 @@ public partial class GlBook
     void ResetFeatures()
     {
         Info.Clear(); ItemDims.Clear(); ContactDims.Clear(); RecurringLines.Clear(); Budget.Clear(); Notes.Clear();
+        Plan = new();   // 补货计划 (Planning.cs): stockkeeping units and requisition worksheets
         // Setup data: show reversed pairs by default; reversals post on the opposite side by default.
         ShowReversed = true;
         CorrectionDefault = false;

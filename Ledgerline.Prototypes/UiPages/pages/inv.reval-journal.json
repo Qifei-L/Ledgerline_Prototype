@@ -1,6 +1,5 @@
 {
   "type": "Journal",
-  "skeleton": true,
   "path": "/inv/reval-journal",
   "title": "重估日记账",
   "bcName": "Revaluation Journals",
@@ -10,21 +9,104 @@
     "groupOrder": 20,
     "order": 40
   },
-  "description": "改存货的价值、不改数量：「计算存货价值」按商品（或按商品分类账分录）填出当前计算的价值，录入重估后的单位成本，差额过账成「重估」类型的价值分录，记到存货和存货调整科目。标准成本商品改标准成本也用它。原型第三期实现。",
+  "description": "改存货的价值、不改数量。「计算存货价值」按筛选栏的日期、商品、计算依据，把那天的库存数量和现在的价值填进「存货价值（计算）」；在「单位成本（已重估）」或「存货价值（已重估）」填新的价值，差额（金额）过账成「重估」类型的价值分录，借 / 贷存货科目、对方记存货调整科目（一般过账设置）。标准成本商品过账后标准成本改成重估后的单位成本（有库存时只能这样改）。以后的出库按重估后的成本；重估日期以后已经过账的出库，运行「调整成本」后改到新成本。原型：平均成本、标准成本商品总是按商品计算（不分地点、分录），先进先出和个别计价可按地点或按商品分类账分录；只重估已开票的库存；「预览过账」看会写哪些分录，「过账」先预览、确认后过账；同一单据号、同一过账日期的行一起过账。",
+  "source": {
+    "name": "reval-journal-lines",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "reval-journal-lines",
+    "key": [
+      "lineNo"
+    ],
+    "params": {
+      "batch": "{batch}"
+    }
+  },
   "filters": [
     {
       "key": "batch",
-      "kind": "choice",
+      "kind": "lookup",
       "title": "批名",
-      "default": "DEFAULT",
+      "default": "默认",
       "width": 160,
-      "hint": "BC：Batch Name。日记账批，像一个草稿本；同一模板下可以有多个批。选项为示例。",
+      "placeholder": "默认",
+      "hint": "BC：Batch Name。日记账批；同一模板下可以有多个批。输入新名字、新建行或计算时自动建批。",
+      "lookup": {
+        "source": "reval-journal-batches",
+        "value": "name",
+        "label": "label"
+      }
+    },
+    {
+      "key": "calcDate",
+      "kind": "date",
+      "title": "计算日期",
+      "width": 130,
+      "hint": "BC：Posting Date（计算存货价值的请求页）。按这一天的库存和价值计算，也是生成行的过账日期；空 = 工作日期。"
+    },
+    {
+      "key": "calcBase",
+      "kind": "choice",
+      "title": "计算依据",
+      "default": "item",
+      "width": 150,
+      "hint": "BC：Calculate Per。按商品：每个商品一行；按商品分类账分录：每条未结入库分录一行（只用于先进先出、个别计价商品，平均、标准成本商品仍按商品）。",
       "options": [
         {
-          "value": "DEFAULT",
-          "label": "默认"
+          "value": "item",
+          "label": "按商品"
+        },
+        {
+          "value": "entry",
+          "label": "按商品分类账分录"
         }
       ]
+    },
+    {
+      "key": "calcByLocation",
+      "kind": "choice",
+      "title": "按地点",
+      "default": "false",
+      "width": 90,
+      "hint": "BC：By Location。按商品计算时每个地点一行（只用于先进先出、个别计价商品）。",
+      "options": [
+        {
+          "value": "false",
+          "label": "否"
+        },
+        {
+          "value": "true",
+          "label": "是"
+        }
+      ]
+    },
+    {
+      "key": "calcItem",
+      "kind": "lookup",
+      "title": "计算商品",
+      "placeholder": "全部商品",
+      "width": 160,
+      "hint": "BC：Item No. Filter（计算存货价值的请求页）。只计算这个商品；空 = 所有有库存的库存商品。",
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "calcLocation",
+      "kind": "lookup",
+      "title": "计算地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "hint": "BC：Location Filter。只计算这个地点的库存（先进先出、个别计价商品）；空 = 全部地点。",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
     }
   ],
   "columns": [
@@ -34,7 +116,8 @@
       "kind": "date",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Posting Date。重估生效的日期。"
+      "hint": "BC：Posting Date。重估生效的日期：按这一天的库存重估，以后的出库按新成本。",
+      "edit": "date"
     },
     {
       "key": "documentNo",
@@ -42,7 +125,8 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Document No.。重估单号。"
+      "hint": "BC：Document No.。同一单据号、同一过账日期的行一起过账（REV-001 …）。",
+      "edit": "code"
     },
     {
       "key": "itemNo",
@@ -50,7 +134,13 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Item No.。要重估的商品。"
+      "hint": "BC：Item No.。要重估的商品；手工新建行填商品后按过账日期计算数量和价值。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
     },
     {
       "key": "description",
@@ -58,7 +148,16 @@
       "kind": "text",
       "width": "l",
       "importance": "promoted",
-      "hint": "BC：Description。商品名称。"
+      "hint": "BC：Description。默认带出商品名称。",
+      "edit": "text"
+    },
+    {
+      "key": "costingMethod",
+      "title": "计价方法",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充：商品的计价方法。平均、标准成本按商品重估；先进先出、个别计价可按地点或分录。"
     },
     {
       "key": "locationCode",
@@ -66,7 +165,13 @@
       "kind": "code",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Location Code。按地点计算时的地点。"
+      "hint": "BC：Location Code。按地点计算时的地点；空 = 所有地点。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
     },
     {
       "key": "appliesToEntry",
@@ -74,7 +179,17 @@
       "kind": "int",
       "width": "xs",
       "importance": "standard",
-      "hint": "BC：Applies-to Entry。按商品分类账分录重估时的那条入库分录。"
+      "hint": "BC：Applies-to Entry。按商品分类账分录重估时的那条未结入库分录。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-open-entries",
+        "value": "entryNo",
+        "label": "label",
+        "params": {
+          "item": "{itemNo}",
+          "location": "{locationCode}"
+        }
+      }
     },
     {
       "key": "quantity",
@@ -82,7 +197,7 @@
       "kind": "qty",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Quantity。重估的数量（不会改变库存数量）。"
+      "hint": "BC：Quantity。过账日期的库存数量（这一行覆盖的）；过账不改数量。"
     },
     {
       "key": "unitCostCalculated",
@@ -90,15 +205,7 @@
       "kind": "unit",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Unit Cost (Calculated)。按现有价值算出的单位成本。"
-    },
-    {
-      "key": "unitCostRevalued",
-      "title": "单位成本（已重估）",
-      "kind": "unit",
-      "width": "s",
-      "importance": "promoted",
-      "hint": "BC：Unit Cost (Revalued)。重估后的单位成本。"
+      "hint": "BC：Unit Cost (Calculated)。存货价值（计算）÷ 数量。"
     },
     {
       "key": "inventoryValueCalculated",
@@ -106,7 +213,16 @@
       "kind": "money",
       "width": "m",
       "importance": "promoted",
-      "hint": "BC：Inventory Value (Calculated)。重估前的价值。"
+      "hint": "BC：Inventory Value (Calculated)。过账日期的库存现在值多少（按成本重放，含已过账的重估；没运行调整成本的差额也算在内）。"
+    },
+    {
+      "key": "unitCostRevalued",
+      "title": "单位成本（已重估）",
+      "kind": "unit",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Unit Cost (Revalued)。重估后的单位成本；改它，存货价值（已重估）= 数量 × 它。标准成本商品过账后标准成本改成它。",
+      "edit": "number"
     },
     {
       "key": "inventoryValueRevalued",
@@ -114,7 +230,8 @@
       "kind": "money",
       "width": "m",
       "importance": "promoted",
-      "hint": "BC：Inventory Value (Revalued)。重估后的价值。"
+      "hint": "BC：Inventory Value (Revalued)。重估后的价值；改它，单位成本（已重估）= 它 ÷ 数量。",
+      "edit": "number"
     },
     {
       "key": "amount",
@@ -122,7 +239,16 @@
       "kind": "money",
       "width": "m",
       "importance": "promoted",
-      "hint": "BC：Amount。差额，过账成重估价值分录。"
+      "hint": "BC：Amount。存货价值（已重估）− 存货价值（计算），过账成重估价值分录（正数借存货、贷存货调整科目）。也可以直接填。",
+      "edit": "number"
+    },
+    {
+      "key": "standardCost",
+      "title": "标准成本",
+      "kind": "unit",
+      "width": "s",
+      "importance": "additional",
+      "hint": "原型补充：标准成本商品现在的标准成本。"
     },
     {
       "key": "reasonCode",
@@ -130,7 +256,26 @@
       "kind": "code",
       "width": "s",
       "importance": "additional",
-      "hint": "BC：Reason Code。重估原因。"
+      "hint": "BC：Reason Code。重估原因，带到总账分录上。",
+      "edit": "code"
+    },
+    {
+      "key": "shortcutDimension1Code",
+      "title": "部门代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Shortcut Dimension 1 Code。维度。",
+      "edit": "code"
+    },
+    {
+      "key": "shortcutDimension2Code",
+      "title": "项目代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Shortcut Dimension 2 Code。维度。",
+      "edit": "code"
     }
   ],
   "footer": [
@@ -138,16 +283,44 @@
       "key": "itemDescription",
       "title": "商品说明",
       "kind": "text",
-      "hint": "BC：Item Description。当前行商品的名称。"
+      "hint": "BC：Item Description。最后一行商品的名称。"
+    },
+    {
+      "key": "totalAmount",
+      "title": "重估金额合计",
+      "kind": "money",
+      "hint": "原型补充：各行金额之和，过账后存货价值的变化。"
     }
   ],
   "actions": [
     {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
+    {
       "key": "calculateInventoryValue",
       "title": "计算存货价值",
       "group": "准备",
-      "placeholder": true,
-      "bcName": "Calculate Inventory Value"
+      "kind": "run",
+      "action": "reval-calculate-inventory-value",
+      "params": {
+        "batch": "{batch}",
+        "postingDate": "{calcDate}",
+        "calcBase": "{calcBase}",
+        "byLocation": "{calcByLocation}",
+        "item": "{calcItem}",
+        "location": "{calcLocation}"
+      },
+      "bcName": "Calculate Inventory Value",
+      "confirm": "按筛选栏的「计算日期」「计算依据」「按地点」「计算商品」「计算地点」计算存货价值，把库存数量和价值加进这个批？（已在批里的商品 / 地点 / 分录不重复加）"
     },
     {
       "key": "dimensions",
@@ -157,6 +330,19 @@
       "bcName": "Dimensions"
     },
     {
+      "key": "valueEntries",
+      "title": "价值分录",
+      "group": "商品",
+      "kind": "open",
+      "bcName": "Value Entries",
+      "link": {
+        "page": "inv.value-entries",
+        "params": {
+          "kind": "revaluation"
+        }
+      }
+    },
+    {
       "key": "testReport",
       "title": "测试报告",
       "group": "过账",
@@ -164,18 +350,28 @@
       "bcName": "Test Report"
     },
     {
-      "key": "previewPosting",
-      "title": "预览过账",
-      "group": "过账",
-      "placeholder": true,
-      "bcName": "Preview Posting"
-    },
-    {
       "key": "post",
       "title": "过账",
       "group": "过账",
-      "placeholder": true,
+      "kind": "post",
+      "action": "reval-journal-post",
+      "params": {
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
       "bcName": "Post"
+    },
+    {
+      "key": "previewPosting",
+      "title": "预览过账",
+      "group": "过账",
+      "kind": "preview",
+      "action": "reval-journal-post",
+      "params": {
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
+      "bcName": "Preview Posting"
     },
     {
       "key": "postAndPrint",
@@ -185,5 +381,5 @@
       "bcName": "Post and Print"
     }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "这个批里没有未过账的行。点「计算存货价值」按筛选栏计算，或「新建行」手工录入。"
 }

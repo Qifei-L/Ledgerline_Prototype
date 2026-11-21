@@ -16,6 +16,7 @@ public static class UiWriteInventory
     {
         UiData.RegisterInventory2();
         UiData.RegisterUoms();
+        UiWriteRevaluation.Register();
         UiWrite.Writes["item-journal-lines"] = JournalLines;
         UiWrite.Runs["item-journal-post"] = (gl, r) => gl.InvUnit(() =>
         {

@@ -638,7 +638,7 @@ public static partial class UiData
             ("lotLines", gl.OnHand(i.Id).Count(x => x.Qty != 0)),
             // 成本和过账
             ("costingMethod", i.Costing.Text()),
-            ("costingNote", i.Costing == CostingMethod.Standard ? "原型：按移动平均计算（标准成本未实现）" : null),
+            ("purchVarianceAccount", PurchVarianceText(gl, i)),
             ("standardCost", i.StandardCost), ("unitCost", gl.UnitCost(i)), ("indirectCostPercent", i.IndirectCostPercent),
             ("lastDirectCost", gl.LastDirectCost(i)),
             ("netInvoicedQty", iles.Sum(e => e.FromReceipt ? invoiced.GetValueOrDefault(e.No) : e.Qty)),
@@ -743,7 +743,7 @@ public static partial class UiData
         var size = Math.Clamp(int.TryParse(Str(q, "pageSize"), out var z) ? z : 200, 1, 1000);
         var p = Math.Max(1, int.TryParse(Str(q, "page"), out var pp) ? pp : 1);
         var pageIles = sorted.Skip((p - 1) * size).Take(size).ToList();
-        remaining = pageIles.Select(e => e.ItemId).Distinct().SelectMany(gl.RemainingQtys).ToDictionary(kv => kv.Key, kv => kv.Value);
+        remaining = pageIles.Select(e => e.ItemId).Distinct().SelectMany(id => gl.RemainingQtys(id)).ToDictionary(kv => kv.Key, kv => kv.Value);
         var page = pageIles.Select(e =>
         {
             var d = DocOf(e);
@@ -776,7 +776,8 @@ public static partial class UiData
         var rows = gl.Values
             .Where(v => (item == null || v.ItemId == item.Id) && (ile == null || v.IleNo == ile) && (from == null || v.Date >= from) && (to == null || v.Date <= to))
             .Where(v => doc == null || v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc)
-            .Where(v => kind switch { "adjustment" => v.IsAdjustment, "charge" => v.ChargeNo != null, "expected" => v.ExpectedAmount != 0, _ => true })
+            .Where(v => kind switch { "adjustment" => v.IsAdjustment, "charge" => v.ChargeNo != null, "expected" => v.ExpectedAmount != 0,
+                "variance" => v.EntryType == ValueEntryType.Variance, "revaluation" => v.EntryType == ValueEntryType.Revaluation, _ => true })
             .Where(v => s == null || v.DocNo.Contains(s, StringComparison.OrdinalIgnoreCase) || items.GetValueOrDefault(v.ItemId)?.Name.Contains(s, StringComparison.OrdinalIgnoreCase) == true
                 || items.GetValueOrDefault(v.ItemId)?.No.Contains(s, StringComparison.OrdinalIgnoreCase) == true || (v.ChargeNo ?? "").Contains(s, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -800,8 +801,8 @@ public static partial class UiData
             var it = items.GetValueOrDefault(v.ItemId);
             var valued = v.InvoicedQty != 0 ? v.InvoicedQty : v.IleQty;
             return R(("entryNo", v.No), ("postingDate", D(v.Date)), ("valuationDate", D(v.ValuationDate)), ("itemLedgerEntryType", IleType(docs.GetValueOrDefault(e.DocId), e.Qty)),
-                ("entryType", "直接成本"), ("adjustment", v.IsAdjustment ? "是" : "否"), ("isAdjustment", v.IsAdjustment),
-                ("documentType", docsByNo.ContainsKey(v.DocNo) ? d?.Kind.Text() : v.IsAdjustment ? "成本调整" : null), ("documentNo", v.DocNo),
+                ("entryType", v.EntryType.Text()), ("entryTypeKey", v.EntryType.Key()), ("adjustment", v.IsAdjustment ? "是" : "否"), ("isAdjustment", v.IsAdjustment),
+                ("documentType", docsByNo.ContainsKey(v.DocNo) ? d?.Kind.Text() : v.IsAdjustment ? "成本调整" : v.EntryType == ValueEntryType.Revaluation ? "重估" : null), ("documentNo", v.DocNo),
                 ("docPage", DocPage(docsByNo.GetValueOrDefault(v.DocNo))), ("itemNo", it?.No), ("description", it?.Name), ("location", gl.M.LocName(e.LocationId)),
                 ("itemLedgerEntryQuantity", v.IleQty), ("invoicedQuantity", v.InvoicedQty), ("valuedQuantity", valued),
                 ("costPerUnit", valued == 0 ? null : Math.Round(v.Amount / valued, 4, MidpointRounding.AwayFromZero)),

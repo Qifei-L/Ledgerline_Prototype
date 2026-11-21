@@ -137,6 +137,9 @@ public class Item
     public List<ItemUom> Uoms { get; set; } = new();
     public string PurchUom { get; set; } = "";
     public string SalesUom { get; set; } = "";
+    /// 补货 / 计划 (Replenishment / Planning FastTabs, Planning.cs): null = never set (not planned; older books save as before).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlanningParams? Planning { get; set; }
 }
 
 /// 商品附加费 (Item Charge): freight, insurance, customs duty ... added to the cost of items already received.
@@ -253,6 +256,8 @@ public class InventorySetup
     public int InventoryAccountId { get; set; }
     /// 存货科目（暂估）(Inventory Account (Interim)): the debit side of a receipt's expected cost.
     public int InterimAccountId { get; set; }
+    /// 采购差异科目 (Purchase Variance Account): standard cost items' difference between standard and actual direct cost.
+    public int PurchVarianceAccountId { get; set; }
 }
 
 /// 计算类型 (VAT Calculation Type).

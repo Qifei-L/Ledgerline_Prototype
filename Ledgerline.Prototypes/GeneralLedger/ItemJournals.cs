@@ -103,19 +103,20 @@ public partial class GlBook
 
     // ---------- one unit of work: all or nothing, batches and transfer orders included ----------
 
-    record InvState(List<ItemJnlBatch> Batches, List<TransferOrder> Orders, Dictionary<string, int> Seq);
+    record InvState(List<ItemJnlBatch> Batches, List<TransferOrder> Orders, Dictionary<string, int> Seq, List<RevalBatch> Reval);
 
     /// Remember the inventory drafts as they are; a rollback (failed write, preview) puts them back.
     void InvUndo()
     {
         if (_depth == 0) return;
-        var json = JsonSerializer.Serialize(new InvState(ItemJnlBatches, TransferOrders, InvSeq));
+        var json = JsonSerializer.Serialize(new InvState(ItemJnlBatches, TransferOrders, InvSeq, RevalBatches));
         OnUndo(() =>
         {
             var s = JsonSerializer.Deserialize<InvState>(json)!;
             ItemJnlBatches.Clear(); ItemJnlBatches.AddRange(s.Batches);
             TransferOrders.Clear(); TransferOrders.AddRange(s.Orders);
             InvSeq.Clear(); foreach (var (k, v) in s.Seq) InvSeq[k] = v;
+            RevalBatches.Clear(); RevalBatches.AddRange(s.Reval);
         });
     }
 
@@ -271,14 +272,21 @@ public partial class GlBook
             if (q < 0) throw new ArgumentException("数量不能为负：方向由分录类型（正调整 / 负调整）决定");
             l.Quantity = q;
         });
+        void NotStandard()
+        {
+            if (M.ItemById(l.ItemId) is { Costing: CostingMethod.Standard } std)
+                throw new ArgumentException($"{std.Name} 是标准成本商品：正调整按标准成本 {std.StandardCost:0.#####} 入库，单位金额不能改（要改标准成本用重估日记账）");
+        }
         Field("unitAmount", s =>
         {
+            NotStandard();
             var u = v.Dec("unitAmount") ?? 0;
             if (u < 0) throw new ArgumentException("单位金额不能为负");
             l.UnitAmount = u;
         });
         Field("amount", s =>
         {
+            NotStandard();
             var a = v.Dec("amount") ?? 0;
             if (l.Quantity == 0) throw new ArgumentException("先填数量，再填金额（金额 = 数量 × 单位金额）");
             l.UnitAmount = Math.Round(a / l.Quantity, 5, MidpointRounding.AwayFromZero);
@@ -448,13 +456,16 @@ public partial class GlBook
     /// of it, an outbound entry's quantity not yet applied to an inbound (negative). FIFO items use the cost replay's applications;
     /// other costing methods use the same rules for quantities only (an outbound takes its applies-to entry first, then the
     /// oldest open inbound at its location and lot / serial; one that finds none waits for the next inbound there).
-    public Dictionary<int, decimal> RemainingQtys(int itemId)
+    /// asOf: only the entries up to that date (重估日记账's 计算存货价值).
+    public Dictionary<int, decimal> RemainingQtys(int itemId, DateTime? asOf = null)
     {
-        var g = ItemIles(itemId);
+        var g = asOf is { } cut ? ItemIles(itemId).Where(e => e.Date <= cut).ToList() : ItemIles(itemId);
         var rem = g.ToDictionary(e => e.No, e => e.Qty);
         if (M.ItemById(itemId) is { Costing: CostingMethod.Fifo })
         {
-            foreach (var a in ItemApplications(itemId))
+            var apps = new List<ItemApplication>();
+            if (asOf != null) Replay([itemId], apps, asOf);
+            foreach (var a in asOf != null ? apps : ItemApplications(itemId))
             {
                 rem[a.InboundEntryNo] = rem.GetValueOrDefault(a.InboundEntryNo) - a.Qty;
                 rem[a.OutboundEntryNo] = rem.GetValueOrDefault(a.OutboundEntryNo) + a.Qty;

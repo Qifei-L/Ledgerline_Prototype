@@ -1,6 +1,5 @@
 {
   "type": "Journal",
-  "skeleton": true,
   "path": "/inv/requisition",
   "title": "申请工作表",
   "bcName": "Requisition Worksheets",
@@ -10,21 +9,76 @@
     "groupOrder": 50,
     "order": 10
   },
-  "description": "补货计划：「计算计划」按商品卡片的再订购策略、再订购点、安全库存和需求（销售订单等）算出建议，每行一个操作消息（新建、改数量、改日期、取消）；勾选「接受操作消息」后「执行操作消息」生成采购订单或调拨单。原型第三期实现。",
+  "description": "补货计划：「计算计划」按商品（或库存单位）的再订购策略，算出到「结束日期」为止的预计可用量（库存 + 未收货的采购订单 + 调入 + 其他批的计划行 − 调出 − 未发货的退货订单；原型没有销售订单，所以没有销售需求），不高于再订购点（或低于安全库存）就建议「新建」，采购订单多了就建议「更改数量」或「取消」。行可以改（接受与否、供应商、数量、日期），也可以手工加「新建」行。「执行操作消息」把勾了「接受操作消息」的行变成采购订单（每个供应商 + 地点一张）或调拨单（每个调出 + 调入地点一张），改或删现有采购订单行，处理过的行从工作表删除。计划不过账、不动总账。原型不做「重新计划」（没有按日期排的需求），没有订单跟踪、抑制期间和数量、计划灵活性。",
+  "source": {
+    "name": "requisition-lines",
+    "params": {},
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "requisition-lines",
+    "key": [
+      "lineNo"
+    ],
+    "params": {
+      "batch": "{batch}"
+    }
+  },
   "filters": [
     {
       "key": "batch",
-      "kind": "choice",
+      "kind": "lookup",
       "title": "名称",
-      "default": "DEFAULT",
+      "default": "默认",
+      "width": 150,
+      "placeholder": "默认",
+      "hint": "BC：Name（Requisition Wksh. Name）。工作表名称（批）；同一模板下可以有多个。输入新名字、计算计划或新建行时自动建。",
+      "lookup": {
+        "source": "requisition-batches",
+        "value": "name",
+        "label": "label"
+      }
+    },
+    {
+      "key": "startingDate",
+      "kind": "date",
+      "title": "开始日期",
+      "width": 130,
+      "hint": "BC：Starting Date（计算计划的请求页）。新建行的订单日期；空 = 工作日期。"
+    },
+    {
+      "key": "endingDate",
+      "kind": "date",
+      "title": "结束日期",
+      "width": 130,
+      "hint": "BC：Ending Date（计算计划的请求页）。计划期间的终点：到这一天为止的供应和需求都算进预计可用量；空 = 开始日期 + 3 个月。"
+    },
+    {
+      "key": "planItem",
+      "kind": "lookup",
+      "title": "计划商品",
+      "placeholder": "全部商品",
       "width": 160,
-      "hint": "BC：Name（Requisition Wksh. Name）。工作表名称；同一模板下可以有多个。选项为示例。",
-      "options": [
-        {
-          "value": "DEFAULT",
-          "label": "默认"
-        }
-      ]
+      "hint": "BC：Item 筛选（计算计划的请求页）。只计划这个商品；空 = 所有有再订购策略的商品。",
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "planLocation",
+      "kind": "lookup",
+      "title": "计划地点",
+      "placeholder": "全部地点",
+      "width": 130,
+      "hint": "BC：Location Filter（计算计划的请求页）。只计划这个地点的计划单元；空 = 全部。",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
     }
   ],
   "columns": [
@@ -34,7 +88,7 @@
       "kind": "status",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Action Message。计划建议的操作：新建、更改数量、重新计划、取消。"
+      "hint": "BC：Action Message。新建：建议新的采购订单或调拨单；更改数量：现有采购订单行改成「数量」；取消：删除现有采购订单行。原型不做重新计划。"
     },
     {
       "key": "acceptActionMessage",
@@ -42,15 +96,26 @@
       "kind": "status",
       "width": "xs",
       "importance": "promoted",
-      "hint": "BC：Accept Action Message。勾上才会被「执行操作消息」处理。"
+      "hint": "BC：Accept Action Message。是 = 「执行操作消息」处理这一行；没有供应商的新建行默认否。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "是",
+          "label": "是"
+        },
+        {
+          "value": "否",
+          "label": "否"
+        }
+      ]
     },
     {
       "key": "type",
       "title": "类型",
       "kind": "status",
-      "width": "s",
+      "width": "xs",
       "importance": "standard",
-      "hint": "BC：Type。商品或总账科目。"
+      "hint": "BC：Type。原型只有商品。"
     },
     {
       "key": "no",
@@ -58,7 +123,13 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：No.。要补货的商品。"
+      "hint": "BC：No.。要补货的商品；手工新建行填它会带出补货系统、供应商、采购计量单位和成本。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-items",
+        "value": "no",
+        "label": "name"
+      }
     },
     {
       "key": "description",
@@ -66,7 +137,8 @@
       "kind": "text",
       "width": "l",
       "importance": "promoted",
-      "hint": "BC：Description。商品名称。"
+      "hint": "BC：Description。商品名称，带到采购订单行上。",
+      "edit": "text"
     },
     {
       "key": "locationCode",
@@ -74,15 +146,21 @@
       "kind": "code",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Location Code。补到哪个地点。"
+      "hint": "BC：Location Code。补到哪个地点（采购订单 / 调入地点）。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
     },
     {
       "key": "originalQuantity",
       "title": "原数量",
       "kind": "qty",
       "width": "s",
-      "importance": "additional",
-      "hint": "BC：Original Quantity。改数量时原订单的数量。"
+      "importance": "standard",
+      "hint": "BC：Original Quantity。更改数量 / 取消时采购订单行原来的数量。"
     },
     {
       "key": "quantity",
@@ -90,7 +168,8 @@
       "kind": "qty",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Quantity。建议订购的数量。"
+      "hint": "BC：Quantity。新建：建议订购的数量（按单位代码）；更改数量：采购订单行改成的数量（改成 0 = 取消）。",
+      "edit": "number"
     },
     {
       "key": "unitOfMeasureCode",
@@ -98,7 +177,16 @@
       "kind": "code",
       "width": "xs",
       "importance": "standard",
-      "hint": "BC：Unit of Measure Code。数量的计量单位。"
+      "hint": "BC：Unit of Measure Code。采购按商品的采购计量单位（大于基本单位时取整到整单位）；调拨按基本单位。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "item-uoms",
+        "params": {
+          "item": "{no}"
+        },
+        "value": "code",
+        "label": "label"
+      }
     },
     {
       "key": "directUnitCost",
@@ -106,7 +194,8 @@
       "kind": "unit",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Direct Unit Cost。建议的采购单价。"
+      "hint": "BC：Direct Unit Cost。采购订单行的单价，默认商品当前平均成本（按单位）。",
+      "edit": "number"
     },
     {
       "key": "dueDate",
@@ -114,7 +203,8 @@
       "kind": "date",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Due Date。需要到货的日期。"
+      "hint": "BC：Due Date。需要到货的日期 = 订单日期 + 提前期计算（商品 / 库存单位的，空则取供应商卡片的）。成为采购订单行的预计收货日期。",
+      "edit": "date"
     },
     {
       "key": "orderDate",
@@ -122,7 +212,8 @@
       "kind": "date",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Order Date。应该下单的日期（到期日减提前期）。"
+      "hint": "BC：Order Date。应该下单的日期（计算计划的开始日期）。",
+      "edit": "date"
     },
     {
       "key": "vendorNo",
@@ -130,7 +221,21 @@
       "kind": "code",
       "width": "s",
       "importance": "promoted",
-      "hint": "BC：Vendor No.。向哪家供应商采购。"
+      "hint": "BC：Vendor No.。向哪家供应商采购；「执行操作消息」每个供应商 + 地点生成一张采购订单。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      }
+    },
+    {
+      "key": "vendorName",
+      "title": "供应商名称",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "原型补充：供应商的名称。"
     },
     {
       "key": "replenishmentSystem",
@@ -138,23 +243,48 @@
       "kind": "status",
       "width": "s",
       "importance": "standard",
-      "hint": "BC：Replenishment System。采购或调拨。"
+      "hint": "BC：Replenishment System。采购或调拨（调拨来自库存单位）。",
+      "edit": "choice",
+      "options": [
+        {
+          "value": "采购",
+          "label": "采购"
+        },
+        {
+          "value": "调拨",
+          "label": "调拨"
+        }
+      ]
     },
     {
       "key": "transferFromCode",
       "title": "调出地点代码",
       "kind": "code",
       "width": "s",
-      "importance": "additional",
-      "hint": "BC：Transfer-from Code。补货系统为调拨时从哪里调。"
+      "importance": "standard",
+      "hint": "BC：Transfer-from Code。补货系统为调拨时从哪里调。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "inv-locations",
+        "value": "code",
+        "label": "name"
+      }
     },
     {
-      "key": "planningFlexibility",
-      "title": "计划灵活性",
-      "kind": "status",
+      "key": "refOrderNo",
+      "title": "参考订单编号",
+      "kind": "code",
       "width": "s",
-      "importance": "additional",
-      "hint": "BC：Planning Flexibility。无限制：计划可以改这一行；无：不动。"
+      "importance": "standard",
+      "hint": "BC：Ref. Order No.。更改数量 / 取消的采购订单。"
+    },
+    {
+      "key": "planningNote",
+      "title": "计划说明",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "原型补充：为什么这样建议（预计可用量、触发条件、按哪个策略算的数量）。BC 用订单跟踪看。"
     }
   ],
   "footer": [
@@ -162,16 +292,43 @@
       "key": "itemDescription",
       "title": "商品说明",
       "kind": "text",
-      "hint": "BC：Item Description。当前行商品的名称。"
+      "hint": "BC：Item Description。最后一行商品的名称。"
+    },
+    {
+      "key": "acceptedCount",
+      "title": "已接受的行",
+      "kind": "int",
+      "hint": "原型补充：勾了接受操作消息的行数。"
     }
   ],
   "actions": [
     {
+      "key": "newLine",
+      "title": "新建行",
+      "kind": "newLine",
+      "bcName": "New Line"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除行",
+      "kind": "deleteLine",
+      "bcName": "Delete Line"
+    },
+    {
       "key": "calculatePlan",
       "title": "计算计划",
       "group": "准备",
-      "placeholder": true,
-      "bcName": "Calculate Plan"
+      "kind": "run",
+      "action": "req-calculate-plan",
+      "params": {
+        "batch": "{batch}",
+        "startingDate": "{startingDate}",
+        "endingDate": "{endingDate}",
+        "item": "{planItem}",
+        "location": "{planLocation}"
+      },
+      "bcName": "Calculate Plan",
+      "confirm": "按筛选栏的开始日期、结束日期（空 = 工作日期起 3 个月）、计划商品和地点计算计划？这个批里这些商品原来的行会被新的建议替换。"
     },
     {
       "key": "getSalesOrders",
@@ -183,8 +340,14 @@
     {
       "key": "carryOutActionMessage",
       "title": "执行操作消息",
-      "placeholder": true,
-      "bcName": "Carry Out Action Message"
+      "kind": "run",
+      "action": "req-carry-out",
+      "params": {
+        "batch": "{batch}"
+      },
+      "if": "acceptedCount",
+      "bcName": "Carry Out Action Message",
+      "confirm": "把勾了「接受操作消息」的行变成采购订单 / 调拨单（新建）或改现有采购订单（更改数量 / 取消），并从工作表删除这些行？"
     },
     {
       "key": "orderTracking",
@@ -197,9 +360,37 @@
       "key": "itemAvailability",
       "title": "商品可用量",
       "group": "行",
-      "placeholder": true,
-      "bcName": "Item Availability by"
+      "kind": "open",
+      "bcName": "Item Availability by Period",
+      "link": {
+        "page": "inv.availability",
+        "params": {
+          "endingDate": "{endingDate}"
+        }
+      }
+    },
+    {
+      "key": "itemPlanning",
+      "title": "商品补货和计划参数",
+      "group": "商品",
+      "kind": "open",
+      "bcName": "Item Card (Planning)",
+      "link": {
+        "page": "inv.item-planning",
+        "params": {}
+      }
+    },
+    {
+      "key": "purchaseOrders",
+      "title": "采购订单",
+      "group": "商品",
+      "kind": "open",
+      "bcName": "Purchase Orders",
+      "link": {
+        "page": "ap.orders",
+        "params": {}
+      }
     }
   ],
-  "empty": "示例页，暂无数据"
+  "empty": "这个批里没有行。点「计算计划」按商品的再订购策略生成建议，或「新建行」手工录入。"
 }
