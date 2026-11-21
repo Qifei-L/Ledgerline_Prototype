@@ -22,7 +22,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use crate::desc::{self, Col, Page};
 use crate::table::{Key, LocalRow, LocalTable, PagedModel, Row};
 use crate::{dates, http, num};
-use crate::{AppWindow, ActionMenu, ColumnDef, NavEntry, NavGroup, NavModule, PAction, PActionItem, PChoice, PFactBox, PField, PFilter, POption, PTab, PTotal, PageState, Shell, Tip};
+use crate::{AppWindow, ActionMenu, ColumnDef, NavEntry, NavGroup, NavModule, PAction, PActionItem, PChoice, PCue, PCueGroup, PFactBox, PField, PFilter, POption, PTab, PTotal, PageState, Shell, Tip};
 
 // ---------- state ----------
 
@@ -880,6 +880,7 @@ fn reset(s: &PageState) {
     s.set_lines_empty("没有行".into());
     s.set_sample_target(SharedString::new());
     s.set_footer(ModelRc::default());
+    s.set_cue_groups(ModelRc::default());
     s.set_preview_open(false);
     s.set_preview_tabs(ModelRc::default());
     s.set_preview_confirm(SharedString::new());
@@ -1149,12 +1150,75 @@ fn render(p: Rc<Page>, entry: Entry) {
         } else {
             load_list();
         }
+    } else if p.kind == "Cues" {
+        show_cues(&s, &p);
     } else if p.skeleton {
         show_record(&p, Value::Object(Default::default()), Vec::new());
         crate::status(format!("{}：示例页，不取数据", p.title), false);
     } else {
         s.set_loading(true);
         load_record();
+    }
+}
+
+/// Cues (BC role center): every tile asks its source for its number (each time the page shows, so after a change of
+/// user or a return from a list it is current). A tile whose source needs the current user shows "—" while none is chosen.
+fn show_cues(s: &PageState, p: &Page) {
+    let no_user = crate::user::current().is_empty();
+    let Some((gen, groups, jobs)) = with(|v| {
+        let mut jobs: Vec<(usize, usize, String, String)> = Vec::new();
+        let groups: Vec<PCueGroup> = p
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(gi, g)| {
+                let tiles = g.tiles.iter().enumerate().map(|(ti, c)| {
+                    let target = c.open.as_ref().map(|l| v.target(l, "", &Value::Null)).unwrap_or_default();
+                    let (value, note) = if no_user && c.source.params.values().any(|t| t.contains("{@user}")) {
+                        ("—", "选择用户后显示")
+                    } else {
+                        let qs: Vec<String> = c.source.params.iter().map(|(k, t)| (k, v.fill(t, &Value::Null))).filter(|(_, x)| !x.is_empty()).map(|(k, x)| format!("{}={}", k, http::enc(&x))).collect();
+                        jobs.push((gi, ti, format!("/api/ui/data/{}?{}", http::enc(&c.source.name), qs.join("&")), c.count.clone()));
+                        ("…", "")
+                    };
+                    PCue { title: c.title.clone().into(), value: value.into(), note: note.into(), hint: c.hint.clone().into(), target: target.into() }
+                });
+                PCueGroup { title: g.title.clone().into(), tiles: vm(tiles.collect()) }
+            })
+            .collect();
+        (v.gen, groups, jobs)
+    }) else { return };
+    s.set_cue_groups(vm(groups));
+    s.set_loading(false);
+    for (gi, ti, path, count) in jobs {
+        let base = crate::api();
+        crate::busy(1);
+        crate::run_bg(move || http::get(&base, &path), move |res| {
+            crate::busy(-1);
+            if with(|v| v.gen) != Some(gen) {
+                return;
+            }
+            let Some(ui) = ui() else { return };
+            let (value, note) = match res {
+                Err(e) => ("!".to_string(), e),
+                Ok(r) => {
+                    let rows = r.json.get("rows").and_then(|x| x.as_array());
+                    if count.is_empty() || count == "total" {
+                        let n = r.json.get("total").and_then(|x| x.as_u64()).unwrap_or_else(|| rows.map(|x| x.len() as u64).unwrap_or(0));
+                        (n.to_string(), String::new())
+                    } else {
+                        let sum: i128 = rows.map(|x| x.iter().map(|row| num::of(row.get(&count).unwrap_or(&Value::Null))).sum()).unwrap_or(0);
+                        (num::fmt(sum, crate::dec()), String::new())
+                    }
+                }
+            };
+            let groups = ps(&ui).get_cue_groups();
+            let Some(g) = groups.row_data(gi) else { return };
+            let Some(mut t) = g.tiles.row_data(ti) else { return };
+            t.value = value.into();
+            t.note = note.into();
+            g.tiles.set_row_data(ti, t);
+        });
     }
 }
 

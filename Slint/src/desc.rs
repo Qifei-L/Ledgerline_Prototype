@@ -52,6 +52,27 @@ pub struct Page {
     pub editable: bool,
     /// Where edits go: POST /api/ui/write/{name} with the row's (or record's) key fields and the params.
     pub write: Option<Write>,
+    /// Cues (BC role center): groups of number tiles.
+    pub groups: Vec<CueGroup>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CueGroup {
+    pub title: String,
+    pub tiles: Vec<Cue>,
+}
+
+/// One tile: a number read from `source` (params are templates, e.g. `{@user}`), its title below, a click opens `open`.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Cue {
+    pub title: String,
+    pub source: Source,
+    /// "total" (default): how many rows the source answers; else the sum of that row field.
+    pub count: String,
+    pub open: Option<Link>,
+    pub hint: String,
 }
 
 /// A write data source: `key` fields identify the row / record; `params` are templates (filters, record, page parameters).

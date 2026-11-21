@@ -94,8 +94,22 @@ export struct PChoice {
     note: string,
 }
 
+// One cue (BC role center tile): the number big, the title below; a click opens `target` (encoded page + params).
+export struct PCue {
+    title: string,
+    value: string,
+    note: string,
+    hint: string,
+    target: string,
+}
+
+export struct PCueGroup {
+    title: string,
+    tiles: [PCue],
+}
+
 export global PageState {
-    // List | Report | Worksheet | Journal | Matrix | Processing (a report that only posts) | Card | Document | Navigate | Todo | Error
+    // List | Report | Worksheet | Journal | Matrix | Processing (a report that only posts) | Card | Document | Navigate | Cues | Todo | Error
     in-out property <string> kind;
     in-out property <string> description;
     in-out property <bool> loading;
@@ -145,6 +159,8 @@ export global PageState {
     in-out property <string> lines-empty: "没有行";
     // Journal: read-only totals under the table (label, value)
     in-out property <[PTotal]> footer;
+    // Cues: tile groups (role center).
+    in-out property <[PCueGroup]> cue-groups;
     in-out property <[PTotal]> doc-totals;
     // preview of an action (e.g. what a correction would post)
     in-out property <bool> preview-open;
@@ -907,6 +923,63 @@ component CardBody inherits Rectangle {
     }
 }
 
+// ---------- cues (role center) ----------
+
+// BC's role center cues: per group a title, then tiles in rows that wrap with the width.
+component CueTile inherits Rectangle {
+    in property <PCue> cue;
+    width: 168px;
+    height: 104px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: ta.has-hover && root.cue.target != "" ? Theme.accent : Theme.line;
+    background: ta.has-hover && root.cue.target != "" ? Theme.hover : Theme.surface;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 2px;
+        Text {
+            text: root.cue.value;
+            font-size: 30px;
+            font-weight: 600;
+            color: root.cue.target != "" ? Theme.accent : Theme.muted;
+        }
+        Text { text: root.cue.title; color: Theme.text; overflow: elide; }
+        Text { text: root.cue.note; color: Theme.muted; font-size: 11px; overflow: elide; }
+    }
+    ta := HintArea {
+        hint: root.cue.hint;
+        mouse-cursor: root.cue.target != "" ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            if root.cue.target != "" {
+                PageState.go(root.cue.target);
+            }
+        }
+    }
+}
+
+component CuesView inherits Rectangle {
+    ScrollView {
+        VerticalLayout {
+            padding: 20px;
+            spacing: 18px;
+            alignment: start;
+            for g in PageState.cue-groups: VerticalLayout {
+                spacing: 8px;
+                Text { text: g.title; font-size: 15px; font-weight: 600; color: Theme.text; }
+                Rectangle {
+                    property <int> per-row: Math.max(1, Math.floor((self.width + 12px) / 180px));
+                    height: Math.ceil(g.tiles.length / self.per-row) * 116px - 12px;
+                    for t[i] in g.tiles: CueTile {
+                        x: Math.mod(i, parent.per-row) * 180px;
+                        y: Math.floor(i / parent.per-row) * 116px;
+                        cue: t;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ---------- journal ----------
 
 // BC's journal footer: balances of the lines, read-only, under the table.
@@ -1237,6 +1310,9 @@ export component PageView inherits Rectangle {
                 color: Theme.muted;
                 horizontal-alignment: center;
             }
+        }
+        if PageState.kind == "Cues": CuesView {
+            vertical-stretch: 1;
         }
         if PageState.kind == "Card" || PageState.kind == "Document": CardBody {
             vertical-stretch: 1;
