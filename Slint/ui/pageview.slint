@@ -1,7 +1,7 @@
 // One view for every described page: List, Report and Worksheet (a table with filters), Card and Document
 // (FastTabs, lines with totals, FactBoxes) and Navigate (find a document's entries). What to show comes from the
 // server's page description; Rust turns it into the models below.
-import { ScrollView, CheckBox, Button } from "std-widgets.slint";
+import { ScrollView, CheckBox, Button, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Chevron, CloseMark } from "theme.slint";
 import { DataTable, ColumnDef, TableRow, Tip } from "datatable.slint";
 import { DateField, PeriodSelector, FilterBox, LinkButton } from "widgets.slint";
@@ -16,6 +16,16 @@ export struct PFilter {
     on: bool,
     placeholder: string,
     width: length,
+    // choice: the option labels and which one is chosen
+    labels: [string],
+    index: int,
+    // lookup: what the closed box shows ("" = the placeholder)
+    label: string,
+}
+
+export struct POption {
+    value: string,
+    label: string,
 }
 
 export struct PField {
@@ -78,6 +88,8 @@ export global PageState {
     in-out property <int> indent-col: -1;
     in-out property <string> open-text: "打开";
     in-out property <[PChoice]> choices;
+    // the options of the lookup whose popup is open, already filtered by what was typed
+    in-out property <[POption]> lookup-options;
     // Navigate: one line about the document found
     in-out property <string> header-text;
     in-out property <string> header-target;
@@ -102,6 +114,9 @@ export global PageState {
     callback filter-text(int, string);
     callback filter-period(int, int, string, string);
     callback filter-toggle(int, bool);
+    callback filter-choice(int, int);
+    // (filter, typed text): fill lookup-options
+    callback lookup-query(int, string);
     callback sort-clicked(string, int, bool);
     callback open-row(string, int);
     callback cell-link(string, int, int);
@@ -157,6 +172,117 @@ component HintArea inherits TouchArea {
 }
 
 // ---------- filters ----------
+
+// Pick one record of a data source: the closed box shows "value label" (or the placeholder); the popup lists the
+// options, narrowed by what is typed (Rust filters, so a long list stays cheap). Esc or a click outside keeps the value.
+component LookupBox inherits Rectangle {
+    in property <int> index;
+    in property <PFilter> filter;
+    height: 30px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: bta.has-hover ? Theme.muted : Theme.line;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.filter.label != "" ? root.filter.label : root.filter.placeholder;
+            color: root.filter.label != "" ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            Chevron { }
+        }
+    }
+    bta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            PageState.lookup-query(root.index, "");
+            popup.show();
+        }
+    }
+    popup := PopupWindow {
+        y: root.height + 2px;
+        width: Math.max(root.width, 320px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000030;
+            FocusScope {
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        popup.close();
+                        return accept;
+                    }
+                    reject
+                }
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 4px;
+                    LineEdit {
+                        placeholder-text: "输入编号或名称筛选";
+                        // The popup's contents are created on each show, so this runs every time it opens.
+                        init => {
+                            self.focus();
+                        }
+                        edited(t) => {
+                            PageState.lookup-query(root.index, t);
+                        }
+                        accepted(t) => {
+                            if PageState.lookup-options.length > 0 {
+                                PageState.filter-text(root.index, PageState.lookup-options[0].value);
+                                popup.close();
+                            }
+                        }
+                    }
+                    // Clears the filter; outside the list because a ListView takes only one `for`.
+                    Rectangle {
+                        height: 26px;
+                        background: cta.has-hover ? Theme.hover : root.filter.value == "" ? Theme.selected : transparent;
+                        Text { x: 8px; text: root.filter.placeholder; color: Theme.muted; vertical-alignment: center; }
+                        cta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                PageState.filter-text(root.index, "");
+                                popup.close();
+                            }
+                        }
+                    }
+                    ListView {
+                        height: Math.min(PageState.lookup-options.length * 26px, 286px);
+                        for o in PageState.lookup-options: Rectangle {
+                            height: 26px;
+                            background: ota.has-hover ? Theme.hover : o.value == root.filter.value ? Theme.selected : transparent;
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 12px;
+                                Text { text: o.value; color: Theme.text; vertical-alignment: center; horizontal-stretch: 0; }
+                                Text { text: o.label; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            }
+                            ota := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    PageState.filter-text(root.index, o.value);
+                                    popup.close();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 component FilterBar inherits Rectangle {
     height: 46px;
@@ -219,6 +345,29 @@ component FilterBar inherits Rectangle {
                 placeholder: f.placeholder;
                 changed(t) => {
                     PageState.filter-text(i, t);
+                }
+            }
+            if f.kind == "choice": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Label { text: f.title; }
+                ComboBox {
+                    width: f.width;
+                    model: f.labels;
+                    current-index: f.index;
+                    selected(v) => {
+                        PageState.filter-choice(i, self.current-index);
+                    }
+                }
+            }
+            if f.kind == "lookup": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Label { text: f.title; }
+                LookupBox {
+                    width: f.width;
+                    index: i;
+                    filter: f;
                 }
             }
             if f.kind == "toggle": CheckBox {

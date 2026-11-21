@@ -50,12 +50,30 @@ pub struct Source {
 #[serde(default, rename_all = "camelCase")]
 pub struct Filter {
     pub key: String,
-    /// period (from/to) | date | text | search | toggle
+    /// period (from/to) | date | text | search | toggle | choice (fixed options) | lookup (one record of a data source)
     pub kind: String,
     pub title: String,
     pub default: String,
     pub placeholder: String,
     pub width: f32,
+    pub options: Vec<FilterOption>,
+    pub lookup: Option<LookupSource>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FilterOption {
+    pub value: String,
+    pub label: String,
+}
+
+/// Where a lookup filter's options come from: rows of /api/ui/data/{source}, value and label read from two fields.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LookupSource {
+    pub source: String,
+    pub value: String,
+    pub label: String,
 }
 
 #[derive(Deserialize, Default, Clone)]

@@ -18,7 +18,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use crate::desc::{self, Col, Page};
 use crate::table::{Key, LocalRow, LocalTable, PagedModel, Row};
 use crate::{dates, http, num};
-use crate::{AppWindow, ColumnDef, NavEntry, NavGroup, NavModule, PChoice, PFactBox, PField, PFilter, PTab, PTotal, PageState, Shell, Tip};
+use crate::{AppWindow, ColumnDef, NavEntry, NavGroup, NavModule, PChoice, PFactBox, PField, PFilter, POption, PTab, PTotal, PageState, Shell, Tip};
 
 // ---------- state ----------
 
@@ -83,6 +83,10 @@ pub struct View {
     opened: Instant,
     list_total: usize,
     server_totals: Value,
+    /// Lookup filter options per data source as (value, label); fetched when a page opens, kept while it is open.
+    lookups: HashMap<String, Rc<Vec<(String, String)>>>,
+    /// The lookup whose popup is open and what was typed, so options arriving late fill it.
+    lookup_query: Option<(usize, String)>,
 }
 
 thread_local! {
@@ -505,6 +509,8 @@ pub fn init(ui: &AppWindow) {
             opened: Instant::now(),
             list_total: 0,
             server_totals: Value::Null,
+            lookups: HashMap::new(),
+            lookup_query: None,
         })
     });
     let s = ps(ui);
@@ -519,6 +525,13 @@ pub fn init(ui: &AppWindow) {
         })
     });
     s.on_filter_toggle(|i, on| filter_changed(i as usize, |f| f.on = on));
+    s.on_filter_choice(|i, k| {
+        let val = with(|v| Some(v.page.as_ref()?.filters.get(i as usize)?.options.get(k as usize)?.value.clone())).flatten();
+        if let Some(val) = val {
+            filter_changed(i as usize, |f| f.value = val);
+        }
+    });
+    s.on_lookup_query(|i, t| lookup_query(i as usize, t.to_string()));
     s.on_sort_clicked(|t, j, add| sort_clicked(&t, j, add));
     s.on_open_row(|t, i| open_row(&t, i));
     s.on_cell_link(|t, i, j| cell_link(&t, i, j as usize));
@@ -780,22 +793,105 @@ fn initial_filters(p: &Page, params: &BTreeMap<String, String>) -> Vec<FVal> {
         .collect()
 }
 
-fn filter_models(p: &Page, vals: &[FVal]) -> Vec<PFilter> {
-    p.filters
-        .iter()
-        .zip(vals)
-        .map(|(f, v)| PFilter {
-            kind: f.kind.clone().into(),
-            title: f.title.clone().into(),
-            value: v.value.clone().into(),
-            from: v.from.clone().into(),
-            to: v.to.clone().into(),
-            preset: v.preset,
-            on: v.on,
-            placeholder: f.placeholder.clone().into(),
-            width: if f.width > 0.0 { f.width } else if f.kind == "search" { 240.0 } else { 120.0 },
-        })
-        .collect()
+fn filter_model(f: &desc::Filter, v: &FVal, lookups: &HashMap<String, Rc<Vec<(String, String)>>>) -> PFilter {
+    // A lookup shows its value alone until the options (and so the label) arrive.
+    let label = match (f.kind.as_str(), &f.lookup) {
+        ("lookup", Some(l)) if !v.value.is_empty() => match lookups.get(&l.source).and_then(|o| o.iter().find(|(x, _)| *x == v.value)) {
+            Some((x, name)) => format!("{} {}", x, name),
+            None => v.value.clone(),
+        },
+        _ => String::new(),
+    };
+    PFilter {
+        kind: f.kind.clone().into(),
+        title: f.title.clone().into(),
+        value: v.value.clone().into(),
+        from: v.from.clone().into(),
+        to: v.to.clone().into(),
+        preset: v.preset,
+        on: v.on,
+        placeholder: f.placeholder.clone().into(),
+        width: if f.width > 0.0 { f.width } else if f.kind == "search" { 240.0 } else { 120.0 },
+        labels: vm(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect()),
+        index: f.options.iter().position(|o| o.value == v.value).map(|x| x as i32).unwrap_or(-1),
+        label: label.into(),
+    }
+}
+
+fn filter_models(p: &Page, vals: &[FVal], lookups: &HashMap<String, Rc<Vec<(String, String)>>>) -> Vec<PFilter> {
+    p.filters.iter().zip(vals).map(|(f, v)| filter_model(f, v, lookups)).collect()
+}
+
+/// Redraw the lookup filters (their labels) after a value or the options changed.
+fn sync_lookup_rows() {
+    let Some(ui) = ui() else { return };
+    let Some(rows) = with(|v| {
+        let p = v.page.clone()?;
+        Some(p.filters.iter().zip(&v.filters).enumerate().filter(|(_, (f, _))| f.kind == "lookup").map(|(i, (f, x))| (i, filter_model(f, x, &v.lookups))).collect::<Vec<_>>())
+    })
+    .flatten() else { return };
+    let m = ps(&ui).get_filters();
+    for (i, row) in rows {
+        if i < m.row_count() {
+            m.set_row_data(i, row);
+        }
+    }
+}
+
+/// Fetch the options of every lookup filter on the page (one request per data source).
+fn load_lookups(p: &Page) {
+    let mut sources: Vec<desc::LookupSource> = Vec::new();
+    for l in p.filters.iter().filter(|f| f.kind == "lookup").filter_map(|f| f.lookup.clone()) {
+        if !l.source.is_empty() && !sources.iter().any(|x| x.source == l.source) {
+            sources.push(l);
+        }
+    }
+    for l in sources {
+        let base = crate::api();
+        let path = format!("/api/ui/data/{}", http::enc(&l.source));
+        crate::run_bg(move || http::get(&base, &path), move |res| {
+            let r = match res {
+                Ok(r) => r,
+                Err(e) => return crate::status(format!("读不到 {} 的选项：{}", l.source, e), true),
+            };
+            let opts: Vec<(String, String)> = match r.json.get("rows") {
+                Some(Value::Array(a)) => a.iter().map(|row| (row.get(&l.value).map(text_of).unwrap_or_default(), row.get(&l.label).map(text_of).unwrap_or_default())).filter(|(x, _)| !x.is_empty()).collect(),
+                _ => Vec::new(),
+            };
+            // Only while a page that uses this source is still open.
+            let open = with(|v| {
+                let uses = v.page.as_ref().map(|p| p.filters.iter().any(|f| f.lookup.as_ref().map(|x| x.source == l.source).unwrap_or(false))).unwrap_or(false);
+                if uses {
+                    v.lookups.insert(l.source.clone(), Rc::new(opts));
+                }
+                uses.then(|| v.lookup_query.clone()).flatten()
+            })
+            .flatten();
+            sync_lookup_rows();
+            if let Some((i, t)) = open {
+                lookup_query(i, t);
+            }
+        });
+    }
+}
+
+/// Fill the open lookup popup: options whose value or label contains the typed text (case-insensitive).
+fn lookup_query(i: usize, text: String) {
+    let Some(ui) = ui() else { return };
+    let Some(opts) = with(|v| {
+        let src = v.page.as_ref()?.filters.get(i)?.lookup.as_ref()?.source.clone();
+        let q = text.trim().to_lowercase();
+        let all = v.lookups.get(&src).cloned().unwrap_or_default();
+        v.lookup_query = Some((i, text));
+        Some(
+            all.iter()
+                .filter(|(x, l)| q.is_empty() || x.to_lowercase().contains(&q) || l.to_lowercase().contains(&q))
+                .map(|(x, l)| POption { value: x.clone().into(), label: l.clone().into() })
+                .collect::<Vec<_>>(),
+        )
+    })
+    .flatten() else { return };
+    ps(&ui).set_lookup_options(vm(opts));
 }
 
 fn is_list(kind: &str) -> bool {
@@ -840,7 +936,13 @@ fn render(p: Rc<Page>, entry: Entry) {
     s.set_kind(p.kind.clone().into());
     s.set_description(p.description.clone().into());
     s.set_empty_text(if p.empty.is_empty() { "没有数据".into() } else { p.empty.clone().into() });
-    s.set_filters(vm(filter_models(&p, &filters)));
+    with(|v| {
+        v.lookups.clear();
+        v.lookup_query = None;
+    });
+    s.set_filters(vm(filter_models(&p, &filters, &HashMap::new())));
+    s.set_lookup_options(ModelRc::default());
+    load_lookups(&p);
     s.set_open_text(if p.open.is_some() { "打开".into() } else { "选择".into() });
     let title = if is_list(&p.kind) { p.title.clone() } else { String::new() };
     let snap = entry.snap.clone();
@@ -1171,6 +1273,9 @@ fn filter_changed(i: usize, f: impl FnOnce(&mut FVal)) {
         });
         refresh_local_totals();
         return;
+    }
+    if kind == "lookup" {
+        sync_lookup_rows();
     }
     with(|v| v.gen += 1);
     load_list();
