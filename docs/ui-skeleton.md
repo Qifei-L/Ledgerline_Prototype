@@ -64,6 +64,22 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 
 鼠标放在列名 / 字段名上就能看到 BC 的英文名，方便对照学习。
 
+### 1.6 排版 `"layouts"`（一张报表多种排版）
+
+照 BC「一张报表多份布局」：同一页、同一份数据，可以有几种排版，标题行出现「排版 ▾」让用户切换（不重新取数）；用户的选择按页面记住（重启后仍在），没选过用 `defaultLayout`。
+
+```json
+"layouts": [
+  { "key": "report",  "title": "报告式" },
+  { "key": "account", "title": "左右式", "layout": { "kind": "sideBySide", "key": "rowNo", "splitAt": "L00", "leftTitle": "资产", "rightTitle": "权益和负债", "pinBottom": ["A90", "L90"], "below": ["L99"] } }
+],
+"defaultLayout": "report"
+```
+
+- 没有 `layout` 的一项 = 普通表格。
+- `sideBySide`：`key` 字段等于 `splitAt` 的那一行起放右边；`pinBottom` 的两行拿出来放在最底下同一行左右对齐；`below` 的行放在两栏下面占满整行。两边用同一套列。
+- 只有一种特殊排版的页面也可以直接写单个 `"layout": {...}`。
+
 ## 2. 内容规则
 
 - **照 BC 默认显示的字段和列**，「显示更多」里的不放。中文名用 BC 简体中文版的叫法；拿不准的在 hint 里写英文原名。

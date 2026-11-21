@@ -9,6 +9,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -88,6 +89,14 @@ pub struct View {
     lookups: HashMap<String, Rc<Vec<(String, String)>>>,
     /// The lookup whose popup is open and what was typed, so options arriving late fill it.
     lookup_query: Option<(usize, String)>,
+    /// The page's side-by-side layout while it shows (None = the one table).
+    layout: Option<desc::Layout>,
+    /// The layout the user picked per page (layout key), kept on disk across runs.
+    layout_prefs: HashMap<String, String>,
+    /// Side-by-side: the left and right tables (padded, pinned row last) and the full-width rows below.
+    left: LocalTable,
+    right: LocalTable,
+    below: LocalTable,
 }
 
 thread_local! {
@@ -573,6 +582,11 @@ pub fn init(ui: &AppWindow) {
             server_totals: Value::Null,
             lookups: HashMap::new(),
             lookup_query: None,
+            layout: None,
+            layout_prefs: load_layout_prefs(),
+            left: LocalTable::new(),
+            right: LocalTable::new(),
+            below: LocalTable::new(),
         })
     });
     let s = ps(ui);
@@ -600,7 +614,7 @@ pub fn init(ui: &AppWindow) {
     s.on_tree_toggle(|i| tree_toggle(i.max(0) as usize));
     s.on_column_toggled(|j, on| column_toggled(j as usize, on));
     s.on_action(action);
-    s.on_action_enabled(|k, sel, _rev| action_enabled(k.max(0) as usize, sel));
+    s.on_action_enabled(|k, sel, _rev| k <= LAYOUT_KEY0 || action_enabled(k.max(0) as usize, sel));
     let sh = ui.global::<Shell>();
     sh.on_nav_go(|id| open(&id, BTreeMap::new()));
     sh.on_back(back);
@@ -829,6 +843,10 @@ fn reset(s: &PageState) {
     s.set_scroll_y(0.0);
     s.set_sort_col(-1);
     s.set_indent_col(-1);
+    s.set_layout(SharedString::new());
+    s.set_left_rows(ModelRc::default());
+    s.set_right_rows(ModelRc::default());
+    s.set_below_rows(ModelRc::default());
 }
 
 fn initial_filters(p: &Page, params: &BTreeMap<String, String>) -> Vec<FVal> {
@@ -1024,9 +1042,11 @@ fn render(p: Rc<Page>, entry: Entry) {
     }
     s.set_open_text(if p.open.is_some() { "打开".into() } else { "选择".into() });
     let title = if is_list(&p.kind) { p.title.clone() } else { String::new() };
+    let (chosen, lay) = with(|v| chosen_layout(&p, &v.layout_prefs)).unwrap_or((None, None));
+    let side = side_by_side(&p, &lay);
     // A record's actions wait for the record (their conditions read it); a skeleton has no record to wait for.
     if is_list(&p.kind) || p.skeleton {
-        s.set_actions(vm(action_models(&p, |a| Some(a.title.clone()))));
+        s.set_actions(vm(page_actions(&p, chosen)));
     }
     s.set_footer(vm(footer_models(&p, &Value::Null, &ctx())));
     let snap = entry.snap.clone();
@@ -1040,6 +1060,7 @@ fn render(p: Rc<Page>, entry: Entry) {
         v.sort = snap.as_ref().and_then(|s| s.sort);
         v.local.tree = p.row_style.tree && p.source.paging != "server";
         v.local.collapsed.clear();
+        v.layout = side.clone();
         if let Some(e) = v.history.get_mut(v.idx) {
             e.title = title;
         }
@@ -1065,6 +1086,9 @@ fn render(p: Rc<Page>, entry: Entry) {
         with(|v| {
             v.specs.insert("page".into(), spec);
         });
+        if side.is_some() {
+            show_layout(&s);
+        }
         if p.skeleton {
             let sample = with(|v| p.open.as_ref().map(|l| v.fill(&l.page, &Value::Null)).filter(|pg| !pg.is_empty() && v.page_exists(pg))).flatten();
             s.set_sample_target(sample.map(|pg| encode(&pg, &BTreeMap::new())).unwrap_or_default().into());
@@ -1266,6 +1290,9 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
         }
     }
     refresh_local_totals();
+    if with(|v| v.layout.is_some()) == Some(true) {
+        show_layout(&s);
+    }
     if let Some(sn) = restore {
         apply_restore(&s, &sn);
     }
@@ -1515,6 +1542,7 @@ fn row_raw(v: &View, table: &str, i: usize) -> Option<Arc<Value>> {
         "page" if v.paged_on => v.paged.row(i).map(|r| r.raw),
         "page" => v.local.row(i).map(|r| r.raw.clone()),
         "lines" => v.lines.row(i).map(|r| r.raw.clone()),
+        t if is_side(t) => side(v, t).row(i).map(|r| r.raw.clone()),
         _ => v.preview.row(i).map(|r| r.raw.clone()),
     }
 }
@@ -1525,7 +1553,7 @@ fn open_row(table: &str, i: i32) {
     }
     let target = with(|v| {
         let raw = row_raw(v, table, i.max(0) as usize)?;
-        if table == "page" {
+        if table == "page" || is_side(table) {
             let p = v.page.clone()?;
             let link = p.open.as_ref()?;
             Some(v.target(link, "", &raw))
@@ -1574,15 +1602,20 @@ fn column_toggled(j: usize, on: bool) {
     })
     .flatten();
     if let Some(ch) = choices {
-        ps(&ui).set_choices(vm(ch));
+        let s = ps(&ui);
+        s.set_choices(vm(ch));
         refresh_local_totals();
+        // The chooser applies to both sides.
+        if with(|v| v.layout.is_some()) == Some(true) {
+            show_layout(&s);
+        }
     }
 }
 
 // ---------- tables: layout and hover (called from main's Tables callbacks) ----------
 
 pub fn manages(table: &str) -> bool {
-    matches!(table, "page" | "lines" | "preview")
+    matches!(table, "page" | "lines" | "preview") || is_side(table)
 }
 
 pub fn layout(table: &str, width: f32) {
@@ -1608,7 +1641,8 @@ pub fn layout(table: &str, width: f32) {
             let t = table.to_string();
             Timer::single_shot(Duration::from_millis(0), move || layout(&t, width));
         }
-        Some(Some(ch)) if table == "page" => {
+        // Side by side, the left table speaks for the chooser (the page table is not shown).
+        Some(Some(ch)) if table == "page" || table == "left" => {
             if let Some(ui) = ui() {
                 ps(&ui).set_choices(vm(ch));
                 refresh_local_totals();
@@ -1635,6 +1669,7 @@ pub fn hover(table: &str, i: i32, x: f32, ax: f32, ay: f32) {
             "page" if v.paged_on => v.paged.row(i.max(0) as usize),
             "page" => v.local.row(i.max(0) as usize).cloned(),
             "lines" => v.lines.row(i.max(0) as usize).cloned(),
+            t if is_side(t) => side(v, t).row(i.max(0) as usize).cloned(),
             _ => v.preview.row(i.max(0) as usize).cloned(),
         }?;
         let text = row.cells.get(*src)?.to_string();
@@ -1682,6 +1717,16 @@ pub fn select(table: &str, i: usize, ctrl: bool, shift: bool) {
         "page" if v.paged_on => v.paged.select(i, ctrl, shift),
         "page" => v.local.select(i, ctrl, shift),
         "lines" => v.lines.select(i, ctrl, shift),
+        t if is_side(t) => {
+            // One selection across the side tables.
+            for o in SIDES.iter().filter(|o| **o != t) {
+                let ot = side_mut(v, o);
+                if !ot.sel.set.is_empty() {
+                    ot.apply();
+                }
+            }
+            side_mut(v, t).select(i, ctrl, shift)
+        }
         _ => v.preview.select(i, ctrl, shift),
     });
 }
@@ -1691,6 +1736,7 @@ pub fn select_all(table: &str) {
         "page" if v.paged_on => v.paged.select_all(),
         "page" => v.local.select_all(),
         "lines" => v.lines.select_all(),
+        t if is_side(t) => side_mut(v, t).select_all(),
         _ => v.preview.select_all(),
     });
 }
@@ -1703,6 +1749,7 @@ pub fn copy_text(table: &str) -> String {
             "page" if v.paged_on => v.paged.sel.borrow().set.iter().filter_map(|i| v.paged.row(*i)).collect(),
             "page" => v.local.sel.set.iter().filter_map(|i| v.local.row(*i).cloned()).collect(),
             "lines" => v.lines.sel.set.iter().filter_map(|i| v.lines.row(*i).cloned()).collect(),
+            t if is_side(t) => side(v, t).sel.set.iter().filter_map(|i| side(v, t).row(*i).cloned()).collect(),
             _ => v.preview.sel.set.iter().filter_map(|i| v.preview.row(*i).cloned()).collect(),
         };
         if rows.is_empty() {
@@ -1984,6 +2031,9 @@ fn action_enabled(k: usize, sel: i32) -> bool {
 }
 
 fn action(k: i32) {
+    if k <= LAYOUT_KEY0 {
+        return choose_layout((LAYOUT_KEY0 - k) as usize);
+    }
     let Some(ui) = ui() else { return };
     let Some((kind, placeholder)) = with(|v| v.page.as_ref().and_then(|p| p.actions.get(k.max(0) as usize)).map(|a| (a.kind.clone(), a.placeholder))).flatten() else { return };
     // Disabled in the UI already; a placeholder has nothing to run.
@@ -2079,4 +2129,220 @@ fn action(k: i32) {
             s.set_preview_message(if !err.is_empty() { format!("不能过账：{}", err) } else { format!("{}：会写 {} 条总账分录。", what, n) }.into());
         }
     });
+}
+
+// ---------- layouts: 「排版 ▾」 and side by side (account form) ----------
+
+const SIDES: [&str; 3] = ["left", "right", "below"];
+
+/// Action keys at or below this pick a layout (LAYOUT_KEY0 - index); -1 is a dropdown's own button.
+const LAYOUT_KEY0: i32 = -2;
+
+fn is_side(table: &str) -> bool {
+    SIDES.contains(&table)
+}
+
+fn side<'a>(v: &'a View, table: &str) -> &'a LocalTable {
+    match table {
+        "left" => &v.left,
+        "right" => &v.right,
+        _ => &v.below,
+    }
+}
+
+fn side_mut<'a>(v: &'a mut View, table: &str) -> &'a mut LocalTable {
+    match table {
+        "left" => &mut v.left,
+        "right" => &mut v.right,
+        _ => &mut v.below,
+    }
+}
+
+/// Per-user UI choices that outlive the client: %LOCALAPPDATA%\Ledgerline (else ~/.config/ledgerline)\ui-prefs.json.
+fn prefs_file() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(|d| PathBuf::from(d).join("Ledgerline"))
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(|d| PathBuf::from(d).join("ledgerline")))
+        .or_else(|| std::env::var_os("HOME").map(|d| PathBuf::from(d).join(".config").join("ledgerline")))?;
+    Some(base.join("ui-prefs.json"))
+}
+
+fn load_layout_prefs() -> HashMap<String, String> {
+    prefs_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("layouts").cloned())
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+fn save_layout_prefs(prefs: &HashMap<String, String>) {
+    let Some(f) = prefs_file() else { return };
+    // Other keys in the file stay as they are.
+    let mut root = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|v| v.is_object()).unwrap_or_else(|| Value::Object(Default::default()));
+    root["layouts"] = serde_json::to_value(prefs).unwrap_or_default();
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Err(e) = std::fs::write(&f, root.to_string()) {
+        crate::log_line(&format!("layout prefs not saved: {}", e));
+    }
+}
+
+/// The layout in force: (index into `layouts`, its layout) — the user's pick, else `defaultLayout`, else the first.
+/// A page without `layouts` uses its own `layout`.
+fn chosen_layout(p: &Page, prefs: &HashMap<String, String>) -> (Option<usize>, Option<desc::Layout>) {
+    if p.layouts.is_empty() {
+        return (None, p.layout.clone());
+    }
+    let by = |k: &str| p.layouts.iter().position(|l| !k.is_empty() && l.key == k);
+    let i = prefs.get(&p.id).and_then(|k| by(k)).or_else(|| by(&p.default_layout)).unwrap_or(0);
+    (Some(i), p.layouts[i].layout.clone())
+}
+
+/// The layout if this client can draw it here: side by side, on a report whose rows all come at once.
+fn side_by_side(p: &Page, l: &Option<desc::Layout>) -> Option<desc::Layout> {
+    l.clone().filter(|l| l.kind == "sideBySide" && p.kind == "Report" && p.source.paging != "server" && !p.skeleton)
+}
+
+/// The title row: 「排版 ▾」 first when the page has layouts (the current one ticked), then the page's actions.
+fn page_actions(p: &Page, chosen: Option<usize>) -> Vec<PAction> {
+    let mut out = Vec::new();
+    if let Some(c) = chosen {
+        let items: Vec<PActionItem> = p
+            .layouts
+            .iter()
+            .enumerate()
+            .map(|(i, l)| PActionItem { label: format!("{}{}", if i == c { "√ " } else { "　 " }, l.title).into(), key: LAYOUT_KEY0 - i as i32, placeholder: false, tip: SharedString::new() })
+            .collect();
+        out.push(PAction { label: "排版".into(), key: -1, items: vm(items), ..Default::default() });
+    }
+    out.extend(action_models(p, |a| Some(a.title.clone())));
+    out
+}
+
+/// Split the rows the list shows into the left and right tables and the rows below. The shorter side is padded with
+/// blank rows so that the pinned rows (the two grand totals), last on each side, share one line.
+fn split_rows(v: &mut View) {
+    let Some(lay) = v.layout.clone() else { return };
+    let key_of = |r: &Row| r.raw.get(&lay.key).map(text_of).unwrap_or_default();
+    let pin = |i: usize| lay.pin_bottom.get(i).cloned().unwrap_or_default();
+    let (mut left, mut right, mut below) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut pin_l, mut pin_r) = (None, None);
+    let mut on_right = false;
+    for &k in &v.local.view {
+        let r = &v.local.all[k].row;
+        let kv = key_of(r);
+        if !on_right && !lay.split_at.is_empty() && kv == lay.split_at {
+            on_right = true;
+        }
+        if kv.is_empty() {
+            if on_right { right.push(r.clone()) } else { left.push(r.clone()) }
+        } else if lay.below.contains(&kv) {
+            below.push(r.clone());
+        } else if kv == pin(0) {
+            pin_l = Some(r.clone());
+        } else if kv == pin(1) {
+            pin_r = Some(r.clone());
+        } else if on_right {
+            right.push(r.clone());
+        } else {
+            left.push(r.clone());
+        }
+    }
+    let n = left.len().max(right.len());
+    let pinned = pin_l.is_some() || pin_r.is_some();
+    let blank = Row { muted: true, ..Row::default() };
+    let fill = |mut rows: Vec<Row>, last: Option<Row>| {
+        rows.resize(n, blank.clone());
+        if pinned {
+            rows.push(last.unwrap_or_else(|| blank.clone()));
+        }
+        rows
+    };
+    set_side(&mut v.left, fill(left, pin_l));
+    set_side(&mut v.right, fill(right, pin_r));
+    set_side(&mut v.below, below);
+}
+
+fn set_side(t: &mut LocalTable, rows: Vec<Row>) {
+    t.all = rows.into_iter().map(|row| LocalRow { row, keys: Vec::new(), search: String::new() }).collect();
+    t.query.clear();
+    t.sort_col = -1;
+    t.sort2 = None;
+    t.tree = false;
+    t.apply();
+}
+
+/// Show the current layout from the rows already loaded: the side tables' titles, columns (the page's columns and
+/// chosen visibility, no sorting) and rows; or, with no layout, the one table again.
+fn show_layout(s: &PageState) {
+    let made = with(|v| {
+        let p = v.page.clone()?;
+        let Some(lay) = v.layout.clone() else {
+            return Some(Err(v.specs.get("page").filter(|sp| sp.cols.len() == p.columns.len()).map(|sp| sp.choices())));
+        };
+        let visible = v.specs.get("page").filter(|sp| sp.visible.len() == p.columns.len()).map(|sp| sp.visible.clone()).unwrap_or_else(|| p.columns.iter().map(|c| c.importance != "additional").collect());
+        let cols: Vec<Col> = p.columns.iter().map(|c| Col { sort: Value::Null, ..c.clone() }).collect();
+        let rec = v.record.clone();
+        let mut models = Vec::new();
+        for id in SIDES {
+            let w = v.specs.get(id).map(|sp| sp.width).unwrap_or(0.0);
+            let mut spec = Spec::new(cols.clone(), visible.clone(), false);
+            if w > 0.0 {
+                spec.layout(w, &rec);
+            }
+            models.push(spec.model.clone());
+            v.specs.insert(id.into(), spec);
+        }
+        split_rows(v);
+        let choices = v.specs.get("left").filter(|sp| !sp.shown.is_empty()).map(|sp| sp.choices());
+        Some(Ok((lay, models, [v.left.model.clone(), v.right.model.clone(), v.below.model.clone()], choices)))
+    })
+    .flatten();
+    match made {
+        None => {}
+        Some(Err(choices)) => {
+            s.set_layout(SharedString::new());
+            s.set_left_rows(ModelRc::default());
+            s.set_right_rows(ModelRc::default());
+            s.set_below_rows(ModelRc::default());
+            if let Some(ch) = choices {
+                s.set_choices(vm(ch));
+            }
+        }
+        Some(Ok((lay, models, [l, r, b], choices))) => {
+            s.set_left_title(lay.left_title.into());
+            s.set_right_title(lay.right_title.into());
+            s.set_left_columns(ModelRc::from(models[0].clone()));
+            s.set_right_columns(ModelRc::from(models[1].clone()));
+            s.set_below_columns(ModelRc::from(models[2].clone()));
+            s.set_left_rows(ModelRc::from(l));
+            s.set_right_rows(ModelRc::from(r));
+            s.set_below_rows(ModelRc::from(b));
+            s.set_layout(lay.kind.into());
+            if let Some(ch) = choices {
+                s.set_choices(vm(ch));
+            }
+        }
+    }
+}
+
+/// 「排版 ▾」: switch to layout `i` from the rows already loaded, and remember it for this page.
+fn choose_layout(i: usize) {
+    let Some(ui) = ui() else { return };
+    let Some((prefs, actions)) = with(|v| {
+        let p = v.page.clone()?;
+        let choice = p.layouts.get(i)?;
+        v.layout_prefs.insert(p.id.clone(), choice.key.clone());
+        v.layout = side_by_side(&p, &choice.layout);
+        Some((v.layout_prefs.clone(), page_actions(&p, Some(i))))
+    })
+    .flatten() else { return };
+    save_layout_prefs(&prefs);
+    let s = ps(&ui);
+    s.set_actions(vm(actions));
+    s.set_selected(-1);
+    s.set_scroll_y(0.0);
+    show_layout(&s);
 }

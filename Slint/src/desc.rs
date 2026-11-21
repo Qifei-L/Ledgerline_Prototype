@@ -42,6 +42,38 @@ pub struct Page {
     pub processing: bool,
     /// Matrix: rows × periods; the period columns follow the `from` and `periodType` filters.
     pub matrix: Option<Matrix>,
+    /// Report: how the rows are laid out; absent = one table.
+    pub layout: Option<Layout>,
+    /// Report: layouts the user can switch between (「排版 ▾」); one without `layout` is the plain table.
+    pub layouts: Vec<LayoutChoice>,
+    /// Key of the layout shown until the user picks one (else the first).
+    pub default_layout: String,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LayoutChoice {
+    pub key: String,
+    pub title: String,
+    pub layout: Option<Layout>,
+}
+
+/// A report laid out in two tables side by side (BC / IAS 1 "account form": assets left, equity and liabilities right).
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Layout {
+    /// "sideBySide" (the only kind so far).
+    pub kind: String,
+    /// The row field the other settings name rows by (e.g. rowNo).
+    pub key: String,
+    /// Rows before the first row whose key is this go left; from it on, right.
+    pub split_at: String,
+    pub left_title: String,
+    pub right_title: String,
+    /// [left row, right row]: taken out of their sides and shown on one line under both, so the grand totals line up.
+    pub pin_bottom: Vec<String>,
+    /// Rows taken out of the sides and shown full width under them (e.g. a check row).
+    pub below: Vec<String>,
 }
 
 #[derive(Deserialize, Default, Clone)]

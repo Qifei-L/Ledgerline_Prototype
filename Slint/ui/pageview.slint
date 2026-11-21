@@ -106,6 +106,17 @@ export global PageState {
     // A skeleton list has no rows to double-click: a link to the page a row would open, with empty parameters.
     in-out property <string> sample-target;
     in-out property <int> indent-col: -1;
+    // A report's layout: "" = one table; "sideBySide" = two tables (left / right), the pinned bottom line in each
+    // (padded so both lines meet), and full-width rows below. The page's rows / columns still feed count and 列….
+    in-out property <string> layout;
+    in-out property <string> left-title;
+    in-out property <string> right-title;
+    in-out property <[ColumnDef]> left-columns;
+    in-out property <[ColumnDef]> right-columns;
+    in-out property <[ColumnDef]> below-columns;
+    in-out property <[TableRow]> left-rows;
+    in-out property <[TableRow]> right-rows;
+    in-out property <[TableRow]> below-rows;
     in-out property <string> open-text: "打开";
     in-out property <[PChoice]> choices;
     // the options of the lookup whose popup is open, already filtered by what was typed
@@ -910,6 +921,112 @@ export component ActionMenuView inherits Rectangle {
     }
 }
 
+// ---------- side by side (account form) ----------
+
+// One side: a small title over a table as tall as its rows (the view around them scrolls).
+component SideTable inherits VerticalLayout {
+    in property <string> title;
+    in property <string> table-id;
+    in property <[ColumnDef]> columns;
+    in property <[TableRow]> rows;
+    in property <int> count;
+    in property <bool> show-header: true;
+    spacing: 4px;
+    if root.title != "": Text {
+        text: root.title;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.muted;
+        height: 22px;
+        vertical-alignment: bottom;
+    }
+    DataTable {
+        // Its columns' widths would otherwise cap its width: Rust lays the columns out for the width it gets.
+        width: root.width;
+        height: (root.show-header ? 30px : 0px) + 2px + root.count * Theme.row-h;
+        table-id: root.table-id;
+        columns: root.columns;
+        rows: root.rows;
+        show-header: root.show-header;
+        fit-rows: true;
+        loading: root.show-header && PageState.loading;
+        empty-text: "";
+        open-text: PageState.open-text;
+        indent-col: PageState.indent-col;
+        row-activated(i) => {
+            PageState.open-row(root.table-id, i);
+        }
+        link-clicked(i, j) => {
+            PageState.cell-link(root.table-id, i, j);
+        }
+        back => {
+            PageState.back();
+        }
+    }
+}
+
+// Left and right tables next to each other; Rust pads the shorter side so the pinned last rows (grand totals) share a
+// line. Rows named in `below` run full width under both. One scrollbar for the whole layout; no sorting.
+component SideBySideView inherits Rectangle {
+    property <int> side-rows: Math.max(PageState.left-rows.length, PageState.right-rows.length);
+    // body padding 2 × 12px, seam 1px with 16px on each side
+    property <length> side-w: (sv.visible-width - 24px - 33px) / 2;
+    // A taller window can show everything: do not stay scrolled past the end.
+    changed height => {
+        sv.content-y = Math.max(sv.content-y, Math.min(0px, sv.visible-height - sv.content-height));
+    }
+    sv := ScrollView {
+        content-width: self.visible-width;
+        content-height: body.preferred-height;
+        content-y <=> PageState.scroll-y;
+        body := VerticalLayout {
+            width: sv.visible-width;
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 16px;
+            spacing: 8px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 16px;
+                SideTable {
+                    width: root.side-w;
+                    title: PageState.left-title;
+                    table-id: "left";
+                    columns: PageState.left-columns;
+                    rows: PageState.left-rows;
+                    count: root.side-rows;
+                }
+                // The seam between the two sides.
+                Rectangle { width: 1px; background: Theme.line; }
+                SideTable {
+                    width: root.side-w;
+                    title: PageState.right-title;
+                    table-id: "right";
+                    columns: PageState.right-columns;
+                    rows: PageState.right-rows;
+                    count: root.side-rows;
+                }
+            }
+            if PageState.below-rows.length > 0: SideTable {
+                width: sv.visible-width - 24px;
+                table-id: "below";
+                columns: PageState.below-columns;
+                rows: PageState.below-rows;
+                count: PageState.below-rows.length;
+                show-header: false;
+            }
+        }
+    }
+    if PageState.rows.length == 0 && !PageState.loading: Text {
+        y: 90px;
+        height: 30px;
+        width: root.width;
+        text: PageState.empty-text;
+        color: Theme.muted;
+        horizontal-alignment: center;
+    }
+}
+
 // ---------- the view ----------
 
 export component PageView inherits Rectangle {
@@ -941,7 +1058,10 @@ export component PageView inherits Rectangle {
                 }
             }
         }
-        if PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate" || PageState.kind == "Journal" || PageState.kind == "Matrix": DataTable {
+        if PageState.kind == "Report" && PageState.layout == "sideBySide": SideBySideView {
+            vertical-stretch: 1;
+        }
+        if (PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate" || PageState.kind == "Journal" || PageState.kind == "Matrix") && PageState.layout == "": DataTable {
             vertical-stretch: 1;
             table-id: "page";
             columns: PageState.columns;

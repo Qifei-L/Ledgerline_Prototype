@@ -4,7 +4,12 @@
   "title": "资产负债表",
   "bcName": "Balance Sheet",
   "menu": { "module": "总账", "group": "报表", "groupOrder": 60, "order": 40 },
-  "description": "IFRS（IAS 1）财务状况表：资产按流动/非流动、权益和负债；本期末和上年末对比；在 BC 里是运行「财务报表」，用行定义 IFRS 财务状况表 + 列定义 IFRS 期末对比。点本期末金额看这一行背后的总账分录。BC 请求页上的查看方式、部门/项目维度筛选、舍入因子、附加报告币种原型还不支持，没有放。",
+  "description": "IFRS（IAS 1）财务状况表：资产按流动/非流动、权益和负债；本期末和上年末对比；在 BC 里是运行「财务报表」，用行定义 IFRS 财务状况表 + 列定义 IFRS 期末对比。点本期末金额看这一行背后的总账分录。BC 请求页上的查看方式、部门/项目维度筛选、舍入因子、附加报告币种原型还不支持，没有放。「排版」可选报告式或左右式（IFRS/IAS 1 两种都允许）；同一份行定义和列定义。",
+  "layouts": [
+    { "key": "report", "title": "报告式" },
+    { "key": "account", "title": "左右式", "layout": { "kind": "sideBySide", "key": "rowNo", "splitAt": "L00", "leftTitle": "资产", "rightTitle": "权益和负债", "pinBottom": ["A90", "L90"], "below": ["L99"] } }
+  ],
+  "defaultLayout": "report",
   "source": { "name": "fin-report", "params": { "name": "IFRS 财务状况表" }, "paging": "client" },
   "filters": [
     { "key": "asOf", "kind": "date", "title": "截至", "default": "workdate",
