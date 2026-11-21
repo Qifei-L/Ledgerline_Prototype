@@ -4,7 +4,7 @@
   "title": "客户分类账分录",
   "bcName": "Customer Ledger Entries",
   "menu": { "module": "应收", "group": "账簿", "groupOrder": 50, "order": 10 },
-  "description": "每张发票、贷项通知单、收款、催款单一行：正数是客户欠我们，负数是收到的钱或贷项；剩余金额为 0 即已结清。",
+  "description": "每张发票、贷项通知单、收款、催款单一行：正数是客户欠我们，负数是收到的钱或贷项；剩余金额为 0 即已结清。功能：核销分录、撤销核销（撤销这条分录最近的一次核销，先预览）；「明细分类账分录」看这条分录金额的每次变动。",
   "source": { "name": "customer-entries", "paging": "client" },
   "filters": [
     { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
@@ -38,8 +38,16 @@
     { "key": "postingGroup", "title": "客户过账组", "kind": "code", "width": "s", "importance": "additional", "sort": true }
   ],
   "actions": [
-    { "key": "applyEntries", "title": "核销分录", "kind": "open", "row": true, "bcName": "Apply Entries",
-      "link": { "page": "ar.apply-entries", "params": { "entry": "{entryNo}" } } }
+    { "key": "navigate", "title": "查找分录", "kind": "open", "row": true, "bcName": "Find entries",
+      "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } },
+    { "key": "detailedEntries", "title": "明细分类账分录", "group": "分录", "kind": "open", "row": true, "bcName": "Detailed Ledger Entries",
+      "link": { "page": "ar.detailed-entries", "params": { "customer": "{customerNo}", "entry": "{entryNo}" } } },
+    { "key": "applyEntries", "title": "核销分录", "group": "功能", "kind": "open", "row": true, "bcName": "Apply Entries",
+      "link": { "page": "ar.apply-entries", "params": { "entry": "{entryNo}" } } },
+    { "key": "unapplyEntries", "title": "撤销核销", "group": "功能", "kind": "post", "row": true, "action": "customer-unapply", "if": "canUnapply", "bcName": "Unapply Entries",
+      "params": { "entryNo": "{entryNo}" } },
+    { "key": "statement", "title": "对账单", "group": "报表", "kind": "open", "row": true, "bcName": "Statement",
+      "link": { "page": "ar.customer-statement", "params": { "customer": "{customerNo}" } } }
   ],
   "empty": "没有符合条件的客户分录。"
 }

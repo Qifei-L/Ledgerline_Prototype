@@ -118,39 +118,45 @@ public static partial class UiData
 
     // ---------- 库存估价 - 成本明细 ----------
 
-    /// Per item at a date: quantity, cost by value entry type (BC Inventory Valuation - Cost Spec.), the item charges apart (BC counts them
-    /// in direct cost), expected cost, total (= 库存估价 total) and unit cost.
+    /// Per item at a date, BC Inventory Valuation - Cost Spec.: quantity and the cost of the stock by value entry type (直接成本 / 间接成本 /
+    /// 重估 / 舍入 / 差异; item charges are direct cost, as in BC), expected cost apart, total (= 库存估价) and unit cost. Not BC: 其中：商品附加费
+    /// = the item charges on the inbound entries still in stock at the date, in proportion to their remaining quantity (exact for FIFO /
+    /// specific cost, an approximation for average cost, which pools the charges).
     static object ValuationCostSpec(GlBook gl, IQueryCollection q)
     {
         var asOf = Date(q, "asOf") ?? gl.WorkDate;
         var only = Str(q, "item") is { } no ? ItemOf(gl, no) : null;
         var qty = gl.Iles.Where(e => e.Date <= asOf && (only == null || e.ItemId == only.Id)).GroupBy(e => e.ItemId).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty));
         var by = new Dictionary<int, decimal[]>();
+        var charges = new Dictionary<int, decimal>();
         foreach (var v in gl.Values.Where(v => v.Date <= asOf && (only == null || v.ItemId == only.Id)))
         {
-            if (!by.TryGetValue(v.ItemId, out var a)) by[v.ItemId] = a = new decimal[8];
-            a[7] += v.ExpectedAmount;
+            if (!by.TryGetValue(v.ItemId, out var a)) by[v.ItemId] = a = new decimal[6];
+            a[5] += v.ExpectedAmount;
             var act = v.ActualAmount;
-            if (v.ChargeNo != null) { a[1] += act; continue; }
             switch (v.EntryType)
             {
-                case ValueEntryType.IndirectCost: a[2] += act; break;
-                case ValueEntryType.Revaluation: a[3] += act; break;
-                case ValueEntryType.Rounding: a[4] += act; break;
-                case ValueEntryType.Variance: a[5] += act; break;
-                default: if (v.IsAdjustment) a[6] += act; else a[0] += act; break;
+                case ValueEntryType.IndirectCost: a[1] += act; break;
+                case ValueEntryType.Revaluation: a[2] += act; break;
+                case ValueEntryType.Rounding: a[3] += act; break;
+                case ValueEntryType.Variance: a[4] += act; break;
+                default: a[0] += act; break;
             }
+            if (v.ChargeNo != null) charges[v.IleNo] = charges.GetValueOrDefault(v.IleNo) + v.Amount;
         }
         var rows = gl.M.Items.Where(i => qty.ContainsKey(i.Id) || by.ContainsKey(i.Id)).OrderBy(i => i.No, StringComparer.Ordinal).Select(i =>
         {
-            var a = by.GetValueOrDefault(i.Id) ?? new decimal[8];
+            var a = by.GetValueOrDefault(i.Id) ?? new decimal[6];
             var n = qty.GetValueOrDefault(i.Id);
             var total = a.Sum();
+            var rem = charges.Count == 0 ? new Dictionary<int, decimal>() : gl.RemainingQtys(i.Id, asOf);
+            var inStock = Money.Round(gl.ItemIles(i.Id).Where(e => e.Date <= asOf && e.Qty > 0 && charges.ContainsKey(e.No))
+                .Sum(e => charges[e.No] * rem.GetValueOrDefault(e.No) / e.Qty));
             return R(("no", i.No), ("description", i.Name), ("unit", i.Unit), ("costingMethod", i.Costing.Text()), ("quantity", n),
-                ("directCost", a[0]), ("itemCharges", a[1]), ("costAdjustment", a[6]), ("indirectCost", a[2]), ("revaluation", a[3]), ("rounding", a[4]),
-                ("variance", a[5]), ("expectedCost", a[7]), ("total", total), ("unitCost", n == 0 ? null : Money.Round(total / n)), ("asOf", D(asOf)));
+                ("directCost", a[0]), ("itemChargesInStock", inStock), ("indirectCost", a[1]), ("revaluation", a[2]), ("rounding", a[3]),
+                ("variance", a[4]), ("expectedCost", a[5]), ("total", total), ("unitCost", n == 0 ? null : Money.Round(total / n)), ("asOf", D(asOf)));
         }).Where(r => (decimal)r["quantity"]! != 0 || (decimal)r["total"]! != 0);
-        return List(rows, q, ["no", "description"], "directCost", "itemCharges", "costAdjustment", "indirectCost", "revaluation", "rounding", "variance", "expectedCost", "total");
+        return List(rows, q, ["no", "description"], "directCost", "itemChargesInStock", "indirectCost", "revaluation", "rounding", "variance", "expectedCost", "total");
     }
 
     // ---------- 成本构成 ----------

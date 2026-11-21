@@ -1787,7 +1787,10 @@ fn show_tab(i: usize) {
         }
         v.local.apply();
         let key = prefs_key(v).unwrap_or_default();
-        let visible = v.prefs.get(&key).cloned().filter(|x| x.len() == eff.columns.len()).unwrap_or_else(|| eff.columns.iter().map(|c| c.importance != "additional").collect());
+        // hideIfEmpty columns start hidden when no row has a value (until the user picks the tab's columns).
+        let visible = v.prefs.get(&key).cloned().filter(|x| x.len() == eff.columns.len()).unwrap_or_else(|| {
+            eff.columns.iter().map(|c| c.importance != "additional" && !(c.hide_if_empty && v.local.all.iter().all(|r| empty_value(c, &r.row.raw)))).collect()
+        });
         let width = v.specs.get("page").map(|sp| sp.width).unwrap_or(0.0);
         let mut spec = Spec::new(eff.columns.clone(), visible, false);
         let refs: Vec<&Row> = v.local.all.iter().map(|r| &r.row).collect();
@@ -3007,4 +3010,37 @@ fn choose_layout(i: usize) {
     s.set_selected(-1);
     s.set_scroll_y(0.0);
     show_layout(&s);
+}
+
+// ---------- scripted screenshots (bench.rs --shots) ----------
+
+/// Select these rows of the page table as Ctrl-clicks would (the first a plain click).
+pub fn script_select(rows: &[usize]) {
+    for (n, i) in rows.iter().enumerate() {
+        if let Some(ui) = ui() {
+            ps(&ui).set_selected(*i as i32);
+        }
+        select("page", *i, n > 0, false);
+    }
+}
+
+/// Show the tab with this key (tabs of tables).
+pub fn script_tab(key: &str) {
+    if let Some(Some(i)) = with(|v| v.tab_base.as_ref().and_then(|b| b.tab_tables.as_ref()).and_then(|t| t.tabs.iter().position(|x| x.key == key))) {
+        table_tab_chosen(i as i32);
+    }
+}
+
+/// Open the last dropdown of the title row (「更多 ▾」 when the actions overflow), under the right end of the row.
+pub fn script_more() {
+    let Some(ui) = ui() else { return };
+    let acts = ps(&ui).get_actions();
+    let Some(a) = (0..acts.row_count()).rev().filter_map(|i| acts.row_data(i)).find(|a| a.items.row_count() > 0) else { return };
+    let m = ui.global::<ActionMenu>();
+    m.set_items(a.items.clone());
+    m.set_min_width(120.0);
+    let w = ui.window().size().to_logical(ui.window().scale_factor()).width;
+    m.set_x(w - 300.0);
+    m.set_y(44.0 + 46.0);
+    m.set_open(true);
 }

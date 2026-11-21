@@ -19,7 +19,7 @@ public static partial class UiData
     {
         Sources["customer-detailed-entries"] = CustomerDetailedEntries;
         var entries = Sources["customer-entries"];
-        Sources["customer-entries"] = (gl, q) => WithEntryActions(gl, entries(gl, q));
+        Sources["customer-entries"] = (gl, q) => WithEntryActions(gl, q, entries(gl, q));
         Sources["cv-statement"] = CvStatement;
         Sources["reminders"] = ReminderList;
         Sources["reminder"] = ReminderCard;
@@ -74,10 +74,18 @@ public static partial class UiData
     /// A customer's Payment is money received: 收款 (BC zh-CN), as on 客户分类账分录.
     static string CustDocText(CvDocType t) => t == CvDocType.Payment ? "收款" : t.Text();
 
-    /// 客户分类账分录 rows + what the entry actions need: canUnapply (an application not undone yet), detailedCount.
-    static object WithEntryActions(GlBook gl, object res)
+    /// 客户分类账分录 rows + what the entry actions need: canUnapply (an application not undone yet), detailedCount; entryNo= keeps one entry
+    /// (the link from a detailed entry to its ledger entry).
+    static object WithEntryActions(GlBook gl, IQueryCollection q, object res)
     {
-        if (res is not Row r || r.GetValueOrDefault("rows") is not IEnumerable<Row> rows) return res;
+        if (res is not Row r || r.GetValueOrDefault("rows") is not List<Row> rows) return res;
+        if (int.TryParse(Str(q, "entryNo"), out var only))
+        {
+            rows.RemoveAll(x => x.GetValueOrDefault("entryNo") is not int n || n != only);
+            r["total"] = rows.Count;
+            if (r.GetValueOrDefault("totals") is Row t)
+                foreach (var k in t.Keys.ToList()) t[k] = rows.Sum(x => x.GetValueOrDefault(k) is decimal d ? d : 0);
+        }
         foreach (var row in rows)
         {
             if (row.GetValueOrDefault("entryNo") is not int no) continue;

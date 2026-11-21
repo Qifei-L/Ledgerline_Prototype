@@ -57,9 +57,10 @@ public static partial class UiData
 
     static void CheckCode(string code, string what)
     {
-        if (code == "") throw new ArgumentException($"{what}代码不能为空");
-        if (code.Contains('|')) throw new ArgumentException($"{what}代码不能含 |");
-        if (code.Length > 20) throw new ArgumentException($"{what}代码最长 20 个字符");
+        var of = what.EndsWith("代码") ? what : what + "代码";
+        if (code == "") throw new ArgumentException($"{of}不能为空");
+        if (code.Contains('|')) throw new ArgumentException($"{of}不能含 |");
+        if (code.Length > 20) throw new ArgumentException($"{of}最长 20 个字符");
     }
 
     static string Formula(string value)
@@ -263,6 +264,8 @@ public static partial class UiData
         foreach (var k in v?.Select(kv => kv.Key).ToList() ?? [])
             OnField(k, () =>
             {
+                if (k is not ("salesApplnBetweenCurrencies" or "purchApplnBetweenCurrencies"))
+                    throw new ArgumentException($"这里只能改币种间核销（{k} 在总账设置或币种卡片上改）");
                 var x = ParseAppln(v.Str(k) ?? "");
                 switch (k)
                 {
@@ -272,7 +275,6 @@ public static partial class UiData
                     case "purchApplnBetweenCurrencies":
                         m.Log("采购和应付设置", "采购和应付设置", "币种间核销", GlBook.ApplnBetweenText(m.PurchApplnBetweenCurrencies), GlBook.ApplnBetweenText(x));
                         m.PurchApplnBetweenCurrencies = x; break;
-                    default: throw new ArgumentException($"这里只能改币种间核销（{k} 在总账设置或币种卡片上改）");
                 }
                 return 0;
             });

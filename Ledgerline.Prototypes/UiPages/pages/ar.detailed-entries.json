@@ -1,0 +1,63 @@
+{
+  "type": "List",
+  "path": "/ar/detailed",
+  "title": "明细客户分类账分录",
+  "bcName": "Detailed Cust. Ledg. Entries",
+  "description": "客户分类账分录金额的每一次变动：初始分录一行，之后每次核销、汇率调整（未实现收益/损失）、已实现收益/损失、付款折扣、付款容差、核销舍入各一行。一条客户分类账分录的剩余金额 = 它所有明细分录的金额之和。从核销行可以「撤销核销」（先预览）：撤销这一次核销（它必须是相关分录最近的一次核销），分录重新打开。金额按总账方向：发票为正，收款为负。",
+  "source": { "name": "customer-detailed-entries", "paging": "client" },
+  "menu": { "module": "应收", "group": "账簿", "groupOrder": 50, "order": 20 },
+  "filters": [
+    { "key": "customer", "kind": "lookup", "title": "客户", "placeholder": "全部客户", "width": 200, "lookup": { "source": "customers", "value": "no", "label": "name" } },
+    { "key": "entryType", "kind": "choice", "title": "分录类型", "default": "", "width": 150,
+      "options": [
+        { "value": "", "label": "全部" },
+        { "value": "initialEntry", "label": "初始分录" },
+        { "value": "application", "label": "核销" },
+        { "value": "unrealizedLoss", "label": "未实现损失" },
+        { "value": "unrealizedGain", "label": "未实现收益" },
+        { "value": "realizedLoss", "label": "已实现损失" },
+        { "value": "realizedGain", "label": "已实现收益" },
+        { "value": "paymentDiscount", "label": "付款折扣" },
+        { "value": "applnRounding", "label": "核销舍入" },
+        { "value": "paymentTolerance", "label": "付款容差" }
+      ] },
+    { "key": "entry", "kind": "text", "title": "客户分类账分录号", "placeholder": "全部", "width": 100 },
+    { "key": "period", "kind": "period", "title": "过账日期", "default": "全部" },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据号、客户编号或名称" }
+  ],
+  "columns": [
+    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "sort": true, "hint": "BC：Posting Date。这次变动的过账日期。" },
+    { "key": "initialDocumentType", "title": "初始单据类型", "kind": "status", "width": "s", "importance": "standard", "sort": true, "hint": "BC：Initial Document Type。客户分类账分录最初来自什么单据（发票、收款……）。" },
+    { "key": "entryType", "title": "分录类型", "kind": "status", "width": "m", "importance": "promoted", "sort": true, "hint": "BC：Entry Type。初始分录、核销、已实现/未实现收益或损失、付款折扣、付款容差、核销舍入。" },
+    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "sort": true, "hint": "BC：Document Type。造成这次变动的单据类型。" },
+    { "key": "documentNo", "title": "单据号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "hint": "BC：Document No.。造成这次变动的单据号；点开「查找分录」。",
+      "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } },
+    { "key": "customerNo", "title": "客户编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true, "hint": "BC：Customer No.。",
+      "link": { "page": "customer.card", "params": { "no": "{customerNo}" } } },
+    { "key": "currencyCode", "title": "币种代码", "kind": "code", "width": "xs", "importance": "standard", "sort": true, "blankText": "本位币", "hint": "BC：Currency Code。客户分类账分录的币种；空 = 本位币。" },
+    { "key": "amount", "title": "金额", "kind": "amount", "currency": "currencyCode", "width": "m", "importance": "promoted", "sum": true, "sort": true, "hint": "BC：Amount。这次变动按分录币种的金额：发票为正，收款为负。汇率调整只改本位币金额，这里为 0。" },
+    { "key": "amountLcy", "title": "金额（本位币）", "kind": "money", "width": "m", "importance": "promoted", "sum": true, "sort": true, "hint": "BC：Amount (LCY)。这次变动的本位币金额。" },
+    { "key": "debitAmountLcy", "title": "借方金额（本位币）", "kind": "money", "width": "m", "importance": "additional", "blankZero": true, "sum": true, "sort": true, "hint": "BC：Debit Amount (LCY)。" },
+    { "key": "creditAmountLcy", "title": "贷方金额（本位币）", "kind": "money", "width": "m", "importance": "additional", "blankZero": true, "sum": true, "sort": true, "hint": "BC：Credit Amount (LCY)。" },
+    { "key": "initialEntryDueDate", "title": "初始分录到期日", "kind": "date", "width": "s", "importance": "standard", "sort": true, "hint": "BC：Initial Entry Due Date。客户分类账分录的到期日，账龄按它算。" },
+    { "key": "sourceCode", "title": "来源代码", "kind": "code", "width": "s", "importance": "standard", "sort": true, "hint": "BC：Source Code。从哪里过的账（销售、收款日记账、核销……）。" },
+    { "key": "reasonCode", "title": "原因代码", "kind": "code", "width": "s", "importance": "standard", "sort": true, "hideIfEmpty": true, "hint": "BC：Reason Code。" },
+    { "key": "unapplied", "title": "已撤销核销", "kind": "status", "width": "xs", "importance": "standard", "sort": true, "hint": "BC：Unapplied。这次核销是否已撤销（撤销行和被撤销的行都标为是）。" },
+    { "key": "unappliedByEntryNo", "title": "撤销核销分录号", "kind": "int", "width": "xs", "importance": "standard", "sort": true, "hint": "BC：Unapplied by Entry No.。撤销这次核销的明细分录。" },
+    { "key": "custLedgerEntryNo", "title": "客户分类账分录号", "kind": "int", "width": "xs", "importance": "standard", "sort": true, "hint": "BC：Cust. Ledger Entry No.。这条明细分录属于哪条客户分类账分录。",
+      "link": { "page": "ar.entries", "params": { "customer": "{customerNo}", "entryNo": "{custLedgerEntryNo}" } } },
+    { "key": "appliedCustLedgerEntryNo", "title": "已核销客户分类账分录号", "kind": "int", "width": "xs", "importance": "standard", "sort": true, "hint": "BC：Applied Cust. Ledger Entry No.。核销的另一方分录。" },
+    { "key": "transactionNo", "title": "交易号", "kind": "int", "width": "xs", "importance": "standard", "sort": true, "hint": "BC：Transaction No.。同一次过账的分录交易号相同。" },
+    { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "sort": true, "hint": "BC：Entry No.。明细分录自己的编号。" },
+    { "key": "applicationNo", "title": "核销编号", "kind": "int", "width": "xs", "importance": "additional", "sort": true, "hint": "原型：同一次核销（过账核销，或日记账过账时的核销）的明细分录共用这个编号；在核销行上「撤销核销」撤销整次核销。" }
+  ],
+  "actions": [
+    { "key": "navigate", "title": "查找分录", "bcName": "Find entries", "kind": "open", "row": true, "link": { "page": "gl.navigate", "params": { "doc": "{documentNo}", "date": "{postingDate}" } } },
+    { "key": "unapplyEntries", "title": "撤销核销", "kind": "post", "row": true, "action": "customer-unapply", "if": "canUnapply", "bcName": "Unapply Entries",
+      "params": { "entryNo": "{custLedgerEntryNo}", "application": "{applicationNo}" } },
+    { "key": "ledgerEntry", "title": "客户分类账分录", "kind": "open", "row": true, "bcName": "Customer Ledger Entries",
+      "link": { "page": "ar.entries", "params": { "customer": "{customerNo}", "entryNo": "{custLedgerEntryNo}" } } }
+  ],
+  "empty": "没有符合条件的明细客户分类账分录。",
+  "rowStyle": { "muted": "muted" }
+}

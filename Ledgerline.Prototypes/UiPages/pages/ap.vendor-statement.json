@@ -1,0 +1,183 @@
+{
+  "type": "Report",
+  "path": "/ap/vendor-statement",
+  "title": "供应商对账单",
+  "bcName": "Vendor Statement",
+  "menu": {
+    "module": "应付",
+    "group": "报表",
+    "groupOrder": 60,
+    "order": 90
+  },
+  "description": "BC 报表 1316 Vendor Statement：给供应商的对账单，按供应商和币种各一份：期初余额、期间内的每笔单据（以及核销时记的付款折扣、付款容差）和逐笔累计的余额、期末余额；然后是截至期末的逾期分录和按到期日分段的账龄。不选供应商时列出期间内有余额或发生额的所有供应商。原型没有的 BC 选项：打印所有有余额的供应商、打印已冲销分录、按过账日期分段、发送电子邮件。",
+  "source": {
+    "name": "cv-statement",
+    "params": {
+      "side": "vendor"
+    },
+    "paging": "client"
+  },
+  "filters": [
+    {
+      "key": "vendor",
+      "kind": "lookup",
+      "title": "供应商",
+      "placeholder": "全部供应商",
+      "width": 200,
+      "lookup": {
+        "source": "vendors",
+        "value": "no",
+        "label": "name"
+      },
+      "hint": "BC：No.（Vendor 筛选）。"
+    },
+    {
+      "key": "dateFilter",
+      "kind": "period",
+      "title": "期间",
+      "default": "本月",
+      "hint": "BC：Start Date / End Date。对账单的期间；开始前的余额是期初余额，账龄截至结束日。"
+    },
+    {
+      "key": "agingDays",
+      "kind": "choice",
+      "title": "账龄段长度",
+      "default": "30",
+      "width": 110,
+      "options": [
+        {
+          "value": "15",
+          "label": "15 天"
+        },
+        {
+          "value": "30",
+          "label": "30 天"
+        },
+        {
+          "value": "60",
+          "label": "60 天"
+        },
+        {
+          "value": "90",
+          "label": "90 天"
+        }
+      ],
+      "hint": "BC：Aging Band Period Length。账龄每段多少天（按到期日分段）。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "postingDate",
+      "title": "过账日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Posting Date。期初余额行是期间开始的前一天，期末余额行是期间最后一天。"
+    },
+    {
+      "key": "documentType",
+      "title": "单据类型",
+      "kind": "status",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document Type。发票、付款、贷项通知单；核销时的付款折扣 / 付款容差 / 已实现损益也各一行。"
+    },
+    {
+      "key": "documentNo",
+      "title": "单据号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。点开「查找分录」。",
+      "link": {
+        "page": "gl.navigate",
+        "params": {
+          "doc": "{documentNo}",
+          "date": "{postingDate}"
+        }
+      },
+      "linkIf": "documentNo"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "xl",
+      "importance": "promoted",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "dueDate",
+      "title": "到期日",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Due Date。"
+    },
+    {
+      "key": "amount",
+      "title": "金额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "promoted",
+      "blankZero": false,
+      "hint": "BC：Amount。按供应商的币种（对账单每个币种一份）。逾期分录行是截至期末的剩余金额；账龄行是这一段的未结清金额。我们欠供应商为正。",
+      "sign": "negate"
+    },
+    {
+      "key": "balance",
+      "title": "余额",
+      "kind": "amount",
+      "currency": "currency",
+      "width": "m",
+      "importance": "promoted",
+      "strong": true,
+      "hint": "BC：Balance。期初余额起逐笔累计，到期末余额。我们欠供应商为正。",
+      "sign": "negate"
+    },
+    {
+      "key": "daysOverdue",
+      "title": "逾期天数",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Overdue Entries 的天数。期末日期减到期日。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "entries",
+      "title": "供应商分类账分录",
+      "kind": "open",
+      "row": true,
+      "bcName": "Ledger Entries",
+      "if": "documentNo",
+      "link": {
+        "page": "ap.entries",
+        "params": {
+          "vendor": "{contactNo}",
+          "search": "{documentNo}"
+        }
+      }
+    },
+    {
+      "key": "print",
+      "title": "打印",
+      "placeholder": true,
+      "bcName": "Print"
+    },
+    {
+      "key": "sendEmail",
+      "title": "发送电子邮件",
+      "placeholder": true,
+      "bcName": "Send by Email"
+    }
+  ],
+  "empty": "这个期间没有供应商余额或发生额。",
+  "rowStyle": {
+    "bold": "bold",
+    "indent": "indent",
+    "indentColumn": "description"
+  }
+}
