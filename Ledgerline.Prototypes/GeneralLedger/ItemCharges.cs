@@ -99,7 +99,9 @@ public partial class GlBook
         decimal expOpen = vs.Sum(v => v.ExpectedAmount), glOpen = vs.Sum(v => v.ExpectedPostedToGl);
         var rev = l.Qty == open ? expOpen : Money.Round(expOpen * l.Qty / open);
         var revGl = l.Qty == open ? glOpen : Money.Round(glOpen * l.Qty / open);
-        var ve = AddValue(d, ile, d.Date, ile.InvAccountId, 0, actual - rev, false);
+        // 自动成本过账 off: the actual cost is posted later against 直接成本应用科目 (InventoryPosting.cs).
+        var dca = DeferredDca(d, item);
+        var ve = AddValue(d, ile, d.Date, ile.InvAccountId, dca?.Id ?? 0, actual - rev, false);
         ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = l.Qty;
         if (revGl != 0)
         {
@@ -107,6 +109,7 @@ public partial class GlBook
             Gl(d, d.Date, new Cell(ile.InterimAccountId, "收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
         }
         Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 存货（实际成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
+        if (dca != null) DeferredPurchase(d, item, dca, actual, ile.LocationId, l);
         if (IsStandard(item)) ReceiptVariance(d, ile, item, l, vs, open, actual);
     }
 
@@ -169,7 +172,12 @@ public partial class GlBook
     }
 
     /// Expected cost posted to G/L up to a date (what the interim accounts should hold).
-    public decimal ExpectedPostedToGl(DateTime asOf) => Values.Where(v => v.Date <= asOf).Sum(v => v.ExpectedPostedToGl);
+    public decimal ExpectedPostedToGl(DateTime asOf)
+    {
+        // 自动成本过账 off (InventoryPosting.cs): what still waits in 过账值分录到总账 is not in the G/L yet.
+        var pending = PendingNos();
+        return Values.Where(v => v.Date <= asOf).Sum(v => ExpectedCostPostedToGl(v, pending));
+    }
 
     /// The inventory G/L accounts: the posting setup's inventory accounts (and any an entry used), and the interim accounts.
     public (List<int> Inventory, List<int> Interim) InventoryAccounts()

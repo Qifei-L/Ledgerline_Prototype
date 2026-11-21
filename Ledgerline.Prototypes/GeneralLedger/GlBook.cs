@@ -71,14 +71,18 @@ public partial class GlBook
         if (dmc == 0) return;
         var (dept, proj) = Dims(d, line, item, acc.Id);
         var (debit, credit) = Sides(dmc, d.Correction);
-        Entries.Add(new GlEntry
+        var ge = new GlEntry
         {
             No = Entries.Count + 1, Date = date, DocId = d.Id, DocNo = d.No, AccountId = acc.Id,
             Debit = debit, Credit = credit, ContactId = d.ContactId, LocationId = loc,
             Memo = memo, Source = acc.Source, RegisterNo = _reg!.No, TransactionNo = _txn, Dept = dept, Project = proj,
             SourceCode = _reg.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction,
             AddCurrAmount = AcyOf(d, dmc, date, line)
-        });
+        };
+        // Inventory cost (InventoryPosting.cs): with 自动成本过账 off it waits in 过账值分录到总账; otherwise it is related to its value entries.
+        if (_cost is { Length: > 0 } cost && DeferCost) { Defer(cost[0], ge); return; }
+        Entries.Add(ge);
+        if (_cost != null) foreach (var v in _cost) Relate(ge, v.No);
         BankFromGl(Entries[^1], d, dmc);
     }
 
@@ -94,6 +98,7 @@ public partial class GlBook
     GlRegister Open(string what, string sourceCode)
     {
         NewTransaction();
+        NoCost();
         return _reg = new GlRegister { No = Registers.Count + 1, What = what, From = Entries.Count + 1, SourceCode = sourceCode };
     }
 
@@ -107,7 +112,7 @@ public partial class GlBook
         GlKind.Assembly => "ASSEMBLY",
         _ => d.Origin.StartsWith("定期") ? "RECURRING" : "GENJNL"
     };
-    void Close() { AcyResiduals(); _reg!.To = Entries.Count; Registers.Add(_reg); }
+    void Close() { NoCost(); AcyResiduals(); _reg!.To = Entries.Count; Registers.Add(_reg); }
 
 
     /// Post a draft. Returns an error, or null.
@@ -122,7 +127,13 @@ public partial class GlBook
 
         var mark = MarkNow();
         _depth++;
-        try { return PostCore(d, orig); }
+        try
+        {
+            var err = PostCore(d, orig);
+            // 自动调整成本 (Automatic Cost Adjustment): within the period from the work date, Adjust Cost runs for the items just posted.
+            if (err == null) AutoAdjustCost(d.Date, Values.Skip(mark.Counts[3]).Select(v => v.ItemId).ToHashSet());
+            return err;
+        }
         catch (ArgumentException e)
         {
             // Nothing half-posted stays behind: cut every list back to where it was and undo what changed in place.
@@ -345,7 +356,7 @@ public partial class GlBook
         var exp = Replay(newIles.Select(e => e.ItemId).Distinct());
         // Transfers: the G/L lines of both legs are netted per account and item (BC's posting buffer), so a move between
         // locations on the same inventory account (or a reclassification of lot / serial) posts no G/L entries.
-        var transferGl = new List<(int Acc, Item Item, Ile Ile, GlLine? Line, decimal Amount)>();
+        var transferGl = new List<(int Acc, Item Item, Ile Ile, GlLine? Line, decimal Amount, ValueEntry Ve)>();
         foreach (var ile in newIles)
         {
             if (ile.FromReceipt) { PostReceiptValue(d, ile); continue; }
@@ -357,18 +368,21 @@ public partial class GlBook
             foreach (var (acc, amount) in parts)
             {
                 var item = M.ItemById(ile.ItemId)!;
-                var offset = d.Kind == GlKind.PurchaseInvoice || d.Kind.IsTransfer() ? 0 : ile.OffsetAccountId;
+                // 自动成本过账 off: a purchase invoice's inventory cost is posted later against 直接成本应用科目 (InventoryPosting.cs).
+                var dca = d.Kind == GlKind.PurchaseInvoice ? DeferredDca(d, item) : null;
+                var offset = dca?.Id ?? (d.Kind == GlKind.PurchaseInvoice || d.Kind.IsTransfer() ? 0 : ile.OffsetAccountId);
                 var ve = AddValue(d, ile, d.Date, acc, offset, amount, false);
                 // Shipped / received and invoiced at once: the first value entry carries the quantity, invoiced in full.
                 if (first) { ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty; first = false; }
                 var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
                 if (d.Kind.IsTransfer())
                 {
-                    transferGl.Add((acc, item, ile, line ?? d.Lines.FirstOrDefault(x => x.IleNo == ile.ApplyFromIle), amount));
+                    transferGl.Add((acc, item, ile, line ?? d.Lines.FirstOrDefault(x => x.IleNo == ile.ApplyFromIle), amount, ve));
                     continue;
                 }
                 Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line);
-                if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {d.Kind switch { GlKind.Adjustment => "调整", GlKind.Assembly => "组装", _ => "成本" }}", ile.LocationId, item.Id, line);
+                if (dca != null) DeferredPurchase(d, item, dca, amount, ile.LocationId, line);
+                else if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {d.Kind switch { GlKind.Adjustment => "调整", GlKind.Assembly => "组装", _ => "成本" }}", ile.LocationId, item.Id, line);
                 // Standard cost: the invoiced amount is the direct cost; the difference to standard is a variance entry.
                 if (d.Kind == GlKind.PurchaseInvoice && IsStandard(item)) PostVariance(d, ile, item, StdValue(item, ile.Qty) - amount, line);
                 // An assembled standard cost item: the output is at standard; the difference to the consumption is material variance.
@@ -377,9 +391,17 @@ public partial class GlBook
         }
         foreach (var g in transferGl.GroupBy(x => (x.Acc, x.Item.Id)))
         {
-            var (acc, item, ile, line, _) = g.First();
+            var (acc, item, ile, line, _, _) = g.First();
+            if (DeferCost)
+            {
+                // Waiting for 过账存货成本到总账: each leg on its own value entry; the batch nets the document's legs again per account.
+                foreach (var x in g) { CostOf(x.Ve); _costGroup = d.No; Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), x.Amount, $"{item.Name} 存货", ile.LocationId, item.Id, line); }
+                continue;
+            }
+            _cost = g.Select(x => x.Ve).ToArray();
             Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), g.Sum(x => x.Amount), $"{item.Name} 存货", ile.LocationId, item.Id, line);
         }
+        NoCost();
         foreach (var (l, actual) in invoiced) InvoiceReceipt(d, l, actual);
         foreach (var l in returned) InvoiceReturnShipment(d, l);
         // Charge lines assigned to this document's own item lines (-n = line n): their entries exist now.
@@ -388,10 +410,12 @@ public partial class GlBook
         // A vendor return at a cost different from its price: the difference goes to COGS so the entry balances.
         if (d.Kind == GlKind.PurchaseCreditMemo && (newIles.Count > 0 || returned.Count > 0))
         {
+            NoCost();
             var diff = Entries.Where(e => e.RegisterNo == reg.No).Sum(e => e.Debit - e.Credit);
             var offset = newIles.Count > 0 ? newIles[0].OffsetAccountId : Iles[returned[0].ShipmentIleNo - 1].OffsetAccountId;
             if (diff != 0) Gl(d, d.Date, new Cell(offset, "差额"), -diff, "退货成本差额");
         }
+        NoCost();
         var hook = _hook;
         _hook = null;
         hook?.Invoke(d);
@@ -475,6 +499,7 @@ public partial class GlBook
             SourceCode = _reg.SourceCode, VariantCode = ile.VariantCode
         };
         Values.Add(v);
+        CostOf(v);
         return v;
     }
 
@@ -920,7 +945,7 @@ public partial class GlBook
         M = def.Basic();
         M.Company = def.Info();
         Money.Decimals = M.Company.AmountDecimals;
-        Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear();
+        Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear(); GlItemRelations.Clear(); CostQueue.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Batches.Clear(); PostedJournals.Clear(); Views.Clear(); Analyses.Clear();
         VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.Clear();

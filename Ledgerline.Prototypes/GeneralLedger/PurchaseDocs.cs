@@ -1253,7 +1253,8 @@ public partial class GlBook
         var rev = l.Qty == open ? expOpen : Money.Round(expOpen * l.Qty / open);
         var revGl = l.Qty == open ? glOpen : Money.Round(glOpen * l.Qty / open);
         var acc = vs.FirstOrDefault()?.InvAccountId ?? ile.InvAccountId;
-        var ve = AddValue(d, ile, d.Date, acc, 0, 0, false);
+        var dca = DeferredDca(d, item);
+        var ve = AddValue(d, ile, d.Date, acc, dca?.Id ?? 0, 0, false);
         ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = -l.Qty;
         if (revGl != 0)
         {
@@ -1261,5 +1262,6 @@ public partial class GlBook
             Gl(d, d.Date, new Cell(ile.InterimAccountId, "退货发货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
         }
         Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), rev, $"{item.Name} 存货（实际成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
+        if (dca != null) DeferredPurchase(d, item, dca, rev, ile.LocationId, l);
     }
 }

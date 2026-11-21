@@ -5,10 +5,10 @@
 <CardPage Title="存货设置" En="Inventory Setup">
     <ChildContent>
         <FastTab Title="常规">
-            <Field Label="自动成本过账" Value="是" Tip="每张单据过账时同时记存货的总账分录" />
+            <Field Label="自动成本过账" Value="@(Gl.M.InvSetup.AutoCostPosting ? "是" : "否")" Tip="是 = 每张单据过账时同时记存货的总账分录；否 = 价值分录等「过账存货成本到总账」（桌面：存货 › 期末）再记总账" />
             <Field Label="预期成本过账到总账" Value="@(Gl.M.InvSetup.ExpectedCostPostingToGl ? "是" : "否")" Importance="Importance.Promoted"
                    Tip="收货还没开票时，先按订单价记一笔暂估（存货科目（暂估）/ 存货应计科目（暂估））；发票过账时冲回暂估、记实际成本。改了只影响以后的收货。" />
-            <Field Label="自动调整成本" Value="从不" Tip="要手动运行「调整成本」，才会把附加费、发票和收货的差价等成本差额补到已经卖掉的数量上" />
+            <Field Label="自动调整成本" Value="@Gl.M.InvSetup.AutoAdjust.Text()" Tip="从不 = 要手动运行「调整成本」，才会把附加费、发票和收货的差价等成本差额补到已经卖掉的数量上；其他 = 过账日期在工作日期往前这个期间内的过账，过账后自动调整这些商品（桌面存货设置里改）" />
         </FastTab>
         <FastTab Title="暂估科目在哪里设" Wide="true">
             <Field Label="存货科目（暂估）"><MudLink Href="/setup/inventory" Typo="Typo.inherit">存货过账设置</MudLink></Field>

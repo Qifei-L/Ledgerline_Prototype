@@ -79,7 +79,8 @@
     { "key": "adjustCost", "title": "调整成本 - 商品分录", "kind": "open", "bcName": "Adjust Cost - Item Entries",
       "link": { "page": "inv.adjust-cost", "params": {} } },
     { "key": "costSpec", "title": "存货估价 - 成本规格", "group": "报表", "placeholder": true, "bcName": "Invt. Valuation - Cost Spec." },
-    { "key": "glReconciliation", "title": "存货 - 总账对账", "group": "报表", "placeholder": true, "bcName": "Inventory - G/L Reconciliation" },
+    { "key": "glReconciliation", "title": "存货 - 总账对账", "group": "报表", "kind": "open", "bcName": "Inventory - G/L Reconciliation",
+      "link": { "page": "inv.gl-reconciliation", "params": { "to": "{asOf}" } } },
     { "key": "print", "title": "打印", "placeholder": true, "bcName": "Print" }
   ],
   "empty": "这段时间没有库存，也没有进出。"

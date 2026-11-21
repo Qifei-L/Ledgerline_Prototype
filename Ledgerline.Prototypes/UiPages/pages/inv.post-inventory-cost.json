@@ -1,0 +1,32 @@
+{
+  "type": "Report",
+  "processing": true,
+  "path": "/inv/post-inventory-cost",
+  "title": "过账存货成本到总账",
+  "bcName": "Post Inventory Cost to G/L",
+  "menu": { "module": "存货", "group": "期末", "groupOrder": 70, "order": 20 },
+  "description": "BC 报表 1002：存货设置「自动成本过账」= 否时，商品过账（收货、发票、附加费、销售、调整、调拨、调整成本、重估）只写价值分录，成本的总账分录在「过账值分录到总账」里等着；这个作业把它们记到总账（存货 / 存货（暂估）对 销售成本、存货调整、直接成本应用、存货应计（暂估）、差异科目），写「总账 - 商品分类账关系」，价值分录的「已过账到总账的成本」变成成本金额。过账方法：按分录 = 每条价值分录一笔总账交易，单据编号用价值分录的；按过账组 = 每个过账日期一笔交易，同一科目、地点、维度的行合并，单据编号用下面填的。「测试报表」只预览（BC：不勾「过账」时打印的测试报表），「确定」先预览再过账。存货设置「预期成本过账到总账」= 是时，收货的预期成本也在这里过账到暂估科目。原型的简化：总账科目在商品过账时按当时的过账设置算好（BC 在运行时才查过账设置）。",
+  "filters": [
+    { "key": "postMethod", "kind": "choice", "title": "过账方法", "default": "perEntry", "width": 120,
+      "options": [ { "value": "perEntry", "label": "按分录" }, { "value": "perPostingGroup", "label": "按过账组" } ],
+      "hint": "BC：Post Method（per Posting Group / per Entry）。" },
+    { "key": "documentNo", "kind": "text", "title": "单据编号", "placeholder": "按过账组时必填", "width": 140,
+      "hint": "BC：Document No.。按过账组过账时总账分录的单据编号；按分录时不用（取各价值分录的单据编号）。" },
+    { "key": "itemNoFilter", "kind": "lookup", "title": "商品编号", "placeholder": "全部商品", "width": 200,
+      "lookup": { "source": "items", "value": "no", "label": "name" },
+      "hint": "BC：过账值分录到总账 表的商品编号筛选。空 = 全部。调拨的两条腿总是一起过账。" },
+    { "key": "postingDateTo", "kind": "date", "title": "过账日期至", "default": "", "width": 120,
+      "hint": "BC：过账值分录到总账 表的过账日期筛选（只过账这一天及以前的）。空 = 全部。" }
+  ],
+  "actions": [
+    { "key": "ok", "title": "确定", "kind": "post", "action": "post-inventory-cost-to-gl", "bcName": "OK",
+      "params": { "postMethod": "{postMethod}", "documentNo": "{documentNo}", "itemNoFilter": "{itemNoFilter}", "postingDateTo": "{postingDateTo}" } },
+    { "key": "test", "title": "测试报表", "kind": "preview", "action": "post-inventory-cost-to-gl", "bcName": "Test Report (Post not ticked)",
+      "params": { "postMethod": "{postMethod}", "documentNo": "{documentNo}", "itemNoFilter": "{itemNoFilter}", "postingDateTo": "{postingDateTo}" } },
+    { "key": "pending", "title": "过账值分录到总账", "kind": "open", "bcName": "Post Value Entry to G/L",
+      "link": { "page": "inv.post-value-entry-to-gl", "params": { "item": "{itemNoFilter}" } } },
+    { "key": "reconciliation", "title": "存货 - 总账对账", "kind": "open", "bcName": "Inventory - G/L Reconciliation",
+      "link": { "page": "inv.gl-reconciliation", "params": {} } }
+  ],
+  "empty": "这是处理作业：运行后直接生成总账分录，不出报表"
+}

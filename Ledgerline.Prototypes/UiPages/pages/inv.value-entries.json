@@ -10,7 +10,7 @@
     { "key": "item", "kind": "lookup", "title": "商品", "placeholder": "全部商品", "width": 200,
       "lookup": { "source": "items", "value": "no", "label": "name" } },
     { "key": "kind", "kind": "choice", "title": "显示", "default": "", "width": 120,
-      "options": [ { "value": "", "label": "全部" }, { "value": "adjustment", "label": "成本调整" }, { "value": "charge", "label": "附加费" }, { "value": "expected", "label": "含预期成本" }, { "value": "variance", "label": "差异" }, { "value": "revaluation", "label": "重估" } ] },
+      "options": [ { "value": "", "label": "全部" }, { "value": "adjustment", "label": "成本调整" }, { "value": "charge", "label": "附加费" }, { "value": "expected", "label": "含预期成本" }, { "value": "variance", "label": "差异" }, { "value": "revaluation", "label": "重估" }, { "value": "notPosted", "label": "未过账到总账" } ] },
     { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
     { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号", "width": 120 },
     { "key": "itemLedgerEntryNo", "kind": "text", "title": "商品分类账分录号", "placeholder": "分录号", "width": 90 },
@@ -64,9 +64,9 @@
     { "key": "costAmountNonInvtbl", "title": "成本金额（非存货）", "kind": "money", "width": "m", "importance": "additional",
       "hint": "BC：Cost Amount (Non-Invtbl.)。原型未实现。" },
     { "key": "costPostedToGl", "title": "已过账到总账的成本", "kind": "money", "width": "m", "importance": "standard", "blankZero": true, "sum": true,
-      "hint": "BC：Cost Posted to G/L。已记入总账存货科目的实际成本。原型过账时实际成本即同时记入总账，所以等于成本金额（实际）。" },
+      "hint": "BC：Cost Posted to G/L。已记入总账的实际成本。存货设置「自动成本过账」= 是时过账即记总账，等于成本金额（实际）；= 否时是 0，直到「过账存货成本到总账」把它过账（显示「未过账到总账」看还在等的）。" },
     { "key": "expectedCostPostedToGl", "title": "已过账到总账的预期成本", "kind": "money", "width": "m", "importance": "standard", "blankZero": true, "sum": true,
-      "hint": "BC：Expected Cost Posted to G/L。存货设置开了「预期成本过账到总账」时，记入暂估科目的预期成本。" },
+      "hint": "BC：Expected Cost Posted to G/L。存货设置开了「预期成本过账到总账」时，记入暂估科目的预期成本；自动成本过账关闭时，过账存货成本到总账之前是 0。" },
     { "key": "itemChargeNo", "title": "商品附加费编号", "kind": "code", "width": "s", "importance": "standard", "hideIfEmpty": true,
       "hint": "BC：Item Charge No.。这条价值分录来自哪项附加费。" },
     { "key": "valuationDate", "title": "估价日期", "kind": "date", "width": "s", "importance": "additional",
@@ -89,7 +89,11 @@
     { "key": "itemLedgerEntries", "title": "商品分类账分录", "kind": "open", "row": true, "group": "分录", "bcName": "Item Ledger Entries",
       "link": { "page": "inv.item-ledger", "params": { "item": "{itemNo}", "entryNo": "{itemLedgerEntryNo}" } } },
     { "key": "dimensions", "title": "维度", "group": "分录", "placeholder": true, "bcName": "Dimensions" },
-    { "key": "glItemLedgerRelation", "title": "总账 - 商品分类账关系", "group": "分录", "placeholder": true, "bcName": "General Ledger (G/L - Item Ledger Relation)" }
+    { "key": "glItemLedgerRelation", "title": "总账", "kind": "open", "row": true, "group": "分录", "bcName": "General Ledger",
+      "link": { "page": "gl.entries", "params": { "valueEntryNo": "{entryNo}", "from": "", "to": "" } },
+      "hint": "BC：General Ledger（经 总账 - 商品分类账关系 G/L - Item Ledger Relation，表 5823）。选中价值分录记的总账分录。过账时（自动成本过账、调整成本、过账存货成本到总账）每条总账分录和它的价值分录记一条关系；旧账簿没有关系，按同一单据、日期、科目、地点和金额推断。自动成本过账关闭、还没过账到总账的价值分录没有总账分录。" },
+    { "key": "postValueEntryToGl", "title": "过账值分录到总账", "kind": "open", "group": "分录", "bcName": "Post Value Entry to G/L",
+      "link": { "page": "inv.post-value-entry-to-gl", "params": {} } }
   ],
   "empty": "没有符合条件的价值分录。"
 }

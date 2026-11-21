@@ -1,7 +1,8 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 public record ItemChargeReq(string? Description = null, string? GenProdPostingGroup = null, string? VatProdPostingGroup = null);
-public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null);
+/// automaticCostAdjustment: never / day / week / month / quarter / year / always (or 从不 / 天 / 周 / 月 / 季度 / 年 / 始终).
+public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, bool? AutomaticCostPosting = null, string? AutomaticCostAdjustment = null);
 public record AdjustCostReq(List<string>? Items = null);
 
 /// Name-based operations for item charges, receipts and the inventory setup (API and demo seed share them).
@@ -37,8 +38,30 @@ public static class InventoryCostOps
             m.Log("存货设置", "存货设置", "预期成本过账到总账", m.InvSetup.ExpectedCostPostingToGl ? "是" : "否", e ? "是" : "否");
             m.InvSetup.ExpectedCostPostingToGl = e;
         }
+        if (r.AutomaticCostPosting is { } a)
+        {
+            m.Log("存货设置", "存货设置", "自动成本过账", m.InvSetup.AutoCostPosting ? "是" : "否", a ? "是" : "否");
+            // On = the field's old meaning: written as absent, so a book that never turned it off saves as before.
+            m.InvSetup.AutomaticCostPosting = a ? null : false;
+        }
+        if (r.AutomaticCostAdjustment is { } t)
+        {
+            var v = ParseAutoAdjust(t);
+            m.Log("存货设置", "存货设置", "自动调整成本", m.InvSetup.AutoAdjust.Text(), v.Text());
+            m.InvSetup.AutomaticCostAdjustment = v == AutoCostAdjustment.Never ? null : v;
+        }
         return m.InvSetup;
     }
+
+    public static string Text(this AutoCostAdjustment a) => a switch
+    {
+        AutoCostAdjustment.Day => "天", AutoCostAdjustment.Week => "周", AutoCostAdjustment.Month => "月", AutoCostAdjustment.Quarter => "季度",
+        AutoCostAdjustment.Year => "年", AutoCostAdjustment.Always => "始终", _ => "从不"
+    };
+
+    public static AutoCostAdjustment ParseAutoAdjust(string s) => Enum.GetValues<AutoCostAdjustment>()
+        .FirstOrDefault(x => x.Text() == s.Trim() || x.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase), (AutoCostAdjustment)(-1)) is var v && (int)v >= 0
+        ? v : throw new UiFieldException("automaticCostAdjustment", $"自动调整成本看不懂：{s}（从不 / 天 / 周 / 月 / 季度 / 年 / 始终）");
 
     /// Starter data for expected cost: the interim accounts in the chart, on every inventory posting setup row and on every
     /// general posting setup row that has a COGS account (the item rows), and 预期成本过账到总账 = 是.

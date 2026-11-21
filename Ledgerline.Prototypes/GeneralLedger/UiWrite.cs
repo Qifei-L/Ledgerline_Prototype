@@ -24,7 +24,7 @@ public static class UiWrite
     public static readonly Dictionary<string, Func<GlBook, RunReq, object>> Runs = new();
 
     /// Modules that keep handlers in their own files register here once (called from MapUiWrite).
-    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register, UiWriteFx.Register, UiData.RegisterPricing];
+    static readonly List<Action> Registrations = [UiWritePurchasing.Register, UiWriteJournals.Register, UiWriteInventory.Register, UiWritePlanning.Register, UiWriteVendorEntries.Register, UiWriteVendorCard.Register, UiWriteFx.Register, UiData.RegisterPricing, UiData.RegisterPeriodEnd];
 
     static IResult Error(ArgumentException e) => Results.BadRequest(e is UiFieldException f ? new { error = e.Message, field = (string?)f.Field } : new { error = e.Message, field = (string?)null });
 
@@ -52,16 +52,20 @@ public static class UiWrite
                 {
                     var values = new List<ValueEntry>();
                     var before = gl.Values.Count;
+                    var queuedBefore = gl.CostQueue.Count;
+                    List<PostValueEntryToGl> queued = [];
                     List<object> extra = [];
                     var p = gl.DryRun(action, () =>
                     {
                         var r = f(gl, req); values = gl.Values.Skip(before).ToList(); gl.SyncReservations();
+                        // 自动成本过账 off (InventoryPosting.cs): the cost G/L lines that wait for 过账存货成本到总账.
+                        queued = gl.CostQueue.Count > queuedBefore ? gl.CostQueue.Skip(queuedBefore).ToList() : [];
                         // A batch that changes entries in place (调整附加报告币种) shows what it did in tables of its own.
                         if (r is IPreviewExtra x) extra = x.Tables(gl);
                         return r;
                     });
                     if (p.Error != null) return Results.BadRequest(new { error = p.Error, field = (string?)null });
-                    return Results.Ok(new { preview = new { tables = PreviewTables(gl, p, values).Concat(extra).ToList() } });
+                    return Results.Ok(new { preview = new { tables = PreviewTables(gl, p, values).Concat(UiData.DeferredTables(gl, queued)).Concat(extra).ToList() } });
                 }
                 try { var res = f(gl, req); gl.SyncReservations(); return Results.Ok(new { result = res }); }
                 catch (ArgumentException e) { return Error(e); }

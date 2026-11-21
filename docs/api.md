@@ -101,6 +101,11 @@ curl -X POST $B/gl-entries/46/reverse-transaction -H 'Content-Type: application/
 curl -X POST $B/registers/16/reverse -H 'Content-Type: application/json' -d '{"correction":true}'
 
 curl -X POST $B/adjust-cost
+# 存货设置：自动成本过账（关 = 价值分录先进「过账值分录到总账」）、自动调整成本（从不 / 天 / 周 / 月 / 季度 / 年 / 始终）
+curl -X PUT $B/setup/inventory-settings -H 'Content-Type: application/json' -d '{"automaticCostPosting":false,"automaticCostAdjustment":"月"}'
+# 过账存货成本到总账（报表 1002）、调整成本的请求页：走桌面的动作接口（docs/ui-skeleton.md §5「期末成本」），preview:true 只预览
+curl -X POST $B/ui/run/post-inventory-cost-to-gl -H 'Content-Type: application/json' -d '{"params":{"postMethod":"perPostingGroup","documentNo":"INVT-2611"},"preview":true}'
+curl "$B/ui/data/inventory-gl-reconciliation?to=2026-11-30&item=10001"   # 存货 - 总账对账
 ```
 
 ## 标准成本和重估日记账

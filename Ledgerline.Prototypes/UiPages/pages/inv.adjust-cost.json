@@ -5,19 +5,23 @@
   "title": "调整成本 - 商品分录",
   "bcName": "Adjust Cost - Item Entries",
   "menu": { "module": "存货", "group": "期末", "groupOrder": 70, "order": 10 },
-  "description": "BC 报表 795：把出库分录的成本补算成正确值——晚到的发票、附加费、倒填日期的单据、平均成本的重算，都会让已经出库的成本不对。它不改原分录，而是追加调整的价值分录（「调整」= 是），并按自动成本过账记入总账。通常每天或每月末运行一次。原型第一期只显示请求页；运行在第二期接上（后端已有调整成本的逻辑）。",
+  "description": "BC 报表 795：把出库分录的成本补算成正确值——晚到的发票、附加费、倒填日期的单据、平均成本的重算，都会让已经出库的成本不对。它不改原分录，而是追加调整的价值分录（「调整」= 是，单据编号「调整成本#登记号」）。总账：存货设置「自动成本过账」= 是时同时记总账；= 否时调整的价值分录进「过账值分录到总账」，等「过账存货成本到总账」再记（新版 BC 去掉了请求页上的「过账到总账」选项，原型照新版）。点「确定」先预览要追加的价值分录和总账分录，确认后才过账。存货设置的「自动调整成本」不是「从不」时，过账日期在工作日期往前这个期间内的过账会自动替过账的商品运行它。",
   "filters": [
     { "key": "itemNoFilter", "kind": "lookup", "title": "商品编号筛选", "placeholder": "全部商品", "width": 200,
       "lookup": { "source": "items", "value": "no", "label": "name" },
-      "hint": "BC：Item No. Filter。只调整这些商品；空 = 全部商品。" },
+      "hint": "BC：Item No. Filter。只调整这些商品（多个用 | 分开）；空 = 全部商品。从商品卡片打开时已填好这个商品。" },
     { "key": "itemCategoryFilter", "kind": "lookup", "title": "商品类别筛选", "placeholder": "全部类别", "width": 160,
       "lookup": { "source": "item-categories", "value": "code", "label": "description" },
-      "hint": "BC：Item Category Filter。只调整这些类别的商品。" },
-    { "key": "postToGl", "kind": "toggle", "title": "过账到总账",
-      "hint": "BC：Post to G/L。较早的版本可以在这里同时把成本过账到总账；新版本由存货设置的「自动成本过账」(Automatic Cost Posting) 决定，这个选项已去掉。原型总是同时记总账。" }
+      "hint": "BC：Item Category Filter。只调整这些类别（含下级类别）的商品；和商品编号筛选同时填时取交集。" }
   ],
   "actions": [
-    { "key": "ok", "title": "确定", "placeholder": true, "bcName": "OK" }
+    { "key": "ok", "title": "确定", "kind": "post", "action": "adjust-cost", "bcName": "OK",
+      "params": { "itemNoFilter": "{itemNoFilter}", "itemCategoryFilter": "{itemCategoryFilter}" },
+      "hint": "先预览：要追加的价值分录、总账分录（自动成本过账关闭时是「待过账到总账」的行），点「确认过账」才写入。" },
+    { "key": "valueEntries", "title": "价值分录", "kind": "open", "bcName": "Value Entries",
+      "link": { "page": "inv.value-entries", "params": { "item": "{itemNoFilter}", "kind": "adjustment" } } },
+    { "key": "postInventoryCost", "title": "过账存货成本到总账", "kind": "open", "bcName": "Post Inventory Cost to G/L",
+      "link": { "page": "inv.post-inventory-cost", "params": { "itemNoFilter": "{itemNoFilter}" } } }
   ],
   "empty": "这是处理作业：运行后直接生成分录，不出报表"
 }

@@ -37,7 +37,9 @@
     { "key": "reverseTransaction", "title": "冲销交易", "group": "处理", "placeholder": true, "bcName": "Reverse Transaction" },
     { "key": "dimensions", "title": "维度", "group": "分录", "placeholder": true, "bcName": "Dimensions" },
     { "key": "glDimensionOverview", "title": "总账维度概览", "group": "分录", "placeholder": true, "bcName": "G/L Dimension Overview" },
-    { "key": "valueEntries", "title": "价值分录", "group": "分录", "placeholder": true, "bcName": "Value Entries" },
+    { "key": "valueEntries", "title": "价值分录", "kind": "open", "row": true, "group": "分录", "bcName": "Value Entries",
+      "link": { "page": "inv.value-entries", "params": { "glEntryNo": "{no}" } },
+      "hint": "BC：Value Entries（经 总账 - 商品分类账关系）。选中的总账分录是为哪些价值分录过账的；不是商品过账的总账分录没有。" },
     { "key": "changeDimensions", "title": "更改维度", "group": "分录", "placeholder": true, "bcName": "Change Dimensions" }
   ],
   "empty": "这个期间没有符合条件的总账分录。"

@@ -738,6 +738,7 @@ public partial class GlBook
         // The original entry is done too (BC: Completely Invoiced): a value entry with its quantity as 已开票数量 and no amount.
         var v0 = AddValue(tmp, oe, doc.Date, oe.InvAccountId, 0, 0, false);
         v0.InvoicedQty = oe.Qty;
+        CostOf(v1);   // the G/L below is v1's (G/L - Item Ledger Relation; with 自动成本过账 off it waits for the batch)
         if (expGl != 0)
         {
             Gl(tmp, doc.Date, new Cell(oe.InterimAccountId, "原收发时的存货科目（暂估）"), -expGl, memo, oe.LocationId, item.Id, cl);

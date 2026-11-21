@@ -327,7 +327,13 @@
           "key": "costIsPostedToGl",
           "title": "成本已过账到总账",
           "importance": "additional",
-          "hint": "BC：Cost is Posted to G/L。原型过账时成本即同时记总账。原型未实现单独的「过账存货成本到总账」。"
+          "link": {
+            "page": "inv.post-value-entry-to-gl",
+            "params": {
+              "item": "{no}"
+            }
+          },
+          "hint": "BC：Cost is Posted to G/L。否 = 这个商品还有价值分录在「过账值分录到总账」里（存货设置的自动成本过账关闭），要运行「过账存货成本到总账」。"
         },
         {
           "key": "genProd",

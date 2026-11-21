@@ -169,7 +169,19 @@ public class InventorySettings
 {
     /// 预期成本过账到总账 (Expected Cost Posting to G/L): receipts not yet invoiced post their expected cost to the interim accounts.
     public bool ExpectedCostPostingToGl { get; set; }
+    /// 自动成本过账 (Automatic Cost Posting, InventoryPosting.cs): null = 是 (every book before this field, and the demo); false = item postings
+    /// write value entries without G/L entries, and 过账存货成本到总账 (Post Inventory Cost to G/L, report 1002) posts them later.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AutomaticCostPosting { get; set; }
+    /// 自动调整成本 (Automatic Cost Adjustment): null = 从不 (Never), what every book did before this field.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AutoCostAdjustment? AutomaticCostAdjustment { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool AutoCostPosting => AutomaticCostPosting ?? true;
+    [System.Text.Json.Serialization.JsonIgnore] public AutoCostAdjustment AutoAdjust => AutomaticCostAdjustment ?? AutoCostAdjustment.Never;
 }
+
+/// 自动调整成本 (Automatic Cost Adjustment) options, in BC's order.
+public enum AutoCostAdjustment { Never, Day, Week, Month, Quarter, Year, Always }
 
 /// 商品模板 (Item Template): pre-fills a new item's fields.
 public class ItemTemplate

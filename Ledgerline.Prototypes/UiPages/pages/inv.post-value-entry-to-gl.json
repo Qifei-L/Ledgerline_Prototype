@@ -1,0 +1,35 @@
+{
+  "type": "List",
+  "path": "/inv/post-value-entry-to-gl",
+  "title": "过账值分录到总账",
+  "bcName": "Post Value Entry to G/L",
+  "menu": { "module": "存货", "group": "期末", "groupOrder": 70, "order": 30 },
+  "description": "BC 表 5811：成本还没记到总账的价值分录（存货设置「自动成本过账」= 否时，每次商品过账都往这里加；「过账存货成本到总账」过账后删掉）。自动成本过账开着时总是空的。「要过账的总账」是原型补充：这条价值分录会记的总账行。",
+  "source": { "name": "post-value-entry-to-gl", "paging": "client" },
+  "filters": [
+    { "key": "item", "kind": "lookup", "title": "商品", "placeholder": "全部商品", "width": 200,
+      "lookup": { "source": "items", "value": "no", "label": "name" }, "hint": "BC：Item No.。" },
+    { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索商品、单据" }
+  ],
+  "open": { "page": "inv.value-entries", "params": { "item": "{itemNo}", "kind": "notPosted" } },
+  "columns": [
+    { "key": "valueEntryNo", "title": "价值分录编号", "kind": "int", "width": "s", "importance": "promoted", "sort": true, "hint": "BC：Value Entry No.。" },
+    { "key": "itemNo", "title": "商品编号", "kind": "code", "width": "s", "importance": "promoted", "sort": true,
+      "link": { "page": "inv.item.card", "params": { "no": "{itemNo}" } }, "hint": "BC：Item No.。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "standard", "hint": "原型补充：商品名称。" },
+    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "sort": true, "hint": "BC：Posting Date。" },
+    { "key": "documentNo", "title": "单据编号", "kind": "code", "width": "m", "importance": "standard", "hint": "原型补充：价值分录的单据编号。" },
+    { "key": "entryType", "title": "分录类型", "kind": "status", "width": "s", "importance": "standard", "hint": "原型补充：价值分录的分录类型。" },
+    { "key": "adjustment", "title": "调整", "kind": "status", "width": "xs", "importance": "standard", "hint": "原型补充：是否由调整成本生成。" },
+    { "key": "costAmountActual", "title": "成本金额（实际）", "kind": "money", "width": "m", "importance": "standard", "sum": true, "blankZero": true, "hint": "原型补充。" },
+    { "key": "costAmountExpected", "title": "成本金额（预期）", "kind": "money", "width": "m", "importance": "standard", "sum": true, "blankZero": true, "hint": "原型补充。" },
+    { "key": "accounts", "title": "要过账的总账", "kind": "text", "width": "xl", "importance": "standard", "hint": "原型补充：过账存货成本到总账会记的科目、借贷和金额。" }
+  ],
+  "actions": [
+    { "key": "post", "title": "过账存货成本到总账", "kind": "open", "bcName": "Post Inventory Cost to G/L",
+      "link": { "page": "inv.post-inventory-cost", "params": { "itemNoFilter": "{item}" } } },
+    { "key": "valueEntry", "title": "价值分录", "kind": "open", "row": true, "bcName": "Value Entries",
+      "link": { "page": "inv.value-entries", "params": { "item": "{itemNo}", "kind": "notPosted" } } }
+  ],
+  "empty": "没有等待过账到总账的价值分录（自动成本过账开着，或都已过账）。"
+}

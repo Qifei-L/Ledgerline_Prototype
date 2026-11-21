@@ -1,0 +1,66 @@
+{
+  "type": "Document",
+  "path": "/setup/inventory-settings",
+  "title": "存货设置",
+  "bcName": "Inventory Setup",
+  "description": "存货的全局设置（只列原型用到的字段）。自动成本过账：是 = 每次商品过账同时记成本的总账分录（旧账簿和演示账簿都是是，和以前一样）；否 = 只写价值分录，总账分录等「过账存货成本到总账」，采购发票过账时先记采购科目，存货成本以后对直接成本应用科目记（下面的行要填直接成本应用科目）。预期成本过账到总账：收货未开票时先按订单价记暂估。自动调整成本：从不 = 要手动运行「调整成本 - 商品分录」（旧账簿和演示账簿）；天 / 周 / 月 / 季度 / 年 = 过账日期不早于工作日期减这个期间的过账，过账后自动替过账的商品调整成本；始终 = 每次过账都调整。改了只影响以后的过账。",
+  "source": { "name": "inventory-setup", "params": {} },
+  "editable": true,
+  "write": { "name": "inventory-setup", "key": [] },
+  "header": { "no": "automaticCostPosting", "name": "automaticCostAdjustment" },
+  "tabs": [
+    {
+      "key": "general",
+      "title": "常规",
+      "fields": [
+        { "key": "automaticCostPosting", "title": "自动成本过账", "kind": "status", "importance": "promoted", "edit": "choice",
+          "options": [ { "value": "是", "label": "是" }, { "value": "否", "label": "否" } ],
+          "hint": "BC：Automatic Cost Posting。是 = 商品过账时同时记存货成本的总账分录；否 = 价值分录先进「过账值分录到总账」，由「过账存货成本到总账」（报表 1002）记总账。过账值分录到总账里还有分录时不能改回「是」。" },
+        { "key": "expectedCostPostingToGl", "title": "预期成本过账到总账", "kind": "status", "importance": "promoted", "edit": "choice",
+          "options": [ { "value": "是", "label": "是" }, { "value": "否", "label": "否" } ],
+          "hint": "BC：Expected Cost Posting to G/L。收货还没开票时，先按订单价记一笔暂估（存货科目（暂估）/ 存货应计科目（暂估））；发票过账时冲回暂估、记实际成本。改了只影响以后的收货。" },
+        { "key": "automaticCostAdjustment", "title": "自动调整成本", "kind": "status", "importance": "promoted", "edit": "choice",
+          "options": [ { "value": "从不", "label": "从不" }, { "value": "天", "label": "天" }, { "value": "周", "label": "周" }, { "value": "月", "label": "月" },
+            { "value": "季度", "label": "季度" }, { "value": "年", "label": "年" }, { "value": "始终", "label": "始终" } ],
+          "hint": "BC：Automatic Cost Adjustment。过账后是否自动运行调整成本（只调整这次过账的商品）：从不；天 / 周 / 月 / 季度 / 年 = 过账日期在工作日期往前一天 / 一周 / 一个月 / 一个季度 / 一年以内；始终 = 不管过账日期。自动成本过账关闭时，自动调整的价值分录也进过账值分录到总账。" },
+        { "key": "averageCostCalcType", "title": "平均成本计算类型", "kind": "status", "importance": "standard",
+          "hint": "BC：Average Cost Calc. Type。原型固定按商品（同一存货科目内移动平均），不能改。" },
+        { "key": "averageCostPeriod", "title": "平均成本期间", "kind": "status", "importance": "standard",
+          "hint": "BC：Average Cost Period。原型固定按天（按过账日期重放），不能改。" },
+        { "key": "pendingValueEntries", "title": "待过账到总账的价值分录", "kind": "int", "importance": "standard",
+          "link": { "page": "inv.post-value-entry-to-gl", "params": {} },
+          "hint": "原型补充：过账值分录到总账里的价值分录数。" },
+        { "key": "pendingAdjustments", "title": "待调整成本", "kind": "int", "importance": "standard",
+          "link": { "page": "inv.adjust-cost", "params": {} },
+          "hint": "原型补充：调整成本运行时会追加几条调整。" },
+        { "key": "workDate", "title": "工作日期", "kind": "date", "importance": "additional",
+          "hint": "原型补充：自动调整成本按它判断过账日期在不在期间内（今天，限在允许过账期间内）。" }
+      ]
+    }
+  ],
+  "lines": {
+    "title": "一般过账设置 · 存货成本科目",
+    "write": { "name": "inventory-setup-line", "key": [ "genBus", "genProd" ] },
+    "columns": [
+      { "key": "genBus", "title": "一般业务过账组", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Gen. Bus. Posting Group。" },
+      { "key": "genProd", "title": "一般产品过账组", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Gen. Prod. Posting Group。" },
+      { "key": "purchaseAccount", "title": "采购科目", "kind": "code", "width": "s", "importance": "promoted",
+        "hint": "BC：Purch. Account。自动成本过账关闭时，采购发票的存货行先借记这里（对应付账款）。" },
+      { "key": "purchaseAccountName", "title": "采购科目名称", "kind": "text", "width": "m", "importance": "standard", "hint": "原型补充。" },
+      { "key": "directCostAppliedAccount", "title": "直接成本应用科目", "kind": "code", "width": "s", "importance": "promoted", "edit": "lookup",
+        "lookup": { "source": "purchase-line-nos", "params": { "type": "glAccount" } },
+        "hint": "BC：Direct Cost Applied Account。附加费分配和（自动成本过账关闭时）采购的存货成本贷记这里；自动成本过账关闭时商品行必须填。" },
+      { "key": "directCostAppliedAccountName", "title": "直接成本应用科目名称", "kind": "text", "width": "m", "importance": "standard", "hint": "原型补充。" },
+      { "key": "invtAccrualInterimAccount", "title": "存货应计科目（暂估）", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Invt. Accrual Acc. (Interim)。在一般过账设置里改。" },
+      { "key": "cogsAccount", "title": "销售成本科目", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：COGS Account。" },
+      { "key": "invAdjAccount", "title": "存货调整科目", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Inventory Adjmt. Account。" }
+    ]
+  },
+  "actions": [
+    { "key": "adjustCost", "title": "调整成本 - 商品分录", "kind": "open", "bcName": "Adjust Cost - Item Entries", "link": { "page": "inv.adjust-cost", "params": {} } },
+    { "key": "postInventoryCost", "title": "过账存货成本到总账", "kind": "open", "bcName": "Post Inventory Cost to G/L", "link": { "page": "inv.post-inventory-cost", "params": {} } },
+    { "key": "pending", "title": "过账值分录到总账", "kind": "open", "bcName": "Post Value Entry to G/L", "link": { "page": "inv.post-value-entry-to-gl", "params": {} } },
+    { "key": "reconciliation", "title": "存货 - 总账对账", "kind": "open", "bcName": "Inventory - G/L Reconciliation", "link": { "page": "inv.gl-reconciliation", "params": {} } }
+  ],
+  "empty": "没有设置。"
+}

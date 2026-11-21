@@ -1,0 +1,47 @@
+{
+  "type": "Report",
+  "path": "/inv/gl-reconciliation",
+  "title": "存货 - 总账对账",
+  "bcName": "Inventory - G/L Reconciliation",
+  "menu": { "module": "存货", "group": "期末", "groupOrder": 70, "order": 40 },
+  "description": "BC 页面 5845：按科目类型把价值分录算出的成本（「存货」栏）和过账设置里这些科目的总账余额（「总账」栏）并排，差额不为 0 时标「警告」（点行看原因）。行只列原型用得到的（没有生产：在制品、间接费用、产能 / 外包 / 制造费用差异；没有销售发货：销售成本（暂估））。自动成本过账关闭时，还没过账到总账的成本在「存货」栏里、不在「总账」栏里，所以总账落后、显示警告，运行「过账存货成本到总账」后差额回到 0。一个科目在过账设置里有几种用途时只算在第一行（例如附加费的采购科目和直接成本应用科目都是 1401 材料采购，总账余额是采购减已应用的直接成本）。不含年末结转损益分录。合计行的「存货」栏不为 0：自动成本过账开着时采购发票的存货直接对应付账款（原型的做法），没有直接成本应用这一边。选商品或地点时，「总账」栏经「总账 - 商品分类账关系」取这些价值分录记的总账分录。点「存货」栏的数看价值分录，点「总账」栏的数看总账分录。",
+  "source": { "name": "inventory-gl-reconciliation", "paging": "client" },
+  "rowStyle": { "bold": "isTotal" },
+  "filters": [
+    { "key": "period", "kind": "period", "title": "日期筛选", "default": "全部",
+      "hint": "BC：Date Filter。价值分录和总账分录都按过账日期。" },
+    { "key": "item", "kind": "lookup", "title": "商品筛选", "placeholder": "全部商品", "width": 200,
+      "lookup": { "source": "items", "value": "no", "label": "name" },
+      "hint": "BC：Item Filter。总账分录没有商品，选了商品时「总账」栏经总账 - 商品分类账关系取。" },
+    { "key": "location", "kind": "lookup", "title": "地点筛选", "placeholder": "全部地点", "width": 160,
+      "lookup": { "source": "locations", "value": "code", "label": "name" },
+      "hint": "BC：Location Filter。按商品分类账分录的地点。" }
+  ],
+  "columns": [
+    { "key": "title", "title": "科目类型", "kind": "text", "width": "m", "importance": "promoted",
+      "hint": "BC 的行：存货 Inventory、存货（暂估）Inventory (Interim)、直接成本应用 Direct Cost Applied、采购差异 Purchase Variance、存货调整 Inventory Adjmt.、存货应计（暂估）Invt. Accrual (Interim)、销售成本 COGS、材料差异 Material Variance、合计 Total。" },
+    { "key": "accounts", "title": "总账科目", "kind": "text", "width": "l", "importance": "standard",
+      "hint": "原型补充：这一行取自过账设置的哪些科目（存货过账设置、一般过账设置）。" },
+    { "key": "inventory", "title": "存货", "kind": "money", "width": "m", "importance": "promoted",
+      "link": { "page": "inv.value-entries", "params": { "reconRow": "{reconRow}", "from": "{from}", "to": "{to}", "item": "{item}", "location": "{location}" } },
+      "hint": "BC：Inventory（列）。价值分录按这一类科目记的成本（实际成本记存货科目和对方科目；已过账到总账的预期成本记暂估科目），包括还没过账到总账的。点开看价值分录。" },
+    { "key": "gl", "title": "总账", "kind": "money", "width": "m", "importance": "promoted",
+      "link": { "page": "gl.entries", "params": { "account": "{accountFilter}", "from": "{from}", "to": "{to}", "item": "{item}", "location": "{location}" } },
+      "hint": "BC：G/L Total。这些科目的总账余额（日期筛选内）；选了商品或地点时只算这些价值分录记的总账分录。点开看总账分录。" },
+    { "key": "difference", "title": "差额", "kind": "money", "width": "m", "importance": "promoted", "blankZero": true,
+      "hint": "BC：Difference。存货 − 总账。" },
+    { "key": "warning", "title": "警告", "kind": "status", "width": "xs", "importance": "promoted",
+      "hint": "BC：Warning。差额不为 0 时显示；原因在「警告原因」。" },
+    { "key": "warningText", "title": "警告原因", "kind": "text", "width": "xl", "importance": "standard",
+      "hint": "BC 点警告时弹出的说明：还没过账到总账的成本、不是价值分录过账的总账分录（手工凭证等）、科目同时用于别的过账设置。" }
+  ],
+  "actions": [
+    { "key": "postInventoryCost", "title": "过账存货成本到总账", "kind": "open", "bcName": "Post Inventory Cost to G/L",
+      "link": { "page": "inv.post-inventory-cost", "params": { "itemNoFilter": "{item}" } } },
+    { "key": "adjustCost", "title": "调整成本 - 商品分录", "kind": "open", "bcName": "Adjust Cost - Item Entries",
+      "link": { "page": "inv.adjust-cost", "params": { "itemNoFilter": "{item}" } } },
+    { "key": "pending", "title": "过账值分录到总账", "kind": "open", "bcName": "Post Value Entry to G/L",
+      "link": { "page": "inv.post-value-entry-to-gl", "params": { "item": "{item}" } } }
+  ],
+  "empty": "没有存货相关的价值分录和总账分录。"
+}

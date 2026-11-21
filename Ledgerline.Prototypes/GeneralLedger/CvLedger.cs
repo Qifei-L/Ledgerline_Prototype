@@ -172,7 +172,7 @@ public partial class GlBook
     internal void OnUndo(Action a) => _undo.Add(a);
 
     System.Collections.IList[] Appendable() =>
-        [Docs, Entries, Iles, Values, Registers, VatEntries, CvEntries, DtlEntries, BankEntries, WhtEntries, PostedJournals, Reminders, FinChargeMemos, BankRecs, ExchAdjRegisters, Whse.Entries];
+        [Docs, Entries, Iles, Values, Registers, VatEntries, CvEntries, DtlEntries, BankEntries, WhtEntries, PostedJournals, Reminders, FinChargeMemos, BankRecs, ExchAdjRegisters, Whse.Entries, GlItemRelations];
 
     public record BookMark(int[] Counts, int Undo, int Id, Dictionary<GlKind, int> Seq, int Txn, int LastTxn);
 

@@ -192,7 +192,20 @@ public static partial class UiData
     {
         DateTime? from = Date(q, "from"), to = Date(q, "to");
         string? account = Str(q, "account"), doc = Str(q, "doc"), s = Str(q, "search"), sort = Str(q, "sort");
+        // 总账 - 商品分类账关系 (InventoryPosting.cs): the G/L entries of one value entry (valueEntryNo), or of an item's / a location's
+        // value entries (item, location: the 存货 - 总账对账 drill-down).
+        HashSet<int>? related = null;
+        if (int.TryParse(Str(q, "valueEntryNo"), out var vn)) related = gl.Relations().ByValue[vn].ToHashSet();
+        else if (Str(q, "item") is { } itemNo || Str(q, "location") is not null)
+        {
+            var it = Str(q, "item") is { } x ? ItemOf(gl, x).Id : (int?)null;
+            var loc = Str(q, "location") is { } ln ? gl.M.Locations.FirstOrDefault(l => l.Name == ln)?.Id ?? -1 : (int?)null;
+            var (byValue, _, _) = gl.Relations();
+            related = gl.Values.Where(v => (it == null || v.ItemId == it) && (loc == null || gl.Iles[v.IleNo - 1].LocationId == loc))
+                .SelectMany(v => byValue[v.No]).ToHashSet();
+        }
         var rows = gl.Entries
+            .Where(e => related == null || related.Contains(e.No))
             .Where(e => account == null || gl.AccountMatches(e, account))
             .Where(e => doc == null || e.DocNo == doc)
             .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to))
@@ -698,7 +711,7 @@ public static partial class UiData
             ("standardCost", i.StandardCost), ("unitCost", gl.UnitCost(i)), ("indirectCostPercent", i.IndirectCostPercent),
             ("lastDirectCost", gl.LastDirectCost(i)),
             ("netInvoicedQty", iles.Sum(e => e.FromReceipt ? invoiced.GetValueOrDefault(e.No) : e.Qty)),
-            ("costIsAdjusted", YesNo(gl.CostAdjusted(i))), ("costIsPostedToGl", "是"),
+            ("costIsAdjusted", YesNo(gl.CostAdjusted(i))), ("costIsPostedToGl", YesNo(gl.CostQueue.All(x => x.ItemId != i.Id))),
             ("genProd", CodeName(i.GenProd, m.GenProdGroups.FirstOrDefault(g => g.Code == i.GenProd)?.Description)),
             ("vatProd", CodeName(i.VatProd, m.VatProdGroups.FirstOrDefault(g => g.Code == i.VatProd)?.Description)),
             ("invGroup", CodeName(i.InvGroup, m.InvGroups.FirstOrDefault(g => g.Code == i.InvGroup)?.Description)),
@@ -842,11 +855,18 @@ public static partial class UiData
         var docs = DocsById(gl);
         var docsByNo = gl.Docs.GroupBy(d => d.No).ToDictionary(g => g.Key, g => g.First());
         var items = gl.M.Items.ToDictionary(i => i.Id);
+        // 存货 - 总账对账 drill-down (reconRow, location) and 总账 - 商品分类账关系 (glEntryNo), InventoryPosting.cs.
+        var reconAccs = Str(q, "reconRow") is { } rr ? gl.ReconRowAccounts(rr).ToHashSet() : null;
+        var loc = Str(q, "location") is { } ln ? gl.M.Locations.FirstOrDefault(l => l.Name == ln)?.Id ?? -1 : (int?)null;
+        var byGl = int.TryParse(Str(q, "glEntryNo"), out var gn) ? gl.Relations().ByGl[gn].ToHashSet() : null;
+        var pending = gl.PendingNos();
         var rows = gl.Values
             .Where(v => (item == null || v.ItemId == item.Id) && (ile == null || v.IleNo == ile) && (from == null || v.Date >= from) && (to == null || v.Date <= to))
+            .Where(v => (reconAccs == null || gl.IntendedGl(v).Any(x => reconAccs.Contains(x.Acc))) && (loc == null || gl.Iles[v.IleNo - 1].LocationId == loc) && (byGl == null || byGl.Contains(v.No)))
             .Where(v => doc == null || v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc)
             .Where(v => kind switch { "adjustment" => v.IsAdjustment, "charge" => v.ChargeNo != null, "expected" => v.ExpectedAmount != 0,
-                "variance" => v.EntryType == ValueEntryType.Variance, "revaluation" => v.EntryType == ValueEntryType.Revaluation, _ => true })
+                "variance" => v.EntryType == ValueEntryType.Variance, "revaluation" => v.EntryType == ValueEntryType.Revaluation,
+                "notPosted" => pending.Contains(v.No), _ => true })
             .Where(v => s == null || v.DocNo.Contains(s, StringComparison.OrdinalIgnoreCase) || items.GetValueOrDefault(v.ItemId)?.Name.Contains(s, StringComparison.OrdinalIgnoreCase) == true
                 || items.GetValueOrDefault(v.ItemId)?.No.Contains(s, StringComparison.OrdinalIgnoreCase) == true || (v.ChargeNo ?? "").Contains(s, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -876,12 +896,12 @@ public static partial class UiData
                 ("itemLedgerEntryQuantity", v.IleQty), ("invoicedQuantity", v.InvoicedQty), ("valuedQuantity", valued),
                 ("costPerUnit", valued == 0 ? null : Math.Round(v.Amount / valued, 4, MidpointRounding.AwayFromZero)),
                 ("costAmountExpected", v.ExpectedAmount), ("costAmountActual", v.ActualAmount),
-                ("costPostedToGl", v.ActualAmount), ("expectedCostPostedToGl", v.ExpectedPostedToGl), ("expectedCost", v.ExpectedCost ? "是" : "否"),
+                ("costPostedToGl", GlBook.CostPostedToGl(v, pending)), ("expectedCostPostedToGl", GlBook.ExpectedCostPostedToGl(v, pending)), ("expectedCost", v.ExpectedCost ? "是" : "否"),
                 ("itemChargeNo", v.ChargeNo), ("itemLedgerEntryNo", v.IleNo), ("account", gl.M.AccLabel(v.InvAccountId)), ("sourceCode", v.SourceCode),
                 ("variantCode", v.VariantCode ?? e.VariantCode));
         }).ToList();
         return R(("total", rows.Count), ("rows", page), ("totals", R(("costAmountExpected", rows.Sum(v => v.ExpectedAmount)), ("costAmountActual", rows.Sum(v => v.ActualAmount)),
-            ("costPostedToGl", rows.Sum(v => v.ActualAmount)), ("expectedCostPostedToGl", rows.Sum(v => v.ExpectedPostedToGl)),
+            ("costPostedToGl", rows.Sum(v => GlBook.CostPostedToGl(v, pending))), ("expectedCostPostedToGl", rows.Sum(v => GlBook.ExpectedCostPostedToGl(v, pending))),
             ("itemLedgerEntryQuantity", rows.Sum(v => v.IleQty)), ("invoicedQuantity", rows.Sum(v => v.InvoicedQty)))));
     }
 

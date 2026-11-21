@@ -264,7 +264,10 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | 60 | 报表 | 10 | inv.valuation | 存货估价 | Inventory Valuation | Report | 一 |
 | 60 | 报表 | 20 | inv.received-not-invoiced | 收货未开票 | Received Not Invoiced | Report | 一 |
 | 60 | 报表 | 30 | inv.landed-cost | 到岸成本明细 | Landed cost (supplement) | Report | 一 |
-| 70 | 期末 | 10 | inv.adjust-cost | 调整成本 - 商品分录 | Adjust Cost - Item Entries | Report，processing | 一（只读说明，运行在第二期） |
+| 70 | 期末 | 10 | inv.adjust-cost | 调整成本 - 商品分录 | Adjust Cost - Item Entries | Report，processing | 期末成本（已实现） |
+| 70 | 期末 | 20 | inv.post-inventory-cost | 过账存货成本到总账 | Post Inventory Cost to G/L | Report，processing | 期末成本（已实现） |
+| 70 | 期末 | 30 | inv.post-value-entry-to-gl | 过账值分录到总账 | Post Value Entry to G/L | List | 期末成本（已实现） |
+| 70 | 期末 | 40 | inv.gl-reconciliation | 存货 - 总账对账 | Inventory - G/L Reconciliation | Report | 期末成本（已实现） |
 
 不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据；二b 加「商品计量单位」行和采购 / 销售计量单位，只读）；`inv.item-uoms` 商品计量单位 Item Units of Measure（List，可录入，按商品筛选，从商品卡片的「计量单位」打开）；`inv.transfer-order` 调拨单 Transfer Order（Document，可录入，parent inv.transfer-orders）；`inv.posted-transfer-shipment` / `inv.posted-transfer-receipt` 已过账调拨发货 / 收货（Document，只读）；`inv.item-planning` 商品补货和计划参数（List，可录入，一个库存商品一行，从商品卡片的「补货和计划参数」打开；三b）；`inv.skus` 库存单位 Stockkeeping Units（List，可录入，按商品筛选，从商品卡片的「库存单位」打开；三b）；`inv.assembly-boms` 组装物料清单 Assembly BOM（List，可录入，按商品筛选，从商品卡片的「组装物料清单」打开；三c）；`inv.assembly-order` 组装单 Assembly Order（Document，可录入，parent inv.assembly-orders；三c）；`inv.posted-assembly-order` 已过账组装单 Posted Assembly Order（Document，只读；三c）。三d 的库位、库位内容也从地点列表的「库位」「库位内容」打开；预留分录也从调拨单、组装单的「预留分录」打开。
 
@@ -316,6 +319,16 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 - 演示：新建的 CN 演示账簿加先进先出商品 法兰螺栓（10012，盒 = 100 件）和变体 M8 / M10，没有库存，所以原有的演示过账都不变。
 - 演示核对（新建账簿，打开「计算发票折扣」）：订单 M8 12,000 × 2.5 + M10 7,000 × 3.2，发票折扣 2%（600 / 448）→ 收货后成本层 M8 29,400（2.45）、M10 21,952；再收 M8 1,000 × 2.6；调拨 M8 2,000 到寄售仓（4,900，取 2.45 的层）；M10 负调整 500（1,568）；寄售仓卖 M8 1,500（3,675 = 1,500 × 2.45）。结果 M8 11,500 / 28,325（寄售仓 500 / 1,225），M10 6,500 / 20,384，合计 18,000 / 48,709 = 存货估价；调整成本没有差额；存货估价总额 = 总账存货科目 + 暂估科目（差额 0）。平均成本商品 球阀 两个变体 DN50 100 × 10、DN80 100 × 20，卖 DN50 50 件成本 500（不按混合平均 750）。
 - 和 BC 的差别：组装、计划、预留、库位内容不看变体（组装单、申请工作表、库存单位没有变体；预留和库位按商品）；出库的批号按 FEFO 选时不看变体；重估日记账的平均成本商品仍按商品一行（各变体的池合在一起）；没有「新变体代码」（重分类日记账不能换变体，BC 也没有）；BC 的「库存」FactBox 和按变体的可用量是分期间的，原型只有一个日期。
+
+**期末成本（已做，照 BC；代码 `InventoryPosting.cs`、`UiInventoryPeriodEnd.cs`）**：
+- 存货设置 `inv.setup`（path `/setup/inventory-settings`，进「设置 › 过账设置」；数据源 `inventory-setup`，写入 `inventory-setup`、`inventory-setup-line` 键 `genBus` + `genProd`）：自动成本过账（Automatic Cost Posting）、预期成本过账到总账、自动调整成本（Automatic Cost Adjustment：从不 / 天 / 周 / 月 / 季度 / 年 / 始终）；平均成本计算类型 / 期间只显示（固定按商品、按天）；行是一般过账设置里有销售成本或直接成本应用科目的行（采购科目、直接成本应用科目可改、存货应计（暂估）、销售成本、存货调整）。REST `PUT /api/setup/inventory-settings` 也收 `automaticCostPosting`、`automaticCostAdjustment`。字段新加、空就不写：旧账簿和演示账簿是 自动成本过账 = 是、自动调整成本 = 从不（原型以前就是这样：过账即记总账，调整成本要手动运行），文件不变。过账值分录到总账里还有分录时不能把自动成本过账改回「是」。
+- 自动成本过账 = 否：商品过账（采购收货 / 发票 / 贷项、附加费、销售、商品日记账、调拨、组装、重估、调整成本、撤销收货）照常写价值分录，成本的总账行（存货 / 存货（暂估）对 销售成本、存货调整、直接成本应用、存货应计（暂估）、差异科目）不进总账，进「过账值分录到总账」（BC 表 5811，账簿文件里的 `PostValueEntryToGl`，原型把要记的总账行算好存在行上）；价值分录的「已过账到总账的成本」「已过账到总账的预期成本」是 0，商品卡片「成本已过账到总账」= 否。采购发票（开收货的发票、贷退货发货的贷项）这时照 BC：单据过账时借采购科目、贷应付账款，存货成本以后借存货、贷直接成本应用科目（一般过账设置要填直接成本应用科目，否则过账报错）；自动成本过账 = 是时原型照旧把存货直接对应付账款，不经采购 / 直接成本应用。单据预览过账多一张「待过账到总账」表。
+- 过账存货成本到总账 `inv.post-inventory-cost`（BC 报表 1002，`run post-inventory-cost-to-gl`，参数 postMethod = perEntry / perPostingGroup、documentNo、itemNoFilter、postingDateTo）：按分录 = 每条价值分录一笔总账交易，单据编号、日期、说明、维度都是原来的；按过账组 = 每个过账日期一笔交易，同一科目 + 地点 + 维度的行合并，单据编号用请求页填的（必填）。调拨的两条腿一起过账（每笔交易里按科目 + 商品再合并，和过账时一样）。来源代码 INVTPCOST（第一次运行时加到来源代码表）。过账日期要在允许过账期间内。「测试报表」= 只预览（BC 不勾「过账」时的测试报表）：要记的总账分录和「过账的价值分录」表；「确定」先预览再过账。过账值分录到总账 `inv.post-value-entry-to-gl`（数据源 `post-value-entry-to-gl?item=`）列出还在等的。
+- 调整成本 `inv.adjust-cost`（BC 报表 795，`run adjust-cost`，参数 itemNoFilter（多个用 | 分开）、itemCategoryFilter（含下级类别），预览走同一段代码）：请求页没有「过账到总账」——新版 BC 去掉了，调整的价值分录按自动成本过账记总账或进过账值分录到总账。商品卡片的「调整成本 - 商品分录」「成本已调整」「待调整成本」打开时商品编号筛选已填好。
+- 自动调整成本：不是「从不」时，每次过账（`GlBook.Post`）后，过账日期 ≥ 工作日期减一天 / 一周 / 一个月 / 一个季度 / 一年（始终 = 不看日期）就对这次过账的商品运行调整成本（同一次过账里，失败就整个不过账）。
+- 总账 - 商品分类账关系（BC 表 5823，账簿文件里的 `GlItemRelations`：总账分录编号、价值分录编号、总账登记编号）：从现在起每次为价值分录记总账（过账、调整成本、过账存货成本到总账）都写；一条总账分录为几条价值分录记的（调拨合并、按过账组）就写几条。旧账簿没有，用到时按「同一单据编号和日期、价值分录要记的科目、地点、金额」推断（不保存，账簿文件不变）。价值分录页「总账」（`gl.entries?valueEntryNo=`）看选中价值分录的总账分录；总账分录页「价值分录」（`inv.value-entries?glEntryNo=`）反过来。
+- 存货 - 总账对账 `inv.gl-reconciliation`（BC 页面 5845，数据源 `inventory-gl-reconciliation?from=&to=&item=&location=`）：行 = 存货、存货（暂估）、直接成本应用、采购差异、存货调整、存货应计（暂估）、销售成本、材料差异、合计（原型没有生产和销售发货，在制品、间接费用、产能 / 外包 / 制造费用差异、销售成本（暂估）不列）；每行的科目取自存货过账设置 / 一般过账设置，一个科目只算在第一行。列：存货 = 价值分录按科目记（或要记）的成本（实际成本记存货科目和对方科目，已过账到总账的预期成本记暂估科目），总账 = 这些科目的余额（不含年末结转损益），差额，警告（差额不为 0 时，原因：还没过账到总账的成本、不是价值分录过账的总账分录、科目同时是采购科目等）。选商品 / 地点时总账栏经总账 - 商品分类账关系取（一条分录为几条价值分录记的按各自金额分）。点存货栏看价值分录（`reconRow` 筛选），点总账栏看总账分录。存货估价的「存货 - 总账对账」按钮打开它（结束日期带过去）。
+- 和 BC 的差别：总账科目在商品过账时按当时的过账设置算好存起来（BC 在运行报表 1002 时才查过账设置，中途改了过账设置会不同）；自动成本过账 = 是时采购发票不经采购 / 直接成本应用科目；对账的合计行存货栏不为 0（采购发票那一边是应付账款），直接成本应用科目和采购科目是同一个科目时（演示的附加费都是 1401 材料采购）这一行有差额和警告；按过账组只按科目 + 地点 + 维度合并（BC 按存货过账组、一般过账组）；没有「过账到总账」请求选项、没有「按商品汇总调整」的报表打印。
 
 原生页进菜单：在 JSON 里写一个只有 `"native": true`、`path`、`title`、`bcName`、`menu` 的描述，菜单就把原生页放到指定位置。
 
