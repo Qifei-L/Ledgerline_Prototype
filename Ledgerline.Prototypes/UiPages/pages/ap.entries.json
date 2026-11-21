@@ -6,12 +6,13 @@
   "description": "每张发票、贷项通知单、付款一行。金额按「我们欠供应商」为正显示：发票是正数，付款和贷项是负数；剩余金额为 0 即已结清。",
   "source": { "name": "vendor-entries", "paging": "client" },
   "filters": [
-    { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
     { "key": "vendor", "kind": "lookup", "title": "供应商", "placeholder": "全部供应商", "width": 200,
       "lookup": { "source": "vendors", "value": "no", "label": "name" } },
-    { "key": "doc", "kind": "text", "title": "单据号", "placeholder": "单据号", "width": 110 },
     { "key": "status", "kind": "choice", "title": "状态", "default": "", "width": 110,
       "options": [ { "value": "", "label": "全部" }, { "value": "open", "label": "未结清" }, { "value": "overdue", "label": "已逾期" }, { "value": "closed", "label": "已结清" } ] },
+    { "key": "docType", "kind": "choice", "title": "单据类型", "default": "", "width": 120,
+      "options": [ { "value": "", "label": "全部" }, { "value": "invoice", "label": "发票" }, { "value": "payment", "label": "付款" }, { "value": "creditMemo", "label": "贷项通知单" } ] },
+    { "key": "period", "kind": "period", "title": "期间", "default": "全部" },
     { "key": "search", "kind": "search", "title": "搜索", "placeholder": "搜索单据号、供应商发票号或说明" }
   ],
   "rowStyle": { "muted": "reversed" },
