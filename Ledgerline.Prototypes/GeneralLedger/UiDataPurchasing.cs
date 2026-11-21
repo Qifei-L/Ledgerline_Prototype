@@ -277,8 +277,8 @@ public static partial class UiData
     static object JournalBatchLines(GlBook gl, IQueryCollection q)
     {
         var template = Str(q, "template") ?? throw new ArgumentException("请指定日记账模板（template）");
+        // A batch not created yet (a new company's 默认) reads as empty; the first line written creates it, as BC opens the journal.
         var b = Str(q, "batch") is { } name ? gl.Batches.FirstOrDefault(x => x.Name == name && x.Template == template)
-                ?? throw new ArgumentException($"模板 {template} 没有日记账批：{name}")
             : gl.Batches.FirstOrDefault(x => x.Template == template);
         var m = gl.M;
         (string? No, string? Name, Contact? C) Account(JnlAccType t, string? no)
