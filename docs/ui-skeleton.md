@@ -204,3 +204,33 @@ BC 的日记账页：顶部选批名，中间是可编辑的行，底部是余�
 | gl.fin-report | 财务报表（查看） | Financial Report | Matrix | gl.fin-reports |
 
 已有页面的调整：`gl.chart`、`gl.entries`、`gl.documents`、`gl.navigate`、`gl.tb` 加 `menu`；`gl.chart` 双击改成打开 `gl.account.card`（BC 的做法），净变动/余额链接保留；各页按钮栏补 BC 的主要按钮（占位）。新页 path 用 `/gl/<id 去掉 gl. 前缀>`。
+
+## 5. 存货（BC：Inventory）
+
+分期：第一期把后端已有的功能做成真实数据页面，并实现先进先出；第二期多计量单位、库存日记账和盘点、桌面录入和过账；第三期标准成本和重估、补货、预留、库位、组装。还没做的功能先做骨架页。
+
+菜单（模块「存货」）：
+
+| groupOrder | 分组 | order | 页面 id | 标题 | BC | 类型 | 第几期 |
+|---|---|---|---|---|---|---|---|
+| 10 | 商品 | 10 | （原生）/gl/items | 商品 | Items | 原生页（已有） | 已有 |
+| 10 | 商品 | 20 | inv.categories | 商品类别 | Item Categories | List | 一 |
+| 10 | 商品 | 30 | inv.templates | 商品模板 | Item Templates | List | 一 |
+| 10 | 商品 | 40 | inv.charges | 商品附加费 | Item Charges | List | 一 |
+| 10 | 商品 | 50 | inv.locations | 地点 | Locations | List | 一 |
+| 20 | 日记账 | 10 | inv.item-journal | 商品日记账 | Item Journals | Journal | 二（先骨架） |
+| 20 | 日记账 | 20 | inv.phys-journal | 实物库存日记账 | Physical Inventory Journals | Journal | 二（先骨架） |
+| 20 | 日记账 | 30 | inv.reclass-journal | 商品重分类日记账 | Item Reclassification Journals | Journal | 二（先骨架） |
+| 20 | 日记账 | 40 | inv.reval-journal | 重估日记账 | Revaluation Journals | Journal | 三（先骨架） |
+| 30 | 单据 | 10 | inv.transfer-orders | 调拨单 | Transfer Orders | List | 二（先骨架） |
+| 40 | 账簿 | 10 | inv.item-ledger | 商品分类账分录 | Item Ledger Entries | List | 一 |
+| 40 | 账簿 | 20 | inv.value-entries | 价值分录 | Value Entries | List | 一 |
+| 50 | 计划 | 10 | inv.requisition | 申请工作表 | Requisition Worksheets | Journal | 三（先骨架） |
+| 60 | 报表 | 10 | inv.valuation | 存货估价 | Inventory Valuation | Report | 一 |
+| 60 | 报表 | 20 | inv.received-not-invoiced | 收货未开票 | Received Not Invoiced | Report | 一 |
+| 60 | 报表 | 30 | inv.landed-cost | 到岸成本明细 | Landed cost (supplement) | Report | 一 |
+| 70 | 期末 | 10 | inv.adjust-cost | 调整成本 - 商品分录 | Adjust Cost - Item Entries | Report，processing | 一（只读说明，运行在第二期） |
+
+不进菜单：`inv.item.card` 商品卡片 Item Card（Card，parent 原生商品页，第一期真实数据）。
+
+原生页进菜单：在 JSON 里写一个只有 `"native": true`、`path`、`title`、`bcName`、`menu` 的描述，菜单就把原生页放到指定位置。
