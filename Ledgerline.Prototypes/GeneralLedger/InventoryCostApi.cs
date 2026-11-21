@@ -47,6 +47,16 @@ public static class InventoryCostApi
                     && (doc == null || v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc))
                 .Select(v => ValueOut(gl, v)).ToList();
         }));
+        api.MapGet("/item-applications", (GlBook gl, string item) => Do(gl, () =>
+        {
+            var it = GlOps.FindItem(gl.M, item);
+            if (it.Costing != CostingMethod.Fifo) throw new ArgumentException($"{it.Name} 不是先进先出商品：本原型只给 FIFO 商品列应用分录");
+            return gl.ItemApplications(it.Id).Select(a => new
+            {
+                outboundEntryNo = a.OutboundEntryNo, outboundDoc = gl.Iles[a.OutboundEntryNo - 1].DocNo,
+                inboundEntryNo = a.InboundEntryNo, inboundDoc = gl.Iles[a.InboundEntryNo - 1].DocNo, quantity = a.Qty
+            }).ToList();
+        }));
         api.MapGet("/reports/received-not-invoiced", (GlBook gl, DateTime asOf) => Do(gl, () =>
         {
             var rows = gl.ReceivedNotInvoiced(asOf);

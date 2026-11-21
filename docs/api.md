@@ -130,6 +130,7 @@ curl "$B/gl-entries?account=6000..6999&from=2026-11-01&to=2026-11-30&dept=销售
 curl "$B/trial-balance?asOf=2026-11-30"
 curl "$B/chart?from=2026-01-01&to=2026-12-31"
 curl "$B/item-ledger?item=钢板"                         # 每条带 lotNo、serialNo、expiry
+curl "$B/item-applications?item=白银锭"                 # 先进先出商品的应用分录：哪条出库分录从哪条入库分录取了多少（成本重放算出，不存）
 curl "$B/documents"; curl "$B/documents/SI-001"
 curl "$B/registers"                                  # 每个过账记录带 sourceCode
 curl "$B/navigate?doc=SI-001&date=2026-11-20"

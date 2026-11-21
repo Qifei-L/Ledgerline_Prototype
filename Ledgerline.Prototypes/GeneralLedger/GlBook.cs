@@ -418,7 +418,8 @@ public partial class GlBook
     /// What every item ledger entry's cost should be, per inventory account, replaying by posting date.
     /// Cost: moving average within each account's pool; outbound drains the oldest account's pool first,
     /// so stock received into an old account is relieved from that account.
-    public Dictionary<(int Ile, int Acc), decimal> Replay(IEnumerable<int>? itemIds = null)
+    /// FIFO items: see ReplayFifo; apps, when given, collects their item applications.
+    public Dictionary<(int Ile, int Acc), decimal> Replay(IEnumerable<int>? itemIds = null, List<ItemApplication>? apps = null)
     {
         var exp = new Dictionary<(int Ile, int Acc), decimal>();
         var totals = new Dictionary<int, decimal>();
@@ -439,6 +440,7 @@ public partial class GlBook
         {
             var g = _byItem.GetValueOrDefault(id) ?? [];
             if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, Total, getIle, Fixed); continue; }
+            if (M.ItemById(id) is { Costing: CostingMethod.Fifo }) { ReplayFifo(g, Add, Total, getIle, Fixed, apps); continue; }
             var pools = new List<Pool>();
             decimal lastUnit = 0;
             Pool P(int acc)
@@ -521,6 +523,139 @@ public partial class GlBook
             }
             buckets[key] = b;
         }
+    }
+
+    /// A FIFO cost layer: what is left of one inbound item ledger entry at its location (and lot / serial). A transfer receipt
+    /// gets one layer per layer its shipment took, so the original costs travel with the goods. Qty below zero: an outbound
+    /// that found no stock, waiting for the next inbound at that location.
+    sealed class Layer
+    {
+        public int Ile, Acc, Loc;
+        public string? Lot, Serial;
+        public decimal Qty, Value;
+        public bool Transfer;
+    }
+
+    /// 先进先出 (FIFO), as BC's item application entries. Every inbound entry is a cost layer at its location: its direct cost
+    /// (invoice, or the receipt's expected cost then its invoice, plus item charges), or for a correction the cost of the entry it
+    /// is applied from. An outbound takes the oldest open layers at its location (and lot / serial) by posting date, then entry
+    /// no., each at that layer's unit cost; a layer taken in full gives up all its value, so nothing is left behind by rounding.
+    /// An outbound with an applies-from entry (return to vendor, reversed adjustment) takes that entry's layer first.
+    /// The replay runs again on every posting and Adjust Cost, so a later cost change of an inbound reaches whatever took it.
+    /// No stock: the outbound is costed at the last known unit cost (open layers' average, as the average path) and waits;
+    /// the next inbound at that location is applied to it and the outbound takes that inbound's cost (BC: Adjust Cost revalues
+    /// it). A transfer shipped with no stock keeps what it carried to its receipt; the difference stays in the inbound's layer.
+    static void ReplayFifo(IEnumerable<Ile> g, Action<int, int, decimal> add, Func<int, decimal> total, GetIle get,
+        Func<Ile, decimal, decimal> fixedOf, List<ItemApplication>? apps)
+    {
+        var layers = new List<Layer>();
+        // Transfer shipments: the quantity and cost each layer gave, for the receipt that follows.
+        var shipped = new Dictionary<int, List<(decimal Qty, decimal Cost)>>();
+        decimal lastUnit = 0;
+
+        static List<(Layer L, decimal Qty, decimal Cost)> Take(IEnumerable<Layer> from, decimal qty)
+        {
+            var parts = new List<(Layer, decimal, decimal)>();
+            foreach (var l in from)
+            {
+                if (qty == 0) break;
+                if (l.Qty <= 0) continue;
+                var take = Math.Min(qty, l.Qty);
+                var cost = take == l.Qty ? l.Value : Money.Round(take * l.Value / l.Qty);
+                l.Qty -= take; l.Value -= cost; qty -= take;
+                parts.Add((l, take, cost));
+            }
+            return parts;
+        }
+
+        foreach (var e in g)
+        {
+            decimal oq = 0, ov = 0;
+            foreach (var l in layers) if (l.Qty > 0) { oq += l.Qty; ov += l.Value; }
+            var avg = oq > 0 ? ov / oq : lastUnit;
+            if (e.Qty > 0)
+            {
+                var mine = new List<Layer>();
+                void New(decimal q, decimal v)
+                {
+                    var l = new Layer { Ile = e.No, Acc = e.InvAccountId, Loc = e.LocationId, Lot = e.LotNo, Serial = e.SerialNo, Qty = q, Value = v };
+                    layers.Add(l); mine.Add(l);
+                    add(e.No, l.Acc, v);
+                }
+                if (e.FixedAmount is decimal f) New(e.Qty, fixedOf(e, f));
+                else if (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var from) && from.Qty != 0)
+                {
+                    if (from.DocId == e.DocId && from.Qty == -e.Qty && shipped.TryGetValue(from.No, out var took))
+                        foreach (var (q, c) in took) New(q, c);
+                    else New(e.Qty, Money.Round(e.Qty * total(from.No) / from.Qty));
+                }
+                else New(e.Qty, Money.Round(e.Qty * avg));
+
+                // Outbounds still waiting for stock at this location are applied to this inbound, oldest first.
+                foreach (var n in layers.Where(n => n.Qty < 0 && n.Loc == e.LocationId
+                             && (n.Lot == null || n.Lot == e.LotNo) && (n.Serial == null || n.Serial == e.SerialNo)).ToList())
+                {
+                    var avail = mine.Sum(l => l.Qty);
+                    if (avail <= 0) break;
+                    var fill = Math.Min(avail, -n.Qty);
+                    var prov = fill == -n.Qty ? -n.Value : Money.Round(fill * n.Value / n.Qty);
+                    n.Qty += fill; n.Value += prov;
+                    var parts = Take(mine, fill);
+                    foreach (var p in parts) apps?.Add(new(n.Ile, p.L.Ile, p.Qty));
+                    if (!n.Transfer)
+                    {
+                        add(n.Ile, n.Acc, prov);
+                        foreach (var p in parts) add(n.Ile, p.L.Acc, -p.Cost);
+                    }
+                    else
+                    {
+                        var diff = parts.Sum(p => p.Cost) - prov;
+                        if (mine.FirstOrDefault(l => l.Qty > 0) is { } keep) keep.Value += diff;
+                        else add(e.No, mine[0].Acc, -diff);   // nothing left of this inbound: the residual goes to its offset, as the average path
+                    }
+                }
+            }
+            else if (e.Qty < 0)
+            {
+                var qty = -e.Qty;
+                var parts = new List<(Layer L, decimal Qty, decimal Cost)>();
+                if (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var inb) && inb.Qty > 0)
+                    parts.AddRange(Take(layers.Where(l => l.Ile == inb.No), qty));
+                qty -= parts.Sum(p => p.Qty);
+                parts.AddRange(Take(layers.Where(l => l.Loc == e.LocationId
+                    && (e.LotNo == null || l.Lot == e.LotNo) && (e.SerialNo == null || l.Serial == e.SerialNo)), qty));
+                qty = -e.Qty - parts.Sum(p => p.Qty);
+                foreach (var p in parts) { add(e.No, p.L.Acc, -p.Cost); apps?.Add(new(e.No, p.L.Ile, p.Qty)); }
+                var took = parts.Select(p => (p.Qty, p.Cost)).ToList();
+                if (qty > 0)
+                {
+                    var cost = Money.Round(qty * avg);
+                    layers.Add(new Layer
+                    {
+                        Ile = e.No, Acc = e.InvAccountId, Loc = e.LocationId, Lot = e.LotNo, Serial = e.SerialNo,
+                        Qty = -qty, Value = -cost, Transfer = e.OffsetAccountId == 0
+                    });
+                    add(e.No, e.InvAccountId, -cost);
+                    took.Add((qty, cost));
+                }
+                if (e.OffsetAccountId == 0) shipped[e.No] = took;
+            }
+            layers.RemoveAll(l => l.Qty == 0 && l.Value == 0);
+            oq = 0; ov = 0;
+            foreach (var l in layers) if (l.Qty > 0) { oq += l.Qty; ov += l.Value; }
+            if (oq > 0) lastUnit = ov / oq;
+        }
+    }
+
+    /// 商品应用分录 (Item Application Entries) of a FIFO item, from the cost replay: which outbound entry took how much of which
+    /// inbound entry. Not stored: worked out again each time, like the costs.
+    public List<ItemApplication> ItemApplications(int itemId)
+    {
+        var apps = new List<ItemApplication>();
+        Replay([itemId], apps);
+        // A transfer receipt's layers are one inbound entry: one row per outbound / inbound pair.
+        return apps.GroupBy(a => (a.OutboundEntryNo, a.InboundEntryNo))
+            .Select(g => new ItemApplication(g.Key.OutboundEntryNo, g.Key.InboundEntryNo, g.Sum(a => a.Qty))).ToList();
     }
 
     delegate bool GetIle(int no, out Ile e);
@@ -652,3 +787,6 @@ public partial class GlBook
     }
 
 }
+
+/// 商品应用分录 (Item Application Entry): an outbound item ledger entry took Qty of an inbound one (FIFO items).
+public record ItemApplication(int OutboundEntryNo, int InboundEntryNo, decimal Qty);
