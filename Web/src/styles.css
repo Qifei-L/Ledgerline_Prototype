@@ -44,3 +44,6 @@ table.entry td.rs.armed .rs-del { color: #fff; background: var(--colorPaletteRed
 /* Long grids: the header stays on top and the total row at the bottom while the rows scroll. */
 table.entry thead th { position: sticky; top: 0; z-index: 2; }
 table.entry tfoot td { position: sticky; bottom: 0; z-index: 2; }
+/* Every scrolling table keeps its header on top. */
+.scroll thead th { position: sticky; top: 0; z-index: 2; background: var(--colorNeutralBackground1); }
+table.entry thead th { background: var(--colorNeutralBackground3); }
