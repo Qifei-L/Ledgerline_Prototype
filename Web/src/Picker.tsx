@@ -37,7 +37,8 @@ function filtered(p: PickState, query: string): number[] {
   const q = query.trim().toLowerCase();
   const out: number[] = [];
   p.opts.forEach(([v, l], i) => {
-    if (!q || v.toLowerCase().includes(q) || l.toLowerCase().includes(q)) out.push(i);
+    const vl = v.toLowerCase(), ll = l.toLowerCase();
+    if (!q || vl.includes(q) || ll.includes(q) || `${vl} ${ll}`.includes(q)) out.push(i);
   });
   return out;
 }

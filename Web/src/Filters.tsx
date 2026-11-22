@@ -49,9 +49,10 @@ function LookupFilter({ f, value, set, version }: { f: Filter; value: string; se
     if (f.lookup) lookupOptions(f.lookup.source, {}, f.lookup.value, f.lookup.label).then(setOpts, () => setOpts([]));
   }, [f, version]);
   const known = opts.some(([v]) => v === value);
-  const list: [string, string][] = opts.map(([v, l]) => [v, l && l !== v ? `${v} ${l}` : v]);
+  // A grid's scope (`rowField`) lists names only and has no blank choice.
+  const list: [string, string][] = opts.map(([v, l]) => [v, f.rowField ? l || v : l && l !== v ? `${v} ${l}` : v]);
   if (value && !known) list.unshift([value, value]);
-  return <Pick value={value} opts={list} set={set} width={f.width} blank={f.placeholder ?? "全部"} />;
+  return <Pick value={value} opts={list} set={set} width={f.width} blank={f.rowField ? undefined : f.placeholder ?? "全部"} />;
 }
 
 /** A text box that applies when typing pauses (a server filter), or at once (`live`, the client-side search). */

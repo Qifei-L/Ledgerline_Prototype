@@ -48,10 +48,23 @@ const cellId = (r: GRow, c: Column) => `${r.id}:${c.key}`;
 /** What an editable cell shows for the server's row: amounts grouped (blank for 0), `sign: negate` the other way round. */
 function editText(c: Column, raw: Row): string {
   const t = text(raw[c.key]);
+  if (c.showLabel && c.lookup?.labelTo) return withLabel(t, text(raw[c.lookup.labelTo]));
   if (c.edit === "choice") return c.options?.find((o) => o.value === t)?.label ?? t;
   if (!isNumeric(c) || t === "") return t;
   const n = new Decimal(t);
   return n.isZero() ? "" : fmtMoney(c.sign === "negate" ? n.neg() : n);
+}
+
+/** A `showLabel` lookup cell's text: "code name" (just the code when there is no other name). */
+const withLabel = (code: string, name: string) => (code && name && name !== code ? `${code} ${name}` : code);
+
+/** The value a cell's text stands for: for a `showLabel` cell, the code when the text is "code name" with the row's
+ *  name (`labelTo`), else the text as typed. */
+function cellValue(c: Column, vals: Texts, t = vals[c.key]): string {
+  if (!c.showLabel || !c.lookup?.labelTo) return t;
+  const name = vals[c.lookup.labelTo] ?? "";
+  const i = t.indexOf(" ");
+  return i > 0 && name && t.slice(i + 1) === name ? t.slice(0, i) : t;
 }
 
 /** A cell with a drop-down: a lookup (options from the server) or a choice (the description's options). */
@@ -88,6 +101,8 @@ export function EntryPage({ page }: { page: Page }) {
     loaded: false,
     /** Bumped when rows load (not when they are edited): the columns are measured again. */
     loadNo: 0,
+    /** The scope value the rows were filtered by. */
+    scopeVal: "",
     /** The cell under the mouse; the cell with the keyboard. */
     hover: null as string | null,
     focus: null as string | null,
@@ -97,6 +112,14 @@ export function EntryPage({ page }: { page: Page }) {
   const batchesChanged = () => {
     for (const f of page.filters ?? []) if (f.lookup && f.key === "batch") forgetLookup(f.lookup.source);
     setFilterVer((v) => v + 1);
+  };
+
+  /** The filter the grid is for (the receiving bank): rows outside it are not shown. */
+  const scope = page.filters?.find((f) => f.rowField && f.lookup);
+  const inScope = (raw: Row) => {
+    const v = scope ? valuesRef.current[scope.key] : "";
+    const t = scope ? text(raw[scope.rowField!]) : "";
+    return !v || t === "" || t === v;
   };
 
   const fit = useColumns(page, () => g.rows.map((r) => r.vals), g.loadNo, STATUS_W);
@@ -111,7 +134,8 @@ export function EntryPage({ page }: { page: Page }) {
     const vals: Texts = {};
     for (const c of cols) {
       const up = above?.vals[c.key] ?? "";
-      vals[c.key] = !c.carry ? "" : up !== "" ? up : c.default ?? (c.edit === "date" ? workDate() : "");
+      // The scope's field is left blank: the server fills it from the write's params.
+      vals[c.key] = !c.carry || c.key === scope?.rowField ? "" : up !== "" ? up : c.default ?? (c.edit === "date" ? workDate() : "");
     }
     return { id: g.nextId++, raw: null, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, flash: false };
   }
@@ -131,7 +155,8 @@ export function EntryPage({ page }: { page: Page }) {
   /** The page's rows arrived: rebuild, keeping rows typed but not written yet. */
   function showRows(j: any) {
     const keep = g.rows.filter((r) => r.raw === null && !same(r.vals, r.saved));
-    g.rows = ((j?.rows ?? []) as Row[]).map(fromServer).concat(keep);
+    g.rows = ((j?.rows ?? []) as Row[]).filter(inScope).map(fromServer).concat(keep);
+    g.scopeVal = scope ? valuesRef.current[scope.key] : "";
     g.record = j?.record ?? {};
     g.cur = null;
     g.pick = null;
@@ -145,6 +170,17 @@ export function EntryPage({ page }: { page: Page }) {
     try {
       const j = await getData(page.source.name, fill(page.source.params, valuesRef.current));
       if (gen !== g.gen) return;
+      if (scope && !valuesRef.current[scope.key]) {
+        // No bank picked yet: the bank of the lines, else the first bank account.
+        const first = ((j?.rows ?? []) as Row[]).map((r) => text(r[scope.rowField!])).find((t) => t !== "");
+        const l = scope.lookup!;
+        const v = first ?? (await lookupOptions(l.source, {}, l.value, l.label).catch(() => []))[0]?.[0] ?? "";
+        if (gen !== g.gen) return;
+        if (v) {
+          valuesRef.current = { ...valuesRef.current, [scope.key]: v };
+          setValues(valuesRef.current);
+        }
+      }
       showRows(j);
       // Fetch the blank row's lookup lists now, so they open at once.
       const blank = g.rows[g.rows.length - 1];
@@ -164,6 +200,25 @@ export function EntryPage({ page }: { page: Page }) {
     if (g.cur !== null) leave(g.cur);
     load();
   }, [sourceKey]);
+
+  // Another bank picked: its rows (what was typed is written first, with the old bank; see changeFilters).
+  const scopeNow = scope ? values[scope.key] : "";
+  useEffect(() => {
+    if (g.loaded && scopeNow !== g.scopeVal) load();
+  }, [scopeNow]);
+
+  /** A filter changed: before the scope changes, write what is typed (with the bank it was typed for). */
+  async function changeFilters(v: Values) {
+    if (scope && v[scope.key] !== valuesRef.current[scope.key]) {
+      if (g.cur !== null) {
+        const id = g.cur;
+        g.cur = null;
+        leave(id);
+      }
+      while (g.pending.size) await Promise.allSettled([...g.pending]);
+    }
+    setValues(v);
+  }
 
   useLayoutEffect(() => {
     if (!focusTo.current) return;
@@ -214,8 +269,19 @@ export function EntryPage({ page }: { page: Page }) {
       }
       case "lookup": {
         if (!s || !c.lookup) return s;
-        // A picked code, a code or name typed in full, else the first option the text matches; else the server decides.
         const opts = await lookupOptions(c.lookup.source, lookupParams(c, r), c.lookup.value, c.lookup.label).catch(() => []);
+        if (c.showLabel) {
+          // "code name": a code, a "code name" or a name typed in full that names one option; else the server says it is unknown.
+          const v = cellValue(c, r.vals, s).toLowerCase();
+          const low = s.toLowerCase();
+          const one = (f: (o: [string, string]) => boolean) => {
+            const m = opts.filter(f);
+            return m.length === 1 ? m[0][0] : undefined;
+          };
+          return one(([x]) => x.toLowerCase() === v) ?? one(([x, l]) => withLabel(x, l).toLowerCase() === low)
+            ?? one(([, l]) => l.toLowerCase() === low) ?? s;
+        }
+        // A picked code, a code or name typed in full, else the first option the text matches; else the server decides.
         const low = s.toLowerCase();
         const hit = opts.find(([v, l]) => v.toLowerCase() === low || l.toLowerCase() === low)
           ?? opts.find(([v, l]) => v.toLowerCase().includes(low) || l.toLowerCase().includes(low));
@@ -304,7 +370,7 @@ export function EntryPage({ page }: { page: Page }) {
   function lookupParams(c: Column, r: GRow): Texts {
     const row: Row = { ...(r.raw ?? {}) };
     for (const x of cols) {
-      const t = r.vals[x.key];
+      const t = cellValue(x, r.vals);
       row[x.key] = x.options?.find((o) => o.label === t)?.value ?? t;
     }
     return fill(c.lookup?.params, row, valuesRef.current);
@@ -342,7 +408,7 @@ export function EntryPage({ page }: { page: Page }) {
     const [value, label] = p.opts[m[k]] ?? [];
     g.pick = null;
     if (value !== undefined) {
-      r.vals[p.col.key] = value;
+      r.vals[p.col.key] = p.col.showLabel ? withLabel(value, label) : value;
       if (p.col.lookup?.labelTo && r.vals[p.col.lookup.labelTo] !== undefined) r.vals[p.col.lookup.labelTo] = label;
       if (r.bad === p.col.key) r.bad = null;
     }
@@ -596,7 +662,7 @@ export function EntryPage({ page }: { page: Page }) {
   const boxCtx: Row = { ...valuesRef.current, ...g.record };
   if (curRow) {
     Object.assign(boxCtx, curRow.raw ?? {});
-    for (const c of cols) boxCtx[c.key] = c.options?.find((o) => o.label === curRow.vals[c.key])?.value ?? curRow.vals[c.key];
+    for (const c of cols) boxCtx[c.key] = c.options?.find((o) => o.label === curRow.vals[c.key])?.value ?? cellValue(c, curRow.vals);
   }
 
   return (
@@ -608,7 +674,7 @@ export function EntryPage({ page }: { page: Page }) {
       <div className="with-pane">
         <div className="page-main">
           <div className="bar">
-            <Filters filters={page.filters ?? []} values={values} onChange={setValues} version={filterVer} />
+            <Filters filters={page.filters ?? []} values={values} onChange={changeFilters} version={filterVer} />
             <span className="grow" />
             {!!page.factboxes?.length && <PaneToggle open={paneOpen} set={setPaneOpen} />}
             <ColumnsMenu page={page} fit={fit} />

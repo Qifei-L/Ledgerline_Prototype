@@ -55,10 +55,10 @@
     {
       "key": "bank",
       "kind": "lookup",
-      "title": "对方账户（银行）",
-      "placeholder": "按上一行",
+      "title": "收款银行",
       "width": 180,
-      "hint": "BC：日记账批的 Bal. Account Type / Bal. Account No.。选了以后，新行的对方账户类型 = 银行账户、对方账户编号 = 这个银行账户；不选时新行沿用上一行的对方账户。外币银行账户只能收同币种的款。",
+      "rowField": "balAccountNo",
+      "hint": "BC：日记账批的 Bal. Account Type / Bal. Account No.。表格只显示收进这个银行账户的行（和还没有银行的行），新行的对方账户 = 这个银行账户；收进别的银行时切换这里。外币银行账户只能收同币种的款。",
       "lookup": {
         "source": "bank-accounts",
         "value": "code",
@@ -80,9 +80,10 @@
     },
     {
       "key": "accountNo",
-      "title": "账户编号",
+      "title": "账户",
       "kind": "code",
-      "width": "s",
+      "width": "l",
+      "showLabel": true,
       "importance": "promoted",
       "hint": "BC：Account No.。客户编号（后端按名称存），带出客户名称和币种。",
       "edit": "lookup",
@@ -102,7 +103,7 @@
       "title": "账户名称",
       "kind": "text",
       "width": "l",
-      "importance": "promoted",
+      "importance": "additional",
       "hint": "BC：Account Name。选账户编号时带出。"
     },
     {
@@ -131,7 +132,7 @@
       "title": "对方账户编号",
       "kind": "code",
       "width": "s",
-      "importance": "promoted",
+      "importance": "additional",
       "hint": "BC：Bal. Account No.。收款进哪个银行账户；填了这一行自己就借贷平衡，过账时写银行账户分类账分录。",
       "edit": "lookup",
       "lookup": {

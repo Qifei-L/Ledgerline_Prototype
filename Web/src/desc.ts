@@ -14,6 +14,8 @@ export interface Column {
   hint?: string;
   edit?: string;
   lookup?: Lookup;
+  /** A lookup cell that shows and edits "code name" (the code is what is written). Web only. */
+  showLabel?: boolean;
   options?: Option[];
   required?: boolean;
   carry?: boolean;
@@ -54,6 +56,9 @@ export interface Filter {
   placeholder?: string;
   lookup?: Lookup;
   options?: Option[];
+  /** A lookup filter that picks what the entry grid is for (web only): only rows whose `rowField` is the picked value
+   *  (or blank) show, new rows get it (the write's params); no blank option, the default comes from the rows. */
+  rowField?: string;
 }
 
 export interface Action {
