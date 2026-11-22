@@ -1,10 +1,11 @@
 // The filter bar of a described page. Values are one flat map: each filter's key; a period also sets `from` / `to`
 // (what the data sources read), its own key holds the preset's name.
 import { useEffect, useState } from "react";
-import { Dropdown, Field, Input, makeStyles, Option, Text, tokens, Tooltip } from "@fluentui/react-components";
+import { Field, Input, makeStyles, Text, tokens, Tooltip } from "@fluentui/react-components";
 import { SearchRegular } from "@fluentui/react-icons";
 import { lookupOptions } from "./api";
 import { PERIODS, periodRange, workDate, type Filter } from "./desc";
+import { Picker, type PickerOption } from "./picker/index";
 
 export type Values = Record<string, string>;
 
@@ -30,16 +31,11 @@ const useStyles = makeStyles({
   date: { width: "128px" },
 });
 
-/** A drop-down of (value, text) pairs. */
-function Pick({ value, opts, set, width, blank }: { value: string; opts: [string, string][]; set: (v: string) => void; width?: number; blank?: string }) {
-  const all: [string, string][] = blank !== undefined ? [["", blank], ...opts] : opts;
-  const shown = all.find(([v]) => v === value)?.[1] ?? value;
-  return (
-    <Dropdown size="small" value={shown} selectedOptions={[value]} style={{ minWidth: width ?? 100, width }}
-      onOptionSelect={(_, d) => set(d.optionValue ?? "")}>
-      {all.map(([v, t]) => <Option key={v} value={v} text={t}>{t}</Option>)}
-    </Dropdown>
-  );
+/** A drop-down of (value, text) pairs; a blank value is the Picker's "nothing" (全部). */
+function Pick({ value, opts, set, width }: { value: string; opts: [string, string][]; set: (v: string) => void; width?: number }) {
+  const none = opts.find(([v]) => v === "")?.[1];
+  const options = opts.filter(([v]) => v !== "").map(([v, label]) => ({ value: v, label }));
+  return <Picker value={value} onChange={set} width={Math.max(width ?? 100, 90)} options={options} none={none} />;
 }
 
 /** A lookup filter shows "value label" (a batch: 「收款 2 行未过账」, as on the desktop); `version` re-reads the options. */
@@ -49,10 +45,15 @@ function LookupFilter({ f, value, set, version }: { f: Filter; value: string; se
     if (f.lookup) lookupOptions(f.lookup.source, {}, f.lookup.value, f.lookup.label).then(setOpts, () => setOpts([]));
   }, [f, version]);
   const known = opts.some(([v]) => v === value);
-  // A grid's scope (`rowField`) lists names only and has no blank choice.
-  const list: [string, string][] = opts.map(([v, l]) => [v, f.rowField ? l || v : f.labelAside ? v : l && l !== v ? `${v} ${l}` : v]);
-  if (value && !known) list.unshift([value, value]);
-  const pick = <Pick value={value} opts={list} set={set} width={f.width} blank={f.rowField || f.labelAside ? undefined : f.placeholder ?? "全部"} />;
+  // A grid's scope (`rowField`) shows names (the code on a grey line) and has no blank choice; a batch (`labelAside`)
+  // shows its name, its line count on a grey line; others show the code in grey before the name.
+  const list: PickerOption[] = opts.map(([v, l]) =>
+    f.rowField ? { value: v, label: l || v, detail: l && l !== v ? v : undefined }
+      : f.labelAside ? { value: v, label: v, detail: l || undefined }
+      : { value: v, label: l || v, code: l && l !== v ? v : undefined });
+  if (value && !known) list.unshift({ value, label: value });
+  const pick = <Picker value={value} onChange={set} options={list} width={f.width ?? 100}
+    none={f.rowField || f.labelAside ? undefined : f.placeholder ?? "全部"} />;
   if (!f.labelAside) return pick;
   const aside = opts.find(([v]) => v === value)?.[1] ?? "";
   return (
