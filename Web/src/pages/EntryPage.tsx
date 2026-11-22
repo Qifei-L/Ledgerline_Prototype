@@ -116,10 +116,13 @@ export function EntryPage({ page }: { page: Page }) {
 
   /** The filter the grid is for (the receiving bank): rows outside it are not shown. */
   const scope = page.filters?.find((f) => f.rowField && f.lookup);
+  // The picked filter's codes (the bank accounts). A line whose value is not one of them (e.g. a G/L account as the
+  // balancing account) belongs to no bank view, so it shows in every view rather than in none.
+  const scopeCodes = useRef<Set<string>>(new Set());
   const inScope = (raw: Row) => {
     const v = scope ? valuesRef.current[scope.key] : "";
     const t = scope ? text(raw[scope.rowField!]) : "";
-    return !v || t === "" || t === v;
+    return !v || t === "" || t === v || !scopeCodes.current.has(t);
   };
 
   const fit = useColumns(page, () => g.rows.map((r) => r.vals), g.loadNo, STATUS_W);
@@ -170,11 +173,18 @@ export function EntryPage({ page }: { page: Page }) {
     try {
       const j = await getData(page.source.name, fill(page.source.params, valuesRef.current));
       if (gen !== g.gen) return;
-      if (scope && !valuesRef.current[scope.key]) {
-        // No bank picked yet: the bank of the lines, else the first bank account.
-        const first = ((j?.rows ?? []) as Row[]).map((r) => text(r[scope.rowField!])).find((t) => t !== "");
+      if (scope && !scopeCodes.current.size) {
         const l = scope.lookup!;
-        const v = first ?? (await lookupOptions(l.source, {}, l.value, l.label).catch(() => []))[0]?.[0] ?? "";
+        scopeCodes.current = new Set((await lookupOptions(l.source, {}, l.value, l.label).catch(() => [] as string[][])).map((o) => o[0]));
+        if (gen !== g.gen) return;
+      }
+      if (scope && !scopeCodes.current.has(valuesRef.current[scope.key] ?? "")) {
+        // No bank picked yet: the bank of the lines, else the first bank account — only real bank accounts count.
+        const l = scope.lookup!;
+        const opts = await lookupOptions(l.source, {}, l.value, l.label).catch(() => [] as string[][]);
+        scopeCodes.current = new Set(opts.map((o) => o[0]));
+        const first = ((j?.rows ?? []) as Row[]).map((r) => text(r[scope.rowField!])).find((t) => scopeCodes.current.has(t));
+        const v = first ?? opts[0]?.[0] ?? "";
         if (gen !== g.gen) return;
         if (v) {
           valuesRef.current = { ...valuesRef.current, [scope.key]: v };
