@@ -13,6 +13,7 @@ public:
     JournalView(JournalModel* model, QWidget* parent = nullptr);
 
     QAbstractItemView::EditTrigger lastTrigger() const { return m_lastTrigger; }
+    bool takeWantList() { const bool w = m_wantList; m_wantList = false; return w; }
     void navigate(Dir d);
     void goTo(int row, int col);
     int firstEditableColumn() const;
@@ -41,5 +42,6 @@ private:
 
     JournalModel* m_model;
     EditTrigger m_lastTrigger = NoEditTriggers;
-    int m_tabStart = -1;   // the column a Tab run started from: Enter returns there (Excel)
+    int m_tabStart = -1;
+    bool m_wantList = false;   // the next editor opens its list (Alt+Down, or a click on the active cell's ▾)   // the column a Tab run started from: Enter returns there (Excel)
 };

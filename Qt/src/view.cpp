@@ -7,6 +7,7 @@
 #include <QClipboard>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QMouseEvent>
 
 JournalView::JournalView(JournalModel* model, QWidget* parent) : QTableView(parent), m_model(model)
 {
@@ -178,6 +179,14 @@ void JournalView::keyPressEvent(QKeyEvent* e)
     Trace::nav.start();
     const bool ctrl = e->modifiers() & Qt::ControlModifier, shift = e->modifiers() & Qt::ShiftModifier;
     bool handled = true;
+    const bool listColumn = currentIndex().isValid() && (JournalModel::columns()[currentIndex().column()].kind == Kind::Choice
+                                                         || JournalModel::columns()[currentIndex().column()].kind == Kind::Lookup);
+    if ((e->modifiers() & Qt::AltModifier) && e->key() == Qt::Key_Down && listColumn) {
+        m_wantList = true;
+        edit(currentIndex(), EditKeyPressed, nullptr);
+        Trace::nav.armed = false;
+        return;
+    }
     if (ctrl) {
         switch (e->key()) {
         case Qt::Key_C: copySelection(); break;
@@ -215,6 +224,13 @@ void JournalView::keyPressEvent(QKeyEvent* e)
 void JournalView::mousePressEvent(QMouseEvent* e)
 {
     m_tabStart = -1;
+    const QModelIndex i = indexAt(e->pos());
+    if (e->button() == Qt::LeftButton && i.isValid() && i == currentIndex() && e->pos().x() >= visualRect(i).right() - 16
+        && (JournalModel::columns()[i.column()].kind == Kind::Choice || JournalModel::columns()[i.column()].kind == Kind::Lookup)) {
+        m_wantList = true;   // the active cell's ▾
+        edit(i, EditKeyPressed, nullptr);
+        return;
+    }
     QTableView::mousePressEvent(e);
 }
 
