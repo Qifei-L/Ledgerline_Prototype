@@ -3988,15 +3988,16 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
 .lgrid .jss_worksheet { width: 100%; font-size: var(--fs-table); color: var(--foreground); background: transparent; border: 0; font-family: inherit; }
 /* 表头：和页面同样的字，白底，吸在顶栏下面 */
 .lgrid .jss_worksheet > thead { position: sticky; top: var(--h-bar); z-index: 3; }
-.lgrid .jss_worksheet > thead > tr > td { position: static !important; background: var(--background); color: var(--muted-foreground); font-weight: 500; font-size: 12px;
-  height: var(--h-head); padding: 0 6px; border: 0; border-bottom: 1px solid var(--border); text-align: left; }
-.lgrid .jss_worksheet > thead > tr > td.selected { background: var(--background); color: var(--muted-foreground); box-shadow: none; }
+/* 表头：浅灰底，下面一条稍深的线；竖线很淡但看得见，列对得齐 */
+.lgrid .jss_worksheet > thead > tr > td { position: static !important; background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 12px;
+  height: var(--h-head); padding: 0 6px; border: 0; border-bottom: 1px solid color-mix(in oklch, var(--border), var(--foreground) 14%); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent); text-align: left; }
+.lgrid .jss_worksheet > thead > tr > td.selected { background: var(--muted); color: var(--muted-foreground); box-shadow: none; }
 /* 选区里的列头：字更深、更粗；整列选中时再加一条蓝下划线 */
 .lgrid .jss_worksheet > thead > tr > td.hd-on { color: var(--foreground); font-weight: 600; }
 .lgrid.sel-col .jss_worksheet > thead > tr > td.hd-on { box-shadow: inset 0 -2px 0 var(--sel); }
-/* 格线：很淡的横线，竖线几乎看不见 */
+/* 格线：横线浅灰，竖线更淡但看得见 */
 .lgrid .jss_worksheet > tbody > tr > td { height: var(--h-row); padding: 0 6px; line-height: 18px; white-space: nowrap; background-color: transparent;
-  border-top: 0; border-right: 0; border-bottom: 1px solid color-mix(in oklch, var(--border) 65%, transparent); border-left: 1px solid color-mix(in oklch, var(--border) 25%, transparent); }
+  border-top: 0; border-right: 0; border-bottom: 1px solid var(--border); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent); }
 .lgrid .jss_worksheet > tbody > tr:hover > td { background-color: color-mix(in oklch, var(--muted) 45%, transparent); }
 /* 行号：浅灰小字、没有底色；悬停时左边出现垃圾桶（点两次删除） */
 .lgrid .jss_worksheet > tbody > tr > td:first-child { background-color: transparent; color: var(--ring); font-size: 12px; border-left: 0; cursor: pointer;
@@ -4094,7 +4095,7 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
 .issues .it:hover { text-decoration: underline; }
 .issues.ok .cnt { color: var(--success); }
 .minirow { display: grid; grid-template-columns: 36px 72px 96px 1fr 96px; font-size: 13px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.minirow > div { height: var(--h-row); display: flex; align-items: center; padding: 0 6px; border-bottom: 1px solid color-mix(in oklch, var(--border) 65%, transparent); border-left: 1px solid color-mix(in oklch, var(--border) 25%, transparent); min-width: 0; white-space: nowrap; overflow: hidden; }
+.minirow > div { height: var(--h-row); display: flex; align-items: center; padding: 0 6px; border-bottom: 1px solid var(--border); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent); min-width: 0; white-space: nowrap; overflow: hidden; }
 .minirow > div:nth-child(5n+1) { border-left: 0; justify-content: flex-end; color: var(--ring); font-size: 12px; }
 .minirow > div.e1 { color: var(--danger); font-weight: 600; box-shadow: inset 2px 0 0 var(--danger); }
 .minirow > div.miss { box-shadow: inset 0 -2px 0 var(--danger); }
@@ -4436,7 +4437,7 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
     <!-- ========== 6 表格 ========== -->
     <section class="s" id="s6">
       <h2>6 表格</h2>
-      <p class="cap">录入明细、日记账都用 Jspreadsheet，但要融进页面，不像贴进来的一张 Excel：没有外框、没有工具栏，横线很淡、竖线几乎看不见，表头吸在顶栏下面，整页滚动（表格里没有第二个滚动条），合计和“N 个问题”在页脚。Excel 的操作全保留：打字就改、方向键、<kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> 整块粘贴、拖选。下面这张能操作。</p>
+      <p class="cap">录入明细、日记账都用 Jspreadsheet，但要融进页面，不像贴进来的一张 Excel：没有外框、没有工具栏，表头浅灰底，横线浅灰、竖线更淡但看得见，表头吸在顶栏下面，整页滚动（表格里没有第二个滚动条），合计和“N 个问题”在页脚。Excel 的操作全保留：打字就改、方向键、<kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> 整块粘贴、拖选。下面这张能操作。</p>
       <div class="gridtop">
         <b>收款日记账</b><span class="muted xs">ABA 美元户 · 金额 USD</span>
         <span class="grow"></span>
@@ -4448,7 +4449,7 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         <div class="gridfoot" id="g1foot"></div>
       </div>
       <ul class="rules">
-        <li><b>表头</b>：白底、12px 灰字，必填列名后带 *；往下滚时吸在顶栏下面。<b>选中</b>：主题蓝框 + 淡蓝底，行号和列头一起变蓝。</li>
+        <li><b>表头</b>：浅灰底、12px 灰字、下面一条稍深的线，必填列名后带 *；往下滚时吸在顶栏下面。<b>选中</b>：主题蓝框 + 淡蓝底，行号和列头一起变蓝。</li>
         <li><b>编辑器用我们自己的控件</b>：日期格打开日历（和第 5 节同一个），账户格打开带分类的选择器（客户 | 供应商 | 科目 | 银行），金额格右对齐、离开后加千分位。</li>
         <li><b>只读列</b>（状态、单据编号）：灰字，不加底色。<b>已过账的行</b>：整行灰字，不能改。</li>
         <li><b>没有勾选列</b>：点行号选整行，<kbd>Shift</kbd> + 点选多行。<b>没有“新建行 / 删除行”按钮</b>：最后一行按 <kbd>Enter</kbd> 自动加一行；鼠标停在行号上，左边出现垃圾桶，点一下变红，再点一下删除。</li>
