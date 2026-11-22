@@ -18,7 +18,8 @@ function normDoc(d) { d.head = { ...HEAD_DEFAULTS, vatDate: d.head.postDate, ...
 // ---- 打开哪张 ----
 function loadDoc() {
   const q = new URLSearchParams(location.search), no = q.get("new") ? "SI-0120" : (q.get("no") || "SI-0120"), edit = q.get("edit") === "1";
-  if (DOC_SAMPLES[no]) return normDoc({ no, edit, ...JSON.parse(JSON.stringify(DOC_SAMPLES[no])) });
+  if (DOC_SAMPLES[no]) { const d = normDoc({ no, edit, ...JSON.parse(JSON.stringify(DOC_SAMPLES[no])) }), c = q.get("new") && OPTIONS["客户"].find(o => o[1] === q.get("cust"));
+    if (c) { d.head.cust = c[1]; d.head.cur = c[2]; } return d; }   // 从客户“新建单据”来：带上客户
   const p = POSTED.find(i => i.no === no), i = p || DRAFTS.find(x => x.no === no);
   if (!i) return normDoc({ no: "SI-0120", edit: false, ...JSON.parse(JSON.stringify(DOC_SAMPLES["SI-0120"])) });
   const dead = i.st === "cancelled" || i.st === "corrected";

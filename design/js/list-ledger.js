@@ -2,7 +2,7 @@
 const CLE_DOC = { 发票: "page-document.html?no=" };   // 发票能打开单据页；收款、贷项通知单的页面还没设计
 let LEDIT = null;   // 正在“修改”的分录号（只改 BC Cust. Entry-Edit 允许的字段）
 const LIST = {
-  key: "客户分类账", unit: "条", selSum: "rem",
+  key: "客户分类账", preset: (() => { const c = new URLSearchParams(location.search).get("cust"); return c ? { cust: [c] } : undefined; })(), unit: "条", selSum: "rem",
   chips: [["period", "日期"], ["cust", "客户"], ["type", "单据类型"], ["cur", "币种"], ["st", "状态"]],
   searchKeys: ["no", "cust", "memo", "ext"],
   open: no => { const e = CLE.find(x => x.no === no); if (e && CLE_DOC[e.type]) location.href = CLE_DOC[e.type] + encodeURIComponent(no); else toast(`打开 ${no}（${e ? e.type : ""}的页面还没设计）`); },

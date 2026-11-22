@@ -1,7 +1,7 @@
 // 客户明细账：照 BC 报表 104 Customer - Detail Trial Bal.，做成能操作的页面。数据在 data/ledger.js。
 // 每个客户：期初余额（期间开始前的全部明细分录，本币）→ 期初余额调整（期间里记到“期间前的分录”上的明细，如 11 月收款给 10 月发票带来的汇兑损益）
 // → 期间里过账的每一条分录（一条一行；本币金额 = 期间里的 Amount (LCY)，汇兑损益并在分录里）→ 合计（本币）。余额一直是本币。
-const CD = { period: "本月", from: "", to: "", cust: [], pg: [], dim: [], lcy: false, dc: true, newPage: false, excl: false,
+const CD = { period: "本月", from: "", to: "", cust: (c => c ? [c] : [])(new URLSearchParams(location.search).get("cust")), pg: [], dim: [], lcy: false, dc: true, newPage: false, excl: false,
   cols: { ext: false, entryNo: false }, collapsed: new Set(), sel: null };
 const cdMoney = (n, cur) => fmt(n, cur === "KHR" ? 0 : 2);
 const CD_CUSTS = [...new Set(CLE.map(e => e.cust))].sort((a, b) => custNo(a).localeCompare(custNo(b)));

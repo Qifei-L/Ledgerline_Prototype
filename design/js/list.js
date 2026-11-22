@@ -10,7 +10,7 @@ const money = (n, cur) => fmt(n, PLACES[cur] ?? 2);
 const PERIODS = { 全部: () => true, 本月: i => i.date.startsWith("2026-11"), 上月: i => i.date.startsWith("2026-10"), 今年: i => i.date.startsWith("2026"),
   custom: i => (!LS.from || i.date >= LS.from) && (!LS.to || i.date <= LS.to) };
 const FKEYS = LIST.chips.map(c => c[0]).filter(k => k !== "period" && k !== "st");   // 多选筛选（客户、币种、单据类型…）
-function lsReset() { LS = { q: LS?.q ?? "", period: LS?.period ?? "全部", from: LS?.from ?? "", to: LS?.to ?? "", ...Object.fromEntries(FKEYS.map(k => [k, LS?.[k] ?? []])), st: [], sortK: null, sortDir: 1 };
+function lsReset() { LS = { q: LS?.q ?? "", period: LS?.period ?? "全部", from: LS?.from ?? "", to: LS?.to ?? "", ...Object.fromEntries(FKEYS.map(k => [k, LS?.[k] ?? LIST.preset?.[k] ?? []])), st: [], sortK: null, sortDir: 1 };
   lsOrder = P().cols.map(c => c.k); lsHidden = new Set(P().cols.filter(c => c.hide).map(c => c.k)); lsPicked = new Set(); lsAnchor = null; }
 // 共同的筛选（日期、客户、币种、搜索）；状态只对当前这一边
 function lsBase(page = lsPage) {
@@ -62,7 +62,7 @@ function lsRender() {
     lsWs.headers.forEach((h, x) => { h.classList.toggle("sort-asc", lsOrder[x] === LS.sortK && LS.sortDir > 0); h.classList.toggle("sort-desc", lsOrder[x] === LS.sortK && LS.sortDir < 0); });
     lsRows.forEach((i, y) => {
       const td = k => lsWs.records[y]?.[lidx(k)]?.element; if (!td("no")) return;
-      td("st").innerHTML = `<span class="badge ${P().st[i.st][0]}">${P().st[i.st][1]}</span>`;
+      if (td("st")) td("st").innerHTML = `<span class="badge ${P().st[i.st][0]}">${P().st[i.st][1]}</span>`;
       td("no").innerHTML = `<a class="doclink" data-no="${i.no}">${i.no}</a>`;
       P().cols.filter(c => c.num).forEach(c => { if (td(c.k)) td(c.k).textContent = money(i[c.k], c.cur || i.cur); });
       LIST.cell?.(i, td);
@@ -74,7 +74,7 @@ function sums(list, k) { const m = {}, fc = P().cols.find(c => c.k === k)?.cur; 
 function lsPaint() {
   lsRows.forEach((i, y) => { const tr = lsWs.records[y]?.[0]?.element.parentElement; if (tr) tr.classList.toggle("picked", lsPicked.has(i.no)); });
   const picked = lsRows.filter(i => lsPicked.has(i.no));
-  $("lsActs").hidden = picked.length > 0; $("lsBulk").hidden = !picked.length;
+  $("lsActs").hidden = picked.length > 0 && !LIST.keepActs; $("lsBulk").hidden = !picked.length || !!LIST.keepActs;   // keepActs：页头按钮一直在，作用于选中的那一行（BC 的清单）
   const U = LIST.unit || "张";
   $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> ${U}：` + P().bulk.filter(([a]) => LIST.bulkFilter ? LIST.bulkFilter(a, picked) : true).map(([a, t, red]) => `<button class="btn link" data-ls="${a}" ${red ? 'style="color:var(--destructive)"' : ""}>${t}</button>`).join('<span class="sep">·</span>')
     + `<span class="sep">·</span><button class="btn link" style="color:var(--muted-foreground)" data-ls="unpick">取消选择</button>`;
@@ -265,7 +265,8 @@ $("fb3").querySelector("[data-fbtoggle]").addEventListener("click", () => {
 $("fb3Auto").onclick = () => { try { localStorage.removeItem(fb3Key()); } catch (_) {} lsPaint(); };
 document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => { const sn = b.closest(".subnav"); sn.classList.toggle("closed"); delete sn.dataset.auto; if (lsWs) { lsPaint(); fitChips(); } });
 // 更多：页头右边的 ⋯
-$("lsActs").addEventListener("click", e => { const b = e.target.closest("[data-more-acts]"); if (!b) return; e.stopPropagation(); const m = b.nextElementSibling; m.hidden = !m.hidden; });
+$("lsActs").addEventListener("click", e => { const b = e.target.closest("[data-more-acts]"); if (!b) return; e.stopPropagation(); const m = b.nextElementSibling, was = m.hidden;
+  $("lsActs").querySelectorAll(".dd .menu").forEach(x => x.hidden = true); m.hidden = !was; });
 // 小工具：一行确认框、带链接的提示条
 function lsDialog(title, buttons) {
   const ov = $("lsDlg");

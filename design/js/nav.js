@@ -18,7 +18,7 @@ const NAV = {
   // 销售：照 BC Business Manager 角色中心的 Sales 菜单，原样顺序、不分组（见 bc/sales-menu.md）。
   // 已过账 / 已发出的单据不单列，在各自清单里用开关切换：第 4 项 = [未过账标签, 已过账标签, 对应的 BC 已过账页面]
   销售: [
-    [null, [["客户", null, "Customer List（页面 22）"], ["物品", null, "Item List（页面 31）"], ["物品费用", null, "Item Charges（页面 5800）"],
+    [null, [["客户", "page-customers.html", "Customer List（页面 22）+ Customer Card（页面 21）"], ["物品", null, "Item List（页面 31）"], ["物品费用", null, "Item Charges（页面 5800）"],
       ["销售报价", null, "Sales Quotes（页面 9300）"], ["销售订单", null, "Sales Order List（页面 9305）", ["未过账", "已过账", "Posted Sales Shipments（页面 142）"]],
       ["框架销售订单", null, "Blanket Sales Orders（页面 9303）"], ["销售发票", "page-list.html", "Sales Invoice List（页面 9301）", ["未过账", "已过账", "Posted Sales Invoices（页面 143）"]],
       ["销售贷项通知单", null, "Sales Credit Memos（页面 9302）", ["未过账", "已过账", "Posted Sales Credit Memos（页面 144）"]],

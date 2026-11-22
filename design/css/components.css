@@ -389,3 +389,26 @@ table.dl tr.adj td.num { color: var(--foreground); }
 .nm-g a:hover { text-decoration: underline; }
 .todo-note { max-width: 560px; margin: 16px auto 0; line-height: 1.7; color: var(--muted-foreground); }
 .todo-note .nb { font-weight: 500; color: var(--foreground); }
+/* 客户：下拉菜单里的分组标题（报表 ▾）、信息栏小标题、销售历史的数字块（BC 的 cue） */
+.menu .mh { padding: 6px 8px 2px; font-size: 11px; color: var(--muted-foreground); font-weight: 500; }
+.menu .mh:not(:first-child) { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
+.acts .dd .menu { max-height: 420px; overflow-y: auto; min-width: 220px; }
+.fs h6.fsg { margin: 8px 0 2px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+.fshr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
+.cues { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 4px; }
+.cue { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); text-decoration: none; color: var(--foreground); }
+.cue:hover { background: var(--accent); }
+.cue b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cue span { font-size: 11px; color: var(--muted-foreground); line-height: 1.3; }
+.stat2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+/* 客户卡片：只读值、子分组标题、账龄图、客户图片 */
+.dform .ro { min-height: var(--h-control); display: flex; align-items: center; padding: 0 2px; }
+.dform .ro.num { justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.dform .dsub { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--muted-foreground); margin: 6px 0 -2px; }
+.dform .dsub.gap { margin: 0; height: 2px; }
+.aging { margin: 8px 0 4px; max-width: 520px; }
+.aging .ab { display: grid; grid-template-columns: 80px 1fr 100px; gap: 8px; align-items: center; font-size: 12px; height: 22px; }
+.aging .bar { height: 8px; background: var(--muted); border-radius: 4px; overflow: hidden; }
+.aging .bar i { display: block; height: 100%; background: var(--foreground); opacity: .55; }
+.aging .bar i.late { background: var(--danger); opacity: .8; }
+.cpic { width: 56px; height: 56px; border-radius: var(--radius-lg); background: var(--muted); display: grid; place-items: center; font-weight: 600; color: var(--muted-foreground); }
