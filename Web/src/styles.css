@@ -24,7 +24,7 @@ table.entry th { background: var(--colorNeutralBackground3); padding: 4px 5px; f
 table.entry th .req { color: var(--colorPaletteRedForeground1); }
 table.entry input { font: inherit; color: inherit; border: 0; padding: 2px 5px; height: 22px; width: 100%; background: transparent; outline: none; }
 table.entry td.ro { padding: 2px 5px; color: var(--colorNeutralForeground3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-table.entry td.missing { background: var(--colorPaletteRedBackground1); box-shadow: inset 0 -2px 0 var(--colorPaletteRedBorderActive); } /* Fluent's invalid look: a red line under the cell, the faintest red fill */
+table.entry td.missing { box-shadow: inset 0 -2px 0 var(--colorPaletteRedBorderActive); } /* Fluent's invalid look: a red line under the cell, no fill */
 table.entry tfoot td { padding: 2px 5px; font-weight: var(--fontWeightSemibold); background: var(--colorNeutralBackground2); }
 table.entry .num { text-align: right; }
 /* The row status column: no title, no keyboard; a check that fades after a save. */

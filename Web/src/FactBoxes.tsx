@@ -117,10 +117,30 @@ function Box({ box, ctx, version }: { box: FactBox; ctx: Row; version: unknown }
 }
 
 /** The pane. `ctx`: what the boxes read (the current row, then the page's record and filters); `version` re-reads. */
-export function FactBoxPane({ page, ctx, open, setOpen, version }: { page: Page; ctx: Row; open: boolean; setOpen: (v: boolean) => void; version?: unknown }) {
+/** A section filled by the page itself (e.g. the current line's names and the batch balances, BC's journal footer). */
+export interface LocalBox { key: string; title: string; rows: { label: string; value: string; num?: boolean; hint?: string }[] }
+
+function Local({ box }: { box: LocalBox }) {
+  const s = useStyles();
+  return (
+    <AccordionItem value={box.key} className={s.box}>
+      <AccordionHeader size="small" expandIconPosition="end"><Text weight="semibold">{box.title}</Text></AccordionHeader>
+      <AccordionPanel className={s.panel}>
+        {box.rows.map((r) => (
+          <div key={r.label} className={s.row} title={r.hint}>
+            <Text className={s.label}>{r.label}</Text>
+            <Text className={`${s.value} ${r.num ? s.num : ""}`} title={r.value}>{r.value}</Text>
+          </div>
+        ))}
+      </AccordionPanel>
+    </AccordionItem>
+  );
+}
+
+export function FactBoxPane({ page, ctx, open, setOpen, version, local }: { page: Page; ctx: Row; open: boolean; setOpen: (v: boolean) => void; version?: unknown; local?: LocalBox }) {
   const s = useStyles();
   const boxes = page.factboxes ?? [];
-  if (!boxes.length) return null;
+  if (!boxes.length && !local) return null;
   return (
     <InlineDrawer open={open} position="end" className={s.drawer}>
       <DrawerHeader className={s.head}>
@@ -129,7 +149,8 @@ export function FactBoxPane({ page, ctx, open, setOpen, version }: { page: Page;
         </DrawerHeaderTitle>
       </DrawerHeader>
       <DrawerBody className={s.body}>
-        <Accordion multiple collapsible defaultOpenItems={boxes.map((b) => b.key)}>
+        <Accordion multiple collapsible defaultOpenItems={[...(local ? [local.key] : []), ...boxes.map((b) => b.key)]}>
+          {local && <Local box={local} />}
           {boxes.map((b) => <Box key={b.key} box={b} ctx={ctx} version={version} />)}
         </Accordion>
       </DrawerBody>

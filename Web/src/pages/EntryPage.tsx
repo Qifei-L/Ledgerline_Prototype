@@ -6,7 +6,7 @@
 // status column, and 「N 个问题」 in the page head listing them all.
 import Decimal from "decimal.js";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Input, Label, Text } from "@fluentui/react-components";
+import { Text } from "@fluentui/react-components";
 import { forgetLookup, forgetLookups, getData, lookupOptions, Refusal, run, text, write, type Row } from "../api";
 import { Actions, type Act } from "../Actions";
 import { ColumnsMenu, useColumns } from "../columns";
@@ -34,6 +34,9 @@ interface GRow {
   badMsg: string;
   /** Left with a required cell blank: the blank shows as a problem even while the keyboard is back in the row. */
   left: boolean;
+  /** Cells the keyboard has left (checked on leaving), and what was found wrong with them. */
+  visited: Set<string>;
+  cellBad: Record<string, string>;
   /** Just saved: the status column shows a check that fades. */
   flash: boolean;
 }
@@ -140,13 +143,13 @@ export function EntryPage({ page }: { page: Page }) {
       // The scope's field is left blank: the server fills it from the write's params.
       vals[c.key] = !c.carry || c.key === scope?.rowField ? "" : up !== "" ? up : c.default ?? (c.edit === "date" ? workDate() : "");
     }
-    return { id: g.nextId++, raw: null, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, flash: false };
+    return { id: g.nextId++, raw: null, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, visited: new Set(), cellBad: {}, flash: false };
   }
 
   function fromServer(raw: Row): GRow {
     const vals: Texts = {};
     for (const c of cols) vals[c.key] = editText(c, raw);
-    return { id: g.nextId++, raw, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, flash: false };
+    return { id: g.nextId++, raw, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, visited: new Set(), cellBad: {}, flash: false };
   }
 
   /** Keep one blank row at the end. */
@@ -246,9 +249,32 @@ export function EntryPage({ page }: { page: Page }) {
     for (const c of shown) {
       if (!c.edit) continue;
       if (c.key === badCol) out.push({ c, msg: r.badMsg });
-      else if (c.required && !r.vals[c.key].trim() && used(r) && (g.cur !== r.id || r.left)) out.push({ c, msg: `必填：请填写${c.title}` });
+      else if (r.cellBad[c.key]) out.push({ c, msg: r.cellBad[c.key] });
+      else if (c.required && !r.vals[c.key].trim() && used(r) && (g.cur !== r.id || r.left || r.visited.has(c.key)))
+        out.push({ c, msg: `必填：请填写${c.title}` });
     }
     return out;
+  }
+
+  /** A cell was left: check it at once (format, a lookup value that matches nothing, required). */
+  async function leaveCell(id: string | null) {
+    if (!id) return;
+    const [rid, key] = [Number(id.slice(0, id.indexOf(":"))), id.slice(id.indexOf(":") + 1)];
+    const r = g.rows.find((x) => x.id === rid);
+    const c = cols.find((x) => x.key === key);
+    if (!r || !c || !c.edit) return;
+    r.visited.add(c.key);
+    const text = r.vals[c.key];
+    const n = await normalize(c, text, r);
+    if (r.vals[c.key] !== text) return; // typed again meanwhile
+    let msg = Array.isArray(n) ? n[1] : "";
+    if (!msg && c.edit === "lookup" && c.lookup && text.trim() && n === text.trim()) {
+      const opts = await lookupOptions(c.lookup.source, lookupParams(c, r), c.lookup.value, c.lookup.label).catch(() => null);
+      if (opts && !opts.some(([v]) => v === n)) msg = `找不到${c.title}：${text.trim()}（可以输入编号或名称的一部分搜索）`;
+    }
+    if (msg) r.cellBad[c.key] = msg;
+    else delete r.cellBad[c.key];
+    redraw();
   }
 
   /** The row was left: write it when something changed and its required cells are filled. */
@@ -256,6 +282,7 @@ export function EntryPage({ page }: { page: Page }) {
     const r = g.rows.find((x) => x.id === id);
     if (!r || r.saving || !used(r) || same(r.vals, r.saved)) return;
     if (cols.some((c) => c.required && !r.vals[c.key].trim())) return void (r.left = true);
+    if (Object.keys(r.cellBad).length) return;
     save(r);
   }
 
@@ -429,9 +456,11 @@ export function EntryPage({ page }: { page: Page }) {
 
   function onFocus(r: GRow, c: Column, input: HTMLInputElement) {
     const old = g.cur;
+    const oldCell = g.focus;
     g.cur = r.id;
     g.last = r.id;
     g.focus = cellId(r, c);
+    if (oldCell && oldCell !== g.focus) leaveCell(oldCell);
     if (g.pick && g.pick.cell !== cellId(r, c)) g.pick = null;
     if (old !== null && old !== r.id) leave(old);
     if (picks(c)) openPick(r, c, input);
@@ -443,7 +472,9 @@ export function EntryPage({ page }: { page: Page }) {
     setTimeout(() => {
       if (body.current?.contains(document.activeElement)) return;
       g.pick = null;
+      const oldCell = g.focus;
       g.focus = null;
+      leaveCell(oldCell);
       if (g.cur !== null) {
         const id = g.cur;
         g.cur = null;
@@ -456,6 +487,7 @@ export function EntryPage({ page }: { page: Page }) {
   function onChange(r: GRow, c: Column, v: string, input: HTMLInputElement) {
     r.vals[c.key] = v;
     if (r.bad === c.key) r.bad = null;
+    delete r.cellBad[c.key];
     setPageErr("");
     if (picks(c)) {
       if (g.pick?.cell === cellId(r, c)) g.pick.hi = 0;
@@ -732,20 +764,10 @@ export function EntryPage({ page }: { page: Page }) {
               </tfoot>
             </table>
           </div>
-          {!!page.footer?.length && (
-            <div className="foot-fields">
-              {page.footer.map((c) => (
-                <span key={c.key} className="foot-field" title={c.hint}>
-                  <Label size="small" htmlFor={"foot-" + c.key}>{c.title}</Label>
-                  <Input id={"foot-" + c.key} readOnly size="small" appearance="filled-darker" value={footText(c)} title={footText(c)}
-                    input={{ style: { textAlign: isMoney(c) ? "right" : "left" } }} style={{ width: isMoney(c) ? 140 : 190 }} />
-                </span>
-              ))}
-            </div>
-          )}
           {status && <Text className="status">{status}</Text>}
         </div>
-        <FactBoxPane page={page} ctx={boxCtx} open={paneOpen} setOpen={setPaneOpen} version={postNo} />
+        <FactBoxPane page={page} ctx={boxCtx} open={paneOpen} setOpen={setPaneOpen} version={postNo}
+          local={page.footer?.length ? { key: "__line", title: "当前行", rows: page.footer.map((c) => ({ label: c.title, value: footText(c), num: isMoney(c), hint: c.hint })) } : undefined} />
       </div>
       {g.pick && pickRow && (
         <Picker pick={g.pick} query={pickRow.vals[g.pick.col.key]} onChoose={choose} />
