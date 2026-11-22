@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { makeStyles, Portal, tokens } from "@fluentui/react-components";
 import { PickerList, usePickerList } from "./PickerList";
-import { search, type PickerOption, type PickerTab } from "./rows";
+import { search, wordsOf, type PickerOption, type PickerTab } from "./rows";
 
 const useStyles = makeStyles({
   box: {
@@ -22,7 +22,7 @@ const useStyles = makeStyles({
 
 export interface CellPickerProps {
   /** The grid cell's input the list hangs under; it keeps the keyboard. */
-  anchor: HTMLInputElement | null;
+  anchor: HTMLInputElement | HTMLTextAreaElement | null;
   /** What the cell holds (the typed text). */
   query: string;
   options: PickerOption[];
@@ -34,15 +34,18 @@ export interface CellPickerProps {
   onClose?: () => void;
   /** Without tabs, a count line: 「12 个客户匹配」 for "个客户". */
   noun?: string;
+  /** Nothing to list yet: this line instead of the list ("先选账户"). */
+  hint?: string;
 }
 
-export function CellPicker({ anchor, query, options, tabs, onPick, onClose, noun }: CellPickerProps) {
+export function CellPicker({ anchor, query, options, tabs, onPick, onClose, noun, hint }: CellPickerProps) {
   const s = useStyles();
   const [open, setOpen] = useState(() => !!anchor && document.activeElement === anchor);
   const state = usePickerList({ options, tabs, query });
   const box = useRef<HTMLDivElement>(null);
-  // The cell's own value (a code typed in full or picked): its tab opens, it is ticked.
-  const chosen = options.find((o) => o.value.toLowerCase() === query.trim().toLowerCase())?.value;
+  // The cell's own value (a code, or "code name", typed in full or picked): its tab opens, it is ticked.
+  const typed = query.trim().toLowerCase();
+  const chosen = options.find((o) => o.value.toLowerCase() === typed || wordsOf(o).toLowerCase() === typed)?.value;
   const latest = useRef({ state, open, chosen, onPick, onClose });
   latest.current = { state, open, chosen, onPick, onClose };
 
@@ -59,6 +62,7 @@ export function CellPicker({ anchor, query, options, tabs, onPick, onClose, noun
   // The keyboard and focus stay on the cell: listen there, before the grid's own handlers.
   useEffect(() => {
     if (!anchor) return;
+    const el: HTMLElement = anchor;
     const show = () => {
       const l = latest.current;
       setOpen(true);
@@ -89,15 +93,15 @@ export function CellPicker({ anchor, query, options, tabs, onPick, onClose, noun
         pick(l.option);
       }
     };
-    anchor.addEventListener("focus", show);
-    anchor.addEventListener("blur", close);
-    anchor.addEventListener("input", onInput);
-    anchor.addEventListener("keydown", onKey);
+    el.addEventListener("focus", show);
+    el.addEventListener("blur", close);
+    el.addEventListener("input", onInput);
+    el.addEventListener("keydown", onKey);
     return () => {
-      anchor.removeEventListener("focus", show);
-      anchor.removeEventListener("blur", close);
-      anchor.removeEventListener("input", onInput);
-      anchor.removeEventListener("keydown", onKey);
+      el.removeEventListener("focus", show);
+      el.removeEventListener("blur", close);
+      el.removeEventListener("input", onInput);
+      el.removeEventListener("keydown", onKey);
     };
   }, [anchor]);
 
@@ -133,8 +137,8 @@ export function CellPicker({ anchor, query, options, tabs, onPick, onClose, noun
   return (
     <Portal>
       <div ref={box} className={s.box} onMouseDown={(e) => e.preventDefault()}>
-        {noun && !tabs && <div className={s.count}>{count} {noun}{query.trim() ? "匹配" : ""}</div>}
-        <PickerList state={state} query={query} chosen={chosen ? [chosen] : []} onPick={pick} hint={tabs ? "PgUp / PgDn 换页" : undefined} />
+        {hint ? <div className={s.count}>{hint}</div> : noun && !tabs && <div className={s.count}>{count} {noun}{query.trim() ? "匹配" : ""}</div>}
+        {!hint && <PickerList state={state} query={query} chosen={chosen ? [chosen] : []} onPick={pick} hint={tabs ? "PgUp / PgDn 换页" : undefined} />}
       </div>
     </Portal>
   );

@@ -15,7 +15,7 @@ import { PageHead } from "../PageHead";
 import { fill, fmtMoney, isMoney, isNumeric, parseAmount, parseDate, workDate, type Action, type Column, type Page } from "../desc";
 import { FactBoxPane, PaneToggle, usePaneOpen } from "../FactBoxes";
 import { Filters, initialValues, type Values } from "../Filters";
-import { Picker, matchesOf, type Opt, type PickState } from "../Picker";
+import { CellPicker, type PickerOption, type PickerTab } from "../picker/index";
 import { PreviewDialog, type Dialog, type DialogError } from "../PreviewDialog";
 import { CellTip, ProblemsButton, RowStatus, type Problem, type RowState } from "../Problems";
 
@@ -85,6 +85,27 @@ const picks = (c: Column) => c.edit === "lookup" || (c.edit === "choice" && !!c.
 const grows = (c: Column) => c.kind === "text" && c.edit === "text";
 
 type Editor = HTMLInputElement | HTMLTextAreaElement;
+
+/** value, label; for a lookup over several kinds (`types`), the kind's tag and value. */
+type Opt = [string, string, string?, string?];
+
+/** The open lookup list: which cell, its options. */
+interface PickState {
+  cell: string;
+  rowId: number;
+  col: Column;
+  opts: Opt[];
+  /** "个客户" → "12 个客户匹配"; "项" → "3 项匹配". */
+  noun: string;
+  /** Shown instead of the list when there is nothing to list yet ("先选账户"). */
+  hint?: string;
+}
+
+/** The list's options: the code in grey before the name; over several kinds, each on its kind's tab. */
+const pickOptions = (p: PickState): PickerOption[] =>
+  p.opts.map(([v, l, , kind]) => (l && l !== v ? { value: v, code: v, label: l, tab: kind } : { value: v, label: v, tab: kind }));
+/** Over several kinds (a journal's 账户): a tab each (客户 | 供应商 | 科目 | 银行). */
+const pickTabs = (p: PickState): PickerTab[] | undefined => p.col.lookup?.types?.map((t) => ({ value: t.value, label: t.tag }));
 
 /** The edited text cell as tall as its wrapped text (up to GROW_LINES lines, then it scrolls); the row keeps its height. */
 function grow(el: HTMLTextAreaElement) {
@@ -510,19 +531,19 @@ export function EntryPage({ page }: { page: Page }) {
   function openPick(r: GRow, c: Column, input: Editor) {
     if (c.edit === "choice") {
       const opts = (c.options ?? []).map((o) => [o.label, o.label] as [string, string]);
-      g.pick = { cell: cellId(r, c), rowId: r.id, col: c, opts, hi: 0, noun: "项" };
+      g.pick = { cell: cellId(r, c), rowId: r.id, col: c, opts, noun: "项" };
       return redraw();
     }
     const l = c.lookup!;
     const params = lookupParams(c, r);
     const id = cellId(r, c);
     if (l.needs && !params[l.needs]) {
-      g.pick = { cell: id, rowId: r.id, col: c, opts: [], hi: 0, noun: "项", hint: l.needsText };
+      g.pick = { cell: id, rowId: r.id, col: c, opts: [], noun: "项", hint: l.needsText };
       return redraw();
     }
     optionsOf(c, r).then((opts) => {
       if (document.activeElement !== input) return;
-      g.pick = { cell: id, rowId: r.id, col: c, opts, hi: 0, noun: l.types ? `个${c.title}` : params.type ? `个${params.type}` : "项" };
+      g.pick = { cell: id, rowId: r.id, col: c, opts, noun: l.types ? `个${c.title}` : params.type ? `个${params.type}` : "项" };
       redraw();
     }, (e) => setPageErr(`读不到「${c.title}」的选项：${e.message}`));
   }
@@ -535,11 +556,11 @@ export function EntryPage({ page }: { page: Page }) {
   }
 
   /** A pick (Enter / Tab / a click): the option's value in the cell, its label where the lookup says (`labelTo`). */
-  function choose(k: number) {
+  function choose(picked: PickerOption) {
     const p = g.pick;
     const r = g.rows.find((x) => x.id === p?.rowId);
     if (!p || !r) return;
-    const o = p.opts[matchesOf(p, r.vals[p.col.key])[k]];
+    const o = p.opts.find(([v, , , kind]) => v === picked.value && kind === picked.tab);
     g.pick = null;
     if (o) setOpt(r, p.col, o);
     redraw();
@@ -585,29 +606,12 @@ export function EntryPage({ page }: { page: Page }) {
     if (r.bad === c.key) r.bad = null;
     delete r.cellBad[c.key];
     setPageErr("");
-    if (picks(c)) {
-      if (g.pick?.cell === cellId(r, c)) g.pick.hi = 0;
-      else openPick(r, c, input);
-    }
+    if (picks(c) && g.pick?.cell !== cellId(r, c)) openPick(r, c, input);
     redraw();
   }
 
   function onKey(e: KeyboardEvent<Editor>, r: GRow, c: Column) {
-    const p = g.pick;
-    const n = p && p.cell === cellId(r, c) ? matchesOf(p, r.vals[c.key]).length : 0;
-    if (p && p.cell === cellId(r, c)) {
-      if (e.key === "Escape") return e.preventDefault(), closePick();
-      if (n && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-        e.preventDefault();
-        p.hi = (p.hi + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
-        return redraw();
-      }
-      if (n && (e.key === "Enter" || e.key === "Tab") && r.vals[c.key].trim()) {
-        choose(p.hi);
-        if (e.key === "Enter") return e.preventDefault();
-        return; // Tab still moves right
-      }
-    }
+    // The open list (CellPicker) takes its keys first: arrows, PgUp / PgDn, Esc, Enter on a match; Tab picks and goes on.
     if (e.key !== "Enter") return;
     e.preventDefault();
     const i = g.rows.indexOf(r);
@@ -788,6 +792,7 @@ export function EntryPage({ page }: { page: Page }) {
 
   const total = sumCol ? g.rows.reduce((s, r) => s.plus(parseAmount(r.vals[sumCol.key]) ?? 0), new Decimal(0)) : null;
   const pickRow = g.pick && g.rows.find((r) => r.id === g.pick!.rowId);
+  const pickAt = g.pick ? body.current?.querySelector<Editor>(`[data-cell="${CSS.escape(g.pick.cell)}"]`) ?? null : null;
   const curRow = g.rows.find((r) => r.id === (g.cur ?? g.last));
   /** A footer field: the names follow the current row (BC), the balances are the batch's (the data's record). */
   const footText = (c: Column) => {
@@ -893,8 +898,9 @@ export function EntryPage({ page }: { page: Page }) {
         <FactBoxPane page={page} ctx={boxCtx} open={paneOpen} setOpen={setPaneOpen} version={postNo}
           local={page.footer?.length ? { key: "__line", title: "当前行", rows: page.footer.map((c) => ({ label: c.title, value: footText(c), num: isMoney(c), hint: c.hint })) } : undefined} />
       </div>
-      {g.pick && pickRow && (
-        <Picker pick={g.pick} query={pickRow.vals[g.pick.col.key]} onChoose={choose} />
+      {g.pick && pickRow && pickAt && (
+        <CellPicker key={g.pick.cell} anchor={pickAt} query={pickRow.vals[g.pick.col.key]} options={pickOptions(g.pick)} tabs={pickTabs(g.pick)}
+          noun={g.pick.noun} hint={g.pick.hint} onPick={choose} onClose={closePick} />
       )}
       <CellTip target={tipTarget} msg={tipCell ? cellMsg.get(tipCell)! : ""} />
       {dialog && <PreviewDialog dialog={dialog} onClose={() => setDialog(null)} />}
