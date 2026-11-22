@@ -4123,6 +4123,7 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
 .factbox table th { color: var(--muted-foreground); font-size: 11px; }
 .factbox table .num { text-align: right; }
 .factbox.closed { width: 32px; }
+.fbnote { font-size: 12px; color: var(--muted-foreground); margin: -8px 0 12px; }
 .factbox.closed .fs, .factbox.closed .fh .t, .factbox.closed .fh .grow { display: none; }
 .factbox.closed .fh { padding: 0; justify-content: center; border-bottom: 0; }
 .factbox.closed .fh svg { transform: rotate(180deg); }
@@ -4131,18 +4132,18 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
 .frame { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: clip; box-shadow: var(--shadow-sm); background: var(--background); }
 .app-bar { height: var(--h-bar); display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--bar-bg); color: var(--bar-fg); font-size: var(--fs-body); }
 .app-bar .brand { font-weight: 600; margin-right: 4px; }
-.app-bar .vsep { width: 1px; height: 16px; background: var(--bar-border); }
-.app-bar .co { color: var(--bar-muted); display: flex; align-items: center; gap: 4px; }
 .app-bar .grow { flex: 1; }
-.app-bar .srch { display: flex; align-items: center; gap: 6px; height: 28px; width: 220px; padding: 0 8px; border: 1px solid oklch(1 0 0 / 15%); border-radius: var(--radius-md);
-  color: var(--bar-muted); background: oklch(1 0 0 / 4%); font-size: 12px; }
-.app-bar .srch kbd { margin-left: auto; background: transparent; border-color: oklch(1 0 0 / 20%); color: var(--bar-muted); }
+.app-bar .mods { display: flex; align-items: stretch; height: 100%; margin-left: 12px; }
+.app-bar .mod { all: unset; display: inline-flex; align-items: center; padding: 0 10px; font-size: var(--fs-body); cursor: pointer; color: var(--bar-muted); }
+.app-bar .mod:hover { color: var(--bar-fg); }
+.app-bar .mod.here { color: var(--bar-fg); font-weight: 500; box-shadow: inset 0 -2px 0 var(--bar-fg); }
+.app-bar .srch { display: flex; align-items: center; }
+.app-bar .srch .sbtn { color: var(--bar-fg); }
+.app-bar .srch .sbtn:hover { background: var(--bar-hover); }
+.app-bar .srch input { width: 220px; height: 28px; margin-left: 4px; padding: 0 8px; border: 1px solid oklch(1 0 0 / 20%); border-radius: var(--radius-md);
+  background: oklch(1 0 0 / 6%); color: var(--bar-fg); font: inherit; font-size: 12px; outline: none; }
+.app-bar .srch input::placeholder { color: var(--bar-muted); }
 .app-bar .av { width: 26px; height: 26px; border-radius: 50%; background: var(--bar-hover); display: grid; place-items: center; font-size: 11px; color: var(--bar-fg); }
-.modbar { position: relative; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--background); }
-.modbar .mod { all: unset; display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 10px; border-radius: var(--radius-md); font-size: var(--fs-body); cursor: pointer; color: var(--foreground); }
-.modbar .mod svg { color: var(--muted-foreground); width: 12px; height: 12px; }
-.modbar .mod:hover { background: var(--accent); }
-.modbar .mod.here { box-shadow: inset 0 -2px 0 var(--foreground); border-radius: 0; font-weight: 500; }
 .appbody { display: flex; align-items: stretch; }
 .subnav { width: 168px; flex-shrink: 0; border-right: 1px solid var(--border); background: var(--sidebar, #fafafa); padding: 6px 6px 12px; }
 .subnav .sh { display: flex; align-items: center; height: 28px; padding: 0 0 0 8px; font-weight: 600; font-size: 12px; }
@@ -4155,6 +4156,23 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
 .subnav.closed .sh { padding: 0; justify-content: center; }
 .subnav.closed .sh .t, .subnav.closed .sh .grow, .subnav.closed .groups { display: none; }
 .subnav.closed .sh svg { transform: rotate(180deg); }
+.subnav { position: relative; }
+.cosw { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: var(--radius-md); cursor: pointer; }
+.cosw:hover { background: var(--accent); }
+.cosw .nm { flex: 1; min-width: 0; }
+.cosw .nm b { display: block; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cosw .nm span { display: block; font-size: 12px; color: var(--muted-foreground); }
+.cosw svg { color: var(--muted-foreground); }
+.cosw .ini { display: none; width: 24px; height: 24px; border-radius: var(--radius-sm); background: var(--primary); color: var(--primary-foreground); font-size: 11px; font-weight: 600; place-items: center; }
+.subnav.closed .cosw { padding: 4px 0; justify-content: center; }
+.subnav.closed .cosw .nm, .subnav.closed .cosw > svg { display: none; }
+.subnav.closed .cosw .ini { display: grid; }
+.colist { position: absolute; top: 50px; left: 6px; z-index: 25; width: 230px; }
+.subnav.closed .colist { left: 30px; top: 6px; }
+.colist .menu { position: static; }
+.colist .menu button .s { color: var(--muted-foreground); font-size: 12px; }
+.colist .menu button .ck { margin-left: auto; visibility: hidden; }
+.colist .menu button.on .ck { visibility: visible; }
 .pagewrap { flex: 1; min-width: 0; padding: 12px 12px 0; }
 .crumbs { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted-foreground); }
 .crumbs svg { width: 12px; height: 12px; }
@@ -4460,17 +4478,16 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
     <!-- ========== 9 页面骨架（电脑） ========== -->
     <section class="s" id="s9">
       <h2>9 页面骨架（电脑）</h2>
-      <p class="cap">模块排在顶栏下面一排（学 Business Central）；点一个模块，它的页面清单出现在左边的页面栏里（按组排，当前页面高亮），页面栏可以收起成一条细边。右边是页头（标题、状态、操作）、主区、可收起的右侧信息栏，最底下一行合计和“N 个问题”。只用 Core 的颜色。例子：现金管理 → 收款日记账（就是之前看过的收款日记账样张）。</p>
+      <p class="cap">顶栏只放三样：Logo、模块（学 Business Central）、右边的搜索和头像。点一个模块，它的页面清单出现在左边的页面栏里（按组排，当前页面高亮）；公司 / 账簿切换在页面栏最上面；页面栏可以收起成一条细边。右边是页头（标题、状态、操作）、主区、可收起的右侧信息栏，最底下一行合计和“N 个问题”。只用 Core 的颜色。例子：现金管理 → 收款日记账（就是之前看过的收款日记账样张）。</p>
+      <p class="fbnote">信息栏自动收放：看整体（没选行；列表、总览、报表）时自动收起，选中一行或打开一张单据时自动展开；在某个页面手动开 / 关过，就记住这个页面的选择，不再自动。试试：点表格外的空白处或按 <kbd>Esc</kbd> 取消选中 → 收起；点一行 → 展开。<button class="btn link" id="fbAuto" hidden>恢复自动</button></p>
       <div class="frame">
         <div class="app-bar">
-          <span class="brand">Ledgerline</span><span class="vsep"></span>
-          <span class="co">Mekong Trading · 2026 账簿 <i data-i="updown"></i></span>
+          <span class="brand">Ledgerline</span>
+          <nav class="mods" id="modbar"></nav>
           <span class="grow"></span>
-          <span class="srch"><i data-i="search"></i>搜索页面或单据<kbd>Alt+Q</kbd></span>
-          <button class="btn ghost icon sm" style="color:var(--bar-fg)" aria-label="通知"><i data-i="bell"></i></button>
-          <span class="av">SC</span>
+          <span class="srch"><button class="btn ghost icon sm sbtn" id="srchBtn" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button><input id="srchIn" placeholder="搜索页面或单据…" hidden></span>
+          <span class="av" title="Sokha Chan">SC</span>
         </div>
-        <nav class="modbar" id="modbar"></nav>
         <div class="appbody">
         <aside class="subnav" id="subnav"></aside>
         <div class="pagewrap">
@@ -4506,11 +4523,10 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         <div class="gridfoot pagefoot" id="g2foot"></div>
       </div>
       <ul class="rules">
-        <li><b>顶栏</b>（44px，深色）：产品名、公司 · 账簿、搜索（<kbd>Alt+Q</kbd>，和 BC 一样）、通知、头像。</li>
-        <li><b>模块栏</b>（36px）：财务 | 现金管理 | 销售 | 采购 | 库存 | 报表 | 设置；选中的模块下面一条黑线。</li>
-        <li><b>左侧页面栏</b>（168px）：选中模块的页面，按组排（日记账 / 银行 / 设置），当前页面浅灰底 + 左边一条黑线；右上角按钮收起成 32px 一条，默认展开。</li>
+        <li><b>顶栏</b>（44px，深色）：Logo → 模块（财务 | 现金管理 | 销售 | 采购 | 库存 | 报表 | 设置；当前模块白字 + 白色下划线，其余浅灰）→ 右边：搜索只是一个放大镜，点它或按 <kbd>Alt+Q</kbd> 展开成搜索框（Alt+Q 只在鼠标停留时提示）→ 头像。没有通知铃、没有公司切换。</li>
+        <li><b>左侧页面栏</b>（168px）：最上面是公司 / 账簿切换（点开选别的公司或年度账簿；收起时显示公司缩写，如 MT，照样能点）；下面是选中模块的页面，按组排（日记账 / 银行 / 设置），当前页面浅灰底 + 左边一条黑线；按钮收起成 32px 一条，默认展开。</li>
         <li><b>页头</b>：面包屑 → 标题 + 灰色说明 + 状态标签 → 右边操作：撤销 / 重做、次要按钮、主按钮（过账 ▾）、更多。</li>
-        <li><b>主区</b>整宽，表格和页头左右对齐；<b>信息栏</b> 280px，显示选中那一行的收款、核销、对账和过账预览，收起后只剩 32px。<b>页脚</b>固定在底部：合计 + 选区统计 + 问题数。</li>
+        <li><b>主区</b>整宽，表格和页头左右对齐；<b>信息栏</b> 280px，显示选中那一行的收款、核销、对账和过账预览，收起后只剩 32px；没选行时自动收起、选中一行自动展开，手动开关过就按用户的来。<b>页脚</b>固定在底部：合计 + 选区统计 + 问题数。</li>
       </ul>
     </section>
 
@@ -4889,7 +4905,8 @@ const g1 = makeGrid({ el: $("g1"), foot: $("g1foot"), seq: 1006, widths: [72, 10
 
 // 第 9 节：收款日记账（样张的数据）+ 信息栏跟着选中的行走
 function factbox(g) {
-  const data = g.ws.getData(), y = g.sel ? g.sel[1] : 0, r = data[y];
+  const data = g.ws.getData(), y = g.sel ? g.sel[1] : -1, r = data[y];
+  fbAuto(!!g.sel);
   if (!used(r)) { $("fbNo").textContent = "—"; $("fbBody").innerHTML = `<div class="fs muted">选中一行看这张收款单的信息</div>`; return; }
   const a = parseNum(r[C.amt]), list = apps(r), applied = appsTotal(r), left = a === null ? null : Math.max(0, a - applied);
   const acc = accOf(r[C.acc]);
@@ -4941,7 +4958,7 @@ function openApply() {
 $("openApply").onclick = openApply;
 $("applyView").addEventListener("mousedown", e => { if (e.target === $("applyView")) $("applyView").hidden = true; });
 document.addEventListener("keydown", e => { if (e.key === "Escape") { $("applyView").hidden = true; } });
-document.querySelectorAll("[data-fbtoggle]").forEach(b => b.onclick = () => { const f = b.closest(".factbox"); f.classList.toggle("closed"); b.setAttribute("aria-label", f.classList.contains("closed") ? "展开信息栏" : "收起信息栏"); });
+document.querySelectorAll("[data-fbtoggle]").forEach(b => b.onclick = () => { const f = b.closest(".factbox"); setFb(f, f.classList.contains("closed")); if (f.id === "fb2") fbRemember(!f.classList.contains("closed")); });
 
 // ---------- 9 模块栏 + 子菜单 ----------
 const MODULES = {
@@ -4953,16 +4970,47 @@ const MODULES = {
   报表: [["财务报表", ["资产负债表", "利润表", "试算平衡表"]], ["往来", ["应收账龄", "应付账龄"]]],
   设置: [["公司", ["公司信息", "账套", "用户"]], ["初始化", ["期初余额", "编号规则"]]],
 };
-let curMod = "现金管理";
+let curMod = "现金管理", coOpen = false, book = 0;
+const BOOKS = [["Mekong Trading", "2026 账簿", "MT"], ["Mekong Trading", "2025 账簿", "MT"], ["Angkor Build Co., Ltd.", "2026 账簿", "AB"]];
 function renderMods() {
   $("modbar").innerHTML = Object.keys(MODULES).map(m => `<button class="mod ${m === curMod ? "here" : ""}" data-m="${m}" aria-pressed="${m === curMod}">${m}</button>`).join("");
-  const closed = $("subnav").classList.contains("closed");
-  $("subnav").innerHTML = `<div class="sh"><span class="t">${curMod}</span><span class="grow"></span><button class="btn ghost icon sm" id="subToggle" aria-label="${closed ? "展开页面栏" : "收起页面栏"}" title="${closed ? "展开页面栏" : "收起页面栏"}">${icon("panelleft")}</button></div>`
+  const closed = $("subnav").classList.contains("closed"), [co, yr, ini] = BOOKS[book];
+  $("subnav").innerHTML = `<button class="cosw" id="coBtn" title="${co} · ${yr}" aria-haspopup="menu" aria-expanded="${coOpen}"><span class="ini">${ini}</span><span class="nm"><b>${co}</b><span>${yr}</span></span>${icon("down")}</button>`
+    + (coOpen ? `<div class="colist"><div class="menu">${BOOKS.map(([c, y], k) => `<button data-book="${k}" class="${k === book ? "on" : ""}"><span>${c}<br><span class="s">${y}</span></span>${icon("check", "ck")}</button>`).join("")}</div></div>` : "")
+    + `<div class="sh"><span class="t">${curMod}</span><span class="grow"></span><button class="btn ghost icon sm" id="subToggle" aria-label="${closed ? "展开页面栏" : "收起页面栏"}" title="${closed ? "展开页面栏" : "收起页面栏"}">${icon("panelleft")}</button></div>`
     + `<div class="groups">` + MODULES[curMod].map(([g, pages]) => `<h6>${g}</h6>${pages.map(p => `<a class="${p === "收款日记账" ? "on" : ""}">${p}</a>`).join("")}`).join("") + `</div>`;
 }
 $("modbar").addEventListener("click", e => { const b = e.target.closest(".mod"); if (b) { curMod = b.dataset.m; renderMods(); } });
-$("subnav").addEventListener("click", e => { if (e.target.closest("#subToggle")) { $("subnav").classList.toggle("closed"); renderMods(); } });
+$("subnav").addEventListener("click", e => {
+  if (e.target.closest("#subToggle")) { $("subnav").classList.toggle("closed"); coOpen = false; renderMods(); return; }
+  const bk = e.target.closest("[data-book]");
+  if (bk) { book = +bk.dataset.book; coOpen = false; renderMods(); toast(`已切换到 ${BOOKS[book][0]} · ${BOOKS[book][1]}（样张不换数据）`); return; }
+  if (e.target.closest("#coBtn")) { e.stopPropagation(); coOpen = !coOpen; renderMods(); }
+});
+document.addEventListener("click", e => { if (coOpen && !e.target.closest(".colist")) { coOpen = false; renderMods(); } });
 renderMods();
+
+// 搜索：只有放大镜，点它或按 Alt+Q 展开成搜索框
+function openSearch() { $("srchIn").hidden = false; $("srchBtn").hidden = true; $("srchIn").focus(); }
+function closeSearch() { $("srchIn").value = ""; $("srchIn").hidden = true; $("srchBtn").hidden = false; }
+$("srchBtn").onclick = openSearch;
+$("srchIn").addEventListener("blur", () => { if (!$("srchIn").value.trim()) closeSearch(); });
+$("srchIn").addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); closeSearch(); } });
+document.addEventListener("keydown", e => { if (e.altKey && (e.code === "KeyQ" || e.key === "q" || e.key === "Q")) { e.preventDefault(); openSearch(); } });
+
+// 信息栏自动收放：没选行收起，选中一行展开；手动开 / 关过就记住这个页面的选择
+function fbKey() { return "ledgerline.factbox.收款日记账"; }
+function fbStored() { try { return localStorage.getItem(fbKey()); } catch (_) { return null; } }
+function setFb(f, open) { f.classList.toggle("closed", !open); const b = f.querySelector("[data-fbtoggle]"); if (b) b.setAttribute("aria-label", open ? "收起信息栏" : "展开信息栏"); }
+function fbAuto(rowSelected) { const m = fbStored(); $("fbAuto").hidden = !m; setFb($("fb2"), m ? m === "open" : rowSelected); }
+function fbRemember(open) { try { localStorage.setItem(fbKey(), open ? "open" : "closed"); } catch (_) {} $("fbAuto").hidden = false; }
+$("fbAuto").onclick = () => { try { localStorage.removeItem(fbKey()); } catch (_) {} fbAuto(!!g2.sel); };
+function clearG2() { if (!g2.sel) return; try { g2.ws.resetSelection(); } catch (_) {} g2.sel = null; $("ctip").hidden = true; g2.renderFoot(); factbox(g2); }
+document.querySelector("#s9 .frame").addEventListener("mousedown", e => {
+  if (e.target.closest("#g2, #fb2, .menu, .split, .dd, .subnav, .app-bar, .gridtop, .page-head")) return;
+  clearG2();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && jspreadsheet.current === g2.ws && !g2.ws.edition && $("applyView").hidden && $("pop").hidden && g2.sel) { e.stopImmediatePropagation(); clearG2(); } }, true);
 
 paintIcons();
 </script>
