@@ -54,7 +54,7 @@ const NAV = {
     ["公司", [["公司信息", null, "Company Information（页面 1）"], ["用户", null, "Users（页面 9800，System Application）"], ["权限", null, "Permission Sets（页面 9802）"], ["用户设置", null, "User Setup（页面 119）—— 每个人能过账的日期"]]],
     ["模块设置", [["总账设置", null, "General Ledger Setup（页面 118）"], ["销售与应收设置", null, "Sales & Receivables Setup（页面 459）"], ["采购与应付设置", null, "Purchases & Payables Setup（页面 460）"], ["库存设置", null, "Inventory Setup（页面 461）"]]],
     ["过账组", [["一般过账设置", null, "General Posting Setup（页面 314）"], ["库存过账设置", null, "Inventory Posting Setup（页面 5826）"], ["增值税过账设置", null, "VAT Posting Setup（页面 472）"], ["银行账户过账组", null, "Bank Account Posting Groups（页面 373）"]]],
-    ["通用", [["付款条件", null, "Payment Terms（页面 4）"], ["付款方式", null, "Payment Methods（页面 427）"]]],
+    ["通用", [["付款条件", "page-payment-terms.html", "Payment Terms（页面 4）"], ["付款方式", null, "Payment Methods（页面 427）"]]],
     ["编号", [["编号规则", null, "No. Series（页面 456，Business Foundation）"]]],
     ["初始设置", [["初始设置向导", null, "Assisted Setup（页面 1801，System Application）"], ["期初余额导入", null, "Config. Packages（页面 8615）/ 数据迁移"]]],
   ],

@@ -1,10 +1,13 @@
-// 列表引擎：只读的 Jspreadsheet 清单（开关、快捷筛选、列设置、排序、行号选中、信息栏、底栏合计）。
-// 每个列表页先放一个 LIST 配置（例：js/list-invoices.js、js/list-ledger.js），再加载这个文件。
+// 列表引擎：只读清单（BC 的 List 页面）。行模型、排序、筛选、选中、列的显示 / 顺序 / 宽度用 TanStack Table core 管，表格自己画（同样的外观）；
+// 开关、快捷筛选、筛选窗格、列设置、信息栏、底栏合计、批量动作都在这里。每个列表页先放一个 LIST 配置（例：js/list-invoices.js），再加载这个文件。
+// 能改的设置表（例如付款条件）用 Jspreadsheet 的 Excel 模式，见 js/page-payment-terms.js。
+const TANSTACK = "https://cdn.jsdelivr.net/npm/@tanstack/table-core@8.20.5/+esm";
+let TC = null, lsTable = null, lsWidths = {};   // TC = @tanstack/table-core；lsWidths = 用户拉过的列宽
 const PLACES = { USD: 2, KHR: 0, THB: 2 };
 const PAGES = LIST.pages;
 const ACT_TEXT = { print: "打印", export: "导出到 Excel", entries: "查找分录", email: "发邮件", ...(LIST.actText || {}) };
 const moreHtml = items => `<span class="dd"><button class="btn outline icon" data-more-acts aria-label="更多"><i data-i="more"></i></button><div class="menu" hidden>${items.map(([a, t, red]) => `<button data-ls="${a}" class="${red ? "dangerous" : ""}">${t}</button>`).join("")}</div></span>`;
-let lsPage = "draft", LS, lsOrder, lsHidden, lsPicked = new Set(), lsAnchor = null, lsWs = null, lsRows = [], lsFromRowNum = false;
+let lsPage = "draft", LS, lsOrder, lsHidden, lsPicked = new Set(), lsAnchor = null, lsWs = null, lsRows = [];
 const P = () => PAGES[lsPage], lcol = k => P().cols.find(c => c.k === k), lidx = k => lsOrder.indexOf(k);
 const money = (n, cur) => fmt(n, PLACES[cur] ?? 2);
 const PERIODS = { 全部: () => true, 本月: i => i.date.startsWith("2026-11"), 上月: i => i.date.startsWith("2026-10"), 今年: i => i.date.startsWith("2026"),
@@ -14,33 +17,37 @@ const FKEYS = LIST.chips.map(c => c[0]).filter(k => k !== "period" && k !== "st"
 function lsReset() { LS = { q: LS?.q ?? "", period: LS?.period ?? "全部", from: LS?.from ?? "", to: LS?.to ?? "", ...Object.fromEntries(FKEYS.map(k => [k, LS?.[k] ?? LIST.preset?.[k] ?? []])), st: [], sortK: null, sortDir: 1 };
   lsOrder = P().cols.map(c => c.k); lsHidden = new Set(P().cols.filter(c => c.hide).map(c => c.k)); lsPicked = new Set(); lsAnchor = null; }
 // 共同的筛选（日期、客户、币种、搜索）；状态只对当前这一边
-function lsBase(page = lsPage) {
-  // 同一个筛选里是“或”，不同筛选之间是“且”
+function lsBase(page = lsPage) { return PAGES[page].rows.filter(i => lsPass(i, page)); }   // 开关上的条数；同一个筛选里“或”，不同筛选之间“且”
+// 一行是否通过现在的筛选（快速筛选 + 搜索 + 筛选窗格）—— 交给 TanStack 的 globalFilterFn
+function lsPass(i, page = lsPage) {
   const q = LS.q.trim().toLowerCase(), stf = page === lsPage ? LS.st.map(v => PAGES[page].stFilter[v][1]) : [];
-  return PAGES[page].rows.filter(i => PERIODS[LS.period](i) && FKEYS.every(k => !LS[k].length || LS[k].includes(i[k])) && (!stf.length || stf.some(f => f(i)))
+  return PERIODS[LS.period](i) && FKEYS.every(k => !LS[k].length || LS[k].includes(i[k])) && (!stf.length || stf.some(f => f(i)))
     && (!q || (LIST.searchKeys || ["no", "cust", "ref", "src"]).map(k => i[k]).join(" ").toLowerCase().includes(q))
-    && (typeof FP === "undefined" || FP.match(i)));   // 筛选窗格里的表达式（js/filter-pane.js）
+    && (typeof FP === "undefined" || FP.match(i));
+}
+const cmpv = (a, b) => (a > b ? 1 : a < b ? -1 : 0);
+// TanStack 表：数据 = 这一边的全部行；状态 = 排序、筛选、选中、列顺序 / 显示 / 宽度（都从我们的状态来）
+function lsBuild() {
+  const cols = P().cols.map(c => ({ id: c.k, accessorFn: r => r[c.k], header: c.title, size: c.width, enableSorting: true,
+    sortingFn: c.num ? (a, b) => cmpv(a.original.cur, b.original.cur) || cmpv(+a.original[c.k] || 0, +b.original[c.k] || 0) : (a, b) => cmpv(String(a.original[c.k] ?? ""), String(b.original[c.k] ?? "")) }));   // 金额：先币种，再金额
+  lsTable = TC.createTable({
+    data: P().rows, columns: cols, getRowId: r => r.no, renderFallbackValue: null,
+    state: lsState(), onStateChange: () => {}, enableRowSelection: true, enableMultiSort: false,
+    getCoreRowModel: TC.getCoreRowModel(), getFilteredRowModel: TC.getFilteredRowModel(), getSortedRowModel: TC.getSortedRowModel(),
+    globalFilterFn: row => lsPass(row.original), getColumnCanGlobalFilter: () => true,
+  });
+  lsRender();
+}
+function lsState() {
+  return { sorting: LS.sortK ? [{ id: LS.sortK, desc: LS.sortDir < 0 }] : [], globalFilter: "on", columnFilters: [], columnPinning: { left: [], right: [] },
+    columnOrder: lsOrder, columnVisibility: Object.fromEntries(P().cols.map(c => [c.k, !lsHidden.has(c.k)])),
+    columnSizing: Object.fromEntries(P().cols.map(c => [c.k, lsWidths[c.k] || c.width])), columnSizingInfo: {}, rowSelection: Object.fromEntries([...lsPicked].map(n => [n, true])),
+    expanded: {}, grouping: [], pagination: { pageIndex: 0, pageSize: 1e6 } };
 }
 function lsList() {
-  const list = lsBase(), k = LS.sortK, num = k && lcol(k).num;
-  const cmp = (a, b) => (a > b ? 1 : a < b ? -1 : 0);
-  if (k) list.sort((a, b) => (num ? cmp(a.cur, b.cur) || cmp(a[k], b[k]) : cmp(a[k], b[k])) * LS.sortDir);   // 金额：先币种，再金额
-  return list;
-}
-function lsBuild() {
-  if (lsWs) { try { jspreadsheet.destroy($("g3")); } catch (_) {} $("g3").innerHTML = ""; }
-  lsWs = jspreadsheet($("g3"), {
-    worksheets: [{ data: [lsOrder.map(() => "")], columns: lsOrder.map(k => ({ title: lcol(k).title, width: lcol(k).width, type: lcol(k).num ? "numeric" : "text", align: lcol(k).num ? "right" : "left" })),
-      editable: false, columnDrag: true, columnSorting: false, allowInsertRow: false, allowManualInsertRow: false, allowDeleteRow: false, allowInsertColumn: false,
-      allowManualInsertColumn: false, allowDeleteColumn: false, allowRenameColumn: false, allowComments: false, defaultColAlign: "left" }],
-    toolbar: false,
-    contextMenu: (inst, x, y) => [{ title: "复制", shortcut: "Ctrl+C", onclick: () => inst.copy() }, { title: "打开单据", onclick: () => y !== null && openInv(lsRows[y]?.no) },
-      ...(typeof FP !== "undefined" && x !== null ? [{ type: "line" }, { title: "筛选此列…", shortcut: "Shift+Alt+F3", onclick: () => FP.focus(lsOrder[+x]) },
-        ...(y !== null ? [{ title: "筛选到此值", shortcut: "Alt+F3", onclick: () => { const v = lsRows[+y]?.[lsOrder[+x]]; FP.focus(lsOrder[+x], v === "" || v === undefined ? "''" : /[&|()=]|\.\./.test(String(v)) ? `'${v}'` : String(v)); } }] : [])] : [])],
-    onselection: (inst, x1, y1, x2, y2) => { if (lsFromRowNum) return; lsPicked = new Set(lsRows.slice(Math.min(+y1, +y2), Math.max(+y1, +y2) + 1).map(i => i.no)); lsAnchor = lsRows[+y1]?.no; lsPaint(); },
-    onmovecolumn: (inst, from, to) => { lsOrder.splice(+to, 0, lsOrder.splice(+from, 1)[0]); setTimeout(() => { lsRender(); lsColMenuRefresh(); }, 0); },
-  })[0];
-  lsRender();
+  if (!lsTable) return [];
+  lsTable.setOptions(o => ({ ...o, data: P().rows, state: lsState() }));
+  return lsTable.getRowModel().rows.map(r => r.original);
 }
 // 开关（如 未过账 | 已过账）：换数据和列，记住上次那一边；只有一页时不显示开关
 const SIDE_KEY = LIST.sideKey || "ledgerline.list.side." + LIST.key;
@@ -48,7 +55,7 @@ function lsOpenPage(page) {
   lsPage = page; lsReset();
   try { localStorage.setItem(SIDE_KEY, page); } catch (_) {}
   $("lsActs").innerHTML = P().acts + moreHtml(P().more); paintIcons($("lsActs"));
-  $("lsColMenu").hidden = true; lsBuild();
+  $("lsColMenu").hidden = true; lsWidths = {}; lsBuild();
 }
 function lsRender() {
   lsRows = lsList();
@@ -60,24 +67,28 @@ function lsRender() {
   fitChips();
   const empty = !lsRows.length;
   $("g3").hidden = empty; $("lsEmpty").hidden = !empty;
-  if (!empty) {
-    lsWs.setData(lsRows.map(i => lsOrder.map(k => i[k] ?? "")));
-    lsOrder.forEach((k, x) => lsHidden.has(k) ? lsWs.hideColumn(x) : lsWs.showColumn(x));
-    lsWs.headers.forEach((h, x) => { h.classList.toggle("sort-asc", lsOrder[x] === LS.sortK && LS.sortDir > 0); h.classList.toggle("sort-desc", lsOrder[x] === LS.sortK && LS.sortDir < 0); });
-    lsRows.forEach((i, y) => {
-      const td = k => lsWs.records[y]?.[lidx(k)]?.element; if (!td("no")) return;
-      if (td("st")) td("st").innerHTML = `<span class="badge ${P().st[i.st][0]}">${P().st[i.st][1]}</span>`;
-      td("no").innerHTML = `<a class="doclink" data-no="${i.no}">${i.no}</a>`;
-      P().cols.filter(c => c.num).forEach(c => { if (td(c.k)) td(c.k).textContent = money(i[c.k], c.cur || i.cur); });
-      LIST.cell?.(i, td);
-    });
-  }
+  if (!empty) lsDraw();
   lsPaint();
   if (typeof FP !== "undefined") FP.paint();
 }
+// 画表：表头（排序箭头、拉宽）、行号列、每行；单元格内容同以前（状态点、编号链接、金额按币种的小数位），再交给 LIST.cell 加工
+const escH = v => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function lsDraw() {
+  const heads = lsTable.getHeaderGroups()[0].headers, rows = lsTable.getRowModel().rows, W = h => h.column.getSize() + 12;   // 列宽 = 内容宽 + 左右各 6px（同以前的表格）
+  const total = 36 + heads.reduce((s, h) => s + W(h), 0);
+  $("g3").innerHTML = `<table class="lt" tabindex="0" aria-label="${escH(LIST.key)}" style="width:${total}px"><colgroup><col style="width:36px">${heads.map(h => `<col style="width:${W(h)}px">`).join("")}</colgroup>
+    <thead><tr><th class="rn"></th>${heads.map(h => { const c = lcol(h.id), so = h.column.getIsSorted();
+      return `<th data-k="${h.id}" class="${c.num ? "num" : ""} ${so ? "sort-" + (so === "desc" ? "desc" : "asc") : ""}" title="点击排序；拖右边线改宽度">${escH(c.title)}<span class="rz" data-rz="${h.id}"></span></th>`; }).join("")}</tr></thead>
+    <tbody>${rows.map((r, y) => { const i = r.original;
+      return `<tr data-y="${y}" class="${lsPicked.has(i.no) ? "picked" : ""}"><td class="rn">${y + 1}</td>${r.getVisibleCells().map(cell => { const k = cell.column.id, c = lcol(k), v = cell.getValue();
+        const html = k === "st" && P().st[i.st] ? `<span class="badge ${P().st[i.st][0]}">${P().st[i.st][1]}</span>` : k === "no" ? `<a class="doclink" data-no="${escH(i.no)}">${escH(i.no)}</a>`
+          : c.num ? escH(v === null || v === undefined || v === "" ? "" : money(+v, c.cur || i.cur)) : escH(v);
+        return `<td data-k="${k}" class="${c.num ? "num" : ""}">${html}</td>`; }).join("")}</tr>`; }).join("")}</tbody></table>`;
+  if (LIST.cell) $("g3").querySelectorAll("tbody tr").forEach(tr => { const i = rows[+tr.dataset.y].original; LIST.cell(i, k => tr.querySelector(`td[data-k="${k}"]`)); });
+}
 function sums(list, k) { const m = {}, fc = P().cols.find(c => c.k === k)?.cur; list.filter(LIST.inSum || (() => true)).forEach(i => { const c = fc || i.cur; m[c] = (m[c] || 0) + i[k]; }); return ["USD", "KHR", "THB"].filter(c => c in m).map(c => `${c} <b>${money(m[c], c)}</b>`).join(" · "); }
 function lsPaint() {
-  lsRows.forEach((i, y) => { const tr = lsWs.records[y]?.[0]?.element.parentElement; if (tr) tr.classList.toggle("picked", lsPicked.has(i.no)); });
+  $("g3").querySelectorAll("tbody tr").forEach(tr => tr.classList.toggle("picked", lsPicked.has(lsRows[+tr.dataset.y]?.no)));
   const picked = lsRows.filter(i => lsPicked.has(i.no));
   $("lsActs").hidden = picked.length > 0 && !LIST.keepActs; $("lsBulk").hidden = !picked.length || !!LIST.keepActs;   // keepActs：页头按钮一直在，作用于选中的那一行（BC 的清单）
   const U = LIST.unit || "张";
@@ -210,31 +221,56 @@ $("listFrame").addEventListener("click", e => {
   const b = e.target.closest("[data-ls]"); if (!b) return;
   const act = b.dataset.ls, n = lsPicked.size;
   if (act === "clear") { Object.assign(LS, { q: "", period: "全部", from: "", to: "", st: [], ...Object.fromEntries(FKEYS.map(k => [k, []])) }); if (typeof FP !== "undefined") FP.clearAll(); $("lsQ").value = ""; lsRender(); }
-  else if (act === "unpick") { lsPicked.clear(); lsWs.resetSelection(); lsPaint(); }
+  else if (act === "unpick") { lsPicked.clear(); lsPaint(); }
   else if (LIST.onAct && LIST.onAct(act, lsRows.filter(i => lsPicked.has(i.no)))) {}
   else toast(`${ACT_TEXT[act] || act}${n ? `：选中的 ${n} 张` : ""}（样张不做事）`);
 });
-// 点列头排序（拖动、拉宽不算）；点行号选中（Shift 连选、Ctrl 加选）
-let lsDown = null;
-$("g3").addEventListener("mousedown", e => {
-  const h = e.target.closest("thead td[data-x]");
-  if (h) { const r = h.getBoundingClientRect(); lsDown = { x: e.clientX, y: e.clientY, edge: r.right - e.clientX < 8 }; return; }
-  const rn = e.target.closest("tbody td:first-child"); if (!rn) return;
-  e.preventDefault(); e.stopPropagation();
-  const y = +rn.parentElement.dataset.y, no = lsRows[y]?.no; if (!no) return;
+// 选中整行（BC 清单：没有单元格框）：点一行选中；Ctrl 加选、Shift 连选；↑ / ↓ 换行（Shift 扩选）；Enter、双击、点编号打开；点列头排序；拖列头右边线改宽度
+function lsPick(y, e = {}) {
+  const no = lsRows[y]?.no; if (!no) return;
   if (e.ctrlKey || e.metaKey) { lsPicked.has(no) ? lsPicked.delete(no) : lsPicked.add(no); lsAnchor = no; }
   else if (e.shiftKey && lsAnchor) { const a = lsRows.findIndex(i => i.no === lsAnchor); lsPicked = new Set(lsRows.slice(Math.min(a, y), Math.max(a, y) + 1).map(i => i.no)); }
   else { lsPicked = new Set([no]); lsAnchor = no; }
-  lsFromRowNum = true; try { lsWs.resetSelection(); } finally { lsFromRowNum = false; }
-  lsPaint();
-}, true);
-$("g3").addEventListener("click", e => {
-  const h = e.target.closest("thead td[data-x]"); if (!h || !lsDown) return;
-  const moved = Math.abs(e.clientX - lsDown.x) + Math.abs(e.clientY - lsDown.y) > 4, edge = lsDown.edge; lsDown = null;
-  if (moved || edge) return;
-  const k = lsOrder[+h.dataset.x]; LS.sortDir = LS.sortK === k ? -LS.sortDir : 1; LS.sortK = k;
-  lsWs.resetSelection(); lsRender();
+  lsCursor = y; lsPaint();
+  $("g3").querySelector(`tbody tr[data-y="${y}"]`)?.scrollIntoView({ block: "nearest" });
+}
+let lsCursor = -1, lsResize = null;
+$("g3").addEventListener("mousedown", e => {
+  const rz = e.target.closest("[data-rz]");
+  if (rz) { e.preventDefault(); e.stopPropagation(); const k = rz.dataset.rz; lsResize = { k, x: e.clientX, w: lsWidths[k] || lcol(k).width, moved: false }; return; }
+  const tr = e.target.closest("tbody tr"); if (!tr || e.button !== 0 || e.target.closest("a")) return;
+  e.preventDefault(); $("g3").querySelector("table")?.focus({ preventScroll: true }); lsPick(+tr.dataset.y, e);
 });
+addEventListener("mousemove", e => { if (!lsResize) return; lsResize.moved = true; lsWidths[lsResize.k] = Math.max(40, Math.round(lsResize.w + e.clientX - lsResize.x)); lsRender(); });
+addEventListener("mouseup", () => { if (lsResize) setTimeout(() => { lsResize = null; }, 0); });
+$("g3").addEventListener("click", e => {
+  const th = e.target.closest("thead th[data-k]"); if (!th || lsResize || e.target.closest("[data-rz]")) return;
+  const k = th.dataset.k; LS.sortDir = LS.sortK === k ? -LS.sortDir : 1; LS.sortK = k; lsRender();
+});
+$("g3").addEventListener("dblclick", e => { const tr = e.target.closest("tbody tr"); if (tr) openInv(lsRows[+tr.dataset.y]?.no); });
+$("g3").addEventListener("keydown", e => {
+  if (!lsRows.length) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const y = Math.max(0, Math.min(lsRows.length - 1, (lsCursor < 0 ? -1 : lsCursor) + (e.key === "ArrowDown" ? 1 : -1))); lsPick(y, { shiftKey: e.shiftKey }); }
+  else if (e.key === "Enter" && lsCursor >= 0) { e.preventDefault(); openInv(lsRows[lsCursor]?.no); }
+  else if (e.key === "a" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); lsPicked = new Set(lsRows.map(i => i.no)); lsPaint(); }
+});
+// 右键：复制、打开、筛选此列…、筛选到此值（BC 的列菜单 / Alt+F3）
+$("g3").addEventListener("contextmenu", e => {
+  const td = e.target.closest("tbody td[data-k], thead th[data-k]"); if (!td) return; e.preventDefault();
+  const k = td.dataset.k, tr = td.closest("tbody tr"), i = tr ? lsRows[+tr.dataset.y] : null;
+  if (tr && !lsPicked.has(i.no)) lsPick(+tr.dataset.y);
+  document.querySelector(".lsctx")?.remove();
+  const m = document.createElement("div"); m.className = "menu lsctx"; m.style.cssText = `position:fixed;left:${e.clientX}px;top:${e.clientY}px;right:auto`;
+  m.innerHTML = (i ? `<button data-cx="copy">复制<span class="k">Ctrl+C</span></button><button data-cx="open">打开</button><hr>` : "")
+    + (typeof FP !== "undefined" ? `<button data-cx="col">筛选此列…<span class="k">Shift+Alt+F3</span></button>${i ? `<button data-cx="val">筛选到此值<span class="k">Alt+F3</span></button>` : ""}` : "");
+  document.body.appendChild(m);
+  m.onclick = ev => { const b = ev.target.closest("[data-cx]"); if (!b) return; m.remove();
+    if (b.dataset.cx === "copy") navigator.clipboard?.writeText(lsOrder.filter(x => !lsHidden.has(x)).map(x => i[x] ?? "").join("\t")).catch(() => {});
+    if (b.dataset.cx === "open") openInv(i.no);
+    if (b.dataset.cx === "col") FP.focus(k);
+    if (b.dataset.cx === "val") { const v = i[k]; FP.focus(k, v === "" || v === undefined || v === null ? "''" : /[&|()=]|\.\./.test(String(v)) ? `'${v}'` : String(v)); } };
+});
+document.addEventListener("mousedown", e => { if (!e.target.closest(".lsctx")) document.querySelector(".lsctx")?.remove(); });
 // 列设置（照 Core 的 ColumnsMenu）：左边勾选；显示中按表格顺序，右边 ⋮⋮ 拖动换顺序（SortableJS）；未显示在下面
 let lsColQ = "", lsSortable = null;
 function lsColMenu() {
@@ -248,13 +284,13 @@ function lsColMenu() {
     + `<div class="cm-foot"><button data-col="reset">恢复默认</button><span>已显示 ${shown.length} / ${cols.length} 列</span></div>`;
   lsSortable?.destroy(); lsSortable = null;
   if (!q && window.Sortable) lsSortable = Sortable.create($("cmShown"), { handle: ".grip", animation: 120, ghostClass: "ghost",
-    onEnd: () => { const keys = [...$("cmShown").children].map(li => li.dataset.k); lsOrder = [...keys, ...lsOrder.filter(k => lsHidden.has(k))]; lsBuild(); lsColMenu(); } });
+    onEnd: () => { const keys = [...$("cmShown").children].map(li => li.dataset.k); lsOrder = [...keys, ...lsOrder.filter(k => lsHidden.has(k))]; lsRender(); lsColMenu(); } });
 }
 function lsColMenuRefresh() { if (!$("lsColMenu").hidden) lsColMenu(); }
 $("lsColBtn").addEventListener("click", e => { e.stopPropagation(); lsColQ = ""; lsColMenu(); $("lsColMenu").hidden = !$("lsColMenu").hidden; if (!$("lsColMenu").hidden) $("cmQ")?.focus(); });
 $("lsColMenu").addEventListener("click", e => {
   e.stopPropagation();
-  if (e.target.closest("[data-col='reset']")) { lsOrder = P().cols.map(c => c.k); lsHidden = new Set(P().cols.filter(c => c.hide).map(c => c.k)); lsBuild(); lsColMenu(); }
+  if (e.target.closest("[data-col='reset']")) { lsOrder = P().cols.map(c => c.k); lsHidden = new Set(P().cols.filter(c => c.hide).map(c => c.k)); lsWidths = {}; lsRender(); lsColMenu(); }
 });
 $("lsColMenu").addEventListener("change", e => {
   const cb = e.target.closest(".cbox"); if (!cb) return; const k = cb.closest("li").dataset.k;
@@ -269,7 +305,7 @@ $("fb3").querySelector("[data-fbtoggle]").addEventListener("click", () => {
   try { localStorage.setItem(fb3Key(), $("fb3").classList.contains("closed") ? "closed" : "open"); } catch (_) {} $("fb3Auto").hidden = false;
 });
 $("fb3Auto").onclick = () => { try { localStorage.removeItem(fb3Key()); } catch (_) {} lsPaint(); };
-document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => { const sn = b.closest(".subnav"); sn.classList.toggle("closed"); delete sn.dataset.auto; if (lsWs) { lsPaint(); fitChips(); } });
+document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => { const sn = b.closest(".subnav"); sn.classList.toggle("closed"); delete sn.dataset.auto; if (lsTable) { lsPaint(); fitChips(); } });
 // 更多：页头右边的 ⋯
 $("lsActs").addEventListener("click", e => { const b = e.target.closest("[data-more-acts]"); if (!b) return; e.stopPropagation(); const m = b.nextElementSibling, was = m.hidden;
   $("lsActs").querySelectorAll(".dd .menu").forEach(x => x.hidden = true); m.hidden = !was; });
@@ -284,13 +320,13 @@ function lsDialog(title, buttons) {
 function toastHtml(html) { toast(""); $("toastText").innerHTML = html; }
 $("toast").addEventListener("click", e => { const a = e.target.closest("[data-no]"); if (a) { e.preventDefault(); openInv(a.dataset.no); } });
 // 点空白处（不在行上）或按 Esc：取消选中，信息栏收起（同日记账页）
-function lsClear() { if (!lsPicked.size) return; lsPicked.clear(); try { lsWs.resetSelection(); } catch (_) {} lsPaint(); }
+function lsClear() { if (!lsPicked.size) return; lsPicked.clear(); lsCursor = -1; lsPaint(); }
 $("listFrame").addEventListener("mousedown", e => {
-  if (e.target.closest("#g3 tbody, #g3 thead, #fb3, .menu, .chipwrap, .page-head, .ltools, .qv, .subnav, .app-bar, .gridfoot, .jcalendar, .jcontextmenu")) return;
+  if (e.target.closest("#g3 tbody, #g3 thead, #fb3, .menu, .chipwrap, .page-head, .ltools, .qv, .subnav, .app-bar, .gridfoot, .jcalendar, .fpane, .fpbar")) return;
   lsClear();
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && lsPicked.size && (jspreadsheet.current === lsWs || !jspreadsheet.current) && !document.querySelector(".chipwrap .menu")) lsClear(); });
-addEventListener("resize", () => { if (lsWs) { lsPaint(); fitChips(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && lsPicked.size && !document.querySelector(".chipwrap .menu, .overlay:not([hidden])")) lsClear(); });
+addEventListener("resize", () => { if (lsTable) { lsPaint(); fitChips(); } });
 // ---- 筛选窗格（js/filter-pane.js）的接口：它只通过这里读写清单的筛选状态 ----
 if (typeof FP !== "undefined") FP.init({
   key: LIST.key, frame: $("listFrame"), tools: $("listFrame").querySelector(".ltools"), body: $("listFrame").querySelector(".pagebody"), gridEl: $("g3"),
@@ -299,6 +335,10 @@ if (typeof FP !== "undefined") FP.init({
   set: (k, v) => { if (k === "period") Object.assign(LS, v ? { period: "custom", from: v.from, to: v.to } : { period: "全部", from: "", to: "" }); else LS[k] = v || []; },
   refresh: () => { lsRender(); fitChips(); },
 });
-lsOpenPage((() => { const first = Object.keys(PAGES)[0]; try { const v = localStorage.getItem(SIDE_KEY); return v in PAGES ? v : first; } catch (_) { return first; } })());
+// TanStack Table core 是 ES 模块：加载好再开第一页
+import(TANSTACK).then(m => { TC = m;
+  lsOpenPage((() => { const first = Object.keys(PAGES)[0]; try { const v = localStorage.getItem(SIDE_KEY); return v in PAGES ? v : first; } catch (_) { return first; } })());
+  window.dispatchEvent(new Event("list-ready"));
+}).catch(() => { $("g3").innerHTML = '<div class="empty-state"><b>表格组件没加载上</b><div class="xs">需要联网（cdn.jsdelivr.net）</div></div>'; });
 
 paintIcons();

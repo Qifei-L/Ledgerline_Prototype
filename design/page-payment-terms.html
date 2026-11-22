@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>付款条件 · Ledgerline 设计</title>
+<link rel="stylesheet" href="vendor/jsuites.css">
+<link rel="stylesheet" href="vendor/jspreadsheet.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+<script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+</head>
+<body>
+<header class="doc-top">
+  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户 - 明细试算表</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a></nav>
+</header>
+
+<div class="doc wide">
+  <main>
+    <h1 class="pg-title">付款条件</h1>
+    <section class="s" id="sPt">
+      <p class="cap"><b class="k">用在哪</b>：能改的设置表（BC 的设置清单可以直接改）。照 BC 页面 4 Payment Terms：代码、到期日计算公式、付款折扣日期计算公式、折扣 %、计算贷项通知单的付款折扣、说明。设置 → 通用 → 付款条件。和只读清单（客户、销售发票…）不同，这里用 Jspreadsheet 的 Excel 模式。</p>
+      <div class="trybar"><b>试一试</b>
+        <span>改一个说明 → 底栏“已保存”</span>
+        <span>到期日计算公式写 30X → 红色提示；折扣 % 写 120 → 提示</span>
+        <span>最后一行按 Enter 加一行；行号左边的垃圾桶点两次删除</span>
+        <span>代码写成已有的“30 天” → 重复提示</span>
+      </div>
+      <div class="frame" id="ptFrame" data-nav="设置/付款条件">
+        <div class="app-bar">
+          <span class="brand">Ledgerline</span>
+          <nav class="mods"></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav" id="subnav3">
+            <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"></div>
+          </aside>
+          <div class="pagewrap">
+            <div class="page-head">
+              <h1>付款条件</h1>
+              <span class="grow"></span>
+              <div class="acts" id="ptActs"><button class="btn outline" data-pt="new"><i data-i="plus"></i>新建</button><button class="btn outline" data-pt="translation">翻译</button></div>
+            </div>
+            <div class="pagebody"><div class="main"><div id="ptGrid" class="lgrid"></div></div></div>
+          </div>
+        </div>
+        <div class="gridfoot pagefoot" id="ptFoot"></div>
+      </div>
+      <h3 class="sub">规则</h3>
+      <ul class="rules">
+        <li><b>能改的清单</b>：打字就改，<kbd>Enter</kbd> 往下、<kbd>Tab</kbd> 往右；最后一行按 <kbd>Enter</kbd> 加一行；行号左边的垃圾桶点两次删除（<kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销）。每行改完没问题就自动保存，底栏一句“已保存”。</li>
+        <li><b>检查</b>：代码必填、不能重复；两个计算公式要是 BC 的日期公式（30D、2W、1M、CM、CM+10D、-1Y、D10…，字母大小写都行，自动转成大写）；折扣 % 在 0 到 100；有折扣 % 就要写付款折扣日期计算公式。必填没填 2px 红下划线，写错了红色；问题列在底栏，点一条跳到那一格。</li>
+        <li><b>动作</b>：新建（加一行）、翻译（BC 的 Translation，还没设计）。</li>
+      </ul>
+    </section>
+  </main>
+</div>
+
+<div class="ctip" id="ctip" hidden></div>
+<div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
+
+<script src="js/core.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/grid.js"></script>
+<script src="js/page-payment-terms.js"></script>
+</body>
+</html>

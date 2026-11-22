@@ -109,3 +109,24 @@
 .lgrid.list .jss_worksheet > thead > tr > td { cursor: pointer; }
 .lgrid.list .jss_worksheet > thead > tr > td.sort-asc::after { content: " ↑"; color: var(--foreground); }
 .lgrid.list .jss_worksheet > thead > tr > td.sort-desc::after { content: " ↓"; color: var(--foreground); }
+/* 只读清单（js/list.js，TanStack Table core + 自己画的表）：外观同以前的清单 —— 表头色带、行号列、选中整行 */
+.lgrid table.lt { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: var(--fs-table); color: var(--foreground); outline: none; }
+.lgrid .lt thead th { position: sticky; top: var(--h-bar); z-index: 3; background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 12px; text-align: left;
+  height: var(--h-head); padding: 0 6px; border-bottom: 1px solid color-mix(in oklch, var(--border), var(--foreground) 14%); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; user-select: none; }
+.lgrid .lt thead th.num { text-align: right; }
+.lgrid .lt thead th.rn { border-left: 0; cursor: default; }
+.lgrid .lt thead th.sort-asc::after { content: " ↑"; color: var(--foreground); }
+.lgrid .lt thead th.sort-desc::after { content: " ↓"; color: var(--foreground); }
+.lgrid .lt thead th .rz { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; }
+.lgrid .lt thead th { position: sticky; }
+.lgrid .lt tbody td { height: var(--h-row); padding: 0 6px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-bottom: 1px solid var(--border); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent); cursor: default; }
+.lgrid .lt tbody td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.lgrid .lt tbody td.rn { color: var(--ring); font-size: 12px; border-left: 0; text-align: center; }
+.lgrid .lt tbody tr:hover > td { background-color: color-mix(in oklch, var(--muted) 45%, transparent); }
+.lgrid .lt tbody tr.picked > td { background-color: color-mix(in oklch, var(--link) 6%, transparent); }
+.lgrid .lt tbody tr.picked > td.rn { color: var(--foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--sel); }
+.lgrid .lt:focus-visible tbody tr.picked > td { background-color: color-mix(in oklch, var(--link) 9%, transparent); }
+#listFrame.fp-open #g3 .lt thead th { top: 0; }
+.lsctx { min-width: 180px; }
