@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>客户 · Ledgerline 设计</title>
+<title>客户 · Ledgerline</title>
 <link rel="stylesheet" href="vendor/jsuites.css">
 <link rel="stylesheet" href="vendor/jspreadsheet.css">
 <link rel="stylesheet" href="css/tokens.css">
@@ -14,27 +14,10 @@
 <script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 </head>
-<body>
-<header class="doc-top">
-  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="on">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户 - 明细试算表</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a></nav>
-</header>
-
-<div class="doc wide">
-  <main>
-    <h1 class="pg-title">客户</h1>
-    <section class="s" id="sCust">
-      <p class="cap"><b class="k">用在哪</b>：照 BC 页面 22 Customer List（客户）。销售 → 客户。每个客户一行，余额、到期余额、销售额、付款都是本币；点编号打开客户卡片（BC 页面 21）。分录打开客户分类账，报表 ▾ 里有客户明细试算表。</p>
-      <div class="trybar"><b>试一试</b>
-        <span>选中 Angkor Build → 信息栏是 BC 的客户统计和销售历史</span>
-        <span>选中一个客户 → 分录（只看他的分类账）；什么都不选 → 分录（全部）</span>
-        <span>报表 ▾ → 财务报表 → 客户 - 明细试算表</span>
-        <span>新建单据 ▾ → 销售发票（带上客户）；统计；删除（有余额的不能删）</span>
-        <span>信息栏手动开 / 关过会记住 <button class="btn link" id="fb3Auto" hidden>恢复自动</button></span>
-      </div>
-      <div class="frame" id="listFrame" data-nav="销售/客户">
+<body class="app">
+<div class="frame" id="listFrame" data-nav="销售/客户">
         <div class="app-bar">
-          <span class="brand">Ledgerline</span>
+          <a class="brand" href="app.html">Ledgerline</a>
           <nav class="mods"></nav>
           <span class="grow"></span>
           <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
@@ -66,7 +49,7 @@
                 <div class="empty-state" id="lsEmpty" hidden><div class="ico"><i data-i="search"></i></div><b>没有符合条件的客户</b><div class="xs">换个条件，或者</div><button class="btn outline sm" data-ls="clear">清除筛选</button></div>
               </div>
               <aside class="factbox closed" id="fb3">
-                <div class="fh"><span class="t" id="fb3T">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="展开信息栏"><i data-i="panelright"></i></button></div>
+                <div class="fh"><span class="t" id="fb3T">信息</span><span class="grow"></span><button class="btn link xs fbauto" id="fb3Auto" hidden>恢复自动</button><button class="btn ghost icon sm" data-fbtoggle aria-label="展开信息栏"><i data-i="panelright"></i></button></div>
                 <div id="fb3Body"></div>
               </aside>
             </div>
@@ -74,17 +57,8 @@
         </div>
         <div class="gridfoot pagefoot" id="g3foot"></div>
       </div>
-      <div class="overlay" id="lsDlg" hidden></div>
-      <h3 class="sub">规则</h3>
-      <ul class="rules">
-        <li><b>列</b>（照 BC 页面 22 默认显示的）：编号、名称、责任中心、地点代码、电话号码、联系人、余额（本币）、到期余额（本币，大于零红字）、销售额（本币）、付款（本币）。BC 里默认不显示的 26 个字段在列设置里（名称 2、邮政编码、国家/地区代码、销售员代码、客户过账组、付款条件代码、信用额度…）。</li>
-        <li><b>页头</b>（BC 的清单：按钮一直在，作用于选中的那一行）：新建、修改、删除、分录（选了客户只看他的；没选看全部）、统计（BC 页面 151）、新建单据 ▾（销售报价、销售订单、销售发票、销售贷项通知单、催款单）、报表 ▾（BC 页面 22 的报表分组：财务报表、销售报表、常规、销售）；⋯ 里：收款日记账、登记客户付款、销售日记账、收货地址、联系人、维度、价格和折扣、发送电子邮件、应用模板。</li>
-        <li><b>删除</b>：有余额或未过账单据的客户不能删，提示把“冻结”设为“全部”。</li>
-        <li><b>信息栏</b>（选中一行）：BC 的客户统计（Customer Statistics FactBox）和售至客户销售历史（Sales Hist. Sell-to FactBox）。<b>底栏</b>：余额、到期余额、销售额、付款合计（本币）。余额合计 = 客户分类账的本币剩余合计。</li>
-      </ul>
-    </section>
-  </main>
-</div>
+<div class="overlay" id="lsDlg" hidden></div>
+
 
 
 <!-- 选择器弹出框 -->

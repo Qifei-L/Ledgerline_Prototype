@@ -229,7 +229,7 @@ ${tableHtml(result.rows, true)}
   async function open(url, opts = {}) {
     try { D = await (await fetch(url, { cache: "no-cache" })).json(); }
     catch (_) { $("rpBody").innerHTML = `<div class="empty-state"><b>读不到报表描述 ${esc(url)}</b><div class="xs">要用本地网页服务器打开（例如 python -m http.server），直接双击打开文件时浏览器不让读 JSON。</div></div>`; return; }
-    document.title = D.title + " · Ledgerline 设计";
+    document.title = D.title + " · Ledgerline";
     $("rpActs").innerHTML = (D.actions || []).map((a, i) => `<button class="btn ${i === 0 ? "outline" : "outline"}" data-rpa="${a.key}" title="${esc(a.bcName || "")}">${a.key === "print" ? icon("printer") : a.key === "sendExcel" ? icon("download") : icon("sliders")}${esc(a.title)}</button>`).join("");
     paintIcons($("rpActs"));
     $("rpActs").onclick = async e => { const b = e.target.closest("[data-rpa]"); if (!b) return;

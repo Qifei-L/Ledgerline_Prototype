@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>客户 - 明细试算表 · Ledgerline 设计</title>
+<title>客户 - 明细试算表 · Ledgerline</title>
 <link rel="stylesheet" href="vendor/jsuites.css">
 <link rel="stylesheet" href="vendor/jspreadsheet.css">
 <link rel="stylesheet" href="css/tokens.css">
@@ -13,27 +13,10 @@
 <script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
 </head>
-<body>
-<header class="doc-top">
-  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="on">客户 - 明细试算表</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a></nav>
-</header>
-
-<div class="doc wide">
-  <main>
-    <h1 class="pg-title">客户 - 明细试算表</h1>
-    <section class="s" id="sRp">
-      <p class="cap"><b class="k">用在哪</b>：照 BC 报表 104 Customer - Detail Trial Bal.。从客户清单“报表 ▾ › 财务报表”或顶栏“报表”打开：先出请求页面（筛选和选项），再预览；可以打印 / 另存为 PDF、导出 Excel。
-        这张报表由一个 JSON 描述（<a class="lk" href="reports/customer-detail-trial-bal.json">reports/customer-detail-trial-bal.json</a>，格式同原型已有的 type = Report 页面描述，见 <a class="lk" href="reports/report.schema.json">report.schema.json</a>）加一个数据源（js/datasources.js）生成，渲染器是 js/report.js。</p>
-      <div class="trybar"><b>试一试</b>
-        <span>请求页面里勾“按本币显示金额”或“每个客户另起一页”</span>
-        <span>打印 / 另存为 PDF → 分页预览（A4、每页表头、页眉页脚、页码）</span>
-        <span>导出 Excel → 两个工作表：排好版的和“数据”平表</span>
-        <span>点单据编号打开发票；双击一行打开客户分类账</span>
-      </div>
-      <div class="frame" id="rpFrame" data-nav="报表/客户 - 明细试算表">
+<body class="app">
+<div class="frame" id="rpFrame" data-nav="报表/客户 - 明细试算表">
         <div class="app-bar">
-          <span class="brand">Ledgerline</span>
+          <a class="brand" href="app.html">Ledgerline</a>
           <nav class="mods"></nav>
           <span class="grow"></span>
           <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
@@ -56,16 +39,8 @@
         </div>
         <div class="gridfoot pagefoot" id="rpFoot"></div>
       </div>
-      <h3 class="sub">规则</h3>
-      <ul class="rules">
-        <li><b>报表 = 数据源 + JSON</b>：JSON 就是原型已经在用的页面描述格式（type = Report，32 张报表都是这样写的）：filters 是请求页面，columns 是列，rowStyle 是行的粗体 / 缩进；数据源返回带 rowType（标题、分录、合计…）的行。打印排版（纸张、页眉页脚、列宽、另起一页）和 Excel（两个工作表）是新加的可选两段。会计计算都在数据源里。</li>
-        <li><b>照 BC 104</b>：请求页面的筛选 = 编号、搜索名称、客户过账组、日期筛选；选项 = 按本币显示金额、每个客户另起一页、不包括只有余额的客户。借方 / 贷方两列还是一列金额由总账设置的“显示金额”决定（不在请求页面上）。每个客户：标题行（编号 名称，余额列 = 期间前余额）→ 期间里的每条分录（单据编号下一行斜体是外部单据编号；剩余金额为零不显示；收款不写到期日）→ 合计行（名称、借方 / 贷方合计、期末余额）；最后：期间前合计（本币）、合计（本币）。期间里记在期间前分录上的汇兑损益并进起始余额，不单独成行（同 BC）。</li>
-        <li><b>打印 / PDF</b>：Paged.js 分页（A4 纵向，列宽照 BC 版式），每页重复表头，页眉：报表名、期间、公司、日期、用户；页脚：页码。用浏览器打印那个分页后的页面，选“另存为 PDF”就是 PDF。</li>
-        <li><b>Excel</b>：ExcelJS 生成 .xlsx：第一个工作表和屏幕一样（加粗、缩进、千分位、按币种的小数位）；“数据”工作表是平表（期初余额、期初余额调整各一行），数字是数字、日期是日期，按客户加“金额(本币)”= 期末余额。</li>
-      </ul>
-    </section>
-  </main>
-</div>
+
+
 
 <div class="overlay" id="rpReq" hidden></div>
 <div class="ppov" id="rpPrint" hidden></div>

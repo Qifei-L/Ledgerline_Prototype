@@ -21,13 +21,14 @@ function swatches(el, list) {
   el.innerHTML = list.map(([n, v, hex, use]) => `<div class="sw"><div class="swc" style="background:var(${v})"></div>
     <div class="meta"><b>${n}</b><span class="hex">${hex}</span><div><code>${v}</code></div><div>${use}</div></div></div>`).join("");
 }
-swatches($("swBase"), SW_BASE); swatches($("swSem"), SW_SEM);
+if ($("swBase")) { swatches($("swBase"), SW_BASE); swatches($("swSem"), SW_SEM); }
 
 // 间距
-$("sizeRows").innerHTML = [
+if ($("sizeRows")) $("sizeRows").innerHTML = [
   ["表格行", 26], ["表头 / 合计行", 28], ["输入框、按钮", 28], ["小按钮", 24], ["标签", 20], ["模块栏", 36], ["顶栏", 44],
 ].map(([n, h]) => `<tr><td>${n}</td><td class="num" style="text-align:left">${h}px</td><td><div style="height:${h}px;width:${h * 6}px;max-width:100%;background:var(--muted);border:1px solid var(--border);border-radius:3px"></div></td></tr>`).join("");
 
+if ($("toastOk")) {   // 组件页才有下面这些例子
 // 提示条
 $("toastOk").onclick = () => toast("已过账 3 张收款单，生成凭证 JV-0108 至 JV-0110");
 $("toastErr").onclick = () => toast("2 张没过账：第 3 行日期不对，第 4 行账户必填", true);
@@ -53,4 +54,7 @@ renderIssuesDemo();
 $("applyTplHost").innerHTML = APPLY_HTML; paintIcons($("applyTplHost")); wireApply($("applyTpl"));
 $("openApply").onclick = openApply;
 
+}
+// 图标（基础页）
+if ($("iconGrid")) $("iconGrid").innerHTML = Object.keys(ICONS).map(k => `<div class="ic">${icon(k)}<code>${k}</code></div>`).join("");
 paintIcons();

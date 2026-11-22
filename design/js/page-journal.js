@@ -58,7 +58,7 @@ function fbAuto(rowSelected) { const m = fbStored(); $("fbAuto").hidden = !m; se
 function fbRemember(open) { try { localStorage.setItem(fbKey(), open ? "open" : "closed"); } catch (_) {} $("fbAuto").hidden = false; }
 $("fbAuto").onclick = () => { try { localStorage.removeItem(fbKey()); } catch (_) {} fbAuto(!!g2.sel); };
 function clearG2() { if (!g2.sel) return; try { g2.ws.resetSelection(); } catch (_) {} g2.sel = null; markCur(g2); $("ctip").hidden = true; g2.renderFoot(); factbox(g2); }
-document.querySelector("#s9 .frame").addEventListener("mousedown", e => {
+document.querySelector(".frame").addEventListener("mousedown", e => {
   if (e.target.closest("#g2, #fb2, .menu, .split, .dd, .subnav, .app-bar, .gridtop, .page-head")) return;
   clearG2();
 });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>客户卡片 · Ledgerline 设计</title>
+<title>客户卡片 · Ledgerline</title>
 <link rel="stylesheet" href="vendor/jsuites.css">
 <link rel="stylesheet" href="vendor/jspreadsheet.css">
 <link rel="stylesheet" href="css/tokens.css">
@@ -13,26 +13,10 @@
 <script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
 </head>
-<body>
-<header class="doc-top">
-  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="on">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户 - 明细试算表</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a></nav>
-</header>
-
-<div class="doc wide">
-  <main>
-    <h1 class="pg-title">客户卡片</h1>
-    <section class="s" id="sCc">
-      <p class="cap"><b class="k">用在哪</b>：照 BC 页面 21 Customer Card。从客户清单点编号进来。快速选项卡和字段照 BC：常规、地址和联系人、开票、付款、发货、统计；BC 的“附加”字段在每个选项卡底部“显示更多”里。改了就保存（BC 卡片自动保存）。</p>
-      <div class="trybar"><b>试一试</b>
-        <span><a class="lk" href="page-customer-card.html?no=C10010">C10010 Angkor Build</a>（有逾期）· <a class="lk" href="page-customer-card.html?no=C10200">C10200 Bangkok</a>（泰铢、国外）· <a class="lk" href="page-customer-card.html?new=1">新建客户</a></span>
-        <span>点“付款”“统计”展开；“显示更多”看 BC 的附加字段</span>
-        <span>分录 → 只看这个客户的客户分类账；报表 ▾；新建单据 ▾ → 销售发票</span>
-        <span>改“信用额度”或“冻结” → 已保存</span>
-      </div>
-      <div class="frame" id="ccFrame" data-nav="销售/客户">
+<body class="app">
+<div class="frame" id="ccFrame" data-nav="销售/客户">
         <div class="app-bar">
-          <span class="brand">Ledgerline</span>
+          <a class="brand" href="app.html">Ledgerline</a>
           <nav class="mods"></nav>
           <span class="grow"></span>
           <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
@@ -61,16 +45,8 @@
           </div>
         </div>
       </div>
-      <h3 class="sub">规则</h3>
-      <ul class="rules">
-        <li><b>页头</b>：面包屑“客户 › 编号”；标题 = 编号 · 名称（冻结了带红标签）。动作照 BC：分录（客户分类账，只看这个客户）、统计（BC 页面 151）、新建单据 ▾（销售报价、销售订单、销售发票、销售贷项通知单、催款单）、报表 ▾（BC 页面 21 的报表：客户详细账龄、客户 - 标签、客户 - 截至某日余额、对账单、计划对账单）；⋯ 里：维度、审批、备注、银行账户、收货地址、联系人、价格和折扣、应用模板、发送电子邮件、合并重复项、删除。</li>
-        <li><b>快速选项卡</b>（BC 的名称和顺序）：常规（一直打开）、地址和联系人、开票（子分组：过账明细、价格和折扣）、付款、发货（子分组：发货方法）、统计（子分组：常规、余额、付款、本年销售、交互，加应收账龄图）。收起时一行显示 BC 的“Promoted”字段。BC 的“Additional”字段在“显示更多”里。</li>
-        <li><b>只读</b>：余额、到期余额（点开客户分类账）、销售额、成本、利润和统计里的数字 —— 都从客户分类账算，和客户清单、客户分类账一致。</li>
-        <li><b>信息栏</b>（BC 页面 21 的 FactBox）：客户图片、附件、售至客户销售历史、客户统计、维度。</li>
-      </ul>
-    </section>
-  </main>
-</div>
+
+
 
 <div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
 

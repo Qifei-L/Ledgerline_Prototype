@@ -60,7 +60,7 @@ function renderTabs() {
       .replace(/<div class="dsub[^"]*">[^<]*<\/div>(?=(<div class="dsub|$))/g, "");   // 子分组里没有显示的字段就不要标题
     return `<section class="ftab ${open ? "" : "closed"}" data-t="${t.id}"><div class="fh2" data-tt="${t.id}" role="button" tabindex="0" aria-expanded="${open}">${icon("down")}<span>${t.title}</span>${open ? "" : `<span class="fsum">${summary(t)}</span>`}</div>
       <div class="dform">${body}</div>${t.chart && open ? agingChart() : ""}
-      ${more.length ? `<div class="dmore"><button class="btn link xs" data-tm="${t.id}">${tMore[t.id] ? "显示更少" : "显示更多"}</button></div>` : ""}</section>`;
+      ${more.length ? `<div class="dmore"><button class="btn more-t ${tMore[t.id] ? "open" : ""}" data-tm="${t.id}">${tMore[t.id] ? "显示更少" : "显示更多"}</button></div>` : ""}</section>`;
   }).join("");
 }
 // BC Aged Acc. Receivable Chart（统计选项卡里）：按到期日的账龄，本币

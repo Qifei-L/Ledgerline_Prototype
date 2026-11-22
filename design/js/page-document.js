@@ -70,7 +70,7 @@ function renderHead() {
     const open = g.fixed || dOpen[g.id], all = g.fields.filter(f => !f[5] || dDoc.posted), more = all.filter(f => f[6]), fields = all.filter(f => !f[6] || dShowMore[g.id]);
     return `<section class="ftab ${open ? "" : "closed"}" data-g="${g.id}"><div class="fh2" ${g.fixed ? "" : `data-gt="${g.id}" role="button" tabindex="0" aria-expanded="${open}"`}>${g.fixed ? "" : icon("down")}<span>${g.title}</span>${g.sum ? `<span class="fsum">${g.sum(dDoc.head)}</span>` : ""}</div>
       <div class="dform">${fields.map(f => `<div class="dfield"><label>${f[1]}${f[3] ? '<span class="req">*</span>' : ""}</label>${dControl(f)}</div>`).join("")}</div>
-      ${more.length ? `<div class="dmore"><button class="btn link xs" data-sm="${g.id}">${dShowMore[g.id] ? "收起" : `显示更多（${more.map(f => f[1]).join("、")}）`}</button></div>` : ""}</section>`;
+      ${more.length ? `<div class="dmore"><button class="btn more-t ${dShowMore[g.id] ? "open" : ""}" data-sm="${g.id}">${dShowMore[g.id] ? "显示更少" : `显示更多（${more.map(f => f[1]).join("、")}）`}</button></div>` : ""}</section>`;
   }).join("");
   if (canEdit()) $("dHead").querySelectorAll(".input.dt").forEach(el => jSuites.calendar(el, { format: "YYYY-MM-DD", readonly: false, ...CAL_TEXT,
     onchange: (e, v) => { const nv = String(v || "").slice(0, 10); if (nv === (dDoc.head[el.dataset.k] || "")) return; el.value = nv; setHead(el.dataset.k, nv); } }));

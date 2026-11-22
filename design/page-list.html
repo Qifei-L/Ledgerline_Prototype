@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>列表页 · Ledgerline 设计</title>
+<title>销售发票 · Ledgerline</title>
 <link rel="stylesheet" href="vendor/jsuites.css">
 <link rel="stylesheet" href="vendor/jspreadsheet.css">
 <link rel="stylesheet" href="css/tokens.css">
@@ -14,27 +14,10 @@
 <script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 </head>
-<body>
-<header class="doc-top">
-  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="on">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户 - 明细试算表</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a></nav>
-</header>
-
-<div class="doc">
-  <main>
-    <h1 class="pg-title">列表页</h1>
-    <section class="s" id="s11">
-      <p class="cap"><b class="k">用在哪</b>：一类单据的清单。例子：销售 → 销售发票。一页里用开关切换 <b>未过账</b>（还能改）和 <b>已过账</b>（只读，另一套编号）；外框同日记账页，表格同基础页“表格”，但只读。</p>
-      <div class="trybar"><b>试一试</b>
-        <span>修改：<button class="btn link" data-try="PSI-0111" data-act="edit">修改 PSI-0111</button>，保存时 <button class="btn link" data-try="PSI-0111" data-act="save" data-kind="fields">只改了到期日、备注</button> / <button class="btn link" data-try="PSI-0111" data-act="save" data-kind="amount">改了外部单据编号或金额</button></span>
-        <span>删除：<button class="btn link" data-try="PSI-0112" data-act="delete">删除 PSI-0112</button></span>
-        <span>改不了 / 删不了：<button class="btn link" data-try="PSI-0108" data-act="edit">修改 PSI-0108</button>（已收款）；<button class="btn link" data-try="PSI-0106" data-act="delete">删除 PSI-0106</button>（已收款）；<button class="btn link" data-try="PSI-0101" data-act="edit">修改 PSI-0101</button>（10 月已结账）</span>
-        <span>没有结果：在“未过账”选“币种：KHR + 状态：已发布”</span>
-        <span>信息栏手动开 / 关过会记住 <button class="btn link" id="fb3Auto" hidden>恢复自动</button></span>
-      </div>
-      <div class="frame" id="listFrame" data-nav="销售/销售发票">
+<body class="app">
+<div class="frame" id="listFrame" data-nav="销售/销售发票">
         <div class="app-bar">
-          <span class="brand">Ledgerline</span>
+          <a class="brand" href="app.html">Ledgerline</a>
           <nav class="mods"></nav>
           <span class="grow"></span>
           <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
@@ -66,7 +49,7 @@
                 <div class="empty-state" id="lsEmpty" hidden><div class="ico"><i data-i="search"></i></div><b>没有符合条件的发票</b><div class="xs">换个条件，或者</div><button class="btn outline sm" data-ls="clear">清除筛选</button></div>
               </div>
               <aside class="factbox closed" id="fb3">
-                <div class="fh"><span class="t" id="fb3T">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="展开信息栏"><i data-i="panelright"></i></button></div>
+                <div class="fh"><span class="t" id="fb3T">信息</span><span class="grow"></span><button class="btn link xs fbauto" id="fb3Auto" hidden>恢复自动</button><button class="btn ghost icon sm" data-fbtoggle aria-label="展开信息栏"><i data-i="panelright"></i></button></div>
                 <div id="fb3Body"></div>
               </aside>
             </div>
@@ -74,39 +57,8 @@
         </div>
         <div class="gridfoot pagefoot" id="g3foot"></div>
       </div>
-      <div class="overlay" id="lsDlg" hidden></div>
-      <div class="cols" style="margin-top:12px">
-        <div class="demo">
-          <h3 class="sub" style="margin-top:0">加载中</h3>
-          <div class="skel-rows" aria-label="加载中"><div></div><div></div><div></div><div></div><div></div></div>
-          <p class="xs muted" style="margin:8px 0 0">表头先出来，行用灰条占位；超过 0.3 秒才显示，免得一闪。</p>
-        </div>
-        <div class="demo">
-          <h3 class="sub" style="margin-top:0">没有结果</h3>
-          <div class="empty-state" style="padding:16px"><div class="ico"><i data-i="search"></i></div><b>没有符合条件的发票</b><div class="xs">换个条件，或者</div><button class="btn outline sm">清除筛选</button></div>
-          <p class="xs muted" style="margin:8px 0 0">筛选后一张都没有时，表格位置显示这个（上面的表格里在“未过账”选“币种：KHR + 状态：已发布”也能看到）。</p>
-        </div>
-      </div>
-      <h3 class="sub">规则</h3>
-      <ul class="rules">
-        <li><b>开关</b>“未过账 7 | 已过账 12”放在标题同一行，浅灰底、当前那段白底深字；个数跟着搜索和筛选走；下次打开停在上次那一边。</li>
-        <li><b>未过账</b>：编号 SI-…，能改。状态点：未发布 空心灰、已发布 灰、待审批 琥珀。没有“未收”列。<b>发布 / 取消发布</b>：选中后在页头（和“更多”）里；选中的有“未发布”的才出现“发布”，有“已发布”的才出现“取消发布”；不弹确认，提示“已发布 / 已取消发布”。</li>
-        <li><b>已过账</b>：只读，编号 PSI-…，原来的 SI-… 在“原单据编号”列（默认隐藏）。状态点：未收 灰、部分收款 琥珀、已收清 绿、逾期 红、已取消 / 已更正 灰；逾期的未收金额是红字。</li>
-        <li><b>页头</b>：标题、开关、操作；没有面包屑，标题旁不写个数。未过账：过账、发布、打印、新建（主按钮），更多里：预览过账、取消发布、复制、删除（红）、发送审批、发邮件。已过账：收款（主按钮）、修改、打印、导出，更多里：删除（红）、开贷项通知单、复制、查找分录、客户分录、发邮件。<b>选中后</b>换成“已选 N 张：…· 取消选择”。</li>
-        <li><b>筛选</b>：日期区间（本月 / 上月 / 今年 / 全部 / 自定义区间）、客户、币种、状态。状态跟着开关变：未过账 = 未发布 / 已发布 / 待审批；已过账 = 逾期 / 未收清 / 已收清 / 已取消 / 已更正。多选：客户有搜索框和勾选列表（已选的排前面），币种、状态只有勾选；底部“清除 / 确定”，点外面也算确定；同一个筛选里是“或”，不同筛选之间是“且”。</li>
-        <li><b>筛选的样子</b>：没设的只有灰字“客户 ⌄”；设了的是灰色“客户：”+ 深色值 + ×，没有边框，悬停才有浅底；最宽约 180px，超出省略、鼠标停上去看全部；选了多个显示“客户：3 个”；日期跨年才写年份（2025-12-20 至 01-05）；一排放不下时不换行，多的收进“+N 个筛选”。</li>
-        <li><b>金额</b>：“金额”不含税，“含税金额”含税（默认显示，在金额后面）；“未收”按含税金额算，没收过钱的未收 = 含税金额；底栏按币种合计金额、含税金额、未收。</li>
-        <li><b>表格</b>：点列头排序，再点反过来；金额、含税金额、未收列先按币种再按金额。点行号或任意格子选中（<kbd>Shift</kbd> 连选、<kbd>Ctrl</kbd> 加选）。点蓝色编号打开单据，单据页才出现面包屑，如 <span class="crumbs" style="display:inline-flex">销售发票 <i data-i="right"></i> <span class="here">PSI-0101</span></span>。</li>
-        <li><b>列设置</b>：左边勾选显示 / 隐藏，状态和单据编号锁住（小锁）；“显示中”按表格顺序、右边 ⋮⋮ 拖动换顺序，下面“未显示”；列多于 8 个时上面有搜索框；底部“恢复默认”和“已显示 N / M 列”。也可以直接拖列头换顺序、拖列头右边线改宽度。</li>
-        <li><b>信息栏</b>：同日记账页；另外，要展开但放不下时先收起左边页面栏，还放不下就不展开（不出现横向滚动）；信息栏再收起时页面栏自动打开。<b>底栏</b>：当前筛选下的张数和按币种的合计；选了行时加“已选”的合计。</li>
-        <li><b>修改</b>：直接打开发票改。只改了到期日、承诺付款日、争议状态、备注（过账说明）、您的参考号、付款方式（其次：付款参考号、公司银行账户、承运商、承运服务、包裹追踪号），保存后提示“已保存”；改了别的任何字段，保存后提示“已保存为 PSI-0121”（可点），旧发票变成“已更正 → PSI-0121”。</li>
-        <li><b>删除</b>：一行红色确认“删除 PSI-0101？”（取消 / 删除），多选时“删除 3 张发票？”；删完提示“已删除”。已过账的删掉后行还在，状态“已取消”。已取消、已更正不算进合计，也不出现在逾期 / 未收清 / 已收清里。</li>
-        <li><b>改不了 / 删不了</b>：一句话加一个按钮，不解释、不用红色 —— 已收款：“这张发票已收款，先撤销收款再改”〔撤销收款〕；所在月份已结账：“这个月已结账，请开贷项通知单调整”〔开贷项通知单〕。</li>
-        <li><b>加载中 / 没有结果</b>：见上面两个例子。长列表不分页，一直往下滚。</li>
-      </ul>
-    </section>
-  </main>
-</div>
+<div class="overlay" id="lsDlg" hidden></div>
+
 
 <!-- 选择器弹出框 -->
 <div class="pop" id="pop" hidden>

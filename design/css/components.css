@@ -481,3 +481,31 @@ table.dl.rp tr.total.first td { border-top: 1.5px solid var(--foreground); }
 table.dl.rp tr.total.last td { border-bottom: 3px double var(--foreground); }
 table.dl.rp td { border-left: 0; }
 table.dl.rp thead th { border-left: 0; }
+/* ---- 链接：全站一个样子（链接蓝、没有下划线，悬停才有） ---- */
+a { color: var(--link); text-decoration: none; }
+a:not([class]):hover, a.lk:hover, .lk:hover, .crumbs a:hover, a.doclink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lk { color: var(--link); text-decoration: none; cursor: pointer; }
+.crumbs a { color: var(--link); }
+.dform .ro.num a { font-variant-numeric: tabular-nums; }
+/* 显示更多 / 显示更少：安静的文字按钮 + ⌄ / ⌃ */
+.btn.more-t { background: none; border: 0; height: auto; padding: 2px 0; color: var(--muted-foreground); font-size: 12px; font-weight: 400; box-shadow: none; }
+.btn.more-t::after { content: "⌄"; margin-left: 4px; position: relative; top: -2px; }
+.btn.more-t.open::after { content: "⌃"; top: 2px; }
+.btn.more-t:hover { color: var(--foreground); text-decoration: none; }
+/* ---- 应用（app.html 和各页面）：整页就是软件，没有设计说明 ---- */
+body.app { margin: 0; background: var(--background); }
+body.app > .frame { border: 0; border-radius: 0; box-shadow: none; min-height: 100vh; display: flex; flex-direction: column; overflow: visible; }
+body.app > .frame > .appbody { flex: 1; }
+body.app .app-bar { position: sticky; top: 0; z-index: 41; }
+.app-bar a.brand { color: inherit; text-decoration: none; }
+.fbauto { margin-right: 4px; }
+.homego { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 0 16px 48px; }
+.homego a { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 14px; color: var(--foreground); background: var(--background); }
+.homego a:hover { background: var(--accent); text-decoration: none; }
+/* 组件页：嵌着应用页面 */
+.embed { position: relative; margin-top: 8px; }
+.embed iframe { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); background: var(--background); display: block; }
+.embed > a { display: inline-block; margin-top: 6px; }
+/* 基础页：图标 */
+.icongrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.icongrid .ic { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 12px; }

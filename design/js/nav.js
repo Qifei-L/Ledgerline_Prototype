@@ -99,5 +99,5 @@ if (document.getElementById("todoT")) {
     document.getElementById("todoNote").innerHTML = NAV_NOTES[key] || ""; document.getElementById("todoNote").hidden = !NAV_NOTES[key];
   };
   document.getElementById("todoSw").addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (b) { on = +b.dataset.k; paintTodo(); } });
-  paintTodo(); document.title = it[0] + " · Ledgerline 设计";
+  paintTodo(); document.title = it[0] + " · Ledgerline";
 }

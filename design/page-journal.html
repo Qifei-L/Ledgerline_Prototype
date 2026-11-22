@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>日记账页 · Ledgerline 设计</title>
+<title>收款日记账 · Ledgerline</title>
 <link rel="stylesheet" href="vendor/jsuites.css">
 <link rel="stylesheet" href="vendor/jspreadsheet.css">
 <link rel="stylesheet" href="css/tokens.css">
@@ -13,26 +13,10 @@
 <script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
 </head>
-<body>
-<header class="doc-top">
-  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="on">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户 - 明细试算表</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a></nav>
-</header>
-
-<div class="doc">
-  <main>
-    <h1 class="pg-title">日记账页</h1>
-    <section class="s" id="s9">
-      <p class="cap"><b class="k">用在哪</b>：录入类的页面（日记账、单据）放在应用外框里的样子：顶栏的模块、左边的页面栏、页头、整宽的表格、右边的信息栏、底栏的合计和“N 个问题”。例子：现金管理 → 收款日记账。</p>
-      <div class="trybar"><b>试一试</b>
-        <span>点一行 → 信息栏展开；点表格外的空白处或按 <kbd>Esc</kbd> → 收起</span>
-        <span>点信息栏右上角手动开 / 关，这一页就记住你的选择 <button class="btn link" id="fbAuto" hidden>恢复自动</button></span>
-        <span>按 <kbd>Alt+Q</kbd> 打开搜索；点公司名换账簿；点顶栏的模块换左边的页面</span>
-        <span>“核销”列：点它或选中后按 <kbd>Enter</kbd></span>
-      </div>
-      <div class="frame">
+<body class="app">
+<div class="frame">
         <div class="app-bar">
-          <span class="brand">Ledgerline</span>
+          <a class="brand" href="app.html">Ledgerline</a>
           <nav class="mods" id="modbar"></nav>
           <span class="grow"></span>
           <span class="srch"><button class="btn ghost icon sm sbtn" id="srchBtn" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button><input id="srchIn" placeholder="搜索页面或单据…" hidden></span>
@@ -63,7 +47,7 @@
           <div class="pagebody">
             <div class="main"><div id="g2" class="lgrid"></div></div>
             <aside class="factbox" id="fb2">
-              <div class="fh"><span class="t">信息 · <span id="fbNo">—</span></span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="收起信息栏"><i data-i="panelright"></i></button></div>
+              <div class="fh"><span class="t">信息 · <span id="fbNo">—</span></span><span class="grow"></span><button class="btn link xs fbauto" id="fbAuto" hidden>恢复自动</button><button class="btn ghost icon sm" data-fbtoggle aria-label="收起信息栏"><i data-i="panelright"></i></button></div>
               <div id="fbBody"></div>
             </aside>
           </div>
@@ -71,16 +55,8 @@
         </div>
         <div class="gridfoot pagefoot" id="g2foot"></div>
       </div>
-      <h3 class="sub">规则</h3>
-      <ul class="rules">
-        <li><b>顶栏</b>（44px，深色）：Logo → 模块（财务 | 现金管理 | 销售 | 采购 | 库存 | 报表 | 设置；当前模块白字 + 白色下划线，其余浅灰）→ 右边：搜索只是一个放大镜，点它或按 <kbd>Alt+Q</kbd> 展开成搜索框（Alt+Q 只在鼠标停留时提示）→ 头像。没有通知铃、没有公司切换。</li>
-        <li><b>左侧页面栏</b>（168px）：最上面是公司 / 账簿切换（点开选别的公司或年度账簿；收起时显示公司缩写，如 MT，照样能点）；下面是选中模块的页面，按组排（日记账 / 银行 / 设置），当前页面浅灰底 + 左边一条黑线；按钮收起成 32px 一条，默认展开。</li>
-        <li><b>页头</b>：标题 + 状态标签（如“草稿 4 张”）→ 右边操作：撤销 / 重做、次要按钮、主按钮（过账 ▾）、更多。<b>面包屑</b>：收款日记账这类一级页面不放（顶栏已高亮模块、左栏已高亮页面，重复）；往下一层才出现，例如从日记账打开一张单据时显示“收款日记账 › RC-1001”。</li>
-        <li><b>主区</b>整宽，表格和页头左右对齐；<b>信息栏</b> 280px，显示选中那一行的收款、核销、对账和过账预览，收起后只剩 32px；没选行时自动收起、选中一行自动展开，手动开关过就按用户的来（见“已定规则”）。<b>页脚</b>固定在底部：合计 + 选区统计 + 问题数。</li>
-      </ul>
-    </section>
-  </main>
-</div>
+
+
 
 <!-- 选择器弹出框 -->
 <div class="pop" id="pop" hidden>

@@ -16,14 +16,14 @@
 <body>
 <header class="doc-top">
   <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="on">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户 - 明细试算表</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a></nav>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="on">基础</a><a href="components.html" class="">组件</a><a href="app.html" class="">应用</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a></nav>
 </header>
 
 <div class="doc">
   <main>
     <h1 class="pg-title">基础</h1>
-    <p class="pg-lead">每一节三部分：用在哪、样子（能点的例子）、规则。只做电脑端（1280px 以上）、亮色；颜色来自 Core 的 data-look="plain"（shadcn Neutral）。</p>
-    <nav class="subtoc"><a href="#s1">颜色</a><a href="#s2">字体与字号</a><a href="#s3">间距与密度</a><a href="#s4">按钮</a><a href="#s5">输入</a><a href="#s6">表格</a><a href="#s7">提示与错误</a><a href="#s8">弹窗与侧栏</a><a href="#s10">状态标签</a></nav>
+    <p class="pg-lead">纯规格：颜色、字体字号、间距、链接、图标。组件（按钮、输入、表格…）在“组件”页。只做电脑端（1280px 以上）、亮色；颜色来自 Core 的 data-look="plain"（shadcn Neutral）。</p>
+    <nav class="subtoc"><a href="#s1">颜色</a><a href="#s2">字体与字号</a><a href="#s3">间距与密度</a><a href="#sLink">链接</a><a href="#sIcon">图标</a></nav>
     <!-- ========== 1 颜色 ========== -->
     <section class="s" id="s1">
       <h2>颜色</h2>
@@ -114,195 +114,46 @@
     </section>
 
 
-    <!-- ========== 4 按钮 ========== -->
-    <section class="s" id="s4">
-      <h2>按钮</h2>
-      <p class="cap"><b class="k">用在哪</b>：一个区域只有一个主按钮（黑色），通常是“过账”或“确定”。其余用次要（白底描边）或幽灵（只有文字）。删除、作废用红色，并要再确认一次。</p>
-      <div class="demo">
-        <div class="row">
-          <button class="btn">过账</button>
-          <button class="btn outline">保存草稿</button>
-          <button class="btn ghost">取消</button>
-          <button class="btn danger">删除</button>
-          <button class="btn link">打开 RC-0012</button>
-          <span class="muted xs" style="margin-left:8px">主要 · 次要 · 幽灵 · 危险 · 链接</span>
-        </div>
-        <div class="row" style="margin-top:12px">
-          <button class="btn"><i data-i="check"></i>过账</button>
-          <button class="btn outline"><i data-i="printer"></i>打印</button>
-          <button class="btn outline icon" aria-label="更多"><i data-i="more"></i></button>
-          <button class="btn sm">过账</button>
-          <button class="btn outline sm"><i data-i="wand"></i>自动分配</button>
-          <button class="btn ghost sm">全部清空</button>
-          <button class="btn outline icon sm" aria-label="上一张"><i data-i="left"></i></button>
-          <button class="btn" disabled>过账</button>
-          <span class="muted xs" style="margin-left:8px">默认 28px · 小号 24px · 只有图标 · 不可用</span>
-        </div>
-        <div class="row" style="margin-top:12px">
-          <div class="split" id="postSplit">
-            <button class="btn"><i data-i="check"></i>过账</button>
-            <button class="btn caret" aria-label="更多过账方式" aria-haspopup="menu"><i data-i="down"></i></button>
-            <div class="menu" hidden>
-              <button><i data-i="check"></i>过账<span class="k">Ctrl+Enter</span></button>
-              <button><i data-i="eye"></i>预览分录<span class="k">Ctrl+Shift+P</span></button>
-              <button><i data-i="printer"></i>过账并打印</button>
-              <hr><button><i data-i="layers"></i>批量过账…</button>
-            </div>
-          </div>
-          <span class="muted xs">带下拉的主按钮：左边直接做最常用的，右边箭头放同类的其它做法（点开看看）。</span>
-        </div>
-      </div>
-    </section>
+    
 
 
-    <!-- ========== 5 输入 ========== -->
-    <section class="s" id="s5">
-      <h2>输入</h2>
-      <p class="cap"><b class="k">用在哪</b>：单据头和设置页用这些输入框；明细行用下面“表格”里的那种。高度 28px，标签在上，必填标签带红色 *。</p>
-      <div class="demo">
-        <div class="form">
-          <div class="fld"><label>描述</label><input class="input" value="10 月工程款"></div>
-          <div class="fld"><label>收款金额<span class="req">*</span></label><div class="affix"><input class="input num" id="amtIn" value="7150"><span class="sfx">USD</span></div><div class="help">离开后显示 7,150.00</div></div>
-          <div class="fld"><label>过账日期<span class="req">*</span></label><div class="affix"><input class="input" id="dateIn" value="2026-11-22"><span class="sfx"><i data-i="cal"></i></span></div></div>
-          <div class="fld"><label>币种</label><select class="input"><option>USD 美元</option><option>KHR 瑞尔</option><option>THB 泰铢</option></select><div class="help">固定的几项用下拉</div></div>
-          <div class="fld"><label>账户<span class="req">*</span></label>
-            <button class="field-btn" id="pickBtn" aria-haspopup="listbox" aria-expanded="false"><span class="v" id="pickVal">C10010 Angkor Build Co., Ltd.</span><i data-i="updown"></i></button>
-            <div class="help">可搜索的选择器：客户 | 供应商 | 科目 | 银行</div></div>
-          <div class="fld"><label>收款银行<span class="req">*</span></label><button class="field-btn missing" id="pickBtn2" aria-haspopup="listbox" aria-expanded="false"><span class="v ph" id="pickVal2">选择…</span><i data-i="updown"></i></button>
-            <div class="err">必填，没填只画一条红下划线</div></div>
-          <div class="fld"><label>外部单据编号<span class="req">*</span></label><input class="input missing" placeholder="银行回单号"></div>
-          <div class="fld"><label>单据编号</label><input class="input" value="RC-0012" readonly><div class="help">只读：系统给的，灰底</div></div>
-          <div class="fld"><label>汇率</label><input class="input num" value="1.000000" disabled><div class="help">不可用：本币单据不需要</div></div>
-        </div>
-        <ul class="rules">
-          <li><b>键盘</b>：<kbd>Tab</kbd> 往下一个字段；选择器里打字就搜，<kbd>↑</kbd><kbd>↓</kbd> 移动，<kbd>Enter</kbd> 选中，<kbd>Tab</kbd> 换分类。</li>
-          <li><b>必填没填</b>：只有 2px 红下划线，不涂红底；保存 / 过账时才在下面写一行字。</li>
-          <li><b>默认值</b>先填好（日期 = 今天，银行 = 上次用的），用户只改不一样的。</li>
-        </ul>
-      </div>
-    </section>
+    
 
 
-    <!-- ========== 6 表格 ========== -->
-    <section class="s" id="s6">
-      <h2>表格</h2>
-      <p class="cap"><b class="k">用在哪</b>：录入明细、日记账都用 Jspreadsheet，但要融进页面，不像贴进来的一张 Excel：没有外框、没有工具栏，表头浅灰底，横线浅灰、竖线更淡但看得见，表头吸在顶栏下面，整页滚动（表格里没有第二个滚动条），合计和“N 个问题”在页脚。Excel 的操作全保留：打字就改、方向键、<kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> 整块粘贴、拖选。下面这张能操作。</p>
-      <div class="gridtop">
-        <b>收款日记账</b><span class="muted xs">ABA 美元户 · 金额 USD</span>
-        <span class="grow"></span>
-        <button class="btn ghost icon sm" data-undo="g1" aria-label="撤销 Ctrl+Z" title="撤销 Ctrl+Z"><i data-i="undo"></i></button>
-        <button class="btn ghost icon sm" data-redo="g1" aria-label="重做 Ctrl+Y" title="重做 Ctrl+Y"><i data-i="redo"></i></button>
-      </div>
-      <div class="gridwrap">
-        <div id="g1" class="lgrid"></div>
-        <div class="gridfoot" id="g1foot"></div>
-      </div>
+    
+
+
+    
+
+
+    
+
+
+    
+
+    <!-- ========== 链接 ========== -->
+    <section class="s" id="sLink">
+      <h2>链接</h2>
+      <p class="cap"><b class="k">用在哪</b>：能点开的东西：单据编号、面包屑、钻取的金额、页面里的说明链接。全站一个样子：链接蓝、不加下划线，鼠标停上去才有下划线。</p>
+      <div class="demo"><div class="row" style="gap:24px;align-items:baseline">
+        <a class="lk" href="#">PSI-0108</a>
+        <span class="crumbs"><a href="#">客户</a><span class="sep">›</span><span>C10010</span></span>
+        <span style="display:inline-block;width:120px;text-align:right" class="num"><a class="lk" href="#">5,235.00</a></span>
+        <button class="btn more-t" type="button">显示更多</button><button class="btn more-t open" type="button">显示更少</button>
+      </div></div>
       <h3 class="sub">规则</h3>
       <ul class="rules">
-        <li><b>表头</b>：浅灰底、12px 灰字、下面一条稍深的线，必填列名后带 *；往下滚时吸在顶栏下面。<b>选中</b>：主题蓝框 + 淡蓝底，行号和列头一起变蓝。</li>
-        <li><b>编辑器用我们自己的控件</b>：日期格打开日历（和“输入”里的同一个），账户格打开带分类的选择器（客户 | 供应商 | 科目 | 银行），金额格右对齐、离开后加千分位。</li>
-        <li><b>只读列</b>（状态、单据编号）：灰字，不加底色。<b>已过账的行</b>：整行灰字，不能改。</li>
-        <li><b>没有勾选列</b>：点行号选整行，<kbd>Shift</kbd> + 点选多行。<b>没有“新建行 / 删除行”按钮</b>：最后一行按 <kbd>Enter</kbd> 自动加一行；鼠标停在行号上，左边出现垃圾桶，点一下变红，再点一下删除。</li>
-        <li><b>核销</b>是一列，显示“3 张 · 7,150.00”，点它（或选中按 <kbd>Enter</kbd>）打开核销弹窗。</li>
-        <li><b>右键菜单</b>和页面的菜单一个样子、中文；撤销 / 重做在表格右上角，过账、导入等在页头按钮和“更多”里。</li>
-        <li><b>两种表格</b>：这里的是能改的（Jspreadsheet，日记账、付款条件这类设置表）；只读清单（客户、销售发票…）外观一样，但点一行选中整行、没有格子框，用 TanStack Table core 自己画，见列表页。</li>
+        <li><b>链接</b>：链接蓝（--link），没有下划线；悬停时下划线。表格里的单据编号、面包屑、信息栏和卡片里的数字都一样。</li>
+        <li><b>钻取的金额</b>（点开分类账）：链接蓝，右对齐，等宽数字。</li>
+        <li><b>显示更多 / 显示更少</b>：安静的文字按钮（灰字，后面一个 ⌄ / ⌃），不是链接，没有下划线。</li>
       </ul>
     </section>
 
-
-    <!-- ========== 7 提示与错误 ========== -->
-    <section class="s" id="s7">
-      <h2>提示与错误</h2>
-      <p class="cap"><b class="k">用在哪</b>：错误马上指出，写清楚“第几行、哪一格、怎么改”。三层：格子上的提示 → 行上的状态 → 表格上方“N 个问题”汇总，点哪条跳到哪格。</p>
-      <div class="cols">
-        <div class="demo">
-          <h3 class="sub" style="margin-top:0">格子提示</h3>
-          <div class="minirow" style="max-width:360px">
-            <div>3</div><div>草稿</div><div>2026-11-04</div><div style="color:var(--danger);box-shadow:inset 0 -2px 0 var(--danger);position:relative">Golden Star<span style="position:absolute;top:0;right:0;border-top:6px solid var(--danger);border-left:6px solid transparent"></span></div><div class="num" style="justify-content:flex-end">1,100.00</div>
-          </div>
-          <div class="ctip static" style="margin:4px 0 0 196px"><b>账户</b>：找不到“Golden Star”，请从下拉里选</div>
-          <p class="xs muted" style="margin:8px 0 0">选中或鼠标停在格子上时出现；红三角 = 值不对，只有下划线 = 必填没填。</p>
-        </div>
-        <div class="demo">
-          <h3 class="sub" style="margin-top:0">行状态</h3>
-          <div class="minirow">
-            <div>1</div><div><span class="badge draft">草稿</span></div><div>2026-11-03</div><div>Angkor Build</div><div style="justify-content:flex-end">7,150.00</div>
-            <div class="e1">2</div><div style="color:var(--danger);font-weight:500;font-size:11px">2 个问题</div><div>2026-11-31</div><div class="miss"></div><div style="justify-content:flex-end">860.00</div>
-            <div>3</div><div><span class="badge posted">已过账</span></div><div style="color:var(--muted-foreground)">2026-11-01</div><div style="color:var(--muted-foreground)">Mekong Trading</div><div style="justify-content:flex-end;color:var(--muted-foreground)">4,150.00</div>
-          </div>
-          <p class="xs muted" style="margin:8px 0 0">有问题的行：行号变红、左边一条红线，状态列写“N 个问题”。</p>
-        </div>
-      </div>
-      <div class="demo">
-        <h3 class="sub" style="margin-top:0">N 个问题（页面底栏）</h3>
-        <div class="row"><span id="issuesDemo"></span></div>
-        <p class="xs muted" style="margin:6px 0 0">点一条跳到那一格（这里跳到上面“表格”里那张）；超过 3 条时点“还有 N 条”看全部。它放在页面底栏，和合计一起。</p>
-        <div class="issues ok" style="margin-top:8px"><span class="cnt"><i data-i="ok"></i>没有问题</span><span class="muted">可以过账</span></div>
-      </div>
-      <div class="cols" style="margin-top:12px">
-        <div class="demo">
-          <h3 class="sub" style="margin-top:0">提示条（右下角，4 秒后消失）</h3>
-          <div class="toast static"><i data-i="ok" class="ti"></i><span>已过账 3 张收款单，生成凭证 JV-0108 至 JV-0110</span></div>
-          <div class="toast static err" style="margin-top:8px"><i data-i="alert" class="ti"></i><span>2 张没过账：第 3 行日期不对，第 4 行账户必填</span></div>
-          <div class="row" style="margin-top:10px"><button class="btn outline sm" id="toastOk">弹一个成功提示</button><button class="btn outline sm" id="toastErr">弹一个失败提示</button></div>
-        </div>
-        <div class="demo">
-          <h3 class="sub" style="margin-top:0">再确认（删除、作废、反过账）</h3>
-          <div class="alertbox">
-            <h4>删除这张草稿？</h4>
-            <p>收款单 RC-0013（Phnom Penh Fresh Mart，3,280.50 USD）会被删除，不能恢复。</p>
-            <div class="foot"><button class="btn outline">取消</button><button class="btn danger">删除</button></div>
-          </div>
-          <p class="xs muted" style="margin:8px 0 0">标题是一个问题；正文写清楚删的是哪一张、能不能恢复；危险按钮写动作，不写“确定”。</p>
-        </div>
-      </div>
-    </section>
-
-
-    <!-- ========== 8 弹窗与侧栏 ========== -->
-    <section class="s" id="s8">
-      <h2>弹窗与侧栏</h2>
-      <p class="cap"><b class="k">用在哪</b>：弹窗只用于一件要专心做完的小事（例如核销）；右侧信息栏（FactBox）放当前单据的参考信息和过账预览，可以收起。</p>
-      <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
-        <div style="flex:1;min-width:480px">
-          <div id="applyTplHost"></div>
-          <div class="row" style="margin-top:8px"><button class="btn outline sm" id="openApply">作为弹窗打开</button><span class="muted xs">改“本次核销”看合计；超出收款金额时变红、不能确定。</span></div>
-        </div>
-        <aside class="factbox" id="fb1">
-          <div class="fh"><span class="t">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="收起信息栏"><i data-i="panelright"></i></button></div>
-          <div class="fs"><h5>往来单位</h5>
-            <div class="kv"><a class="lk" href="#">Angkor Build Co., Ltd.</a></div>
-            <div class="kv"><span class="muted">余额</span><span class="num">9,650.00</span></div>
-            <div class="kv"><span class="muted">其中逾期</span><span class="num" style="color:var(--danger)">5,650.00</span></div>
-            <div class="kv"><span class="muted">上次收款</span><span>2026-10-08</span></div></div>
-          <div class="fs"><h5>过账预览</h5>
-            <table><thead><tr><th>科目</th><th class="num">借方</th><th class="num">贷方</th></tr></thead>
-              <tbody><tr><td>1002 银行存款-ABA</td><td class="num">7,150.00</td><td></td></tr>
-                <tr><td>1122 应收账款</td><td></td><td class="num">6,650.00</td></tr>
-                <tr><td>2203 预收账款</td><td></td><td class="num">500.00</td></tr></tbody></table>
-            <div class="kv muted" style="margin-top:4px"><span>借贷平衡</span><span style="color:var(--success)">✓</span></div></div>
-          <div class="fs"><h5>附件</h5><a class="lk" href="#">ABA-778120.pdf</a></div>
-        </aside>
-      </div>
-    </section>
-
-
-    <!-- ========== 10 状态标签 ========== -->
-    <section class="s" id="s10">
-      <h2>状态标签</h2>
-      <p class="cap"><b class="k">用在哪</b>：单据状态只用这几种标签，放在标题旁和列表的状态列。没有底色、没有边框：字前一个小圆点，字用正文颜色。点的颜色：草稿空心灰、已过账灰、已核销绿、部分核销琥珀、逾期红。</p>
-      <div class="demo">
-        <table class="spec">
-          <thead><tr><th style="width:110px">标签</th><th>什么时候</th></tr></thead>
-          <tbody>
-            <tr><td><span class="badge draft">草稿</span></td><td>还没过账，可以随便改、删（空心灰点 = 还没定）。</td></tr>
-            <tr><td><span class="badge posted">已过账</span></td><td>已生成凭证，不能再改；要改就冲销 / 反过账。</td></tr>
-            <tr><td><span class="badge success">已核销</span></td><td>发票已全部收 / 付清，或收付款已全部用完。</td></tr>
-            <tr><td><span class="badge warning">部分核销</span></td><td>收 / 付了一部分，还有余额。</td></tr>
-            <tr><td><span class="badge danger">逾期</span></td><td>过了到期日还没收 / 付清；和“部分核销”同时成立时只显示“逾期”。</td></tr>
-          </tbody>
-        </table>
-      </div>
+    <!-- ========== 图标 ========== -->
+    <section class="s" id="sIcon">
+      <h2>图标</h2>
+      <p class="cap"><b class="k">用在哪</b>：按钮、菜单、提示里。线条图标（Lucide 风格），16px，颜色跟着文字。只用下面这些。</p>
+      <div class="demo"><div class="icongrid" id="iconGrid"></div></div>
     </section>
 
   </main>
