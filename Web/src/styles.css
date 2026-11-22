@@ -40,3 +40,7 @@ table.entry tr:hover td.rs.can-del .rs-del, table.entry td.rs.armed .rs-del { di
 table.entry tr:hover td.rs.can-del .rs-state, table.entry td.rs.armed .rs-state { visibility: hidden; }
 table.entry td.rs .rs-del:hover { color: var(--colorPaletteRedForeground1); }
 table.entry td.rs.armed .rs-del { color: #fff; background: var(--colorPaletteRedBackground3); }
+
+/* Long grids: the header stays on top and the total row at the bottom while the rows scroll. */
+table.entry thead th { position: sticky; top: 0; z-index: 2; }
+table.entry tfoot td { position: sticky; bottom: 0; z-index: 2; }
