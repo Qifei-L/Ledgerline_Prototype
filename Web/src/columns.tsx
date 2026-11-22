@@ -58,12 +58,13 @@ export interface Fit {
   visible: boolean[];
   /** Per page column: chosen but the window is too narrow for it. */
   auto: boolean[];
-  setVisible: (v: boolean[]) => void;
+  /** null: back to the defaults (fitted to the window). */
+  setVisible: (v: boolean[] | null) => void;
   /** The element whose width the columns share. */
   ref: RefCallback<HTMLElement>;
 }
 
-function layout(cols: Column[], visible: boolean[], { need, measured }: Need, width: number) {
+function layout(cols: Column[], visible: boolean[], { need, measured }: Need, width: number, keep: boolean) {
   const avail = Math.max(200, width - 2);
   const fit = (i: number) => Math.min(need[i], isText(cols[i]) ? 320 : 480);
   // Editable columns keep room to type in; a read-only one asks for its content once rows are measured.
@@ -74,7 +75,8 @@ function layout(cols: Column[], visible: boolean[], { need, measured }: Need, wi
   const vis = cols.map((_, i) => i).filter((i) => visible[i]);
   const auto = cols.map(() => false);
   const rank = (c: Column) => (c.importance === "additional" ? 0 : c.importance === "promoted" ? 2 : 1);
-  while (vis.length > 2 && vis.reduce((s, i) => s + min(i), 0) > avail) {
+  // Columns the user chose in 「列…」 stay: the table scrolls sideways rather than drop them.
+  while (!keep && vis.length > 2 && vis.reduce((s, i) => s + min(i), 0) > avail) {
     const pick = (f: (c: Column, p: number) => boolean) => {
       for (let p = vis.length - 1; p >= 0; p--) if (f(cols[vis[p]], p)) return p;
       return -1;
@@ -93,13 +95,14 @@ function layout(cols: Column[], visible: boolean[], { need, measured }: Need, wi
   const minSum = vis.reduce((s, i) => s + min(i), 0);
   const w = new Map<number, number>();
   if (avail >= prefSum) {
-    // Spare room goes to the text columns, each up to 1.8 × its width.
-    const grow = vis.filter((i) => isText(cols[i]));
+    // Spare room fills the width: it goes to the text columns (descriptions, names), else to every column.
+    const text = vis.filter((i) => isText(cols[i]));
+    const grow = text.length ? text : vis;
     const gSum = grow.reduce((s, i) => s + pref(i), 0);
     const extra = avail - prefSum;
     for (const i of vis) {
       const p = pref(i);
-      w.set(i, p + (grow.includes(i) && gSum > 0 ? Math.min((extra * p) / gSum, p * 0.8) : 0));
+      w.set(i, p + (grow.includes(i) && gSum > 0 ? (extra * p) / gSum : 0));
     }
   } else {
     const scale = prefSum > minSum ? Math.min(1, Math.max(0, (avail - minSum) / (prefSum - minSum))) : 0;
@@ -110,22 +113,23 @@ function layout(cols: Column[], visible: boolean[], { need, measured }: Need, wi
 
 const storeKey = (p: Page) => `ledgerline.columns.${p.id}`;
 
-function loadVisible(p: Page): boolean[] {
+/** The columns shown, and whether the user chose them (then the window never hides any). */
+function loadVisible(p: Page): { v: boolean[]; chosen: boolean } {
   const dflt = p.columns.map((c) => c.importance !== "additional");
   try {
     const v = JSON.parse(localStorage.getItem(storeKey(p)) ?? "null");
-    if (Array.isArray(v) && v.length === p.columns.length) return v.map(Boolean);
+    if (Array.isArray(v) && v.length === p.columns.length) return { v: v.map(Boolean), chosen: true };
   } catch {
     // no storage: the defaults
   }
-  return dflt;
+  return { v: dflt, chosen: false };
 }
 
 /** The page's columns laid out in the width of the element `ref` is put on. `rows` (the texts per column key) is read
  *  only when `version` changes: a load, not an edit. */
 export function useColumns(page: Page, rows: () => Record<string, string>[], version: unknown, reserve = 0): Fit {
   const cols = page.columns;
-  const [visible, setVis] = useState(() => loadVisible(page));
+  const [{ v: visible, chosen }, setVis] = useState(() => loadVisible(page));
   const [width, setWidth] = useState(0);
   const ro = useRef<ResizeObserver | null>(null);
   const rowsRef = useRef(rows);
@@ -143,12 +147,14 @@ export function useColumns(page: Page, rows: () => Record<string, string>[], ver
   }, []);
   useEffect(() => () => ro.current?.disconnect(), []);
 
-  const laid = useMemo(() => layout(cols, visible, need, (width || 1000) - reserve), [cols, visible, need, width, reserve]);
+  const laid = useMemo(() => layout(cols, visible, need, (width || 1000) - reserve, chosen), [cols, visible, need, width, reserve, chosen]);
 
-  const setVisible = (v: boolean[]) => {
-    setVis(v);
+  const setVisible = (v: boolean[] | null) => {
+    const dflt = page.columns.map((c) => c.importance !== "additional");
+    setVis(v ? { v, chosen: true } : { v: dflt, chosen: false });
     try {
-      localStorage.setItem(storeKey(page), JSON.stringify(v));
+      if (v) localStorage.setItem(storeKey(page), JSON.stringify(v));
+      else localStorage.removeItem(storeKey(page));
     } catch {
       // no storage: chosen for this visit only
     }
@@ -158,7 +164,8 @@ export function useColumns(page: Page, rows: () => Record<string, string>[], ver
 
 /** 「列…」: every column with a check box; columns the window has no room for say so. */
 export function ColumnsMenu({ page, fit }: { page: Page; fit: Fit }) {
-  const reset = () => fit.setVisible(page.columns.map((c) => c.importance !== "additional"));
+  const reset = () => fit.setVisible(null);
+  const all = () => fit.setVisible(page.columns.map(() => true));
   const checked = page.columns.filter((_, i) => fit.visible[i]).map((c) => c.key);
   return (
     <Menu persistOnItemClick checkedValues={{ cols: checked }}
@@ -178,6 +185,7 @@ export function ColumnsMenu({ page, fit }: { page: Page; fit: Fit }) {
             ))}
           </MenuGroup>
           <MenuDivider />
+          <MenuItem icon={<ColumnTripleEditRegular />} onClick={all}>全部显示</MenuItem>
           <MenuItem icon={<ArrowResetRegular />} onClick={reset}>恢复默认</MenuItem>
         </MenuList>
       </MenuPopover>

@@ -50,9 +50,17 @@ function LookupFilter({ f, value, set, version }: { f: Filter; value: string; se
   }, [f, version]);
   const known = opts.some(([v]) => v === value);
   // A grid's scope (`rowField`) lists names only and has no blank choice.
-  const list: [string, string][] = opts.map(([v, l]) => [v, f.rowField ? l || v : l && l !== v ? `${v} ${l}` : v]);
+  const list: [string, string][] = opts.map(([v, l]) => [v, f.rowField ? l || v : f.labelAside ? v : l && l !== v ? `${v} ${l}` : v]);
   if (value && !known) list.unshift([value, value]);
-  return <Pick value={value} opts={list} set={set} width={f.width} blank={f.rowField ? undefined : f.placeholder ?? "全部"} />;
+  const pick = <Pick value={value} opts={list} set={set} width={f.width} blank={f.rowField || f.labelAside ? undefined : f.placeholder ?? "全部"} />;
+  if (!f.labelAside) return pick;
+  const aside = opts.find(([v]) => v === value)?.[1] ?? "";
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+      {pick}
+      {aside && <span style={{ color: "var(--colorNeutralForeground3)", fontSize: "var(--fontSizeBase200)", whiteSpace: "nowrap" }}>{aside}</span>}
+    </span>
+  );
 }
 
 /** A text box that applies when typing pauses (a server filter), or at once (`live`, the client-side search). */

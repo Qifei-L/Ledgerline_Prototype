@@ -41,8 +41,10 @@ export function Actions({ acts }: { acts: Act[] }) {
     }
     items.push(a);
   }
+  // Promoted actions (BC: Promoted) also stand on their own as buttons, after the menus; 过账 is the primary one.
+  const promoted = acts.filter((a) => a.action.promoted);
   return (
-    <Toolbar size="small" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
+    <Toolbar size="small" style={{ justifyContent: "flex-end", flexWrap: "wrap", gap: 4 }}>
       {out.map((x) =>
         x.kind === "one" ? (
           <Fragment key={x.act.action.key}>
@@ -69,6 +71,15 @@ export function Actions({ acts }: { acts: Act[] }) {
           </Menu>
         ),
       )}
+      {promoted.map((a) => (
+        <Fragment key={"p:" + a.action.key}>
+          {tipped(tipOf(a),
+            <ToolbarButton appearance={a.action.kind === "post" ? "primary" : undefined} style={{ minWidth: 0 }}
+              disabledFocusable={!live(a)} onClick={() => live(a) && a.run!()}>
+              {a.action.title}
+            </ToolbarButton>)}
+        </Fragment>
+      ))}
     </Toolbar>
   );
 }

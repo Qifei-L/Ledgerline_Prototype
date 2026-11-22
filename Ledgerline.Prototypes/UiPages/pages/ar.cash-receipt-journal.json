@@ -40,6 +40,7 @@
   "filters": [
     {
       "key": "batch",
+      "labelAside": true,
       "kind": "lookup",
       "title": "批名",
       "default": "收款",
@@ -519,6 +520,7 @@
     },
     {
       "key": "previewPosting",
+      "promoted": true,
       "title": "预览过账",
       "group": "过账",
       "kind": "preview",
@@ -532,6 +534,7 @@
     },
     {
       "key": "post",
+      "promoted": true,
       "title": "过账",
       "group": "过账",
       "kind": "post",

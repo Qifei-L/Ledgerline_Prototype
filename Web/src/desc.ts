@@ -59,6 +59,8 @@ export interface Filter {
   /** A lookup filter that picks what the entry grid is for (web only): only rows whose `rowField` is the picked value
    *  (or blank) show, new rows get it (the write's params); no blank option, the default comes from the rows. */
   rowField?: string;
+  /** Web: the options show their value only; the picked one's label stands beside the box in grey (a batch: 收款 · 2 行未过账). */
+  labelAside?: boolean;
 }
 
 export interface Action {
@@ -72,6 +74,8 @@ export interface Action {
   row?: boolean;
   /** Actions with the same group become one drop-down, where the first of them stands. */
   group?: string;
+  /** Web: also a button of its own beside the menus (BC: Promoted); 过账 is the primary one. */
+  promoted?: boolean;
   bcName?: string;
   link?: { page: string; params?: Record<string, string> };
 }
