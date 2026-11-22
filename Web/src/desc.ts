@@ -83,7 +83,8 @@ export const isMoney = (c: Column) => c.kind === "money" || c.kind === "amount";
 export const isNumeric = (c: Column) => isMoney(c) || c.kind === "int" || c.kind === "qty" || c.kind === "number";
 
 const widths: Record<string, number> = { xs: 72, s: 112, m: 132, l: 240 };
-export const widthOf = (c: Column) => widths[c.width ?? "m"] ?? 132;
+// A date always fits "2026-11-22"; widths are fixed so columns never jump while typing.
+export const widthOf = (c: Column) => Math.max(widths[c.width ?? "m"] ?? 132, c.kind === "date" ? 112 : 0);
 
 /** Shown by default: everything but the `additional` columns (BC: promoted and standard). */
 export const shownColumns = (p: Page) => p.columns.filter((c) => c.importance !== "additional");

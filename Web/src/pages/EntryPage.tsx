@@ -443,7 +443,7 @@ export function EntryPage({ page }: { page: Page }) {
         </div>
       </div>
       <div className="scroll">
-        <table className="entry">
+        <table className="entry" style={{ width: shown.reduce((w, c) => w + widthOf(c) + (c.edit === "lookup" ? 24 : 0), 0) }}>
           <colgroup>{shown.map((c) => <col key={c.key} style={{ width: widthOf(c) + (c.edit === "lookup" ? 24 : 0) }} />)}</colgroup>
           <thead>
             <tr>

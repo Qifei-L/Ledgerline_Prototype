@@ -36,7 +36,7 @@ export function ListPage({ page }: { page: Page }) {
     <div className="page">
       <Filters filters={page.filters ?? []} values={values} onChange={setValues} />
       <div className="scroll">
-        <table className="list">
+        <table className="list" style={{ width: cols.reduce((w, c) => w + widthOf(c), 0) }}>
           <colgroup>{cols.map((c) => <col key={c.key} style={{ width: widthOf(c) }} />)}</colgroup>
           <thead>
             <tr>{cols.map((c) => <th key={c.key} className={isNumeric(c) ? "num" : ""} title={c.hint}>{c.title}</th>)}</tr>
