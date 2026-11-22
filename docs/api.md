@@ -1,6 +1,6 @@
 # 桌面端 API（`/api/ui/*`）
 
-Slint 桌面端是唯一的界面，它只调用 `/api/ui/*`。本地用，不登录。地址默认 `http://localhost:5187`（下面写成 `$B`）。
+网页界面（`Web/`）是唯一的界面，它只调用 `/api/ui/*`。本地用，不登录。地址默认 `http://localhost:5187`（下面写成 `$B`）。
 
 - 请求体是 JSON。返回 JSON；请求头 `Accept: application/msgpack` 时返回 MessagePack（金额是字符串，桌面端精确解析）。
 - 出错时返回 `400` 和 `{ "error": "中文说明", "field": "出错的字段或 null" }`（写入和动作还带 `"confirm": false`）；没有这个页面 / 数据 / 写入 / 动作时返回 `404`。
