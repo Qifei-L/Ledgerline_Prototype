@@ -14,34 +14,34 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { font: 14px system-ui, "Microsoft YaHei", sans-serif; color: var(--text); background: #fff; }
+body { font: 13px system-ui, "Microsoft YaHei", sans-serif; color: var(--text); background: #fff; }
 button, input, select { font: inherit; color: inherit; }
 
 /* ---------- shell ---------- */
-.shell { display: grid; grid-template-columns: 180px 1fr; grid-template-rows: 44px 1fr; height: 100%; }
+.shell { display: grid; grid-template-columns: 160px 1fr; grid-template-rows: 36px 1fr; height: 100%; }
 header { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line-soft); }
-header .module { font-weight: 600; font-size: 15px; }
+header .module { font-weight: 600; font-size: 14px; }
 header .company { margin-left: auto; color: var(--muted); }
-nav { border-right: 1px solid var(--line-soft); padding: 12px 0; overflow-y: auto; }
-nav .group { margin-bottom: 14px; }
-nav .group-title { padding: 4px 16px; color: var(--muted); font-size: 12px; }
-nav a { display: block; padding: 6px 16px; color: var(--text); text-decoration: none; }
+nav { border-right: 1px solid var(--line-soft); padding: 8px 0; overflow-y: auto; }
+nav .group { margin-bottom: 8px; }
+nav .group-title { padding: 3px 14px; color: var(--muted); font-size: 12px; }
+nav a { display: block; padding: 4px 14px; color: var(--text); text-decoration: none; }
 nav a:hover { background: var(--foot); }
 nav a.on { color: var(--accent); background: var(--hover); }
-main { overflow: auto; padding: 16px 24px; min-width: 0; }
-h1 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
+main { overflow: auto; padding: 10px 16px; min-width: 0; }
+h1 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
 
 /* ---------- page ---------- */
-.page { display: flex; flex-direction: column; gap: 10px; }
+.page { display: flex; flex-direction: column; gap: 8px; }
 .bar { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; }
-.filters label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-end; }
+.filters label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
 .filters label > span { padding-left: 1px; }
-.filters input, .filters select { font-size: 14px; color: var(--text); height: 30px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: #fff; }
+.filters input, .filters select { font-size: 13px; color: var(--text); height: 26px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: #fff; }
 .filters .range { display: flex; gap: 6px; }
-.filters .dash { color: var(--muted); line-height: 30px; }
+.filters .dash { color: var(--muted); line-height: 26px; }
 .actions { display: flex; gap: 8px; margin-left: auto; }
-button { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 3px; background: #fff; cursor: pointer; }
+button { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 3px; background: #fff; cursor: pointer; }
 button:hover:not(:disabled) { background: var(--foot); }
 button:disabled { color: #aaa; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -58,14 +58,14 @@ th .req { color: #d33; }
 
 /* The entry grid (the approved receipt-table.html): every cell a plain input, no focus outline. */
 table.entry th, table.entry td { border: 1px solid var(--line); padding: 0; }
-table.entry th { background: var(--head); padding: 6px 8px; }
-table.entry input { border: 0; padding: 6px 8px; width: 100%; background: transparent; outline: none; }
-table.entry td.ro { padding: 6px 8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.entry th { background: var(--head); padding: 3px 6px; }
+table.entry input { border: 0; padding: 4px 6px; height: 25px; width: 100%; background: transparent; outline: none; }
+table.entry td.ro { padding: 4px 6px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.entry td.missing { background: var(--missing); }
-table.entry tfoot td { padding: 6px 8px; font-weight: 600; background: var(--foot); }
+table.entry tfoot td { padding: 4px 6px; font-weight: 600; background: var(--foot); }
 
 /* Read-only lists: quiet lines under rows only. */
-table.list th, table.list td { padding: 6px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.list th, table.list td { padding: 4px 8px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.list th { border-bottom-color: var(--line); color: #444; }
 table.list tr.muted td { color: #999; }
 table.list tfoot td { font-weight: 600; border-bottom: 0; border-top: 1px solid var(--line); }
@@ -73,10 +73,10 @@ table.list tfoot td { font-weight: 600; border-bottom: 0; border-top: 1px solid 
 /* ---------- the searchable drop-down ---------- */
 .pick { position: fixed; z-index: 10; background: #fff; border: 1px solid #bbb; box-shadow: 0 4px 12px rgba(0, 0, 0, .12);
         max-height: 260px; overflow-y: auto; min-width: 320px; }
-.pick .opt { padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+.pick .opt { padding: 3px 8px; cursor: pointer; white-space: nowrap; }
 .pick .opt.on { background: var(--hover); }
 .pick .code { color: #666; display: inline-block; min-width: 64px; margin-right: 8px; }
-.pick .count { padding: 5px 10px; color: #888; font-size: 12px; border-bottom: 1px solid #eee; }
+.pick .count { padding: 3px 8px; color: #888; font-size: 12px; border-bottom: 1px solid #eee; }
 .pick mark { background: var(--mark); padding: 0; color: inherit; }
 
 /* ---------- the preview dialog ---------- */
