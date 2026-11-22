@@ -9,6 +9,7 @@
 // - one period picker, one-line descriptions, the same empty states; links only where the target page exists.
 
 mod edit;
+mod simple;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -736,6 +737,7 @@ pub fn init(ui: &AppWindow) {
     s.on_confirm_answer(edit::confirm_answer);
     s.on_field_commit(|k, t| edit::field_commit(&k, &t));
     s.on_field_query(|k, t| edit::field_query(&k, &t));
+    simple::init(ui);
     let e = ui.global::<crate::Editing>();
     e.on_click(|t, i, x| edit::click(&t, i, x));
     e.on_start(|t, i, j| edit::start(&t, i, j));
@@ -1170,6 +1172,7 @@ fn footer_models(p: &Page, rec: &Value, cx: &Ctx) -> Vec<PTotal> {
 /// Draw the page skeleton from its description, then load its data.
 fn render(p: Rc<Page>, entry: Entry) {
     let Some(ui) = ui() else { return };
+    simple::reset(p.entry == "simple");
     let sh = ui.global::<Shell>();
     let s = ps(&ui);
     reset(&s);
@@ -1643,6 +1646,7 @@ fn list_arrived(gen: u64, res: Result<http::Reply, String>) {
     crate::log_line(&format!("open {}: data {:.0} ms ({} KB {}, server {} ms), build {:.1} ms, total {:.0} ms", title, r.ms, r.bytes / 1024, if r.msgpack { "msgpack" } else { "json" }, json.get("ms").map(text_of).unwrap_or_default(), build, crate::ms(asked.elapsed())));
     crate::mark_render(format!("{} rows", title));
     crate::status(format!("{}：{} 行 · {:.0} ms", title, n, crate::ms(asked.elapsed())), false);
+    simple::loaded();
 }
 
 /// Navigate: one line about the document.
@@ -2173,6 +2177,9 @@ fn column_toggled(j: usize, on: bool) {
         let s = ps(&ui);
         s.set_choices(vm(ch));
         refresh_local_totals();
+        if with(|v| v.page.as_ref().is_some_and(|p| p.entry == "simple")) == Some(true) {
+            simple::columns(with(|v| v.specs.get("page").map(|s| s.visible.clone())).flatten());
+        }
         // The chooser applies to both sides.
         if with(|v| v.layout.is_some()) == Some(true) {
             show_layout(&s);

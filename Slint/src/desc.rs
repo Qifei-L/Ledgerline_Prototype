@@ -57,6 +57,8 @@ pub struct Page {
     /// Tabs of tables (docs/ui-skeleton.md §1.8): one table per tab, each from its own data source; the page's own
     /// source only gives the record (e.g. the header line). The table shows the chosen tab.
     pub tab_tables: Option<TabTables>,
+    /// "simple": the rows are entered in the simple grid (every cell an input box, a row saved when it is left).
+    pub entry: String,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -187,6 +189,8 @@ pub struct LookupSource {
     pub label: String,
     /// Templates filled from the row being edited (e.g. {"type": "{accountType}"}); filters ignore them.
     pub params: BTreeMap<String, String>,
+    /// Simple grid: a pick also shows the option's label in this column of the row (e.g. the account name).
+    pub label_to: String,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -221,6 +225,11 @@ pub struct Col {
     pub edit: String,
     pub options: Vec<FilterOption>,
     pub lookup: Option<LookupSource>,
+    /// Simple grid: must be filled before the row is saved (marked * and red when missing).
+    pub required: bool,
+    /// Simple grid: a new row starts with the row above's value, else `default`.
+    pub carry: bool,
+    pub default: String,
 }
 
 #[derive(Deserialize, Default, Clone)]

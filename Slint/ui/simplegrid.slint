@@ -1,0 +1,207 @@
+// The simple entry grid (a page with "entry": "simple"): every cell a plain input box, no select / edit modes.
+// Rust (view/simple.rs) keeps the rows, moves the focus, saves a row when it is left, and fills the lookup list.
+import { ScrollView, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct SCol { title: string, x: length, w: length, required: bool, readonly: bool, numeric: bool }
+export struct SCell { text: string, red: bool }
+export struct SPick { value: string, label: string }
+
+export global SimpleState {
+    in-out property <bool> on;
+    in-out property <[SCol]> cols;
+    in-out property <[SCell]> cells;
+    in-out property <length> width;
+    in-out property <string> total;
+    in-out property <length> total-x;
+    in-out property <string> message;
+    // Rust asks for the keyboard on a cell: focus-cell, then focus-tick bumped.
+    in-out property <int> focus-cell: -1;
+    in-out property <int> focus-tick;
+    // The lookup list under cell pick-cell (-1: closed).
+    in-out property <int> pick-cell: -1;
+    in-out property <[SPick]> picks;
+    in-out property <int> pick-hi;
+    in-out property <string> pick-count;
+    callback edited(int, string);
+    callback focused(int, bool);
+    callback key(int, string, bool) -> bool;
+    callback pick(int);
+}
+
+export component SimpleGrid inherits Rectangle {
+    property <length> row-h: 28px;
+    property <length> head-h: 30px;
+    property <int> n: SimpleState.cols.length;
+    property <int> cur: -1;
+    background: Theme.surface;
+    // Header, scrolled sideways with the rows.
+    Rectangle {
+        y: 0;
+        height: root.head-h;
+        clip: true;
+        for c in SimpleState.cols: Rectangle {
+            x: c.x + sv.content-x;
+            width: c.w;
+            background: #f3f3f3;
+            Rectangle { x: parent.width - 1px; width: 1px; background: #cccccc; }
+            Rectangle { y: parent.height - 1px; height: 1px; background: #cccccc; }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                alignment: c.numeric ? LayoutAlignment.end : LayoutAlignment.start;
+                Text { text: c.title; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                if c.required: Text { text: " *"; color: #dd3333; font-weight: 600; vertical-alignment: center; }
+            }
+        }
+    }
+    // Keys on the focused cell (captured before the cell sees them): Rust moves the focus or the lookup list.
+    FocusScope {
+        y: root.head-h;
+        height: root.height - root.head-h - 30px;
+        focus-on-click: false;
+        capture-key-pressed(e) => {
+            if root.cur < 0 {
+                return reject;
+            }
+            if e.text == Key.Tab || e.text == Key.Backtab {
+                return SimpleState.key(root.cur, "tab", e.modifiers.shift || e.text == Key.Backtab) ? accept : reject;
+            }
+            if e.text == Key.Return {
+                return SimpleState.key(root.cur, "enter", e.modifiers.shift) ? accept : reject;
+            }
+            if e.text == Key.UpArrow {
+                return SimpleState.key(root.cur, "up", false) ? accept : reject;
+            }
+            if e.text == Key.DownArrow {
+                return SimpleState.key(root.cur, "down", false) ? accept : reject;
+            }
+            if e.text == Key.Escape {
+                return SimpleState.key(root.cur, "esc", false) ? accept : reject;
+            }
+            reject
+        }
+        sv := ScrollView {
+            content-width: SimpleState.width;
+            content-height: (SimpleState.cells.length / Math.max(root.n, 1)) * root.row-h;
+            for cell[i] in SimpleState.cells: Rectangle {
+                property <SCol> sc: SimpleState.cols[Math.mod(i, root.n)];
+                property <int> tick: SimpleState.focus-tick;
+                x: self.sc.x;
+                y: Math.floor(i / root.n) * root.row-h;
+                width: self.sc.w;
+                height: root.row-h;
+                background: cell.red ? #fde2e2 : Theme.surface;
+                changed tick => {
+                    if SimpleState.focus-cell == i && !self.sc.readonly {
+                        ti.focus();
+                    }
+                }
+                Rectangle { x: parent.width - 1px; width: 1px; background: #cccccc; }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #cccccc; }
+                if self.sc.readonly: Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    text: cell.text;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                    horizontal-alignment: parent.sc.numeric ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                    overflow: elide;
+                }
+                ti := TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    visible: !parent.sc.readonly;
+                    enabled: !parent.sc.readonly;
+                    text <=> cell.text;
+                    single-line: true;
+                    vertical-alignment: center;
+                    horizontal-alignment: parent.sc.numeric ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                    color: Theme.text;
+                    selection-background-color: Theme.selected;
+                    edited => {
+                        SimpleState.edited(i, self.text);
+                    }
+                    changed has-focus => {
+                        if self.has-focus {
+                            root.cur = i;
+                            // Keep the focused row in view (Enter / Tab past the visible rows).
+                            if parent.y < -sv.content-y {
+                                sv.content-y = -parent.y;
+                            } else if parent.y + root.row-h > -sv.content-y + sv.visible-height {
+                                sv.content-y = sv.visible-height - parent.y - root.row-h;
+                            }
+                        }
+                        SimpleState.focused(i, self.has-focus);
+                    }
+                }
+            }
+        }
+    }
+    // 合计 of the amount column, and the last message about a row.
+    Rectangle {
+        y: root.height - 30px;
+        height: 30px;
+        background: #fafafa;
+        Text { x: 8px; text: SimpleState.message != "" ? SimpleState.message : "合计"; color: SimpleState.message != "" ? Theme.danger : Theme.text; font-weight: 600; vertical-alignment: center; }
+        Text {
+            x: SimpleState.total-x + sv.content-x;
+            width: 200px;
+            text: SimpleState.total;
+            font-weight: 600;
+            color: Theme.text;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    // The lookup list under its cell (above it near the bottom).
+    if SimpleState.pick-cell >= 0 && SimpleState.picks.length > 0: Rectangle {
+        property <SCol> sc: SimpleState.cols[Math.mod(SimpleState.pick-cell, root.n)];
+        property <length> cell-y: root.head-h + Math.floor(SimpleState.pick-cell / root.n) * root.row-h + sv.content-y;
+        property <length> list-h: Math.min(SimpleState.picks.length, 10) * 26px + 30px;
+        x: Math.min(self.sc.x + sv.content-x, root.width - self.width);
+        y: self.cell-y + root.row-h + self.list-h > root.height && self.cell-y > self.list-h ? self.cell-y - self.list-h : self.cell-y + root.row-h;
+        width: 360px;
+        height: self.list-h;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: #bbbbbb;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000030;
+        property <int> hi: SimpleState.pick-hi;
+        changed hi => {
+            if self.hi * 26px < -lv.content-y {
+                lv.content-y = -self.hi * 26px;
+            } else if (self.hi + 1) * 26px > -lv.content-y + lv.visible-height {
+                lv.content-y = -((self.hi + 1) * 26px - lv.visible-height);
+            }
+        }
+        Text { x: 10px; y: 0; height: 26px; text: SimpleState.pick-count; color: #888888; font-size: 12px; vertical-alignment: center; }
+        lv := ListView {
+            x: 1px;
+            y: 28px;
+            width: parent.width - 2px;
+            height: parent.height - 29px;
+            for o[k] in SimpleState.picks: Rectangle {
+                height: 26px;
+                background: k == SimpleState.pick-hi ? #e8f0fe : ota.has-hover ? Theme.hover : transparent;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 12px;
+                    Text { text: o.value; color: #666666; vertical-alignment: center; horizontal-stretch: 0; min-width: 64px; }
+                    Text { text: o.label; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                }
+                // Picked on the press, before the cell could lose the keyboard.
+                ota := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            SimpleState.pick(k);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

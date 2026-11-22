@@ -51,7 +51,7 @@ thread_local! {
 }
 
 /// crate::run_bg for a `done` that is not Send (it runs on the UI thread, as run_bg's always does).
-fn bg<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
+pub(super) fn bg<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
     let id = NEXT.with(|n| {
         n.set(n.get() + 1);
         n.get()
@@ -75,7 +75,7 @@ fn ed(ui: &AppWindow) -> Editing<'_> {
 // ---------- which table, which columns, where it writes ----------
 
 /// The write behind a table: the page's own (list pages, card fields) or the document lines'.
-fn write_of(p: &Page, table: &str) -> Option<desc::Write> {
+pub(super) fn write_of(p: &Page, table: &str) -> Option<desc::Write> {
     if !p.editable || p.skeleton {
         return None;
     }
@@ -96,7 +96,7 @@ pub(super) fn table_editable(p: &Page, table: &str) -> bool {
 }
 
 /// The row's (or record's) key fields as the server sent them.
-fn key_of(w: &desc::Write, raw: &Value) -> Value {
+pub(super) fn key_of(w: &desc::Write, raw: &Value) -> Value {
     let mut m = Map::new();
     for k in &w.key {
         m.insert(k.clone(), raw.get(k).cloned().unwrap_or(Value::Null));
@@ -105,7 +105,7 @@ fn key_of(w: &desc::Write, raw: &Value) -> Value {
 }
 
 /// The params of a write or run: the templates filled from the row, plus `user` (the current user) unless the page sets it.
-fn params_of(v: &View, tpl: &BTreeMap<String, String>, row: &Value) -> Value {
+pub(super) fn params_of(v: &View, tpl: &BTreeMap<String, String>, row: &Value) -> Value {
     let mut m: Map<String, Value> = tpl.iter().map(|(k, t)| (k.clone(), Value::String(v.fill(t, row)))).collect();
     let user = crate::user::current();
     if !user.is_empty() && !m.contains_key("user") {
@@ -115,7 +115,7 @@ fn params_of(v: &View, tpl: &BTreeMap<String, String>, row: &Value) -> Value {
 }
 
 /// The text an editor starts with: the value as stored (numbers without grouping), a choice's label.
-fn edit_text(c: &Col, raw: &Value) -> String {
+pub(super) fn edit_text(c: &Col, raw: &Value) -> String {
     let t = raw.get(&c.key).map(text_of).unwrap_or_default();
     if c.edit == "choice" {
         if let Some(o) = c.options.iter().find(|o| o.value == t) {
@@ -126,7 +126,7 @@ fn edit_text(c: &Col, raw: &Value) -> String {
 }
 
 /// What a typed text means for the column; Err = a message for the person (nothing is sent).
-fn normalize(c: &Col, text: &str, options: &[(String, String)]) -> Result<String, String> {
+pub(super) fn normalize(c: &Col, text: &str, options: &[(String, String)]) -> Result<String, String> {
     let t = text.trim();
     match c.edit.as_str() {
         "date" => {
@@ -173,13 +173,13 @@ fn matches(all: &[(String, String)], text: &str) -> i32 {
 
 // ---------- lookups (options from a data source, params filled from the row) ----------
 
-fn lookup_path(v: &View, l: &desc::LookupSource, row: &Value) -> String {
+pub(super) fn lookup_path(v: &View, l: &desc::LookupSource, row: &Value) -> String {
     let q: Vec<String> = l.params.iter().map(|(k, t)| (k, v.fill(t, row))).filter(|(_, x)| !x.is_empty()).map(|(k, x)| format!("{}={}", k, http::enc(&x))).collect();
     format!("/api/ui/data/{}?{}", http::enc(&l.source), q.join("&"))
 }
 
 /// The options of a lookup: from the cache, else fetched; `then` gets them on the UI thread.
-fn with_lookup(path: String, l: desc::LookupSource, then: impl FnOnce(Rc<Vec<(String, String)>>) + 'static) {
+pub(super) fn with_lookup(path: String, l: desc::LookupSource, then: impl FnOnce(Rc<Vec<(String, String)>>) + 'static) {
     if let Some(o) = with(|v| v.edit_lookups.get(&path).cloned()).flatten() {
         return then(o);
     }
@@ -601,7 +601,7 @@ fn send_write(name: String, body: Value, table: String, done: impl FnOnce(Result
 }
 
 /// The rows (list pages) or the record and lines (cards, documents) a write answered with; else the page reloads.
-fn show_written(table: &str, r: http::Reply) {
+pub(super) fn show_written(table: &str, r: http::Reply) {
     let Some(ui) = ui() else { return };
     let s = ps(&ui);
     let Some((p, gen)) = with(|v| {

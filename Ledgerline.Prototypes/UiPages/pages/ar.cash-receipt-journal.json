@@ -3,7 +3,7 @@
   "path": "/ar/cash-receipt-journal",
   "title": "收款日记账",
   "bcName": "Cash Receipt Journal",
-  "description": "录入并过账客户的收款：账户类型选「客户」，用「核销单据编号」选一张未结清的发票（金额自动填剩余金额，付款折扣日期内扣掉付款折扣），或用「核销分录」一次选几张；对方账户是收款的银行账户（筛选栏选了「对方账户（银行）」时新行自动带出，BC：批的对方账户）。外币发票按收款日的汇率核销，和开票时的差额过账为已实现汇兑损益；付款折扣日期内全额收款时折扣过账到客户过账组的付款折扣科目。单据类型是 BC 的 Payment（付款），这里叫「收款」。点单元格直接录入（Enter / Tab 保存，Esc 取消；Insert 或「新建行」加行，Delete 或「删除行」删行），「预览过账」看会写哪些分录，「过账」先预览、确认后过账；过账后的凭证在「已过账日记账」页（客户分类账分录、查找分录里点单据号打开）。",
+  "description": "录入并过账客户的收款：账户类型选「客户」，用「核销单据编号」选一张未结清的发票（金额自动填剩余金额，付款折扣日期内扣掉付款折扣），或用「核销分录」一次选几张；对方账户是收款的银行账户（筛选栏选了「对方账户（银行）」时新行自动带出，BC：批的对方账户）。外币发票按收款日的汇率核销，和开票时的差额过账为已实现汇兑损益；付款折扣日期内全额收款时折扣过账到客户过账组的付款折扣科目。单据类型是 BC 的 Payment（付款），这里叫「收款」。每个单元格直接录入：Tab 右移、Enter 下移，最后一行录了内容按 Enter 加一行；离开一行时，带 * 的必填项齐了就保存这一行（缺的标红）；「删除行」删行，「预览过账」看会写哪些分录，「过账」先预览、确认后过账；过账后的凭证在「已过账日记账」页（客户分类账分录、查找分录里点单据号打开）。",
   "source": {
     "name": "cash-receipt-lines",
     "params": {
@@ -12,6 +12,7 @@
     "paging": "client"
   },
   "editable": true,
+  "entry": "simple",
   "write": {
     "name": "cash-receipt-lines",
     "key": [
@@ -28,7 +29,14 @@
     "groupOrder": 40,
     "order": 10
   },
-  "alsoIn": [{"module": "银行", "group": "录入", "groupOrder": 5, "order": 10}],
+  "alsoIn": [
+    {
+      "module": "银行",
+      "group": "录入",
+      "groupOrder": 5,
+      "order": 10
+    }
+  ],
   "filters": [
     {
       "key": "batch",
@@ -66,14 +74,108 @@
       "width": "s",
       "importance": "promoted",
       "hint": "BC：Posting Date。这一行写入分类账的日期；外币按这一天的汇率折算，也是判断付款折扣的日期。",
-      "edit": "date"
+      "edit": "date",
+      "required": true,
+      "carry": true
+    },
+    {
+      "key": "accountNo",
+      "title": "账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Account No.。客户编号（后端按名称存），带出客户名称和币种。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "journal-accounts",
+        "value": "no",
+        "label": "name",
+        "params": {
+          "type": "{accountType}"
+        },
+        "labelTo": "accountName"
+      },
+      "required": true
+    },
+    {
+      "key": "accountName",
+      "title": "账户名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Account Name。选账户编号时带出。"
+    },
+    {
+      "key": "description",
+      "title": "描述",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。默认带出账户名称。",
+      "edit": "text"
+    },
+    {
+      "key": "amount",
+      "title": "收款金额",
+      "kind": "amount",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "BC：Amount。收款金额（行币种），录正数；后端存负数（贷客户）。选了核销单据而金额为空时自动填剩余金额（减可享的付款折扣）。",
+      "currency": "currencyCode",
+      "edit": "number",
+      "required": true,
+      "sign": "negate"
+    },
+    {
+      "key": "balAccountNo",
+      "title": "对方账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Bal. Account No.。收款进哪个银行账户；填了这一行自己就借贷平衡，过账时写银行账户分类账分录。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "journal-accounts",
+        "value": "no",
+        "label": "name",
+        "params": {
+          "type": "{balAccountType}"
+        }
+      },
+      "carry": true
+    },
+    {
+      "key": "appliesToDocNo",
+      "title": "核销单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Applies-to Doc. No.。过账时核销到哪张单据（客户的未结清分录）。金额为空时填成单据的剩余金额（付款折扣日期内减掉付款折扣），币种跟单据。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "journal-apply-docs",
+        "value": "documentNo",
+        "label": "label",
+        "params": {
+          "accountType": "{accountType}",
+          "accountNo": "{accountNo}"
+        }
+      }
+    },
+    {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Document No.。凭证号（编号系列 CR00001…）；同一编号的行要借贷平衡。"
     },
     {
       "key": "documentDate",
       "title": "单据日期",
       "kind": "date",
       "width": "s",
-      "importance": "standard",
+      "importance": "additional",
       "hint": "BC：Document Date。原型不单独存单据日期，等于过账日期。"
     },
     {
@@ -81,7 +183,7 @@
       "title": "单据类型",
       "kind": "status",
       "width": "s",
-      "importance": "promoted",
+      "importance": "additional",
       "hint": "BC：Document Type。收客户的钱是「收款」（BC：Payment）；退款给客户填「退款」（BC：Refund）。",
       "edit": "choice",
       "options": [
@@ -108,20 +210,11 @@
       ]
     },
     {
-      "key": "documentNo",
-      "title": "单据编号",
-      "kind": "code",
-      "width": "s",
-      "importance": "promoted",
-      "hint": "BC：Document No.。凭证号（编号系列 CR00001…）；同一编号的行要借贷平衡。",
-      "edit": "code"
-    },
-    {
       "key": "externalDocumentNo",
       "title": "外部单据编号",
       "kind": "code",
       "width": "s",
-      "importance": "standard",
+      "importance": "additional",
       "hint": "BC：External Document No.。银行流水号或客户的付款单号。",
       "edit": "code"
     },
@@ -130,7 +223,7 @@
       "title": "账户类型",
       "kind": "status",
       "width": "s",
-      "importance": "promoted",
+      "importance": "additional",
       "hint": "BC：Account Type。收客户的钱选「客户」。",
       "edit": "choice",
       "options": [
@@ -150,60 +243,26 @@
           "value": "银行账户",
           "label": "银行账户"
         }
-      ]
-    },
-    {
-      "key": "accountNo",
-      "title": "账户编号",
-      "kind": "code",
-      "width": "s",
-      "importance": "promoted",
-      "hint": "BC：Account No.。客户编号（后端按名称存），带出客户名称和币种。",
-      "edit": "lookup",
-      "lookup": {
-        "source": "journal-accounts",
-        "value": "no",
-        "label": "name",
-        "params": {
-          "type": "{accountType}"
-        }
-      }
-    },
-    {
-      "key": "description",
-      "title": "描述",
-      "kind": "text",
-      "width": "l",
-      "importance": "promoted",
-      "hint": "BC：Description。默认带出账户名称。",
-      "edit": "text"
+      ],
+      "carry": true,
+      "default": "客户"
     },
     {
       "key": "currencyCode",
       "title": "货币代码",
       "kind": "code",
       "width": "xs",
-      "importance": "standard",
+      "importance": "additional",
       "hint": "BC：Currency Code。这一行的币种；空 = 本位币。选客户时带出客户卡片的币种，选核销单据时跟单据的币种。",
       "blankText": "本位币",
       "edit": "code"
-    },
-    {
-      "key": "amount",
-      "title": "金额",
-      "kind": "amount",
-      "width": "m",
-      "importance": "promoted",
-      "hint": "BC：Amount。收款金额（行币种）；收客户的钱是负数（贷客户）。选了核销单据而金额为空时自动填剩余金额（减可享的付款折扣）。",
-      "currency": "currencyCode",
-      "edit": "number"
     },
     {
       "key": "amountLcy",
       "title": "金额（本位币）",
       "kind": "money",
       "width": "m",
-      "importance": "standard",
+      "importance": "additional",
       "hint": "BC：Amount (LCY)。按过账日期的汇率折成本位币。"
     },
     {
@@ -211,7 +270,7 @@
       "title": "预扣税额",
       "kind": "money",
       "width": "m",
-      "importance": "promoted",
+      "importance": "additional",
       "blankZero": true,
       "hint": "BC 亚太本地化：WHT Amount。客户付款时扣下我们的预扣税（核销到带预扣税的销售发票时）：借预付预扣税科目（抵所得税），银行少收这么多。"
     },
@@ -220,7 +279,7 @@
       "title": "实收金额",
       "kind": "money",
       "width": "m",
-      "importance": "promoted",
+      "importance": "additional",
       "blankZero": true,
       "hint": "原型补充：金额减预扣税，银行实际收到的钱。"
     },
@@ -229,7 +288,7 @@
       "title": "预扣税",
       "kind": "text",
       "width": "l",
-      "importance": "standard",
+      "importance": "additional",
       "hint": "原型补充：哪张发票、哪行预扣税过账设置、报在哪张申报表；设置缺失时显示原因（过账会被拒）。"
     },
     {
@@ -237,7 +296,7 @@
       "title": "对方账户类型",
       "kind": "status",
       "width": "s",
-      "importance": "promoted",
+      "importance": "additional",
       "hint": "BC：Bal. Account Type。收款日记账通常是「银行账户」。",
       "edit": "choice",
       "options": [
@@ -257,31 +316,16 @@
           "value": "银行账户",
           "label": "银行账户"
         }
-      ]
-    },
-    {
-      "key": "balAccountNo",
-      "title": "对方账户编号",
-      "kind": "code",
-      "width": "s",
-      "importance": "promoted",
-      "hint": "BC：Bal. Account No.。收款进哪个银行账户；填了这一行自己就借贷平衡，过账时写银行账户分类账分录。",
-      "edit": "lookup",
-      "lookup": {
-        "source": "journal-accounts",
-        "value": "no",
-        "label": "name",
-        "params": {
-          "type": "{balAccountType}"
-        }
-      }
+      ],
+      "carry": true,
+      "default": "银行账户"
     },
     {
       "key": "appliedYesNo",
       "title": "已核销（是/否）",
       "kind": "status",
       "width": "xs",
-      "importance": "promoted",
+      "importance": "additional",
       "hint": "BC：Applied (Yes/No)。这一行是否已指定要核销的客户分录。"
     },
     {
@@ -289,33 +333,15 @@
       "title": "核销单据类型",
       "kind": "status",
       "width": "s",
-      "importance": "standard",
+      "importance": "additional",
       "hint": "BC：Applies-to Doc. Type。"
-    },
-    {
-      "key": "appliesToDocNo",
-      "title": "核销单据编号",
-      "kind": "code",
-      "width": "s",
-      "importance": "promoted",
-      "hint": "BC：Applies-to Doc. No.。过账时核销到哪张单据（客户的未结清分录）。金额为空时填成单据的剩余金额（付款折扣日期内减掉付款折扣），币种跟单据。",
-      "edit": "lookup",
-      "lookup": {
-        "source": "journal-apply-docs",
-        "value": "documentNo",
-        "label": "label",
-        "params": {
-          "accountType": "{accountType}",
-          "accountNo": "{accountNo}"
-        }
-      }
     },
     {
       "key": "appliesToId",
       "title": "核销 ID",
       "kind": "code",
       "width": "s",
-      "importance": "standard",
+      "importance": "additional",
       "hint": "BC：Applies-to ID。用「核销分录」一次选多张单据时的标识（行的单据编号）。过账时每条标记的分录按它的核销金额核销，然后清掉标记。"
     }
   ],
