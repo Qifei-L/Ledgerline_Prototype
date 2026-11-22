@@ -48,7 +48,7 @@ function custNewDoc(act, c) {
   const t = { newQuote: "销售报价", newOrder: "销售订单", newCrMemo: "销售贷项通知单", newReminder: "催款单" }[act];
   toast(`新建${t}${c ? "：" + c.name : ""}（单据页还没设计）`);
 }
-// 报表：客户明细试算表已设计（打开客户明细账），其它报表还没设计
+// 报表：客户 - 明细试算表已设计（JSON 报表，打开 page-cust-detail.html），其它报表还没设计
 function custReport(a, c) {
   if (a === "detailTrial") { location.href = "page-cust-detail.html" + (c ? "?cust=" + encodeURIComponent(c.name) : ""); return; }
   const r = CL_REPORTS.flatMap(g => g[1]).find(x => x[0] === a);

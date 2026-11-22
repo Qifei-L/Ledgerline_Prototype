@@ -1,0 +1,80 @@
+{
+  "$schema": "./report.schema.json",
+  "type": "Report",
+  "path": "/ar/customer-detail-trial-bal",
+  "title": "客户 - 明细试算表",
+  "bcName": "Customer - Detail Trial Bal.",
+  "bcObject": { "kind": "report", "id": 104 },
+  "menu": { "module": "报表", "group": "往来报表", "groupOrder": 30, "order": 30 },
+  "source": { "name": "customer-detail-trial-bal", "paging": "client" },
+  "description": "BC 报表 104：每个客户一组：标题行（客户编号和名称，余额列是期间前的余额），期间里过账的每条客户分类账分录（金额默认原币；余额（本币）逐笔累计，期间里记在期间前分录上的汇兑损益等调整并进起始余额，同 BC），客户合计行（名称、借方 / 贷方合计、期末余额）；最后是期间前合计（本币）和合计（本币）。借方 / 贷方两列还是一列金额由总账设置的“显示金额”决定（BC Show Amounts）。",
+  "filters": [
+    { "key": "dateFilter", "kind": "period", "title": "日期筛选", "default": "本月", "hint": "BC：Customer.\"Date Filter\"。要列出明细的期间；期间开始前的余额作为每个客户的起始余额。" },
+    { "key": "customer", "kind": "lookup", "title": "编号", "placeholder": "全部客户", "width": 200, "lookup": { "source": "customers", "value": "no", "label": "name" },
+      "hint": "BC：Customer.\"No.\"。只打印选中的客户；不选为全部。" },
+    { "key": "searchName", "kind": "text", "title": "搜索名称", "placeholder": "全部", "width": 160, "hint": "BC：Customer.\"Search Name\"。名称里包含这段文字的客户。" },
+    { "key": "custPostingGroup", "kind": "lookup", "title": "客户过账组", "placeholder": "全部", "width": 140, "lookup": { "source": "customer-posting-groups", "value": "code", "label": "label" },
+      "hint": "BC：Customer.\"Customer Posting Group\"。" },
+    { "key": "amountsInLcy", "kind": "toggle", "title": "按本币显示金额", "hint": "BC：Show Amounts in LCY。打开后金额、剩余金额换成本币；余额列始终是本币。" },
+    { "key": "newPagePerCustomer", "kind": "toggle", "title": "每个客户另起一页", "hint": "BC：New Page per Customer。打印时每个客户从新的一页开始；屏幕上不分页。" },
+    { "key": "excludeBalanceOnly", "kind": "toggle", "title": "不包括只有余额的客户", "hint": "BC：Exclude Customers That Have a Balance Only。期间里没有分录、只有余额的客户不打印。" }
+  ],
+  "columns": [
+    { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。" },
+    { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。" },
+    { "key": "documentNo", "title": "单据编号 / 外部单据编号", "kind": "code", "width": "s", "importance": "promoted", "subKey": "externalDocNo",
+      "link": { "page": "{docPage}", "params": { "no": "{documentNo}" } }, "linkIf": "docPage", "hint": "BC：Document No.，第二行斜体是 External Document No.。" },
+    { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。" },
+    { "key": "currency", "title": "", "kind": "code", "width": "xs", "importance": "promoted", "hideIfEmpty": true, "hint": "BC：Currency Code（按本币显示时为空）。" },
+    { "key": "debit", "title": "借方金额", "kind": "amount", "width": "m", "importance": "promoted", "currency": "currency", "blankZero": true, "hideIfEmpty": true, "hint": "BC：Debit Amount（总账设置显示借方 / 贷方时）。" },
+    { "key": "credit", "title": "贷方金额", "kind": "amount", "width": "m", "importance": "promoted", "currency": "currency", "blankZero": true, "hideIfEmpty": true, "hint": "BC：Credit Amount。" },
+    { "key": "amount", "title": "金额", "titleFrom": "amountTitle", "kind": "amount", "width": "m", "importance": "promoted", "currency": "currency", "hideIfEmpty": true, "hint": "BC：Amount / Amount (LCY)（总账设置只显示金额时）。" },
+    { "key": "remaining", "title": "剩余金额", "titleFrom": "remainingTitle", "kind": "amount", "width": "m", "importance": "promoted", "currency": "currency", "blankZero": true, "hint": "BC：Remaining Amount / Remaining Amt. (LCY)，期间末的。" },
+    { "key": "balanceLcy", "title": "余额（本币）", "kind": "money", "width": "m", "importance": "promoted", "strong": true, "hint": "BC：Balance (LCY)。标题行是期间前的余额，之后逐笔累计，合计行是期末余额。" },
+    { "key": "dueDate", "title": "到期日", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Due Date（收付款、退款不显示）。" },
+    { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "additional", "hint": "BC：Entry No.。" }
+  ],
+  "actions": [
+    { "key": "requestPage", "title": "更改筛选和选项…", "bcName": "Request page" },
+    { "key": "print", "title": "打印 / 另存为 PDF", "bcName": "Print / Send to… PDF Document" },
+    { "key": "sendExcel", "title": "导出 Excel", "bcName": "Send to… Microsoft Excel Document" }
+  ],
+  "empty": "这个期间没有客户余额或发生额。",
+  "rowStyle": { "bold": "bold", "indent": "indent", "indentColumn": "description" },
+  "open": { "page": "ar.entries", "params": { "customer": "{custNo}", "search": "{documentNo}" }, "if": "entryNo" },
+  "print": {
+    "page": { "size": "A4", "orientation": "portrait", "margins": "16mm 12mm 16mm 17mm" },
+    "header": [
+      { "text": "客户 - 明细试算表", "align": "left", "style": "title" },
+      { "text": "{company}", "align": "right" },
+      { "text": "期间：{record.period}", "align": "left" },
+      { "text": "{today}", "align": "right", "style": "muted" },
+      { "text": "{record.allLcy}", "align": "left" },
+      { "text": "{user}", "align": "right", "style": "muted" }
+    ],
+    "footer": [{ "text": "页 {page} / {pages}", "align": "right", "style": "muted" }],
+    "reportHeader": [
+      { "text": "客户：{record.customerFilter}", "style": "muted" },
+      { "text": "{record.balanceOnlyNote}", "style": "muted" }
+    ],
+    "columnWidths": { "postingDate": 16, "documentType": 16.7, "documentNo": 21.5, "description": 23.9, "currency": 8.9, "debit": 17, "credit": 18.8, "amount": 18.8, "remaining": 18.6, "balanceLcy": 20.9, "dueDate": 16 },
+    "newPageBefore": { "rowType": "heading", "toggle": "newPagePerCustomer" },
+    "keepTogether": ["closing"]
+  },
+  "excel": {
+    "sheetName": "客户 - 明细试算表",
+    "data": {
+      "sheetName": "数据",
+      "source": { "name": "customer-detail-trial-bal", "params": { "flat": true } },
+      "columns": [
+        { "key": "custNo", "title": "客户编号", "kind": "code" }, { "key": "custName", "title": "客户名称", "kind": "text" }, { "key": "custPg", "title": "客户过账组", "kind": "code" },
+        { "key": "postingDate", "title": "过账日期", "kind": "date" }, { "key": "documentType", "title": "单据类型", "kind": "text" }, { "key": "documentNo", "title": "单据编号", "kind": "code" },
+        { "key": "externalDocNo", "title": "外部单据编号", "kind": "code" }, { "key": "description", "title": "说明", "kind": "text" }, { "key": "currency", "title": "币种", "kind": "code" },
+        { "key": "amount", "title": "金额(原币)", "kind": "amount", "currency": "currency" }, { "key": "amountLcy", "title": "金额(本币)", "kind": "money" },
+        { "key": "debitLcy", "title": "借方(本币)", "kind": "money" }, { "key": "creditLcy", "title": "贷方(本币)", "kind": "money" },
+        { "key": "remaining", "title": "剩余金额", "kind": "amount", "currency": "currency" }, { "key": "dueDate", "title": "到期日", "kind": "date" },
+        { "key": "dept", "title": "部门", "kind": "code" }, { "key": "project", "title": "项目", "kind": "code" }, { "key": "entryNo", "title": "分录号", "kind": "int" }
+      ]
+    }
+  }
+}

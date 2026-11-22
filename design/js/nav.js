@@ -45,7 +45,7 @@ const NAV = {
   报表: [
     ["财务报表", [["资产负债表", null, "Balance Sheet（财务报告）"], ["利润表", null, "Income Statement（财务报告）"], ["现金流量表", null, "Statement of Cash Flows（财务报告）"], ["留存收益表", null, "Retained Earnings Statement（财务报告）"]]],
     ["总账报表", [["试算平衡表", null, "Trial Balance（报表 6）"], ["按期间试算平衡表", null, "Trial Balance by Period（报表 38）"], ["科目明细账", null, "Detail Trial Balance（报表 4）"], ["财务报告设计", null, "Financial Reports（页面 108）"]]],
-    ["往来报表", [["应收账龄", null, "Aged Accounts Receivable（报表 120）"], ["应付账龄", null, "Aged Accounts Payable（报表 322）"], ["客户明细账", "page-cust-detail.html", "Customer - Detail Trial Bal.（报表 104）"],
+    ["往来报表", [["应收账龄", null, "Aged Accounts Receivable（报表 120）"], ["应付账龄", null, "Aged Accounts Payable（报表 322）"], ["客户 - 明细试算表", "page-cust-detail.html", "Customer - Detail Trial Bal.（报表 104）"],
       ["供应商明细账", null, "Vendor - Detail Trial Balance（报表 304）"], ["往来科目核对", null, "Reconcile Cust. and Vend. Accs（报表 33）"]]],
     ["税务报表", [["增值税报表", null, "VAT Statement（报表 12）"], ["增值税例外", null, "VAT Exceptions（报表 31）"], ["税号检查", null, "VAT Registration No. Check（报表 32）"]]],
     ["分析", [["维度分析", null, "Analysis View List（页面 556）"]]],
@@ -85,7 +85,7 @@ document.querySelectorAll("[data-navmap]").forEach(el => el.innerHTML = navMapHt
 // 占位页（共用的清单占位）：页面名、对应的 BC 页面；有已过账 / 已发出的，带“未过账 | 已过账”开关；客户页说明分录和报表在哪
 const NAV_NOTES = {
   "销售/客户": `在 BC 里，客户的<span class="nb">分录</span>打开客户分类账分录（Customer Ledger Entries，页面 25）→ <a class="lk" href="page-cust-ledger.html">客户分类账</a>；
-    <span class="nb">报表 › 财务报表</span>里有客户明细试算表（Customer - Detail Trial Bal.，报表 104）→ <a class="lk" href="page-cust-detail.html">客户明细账</a>，同组还有对账单、截至某日余额、客户试算平衡、账龄汇总。`,
+    <span class="nb">报表 › 财务报表</span>里有客户明细试算表（Customer - Detail Trial Bal.，报表 104）→ <a class="lk" href="page-cust-detail.html">客户 - 明细试算表</a>，同组还有对账单、截至某日余额、客户试算平衡、账龄汇总。`,
 };
 if (document.getElementById("todoT")) {
   const key = new URLSearchParams(location.search).get("p") || "销售/客户", f = navFind(key), it = f ? f.it : [key, null, ""], sw = it[3];

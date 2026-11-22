@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ledgerline.app/schemas/report.schema.json",
+  "title": "Ledgerline 报表描述（type = Report）",
+  "description": "就是原型已经在用的页面描述格式（Ledgerline.Prototypes/UiPages/pages/*.json 里 type 为 Report 的 32 个，例如 ap.detail-trial-balance.json），这里写成 JSON Schema。一张报表 = 数据源（后端算好的行）+ 这个描述；会计计算都在数据源里（期初余额、期初余额调整、累计余额…），描述只选列、写标题、定行的样式。分组报表的数据源返回平的行，带 rowType（heading / opening / entry / detail / closing / total）和 bold / indent。新加的只有可选的 print（打印 / PDF 排版）和 excel（Excel 工作表）两段，以及列的 subKey。",
+  "type": "object",
+  "required": ["type", "path", "title", "bcName", "description", "filters", "empty"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "type": { "const": "Report" },
+    "path": { "type": "string", "pattern": "^/", "description": "页面路径，例如 /ap/detail-trial-balance" },
+    "title": { "type": "string" },
+    "bcName": { "type": "string", "description": "BC 报表的英文名" },
+    "bcObject": { "type": "object", "description": "（新加，可选）BC 对象编号", "properties": { "kind": { "enum": ["report", "page"] }, "id": { "type": "integer" } }, "required": ["kind", "id"], "additionalProperties": false },
+    "menu": { "type": "object", "properties": { "module": { "type": "string" }, "group": { "type": "string" }, "groupOrder": { "type": "integer" }, "order": { "type": "integer" } }, "additionalProperties": false },
+    "module": { "type": "string" },
+    "parent": { "type": "string", "description": "从哪个页面打开（没有菜单时）" },
+    "source": { "$ref": "#/$defs/source" },
+    "description": { "type": "string", "description": "这张报表是什么、怎么算（照 BC）" },
+    "filters": { "type": "array", "description": "请求页面：筛选和选项（BC request page）", "items": { "$ref": "#/$defs/filter" } },
+    "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+    "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+    "empty": { "type": "string", "description": "没有行时的说明" },
+    "rowStyle": { "type": "object", "description": "行样式取自哪些字段", "properties": { "bold": { "type": "string" }, "indent": { "type": "string" }, "indentColumn": { "type": "string" } }, "additionalProperties": false },
+    "open": { "$ref": "#/$defs/link", "description": "双击一行打开什么" },
+    "processing": { "type": "boolean", "description": "处理作业：运行后直接生成分录，不出报表" },
+    "skeleton": { "type": "boolean" },
+    "totalsLabel": { "type": "object", "properties": { "column": { "type": "string" }, "field": { "type": "string" }, "text": { "type": "string" } } },
+    "layouts": { "type": "array", "description": "可选的版式（例如资产负债表的报告式 / 左右式）", "items": { "type": "object", "properties": { "key": { "type": "string" }, "title": { "type": "string" }, "layout": { "type": "object" } }, "required": ["key", "title"] } },
+    "defaultLayout": { "type": "string" },
+    "print": {
+      "type": "object",
+      "description": "（新加，可选）打印 / PDF：纸张、页眉页脚、列宽（毫米）、什么时候另起一页。网页预览不用这段",
+      "additionalProperties": false,
+      "properties": {
+        "page": { "type": "object", "properties": { "size": { "enum": ["A4", "A3", "Letter"] }, "orientation": { "enum": ["portrait", "landscape"] }, "margins": { "type": "string" } }, "additionalProperties": false },
+        "header": { "type": "array", "description": "每页页眉", "items": { "$ref": "#/$defs/textItem" } },
+        "footer": { "type": "array", "description": "每页页脚", "items": { "$ref": "#/$defs/textItem" } },
+        "reportHeader": { "type": "array", "description": "第一页表格上面的说明行", "items": { "$ref": "#/$defs/textItem" } },
+        "columnWidths": { "type": "object", "additionalProperties": { "type": "number" }, "description": "列宽（毫米），照 BC 版式" },
+        "newPageBefore": { "type": "object", "description": "哪种行前面另起一页；toggle = 由哪个请求页面选项控制", "properties": { "rowType": { "type": "string" }, "toggle": { "type": "string" } }, "required": ["rowType"], "additionalProperties": false },
+        "keepTogether": { "type": "array", "items": { "type": "string" }, "description": "这些 rowType 不和上一行分到两页" }
+      }
+    },
+    "excel": {
+      "type": "object",
+      "description": "（新加，可选）导出 Excel：排好版的工作表（同屏幕上的列和行）+ 平表工作表（给数据透视表：一行一条、没有分组行和小计行、数字是数字、日期是日期）",
+      "additionalProperties": false,
+      "properties": {
+        "sheetName": { "type": "string" },
+        "data": { "type": "object", "properties": { "sheetName": { "type": "string" }, "source": { "$ref": "#/$defs/source" }, "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } } }, "required": ["sheetName", "columns"], "additionalProperties": false }
+      }
+    }
+  },
+  "$defs": {
+    "source": { "type": "object", "properties": { "name": { "type": "string" }, "params": { "type": "object" }, "paging": { "enum": ["client", "server"] } }, "required": ["name"], "additionalProperties": false },
+    "link": { "type": "object", "properties": { "page": { "type": "string" }, "params": { "type": "object", "additionalProperties": { "type": "string" } }, "if": { "type": "string" } }, "required": ["page"], "additionalProperties": false },
+    "filter": {
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" },
+        "kind": { "enum": ["period", "date", "lookup", "toggle", "choice", "text", "search"], "description": "period = 本月 / 上月 / 今年 / 自定义 → from、to；lookup = 从另一个数据源选；toggle = 开关；choice = 下拉" },
+        "title": { "type": "string" }, "default": {}, "placeholder": { "type": "string" }, "width": { "type": "integer" }, "hint": { "type": "string" },
+        "lookup": { "type": "object", "properties": { "source": { "type": "string" }, "value": { "type": "string" }, "label": { "type": "string" } }, "required": ["source", "value", "label"] },
+        "options": { "type": "array", "items": { "type": "object", "properties": { "value": {}, "label": { "type": "string" } }, "required": ["value", "label"] } }
+      },
+      "required": ["key", "kind", "title"],
+      "additionalProperties": false
+    },
+    "column": {
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" }, "title": { "type": "string" },
+        "kind": { "enum": ["text", "code", "date", "money", "amount", "int", "qty", "rate", "status", "unit"], "description": "money = 本币金额；amount = 带币种的金额（小数位看 currency 字段，KHR 0 位）" },
+        "width": { "enum": ["xs", "s", "m", "l", "xl"] },
+        "importance": { "enum": ["promoted", "standard", "additional"], "description": "additional 默认不显示" },
+        "hint": { "type": "string" }, "sort": { "type": "boolean" }, "sum": { "type": "boolean" }, "blankZero": { "type": "boolean" }, "blankText": { "type": "string" },
+        "hideIfEmpty": { "type": "boolean", "description": "整列没有值就不显示（例如借方 / 贷方和金额二选一）" },
+        "currency": { "type": "string", "description": "币种取自这个字段" }, "decimals": { "type": "integer" },
+        "sign": { "enum": ["negate"] }, "strong": { "type": "boolean" },
+        "titleFrom": { "type": "string", "description": "标题取自数据源 record 的这个字段（例如“金额（本币）”）" },
+        "link": { "$ref": "#/$defs/link" }, "linkIf": { "type": "string" },
+        "subKey": { "type": "string", "description": "（新加，可选）同一格第二行（斜体）的字段，例如外部单据编号" }
+      },
+      "required": ["key", "title", "kind"],
+      "additionalProperties": false
+    },
+    "action": { "type": "object", "properties": { "key": { "type": "string" }, "title": { "type": "string" }, "bcName": { "type": "string" }, "group": { "type": "string" }, "placeholder": { "type": "boolean" }, "kind": { "type": "string" }, "row": { "type": "boolean" }, "link": { "$ref": "#/$defs/link" }, "if": { "type": "string" }, "action": { "type": "string" }, "params": { "type": "object" }, "confirm": { "type": "string" }, "hint": { "type": "string" } }, "required": ["key", "title"] },
+    "textItem": { "type": "object", "description": "文字里的 {record.x} 取数据源 record 的字段；{company} {today} {user} {page} {pages} 由渲染器填", "properties": { "text": { "type": "string" }, "align": { "enum": ["left", "center", "right"] }, "style": { "enum": ["title", "normal", "muted"] } }, "required": ["text"], "additionalProperties": false }
+  }
+}

@@ -16,7 +16,7 @@
 <body>
 <header class="doc-top">
   <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户明细账</a><a href="rules.html" class="on">已定规则</a></nav>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户 - 明细试算表</a><a href="rules.html" class="on">已定规则</a></nav>
 </header>
 
 <div class="doc">
@@ -46,17 +46,17 @@
     <h2>客户</h2>
     <ul>
       <li><b>照 BC</b>：客户清单 = 页面 22，客户卡片 = 页面 21；字段、快速选项卡、动作、报表的名称和顺序照 BC（中文是 BC 名称的翻译）。清单默认的列 = BC 默认显示的列，其余在列设置；卡片的“附加”字段在“显示更多”里。</li>
-      <li><b>数字都从客户分类账算</b>：余额 = 本币剩余合计，到期余额 = 到期日不晚于今天的本币剩余，销售额 = 不含税的发票减贷项通知单（本币），付款 = 收款（本币）。和客户分类账、客户明细账一致。</li>
-      <li><b>从客户进</b>：分录 → 客户分类账（只看这个客户）；报表 ▾ → 客户 - 明细试算表（客户明细账页）；新建单据 ▾ → 带上客户。顶栏“报表”模块是报表目录，同一张报表也在这里出现。</li>
+      <li><b>数字都从客户分类账算</b>：余额 = 本币剩余合计，到期余额 = 到期日不晚于今天的本币剩余，销售额 = 不含税的发票减贷项通知单（本币），付款 = 收款（本币）。和客户分类账、客户 - 明细试算表一致。</li>
+      <li><b>从客户进</b>：分录 → 客户分类账（只看这个客户）；报表 ▾ → 客户 - 明细试算表（客户 - 明细试算表报表）；新建单据 ▾ → 带上客户。顶栏“报表”模块是报表目录，同一张报表也在这里出现。</li>
       <li><b>删除</b>：有余额或未过账单据的客户不能删，改用“冻结”（发货 / 开票 / 全部）。</li>
     </ul>
-    <h2>客户分类账 / 客户明细账</h2>
+    <h2>客户分类账 / 客户 - 明细试算表</h2>
     <ul>
       <li><b>数据来源</b>：照 BC 的客户分类账分录（Cust. Ledger Entry，每张单据一条）和明细分录（Detailed Cust. Ledg. Entry：初始、核销、汇兑损益、付款折扣、舍入）。</li>
       <li><b>余额都从明细分录算</b>：剩余金额、期初 / 期末余额 = 明细分录的合计；收款当天汇率不同，差额记在发票的“汇兑损益”明细里（只影响本币）。</li>
       <li><b>只读</b>：只能核销、撤销核销，和改 BC Cust. Entry-Edit 允许的几项：到期日、付款折扣日期、暂挂、付款方式、付款参考号、说明。金额要改就开贷项通知单。</li>
-      <li><b>客户明细账 = BC 104</b>：期初余额（期间前全部明细分录）→ 期初余额调整（期间里记在期间前分录上的明细，如汇兑损益）→ 期间里每条分录一行（本币金额含期间里的汇兑损益，不单独成行）→ 合计。余额一直是本币；金额默认原币，可选按本币显示；默认借方 / 贷方两列。</li>
-      <li><b>导出 Excel 是平表</b>（明细账和分类账都是）：一行一条分录，期初余额、期初余额调整也各一行；没有分组行、小计行、合并单元格；数字是数字，日期是日期，给数据透视表用。</li>
+      <li><b>客户 - 明细试算表 = BC 报表 104</b>，由报表描述 JSON（原型已有的 type = Report 格式，加可选的打印、Excel 两段）+ 数据源生成：标题行带期间前余额 → 期间里每条分录一行（期间里记在期间前分录上的汇兑损益并进起始余额，同 BC）→ 客户合计行；最后期间前合计、合计（本币）。余额一直是本币；金额默认原币，可选按本币显示；借方 / 贷方两列由总账设置决定。</li>
+      <li><b>导出 Excel 有平表</b>（明细试算表的“数据”工作表、分类账的导出）：一行一条分录，期初余额、期初余额调整也各一行；没有分组行、小计行、合并单元格；数字是数字，日期是日期，给数据透视表用。</li>
     </ul>
     <h2>导航</h2>
     <ul>

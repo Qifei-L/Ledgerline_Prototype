@@ -445,3 +445,22 @@ table.dl tr.adj td.num { color: var(--foreground); }
 /* 筛选窗格打开、列放不下时：表格自己横向滚动（页面不滚），表头在表格里固定 */
 #listFrame.fp-open #g3 { overflow-x: auto; }
 #listFrame.fp-open #g3 .jss_worksheet > thead { top: 0; }
+/* 报表（js/report.js）：请求页面、预览表格、打印预览 */
+.rqdlg { max-width: 520px; }
+.rqsec h6 { margin: 0 0 6px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+.rqrow { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; margin-bottom: 6px; }
+.rqrow.opt { grid-template-columns: 1fr; }
+.rqper { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rqper .input { width: 120px; }
+.rphdr { font-size: 12px; color: var(--muted-foreground); margin-bottom: -4px; }
+table.dl.rp tr.b td { font-weight: 600; }
+table.dl.rp tr.heading td { background: color-mix(in oklch, var(--muted) 60%, transparent); }
+table.dl.rp tr.closing td { border-top: 1px solid color-mix(in oklch, var(--border), var(--foreground) 20%); }
+table.dl.rp tr.total td { background: color-mix(in oklch, var(--muted) 40%, transparent); }
+table.dl.rp td { white-space: normal; vertical-align: top; padding-top: 3px; padding-bottom: 3px; height: auto; min-height: var(--h-row); }
+table.dl.rp td.num { white-space: nowrap; }
+table.dl.rp i.sub { color: var(--muted-foreground); font-size: 12px; }
+.ppov { position: fixed; inset: 0; z-index: 90; background: rgb(0 0 0 / .5); display: flex; flex-direction: column; }
+.ppov[hidden] { display: none; }
+.ppbar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--background); border-bottom: 1px solid var(--border); }
+.ppov iframe { flex: 1; border: 0; background: #e5e5e5; }
