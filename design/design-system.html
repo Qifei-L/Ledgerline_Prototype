@@ -3964,13 +3964,14 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
 .pop .none { padding: 16px; text-align: center; color: var(--muted-foreground); font-size: 12px; }
 
 /* ===== 状态标签（shared/StatusBadge） ===== */
-.badge { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--radius-sm); padding: 0 6px; height: 20px; font-size: 12px; white-space: nowrap;
-  background: var(--muted); color: var(--muted-foreground); border: 1px solid transparent; }
-.badge.draft { background: transparent; border: 1px dashed var(--ring); }
-.badge.posted { background: var(--muted); color: var(--foreground); }
-.badge.success { background: var(--success-fill); color: var(--success); }
-.badge.warning { background: var(--warning-fill); color: var(--warning); }
-.badge.danger { background: var(--danger-fill); color: var(--danger); }
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 0; height: 20px; font-size: 12px; white-space: nowrap;
+  background: none; border: 0; color: var(--foreground); }
+.badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--muted-foreground); }
+.badge.draft::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted-foreground); }
+.badge.posted::before { background: var(--muted-foreground); }
+.badge.success::before { background: var(--success); }
+.badge.warning::before { background: var(--warning); }
+.badge.danger::before { background: var(--danger); }
 
 /* ===== 表格（Jspreadsheet 融进页面：无外框、无工具栏、整页滚动、表头吸顶、合计在页脚） ===== */
 .gridtop { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -4508,12 +4509,12 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
     <!-- ========== 10 状态标签 ========== -->
     <section class="s" id="s10">
       <h2>10 状态标签</h2>
-      <p class="cap">单据状态只用这几种标签，放在标题旁和列表的状态列。只有“已核销”绿、“部分核销”琥珀、“逾期”红，其余灰。</p>
+      <p class="cap">单据状态只用这几种标签，放在标题旁和列表的状态列。没有底色、没有边框：字前一个小圆点，字用正文颜色。点的颜色：草稿空心灰、已过账灰、已核销绿、部分核销琥珀、逾期红。</p>
       <div class="demo">
         <table class="spec">
           <thead><tr><th style="width:110px">标签</th><th>什么时候</th></tr></thead>
           <tbody>
-            <tr><td><span class="badge draft">草稿</span></td><td>还没过账，可以随便改、删（虚线框 = 还没定）。</td></tr>
+            <tr><td><span class="badge draft">草稿</span></td><td>还没过账，可以随便改、删（空心灰点 = 还没定）。</td></tr>
             <tr><td><span class="badge posted">已过账</span></td><td>已生成凭证，不能再改；要改就冲销 / 反过账。</td></tr>
             <tr><td><span class="badge success">已核销</span></td><td>发票已全部收 / 付清，或收付款已全部用完。</td></tr>
             <tr><td><span class="badge warning">部分核销</span></td><td>收 / 付了一部分，还有余额。</td></tr>
