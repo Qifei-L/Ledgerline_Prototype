@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>客户明细账 · Ledgerline 设计</title>
+<link rel="stylesheet" href="vendor/jsuites.css">
+<link rel="stylesheet" href="vendor/jspreadsheet.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+<script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
+</head>
+<body>
+<header class="doc-top">
+  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="on">客户明细账</a><a href="rules.html" class="">已定规则</a></nav>
+</header>
+
+<div class="doc wide">
+  <main>
+    <h1 class="pg-title">客户明细账</h1>
+    <section class="s" id="sCd">
+      <p class="cap"><b class="k">用在哪</b>：中国式的应收明细账：按客户分组，期初余额、本期每一笔（借方 = 发票，贷方 = 收款 / 贷项通知单）、余额、本期合计、期末余额。对账、月底给老板看、打印给客户。例子：销售 → 往来 → 客户明细账。</p>
+      <div class="trybar"><b>试一试</b>
+        <span>期间换成“今年”，看 Mekong Trading、Angkor Build 的老单据</span>
+        <span>切到“原币”：泰铢、瑞尔客户按原币记账；“本币”下 Bangkok Office Mart 多一行汇兑收益</span>
+        <span>点客户那一行 → 信息栏；点 ▾ 收起一个客户；“只看有发生额的客户”</span>
+        <span>信息栏手动开 / 关过会记住 <button class="btn link" id="cdFbAuto" hidden>恢复自动</button></span>
+      </div>
+      <div class="frame" id="cdFrame">
+        <div class="app-bar">
+          <span class="brand">Ledgerline</span>
+          <nav class="mods"><button class="mod">财务</button><button class="mod">现金管理</button><button class="mod here">销售</button><button class="mod">采购</button><button class="mod">库存</button><button class="mod">报表</button><button class="mod">设置</button></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav" id="subnav3">
+            <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"><h6>单据</h6><a>销售报价</a><a href="page-list.html">销售发票</a><a>贷项通知</a><h6>往来</h6><a>客户</a><a href="page-cust-ledger.html">客户分类账</a><a class="on" href="page-cust-detail.html">客户明细账</a><a>应收账龄</a><h6>设置</h6><a>价格表</a></div>
+          </aside>
+          <div class="pagewrap">
+            <div class="page-head">
+              <h1>客户明细账</h1>
+              <span class="grow"></span>
+              <div class="acts" id="cdActs"><button class="btn outline" data-cd="print"><i data-i="printer"></i>打印</button><button class="btn outline" data-cd="export"><i data-i="download"></i>导出 Excel</button>
+                <span class="dd"><button class="btn outline icon caret" aria-label="更多"><i data-i="more"></i></button><div class="menu" hidden><button>按客户分页打印</button><button>给客户发对账单</button></div></span></div>
+            </div>
+            <div class="ltools" id="cdTools">
+              <label class="cdl">期间</label><select class="input cd-sel" id="cdPeriod"><option>本月</option><option>上月</option><option>今年</option><option>自定义</option></select>
+              <span id="cdRange" hidden><input class="input cd-date" id="cdFrom" placeholder="从 2026-10-01"> 至 <input class="input cd-date" id="cdTo" placeholder="到 2026-11-30"></span>
+              <span class="chipwrap"><button class="chip" id="cdCustBtn"></button></span>
+              <div class="seg" id="cdView" role="tablist" style="margin-left:0"></div>
+              <label class="tgl"><input type="checkbox" id="cdActive"><span></span><em>只看有发生额的客户</em></label>
+              <span class="grow"></span>
+              <button class="btn ghost sm" id="cdAll">全部收起 / 展开</button>
+            </div>
+            <div class="pagebody">
+              <div class="main">
+                <table class="dl" id="cdTable">
+                  <thead><tr><th style="width:92px">日期</th><th style="width:84px">单据类型</th><th style="width:84px">单据编号</th><th>摘要</th><th class="num" style="width:110px">借方</th><th class="num" style="width:110px">贷方</th><th class="num" style="width:136px">余额</th></tr></thead>
+                </table>
+              </div>
+              <aside class="factbox" id="fbC">
+                <div class="fh"><span class="t" id="fbCT">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="收起信息栏"><i data-i="panelright"></i></button></div>
+                <div id="fbCBody"></div>
+              </aside>
+            </div>
+          </div>
+        </div>
+        <div class="gridfoot pagefoot" id="cdFoot"></div>
+      </div>
+      <h3 class="sub">规则</h3>
+      <ul class="rules">
+        <li><b>上面一排</b>：期间（本月 / 上月 / 今年 / 自定义）、客户（搜索 + 多选）、本币 / 原币、“只看有发生额的客户”；右边全部收起 / 展开。页头：打印、导出 Excel、更多。</li>
+        <li><b>每个客户一组</b>：客户编号和名称（点 ▾ 收起，收起时一行显示笔数和期末余额）→ 期初余额 → 本期每一笔：日期、单据类型、单据编号（点开单据）、摘要、借方、贷方、余额（写“借 / 贷”，零写“平”）→ 本期合计 → 期末余额。</li>
+        <li><b>本币 / 原币</b>：本币按 USD 记，外币客户多出“汇兑损益”那一行；原币按客户自己的币种记，没有汇兑损益。KHR 没有小数。</li>
+        <li><b>底栏</b>：所有客户的期初、借方、贷方、期末（本币一行；原币按币种分开）。<b>信息栏</b>：点客户那一行时展开，显示未收、逾期、未收的发票。</li>
+      </ul>
+    </section>
+  </main>
+</div>
+
+<!-- 选择器弹出框 -->
+<div class="pop" id="pop" hidden>
+  <div class="ps"><i data-i="search" class="muted"></i><input id="popSearch" placeholder="搜索编号或名称…" autocomplete="off"></div>
+  <div class="ptabs"><div class="tl" id="popTabs" role="tablist"></div><p>按 Tab 换分类</p></div>
+  <div class="pl" id="popList" role="listbox"></div>
+</div>
+<div class="overlay" id="applyView" hidden></div>
+<div class="ctip" id="ctip" hidden></div>
+<div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
+
+<script src="js/core.js"></script>
+<script src="data/accounts.js"></script>
+<script src="data/invoices.js"></script>
+<script src="data/ledger.js"></script>
+<script src="js/grid.js"></script>
+<script src="js/page-cust-detail.js"></script>
+</body>
+</html>

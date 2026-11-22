@@ -342,3 +342,30 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
 .lines-h .dd .menu.colmenu { right: 0; left: auto; width: 240px; padding: 4px; }
 .ftab.closed .dmore { display: none; }
 .affix.wide .input { padding-right: 76px; }
+/* 客户分类账 / 客户明细账：页面框用满宽（真实应用里主区就是这么宽）；信息栏里的“修改”表单 */
+.doc.wide { max-width: none; }
+.ledit { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 8px; align-items: center; }
+.ledit label { font-size: 12px; color: var(--muted-foreground); }
+.ledit .foot { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
+.ledit p { grid-column: 1 / -1; margin: 0; font-size: 11px; }
+/* 客户明细账：分组的明细表（和表格同样的线、13px、等宽数字） */
+.cdl { font-size: 12px; color: var(--muted-foreground); }
+.cd-sel { width: 92px; }
+.cd-date { width: 112px; display: inline-flex; }
+table.dl { width: 100%; border-collapse: collapse; font-size: var(--fs-body); }
+table.dl thead th { position: sticky; top: var(--h-bar); z-index: 2; background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 12px; text-align: left;
+  height: var(--h-head); padding: 0 8px; border-bottom: 1px solid color-mix(in oklch, var(--border), var(--foreground) 14%); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent); }
+table.dl thead th:first-child { border-left: 0; }
+table.dl td { height: var(--h-row); padding: 0 8px; border-bottom: 1px solid var(--border); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent); white-space: nowrap; }
+table.dl td:first-child { border-left: 0; }
+table.dl .num { text-align: right; font-variant-numeric: tabular-nums; }
+table.dl td.memo { max-width: 0; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+table.dl tr.grp td { background: color-mix(in oklch, var(--muted) 70%, transparent); cursor: pointer; border-left: 0; }
+table.dl tr.grp.sel td { background: color-mix(in oklch, var(--link) 7%, transparent); box-shadow: inset 2px 0 0 var(--sel); }
+table.dl tr.ob td, table.dl tr.eb td { color: var(--muted-foreground); }
+table.dl tr.ob td.num, table.dl tr.eb td.num { color: var(--foreground); font-weight: 600; }
+table.dl tr.tot td { font-weight: 600; background: color-mix(in oklch, var(--muted) 40%, transparent); }
+table.dl tbody tr:not(.grp):hover td { background: color-mix(in oklch, var(--muted) 45%, transparent); }
+table.dl .dc { color: var(--muted-foreground); font-size: 12px; margin-right: 2px; }
+.caretbtn { all: unset; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 4px; border-radius: var(--radius-sm); color: var(--muted-foreground); cursor: pointer; vertical-align: -3px; }
+.caretbtn:hover { background: var(--border); color: var(--foreground); }

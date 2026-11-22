@@ -17,7 +17,7 @@
 <body>
 <header class="doc-top">
   <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="on">列表页</a><a href="page-document.html" class="">单据页</a><a href="rules.html" class="">已定规则</a></nav>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="on">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户明细账</a><a href="rules.html" class="">已定规则</a></nav>
 </header>
 
 <div class="doc">
@@ -44,7 +44,7 @@
           <aside class="subnav" id="subnav3">
             <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
             <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
-            <div class="groups"><h6>单据</h6><a>销售报价</a><a class="on">销售发票</a><a>贷项通知</a><h6>往来</h6><a>客户</a><a>应收账龄</a><h6>设置</h6><a>价格表</a></div>
+            <div class="groups"><h6>单据</h6><a>销售报价</a><a class="on">销售发票</a><a>贷项通知</a><h6>往来</h6><a>客户</a><a href="page-cust-ledger.html">客户分类账</a><a href="page-cust-detail.html">客户明细账</a><a>应收账龄</a><h6>设置</h6><a>价格表</a></div>
           </aside>
           <div class="pagewrap">
             <div class="page-head">
@@ -124,6 +124,7 @@
 <script src="js/picker.js"></script>
 <script src="js/grid.js"></script>
 <script src="js/apply.js"></script>
-<script src="js/page-list.js"></script>
+<script src="js/list-invoices.js"></script>
+<script src="js/list.js"></script>
 </body>
 </html>

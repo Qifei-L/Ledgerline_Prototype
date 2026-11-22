@@ -16,7 +16,7 @@
 <body>
 <header class="doc-top">
   <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="rules.html" class="on">已定规则</a></nav>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户明细账</a><a href="rules.html" class="on">已定规则</a></nav>
 </header>
 
 <div class="doc">
@@ -42,6 +42,13 @@
       <li>照 BC 43 Sales Invoice / 132 Posted Sales Invoice，精简：表头分组（常规一直打开，付款、发货与开票默认收起）、行、合计、信息栏。</li>
       <li>未发布能改；已发布、待审批只读（BC 要先取消发布 / 审批完）。已过账只读，“修改”后保存按上面的“直接改 11 个字段 / 方案 B”处理。</li>
       <li>到期日 = 单据日期 + 付款条件的天数；换币种带出默认汇率（样张：1 USD = 4,100 KHR / 35.30 THB）。</li>
+    </ul>
+    <h2>客户分类账 / 客户明细账</h2>
+    <ul>
+      <li><b>数据来源</b>：照 BC 的客户分类账分录（Cust. Ledger Entry，每张单据一条）和明细分录（Detailed Cust. Ledg. Entry：初始、核销、汇兑损益、付款折扣、舍入）。</li>
+      <li><b>余额都从明细分录算</b>：剩余金额、期初 / 期末余额 = 明细分录的合计；收款当天汇率不同，差额记在发票的“汇兑损益”明细里（只影响本币）。</li>
+      <li><b>只读</b>：只能核销、撤销核销，和改 BC Cust. Entry-Edit 允许的几项：到期日、付款折扣日期、暂挂、付款方式、付款参考号、说明。金额要改就开贷项通知单。</li>
+      <li><b>客户明细账</b>：按客户分组，期初余额 → 本期每一笔（发票记借方，收款、贷项通知单记贷方）→ 本期合计 → 期末余额；本币看汇兑损益，原币按客户币种。</li>
     </ul>
     <h2>编号</h2>
     <ul>
