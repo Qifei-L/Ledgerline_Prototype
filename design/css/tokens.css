@@ -1,0 +1,57 @@
+/* 变量与基础：颜色、字号、密度（只亮色） */
+/* ===== Ledgerline 设计规范：变量（shadcn Neutral = Core 的 data-look="plain"，只亮色） ===== */
+:root {
+  color-scheme: light;
+  --radius: 0.5rem;
+  --background: oklch(1 0 0);            /* #ffffff */
+  --foreground: oklch(0.145 0 0);        /* #0a0a0a */
+  --card: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --primary: oklch(0.205 0 0);           /* #171717 */
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --muted: oklch(0.97 0 0);              /* #f5f5f5 */
+  --muted-foreground: oklch(0.556 0 0);  /* #737373 */
+  --accent: oklch(0.97 0 0);
+  --destructive: oklch(0.577 0.245 27.325); /* #e7000b */
+  --border: oklch(0.922 0 0);            /* #e5e5e5 */
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);              /* #a1a1a1 */
+  --link: oklch(0.48 0.15 255);          /* #0e5caf */
+  --success: oklch(0.5 0.12 150);        /* #21763c */
+  --warning: oklch(0.608 0.122 70.5);    /* #b0741c */
+  --danger: oklch(0.55 0.2 27);          /* #cc2827 */
+  --success-fill: color-mix(in oklch, var(--success) 12%, transparent);
+  --warning-fill: color-mix(in oklch, var(--warning) 12%, transparent);
+  --danger-fill: color-mix(in oklch, var(--danger) 12%, transparent);
+  --bar-bg: oklch(0.145 0 0);
+  --bar-fg: oklch(0.985 0 0);
+  --bar-muted: oklch(0.708 0 0);
+  --bar-hover: oklch(0.269 0 0);
+  --bar-border: oklch(1 0 0 / 10%);
+  --sel: var(--link);
+  --sel-fill: color-mix(in oklch, var(--link) 7%, transparent);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* 字号与密度 */
+  --fs-title: 18px; --fs-h: 14px; --fs-body: 13px; --fs-table: 13px; --fs-tiny: 11px;
+  --h-control: 28px; --h-control-sm: 24px; --h-row: 26px; --h-head: 28px; --h-bar: 44px;
+}
+*, *::before, *::after { box-sizing: border-box; border-color: var(--border); }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--background); color: var(--foreground); overflow-x: hidden;
+  font-family: ui-sans-serif, system-ui, sans-serif, "Microsoft YaHei UI", "PingFang SC";
+  font-size: var(--fs-body); line-height: 1.5; -webkit-font-smoothing: antialiased; }
+svg.i { width: 14px; height: 14px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.num { font-variant-numeric: tabular-nums; text-align: right; }
+.muted { color: var(--muted-foreground); }
+.xs { font-size: var(--fs-table); }
+code { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--muted); padding: 1px 4px; border-radius: 3px; }
+kbd { display: inline-flex; align-items: center; justify-content: center; height: 18px; min-width: 18px; padding: 0 4px; border-radius: var(--radius-sm);
+  background: var(--muted); border: 1px solid var(--border); color: var(--muted-foreground); font: 500 11px ui-sans-serif, system-ui, sans-serif; }
+

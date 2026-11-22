@@ -1,0 +1,111 @@
+/* Jspreadsheet 换成我们的样子（所有表格共用） */
+/* ===== 表格（Jspreadsheet 融进页面：无外框、无工具栏、整页滚动、表头吸顶、合计在页脚） ===== */
+.gridtop { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.gridtop .grow { flex: 1; }
+.gridtop .pick { width: 200px; }
+.gridtop .pick .k { color: var(--muted-foreground); }
+.gridfoot { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 16px; min-height: 32px; padding: 0 2px;
+  border-top: 1px solid var(--border); background: var(--background); font-size: 12px; color: var(--muted-foreground); flex-wrap: wrap; }
+.gridfoot b { color: var(--foreground); font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.gridfoot .grow { flex: 1; }
+.gridfoot .stats b { margin-right: 10px; }
+.lgrid .jss_container, .lgrid .jss_content { padding: 0; display: block; overflow: visible !important; max-height: none !important; box-shadow: none; }
+#g2 .jss_worksheet > colgroup > col:first-child, #g3 .jss_worksheet > colgroup > col:first-child { width: 36px; }
+.lgrid .jss_worksheet { width: 100%; font-size: var(--fs-table); color: var(--foreground); background: transparent; border: 0; font-family: inherit; }
+/* 表头：和页面同样的字，白底，吸在顶栏下面 */
+.lgrid .jss_worksheet > thead { position: sticky; top: var(--h-bar); z-index: 3; }
+/* 表头：浅灰底，下面一条稍深的线；竖线很淡但看得见，列对得齐 */
+.lgrid .jss_worksheet > thead > tr > td { position: static !important; background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 12px;
+  height: var(--h-head); padding: 0 6px; border: 0; border-bottom: 1px solid color-mix(in oklch, var(--border), var(--foreground) 14%); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent); text-align: left; }
+.lgrid .jss_worksheet > thead > tr > td.selected { background: var(--muted); color: var(--muted-foreground); box-shadow: none; }
+/* 选区里的列头：字更深、更粗；整列选中时再加一条蓝下划线 */
+.lgrid .jss_worksheet > thead > tr > td.hd-on { color: var(--foreground); font-weight: 600; }
+.lgrid.sel-col .jss_worksheet > thead > tr > td.hd-on { box-shadow: inset 0 -2px 0 var(--sel); }
+/* 格线：横线浅灰，竖线更淡但看得见 */
+.lgrid .jss_worksheet > tbody > tr > td { height: var(--h-row); padding: 0 6px; line-height: 18px; white-space: nowrap; background-color: transparent;
+  border-top: 0; border-right: 0; border-bottom: 1px solid var(--border); border-left: 1px solid color-mix(in oklch, var(--border) 70%, transparent); }
+.lgrid .jss_worksheet > tbody > tr:hover > td { background-color: color-mix(in oklch, var(--muted) 45%, transparent); }
+/* 行号：浅灰小字、没有底色；悬停时左边出现垃圾桶（点两次删除） */
+.lgrid .jss_worksheet > tbody > tr > td:first-child { background-color: transparent; color: var(--ring); font-size: 12px; border-left: 0; cursor: pointer;
+  text-align: right; padding-right: 8px; font-variant-numeric: tabular-nums; background-repeat: no-repeat; background-position: 3px center; background-size: 13px; }
+.lgrid .jss_worksheet > tbody > tr:not(.posted):not(.blank):hover > td:first-child {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/%3E%3Cpath d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/%3E%3C/svg%3E"); }
+.lgrid .jss_worksheet > tbody > tr.armed > td:first-child { color: var(--danger); background-color: var(--danger-fill) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cc2827' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/%3E%3Cpath d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/%3E%3C/svg%3E") !important; }
+/* 焦点格所在的行：很淡的灰底；选区里的行：行号变深、变粗 */
+.lgrid .jss_worksheet > tbody > tr.act-row > td { background-color: color-mix(in oklch, var(--muted) 70%, transparent); }
+.lgrid .jss_worksheet > tbody > tr.num-on > td:first-child { color: var(--foreground); font-weight: 600; }
+/* 行状态：有问题的行，行号变红、左边一条红线 */
+.lgrid .jss_worksheet > tbody > tr.err > td:first-child { color: var(--danger); font-weight: 600; box-shadow: inset 2px 0 0 var(--danger); }
+/* 选区：主题蓝（和外框的链接色同一个） */
+.lgrid .jss_worksheet .highlight { background-color: var(--sel-fill) !important; }
+/* 整行 / 整列：只有很淡的蓝底，没有外框 */
+.lgrid.sel-row .jss_worksheet .highlight, .lgrid.sel-col .jss_worksheet .highlight { background-color: color-mix(in oklch, var(--link) 5%, transparent) !important; }
+.lgrid .jss_worksheet .highlight-selected { background-color: transparent !important; }
+/* 拖选的范围：淡蓝底 + 细蓝边 */
+.lgrid.sel-range .jss_worksheet .highlight-top { border-top: 1px solid var(--sel); }
+.lgrid.sel-range .jss_worksheet .highlight-left { border-left: 1px solid var(--sel); }
+.lgrid.sel-range .jss_worksheet .highlight-right { border-right: 1px solid var(--sel); }
+.lgrid.sel-range .jss_worksheet .highlight-bottom { border-bottom: 1px solid var(--sel); }
+.lgrid .jss_worksheet .selection { background-color: var(--sel-fill); }
+.lgrid .jss_worksheet .selection-left { border-left: 1px dashed var(--sel); }
+.lgrid .jss_worksheet .selection-right { border-right: 1px dashed var(--sel); }
+.lgrid .jss_worksheet .selection-top { border-top: 1px dashed var(--sel); }
+.lgrid .jss_worksheet .selection-bottom { border-bottom: 1px dashed var(--sel); }
+/* 焦点框：1.5px 主题蓝、圆角和输入框一样 */
+.lgrid .jss_worksheet > tbody > tr > td.highlight-selected { position: relative; }
+.lgrid .jss_worksheet > tbody > tr > td.highlight-selected::before { content: ""; position: absolute; inset: -1px 0 0 -1px; border: 1.5px solid var(--sel); border-radius: var(--radius-md); pointer-events: none; z-index: 1; }
+/* 表格没有焦点（点了表格外面）：框变成淡灰，页面上只有一处看起来是焦点 */
+.lgrid.inactive { --sel: color-mix(in oklch, var(--muted-foreground) 40%, transparent); --sel-fill: color-mix(in oklch, var(--muted) 60%, transparent); }
+.lgrid.inactive .jss_worksheet > tbody > tr > td.highlight-selected::before { border-width: 1px; }
+/* 填充柄：平时藏起来，鼠标停在焦点格上才出现 */
+.lgrid .jss_corner { background: var(--sel); border: 1px solid #fff; width: 3px; height: 3px; padding: 2px; border-radius: 1px; opacity: 0; transition: opacity .1s; }
+.lgrid.hovsel:not(.inactive) .jss_corner { opacity: 1; }
+/* 编辑中：用我们自己的输入框样子（白底、蓝色 2px 框） */
+/* 编辑中：像一个白色输入框（和基础页“输入”的输入框获得焦点时一样） */
+.lgrid .jss_worksheet > tbody > tr > td.editor { box-shadow: none; background-color: var(--background) !important; padding: 0; z-index: 4; }
+.lgrid .jss_worksheet > tbody > tr > td.editor::before { content: ""; position: absolute; inset: -1px 0 0 -1px; border: 1px solid var(--ring); border-radius: var(--radius-md);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 40%, transparent), var(--shadow-xs); pointer-events: none; z-index: 1; }
+.lgrid .jss_worksheet .editor > input, .lgrid .ed { box-sizing: border-box; width: 100% !important; height: 100% !important; min-height: 0 !important; border: 0; outline: 0; background: transparent;
+  font: inherit; font-size: var(--fs-table); color: var(--foreground); padding: 0 6px; text-align: inherit; }
+.lgrid .ed-wrap { position: relative; height: 100%; display: flex; align-items: center; }
+.lgrid .ed-wrap svg { position: absolute; right: 5px; color: var(--muted-foreground); pointer-events: none; }
+.lgrid .ed-wrap .ed { padding-right: 22px; }
+/* 只读列：次要文字（不加底色，免得像另一张表） */
+.lgrid .jss_worksheet > tbody > tr > td.readonly, .lgrid .jss_worksheet > tbody > tr > td.ro { color: var(--muted-foreground); }
+/* 必填没填：2px 红下划线；值不对：红下划线 + 右上角红三角 */
+.lgrid .jss_worksheet td.miss { box-shadow: inset 0 -2px 0 var(--danger); }
+.lgrid .jss_worksheet td.bad { box-shadow: inset 0 -2px 0 var(--danger); color: var(--danger) !important; position: relative; }
+.lgrid .jss_worksheet td.bad::after { content: ""; position: absolute; top: 0; right: 0; border-top: 6px solid var(--danger); border-left: 6px solid transparent; }
+.lgrid .jss_worksheet tr.posted td:not(:first-child) { color: var(--muted-foreground); }
+.lgrid .applylink { all: unset; cursor: pointer; color: var(--link); font-variant-numeric: tabular-nums; }
+.lgrid .applylink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lgrid .applylink.empty { color: var(--muted-foreground); }
+.lgrid tr.posted .applylink { color: var(--muted-foreground); pointer-events: none; }
+.lgrid a.doclink { color: var(--link); text-decoration: none; cursor: pointer; }
+.lgrid tr.posted a.doclink { color: var(--muted-foreground); }
+.lgrid .rs { font-size: 11px; }
+.lgrid .rs.bad { color: var(--danger); font-weight: 500; }
+/* 右键菜单 = 我们的菜单 */
+.jcontextmenu { background: var(--popover); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); padding: 4px; font-size: var(--fs-body); min-width: 180px; }
+.jcontextmenu > div { display: flex; align-items: center; padding: 5px 8px; border-radius: var(--radius-sm); font-family: inherit; font-size: var(--fs-body); width: auto; }
+.jcontextmenu > div::before { content: none !important; }
+.jcontextmenu > div a { color: var(--foreground); flex: 1; }
+.jcontextmenu > div span { color: var(--muted-foreground); font-size: 11px; margin-left: 16px; margin-right: 0; }
+.jcontextmenu > div:hover { background: var(--accent); }
+.jcontextmenu hr { border: 0; border-top: 1px solid var(--border); margin: 4px -4px; }
+/* 日历（jsuites calendar 换成我们的样子） */
+.jcalendar-content { border-radius: var(--radius-md); box-shadow: var(--shadow-md) !important; border: 1px solid var(--border); font-family: inherit; font-size: 12px; background: var(--popover); }
+.jcalendar-content { min-width: 0 !important; width: 248px; }
+.jcalendar-content table td, .jcalendar-content table th { padding: 4px !important; font-size: 12px !important; height: 26px; }
+.jcalendar-header, .jcalendar-controls { font-size: 12px !important; }
+.jcalendar-selected { background-color: var(--sel) !important; color: #fff !important; border-radius: var(--radius-sm); }
+.jcalendar-controls .jcalendar-confirm, .jcalendar-update { color: var(--link) !important; }
+
+/* 只读列表：没有垃圾桶；点行号选中的行淡蓝底、行号深 */
+.lgrid.list .jss_worksheet > tbody > tr > td:first-child { background-image: none !important; }
+.lgrid.list .jss_worksheet > tbody > tr.picked > td { background-color: color-mix(in oklch, var(--link) 6%, transparent); }
+.lgrid.list .jss_worksheet > tbody > tr.picked > td:first-child { color: var(--foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--sel); }
+.lgrid.list .jss_worksheet > thead > tr > td { cursor: pointer; }
+.lgrid.list .jss_worksheet > thead > tr > td.sort-asc::after { content: " ↑"; color: var(--foreground); }
+.lgrid.list .jss_worksheet > thead > tr > td.sort-desc::after { content: " ↓"; color: var(--foreground); }

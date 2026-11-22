@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>已定规则 · Ledgerline 设计</title>
+<link rel="stylesheet" href="vendor/jsuites.css">
+<link rel="stylesheet" href="vendor/jspreadsheet.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+<script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
+</head>
+<body>
+<header class="doc-top">
+  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="rules.html" class="on">已定规则</a></nav>
+</header>
+
+<div class="doc">
+  <main>
+    <h1 class="pg-title">已定规则</h1>
+    <p class="pg-lead">已经定下来的规则，给我们自己看（后台怎么做、照 BC 哪一条）。界面上的样子见“基础”和两个页面。</p>
+    <div class="rulebook">
+    <h2>记账（照 BC：过账记下的事实不改写）</h2>
+    <ul>
+      <li><b>未过账</b> = BC 的 Sales Header（编号 SI-…），能改、能直接删。<b>已过账</b> = BC 的 Sales Invoice Header + 客户分类账分录（编号 PSI-…），只读。</li>
+      <li><b>已过账 · 修改，只改“直接改”的 11 个字段</b> = BC“已过账销售发票 - 更新”（页面 1355 / codeunit 1409）：到期日、承诺付款日、争议状态、备注（过账说明）、您的参考号、付款方式、付款参考号、公司银行账户、承运商、承运服务、包裹追踪号。就地更新；到期日、承诺付款日、争议状态、付款方式等也同步到客户分类账分录。界面提示“已保存”。</li>
+      <li><b>已过账 · 修改，改了其它任何字段</b>（包括外部单据编号）= 方案 B：保存时后台一次做完 BC 取消（贷项通知单整张抵消）+ 新发票 + 过账；原发票标“已更正 → 新号”。界面提示“已保存为 PSI-0121”。</li>
+      <li><b>已过账 · 删除</b> = BC 取消：贷项通知单整张抵消，原发票保留并标“已取消”。界面只有一行确认和“已删除”。</li>
+      <li><b>BC 会拒绝的两种</b>（不做更正 / 取消）：已经核销了收款 → 提示先撤销收款；所在期间已结账 → 提示开贷项通知单。界面上一句话加一个按钮。</li>
+      <li><b>已取消、已更正</b>：不算进合计，不出现在逾期 / 未收清 / 已收清里，只在“全部”或状态筛选里。</li>
+      <li><b>视图的意思</b>：逾期 = 未收 ≠ 0 且到期日早于今天；未收清 = 未收 ≠ 0；已收清 = 未收 = 0；会重叠，个数加起来不等于全部。</li>
+      <li><b>界面不讲后台</b>：用户看到的就是普通的新增、查看、修改、删除，不出现“贷项通知单冲销”之类的说明。</li>
+    </ul>
+    <h2>编号</h2>
+    <ul>
+      <li>未过账发票 SI-…；过账后用另一套编号 PSI-…，原 SI 号保留在“原单据编号”。</li>
+      <li>贷项通知单 SCM-…；收款 RC-…；更正生成的新发票取下一个 PSI 号。</li>
+    </ul>
+    <h2>列表</h2>
+    <ul>
+      <li>未过账 | 已过账 在一页里用开关切换，不拆成两页；记住上次那一边（每个人自己的浏览器里）。</li>
+      <li>开关上的个数跟着搜索和筛选走；切换开关时保留日期、客户、币种和搜索，状态清掉。</li>
+      <li>筛选：同一个筛选里多选是“或”，不同筛选之间是“且”。</li>
+      <li>金额、未收排序先按币种、再按金额。点任意格子就选中那一行。逾期的未收金额红字。</li>
+      <li>长列表不分页；滚动性能在做组件时实测：先试 Jspreadsheet 的 lazyLoading，不够再换 TanStack Virtual。</li>
+    </ul>
+    <h2>信息栏（FactBox）</h2>
+    <ul>
+      <li>看整体（没选行；列表、总览、报表）时自动收起；选中一行或打开一张单据时自动展开。</li>
+      <li>在某个页面手动开 / 关过，就记住这个页面的选择（本浏览器），不再自动；“恢复自动”清掉记忆。</li>
+      <li>点空白处或按 Esc 取消选中 → 收起。显示的列太多、放不下信息栏时自动收起，不出现横向滚动。</li>
+      <li>信息栏永远在表格旁边，不盖在表格上。</li>
+    </ul>
+    <h2>页面框架</h2>
+    <ul>
+      <li>顶栏只放 Logo、模块、搜索（放大镜，<kbd>Alt+Q</kbd>）、头像；公司 / 账簿切换在左边页面栏最上面。</li>
+      <li>一级页面（如收款日记账、销售发票）不放面包屑；往下一层（打开一张单据）才出现。</li>
+      <li>只做电脑端（1280px 以上）、亮色；整页不横向滚动。</li>
+    </ul>
+    <h2>录入和错误</h2>
+    <ul>
+      <li>必填没填只画 2px 红下划线，不涂红底；错误三层：格子提示 → 行状态 → 底栏“N 个问题”，点哪条跳到哪格。</li>
+      <li>没有勾选列：点行号选行；最后一行按 <kbd>Enter</kbd> 加一行；行号左边的垃圾桶点两次删一行。</li>
+      <li>删除一律一行红色确认，已过账的也一样。</li>
+    </ul>
+    </div>
+  </main>
+</div>
+
+
+</body>
+</html>
