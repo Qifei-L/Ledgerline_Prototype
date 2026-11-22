@@ -81,6 +81,15 @@
       "carry": true
     },
     {
+      "key": "documentNo",
+      "title": "单据编号",
+      "kind": "code",
+      "width": "s",
+      "w": 100,
+      "importance": "promoted",
+      "hint": "BC：Document No.。凭证号（编号系列 CR00001…）；同一编号的行要借贷平衡。"
+    },
+    {
       "key": "accountNo",
       "title": "账户",
       "kind": "code",
@@ -161,15 +170,6 @@
       "importance": "promoted",
       "hint": "BC：Description。默认带出账户名称。",
       "edit": "text"
-    },
-    {
-      "key": "documentNo",
-      "title": "单据编号",
-      "kind": "code",
-      "width": "s",
-      "w": 100,
-      "importance": "promoted",
-      "hint": "BC：Document No.。凭证号（编号系列 CR00001…）；同一编号的行要借贷平衡。"
     },
     {
       "key": "documentType",
