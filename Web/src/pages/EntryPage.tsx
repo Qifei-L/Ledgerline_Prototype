@@ -6,7 +6,8 @@
 // status column, and 「N 个问题」 in the page head listing them all.
 import Decimal from "decimal.js";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Text } from "@fluentui/react-components";
+import { Text, Tooltip } from "@fluentui/react-components";
+import { DeleteRegular } from "@fluentui/react-icons";
 import { forgetLookup, forgetLookups, getData, lookupOptions, Refusal, run, text, write, type Row } from "../api";
 import { Actions, type Act } from "../Actions";
 import { ColumnsMenu, useColumns } from "../columns";
@@ -78,6 +79,8 @@ export function EntryPage({ page }: { page: Page }) {
 
   const [values, setValues] = useState<Values>(() => initialValues(page.filters));
   const valuesRef = useRef(values);
+  /** The row whose delete button was clicked once: a second click within 3 s deletes it. */
+  const [armed, setArmed] = useState<number | null>(null);
   valuesRef.current = values;
   const [, setTick] = useState(0);
   const redraw = () => setTick((t) => t + 1);
@@ -537,9 +540,9 @@ export function EntryPage({ page }: { page: Page }) {
     while (g.pending.size) await Promise.allSettled([...g.pending]);
   }
 
-  async function deleteLine() {
+  async function deleteLine(row?: GRow) {
     await settle();
-    const r = g.rows.find((x) => x.id === g.last);
+    const r = row ?? g.rows.find((x) => x.id === g.last);
     if (!r) return setStatus("先点一下要删除的行。");
     if (r.raw === null) {
       g.rows = g.rows.filter((x) => x !== r);
@@ -737,7 +740,22 @@ export function EntryPage({ page }: { page: Page }) {
               <tbody ref={body} onBlur={onBlur} onMouseOver={onHover} onMouseLeave={onLeaveGrid}>
                 {g.rows.map((r) => (
                   <tr key={r.id}>
-                    <td className="rs"><RowStatus state={rowState(r)} problems={probs.get(r.id)!} /></td>
+                    <td className={"rs" + (r.raw !== null || used(r) ? " can-del" : "") + (armed === r.id ? " armed" : "")}>
+                      <span className="rs-state"><RowStatus state={rowState(r)} problems={probs.get(r.id)!} /></span>
+                      {(r.raw !== null || used(r)) && (
+                        <Tooltip content={armed === r.id ? "再点一次删除这一行" : "删除这一行"} relationship="label" positioning="after">
+                          <button className="rs-del" tabIndex={-1} aria-label="删除这一行"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (armed !== r.id) { setArmed(r.id); setTimeout(() => setArmed((a) => (a === r.id ? null : a)), 3000); return; }
+                              setArmed(null);
+                              deleteLine(r);
+                            }}>
+                            <DeleteRegular />
+                          </button>
+                        </Tooltip>
+                      )}
+                    </td>
                     {shown.map((c) =>
                       c.edit ? (
                         <td key={c.key} data-td={cellId(r, c)} className={cellMsg.has(cellId(r, c)) ? "missing" : ""}>

@@ -31,3 +31,12 @@ table.entry .num { text-align: right; }
 table.entry th.rs, table.entry td.rs { padding: 0; text-align: center; vertical-align: middle; background: var(--colorNeutralBackground2); }
 .rs-saved { animation: rs-fade 1.6s ease-in forwards; }
 @keyframes rs-fade { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Row start: the status icon; on hover a row that has something shows a delete button instead (click twice). */
+table.entry td.rs { position: relative; }
+table.entry td.rs .rs-del { display: none; position: absolute; inset: 0; width: 100%; border: 0; background: transparent; cursor: pointer;
+  color: var(--colorNeutralForeground3); align-items: center; justify-content: center; padding: 0; font-size: 14px; }
+table.entry tr:hover td.rs.can-del .rs-del, table.entry td.rs.armed .rs-del { display: flex; }
+table.entry tr:hover td.rs.can-del .rs-state, table.entry td.rs.armed .rs-state { visibility: hidden; }
+table.entry td.rs .rs-del:hover { color: var(--colorPaletteRedForeground1); }
+table.entry td.rs.armed .rs-del { color: #fff; background: var(--colorPaletteRedBackground3); }

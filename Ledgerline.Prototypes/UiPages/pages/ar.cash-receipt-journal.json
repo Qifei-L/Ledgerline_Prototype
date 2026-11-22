@@ -495,18 +495,6 @@
   ],
   "actions": [
     {
-      "key": "newLine",
-      "title": "新建行",
-      "kind": "newLine",
-      "bcName": "New Line"
-    },
-    {
-      "key": "deleteLine",
-      "title": "删除行",
-      "kind": "deleteLine",
-      "bcName": "Delete Line"
-    },
-    {
       "key": "applyEntries",
       "title": "核销分录",
       "kind": "open",
