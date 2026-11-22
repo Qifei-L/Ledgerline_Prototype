@@ -15,14 +15,16 @@ const NAV = {
     ["银行", [["银行账户", null, "Bank Account List（页面 371）"], ["银行对账", null, "Bank Acc. Reconciliation List（页面 388）"], ["银行对账单", null, "Bank Account Statement List（页面 389）"]]],
     ["现金流", [["现金流预测", null, "Cash Flow Forecast List（页面 849）"]]],
   ],
+  // 销售：照 BC Business Manager 角色中心的 Sales 菜单，原样顺序、不分组（见 bc/sales-menu.md）。
+  // 已过账 / 已发出的单据不单列，在各自清单里用开关切换：第 4 项 = [未过账标签, 已过账标签, 对应的 BC 已过账页面]
   销售: [
-    ["单据", [["销售报价", null, "Sales Quotes（页面 9300）"], ["销售订单", null, "Sales Order List（页面 9305）"], ["销售发票", "page-list.html", "Sales Invoice List（页面 9301）+ Posted Sales Invoices（页面 143）"],
-      ["贷项通知单", null, "Sales Credit Memos（页面 9302）"], ["退货单", null, "Sales Return Order List（页面 9304）"]]],
-    ["日记账", [["销售日记账", null, "Sales Journal（页面 253）"]]],
-    ["往来", [["客户", null, "Customer List（页面 22）"], ["客户分类账", "page-cust-ledger.html", "Customer Ledger Entries（页面 25）"], ["客户明细账", "page-cust-detail.html", "Customer - Detail Trial Bal.（报表 104）"],
-      ["应收账龄", null, "Aged Accounts Receivable（报表 120）"], ["客户对账单", null, "Standard Statement（报表 1316）"], ["催款单", null, "Reminder List（页面 436）"], ["财务费用通知单", null, "Finance Charge Memo List（页面 448）"]]],
-    ["定期", [["定期发票", null, "Create Recurring Sales Inv.（报表 172）+ Standard Sales Codes"]]],
-    ["设置", [["价格表 / 折扣", null, "Sales Price Lists（页面 7015，价格和折扣在一起）"], ["销售员", null, "Salespersons/Purchasers（页面 14）"], ["客户过账组", null, "Customer Posting Groups（页面 110）"]]],
+    [null, [["客户", null, "Customer List（页面 22）"], ["物品", null, "Item List（页面 31）"], ["物品费用", null, "Item Charges（页面 5800）"],
+      ["销售报价", null, "Sales Quotes（页面 9300）"], ["销售订单", null, "Sales Order List（页面 9305）", ["未过账", "已过账", "Posted Sales Shipments（页面 142）"]],
+      ["框架销售订单", null, "Blanket Sales Orders（页面 9303）"], ["销售发票", "page-list.html", "Sales Invoice List（页面 9301）", ["未过账", "已过账", "Posted Sales Invoices（页面 143）"]],
+      ["销售贷项通知单", null, "Sales Credit Memos（页面 9302）", ["未过账", "已过账", "Posted Sales Credit Memos（页面 144）"]],
+      ["销售退货单", null, "Sales Return Order List（页面 9304）", ["未过账", "已过账", "Posted Return Receipts（页面 6662）"]],
+      ["催款单", null, "Reminder List（页面 436）", ["未发出", "已发出", "Issued Reminder List（页面 440）"]],
+      ["财务费用通知单", null, "Finance Charge Memo List（页面 448）", ["未发出", "已发出", "Issued Fin. Charge Memo List（页面 452）"]]]],
   ],
   采购: [
     ["单据", [["采购报价", null, "Purchase Quotes（页面 9306）"], ["采购订单", null, "Purchase Order List（页面 9307）"], ["采购发票", null, "Purchase Invoices（页面 9308）+ Posted Purchase Invoices（页面 146）"],
@@ -62,7 +64,7 @@ const navTodo = (m, p) => `page-todo.html?p=${encodeURIComponent(m + "/" + p)}`;
 const navFind = key => { const [m, p] = key.split("/"); for (const [g, items] of NAV[m] || []) for (const it of items) if (it[0] === p) return { m, g, it }; return null; };
 const navModsHtml = mod => NAV_MODS.map(m => `<button class="mod ${m === mod ? "here" : ""}" data-m="${m}" aria-pressed="${m === mod}">${m}</button>`).join("");
 // 当前页 cur = "模块/页面"；只在它所在的模块里高亮
-const navGroupsHtml = (mod, cur) => NAV[mod].map(([g, items]) => `<h6>${g}</h6>` + items.map(([p, href]) =>
+const navGroupsHtml = (mod, cur) => NAV[mod].map(([g, items]) => (g ? `<h6>${g}</h6>` : "") + items.map(([p, href]) =>
   `<a href="${href || navTodo(mod, p)}" class="${mod + "/" + p === cur ? "on" : ""}">${p}</a>`).join("")).join("");
 // 每个样张框（.frame[data-nav]）：画顶栏模块和左边页面栏；点模块只换左边的内容（看看结构），点页面才跳转
 function navMount(frame) {
@@ -77,14 +79,25 @@ document.querySelectorAll(".frame[data-nav]").forEach(navMount);
 function navMapHtml() {
   const all = NAV_MODS.flatMap(m => NAV[m].flatMap(([, items]) => items)), done = all.filter(i => i[1]).length;
   return `<p class="xs muted">共 ${all.length} 项，已设计 ${done} 项（● 已设计，○ 还没设计，打开占位页）。这个标记只在设计说明里，页面栏里不显示。</p><div class="navmap">` + NAV_MODS.map(m => `<div class="nm-mod"><h5>${m}</h5>` + NAV[m].map(([g, items]) =>
-    `<div class="nm-g"><span class="muted xs">${g}</span>${items.map(([p, href, bc]) => `<a href="${href || navTodo(m, p)}" title="${bc}" class="${href ? "done" : ""}">${href ? "●" : "○"} ${p}</a>`).join("")}</div>`).join("") + `</div>`).join("") + `</div>`;
+    `<div class="nm-g">${g ? `<span class="muted xs">${g}</span>` : ""}${items.map(([p, href, bc]) => `<a href="${href || navTodo(m, p)}" title="${bc}" class="${href ? "done" : ""}">${href ? "●" : "○"} ${p}</a>`).join("")}</div>`).join("") + `</div>`).join("") + `</div>`;
 }
 document.querySelectorAll("[data-navmap]").forEach(el => el.innerHTML = navMapHtml());
-// 占位页：写出页面名、所在分组、对应的 BC 页面
+// 占位页（共用的清单占位）：页面名、对应的 BC 页面；有已过账 / 已发出的，带“未过账 | 已过账”开关；客户页说明分录和报表在哪
+const NAV_NOTES = {
+  "销售/客户": `在 BC 里，客户的<span class="nb">分录</span>打开客户分类账分录（Customer Ledger Entries，页面 25）→ <a class="lk" href="page-cust-ledger.html">客户分类账</a>；
+    <span class="nb">报表 › 财务报表</span>里有客户明细试算表（Customer - Detail Trial Bal.，报表 104）→ <a class="lk" href="page-cust-detail.html">客户明细账</a>，同组还有对账单、截至某日余额、客户试算平衡、账龄汇总。`,
+};
 if (document.getElementById("todoT")) {
-  const key = new URLSearchParams(location.search).get("p") || "销售/销售报价", f = navFind(key);
-  document.getElementById("todoT").textContent = f ? f.it[0] : key;
-  document.getElementById("todoG").textContent = f ? `${f.m} › ${f.g}` : "";
-  document.getElementById("todoBc").textContent = f ? `对应 BC：${f.it[2]}` : "导航里没有这一项";
-  document.title = (f ? f.it[0] : "占位页") + " · Ledgerline 设计";
+  const key = new URLSearchParams(location.search).get("p") || "销售/客户", f = navFind(key), it = f ? f.it : [key, null, ""], sw = it[3];
+  let on = 0;
+  const paintTodo = () => {
+    document.getElementById("todoT").textContent = it[0];
+    document.getElementById("todoG").textContent = f ? (f.g ? `${f.m} › ${f.g}` : f.m) : "";
+    document.getElementById("todoSw").innerHTML = sw ? sw.slice(0, 2).map((t, k) => `<button class="${k === on ? "on" : ""}" data-k="${k}">${t}</button>`).join("") : "";
+    document.getElementById("todoSw").hidden = !sw;
+    document.getElementById("todoBc").textContent = f ? `对应 BC：${sw ? (on ? sw[2] : it[2]) : it[2]}${sw ? `（另一边：${on ? it[2] : sw[2]}）` : ""}` : "导航里没有这一项";
+    document.getElementById("todoNote").innerHTML = NAV_NOTES[key] || ""; document.getElementById("todoNote").hidden = !NAV_NOTES[key];
+  };
+  document.getElementById("todoSw").addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (b) { on = +b.dataset.k; paintTodo(); } });
+  paintTodo(); document.title = it[0] + " · Ledgerline 设计";
 }

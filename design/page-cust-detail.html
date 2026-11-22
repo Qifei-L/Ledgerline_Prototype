@@ -23,7 +23,7 @@
   <main>
     <h1 class="pg-title">客户明细账</h1>
     <section class="s" id="sCd">
-      <p class="cap"><b class="k">用在哪</b>：照 BC 报表 104 Customer - Detail Trial Bal.：按客户列期初余额、期间里的每一条客户分类账分录、余额（本币）和合计。对账、月底给老板看、打印给客户；导出 Excel 是平表，直接做数据透视表。例子：销售 → 往来 → 客户明细账。</p>
+      <p class="cap"><b class="k">用在哪</b>：照 BC 报表 104 Customer - Detail Trial Bal.：按客户列期初余额、期间里的每一条客户分类账分录、余额（本币）和合计。对账、月底给老板看、打印给客户；导出 Excel 是平表，直接做数据透视表。从哪进：照 BC，客户列表的“报表 › 财务报表 › 客户明细试算表”（销售 → 客户 → 报表）。</p>
       <div class="trybar"><b>试一试</b>
         <span>金边建材贸易：有一行“期初余额调整”（11 月收款，10 月的 PSI-0103 有汇兑收益）</span>
         <span>Bangkok Office Mart：PSI-0109 借方是泰铢，余额按本币 365.71 走（汇兑收益并在分录里）</span>
@@ -31,7 +31,7 @@
         <span>导出 Excel 看平表；期间换“上月”“今年”</span>
         <span>信息栏手动开 / 关过会记住 <button class="btn link" id="cdFbAuto" hidden>恢复自动</button></span>
       </div>
-      <div class="frame" id="cdFrame" data-nav="销售/客户明细账">
+      <div class="frame" id="cdFrame" data-nav="销售/客户">
         <div class="app-bar">
           <span class="brand">Ledgerline</span>
           <nav class="mods"></nav>

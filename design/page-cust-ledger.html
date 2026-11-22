@@ -24,7 +24,7 @@
   <main>
     <h1 class="pg-title">客户分类账</h1>
     <section class="s" id="sCle">
-      <p class="cap"><b class="k">用在哪</b>：看每个客户的每一笔应收（发票、贷项通知单、收付款…），还剩多少没结，和谁核销过。例子：销售 → 往来 → 客户分类账。只读；只能核销、撤销核销和改几项不影响金额的字段。</p>
+      <p class="cap"><b class="k">用在哪</b>：看每个客户的每一笔应收（发票、贷项通知单、收付款…），还剩多少没结，和谁核销过。从哪进：照 BC，在客户列表 / 客户卡片上点“分录”（销售 → 客户 → 分录）。只读；只能核销、撤销核销和改几项不影响金额的字段。</p>
       <div class="trybar"><b>试一试</b>
         <span><button class="btn link" data-try-le="PSI-0109:detail">PSI-0109 的明细分录</button>（泰铢发票，收款那天汇率不同，有一笔汇兑损益）</span>
         <span><button class="btn link" data-try-le="PSI-0103:apply">核销 PSI-0103</button>（瑞尔，还剩一部分）</span>
@@ -32,7 +32,7 @@
         <span>筛选“单据类型：贷项通知单”看 SCM-001、SCM-002</span>
         <span>信息栏手动开 / 关过会记住 <button class="btn link" id="fb3Auto" hidden>恢复自动</button></span>
       </div>
-      <div class="frame" id="listFrame" data-nav="销售/客户分类账">
+      <div class="frame" id="listFrame" data-nav="销售/客户">
         <div class="app-bar">
           <span class="brand">Ledgerline</span>
           <nav class="mods"></nav>

@@ -387,3 +387,5 @@ table.dl tr.adj td.num { color: var(--foreground); }
 .nm-g a { color: var(--muted-foreground); text-decoration: none; font-size: 12px; line-height: 20px; }
 .nm-g a.done { color: var(--link); }
 .nm-g a:hover { text-decoration: underline; }
+.todo-note { max-width: 560px; margin: 16px auto 0; line-height: 1.7; color: var(--muted-foreground); }
+.todo-note .nb { font-weight: 500; color: var(--foreground); }

@@ -23,7 +23,7 @@
   <main>
     <h1 class="pg-title">占位页</h1>
     <section class="s">
-      <p class="cap"><b class="k">用在哪</b>：左边页面栏里还没设计的页面都打开这一页，好让导航结构先完整。上面写着它对应 BC 的哪个页面或报表。</p>
+      <p class="cap"><b class="k">用在哪</b>：左边页面栏里还没设计的清单都打开这一页（共用一个占位清单）；有已过账 / 已发出单据的，上面带“未过账 | 已过账”开关，好让导航结构先完整。上面写着它对应 BC 的哪个页面或报表。</p>
       <div class="frame" id="todoFrame" data-nav="?">
         <div class="app-bar">
           <span class="brand">Ledgerline</span>
@@ -39,11 +39,12 @@
             <div class="groups"></div>
           </aside>
           <div class="pagewrap">
-            <div class="page-head"><h1 id="todoT">…</h1><span class="cd-per" id="todoG"></span></div>
+            <div class="page-head"><h1 id="todoT">…</h1><div class="seg" id="todoSw" role="tablist" hidden></div><span class="cd-per" id="todoG"></span></div>
             <div class="empty-state" style="padding:72px 16px">
               <div class="ico"><i data-i="layers"></i></div>
               <b>这一页还没设计</b>
               <div class="xs" id="todoBc"></div>
+              <p class="xs todo-note" id="todoNote" hidden></p>
             </div>
           </div>
         </div>
