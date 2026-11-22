@@ -100,23 +100,6 @@
       "required": true
     },
     {
-      "key": "accountName",
-      "title": "账户名称",
-      "kind": "text",
-      "width": "l",
-      "importance": "additional",
-      "hint": "BC：Account Name。选账户编号时带出。"
-    },
-    {
-      "key": "description",
-      "title": "描述",
-      "kind": "text",
-      "width": "l",
-      "importance": "promoted",
-      "hint": "BC：Description。默认带出账户名称。",
-      "edit": "text"
-    },
-    {
       "key": "amount",
       "title": "收款金额",
       "kind": "amount",
@@ -127,24 +110,6 @@
       "edit": "number",
       "required": true,
       "sign": "negate"
-    },
-    {
-      "key": "balAccountNo",
-      "title": "对方账户编号",
-      "kind": "code",
-      "width": "s",
-      "importance": "additional",
-      "hint": "BC：Bal. Account No.。收款进哪个银行账户；填了这一行自己就借贷平衡，过账时写银行账户分类账分录。",
-      "edit": "lookup",
-      "lookup": {
-        "source": "journal-accounts",
-        "value": "no",
-        "label": "name",
-        "params": {
-          "type": "{balAccountType}"
-        }
-      },
-      "carry": true
     },
     {
       "key": "appliesToDocNo",
@@ -165,20 +130,30 @@
       }
     },
     {
+      "key": "externalDocumentNo",
+      "title": "外部单据编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：External Document No.。银行流水号或客户的付款单号。",
+      "edit": "code"
+    },
+    {
+      "key": "description",
+      "title": "描述",
+      "kind": "text",
+      "width": "l",
+      "importance": "promoted",
+      "hint": "BC：Description。默认带出账户名称。",
+      "edit": "text"
+    },
+    {
       "key": "documentNo",
       "title": "单据编号",
       "kind": "code",
       "width": "s",
       "importance": "promoted",
       "hint": "BC：Document No.。凭证号（编号系列 CR00001…）；同一编号的行要借贷平衡。"
-    },
-    {
-      "key": "documentDate",
-      "title": "单据日期",
-      "kind": "date",
-      "width": "s",
-      "importance": "additional",
-      "hint": "BC：Document Date。原型不单独存单据日期，等于过账日期。"
     },
     {
       "key": "documentType",
@@ -212,13 +187,64 @@
       ]
     },
     {
-      "key": "externalDocumentNo",
-      "title": "外部单据编号",
+      "key": "currencyCode",
+      "title": "货币代码",
       "kind": "code",
+      "width": "xs",
+      "importance": "additional",
+      "hint": "BC：Currency Code。这一行的币种；空 = 本位币。选客户时带出客户卡片的币种，选核销单据时跟单据的币种。",
+      "blankText": "本位币",
+      "edit": "code"
+    },
+    {
+      "key": "amountLcy",
+      "title": "金额（本位币）",
+      "kind": "money",
+      "width": "m",
+      "importance": "additional",
+      "hint": "BC：Amount (LCY)。按过账日期的汇率折成本位币。"
+    },
+    {
+      "key": "whtSetup",
+      "title": "预扣税",
+      "kind": "text",
+      "width": "l",
+      "importance": "additional",
+      "hint": "原型补充：哪张发票、哪行预扣税过账设置、报在哪张申报表；设置缺失时显示原因（过账会被拒）。"
+    },
+    {
+      "key": "whtAmount",
+      "title": "预扣税额",
+      "kind": "money",
+      "width": "m",
+      "importance": "additional",
+      "blankZero": true,
+      "hint": "BC 亚太本地化：WHT Amount。客户付款时扣下我们的预扣税（核销到带预扣税的销售发票时）：借预付预扣税科目（抵所得税），银行少收这么多。"
+    },
+    {
+      "key": "netAmount",
+      "title": "实收金额",
+      "kind": "money",
+      "width": "m",
+      "importance": "additional",
+      "blankZero": true,
+      "hint": "原型补充：金额减预扣税，银行实际收到的钱。"
+    },
+    {
+      "key": "accountName",
+      "title": "账户名称",
+      "kind": "text",
+      "width": "l",
+      "importance": "additional",
+      "hint": "BC：Account Name。选账户编号时带出。"
+    },
+    {
+      "key": "documentDate",
+      "title": "单据日期",
+      "kind": "date",
       "width": "s",
       "importance": "additional",
-      "hint": "BC：External Document No.。银行流水号或客户的付款单号。",
-      "edit": "code"
+      "hint": "BC：Document Date。原型不单独存单据日期，等于过账日期。"
     },
     {
       "key": "accountType",
@@ -250,50 +276,6 @@
       "default": "客户"
     },
     {
-      "key": "currencyCode",
-      "title": "货币代码",
-      "kind": "code",
-      "width": "xs",
-      "importance": "additional",
-      "hint": "BC：Currency Code。这一行的币种；空 = 本位币。选客户时带出客户卡片的币种，选核销单据时跟单据的币种。",
-      "blankText": "本位币",
-      "edit": "code"
-    },
-    {
-      "key": "amountLcy",
-      "title": "金额（本位币）",
-      "kind": "money",
-      "width": "m",
-      "importance": "additional",
-      "hint": "BC：Amount (LCY)。按过账日期的汇率折成本位币。"
-    },
-    {
-      "key": "whtAmount",
-      "title": "预扣税额",
-      "kind": "money",
-      "width": "m",
-      "importance": "additional",
-      "blankZero": true,
-      "hint": "BC 亚太本地化：WHT Amount。客户付款时扣下我们的预扣税（核销到带预扣税的销售发票时）：借预付预扣税科目（抵所得税），银行少收这么多。"
-    },
-    {
-      "key": "netAmount",
-      "title": "实收金额",
-      "kind": "money",
-      "width": "m",
-      "importance": "additional",
-      "blankZero": true,
-      "hint": "原型补充：金额减预扣税，银行实际收到的钱。"
-    },
-    {
-      "key": "whtSetup",
-      "title": "预扣税",
-      "kind": "text",
-      "width": "l",
-      "importance": "additional",
-      "hint": "原型补充：哪张发票、哪行预扣税过账设置、报在哪张申报表；设置缺失时显示原因（过账会被拒）。"
-    },
-    {
       "key": "balAccountType",
       "title": "对方账户类型",
       "kind": "status",
@@ -320,6 +302,24 @@
       ],
       "carry": true,
       "default": "银行账户"
+    },
+    {
+      "key": "balAccountNo",
+      "title": "对方账户编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "additional",
+      "hint": "BC：Bal. Account No.。收款进哪个银行账户；填了这一行自己就借贷平衡，过账时写银行账户分类账分录。",
+      "edit": "lookup",
+      "lookup": {
+        "source": "journal-accounts",
+        "value": "no",
+        "label": "name",
+        "params": {
+          "type": "{balAccountType}"
+        }
+      },
+      "carry": true
     },
     {
       "key": "appliedYesNo",

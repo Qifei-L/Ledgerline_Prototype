@@ -17,7 +17,12 @@ if (Directory.Exists(web))
     var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(web);
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
     app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
-    app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/).*$)}", "index.html", new StaticFileOptions { FileProvider = files });
+    app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/).*$)}", "index.html", new StaticFileOptions
+    {
+        FileProvider = files,
+        // The page itself is never cached, so a new build shows on a plain refresh (its assets have hashed names).
+        OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache",
+    });
 }
 
 app.MapUiApi();

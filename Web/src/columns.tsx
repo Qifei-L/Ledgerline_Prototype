@@ -111,14 +111,15 @@ function layout(cols: Column[], visible: boolean[], { need, measured }: Need, wi
   return { shown: vis.map((i) => ({ col: cols[i], w: Math.floor(w.get(i)!) })), auto };
 }
 
-const storeKey = (p: Page) => `ledgerline.columns.${p.id}`;
+// Stored as column keys, so a reordered description keeps the choice.
+const storeKey = (p: Page) => `ledgerline.columns2.${p.id}`;
 
 /** The columns shown, and whether the user chose them (then the window never hides any). */
 function loadVisible(p: Page): { v: boolean[]; chosen: boolean } {
   const dflt = p.columns.map((c) => c.importance !== "additional");
   try {
-    const v = JSON.parse(localStorage.getItem(storeKey(p)) ?? "null");
-    if (Array.isArray(v) && v.length === p.columns.length) return { v: v.map(Boolean), chosen: true };
+    const keys = JSON.parse(localStorage.getItem(storeKey(p)) ?? "null");
+    if (Array.isArray(keys)) return { v: p.columns.map((c) => keys.includes(c.key)), chosen: true };
   } catch {
     // no storage: the defaults
   }
@@ -153,7 +154,7 @@ export function useColumns(page: Page, rows: () => Record<string, string>[], ver
     const dflt = page.columns.map((c) => c.importance !== "additional");
     setVis(v ? { v, chosen: true } : { v: dflt, chosen: false });
     try {
-      if (v) localStorage.setItem(storeKey(page), JSON.stringify(v));
+      if (v) localStorage.setItem(storeKey(page), JSON.stringify(page.columns.filter((_, i) => v[i]).map((c) => c.key)));
       else localStorage.removeItem(storeKey(page));
     } catch {
       // no storage: chosen for this visit only
