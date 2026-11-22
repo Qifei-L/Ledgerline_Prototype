@@ -16,7 +16,7 @@
 <body>
 <header class="doc-top">
   <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
-  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="rules.html" class="on">已定规则</a></nav>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="rules.html" class="on">已定规则</a></nav>
 </header>
 
 <div class="doc">
@@ -36,6 +36,12 @@
       <li><b>已取消、已更正</b>：不算进合计，不出现在逾期 / 未收清 / 已收清里，只在“全部”或状态筛选里。</li>
       <li><b>视图的意思</b>：逾期 = 未收 ≠ 0 且到期日早于今天；未收清 = 未收 ≠ 0；已收清 = 未收 = 0；会重叠，个数加起来不等于全部。</li>
       <li><b>界面不讲后台</b>：用户看到的就是普通的新增、查看、修改、删除，不出现“贷项通知单冲销”之类的说明。</li>
+    </ul>
+    <h2>单据页</h2>
+    <ul>
+      <li>照 BC 43 Sales Invoice / 132 Posted Sales Invoice，精简：表头分组（常规一直打开，付款、发货与开票默认收起）、行、合计、信息栏。</li>
+      <li>未发布能改；已发布、待审批只读（BC 要先取消发布 / 审批完）。已过账只读，“修改”后保存按上面的“直接改 11 个字段 / 方案 B”处理。</li>
+      <li>到期日 = 单据日期 + 付款条件的天数；换币种带出默认汇率（样张：1 USD = 4,100 KHR / 35.30 THB）。</li>
     </ul>
     <h2>编号</h2>
     <ul>

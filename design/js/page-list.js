@@ -130,7 +130,7 @@ function lsFactbox(inv) {
     <div class="fs"><h5>未收的发票</h5>${mine.length ? `<table><thead><tr><th>发票</th><th>到期</th><th class="num">未收</th></tr></thead><tbody>${mine.map(i => `<tr><td><a class="lk" href="#" data-no="${i.no}">${i.no}</a></td><td>${i.due.slice(5)}</td><td class="num">${money(i.open, i.cur)}</td></tr>`).join("")}</tbody></table>` : '<div class="muted">没有</div>'}</div>
     <div class="fs"><h5>最近收款</h5>${(PAYS[inv.cust] || []).map(([d, no, a, c]) => `<div class="kv"><span>${d.slice(5)} <a class="lk" href="#">${no}</a></span><span class="num">${money(a, c)} ${c}</span></div>`).join("") || '<div class="muted">没有</div>'}</div>`;
 }
-function openInv(no) { if (no) toast(`打开 ${no}：单据页的页头显示“销售发票 › ${no}”（单据页下一步设计）`); }
+function openInv(no) { if (no) location.href = "page-document.html?no=" + encodeURIComponent(no); }
 // ---- 筛选条 ----
 const CHIPS = [["period", "日期"], ["cust", "客户"], ["cur", "币种"], ["st", "状态"]];
 function rangeText() {   // 跨年才写年份：2025-12-20 至 01-05；同一年：10-10 至 10-31
@@ -235,6 +235,7 @@ $("listFrame").addEventListener("click", e => {
   const act = b.dataset.ls, n = lsPicked.size;
   if (act === "clear") { Object.assign(LS, { q: "", period: "全部", from: "", to: "", cust: [], cur: [], st: [] }); $("lsQ").value = ""; lsRender(); }
   else if (act === "unpick") { lsPicked.clear(); lsWs.resetSelection(); lsPaint(); }
+  else if (act === "new") location.href = "page-document.html?new=1";
   else if (act === "edit" || act === "delete") lsEditDelete(act);
   else if (act === "release" || act === "reopen") lsRelease(act);
   else toast(`${ACT_TEXT[act] || act}${n ? `：选中的 ${n} 张` : ""}（样张不做事）`);
@@ -334,7 +335,7 @@ async function lsEditDelete(act) {
   const picked = lsRows.filter(i => lsPicked.has(i.no) && !dead(i));
   if (!picked.length) { toast("先选中一张发票", true); return; }
   if (lsPage === "posted") { const bad = picked.find(i => blockOf(i, "")); if (bad) { lsNotice(bad.no, blockOf(bad, act === "edit" ? "改" : "删")); return; } }
-  if (act === "edit") { toast(`打开 ${picked[0].no} 修改（单据页下一步设计）`); return; }
+  if (act === "edit") { location.href = `page-document.html?no=${encodeURIComponent(picked[0].no)}${lsPage === "posted" ? "&edit=1" : ""}`; return; }
   const r = await lsDialog(picked.length > 1 ? `删除 ${picked.length} 张发票？` : `删除 ${picked[0].no}？`, [["cancel", "取消"], ["ok", "删除", "danger"]]);
   if (r !== "ok") return;
   if (lsPage === "draft") picked.forEach(i => DRAFTS.splice(DRAFTS.indexOf(i), 1));
