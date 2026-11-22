@@ -4233,7 +4233,6 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
 .chip .x svg { width: 10px; height: 10px; }
 .chipwrap { position: relative; display: inline-flex; }
 .chipwrap .menu { left: 0; right: auto; min-width: 160px; }
-.chipwrap .menu button { white-space: nowrap; }
 .ltools .dd .menu { right: 0; min-width: 220px; }
 .menu .on .ck { visibility: visible; }
 .menu .ck { visibility: hidden; margin-left: auto; }
@@ -4258,6 +4257,12 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
   background: linear-gradient(90deg, var(--muted) 0%, #ececec 50%, var(--muted) 100%); background-size: 200% 100%; animation: skel 1.2s linear infinite; }
 .skel-rows > div:nth-child(2n)::after { right: 45%; }
 @keyframes skel { to { background-position: -200% 0; } }
+.chipwrap .menu.rangemenu { width: 230px; padding: 8px; }
+.range { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; font-size: 12px; }
+.range .foot { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+/* 信息栏永远在表格旁边、不透明；表格不画到信息栏底下 */
+#listFrame .pagebody .main { overflow-x: clip; }
+#listFrame .factbox { position: relative; z-index: 4; background: var(--card); }
 </style>
 </head>
 <body>
@@ -4617,7 +4622,7 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
     <!-- ========== 11 列表页 ========== -->
     <section class="s" id="s11">
       <h2>11 列表页</h2>
-      <p class="cap">一类单据的清单（这里是 销售 → 销售发票）。外框和第 9 节一样；表格和第 6 节一个样子，但只读。上面一排快捷视图、搜索和筛选，点列头排序；点行号选中（<kbd>Shift</kbd> 连选、<kbd>Ctrl</kbd> 加选），选中后页头换成批量操作；选中一行时右边信息栏展开，显示这个客户的情况。底栏按币种合计。</p>
+      <p class="cap">一类单据的清单，学 BC 分成两张：<b>销售发票</b>（还没过账，能改）和<b>已过账销售发票</b>（过账后的，只读，另一套编号）。点左边页面栏切换。外框和第 9 节一样；表格和第 6 节一个样子，但只读。上面一排快捷视图（个数跟着搜索和筛选走）、搜索和筛选，点列头排序；点行号或任意格子选中（<kbd>Shift</kbd> 连选、<kbd>Ctrl</kbd> 加选），选中后页头换成批量操作；选中一行时右边信息栏展开，显示这个客户的情况。底栏按币种合计。</p>
       <div class="frame" id="listFrame">
         <div class="app-bar">
           <span class="brand">Ledgerline</span>
@@ -4630,20 +4635,13 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
           <aside class="subnav" id="subnav3">
             <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
             <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
-            <div class="groups"><h6>单据</h6><a>销售报价</a><a class="on">销售发票</a><a>贷项通知</a><h6>往来</h6><a>客户</a><a>应收账龄</a><h6>设置</h6><a>价格表</a></div>
+            <div class="groups"><h6>单据</h6><a>销售报价</a><a class="on" data-page="draft">销售发票</a><a data-page="posted">已过账销售发票</a><a>贷项通知</a><h6>往来</h6><a>客户</a><a>应收账龄</a><h6>设置</h6><a>价格表</a></div>
           </aside>
           <div class="pagewrap">
             <div class="page-head">
-              <h1>销售发票</h1>
-              <span class="muted xs" id="lsSum"></span>
+              <h1 id="lsTitle">销售发票</h1>
               <span class="grow"></span>
-              <div class="acts" id="lsActs">
-                <button class="btn outline" data-ls="post-drafts"><i data-i="check"></i>过账草稿</button>
-                <button class="btn outline"><i data-i="printer"></i>打印</button>
-                <button class="btn outline"><i data-i="download"></i>导出</button>
-                <button class="btn"><i data-i="plus"></i>新建</button>
-                <button class="btn outline icon" aria-label="更多"><i data-i="more"></i></button>
-              </div>
+              <div class="acts" id="lsActs"></div>
               <div class="bulk" id="lsBulk" hidden></div>
             </div>
             <nav class="qv" id="lsViews"></nav>
@@ -4667,7 +4665,7 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         </div>
         <div class="gridfoot pagefoot" id="g3foot"></div>
       </div>
-      <p class="fbnote" style="margin-top:8px">信息栏同第 9 节的规则：没选行收起，选中一行展开；手动开 / 关过就记住（这一页单独记）。<button class="btn link" id="fb3Auto" hidden>恢复自动</button></p>
+      <p class="fbnote" style="margin-top:8px">信息栏同第 9 节的规则：没选行收起，选中一行展开；手动开 / 关过就记住（每张列表单独记）；列多到放不下时自动收起。<button class="btn link" id="fb3Auto" hidden>恢复自动</button></p>
       <div class="cols" style="margin-top:12px">
         <div class="demo">
           <h3 class="sub" style="margin-top:0">加载中</h3>
@@ -4677,16 +4675,18 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         <div class="demo">
           <h3 class="sub" style="margin-top:0">没有结果</h3>
           <div class="empty-state" style="padding:16px"><div class="ico"><i data-i="search"></i></div><b>没有符合条件的发票</b><div class="xs">换个条件，或者</div><button class="btn outline sm">清除筛选</button></div>
-          <p class="xs muted" style="margin:8px 0 0">筛选后一张都没有时，表格位置显示这个（上面的表格里选“币种：KHR + 状态：草稿”也能看到）。</p>
+          <p class="xs muted" style="margin:8px 0 0">筛选后一张都没有时，表格位置显示这个（上面的表格里选“币种：KHR + 状态：已发布”也能看到）。</p>
         </div>
       </div>
       <ul class="rules">
-        <li><b>页头</b>：标题 + 一行摘要（几张、几张草稿、几张逾期）→ 操作：过账草稿、打印、导出、新建（主按钮）、更多。没有面包屑。</li>
-        <li><b>选中后</b>：页头操作换成“已选 3 张：过账 · 打印 · 导出 · 取消选择”；过账只对其中的草稿。</li>
-        <li><b>快捷视图</b>：全部 / 草稿 / 未收清 / 逾期 / 已过账，纯文字加个数，当前的下面一条黑线。<b>搜索</b>：单据编号、客户。<b>筛选</b>：日期区间、客户、币种、状态，设了的变成实心，右边“清除全部”。</li>
-        <li><b>表格</b>：和第 6 节一样的样子，只读。点列头排序（再点反过来）；列设置里显示 / 隐藏列，拖列头换顺序，拖列头右边线改宽度。点蓝色单据编号打开单据，单据页的页头才出现面包屑：<span class="crumbs" style="display:inline-flex">销售发票 <i data-i="right"></i> <span class="here">SI-0101</span></span>（单据页下一步设计）。</li>
-        <li><b>底栏</b>：当前筛选下的张数和按币种的合计（金额、未收）；选了行时再加“已选”的合计。</li>
-        <li><b>长列表</b>：不分页，一直往下滚；只画看得见的几十行（虚拟滚动），几千张也不卡。</li>
+        <li><b>销售发票</b>（BC 的 Sales Header）：还没过账的发票。视图 全部 / 未发布 / 已发布 / 待审批；状态点：未发布 空心灰、已发布 灰、待审批 琥珀。操作：新建（主按钮）、过账、发布、打印、更多。没有“未收”“逾期”列 —— 还没过账就没有应收。</li>
+        <li><b>已过账销售发票</b>（BC 的 Sales Invoice Header + 客户分类账）：只读，编号是过账编号（PSI-…），原来的 SI-… 在“原单据编号”列（默认隐藏）。视图按后台的意思：<b>未收清</b> = 未收 ≠ 0；<b>逾期</b> = 未收 ≠ 0 且到期日早于今天；<b>已收清</b> = 未收 = 0。几个视图会重叠，个数加起来不等于全部。状态点：未收 灰、部分收款 琥珀、已收清 绿、逾期 红；逾期的未收金额是红字。操作：收款（主按钮）、开贷项通知单、打印、导出、更多。</li>
+        <li><b>页头</b>：只有标题和操作，没有面包屑，也不在标题旁写个数（个数只在视图标签上）。<b>选中后</b>：操作换成“已选 N 张：…· 取消选择”。</li>
+        <li><b>筛选</b>：日期区间（本月 / 上月 / 今年 / 全部 / 自定义区间，用第 5 节的日期控件）、客户、币种、状态；设了的变实心，右边“清除全部”。</li>
+        <li><b>排序</b>：点列头，再点反过来。金额、未收列先按币种、再按金额排，不同币种的数不混在一起比。</li>
+        <li><b>列设置</b>：显示 / 隐藏列；拖列头换顺序、拖列头右边线改宽度。<b>信息栏</b>：同第 9 节的规则；另外，显示的列太多、放不下信息栏时，信息栏自动收起（不出现横向滚动）。</li>
+        <li><b>打开单据</b>：点蓝色编号，单据页的页头才出现面包屑，如 <span class="crumbs" style="display:inline-flex">已过账销售发票 <i data-i="right"></i> <span class="here">PSI-0101</span></span>（单据页下一步设计）。<b>底栏</b>：当前筛选下的张数和按币种的合计；选了行时加“已选”的合计。</li>
+        <li><b>长列表</b>：不分页，一直往下滚。滚动性能在做组件那一步实测：先试 Jspreadsheet 的 lazyLoading（分批画行），不够再换 TanStack Virtual（只画看得见的行）。</li>
       </ul>
     </section>
 
@@ -5203,50 +5203,71 @@ document.querySelector("#s9 .frame").addEventListener("mousedown", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && jspreadsheet.current === g2.ws && !g2.ws.edition && $("applyView").hidden && $("pop").hidden && g2.sel) { e.stopImmediatePropagation(); clearG2(); } }, true);
 
-// ---------- 11 列表页：销售发票（只读的 Jspreadsheet） ----------
-const INV = [
-  ["SI-0101", "2026-10-03", "2026-11-02", "Angkor Build Co., Ltd.", "USD", 3200, 3200, "overdue", "PO-7781", "10 月工程材料"],
-  ["SI-0102", "2026-10-08", "2026-11-07", "Phnom Penh Fresh Mart", "USD", 2450, 0, "paid", "", "冷柜"],
-  ["SI-0103", "2026-10-12", "2026-11-11", "金边建材贸易", "KHR", 4100000, 1600000, "overdue", "JB-1022", "水泥 20 吨"],
-  ["SI-0104", "2026-10-15", "2026-11-14", "Siem Reap Hotel Supply", "USD", 1500, 0, "paid", "SR-310", "客房用品"],
-  ["SI-0105", "2026-10-20", "2026-11-29", "Bangkok Office Mart", "THB", 35250, 35250, "posted", "BOM-88", "办公家具"],
-  ["SI-0106", "2026-10-24", "2026-11-23", "暹粒五星酒店", "USD", 6420, 2420, "partial", "", "布草"],
-  ["SI-0107", "2026-10-28", "2026-11-27", "Mekong Trading", "USD", 4150, 4150, "posted", "MT-551", "10 月货款"],
-  ["SI-0108", "2026-11-02", "2026-12-02", "Angkor Build Co., Ltd.", "USD", 7150, 1000, "partial", "PO-7790", "11 月工程材料"],
-  ["SI-0109", "2026-11-04", "2026-12-04", "Bangkok Office Mart", "THB", 12800, 0, "paid", "BOM-91", "文具"],
-  ["SI-0110", "2026-11-06", "2026-12-06", "金边建材贸易", "KHR", 2050000, 2050000, "posted", "JB-1040", "钢筋"],
-  ["SI-0111", "2026-11-10", "2026-12-10", "Phnom Penh Fresh Mart", "USD", 3280.5, 3280.5, "posted", "", "冷库维修"],
-  ["SI-0112", "2026-11-14", "2026-12-14", "Siem Reap Hotel Supply", "USD", 980, 980, "posted", "SR-322", "毛巾"],
-  ["SI-0113", "2026-11-18", "2026-12-18", "Angkor Build Co., Ltd.", "USD", 5400, 5400, "draft", "PO-7802", "门窗"],
-  ["SI-0114", "2026-11-20", "2026-12-20", "Bangkok Office Mart", "THB", 8600, 8600, "draft", "", "打印机"],
-  ["SI-0115", "2026-11-21", "2026-12-21", "Mekong Trading", "USD", 1260, 1260, "draft", "MT-560", "样品"],
-].map(([no, date, due, cust, cur, amt, open, st, ref, memo]) => ({ no, date, due, cust, cur, amt, open, st, ref, memo }));
-const INV_BY = Object.fromEntries(INV.map(i => [i.no, i]));
-const LST = { draft: ["draft", "草稿"], posted: ["posted", "已过账"], partial: ["warning", "部分核销"], paid: ["success", "已核销"], overdue: ["danger", "逾期"] };
+// ---------- 11 列表页：销售发票 / 已过账销售发票（只读的 Jspreadsheet） ----------
+const TODAY = "2026-11-22";
+const POSTED = [
+  ["PSI-0101", "SI-0090", "2026-10-03", "2026-11-02", "Angkor Build Co., Ltd.", "USD", 3200, 3200, "10 月工程材料"],
+  ["PSI-0102", "SI-0091", "2026-10-08", "2026-11-07", "Phnom Penh Fresh Mart", "USD", 2450, 0, "冷柜"],
+  ["PSI-0103", "SI-0093", "2026-10-12", "2026-11-11", "金边建材贸易", "KHR", 4100000, 1600000, "水泥 20 吨"],
+  ["PSI-0104", "SI-0094", "2026-10-15", "2026-11-14", "Siem Reap Hotel Supply", "USD", 1500, 0, "客房用品"],
+  ["PSI-0105", "SI-0096", "2026-10-20", "2026-11-29", "Bangkok Office Mart", "THB", 35250, 35250, "办公家具"],
+  ["PSI-0106", "SI-0097", "2026-10-24", "2026-11-23", "暹粒五星酒店", "USD", 6420, 2420, "布草"],
+  ["PSI-0107", "SI-0099", "2026-10-28", "2026-11-27", "Mekong Trading", "USD", 4150, 4150, "10 月货款"],
+  ["PSI-0108", "SI-0101", "2026-11-02", "2026-12-02", "Angkor Build Co., Ltd.", "USD", 7150, 1000, "11 月工程材料"],
+  ["PSI-0109", "SI-0103", "2026-11-04", "2026-12-04", "Bangkok Office Mart", "THB", 12800, 0, "文具"],
+  ["PSI-0110", "SI-0104", "2026-11-06", "2026-12-06", "金边建材贸易", "KHR", 2050000, 2050000, "钢筋"],
+  ["PSI-0111", "SI-0107", "2026-11-10", "2026-12-10", "Phnom Penh Fresh Mart", "USD", 3280.5, 3280.5, "冷库维修"],
+  ["PSI-0112", "SI-0109", "2026-11-14", "2026-12-14", "Siem Reap Hotel Supply", "USD", 980, 980, "毛巾"],
+].map(([no, src, date, due, cust, cur, amt, open, memo]) => ({ no, src, date, due, cust, cur, amt, open, memo,
+  st: open === 0 ? "paid" : due < TODAY ? "overdue" : open < amt ? "partial" : "unpaid" }));
+const DRAFTS = [
+  ["SI-0113", "2026-11-18", "2026-12-18", "Angkor Build Co., Ltd.", "USD", 5400, "open", "PO-7802", "门窗"],
+  ["SI-0114", "2026-11-20", "2026-12-20", "Bangkok Office Mart", "THB", 8600, "released", "BOM-95", "打印机"],
+  ["SI-0115", "2026-11-21", "2026-12-21", "Mekong Trading", "USD", 1260, "open", "MT-560", "样品"],
+  ["SI-0116", "2026-11-21", "2026-12-21", "金边建材贸易", "KHR", 980000, "pending", "JB-1061", "砂石"],
+  ["SI-0117", "2026-11-22", "2026-12-22", "Phnom Penh Fresh Mart", "USD", 2150, "released", "", "冷柜配件"],
+  ["SI-0118", "2026-11-22", "2026-12-22", "暹粒五星酒店", "USD", 3300, "open", "", "餐具"],
+  ["SI-0119", "2026-11-22", "2026-12-22", "Siem Reap Hotel Supply", "USD", 760, "pending", "SR-330", "拖鞋"],
+].map(([no, date, due, cust, cur, amt, st, ref, memo]) => ({ no, date, due, cust, cur, amt, st, ref, memo }));
 const PLACES = { USD: 2, KHR: 0, THB: 2 };
 const PAYS = { "Angkor Build Co., Ltd.": [["2026-11-12", "RC-1010", 6150, "USD"], ["2026-10-08", "RC-0981", 2800, "USD"]], "Phnom Penh Fresh Mart": [["2026-11-05", "RC-1006", 2450, "USD"]],
   "金边建材贸易": [["2026-11-15", "RC-1012", 2500000, "KHR"]], "Siem Reap Hotel Supply": [["2026-11-13", "RC-1011", 1500, "USD"]], "Bangkok Office Mart": [["2026-11-16", "RC-1013", 12800, "THB"]],
   "暹粒五星酒店": [["2026-11-17", "RC-1014", 4000, "USD"]], "Mekong Trading": [["2026-09-30", "RC-0950", 3900, "USD"]] };
-const LCOLS = [
-  { k: "st", title: "状态", width: 64, lock: true }, { k: "no", title: "单据编号", width: 76, lock: true }, { k: "date", title: "开票日期", width: 82 },
-  { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 130 }, { k: "cur", title: "币种", width: 44 },
-  { k: "amt", title: "金额", width: 96, num: true }, { k: "open", title: "未收", width: 96, num: true },
-  { k: "ref", title: "客户订单号", width: 96, hide: true }, { k: "memo", title: "描述", width: 140, hide: true },
-];
-const LS = { view: "全部", q: "", period: "全部", cust: null, cur: null, st: null, sortK: null, sortDir: 1 };
-let lsOrder = LCOLS.map(c => c.k), lsHidden = new Set(LCOLS.filter(c => c.hide).map(c => c.k)), lsPicked = new Set(), lsAnchor = null, lsWs = null, lsRows = [];
-const lcol = k => LCOLS.find(c => c.k === k), lidx = k => lsOrder.indexOf(k);
+const PAGES = {
+  draft: { title: "销售发票", rows: DRAFTS, key: "销售发票",
+    st: { open: ["draft", "未发布"], released: ["posted", "已发布"], pending: ["warning", "待审批"] },
+    views: { 全部: () => true, 未发布: i => i.st === "open", 已发布: i => i.st === "released", 待审批: i => i.st === "pending" },
+    cols: [{ k: "st", title: "状态", width: 64, lock: true }, { k: "no", title: "单据编号", width: 76, lock: true }, { k: "date", title: "单据日期", width: 82 },
+      { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 150 }, { k: "cur", title: "币种", width: 44 }, { k: "amt", title: "金额", width: 96, num: true },
+      { k: "ref", title: "外部单据编号", width: 96, hide: true }, { k: "memo", title: "描述", width: 140, hide: true }],
+    acts: `<button class="btn outline" data-ls="post"><i data-i="check"></i>过账</button><button class="btn outline" data-ls="release">发布</button><button class="btn outline" data-ls="print"><i data-i="printer"></i>打印</button><button class="btn" data-ls="new"><i data-i="plus"></i>新建</button><button class="btn outline icon" aria-label="更多"><i data-i="more"></i></button>`,
+    bulk: [["post", "过账"], ["release", "发布"], ["print", "打印"]], sums: ["amt"] },
+  posted: { title: "已过账销售发票", rows: POSTED, key: "已过账销售发票",
+    st: { unpaid: ["posted", "未收"], partial: ["warning", "部分收款"], paid: ["success", "已收清"], overdue: ["danger", "逾期"] },
+    views: { 全部: () => true, 未收清: i => i.open !== 0, 逾期: i => i.open !== 0 && i.due < TODAY, 已收清: i => i.open === 0 },
+    cols: [{ k: "st", title: "状态", width: 72, lock: true }, { k: "no", title: "单据编号", width: 82, lock: true }, { k: "date", title: "过账日期", width: 82 },
+      { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 116 }, { k: "cur", title: "币种", width: 44 }, { k: "amt", title: "金额", width: 96, num: true },
+      { k: "open", title: "未收", width: 96, num: true }, { k: "src", title: "原单据编号", width: 90, hide: true }, { k: "memo", title: "描述", width: 140, hide: true }],
+    acts: `<button class="btn outline" data-ls="print"><i data-i="printer"></i>打印</button><button class="btn outline" data-ls="export"><i data-i="download"></i>导出</button><button class="btn outline" data-ls="credit">开贷项通知单</button><button class="btn" data-ls="receive">收款</button><button class="btn outline icon" aria-label="更多"><i data-i="more"></i></button>`,
+    bulk: [["print", "打印"], ["export", "导出"], ["receive", "收款"]], sums: ["amt", "open"] },
+};
+const ACT_TEXT = { post: "过账", release: "发布", print: "打印", export: "导出到 Excel", credit: "开贷项通知单", receive: "收款", new: "新建发票" };
+let lsPage = "draft", LS, lsOrder, lsHidden, lsPicked = new Set(), lsAnchor = null, lsWs = null, lsRows = [], lsFromRowNum = false;
+const P = () => PAGES[lsPage], lcol = k => P().cols.find(c => c.k === k), lidx = k => lsOrder.indexOf(k);
 const money = (n, cur) => fmt(n, PLACES[cur] ?? 2);
-const VIEWS = { 全部: () => true, 草稿: i => i.st === "draft", 未收清: i => i.st !== "draft" && i.open > 0, 逾期: i => i.st === "overdue", 已过账: i => i.st !== "draft" };
-const PERIODS = { 全部: () => true, 本月: i => i.date.startsWith("2026-11"), 上月: i => i.date.startsWith("2026-10"), 今年: i => i.date.startsWith("2026") };
+const PERIODS = { 全部: () => true, 本月: i => i.date.startsWith("2026-11"), 上月: i => i.date.startsWith("2026-10"), 今年: i => i.date.startsWith("2026"),
+  custom: i => (!LS.from || i.date >= LS.from) && (!LS.to || i.date <= LS.to) };
+function lsReset() { LS = { view: "全部", q: "", period: "全部", from: "", to: "", cust: null, cur: null, st: null, sortK: null, sortDir: 1 };
+  lsOrder = P().cols.map(c => c.k); lsHidden = new Set(P().cols.filter(c => c.hide).map(c => c.k)); lsPicked = new Set(); lsAnchor = null; }
 function lsBase() {
   const q = LS.q.trim().toLowerCase();
-  return INV.filter(i => PERIODS[LS.period](i) && (!LS.cust || i.cust === LS.cust) && (!LS.cur || i.cur === LS.cur) && (!LS.st || i.st === LS.st)
-    && (!q || (i.no + " " + i.cust + " " + i.ref).toLowerCase().includes(q)));
+  return P().rows.filter(i => PERIODS[LS.period](i) && (!LS.cust || i.cust === LS.cust) && (!LS.cur || i.cur === LS.cur) && (!LS.st || i.st === LS.st)
+    && (!q || [i.no, i.cust, i.ref, i.src].join(" ").toLowerCase().includes(q)));
 }
 function lsList() {
-  const list = lsBase().filter(VIEWS[LS.view]);
-  if (LS.sortK) list.sort((a, b) => (a[LS.sortK] > b[LS.sortK] ? 1 : a[LS.sortK] < b[LS.sortK] ? -1 : 0) * LS.sortDir);
+  const list = lsBase().filter(P().views[LS.view]), k = LS.sortK, num = k && lcol(k).num;
+  const cmp = (a, b) => (a > b ? 1 : a < b ? -1 : 0);
+  if (k) list.sort((a, b) => (num ? cmp(a.cur, b.cur) || cmp(a[k], b[k]) : cmp(a[k], b[k])) * LS.sortDir);   // 金额：先币种，再金额
   return list;
 }
 function lsBuild() {
@@ -5262,90 +5283,114 @@ function lsBuild() {
   })[0];
   lsRender();
 }
-let lsFromRowNum = false;
+function lsOpenPage(page) {
+  lsPage = page; lsReset();
+  $("lsTitle").textContent = P().title; $("lsActs").innerHTML = P().acts; paintIcons($("lsActs"));
+  document.querySelectorAll("#subnav3 [data-page]").forEach(a => a.classList.toggle("on", a.dataset.page === page));
+  $("lsQ").value = ""; $("lsColMenu").hidden = true; lsBuild();
+}
 function lsRender() {
   const all = lsBase();
   lsRows = lsList();
   lsPicked = new Set([...lsPicked].filter(no => lsRows.some(i => i.no === no)));
-  $("lsViews").innerHTML = Object.keys(VIEWS).map(v => `<button class="${v === LS.view ? "on" : ""}" data-view="${v}">${v}<small>${all.filter(VIEWS[v]).length}</small></button>`).join("");
-  const set = (k, label, val) => `<span class="chipwrap"><button class="chip ${val ? "set" : ""}" data-chip="${k}">${val ? `${label}：${val}<span class="x" data-unset="${k}" title="去掉">${icon("x")}</span>` : `${label}${icon("down")}`}</button></span>`;
-  $("lsChips").innerHTML = set("period", "日期", LS.period === "全部" ? null : LS.period) + set("cust", "客户", LS.cust) + set("cur", "币种", LS.cur) + set("st", "状态", LS.st && LST[LS.st][1])
+  $("lsViews").innerHTML = Object.keys(P().views).map(v => `<button class="${v === LS.view ? "on" : ""}" data-view="${v}">${v}<small>${all.filter(P().views[v]).length}</small></button>`).join("");
+  const chip = (k, label, val) => `<span class="chipwrap"><button class="chip ${val ? "set" : ""}" data-chip="${k}">${val ? `${label}：${val}<span class="x" data-unset="${k}" title="去掉">${icon("x")}</span>` : `${label}${icon("down")}`}</button></span>`;
+  const period = LS.period === "全部" ? null : LS.period === "custom" ? `${(LS.from || "…").slice(5) || "…"} 至 ${(LS.to || "…").slice(5) || "…"}` : LS.period;
+  $("lsChips").innerHTML = chip("period", "日期", period) + chip("cust", "客户", LS.cust) + chip("cur", "币种", LS.cur) + chip("st", "状态", LS.st && P().st[LS.st][1])
     + (LS.period !== "全部" || LS.cust || LS.cur || LS.st || LS.q ? `<button class="btn link xs" data-ls="clear">清除全部</button>` : "");
   const empty = !lsRows.length;
   $("g3").hidden = empty; $("lsEmpty").hidden = !empty;
   if (!empty) {
-    lsWs.setData(lsRows.map(i => lsOrder.map(k => i[k])));
+    lsWs.setData(lsRows.map(i => lsOrder.map(k => i[k] ?? "")));
     lsOrder.forEach((k, x) => lsHidden.has(k) ? lsWs.hideColumn(x) : lsWs.showColumn(x));
     lsWs.headers.forEach((h, x) => { h.classList.toggle("sort-asc", lsOrder[x] === LS.sortK && LS.sortDir > 0); h.classList.toggle("sort-desc", lsOrder[x] === LS.sortK && LS.sortDir < 0); });
     lsRows.forEach((i, y) => {
       const td = k => lsWs.records[y]?.[lidx(k)]?.element; if (!td("no")) return;
-      td("st").innerHTML = `<span class="badge ${LST[i.st][0]}">${LST[i.st][1]}</span>`;
+      td("st").innerHTML = `<span class="badge ${P().st[i.st][0]}">${P().st[i.st][1]}</span>`;
       td("no").innerHTML = `<a class="doclink" data-no="${i.no}">${i.no}</a>`;
       td("amt").textContent = money(i.amt, i.cur);
-      td("open").textContent = money(i.open, i.cur); td("open").style.color = i.st === "overdue" ? "var(--danger)" : "";
+      if (td("open")) { td("open").textContent = money(i.open, i.cur); td("open").style.color = i.st === "overdue" ? "var(--danger)" : ""; }
     });
   }
-  const drafts = all.filter(i => i.st === "draft").length, over = all.filter(i => i.st === "overdue").length;
-  $("lsSum").innerHTML = `${all.length} 张 · <span class="badge draft">草稿 ${drafts}</span> · <span class="badge danger">逾期 ${over}</span>`;
   lsPaint();
 }
 function sums(list, k) { const m = {}; list.forEach(i => { m[i.cur] = (m[i.cur] || 0) + i[k]; }); return ["USD", "KHR", "THB"].filter(c => c in m).map(c => `${c} <b>${money(m[c], c)}</b>`).join(" · "); }
 function lsPaint() {
   lsRows.forEach((i, y) => { const tr = lsWs.records[y]?.[0]?.element.parentElement; if (tr) tr.classList.toggle("picked", lsPicked.has(i.no)); });
-  const picked = lsRows.filter(i => lsPicked.has(i.no)), drafts = picked.filter(i => i.st === "draft").length;
+  const picked = lsRows.filter(i => lsPicked.has(i.no));
   $("lsActs").hidden = picked.length > 0; $("lsBulk").hidden = !picked.length;
-  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> 张：<button class="btn link" data-ls="bulk-post" ${drafts ? "" : 'disabled title="选中的没有草稿"'}>过账${drafts && drafts < picked.length ? ` ${drafts} 张草稿` : ""}</button><span class="sep">·</span><button class="btn link" data-ls="bulk-print">打印</button><span class="sep">·</span><button class="btn link" data-ls="bulk-export">导出</button><span class="sep">·</span><button class="btn link" style="color:var(--muted-foreground)" data-ls="unpick">取消选择</button>`;
-  $("g3foot").innerHTML = `<span>共 <b>${lsRows.length}</b> 张</span><span>金额 ${sums(lsRows, "amt") || "—"}</span><span>未收 ${sums(lsRows, "open") || "—"}</span><span class="grow"></span>`
+  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> 张：` + P().bulk.map(([a, t]) => `<button class="btn link" data-ls="${a}">${t}</button>`).join('<span class="sep">·</span>')
+    + `<span class="sep">·</span><button class="btn link" style="color:var(--muted-foreground)" data-ls="unpick">取消选择</button>`;
+  const lbl = { amt: "金额", open: "未收" };
+  $("g3foot").innerHTML = `<span>共 <b>${lsRows.length}</b> 张</span>` + P().sums.map(k => `<span>${lbl[k]} ${sums(lsRows, k) || "—"}</span>`).join("") + `<span class="grow"></span>`
     + (picked.length ? `<span>已选 <b>${picked.length}</b> 张：金额 ${sums(picked, "amt")}</span>` : "");
   lsFactbox(picked.length === 1 ? picked[0] : null);
 }
-// 信息栏：没选或选了多行收起；选中一行展开（手动开关过就记住，这一页单独记）
-function fb3Key() { return "ledgerline.factbox.销售发票"; }
+// 信息栏：没选或选了多行收起；选中一行展开；手动开关过就记住（每张列表单独记）；列多到放不下时一定收起
+const fb3Key = () => "ledgerline.factbox." + P().key;
 function fb3Stored() { try { return localStorage.getItem(fb3Key()); } catch (_) { return null; } }
+function lsFbFits() {
+  const need = 36 + lsOrder.filter(k => !lsHidden.has(k)).reduce((s, k) => s + lcol(k).width, 0);
+  return need <= $("listFrame").querySelector(".pagebody").clientWidth - 280 - 12;
+}
 function lsFactbox(inv) {
-  const m = fb3Stored(); $("fb3Auto").hidden = !m; setFb($("fb3"), m ? m === "open" : !!inv);
+  const m = fb3Stored(), fits = lsFbFits(); $("fb3Auto").hidden = !m;
+  setFb($("fb3"), fits && (m ? m === "open" : !!inv));
+  $("fb3").querySelector("[data-fbtoggle]").title = fits ? "" : "显示的列太多，放不下信息栏";
   if (!inv) { $("fb3T").textContent = "信息"; $("fb3Body").innerHTML = `<div class="fs muted">选中一张发票，看这个客户的情况</div>`; return; }
-  const mine = INV.filter(i => i.cust === inv.cust && i.st !== "draft" && i.open > 0);
+  const mine = POSTED.filter(i => i.cust === inv.cust && i.open !== 0);
   $("fb3T").textContent = "客户 · " + inv.cust;
-  $("fb3Body").innerHTML = `<div class="fs"><h5>余额</h5>${sums(mine, "open").split(" · ").map(s => `<div class="kv"><span class="muted">未收</span><span class="num">${s}</span></div>`).join("") || '<div class="muted">没有未收</div>'}
+  $("fb3Body").innerHTML = `<div class="fs"><h5>余额</h5>${sums(mine, "open").split(" · ").filter(Boolean).map(s => `<div class="kv"><span class="muted">未收</span><span class="num">${s}</span></div>`).join("") || '<div class="muted">没有未收</div>'}
       ${mine.some(i => i.st === "overdue") ? `<div class="kv"><span class="muted">其中逾期</span><span class="num" style="color:var(--danger)">${sums(mine.filter(i => i.st === "overdue"), "open")}</span></div>` : ""}</div>
     <div class="fs"><h5>未收的发票</h5>${mine.length ? `<table><thead><tr><th>发票</th><th>到期</th><th class="num">未收</th></tr></thead><tbody>${mine.map(i => `<tr><td><a class="lk" href="#" data-no="${i.no}">${i.no}</a></td><td>${i.due.slice(5)}</td><td class="num">${money(i.open, i.cur)}</td></tr>`).join("")}</tbody></table>` : '<div class="muted">没有</div>'}</div>
     <div class="fs"><h5>最近收款</h5>${(PAYS[inv.cust] || []).map(([d, no, a, c]) => `<div class="kv"><span>${d.slice(5)} <a class="lk" href="#">${no}</a></span><span class="num">${money(a, c)} ${c}</span></div>`).join("") || '<div class="muted">没有</div>'}</div>`;
 }
-function openInv(no) { if (no) toast(`打开 ${no}：单据页的页头显示“销售发票 › ${no}”（单据页下一步设计）`); }
-function lsMenu(anchor, items, onPick) {
+function openInv(no) { if (no) toast(`打开 ${no}：单据页的页头显示“${no.startsWith("PSI") ? "已过账销售发票" : "销售发票"} › ${no}”（单据页下一步设计）`); }
+function lsMenu(anchor, html, onClick) {
   document.querySelectorAll(".chipwrap .menu").forEach(m => m.remove());
-  const m = document.createElement("div"); m.className = "menu";
-  m.innerHTML = items.map(([v, label, on]) => `<button data-v="${v}" class="${on ? "on" : ""}">${label}${icon("check", "ck")}</button>`).join("");
-  m.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; e.stopPropagation(); m.remove(); onPick(b.dataset.v); });
-  anchor.parentElement.appendChild(m);
+  const m = document.createElement("div"); m.className = "menu"; m.innerHTML = html;
+  m.addEventListener("click", e => { e.stopPropagation(); onClick(e, m); });
+  anchor.parentElement.appendChild(m); return m;
+}
+const optHtml = items => items.map(([v, label, on]) => `<button data-v="${v}" class="${on ? "on" : ""}">${label}${icon("check", "ck")}</button>`).join("");
+function lsRangeMenu(anchor) {
+  const m = lsMenu(anchor, `<div class="range"><label>从</label><input class="input" id="lsFrom" value="${LS.from}" placeholder="2026-10-01"><label>到</label><input class="input" id="lsTo" value="${LS.to}" placeholder="2026-11-30">
+    <div class="foot"><span role="button" tabindex="0" class="btn ghost sm" data-v="cancel">取消</span><span role="button" tabindex="0" class="btn sm" data-v="ok">确定</span></div></div>`, (e, m) => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    if (b.dataset.v === "ok") { LS.from = $("lsFrom").value.trim(); LS.to = $("lsTo").value.trim(); LS.period = LS.from || LS.to ? "custom" : "全部"; }
+    m.remove(); lsRender();
+  });
+  ["lsFrom", "lsTo"].forEach(id => jSuites.calendar($(id), { format: "YYYY-MM-DD", readonly: false, ...CAL_TEXT }));
+  m.classList.add("rangemenu");
 }
 $("lsChips").addEventListener("click", e => {
   const un = e.target.closest("[data-unset]");
-  if (un) { e.stopPropagation(); LS[un.dataset.unset] = un.dataset.unset === "period" ? "全部" : null; lsRender(); return; }
+  if (un) { e.stopPropagation(); const k = un.dataset.unset; if (k === "period") Object.assign(LS, { period: "全部", from: "", to: "" }); else LS[k] = null; lsRender(); return; }
   const c = e.target.closest("[data-chip]"); if (!c) return; e.stopPropagation();
-  const k = c.dataset.chip, uniq = f => [...new Set(INV.map(f))];
-  const items = k === "period" ? Object.keys(PERIODS).map(p => [p, p, LS.period === p])
+  const k = c.dataset.chip, uniq = f => [...new Set(P().rows.map(f))];
+  const items = k === "period" ? [...["全部", "本月", "上月", "今年"].map(p => [p, p, LS.period === p]), ["custom", "自定义区间…", LS.period === "custom"]]
     : k === "cust" ? uniq(i => i.cust).map(v => [v, v, LS.cust === v])
     : k === "cur" ? uniq(i => i.cur).map(v => [v, v, LS.cur === v])
-    : Object.entries(LST).map(([v, [, label]]) => [v, label, LS.st === v]);
-  lsMenu(c, items, v => { LS[k] = v; lsRender(); });
+    : Object.entries(P().st).map(([v, [, label]]) => [v, label, LS.st === v]);
+  lsMenu(c, optHtml(items), (ev, m) => {
+    const b = ev.target.closest("button[data-v]"); if (!b) return;
+    if (k === "period" && b.dataset.v === "custom") { lsRangeMenu(c); return; }
+    m.remove(); if (k === "period") Object.assign(LS, { period: b.dataset.v, from: "", to: "" }); else LS[k] = b.dataset.v; lsRender();
+  });
 });
-document.addEventListener("click", e => { if (!e.target.closest(".chipwrap")) document.querySelectorAll(".chipwrap .menu").forEach(m => m.remove()); });
+document.addEventListener("click", e => { if (!e.target.closest(".chipwrap, .jcalendar")) document.querySelectorAll(".chipwrap .menu").forEach(m => m.remove()); });
 $("lsViews").addEventListener("click", e => { const b = e.target.closest("[data-view]"); if (b) { LS.view = b.dataset.view; lsRender(); } });
 $("lsQ").addEventListener("input", e => { LS.q = e.target.value; lsRender(); });
+$("subnav3").addEventListener("click", e => { const a = e.target.closest("[data-page]"); if (a && a.dataset.page !== lsPage) lsOpenPage(a.dataset.page); });
 $("listFrame").addEventListener("click", e => {
-  const a = e.target.closest("[data-no]"); if (a) { e.preventDefault(); openInv(a.dataset.no); return; }
+  const a = e.target.closest("a[data-no]"); if (a) { e.preventDefault(); openInv(a.dataset.no); return; }
   const b = e.target.closest("[data-ls]"); if (!b) return;
   const act = b.dataset.ls, n = lsPicked.size;
-  if (act === "clear") { Object.assign(LS, { q: "", period: "全部", cust: null, cur: null, st: null }); $("lsQ").value = ""; lsRender(); }
+  if (act === "clear") { Object.assign(LS, { q: "", period: "全部", from: "", to: "", cust: null, cur: null, st: null }); $("lsQ").value = ""; lsRender(); }
   else if (act === "unpick") { lsPicked.clear(); lsWs.resetSelection(); lsPaint(); }
-  else if (act === "post-drafts") toast(`过账全部 ${INV.filter(i => i.st === "draft").length} 张草稿前，先给你看分录（样张不改数据）`);
-  else if (act === "bulk-post") toast(`过账选中的草稿（样张不改数据）`);
-  else if (act === "bulk-print") toast(`打印 ${n} 张（样张不做事）`);
-  else if (act === "bulk-export") toast(`导出 ${n} 张到 Excel（样张不做事）`);
+  else toast(`${ACT_TEXT[act] || act}${n ? `：选中的 ${n} 张` : ""}（样张不做事）`);
 });
-// 点列头排序（拖动、拉宽不算）
+// 点列头排序（拖动、拉宽不算）；点行号选中（Shift 连选、Ctrl 加选）
 let lsDown = null;
 $("g3").addEventListener("mousedown", e => {
   const h = e.target.closest("thead td[data-x]");
@@ -5368,21 +5413,32 @@ $("g3").addEventListener("click", e => {
 });
 // 列设置：显示 / 隐藏；顺序和宽度直接拖列头
 function lsColMenu() {
-  $("lsColMenu").innerHTML = LCOLS.map(c => `<button data-col="${c.k}" class="${lsHidden.has(c.k) ? "" : "on"} ${c.lock ? "dis" : ""}" ${c.lock ? 'title="这一列不能隐藏"' : ""}>${c.title}${icon("check", "ck")}</button>`).join("")
+  $("lsColMenu").innerHTML = P().cols.map(c => `<button data-col="${c.k}" class="${lsHidden.has(c.k) ? "" : "on"} ${c.lock ? "dis" : ""}" ${c.lock ? 'title="这一列不能隐藏"' : ""}>${c.title}${icon("check", "ck")}</button>`).join("")
     + `<hr><div class="hint">拖列头换顺序；拖列头右边线改宽度</div><button data-col="reset">恢复默认</button>`;
 }
 $("lsColBtn").addEventListener("click", e => { e.stopPropagation(); lsColMenu(); $("lsColMenu").hidden = !$("lsColMenu").hidden; });
 $("lsColMenu").addEventListener("click", e => {
   e.stopPropagation(); const b = e.target.closest("[data-col]"); if (!b) return;
   const k = b.dataset.col;
-  if (k === "reset") { lsOrder = LCOLS.map(c => c.k); lsHidden = new Set(LCOLS.filter(c => c.hide).map(c => c.k)); $("lsColMenu").hidden = true; lsBuild(); return; }
+  if (k === "reset") { lsOrder = P().cols.map(c => c.k); lsHidden = new Set(P().cols.filter(c => c.hide).map(c => c.k)); $("lsColMenu").hidden = true; lsBuild(); return; }
   if (lcol(k).lock) return;
   lsHidden.has(k) ? lsHidden.delete(k) : lsHidden.add(k); lsColMenu(); lsRender();
 });
-$("fb3").querySelector("[data-fbtoggle]").addEventListener("click", () => { try { localStorage.setItem(fb3Key(), $("fb3").classList.contains("closed") ? "closed" : "open"); } catch (_) {} $("fb3Auto").hidden = false; });
+$("fb3").querySelector("[data-fbtoggle]").addEventListener("click", () => {
+  if (!lsFbFits()) { setFb($("fb3"), false); toast("显示的列太多，放不下信息栏：先在列设置里隐藏几列", true); return; }
+  try { localStorage.setItem(fb3Key(), $("fb3").classList.contains("closed") ? "closed" : "open"); } catch (_) {} $("fb3Auto").hidden = false;
+});
 $("fb3Auto").onclick = () => { try { localStorage.removeItem(fb3Key()); } catch (_) {} lsPaint(); };
-document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => b.closest(".subnav").classList.toggle("closed"));
-lsBuild();
+document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => { b.closest(".subnav").classList.toggle("closed"); if (lsWs) lsPaint(); });
+// 点空白处（不在行上）或按 Esc：取消选中，信息栏收起（同第 9 节）
+function lsClear() { if (!lsPicked.size) return; lsPicked.clear(); try { lsWs.resetSelection(); } catch (_) {} lsPaint(); }
+$("listFrame").addEventListener("mousedown", e => {
+  if (e.target.closest("#g3 tbody, #g3 thead, #fb3, .menu, .chipwrap, .page-head, .ltools, .qv, .subnav, .app-bar, .gridfoot, .jcalendar, .jcontextmenu")) return;
+  lsClear();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && lsPicked.size && (jspreadsheet.current === lsWs || !jspreadsheet.current) && !document.querySelector(".chipwrap .menu")) lsClear(); });
+addEventListener("resize", () => { if (lsWs) lsPaint(); });
+lsOpenPage("draft");
 
 paintIcons();
 </script>
