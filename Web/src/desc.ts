@@ -45,6 +45,10 @@ export interface Action {
   if?: string;
   placeholder?: boolean;
   row?: boolean;
+  /** Actions with the same group become one drop-down, where the first of them stands. */
+  group?: string;
+  bcName?: string;
+  link?: { page: string; params?: Record<string, string> };
 }
 
 export interface Page {
@@ -60,6 +64,8 @@ export interface Page {
   write?: { name: string; key: string[]; params?: Record<string, string> };
   filters?: Filter[];
   columns: Column[];
+  /** A journal's footer (BC: Account Name, Balance, ...), read from the data's record. */
+  footer?: Column[];
   actions?: Action[];
   rowStyle?: { muted?: string };
   empty?: string;
@@ -82,12 +88,11 @@ export function fill(tpl: Record<string, string> | undefined, ...from: Record<st
 export const isMoney = (c: Column) => c.kind === "money" || c.kind === "amount";
 export const isNumeric = (c: Column) => isMoney(c) || c.kind === "int" || c.kind === "qty" || c.kind === "number";
 
-const widths: Record<string, number> = { xs: 72, s: 112, m: 132, l: 240 };
-// A date always fits "2026-11-22"; widths are fixed so columns never jump while typing.
-export const widthOf = (c: Column) => Math.max(widths[c.width ?? "m"] ?? 132, c.kind === "date" ? 112 : 0);
-
-/** Shown by default: everything but the `additional` columns (BC: promoted and standard). */
-export const shownColumns = (p: Page) => p.columns.filter((c) => c.importance !== "additional");
+/** A column's width class (Slint/src/view.rs class_w). */
+export function classWidth(c: Column): number {
+  const w: Record<string, number> = { xs: 64, s: 96, m: 132, l: 180, xl: 260 };
+  return w[c.width ?? ""] ?? (isNumeric(c) ? 132 : 120);
+}
 
 /** "1234.5" → "1,234.50"; blank stays blank. Exact: decimal.js, never a float. */
 export function fmtMoney(v: Decimal.Value | null | undefined, decimals = company.decimals): string {

@@ -5,9 +5,11 @@
 // message shows under the table.
 import Decimal from "decimal.js";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { forgetLookups, getData, lookupOptions, Refusal, run, text, write, type Row } from "../api";
+import { forgetLookup, forgetLookups, getData, lookupOptions, Refusal, run, text, write, type Row } from "../api";
+import { Actions, type Act } from "../Actions";
+import { ColumnsMenu, useColumns } from "../columns";
 import { PageHead } from "../PageHead";
-import { fill, fmtMoney, isNumeric, parseAmount, parseDate, shownColumns, widthOf, workDate, type Action, type Column, type Page } from "../desc";
+import { fill, fmtMoney, isMoney, isNumeric, parseAmount, parseDate, workDate, type Action, type Column, type Page } from "../desc";
 import { Filters, initialValues, type Values } from "../Filters";
 import { Picker, matchesOf, type PickState } from "../Picker";
 import { PreviewDialog, type Dialog } from "../PreviewDialog";
@@ -40,11 +42,11 @@ function editText(c: Column, raw: Row): string {
   return n.isZero() ? "" : fmtMoney(c.sign === "negate" ? n.neg() : n);
 }
 
+/** A cell with a drop-down: a lookup (options from the server) or a choice (the description's options). */
+const picks = (c: Column) => c.edit === "lookup" || (c.edit === "choice" && !!c.options?.length);
+
 export function EntryPage({ page }: { page: Page }) {
   const cols = page.columns;
-  const shown = shownColumns(page);
-  const firstEdit = shown.find((c) => c.edit)!;
-  const sumCol = shown.find((c) => isNumeric(c) && c.edit);
 
   const [values, setValues] = useState<Values>(() => initialValues(page.filters));
   const valuesRef = useRef(values);
@@ -68,7 +70,20 @@ export function EntryPage({ page }: { page: Page }) {
     pick: null as PickState | null,
     pending: new Set<Promise<void>>(),
     loaded: false,
+    /** Bumped when rows load (not when they are edited): the columns are measured again. */
+    loadNo: 0,
   }).current;
+  // The lookup filters' options changed (a batch's line count).
+  const [filterVer, setFilterVer] = useState(0);
+  const batchesChanged = () => {
+    for (const f of page.filters ?? []) if (f.lookup && f.key === "batch") forgetLookup(f.lookup.source);
+    setFilterVer((v) => v + 1);
+  };
+
+  const fit = useColumns(page, () => g.rows.map((r) => r.vals), g.loadNo);
+  const shown = fit.shown.map((x) => x.col);
+  const firstEdit = shown.find((c) => c.edit) ?? cols.find((c) => c.edit)!;
+  const sumCol = shown.find((c) => isNumeric(c) && c.edit);
 
   // ---------- rows ----------
 
@@ -102,6 +117,7 @@ export function EntryPage({ page }: { page: Page }) {
     g.cur = null;
     g.pick = null;
     ensureBlank();
+    g.loadNo++;
     redraw();
   }
 
@@ -206,6 +222,7 @@ export function EntryPage({ page }: { page: Page }) {
         r.saving = false;
         if (gen !== g.gen) return;
         merge(r, j);
+        if (insert) batchesChanged();
         setStatus(`已保存第 ${g.rows.indexOf(r) + 1} 行`);
       } catch (e) {
         r.saving = false;
@@ -258,6 +275,11 @@ export function EntryPage({ page }: { page: Page }) {
   }
 
   function openPick(r: GRow, c: Column, input: HTMLInputElement) {
+    if (c.edit === "choice") {
+      const opts = (c.options ?? []).map((o) => [o.label, o.label] as [string, string]);
+      g.pick = { cell: cellId(r, c), rowId: r.id, col: c, opts, hi: 0, noun: "项" };
+      return redraw();
+    }
     const l = c.lookup!;
     const params = lookupParams(c, r);
     const id = cellId(r, c);
@@ -299,7 +321,7 @@ export function EntryPage({ page }: { page: Page }) {
     g.last = r.id;
     if (g.pick && g.pick.cell !== cellId(r, c)) g.pick = null;
     if (old !== null && old !== r.id) leave(old);
-    if (c.edit === "lookup") openPick(r, c, input);
+    if (picks(c)) openPick(r, c, input);
     redraw();
   }
 
@@ -321,7 +343,7 @@ export function EntryPage({ page }: { page: Page }) {
     r.vals[c.key] = v;
     if (r.bad === c.key) r.bad = null;
     setMessage("");
-    if (c.edit === "lookup") {
+    if (picks(c)) {
       if (g.pick?.cell === cellId(r, c)) g.pick.hi = 0;
       else openPick(r, c, input);
     }
@@ -385,6 +407,7 @@ export function EntryPage({ page }: { page: Page }) {
       g.last = null;
       setMessage("");
       setStatus("已删除一行");
+      batchesChanged();
       if (j?.rows) showRows(j);
       else load();
     } catch (e) {
@@ -423,30 +446,58 @@ export function EntryPage({ page }: { page: Page }) {
       setMessage(`${a.title}：没有完成。${(e as Error).message}`);
     }
     forgetLookups();
+    setFilterVer((v) => v + 1);
     g.rows = [];
     load();
   }
 
-  const actions = (page.actions ?? []).filter((a) => !a.placeholder && (a.kind === "deleteLine" || ((a.kind === "preview" || a.kind === "post") && a.action)));
+  /** 新建行: the keyboard to the blank row at the end (a new one when the last row is typed in). */
+  function newLine() {
+    let r = g.rows[g.rows.length - 1];
+    if (!r || used(r)) {
+      r = newRow();
+      g.rows.push(r);
+    }
+    focusTo.current = cellId(r, firstEdit);
+    redraw();
+  }
+
   // A row typed but not written yet counts: it is written before the action runs.
-  const enabled = (a: Action) => a.kind === "deleteLine" || !a.if || !!g.record[a.if] || g.rows.some((r) => r.raw === null && used(r));
+  const enabled = (a: Action) => !a.if || !!g.record[a.if] || g.rows.some((r) => r.raw === null && used(r));
+  const acts: Act[] = (page.actions ?? []).map((a) => {
+    switch (a.kind) {
+      case "newLine":
+        return { action: a, run: newLine, enabled: true };
+      case "deleteLine":
+        return { action: a, run: deleteLine, enabled: true };
+      case "preview":
+      case "post":
+        return a.action ? { action: a, run: () => runAction(a), enabled: enabled(a) } : { action: a, enabled: false };
+    }
+    return { action: a, enabled: false };
+  });
   const total = sumCol ? g.rows.reduce((s, r) => s.plus(parseAmount(r.vals[sumCol.key]) ?? 0), new Decimal(0)) : null;
   const pickRow = g.pick && g.rows.find((r) => r.id === g.pick!.rowId);
   const curRow = g.rows.find((r) => r.id === (g.cur ?? g.last));
+  /** A footer field: the names follow the current row (BC), the balances are the batch's (the data's record). */
+  const footText = (c: Column) => {
+    const v = c.kind === "text" && curRow ? curRow.vals[c.key] ?? text(curRow.raw?.[c.key]) : text(g.record[c.key]);
+    return isMoney(c) ? fmtMoney(v || "0") : v;
+  };
 
   return (
     <div className="page">
       <PageHead page={page}>
-        {actions.map((a) => (
-          <button key={a.key} disabled={!enabled(a)} onClick={() => (a.kind === "deleteLine" ? deleteLine() : runAction(a))}>{a.title}</button>
-        ))}
+        <Actions acts={acts} />
       </PageHead>
       <div className="bar">
-        <Filters filters={page.filters ?? []} values={values} onChange={setValues} />
+        <Filters filters={page.filters ?? []} values={values} onChange={setValues} version={filterVer} />
+        <span className="grow" />
+        <ColumnsMenu page={page} fit={fit} />
       </div>
-      <div className="scroll">
-        <table className="entry" style={{ width: "100%", minWidth: shown.reduce((w, c) => w + widthOf(c) + (c.edit === "lookup" ? 24 : 0), 0) }}>
-          <colgroup>{shown.map((c) => <col key={c.key} style={{ width: widthOf(c) + (c.edit === "lookup" ? 24 : 0) }} />)}</colgroup>
+      <div className="scroll" ref={fit.ref}>
+        <table className="entry" style={{ width: fit.shown.reduce((w, x) => w + x.w, 0) }}>
+          <colgroup>{fit.shown.map((x) => <col key={x.col.key} style={{ width: x.w }} />)}</colgroup>
           <thead>
             <tr>
               {shown.map((c) => (
@@ -463,6 +514,7 @@ export function EntryPage({ page }: { page: Page }) {
                   c.edit ? (
                     <td key={c.key} className={red(r, c) ? "missing" : ""}>
                       <input data-cell={cellId(r, c)} className={isNumeric(c) ? "num" : ""} value={r.vals[c.key]} spellCheck={false} autoComplete="off"
+                        placeholder={c.blankText}
                         onFocus={(e) => onFocus(r, c, e.currentTarget)}
                         onChange={(e) => onChange(r, c, e.target.value, e.currentTarget)}
                         onKeyDown={(e) => onKey(e, r, c)} />
@@ -483,11 +535,13 @@ export function EntryPage({ page }: { page: Page }) {
           </tfoot>
         </table>
       </div>
-      <div className="foot-fields">
-        <label>账户名称<span>{curRow?.vals.accountName ?? ""}</span></label>
-        <label>对方账户<span>{curRow?.vals.balAccountNo ?? ""}</span></label>
-        <label>合计<span className="num">{fmtMoney(total)}</span></label>
-      </div>
+      {!!page.footer?.length && (
+        <div className="foot-fields">
+          {page.footer.map((c) => (
+            <label key={c.key} title={c.hint}>{c.title}<span className={isMoney(c) ? "num" : "text"} title={footText(c)}>{footText(c)}</span></label>
+          ))}
+        </div>
+      )}
       {message && <div className="message">{message}</div>}
       {!message && status && <div className="status">{status}</div>}
       {g.pick && pickRow && (

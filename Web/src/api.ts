@@ -70,5 +70,10 @@ export function lookupOptions(source: string, params: Record<string, string>, va
 }
 /** After a write the lookups may have changed (a new batch, a document now applied). */
 export const forgetLookups = () => lookups.clear();
+/** One source's lists (a journal's batches: their line counts changed). */
+export function forgetLookup(source: string) {
+  const at = `/api/ui/data/${enc(source)}`;
+  for (const k of [...lookups.keys()]) if (k === at || k.startsWith(at + "?")) lookups.delete(k);
+}
 
 export const text = (v: unknown): string => (v === null || v === undefined ? "" : String(v));

@@ -21,11 +21,12 @@ export function initialValues(filters: Filter[] = []): Values {
   return v;
 }
 
-function LookupFilter({ f, value, set }: { f: Filter; value: string; set: (v: string) => void }) {
+/** A lookup filter shows "value label" (a batch: 「收款 2 行未过账」, as on the desktop); `version` re-reads the options. */
+function LookupFilter({ f, value, set, version }: { f: Filter; value: string; set: (v: string) => void; version?: unknown }) {
   const [opts, setOpts] = useState<[string, string][]>([]);
   useEffect(() => {
     if (f.lookup) lookupOptions(f.lookup.source, {}, f.lookup.value, f.lookup.label).then(setOpts, () => setOpts([]));
-  }, [f]);
+  }, [f, version]);
   const known = opts.some(([v]) => v === value);
   return (
     <select value={value} onChange={(e) => set(e.target.value)} style={{ width: f.width }}>
@@ -54,14 +55,14 @@ function TextFilter({ f, value, set, live }: { f: Filter; value: string; set: (v
   );
 }
 
-export function Filters({ filters, values, onChange }: { filters: Filter[]; values: Values; onChange: (v: Values) => void }) {
+export function Filters({ filters, values, onChange, version }: { filters: Filter[]; values: Values; onChange: (v: Values) => void; version?: unknown }) {
   const set = (k: string, v: string) => onChange({ ...values, [k]: v });
   return (
     <div className="filters">
       {filters.map((f) => (
         <label key={f.key} title={f.hint}>
           <span>{f.title}</span>
-          {f.kind === "lookup" && <LookupFilter f={f} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} />}
+          {f.kind === "lookup" && <LookupFilter f={f} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} version={version} />}
           {f.kind === "choice" && (
             <select value={values[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} style={{ width: f.width }}>
               {f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
