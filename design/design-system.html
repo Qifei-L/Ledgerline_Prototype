@@ -3984,7 +3984,7 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
 .gridfoot .grow { flex: 1; }
 .gridfoot .stats b { margin-right: 10px; }
 .lgrid .jss_container, .lgrid .jss_content { padding: 0; display: block; overflow: visible !important; max-height: none !important; box-shadow: none; }
-#g2 .jss_worksheet > colgroup > col:first-child { width: 36px; }
+#g2 .jss_worksheet > colgroup > col:first-child, #g3 .jss_worksheet > colgroup > col:first-child { width: 36px; }
 .lgrid .jss_worksheet { width: 100%; font-size: var(--fs-table); color: var(--foreground); background: transparent; border: 0; font-family: inherit; }
 /* 表头：和页面同样的字，白底，吸在顶栏下面 */
 .lgrid .jss_worksheet > thead { position: sticky; top: var(--h-bar); z-index: 3; }
@@ -4213,6 +4213,51 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
 
 /* 1280 以下：两栏变一栏（不做手机版） */
 
+/* ===== 11 列表页 ===== */
+.qv { display: flex; gap: 18px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.qv button { all: unset; cursor: pointer; padding: 6px 0; color: var(--muted-foreground); font-size: var(--fs-body); }
+.qv button:hover { color: var(--foreground); }
+.qv button.on { color: var(--foreground); font-weight: 500; box-shadow: inset 0 -2px 0 var(--foreground); }
+.qv small { margin-left: 4px; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; font-weight: 400; }
+.ltools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ltools .grow { flex: 1; }
+.srchbox { position: relative; width: 200px; }
+.srchbox svg { position: absolute; left: 8px; top: 7px; color: var(--muted-foreground); }
+.srchbox .input { padding-left: 28px; }
+.chip { all: unset; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px dashed var(--ring); border-radius: 999px;
+  font-size: 12px; color: var(--muted-foreground); cursor: pointer; white-space: nowrap; }
+.chip:hover { color: var(--foreground); }
+.chip.set { border: 1px solid var(--border); background: var(--muted); color: var(--foreground); }
+.chip .x { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; color: var(--muted-foreground); }
+.chip .x:hover { background: var(--border); color: var(--foreground); }
+.chip .x svg { width: 10px; height: 10px; }
+.chipwrap { position: relative; display: inline-flex; }
+.chipwrap .menu { left: 0; right: auto; min-width: 160px; }
+.chipwrap .menu button { white-space: nowrap; }
+.ltools .dd .menu { right: 0; min-width: 220px; }
+.menu .on .ck { visibility: visible; }
+.menu .ck { visibility: hidden; margin-left: auto; }
+.menu .dis { color: var(--muted-foreground); cursor: default; }
+.menu .hint { padding: 4px 8px; font-size: 11px; color: var(--muted-foreground); }
+.bulk { display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); }
+.bulk b { font-weight: 600; }
+.bulk .sep { color: var(--muted-foreground); }
+/* 只读列表：没有垃圾桶；点行号选中的行淡蓝底、行号深 */
+.lgrid.list .jss_worksheet > tbody > tr > td:first-child { background-image: none !important; }
+.lgrid.list .jss_worksheet > tbody > tr.picked > td { background-color: color-mix(in oklch, var(--link) 6%, transparent); }
+.lgrid.list .jss_worksheet > tbody > tr.picked > td:first-child { color: var(--foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--sel); }
+.lgrid.list .jss_worksheet > thead > tr > td { cursor: pointer; }
+.lgrid.list .jss_worksheet > thead > tr > td.sort-asc::after { content: " ↑"; color: var(--foreground); }
+.lgrid.list .jss_worksheet > thead > tr > td.sort-desc::after { content: " ↓"; color: var(--foreground); }
+.empty-state { text-align: center; padding: 40px 16px; color: var(--muted-foreground); }
+.empty-state .ico { width: 36px; height: 36px; border-radius: var(--radius-lg); background: var(--muted); display: grid; place-items: center; margin: 0 auto 8px; color: var(--foreground); }
+.empty-state b { display: block; color: var(--foreground); font-weight: 500; margin-bottom: 2px; }
+.empty-state .btn { margin-top: 10px; }
+.skel-rows > div { height: var(--h-row); border-bottom: 1px solid color-mix(in oklch, var(--border) 65%, transparent); position: relative; }
+.skel-rows > div::after { content: ""; position: absolute; left: 8px; right: 30%; top: 8px; height: 10px; border-radius: 4px;
+  background: linear-gradient(90deg, var(--muted) 0%, #ececec 50%, var(--muted) 100%); background-size: 200% 100%; animation: skel 1.2s linear infinite; }
+.skel-rows > div:nth-child(2n)::after { right: 45%; }
+@keyframes skel { to { background-position: -200% 0; } }
 </style>
 </head>
 <body>
@@ -4220,7 +4265,7 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
   <b>Ledgerline</b><span class="muted">设计规范 · v0.1 · 2026-11-22</span>
   <nav class="toc">
     <a href="#s1">颜色</a><a href="#s2">字体</a><a href="#s3">间距</a><a href="#s4">按钮</a><a href="#s5">输入</a>
-    <a href="#s6">表格</a><a href="#s7">提示</a><a href="#s8">弹窗与侧栏</a><a href="#s9">页面骨架</a><a href="#s10">状态</a>
+    <a href="#s6">表格</a><a href="#s7">提示</a><a href="#s8">弹窗与侧栏</a><a href="#s9">页面骨架</a><a href="#s10">状态</a><a href="#s11">列表页</a>
   </nav>
 </header>
 
@@ -4569,6 +4614,82 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         </table>
       </div>
     </section>
+    <!-- ========== 11 列表页 ========== -->
+    <section class="s" id="s11">
+      <h2>11 列表页</h2>
+      <p class="cap">一类单据的清单（这里是 销售 → 销售发票）。外框和第 9 节一样；表格和第 6 节一个样子，但只读。上面一排快捷视图、搜索和筛选，点列头排序；点行号选中（<kbd>Shift</kbd> 连选、<kbd>Ctrl</kbd> 加选），选中后页头换成批量操作；选中一行时右边信息栏展开，显示这个客户的情况。底栏按币种合计。</p>
+      <div class="frame" id="listFrame">
+        <div class="app-bar">
+          <span class="brand">Ledgerline</span>
+          <nav class="mods"><button class="mod">财务</button><button class="mod">现金管理</button><button class="mod here">销售</button><button class="mod">采购</button><button class="mod">库存</button><button class="mod">报表</button><button class="mod">设置</button></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav" id="subnav3">
+            <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"><h6>单据</h6><a>销售报价</a><a class="on">销售发票</a><a>贷项通知</a><h6>往来</h6><a>客户</a><a>应收账龄</a><h6>设置</h6><a>价格表</a></div>
+          </aside>
+          <div class="pagewrap">
+            <div class="page-head">
+              <h1>销售发票</h1>
+              <span class="muted xs" id="lsSum"></span>
+              <span class="grow"></span>
+              <div class="acts" id="lsActs">
+                <button class="btn outline" data-ls="post-drafts"><i data-i="check"></i>过账草稿</button>
+                <button class="btn outline"><i data-i="printer"></i>打印</button>
+                <button class="btn outline"><i data-i="download"></i>导出</button>
+                <button class="btn"><i data-i="plus"></i>新建</button>
+                <button class="btn outline icon" aria-label="更多"><i data-i="more"></i></button>
+              </div>
+              <div class="bulk" id="lsBulk" hidden></div>
+            </div>
+            <nav class="qv" id="lsViews"></nav>
+            <div class="ltools">
+              <label class="srchbox"><i data-i="search"></i><input class="input" id="lsQ" placeholder="搜单据编号、客户…"></label>
+              <span id="lsChips" class="row"></span>
+              <span class="grow"></span>
+              <span class="dd"><button class="btn ghost sm" id="lsColBtn"><i data-i="sliders"></i>列设置</button><div class="menu" id="lsColMenu" hidden></div></span>
+            </div>
+            <div class="pagebody">
+              <div class="main">
+                <div id="g3" class="lgrid list"></div>
+                <div class="empty-state" id="lsEmpty" hidden><div class="ico"><i data-i="search"></i></div><b>没有符合条件的发票</b><div class="xs">换个条件，或者</div><button class="btn outline sm" data-ls="clear">清除筛选</button></div>
+              </div>
+              <aside class="factbox closed" id="fb3">
+                <div class="fh"><span class="t" id="fb3T">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="展开信息栏"><i data-i="panelright"></i></button></div>
+                <div id="fb3Body"></div>
+              </aside>
+            </div>
+          </div>
+        </div>
+        <div class="gridfoot pagefoot" id="g3foot"></div>
+      </div>
+      <p class="fbnote" style="margin-top:8px">信息栏同第 9 节的规则：没选行收起，选中一行展开；手动开 / 关过就记住（这一页单独记）。<button class="btn link" id="fb3Auto" hidden>恢复自动</button></p>
+      <div class="cols" style="margin-top:12px">
+        <div class="demo">
+          <h3 class="sub" style="margin-top:0">加载中</h3>
+          <div class="skel-rows" aria-label="加载中"><div></div><div></div><div></div><div></div><div></div></div>
+          <p class="xs muted" style="margin:8px 0 0">表头先出来，行用灰条占位；超过 0.3 秒才显示，免得一闪。</p>
+        </div>
+        <div class="demo">
+          <h3 class="sub" style="margin-top:0">没有结果</h3>
+          <div class="empty-state" style="padding:16px"><div class="ico"><i data-i="search"></i></div><b>没有符合条件的发票</b><div class="xs">换个条件，或者</div><button class="btn outline sm">清除筛选</button></div>
+          <p class="xs muted" style="margin:8px 0 0">筛选后一张都没有时，表格位置显示这个（上面的表格里选“币种：KHR + 状态：草稿”也能看到）。</p>
+        </div>
+      </div>
+      <ul class="rules">
+        <li><b>页头</b>：标题 + 一行摘要（几张、几张草稿、几张逾期）→ 操作：过账草稿、打印、导出、新建（主按钮）、更多。没有面包屑。</li>
+        <li><b>选中后</b>：页头操作换成“已选 3 张：过账 · 打印 · 导出 · 取消选择”；过账只对其中的草稿。</li>
+        <li><b>快捷视图</b>：全部 / 草稿 / 未收清 / 逾期 / 已过账，纯文字加个数，当前的下面一条黑线。<b>搜索</b>：单据编号、客户。<b>筛选</b>：日期区间、客户、币种、状态，设了的变成实心，右边“清除全部”。</li>
+        <li><b>表格</b>：和第 6 节一样的样子，只读。点列头排序（再点反过来）；列设置里显示 / 隐藏列，拖列头换顺序，拖列头右边线改宽度。点蓝色单据编号打开单据，单据页的页头才出现面包屑：<span class="crumbs" style="display:inline-flex">销售发票 <i data-i="right"></i> <span class="here">SI-0101</span></span>（单据页下一步设计）。</li>
+        <li><b>底栏</b>：当前筛选下的张数和按币种的合计（金额、未收）；选了行时再加“已选”的合计。</li>
+        <li><b>长列表</b>：不分页，一直往下滚；只画看得见的几十行（虚拟滚动），几千张也不卡。</li>
+      </ul>
+    </section>
+
   </main>
 </div>
 
@@ -4598,6 +4719,8 @@ const ICONS = {
   eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
   cal: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  sliders: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
   panelleft: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
   panelright: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
   undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
@@ -4651,7 +4774,7 @@ $("toastErr").onclick = () => toast("2 张没过账：第 3 行日期不对，�
 // 过账 ▾
 document.querySelectorAll(".split, .dd").forEach(sp => {
   const caret = sp.querySelector(".caret"), menu = sp.querySelector(".menu");
-  if (!menu) return;
+  if (!menu || !caret) return;
   caret.onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
   menu.onclick = e => { const b = e.target.closest("button"); if (b) { menu.hidden = true; toast(`点了「${b.textContent.replace(/Ctrl.*/, "").trim()}」（样张不做事）`); } };
 });
@@ -5079,6 +5202,187 @@ document.querySelector("#s9 .frame").addEventListener("mousedown", e => {
   clearG2();
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && jspreadsheet.current === g2.ws && !g2.ws.edition && $("applyView").hidden && $("pop").hidden && g2.sel) { e.stopImmediatePropagation(); clearG2(); } }, true);
+
+// ---------- 11 列表页：销售发票（只读的 Jspreadsheet） ----------
+const INV = [
+  ["SI-0101", "2026-10-03", "2026-11-02", "Angkor Build Co., Ltd.", "USD", 3200, 3200, "overdue", "PO-7781", "10 月工程材料"],
+  ["SI-0102", "2026-10-08", "2026-11-07", "Phnom Penh Fresh Mart", "USD", 2450, 0, "paid", "", "冷柜"],
+  ["SI-0103", "2026-10-12", "2026-11-11", "金边建材贸易", "KHR", 4100000, 1600000, "overdue", "JB-1022", "水泥 20 吨"],
+  ["SI-0104", "2026-10-15", "2026-11-14", "Siem Reap Hotel Supply", "USD", 1500, 0, "paid", "SR-310", "客房用品"],
+  ["SI-0105", "2026-10-20", "2026-11-29", "Bangkok Office Mart", "THB", 35250, 35250, "posted", "BOM-88", "办公家具"],
+  ["SI-0106", "2026-10-24", "2026-11-23", "暹粒五星酒店", "USD", 6420, 2420, "partial", "", "布草"],
+  ["SI-0107", "2026-10-28", "2026-11-27", "Mekong Trading", "USD", 4150, 4150, "posted", "MT-551", "10 月货款"],
+  ["SI-0108", "2026-11-02", "2026-12-02", "Angkor Build Co., Ltd.", "USD", 7150, 1000, "partial", "PO-7790", "11 月工程材料"],
+  ["SI-0109", "2026-11-04", "2026-12-04", "Bangkok Office Mart", "THB", 12800, 0, "paid", "BOM-91", "文具"],
+  ["SI-0110", "2026-11-06", "2026-12-06", "金边建材贸易", "KHR", 2050000, 2050000, "posted", "JB-1040", "钢筋"],
+  ["SI-0111", "2026-11-10", "2026-12-10", "Phnom Penh Fresh Mart", "USD", 3280.5, 3280.5, "posted", "", "冷库维修"],
+  ["SI-0112", "2026-11-14", "2026-12-14", "Siem Reap Hotel Supply", "USD", 980, 980, "posted", "SR-322", "毛巾"],
+  ["SI-0113", "2026-11-18", "2026-12-18", "Angkor Build Co., Ltd.", "USD", 5400, 5400, "draft", "PO-7802", "门窗"],
+  ["SI-0114", "2026-11-20", "2026-12-20", "Bangkok Office Mart", "THB", 8600, 8600, "draft", "", "打印机"],
+  ["SI-0115", "2026-11-21", "2026-12-21", "Mekong Trading", "USD", 1260, 1260, "draft", "MT-560", "样品"],
+].map(([no, date, due, cust, cur, amt, open, st, ref, memo]) => ({ no, date, due, cust, cur, amt, open, st, ref, memo }));
+const INV_BY = Object.fromEntries(INV.map(i => [i.no, i]));
+const LST = { draft: ["draft", "草稿"], posted: ["posted", "已过账"], partial: ["warning", "部分核销"], paid: ["success", "已核销"], overdue: ["danger", "逾期"] };
+const PLACES = { USD: 2, KHR: 0, THB: 2 };
+const PAYS = { "Angkor Build Co., Ltd.": [["2026-11-12", "RC-1010", 6150, "USD"], ["2026-10-08", "RC-0981", 2800, "USD"]], "Phnom Penh Fresh Mart": [["2026-11-05", "RC-1006", 2450, "USD"]],
+  "金边建材贸易": [["2026-11-15", "RC-1012", 2500000, "KHR"]], "Siem Reap Hotel Supply": [["2026-11-13", "RC-1011", 1500, "USD"]], "Bangkok Office Mart": [["2026-11-16", "RC-1013", 12800, "THB"]],
+  "暹粒五星酒店": [["2026-11-17", "RC-1014", 4000, "USD"]], "Mekong Trading": [["2026-09-30", "RC-0950", 3900, "USD"]] };
+const LCOLS = [
+  { k: "st", title: "状态", width: 64, lock: true }, { k: "no", title: "单据编号", width: 76, lock: true }, { k: "date", title: "开票日期", width: 82 },
+  { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 130 }, { k: "cur", title: "币种", width: 44 },
+  { k: "amt", title: "金额", width: 96, num: true }, { k: "open", title: "未收", width: 96, num: true },
+  { k: "ref", title: "客户订单号", width: 96, hide: true }, { k: "memo", title: "描述", width: 140, hide: true },
+];
+const LS = { view: "全部", q: "", period: "全部", cust: null, cur: null, st: null, sortK: null, sortDir: 1 };
+let lsOrder = LCOLS.map(c => c.k), lsHidden = new Set(LCOLS.filter(c => c.hide).map(c => c.k)), lsPicked = new Set(), lsAnchor = null, lsWs = null, lsRows = [];
+const lcol = k => LCOLS.find(c => c.k === k), lidx = k => lsOrder.indexOf(k);
+const money = (n, cur) => fmt(n, PLACES[cur] ?? 2);
+const VIEWS = { 全部: () => true, 草稿: i => i.st === "draft", 未收清: i => i.st !== "draft" && i.open > 0, 逾期: i => i.st === "overdue", 已过账: i => i.st !== "draft" };
+const PERIODS = { 全部: () => true, 本月: i => i.date.startsWith("2026-11"), 上月: i => i.date.startsWith("2026-10"), 今年: i => i.date.startsWith("2026") };
+function lsBase() {
+  const q = LS.q.trim().toLowerCase();
+  return INV.filter(i => PERIODS[LS.period](i) && (!LS.cust || i.cust === LS.cust) && (!LS.cur || i.cur === LS.cur) && (!LS.st || i.st === LS.st)
+    && (!q || (i.no + " " + i.cust + " " + i.ref).toLowerCase().includes(q)));
+}
+function lsList() {
+  const list = lsBase().filter(VIEWS[LS.view]);
+  if (LS.sortK) list.sort((a, b) => (a[LS.sortK] > b[LS.sortK] ? 1 : a[LS.sortK] < b[LS.sortK] ? -1 : 0) * LS.sortDir);
+  return list;
+}
+function lsBuild() {
+  if (lsWs) jspreadsheet.destroy($("g3"));
+  lsWs = jspreadsheet($("g3"), {
+    worksheets: [{ data: [lsOrder.map(() => "")], columns: lsOrder.map(k => ({ title: lcol(k).title, width: lcol(k).width, type: lcol(k).num ? "numeric" : "text", align: lcol(k).num ? "right" : "left" })),
+      editable: false, columnDrag: true, columnSorting: false, allowInsertRow: false, allowManualInsertRow: false, allowDeleteRow: false, allowInsertColumn: false,
+      allowManualInsertColumn: false, allowDeleteColumn: false, allowRenameColumn: false, allowComments: false, defaultColAlign: "left" }],
+    toolbar: false,
+    contextMenu: (inst, x, y) => [{ title: "复制", shortcut: "Ctrl+C", onclick: () => inst.copy() }, { title: "打开单据", onclick: () => y !== null && openInv(lsRows[y]?.no) }],
+    onselection: (inst, x1, y1, x2, y2) => { if (lsFromRowNum) return; lsPicked = new Set(lsRows.slice(Math.min(+y1, +y2), Math.max(+y1, +y2) + 1).map(i => i.no)); lsAnchor = lsRows[+y1]?.no; lsPaint(); },
+    onmovecolumn: (inst, from, to) => { lsOrder.splice(+to, 0, lsOrder.splice(+from, 1)[0]); setTimeout(lsRender, 0); },
+  })[0];
+  lsRender();
+}
+let lsFromRowNum = false;
+function lsRender() {
+  const all = lsBase();
+  lsRows = lsList();
+  lsPicked = new Set([...lsPicked].filter(no => lsRows.some(i => i.no === no)));
+  $("lsViews").innerHTML = Object.keys(VIEWS).map(v => `<button class="${v === LS.view ? "on" : ""}" data-view="${v}">${v}<small>${all.filter(VIEWS[v]).length}</small></button>`).join("");
+  const set = (k, label, val) => `<span class="chipwrap"><button class="chip ${val ? "set" : ""}" data-chip="${k}">${val ? `${label}：${val}<span class="x" data-unset="${k}" title="去掉">${icon("x")}</span>` : `${label}${icon("down")}`}</button></span>`;
+  $("lsChips").innerHTML = set("period", "日期", LS.period === "全部" ? null : LS.period) + set("cust", "客户", LS.cust) + set("cur", "币种", LS.cur) + set("st", "状态", LS.st && LST[LS.st][1])
+    + (LS.period !== "全部" || LS.cust || LS.cur || LS.st || LS.q ? `<button class="btn link xs" data-ls="clear">清除全部</button>` : "");
+  const empty = !lsRows.length;
+  $("g3").hidden = empty; $("lsEmpty").hidden = !empty;
+  if (!empty) {
+    lsWs.setData(lsRows.map(i => lsOrder.map(k => i[k])));
+    lsOrder.forEach((k, x) => lsHidden.has(k) ? lsWs.hideColumn(x) : lsWs.showColumn(x));
+    lsWs.headers.forEach((h, x) => { h.classList.toggle("sort-asc", lsOrder[x] === LS.sortK && LS.sortDir > 0); h.classList.toggle("sort-desc", lsOrder[x] === LS.sortK && LS.sortDir < 0); });
+    lsRows.forEach((i, y) => {
+      const td = k => lsWs.records[y]?.[lidx(k)]?.element; if (!td("no")) return;
+      td("st").innerHTML = `<span class="badge ${LST[i.st][0]}">${LST[i.st][1]}</span>`;
+      td("no").innerHTML = `<a class="doclink" data-no="${i.no}">${i.no}</a>`;
+      td("amt").textContent = money(i.amt, i.cur);
+      td("open").textContent = money(i.open, i.cur); td("open").style.color = i.st === "overdue" ? "var(--danger)" : "";
+    });
+  }
+  const drafts = all.filter(i => i.st === "draft").length, over = all.filter(i => i.st === "overdue").length;
+  $("lsSum").innerHTML = `${all.length} 张 · <span class="badge draft">草稿 ${drafts}</span> · <span class="badge danger">逾期 ${over}</span>`;
+  lsPaint();
+}
+function sums(list, k) { const m = {}; list.forEach(i => { m[i.cur] = (m[i.cur] || 0) + i[k]; }); return ["USD", "KHR", "THB"].filter(c => c in m).map(c => `${c} <b>${money(m[c], c)}</b>`).join(" · "); }
+function lsPaint() {
+  lsRows.forEach((i, y) => { const tr = lsWs.records[y]?.[0]?.element.parentElement; if (tr) tr.classList.toggle("picked", lsPicked.has(i.no)); });
+  const picked = lsRows.filter(i => lsPicked.has(i.no)), drafts = picked.filter(i => i.st === "draft").length;
+  $("lsActs").hidden = picked.length > 0; $("lsBulk").hidden = !picked.length;
+  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> 张：<button class="btn link" data-ls="bulk-post" ${drafts ? "" : 'disabled title="选中的没有草稿"'}>过账${drafts && drafts < picked.length ? ` ${drafts} 张草稿` : ""}</button><span class="sep">·</span><button class="btn link" data-ls="bulk-print">打印</button><span class="sep">·</span><button class="btn link" data-ls="bulk-export">导出</button><span class="sep">·</span><button class="btn link" style="color:var(--muted-foreground)" data-ls="unpick">取消选择</button>`;
+  $("g3foot").innerHTML = `<span>共 <b>${lsRows.length}</b> 张</span><span>金额 ${sums(lsRows, "amt") || "—"}</span><span>未收 ${sums(lsRows, "open") || "—"}</span><span class="grow"></span>`
+    + (picked.length ? `<span>已选 <b>${picked.length}</b> 张：金额 ${sums(picked, "amt")}</span>` : "");
+  lsFactbox(picked.length === 1 ? picked[0] : null);
+}
+// 信息栏：没选或选了多行收起；选中一行展开（手动开关过就记住，这一页单独记）
+function fb3Key() { return "ledgerline.factbox.销售发票"; }
+function fb3Stored() { try { return localStorage.getItem(fb3Key()); } catch (_) { return null; } }
+function lsFactbox(inv) {
+  const m = fb3Stored(); $("fb3Auto").hidden = !m; setFb($("fb3"), m ? m === "open" : !!inv);
+  if (!inv) { $("fb3T").textContent = "信息"; $("fb3Body").innerHTML = `<div class="fs muted">选中一张发票，看这个客户的情况</div>`; return; }
+  const mine = INV.filter(i => i.cust === inv.cust && i.st !== "draft" && i.open > 0);
+  $("fb3T").textContent = "客户 · " + inv.cust;
+  $("fb3Body").innerHTML = `<div class="fs"><h5>余额</h5>${sums(mine, "open").split(" · ").map(s => `<div class="kv"><span class="muted">未收</span><span class="num">${s}</span></div>`).join("") || '<div class="muted">没有未收</div>'}
+      ${mine.some(i => i.st === "overdue") ? `<div class="kv"><span class="muted">其中逾期</span><span class="num" style="color:var(--danger)">${sums(mine.filter(i => i.st === "overdue"), "open")}</span></div>` : ""}</div>
+    <div class="fs"><h5>未收的发票</h5>${mine.length ? `<table><thead><tr><th>发票</th><th>到期</th><th class="num">未收</th></tr></thead><tbody>${mine.map(i => `<tr><td><a class="lk" href="#" data-no="${i.no}">${i.no}</a></td><td>${i.due.slice(5)}</td><td class="num">${money(i.open, i.cur)}</td></tr>`).join("")}</tbody></table>` : '<div class="muted">没有</div>'}</div>
+    <div class="fs"><h5>最近收款</h5>${(PAYS[inv.cust] || []).map(([d, no, a, c]) => `<div class="kv"><span>${d.slice(5)} <a class="lk" href="#">${no}</a></span><span class="num">${money(a, c)} ${c}</span></div>`).join("") || '<div class="muted">没有</div>'}</div>`;
+}
+function openInv(no) { if (no) toast(`打开 ${no}：单据页的页头显示“销售发票 › ${no}”（单据页下一步设计）`); }
+function lsMenu(anchor, items, onPick) {
+  document.querySelectorAll(".chipwrap .menu").forEach(m => m.remove());
+  const m = document.createElement("div"); m.className = "menu";
+  m.innerHTML = items.map(([v, label, on]) => `<button data-v="${v}" class="${on ? "on" : ""}">${label}${icon("check", "ck")}</button>`).join("");
+  m.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; e.stopPropagation(); m.remove(); onPick(b.dataset.v); });
+  anchor.parentElement.appendChild(m);
+}
+$("lsChips").addEventListener("click", e => {
+  const un = e.target.closest("[data-unset]");
+  if (un) { e.stopPropagation(); LS[un.dataset.unset] = un.dataset.unset === "period" ? "全部" : null; lsRender(); return; }
+  const c = e.target.closest("[data-chip]"); if (!c) return; e.stopPropagation();
+  const k = c.dataset.chip, uniq = f => [...new Set(INV.map(f))];
+  const items = k === "period" ? Object.keys(PERIODS).map(p => [p, p, LS.period === p])
+    : k === "cust" ? uniq(i => i.cust).map(v => [v, v, LS.cust === v])
+    : k === "cur" ? uniq(i => i.cur).map(v => [v, v, LS.cur === v])
+    : Object.entries(LST).map(([v, [, label]]) => [v, label, LS.st === v]);
+  lsMenu(c, items, v => { LS[k] = v; lsRender(); });
+});
+document.addEventListener("click", e => { if (!e.target.closest(".chipwrap")) document.querySelectorAll(".chipwrap .menu").forEach(m => m.remove()); });
+$("lsViews").addEventListener("click", e => { const b = e.target.closest("[data-view]"); if (b) { LS.view = b.dataset.view; lsRender(); } });
+$("lsQ").addEventListener("input", e => { LS.q = e.target.value; lsRender(); });
+$("listFrame").addEventListener("click", e => {
+  const a = e.target.closest("[data-no]"); if (a) { e.preventDefault(); openInv(a.dataset.no); return; }
+  const b = e.target.closest("[data-ls]"); if (!b) return;
+  const act = b.dataset.ls, n = lsPicked.size;
+  if (act === "clear") { Object.assign(LS, { q: "", period: "全部", cust: null, cur: null, st: null }); $("lsQ").value = ""; lsRender(); }
+  else if (act === "unpick") { lsPicked.clear(); lsWs.resetSelection(); lsPaint(); }
+  else if (act === "post-drafts") toast(`过账全部 ${INV.filter(i => i.st === "draft").length} 张草稿前，先给你看分录（样张不改数据）`);
+  else if (act === "bulk-post") toast(`过账选中的草稿（样张不改数据）`);
+  else if (act === "bulk-print") toast(`打印 ${n} 张（样张不做事）`);
+  else if (act === "bulk-export") toast(`导出 ${n} 张到 Excel（样张不做事）`);
+});
+// 点列头排序（拖动、拉宽不算）
+let lsDown = null;
+$("g3").addEventListener("mousedown", e => {
+  const h = e.target.closest("thead td[data-x]");
+  if (h) { const r = h.getBoundingClientRect(); lsDown = { x: e.clientX, y: e.clientY, edge: r.right - e.clientX < 8 }; return; }
+  const rn = e.target.closest("tbody td:first-child"); if (!rn) return;
+  e.preventDefault(); e.stopPropagation();
+  const y = +rn.parentElement.dataset.y, no = lsRows[y]?.no; if (!no) return;
+  if (e.ctrlKey || e.metaKey) { lsPicked.has(no) ? lsPicked.delete(no) : lsPicked.add(no); lsAnchor = no; }
+  else if (e.shiftKey && lsAnchor) { const a = lsRows.findIndex(i => i.no === lsAnchor); lsPicked = new Set(lsRows.slice(Math.min(a, y), Math.max(a, y) + 1).map(i => i.no)); }
+  else { lsPicked = new Set([no]); lsAnchor = no; }
+  lsFromRowNum = true; try { lsWs.resetSelection(); } finally { lsFromRowNum = false; }
+  lsPaint();
+}, true);
+$("g3").addEventListener("click", e => {
+  const h = e.target.closest("thead td[data-x]"); if (!h || !lsDown) return;
+  const moved = Math.abs(e.clientX - lsDown.x) + Math.abs(e.clientY - lsDown.y) > 4, edge = lsDown.edge; lsDown = null;
+  if (moved || edge) return;
+  const k = lsOrder[+h.dataset.x]; LS.sortDir = LS.sortK === k ? -LS.sortDir : 1; LS.sortK = k;
+  lsWs.resetSelection(); lsRender();
+});
+// 列设置：显示 / 隐藏；顺序和宽度直接拖列头
+function lsColMenu() {
+  $("lsColMenu").innerHTML = LCOLS.map(c => `<button data-col="${c.k}" class="${lsHidden.has(c.k) ? "" : "on"} ${c.lock ? "dis" : ""}" ${c.lock ? 'title="这一列不能隐藏"' : ""}>${c.title}${icon("check", "ck")}</button>`).join("")
+    + `<hr><div class="hint">拖列头换顺序；拖列头右边线改宽度</div><button data-col="reset">恢复默认</button>`;
+}
+$("lsColBtn").addEventListener("click", e => { e.stopPropagation(); lsColMenu(); $("lsColMenu").hidden = !$("lsColMenu").hidden; });
+$("lsColMenu").addEventListener("click", e => {
+  e.stopPropagation(); const b = e.target.closest("[data-col]"); if (!b) return;
+  const k = b.dataset.col;
+  if (k === "reset") { lsOrder = LCOLS.map(c => c.k); lsHidden = new Set(LCOLS.filter(c => c.hide).map(c => c.k)); $("lsColMenu").hidden = true; lsBuild(); return; }
+  if (lcol(k).lock) return;
+  lsHidden.has(k) ? lsHidden.delete(k) : lsHidden.add(k); lsColMenu(); lsRender();
+});
+$("fb3").querySelector("[data-fbtoggle]").addEventListener("click", () => { try { localStorage.setItem(fb3Key(), $("fb3").classList.contains("closed") ? "closed" : "open"); } catch (_) {} $("fb3Auto").hidden = false; });
+$("fb3Auto").onclick = () => { try { localStorage.removeItem(fb3Key()); } catch (_) {} lsPaint(); };
+document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => b.closest(".subnav").classList.toggle("closed"));
+lsBuild();
 
 paintIcons();
 </script>
