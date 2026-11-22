@@ -13,7 +13,7 @@ const useStyles = makeStyles({
   title: { marginLeft: tokens.spacingHorizontalXS, whiteSpace: "nowrap" },
   en: { color: tokens.colorNeutralForeground3, whiteSpace: "nowrap", marginLeft: tokens.spacingHorizontalS },
   info: { color: tokens.colorNeutralForeground3, cursor: "help", display: "inline-flex" },
-  actions: { marginLeft: "auto", minWidth: 0 },
+  actions: { marginLeft: "auto", minWidth: 0, display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS },
   tip: { maxWidth: "480px" },
 });
 

@@ -123,7 +123,7 @@ function loadVisible(p: Page): boolean[] {
 
 /** The page's columns laid out in the width of the element `ref` is put on. `rows` (the texts per column key) is read
  *  only when `version` changes: a load, not an edit. */
-export function useColumns(page: Page, rows: () => Record<string, string>[], version: unknown): Fit {
+export function useColumns(page: Page, rows: () => Record<string, string>[], version: unknown, reserve = 0): Fit {
   const cols = page.columns;
   const [visible, setVis] = useState(() => loadVisible(page));
   const [width, setWidth] = useState(0);
@@ -143,7 +143,7 @@ export function useColumns(page: Page, rows: () => Record<string, string>[], ver
   }, []);
   useEffect(() => () => ro.current?.disconnect(), []);
 
-  const laid = useMemo(() => layout(cols, visible, need, width || 1000), [cols, visible, need, width]);
+  const laid = useMemo(() => layout(cols, visible, need, (width || 1000) - reserve), [cols, visible, need, width, reserve]);
 
   const setVisible = (v: boolean[]) => {
     setVis(v);

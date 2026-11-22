@@ -1,8 +1,9 @@
-// What a posting would write (POST run with preview: true): one table per ledger; 「确认过账」 when it may post.
+// What a posting would write (POST run with preview: true): one table per ledger; 「确认过账」 when it may post. A refusal
+// shows the server's errors as a list, each with 「跳到第 N 行」 when it names a line.
 import Decimal from "decimal.js";
 import {
-  Button, Dialog as FDialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, makeStyles, Spinner, Table,
-  TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, tokens,
+  Button, Dialog as FDialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Link, makeStyles, MessageBar,
+  MessageBarBody, MessageBarTitle, Spinner, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, tokens,
 } from "@fluentui/react-components";
 import { text, type Row } from "./api";
 import { cellText, isMoney, isNumeric, fmtMoney, type Column } from "./desc";
@@ -13,6 +14,16 @@ export interface Dialog {
   busy: boolean;
   tables: { title: string; columns: Column[]; rows: Row[] }[];
   confirm?: () => void;
+  /** A refusal: the title and one entry per error the server named. */
+  errorTitle?: string;
+  errors?: DialogError[];
+}
+
+export interface DialogError {
+  text: string;
+  /** The grid line it names (1-based) and how to get there (the dialog closes first). */
+  row?: number;
+  go?: () => void;
 }
 
 const useStyles = makeStyles({
@@ -23,6 +34,9 @@ const useStyles = makeStyles({
   cell: { whiteSpace: "nowrap", paddingLeft: "6px", paddingRight: "6px" },
   num: { textAlign: "right", "& .fui-TableHeaderCell__button": { justifyContent: "flex-end" } },
   total: { fontWeight: tokens.fontWeightSemibold },
+  errs: { margin: `${tokens.spacingVerticalXS} 0 0`, paddingLeft: "18px" },
+  err: { marginBottom: "2px" },
+  jump: { marginLeft: tokens.spacingHorizontalS, whiteSpace: "nowrap" },
 });
 
 export function PreviewDialog({ dialog, onClose }: { dialog: Dialog; onClose: () => void }) {
@@ -34,7 +48,24 @@ export function PreviewDialog({ dialog, onClose }: { dialog: Dialog; onClose: ()
         <DialogBody>
           <DialogTitle>{dialog.title}</DialogTitle>
           <DialogContent className={s.content}>
-            <Text>{dialog.busy && <Spinner size="extra-tiny" style={{ display: "inline-flex", marginRight: 6 }} />}{dialog.message}</Text>
+            {(dialog.busy || dialog.message) && (
+              <Text>{dialog.busy && <Spinner size="extra-tiny" style={{ display: "inline-flex", marginRight: 6 }} />}{dialog.message}</Text>
+            )}
+            {!!dialog.errors?.length && (
+              <MessageBar intent="error" layout="multiline">
+                <MessageBarBody>
+                  <MessageBarTitle>{dialog.errorTitle}</MessageBarTitle>
+                  <ul className={s.errs}>
+                    {dialog.errors.map((e, i) => (
+                      <li key={i} className={s.err}>
+                        {e.text}
+                        {e.go && <Link as="button" className={s.jump} onClick={() => { onClose(); e.go!(); }}>跳到第 {e.row} 行</Link>}
+                      </li>
+                    ))}
+                  </ul>
+                </MessageBarBody>
+              </MessageBar>
+            )}
             {dialog.tables.map((t) => (
               <section key={t.title}>
                 <Text weight="semibold" size={400} className={s.h}>{t.title}</Text>

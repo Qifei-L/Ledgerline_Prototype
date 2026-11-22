@@ -11,7 +11,7 @@ body { font: 12px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
 .bar .grow { flex: 1; }
 .bar .count { color: var(--colorNeutralForeground3); line-height: 24px; }
 .scroll { overflow-x: auto; }
-.status { color: var(--colorNeutralForeground3); }
+.status { color: var(--colorNeutralForeground3); font-size: 11px; }
 .foot-fields { display: flex; gap: 8px 24px; justify-content: flex-end; flex-wrap: wrap; }
 .foot-field { display: flex; align-items: center; gap: 8px; }
 .foot-field label { color: var(--colorNeutralForeground3); white-space: nowrap; }
@@ -27,3 +27,7 @@ table.entry td.ro { padding: 2px 5px; color: var(--colorNeutralForeground3); whi
 table.entry td.missing { background: #fde2e2; } /* the approved light red: between Fluent's red backgrounds 1 and 2 */
 table.entry tfoot td { padding: 2px 5px; font-weight: var(--fontWeightSemibold); background: var(--colorNeutralBackground2); }
 table.entry .num { text-align: right; }
+/* The row status column: no title, no keyboard; a check that fades after a save. */
+table.entry th.rs, table.entry td.rs { padding: 0; text-align: center; vertical-align: middle; background: var(--colorNeutralBackground2); }
+.rs-saved { animation: rs-fade 1.6s ease-in forwards; }
+@keyframes rs-fade { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }

@@ -1,11 +1,12 @@
 // The simple entry grid (a page with "entry": "simple"; Slint/src/view/simple.rs): every cell a plain input, always editable.
 // Tab right, Enter down, Shift+Enter up; Enter on a typed-in last row adds a row (carry columns from the row above).
 // Lookup columns list their options under the cell. A row is written (insert or update through the page's write) when the
-// keyboard leaves it and its required cells are filled; a refused row keeps its text, the refused cell turns red and the
-// message shows under the table.
+// keyboard leaves it and its required cells are filled; a refused row keeps its text and the refused cell turns red.
+// Problems show in three layers (Problems.tsx): the reason above the cell (mouse or keyboard on it), a mark in the row's
+// status column, and 「N 个问题」 in the page head listing them all.
 import Decimal from "decimal.js";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Input, Label, MessageBar, MessageBarBody, Text } from "@fluentui/react-components";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Input, Label, Text } from "@fluentui/react-components";
 import { forgetLookup, forgetLookups, getData, lookupOptions, Refusal, run, text, write, type Row } from "../api";
 import { Actions, type Act } from "../Actions";
 import { ColumnsMenu, useColumns } from "../columns";
@@ -14,7 +15,8 @@ import { fill, fmtMoney, isMoney, isNumeric, parseAmount, parseDate, workDate, t
 import { FactBoxPane, PaneToggle, usePaneOpen } from "../FactBoxes";
 import { Filters, initialValues, type Values } from "../Filters";
 import { Picker, matchesOf, type PickState } from "../Picker";
-import { PreviewDialog, type Dialog } from "../PreviewDialog";
+import { PreviewDialog, type Dialog, type DialogError } from "../PreviewDialog";
+import { CellTip, ProblemsButton, RowStatus, type Problem, type RowState } from "../Problems";
 
 type Texts = Record<string, string>;
 
@@ -27,9 +29,17 @@ interface GRow {
   saved: Texts;
   sent: Texts;
   saving: boolean;
-  /** The column the server refused. */
+  /** The column the server (or reading the text) refused, and why. */
   bad: string | null;
+  badMsg: string;
+  /** Left with a required cell blank: the blank shows as a problem even while the keyboard is back in the row. */
+  left: boolean;
+  /** Just saved: the status column shows a check that fades. */
+  flash: boolean;
 }
+
+/** The row status column's width (no title, not in the column layout). */
+const STATUS_W = 22;
 
 const same = (a: Texts, b: Texts) => Object.keys(a).every((k) => a[k] === b[k]);
 const used = (r: GRow) => r.raw !== null || !same(r.vals, r.saved);
@@ -55,7 +65,8 @@ export function EntryPage({ page }: { page: Page }) {
   valuesRef.current = values;
   const [, setTick] = useState(0);
   const redraw = () => setTick((t) => t + 1);
-  const [message, setMessage] = useState("");
+  /** A problem with no cell (the rows did not load, a delete was refused). */
+  const [pageErr, setPageErr] = useState("");
   const [status, setStatus] = useState("");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [paneOpen, setPaneOpen] = usePaneOpen();
@@ -77,6 +88,9 @@ export function EntryPage({ page }: { page: Page }) {
     loaded: false,
     /** Bumped when rows load (not when they are edited): the columns are measured again. */
     loadNo: 0,
+    /** The cell under the mouse; the cell with the keyboard. */
+    hover: null as string | null,
+    focus: null as string | null,
   }).current;
   // The lookup filters' options changed (a batch's line count).
   const [filterVer, setFilterVer] = useState(0);
@@ -85,7 +99,7 @@ export function EntryPage({ page }: { page: Page }) {
     setFilterVer((v) => v + 1);
   };
 
-  const fit = useColumns(page, () => g.rows.map((r) => r.vals), g.loadNo);
+  const fit = useColumns(page, () => g.rows.map((r) => r.vals), g.loadNo, STATUS_W);
   const shown = fit.shown.map((x) => x.col);
   const firstEdit = shown.find((c) => c.edit) ?? cols.find((c) => c.edit)!;
   const sumCol = shown.find((c) => isNumeric(c) && c.edit);
@@ -99,13 +113,13 @@ export function EntryPage({ page }: { page: Page }) {
       const up = above?.vals[c.key] ?? "";
       vals[c.key] = !c.carry ? "" : up !== "" ? up : c.default ?? (c.edit === "date" ? workDate() : "");
     }
-    return { id: g.nextId++, raw: null, vals, saved: { ...vals }, sent: {}, saving: false, bad: null };
+    return { id: g.nextId++, raw: null, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, flash: false };
   }
 
   function fromServer(raw: Row): GRow {
     const vals: Texts = {};
     for (const c of cols) vals[c.key] = editText(c, raw);
-    return { id: g.nextId++, raw, vals, saved: { ...vals }, sent: {}, saving: false, bad: null };
+    return { id: g.nextId++, raw, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, flash: false };
   }
 
   /** Keep one blank row at the end. */
@@ -141,7 +155,7 @@ export function EntryPage({ page }: { page: Page }) {
         focusTo.current = cellId(g.rows[g.rows.length - 1], firstEdit);
       }
     } catch (e) {
-      if (gen === g.gen) setMessage((e as Error).message);
+      if (gen === g.gen) setPageErr(`读不到行：${(e as Error).message}`);
     }
   }
 
@@ -159,15 +173,24 @@ export function EntryPage({ page }: { page: Page }) {
 
   // ---------- writing a row ----------
 
-  function red(r: GRow, c: Column) {
-    return r.bad === c.key || (!!c.required && !r.vals[c.key].trim() && used(r) && g.cur !== r.id);
+  /** What is wrong with a row, per shown column: the refusal (on the first editable column when its own is hidden), and
+   *  required cells left blank (not while the row is first being typed). */
+  function rowProblems(r: GRow): { c: Column; msg: string }[] {
+    const out: { c: Column; msg: string }[] = [];
+    const badCol = r.bad && (shown.some((c) => c.key === r.bad && c.edit) ? r.bad : firstEdit.key);
+    for (const c of shown) {
+      if (!c.edit) continue;
+      if (c.key === badCol) out.push({ c, msg: r.badMsg });
+      else if (c.required && !r.vals[c.key].trim() && used(r) && (g.cur !== r.id || r.left)) out.push({ c, msg: `必填：请填写${c.title}` });
+    }
+    return out;
   }
 
   /** The row was left: write it when something changed and its required cells are filled. */
   function leave(id: number) {
     const r = g.rows.find((x) => x.id === id);
     if (!r || r.saving || !used(r) || same(r.vals, r.saved)) return;
-    if (cols.some((c) => c.required && !r.vals[c.key].trim())) return;
+    if (cols.some((c) => c.required && !r.vals[c.key].trim())) return void (r.left = true);
     save(r);
   }
 
@@ -228,7 +251,7 @@ export function EntryPage({ page }: { page: Page }) {
         if (gen !== g.gen) return;
         merge(r, j);
         if (insert) batchesChanged();
-        setStatus(`已保存第 ${g.rows.indexOf(r) + 1} 行`);
+        setStatus("");
       } catch (e) {
         r.saving = false;
         if (gen !== g.gen) return;
@@ -249,6 +272,12 @@ export function EntryPage({ page }: { page: Page }) {
     if (!raw) return void load();
     r.raw = raw;
     r.bad = null;
+    r.left = false;
+    r.flash = true;
+    setTimeout(() => {
+      r.flash = false;
+      redraw();
+    }, 1600);
     for (const c of cols) {
       const t = editText(c, raw);
       if (r.vals[c.key] === r.sent[c.key]) r.vals[c.key] = t;
@@ -261,8 +290,10 @@ export function EntryPage({ page }: { page: Page }) {
   }
 
   function refused(r: GRow, key: string, msg: string) {
+    const c = cols.find((x) => x.key === key);
     r.bad = key;
-    setMessage(`第 ${g.rows.indexOf(r) + 1} 行没有保存：${msg}`);
+    // A lookup value the server does not know: say how to find the right one.
+    r.badMsg = c?.edit === "lookup" && msg.startsWith("找不到") && !msg.includes("（") ? `${msg}（可以输入编号或名称的一部分搜索）` : msg;
     setStatus("");
     redraw();
   }
@@ -292,7 +323,7 @@ export function EntryPage({ page }: { page: Page }) {
       if (document.activeElement !== input) return;
       g.pick = { cell: id, rowId: r.id, col: c, opts, hi: 0, noun: params.type ? `个${params.type}` : "项" };
       redraw();
-    }, (e) => setMessage(`读不到「${c.title}」的选项：${e.message}`));
+    }, (e) => setPageErr(`读不到「${c.title}」的选项：${e.message}`));
   }
 
   function closePick() {
@@ -324,6 +355,7 @@ export function EntryPage({ page }: { page: Page }) {
     const old = g.cur;
     g.cur = r.id;
     g.last = r.id;
+    g.focus = cellId(r, c);
     if (g.pick && g.pick.cell !== cellId(r, c)) g.pick = null;
     if (old !== null && old !== r.id) leave(old);
     if (picks(c)) openPick(r, c, input);
@@ -335,6 +367,7 @@ export function EntryPage({ page }: { page: Page }) {
     setTimeout(() => {
       if (body.current?.contains(document.activeElement)) return;
       g.pick = null;
+      g.focus = null;
       if (g.cur !== null) {
         const id = g.cur;
         g.cur = null;
@@ -347,7 +380,7 @@ export function EntryPage({ page }: { page: Page }) {
   function onChange(r: GRow, c: Column, v: string, input: HTMLInputElement) {
     r.vals[c.key] = v;
     if (r.bad === c.key) r.bad = null;
-    setMessage("");
+    setPageErr("");
     if (picks(c)) {
       if (g.pick?.cell === cellId(r, c)) g.pick.hi = 0;
       else openPick(r, c, input);
@@ -399,7 +432,7 @@ export function EntryPage({ page }: { page: Page }) {
   async function deleteLine() {
     await settle();
     const r = g.rows.find((x) => x.id === g.last);
-    if (!r) return setMessage("先点一下要删除的行。");
+    if (!r) return setStatus("先点一下要删除的行。");
     if (r.raw === null) {
       g.rows = g.rows.filter((x) => x !== r);
       ensureBlank();
@@ -410,13 +443,13 @@ export function EntryPage({ page }: { page: Page }) {
       const j = await write(w.name, { op: "delete", key: Object.fromEntries(w.key.map((k) => [k, r.raw![k]])), values: {}, params: fill(w.params, valuesRef.current) });
       g.rows = g.rows.filter((x) => x !== r);
       g.last = null;
-      setMessage("");
+      setPageErr("");
       setStatus("已删除一行");
       batchesChanged();
       if (j?.rows) showRows(j);
       else load();
     } catch (e) {
-      setMessage(`没有删除：${(e as Error).message}`);
+      setPageErr(`没有删除：${(e as Error).message}`);
     }
   }
 
@@ -435,7 +468,10 @@ export function EntryPage({ page }: { page: Page }) {
         confirm: post && tables.length ? () => confirmPost(a, params) : undefined,
       });
     } catch (e) {
-      setDialog({ title: a.title, busy: false, tables: [], message: `不能过账：${(e as Error).message}` });
+      setDialog({
+        title: post ? `${a.title}：预览过账` : `${a.title}（只预览，不过账）`, busy: false, tables: [], message: "",
+        errorTitle: post || a.title.includes("过账") ? "不能过账" : "不能预览", errors: errorsOf(e),
+      });
     }
   }
 
@@ -444,17 +480,57 @@ export function EntryPage({ page }: { page: Page }) {
     try {
       const j = await run(a.action!, params, false);
       setDialog(null);
-      setMessage("");
+      setPageErr("");
       setStatus(text(j?.result?.message) || "已过账");
     } catch (e) {
-      setDialog(null);
-      setMessage(`${a.title}：没有完成。${(e as Error).message}`);
+      setDialog({ title: a.title, busy: false, tables: [], message: "", errorTitle: "没有过账", errors: errorsOf(e) });
     }
     forgetLookups();
     setFilterVer((v) => v + 1);
     setPostNo((v) => v + 1);
     g.rows = [];
     load();
+  }
+
+  /** A refused run's errors (the server joins them with 「；」), each with the grid line it names: `line:i:field`, 「第 N 行」,
+   *  a document number, a posting date. The line is found by its position now; the jump reads the rows then. */
+  function errorsOf(e: unknown): DialogError[] {
+    const field = e instanceof Refusal ? e.field : "";
+    const parts = (e as Error).message.split(/[；\n]+/).map((t) => t.trim()).filter(Boolean);
+    return parts.map((t) => {
+      const at = lineOf(t, parts.length === 1 ? field : "");
+      if (!at) return { text: t };
+      return { text: t, row: at.i + 1, go: () => { const r = g.rows[at.i]; if (r) goCell(`${r.id}:${at.key}`); } };
+    });
+  }
+
+  function lineOf(t: string, field: string): { i: number; key: string } | null {
+    const col = (k?: string) => shown.find((c) => c.key === k && c.edit)?.key;
+    const find = (f: (r: GRow) => boolean, key: string) => {
+      const i = g.rows.findIndex(f);
+      return i < 0 ? null : { i, key };
+    };
+    let m = /^line:(\d+):(\w*)$/.exec(field);
+    if (m && +m[1] < g.rows.length) return { i: +m[1], key: col(m[2]) ?? firstEdit.key };
+    m = /第\s*(\d+)\s*行/.exec(t);
+    if (m && +m[1] >= 1 && +m[1] <= g.rows.length) return { i: +m[1] - 1, key: col(field) ?? firstEdit.key };
+    const doc = /单据\s+([^\s，；]+)/.exec(t)?.[1];
+    if (doc) return find((r) => text(r.raw?.documentNo) === doc, (sumCol ?? firstEdit).key);
+    const date = /过账日期\s+(\d{4}-\d{2}-\d{2})/.exec(t)?.[1];
+    if (date) return find((r) => text(r.raw?.postingDate) === date, shown.find((c) => c.edit === "date")?.key ?? firstEdit.key);
+    return null;
+  }
+
+  /** The keyboard to a cell, scrolled into view; again a moment later, after a closing popover or dialog has put focus back. */
+  function goCell(id: string) {
+    const go = () => {
+      const el = body.current?.querySelector<HTMLInputElement>(`input[data-cell="${CSS.escape(id)}"]`);
+      if (!el || document.activeElement === el) return;
+      el.focus();
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    setTimeout(go, 0);
+    setTimeout(go, 150);
   }
 
   /** 新建行: the keyboard to the blank row at the end (a new one when the last row is typed in). */
@@ -482,6 +558,31 @@ export function EntryPage({ page }: { page: Page }) {
     }
     return { action: a, enabled: false };
   });
+  // The problems, per row and for the page head; the cell whose reason shows (mouse first, then keyboard).
+  const probs = new Map<number, Problem[]>();
+  const cellMsg = new Map<string, string>();
+  const allProbs: Problem[] = pageErr ? [{ row: 0, col: "", msg: pageErr, cell: null }] : [];
+  g.rows.forEach((r, i) => {
+    const list = rowProblems(r).map(({ c, msg }) => ({ row: i + 1, col: c.title, msg, cell: cellId(r, c) }));
+    probs.set(r.id, list);
+    for (const p of list) cellMsg.set(p.cell, p.msg);
+    allProbs.push(...list);
+  });
+  const rowState = (r: GRow): RowState =>
+    r.saving ? "saving" : probs.get(r.id)!.length ? "error" : r.flash ? "saved" : used(r) && !same(r.vals, r.saved) ? "dirty" : "none";
+  const tipCell = [g.hover, g.focus].find((id) => id && cellMsg.has(id)) ?? null;
+  const tipTarget = tipCell ? body.current?.querySelector<HTMLElement>(`td[data-td="${CSS.escape(tipCell)}"]`) : null;
+  const onHover = (e: MouseEvent) => {
+    const id = (e.target as Element).closest?.("td[data-td]")?.getAttribute("data-td") ?? null;
+    if (id === g.hover) return;
+    g.hover = id;
+    if ((id && cellMsg.has(id)) || tipCell) redraw();
+  };
+  const onLeaveGrid = () => {
+    g.hover = null;
+    if (tipCell) redraw();
+  };
+
   const total = sumCol ? g.rows.reduce((s, r) => s.plus(parseAmount(r.vals[sumCol.key]) ?? 0), new Decimal(0)) : null;
   const pickRow = g.pick && g.rows.find((r) => r.id === g.pick!.rowId);
   const curRow = g.rows.find((r) => r.id === (g.cur ?? g.last));
@@ -501,6 +602,7 @@ export function EntryPage({ page }: { page: Page }) {
   return (
     <div className="page">
       <PageHead page={page}>
+        <ProblemsButton list={allProbs} onGo={(p) => p.cell && goCell(p.cell)} />
         <Actions acts={acts} />
       </PageHead>
       <div className="with-pane">
@@ -512,10 +614,11 @@ export function EntryPage({ page }: { page: Page }) {
             <ColumnsMenu page={page} fit={fit} />
           </div>
           <div className="scroll" ref={fit.ref}>
-            <table className="entry" style={{ width: fit.shown.reduce((w, x) => w + x.w, 0) }}>
-              <colgroup>{fit.shown.map((x) => <col key={x.col.key} style={{ width: x.w }} />)}</colgroup>
+            <table className="entry" style={{ width: STATUS_W + fit.shown.reduce((w, x) => w + x.w, 0) }}>
+              <colgroup><col style={{ width: STATUS_W }} />{fit.shown.map((x) => <col key={x.col.key} style={{ width: x.w }} />)}</colgroup>
               <thead>
                 <tr>
+                  <th className="rs" aria-label="行状态" />
                   {shown.map((c) => (
                     <th key={c.key} className={isNumeric(c) ? "num" : ""} title={c.hint}>
                       {c.title}{c.required && <span className="req">*</span>}
@@ -523,12 +626,13 @@ export function EntryPage({ page }: { page: Page }) {
                   ))}
                 </tr>
               </thead>
-              <tbody ref={body} onBlur={onBlur}>
+              <tbody ref={body} onBlur={onBlur} onMouseOver={onHover} onMouseLeave={onLeaveGrid}>
                 {g.rows.map((r) => (
                   <tr key={r.id}>
+                    <td className="rs"><RowStatus state={rowState(r)} problems={probs.get(r.id)!} /></td>
                     {shown.map((c) =>
                       c.edit ? (
-                        <td key={c.key} className={red(r, c) ? "missing" : ""}>
+                        <td key={c.key} data-td={cellId(r, c)} className={cellMsg.has(cellId(r, c)) ? "missing" : ""}>
                           <input data-cell={cellId(r, c)} className={isNumeric(c) ? "num" : ""} value={r.vals[c.key]} spellCheck={false} autoComplete="off"
                             placeholder={c.blankText}
                             onFocus={(e) => onFocus(r, c, e.currentTarget)}
@@ -544,6 +648,7 @@ export function EntryPage({ page }: { page: Page }) {
               </tbody>
               <tfoot>
                 <tr>
+                  <td className="rs" />
                   {shown.map((c, j) => (
                     <td key={c.key} className={isNumeric(c) ? "num" : ""}>{c === sumCol ? fmtMoney(total) : j === 0 ? "合计" : ""}</td>
                   ))}
@@ -562,14 +667,14 @@ export function EntryPage({ page }: { page: Page }) {
               ))}
             </div>
           )}
-          {message && <MessageBar intent="error"><MessageBarBody>{message}</MessageBarBody></MessageBar>}
-          {!message && status && <Text className="status">{status}</Text>}
+          {status && <Text className="status">{status}</Text>}
         </div>
         <FactBoxPane page={page} ctx={boxCtx} open={paneOpen} setOpen={setPaneOpen} version={postNo} />
       </div>
       {g.pick && pickRow && (
         <Picker pick={g.pick} query={pickRow.vals[g.pick.col.key]} onChoose={choose} />
       )}
+      <CellTip target={tipTarget} msg={tipCell ? cellMsg.get(tipCell)! : ""} />
       {dialog && <PreviewDialog dialog={dialog} onClose={() => setDialog(null)} />}
     </div>
   );
