@@ -3,13 +3,28 @@ import Decimal from "decimal.js";
 import { text, type Row } from "./api";
 
 export interface Option { value: string; label: string }
-export interface Lookup { source: string; value: string; label: string; params?: Record<string, string>; labelTo?: string }
+export interface Lookup {
+  source: string;
+  value: string;
+  label: string;
+  params?: Record<string, string>;
+  labelTo?: string;
+  /** One list over several kinds (a journal's 账户: customers, vendors, G/L, banks): the source read once per kind, the
+   *  kind's value put in the param written `{typeTo}`; a pick sets the row's `typeTo` column; `tag` marks the option. */
+  types?: { value: string; tag: string }[];
+  typeTo?: string;
+  /** A param that must be filled before the list means anything (else `needsText` shows, nothing is read). */
+  needs?: string;
+  needsText?: string;
+}
 
 export interface Column {
   key: string;
   title: string;
   kind: string;
   width?: string;
+  /** Default width in px; none: the column takes the room left (the description text). */
+  w?: number;
   importance?: string;
   hint?: string;
   edit?: string;
@@ -117,12 +132,6 @@ export function fill(tpl: Record<string, string> | undefined, ...from: Record<st
 
 export const isMoney = (c: Column) => c.kind === "money" || c.kind === "amount";
 export const isNumeric = (c: Column) => isMoney(c) || c.kind === "int" || c.kind === "qty" || c.kind === "number";
-
-/** A column's width class (Slint/src/view.rs class_w). */
-export function classWidth(c: Column): number {
-  const w: Record<string, number> = { xs: 64, s: 96, m: 132, l: 180, xl: 260 };
-  return w[c.width ?? ""] ?? (isNumeric(c) ? 132 : 120);
-}
 
 /** "1234.5" → "1,234.50"; blank stays blank. Exact: decimal.js, never a float. */
 export function fmtMoney(v: Decimal.Value | null | undefined, decimals = company.decimals): string {

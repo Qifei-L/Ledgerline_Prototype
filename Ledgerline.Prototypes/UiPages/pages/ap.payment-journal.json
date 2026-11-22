@@ -39,7 +39,7 @@
     {"key": "balAccountNo", "title": "对方账户编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Bal. Account No.。对方账户；填了这一行自己就借贷平衡。", "edit": "lookup", "lookup": {"source": "journal-accounts", "value": "no", "label": "name", "params": {"type": "{balAccountType}"}}},
     {"key": "appliedYesNo", "title": "已核销（是/否）", "kind": "status", "width": "xs", "importance": "promoted", "hint": "BC：Applied (Yes/No)。这一行是否已指定要核销的供应商分录。"},
     {"key": "appliesToDocType", "title": "核销单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. Type。过账时自动核销到哪类单据。"},
-    {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账时自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}"}}},
+    {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账时自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}", "documentType": "{documentType}"}}},
     {"key": "appliesToId", "title": "核销 ID", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to ID。用「核销分录」一次选多张单据时的标识：行上标记了要核销的分录时是行的单据编号。过账时每条标记的分录按它的核销金额核销，然后清掉标记。"}
   ],
   "footer": [

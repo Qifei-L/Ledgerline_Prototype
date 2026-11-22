@@ -5,17 +5,17 @@
 // Problems show in three layers (Problems.tsx): the reason above the cell (mouse or keyboard on it), a mark in the row's
 // status column, and 「N 个问题」 in the page head listing them all.
 import Decimal from "decimal.js";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { Text, Tooltip } from "@fluentui/react-components";
 import { DeleteRegular } from "@fluentui/react-icons";
 import { forgetLookup, forgetLookups, getData, lookupOptions, Refusal, run, text, write, type Row } from "../api";
 import { Actions, type Act } from "../Actions";
-import { ColumnsMenu, useColumns } from "../columns";
+import { ColumnDnd, ColumnsMenu, HeaderCell, useGrid, useRowWindow } from "../columns";
 import { PageHead } from "../PageHead";
 import { fill, fmtMoney, isMoney, isNumeric, parseAmount, parseDate, workDate, type Action, type Column, type Page } from "../desc";
 import { FactBoxPane, PaneToggle, usePaneOpen } from "../FactBoxes";
 import { Filters, initialValues, type Values } from "../Filters";
-import { Picker, matchesOf, type PickState } from "../Picker";
+import { Picker, matchesOf, type Opt, type PickState } from "../Picker";
 import { PreviewDialog, type Dialog, type DialogError } from "../PreviewDialog";
 import { CellTip, ProblemsButton, RowStatus, type Problem, type RowState } from "../Problems";
 
@@ -44,6 +44,13 @@ interface GRow {
 
 /** The row status column's width (no title, not in the column layout). */
 const STATUS_W = 22;
+/** Fixed heights (px) of a row, the header and the total row: the rows in view are worked out from them. */
+const ROW_H = 23;
+const HEAD_H = 25;
+const FOOT_H = 23;
+/** A text cell being edited grows downward to this many lines, then scrolls inside. */
+const GROW_LINES = 5;
+const LINE_H = 16;
 
 const same = (a: Texts, b: Texts) => Object.keys(a).every((k) => a[k] === b[k]);
 const used = (r: GRow) => r.raw !== null || !same(r.vals, r.saved);
@@ -73,6 +80,32 @@ function cellValue(c: Column, vals: Texts, t = vals[c.key]): string {
 
 /** A cell with a drop-down: a lookup (options from the server) or a choice (the description's options). */
 const picks = (c: Column) => c.edit === "lookup" || (c.edit === "choice" && !!c.options?.length);
+
+/** A free-text cell (not a lookup): while edited, text longer than the cell shows whole, wrapped, over the rows below. */
+const grows = (c: Column) => c.kind === "text" && c.edit === "text";
+
+type Editor = HTMLInputElement | HTMLTextAreaElement;
+
+/** The edited text cell as tall as its wrapped text (up to GROW_LINES lines, then it scrolls); the row keeps its height. */
+function grow(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  const h = Math.min(el.scrollHeight, GROW_LINES * LINE_H + 6);
+  el.style.height = `${Math.max(h, ROW_H - 1)}px`;
+  el.classList.toggle("grown", h > ROW_H);
+}
+
+function shrink(el: HTMLTextAreaElement) {
+  el.style.height = "";
+  el.classList.remove("grown");
+  el.scrollTop = 0;
+}
+
+/** On hover, a cell cut short ("…") has its whole text as the tooltip. */
+function cutTitle(el: HTMLElement) {
+  const cut = el.scrollWidth > el.clientWidth + 1;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.title = cut && document.activeElement !== el ? el.value : "";
+  else if (el.matches("td.ro")) el.title = cut ? el.textContent ?? "" : "";
+}
 
 export function EntryPage({ page }: { page: Page }) {
   const cols = page.columns;
@@ -105,8 +138,8 @@ export function EntryPage({ page }: { page: Page }) {
     pick: null as PickState | null,
     pending: new Set<Promise<void>>(),
     loaded: false,
-    /** Bumped when rows load (not when they are edited): the columns are measured again. */
-    loadNo: 0,
+    /** Renders spent scrolling a row in to put the keyboard in it. */
+    tries: 0,
     /** The scope value the rows were filtered by. */
     scopeVal: "",
     /** The cell under the mouse; the cell with the keyboard. */
@@ -131,8 +164,9 @@ export function EntryPage({ page }: { page: Page }) {
     return !v || t === "" || t === v || !scopeCodes.current.has(t);
   };
 
-  const fit = useColumns(page, () => g.rows.map((r) => r.vals), g.loadNo, STATUS_W);
-  const shown = fit.shown.map((x) => x.col);
+  const grid = useGrid(page, STATUS_W);
+  const shown = grid.cols;
+  const win = useRowWindow(grid.el, g.rows.length, ROW_H, HEAD_H, FOOT_H);
   const firstEdit = shown.find((c) => c.edit) ?? cols.find((c) => c.edit)!;
   const sumCol = shown.find((c) => isNumeric(c) && c.edit);
 
@@ -170,7 +204,6 @@ export function EntryPage({ page }: { page: Page }) {
     g.cur = null;
     g.pick = null;
     ensureBlank();
-    g.loadNo++;
     redraw();
   }
 
@@ -201,7 +234,7 @@ export function EntryPage({ page }: { page: Page }) {
       // Fetch the blank row's lookup lists now, so they open at once.
       const blank = g.rows[g.rows.length - 1];
       for (const c of shown)
-        if (c.lookup) lookupOptions(c.lookup.source, lookupParams(c, blank), c.lookup.value, c.lookup.label).catch(() => {});
+        if (c.lookup) optionsOf(c, blank).catch(() => {});
       if (!g.loaded) {
         g.loaded = true;
         focusTo.current = cellId(g.rows[g.rows.length - 1], firstEdit);
@@ -236,10 +269,19 @@ export function EntryPage({ page }: { page: Page }) {
     setValues(v);
   }
 
+  // The keyboard to `focusTo`; a row not drawn (out of view) is scrolled in first.
   useLayoutEffect(() => {
-    if (!focusTo.current) return;
-    body.current?.querySelector<HTMLInputElement>(`input[data-cell="${CSS.escape(focusTo.current)}"]`)?.focus();
-    focusTo.current = null;
+    const id = focusTo.current;
+    if (!id) return;
+    const el = body.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(id)}"]`);
+    const i = g.rows.findIndex((r) => id.startsWith(`${r.id}:`));
+    if (el || i < 0 || g.tries++ > 5) {
+      focusTo.current = null;
+      g.tries = 0;
+      if (el && document.activeElement !== el) el.focus();
+      return;
+    }
+    win.show(i);
   });
 
   // ---------- writing a row ----------
@@ -271,9 +313,17 @@ export function EntryPage({ page }: { page: Page }) {
     const n = await normalize(c, text, r);
     if (r.vals[c.key] !== text) return; // typed again meanwhile
     let msg = Array.isArray(n) ? n[1] : "";
-    if (!msg && c.edit === "lookup" && c.lookup && text.trim() && n === text.trim()) {
-      const opts = await lookupOptions(c.lookup.source, lookupParams(c, r), c.lookup.value, c.lookup.label).catch(() => null);
-      if (opts && !opts.some(([v]) => v === n)) msg = `找不到${c.title}：${text.trim()}（可以输入编号或名称的一部分搜索）`;
+    const notFound = `找不到${c.title}：${text.trim()}（可以输入编号或名称的一部分搜索）`;
+    if (!msg && c.lookup?.types && text.trim()) {
+      // One list over several kinds: what is typed must name one option; it sets the row's kind too.
+      const opts = await optionsOf(c, r).catch(() => null);
+      if (r.vals[c.key] !== text) return;
+      const o = opts && oneOf(opts, text, typeOf(r, c));
+      if (o) setOpt(r, c, o);
+      else if (opts) msg = notFound;
+    } else if (!msg && c.edit === "lookup" && c.lookup && text.trim() && n === text.trim()) {
+      const opts = await optionsOf(c, r).catch(() => null);
+      if (opts && !opts.some(([v]) => v === n)) msg = notFound;
     }
     if (msg) r.cellBad[c.key] = msg;
     else delete r.cellBad[c.key];
@@ -309,12 +359,14 @@ export function EntryPage({ page }: { page: Page }) {
       }
       case "lookup": {
         if (!s || !c.lookup) return s;
-        const opts = await lookupOptions(c.lookup.source, lookupParams(c, r), c.lookup.value, c.lookup.label).catch(() => []);
+        const all = await optionsOf(c, r).catch(() => [] as Opt[]);
+        // Several kinds: only the row's kind (set when the cell was picked or left).
+        const opts = c.lookup.types ? all.filter((o) => o[3] === typeOf(r, c)) : all;
         if (c.showLabel) {
           // "code name": a code, a "code name" or a name typed in full that names one option; else the server says it is unknown.
           const v = cellValue(c, r.vals, s).toLowerCase();
           const low = s.toLowerCase();
-          const one = (f: (o: [string, string]) => boolean) => {
+          const one = (f: (o: Opt) => boolean) => {
             const m = opts.filter(f);
             return m.length === 1 ? m[0][0] : undefined;
           };
@@ -416,7 +468,46 @@ export function EntryPage({ page }: { page: Page }) {
     return fill(c.lookup?.params, row, valuesRef.current);
   }
 
-  function openPick(r: GRow, c: Column, input: HTMLInputElement) {
+  /** A lookup's options for the row; over several kinds (`types`): each kind's list, tagged, in the description's order. */
+  function optionsOf(c: Column, r: GRow): Promise<Opt[]> {
+    const l = c.lookup!;
+    const params = lookupParams(c, r);
+    if (!l.types) return lookupOptions(l.source, params, l.value, l.label);
+    const key = Object.keys(l.params ?? {}).find((k) => l.params![k] === `{${l.typeTo}}`) ?? "type";
+    return Promise.all(l.types.map((t) =>
+      lookupOptions(l.source, { ...params, [key]: t.value }, l.value, l.label).then((os) => os.map(([v, lb]): Opt => [v, lb, t.tag, t.value])),
+    )).then((lists) => lists.flat());
+  }
+
+  /** The row's kind for a lookup over several kinds (the `typeTo` column's value). */
+  function typeOf(r: GRow, c: Column): string {
+    const tc = cols.find((x) => x.key === c.lookup?.typeTo);
+    const t = tc ? r.vals[tc.key] : "";
+    return tc?.options?.find((o) => o.label === t)?.value ?? t;
+  }
+
+  /** The one option a typed text names: a code, "code name" or name in full (the row's kind first when several), else the
+   *  only option containing it. */
+  function oneOf(opts: Opt[], typed: string, kind: string): Opt | null {
+    const low = typed.trim().toLowerCase();
+    let m = opts.filter(([v, l]) => v.toLowerCase() === low || l.toLowerCase() === low || withLabel(v, l).toLowerCase() === low);
+    if (m.length > 1) m = m.filter((o) => o[3] === kind);
+    if (!m.length) m = opts.filter(([v, l]) => v.toLowerCase().includes(low) || l.toLowerCase().includes(low));
+    return m.length === 1 ? m[0] : null;
+  }
+
+  /** An option into the row: the cell, its label (`labelTo`), its kind (`typeTo`). */
+  function setOpt(r: GRow, c: Column, [value, label, , kind]: Opt) {
+    const l = c.lookup;
+    r.vals[c.key] = c.showLabel ? withLabel(value, label) : value;
+    if (l?.labelTo && r.vals[l.labelTo] !== undefined) r.vals[l.labelTo] = label;
+    const tc = cols.find((x) => x.key === l?.typeTo);
+    if (tc && kind !== undefined) r.vals[tc.key] = tc.options?.find((o) => o.value === kind)?.label ?? kind;
+    if (r.bad === c.key) r.bad = null;
+    delete r.cellBad[c.key];
+  }
+
+  function openPick(r: GRow, c: Column, input: Editor) {
     if (c.edit === "choice") {
       const opts = (c.options ?? []).map((o) => [o.label, o.label] as [string, string]);
       g.pick = { cell: cellId(r, c), rowId: r.id, col: c, opts, hi: 0, noun: "项" };
@@ -425,9 +516,13 @@ export function EntryPage({ page }: { page: Page }) {
     const l = c.lookup!;
     const params = lookupParams(c, r);
     const id = cellId(r, c);
-    lookupOptions(l.source, params, l.value, l.label).then((opts) => {
+    if (l.needs && !params[l.needs]) {
+      g.pick = { cell: id, rowId: r.id, col: c, opts: [], hi: 0, noun: "项", hint: l.needsText };
+      return redraw();
+    }
+    optionsOf(c, r).then((opts) => {
       if (document.activeElement !== input) return;
-      g.pick = { cell: id, rowId: r.id, col: c, opts, hi: 0, noun: params.type ? `个${params.type}` : "项" };
+      g.pick = { cell: id, rowId: r.id, col: c, opts, hi: 0, noun: l.types ? `个${c.title}` : params.type ? `个${params.type}` : "项" };
       redraw();
     }, (e) => setPageErr(`读不到「${c.title}」的选项：${e.message}`));
   }
@@ -444,20 +539,15 @@ export function EntryPage({ page }: { page: Page }) {
     const p = g.pick;
     const r = g.rows.find((x) => x.id === p?.rowId);
     if (!p || !r) return;
-    const m = matchesOf(p, r.vals[p.col.key]);
-    const [value, label] = p.opts[m[k]] ?? [];
+    const o = p.opts[matchesOf(p, r.vals[p.col.key])[k]];
     g.pick = null;
-    if (value !== undefined) {
-      r.vals[p.col.key] = p.col.showLabel ? withLabel(value, label) : value;
-      if (p.col.lookup?.labelTo && r.vals[p.col.lookup.labelTo] !== undefined) r.vals[p.col.lookup.labelTo] = label;
-      if (r.bad === p.col.key) r.bad = null;
-    }
+    if (o) setOpt(r, p.col, o);
     redraw();
   }
 
   // ---------- keyboard and focus ----------
 
-  function onFocus(r: GRow, c: Column, input: HTMLInputElement) {
+  function onFocus(r: GRow, c: Column, input: Editor) {
     const old = g.cur;
     const oldCell = g.focus;
     g.cur = r.id;
@@ -467,6 +557,8 @@ export function EntryPage({ page }: { page: Page }) {
     if (g.pick && g.pick.cell !== cellId(r, c)) g.pick = null;
     if (old !== null && old !== r.id) leave(old);
     if (picks(c)) openPick(r, c, input);
+    if (input instanceof HTMLTextAreaElement) grow(input);
+    win.show(g.rows.indexOf(r));
     redraw();
   }
 
@@ -487,8 +579,9 @@ export function EntryPage({ page }: { page: Page }) {
     }, 0);
   }
 
-  function onChange(r: GRow, c: Column, v: string, input: HTMLInputElement) {
-    r.vals[c.key] = v;
+  function onChange(r: GRow, c: Column, v: string, input: Editor) {
+    r.vals[c.key] = v.replace(/[\r\n]+/g, " ");
+    if (input instanceof HTMLTextAreaElement) grow(input);
     if (r.bad === c.key) r.bad = null;
     delete r.cellBad[c.key];
     setPageErr("");
@@ -499,7 +592,7 @@ export function EntryPage({ page }: { page: Page }) {
     redraw();
   }
 
-  function onKey(e: KeyboardEvent<HTMLInputElement>, r: GRow, c: Column) {
+  function onKey(e: KeyboardEvent<Editor>, r: GRow, c: Column) {
     const p = g.pick;
     const n = p && p.cell === cellId(r, c) ? matchesOf(p, r.vals[c.key]).length : 0;
     if (p && p.cell === cellId(r, c)) {
@@ -635,10 +728,8 @@ export function EntryPage({ page }: { page: Page }) {
   /** The keyboard to a cell, scrolled into view; again a moment later, after a closing popover or dialog has put focus back. */
   function goCell(id: string) {
     const go = () => {
-      const el = body.current?.querySelector<HTMLInputElement>(`input[data-cell="${CSS.escape(id)}"]`);
-      if (!el || document.activeElement === el) return;
-      el.focus();
-      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      focusTo.current = id;
+      redraw();
     };
     setTimeout(go, 0);
     setTimeout(go, 150);
@@ -684,6 +775,7 @@ export function EntryPage({ page }: { page: Page }) {
   const tipCell = [g.hover, g.focus].find((id) => id && cellMsg.has(id)) ?? null;
   const tipTarget = tipCell ? body.current?.querySelector<HTMLElement>(`td[data-td="${CSS.escape(tipCell)}"]`) : null;
   const onHover = (e: MouseEvent) => {
+    cutTitle(e.target as HTMLElement);
     const id = (e.target as Element).closest?.("td[data-td]")?.getAttribute("data-td") ?? null;
     if (id === g.hover) return;
     g.hover = id;
@@ -722,65 +814,79 @@ export function EntryPage({ page }: { page: Page }) {
             <Filters filters={page.filters ?? []} values={values} onChange={changeFilters} version={filterVer} />
             <span className="grow" />
             {!!page.factboxes?.length && <PaneToggle open={paneOpen} set={setPaneOpen} />}
-            <ColumnsMenu page={page} fit={fit} />
+            <ColumnsMenu page={page} grid={grid} />
           </div>
-          <div className="scroll" ref={fit.ref}>
-            <table className="entry" style={{ width: STATUS_W + fit.shown.reduce((w, x) => w + x.w, 0) }}>
-              <colgroup><col style={{ width: STATUS_W }} />{fit.shown.map((x) => <col key={x.col.key} style={{ width: x.w }} />)}</colgroup>
-              <thead>
-                <tr>
-                  <th className="rs" aria-label="行状态" />
-                  {shown.map((c) => (
-                    <th key={c.key} className={isNumeric(c) ? "num" : ""} title={c.hint}>
-                      {c.title}{c.required && <span className="req">*</span>}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody ref={body} onBlur={onBlur} onMouseOver={onHover} onMouseLeave={onLeaveGrid}>
-                {g.rows.map((r) => (
-                  <tr key={r.id}>
-                    <td className={"rs" + (r.raw !== null || used(r) ? " can-del" : "") + (armed === r.id ? " armed" : "")}>
-                      <span className="rs-state"><RowStatus state={rowState(r)} problems={probs.get(r.id)!} /></span>
-                      {(r.raw !== null || used(r)) && (
-                        <Tooltip content={armed === r.id ? "再点一次删除这一行" : "删除这一行"} relationship="label" positioning="after">
-                          <button className="rs-del" tabIndex={-1} aria-label="删除这一行"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              if (armed !== r.id) { setArmed(r.id); setTimeout(() => setArmed((a) => (a === r.id ? null : a)), 3000); return; }
-                              setArmed(null);
-                              deleteLine(r);
-                            }}>
-                            <DeleteRegular />
-                          </button>
-                        </Tooltip>
-                      )}
-                    </td>
-                    {shown.map((c) =>
-                      c.edit ? (
-                        <td key={c.key} data-td={cellId(r, c)} className={cellMsg.has(cellId(r, c)) ? "missing" : ""}>
-                          <input data-cell={cellId(r, c)} className={isNumeric(c) ? "num" : ""} value={r.vals[c.key]} spellCheck={false} autoComplete="off"
-                            placeholder={c.blankText}
-                            onFocus={(e) => onFocus(r, c, e.currentTarget)}
-                            onChange={(e) => onChange(r, c, e.target.value, e.currentTarget)}
-                            onKeyDown={(e) => onKey(e, r, c)} />
-                        </td>
-                      ) : (
-                        <td key={c.key} className={"ro" + (isNumeric(c) ? " num" : "")} title={r.vals[c.key]}>{r.vals[c.key]}</td>
-                      ),
-                    )}
+          <div className="scroll grid-scroll" ref={grid.ref}>
+            <ColumnDnd grid={grid}>
+              <table className="entry" style={{ width: STATUS_W + grid.width }}>
+                <colgroup><col style={{ width: STATUS_W }} />{shown.map((c, j) => <col key={c.key} style={{ width: grid.widths[j] }} />)}</colgroup>
+                <thead>
+                  <tr>
+                    <th className="rs" aria-label="行状态" />
+                    {grid.headers.map((h, j) => (
+                      <HeaderCell key={h.id} h={h} className={isNumeric(shown[j]) ? "num" : ""} title={shown[j].hint}>
+                        {shown[j].title}{shown[j].required && <span className="req">*</span>}
+                      </HeaderCell>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td className="rs" />
-                  {shown.map((c, j) => (
-                    <td key={c.key} className={isNumeric(c) ? "num" : ""}>{c === sumCol ? fmtMoney(total) : j === 0 ? "合计" : ""}</td>
-                  ))}
-                </tr>
-              </tfoot>
-            </table>
+                </thead>
+                <tbody ref={body} onBlur={onBlur} onMouseOver={onHover} onMouseLeave={onLeaveGrid}>
+                  {win.top > 0 && <tr className="spacer" style={{ height: win.top }}><td colSpan={shown.length + 1} /></tr>}
+                  {win.items.map(({ index }) => {
+                    const r = g.rows[index];
+                    return (
+                      <tr key={r.id}>
+                        <td className={"rs" + (r.raw !== null || used(r) ? " can-del" : "") + (armed === r.id ? " armed" : "")}>
+                          <span className="rs-state"><RowStatus state={rowState(r)} problems={probs.get(r.id)!} /></span>
+                          {(r.raw !== null || used(r)) && (
+                            <Tooltip content={armed === r.id ? "再点一次删除这一行" : "删除这一行"} relationship="label" positioning="after">
+                              <button className="rs-del" tabIndex={-1} aria-label="删除这一行"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  if (armed !== r.id) { setArmed(r.id); setTimeout(() => setArmed((a) => (a === r.id ? null : a)), 3000); return; }
+                                  setArmed(null);
+                                  deleteLine(r);
+                                }}>
+                                <DeleteRegular />
+                              </button>
+                            </Tooltip>
+                          )}
+                        </td>
+                        {shown.map((c) => {
+                          if (!c.edit) return <td key={c.key} className={"ro" + (isNumeric(c) ? " num" : "")}>{r.vals[c.key]}</td>;
+                          const id = cellId(r, c);
+                          const ev = {
+                            "data-cell": id, value: r.vals[c.key], spellCheck: false, autoComplete: "off", placeholder: c.blankText,
+                            onFocus: (e: FocusEvent<Editor>) => onFocus(r, c, e.currentTarget),
+                            onChange: (e: ChangeEvent<Editor>) => onChange(r, c, e.target.value, e.currentTarget),
+                            onKeyDown: (e: KeyboardEvent<Editor>) => onKey(e, r, c),
+                          };
+                          return (
+                            <td key={c.key} data-td={id} className={(cellMsg.has(id) ? "missing" : "") + (grows(c) ? " tx" : "")}>
+                              {grows(c) ? (
+                                <>
+                                  <textarea rows={1} {...ev} onBlur={(e) => shrink(e.currentTarget)} />
+                                  <span className="cut">{r.vals[c.key]}</span>
+                                </>
+                              ) : <input className={isNumeric(c) ? "num" : ""} {...ev} />}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                  {win.bottom > 0 && <tr className="spacer" style={{ height: win.bottom }}><td colSpan={shown.length + 1} /></tr>}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td className="rs" />
+                    {shown.map((c, j) => (
+                      <td key={c.key} className={isNumeric(c) ? "num" : ""}>{c === sumCol ? fmtMoney(total) : j === 0 ? "合计" : ""}</td>
+                    ))}
+                  </tr>
+                </tfoot>
+              </table>
+            </ColumnDnd>
           </div>
           {status && <Text className="status">{status}</Text>}
         </div>

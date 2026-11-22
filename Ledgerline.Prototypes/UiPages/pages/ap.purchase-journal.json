@@ -31,7 +31,7 @@
     {"key": "balGenProdPostingGroup", "title": "对方一般产品过账组", "kind": "code", "width": "s", "importance": "additional", "hint": "BC：Bal. Gen. Prod. Posting Group。对方科目的产品过账组。原型未实现。"},
     {"key": "dueDate", "title": "到期日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Due Date。应付款的日期。", "edit": "date"},
     {"key": "appliesToDocType", "title": "核销单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. Type。过账时自动核销到哪类单据。"},
-    {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账时自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}"}}},
+    {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账时自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}", "documentType": "{documentType}"}}},
     {"key": "shortcutDim1", "title": "全局维度 1 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。第一个全局维度（如部门）。", "edit": "code"},
     {"key": "shortcutDim2", "title": "全局维度 2 代码", "kind": "code", "width": "xs", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。第二个全局维度（如项目）。", "edit": "code"}
   ],

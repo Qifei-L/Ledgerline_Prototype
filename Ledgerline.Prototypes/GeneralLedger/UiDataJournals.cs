@@ -51,7 +51,10 @@ public static partial class UiData
         return List(rows, q, ["no", "name"]);
     }
 
-    /// journal-apply-docs?accountType=&accountNo=: the open entries of a journal line's customer / vendor (核销单据编号's options).
+    /// journal-apply-docs?accountType=&accountNo=&documentType=: the open entries of a journal line's customer / vendor that the
+    /// line can apply to (核销单据编号's options): the other direction only (BC: Applies-to entries have the opposite sign). A
+    /// payment or credit memo line (also a line with no type) pays what the customer owes / what we owe the vendor; a refund or
+    /// invoice line takes the other side (earlier payments, credit memos). Remaining shown as a plain amount.
     static object JournalApplyDocs(GlBook gl, IQueryCollection q)
     {
         var t = JnlAccTypeText.Parse(Str(q, "accountType"));
@@ -59,8 +62,14 @@ public static partial class UiData
         var cust = t == JnlAccType.Customer;
         var c = gl.M.Contacts.FirstOrDefault(x => (cust ? x.IsCustomer : x.IsVendor) && ((cust ? x.Cust.No : x.Vend.No) == no || x.Name == no));
         if (c == null) return List([], q, ["documentNo"]);
-        var rows = gl.CvOf(cust ? CvSide.Customer : CvSide.Vendor).Where(e => e.ContactId == c.Id && e.Open)
-            .Select(e => R(("documentNo", e.DocNo), ("label", $"{e.DocType.Text()} {D(e.Date)} 剩余 {e.Remaining:N2} {(e.Currency == "" ? "" : e.Currency)}".TrimEnd())));
+        CvDocType lineType;
+        try { lineType = CvText.ParseDocType(Str(q, "documentType")); } catch (ArgumentException) { lineType = CvDocType.None; }
+        var pays = lineType is CvDocType.None or CvDocType.Payment or CvDocType.CreditMemo;
+        // Amounts carry the G/L sign: what a customer owes is positive, what we owe a vendor negative.
+        var wantPositive = cust == pays;
+        var rows = gl.CvOf(cust ? CvSide.Customer : CvSide.Vendor).Where(e => e.ContactId == c.Id && e.Open && e.Remaining != 0 && e.Remaining > 0 == wantPositive)
+            .Select(e => R(("documentNo", e.DocNo),
+                ("label", $"{(e.DocType.Text() is { Length: > 0 } dt ? dt : "（无类型）")} {D(e.Date)} 剩余 {Math.Abs(e.Remaining):N2} {(e.Currency == "" ? "" : e.Currency)}".TrimEnd())));
         return List(rows, q, ["documentNo", "label"]);
     }
 }
