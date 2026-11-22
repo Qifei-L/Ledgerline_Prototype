@@ -4737,10 +4737,10 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         <li><b>排序</b>：点列头，再点反过来。金额、未收列先按币种、再按金额排，不同币种的数不混在一起比。</li>
         <li><b>列设置</b>（照 Core 的 ColumnsMenu）：左边勾选显示 / 隐藏，状态和单据编号锁住（小锁）；“显示中”按表格顺序、右边 ⋮⋮ 拖动换顺序（SortableJS，和表格同步），下面“未显示”；列多于 8 个时上面有搜索框；底部“恢复默认”和“已显示 N / M 列”。也可以直接拖列头换顺序、拖列头右边线改宽度。<b>信息栏</b>：同第 9 节的规则；另外，显示的列太多、放不下信息栏时，信息栏自动收起（不出现横向滚动）。</li>
         <li><b>打开单据</b>：点蓝色编号，单据页的页头才出现面包屑，如 <span class="crumbs" style="display:inline-flex">销售发票 <i data-i="right"></i> <span class="here">PSI-0101</span></span>（单据页下一步设计）。<b>底栏</b>：当前筛选下的张数和按币种的合计；选了行时加“已选”的合计。</li>
-        <li><b>改和删</b>：对用户就是普通的修改、删除，不弹说明。<b>修改</b>：直接打开发票改；保存后只提示“已保存”，如果后台生成了新发票就提示“已保存为 PSI-0121”（可点）。<b>删除</b>：一行红色确认“删除 PSI-0101？”（取消 / 删除），多选时“删除 3 张发票？”；删完提示“已删除”。已过账的删掉后行还在，状态“已取消”（灰点），在“全部”或状态筛选里找得到；改过的旧发票状态“已更正”，“未收”列显示新发票号。已取消、已更正不算进合计，也不出现在逾期 / 未收清 / 已收清里。
+        <li><b>改和删</b>：对用户就是普通的修改、删除，不弹说明。<b>修改</b>：直接打开发票改。只改了“直接改”的字段 —— 常用的在前：到期日、承诺付款日、争议状态、备注（过账说明）、您的参考号、付款方式，其次：付款参考号、公司银行账户、承运商、承运服务、包裹追踪号 —— 保存后提示“已保存”。改了别的任何字段（包括外部单据编号、客户、日期、金额、明细行），保存后提示“已保存为 PSI-0121”（可点），旧发票变成“已更正 → PSI-0121”。<b>删除</b>：一行红色确认“删除 PSI-0101？”（取消 / 删除），多选时“删除 3 张发票？”；删完提示“已删除”。已过账的删掉后行还在，状态“已取消”（灰点），在“全部”或状态筛选里找得到；改过的旧发票状态“已更正”，“未收”列显示新发票号。已取消、已更正不算进合计，也不出现在逾期 / 未收清 / 已收清里。
           <b>改不了 / 删不了时</b>（BC 会拒绝的两种）：一句话加一个按钮，不解释、不用红色 —— 已收款：“这张发票已收款，先撤销收款再改”〔撤销收款〕；所在月份已结账：“这个月已结账，请开贷项通知单调整”〔开贷项通知单〕。
-          试一下：<button class="btn link" data-try="PSI-0111" data-act="edit">修改 PSI-0111</button>，保存时 <button class="btn link" data-try="PSI-0111" data-act="save" data-kind="fields">只改了到期日</button> / <button class="btn link" data-try="PSI-0111" data-act="save" data-kind="amount">改了金额</button>；<button class="btn link" data-try="PSI-0112" data-act="delete">删除 PSI-0112</button>；<button class="btn link" data-try="PSI-0108" data-act="edit">修改 PSI-0108</button>（已收款）；<button class="btn link" data-try="PSI-0106" data-act="delete">删除 PSI-0106</button>（已收款）；<button class="btn link" data-try="PSI-0101" data-act="edit">修改 PSI-0101</button>（10 月已结账）。</li>
-        <li><b>后台（给我们看，不出现在界面上）</b>：照 BC，过账记下的不改写。已过账的“修改”改的是不影响账的字段（到期日、付款方式、备注、外部单据编号）时就地更新；改影响账的字段时 = BC 更正：开贷项通知单冲掉原发票，按新内容生成新发票。“删除” = BC 取消：开贷项通知单整张抵消，原发票标已取消。和 BC 一样：已经核销了收款的、或所在期间已结账的，不做更正 / 取消，界面上用一句话提示用户先撤销收款或开贷项通知单。</li>
+          试一下：<button class="btn link" data-try="PSI-0111" data-act="edit">修改 PSI-0111</button>，保存时 <button class="btn link" data-try="PSI-0111" data-act="save" data-kind="fields">只改了到期日、备注</button> / <button class="btn link" data-try="PSI-0111" data-act="save" data-kind="amount">改了外部单据编号或金额</button>；<button class="btn link" data-try="PSI-0112" data-act="delete">删除 PSI-0112</button>；<button class="btn link" data-try="PSI-0108" data-act="edit">修改 PSI-0108</button>（已收款）；<button class="btn link" data-try="PSI-0106" data-act="delete">删除 PSI-0106</button>（已收款）；<button class="btn link" data-try="PSI-0101" data-act="edit">修改 PSI-0101</button>（10 月已结账）。</li>
+        <li><b>后台（给我们看，不出现在界面上）</b>：照 BC，过账记下的不改写。已过账的“修改”只改 BC“已过账销售发票 - 更新”（页面 1355 / codeunit 1409）那组字段时就地更新，到期日、承诺付款日、争议状态、付款方式等也同步到客户分类账分录；改其它任何字段时，保存 = 后台一次做完 BC 取消（贷项通知单整张抵消）+ 新发票 + 过账，原发票标“已更正 → 新号”。“删除” = BC 取消：开贷项通知单整张抵消，原发票标已取消。和 BC 一样：已经核销了收款的、或所在期间已结账的，不做更正 / 取消，界面上用一句话提示用户先撤销收款或开贷项通知单。</li>
         <li><b>操作的位置</b>：未过账 —— 过账、发布、打印、新建（主按钮），更多里：预览过账、复制、删除（红）、发送审批、发邮件。已过账 —— 收款（主按钮）、修改、打印、导出，更多里：删除（红）、开贷项通知单、复制、查找分录、客户分录、发邮件。</li>
         <li><b>长列表</b>：不分页，一直往下滚。滚动性能在做组件那一步实测：先试 Jspreadsheet 的 lazyLoading（分批画行），不够再换 TanStack Virtual（只画看得见的行）。</li>
       </ul>
@@ -5621,7 +5621,8 @@ async function lsEditDelete(act) {
   else picked.forEach(i => Object.assign(i, { st: "cancelled", open: 0, memoNo: nextMemo() }));
   lsPicked.clear(); lsRender(); toast(picked.length > 1 ? `已删除 ${picked.length} 张` : "已删除");
 }
-// 模拟“修改后保存”：改了不影响账的字段只说“已保存”；改了金额等，后台生成新发票，就说“已保存为 PSI-0121”
+// 模拟“修改后保存”：只改 BC 1355 那组字段（到期日、承诺付款日、争议状态、备注、您的参考号、付款方式…）只说“已保存”；
+// 改了别的（外部单据编号、金额…），后台一次做完 取消 + 新发票 + 过账，就说“已保存为 PSI-0121”
 function lsSimSave(no, kind) {
   if (lsPage !== "posted") lsOpenPage("posted");
   const i = POSTED.find(x => x.no === no); if (!i || dead(i)) { toast(`${no} 已经删除或改过了`, true); return; }
