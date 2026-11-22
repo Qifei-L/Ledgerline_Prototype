@@ -3,7 +3,11 @@
 // fit, free text shrinks first (down to its width class), then columns drop out from the right: additional, then
 // standard (text before numbers), promoted ones last, amounts the very last. Widths are worked out when the rows load
 // and when the window changes, never while typing.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefCallback } from "react";
+import { useEffect, useMemo, useRef, useState, type RefCallback } from "react";
+import {
+  Button, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItem, MenuItemCheckbox, MenuList, MenuPopover, MenuTrigger,
+} from "@fluentui/react-components";
+import { ArrowResetRegular, ColumnTripleEditRegular } from "@fluentui/react-icons";
 import { classWidth, isNumeric, type Column, type Page } from "./desc";
 
 let ctx: CanvasRenderingContext2D | null = null;
@@ -154,36 +158,29 @@ export function useColumns(page: Page, rows: () => Record<string, string>[], ver
 
 /** 「列…」: every column with a check box; columns the window has no room for say so. */
 export function ColumnsMenu({ page, fit }: { page: Page; fit: Fit }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
   const reset = () => fit.setVisible(page.columns.map((c) => c.importance !== "additional"));
+  const checked = page.columns.filter((_, i) => fit.visible[i]).map((c) => c.key);
   return (
-    <div className="menu colsmenu" ref={box}>
-      <button className="colsbtn" onClick={() => setOpen(!open)}>列…</button>
-      {open && (
-        <div className="popup right">
-          <div className="popup-title">显示的列<button className="link" onClick={reset}>恢复默认</button></div>
-          {page.columns.map((c, i) => (
-            <label key={c.key} className="check" title={c.hint}>
-              <input type="checkbox" checked={fit.visible[i]}
-                onChange={(e) => fit.setVisible(fit.visible.map((v, k) => (k === i ? e.target.checked : v)))} />
-              <span>{c.title}</span>
-              {fit.visible[i] && fit.auto[i] && <span className="note">窗口太窄，暂时隐藏</span>}
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
+    <Menu persistOnItemClick checkedValues={{ cols: checked }}
+      onCheckedValueChange={(_, d) => fit.setVisible(page.columns.map((c) => d.checkedItems.includes(c.key)))}>
+      <MenuTrigger disableButtonEnhancement>
+        <Button size="small" appearance="subtle" icon={<ColumnTripleEditRegular />}>列…</Button>
+      </MenuTrigger>
+      <MenuPopover>
+        <MenuList style={{ maxHeight: "70vh", overflowY: "auto", minWidth: 260 }}>
+          <MenuGroup>
+            <MenuGroupHeader>显示的列</MenuGroupHeader>
+            {page.columns.map((c, i) => (
+              <MenuItemCheckbox key={c.key} name="cols" value={c.key} title={c.hint}
+                secondaryContent={fit.visible[i] && fit.auto[i] ? "窗口太窄，暂时隐藏" : undefined}>
+                {c.title}
+              </MenuItemCheckbox>
+            ))}
+          </MenuGroup>
+          <MenuDivider />
+          <MenuItem icon={<ArrowResetRegular />} onClick={reset}>恢复默认</MenuItem>
+        </MenuList>
+      </MenuPopover>
+    </Menu>
   );
 }

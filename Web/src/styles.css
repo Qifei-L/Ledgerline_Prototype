@@ -1,129 +1,29 @@
-:root {
-  --text: #222;
-  --muted: #777;
-  --line: #ccc;
-  --line-soft: #e6e6e6;
-  --head: #f3f3f3;
-  --foot: #fafafa;
-  --accent: #1f5fbf;
-  --hover: #e8f0fe;
-  --missing: #fde2e2;
-  --error: #c62828;
-  --mark: #fff3b0;
-}
-
+/* What Fluent does not draw: the page layout and the entry grid. Colours and fonts are Fluent's tokens (CSS variables
+   set by FluentProvider on .root). */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { font: 12px system-ui, "Microsoft YaHei", sans-serif; color: var(--text); background: #fff; }
-button, input, select { font: inherit; color: inherit; }
+body { font: 12px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
 
-/* ---------- shell (as the desktop: dark top bar, module menu on the left, status bar) ---------- */
-.shell { display: grid; grid-template-columns: 170px 1fr; grid-template-rows: 40px 1fr 24px; height: 100%; }
-header { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: #1b2b45; color: #fff; }
-header .burger { font-size: 16px; opacity: .9; }
-header .brand { font-weight: 700; font-size: 15px; margin-right: 18px; }
-header .modules { display: flex; height: 100%; }
-header .mod { display: flex; align-items: center; padding: 0 12px; color: #c9d3e3; font-size: 13px; border-bottom: 3px solid transparent; }
-header .mod.on { color: #fff; font-weight: 600; border-bottom-color: #4c9aff; }
-header .who { margin-left: auto; color: #c9d3e3; }
-header .company { color: #fff; }
-nav { border-right: 1px solid var(--line-soft); padding: 8px 6px; overflow-y: auto; background: #f7f8fa; }
-nav .group { margin-bottom: 10px; }
-nav .group-title { padding: 2px 8px; color: #333; font-size: 12px; font-weight: 600; }
-nav a { display: block; padding: 4px 8px 4px 16px; color: var(--text); text-decoration: none; border-left: 3px solid transparent; border-radius: 3px; }
-nav a:hover { background: #eef1f5; }
-nav a.on { background: #e3ecfa; border-left-color: var(--accent); font-weight: 600; }
-main { overflow: auto; padding: 0 16px 10px; min-width: 0; }
-footer { grid-column: 1 / 3; display: flex; align-items: center; padding: 0 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 11px; background: #fafbfc; }
-footer .right { margin-left: auto; }
-
-/* page header: arrows, title, BC name, info, actions */
-.pagehead { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); margin: 0 -16px 0; padding-left: 16px; padding-right: 16px; }
-.pagehead .arrow { border: 0; background: none; color: var(--accent); font-size: 15px; height: 24px; padding: 0 2px; }
-.pagehead .title { font-size: 18px; font-weight: 700; margin-left: 4px; }
-.pagehead .en { color: var(--muted); font-size: 12px; }
-.pagehead .info { color: var(--muted); cursor: help; }
-.pagehead .actions { margin-left: auto; display: flex; gap: 6px; }
-
-/* the footer fields under an entry grid (BC: 账户名称 / 对方账户 / 余额) */
-.foot-fields { display: flex; gap: 28px; justify-content: flex-end; color: var(--muted); }
-.foot-fields label { display: flex; gap: 8px; align-items: center; }
-.foot-fields span { width: 150px; min-width: 0; height: 23px; line-height: 21px; padding: 0 8px; border: 1px solid var(--line); border-radius: 3px; color: var(--text);
-                    background: #f7f8fa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.foot-fields span.text { width: 200px; }
-
-/* ---------- page ---------- */
-.page { display: flex; flex-direction: column; gap: 8px; }
-.bar { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.filters { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-end; }
-.filters label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
-.filters label > span { padding-left: 1px; }
-.filters input, .filters select { font-size: 12px; color: var(--text); height: 23px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: #fff; }
-.filters .range { display: flex; gap: 6px; }
-.filters .dash { color: var(--muted); line-height: 23px; }
-.actions { display: flex; gap: 8px; margin-left: auto; }
-button { height: 23px; padding: 0 8px; border: 1px solid var(--line); border-radius: 3px; background: #fff; cursor: pointer; }
-button:hover:not(:disabled) { background: var(--foot); }
-button:disabled { color: #aaa; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.scroll { overflow-x: auto; }
-.status { color: var(--muted); font-size: 13px; }
-.message { color: var(--error); font-size: 13px; }
-.err { color: var(--error); }
-
-/* ---------- tables ---------- */
-table { border-collapse: collapse; table-layout: fixed; }
-th { text-align: left; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.num { text-align: right; }
-th .req { color: #d33; }
-
-/* The entry grid (the approved receipt-table.html): every cell a plain input, no focus outline. */
-table.entry th, table.entry td { border: 1px solid var(--line); padding: 0; }
-table.entry th { background: #f2f3f5; padding: 4px 5px; color: #333; }
-table.entry input { border: 0; padding: 2px 5px; height: 22px; width: 100%; background: transparent; outline: none; }
-table.entry td.ro { padding: 2px 5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-table.entry td.missing { background: var(--missing); }
-table.entry tfoot td { padding: 2px 5px; font-weight: 600; background: var(--foot); }
-
-/* Read-only lists: quiet lines under rows only. */
-table.list th, table.list td { padding: 2px 6px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-table.list th { border-bottom-color: var(--line); color: #444; }
-table.list tr.muted td { color: #999; }
-table.list tfoot td { font-weight: 600; border-bottom: 0; border-top: 1px solid var(--line); }
-
-/* ---------- the searchable drop-down ---------- */
-.pick { position: fixed; z-index: 10; background: #fff; border: 1px solid #bbb; box-shadow: 0 4px 12px rgba(0, 0, 0, .12);
-        max-height: 260px; overflow-y: auto; min-width: 320px; }
-.pick .opt { padding: 2px 8px; cursor: pointer; white-space: nowrap; }
-.pick .opt.on { background: var(--hover); }
-.pick .code { color: #666; display: inline-block; min-width: 64px; margin-right: 8px; }
-.pick .count { padding: 2px 8px; color: #888; font-size: 11px; border-bottom: 1px solid #eee; }
-.pick mark { background: var(--mark); padding: 0; color: inherit; }
-
-/* ---------- the preview dialog ---------- */
-.shade { position: fixed; inset: 0; background: rgba(0, 0, 0, .25); display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh; z-index: 20; }
-.dialog { background: #fff; border-radius: 4px; box-shadow: 0 8px 30px rgba(0, 0, 0, .2); padding: 18px 22px; max-width: 92vw; max-height: 80vh; overflow: auto; }
-.dialog h2 { font-size: 16px; margin: 0 0 8px; }
-.dialog h3 { font-size: 14px; margin: 16px 0 6px; }
-.dialog p { margin: 0; color: #444; }
-.dialog table.list { table-layout: auto; }
-.dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-
-/* ---------- action drop-downs and 「列…」 ---------- */
+.page { display: flex; flex-direction: column; height: 100%; }
+.with-pane { display: flex; flex: 1; min-height: 0; margin-right: calc(-1 * var(--spacingHorizontalL)); }
+.page-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px var(--spacingHorizontalL) 0 0; overflow-y: auto; }
+.bar { display: flex; align-items: flex-end; gap: 8px 12px; flex-wrap: wrap; }
 .bar .grow { flex: 1; }
-.bar .count { color: var(--muted); line-height: 23px; }
-.menu { position: relative; }
-.menu > button.on { background: var(--hover); }
-.popup { position: absolute; top: calc(100% + 3px); left: 0; z-index: 15; min-width: 160px; padding: 4px 0; background: #fff;
-         border: 1px solid #bbb; border-radius: 3px; box-shadow: 0 4px 12px rgba(0, 0, 0, .12); display: flex; flex-direction: column; }
-.popup.right { left: auto; right: 0; width: 280px; max-height: 70vh; overflow-y: auto; padding: 6px 8px; }
-.popup .item { border: 0; border-radius: 0; text-align: left; height: 24px; padding: 0 14px; background: none; white-space: nowrap; }
-.popup .item:hover:not(:disabled) { background: var(--hover); }
-.popup-title { display: flex; align-items: center; font-weight: 600; height: 24px; }
-.popup-title .link { margin-left: auto; border: 0; background: none; color: var(--accent); font-weight: 400; padding: 0; }
-.popup .check { display: flex; align-items: center; gap: 6px; height: 22px; cursor: pointer; white-space: nowrap; }
-.popup .check input { margin: 0; }
-.popup .note { color: var(--muted); font-size: 11px; margin-left: auto; }
-.pagehead .actions { flex-wrap: wrap; justify-content: flex-end; }
-.pagehead .title, .pagehead .en { white-space: nowrap; }
+.bar .count { color: var(--colorNeutralForeground3); line-height: 24px; }
+.scroll { overflow-x: auto; }
+.status { color: var(--colorNeutralForeground3); }
+.foot-fields { display: flex; gap: 8px 24px; justify-content: flex-end; flex-wrap: wrap; }
+.foot-field { display: flex; align-items: center; gap: 8px; }
+.foot-field label { color: var(--colorNeutralForeground3); white-space: nowrap; }
+
+/* The entry grid (the approved receipt-table.html): every cell a plain input, always editable, no focus outline. */
+table.entry { border-collapse: collapse; table-layout: fixed; color: var(--colorNeutralForeground1); }
+table.entry th, table.entry td { border: 1px solid var(--colorNeutralStroke1); padding: 0; }
+table.entry th { background: var(--colorNeutralBackground3); padding: 4px 5px; font-weight: var(--fontWeightSemibold); text-align: left;
+                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.entry th .req { color: var(--colorPaletteRedForeground1); }
+table.entry input { font: inherit; color: inherit; border: 0; padding: 2px 5px; height: 22px; width: 100%; background: transparent; outline: none; }
+table.entry td.ro { padding: 2px 5px; color: var(--colorNeutralForeground3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.entry td.missing { background: #fde2e2; } /* the approved light red: between Fluent's red backgrounds 1 and 2 */
+table.entry tfoot td { padding: 2px 5px; font-weight: var(--fontWeightSemibold); background: var(--colorNeutralBackground2); }
+table.entry .num { text-align: right; }

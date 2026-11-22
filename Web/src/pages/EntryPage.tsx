@@ -5,11 +5,13 @@
 // message shows under the table.
 import Decimal from "decimal.js";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Input, Label, MessageBar, MessageBarBody, Text } from "@fluentui/react-components";
 import { forgetLookup, forgetLookups, getData, lookupOptions, Refusal, run, text, write, type Row } from "../api";
 import { Actions, type Act } from "../Actions";
 import { ColumnsMenu, useColumns } from "../columns";
 import { PageHead } from "../PageHead";
 import { fill, fmtMoney, isMoney, isNumeric, parseAmount, parseDate, workDate, type Action, type Column, type Page } from "../desc";
+import { FactBoxPane, PaneToggle, usePaneOpen } from "../FactBoxes";
 import { Filters, initialValues, type Values } from "../Filters";
 import { Picker, matchesOf, type PickState } from "../Picker";
 import { PreviewDialog, type Dialog } from "../PreviewDialog";
@@ -56,6 +58,9 @@ export function EntryPage({ page }: { page: Page }) {
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState("");
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [paneOpen, setPaneOpen] = usePaneOpen();
+  /** Bumped after posting: the FactBoxes read again (balances changed). */
+  const [postNo, setPostNo] = useState(0);
   const body = useRef<HTMLTableSectionElement>(null);
   const focusTo = useRef<string | null>(null);
   const g = useRef({
@@ -447,6 +452,7 @@ export function EntryPage({ page }: { page: Page }) {
     }
     forgetLookups();
     setFilterVer((v) => v + 1);
+    setPostNo((v) => v + 1);
     g.rows = [];
     load();
   }
@@ -485,65 +491,82 @@ export function EntryPage({ page }: { page: Page }) {
     return isMoney(c) ? fmtMoney(v || "0") : v;
   };
 
+  // What the FactBoxes read: the current row (choices as their values), then the batch's record and the filters.
+  const boxCtx: Row = { ...valuesRef.current, ...g.record };
+  if (curRow) {
+    Object.assign(boxCtx, curRow.raw ?? {});
+    for (const c of cols) boxCtx[c.key] = c.options?.find((o) => o.label === curRow.vals[c.key])?.value ?? curRow.vals[c.key];
+  }
+
   return (
     <div className="page">
       <PageHead page={page}>
         <Actions acts={acts} />
       </PageHead>
-      <div className="bar">
-        <Filters filters={page.filters ?? []} values={values} onChange={setValues} version={filterVer} />
-        <span className="grow" />
-        <ColumnsMenu page={page} fit={fit} />
-      </div>
-      <div className="scroll" ref={fit.ref}>
-        <table className="entry" style={{ width: fit.shown.reduce((w, x) => w + x.w, 0) }}>
-          <colgroup>{fit.shown.map((x) => <col key={x.col.key} style={{ width: x.w }} />)}</colgroup>
-          <thead>
-            <tr>
-              {shown.map((c) => (
-                <th key={c.key} className={isNumeric(c) ? "num" : ""} title={c.hint}>
-                  {c.title}{c.required && <span className="req">*</span>}
-                </th>
+      <div className="with-pane">
+        <div className="page-main">
+          <div className="bar">
+            <Filters filters={page.filters ?? []} values={values} onChange={setValues} version={filterVer} />
+            <span className="grow" />
+            {!!page.factboxes?.length && <PaneToggle open={paneOpen} set={setPaneOpen} />}
+            <ColumnsMenu page={page} fit={fit} />
+          </div>
+          <div className="scroll" ref={fit.ref}>
+            <table className="entry" style={{ width: fit.shown.reduce((w, x) => w + x.w, 0) }}>
+              <colgroup>{fit.shown.map((x) => <col key={x.col.key} style={{ width: x.w }} />)}</colgroup>
+              <thead>
+                <tr>
+                  {shown.map((c) => (
+                    <th key={c.key} className={isNumeric(c) ? "num" : ""} title={c.hint}>
+                      {c.title}{c.required && <span className="req">*</span>}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody ref={body} onBlur={onBlur}>
+                {g.rows.map((r) => (
+                  <tr key={r.id}>
+                    {shown.map((c) =>
+                      c.edit ? (
+                        <td key={c.key} className={red(r, c) ? "missing" : ""}>
+                          <input data-cell={cellId(r, c)} className={isNumeric(c) ? "num" : ""} value={r.vals[c.key]} spellCheck={false} autoComplete="off"
+                            placeholder={c.blankText}
+                            onFocus={(e) => onFocus(r, c, e.currentTarget)}
+                            onChange={(e) => onChange(r, c, e.target.value, e.currentTarget)}
+                            onKeyDown={(e) => onKey(e, r, c)} />
+                        </td>
+                      ) : (
+                        <td key={c.key} className={"ro" + (isNumeric(c) ? " num" : "")} title={r.vals[c.key]}>{r.vals[c.key]}</td>
+                      ),
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  {shown.map((c, j) => (
+                    <td key={c.key} className={isNumeric(c) ? "num" : ""}>{c === sumCol ? fmtMoney(total) : j === 0 ? "合计" : ""}</td>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          {!!page.footer?.length && (
+            <div className="foot-fields">
+              {page.footer.map((c) => (
+                <span key={c.key} className="foot-field" title={c.hint}>
+                  <Label size="small" htmlFor={"foot-" + c.key}>{c.title}</Label>
+                  <Input id={"foot-" + c.key} readOnly size="small" appearance="filled-darker" value={footText(c)} title={footText(c)}
+                    input={{ style: { textAlign: isMoney(c) ? "right" : "left" } }} style={{ width: isMoney(c) ? 140 : 190 }} />
+                </span>
               ))}
-            </tr>
-          </thead>
-          <tbody ref={body} onBlur={onBlur}>
-            {g.rows.map((r) => (
-              <tr key={r.id}>
-                {shown.map((c) =>
-                  c.edit ? (
-                    <td key={c.key} className={red(r, c) ? "missing" : ""}>
-                      <input data-cell={cellId(r, c)} className={isNumeric(c) ? "num" : ""} value={r.vals[c.key]} spellCheck={false} autoComplete="off"
-                        placeholder={c.blankText}
-                        onFocus={(e) => onFocus(r, c, e.currentTarget)}
-                        onChange={(e) => onChange(r, c, e.target.value, e.currentTarget)}
-                        onKeyDown={(e) => onKey(e, r, c)} />
-                    </td>
-                  ) : (
-                    <td key={c.key} className={"ro" + (isNumeric(c) ? " num" : "")} title={r.vals[c.key]}>{r.vals[c.key]}</td>
-                  ),
-                )}
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              {shown.map((c, j) => (
-                <td key={c.key} className={isNumeric(c) ? "num" : ""}>{c === sumCol ? fmtMoney(total) : j === 0 ? "合计" : ""}</td>
-              ))}
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-      {!!page.footer?.length && (
-        <div className="foot-fields">
-          {page.footer.map((c) => (
-            <label key={c.key} title={c.hint}>{c.title}<span className={isMoney(c) ? "num" : "text"} title={footText(c)}>{footText(c)}</span></label>
-          ))}
+            </div>
+          )}
+          {message && <MessageBar intent="error"><MessageBarBody>{message}</MessageBarBody></MessageBar>}
+          {!message && status && <Text className="status">{status}</Text>}
         </div>
-      )}
-      {message && <div className="message">{message}</div>}
-      {!message && status && <div className="status">{status}</div>}
+        <FactBoxPane page={page} ctx={boxCtx} open={paneOpen} setOpen={setPaneOpen} version={postNo} />
+      </div>
       {g.pick && pickRow && (
         <Picker pick={g.pick} query={pickRow.vals[g.pick.col.key]} onChoose={choose} />
       )}

@@ -1,7 +1,8 @@
 // The page's actions in description order (Slint/src/view.rs action_models): actions with the same `group` become one
 // drop-down where the first of them stood. Every action shows; one that is a placeholder, or that the web cannot run
 // yet, is disabled with a tip saying why.
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactElement } from "react";
+import { Menu, MenuButton, MenuItem, MenuList, MenuPopover, MenuTrigger, Toolbar, ToolbarButton, Tooltip } from "@fluentui/react-components";
 import type { Action } from "./desc";
 
 export interface Act {
@@ -20,36 +21,8 @@ function tipOf(a: Act): string {
 
 const live = (a: Act) => !!a.run && !a.action.placeholder && a.enabled;
 
-function Menu({ title, items }: { title: string; items: Act[] }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  return (
-    <div className="menu" ref={box}>
-      <button className={open ? "on" : ""} onClick={() => setOpen(!open)}>{title} ▾</button>
-      {open && (
-        <div className="popup">
-          {items.map((a) => (
-            <button key={a.action.key} className="item" disabled={!live(a)} title={tipOf(a)}
-              onClick={() => { setOpen(false); a.run!(); }}>
-              {a.action.title}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+/** A tip on a control (disabled ones too: they stay focusable so the tip shows). */
+const tipped = (tip: string, el: ReactElement) => (tip ? <Tooltip content={tip} relationship="description">{el}</Tooltip> : el);
 
 export function Actions({ acts }: { acts: Act[] }) {
   const out: ({ kind: "one"; act: Act } | { kind: "group"; title: string; items: Act[] })[] = [];
@@ -69,16 +42,33 @@ export function Actions({ acts }: { acts: Act[] }) {
     items.push(a);
   }
   return (
-    <>
+    <Toolbar size="small" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
       {out.map((x) =>
         x.kind === "one" ? (
-          <button key={x.act.action.key} disabled={!live(x.act)} title={tipOf(x.act)} onClick={() => x.act.run!()}>
-            {x.act.action.title}
-          </button>
+          <Fragment key={x.act.action.key}>
+            {tipped(tipOf(x.act),
+              <ToolbarButton appearance="subtle" style={{ minWidth: 0 }} disabledFocusable={!live(x.act)} onClick={() => live(x.act) && x.act.run!()}>
+                {x.act.action.title}
+              </ToolbarButton>)}
+          </Fragment>
         ) : (
-          <Menu key={"g:" + x.title} title={x.title} items={x.items} />
+          <Menu key={"g:" + x.title}>
+            <MenuTrigger disableButtonEnhancement>
+              <MenuButton appearance="subtle" size="small">{x.title}</MenuButton>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                {x.items.map((a) => (
+                  <Fragment key={a.action.key}>
+                    {tipped(tipOf(a),
+                      <MenuItem disabled={!live(a)} onClick={() => live(a) && a.run!()}>{a.action.title}</MenuItem>)}
+                  </Fragment>
+                ))}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
         ),
       )}
-    </>
+    </Toolbar>
   );
 }

@@ -22,6 +22,26 @@ export interface Column {
   sum?: boolean;
   blankText?: string;
   blankZero?: boolean;
+  /** FactBox rows: bold; hidden when blank; opens a page. */
+  strong?: boolean;
+  hideIfEmpty?: boolean;
+  link?: { page: string; params?: Record<string, string> };
+}
+
+/** A FactBox (Slint/src/desc.rs FactBox): label / value rows read from the page's record, or, with `source`, from its
+ *  own data source with params filled from the current row (`when`: the row's fields must hold these values). */
+export interface FactBox {
+  key: string;
+  title: string;
+  kind?: string;
+  hint?: string;
+  rows: Column[];
+  note?: string;
+  links?: { title: string; link: { page: string; params?: Record<string, string> } }[];
+  source?: { name: string; params?: Record<string, string> };
+  when?: Record<string, string>;
+  /** Shown when the row has nothing for this box. */
+  empty?: string;
 }
 
 export interface Filter {
@@ -69,6 +89,7 @@ export interface Page {
   actions?: Action[];
   rowStyle?: { muted?: string };
   empty?: string;
+  factboxes?: FactBox[];
 }
 
 /** Company settings the formatting needs (set by the shell from GET data/companies). */

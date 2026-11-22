@@ -1,6 +1,8 @@
 // The filter bar of a described page. Values are one flat map: each filter's key; a period also sets `from` / `to`
 // (what the data sources read), its own key holds the preset's name.
 import { useEffect, useState } from "react";
+import { Dropdown, Field, Input, makeStyles, Option, Text, tokens, Tooltip } from "@fluentui/react-components";
+import { SearchRegular } from "@fluentui/react-icons";
 import { lookupOptions } from "./api";
 import { PERIODS, periodRange, workDate, type Filter } from "./desc";
 
@@ -21,6 +23,25 @@ export function initialValues(filters: Filter[] = []): Values {
   return v;
 }
 
+const useStyles = makeStyles({
+  bar: { display: "flex", flexWrap: "wrap", gap: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalM}`, alignItems: "flex-end" },
+  range: { display: "flex", gap: tokens.spacingHorizontalXS, alignItems: "center" },
+  label: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
+  date: { width: "128px" },
+});
+
+/** A drop-down of (value, text) pairs. */
+function Pick({ value, opts, set, width, blank }: { value: string; opts: [string, string][]; set: (v: string) => void; width?: number; blank?: string }) {
+  const all: [string, string][] = blank !== undefined ? [["", blank], ...opts] : opts;
+  const shown = all.find(([v]) => v === value)?.[1] ?? value;
+  return (
+    <Dropdown size="small" value={shown} selectedOptions={[value]} style={{ minWidth: width ?? 100, width }}
+      onOptionSelect={(_, d) => set(d.optionValue ?? "")}>
+      {all.map(([v, t]) => <Option key={v} value={v} text={t}>{t}</Option>)}
+    </Dropdown>
+  );
+}
+
 /** A lookup filter shows "value label" (a batch: 「收款 2 行未过账」, as on the desktop); `version` re-reads the options. */
 function LookupFilter({ f, value, set, version }: { f: Filter; value: string; set: (v: string) => void; version?: unknown }) {
   const [opts, setOpts] = useState<[string, string][]>([]);
@@ -28,15 +49,9 @@ function LookupFilter({ f, value, set, version }: { f: Filter; value: string; se
     if (f.lookup) lookupOptions(f.lookup.source, {}, f.lookup.value, f.lookup.label).then(setOpts, () => setOpts([]));
   }, [f, version]);
   const known = opts.some(([v]) => v === value);
-  return (
-    <select value={value} onChange={(e) => set(e.target.value)} style={{ width: f.width }}>
-      <option value="">{f.placeholder ?? "全部"}</option>
-      {value && !known && <option value={value}>{value}</option>}
-      {opts.map(([v, l]) => (
-        <option key={v} value={v}>{l && l !== v ? `${v} ${l}` : v}</option>
-      ))}
-    </select>
-  );
+  const list: [string, string][] = opts.map(([v, l]) => [v, l && l !== v ? `${v} ${l}` : v]);
+  if (value && !known) list.unshift([value, value]);
+  return <Pick value={value} opts={list} set={set} width={f.width} blank={f.placeholder ?? "全部"} />;
 }
 
 /** A text box that applies when typing pauses (a server filter), or at once (`live`, the client-side search). */
@@ -49,49 +64,50 @@ function TextFilter({ f, value, set, live }: { f: Filter; value: string; set: (v
     return () => clearTimeout(h);
   }, [t]);
   return (
-    <input type="search" value={t} placeholder={f.placeholder} style={{ width: f.width ?? (live ? 220 : 140) }}
-      onChange={(e) => { setT(e.target.value); if (live) set(e.target.value); }}
+    <Input size="small" type="search" value={t} placeholder={f.placeholder} style={{ width: f.width ?? (live ? 220 : 140) }}
+      contentBefore={live ? <SearchRegular /> : undefined}
+      onChange={(_, d) => { setT(d.value); if (live) set(d.value); }}
       onKeyDown={(e) => { if (e.key === "Enter") set(t); }} />
   );
 }
 
+const DateBox = ({ value, set, cls }: { value: string; set: (v: string) => void; cls: string }) => (
+  <Input size="small" type="date" className={cls} value={value} onChange={(_, d) => set(d.value)} />
+);
+
 export function Filters({ filters, values, onChange, version }: { filters: Filter[]; values: Values; onChange: (v: Values) => void; version?: unknown }) {
+  const s = useStyles();
   const set = (k: string, v: string) => onChange({ ...values, [k]: v });
   return (
-    <div className="filters">
-      {filters.map((f) => (
-        <label key={f.key} title={f.hint}>
-          <span>{f.title}</span>
-          {f.kind === "lookup" && <LookupFilter f={f} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} version={version} />}
-          {f.kind === "choice" && (
-            <select value={values[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} style={{ width: f.width }}>
-              {f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-          )}
-          {f.kind === "date" && <input type="date" value={values[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} />}
-          {f.kind === "text" && <TextFilter f={f} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} />}
-          {f.kind === "search" && <TextFilter f={f} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} live />}
-          {f.kind === "period" && (
-            <div className="range">
-              <select value={values[f.key] ?? "全部"}
-                onChange={(e) => {
-                  const name = e.target.value;
-                  const [from, to] = name === "自定义" ? [values.from ?? "", values.to ?? ""] : periodRange(name);
-                  onChange({ ...values, [f.key]: name, from, to });
-                }}>
-                {[...PERIODS, "自定义"].map((n) => <option key={n}>{n}</option>)}
-              </select>
-              {values[f.key] === "自定义" && (
-                <>
-                  <input type="date" value={values.from ?? ""} onChange={(e) => set("from", e.target.value)} />
-                  <span className="dash">至</span>
-                  <input type="date" value={values.to ?? ""} onChange={(e) => set("to", e.target.value)} />
-                </>
-              )}
-            </div>
-          )}
-        </label>
-      ))}
+    <div className={s.bar}>
+      {filters.map((f) => {
+        const field = (
+          <Field key={f.key} size="small" label={{ children: f.title, className: s.label }}>
+            {f.kind === "lookup" ? <LookupFilter f={f} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} version={version} />
+              : f.kind === "choice" ? <Pick value={values[f.key] ?? ""} opts={(f.options ?? []).map((o) => [o.value, o.label])} set={(v) => set(f.key, v)} width={f.width} />
+              : f.kind === "date" ? <DateBox cls={s.date} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} />
+              : f.kind === "text" ? <TextFilter f={f} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} />
+              : f.kind === "search" ? <TextFilter f={f} value={values[f.key] ?? ""} set={(v) => set(f.key, v)} live />
+              : f.kind === "period" ? (
+                <div className={s.range}>
+                  <Pick value={values[f.key] ?? "全部"} width={90} opts={[...PERIODS, "自定义"].map((n) => [n, n])}
+                    set={(name) => {
+                      const [from, to] = name === "自定义" ? [values.from ?? "", values.to ?? ""] : periodRange(name);
+                      onChange({ ...values, [f.key]: name, from, to });
+                    }} />
+                  {values[f.key] === "自定义" && (
+                    <>
+                      <DateBox cls={s.date} value={values.from ?? ""} set={(v) => set("from", v)} />
+                      <Text>至</Text>
+                      <DateBox cls={s.date} value={values.to ?? ""} set={(v) => set("to", v)} />
+                    </>
+                  )}
+                </div>
+              ) : <span />}
+          </Field>
+        );
+        return f.hint ? <Tooltip key={f.key} content={f.hint} relationship="description" positioning="above-start">{field}</Tooltip> : field;
+      })}
     </div>
   );
 }

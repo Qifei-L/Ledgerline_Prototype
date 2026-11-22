@@ -371,6 +371,127 @@
       "hint": "BC：Total Balance。整批的余额；不为 0 不能过账（除非每行都有对方账户）。"
     }
   ],
+  "factboxes": [
+    {
+      "key": "customerDetails",
+      "title": "客户详细信息",
+      "bcName": "Customer Details",
+      "hint": "当前行的客户（账户类型为「客户」时），光标移到别的行就跟着换。金额是本位币，截至工作日期。",
+      "source": {
+        "name": "customer",
+        "params": {
+          "no": "{accountNo}"
+        }
+      },
+      "when": {
+        "accountType": "客户"
+      },
+      "empty": "当前行不是客户收款，或还没选客户。",
+      "rows": [
+        {
+          "key": "no",
+          "title": "客户编号",
+          "kind": "code"
+        },
+        {
+          "key": "name",
+          "title": "名称",
+          "kind": "text"
+        },
+        {
+          "key": "balance",
+          "title": "余额（本位币）",
+          "kind": "money",
+          "strong": true,
+          "link": {
+            "page": "ar.entries",
+            "params": {
+              "customer": "{no}",
+              "open": "true"
+            }
+          }
+        },
+        {
+          "key": "balanceDue",
+          "title": "逾期金额",
+          "kind": "money"
+        },
+        {
+          "key": "creditLimit",
+          "title": "信用额度",
+          "kind": "money"
+        },
+        {
+          "key": "creditAvailable",
+          "title": "可用信用额度",
+          "kind": "money",
+          "hideIfEmpty": true
+        },
+        {
+          "key": "lastPayment",
+          "title": "最近一次收款",
+          "kind": "date"
+        },
+        {
+          "key": "lastPaymentAmount",
+          "title": "最近一次收款金额",
+          "kind": "money",
+          "hideIfEmpty": true
+        }
+      ]
+    },
+    {
+      "key": "customerEntries",
+      "title": "客户分录",
+      "kind": "navigate",
+      "hint": "当前行客户的分录和单据数。",
+      "source": {
+        "name": "customer",
+        "params": {
+          "no": "{accountNo}"
+        }
+      },
+      "when": {
+        "accountType": "客户"
+      },
+      "empty": "当前行不是客户收款，或还没选客户。",
+      "rows": [
+        {
+          "key": "openInvoices",
+          "title": "未结清发票",
+          "kind": "int"
+        },
+        {
+          "key": "overdueInvoices",
+          "title": "逾期发票",
+          "kind": "int"
+        },
+        {
+          "key": "openEntries",
+          "title": "未结清分录",
+          "kind": "int",
+          "link": {
+            "page": "ar.entries",
+            "params": {
+              "customer": "{no}",
+              "open": "true"
+            }
+          }
+        },
+        {
+          "key": "allEntries",
+          "title": "全部分类账分录",
+          "kind": "int",
+          "link": {
+            "page": "ar.entries",
+            "params": {
+              "customer": "{no}"
+            }
+          }
+        }
+      ]
+    }
+  ],
   "actions": [
     {
       "key": "newLine",
