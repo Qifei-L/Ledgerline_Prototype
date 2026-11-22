@@ -3990,7 +3990,9 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
 .lgrid .jss_worksheet > thead { position: sticky; top: var(--h-bar); z-index: 3; }
 .lgrid .jss_worksheet > thead > tr > td { position: static !important; background: var(--background); color: var(--muted-foreground); font-weight: 500; font-size: 12px;
   height: var(--h-head); padding: 0 6px; border: 0; border-bottom: 1px solid var(--border); text-align: left; }
-.lgrid .jss_worksheet > thead > tr > td.selected { background: var(--background); color: var(--sel); box-shadow: inset 0 -2px 0 var(--sel); }
+.lgrid .jss_worksheet > thead > tr > td.selected { background: var(--background); color: var(--foreground); box-shadow: inset 0 -2px 0 var(--sel); }
+/* 焦点格所在的列头：字更深、更粗 */
+.lgrid .jss_worksheet > thead > tr > td.cur-col { color: var(--foreground); font-weight: 600; }
 /* 格线：很淡的横线，竖线几乎看不见 */
 .lgrid .jss_worksheet > tbody > tr > td { height: var(--h-row); padding: 0 6px; line-height: 18px; white-space: nowrap; background-color: transparent;
   border-top: 0; border-right: 0; border-bottom: 1px solid color-mix(in oklch, var(--border) 65%, transparent); border-left: 1px solid color-mix(in oklch, var(--border) 25%, transparent); }
@@ -4002,25 +4004,39 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/%3E%3Cpath d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/%3E%3C/svg%3E"); }
 .lgrid .jss_worksheet > tbody > tr.armed > td:first-child { color: var(--danger); background-color: var(--danger-fill) !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cc2827' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/%3E%3Cpath d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/%3E%3C/svg%3E") !important; }
-.lgrid .jss_worksheet > tbody > tr.selected > td:first-child { color: var(--sel); font-weight: 600; box-shadow: inset -2px 0 0 var(--sel); }
+.lgrid .jss_worksheet > tbody > tr.selected > td:first-child { color: var(--foreground); font-weight: 600; box-shadow: inset -2px 0 0 var(--sel); }
+/* 焦点格所在的行：很淡的灰底，行号变深、变粗 */
+.lgrid .jss_worksheet > tbody > tr.cur-row > td { background-color: color-mix(in oklch, var(--muted) 70%, transparent); }
+.lgrid .jss_worksheet > tbody > tr.cur-row > td:first-child { color: var(--foreground); font-weight: 600; }
 /* 行状态：有问题的行，行号变红、左边一条红线 */
 .lgrid .jss_worksheet > tbody > tr.err > td:first-child { color: var(--danger); font-weight: 600; box-shadow: inset 2px 0 0 var(--danger); }
 /* 选区：主题蓝（和外框的链接色同一个） */
 .lgrid .jss_worksheet .highlight { background-color: var(--sel-fill) !important; }
 .lgrid .jss_worksheet .highlight-selected { background-color: transparent !important; }
-.lgrid .jss_worksheet .highlight-top { border-top: 1px solid var(--sel); box-shadow: 0 -1px var(--sel); }
-.lgrid .jss_worksheet .highlight-left { border-left: 1px solid var(--sel); box-shadow: -1px 0 var(--sel); }
-.lgrid .jss_worksheet .highlight-right { border-right: 2px solid var(--sel); }
-.lgrid .jss_worksheet .highlight-bottom { border-bottom: 2px solid var(--sel); }
-.lgrid .jss_worksheet .highlight-top.highlight-left { box-shadow: -1px -1px var(--sel); }
+.lgrid:not(.single) .jss_worksheet .highlight-top { border-top: 1px solid var(--sel); box-shadow: 0 -1px var(--sel); }
+.lgrid:not(.single) .jss_worksheet .highlight-left { border-left: 1px solid var(--sel); box-shadow: -1px 0 var(--sel); }
+.lgrid:not(.single) .jss_worksheet .highlight-right { border-right: 2px solid var(--sel); }
+.lgrid:not(.single) .jss_worksheet .highlight-bottom { border-bottom: 2px solid var(--sel); }
+.lgrid:not(.single) .jss_worksheet .highlight-top.highlight-left { box-shadow: -1px -1px var(--sel); }
 .lgrid .jss_worksheet .selection { background-color: var(--sel-fill); }
 .lgrid .jss_worksheet .selection-left { border-left: 1px dashed var(--sel); }
 .lgrid .jss_worksheet .selection-right { border-right: 1px dashed var(--sel); }
 .lgrid .jss_worksheet .selection-top { border-top: 1px dashed var(--sel); }
 .lgrid .jss_worksheet .selection-bottom { border-bottom: 1px dashed var(--sel); }
-.lgrid .jss_corner { background: var(--sel); border: 1px solid #fff; width: 3px; height: 3px; padding: 2px; border-radius: 1px; }
+/* 焦点框：1.5px 主题蓝、圆角和输入框一样 */
+.lgrid .jss_worksheet > tbody > tr > td.highlight-selected { position: relative; }
+.lgrid .jss_worksheet > tbody > tr > td.highlight-selected::before { content: ""; position: absolute; inset: -1px 0 0 -1px; border: 1.5px solid var(--sel); border-radius: var(--radius-md); pointer-events: none; z-index: 1; }
+/* 表格没有焦点（点了表格外面）：框变成淡灰，页面上只有一处看起来是焦点 */
+.lgrid.inactive { --sel: color-mix(in oklch, var(--muted-foreground) 40%, transparent); --sel-fill: color-mix(in oklch, var(--muted) 60%, transparent); }
+.lgrid.inactive .jss_worksheet > tbody > tr > td.highlight-selected::before { border-width: 1px; }
+/* 填充柄：平时藏起来，鼠标停在焦点格上才出现 */
+.lgrid .jss_corner { background: var(--sel); border: 1px solid #fff; width: 3px; height: 3px; padding: 2px; border-radius: 1px; opacity: 0; transition: opacity .1s; }
+.lgrid.hovsel:not(.inactive) .jss_corner { opacity: 1; }
 /* 编辑中：用我们自己的输入框样子（白底、蓝色 2px 框） */
-.lgrid .jss_worksheet > tbody > tr > td.editor { box-shadow: inset 0 0 0 2px var(--sel); background-color: var(--background) !important; padding: 0; }
+/* 编辑中：像一个白色输入框（和第 5 节的输入框获得焦点时一样） */
+.lgrid .jss_worksheet > tbody > tr > td.editor { box-shadow: none; background-color: var(--background) !important; padding: 0; z-index: 4; }
+.lgrid .jss_worksheet > tbody > tr > td.editor::before { content: ""; position: absolute; inset: -1px 0 0 -1px; border: 1px solid var(--ring); border-radius: var(--radius-md);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 40%, transparent), var(--shadow-xs); pointer-events: none; z-index: 1; }
 .lgrid .jss_worksheet .editor > input, .lgrid .ed { box-sizing: border-box; width: 100% !important; height: 100% !important; min-height: 0 !important; border: 0; outline: 0; background: transparent;
   font: inherit; font-size: var(--fs-table); color: var(--foreground); padding: 0 6px; text-align: inherit; }
 .lgrid .ed-wrap { position: relative; height: 100%; display: flex; align-items: center; }
@@ -4491,9 +4507,8 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         <div class="appbody">
         <aside class="subnav" id="subnav"></aside>
         <div class="pagewrap">
-          <nav class="crumbs"><span>现金管理</span><i data-i="right"></i><span class="here">收款日记账</span></nav>
           <div class="page-head">
-            <h1>收款日记账<small>每一行就是一张收款单</small></h1>
+            <h1>收款日记账</h1>
             <span class="badge draft" id="g2badge">草稿 3 张</span>
             <span class="grow"></span>
             <div class="acts">
@@ -4525,7 +4540,7 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
       <ul class="rules">
         <li><b>顶栏</b>（44px，深色）：Logo → 模块（财务 | 现金管理 | 销售 | 采购 | 库存 | 报表 | 设置；当前模块白字 + 白色下划线，其余浅灰）→ 右边：搜索只是一个放大镜，点它或按 <kbd>Alt+Q</kbd> 展开成搜索框（Alt+Q 只在鼠标停留时提示）→ 头像。没有通知铃、没有公司切换。</li>
         <li><b>左侧页面栏</b>（168px）：最上面是公司 / 账簿切换（点开选别的公司或年度账簿；收起时显示公司缩写，如 MT，照样能点）；下面是选中模块的页面，按组排（日记账 / 银行 / 设置），当前页面浅灰底 + 左边一条黑线；按钮收起成 32px 一条，默认展开。</li>
-        <li><b>页头</b>：面包屑 → 标题 + 灰色说明 + 状态标签 → 右边操作：撤销 / 重做、次要按钮、主按钮（过账 ▾）、更多。</li>
+        <li><b>页头</b>：标题 + 状态标签（如“草稿 4 张”）→ 右边操作：撤销 / 重做、次要按钮、主按钮（过账 ▾）、更多。<b>面包屑</b>：收款日记账这类一级页面不放（顶栏已高亮模块、左栏已高亮页面，重复）；往下一层才出现，例如从日记账打开一张单据时显示“收款日记账 › RC-1001”。</li>
         <li><b>主区</b>整宽，表格和页头左右对齐；<b>信息栏</b> 280px，显示选中那一行的收款、核销、对账和过账预览，收起后只剩 32px；没选行时自动收起、选中一行自动展开，手动开关过就按用户的来。<b>页脚</b>固定在底部：合计 + 选区统计 + 问题数。</li>
       </ul>
     </section>
@@ -4839,7 +4854,7 @@ function makeGrid({ el, foot, rows, widths, seq, onRow }) {
     onafterchanges: () => setTimeout(g.decorate, 0),
     oneditionstart: () => { $("ctip").hidden = true; },
     oneditionend: () => setTimeout(g.decorate, 0),
-    onselection: (inst, x1, y1, x2, y2) => { g.sel = [+x1, +y1, +x2, +y2]; disarm(g); showTip(g); g.renderFoot(); g.onRow?.(g); },
+    onselection: (inst, x1, y1, x2, y2) => { g.sel = [+x1, +y1, +x2, +y2]; markCur(g); disarm(g); showTip(g); g.renderFoot(); g.onRow?.(g); },
     oninsertrow: () => setTimeout(g.decorate, 0),
     ondeleterow: () => setTimeout(g.decorate, 0),
     onundo: () => { g.setMsg("已撤销"); setTimeout(g.decorate, 0); },
@@ -4856,10 +4871,20 @@ function makeGrid({ el, foot, rows, widths, seq, onRow }) {
     if (g.armed === y) { disarm(g); g.ws.deleteRow(y, 1); g.setMsg(`第 ${y + 1} 行已删除（Ctrl+Z 撤销）`); return; }
     disarm(g); g.armed = y; tr.classList.add("armed"); g.setMsg(`再点一次垃圾桶，删除第 ${y + 1} 行`);
   }, true);
+  el.addEventListener("mousedown", () => el.classList.remove("inactive"));
   el.addEventListener("click", e => { if (e.target.closest(".applylink")) openApply(); });
   el.addEventListener("dblclick", e => { const c = e.target.closest("td[data-x]"); if (c && +c.dataset.x === C.apply) { e.stopPropagation(); e.preventDefault(); } }, true);
   g.decorate();
   return g;
+}
+// 焦点格所在的行、列：行浅灰底，行号和列头字更深
+function markCur(g) {
+  g.el.querySelectorAll(".cur-row, .cur-col").forEach(e => e.classList.remove("cur-row", "cur-col"));
+  g.el.classList.remove("inactive");
+  const s = g.sel; if (!s) { g.el.classList.remove("single"); return; }
+  g.el.classList.toggle("single", s[0] === s[2] && s[1] === s[3]);
+  const tr = g.td(1, s[1])?.parentElement; if (tr) tr.classList.add("cur-row");
+  g.ws.headers?.[s[0]]?.classList.add("cur-col");
 }
 function disarm(g) { if (g.armed < 0) return; g.td(0, g.armed)?.parentElement.classList.remove("armed"); g.armed = -1; }
 function showTip(g) {
@@ -4886,6 +4911,17 @@ document.addEventListener("keydown", e => {
   setTimeout(() => { if (!used(g.ws.getData()[last])) return; g.ws.insertRow(1); g.ws.updateSelectionFromCoords(C.date, last + 1, C.date, last + 1); g.setMsg(`最后一行按 Enter，加了第 ${last + 2} 行`); }, 0);
 }, true);
 addEventListener("scroll", () => { $("ctip").hidden = true; }, { passive: true });
+document.addEventListener("mousedown", e => {
+  if (e.target.closest(".jss_container, .pop, .jcalendar, .jcontextmenu, .overlay, .ctip")) return;
+  const g = gridOf(jspreadsheet.current); if (!g) return;
+  if (g.ws.edition) g.ws.closeEditor(g.ws.edition[0], true);
+  jspreadsheet.current = null; g.el.classList.add("inactive"); $("ctip").hidden = true;
+}, true);
+document.addEventListener("mouseover", e => {
+  const on = e.target.closest?.("td.highlight-selected, .jss_corner");
+  document.querySelectorAll(".lgrid.hovsel").forEach(l => { if (!on || !l.contains(on)) l.classList.remove("hovsel"); });
+  if (on) on.closest(".lgrid")?.classList.add("hovsel");
+}, true);
 document.addEventListener("click", e => {
   const j = e.target.closest("[data-jump]"); if (!j) return;
   const g = GRIDS.find(k => k.el.id === (j.dataset.grid || "g1")); const [x, y] = j.dataset.jump.split(",").map(Number); jump(g, x, y);
@@ -5005,7 +5041,7 @@ function setFb(f, open) { f.classList.toggle("closed", !open); const b = f.query
 function fbAuto(rowSelected) { const m = fbStored(); $("fbAuto").hidden = !m; setFb($("fb2"), m ? m === "open" : rowSelected); }
 function fbRemember(open) { try { localStorage.setItem(fbKey(), open ? "open" : "closed"); } catch (_) {} $("fbAuto").hidden = false; }
 $("fbAuto").onclick = () => { try { localStorage.removeItem(fbKey()); } catch (_) {} fbAuto(!!g2.sel); };
-function clearG2() { if (!g2.sel) return; try { g2.ws.resetSelection(); } catch (_) {} g2.sel = null; $("ctip").hidden = true; g2.renderFoot(); factbox(g2); }
+function clearG2() { if (!g2.sel) return; try { g2.ws.resetSelection(); } catch (_) {} g2.sel = null; markCur(g2); $("ctip").hidden = true; g2.renderFoot(); factbox(g2); }
 document.querySelector("#s9 .frame").addEventListener("mousedown", e => {
   if (e.target.closest("#g2, #fb2, .menu, .split, .dd, .subnav, .app-bar, .gridtop, .page-head")) return;
   clearG2();
