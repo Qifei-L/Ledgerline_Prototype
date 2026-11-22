@@ -161,7 +161,7 @@
       "kind": "status",
       "width": "s",
       "importance": "additional",
-      "hint": "BC：Document Type。收客户的钱是「收款」（BC：Payment）；退款给客户填「退款」（BC：Refund）。",
+      "hint": "BC：Document Type。收客户的钱是「收付款」（BC：Payment，收和付都用它）；退款给客户填「退款」（BC：Refund）。",
       "edit": "choice",
       "options": [
         {
@@ -169,8 +169,8 @@
           "label": "空白"
         },
         {
-          "value": "收款",
-          "label": "收款"
+          "value": "收付款",
+          "label": "收付款"
         },
         {
           "value": "退款",

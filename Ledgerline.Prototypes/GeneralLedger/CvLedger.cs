@@ -31,7 +31,7 @@ public static class CvText
     public static string Text(this CvSide s) => s == CvSide.Customer ? "客户" : "供应商";
     public static string Text(this CvDocType t) => t switch
     {
-        CvDocType.Payment => "付款", CvDocType.Invoice => "发票", CvDocType.CreditMemo => "贷项通知单",
+        CvDocType.Payment => "收付款", CvDocType.Invoice => "发票", CvDocType.CreditMemo => "贷项通知单",
         CvDocType.FinanceChargeMemo => "财务费用通知单", CvDocType.Reminder => "催款单", CvDocType.Refund => "退款", _ => ""
     };
     public static string Text(this DtlType t) => t switch
@@ -43,11 +43,16 @@ public static class CvText
     public static CvDocType ParseDocType(string? s) => s switch
     {
         null or "" => CvDocType.None,
-        "payment" or "付款" => CvDocType.Payment, "invoice" or "发票" => CvDocType.Invoice,
+        "payment" or "收付款" or "付款" or "收款" => CvDocType.Payment, "invoice" or "发票" => CvDocType.Invoice,
         "credit-memo" or "贷项" or "贷项通知单" => CvDocType.CreditMemo, "refund" or "退款" => CvDocType.Refund,
         "finance-charge-memo" or "财务费用通知单" => CvDocType.FinanceChargeMemo, "reminder" or "催款单" => CvDocType.Reminder,
         _ => throw new ArgumentException($"凭证类型看不懂：{s}（payment / invoice / credit-memo / refund）")
     };
+    /// A stored document type string (also old 付款 / 收款) as shown today; unknown text stays as it is.
+    public static string DocTypeText(string? s)
+    {
+        try { return ParseDocType(s).Text(); } catch (ArgumentException) { return s ?? ""; }
+    }
     public static CvSide ParseSide(string? s) => s switch
     {
         "customer" or "客户" => CvSide.Customer, "vendor" or "供应商" => CvSide.Vendor,

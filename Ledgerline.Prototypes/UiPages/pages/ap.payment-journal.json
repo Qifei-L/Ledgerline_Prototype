@@ -22,7 +22,7 @@
   "columns": [
     {"key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。这一行写入分类账的日期。", "edit": "date"},
     {"key": "documentDate", "title": "单据日期", "kind": "date", "width": "s", "importance": "standard", "hint": "BC：Document Date。单据上的日期。原型不单独存单据日期，等于过账日期。"},
-    {"key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。付款日记账里通常是「付款」；退款填「退款」。", "edit": "choice", "options": [{"value": "", "label": "空白"}, {"value": "付款", "label": "付款"}, {"value": "发票", "label": "发票"}, {"value": "贷项通知单", "label": "贷项通知单"}, {"value": "退款", "label": "退款"}]},
+    {"key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。付款日记账里通常是「收付款」（BC：Payment，收和付都用它）；退款填「退款」。", "edit": "choice", "options": [{"value": "", "label": "空白"}, {"value": "收付款", "label": "收付款"}, {"value": "发票", "label": "发票"}, {"value": "贷项通知单", "label": "贷项通知单"}, {"value": "退款", "label": "退款"}]},
     {"key": "documentNo", "title": "单据编号", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Document No.。凭证号；同一编号的行要借贷平衡。", "edit": "code"},
     {"key": "externalDocumentNo", "title": "外部单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：External Document No.。对方的单据号或银行流水号。", "edit": "code"},
     {"key": "accountType", "title": "账户类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Account Type。付款给供应商时选「供应商」。", "edit": "choice", "options": [{"value": "总账科目", "label": "总账科目"}, {"value": "客户", "label": "客户"}, {"value": "供应商", "label": "供应商"}, {"value": "银行账户", "label": "银行账户"}]},

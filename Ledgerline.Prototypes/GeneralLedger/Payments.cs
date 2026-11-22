@@ -98,7 +98,7 @@ public partial class GlBook
                     if (amount <= 0) continue;
                 }
                 var single = g.Count == 1 && !r.SummarizePerVendor;
-                var l = AddJournalLine(batch, new JournalLineReq(r.PostingDate, "付款", NextDoc(), null, "vendor", c.Name,
+                var l = AddJournalLine(batch, new JournalLineReq(r.PostingDate, CvDocType.Payment.Text(), NextDoc(), null, "vendor", c.Name,
                     g.Count == 1 ? $"付 {e0.DocNo}" : $"付 {c.Name} {g.Count} 张发票", amount, "bank", bank.Code, CurrencyCode: e0.Currency,
                     AppliesToDocNo: single ? e0.DocNo : null, AppliesToEntries: single ? null : nos));
                 added.Add(l);

@@ -15,7 +15,7 @@ const QVector<Column>& JournalModel::columns()
 {
     static const QVector<Column> cols{
         {"postingDate", "过账日期", Kind::Date, true, false, 92},
-        {"documentType", "单据类型", Kind::Choice, true, false, 80, {"收款", "退款", "发票", "贷项通知单", "空白"}},
+        {"documentType", "单据类型", Kind::Choice, true, false, 80, {"收付款", "退款", "发票", "贷项通知单", "空白"}},
         {"documentNo", "单据编号", Kind::Code, true, false, 92},
         {"externalDocumentNo", "外部单据编号", Kind::Code, true, true, 110},
         {"accountType", "账户类型", Kind::Choice, true, false, 80, kAccTypes},
@@ -373,7 +373,7 @@ QString JournalModel::defaultFor(int row, const QString& key) const
     for (int i = row - 1; i >= 0; --i)
         if (!m_lines[i].blank()) { prev = &m_lines[i]; break; }
     if (key == "postingDate") return prev ? prev->v.value("postingDate") : QDate::currentDate().toString(Qt::ISODate);
-    if (key == "documentType") return QStringLiteral("收款");
+    if (key == "documentType") return QStringLiteral("收付款");
     if (key == "accountType") return QStringLiteral("客户");
     if (key == "balAccountType") return prev && !m_bank.isEmpty() ? QStringLiteral("银行账户") : prev ? prev->v.value("balAccountType") : QStringLiteral("银行账户");
     if (key == "balAccountNo") return !m_bank.isEmpty() ? m_bank : prev ? prev->v.value("balAccountNo") : QString();

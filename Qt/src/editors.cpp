@@ -237,7 +237,7 @@ QWidget* Delegate::createEditor(QWidget* parent, const QStyleOptionViewItem&, co
         auto* e = new LookupEditor(parent);
         if (c.kind == Kind::Choice) {
             QVector<LookupEditor::Item> items;
-            static const QHash<QString, QString> initials{{"收款", "sk"}, {"退款", "tk"}, {"发票", "fp"}, {"贷项通知单", "dxtzd"}, {"空白", "kb"},
+            static const QHash<QString, QString> initials{{"收付款", "sfk"}, {"退款", "tk"}, {"发票", "fp"}, {"贷项通知单", "dxtzd"}, {"空白", "kb"},
                 {"总账科目", "zzkm"}, {"客户", "kh"}, {"供应商", "gys"}, {"银行账户", "yhzh"}};
             for (const QString& o : c.options) items.append({o, QString(), initials.value(o)});
             e->setItems(items);

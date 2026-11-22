@@ -163,7 +163,7 @@ public static partial class UiData
                 && (day == null || e.Date.Date == day.Value.Date) && (doc == null || e.DocNo.Equals(doc, StringComparison.OrdinalIgnoreCase))
                 && (status == null || (status == "open") == e.Open))
             .OrderBy(e => e.No)
-            .Select(e => R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType), ("documentNo", e.DocNo),
+            .Select(e => R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", CvText.DocTypeText(e.DocType)), ("documentNo", e.DocNo),
                 ("bankAccountNo", e.Bank), ("description", e.Description), ("currency", e.Currency), ("amount", e.Amount), ("amountLcy", e.AmountLcy),
                 ("open", e.Open ? "是" : "否"), ("statementStatus", StatusText(e.StatementStatus)), ("statementNo", e.StatementNo == "" ? null : e.StatementNo),
                 ("statementLineNo", e.StatementLineNo == 0 ? null : e.StatementLineNo), ("contact", m.ContactById(e.ContactId)?.Name),

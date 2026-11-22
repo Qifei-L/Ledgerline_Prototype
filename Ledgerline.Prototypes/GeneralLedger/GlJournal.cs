@@ -137,7 +137,7 @@ public partial class GlBook
         var b = Batch(batch, create: true);
         var l = new JournalLine
         {
-            LineNo = (b.LastLineNo += 10000), Date = r.Date, DocType = r.DocType ?? "", ExtDocNo = r.ExtDocNo,
+            LineNo = (b.LastLineNo += 10000), Date = r.Date, DocType = CvText.DocTypeText(r.DocType), ExtDocNo = r.ExtDocNo,
             AccType = JnlAccTypeText.Parse(r.AccountType), AccNo = r.AccountNo, Description = r.Description ?? "", Amount = r.Amount,
             BalType = r.BalAccountNo == null ? null : JnlAccTypeText.Parse(r.BalAccountType), BalNo = r.BalAccountNo,
             Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
@@ -328,7 +328,7 @@ public partial class GlBook
                 if (di is { Type: JnlAccType.Bank })
                 {
                     var bank = Bank(di.No);
-                    _bankCtx = (bank.Code, bank.Currency == "" ? e.Debit - e.Credit : di.Amount, di.Line.DocType);
+                    _bankCtx = (bank.Code, bank.Currency == "" ? e.Debit - e.Credit : di.Amount, CvText.DocTypeText(di.Line.DocType));
                     line.BankCode = bank.Code; line.BankAmount = _bankCtx.Value.Amount;
                 }
                 Gl(d, d.Date, new Cell(e.AccountId, e.Source), e.Debit - e.Credit, e.Memo, 0, 0, line);

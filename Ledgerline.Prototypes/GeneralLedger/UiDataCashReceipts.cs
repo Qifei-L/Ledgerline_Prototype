@@ -12,9 +12,9 @@ public static partial class UiData
         Sources["customer-apply-entries"] = (gl, q) => CustApplyOut(gl, gl.CustApplyContext(QueryJson(q)));
     }
 
-    /// 付款 is BC's Payment; on a cash receipt it reads 收款.
-    public static string ReceiptDocTypeOut(string? t) => t == "付款" ? "收款" : t ?? "";
-    public static string? ReceiptDocTypeIn(string? t) => t == "收款" ? "付款" : t;
+    /// BC's Payment reads 收付款 everywhere; old 付款 / 收款 still read and write as Payment.
+    public static string ReceiptDocTypeOut(string? t) => CvText.DocTypeText(t);
+    public static string? ReceiptDocTypeIn(string? t) => t;
 
     public static Row CashReceiptLines(GlBook gl, string? batch)
     {
@@ -52,7 +52,7 @@ public static partial class UiData
     public static Row CustApplyOut(GlBook gl, GlBook.ApplyFrom a)
     {
         var cands = gl.CustApplyCandidates(a);
-        var rows = cands.Select(e => R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType == CvDocType.Payment ? "收款" : e.DocType.Text()),
+        var rows = cands.Select(e => R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", e.DocType.Text()),
             ("documentNo", e.DocNo), ("externalDocNo", e.ExtDocNo), ("description", e.Description), ("currency", e.Currency), ("amount", e.Amount),
             ("remaining", e.Remaining), ("remainingLcy", e.RemainingLcy), ("dueDate", e.DocType == CvDocType.Payment ? "" : D(e.DueDate)),
             ("pmtDiscDate", D(e.PmtDiscDate)), ("remPmtDisc", e.PmtDiscDate >= a.Date ? e.RemPmtDiscPossible : 0m),
@@ -66,7 +66,7 @@ public static partial class UiData
         var sgn = available != 0 ? Math.Sign(available) : applied != 0 ? -Math.Sign(applied) : 1;
         r["record"] = R(("entry", a.Entry?.No), ("template", a.Batch?.Template), ("batch", a.Batch?.Name), ("lineNo", a.Line?.LineNo),
             ("isLedger", a.Entry != null), ("isJournal", a.Line != null), ("canPost", a.Entry is { Open: true } && marked.Count > 0),
-            ("applyingDoc", a.Entry is { } x ? $"#{x.No} {(x.DocType == CvDocType.Payment ? "收款" : x.DocType.Text())} {x.DocNo}（{D(x.Date)}）"
+            ("applyingDoc", a.Entry is { } x ? $"#{x.No} {x.DocType.Text()} {x.DocNo}（{D(x.Date)}）"
                 : $"日记账 {a.Batch!.Name} 第 {a.Line!.LineNo} 行 {ReceiptDocTypeOut(a.Line.DocType)} {a.Line.DocNo}（{D(a.Line.Date)}）"),
             ("customerNo", a.Vendor.Cust.No), ("customerName", a.Vendor.Name), ("applnCurrency", a.Currency == "" ? "本位币" : a.Currency),
             ("appliesToIdValue", a.Id),

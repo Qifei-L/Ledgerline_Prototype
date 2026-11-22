@@ -314,7 +314,7 @@ public static partial class UiData
             var marked = l.AppliesToEntries.Select(n => gl.CvOf(side).FirstOrDefault(e => e.No == n)).OfType<CvEntry>().ToList();
             var byDoc = l.AppliesToDocNo is { Length: > 0 } adn && c != null ? gl.CvOf(side).FirstOrDefault(e => e.ContactId == c.Id && e.DocNo == adn) : null;
             var applied = marked.Count > 0 ? marked : byDoc != null ? [byDoc] : new List<CvEntry>();
-            rows.Add(R(("lineNo", l.LineNo), ("postingDate", D(l.Date)), ("documentDate", D(l.Date)), ("documentType", l.DocType),
+            rows.Add(R(("lineNo", l.LineNo), ("postingDate", D(l.Date)), ("documentDate", D(l.Date)), ("documentType", CvText.DocTypeText(l.DocType)),
                 ("documentNo", l.DocNo), ("externalDocumentNo", l.ExtDocNo), ("accountType", l.AccType.Text()), ("accountNo", accNo), ("accountName", accName),
                 ("description", l.Description), ("currencyCode", l.Currency), ("amount", l.Amount), ("amountLcy", lcy),
                 ("balAccountType", l.BalType?.Text()), ("balAccountNo", balNo), ("balAccountName", balName),

@@ -105,7 +105,7 @@
     "ap.entries/filters/docType/title": { "source": "Document Type", "target": "单据类型" },
     "ap.entries/filters/docType/options/(blank)/label": { "source": "All", "target": "全部" },
     "ap.entries/filters/docType/options/invoice/label": { "source": "Invoice", "target": "发票" },
-    "ap.entries/filters/docType/options/payment/label": { "source": "Payment", "target": "付款" },
+    "ap.entries/filters/docType/options/payment/label": { "source": "Payment", "target": "收付款" },
     "ap.entries/filters/docType/options/creditMemo/label": { "source": "Credit Memo", "target": "贷项通知单" },
     "ap.entries/filters/period/title": { "source": "Period", "target": "期间" },
     "ap.entries/filters/search/title": { "source": "Search", "target": "搜索" },

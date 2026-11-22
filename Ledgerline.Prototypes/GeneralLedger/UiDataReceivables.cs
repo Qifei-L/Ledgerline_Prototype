@@ -120,7 +120,7 @@ public static partial class UiData
             {
                 var c = gl.M.ContactById(e.ContactId);
                 // A customer's Payment is money received: 收款 here (BC calls the document type Payment).
-                var type = e.DocType == CvDocType.Payment ? "收款" : e.DocType == CvDocType.Refund ? "退款" : e.DocType.Text();
+                var type = e.DocType.Text();
                 return R(("entryNo", e.No), ("postingDate", D(e.Date)), ("documentType", type), ("documentNo", e.DocNo), ("docPage", DocPage(gl.Doc(e.DocNo))),
                     ("customerNo", c?.Cust.No), ("customerName", c?.Name), ("description", e.Description), ("externalDocNo", e.ExtDocNo),
                     ("currency", e.Currency), ("amount", e.Amount), ("amountLcy", e.AmountLcy), ("remaining", e.Remaining), ("remainingLcy", e.RemainingLcy),
@@ -180,7 +180,7 @@ public static partial class UiData
     }
 
     /// A customer's Payment is money received: 收款 (BC zh-CN), as on 客户分类账分录.
-    static string CustDocText(CvDocType t) => t == CvDocType.Payment ? "收款" : t.Text();
+    static string CustDocText(CvDocType t) => t.Text();
 
     /// 客户分类账分录 rows + what the entry actions need: canUnapply (an application not undone yet), detailedCount; entryNo= keeps one entry
     /// (the link from a detailed entry to its ledger entry).
@@ -237,7 +237,7 @@ public static partial class UiData
                 rows.Add(Line("heading", true, 0, ("description", $"{NoOf(c)} {c.Name}（{curText}）")));
                 rows.Add(Line("opening", false, 1, ("postingDate", D(from.AddDays(-1))), ("description", "期初余额"), ("balance", s.Opening)));
                 foreach (var l in s.Lines)
-                    rows.Add(Line("entry", false, 1, ("postingDate", D(l.Date)), ("documentType", side == CvSide.Customer && l.DocType == "付款" ? "收款" : l.DocType),
+                    rows.Add(Line("entry", false, 1, ("postingDate", D(l.Date)), ("documentType", CvText.DocTypeText(l.DocType)),
                         ("documentNo", l.DocNo), ("description", l.Description), ("dueDate", D(l.Due)), ("amount", l.Amount), ("balance", l.Balance)));
                 rows.Add(Line("closing", true, 1, ("postingDate", D(to)), ("description", "期末余额"), ("balance", s.Closing)));
                 // What is open at the end: the overdue entries, then the aging bands of the whole open balance.

@@ -15,7 +15,7 @@ public partial class GlBook
         {
             Date = prev?.Date ?? WorkDate,
             AccType = b.Template switch { "付款" or "采购" => JnlAccType.Vendor, "收款" or "销售" => JnlAccType.Customer, _ => JnlAccType.GL },
-            DocType = b.Template switch { "付款" => "付款", "收款" => "付款", "采购" or "销售" => "发票", _ => "" },
+            DocType = b.Template switch { "付款" or "收款" => CvDocType.Payment.Text(), "采购" or "销售" => "发票", _ => "" },
         };
         if (prev != null && b.Template != JournalTemplate) (l.BalType, l.BalNo) = (prev.BalType, prev.BalNo);
         l.DocNo = prev != null && Unbalanced(b.Lines.Where(x => x.DocNo == prev.DocNo && x.Date == prev.Date)) != 0 ? prev.DocNo : NextJournalNo(b);
@@ -62,7 +62,7 @@ public partial class GlBook
             catch (ArgumentException e) { throw new UiFieldException(k, e.Message); }
         }
         Field("postingDate", s => l.Date = v.Date("postingDate") ?? throw new ArgumentException("过账日期不能为空"));
-        Field("documentType", s => { CvText.ParseDocType(s); l.DocType = s ?? ""; });
+        Field("documentType", s => l.DocType = CvText.ParseDocType(s).Text());
         Field("documentNo", s => l.DocNo = s ?? throw new ArgumentException("单据编号不能为空"));
         Field("externalDocumentNo", s => l.ExtDocNo = s);
         Field("accountType", s =>

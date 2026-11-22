@@ -118,7 +118,7 @@ public partial class GlBook
         {
             if (d.Kind == GlKind.Journal)
             {
-                if (l.BankCode != null) _bankCtx = (l.BankCode, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? "付款" : "");
+                if (l.BankCode != null) _bankCtx = (l.BankCode, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? CvDocType.Payment.Text() : "");
                 Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l);
                 _bankCtx = null;
                 continue;
