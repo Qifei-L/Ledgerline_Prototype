@@ -17,19 +17,38 @@ html, body, #root { height: 100%; margin: 0; }
 body { font: 12px system-ui, "Microsoft YaHei", sans-serif; color: var(--text); background: #fff; }
 button, input, select { font: inherit; color: inherit; }
 
-/* ---------- shell ---------- */
-.shell { display: grid; grid-template-columns: 160px 1fr; grid-template-rows: 32px 1fr; height: 100%; }
-header { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line-soft); }
-header .module { font-weight: 600; font-size: 13px; }
-header .company { margin-left: auto; color: var(--muted); }
-nav { border-right: 1px solid var(--line-soft); padding: 8px 0; overflow-y: auto; }
-nav .group { margin-bottom: 8px; }
-nav .group-title { padding: 2px 12px; color: var(--muted); font-size: 11px; }
-nav a { display: block; padding: 3px 12px; color: var(--text); text-decoration: none; }
-nav a:hover { background: var(--foot); }
-nav a.on { color: var(--accent); background: var(--hover); }
-main { overflow: auto; padding: 10px 16px; min-width: 0; }
-h1 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+/* ---------- shell (as the desktop: dark top bar, module menu on the left, status bar) ---------- */
+.shell { display: grid; grid-template-columns: 170px 1fr; grid-template-rows: 40px 1fr 24px; height: 100%; }
+header { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: #1b2b45; color: #fff; }
+header .burger { font-size: 16px; opacity: .9; }
+header .brand { font-weight: 700; font-size: 15px; margin-right: 18px; }
+header .modules { display: flex; height: 100%; }
+header .mod { display: flex; align-items: center; padding: 0 12px; color: #c9d3e3; font-size: 13px; border-bottom: 3px solid transparent; }
+header .mod.on { color: #fff; font-weight: 600; border-bottom-color: #4c9aff; }
+header .who { margin-left: auto; color: #c9d3e3; }
+header .company { color: #fff; }
+nav { border-right: 1px solid var(--line-soft); padding: 8px 6px; overflow-y: auto; background: #f7f8fa; }
+nav .group { margin-bottom: 10px; }
+nav .group-title { padding: 2px 8px; color: #333; font-size: 12px; font-weight: 600; }
+nav a { display: block; padding: 4px 8px 4px 16px; color: var(--text); text-decoration: none; border-left: 3px solid transparent; border-radius: 3px; }
+nav a:hover { background: #eef1f5; }
+nav a.on { background: #e3ecfa; border-left-color: var(--accent); font-weight: 600; }
+main { overflow: auto; padding: 0 16px 10px; min-width: 0; }
+footer { grid-column: 1 / 3; display: flex; align-items: center; padding: 0 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 11px; background: #fafbfc; }
+footer .right { margin-left: auto; }
+
+/* page header: arrows, title, BC name, info, actions */
+.pagehead { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); margin: 0 -16px 0; padding-left: 16px; padding-right: 16px; }
+.pagehead .arrow { border: 0; background: none; color: var(--accent); font-size: 15px; height: 24px; padding: 0 2px; }
+.pagehead .title { font-size: 18px; font-weight: 700; margin-left: 4px; }
+.pagehead .en { color: var(--muted); font-size: 12px; }
+.pagehead .info { color: var(--muted); cursor: help; }
+.pagehead .actions { margin-left: auto; display: flex; gap: 6px; }
+
+/* the footer fields under an entry grid (BC: 账户名称 / 对方账户 / 余额) */
+.foot-fields { display: flex; gap: 28px; justify-content: flex-end; color: var(--muted); }
+.foot-fields label { display: flex; gap: 8px; align-items: center; }
+.foot-fields span { min-width: 140px; padding: 2px 6px; border: 1px solid var(--line-soft); color: var(--text); background: #fafafa; }
 
 /* ---------- page ---------- */
 .page { display: flex; flex-direction: column; gap: 8px; }
@@ -58,7 +77,7 @@ th .req { color: #d33; }
 
 /* The entry grid (the approved receipt-table.html): every cell a plain input, no focus outline. */
 table.entry th, table.entry td { border: 1px solid var(--line); padding: 0; }
-table.entry th { background: var(--head); padding: 2px 5px; }
+table.entry th { background: #f2f3f5; padding: 4px 5px; color: #333; }
 table.entry input { border: 0; padding: 2px 5px; height: 22px; width: 100%; background: transparent; outline: none; }
 table.entry td.ro { padding: 2px 5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.entry td.missing { background: var(--missing); }

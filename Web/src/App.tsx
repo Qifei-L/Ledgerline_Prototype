@@ -27,6 +27,8 @@ export function App() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [pages, setPages] = useState<Record<string, Page>>({});
   const [companyName, setCompanyName] = useState("");
+  const [modules, setModules] = useState<string[]>([]);
+  const [companyLine, setCompanyLine] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -37,6 +39,8 @@ export function App() {
     ]).then(([nav, companies, ...descs]) => {
       const open = ((companies?.rows ?? []) as Row[]).find((c) => c.open);
       setCompanyName(text(open?.name));
+      setCompanyLine(open ? `${text(open.code)} · 本位币 ${text(open.currency)} · 金额 ${text(open.amountDecimals)} 位小数` : "");
+      setModules(((nav?.modules ?? []) as any[]).map((m) => m.title));
       if (open?.amountDecimals !== undefined) company.decimals = Number(open.amountDecimals);
       const mod = (nav?.modules ?? []).find((m: any) => m.key === MODULE);
       setGroups(((mod?.groups ?? []) as Group[])
@@ -65,8 +69,13 @@ export function App() {
   return (
     <div className="shell">
       <header>
-        <span className="module">{MODULE}</span>
-        <span className="company">{companyName}</span>
+        <span className="burger">☰</span>
+        <span className="brand">Ledgerline</span>
+        <div className="modules">
+          {modules.map((m) => <span key={m} className={m === MODULE ? "mod on" : "mod"}>{m}</span>)}
+        </div>
+        <span className="who">用户：选择用户 ⌄</span>
+        <span className="company">{companyName} ⌄</span>
       </header>
       <nav>
         {groups.map((g) => (
@@ -83,13 +92,12 @@ export function App() {
       </nav>
       <main>
         {error && <div className="message">{error}</div>}
-        {current && (
-          <>
-            <h1 title={current.description}>{current.title}</h1>
-            {View ? <View key={current.id} page={current} /> : <div className="status">这一页在网页版还没有。</div>}
-          </>
-        )}
+        {current && (View ? <View key={current.id} page={current} /> : <div className="status">这一页在网页版还没有。</div>)}
       </main>
+      <footer>
+        <span>{current ? current.title : ""}</span>
+        <span className="right">{companyLine}</span>
+      </footer>
     </div>
   );
 }

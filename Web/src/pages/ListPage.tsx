@@ -2,6 +2,7 @@
 import Decimal from "decimal.js";
 import { useEffect, useMemo, useState } from "react";
 import { getData, text, type Row } from "../api";
+import { PageHead } from "../PageHead";
 import { cellText, fill, fmtMoney, isNumeric, shownColumns, widthOf, type Page } from "../desc";
 import { filterQuery, Filters, initialValues, type Values } from "../Filters";
 
@@ -34,9 +35,10 @@ export function ListPage({ page }: { page: Page }) {
 
   return (
     <div className="page">
+      <PageHead page={page} />
       <Filters filters={page.filters ?? []} values={values} onChange={setValues} />
       <div className="scroll">
-        <table className="list" style={{ width: cols.reduce((w, c) => w + widthOf(c), 0) }}>
+        <table className="list" style={{ width: "100%", minWidth: cols.reduce((w, c) => w + widthOf(c), 0) }}>
           <colgroup>{cols.map((c) => <col key={c.key} style={{ width: widthOf(c) }} />)}</colgroup>
           <thead>
             <tr>{cols.map((c) => <th key={c.key} className={isNumeric(c) ? "num" : ""} title={c.hint}>{c.title}</th>)}</tr>

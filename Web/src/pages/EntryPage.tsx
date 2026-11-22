@@ -6,6 +6,7 @@
 import Decimal from "decimal.js";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { forgetLookups, getData, lookupOptions, Refusal, run, text, write, type Row } from "../api";
+import { PageHead } from "../PageHead";
 import { fill, fmtMoney, isNumeric, parseAmount, parseDate, shownColumns, widthOf, workDate, type Action, type Column, type Page } from "../desc";
 import { Filters, initialValues, type Values } from "../Filters";
 import { Picker, matchesOf, type PickState } from "../Picker";
@@ -431,19 +432,20 @@ export function EntryPage({ page }: { page: Page }) {
   const enabled = (a: Action) => a.kind === "deleteLine" || !a.if || !!g.record[a.if] || g.rows.some((r) => r.raw === null && used(r));
   const total = sumCol ? g.rows.reduce((s, r) => s.plus(parseAmount(r.vals[sumCol.key]) ?? 0), new Decimal(0)) : null;
   const pickRow = g.pick && g.rows.find((r) => r.id === g.pick!.rowId);
+  const curRow = g.rows.find((r) => r.id === (g.cur ?? g.last));
 
   return (
     <div className="page">
+      <PageHead page={page}>
+        {actions.map((a) => (
+          <button key={a.key} disabled={!enabled(a)} onClick={() => (a.kind === "deleteLine" ? deleteLine() : runAction(a))}>{a.title}</button>
+        ))}
+      </PageHead>
       <div className="bar">
         <Filters filters={page.filters ?? []} values={values} onChange={setValues} />
-        <div className="actions">
-          {actions.map((a) => (
-            <button key={a.key} disabled={!enabled(a)} onClick={() => (a.kind === "deleteLine" ? deleteLine() : runAction(a))}>{a.title}</button>
-          ))}
-        </div>
       </div>
       <div className="scroll">
-        <table className="entry" style={{ width: shown.reduce((w, c) => w + widthOf(c) + (c.edit === "lookup" ? 24 : 0), 0) }}>
+        <table className="entry" style={{ width: "100%", minWidth: shown.reduce((w, c) => w + widthOf(c) + (c.edit === "lookup" ? 24 : 0), 0) }}>
           <colgroup>{shown.map((c) => <col key={c.key} style={{ width: widthOf(c) + (c.edit === "lookup" ? 24 : 0) }} />)}</colgroup>
           <thead>
             <tr>
@@ -480,6 +482,11 @@ export function EntryPage({ page }: { page: Page }) {
             </tr>
           </tfoot>
         </table>
+      </div>
+      <div className="foot-fields">
+        <label>账户名称<span>{curRow?.vals.accountName ?? ""}</span></label>
+        <label>对方账户<span>{curRow?.vals.balAccountNo ?? ""}</span></label>
+        <label>合计<span className="num">{fmtMoney(total)}</span></label>
       </div>
       {message && <div className="message">{message}</div>}
       {!message && status && <div className="status">{status}</div>}
