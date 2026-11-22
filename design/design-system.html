@@ -4309,12 +4309,6 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
 .menu .opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu .mfoot { display: flex; justify-content: flex-end; gap: 6px; border-top: 1px solid var(--border); margin-top: 4px; padding: 6px 2px 2px; }
 .menu .mnone { padding: 8px; text-align: center; font-size: 12px; color: var(--muted-foreground); }
-/* 修改 / 删除 的确认框 */
-#lsDlg .dlgbody { font-size: var(--fs-body); line-height: 1.6; }
-#lsDlg .dlgbody p { margin: 0 0 6px; }
-#lsDlg .dlgbody ol, #lsDlg .dlgbody ul { margin: 4px 0 0; padding-left: 20px; }
-#lsDlg .dlgsec { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 10px; margin-top: 8px; }
-#lsDlg .dlgsec p { margin: 2px 0 0; }
 </style>
 </head>
 <body>
@@ -4740,12 +4734,9 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         <li><b>排序</b>：点列头，再点反过来。金额、未收列先按币种、再按金额排，不同币种的数不混在一起比。</li>
         <li><b>列设置</b>（照 Core 的 ColumnsMenu）：左边勾选显示 / 隐藏，状态和单据编号锁住（小锁）；“显示中”按表格顺序、右边 ⋮⋮ 拖动换顺序（SortableJS，和表格同步），下面“未显示”；列多于 8 个时上面有搜索框；底部“恢复默认”和“已显示 N / M 列”。也可以直接拖列头换顺序、拖列头右边线改宽度。<b>信息栏</b>：同第 9 节的规则；另外，显示的列太多、放不下信息栏时，信息栏自动收起（不出现横向滚动）。</li>
         <li><b>打开单据</b>：点蓝色编号，单据页的页头才出现面包屑，如 <span class="crumbs" style="display:inline-flex">销售发票 <i data-i="right"></i> <span class="here">PSI-0101</span></span>（单据页下一步设计）。<b>底栏</b>：当前筛选下的张数和按币种的合计；选了行时加“已选”的合计。</li>
-        <li><b>增删改查</b>：界面上就是普通的新增、查看、修改、删除；后台照 BC，过账记下的事实不改写。
-          <b>未过账</b>：修改、删除直接做（删除是红色，要确认；可以多选一起删）。
-          <b>已过账 · 修改</b> = BC 的“更正”：确认框先分两种 —— 到期日、付款方式、备注、外部单据编号直接改（BC 的“更新单据”，不开贷项通知单）；客户、日期、金额、税、明细行要更正：开贷项通知单冲掉原发票、按新内容生成新发票（新编号），有收款的先撤销核销、新发票过账后再核销上去。
-          <b>已过账 · 删除</b> = BC 的“取消”：开贷项通知单整张抵消，原发票保留标“已取消”，有收款的撤销核销变预收款；多选时一个确认框列出每张对应的贷项通知单。原发票所在期间已锁账时，贷项通知单用当前未锁期间的日期。
-          <b>新状态</b>（灰点）：已取消、已更正；“未收”列改显示去向（“→ PSI-0120”或“SCM-001 抵消”），金额划掉，不算进合计，也不出现在逾期 / 未收清 / 已收清里，只在“全部”或状态筛选里看得到。
-          试一下：<button class="btn link" data-try="PSI-0101" data-act="edit">修改 PSI-0101</button>（已锁期间，未收款）、<button class="btn link" data-try="PSI-0108" data-act="edit">修改 PSI-0108</button>（已收 6,150.00）、<button class="btn link" data-try="PSI-0106" data-act="delete">删除 PSI-0106</button>（已收 4,000.00）。</li>
+        <li><b>改和删</b>：对用户就是普通的修改、删除，不弹说明。<b>修改</b>：直接打开发票改；保存后只提示“已保存”，如果后台生成了新发票就提示“已保存为 PSI-0121”（可点）。<b>删除</b>：一行红色确认“删除 PSI-0101？”（取消 / 删除），多选时“删除 3 张发票？”；删完提示“已删除”。已过账的删掉后行还在，状态“已取消”（灰点），在“全部”或状态筛选里找得到；改过的旧发票状态“已更正”，“未收”列显示新发票号。已取消、已更正不算进合计，也不出现在逾期 / 未收清 / 已收清里。
+          试一下：<button class="btn link" data-try="PSI-0101" data-act="edit">修改 PSI-0101</button>，保存时 <button class="btn link" data-try="PSI-0101" data-act="save" data-kind="fields">只改了到期日</button> / <button class="btn link" data-try="PSI-0101" data-act="save" data-kind="amount">改了金额</button>；<button class="btn link" data-try="PSI-0106" data-act="delete">删除 PSI-0106</button>。</li>
+        <li><b>后台（给我们看，不出现在界面上）</b>：照 BC，过账记下的不改写。已过账的“修改”改的是不影响账的字段（到期日、付款方式、备注、外部单据编号）时就地更新；改影响账的字段时 = BC 更正：开贷项通知单冲掉原发票，按新内容生成新发票，原来的收款撤销后再核销到新发票。“删除” = BC 取消：开贷项通知单整张抵消，原发票标已取消，收款变成预收款。原期间已锁账时，贷项通知单用当前未锁期间的日期。</li>
         <li><b>操作的位置</b>：未过账 —— 过账、发布、打印、新建（主按钮），更多里：预览过账、复制、删除（红）、发送审批、发邮件。已过账 —— 收款（主按钮）、修改、打印、导出，更多里：删除（红）、开贷项通知单、复制、查找分录、客户分录、发邮件。</li>
         <li><b>长列表</b>：不分页，一直往下滚。滚动性能在做组件那一步实测：先试 Jspreadsheet 的 lazyLoading（分批画行），不够再换 TanStack Virtual（只画看得见的行）。</li>
       </ul>
@@ -5590,61 +5581,43 @@ $("fb3Auto").onclick = () => { try { localStorage.removeItem(fb3Key()); } catch 
 document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => { b.closest(".subnav").classList.toggle("closed"); if (lsWs) lsPaint(); });
 // 更多：页头右边的 ⋯
 $("lsActs").addEventListener("click", e => { const b = e.target.closest("[data-more-acts]"); if (!b) return; e.stopPropagation(); const m = b.nextElementSibling; m.hidden = !m.hidden; });
-// ---- 修改 / 删除：界面上是普通的增删改查，后台照 BC：已过账的不能改写，用贷项通知单冲销 ----
-const LOCKED_UNTIL = "2026-10-31";   // 样张假设：10 月及以前已锁账
+// ---- 修改 / 删除：用户看到的就是普通的改和删，不讲后台怎么记账 ----
+// 后台（给我们看）：已过账的修改 = BC 更正（贷项通知单冲销 + 新发票），删除 = BC 取消（贷项通知单抵消、原发票标“已取消”）
 let memoSeq = 3, psiSeq = 121;
-const nextMemo = () => `SCM-${String(memoSeq++).padStart(3, "0")}`, peekMemo = (k = 0) => `SCM-${String(memoSeq + k).padStart(3, "0")}`;
-function lsDialog(title, body, buttons) {
+const nextMemo = () => `SCM-${String(memoSeq++).padStart(3, "0")}`;
+function lsDialog(title, buttons) {
   const ov = $("lsDlg");
-  ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" style="max-width:520px"><button class="btn ghost icon sm x" data-dlg="close" aria-label="关闭">${icon("x")}</button>
-    <div><h4>${title}</h4></div><div class="dlgbody">${body}</div><div class="foot">${buttons.map(([k, t, cls]) => `<button class="btn ${cls || "outline"}" data-dlg="${k}">${t}</button>`).join("")}</div></div>`;
-  ov.hidden = false;
-  return new Promise(res => { ov.onclick = e => { const b = e.target.closest("[data-dlg]"); if (b || e.target === ov) { ov.hidden = true; res(b ? b.dataset.dlg : "close"); } }; });
+  ov.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true" style="max-width:360px"><div><h4>${title}</h4></div>
+    <div class="foot">${buttons.map(([k, t, cls]) => `<button class="btn ${cls || "outline"}" data-dlg="${k}">${t}</button>`).join("")}</div></div>`;
+  ov.hidden = false; ov.querySelector('[data-dlg="ok"]')?.focus();
+  return new Promise(res => { ov.onclick = e => { const b = e.target.closest("[data-dlg]"); if (b || e.target === ov) { ov.hidden = true; res(b ? b.dataset.dlg : "cancel"); } }; });
 }
-const received = i => i.amt - i.open;   // 已核销的收款
-const lockNote = i => i.date <= LOCKED_UNTIL ? `<li>${i.no} 的期间（${i.date.slice(0, 7)}）已锁账，贷项通知单用当前未锁期间的日期（${TODAY}）。</li>` : "";
+function toastHtml(html) { toast(""); $("toastText").innerHTML = html; }
+$("toast").addEventListener("click", e => { const a = e.target.closest("[data-no]"); if (a) { e.preventDefault(); openInv(a.dataset.no); } });
 async function lsEditDelete(act) {
-  const picked = lsRows.filter(i => lsPicked.has(i.no));
+  const picked = lsRows.filter(i => lsPicked.has(i.no) && !dead(i));
   if (!picked.length) { toast("先选中一张发票", true); return; }
-  if (lsPage === "draft") {
-    if (act === "edit") { openInv(picked[0].no); return; }
-    const r = await lsDialog(picked.length > 1 ? `删除 ${picked.length} 张草稿？` : `删除草稿 ${picked[0].no}？`,
-      `<p>${picked.map(i => `${i.no}（${i.cust}，${money(i.amt, i.cur)} ${i.cur}）`).join("、")} 会被删除，不能恢复。</p><p class="muted">草稿还没过账，账上没有记录，可以直接删。</p>`,
-      [["cancel", "取消"], ["ok", "删除", "danger"]]);
-    if (r !== "ok") return;
-    picked.forEach(i => DRAFTS.splice(DRAFTS.indexOf(i), 1)); lsPicked.clear(); lsRender(); toast(`已删除 ${picked.length} 张草稿`); return;
-  }
-  const live = picked.filter(i => !dead(i));
-  if (!live.length) { toast("选中的发票已经取消或更正过了", true); return; }
-  if (act === "edit") {
-    const i = live[0], m = peekMemo(), n = `PSI-0${psiSeq}`;
-    const r = await lsDialog(`修改 ${i.no}`,
-      `<p>这张发票已经过账。下面两种改法：</p>
-       <div class="dlgsec"><b>直接改，不影响账</b><p class="muted">到期日、付款方式、备注、外部单据编号 —— 改完就保存，不开贷项通知单。</p></div>
-       <div class="dlgsec"><b>更正，影响账</b><p class="muted">客户、日期、金额、税、明细行 —— 系统会：</p>
-       <ol><li>开贷项通知单 ${m} 冲掉 ${i.no}；</li><li>按修改后的内容生成新发票（新编号，如 ${n}），过账后原发票标成“已更正 → ${n}”。</li>
-       ${received(i) > 0 ? `<li>这张发票已收 ${money(received(i), i.cur)} ${i.cur}，会先撤销核销，新发票过账后再把收款核销上去。</li>` : ""}${lockNote(i)}</ol></div>`,
-      [["cancel", "取消"], ["fields", "只改不影响账的字段"], ["correct", "更正（开贷项通知单）", "solid"]]);
-    if (r === "fields") { toast(`打开 ${i.no}，只有到期日、付款方式、备注、外部单据编号能改`); return; }
-    if (r !== "correct") return;
-    const memo = nextMemo(), no = `PSI-0${psiSeq++}`;
-    POSTED.push({ ...i, no, date: TODAY, open: i.amt, st: i.due < TODAY ? "overdue" : "unpaid", memo: i.memo + "（更正后）", memoNo: undefined, newNo: undefined });
-    Object.assign(i, { st: "corrected", open: 0, memoNo: memo, newNo: no });
-    lsPicked = new Set([no]); lsRender(); toast(`${memo} 已冲掉 ${i.no}；更正后的发票 ${no} 已生成（样张里内容不变）`); return;
-  }
-  const r = await lsDialog(live.length > 1 ? `删除 ${live.length} 张已过账的发票？` : `删除 ${live[0].no}？`,
-    `<p>已过账的发票不能真删。系统会给每张开一张贷项通知单整张抵消，原发票保留并标记为“已取消”：</p>
-     <ul>${live.map((i, k) => `<li>${i.no}（${i.cust}，${money(i.amt, i.cur)} ${i.cur}）→ 贷项通知单 ${peekMemo(k)}${received(i) > 0 ? `；已收 ${money(received(i), i.cur)} ${i.cur}，会先撤销核销，收款变成客户的预收款，可以再核销到别的发票` : ""}</li>`).join("")}
-     ${live.map(lockNote).join("")}</ul>`,
-    [["cancel", "取消"], ["ok", live.length > 1 ? `删除 ${live.length} 张（开贷项通知单）` : "删除（开贷项通知单）", "danger"]]);
+  if (act === "edit") { toast(`打开 ${picked[0].no} 修改（单据页下一步设计）`); return; }
+  const r = await lsDialog(picked.length > 1 ? `删除 ${picked.length} 张发票？` : `删除 ${picked[0].no}？`, [["cancel", "取消"], ["ok", "删除", "danger"]]);
   if (r !== "ok") return;
-  const memos = live.map(i => { const memo = nextMemo(); Object.assign(i, { st: "cancelled", open: 0, memoNo: memo }); return `${i.no} → ${memo}`; });
-  lsPicked.clear(); lsRender(); toast(`已取消：${memos.join("，")}`);
+  if (lsPage === "draft") picked.forEach(i => DRAFTS.splice(DRAFTS.indexOf(i), 1));
+  else picked.forEach(i => Object.assign(i, { st: "cancelled", open: 0, memoNo: nextMemo() }));
+  lsPicked.clear(); lsRender(); toast(picked.length > 1 ? `已删除 ${picked.length} 张` : "已删除");
 }
-// 试一下：直接打开两个确认框
-document.querySelectorAll("[data-try]").forEach(b => b.onclick = () => {
+// 模拟“修改后保存”：改了不影响账的字段只说“已保存”；改了金额等，后台生成新发票，就说“已保存为 PSI-0121”
+function lsSimSave(no, kind) {
   if (lsPage !== "posted") lsOpenPage("posted");
-  const no = b.dataset.try; lsPicked = new Set([no]); lsPaint(); lsEditDelete(b.dataset.act);
+  const i = POSTED.find(x => x.no === no); if (!i || dead(i)) { toast(`${no} 已经删除或改过了`, true); return; }
+  if (kind === "fields") { toast("已保存"); return; }
+  const n = `PSI-0${psiSeq++}`;
+  POSTED.push({ ...i, no: n, date: TODAY, open: i.amt, st: i.due < TODAY ? "overdue" : "unpaid", memoNo: undefined, newNo: undefined });
+  Object.assign(i, { st: "corrected", open: 0, memoNo: nextMemo(), newNo: n });
+  lsPicked = new Set([n]); lsRender(); toastHtml(`已保存为 <a class="lk" href="#" data-no="${n}">${n}</a>`);
+}
+document.querySelectorAll("[data-try]").forEach(b => b.onclick = () => {
+  if (b.dataset.act === "save") { lsSimSave(b.dataset.try, b.dataset.kind); return; }
+  if (lsPage !== "posted") lsOpenPage("posted");
+  lsPicked = new Set([b.dataset.try]); lsPaint(); lsEditDelete(b.dataset.act);
 });
 // 点空白处（不在行上）或按 Esc：取消选中，信息栏收起（同第 9 节）
 function lsClear() { if (!lsPicked.size) return; lsPicked.clear(); try { lsWs.resetSelection(); } catch (_) {} lsPaint(); }
