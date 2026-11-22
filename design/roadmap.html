@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>路线图 · Ledgerline 设计</title>
+<link rel="stylesheet" href="vendor/jsuites.css">
+<link rel="stylesheet" href="vendor/jspreadsheet.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+<script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
+</head>
+<body>
+<header class="doc-top">
+  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-customers.html" class="">客户</a><a href="page-customer-card.html" class="">客户卡片</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户 - 明细试算表</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="on">路线图</a></nav>
+</header>
+
+<div class="doc">
+  <main>
+    <h1 class="pg-title">路线图</h1>
+    <p class="pg-lead">这周只看设计。标记：<span class="rm d">已定</span> <span class="rm g">进行中</span> <span class="rm p">待定</span> <span class="rm l">以后</span></p>
+    <div class="rulebook">
+    <h2>1. 流程</h2>
+    <ul>
+      <li>定位 ✓ → <b>设计（进行中）</b> → 组件 → 组合；每一步确认了再进下一步。<span class="rm g">进行中</span></li>
+    </ul>
+    <h2>2. 设计还要做的</h2>
+    <ul>
+      <li>按角色做减法的完整菜单：先列 BC 全部角色中心菜单，再改设计，加角色切换。<span class="rm g">进行中</span></li>
+      <li>筛选组件选型：评估 bazza/ui Data Table Filter、shadcn 分面筛选、react-querybuilder。<span class="rm p">待定</span></li>
+      <li>其余模块和页面按 BC 逐个定（销售菜单已定）。<span class="rm g">进行中</span></li>
+      <li>Debit Note = 销售发票加“类型”。<span class="rm p">待定</span></li>
+      <li>首页 / 角色中心。<span class="rm p">待定</span></li>
+    </ul>
+    <h2>3. 组件（第 3 步）</h2>
+    <ul>
+      <li>React + TypeScript。<span class="rm d">已定</span></li>
+      <li>表格：Jspreadsheet CE / TanStack Table + Virtual。<span class="rm p">待定</span></li>
+      <li>外观照 Ledgerline Core（shadcn）。<span class="rm d">已定</span></li>
+      <li>筛选窗格、列设置、信息栏、报表渲染器。<span class="rm l">以后</span></li>
+    </ul>
+    <h2>4. 报表与打印</h2>
+    <ul>
+      <li>报表用 JSON 描述（数据源 + JSON，格式同原型的 type = Report）。<span class="rm d">已定</span></li>
+      <li>网页预览 = 我们的表格组件；打印预览用 Paged.js。<span class="rm d">已定</span></li>
+      <li>PDF 用无头浏览器（Playwright for .NET / PuppeteerSharp，高棉文排版可靠）。<span class="rm p">待定</span></li>
+      <li>Excel：原型用 ClosedXML，正式版用 rust_xlsxwriter。<span class="rm p">待定</span></li>
+      <li>AI 写报表 JSON：按 JSON Schema 校验 → 预览 → 保存。<span class="rm l">以后</span></li>
+      <li>发票、对账单、Debit Note 也走这套。<span class="rm l">以后</span></li>
+    </ul>
+    <h2>5. 后端（原型 C#，照 BC）</h2>
+    <ul>
+      <li>销售发票取消 / 更正（保存即生效）。<span class="rm l">以后</span></li>
+      <li>更新单据（BC 的 11 个字段）。<span class="rm l">以后</span></li>
+      <li>批量过账（逐张，列出失败的）。<span class="rm l">以后</span></li>
+      <li>销售审批。<span class="rm l">以后</span></li>
+      <li>已过账发票记住草稿号。<span class="rm l">以后</span></li>
+      <li>日记账问题带行号和字段。<span class="rm l">以后</span></li>
+      <li>信息栏按币种。<span class="rm l">以后</span></li>
+      <li>编号规则补关联编号（Debit Note 用 DN-）。<span class="rm l">以后</span></li>
+      <li>代收代付科目。<span class="rm l">以后</span></li>
+    </ul>
+    <h2>6. 销售单据计划</h2>
+    <ul>
+      <li>销售发票（设计已有）。<span class="rm d">已定</span></li>
+      <li>销售日记账、定期发票、复制单据。<span class="rm l">以后</span></li>
+      <li>预付款发票（已排，未做）。<span class="rm l">以后</span></li>
+    </ul>
+    <h2>7. 打包与部署</h2>
+    <ul>
+      <li>C# 原型可用 ReadyToRun；正式版 Rust。<span class="rm l">以后</span></li>
+      <li>数据库：可选随包附带精简版 PostgreSQL（安装包约 100–150 MB）。<span class="rm l">以后</span></li>
+    </ul>
+    </div>
+  </main>
+</div>
+
+</body>
+</html>

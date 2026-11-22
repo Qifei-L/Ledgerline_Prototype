@@ -464,3 +464,8 @@ table.dl.rp i.sub { color: var(--muted-foreground); font-size: 12px; }
 .ppov[hidden] { display: none; }
 .ppbar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--background); border-bottom: 1px solid var(--border); }
 .ppov iframe { flex: 1; border: 0; background: #e5e5e5; }
+/* 路线图的状态标记 */
+.rm { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; border: 1px solid var(--border); color: var(--muted-foreground); }
+.rm.d { color: var(--success, #15803d); border-color: currentColor; } .rm.g { color: var(--link); border-color: currentColor; } .rm.p { color: #b45309; border-color: currentColor; }
+/* 顶部目录条：页面多了放不下时在条内横向滚动，不撑宽页面 */
+.toc { min-width: 0; overflow-x: auto; scrollbar-width: none; }
