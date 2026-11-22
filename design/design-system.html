@@ -4309,6 +4309,12 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
 .menu .opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu .mfoot { display: flex; justify-content: flex-end; gap: 6px; border-top: 1px solid var(--border); margin-top: 4px; padding: 6px 2px 2px; }
 .menu .mnone { padding: 8px; text-align: center; font-size: 12px; color: var(--muted-foreground); }
+/* 修改 / 删除 的确认框 */
+#lsDlg .dlgbody { font-size: var(--fs-body); line-height: 1.6; }
+#lsDlg .dlgbody p { margin: 0 0 6px; }
+#lsDlg .dlgbody ol, #lsDlg .dlgbody ul { margin: 4px 0 0; padding-left: 20px; }
+#lsDlg .dlgsec { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 10px; margin-top: 8px; }
+#lsDlg .dlgsec p { margin: 2px 0 0; }
 </style>
 </head>
 <body>
@@ -4711,6 +4717,7 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         </div>
         <div class="gridfoot pagefoot" id="g3foot"></div>
       </div>
+      <div class="overlay" id="lsDlg" hidden></div>
       <p class="fbnote" style="margin-top:8px">信息栏同第 9 节的规则：没选行收起，选中一行展开；手动开 / 关过就记住（这一页记一份）；列多到放不下时自动收起。<button class="btn link" id="fb3Auto" hidden>恢复自动</button></p>
       <div class="cols" style="margin-top:12px">
         <div class="demo">
@@ -4726,13 +4733,20 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
       </div>
       <ul class="rules">
         <li><b>开关</b>“未过账 7 | 已过账 12”放在标题同一行；样子同 shadcn 的标签页（浅灰底，当前那段白底、深字）；个数跟着搜索和筛选走。记住上次那一边（每个人自己的浏览器里记），下次打开还在那边。</li>
-        <li><b>未过账</b>（BC 的 Sales Header）：编号 SI-…，能改。状态点：未发布 空心灰、已发布 灰、待审批 琥珀。操作：过账、发布、打印、新建（主按钮）、更多。没有“未收”列。</li>
-        <li><b>已过账</b>（BC 的 Sales Invoice Header + 客户分类账）：只读，编号是过账编号 PSI-…，原来的 SI-… 在“原单据编号”列（默认隐藏）。状态点：未收 灰、部分收款 琥珀、已收清 绿、逾期 红；逾期的未收金额是红字。操作：收款（主按钮）、开贷项通知单、导出、打印、更多。</li>
-        <li><b>筛选</b>：日期区间（本月 / 上月 / 今年 / 全部 / 自定义区间，用第 5 节的日期控件）、客户、币种、状态。<b>多选</b>：客户上面有搜索框（同第 5 节的选择器）、勾选列表、已选的排前面；币种、状态只有勾选；底部“清除 / 确定”，点外面也算确定。同一个筛选里是“或”，不同筛选之间是“且”。<b>样子</b>：没设的只有灰字“客户 ⌄”；设了的是灰色“客户：”+ 深色值 + ×，没有边框，悬停才有浅底；最宽约 180px，超出省略、鼠标停上去看全部；选了多个显示“客户：3 个”；日期跨年才写年份（2025-12-20 至 01-05）。一排放不下时不换行、不撑宽，多的收进“+N 个筛选”。状态跟着开关变：未过账 = 未发布 / 已发布 / 待审批；已过账 = 逾期 / 未收清 / 已收清，按后台的意思：<b>逾期</b> = 未收 ≠ 0 且到期日早于今天，<b>未收清</b> = 未收 ≠ 0，<b>已收清</b> = 未收 = 0（会重叠）。切换开关时日期、客户、币种和搜索保留，状态清掉。</li>
+        <li><b>未过账</b>（BC 的 Sales Header）：编号 SI-…，能改。状态点：未发布 空心灰、已发布 灰、待审批 琥珀。没有“未收”列。</li>
+        <li><b>已过账</b>（BC 的 Sales Invoice Header + 客户分类账）：只读，编号是过账编号 PSI-…，原来的 SI-… 在“原单据编号”列（默认隐藏）。状态点：未收 灰、部分收款 琥珀、已收清 绿、逾期 红、已取消 / 已更正 灰；逾期的未收金额是红字。</li>
+        <li><b>筛选</b>：日期区间（本月 / 上月 / 今年 / 全部 / 自定义区间，用第 5 节的日期控件）、客户、币种、状态。<b>多选</b>：客户上面有搜索框（同第 5 节的选择器）、勾选列表、已选的排前面；币种、状态只有勾选；底部“清除 / 确定”，点外面也算确定。同一个筛选里是“或”，不同筛选之间是“且”。<b>样子</b>：没设的只有灰字“客户 ⌄”；设了的是灰色“客户：”+ 深色值 + ×，没有边框，悬停才有浅底；最宽约 180px，超出省略、鼠标停上去看全部；选了多个显示“客户：3 个”；日期跨年才写年份（2025-12-20 至 01-05）。一排放不下时不换行、不撑宽，多的收进“+N 个筛选”。状态跟着开关变：未过账 = 未发布 / 已发布 / 待审批；已过账 = 逾期 / 未收清 / 已收清 / 已取消 / 已更正，按后台的意思：<b>逾期</b> = 未收 ≠ 0 且到期日早于今天，<b>未收清</b> = 未收 ≠ 0，<b>已收清</b> = 未收 = 0（会重叠）。切换开关时日期、客户、币种和搜索保留，状态清掉。</li>
         <li><b>页头</b>：只有标题和操作，没有面包屑，标题旁不写个数。<b>选中后</b>：操作换成“已选 N 张：…· 取消选择”，跟着开关变。</li>
         <li><b>排序</b>：点列头，再点反过来。金额、未收列先按币种、再按金额排，不同币种的数不混在一起比。</li>
         <li><b>列设置</b>（照 Core 的 ColumnsMenu）：左边勾选显示 / 隐藏，状态和单据编号锁住（小锁）；“显示中”按表格顺序、右边 ⋮⋮ 拖动换顺序（SortableJS，和表格同步），下面“未显示”；列多于 8 个时上面有搜索框；底部“恢复默认”和“已显示 N / M 列”。也可以直接拖列头换顺序、拖列头右边线改宽度。<b>信息栏</b>：同第 9 节的规则；另外，显示的列太多、放不下信息栏时，信息栏自动收起（不出现横向滚动）。</li>
         <li><b>打开单据</b>：点蓝色编号，单据页的页头才出现面包屑，如 <span class="crumbs" style="display:inline-flex">销售发票 <i data-i="right"></i> <span class="here">PSI-0101</span></span>（单据页下一步设计）。<b>底栏</b>：当前筛选下的张数和按币种的合计；选了行时加“已选”的合计。</li>
+        <li><b>增删改查</b>：界面上就是普通的新增、查看、修改、删除；后台照 BC，过账记下的事实不改写。
+          <b>未过账</b>：修改、删除直接做（删除是红色，要确认；可以多选一起删）。
+          <b>已过账 · 修改</b> = BC 的“更正”：确认框先分两种 —— 到期日、付款方式、备注、外部单据编号直接改（BC 的“更新单据”，不开贷项通知单）；客户、日期、金额、税、明细行要更正：开贷项通知单冲掉原发票、按新内容生成新发票（新编号），有收款的先撤销核销、新发票过账后再核销上去。
+          <b>已过账 · 删除</b> = BC 的“取消”：开贷项通知单整张抵消，原发票保留标“已取消”，有收款的撤销核销变预收款；多选时一个确认框列出每张对应的贷项通知单。原发票所在期间已锁账时，贷项通知单用当前未锁期间的日期。
+          <b>新状态</b>（灰点）：已取消、已更正；“未收”列改显示去向（“→ PSI-0120”或“SCM-001 抵消”），金额划掉，不算进合计，也不出现在逾期 / 未收清 / 已收清里，只在“全部”或状态筛选里看得到。
+          试一下：<button class="btn link" data-try="PSI-0101" data-act="edit">修改 PSI-0101</button>（已锁期间，未收款）、<button class="btn link" data-try="PSI-0108" data-act="edit">修改 PSI-0108</button>（已收 6,150.00）、<button class="btn link" data-try="PSI-0106" data-act="delete">删除 PSI-0106</button>（已收 4,000.00）。</li>
+        <li><b>操作的位置</b>：未过账 —— 过账、发布、打印、新建（主按钮），更多里：预览过账、复制、删除（红）、发送审批、发邮件。已过账 —— 收款（主按钮）、修改、打印、导出，更多里：删除（红）、开贷项通知单、复制、查找分录、客户分录、发邮件。</li>
         <li><b>长列表</b>：不分页，一直往下滚。滚动性能在做组件那一步实测：先试 Jspreadsheet 的 lazyLoading（分批画行），不够再换 TanStack Virtual（只画看得见的行）。</li>
       </ul>
     </section>
@@ -5255,6 +5269,9 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && jspreadshe
 // ---------- 11 列表页：销售发票 / 已过账销售发票（只读的 Jspreadsheet） ----------
 const TODAY = "2026-11-22";
 const POSTED = [
+  ["PSI-0098", "SI-0085", "2026-09-25", "2026-10-25", "Mekong Trading", "USD", 900, 0, "样品（开错了）", "cancelled", "SCM-001"],
+  ["PSI-0099", "SI-0086", "2026-11-12", "2026-12-12", "Bangkok Office Mart", "THB", 15000, 0, "办公椅（单价错了）", "corrected", "SCM-002", "PSI-0120"],
+  ["PSI-0120", "SI-0086", "2026-11-16", "2026-12-16", "Bangkok Office Mart", "THB", 14200, 14200, "办公椅（更正后）"],
   ["PSI-0101", "SI-0090", "2026-10-03", "2026-11-02", "Angkor Build Co., Ltd.", "USD", 3200, 3200, "10 月工程材料"],
   ["PSI-0102", "SI-0091", "2026-10-08", "2026-11-07", "Phnom Penh Fresh Mart", "USD", 2450, 0, "冷柜"],
   ["PSI-0103", "SI-0093", "2026-10-12", "2026-11-11", "金边建材贸易", "KHR", 4100000, 1600000, "水泥 20 吨"],
@@ -5267,8 +5284,10 @@ const POSTED = [
   ["PSI-0110", "SI-0104", "2026-11-06", "2026-12-06", "金边建材贸易", "KHR", 2050000, 2050000, "钢筋"],
   ["PSI-0111", "SI-0107", "2026-11-10", "2026-12-10", "Phnom Penh Fresh Mart", "USD", 3280.5, 3280.5, "冷库维修"],
   ["PSI-0112", "SI-0109", "2026-11-14", "2026-12-14", "Siem Reap Hotel Supply", "USD", 980, 980, "毛巾"],
-].map(([no, src, date, due, cust, cur, amt, open, memo]) => ({ no, src, date, due, cust, cur, amt, open, memo,
-  st: open === 0 ? "paid" : due < TODAY ? "overdue" : open < amt ? "partial" : "unpaid" }));
+].map(([no, src, date, due, cust, cur, amt, open, memo, fixed, memoNo, newNo]) => ({ no, src, date, due, cust, cur, amt, open, memo, memoNo, newNo,
+  st: fixed || (open === 0 ? "paid" : due < TODAY ? "overdue" : open < amt ? "partial" : "unpaid") }));
+POSTED.sort((a, b) => a.no < b.no ? -1 : 1);
+const dead = i => i.st === "cancelled" || i.st === "corrected";   // 已取消、已更正：被贷项通知单抵消了
 const DRAFTS = [
   ["SI-0113", "2026-11-18", "2026-12-18", "Angkor Build Co., Ltd.", "USD", 5400, "open", "PO-7802", "门窗"],
   ["SI-0114", "2026-11-20", "2026-12-20", "Bangkok Office Mart", "THB", 8600, "released", "BOM-95", "打印机"],
@@ -5289,18 +5308,23 @@ const PAGES = {
     cols: [{ k: "st", title: "状态", width: 64, lock: true }, { k: "no", title: "单据编号", width: 76, lock: true }, { k: "date", title: "单据日期", width: 82 },
       { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 150 }, { k: "cur", title: "币种", width: 44 }, { k: "amt", title: "金额", width: 96, num: true },
       { k: "ref", title: "外部单据编号", width: 96, hide: true }, { k: "memo", title: "描述", width: 140, hide: true }],
-    acts: `<button class="btn outline" data-ls="post"><i data-i="check"></i>过账</button><button class="btn outline" data-ls="release">发布</button><button class="btn outline" data-ls="print"><i data-i="printer"></i>打印</button><button class="btn" data-ls="new"><i data-i="plus"></i>新建</button><button class="btn outline icon" aria-label="更多"><i data-i="more"></i></button>`,
-    bulk: [["post", "过账"], ["release", "发布"], ["print", "打印"]], sums: ["amt"] },
+    acts: `<button class="btn outline" data-ls="post"><i data-i="check"></i>过账</button><button class="btn outline" data-ls="release">发布</button><button class="btn outline" data-ls="print"><i data-i="printer"></i>打印</button><button class="btn" data-ls="new"><i data-i="plus"></i>新建</button>`,
+    more: [["preview", "预览过账"], ["copy", "复制"], ["delete", "删除", true], ["approve", "发送审批"], ["email", "发邮件"]],
+    bulk: [["post", "过账"], ["release", "发布"], ["print", "打印"], ["delete", "删除", true]], sums: ["amt"] },
   posted: { label: "已过账", rows: POSTED,
-    st: { unpaid: ["posted", "未收"], partial: ["warning", "部分收款"], paid: ["success", "已收清"], overdue: ["danger", "逾期"] },
-    stFilter: { overdue: ["逾期", i => i.open !== 0 && i.due < TODAY], open: ["未收清", i => i.open !== 0], paid: ["已收清", i => i.open === 0] },
+    st: { unpaid: ["posted", "未收"], partial: ["warning", "部分收款"], paid: ["success", "已收清"], overdue: ["danger", "逾期"], cancelled: ["posted", "已取消"], corrected: ["posted", "已更正"] },
+    stFilter: { overdue: ["逾期", i => !dead(i) && i.open !== 0 && i.due < TODAY], open: ["未收清", i => !dead(i) && i.open !== 0], paid: ["已收清", i => !dead(i) && i.open === 0],
+      cancelled: ["已取消", i => i.st === "cancelled"], corrected: ["已更正", i => i.st === "corrected"] },
     cols: [{ k: "st", title: "状态", width: 72, lock: true }, { k: "no", title: "单据编号", width: 82, lock: true }, { k: "date", title: "过账日期", width: 82 },
       { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 116 }, { k: "cur", title: "币种", width: 44 }, { k: "amt", title: "金额", width: 96, num: true },
       { k: "open", title: "未收", width: 96, num: true }, { k: "src", title: "原单据编号", width: 90, hide: true }, { k: "memo", title: "描述", width: 140, hide: true }],
-    acts: `<button class="btn" data-ls="receive">收款</button><button class="btn outline" data-ls="credit">开贷项通知单</button><button class="btn outline" data-ls="export"><i data-i="download"></i>导出</button><button class="btn outline" data-ls="print"><i data-i="printer"></i>打印</button><button class="btn outline icon" aria-label="更多"><i data-i="more"></i></button>`,
-    bulk: [["receive", "收款"], ["credit", "开贷项通知单"], ["export", "导出"], ["print", "打印"]], sums: ["amt", "open"] },
+    acts: `<button class="btn" data-ls="receive">收款</button><button class="btn outline" data-ls="edit">修改</button><button class="btn outline" data-ls="print"><i data-i="printer"></i>打印</button><button class="btn outline" data-ls="export"><i data-i="download"></i>导出</button>`,
+    more: [["delete", "删除", true], ["credit", "开贷项通知单"], ["copy", "复制"], ["entries", "查找分录"], ["custentries", "客户分录"], ["email", "发邮件"]],
+    bulk: [["receive", "收款"], ["edit", "修改"], ["print", "打印"], ["export", "导出"], ["delete", "删除", true]], sums: ["amt", "open"] },
 };
-const ACT_TEXT = { post: "过账", release: "发布", print: "打印", export: "导出到 Excel", credit: "开贷项通知单", receive: "收款", new: "新建发票" };
+const ACT_TEXT = { post: "过账", release: "发布", print: "打印", export: "导出到 Excel", credit: "开贷项通知单", receive: "收款", new: "新建发票（草稿）", preview: "预览过账",
+  copy: "复制成新草稿", approve: "发送审批", email: "发邮件", entries: "查找分录", custentries: "客户分录" };
+const moreHtml = items => `<span class="dd"><button class="btn outline icon" data-more-acts aria-label="更多"><i data-i="more"></i></button><div class="menu" hidden>${items.map(([a, t, red]) => `<button data-ls="${a}" class="${red ? "dangerous" : ""}">${t}</button>`).join("")}</div></span>`;
 let lsPage = "draft", LS, lsOrder, lsHidden, lsPicked = new Set(), lsAnchor = null, lsWs = null, lsRows = [], lsFromRowNum = false;
 const P = () => PAGES[lsPage], lcol = k => P().cols.find(c => c.k === k), lidx = k => lsOrder.indexOf(k);
 const money = (n, cur) => fmt(n, PLACES[cur] ?? 2);
@@ -5339,7 +5363,7 @@ const SIDE_KEY = "ledgerline.salesinvoice.side";
 function lsOpenPage(page) {
   lsPage = page; lsReset();
   try { localStorage.setItem(SIDE_KEY, page); } catch (_) {}
-  $("lsActs").innerHTML = P().acts; paintIcons($("lsActs"));
+  $("lsActs").innerHTML = P().acts + moreHtml(P().more); paintIcons($("lsActs"));
   $("lsColMenu").hidden = true; lsBuild();
 }
 function lsRender() {
@@ -5360,17 +5384,23 @@ function lsRender() {
       td("st").innerHTML = `<span class="badge ${P().st[i.st][0]}">${P().st[i.st][1]}</span>`;
       td("no").innerHTML = `<a class="doclink" data-no="${i.no}">${i.no}</a>`;
       td("amt").textContent = money(i.amt, i.cur);
-      if (td("open")) { td("open").textContent = money(i.open, i.cur); td("open").style.color = i.st === "overdue" ? "var(--danger)" : ""; }
+      if (td("open")) {
+        td("open").style.color = i.st === "overdue" ? "var(--danger)" : "";
+        if (i.st === "corrected") td("open").innerHTML = `<a class="lk" data-no="${i.newNo}" title="已更正为 ${i.newNo}（${i.memoNo} 冲掉原发票）">→ ${i.newNo}</a>`;
+        else if (i.st === "cancelled") td("open").innerHTML = `<span class="muted" title="${i.memoNo} 整张抵消">${i.memoNo} 抵消</span>`;
+        else td("open").textContent = money(i.open, i.cur);
+      }
+      if (dead(i)) td("amt").style.textDecoration = "line-through"; else td("amt").style.textDecoration = "";
     });
   }
   lsPaint();
 }
-function sums(list, k) { const m = {}; list.forEach(i => { m[i.cur] = (m[i.cur] || 0) + i[k]; }); return ["USD", "KHR", "THB"].filter(c => c in m).map(c => `${c} <b>${money(m[c], c)}</b>`).join(" · "); }
+function sums(list, k) { const m = {}; list.filter(i => !dead(i)).forEach(i => { m[i.cur] = (m[i.cur] || 0) + i[k]; }); return ["USD", "KHR", "THB"].filter(c => c in m).map(c => `${c} <b>${money(m[c], c)}</b>`).join(" · "); }
 function lsPaint() {
   lsRows.forEach((i, y) => { const tr = lsWs.records[y]?.[0]?.element.parentElement; if (tr) tr.classList.toggle("picked", lsPicked.has(i.no)); });
   const picked = lsRows.filter(i => lsPicked.has(i.no));
   $("lsActs").hidden = picked.length > 0; $("lsBulk").hidden = !picked.length;
-  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> 张：` + P().bulk.map(([a, t]) => `<button class="btn link" data-ls="${a}">${t}</button>`).join('<span class="sep">·</span>')
+  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> 张：` + P().bulk.filter(([a]) => a !== "edit" || picked.length === 1).map(([a, t, red]) => `<button class="btn link" data-ls="${a}" ${red ? 'style="color:var(--destructive)"' : ""}>${t}</button>`).join('<span class="sep">·</span>')
     + `<span class="sep">·</span><button class="btn link" style="color:var(--muted-foreground)" data-ls="unpick">取消选择</button>`;
   const lbl = { amt: "金额", open: "未收" };
   $("g3foot").innerHTML = `<span>共 <b>${lsRows.length}</b> 张</span>` + P().sums.map(k => `<span>${lbl[k]} ${sums(lsRows, k) || "—"}</span>`).join("") + `<span class="grow"></span>`
@@ -5389,7 +5419,7 @@ function lsFactbox(inv) {
   setFb($("fb3"), fits && (m ? m === "open" : !!inv));
   $("fb3").querySelector("[data-fbtoggle]").title = fits ? "" : "显示的列太多，放不下信息栏";
   if (!inv) { $("fb3T").textContent = "信息"; $("fb3Body").innerHTML = `<div class="fs muted">选中一张发票，看这个客户的情况</div>`; return; }
-  const mine = POSTED.filter(i => i.cust === inv.cust && i.open !== 0);
+  const mine = POSTED.filter(i => i.cust === inv.cust && !dead(i) && i.open !== 0);
   $("fb3T").textContent = "客户 · " + inv.cust;
   $("fb3Body").innerHTML = `<div class="fs"><h5>余额</h5>${sums(mine, "open").split(" · ").filter(Boolean).map(s => `<div class="kv"><span class="muted">未收</span><span class="num">${s}</span></div>`).join("") || '<div class="muted">没有未收</div>'}
       ${mine.some(i => i.st === "overdue") ? `<div class="kv"><span class="muted">其中逾期</span><span class="num" style="color:var(--danger)">${sums(mine.filter(i => i.st === "overdue"), "open")}</span></div>` : ""}</div>
@@ -5501,6 +5531,7 @@ $("listFrame").addEventListener("click", e => {
   const act = b.dataset.ls, n = lsPicked.size;
   if (act === "clear") { Object.assign(LS, { q: "", period: "全部", from: "", to: "", cust: [], cur: [], st: [] }); $("lsQ").value = ""; lsRender(); }
   else if (act === "unpick") { lsPicked.clear(); lsWs.resetSelection(); lsPaint(); }
+  else if (act === "edit" || act === "delete") lsEditDelete(act);
   else toast(`${ACT_TEXT[act] || act}${n ? `：选中的 ${n} 张` : ""}（样张不做事）`);
 });
 // 点列头排序（拖动、拉宽不算）；点行号选中（Shift 连选、Ctrl 加选）
@@ -5557,6 +5588,64 @@ $("fb3").querySelector("[data-fbtoggle]").addEventListener("click", () => {
 });
 $("fb3Auto").onclick = () => { try { localStorage.removeItem(fb3Key()); } catch (_) {} lsPaint(); };
 document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => { b.closest(".subnav").classList.toggle("closed"); if (lsWs) lsPaint(); });
+// 更多：页头右边的 ⋯
+$("lsActs").addEventListener("click", e => { const b = e.target.closest("[data-more-acts]"); if (!b) return; e.stopPropagation(); const m = b.nextElementSibling; m.hidden = !m.hidden; });
+// ---- 修改 / 删除：界面上是普通的增删改查，后台照 BC：已过账的不能改写，用贷项通知单冲销 ----
+const LOCKED_UNTIL = "2026-10-31";   // 样张假设：10 月及以前已锁账
+let memoSeq = 3, psiSeq = 121;
+const nextMemo = () => `SCM-${String(memoSeq++).padStart(3, "0")}`, peekMemo = (k = 0) => `SCM-${String(memoSeq + k).padStart(3, "0")}`;
+function lsDialog(title, body, buttons) {
+  const ov = $("lsDlg");
+  ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" style="max-width:520px"><button class="btn ghost icon sm x" data-dlg="close" aria-label="关闭">${icon("x")}</button>
+    <div><h4>${title}</h4></div><div class="dlgbody">${body}</div><div class="foot">${buttons.map(([k, t, cls]) => `<button class="btn ${cls || "outline"}" data-dlg="${k}">${t}</button>`).join("")}</div></div>`;
+  ov.hidden = false;
+  return new Promise(res => { ov.onclick = e => { const b = e.target.closest("[data-dlg]"); if (b || e.target === ov) { ov.hidden = true; res(b ? b.dataset.dlg : "close"); } }; });
+}
+const received = i => i.amt - i.open;   // 已核销的收款
+const lockNote = i => i.date <= LOCKED_UNTIL ? `<li>${i.no} 的期间（${i.date.slice(0, 7)}）已锁账，贷项通知单用当前未锁期间的日期（${TODAY}）。</li>` : "";
+async function lsEditDelete(act) {
+  const picked = lsRows.filter(i => lsPicked.has(i.no));
+  if (!picked.length) { toast("先选中一张发票", true); return; }
+  if (lsPage === "draft") {
+    if (act === "edit") { openInv(picked[0].no); return; }
+    const r = await lsDialog(picked.length > 1 ? `删除 ${picked.length} 张草稿？` : `删除草稿 ${picked[0].no}？`,
+      `<p>${picked.map(i => `${i.no}（${i.cust}，${money(i.amt, i.cur)} ${i.cur}）`).join("、")} 会被删除，不能恢复。</p><p class="muted">草稿还没过账，账上没有记录，可以直接删。</p>`,
+      [["cancel", "取消"], ["ok", "删除", "danger"]]);
+    if (r !== "ok") return;
+    picked.forEach(i => DRAFTS.splice(DRAFTS.indexOf(i), 1)); lsPicked.clear(); lsRender(); toast(`已删除 ${picked.length} 张草稿`); return;
+  }
+  const live = picked.filter(i => !dead(i));
+  if (!live.length) { toast("选中的发票已经取消或更正过了", true); return; }
+  if (act === "edit") {
+    const i = live[0], m = peekMemo(), n = `PSI-0${psiSeq}`;
+    const r = await lsDialog(`修改 ${i.no}`,
+      `<p>这张发票已经过账。下面两种改法：</p>
+       <div class="dlgsec"><b>直接改，不影响账</b><p class="muted">到期日、付款方式、备注、外部单据编号 —— 改完就保存，不开贷项通知单。</p></div>
+       <div class="dlgsec"><b>更正，影响账</b><p class="muted">客户、日期、金额、税、明细行 —— 系统会：</p>
+       <ol><li>开贷项通知单 ${m} 冲掉 ${i.no}；</li><li>按修改后的内容生成新发票（新编号，如 ${n}），过账后原发票标成“已更正 → ${n}”。</li>
+       ${received(i) > 0 ? `<li>这张发票已收 ${money(received(i), i.cur)} ${i.cur}，会先撤销核销，新发票过账后再把收款核销上去。</li>` : ""}${lockNote(i)}</ol></div>`,
+      [["cancel", "取消"], ["fields", "只改不影响账的字段"], ["correct", "更正（开贷项通知单）", "solid"]]);
+    if (r === "fields") { toast(`打开 ${i.no}，只有到期日、付款方式、备注、外部单据编号能改`); return; }
+    if (r !== "correct") return;
+    const memo = nextMemo(), no = `PSI-0${psiSeq++}`;
+    POSTED.push({ ...i, no, date: TODAY, open: i.amt, st: i.due < TODAY ? "overdue" : "unpaid", memo: i.memo + "（更正后）", memoNo: undefined, newNo: undefined });
+    Object.assign(i, { st: "corrected", open: 0, memoNo: memo, newNo: no });
+    lsPicked = new Set([no]); lsRender(); toast(`${memo} 已冲掉 ${i.no}；更正后的发票 ${no} 已生成（样张里内容不变）`); return;
+  }
+  const r = await lsDialog(live.length > 1 ? `删除 ${live.length} 张已过账的发票？` : `删除 ${live[0].no}？`,
+    `<p>已过账的发票不能真删。系统会给每张开一张贷项通知单整张抵消，原发票保留并标记为“已取消”：</p>
+     <ul>${live.map((i, k) => `<li>${i.no}（${i.cust}，${money(i.amt, i.cur)} ${i.cur}）→ 贷项通知单 ${peekMemo(k)}${received(i) > 0 ? `；已收 ${money(received(i), i.cur)} ${i.cur}，会先撤销核销，收款变成客户的预收款，可以再核销到别的发票` : ""}</li>`).join("")}
+     ${live.map(lockNote).join("")}</ul>`,
+    [["cancel", "取消"], ["ok", live.length > 1 ? `删除 ${live.length} 张（开贷项通知单）` : "删除（开贷项通知单）", "danger"]]);
+  if (r !== "ok") return;
+  const memos = live.map(i => { const memo = nextMemo(); Object.assign(i, { st: "cancelled", open: 0, memoNo: memo }); return `${i.no} → ${memo}`; });
+  lsPicked.clear(); lsRender(); toast(`已取消：${memos.join("，")}`);
+}
+// 试一下：直接打开两个确认框
+document.querySelectorAll("[data-try]").forEach(b => b.onclick = () => {
+  if (lsPage !== "posted") lsOpenPage("posted");
+  const no = b.dataset.try; lsPicked = new Set([no]); lsPaint(); lsEditDelete(b.dataset.act);
+});
 // 点空白处（不在行上）或按 Esc：取消选中，信息栏收起（同第 9 节）
 function lsClear() { if (!lsPicked.size) return; lsPicked.clear(); try { lsWs.resetSelection(); } catch (_) {} lsPaint(); }
 $("listFrame").addEventListener("mousedown", e => {
