@@ -23,11 +23,12 @@
   <main>
     <h1 class="pg-title">客户明细账</h1>
     <section class="s" id="sCd">
-      <p class="cap"><b class="k">用在哪</b>：中国式的应收明细账：按客户分组，期初余额、本期每一笔（借方 = 发票，贷方 = 收款 / 贷项通知单）、余额、本期合计、期末余额。对账、月底给老板看、打印给客户。例子：销售 → 往来 → 客户明细账。</p>
+      <p class="cap"><b class="k">用在哪</b>：照 BC 报表 104 Customer - Detail Trial Bal.：按客户列期初余额、期间里的每一条客户分类账分录、余额（本币）和合计。对账、月底给老板看、打印给客户；导出 Excel 是平表，直接做数据透视表。例子：销售 → 往来 → 客户明细账。</p>
       <div class="trybar"><b>试一试</b>
-        <span>期间换成“今年”，看 Mekong Trading、Angkor Build 的老单据</span>
-        <span>切到“原币”：泰铢、瑞尔客户按原币记账；“本币”下 Bangkok Office Mart 多一行汇兑收益</span>
-        <span>点客户那一行 → 信息栏；点 ▾ 收起一个客户；“只看有发生额的客户”</span>
+        <span>金边建材贸易：有一行“期初余额调整”（11 月收款，10 月的 PSI-0103 有汇兑收益）</span>
+        <span>Bangkok Office Mart：PSI-0109 借方是泰铢，余额按本币 365.71 走（汇兑收益并在分录里）</span>
+        <span>选项：按本币显示金额、只有一列金额、只看有发生额的客户；列设置：外部单据编号、分录号</span>
+        <span>导出 Excel 看平表；期间换“上月”“今年”</span>
         <span>信息栏手动开 / 关过会记住 <button class="btn link" id="cdFbAuto" hidden>恢复自动</button></span>
       </div>
       <div class="frame" id="cdFrame">
@@ -46,25 +47,25 @@
           </aside>
           <div class="pagewrap">
             <div class="page-head">
-              <h1>客户明细账</h1>
+              <h1>客户明细账</h1><span class="cd-per" id="cdPer"></span>
               <span class="grow"></span>
               <div class="acts" id="cdActs"><button class="btn outline" data-cd="print"><i data-i="printer"></i>打印</button><button class="btn outline" data-cd="export"><i data-i="download"></i>导出 Excel</button>
-                <span class="dd"><button class="btn outline icon caret" aria-label="更多"><i data-i="more"></i></button><div class="menu" hidden><button>按客户分页打印</button><button>给客户发对账单</button></div></span></div>
+                <span class="dd"><button class="btn outline icon caret" aria-label="更多"><i data-i="more"></i></button><div class="menu" hidden><button>给客户发对账单</button><button>打开客户分类账</button></div></span></div>
             </div>
             <div class="ltools" id="cdTools">
               <label class="cdl">期间</label><select class="input cd-sel" id="cdPeriod"><option>本月</option><option>上月</option><option>今年</option><option>自定义</option></select>
               <span id="cdRange" hidden><input class="input cd-date" id="cdFrom" placeholder="从 2026-10-01"> 至 <input class="input cd-date" id="cdTo" placeholder="到 2026-11-30"></span>
               <span class="chipwrap"><button class="chip" id="cdCustBtn"></button></span>
-              <div class="seg" id="cdView" role="tablist" style="margin-left:0"></div>
-              <label class="tgl"><input type="checkbox" id="cdActive"><span></span><em>只看有发生额的客户</em></label>
+              <span class="chipwrap"><button class="chip" id="cdPgBtn"></button></span>
+              <span class="chipwrap"><button class="chip" id="cdDimBtn"></button></span>
               <span class="grow"></span>
+              <span class="chipwrap"><button class="chip" id="cdOptBtn"></button></span>
               <button class="btn ghost sm" id="cdAll">全部收起 / 展开</button>
+              <span class="chipwrap"><button class="btn ghost sm" id="cdColBtn"></button></span>
             </div>
             <div class="pagebody">
               <div class="main">
-                <table class="dl" id="cdTable">
-                  <thead><tr><th style="width:92px">日期</th><th style="width:84px">单据类型</th><th style="width:84px">单据编号</th><th>摘要</th><th class="num" style="width:110px">借方</th><th class="num" style="width:110px">贷方</th><th class="num" style="width:136px">余额</th></tr></thead>
-                </table>
+                <table class="dl" id="cdTable"></table>
               </div>
               <aside class="factbox" id="fbC">
                 <div class="fh"><span class="t" id="fbCT">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="收起信息栏"><i data-i="panelright"></i></button></div>
@@ -77,10 +78,12 @@
       </div>
       <h3 class="sub">规则</h3>
       <ul class="rules">
-        <li><b>上面一排</b>：期间（本月 / 上月 / 今年 / 自定义）、客户（搜索 + 多选）、本币 / 原币、“只看有发生额的客户”；右边全部收起 / 展开。页头：打印、导出 Excel、更多。</li>
-        <li><b>每个客户一组</b>：客户编号和名称（点 ▾ 收起，收起时一行显示笔数和期末余额）→ 期初余额 → 本期每一笔：日期、单据类型、单据编号（点开单据）、摘要、借方、贷方、余额（写“借 / 贷”，零写“平”）→ 本期合计 → 期末余额。</li>
-        <li><b>本币 / 原币</b>：本币按 USD 记，外币客户多出“汇兑损益”那一行；原币按客户自己的币种记，没有汇兑损益。KHR 没有小数。</li>
-        <li><b>底栏</b>：所有客户的期初、借方、贷方、期末（本币一行；原币按币种分开）。<b>信息栏</b>：点客户那一行时展开，显示未收、逾期、未收的发票。</li>
+        <li><b>照 BC 104</b>：页头写期间（“期间：2026-11-01..2026-11-30”，默认本月）。筛选：客户（搜索 + 多选）、客户过账组、日期、部门 / 项目。选项：按本币显示金额、借方 / 贷方分两列（默认；不勾就一列“金额”）、每个客户另起一页（打印）、只看有发生额的客户。</li>
+        <li><b>每个客户</b>：期初余额（期间开始前的全部明细分录，本币）→ 期初余额调整（期间里记在期间前分录上的明细，例如汇兑损益；没有就不显示）→ 期间里过账的每一条分录，一条一行，没有单独的汇兑损益行 → 合计（借方、贷方、期末余额，本币）。点 ▾ 收起。</li>
+        <li><b>列</b>：过账日期、单据类型、单据编号（点开单据）、说明、币种、借方 / 贷方（或金额）、剩余金额（期末那天）、余额（本币，一直是本币，写“借 / 贷”，零写“平”）、到期日（收款不写）。列设置里：外部单据编号、分录号。</li>
+        <li><b>金额</b>：默认原币，带币种；余额、合计都是本币。分录的本币金额 = 期间里的 Amount (LCY)（初始 + 期间里的汇兑损益），所以余额加得上。</li>
+        <li><b>导出 Excel</b>：一张平表，一行一条分录；期初余额、期初余额调整也各一行（单据类型写明）；没有分组行、小计行、合并单元格；数字是数字，日期是日期。按客户加“金额(本币)”= 期末余额。</li>
+        <li><b>底栏</b>：所有客户的期初余额、调整、借方、贷方、期末余额（本币）。<b>信息栏</b>：点客户那一行打开，显示编号、过账组、未收和逾期的发票。</li>
       </ul>
     </section>
   </main>
@@ -101,6 +104,7 @@
 <script src="data/invoices.js"></script>
 <script src="data/ledger.js"></script>
 <script src="js/grid.js"></script>
+<script src="js/export.js"></script>
 <script src="js/page-cust-detail.js"></script>
 </body>
 </html>

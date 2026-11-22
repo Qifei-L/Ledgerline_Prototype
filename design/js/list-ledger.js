@@ -43,6 +43,7 @@ const LIST = {
   },
   onAct(act, picked) {
     const e = picked[0];
+    if (act === "export") { xlPreview("客户分类账", lsRows.map(e => cleXlRow(e, e.lcy, e.rem)), "按现在的筛选和排序导出。"); return true; }
     if (act === "apply") { if (!e) return true; if (e.rem === 0) { toast("这条已经结清，没有可核销的余额", true); return true; }
       openApply(); const d = $("applyView").querySelector(".dialog"); d.querySelector("h4").textContent = `核销 · ${e.no}`;
       d.querySelector(".desc").textContent = `${e.cust} · 剩余 ${money(e.rem, e.cur)} ${e.cur} · 选要核销的单据，填本次核销金额（样张里的列表是示例）`; return true; }
