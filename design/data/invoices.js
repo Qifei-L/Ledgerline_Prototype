@@ -19,6 +19,7 @@ const POSTED = [
   ["PSI-0110", "SI-0104", "2026-11-06", "2026-12-06", "金边建材贸易", "KHR", 2050000, 0.1, 0, "钢筋"],
   ["PSI-0111", "SI-0107", "2026-11-10", "2026-12-10", "Phnom Penh Fresh Mart", "USD", 3280.5, 0.1, 0, "冷库维修"],
   ["PSI-0112", "SI-0109", "2026-11-14", "2026-12-14", "Siem Reap Hotel Supply", "USD", 980, 0.1, 0, "毛巾"],
+  ["PSI-0113", "SO-0047", "2026-11-06", "2026-12-06", "Angkor Build Co., Ltd.", "USD", 17200, 0.1, 0, "门窗 40 套（订单 SO-0047，发货单 PSS-0031）"],
 ].map(([no, src, date, due, cust, cur, amt, rate, got, memo, fixed, memoNo, newNo]) => {
   const gross = withVat(amt, rate, cur), open = fixed ? 0 : Math.max(0, gross - got);
   return { no, src, date, due, cust, cur, amt, rate, gross, open, memo, memoNo, newNo,

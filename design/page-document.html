@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>销售发票 · Ledgerline</title>
+<title>销售单据 · Ledgerline</title>
 <link rel="stylesheet" href="vendor/jsuites.css">
 <link rel="stylesheet" href="vendor/jspreadsheet.css">
 <link rel="stylesheet" href="css/tokens.css">
@@ -65,10 +65,18 @@
 <div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
 
 <script src="js/core.js"></script>
-<script src="js/nav.js"></script>
 <script src="data/accounts.js"></script>
 <script src="data/invoices.js"></script>
 <script src="data/documents.js"></script>
+<script src="data/ledger.js"></script>
+<script src="data/customers.js"></script>
+<script src="data/items.js"></script>
+<script src="data/documents-A.js"></script>
+<script src="data/documents-B.js"></script>
+<script src="js/factbox-sales.js"></script>
+<script src="js/doc-types.js"></script>
+<script>$("docFrame").dataset.nav = "销售/" + DOC_NAV[docKindFromUrl()];</script>
+<script src="js/nav.js"></script>
 <script src="js/picker.js"></script>
 <script src="js/grid.js"></script>
 <script src="js/page-document.js"></script>

@@ -39,6 +39,16 @@ function applyCle(a, b, amt, date) {   // a = 收款 / 贷项通知单，b = 发
 }
 RECEIPTS_CLE.forEach(([no, date, cust, cur, amt, rate, to]) => { const p = addCle({ type: "收付款", no, date, due: date, cust, cur, orig: -amt, rem: 0, rate, memo: "收款" }); applyCle(p, byNo(to), amt, date); });
 MEMOS_CLE.forEach(([no, date, cust, cur, amt, to, memo]) => { const m = addCle({ type: "贷项通知单", no, date, due: date, cust, cur, orig: -amt, rem: 0, memo }); applyCle(m, byNo(to), amt, date); });
+// 退货贷项通知单、催款单附加费、财务费用（data/documents-B.js 的单据）：类型, 编号, 过账日期, 到期日, 客户, 币种, 金额（正 = 客户欠我们）, 剩余, 说明
+const CLE_B = [
+  ["贷项通知单", "SCM-003", "2026-11-08", "2026-11-08", "Phnom Penh Fresh Mart", "USD", -2035, -2035, "退货：冷柜（双门）"],
+  ["催款单", "IRM-0001", "2026-11-10", "2026-11-17", "Angkor Build Co., Ltd.", "USD", 5, 5, "催款附加费"],
+  ["催款单", "IRM-0002", "2026-11-17", "2026-11-24", "金边建材贸易", "KHR", 20500, 0, "催款附加费（11-18 已取消）"],
+  ["催款单", "IRM-0002", "2026-11-18", "2026-11-18", "金边建材贸易", "KHR", -20500, 0, "取消 IRM-0002"],   // BC 1393 取消：反向分录，和原分录核销
+  ["财务费用通知单", "IFCM-0001", "2026-11-20", "2026-12-04", "金边建材贸易", "KHR", 14045, 14045, "财务费用"],
+];
+const cleB = CLE_B.map(([type, no, date, due, cust, cur, orig, rem, memo]) => addCle({ type, no, date, due, cust, cur, orig, rem, memo }));
+applyCle(cleB[3], cleB[2], 20500, "2026-11-18");
 // 本币金额 = 明细分录里“算金额”的那几类（初始、汇兑损益；核销不算），同 BC 的 Amount (LCY)；本币剩余 = 全部明细分录合计
 const LEDGER_AMT = new Set(["初始", "汇兑损益", "付款折扣"]);
 const r2 = n => Math.round(n * 100) / 100;

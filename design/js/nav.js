@@ -18,13 +18,13 @@ const NAV = {
   // 销售：照 BC Business Manager 角色中心的 Sales 菜单，原样顺序、不分组（见 bc/sales-menu.md）。
   // 已过账 / 已发出的单据不单列，在各自清单里用开关切换：第 4 项 = [未过账标签, 已过账标签, 对应的 BC 已过账页面]
   销售: [
-    [null, [["客户", "page-customers.html", "Customer List（页面 22）+ Customer Card（页面 21）"], ["物品", null, "Item List（页面 31）"], ["物品费用", null, "Item Charges（页面 5800）"],
-      ["销售报价", null, "Sales Quotes（页面 9300）"], ["销售订单", null, "Sales Order List（页面 9305）", ["未过账", "已过账", "Posted Sales Shipments（页面 142）"]],
-      ["框架销售订单", null, "Blanket Sales Orders（页面 9303）"], ["销售发票", "page-list.html", "Sales Invoice List（页面 9301）", ["未过账", "已过账", "Posted Sales Invoices（页面 143）"]],
-      ["销售贷项通知单", null, "Sales Credit Memos（页面 9302）", ["未过账", "已过账", "Posted Sales Credit Memos（页面 144）"]],
-      ["销售退货单", null, "Sales Return Order List（页面 9304）", ["未过账", "已过账", "Posted Return Receipts（页面 6662）"]],
-      ["催款单", null, "Reminder List（页面 436）", ["未发出", "已发出", "Issued Reminder List（页面 440）"]],
-      ["财务费用通知单", null, "Finance Charge Memo List（页面 448）", ["未发出", "已发出", "Issued Fin. Charge Memo List（页面 452）"]]]],
+    [null, [["客户", "page-customers.html", "Customer List（页面 22）+ Customer Card（页面 21）"], ["物品", "page-list.html?l=items", "Item List（页面 31）+ Item Card（页面 30）"], ["物品费用", "page-item-charges.html", "Item Charges（页面 5800）"],
+      ["销售报价", "page-list.html?l=quotes", "Sales Quotes（页面 9300）"], ["销售订单", "page-list.html?l=orders", "Sales Order List（页面 9305）", ["未过账", "已过账", "Posted Sales Shipments（页面 142）"]],
+      ["框架销售订单", "page-list.html?l=blanket", "Blanket Sales Orders（页面 9303）"], ["销售发票", "page-list.html?l=invoices", "Sales Invoice List（页面 9301）", ["未过账", "已过账", "Posted Sales Invoices（页面 143）"]],
+      ["销售贷项通知单", "page-list.html?l=crmemos", "Sales Credit Memos（页面 9302）", ["未过账", "已过账", "Posted Sales Credit Memos（页面 144）"]],
+      ["销售退货单", "page-list.html?l=returns", "Sales Return Order List（页面 9304）", ["未过账", "已过账", "Posted Return Receipts（页面 6662）"]],
+      ["催款单", "page-list.html?l=reminders", "Reminder List（页面 436）", ["未发出", "已发出", "Issued Reminder List（页面 440）"]],
+      ["财务费用通知单", "page-list.html?l=finchg", "Finance Charge Memo List（页面 448）", ["未发出", "已发出", "Issued Fin. Charge Memo List（页面 452）"]]]],
   ],
   采购: [
     ["单据", [["采购报价", null, "Purchase Quotes（页面 9306）"], ["采购订单", null, "Purchase Order List（页面 9307）"], ["采购发票", null, "Purchase Invoices（页面 9308）+ Posted Purchase Invoices（页面 146）"],
@@ -36,7 +36,7 @@ const NAV = {
     ["设置", [["采购价格 / 折扣", null, "Purchase Price Lists（页面 7017）"], ["采购员", null, "Salespersons/Purchasers（页面 14）"], ["供应商过账组", null, "Vendor Posting Groups（页面 111）"]]],
   ],
   库存: [
-    ["物品", [["物品", null, "Item List（页面 31）"], ["物品类别", null, "Item Categories（页面 5730）"], ["计量单位", null, "Units of Measure（页面 209）"], ["仓库地点", null, "Location List（页面 15）"]]],
+    ["物品", [["物品", "page-list.html?l=items", "Item List（页面 31）"], ["物品类别", null, "Item Categories（页面 5730）"], ["计量单位", null, "Units of Measure（页面 209）"], ["仓库地点", null, "Location List（页面 15）"]]],
     ["日记账", [["物品日记账", null, "Item Journal（页面 40）—— 库存调整用它"], ["物品重分类日记账", null, "Item Reclass. Journal（页面 393）"], ["实物盘点日记账", null, "Phys. Inventory Journal（页面 392）"]]],
     ["调拨", [["调拨单", null, "Transfer Orders（页面 5742）"]]],
     ["查询", [["物品分类账", null, "Item Ledger Entries（页面 38）"], ["价值分录", null, "Value Entries（页面 5802）"], ["库存估值", null, "Inventory Valuation（报表 1001）"]]],

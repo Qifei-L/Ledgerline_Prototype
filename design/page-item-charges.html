@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>物品费用 · Ledgerline</title>
+<link rel="stylesheet" href="vendor/jsuites.css">
+<link rel="stylesheet" href="vendor/jspreadsheet.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+<script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+</head>
+<body class="app">
+<div class="frame" id="icFrame" data-nav="销售/物品费用">
+        <div class="app-bar">
+          <a class="brand" href="app.html">Ledgerline</a>
+          <nav class="mods"></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav" id="subnav3">
+            <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"></div>
+          </aside>
+          <div class="pagewrap">
+            <div class="page-head">
+              <h1>物品费用</h1>
+              <span class="grow"></span>
+              <div class="acts" id="icActs"></div>
+            </div>
+            <div class="pagebody"><div class="main"><div id="icGrid" class="lgrid"></div></div></div>
+          </div>
+        </div>
+        <div class="gridfoot pagefoot" id="icFoot"></div>
+      </div>
+
+
+
+<div class="ctip" id="ctip" hidden></div>
+<div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
+
+<script src="js/core.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/grid.js"></script>
+<script src="js/page-item-charges.js"></script>
+</body>
+</html>

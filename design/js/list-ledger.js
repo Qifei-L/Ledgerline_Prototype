@@ -1,5 +1,5 @@
 // 列表配置：客户分类账（照 BC 25 Customer Ledger Entries + Detailed Cust. Ledg. Entries），只读。数据在 data/ledger.js；引擎在 js/list.js
-const CLE_DOC = { 发票: "page-document.html?no=" };   // 发票能打开单据页；收款、贷项通知单的页面还没设计
+const CLE_DOC = { 发票: "page-document.html?no=", 贷项通知单: "page-document.html?no=", 催款单: "page-document.html?no=", 财务费用通知单: "page-document.html?no=" };   // 收款的页面还没设计
 let LEDIT = null;   // 正在“修改”的分录号（只改 BC Cust. Entry-Edit 允许的字段）
 const LIST = {
   key: "客户分类账", preset: (() => { const c = new URLSearchParams(location.search).get("cust"); return c ? { cust: [c] } : undefined; })(), unit: "条", selSum: "rem",

@@ -47,6 +47,7 @@ const LIST = {
   },
   onAct(act) {
     if (act === "new") { location.href = "page-document.html?new=1"; return true; }
+    if (act === "credit") { const p = lsRows.find(i => lsPicked.has(i.no)); if (!p) toast("先选中一张发票", true); else location.href = "page-document.html?doc=cm&new=1&from=" + encodeURIComponent(p.no); return true; }
     if (act === "edit" || act === "delete") { lsEditDelete(act); return true; }
     if (act === "release" || act === "reopen") { lsRelease(act); return true; }
   },
@@ -61,7 +62,7 @@ function lsRelease(act) {
 }
 // ---- 修改 / 删除：用户看到的就是普通的改和删，不讲后台怎么记账 ----
 // 后台（给我们看）：已过账的修改 = BC 更正（贷项通知单冲销 + 新发票），删除 = BC 取消（贷项通知单抵消、原发票标“已取消”）
-let memoSeq = 3, psiSeq = 121;
+let memoSeq = 4, psiSeq = 121;
 const nextMemo = () => `SCM-${String(memoSeq++).padStart(3, "0")}`;
 // BC 不让改 / 删的两种情况：一句话 + 一个按钮，不解释
 const LOCKED_UNTIL = "2026-10-31";   // 样张假设：10 月及以前已结账
@@ -73,7 +74,8 @@ function lsNotice(no, [line, act, label]) {
     <div class="foot"><button class="btn ghost" data-dlg="cancel">知道了</button><button class="btn" data-dlg="${act}">${label}</button></div></div>`;
   ov.hidden = false;
   ov.onclick = e => { const b = e.target.closest("[data-dlg]"); if (!b && e.target !== ov) return; ov.hidden = true;
-    if (b && b.dataset.dlg !== "cancel") toast(`${b.dataset.dlg === "unapply" ? "打开 " + no + " 的收款核销" : "新建贷项通知单，冲 " + no}（样张不做事）`); };
+    if (b && b.dataset.dlg === "credit") { location.href = "page-document.html?doc=cm&new=1&from=" + encodeURIComponent(no); return; }   // = BC Create Corrective Credit Memo
+    if (b && b.dataset.dlg !== "cancel") toast(`打开 ${no} 的收款核销（样张不做事）`); };
 }
 async function lsEditDelete(act) {
   const picked = lsRows.filter(i => lsPicked.has(i.no) && !dead(i));

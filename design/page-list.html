@@ -71,13 +71,30 @@
 <div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
 
 <script src="js/core.js"></script>
-<script src="js/nav.js"></script>
 <script src="data/accounts.js"></script>
 <script src="data/invoices.js"></script>
+<script src="data/ledger.js"></script>
+<script src="data/customers.js"></script>
 <script src="js/picker.js"></script>
 <script src="js/grid.js"></script>
-<script src="js/apply.js"></script>
-<script src="js/list-invoices.js"></script>
+<script>
+// 一个清单页，按地址换清单配置：?l=invoices | quotes | orders | blanket | crmemos | returns | reminders | finchg | items；?side=posted 打开已过账那一边
+const LIST_SRC = {
+  invoices: ["销售发票", ["js/apply.js", "js/list-invoices.js"]],
+  quotes: ["销售报价", ["data/items.js", "data/documents-A.js", "js/factbox-sales.js", "js/list-sales-A.js", "js/list-quotes.js"]],
+  orders: ["销售订单", ["data/items.js", "data/documents-A.js", "js/factbox-sales.js", "js/list-sales-A.js", "js/list-orders.js"]],
+  blanket: ["框架销售订单", ["data/items.js", "data/documents-A.js", "js/factbox-sales.js", "js/list-sales-A.js", "js/list-blanket.js"]],
+  crmemos: ["销售贷项通知单", ["data/documents-B.js", "js/list-credit-memos.js"]],
+  returns: ["销售退货单", ["data/documents-B.js", "js/list-return-orders.js"]],
+  reminders: ["催款单", ["data/documents-B.js", "js/list-reminders.js"]],
+  finchg: ["财务费用通知单", ["data/documents-B.js", "js/list-fin-charge-memos.js"]],
+  items: ["物品", ["data/items.js", "data/documents.js", "js/customer.js", "js/item.js", "js/list-items.js"]],
+};
+const LIST_KEY = LIST_SRC[new URLSearchParams(location.search).get("l")] ? new URLSearchParams(location.search).get("l") : "invoices";
+$("listFrame").dataset.nav = "销售/" + LIST_SRC[LIST_KEY][0]; document.title = LIST_SRC[LIST_KEY][0] + " · Ledgerline"; $("lsTitle").textContent = LIST_SRC[LIST_KEY][0];
+LIST_SRC[LIST_KEY][1].forEach(src => document.write(`<script src="${src}"><\/script>`));
+</script>
+<script src="js/nav.js"></script>
 <script src="js/filter-pane.js"></script>
 <script src="js/list.js"></script>
 </body>

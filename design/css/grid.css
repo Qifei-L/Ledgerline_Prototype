@@ -130,3 +130,8 @@
 .lgrid .lt:focus-visible tbody tr.picked > td { background-color: color-mix(in oklch, var(--link) 9%, transparent); }
 #listFrame.fp-open #g3 .lt thead th { top: 0; }
 .lsctx { min-width: 180px; }
+/* 催款单 / 财务费用通知单的开头、结尾文本行：灰字，不算金额 */
+.lgrid .jss_worksheet > tbody > tr.textline > td:not(:first-child) { color: var(--muted-foreground); }
+/* 单据页的行：列多放不下时在表格里横向滚动，页面本身不横向滚动 */
+#dLines { max-width: 100%; overflow-x: auto; }
+#dLines .jss_worksheet > thead { top: 0; }   /* 表格自己滚动时，表头贴着表格顶 */

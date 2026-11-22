@@ -337,7 +337,7 @@ if (typeof FP !== "undefined") FP.init({
 });
 // TanStack Table core 是 ES 模块：加载好再开第一页
 import(TANSTACK).then(m => { TC = m;
-  lsOpenPage((() => { const first = Object.keys(PAGES)[0]; try { const v = localStorage.getItem(SIDE_KEY); return v in PAGES ? v : first; } catch (_) { return first; } })());
+  lsOpenPage((() => { const first = Object.keys(PAGES)[0], side = new URLSearchParams(location.search).get("side"); if (side in PAGES) return side; try { const v = localStorage.getItem(SIDE_KEY); return v in PAGES ? v : first; } catch (_) { return first; } })());
   window.dispatchEvent(new Event("list-ready"));
 }).catch(() => { $("g3").innerHTML = '<div class="empty-state"><b>表格组件没加载上</b><div class="xs">需要联网（cdn.jsdelivr.net）</div></div>'; });
 

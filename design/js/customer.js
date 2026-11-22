@@ -22,9 +22,9 @@ function custStatsFb(c) {
 // BC 页面 9080 Sales Hist. Sell-to FactBox：进行中的单据和已过账单据的张数（点数字打开清单）
 function custHistFb(c) {
   const h = c.hist, cue = (n, t, href) => kvRow(t, `<a class="lk" ${href ? `href="${href}"` : `href="#" data-cue="${t}"`}>${n}</a>`);
-  return `<div class="fs"><h5>售至客户销售历史</h5>${kvRow("客户编号", c.no)}${cue(h.quotes, "进行中的销售报价")}${cue(h.blanket, "进行中的框架销售订单")}${cue(h.orders, "进行中的销售订单")}
-    ${cue(h.invoices, "进行中的销售发票", "page-list.html")}${cue(h.returns, "进行中的销售退货单")}${cue(h.credits, "进行中的销售贷项通知单")}
-    ${cue(h.pShip, "已过账销售发货单")}${cue(h.pInv, "已过账销售发票", "page-list.html")}${cue(h.pRet, "已过账销售退货收货单")}${cue(h.pCred, "已过账销售贷项通知单")}</div>`;
+  return `<div class="fs"><h5>售至客户销售历史</h5>${kvRow("客户编号", c.no)}${cue(h.quotes, "进行中的销售报价", "page-list.html?l=quotes")}${cue(h.blanket, "进行中的框架销售订单", "page-list.html?l=blanket")}${cue(h.orders, "进行中的销售订单", "page-list.html?l=orders")}
+    ${cue(h.invoices, "进行中的销售发票", "page-list.html?l=invoices")}${cue(h.returns, "进行中的销售退货单", "page-list.html?l=returns")}${cue(h.credits, "进行中的销售贷项通知单", "page-list.html?l=crmemos")}
+    ${cue(h.pShip, "已过账销售发货单", "page-list.html?l=orders&side=posted")}${cue(h.pInv, "已过账销售发票", "page-list.html?l=invoices&side=posted")}${cue(h.pRet, "已过账销售退货收货单", "page-list.html?l=returns&side=posted")}${cue(h.pCred, "已过账销售贷项通知单", "page-list.html?l=crmemos&side=posted")}</div>`;
 }
 document.addEventListener("click", e => { const a = e.target.closest("[data-cue]"); if (a) { e.preventDefault(); toast(`${a.dataset.cue}（清单还没设计）`); } });
 function custDlg(html, width = 520) {
@@ -42,11 +42,10 @@ function custStatsDlg(c) {
       ${kvRow("付款（本币）", usd(c.pay))}${kvRow("退款（本币）", usd(c.refunds))}${kvRow("最近收款日期", c.lastPayDate || "—")}${kvRow("平均收款期（天）", c.avgDays)}</div></div>
     <div class="foot"><button class="btn" data-cd="ok">关闭</button></div>`, 640);
 }
-// 新建单据：带上客户；发票有单据页，其它单据页还没设计
+// 新建单据：带上客户，打开对应的单据页
 function custNewDoc(act, c) {
-  if (act === "newInvoice") { location.href = "page-document.html?new=1" + (c ? "&cust=" + encodeURIComponent(c.name) : ""); return; }
-  const t = { newQuote: "销售报价", newOrder: "销售订单", newCrMemo: "销售贷项通知单", newReminder: "催款单" }[act];
-  toast(`新建${t}${c ? "：" + c.name : ""}（单据页还没设计）`);
+  const q = { newQuote: "new=quote", newOrder: "new=order", newInvoice: "new=1", newCrMemo: "doc=cm&new=1", newReminder: "doc=rm&new=1" }[act];
+  location.href = `page-document.html?${q}${c ? "&cust=" + encodeURIComponent(c.name) : ""}`;
 }
 // 报表：客户 - 明细试算表已设计（JSON 报表，打开 page-cust-detail.html），其它报表还没设计
 function custReport(a, c) {
