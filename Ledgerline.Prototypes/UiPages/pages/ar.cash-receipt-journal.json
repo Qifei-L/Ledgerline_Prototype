@@ -300,7 +300,6 @@
       "width": "s",
       "importance": "additional",
       "hint": "BC：Bal. Account Type。收款日记账通常是「银行账户」。",
-      "edit": "choice",
       "options": [
         {
           "value": "总账科目",
