@@ -38,7 +38,7 @@
     {"key": "shortcutDim1", "title": "部门代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Shortcut Dimension 1 Code。快捷维度 1（演示公司里是部门）。", "edit": "code"},
     {"key": "shortcutDim2", "title": "项目代码", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Shortcut Dimension 2 Code。快捷维度 2（演示公司里是客户组或项目）。", "edit": "code"},
     {"key": "appliesToDocType", "title": "核销单据类型", "kind": "status", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. Type。记客户/供应商时，过账后自动核销到哪类单据。"},
-    {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账后自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}"}}}
+    {"key": "appliesToDocNo", "title": "核销单据编号", "kind": "code", "width": "s", "importance": "standard", "hint": "BC：Applies-to Doc. No.。过账后自动核销到哪张单据。", "edit": "lookup", "lookup": {"source": "journal-apply-docs", "value": "documentNo", "label": "label", "params": {"accountType": "{accountType}", "accountNo": "{accountNo}", "documentType": "{documentType}"}}}
   ],
   "footer": [
     {"key": "accountName", "title": "账户名称", "kind": "text", "hint": "BC：Account Name。当前行账户编号对应的名称。"},

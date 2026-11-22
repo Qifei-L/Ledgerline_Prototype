@@ -20,17 +20,23 @@ const useStyles = makeStyles({
   },
   on: { backgroundColor: tokens.colorNeutralBackground1Selected, ":hover": { backgroundColor: tokens.colorNeutralBackground1Selected } },
   code: { color: tokens.colorNeutralForeground3, display: "inline-block", minWidth: "64px", marginRight: "8px" },
+  tag: { color: tokens.colorNeutralForeground4, fontSize: tokens.fontSizeBase100, display: "inline-block", minWidth: "36px" },
   mark: { backgroundColor: tokens.colorPaletteYellowBackground2, color: "inherit", padding: 0 },
 });
+
+/** value, label; for a lookup over several kinds (`types`), the kind's tag and value. */
+export type Opt = [string, string, string?, string?];
 
 export interface PickState {
   cell: string;
   rowId: number;
   col: Column;
-  opts: [string, string][];
+  opts: Opt[];
   hi: number;
   /** "个客户" → "12 个客户匹配"; "项" → "3 项匹配". */
   noun: string;
+  /** Shown instead of the count when there is nothing to list yet ("先选账户"). */
+  hint?: string;
 }
 
 function filtered(p: PickState, query: string): number[] {
@@ -61,7 +67,7 @@ export function Picker({ pick, query, onChoose }: { pick: PickState; query: stri
   const q = query.trim().toLowerCase();
 
   useLayoutEffect(() => {
-    const input = document.querySelector<HTMLInputElement>(`input[data-cell="${CSS.escape(pick.cell)}"]`);
+    const input = document.querySelector<HTMLInputElement>(`[data-cell="${CSS.escape(pick.cell)}"]`);
     const el = box.current;
     if (!input || !el) return;
     const r = input.getBoundingClientRect();
@@ -72,10 +78,11 @@ export function Picker({ pick, query, onChoose }: { pick: PickState; query: stri
 
   return (
     <div className={s.box} ref={box} role="listbox" onMouseDown={(e) => e.preventDefault()}>
-      <div className={s.count}>{all.length} {pick.noun}{q ? "匹配" : ""}{all.length > MAX ? `，只列出前 ${MAX} 个` : ""}</div>
+      <div className={s.count}>{pick.hint ?? <>{all.length} {pick.noun}</>}{q ? "匹配" : ""}{!pick.hint && all.length > MAX ? `，只列出前 ${MAX} 个` : ""}</div>
       {shown.map((i, k) => (
-        <div key={pick.opts[i][0]} role="option" aria-selected={k === pick.hi} className={mergeClasses(s.opt, k === pick.hi && s.on)}
+        <div key={i} role="option" aria-selected={k === pick.hi} className={mergeClasses(s.opt, k === pick.hi && s.on)}
           onMouseDown={() => onChoose(k)}>
+          {pick.opts[i][2] && <span className={s.tag}>{pick.opts[i][2]}</span>}
           <span className={s.code}><Marked text={pick.opts[i][0]} q={q} /></span>
           {pick.opts[i][1] !== pick.opts[i][0] && <Marked text={pick.opts[i][1]} q={q} />}
         </div>

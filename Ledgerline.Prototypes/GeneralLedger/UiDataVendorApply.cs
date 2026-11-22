@@ -31,7 +31,7 @@ public static partial class UiData
             ("externalDocNo", e.ExtDocNo), ("description", e.Description), ("currency", e.Currency), ("amount", -e.Amount), ("remaining", -e.Remaining),
             ("remainingLcy", -e.RemainingLcy), ("dueDate", e.DocType == CvDocType.Payment ? "" : D(e.DueDate)),
             ("pmtDiscDate", D(e.PmtDiscDate)), ("remPmtDisc", e.PmtDiscDate >= a.Date ? -e.RemPmtDiscPossible : 0m), ("onHold", e.OnHold),
-            ("appliesToId", e.AppliesToId), ("marked", GlBook.Marked(a, e)),
+            ("appliesToId", e.AppliesToId), ("marked", GlBook.Marked(a, e)), ("sameDirection", GlBook.SameDirection(CvSide.Vendor, a, e)),
             ("amountToApply", GlBook.Marked(a, e) ? Math.Abs(GlBook.ToApply(e)) : 0m))).ToList();
         var r = List(rows, new QueryCollection(), ["documentNo", "description", "externalDocNo"], "amountToApply");
         var marked = cands.Where(e => GlBook.Marked(a, e)).ToList();
@@ -52,7 +52,7 @@ public static partial class UiData
             ("appliesToIdValue", a.Id),
             ("availableAmount", available * sgn), ("appliedAmount", -applied * sgn), ("pmtDiscAmount", -disc * sgn),
             ("balance", available * sgn + applied * sgn - disc * sgn),
-            ("markedCount", marked.Count));
+            ("markedCount", marked.Count), ("applyWarning", GlBook.ApplyWarning(CvSide.Vendor, a, marked)));
         return r;
     }
 

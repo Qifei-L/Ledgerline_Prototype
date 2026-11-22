@@ -86,6 +86,7 @@
       "title": "过账日期",
       "kind": "date",
       "width": "s",
+      "w": 100,
       "importance": "promoted",
       "sort": true,
       "hint": "BC：Posting Date。"
@@ -95,6 +96,7 @@
       "title": "单据类型",
       "kind": "status",
       "width": "s",
+      "w": 90,
       "importance": "promoted",
       "hint": "BC：Document Type。"
     },
@@ -103,6 +105,7 @@
       "title": "单据编号",
       "kind": "code",
       "width": "s",
+      "w": 110,
       "importance": "promoted",
       "sort": true,
       "hint": "BC：Document No.。"
@@ -112,6 +115,7 @@
       "title": "银行账户编号",
       "kind": "code",
       "width": "s",
+      "w": 110,
       "importance": "promoted",
       "hint": "BC：Bank Account No.。"
     },
@@ -128,6 +132,7 @@
       "title": "往来方",
       "kind": "text",
       "width": "m",
+      "w": 160,
       "importance": "standard",
       "hint": "原型补充：付款 / 收款的客户或供应商。"
     },
@@ -136,6 +141,7 @@
       "title": "货币代码",
       "kind": "code",
       "width": "xs",
+      "w": 80,
       "importance": "promoted",
       "blankText": "本位币",
       "hint": "BC：Currency Code。银行账户的币种。"
@@ -145,6 +151,7 @@
       "title": "金额",
       "kind": "money",
       "width": "m",
+      "w": 120,
       "importance": "promoted",
       "sum": true,
       "hint": "BC：Amount。银行账户币种的金额，存入为正、支出为负。"
@@ -154,6 +161,7 @@
       "title": "金额（本位币）",
       "kind": "money",
       "width": "m",
+      "w": 120,
       "importance": "promoted",
       "sum": true,
       "hint": "BC：Amount (LCY)。"
@@ -163,6 +171,7 @@
       "title": "未结",
       "kind": "status",
       "width": "xs",
+      "w": 60,
       "importance": "promoted",
       "hint": "BC：Open。还没有在已过账的对账单里对上（原型没有剩余金额，整条或未结或已结）。"
     },
@@ -171,6 +180,7 @@
       "title": "对账单状态",
       "kind": "status",
       "width": "s",
+      "w": 90,
       "importance": "standard",
       "hint": "BC：Statement Status。未对账 / 已匹配 / 已对账。"
     },
@@ -179,6 +189,7 @@
       "title": "对账单编号",
       "kind": "code",
       "width": "s",
+      "w": 100,
       "importance": "standard",
       "hint": "BC：Statement No.。"
     },
@@ -187,6 +198,7 @@
       "title": "对账单行号",
       "kind": "int",
       "width": "xs",
+      "w": 90,
       "importance": "additional",
       "hint": "BC：Statement Line No.。"
     },
@@ -195,6 +207,7 @@
       "title": "已冲销",
       "kind": "status",
       "width": "xs",
+      "w": 70,
       "importance": "standard",
       "hint": "BC：Reversed。"
     },
@@ -203,6 +216,7 @@
       "title": "交易编号",
       "kind": "int",
       "width": "xs",
+      "w": 80,
       "importance": "additional",
       "hint": "BC：Transaction No.。"
     },
@@ -211,6 +225,7 @@
       "title": "分录编号",
       "kind": "int",
       "width": "xs",
+      "w": 80,
       "importance": "standard",
       "sort": true,
       "hint": "BC：Entry No.。"

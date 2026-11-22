@@ -11,6 +11,12 @@ body { font: 12px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
 .bar .grow { flex: 1; }
 .bar .count { color: var(--colorNeutralForeground3); line-height: 24px; }
 .scroll { overflow-x: auto; }
+/* A grid's own scroll area (both ways): the rows in view are drawn, the header and total row stick. */
+.grid-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+tr.spacer td { padding: 0; border: 0; }
+/* A header's right edge: drag to resize the column. */
+.col-resize { position: absolute; right: 0; top: 0; bottom: 0; width: 5px; cursor: col-resize; touch-action: none; user-select: none; z-index: 1; }
+.col-resize:hover, .col-resize.on { background: var(--colorBrandStroke1); }
 .status { color: var(--colorNeutralForeground3); font-size: 11px; }
 .foot-fields { display: flex; gap: 8px 24px; justify-content: flex-end; flex-wrap: wrap; }
 .foot-field { display: flex; align-items: center; gap: 8px; }
@@ -19,10 +25,21 @@ body { font: 12px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
 /* The entry grid (the approved receipt-table.html): every cell a plain input, always editable, no focus outline. */
 table.entry { border-collapse: collapse; table-layout: fixed; color: var(--colorNeutralForeground1); }
 table.entry th, table.entry td { border: 1px solid var(--colorNeutralStroke1); padding: 0; }
-table.entry th { background: var(--colorNeutralBackground3); padding: 4px 5px; font-weight: var(--fontWeightSemibold); text-align: left;
+table.entry th { background: var(--colorNeutralBackground3); padding: 4px 5px; height: 25px; font-weight: var(--fontWeightSemibold); text-align: left;
                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.entry th .req { color: var(--colorPaletteRedForeground1); }
-table.entry input { font: inherit; color: inherit; border: 0; padding: 2px 5px; height: 22px; width: 100%; background: transparent; outline: none; }
+table.entry input { font: inherit; color: inherit; border: 0; padding: 2px 5px; height: 22px; width: 100%; background: transparent; outline: none;
+                    text-overflow: ellipsis; }
+table.entry tbody tr:not(.spacer) { height: 23px; }
+/* A free-text cell: one line with "…" until edited; edited text longer than the cell wraps over the rows below. */
+table.entry td.tx { position: relative; }
+table.entry td.tx textarea { position: absolute; left: 0; top: 0; width: 100%; height: 22px; margin: 0; font: inherit; line-height: 16px;
+  padding: 3px 5px; border: 0; outline: none; resize: none; overflow: hidden; white-space: nowrap; color: transparent; background: transparent; }
+table.entry td.tx .cut { position: absolute; inset: 0; padding: 3px 5px; line-height: 16px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; pointer-events: none; }
+table.entry td.tx textarea:focus { color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; z-index: 3; }
+table.entry td.tx textarea:focus + .cut { display: none; }
+table.entry td.tx textarea.grown { background: var(--colorNeutralBackground1); box-shadow: var(--shadow8); outline: 1px solid var(--colorNeutralStroke1); }
 table.entry td.ro { padding: 2px 5px; color: var(--colorNeutralForeground3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.entry td.missing { box-shadow: inset 0 -2px 0 var(--colorPaletteRedBorderActive); } /* Fluent's invalid look: a red line under the cell, no fill */
 table.entry tfoot td { padding: 2px 5px; font-weight: var(--fontWeightSemibold); background: var(--colorNeutralBackground2); }

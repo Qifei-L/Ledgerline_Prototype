@@ -32,7 +32,8 @@
     }
   },
   "rowStyle": {
-    "bold": "marked"
+    "bold": "marked",
+    "muted": "sameDirection"
   },
   "columns": [
     {
@@ -162,6 +163,13 @@
     }
   ],
   "footer": [
+    {
+      "key": "applyWarning",
+      "title": "注意",
+      "kind": "text",
+      "hideIfEmpty": true,
+      "hint": "选了分录但没有方向相反的（例如收款核销发票）：过账时没有可以核销的金额。同方向的分录（排在后面、灰色）可以和核销中的分录一起核销方向相反的分录。"
+    },
     {
       "key": "applyingDoc",
       "title": "核销中的分录",
