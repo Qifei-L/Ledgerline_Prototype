@@ -9,7 +9,7 @@
   "source": { "name": "vendor-apply-entries", "params": { "entry": "{entry}", "template": "{template}", "batch": "{batch}", "lineNo": "{lineNo}", "doc": "{doc}", "user": "{@user}" }, "paging": "client" },
   "editable": true,
   "write": { "name": "vendor-apply-entry", "key": ["entryNo"], "params": { "entry": "{entry}", "template": "{template}", "batch": "{batch}", "lineNo": "{lineNo}", "doc": "{doc}", "user": "{@user}" } },
-  "rowStyle": { "bold": "marked" },
+  "rowStyle": { "bold": "marked", "muted": "sameDirection" },
   "columns": [
     { "key": "appliesToId", "title": "核销 ID", "kind": "code", "width": "s", "importance": "promoted", "hint": "BC：Applies-to ID。标记要核销的分录：从分类账分录打开时是当前用户，从日记账行打开时是那一行的单据编号。点「设置核销 ID」设置或取消。" },
     { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。" },
@@ -29,6 +29,7 @@
     { "key": "entryNo", "title": "分录号", "kind": "int", "width": "xs", "importance": "standard", "hint": "BC：Entry No.。" }
   ],
   "footer": [
+    { "key": "applyWarning", "title": "注意", "kind": "text", "hideIfEmpty": true, "hint": "选了分录但没有方向相反的（例如付款核销发票）：过账时没有可以核销的金额。同方向的分录（排在后面、灰色）可以和核销中的分录一起核销方向相反的分录。" },
     { "key": "applyingDoc", "title": "核销中的分录", "kind": "text", "hint": "BC：页面「常规」里的核销中的分录（Applying Entry）：从分类账分录打开时是那条分录，从日记账打开时是那一行。" },
     { "key": "applnCurrency", "title": "核销币种", "kind": "code", "hint": "BC：Appln. Currency。" },
     { "key": "availableAmount", "title": "可用金额", "kind": "money", "hint": "BC：Available Amount。核销中的分录的剩余金额（日记账行：行金额）。" },

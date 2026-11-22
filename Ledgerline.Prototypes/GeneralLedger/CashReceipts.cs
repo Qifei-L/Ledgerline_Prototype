@@ -43,8 +43,8 @@ public partial class GlBook
     }
 
     /// Open entries of the customer in the applying currency (or one 销售和应收设置 · 币种间核销 allows), not the applying entry.
-    public List<CvEntry> CustApplyCandidates(ApplyFrom a) => CvOf(CvSide.Customer)
-        .Where(e => e.ContactId == a.Vendor.Id && e.Open && CanApplyBetween(CvSide.Customer, a.Currency, e.Currency) && e != a.Entry).OrderBy(e => e.No).ToList();
+    public List<CvEntry> CustApplyCandidates(ApplyFrom a) => OppositeFirst(CvSide.Customer, a, CvOf(CvSide.Customer)
+        .Where(e => e.ContactId == a.Vendor.Id && e.Open && CanApplyBetween(CvSide.Customer, a.Currency, e.Currency) && e != a.Entry));
 
     /// A marked entry's payment discount still possible on the applying date (whole remaining applied, same currency); entry sign.
     public static decimal DiscOf(ApplyFrom a, CvEntry e) =>

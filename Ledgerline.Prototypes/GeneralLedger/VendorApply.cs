@@ -59,8 +59,40 @@ public partial class GlBook
 
     /// The entries the page can apply: open entries of the vendor in the applying currency, or in any currency 采购和应付设置 ·
     /// 币种间核销 allows (not the applying entry itself).
-    public List<CvEntry> ApplyCandidates(ApplyFrom a) => CvOf(CvSide.Vendor)
-        .Where(e => e.ContactId == a.Vendor.Id && e.Open && CanApplyBetween(CvSide.Vendor, a.Currency, e.Currency) && e != a.Entry).OrderBy(e => e.No).ToList();
+    public List<CvEntry> ApplyCandidates(ApplyFrom a) => OppositeFirst(CvSide.Vendor, a, CvOf(CvSide.Vendor)
+        .Where(e => e.ContactId == a.Vendor.Id && e.Open && CanApplyBetween(CvSide.Vendor, a.Currency, e.Currency) && e != a.Entry));
+
+    /// The applying side's G/L sign: the entry's remaining, the journal line's amount, else what the line's document type will
+    /// post (a payment or credit memo pays what is owed: negative for a customer, positive for a vendor); an unposted purchase
+    /// credit memo / return order will be positive. 0: not known.
+    public static int ApplyingSign(CvSide side, ApplyFrom a)
+    {
+        if (a.Entry is { } x) return Math.Sign(x.Remaining);
+        if (a.Draft != null) return 1;
+        if (a.Line is not { } l) return 0;
+        if (l.Amount != 0) return Math.Sign(l.Amount);
+        CvDocType t;
+        try { t = CvText.ParseDocType(l.DocType); } catch (ArgumentException) { t = CvDocType.None; }
+        var pays = t is CvDocType.None or CvDocType.Payment or CvDocType.CreditMemo;
+        return (side == CvSide.Customer) == pays ? -1 : 1;
+    }
+
+    /// Is the entry of the applying side's direction? BC applies the applying entry together with marked entries of its sign
+    /// against the marked entries of the other sign (CvLedger.cs ApplySet), so both can be marked; the other direction is what
+    /// gets paid.
+    public static bool SameDirection(CvSide side, ApplyFrom a, CvEntry e) => ApplyingSign(side, a) is var s && s != 0 && Math.Sign(e.Remaining) == s;
+
+    /// The other direction first (what the applying side can pay), then the same direction; each by entry no.
+    static List<CvEntry> OppositeFirst(CvSide side, ApplyFrom a, IEnumerable<CvEntry> open) =>
+        open.OrderBy(e => SameDirection(side, a, e)).ThenBy(e => e.No).ToList();
+
+    /// The apply pages' footer warning: entries are marked but none of the other direction, so posting has nothing to apply.
+    public static string ApplyWarning(CvSide side, ApplyFrom a, List<CvEntry> marked)
+    {
+        var s = ApplyingSign(side, a);
+        if (marked.Count == 0 || s == 0 || marked.Any(e => Math.Sign(e.Remaining) == -s)) return "";
+        return side == CvSide.Customer ? "还没有选方向相反的分录（例如发票），过账时不能核销" : "还没有选方向相反的分录（例如采购发票），过账时不能核销";
+    }
 
     /// Is the entry marked for this application (ledger: 核销 ID = the user's; journal: on the line's list)?
     public static bool Marked(ApplyFrom a, CvEntry e) => a.Line != null ? a.Line.AppliesToEntries.Contains(e.No) : e.AppliesToId == a.Id;
