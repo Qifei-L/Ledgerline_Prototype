@@ -64,11 +64,12 @@ public static class UiWriteVendorCard
 
     /// 新建 (BC: Vendor.OnInsert): the next number of the vendor series, Invoice Disc. Code = the number, application method 手动;
     /// everything else blank until filled in (BC without vendor templates). Name blank too: the card asks for it.
-    public static Contact NewVendor(GlBook gl)
+    public static Contact NewVendor(GlBook gl, string? typedNo = null)
     {
         var m = gl.M;
+        var no = PartyCardOps.NextNo(m, false, typedNo);
         var c = new Contact { Id = m.NextId(), Name = "", IsVendor = true, LastModified = (m.Clock ?? DateTime.Now).Date };
-        c.Vend.No = PartyCardOps.NextNo(m, false);
+        c.Vend.No = no;
         c.Vend.InvoiceDiscCode = c.Vend.No;
         m.Contacts.Add(c);
         m.Log("供应商", c.Vend.No, "编号", null, c.Vend.No, "新增");
@@ -87,7 +88,12 @@ public static class UiWriteVendorCard
         Contact c;
         switch (r.Op)
         {
-            case "insert": c = NewVendor(gl); break;
+            // 编号 typed on a new card: accepted only with 手工编号 on the vendor series (BC: TestManual on No.).
+            case "insert":
+                try { c = NewVendor(gl, r.Values.Str("no")); }
+                catch (ArgumentException e) when (e is not UiFieldException) { throw new UiFieldException("no", e.Message); }
+                r.Values?.Remove("no");
+                break;
             case "update": c = Vendor(gl, r.Key.Str("no")); break;
             default: throw new UiFieldException("op", UiI18n.T(Msg.OpNotSupported));
         }

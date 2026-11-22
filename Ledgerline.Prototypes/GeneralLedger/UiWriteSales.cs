@@ -106,7 +106,13 @@ public static class UiWriteSales
         SalesDraft d;
         switch (r.Op)
         {
-            case "insert": d = gl.NewSalesDraft(SalesText.ParseSalesType(r.Params.Str("type") ?? v.Str("type") ?? r.Key.Str("type"))); break;
+            case "insert":
+                // 编号 typed on a new document: only with 手工编号 on the series (BC: TestManual on No.).
+                var type = SalesText.ParseSalesType(r.Params.Str("type") ?? v.Str("type") ?? r.Key.Str("type"));
+                try { d = gl.NewSalesDraft(type, v.Str("no")); }
+                catch (ArgumentException e) when (e is not UiFieldException) { throw new UiFieldException("no", e.Message); }
+                v?.Remove("no");
+                break;
             case "update": d = gl.SalesDraft(r.Key.Str("no")); break;
             case "delete":
                 d = gl.SalesDraft(r.Key.Str("no"));

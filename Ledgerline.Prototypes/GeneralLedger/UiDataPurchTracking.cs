@@ -7,8 +7,6 @@ public static partial class UiData
         Sources["purchase-tracking-lines"] = (gl, q) => { var d = gl.Draft(Str(q, "no")); return TrackingOut(gl, d, gl.DraftLine(d, int.TryParse(Str(q, "lineNo"), out var n) ? n : 0)); };
         Sources["purchase-tracking-available"] = TrackingAvailable;
         Sources["purchase-lines-to-get"] = LinesToGet;
-        Sources["no-series"] = (gl, q) => List((gl.M.NoSeries ?? []).Select(s => R(("code", s.Code), ("description", s.Description), ("startingNo", s.StartingNo),
-            ("lastNoUsed", s.LastNoUsed), ("label", $"{s.Code} {s.Description}（下一个 {(s.LastNoUsed == null ? s.StartingNo : GlBook.IncStr(s.LastNoUsed))}）"))), q, ["code", "description"]);
         // The posted receipt / return shipment lines: line no., what undo needs, the line's lot / serial and whether it is a correction.
         var receipt = Sources["posted-purchase-doc"];
         Sources["posted-purchase-doc"] = (gl, q) => PostedTrackingFields(gl, q, receipt(gl, q));

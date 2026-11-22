@@ -70,14 +70,16 @@ public class JournalLine
     public bool HasBal => !string.IsNullOrEmpty(BalNo);
 }
 
-/// 一般日记账批 (General Journal Batch) of the template "一般", with its own number series.
+/// 一般日记账批 (General Journal Batch), with its number series.
 public class JournalBatch
 {
     public string Name { get; set; } = "";
     /// 日记账模板: 一般 / 收款 / 付款 / 采购 / 销售 (General, Cash Receipts, Payments, Purchases, Sales).
     public string Template { get; set; } = "一般";
-    public string Prefix { get; set; } = "GJ";
-    public int LastNo { get; set; }
+    /// 编号规则 (No. Series): new lines' document numbers, checked at posting; null = a book saved before series (set on load).
+    public string? NoSeries { get; set; }
+    /// 过账编号规则 (Posting No. Series): blank = documents post with their own numbers; else they are renumbered from it at posting.
+    public string PostingNoSeries { get; set; } = "";
     public int LastLineNo { get; set; }
     public List<JournalLine> Lines { get; set; } = new();
 }
@@ -103,9 +105,9 @@ public partial class GlBook
 
     public static readonly string[] Templates = ["一般", "收款", "付款", "采购", "销售"];
 
-    static (string Prefix, string Source) TemplateInfo(string t) => t switch
+    static string SourceOf(string t) => t switch
     {
-        "收款" => ("CR", "CASHRECJNL"), "付款" => ("PV", "PAYMENTJNL"), "采购" => ("PJ", "PURCHJNL"), "销售" => ("SJ", "SALESJNL"), _ => ("GJ", "GENJNL")
+        "收款" => "CASHRECJNL", "付款" => "PAYMENTJNL", "采购" => "PURCHJNL", "销售" => "SALESJNL", _ => "GENJNL"
     };
 
     public JournalBatch Batch(string name, bool create = false, string? template = null)
@@ -116,20 +118,74 @@ public partial class GlBook
             if (!create) throw new ArgumentException($"没有日记账批：{name}");
             var t = template ?? "一般";
             if (!Templates.Contains(t)) throw new ArgumentException($"日记账模板看不懂：{t}（{string.Join(" / ", Templates)}）");
-            Batches.Add(b = new JournalBatch { Name = name, Template = t, Prefix = TemplateInfo(t).Prefix });
+            // BC: a new batch takes its template's No. Series.
+            Batches.Add(b = new JournalBatch { Name = name, Template = t, NoSeries = M.NoSetup.GetValueOrDefault(NoSeriesSetup.TemplateKey(t)) ?? "" });
         }
         else if (template != null && template != b.Template) throw new ArgumentException($"日记账批 {name} 属于模板 {b.Template}");
         return b;
     }
 
-    /// Next number from the template's series (all batches of a template share it, as a BC number series can).
-    string NextJournalNo(JournalBatch of)
+    /// A new line's document no. (BC Gen. Journal Line SetUpNewLine): the first line of a batch peeks at the batch's series (the
+    /// number is taken only at posting); after that the line before's number while its document is unbalanced, else that number + 1.
+    public string NewLineDocNo(JournalBatch b, JournalLine? prev, DateTime date)
     {
-        var same = Batches.Where(b => b.Template == of.Template).ToList();
-        var used = same.Select(b => b.LastNo).DefaultIfEmpty(0).Max();
-        foreach (var b in same) b.LastNo = used + 1;
-        return $"{TemplateInfo(of.Template).Prefix}{used + 1:00000}";
+        if (prev == null) return b.NoSeries is { Length: > 0 } s ? M.PeekNo(s, date) : "";
+        if (Unbalanced(b.Lines.Where(x => x.DocNo == prev.DocNo && x.Date == prev.Date)) != 0) return prev.DocNo;
+        return prev.DocNo.Any(char.IsDigit) ? IncStr(prev.DocNo) : prev.DocNo;
     }
+
+    /// Posting's number check (BC Gen. Jnl.-Post Batch): with a 编号规则, each document in turn must carry the series' next number,
+    /// which it then takes; another number needs 手工编号. With a 过账编号规则 the documents are renumbered from it (CheckDocumentNo).
+    void ApplyJournalNoSeries(JournalBatch b)
+    {
+        if (b.NoSeries is { Length: > 0 } ns)
+        {
+            string? last = null;
+            foreach (var l in b.Lines)
+            {
+                if (l.DocNo == last) continue;
+                last = l.DocNo;
+                if (l.DocNo == M.PeekNo(ns, l.Date)) TakeNo(ns, l.Date);
+                else M.TestManual(ns, l.DocNo, l.Date);
+            }
+        }
+        if (b.PostingNoSeries is { Length: > 0 } ps)
+        {
+            string? lastOld = null, lastNew = null;
+            foreach (var l in b.Lines)
+            {
+                if (l.DocNo != lastOld) (lastOld, lastNew) = (l.DocNo, TakeNo(ps, l.Date));
+                RenameJournalDoc(l, lastNew!);
+            }
+        }
+    }
+
+    /// A line's document no. changes; the entries it marked (Applies-to ID = its document no.) follow it.
+    void RenameJournalDoc(JournalLine l, string no)
+    {
+        if (l.DocNo == no) return;
+        var side = l.AccType == JnlAccType.Vendor ? CvSide.Vendor : CvSide.Customer;
+        foreach (var e in CvOf(side).Where(e => l.AppliesToEntries.Contains(e.No) && e.AppliesToId == l.DocNo)) { Touch(e); e.AppliesToId = no; }
+        Touch(l);
+        l.DocNo = no;
+    }
+
+    /// 重新编号单据编号 (BC Gen. Journal Line RenumberDocumentNo): the batch's documents, in document no. order, get the series' numbers
+    /// from its next one (not taken: posting takes them), so posting finds no gap. Returns how many lines changed.
+    public int RenumberJournalDocs(JournalBatch b) => Atomic(() =>
+    {
+        if (b.NoSeries is not { Length: > 0 } ns) throw new ArgumentException($"日记账批 {b.Name} 的「编号规则」必须有值才能重新编号（BC：No. Series must have a value in Gen. Journal Batch）");
+        var n = 0;
+        string? no = null, prevOld = null;
+        DateTime? prevDate = null;
+        foreach (var l in b.Lines.Select((l, i) => (l, i)).OrderBy(x => x.l.DocNo, StringComparer.Ordinal).ThenBy(x => x.i).Select(x => x.l).ToList())
+        {
+            no = no == null ? M.PeekNo(ns, l.Date) : l.DocNo != prevOld || l.Date != prevDate ? IncStr(no) : no;
+            (prevOld, prevDate) = (l.DocNo, l.Date);
+            if (l.DocNo != no) { RenameJournalDoc(l, no); n++; }
+        }
+        return n;
+    });
 
     /// Add a line. Without a document no.: keep the previous line's number while that document is still unbalanced, else the next number.
     public JournalLine AddJournalLine(string batch, JournalLineReq r)
@@ -161,11 +217,7 @@ public partial class GlBook
         Resolve(l.AccType, l.AccNo); // fail early on an unknown account
         if (l.HasBal) Resolve(l.BalType!.Value, l.BalNo!);
         if (!string.IsNullOrWhiteSpace(r.DocNo)) l.DocNo = r.DocNo;
-        else
-        {
-            var last = b.Lines.LastOrDefault();
-            l.DocNo = last != null && Unbalanced(b.Lines.Where(x => x.DocNo == last.DocNo && x.Date == last.Date)) != 0 ? last.DocNo : NextJournalNo(b);
-        }
+        else l.DocNo = NewLineDocNo(b, b.Lines.LastOrDefault(), l.Date);
         b.Lines.Add(l);
         return l;
     }
@@ -239,7 +291,7 @@ public partial class GlBook
         var preview = new List<GlEntry>();
         _vatDrafts.Clear();
         _draftInfo.Clear();
-        var src = TemplateInfo(b.Template).Source;
+        var src = SourceOf(b.Template);
         foreach (var g in b.Lines.GroupBy(l => (l.DocNo, l.Date)))
             foreach (var l in g)
             {
@@ -303,9 +355,12 @@ public partial class GlBook
     {
         var b = Batch(batch);
         if (JournalErrors(b) is { Count: > 0 } errs) throw new ArgumentException(string.Join("；", errs));
+        var saved = b.Lines.ToList();
+        OnUndo(() => { b.Lines.Clear(); b.Lines.AddRange(saved); });
+        ApplyJournalNoSeries(b);
         var drafts = PreviewJournal(batch);
         var info = new Dictionary<GlEntry, DraftInfo>(_draftInfo, ReferenceEqualityComparer.Instance);
-        var (_, src) = TemplateInfo(b.Template);
+        var src = SourceOf(b.Template);
         var reg = Open($"过账日记账 {b.Template}/{batch}", src);
         foreach (var g in b.Lines.GroupBy(l => (l.DocNo, l.Date)))
         {
@@ -381,7 +436,6 @@ public partial class GlBook
             }
             (d.Currency, d.Rate) = ("", 1);
         }
-        var saved = b.Lines.ToList();
         foreach (var l in b.Lines)
             PostedJournals.Add(new PostedJournalLine
             {
@@ -391,7 +445,6 @@ public partial class GlBook
                 Currency = l.Currency, AppliesToDocNo = l.AppliesToDocNo, AppliesToEntries = l.AppliesToEntries
             });
         b.Lines.Clear();
-        OnUndo(() => { b.Lines.Clear(); b.Lines.AddRange(saved); });
         Close();
         return reg;
     });

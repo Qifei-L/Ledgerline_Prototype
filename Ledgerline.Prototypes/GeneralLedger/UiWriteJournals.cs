@@ -74,10 +74,13 @@ public static class UiWriteJournals
         if (b.Lines.FirstOrDefault(l => l.AccNo == "") is { } empty)
             throw new ArgumentException($"行 {empty.LineNo}（单据 {empty.DocNo}）没有账户编号：填上或删掉这一行");
         var n = b.Lines.Count;
+        gl.M.NoSeriesWarnings.Clear();
         var reg = gl.PostJournal(batch);
+        // BC shows "The No. Series ... is soon running out" as a message after taking the number.
+        var warn = string.Concat(gl.M.NoSeriesWarnings.Distinct().Select(w => $" 注意：{w}。"));
         return new
         {
-            message = $"已过账 {template}/{batch} 的 {n} 行：总账登记 {reg.No}，总账分录 {reg.From}–{reg.To}（{reg.To - reg.From + 1} 条）。日记账批已清空。",
+            message = $"已过账 {template}/{batch} 的 {n} 行：总账登记 {reg.No}，总账分录 {reg.From}–{reg.To}（{reg.To - reg.From + 1} 条）。日记账批已清空。{warn}",
             register = reg.No
         };
     }

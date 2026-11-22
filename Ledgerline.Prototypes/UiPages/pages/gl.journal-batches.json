@@ -1,0 +1,128 @@
+{
+  "type": "List",
+  "path": "/gl/journal-batches",
+  "title": "日记账批",
+  "bcName": "General Journal Batches",
+  "menu": {
+    "module": "总账",
+    "group": "日记账",
+    "groupOrder": 20,
+    "order": 90
+  },
+  "description": "一个日记账模板下的批（像几个草稿本）。编号规则：新行的单据编号从它来（只看不取，过账时才取号）；过账时每张单据的编号必须接着编号规则的下一个编号，否则要在编号规则上勾「手工编号」，或先用日记账上的「重新编号单据编号」。过账编号规则：填了的话，过账时单据按它重新编号（日记账里的编号只是草稿号）；不能和编号规则相同。新建批默认带模板的编号规则（见「编号设置」）。删除批会连同它未过账的行一起删掉。",
+  "source": {
+    "name": "journal-batches",
+    "params": {
+      "template": "{template}"
+    },
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "journal-batch",
+    "key": [
+      "name"
+    ],
+    "params": {
+      "template": "{template}"
+    }
+  },
+  "filters": [
+    {
+      "key": "template",
+      "kind": "choice",
+      "title": "日记账模板",
+      "default": "一般",
+      "width": 120,
+      "options": [
+        { "value": "一般", "label": "一般" },
+        { "value": "收款", "label": "收款" },
+        { "value": "付款", "label": "付款" },
+        { "value": "采购", "label": "采购" },
+        { "value": "销售", "label": "销售" }
+      ],
+      "hint": "BC：Journal Template Name。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "name",
+      "title": "名称",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Name。批名，在所有模板里唯一。"
+    },
+    {
+      "key": "noSeries",
+      "title": "编号规则",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "no-series",
+        "value": "code",
+        "label": "label"
+      },
+      "hint": "BC：No. Series。新行的单据编号从这里来，过账时检查并取号。空白 = 不检查，单据编号自己填。"
+    },
+    {
+      "key": "postingNoSeries",
+      "title": "过账编号规则",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "no-series",
+        "value": "code",
+        "label": "label"
+      },
+      "hint": "BC：Posting No. Series。填了的话过账时单据按它重新编号；空白 = 按日记账里的编号过账。"
+    },
+    {
+      "key": "nextNo",
+      "title": "下一个编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "编号规则按工作日期的下一个编号，只看不取。"
+    },
+    {
+      "key": "lines",
+      "title": "未过账行",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "blankZero": true,
+      "hint": "这个批里还没过账的行数。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "noSeries",
+      "title": "编号规则",
+      "kind": "open",
+      "bcName": "No. Series",
+      "link": {
+        "page": "setup.no-series",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "这个模板还没有日记账批。"
+}

@@ -78,7 +78,11 @@ public static class UiWritePurchasing
         switch (r.Op)
         {
             case "insert":
-                d = gl.NewDraft(PurchText.ParseType(r.Params.Str("type") ?? v.Str("type") ?? r.Key.Str("type")));
+                // 编号 typed on a new document: only with 手工编号 on the series (BC: TestManual on No.).
+                var type = PurchText.ParseType(r.Params.Str("type") ?? v.Str("type") ?? r.Key.Str("type"));
+                try { d = gl.NewDraft(type, v.Str("no")); }
+                catch (ArgumentException e) when (e is not UiFieldException) { throw new UiFieldException("no", e.Message); }
+                v?.Remove("no");
                 break;
             case "update":
                 d = gl.Draft(r.Key.Str("no"));

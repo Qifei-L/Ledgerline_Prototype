@@ -1,0 +1,200 @@
+{
+  "type": "List",
+  "path": "/setup/no-series",
+  "title": "编号规则",
+  "bcName": "No. Series",
+  "menu": {
+    "module": "设置",
+    "group": "常规",
+    "groupOrder": 10,
+    "order": 50
+  },
+  "description": "单据、客户、供应商、日记账的编号从这里来。一个编号规则可以有几行（按起始日期换号段，如每年一段）；取号时用起始日期不晚于单据日期、最近的那一段里第一条未结的行：第一次取起始编号，之后在上次使用编号上加增量（BC 的 IncStr：最后一段数字加 1，保持位数）。到了结束编号就不能再取（要加新行），到了警告编号过账时会提醒。默认编号 = 自动给号；手工编号 = 允许手工输入编号（新建单据、卡片时填编号，日记账过账时单据编号不接着编号规则也放行）。日期顺序 = 不能给早于上次使用日期的单据取号。各设置用哪个编号规则见「编号设置」，日记账批的编号规则见「日记账批」。「新建」先建一行（代码 NEW1），把代码改成自己的，再点「行」填号段。",
+  "source": {
+    "name": "no-series",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "no-series",
+    "key": [
+      "code"
+    ]
+  },
+  "open": {
+    "page": "setup.no-series-lines",
+    "params": {
+      "code": "{code}"
+    }
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索代码或说明"
+    }
+  ],
+  "columns": [
+    {
+      "key": "code",
+      "title": "代码",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "sort": true,
+      "hint": "BC：Code。编号规则代码（存大写）。改代码时，编号设置、日记账批和商品上引用它的地方一起改。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "edit": "text",
+      "hint": "BC：Description。"
+    },
+    {
+      "key": "startingDate",
+      "title": "起始日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Starting Date。工作日期当天在用的编号规则行的起始日期（在「行」里改）。"
+    },
+    {
+      "key": "startingNo",
+      "title": "起始编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Starting No.。在用的行的第一个编号（在「行」里改）。"
+    },
+    {
+      "key": "endingNo",
+      "title": "结束编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Ending No.。在用的行最后可用的编号；空白 = 不限。"
+    },
+    {
+      "key": "lastDateUsed",
+      "title": "上次使用日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "hint": "BC：Last Date Used。最近一次取号的单据日期。"
+    },
+    {
+      "key": "lastNoUsed",
+      "title": "上次使用编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "BC：Last No. Used。最近取走的编号。"
+    },
+    {
+      "key": "nextNo",
+      "title": "下一个编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "原型补充（BC：PeekNextNo）。按工作日期下一个会给出的编号，只看不取。空白 = 现在取不到号（用完了或没有可用的行）。"
+    },
+    {
+      "key": "status",
+      "title": "状态",
+      "kind": "status",
+      "width": "s",
+      "importance": "standard",
+      "hint": "原型补充。快用完了 = 上次使用编号已到警告编号；用完 / 无可用行 = 取号会报错。"
+    },
+    {
+      "key": "defaultNos",
+      "title": "默认编号",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "choice",
+      "options": [
+        { "value": "是", "label": "是" },
+        { "value": "否", "label": "否" }
+      ],
+      "hint": "BC：Default Nos.。是 = 新建时自动给号。关掉时手工编号自动打开（两者至少一个）。"
+    },
+    {
+      "key": "manualNos",
+      "title": "手工编号",
+      "kind": "status",
+      "width": "xs",
+      "importance": "promoted",
+      "edit": "choice",
+      "options": [
+        { "value": "是", "label": "是" },
+        { "value": "否", "label": "否" }
+      ],
+      "hint": "BC：Manual Nos.。是 = 可以手工输入编号（要不重复）；否 = 手工输入被拒绝，日记账过账时单据编号必须接着编号规则。"
+    },
+    {
+      "key": "dateOrder",
+      "title": "日期顺序",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "choice",
+      "options": [
+        { "value": "是", "label": "是" },
+        { "value": "否", "label": "否" }
+      ],
+      "hint": "BC：Date Order。是 = 编号要按日期先后给：不能给早于上次使用日期的单据取号。"
+    },
+    {
+      "key": "usedBy",
+      "title": "用在",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "原型补充。哪些设置字段、日记账批、商品用这个编号规则；在用的不能删除。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    },
+    {
+      "key": "lines",
+      "title": "行",
+      "kind": "open",
+      "row": true,
+      "bcName": "Lines",
+      "link": {
+        "page": "setup.no-series-lines",
+        "params": {
+          "code": "{code}"
+        }
+      }
+    },
+    {
+      "key": "setup",
+      "title": "编号设置",
+      "kind": "open",
+      "bcName": "No. Series Setup",
+      "link": {
+        "page": "setup.no-series-setup",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "还没有编号规则。"
+}

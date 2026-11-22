@@ -68,7 +68,7 @@ public static partial class UiData
             "inventory-posting-groups" => m.InvGroups.Select(x => (x.Code, x.Description)),
             "vat-prod-posting-groups" => m.VatProdGroups.Select(x => (x.Code, x.Description)),
             "wht-prod-posting-groups" => m.WhtProdGroups.Select(x => (x.Code, x.Description)),
-            "no-series" => (m.NoSeries ?? []).Select(x => (x.Code, $"{x.Description}（下一个 {(x.LastNoUsed == null ? x.StartingNo : GlBook.IncStr(x.LastNoUsed))}）")),
+            "no-series" => m.NoSeries.Select(x => (x.Code, $"{x.Description}（下一个 {gl.TryPeekNo(x.Code, gl.WorkDate) ?? "无"}）")),
             // The prototype's item tracking codes are fixed (BC: Item Tracking Codes table): 无 / 批号 / 序列号 / 批号+到期日.
             "item-tracking-codes" => new[] { TrackingCode.None, TrackingCode.Lot, TrackingCode.Serial, TrackingCode.LotExpiry }.Select(t => (t.Text(), t switch
             {

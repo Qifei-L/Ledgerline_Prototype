@@ -1,0 +1,126 @@
+{
+  "type": "List",
+  "parent": "setup.no-series",
+  "path": "/setup/no-series-lines",
+  "title": "编号规则行",
+  "bcName": "No. Series Lines",
+  "description": "一个编号规则的号段。取号时：起始日期不晚于单据日期的行里，取起始日期最近的那些行中第一条未结的。第一次给起始编号，之后在上次使用编号上加增量；到结束编号后这一行自动变成不未结，要接着取号就再加一行。警告编号：取到它（或之后）的编号时提醒「快用完了」。上次使用编号可以手工改（比如要跳过一段号，或从旧系统接着编）。",
+  "source": {
+    "name": "no-series-lines",
+    "params": {
+      "code": "{code}"
+    }
+  },
+  "editable": true,
+  "write": {
+    "name": "no-series-line",
+    "key": [
+      "lineNo"
+    ],
+    "params": {
+      "code": "{code}"
+    }
+  },
+  "filters": [
+    {
+      "key": "code",
+      "kind": "lookup",
+      "title": "编号规则",
+      "width": 200,
+      "lookup": {
+        "source": "no-series",
+        "value": "code",
+        "label": "label"
+      },
+      "hint": "BC 从编号规则列表的「行」打开这一页。"
+    }
+  ],
+  "columns": [
+    {
+      "key": "startingDate",
+      "title": "起始日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "date",
+      "hint": "BC：Starting Date。从这天起用这一行；空白 = 一开始就用。"
+    },
+    {
+      "key": "startingNo",
+      "title": "起始编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Starting No.。这一段的第一个编号，要带数字（如 SI-001、CR00001）。"
+    },
+    {
+      "key": "endingNo",
+      "title": "结束编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Ending No.。这一段最后可用的编号；空白 = 不限（警告编号一起清空）。"
+    },
+    {
+      "key": "warningNo",
+      "title": "警告编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "standard",
+      "edit": "code",
+      "hint": "BC：Warning No.。取到这个编号起提醒号快用完；要先有结束编号。"
+    },
+    {
+      "key": "incrementBy",
+      "title": "增量",
+      "kind": "int",
+      "width": "xs",
+      "importance": "standard",
+      "edit": "number",
+      "hint": "BC：Increment-by No.。每次取号加几（客户、供应商编号默认 10）。"
+    },
+    {
+      "key": "lastNoUsed",
+      "title": "上次使用编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "code",
+      "hint": "BC：Last No. Used。最近取走的编号；空白 = 还没取过，下一个是起始编号。"
+    },
+    {
+      "key": "lastDateUsed",
+      "title": "上次使用日期",
+      "kind": "date",
+      "width": "s",
+      "importance": "standard",
+      "edit": "date",
+      "hint": "BC：Last Date Used。最近一次取号的单据日期（日期顺序按它检查）。"
+    },
+    {
+      "key": "open",
+      "title": "未结",
+      "kind": "status",
+      "width": "xs",
+      "importance": "standard",
+      "hint": "BC：Open。还能取号；上次使用编号到了结束编号就变成「否」（自动算）。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "newLine",
+      "title": "新建",
+      "kind": "newLine",
+      "bcName": "New"
+    },
+    {
+      "key": "deleteLine",
+      "title": "删除",
+      "kind": "deleteLine",
+      "bcName": "Delete"
+    }
+  ],
+  "empty": "这个编号规则还没有行：点「新建」加一个号段。"
+}

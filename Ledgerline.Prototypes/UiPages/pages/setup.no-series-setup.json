@@ -1,0 +1,102 @@
+{
+  "type": "List",
+  "parent": "setup.no-series",
+  "path": "/setup/no-series-setup",
+  "title": "编号设置",
+  "bcName": "No. Series Setup",
+  "menu": {
+    "module": "设置",
+    "group": "常规",
+    "groupOrder": 10,
+    "order": 51
+  },
+  "description": "各设置表里指定编号规则的字段，集中在一页（BC 分在销售和应收设置、采购和应付设置的「编号」页签，存货设置、组装设置，以及一般日记账模板的编号规则）。新建客户、供应商、销售 / 采购单据从这里取号；过账时已过账单据（已过账发票、发货、收货……）从对应字段取号；日记账模板的编号规则是新建日记账批时带上的默认值。空白 = 不设：用到时报「必须有值」。",
+  "source": {
+    "name": "no-series-setup",
+    "paging": "client"
+  },
+  "editable": true,
+  "write": {
+    "name": "no-series-setup",
+    "key": [
+      "key"
+    ]
+  },
+  "filters": [
+    {
+      "key": "search",
+      "kind": "search",
+      "title": "搜索",
+      "placeholder": "搜索设置表、字段或编号规则"
+    }
+  ],
+  "columns": [
+    {
+      "key": "table",
+      "title": "设置",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "这个字段在 BC 的哪张设置表里。"
+    },
+    {
+      "key": "title",
+      "title": "字段",
+      "kind": "text",
+      "width": "m",
+      "importance": "promoted",
+      "hint": "设置字段。"
+    },
+    {
+      "key": "bcName",
+      "title": "BC 字段",
+      "kind": "text",
+      "width": "l",
+      "importance": "standard",
+      "hint": "BC 里的表和字段名；「原型」= 原型直接过账的单据，BC 没有对应字段。"
+    },
+    {
+      "key": "noSeries",
+      "title": "编号规则",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "edit": "lookup",
+      "lookup": {
+        "source": "no-series",
+        "value": "code",
+        "label": "label"
+      },
+      "hint": "这个字段用的编号规则；可清空。"
+    },
+    {
+      "key": "description",
+      "title": "说明",
+      "kind": "text",
+      "width": "m",
+      "importance": "standard",
+      "hint": "编号规则的说明。"
+    },
+    {
+      "key": "nextNo",
+      "title": "下一个编号",
+      "kind": "code",
+      "width": "s",
+      "importance": "promoted",
+      "hint": "按工作日期下一个会给出的编号，只看不取。"
+    }
+  ],
+  "actions": [
+    {
+      "key": "noSeries",
+      "title": "编号规则",
+      "kind": "open",
+      "bcName": "No. Series",
+      "link": {
+        "page": "setup.no-series",
+        "params": {}
+      }
+    }
+  ],
+  "empty": "没有编号设置字段。"
+}

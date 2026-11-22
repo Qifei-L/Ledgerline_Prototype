@@ -21,10 +21,9 @@ public static partial class UiData
         var r = batch == null ? R(("total", 0), ("rows", new List<Row>()), ("totals", new Row()), ("record", R(("template", GlBook.CashReceiptTemplate), ("lineCount", 0))))
             : (Row)JournalLines(gl, Query(("template", GlBook.CashReceiptTemplate), ("batch", batch)));
         DecorateReceipts(gl, r);
-        // The next number of the template's series, without taking it (the Qt sheet numbers new lines locally).
-        var series = gl.Batches.Where(b => b.Template == GlBook.CashReceiptTemplate).ToList();
-        var prefix = series.FirstOrDefault()?.Prefix ?? "CR";
-        if (r["record"] is Row rec) rec["nextDocumentNo"] = $"{prefix}{series.Select(b => b.LastNo).DefaultIfEmpty(0).Max() + 1:00000}";
+        // The next number of the batch's series (else the template's), without taking it (the Qt sheet numbers new lines locally).
+        var series = gl.Batches.FirstOrDefault(b => b.Name == batch)?.NoSeries ?? gl.M.NoSetup.GetValueOrDefault(NoSeriesSetup.TemplateKey(GlBook.CashReceiptTemplate));
+        if (r["record"] is Row rec) rec["nextDocumentNo"] = gl.TryPeekNo(series, gl.WorkDate);
         return r;
     }
 

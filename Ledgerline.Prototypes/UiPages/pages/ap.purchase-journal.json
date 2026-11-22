@@ -47,6 +47,8 @@
     {"key": "applyEntries", "title": "核销分录", "kind": "open", "row": true, "if": "isVendorLine", "bcName": "Apply Entries", "link": {"page": "ap.apply-entries", "params": {"template": "采购", "batch": "{batch}", "lineNo": "{lineNo}"}}},
     {"key": "testReport", "title": "测试报告", "group": "过账", "placeholder": true, "bcName": "Test Report"},
     {"key": "previewPosting", "title": "预览过账", "group": "过账", "kind": "preview", "action": "journal-post", "params": {"template": "采购", "batch": "{batch}"}, "if": "lineCount", "bcName": "Preview Posting"},
+    {"key": "renumberDocumentNumbers", "title": "重新编号单据编号", "group": "准备", "kind": "run", "action": "journal-renumber", "params": {"template": "采购", "batch": "{batch}"}, "if": "lineCount", "confirm": "按这个批的编号规则，把各行的单据编号从下一个编号起重新连续编号（同一单据的行仍同号）？", "bcName": "Renumber Document Numbers"},
+    {"key": "batches", "title": "日记账批", "group": "准备", "kind": "open", "bcName": "General Journal Batches", "link": {"page": "gl.journal-batches", "params": {"template": "采购"}}},
     {"key": "post", "title": "过账", "group": "过账", "kind": "post", "action": "journal-post", "params": {"template": "采购", "batch": "{batch}"}, "if": "lineCount", "bcName": "Post"},
     {"key": "postAndPrint", "title": "过账并打印", "group": "过账", "placeholder": true, "bcName": "Post and Print"},
     {"key": "vendor", "title": "供应商", "group": "账户", "kind": "open", "row": true, "if": "isVendorLine", "bcName": "Vendor", "link": {"page": "ap.vendor.card", "params": {"no": "{accountNo}"}}},

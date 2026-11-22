@@ -199,31 +199,28 @@ public record PurchResult(string Message, object? Open = null);
 public partial class GlBook
 {
     public List<PurchDraft> PurchDrafts { get; } = new();
-    /// Last number used per series (PQ, PBO, PO, PDI, PDC, PRO).
-    public Dictionary<string, int> PurchSeq { get; } = new();
 
     public PurchDraft Draft(string? no) => PurchDrafts.FirstOrDefault(d => d.No.Equals(no ?? "", StringComparison.OrdinalIgnoreCase))
         ?? throw new UiFieldException("no", $"找不到采购单据：{no}");
 
     // ---------- one unit of work: all or nothing, drafts included ----------
 
-    record DraftState(List<PurchDraft> Drafts, Dictionary<string, int> Seq, ApprovalData Approvals);
+    record DraftState(List<PurchDraft> Drafts, ApprovalData Approvals);
 
     /// Remember the drafts (and their approval entries) as they are; a rollback (failed write, preview) puts them back.
     void DraftsUndo()
     {
         if (_depth == 0) return;
-        var json = JsonSerializer.Serialize(new DraftState(PurchDrafts, PurchSeq, Appr));
+        var json = JsonSerializer.Serialize(new DraftState(PurchDrafts, Appr));
         OnUndo(() =>
         {
             var s = JsonSerializer.Deserialize<DraftState>(json)!;
             PurchDrafts.Clear(); PurchDrafts.AddRange(s.Drafts);
-            PurchSeq.Clear(); foreach (var (k, v) in s.Seq) PurchSeq[k] = v;
             M.Approvals = s.Approvals;
         });
     }
 
-    /// Run a draft change or a posting as one unit: if it throws, the ledgers, number series and drafts are as before.
+    /// Run a draft change or a posting as one unit: if it throws, the ledgers, number series (Touch) and drafts are as before.
     public T PurchUnit<T>(Func<T> f)
     {
         var mark = MarkNow();
@@ -235,13 +232,11 @@ public partial class GlBook
 
     // ---------- header ----------
 
-    public PurchDraft NewDraft(PurchDocType type)
+    /// A new document numbered from the setup's series for its type (BC InitSeries); `typed` = a number entered by hand (手工编号).
+    public PurchDraft NewDraft(PurchDocType type, string? typed = null)
     {
-        var prefix = type.Prefix();
-        string no;
-        do { PurchSeq[prefix] = PurchSeq.GetValueOrDefault(prefix) + 1; no = $"{prefix}-{PurchSeq[prefix]:000}"; }
-        while (PurchDrafts.Any(d => d.No == no));
         var date = WorkDate;
+        var no = M.NewNo(type.SeriesKey(), date, typed, n => PurchDrafts.Any(d => d.No.Equals(n, StringComparison.OrdinalIgnoreCase)), l => Touch(l));
         var d = new PurchDraft
         {
             No = no, Type = type, OrderDate = date, DocumentDate = date, PostingDate = date,

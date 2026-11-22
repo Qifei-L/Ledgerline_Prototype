@@ -163,9 +163,10 @@ public class SalesDraftLine
 
 public partial class BcMaster
 {
-    /// Unposted sales documents (SalesDocs.cs) and the last number used per series (SO, SDI, SDC).
+    /// Unposted sales documents (SalesDocs.cs).
     public List<SalesDraft> SalesDrafts { get; set; } = new();
-    public Dictionary<string, int> SalesSeq { get; set; } = new();
+    /// Books saved before number series: the last number used per prefix (SO, SDI, SDC), read once on load (NoSeriesStarter).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, int>? SalesSeq { get; set; }
 }
 
 public partial class GlLine
@@ -187,7 +188,7 @@ public partial class GlBook
 
     // ---------- one unit of work: all or nothing, drafts included ----------
 
-    record SalesState(List<SalesDraft> Drafts, Dictionary<string, int> Seq);
+    record SalesState(List<SalesDraft> Drafts);
 
     /// Run a sales draft change or posting as one unit: if it throws (or is only a preview), the ledgers and drafts are as before.
     public T SalesUnit<T>(Func<T> f)
@@ -196,12 +197,11 @@ public partial class GlBook
         _depth++;
         try
         {
-            var json = JsonSerializer.Serialize(new SalesState(M.SalesDrafts, M.SalesSeq));
+            var json = JsonSerializer.Serialize(new SalesState(M.SalesDrafts));
             OnUndo(() =>
             {
                 var s = JsonSerializer.Deserialize<SalesState>(json)!;
                 M.SalesDrafts.Clear(); M.SalesDrafts.AddRange(s.Drafts);
-                M.SalesSeq.Clear(); foreach (var (k, v) in s.Seq) M.SalesSeq[k] = v;
             });
             return f();
         }
@@ -211,13 +211,11 @@ public partial class GlBook
 
     // ---------- header ----------
 
-    public SalesDraft NewSalesDraft(SalesDocType type)
+    /// A new document numbered from the setup's series for its type (BC InitSeries); `typed` = a number entered by hand (手工编号).
+    public SalesDraft NewSalesDraft(SalesDocType type, string? typed = null)
     {
-        var prefix = type.Prefix();
-        string no;
-        do { M.SalesSeq[prefix] = M.SalesSeq.GetValueOrDefault(prefix) + 1; no = $"{prefix}-{M.SalesSeq[prefix]:000}"; }
-        while (SalesDrafts.Any(d => d.No == no));
         var date = WorkDate;
+        var no = M.NewNo(type.SeriesKey(), date, typed, n => SalesDrafts.Any(d => d.No.Equals(n, StringComparison.OrdinalIgnoreCase)), l => Touch(l));
         var d = new SalesDraft
         {
             No = no, Type = type, OrderDate = date, DocumentDate = date, PostingDate = date, ShipmentDate = date,

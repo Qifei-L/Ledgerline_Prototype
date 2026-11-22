@@ -29,15 +29,6 @@ public partial class GlBook
         return set;
     }
 
-    /// BC's IncStr: the number at the end of a code plus one, keeping its width (PV00009 → PV00010).
-    static string IncStr(string s)
-    {
-        var m = System.Text.RegularExpressions.Regex.Match(s, @"^(.*?)(\d+)$");
-        if (!m.Success) throw new UiFieldException("startingDocNo", $"起始单据号 {s} 末尾要有数字（BC：IncStr）");
-        var n = (long.Parse(m.Groups[2].Value) + 1).ToString();
-        return m.Groups[1].Value + n.PadLeft(m.Groups[2].Value.Length, '0');
-    }
-
     /// 建议供应商付款 (Suggest Vendor Payments, BC report 393): fills a payment journal batch with lines applied to open vendor
     /// invoices (and other entries we owe) due by the last payment date, or, with 发现付款折扣, whose payment discount date falls
     /// between the posting date and the last payment date. Skipped: entries on hold (暂挂), entries another unposted journal line
@@ -73,12 +64,16 @@ public partial class GlBook
             picked.Add((e, amt));
         }
         var saved = b.Lines.ToList();
-        var counters = Batches.Where(x => x.Template == b.Template).Select(x => (x, x.LastNo, x.LastLineNo)).ToList();
-        OnUndo(() => { b.Lines.Clear(); b.Lines.AddRange(saved); foreach (var (x, no, line) in counters) { x.LastNo = no; x.LastLineNo = line; } });
+        var lastLineNo = b.LastLineNo;
+        OnUndo(() => { b.Lines.Clear(); b.Lines.AddRange(saved); b.LastLineNo = lastLineNo; });
         var added = new List<JournalLine>();
+        if (r.StartingDocNo is { } sd && !string.IsNullOrWhiteSpace(sd) && !sd.Any(char.IsDigit))
+            throw new UiFieldException("startingDocNo", $"起始单据号 {sd} 要有数字（BC：IncStr）");
         string? docNo = null;
-        string NextDoc() => docNo = docNo == null ? (string.IsNullOrWhiteSpace(r.StartingDocNo) ? NextJournalNo(b) : r.StartingDocNo.Trim())
-            : string.IsNullOrWhiteSpace(r.StartingDocNo) ? NextJournalNo(b) : IncStr(docNo);
+        // The first document: the starting no., else what a new line of the batch gets; then one more per line.
+        string NextDoc() => docNo = docNo == null
+            ? (string.IsNullOrWhiteSpace(r.StartingDocNo) ? NewLineDocNo(b, b.Lines.LastOrDefault(), r.PostingDate) : r.StartingDocNo.Trim())
+            : IncStr(docNo);
         var groups = picked.GroupBy(p => p.E.ContactId).OrderBy(g => M.ContactById(g.Key)!.Vend.No, StringComparer.Ordinal);
         foreach (var vg in groups)
         {

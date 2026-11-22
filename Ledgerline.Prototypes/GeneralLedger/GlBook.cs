@@ -14,7 +14,6 @@ public partial class GlBook
     public DateTime AllowFrom { get; set; }
     public DateTime AllowTo { get; set; }
     int _id = 1;
-    readonly Dictionary<GlKind, int> _seq = new();
     /// Each item's ledger entries in (date, entry no.) order, kept sorted on insert.
     readonly Dictionary<int, List<Ile>> _byItem = new();
 
@@ -28,21 +27,15 @@ public partial class GlBook
     public GlDoc? Doc(int id) => Docs.FirstOrDefault(d => d.Id == id);
     public bool InRange(DateTime d) => d >= AllowFrom && d <= AllowTo;
 
-    string NextNo(GlKind k)
-    {
-        var n = _seq[k] = _seq.GetValueOrDefault(k) + 1;
-        return $"{k.Prefix()}-{n:000}";
-    }
+    /// A posted document's number: from the series its setup field names (BC: Posted Invoice Nos. and the like).
+    string NextNo(GlKind k, DateTime date) => TakeNo(M.SetupSeries(k.SeriesKey()), date);
 
-    /// After loading: next document id, number series per kind, and the per-item entry index.
+    /// After loading: next document id and the per-item entry index.
     void RestoreCounters()
     {
         _id = Docs.Select(d => d.Id).DefaultIfEmpty(0).Max() + 1;
         _lastTxn = Entries.Select(e => e.TransactionNo).DefaultIfEmpty(0).Max();
-        _seq.Clear();
         _version++;
-        foreach (var d in Docs)
-            if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
         _byItem.Clear();
         foreach (var e in Iles) Index(e);
         RecalcRemaining();
@@ -57,7 +50,7 @@ public partial class GlBook
     }
 
     public GlDoc NewDoc(GlKind k, DateTime date) =>
-        new() { Id = _id++, Kind = k, No = NextNo(k), Date = date, LocationId = M.Locations.FirstOrDefault()?.Id ?? 0 };
+        new() { Id = _id++, Kind = k, No = NextNo(k, date), Date = date, LocationId = M.Locations.FirstOrDefault()?.Id ?? 0 };
 
     // ---------- corrections ----------
     /// Credit memo for an invoice, or reversal of a journal / adjustment, as a new document copying the lines.
@@ -141,17 +134,19 @@ public partial class GlBook
         M.Company = def.Info();
         Money.Decimals = M.Company.AmountDecimals;
         Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear(); GlItemRelations.Clear(); CostQueue.Clear();
-        _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
+        _byItem.Clear(); _lastTxn = 0; _version++;
         Batches.Clear(); PostedJournals.Clear();
         VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.Clear();
         CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.Clear();
         _dtlIdx = null; _undo.Clear();
-        PurchDrafts.Clear(); PurchSeq.Clear();
+        PurchDrafts.Clear();
         ItemJnlBatches.Clear(); TransferOrders.Clear(); InvSeq.Clear(); RevalBatches.Clear(); AssemblyOrders.Clear(); Whse = new();
         ResetFeatures();
         _id = 1;
         AllowFrom = def.AllowFrom;
         AllowTo = def.AllowTo;
+        // Book setup: the starter number series (before the seed, which numbers its parties and documents from them).
+        Demo.NoSeriesStarter.Ensure(this, []);
         if (!empty) def.Seed(this);
         // An empty book still gets the starter financial reports (利润表 and the IFRS statement), as company setup writes them.
         else FinReports.Seed(this);

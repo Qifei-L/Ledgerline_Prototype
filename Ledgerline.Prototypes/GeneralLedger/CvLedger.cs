@@ -178,11 +178,11 @@ public partial class GlBook
     System.Collections.IList[] Appendable() =>
         [Docs, Entries, Iles, Values, Registers, VatEntries, CvEntries, DtlEntries, BankEntries, WhtEntries, PostedJournals, Reminders, FinChargeMemos, BankRecs, ExchAdjRegisters, Whse.Entries, GlItemRelations];
 
-    public record BookMark(int[] Counts, int Undo, int Id, Dictionary<GlKind, int> Seq, int Txn, int LastTxn);
+    public record BookMark(int[] Counts, int Undo, int Id, int Txn, int LastTxn);
 
-    public BookMark MarkNow() => new(Appendable().Select(l => l.Count).ToArray(), _undo.Count, _id, new(_seq), _txn, _lastTxn);
+    public BookMark MarkNow() => new(Appendable().Select(l => l.Count).ToArray(), _undo.Count, _id, _txn, _lastTxn);
 
-    /// Cut every list back to the mark and undo every change since; with scalars, the number series too (a preview).
+    /// Cut every list back to the mark and undo every change since (number series lines included: Touch); with scalars, the id counters too (a preview).
     public void Rollback(BookMark m, bool scalars)
     {
         var lists = Appendable();
@@ -190,7 +190,7 @@ public partial class GlBook
         foreach (var list in _byItem.Values) list.RemoveAll(x => x.No > m.Counts[2]);
         for (var i = _undo.Count - 1; i >= m.Undo; i--) _undo[i]();
         _undo.RemoveRange(m.Undo, _undo.Count - m.Undo);
-        if (scalars) { _id = m.Id; _seq.Clear(); foreach (var (k, v) in m.Seq) _seq[k] = v; _txn = m.Txn; _lastTxn = m.LastTxn; }
+        if (scalars) { _id = m.Id; _txn = m.Txn; _lastTxn = m.LastTxn; }
         _dtlIdx = null;
         _version++;
     }

@@ -178,8 +178,8 @@ public static class CambodiaBook
         InventoryCostOps.StarterInterim(gl, ("1409", "存货（暂估）"), ("220202", "应付账款—暂估"), ("640190", "销售成本（暂估）"));
 
         // Item tracking: number series for serial and lot numbers; a serial-tracked item with specific costing.
-        if (m.NoSeries.All(s => s.Code != "SN")) m.NoSeries.Add(new NoSeriesDef { Code = "SN", Description = "序列号", StartingNo = "SN000001" });
-        if (m.NoSeries.All(s => s.Code != "LOT")) m.NoSeries.Add(new NoSeriesDef { Code = "LOT", Description = "批号", StartingNo = "LOT000001" });
+        foreach (var (code, desc, start) in new[] { ("SN", "序列号", "SN000001"), ("LOT", "批号", "LOT000001") })
+            if (m.NoSeries.All(s => s.Code != code)) m.NoSeries.Add(new NoSeriesDef { Code = code, Description = desc, Lines = [new NoSeriesLine { LineNo = 10000, StartingNo = start }] });
         var genset = GlOps.AddItem(m, new("柴油发电机", "台", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", VatProdPostingGroup: "VAT10",
             CostingMethod: "specific", TrackingCode: "serial", UnitPrice: 12000, PriceProfitCalc: "none"));
         genset.SerialNos = "SN";

@@ -18,7 +18,7 @@ public partial class GlBook
             DocType = b.Template switch { "付款" or "收款" => CvDocType.Payment.Text(), "采购" or "销售" => "发票", _ => "" },
         };
         if (prev != null && b.Template != JournalTemplate) (l.BalType, l.BalNo) = (prev.BalType, prev.BalNo);
-        l.DocNo = prev != null && Unbalanced(b.Lines.Where(x => x.DocNo == prev.DocNo && x.Date == prev.Date)) != 0 ? prev.DocNo : NextJournalNo(b);
+        l.DocNo = NewLineDocNo(b, prev, l.Date);
         SetJournalFields(l, values);
         l.LineNo = b.LastLineNo += 10000;
         if (at >= 0)

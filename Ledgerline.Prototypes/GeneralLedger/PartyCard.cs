@@ -461,11 +461,9 @@ public static class PartyCardOps
         if (cust) s.ShipToCode = Code(r.ShipToCode, s.Addresses, x => x.Code, "收货地址", s.ShipToCode);
     }
 
-    /// The next free customer / vendor number (C00010, C00020, ... / V00010, ...).
-    public static string NextNo(BcMaster m, bool cust)
-    {
-        var prefix = cust ? "C" : "V";
-        var used = m.Contacts.Select(x => cust ? x.Cust.No : x.Vend.No).Where(n => n.StartsWith(prefix) && int.TryParse(n[1..], out _)).Select(n => int.Parse(n[1..])).ToList();
-        return $"{prefix}{(used.Count == 0 ? 10 : used.Max() / 10 * 10 + 10):00000}";
-    }
+    /// A new customer / vendor number from the setup's 客户编号 / 供应商编号 series (BC Customer / Vendor OnInsert);
+    /// `typed` = a number entered by hand (needs 手工编号, must be free).
+    public static string NextNo(BcMaster m, bool cust, string? typed = null) =>
+        m.NewNo(cust ? "customerNos" : "vendorNos", (m.Clock ?? DateTime.Now).Date, typed,
+            n => m.Contacts.Any(x => (cust ? x.Cust.No : x.Vend.No).Equals(n, StringComparison.OrdinalIgnoreCase)));
 }

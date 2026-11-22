@@ -34,7 +34,7 @@ public static class UiModules
         UiData.RegisterVat, UiData.RegisterVatWrites, UiData.RegisterWht, UiData.RegisterWhtWrites,
         // 设置 and the shell
         UiData.RegisterSetupPostingWrites, UiData.RegisterSetupInventoryWrites, UiData.RegisterSetupFinanceWrites,
-        UiData.RegisterSetup, UiData.RegisterSetupGlWrites, UiData.RegisterSetupCodes,
+        UiData.RegisterSetup, UiData.RegisterSetupGlWrites, UiData.RegisterSetupCodes, UiData.RegisterNoSeries,
         UiData.RegisterCompanies, UiData.RegisterCompaniesWrites,
     ];
 

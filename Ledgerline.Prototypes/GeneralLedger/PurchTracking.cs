@@ -74,35 +74,9 @@ public partial class Item
     public string? LotNos { get; set; }
 }
 
-/// 编号系列 (No. Series) with its one line: 起始编号 and 上次使用的编号 (Starting No., Last No. Used); BC increments the last number in it.
-public class NoSeriesDef
-{
-    public string Code { get; set; } = "";
-    public string Description { get; set; } = "";
-    public string StartingNo { get; set; } = "";
-    public string? LastNoUsed { get; set; }
-}
-
-public partial class BcMaster
-{
-    /// 编号系列 used by item tracking (序列号 / 批号); empty = none set up.
-    public List<NoSeriesDef> NoSeries { get; set; } = new();
-}
-
 public partial class GlBook
 {
-    // ---------- 编号系列 ----------
-
-    /// BC's IncStr: the last group of digits in the text, plus by, keeping its width ("VIN0999" + 1 = "VIN1000").
-    public static string IncStr(string s, int by = 1)
-    {
-        var m = Regex.Match(s, @"(\d+)(?!.*\d)");
-        if (!m.Success) throw new ArgumentException($"「{s}」里没有数字，不能递增（BC：IncStr 要求编号里有数字）");
-        var n = System.Numerics.BigInteger.Parse(m.Value) + by;
-        if (n < 0) throw new ArgumentException($"「{s}」不能再减");
-        var digits = n.ToString().PadLeft(m.Value.Length, '0');
-        return s[..m.Index] + digits + s[(m.Index + m.Length)..];
-    }
+    // ---------- 编号系列 (NoSeries.cs) ----------
 
     NoSeriesDef Series(string? code, string what, Item item)
     {
@@ -111,12 +85,7 @@ public partial class GlBook
         return M.NoSeries.FirstOrDefault(s => s.Code == code) ?? throw new ArgumentException($"找不到编号系列：{code}");
     }
 
-    string NextFromSeries(NoSeriesDef s)
-    {
-        Touch(s);
-        s.LastNoUsed = s.LastNoUsed == null ? s.StartingNo : IncStr(s.LastNoUsed);
-        return s.LastNoUsed;
-    }
+    string NextFromSeries(NoSeriesDef s) => TakeNo(s.Code, WorkDate);
 
     // ---------- 商品追踪行 ----------
 

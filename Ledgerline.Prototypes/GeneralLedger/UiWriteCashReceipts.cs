@@ -73,7 +73,6 @@ public static class UiWriteCashReceipts
         var b = gl.Batch(req.Params.Str("batch")!, create: req.Op == "insert", template: GlBook.CashReceiptTemplate);
         var lines = b.Lines.ToList();
         var lastLineNo = b.LastLineNo;
-        var series = gl.Batches.Where(x => x.Template == b.Template).Select(x => (x, x.LastNo)).ToList();
         var old = req.Key.Int("lineNo") is int k ? b.Lines.FirstOrDefault(l => l.LineNo == k) : null;
         var oldApply = old == null ? default : (Entries: old.AppliesToEntries, old.AppliesToDocNo);
         var marks = gl.CvEntries.Where(e => e.AppliesToId != null || e.AmountToApply != 0).Select(e => (e, e.AppliesToId, e.AmountToApply)).ToList();
@@ -116,7 +115,6 @@ public static class UiWriteCashReceipts
             b.Lines.Clear();
             b.Lines.AddRange(lines);
             b.LastLineNo = lastLineNo;
-            foreach (var (x, n) in series) x.LastNo = n;
             if (old != null) (old.AppliesToEntries, old.AppliesToDocNo) = (oldApply.Entries, oldApply.AppliesToDocNo);
             foreach (var (e, id, amt) in marks) { e.AppliesToId = id; e.AmountToApply = amt; }
             foreach (var e in gl.CvEntries.Where(e => (e.AppliesToId != null || e.AmountToApply != 0) && !marks.Any(m => m.e == e)))
@@ -127,18 +125,16 @@ public static class UiWriteCashReceipts
 
     /// Save a whole batch edited locally (the Qt sheet): params { batch, lines: [ { the line's fields as journal-lines writes them,
     /// appliesToEntries: [ { entryNo, amountToApply } ] } ] }. The batch's lines are replaced in one go: a refused line or field
-    /// leaves the batch as it was (400, field "line:{index}:{field}"). Document numbers are taken as given; the number series is
-    /// advanced only past the numbers actually used.
+    /// leaves the batch as it was (400, field "line:{index}:{field}"). Document numbers are taken as given (the batch's number
+    /// series is checked and taken at posting).
     static object ReplaceLines(GlBook gl, RunReq req)
     {
         var p = req.Params;
         var batch = p.Str("batch") is { Length: > 0 } bn ? bn : GlBook.CashReceiptTemplate;
         var lines = p.Get("lines") as JsonArray ?? throw new UiFieldException("lines", "请给出要保存的行（lines）");
         var b = gl.Batch(batch, create: true, template: GlBook.CashReceiptTemplate);
-        var series = gl.Batches.Where(x => x.Template == b.Template).ToList();
         var oldLines = b.Lines.ToList();
         var oldLastLineNo = b.LastLineNo;
-        var oldLastNo = series.Select(x => (x, x.LastNo)).ToList();
         var marks = gl.CvOf(CvSide.Customer).Where(e => e.AppliesToId != null || e.AmountToApply != 0).Select(e => (e, e.AppliesToId, e.AmountToApply)).ToList();
         try
         {
@@ -172,10 +168,6 @@ public static class UiWriteCashReceipts
                 catch (UiFieldException f) { throw new UiFieldException($"line:{i}:{f.Field}", $"第 {i + 1} 行：{f.Message}"); }
                 catch (ArgumentException e) when (e is not UiFieldException) { throw new UiFieldException($"line:{i}:", $"第 {i + 1} 行：{e.Message}"); }
             }
-            // Inserting takes a default number before the given one replaces it: keep the series where the used numbers leave it.
-            var used = b.Lines.Select(l => l.DocNo.StartsWith(b.Prefix) && int.TryParse(l.DocNo[b.Prefix.Length..], out var n) ? n : 0)
-                .Concat(oldLastNo.Select(x => x.LastNo)).DefaultIfEmpty(0).Max();
-            foreach (var x in series) x.LastNo = used;
             return new { message = $"已保存 {batch} 的 {b.Lines.Count} 行", lines = b.Lines.Count };
         }
         catch (ArgumentException)
@@ -183,7 +175,6 @@ public static class UiWriteCashReceipts
             b.Lines.Clear();
             b.Lines.AddRange(oldLines);
             b.LastLineNo = oldLastLineNo;
-            foreach (var (x, n) in oldLastNo) x.LastNo = n;
             foreach (var (e, id, amt) in marks) { e.AppliesToId = id; e.AmountToApply = amt; }
             foreach (var e in gl.CvOf(CvSide.Customer).Where(e => (e.AppliesToId != null || e.AmountToApply != 0) && !marks.Any(m => m.e == e)))
             { e.AppliesToId = null; e.AmountToApply = 0; }

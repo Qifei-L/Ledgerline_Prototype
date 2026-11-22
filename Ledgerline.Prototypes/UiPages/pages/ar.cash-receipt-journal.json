@@ -571,6 +571,33 @@
       "bcName": "Preview Posting"
     },
     {
+      "key": "renumberDocumentNumbers",
+      "title": "重新编号单据编号",
+      "group": "准备",
+      "kind": "run",
+      "action": "journal-renumber",
+      "params": {
+        "template": "收款",
+        "batch": "{batch}"
+      },
+      "if": "lineCount",
+      "confirm": "按这个批的编号规则，把各行的单据编号从下一个编号起重新连续编号（同一单据的行仍同号）？",
+      "bcName": "Renumber Document Numbers"
+    },
+    {
+      "key": "batches",
+      "title": "日记账批",
+      "group": "准备",
+      "kind": "open",
+      "bcName": "General Journal Batches",
+      "link": {
+        "page": "gl.journal-batches",
+        "params": {
+          "template": "收款"
+        }
+      }
+    },
+    {
       "key": "post",
       "promoted": true,
       "title": "过账",
