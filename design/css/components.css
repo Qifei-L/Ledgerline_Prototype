@@ -412,3 +412,36 @@ table.dl tr.adj td.num { color: var(--foreground); }
 .aging .bar i { display: block; height: 100%; background: var(--foreground); opacity: .55; }
 .aging .bar i.late { background: var(--danger); opacity: .8; }
 .cpic { width: 56px; height: 56px; border-radius: var(--radius-lg); background: var(--muted); display: grid; place-items: center; font-weight: 600; color: var(--muted-foreground); }
+/* ---- 筛选窗格（js/filter-pane.js，照 BC 的 Filter pane）---- */
+.fpbtn.on { background: var(--accent); }
+.fpbtn.has { color: var(--link); }
+.fpane { width: 232px; flex-shrink: 0; align-self: stretch; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); padding: 8px; display: flex; flex-direction: column; gap: 10px; font-size: var(--fs-body); position: relative; }
+.fpane[hidden] { display: none; }
+.fph { display: flex; align-items: center; gap: 2px; }
+.fpsec h6 { margin: 0 0 4px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+.fpv { position: relative; display: flex; align-items: center; border-radius: var(--radius-sm); }
+.fpv.on { background: var(--accent); box-shadow: inset 2px 0 0 var(--foreground); }
+.fpvn { all: unset; flex: 1; padding: 3px 8px; cursor: pointer; }
+.fpv .menu { top: 100%; right: 0; min-width: 120px; }
+.fprow { margin-bottom: 8px; }
+.fpl { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted-foreground); margin-bottom: 2px; }
+.fpx { all: unset; cursor: pointer; width: 16px; text-align: center; color: var(--muted-foreground); border-radius: var(--radius-sm); }
+.fpx:hover { background: var(--border); color: var(--foreground); }
+.fpin { width: 100%; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+.fpin.bad { box-shadow: inset 0 -2px 0 var(--danger); }
+.fperr { color: var(--danger); font-size: 11px; margin-top: 2px; line-height: 1.4; }
+.fpopts { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.fpopts label { display: inline-flex; align-items: center; gap: 4px; }
+.fpadd { position: relative; }
+.fppick { left: 0; right: auto; top: 100%; width: 210px; padding: 4px; }
+.fppick .mlist { max-height: 240px; overflow-y: auto; }
+.fpfoot { margin-top: auto; }
+.fpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
+.fpbar[hidden] { display: none; }
+.fpchip { display: inline-flex; align-items: center; gap: 4px; background: var(--muted); border-radius: var(--radius-md); padding: 1px 2px 1px 8px; }
+.fpchip b { font-weight: 500; font-family: var(--font-mono, ui-monospace, monospace); }
+.fpchip small { color: var(--muted-foreground); font-size: 10px; }
+.fpbar .sep { color: var(--muted-foreground); }
+/* 筛选窗格打开、列放不下时：表格自己横向滚动（页面不滚），表头在表格里固定 */
+#listFrame.fp-open #g3 { overflow-x: auto; }
+#listFrame.fp-open #g3 .jss_worksheet > thead { top: 0; }

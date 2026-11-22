@@ -78,6 +78,12 @@
       <li>金额、未收排序先按币种、再按金额。点任意格子就选中那一行。逾期的未收金额红字。</li>
       <li>长列表不分页；滚动性能在做组件时实测：先试 Jspreadsheet 的 lazyLoading，不够再换 TanStack Virtual。</li>
     </ul>
+    <h2>筛选窗格（照 BC 的 Filter pane）</h2>
+    <ul>
+      <li>清单左上角的漏斗（或 Shift+F3）在清单左边打开 / 收起筛选窗格；打开时先收起左边页面栏。分三段：<b>视图</b>（全部 + 自己存的：保存、重命名、删除，存在这台电脑的浏览器里）、<b>筛选列表依据</b>（“+ 筛选”可以加任何字段，包括列表里没显示的）、<b>筛选总计依据</b>（BC 的 FlowFilter：不减少行，只改算出来的数，例如客户的日期筛选改销售额、付款、到期余额）。</li>
+      <li>快速筛选条和窗格是同一份筛选：在条上选币种，窗格里就有；窗格里写简单的“A|B”，条上也显示。表格上方一行“已筛选：…”可以逐个去掉，或“清除筛选”。右键列：“筛选此列…”、“筛选到此值”。</li>
+      <li><b>写法</b>（同 BC）：<code>1000..5000</code> 区间、<code>..5000</code> 到、<code>1000..</code> 从；<code>A|B</code> 或；<code>&gt;200&amp;&lt;1200</code> 且；<code>&lt;&gt;0</code> 不等于；<code>&gt;</code> <code>&gt;=</code> <code>&lt;</code> <code>&lt;=</code>；<code>*mart*</code> 任意多个字符、<code>Hans?n</code> 一个字符（分大小写）；<code>@*mart*</code> 不分大小写；<code>'J &amp; V'</code> 原样；<code>''</code> 空。日期：<code>2026-11-04</code>、<code>1104</code>（月日）、<code>04</code>（本月几号）、<code>t</code> 今天、<code>w</code> 工作日期、<code>p11</code> 第 11 个会计期间。写错了输入框下面红线和中文说明，这个筛选先不生效。</li>
+    </ul>
     <h2>信息栏（FactBox）</h2>
     <ul>
       <li>看整体（没选行；列表、总览、报表）时自动收起；选中一行或打开一张单据时自动展开。</li>

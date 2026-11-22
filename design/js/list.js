@@ -9,6 +9,7 @@ const P = () => PAGES[lsPage], lcol = k => P().cols.find(c => c.k === k), lidx =
 const money = (n, cur) => fmt(n, PLACES[cur] ?? 2);
 const PERIODS = { 全部: () => true, 本月: i => i.date.startsWith("2026-11"), 上月: i => i.date.startsWith("2026-10"), 今年: i => i.date.startsWith("2026"),
   custom: i => (!LS.from || i.date >= LS.from) && (!LS.to || i.date <= LS.to) };
+const PERIOD_RANGE = { 本月: { from: "2026-11-01", to: "2026-11-30" }, 上月: { from: "2026-10-01", to: "2026-10-31" }, 今年: { from: "2026-01-01", to: "2026-12-31" } };   // 给筛选窗格显示快捷日期
 const FKEYS = LIST.chips.map(c => c[0]).filter(k => k !== "period" && k !== "st");   // 多选筛选（客户、币种、单据类型…）
 function lsReset() { LS = { q: LS?.q ?? "", period: LS?.period ?? "全部", from: LS?.from ?? "", to: LS?.to ?? "", ...Object.fromEntries(FKEYS.map(k => [k, LS?.[k] ?? LIST.preset?.[k] ?? []])), st: [], sortK: null, sortDir: 1 };
   lsOrder = P().cols.map(c => c.k); lsHidden = new Set(P().cols.filter(c => c.hide).map(c => c.k)); lsPicked = new Set(); lsAnchor = null; }
@@ -17,7 +18,8 @@ function lsBase(page = lsPage) {
   // 同一个筛选里是“或”，不同筛选之间是“且”
   const q = LS.q.trim().toLowerCase(), stf = page === lsPage ? LS.st.map(v => PAGES[page].stFilter[v][1]) : [];
   return PAGES[page].rows.filter(i => PERIODS[LS.period](i) && FKEYS.every(k => !LS[k].length || LS[k].includes(i[k])) && (!stf.length || stf.some(f => f(i)))
-    && (!q || (LIST.searchKeys || ["no", "cust", "ref", "src"]).map(k => i[k]).join(" ").toLowerCase().includes(q)));
+    && (!q || (LIST.searchKeys || ["no", "cust", "ref", "src"]).map(k => i[k]).join(" ").toLowerCase().includes(q))
+    && (typeof FP === "undefined" || FP.match(i)));   // 筛选窗格里的表达式（js/filter-pane.js）
 }
 function lsList() {
   const list = lsBase(), k = LS.sortK, num = k && lcol(k).num;
@@ -32,7 +34,9 @@ function lsBuild() {
       editable: false, columnDrag: true, columnSorting: false, allowInsertRow: false, allowManualInsertRow: false, allowDeleteRow: false, allowInsertColumn: false,
       allowManualInsertColumn: false, allowDeleteColumn: false, allowRenameColumn: false, allowComments: false, defaultColAlign: "left" }],
     toolbar: false,
-    contextMenu: (inst, x, y) => [{ title: "复制", shortcut: "Ctrl+C", onclick: () => inst.copy() }, { title: "打开单据", onclick: () => y !== null && openInv(lsRows[y]?.no) }],
+    contextMenu: (inst, x, y) => [{ title: "复制", shortcut: "Ctrl+C", onclick: () => inst.copy() }, { title: "打开单据", onclick: () => y !== null && openInv(lsRows[y]?.no) },
+      ...(typeof FP !== "undefined" && x !== null ? [{ type: "line" }, { title: "筛选此列…", shortcut: "Shift+Alt+F3", onclick: () => FP.focus(lsOrder[+x]) },
+        ...(y !== null ? [{ title: "筛选到此值", shortcut: "Alt+F3", onclick: () => { const v = lsRows[+y]?.[lsOrder[+x]]; FP.focus(lsOrder[+x], v === "" || v === undefined ? "''" : /[&|()=]|\.\./.test(String(v)) ? `'${v}'` : String(v)); } }] : [])] : [])],
     onselection: (inst, x1, y1, x2, y2) => { if (lsFromRowNum) return; lsPicked = new Set(lsRows.slice(Math.min(+y1, +y2), Math.max(+y1, +y2) + 1).map(i => i.no)); lsAnchor = lsRows[+y1]?.no; lsPaint(); },
     onmovecolumn: (inst, from, to) => { lsOrder.splice(+to, 0, lsOrder.splice(+from, 1)[0]); setTimeout(() => { lsRender(); lsColMenuRefresh(); }, 0); },
   })[0];
@@ -69,6 +73,7 @@ function lsRender() {
     });
   }
   lsPaint();
+  if (typeof FP !== "undefined") FP.paint();
 }
 function sums(list, k) { const m = {}, fc = P().cols.find(c => c.k === k)?.cur; list.filter(LIST.inSum || (() => true)).forEach(i => { const c = fc || i.cur; m[c] = (m[c] || 0) + i[k]; }); return ["USD", "KHR", "THB"].filter(c => c in m).map(c => `${c} <b>${money(m[c], c)}</b>`).join(" · "); }
 function lsPaint() {
@@ -88,7 +93,7 @@ const fb3Key = () => "ledgerline.factbox." + LIST.key;
 function fb3Stored() { try { return localStorage.getItem(fb3Key()); } catch (_) { return null; } }
 function lsFbFits() {
   const need = 36 + lsOrder.filter(k => !lsHidden.has(k)).reduce((s, k) => s + lcol(k).width, 0);
-  return need <= $("listFrame").querySelector(".pagebody").clientWidth - 280 - 12;
+  return need <= $("listFrame").querySelector(".pagebody").clientWidth - 280 - 12 - (typeof FP !== "undefined" ? FP.width() : 0);
 }
 function lsFactbox(inv) {
   const m = fb3Stored(), want = m ? m === "open" : !!inv, side = $("subnav3"); $("fb3Auto").hidden = !m;
@@ -109,6 +114,7 @@ function rangeText() {   // 跨年才写年份：2025-12-20 至 01-05；同一�
   return f ? `从 ${f.slice(5)}` : `到 ${t.slice(5)}`;
 }
 function chipVal(k) {
+  const fx = typeof FP !== "undefined" && FP.chipText(k); if (fx) return fx;   // 筛选窗格里写的高级表达式
   if (k === "period") { if (LS.period === "全部") return null; const v = LS.period === "custom" ? rangeText() : LS.period; return { short: v, full: LS.period === "custom" ? `${LS.from || "…"} 至 ${LS.to || "…"}` : v }; }
   if (!LS[k].length) return null;
   const names = k === "st" ? LS[k].map(v => P().stFilter[v][0]) : LS[k];
@@ -184,7 +190,7 @@ function openChip(k) {
 }
 $("lsChips").addEventListener("click", e => {
   const un = e.target.closest("[data-unset]");
-  if (un) { e.stopPropagation(); applyOpenMenus(); const k = un.dataset.unset; if (k === "period") Object.assign(LS, { period: "全部", from: "", to: "" }); else LS[k] = []; lsRender(); return; }
+  if (un) { e.stopPropagation(); applyOpenMenus(); const k = un.dataset.unset; if (k === "period") Object.assign(LS, { period: "全部", from: "", to: "" }); else LS[k] = []; if (typeof FP !== "undefined") FP.clear(k); lsRender(); return; }
   const mo = e.target.closest("[data-more-chips]");
   if (mo && !e.target.closest(".menu")) {
     e.stopPropagation(); applyOpenMenus();
@@ -203,7 +209,7 @@ $("listFrame").addEventListener("click", e => {
   const a = e.target.closest("a[data-no]"); if (a) { e.preventDefault(); openInv(a.dataset.no); return; }
   const b = e.target.closest("[data-ls]"); if (!b) return;
   const act = b.dataset.ls, n = lsPicked.size;
-  if (act === "clear") { Object.assign(LS, { q: "", period: "全部", from: "", to: "", st: [], ...Object.fromEntries(FKEYS.map(k => [k, []])) }); $("lsQ").value = ""; lsRender(); }
+  if (act === "clear") { Object.assign(LS, { q: "", period: "全部", from: "", to: "", st: [], ...Object.fromEntries(FKEYS.map(k => [k, []])) }); if (typeof FP !== "undefined") FP.clearAll(); $("lsQ").value = ""; lsRender(); }
   else if (act === "unpick") { lsPicked.clear(); lsWs.resetSelection(); lsPaint(); }
   else if (LIST.onAct && LIST.onAct(act, lsRows.filter(i => lsPicked.has(i.no)))) {}
   else toast(`${ACT_TEXT[act] || act}${n ? `：选中的 ${n} 张` : ""}（样张不做事）`);
@@ -285,6 +291,14 @@ $("listFrame").addEventListener("mousedown", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && lsPicked.size && (jspreadsheet.current === lsWs || !jspreadsheet.current) && !document.querySelector(".chipwrap .menu")) lsClear(); });
 addEventListener("resize", () => { if (lsWs) { lsPaint(); fitChips(); } });
+// ---- 筛选窗格（js/filter-pane.js）的接口：它只通过这里读写清单的筛选状态 ----
+if (typeof FP !== "undefined") FP.init({
+  key: LIST.key, frame: $("listFrame"), tools: $("listFrame").querySelector(".ltools"), body: $("listFrame").querySelector(".pagebody"), gridEl: $("g3"),
+  fields: () => [...P().cols, ...(LIST.fields || [])], rows: () => P().rows, chips: CHIPS, st: () => P().stFilter || {}, flow: LIST.flow,
+  get: k => k === "period" ? (LS.period === "全部" ? null : LS.period === "custom" ? { from: LS.from, to: LS.to } : PERIOD_RANGE[LS.period]) : LS[k],
+  set: (k, v) => { if (k === "period") Object.assign(LS, v ? { period: "custom", from: v.from, to: v.to } : { period: "全部", from: "", to: "" }); else LS[k] = v || []; },
+  refresh: () => { lsRender(); fitChips(); },
+});
 lsOpenPage((() => { const first = Object.keys(PAGES)[0]; try { const v = localStorage.getItem(SIDE_KEY); return v in PAGES ? v : first; } catch (_) { return first; } })());
 
 paintIcons();

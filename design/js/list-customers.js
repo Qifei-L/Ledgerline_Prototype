@@ -28,6 +28,16 @@ const LIST = {
     more: [["cashJnl", "收款日记账"], ["payReg", "登记客户付款"], ["salesJnl", "销售日记账"], ["shipTo", "收货地址"], ["contactCard", "联系人"], ["dims", "维度"], ["prices", "价格和折扣"], ["email", "发送电子邮件"], ["template", "应用模板"]],
     bulk: [], sums: ["bal", "balDue", "sales", "pay"] } },
   actText: { cashJnl: "收款日记账", payReg: "登记客户付款", salesJnl: "销售日记账", shipTo: "收货地址", contactCard: "联系人", dims: "维度", prices: "价格和折扣", template: "应用模板" },
+  // 筛选总计依据（BC Customer 表的 FlowFilter）：日期筛选改销售额、付款（按过账日期）和到期余额（到期日不晚于筛选上限）；余额不按日期；部门 / 项目 = 全局维度 1 / 2
+  flow: { fields: [["dateFilter", "日期筛选", "date"], ["dept", "部门筛选（全局维度 1）", "text"], ["project", "项目筛选（全局维度 2）", "text"]],
+    apply(p) {
+      CUSTOMERS.forEach(c => {
+        const ents = CLE.filter(e => e.cust === c.name && (!p.dept || p.dept(e.dept)) && (!p.project || p.project(e.project))), inD = e => !p.dateFilter || p.dateFilter(e.date);
+        const sum = (a, f) => r2(a.reduce((s, x) => s + f(x), 0)), hi = p.dateFilter?.hi || TODAY;
+        c.bal = sum(ents, e => e.remLcy); c.balDue = sum(ents.filter(e => e.due <= hi), e => e.remLcy);
+        c.sales = sum(ents.filter(inD), salesLcyOf); c.pay = sum(ents.filter(e => e.type === "收付款" && inD(e)), e => -e.lcy);
+      });
+    } },
   cell(c, td) { if (td("balDue")) td("balDue").style.color = c.balDue > 0 ? "var(--danger)" : ""; },
   factbox: c => ({ title: `${c.no} · ${c.name}`, html: custStatsFb(c) + custHistFb(c) }),
   onAct(act, picked) {
