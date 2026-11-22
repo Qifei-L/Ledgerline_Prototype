@@ -8,6 +8,18 @@ builder.Services.AddSingleton<GlBook>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
 
 var app = builder.Build();
+
+// The web front end (Web/, built with `npm run build`): served at /, any other path that is not a file or an API gets
+// index.html (the page routes live in the browser).
+var web = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "Web", "dist"));
+if (Directory.Exists(web))
+{
+    var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(web);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+    app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/).*$)}", "index.html", new StaticFileOptions { FileProvider = files });
+}
+
 app.MapUiApi();
 app.MapUiI18n();   // the request's UI language and translated page descriptions (UiI18n.cs)
 app.MapUiPages();
