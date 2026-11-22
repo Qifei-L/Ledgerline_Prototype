@@ -520,7 +520,6 @@
     },
     {
       "key": "previewPosting",
-      "promoted": true,
       "title": "预览过账",
       "group": "过账",
       "kind": "preview",
