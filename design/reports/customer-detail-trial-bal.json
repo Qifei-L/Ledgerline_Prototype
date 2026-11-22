@@ -22,8 +22,8 @@
   "columns": [
     { "key": "postingDate", "title": "过账日期", "kind": "date", "width": "s", "importance": "promoted", "hint": "BC：Posting Date。" },
     { "key": "documentType", "title": "单据类型", "kind": "status", "width": "s", "importance": "promoted", "hint": "BC：Document Type。" },
-    { "key": "documentNo", "title": "单据编号 / 外部单据编号", "kind": "code", "width": "s", "importance": "promoted", "subKey": "externalDocNo",
-      "link": { "page": "{docPage}", "params": { "no": "{documentNo}" } }, "linkIf": "docPage", "hint": "BC：Document No.，第二行斜体是 External Document No.。" },
+    { "key": "documentNo", "title": "单据编号", "kind": "code", "width": "s", "importance": "promoted", "subKey": "externalDocNo",
+      "link": { "page": "{docPage}", "params": { "no": "{documentNo}" } }, "linkIf": "docPage", "hint": "BC：Document No.；下一行小灰字是 External Document No.。" },
     { "key": "description", "title": "说明", "kind": "text", "width": "l", "importance": "promoted", "hint": "BC：Description。" },
     { "key": "currency", "title": "", "kind": "code", "width": "xs", "importance": "promoted", "hideIfEmpty": true, "hint": "BC：Currency Code（按本币显示时为空）。" },
     { "key": "debit", "title": "借方金额", "kind": "amount", "width": "m", "importance": "promoted", "currency": "currency", "blankZero": true, "hideIfEmpty": true, "hint": "BC：Debit Amount（总账设置显示借方 / 贷方时）。" },
@@ -40,24 +40,24 @@
     { "key": "sendExcel", "title": "导出 Excel", "bcName": "Send to… Microsoft Excel Document" }
   ],
   "empty": "这个期间没有客户余额或发生额。",
-  "rowStyle": { "bold": "bold", "indent": "indent", "indentColumn": "description" },
+  "rowStyle": { "bold": "bold", "indent": "indent", "indentColumn": "description", "note": "note" },
   "open": { "page": "ar.entries", "params": { "customer": "{custNo}", "search": "{documentNo}" }, "if": "entryNo" },
   "print": {
-    "page": { "size": "A4", "orientation": "portrait", "margins": "16mm 12mm 16mm 17mm" },
+    "page": { "size": "A4", "orientation": "portrait", "margins": "15mm" },
     "header": [
       { "text": "客户 - 明细试算表", "align": "left", "style": "title" },
-      { "text": "{company}", "align": "right" },
       { "text": "期间：{record.period}", "align": "left" },
-      { "text": "{today}", "align": "right", "style": "muted" },
       { "text": "{record.allLcy}", "align": "left" },
-      { "text": "{user}", "align": "right", "style": "muted" }
+      { "text": "公司：{company}", "align": "right" },
+      { "text": "打印日期：{today}", "align": "right" },
+      { "text": "用户：{user}", "align": "right" }
     ],
-    "footer": [{ "text": "页 {page} / {pages}", "align": "right", "style": "muted" }],
+    "footer": [{ "text": "{company}", "align": "left" }, { "text": "客户 - 明细试算表", "align": "center" }, { "text": "第 {page} 页 / 共 {pages} 页", "align": "right" }],
     "reportHeader": [
       { "text": "客户：{record.customerFilter}", "style": "muted" },
       { "text": "{record.balanceOnlyNote}", "style": "muted" }
     ],
-    "columnWidths": { "postingDate": 16, "documentType": 16.7, "documentNo": 21.5, "description": 23.9, "currency": 8.9, "debit": 17, "credit": 18.8, "amount": 18.8, "remaining": 18.6, "balanceLcy": 20.9, "dueDate": 16 },
+    "columnWidths": { "postingDate": 20, "documentType": 17, "documentNo": 19, "description": 22, "currency": 9, "debit": 17, "credit": 17, "amount": 19, "remaining": 19, "balanceLcy": 20, "dueDate": 20 },
     "newPageBefore": { "rowType": "heading", "toggle": "newPagePerCustomer" },
     "keepTogether": ["closing"]
   },

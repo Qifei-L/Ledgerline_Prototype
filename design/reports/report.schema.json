@@ -22,7 +22,7 @@
     "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
     "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
     "empty": { "type": "string", "description": "没有行时的说明" },
-    "rowStyle": { "type": "object", "description": "行样式取自哪些字段", "properties": { "bold": { "type": "string" }, "indent": { "type": "string" }, "indentColumn": { "type": "string" } }, "additionalProperties": false },
+    "rowStyle": { "type": "object", "description": "行样式取自哪些字段", "properties": { "bold": { "type": "string" }, "indent": { "type": "string" }, "indentColumn": { "type": "string" }, "note": { "type": "string", "description": "（新加，可选）跟在说明后面的灰色小字取自这个字段，例如客户编号" } }, "additionalProperties": false },
     "open": { "$ref": "#/$defs/link", "description": "双击一行打开什么" },
     "processing": { "type": "boolean", "description": "处理作业：运行后直接生成分录，不出报表" },
     "skeleton": { "type": "boolean" },

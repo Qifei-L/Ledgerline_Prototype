@@ -58,7 +58,9 @@ const Report = (() => {
   function cellText(c, row) {
     const v = row[c.key];
     if (v === null || v === undefined || v === "") return c.blankText || "";
-    if (isNum(c)) { if (c.blankZero && +v === 0) return ""; const n = c.sign === "negate" ? -v : +v; return c.kind === "int" ? String(n) : fmt(n, places(c, row)); }
+    if (isNum(c)) { if (c.blankZero && +v === 0) return ""; const n = c.sign === "negate" ? -v : +v; if (c.kind === "int") return String(n);
+      const pl = places(c, row), t = (n < 0 ? "-" : "") + fmt(Math.abs(n), pl);   // 负数写减号（同 BC）
+      return pl === 0 && c.kind === "amount" ? t + "\u2007\u2007\u2007" : t; }   // 没有小数的（KHR）补三个数字宽的空格，让小数点对齐
     return String(v);
   }
   function visibleCols(rows) {
@@ -68,23 +70,26 @@ const Report = (() => {
   const linkOf = (l, row) => { if (!l) return null; const page = fill(l.page, row), mk = PAGE_MAP[page]; if (!mk) return null; return mk(Object.fromEntries(Object.entries(l.params || {}).map(([k, v]) => [k, fill(v, row)]))); };
   // ---------- (b) 网页预览 ----------
   function tableHtml(rows, forPrint) {
-    const rs = D.rowStyle || {}, ic = rs.indentColumn, np = D.print?.newPageBefore;
-    const head = `<thead><tr>${cols.map(c => `<th class="${isNum(c) ? "num" : ""}" ${forPrint && D.print?.columnWidths?.[c.key] ? `style="width:${D.print.columnWidths[c.key]}mm"` : ""}>${esc(c.title)}</th>`).join("")}</tr></thead>`;
+    const rs = D.rowStyle || {}, ic = rs.indentColumn, np = D.print?.newPageBefore, W = forPrint ? D.print?.columnWidths || {} : {};
+    const head = `<thead><tr>${cols.map(c => `<th class="${isNum(c) ? "num" : ""}" ${W[c.key] ? `style="width:${W[c.key]}mm"` : ""}>${esc(c.title)}</th>`).join("")}</tr></thead>`;
+    const totals = rows.map((r, i) => r.rowType === "total" ? i : -1).filter(i => i >= 0);
     const body = rows.map((r, i) => {
-      const cls = [r.rowType || "", rs.bold && r[rs.bold] ? "b" : "", forPrint && np && r.rowType === np.rowType && i > 0 && (!np.toggle || params[np.toggle]) ? "pb" : ""].join(" ");
-      // 粗体行（标题、合计）：说明列的文字向左右占用空着的文字列（同 BC 版式里客户名称跨几列）
+      const cls = [r.rowType || "", rs.bold && r[rs.bold] ? "b" : "", i === totals[0] ? "first" : "", i === totals[totals.length - 1] ? "last" : "",
+        forPrint && np && r.rowType === np.rowType && i > 0 && (!np.toggle || params[np.toggle]) ? "pb" : ""].join(" ");
+      // 标题、期初、合计这类行：说明列的文字向左右占用空着的文字列（同 BC 版式里客户名称跨几列）
       let span = null;
-      if (rs.bold && r[rs.bold] && ic) { const at = cols.findIndex(c => c.key === ic), empty = c => !isNum(c) && (r[c.key] === null || r[c.key] === undefined || r[c.key] === "");
+      if (r.rowType && r.rowType !== "entry" && ic) { const at = cols.findIndex(c => c.key === ic), empty = c => !isNum(c) && (r[c.key] === null || r[c.key] === undefined || r[c.key] === "");
         let a = at, z = at; while (a > 0 && empty(cols[a - 1])) a--; while (z < cols.length - 1 && empty(cols[z + 1])) z++; span = { a, z }; }
       return `<tr class="${cls}" data-i="${i}">${cols.map((c, ci) => {
         if (span && ci >= span.a && ci <= span.z && ci !== span.a) return "";
         if (span && ci === span.a) c = cols.find(x => x.key === ic);
         let t = esc(cellText(c, r)); const href = !forPrint && c.link && (!c.linkIf || r[c.linkIf]) && linkOf(c.link, r);
         if (href) t = `<a class="lk" href="${href}">${t}</a>`;
-        if (c.subKey && r[c.subKey]) t += `${forPrint ? " /" : ""}<br><i class="sub">${esc(r[c.subKey])}</i>`;
-        const ind = c.key === ic && rs.indent ? `style="padding-left:${8 + (r[rs.indent] || 0) * 14}px"` : "";
+        if (c.subKey && r[c.subKey]) t += `<span class="sub">${esc(r[c.subKey])}</span>`;
+        if (c.key === ic && rs.note && r[rs.note]) t += `<span class="note">${esc(r[rs.note])}</span>`;
+        const ind = c.key === ic && rs.indent && r[rs.indent] && !span ? `style="padding-left:${forPrint ? (1.2 + r[rs.indent] * 3) + "mm" : (8 + r[rs.indent] * 14) + "px"}"` : "";
         const cs = span && c.key === ic ? `colspan="${span.z - span.a + 1}"` : "";
-        return `<td class="${isNum(c) ? "num" : ""} ${c.kind === "date" ? "dt" : ""} ${c.strong ? "strong" : ""}" ${cs} ${ind}>${t}</td>`; }).join("")}</tr>`;
+        return `<td class="${isNum(c) ? "num" : ""} ${c.kind === "date" ? "dt" : ""} ${c.key === ic ? "lbl" : ""}" ${cs} ${ind}>${t}</td>`; }).join("")}</tr>`;
     }).join("");
     return `<table class="${forPrint ? "pt" : "dl rp"}">${head}<tbody>${body}</tbody></table>`;
   }
@@ -99,30 +104,46 @@ const Report = (() => {
   }
   // ---------- (c) 打印 / PDF：Paged.js 在 iframe 里分页，用浏览器打印那个分页后的页面 ----------
   function printHtml() {
-    const P = D.print || {}, pg = P.page || {}, items = (arr, al) => (arr || []).filter(t => (t.align || "left") === al).map(t => [fill(t.text), t.style || ""])
-      .filter(([s]) => s.trim() && !/：$/.test(s.trim())).map(([s, st]) => `<div class="${st}">${esc(s)}</div>`).join("");
-    const left = items(P.header, "left"), right = items(P.header, "right");
-    const rh = (P.reportHeader || []).map(t => fill(t.text)).filter(s => s.trim() && !/：$/.test(s.trim())).map(s => `<div class="rh">${esc(s)}</div>`).join("");
-    const foot = (P.footer || [])[0]?.text || "页 {page} / {pages}";
-    const pageCss = `"${foot.replace("{page}", '" counter(page) "').replace("{pages}", '" counter(pages) "')}"`;
+    const P = D.print || {}, pg = P.page || {}, txt = t => fill(t.text), keep = x => x.trim() && !/：$/.test(x.trim());
+    const title = (P.header || []).find(t => t.style === "title"), side = al => (P.header || []).filter(t => t !== title && (t.align || "left") === al).map(txt).filter(keep);
+    const rh = (P.reportHeader || []).map(txt).filter(keep), l0 = side("left");
+    const left = [...l0.slice(0, 1), ...rh.slice(0, 1), ...l0.slice(1), ...rh.slice(1)];   // 左：期间、客户筛选、“所有金额…”、其它说明
+    // 页脚文字 → CSS content（{page} {pages} 换成页码计数器）
+    const foot = al => { const t = (P.footer || []).find(f => (f.align || "left") === al); if (!t) return "none";
+      const parts = t.text.split(/(\{pages?\})/).map(x => x === "{page}" ? "counter(page)" : x === "{pages}" ? "counter(pages)" : JSON.stringify(fill(x))).filter(x => x !== '""');
+      return parts.join(" ") || "none"; };
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${esc(D.title)}</title>
 <style>
-@page { size: ${pg.size || "A4"} ${pg.orientation || "portrait"}; margin: ${pg.margins || "16mm 12mm 16mm 15mm"};
-  @top-left { content: element(phl); vertical-align: bottom; } @top-right { content: element(phr); vertical-align: bottom; }
-  @bottom-right { content: ${pageCss}; font: 7.5pt system-ui, sans-serif; color: #555; } }
-html { font: 7pt "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif; color: #111; }
-.phl { position: running(phl); } .phr { position: running(phr); text-align: right; color: #555; }
-.phl .title { font-size: 11pt; font-weight: 700; margin-bottom: 1mm; }
-.muted { color: #666; } .rh { color: #444; margin-bottom: 1mm; }
-table.pt { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 2mm; }
-.pt th { text-align: left; font-weight: 700; border-bottom: .6pt solid #000; padding: 1mm 1mm; vertical-align: bottom; }
-.pt td { padding: .6mm .8mm; vertical-align: top; overflow: hidden; text-overflow: ellipsis; }
-.pt .num, .pt .dt { white-space: nowrap; } .pt .num { text-align: right; font-variant-numeric: tabular-nums; }
-.pt tr.b td { font-weight: 700; } .pt tr.heading td { padding-top: 2.5mm; } .pt tr.closing td { border-top: .4pt solid #888; }
-.pt tr.total td { border-top: .6pt solid #000; } .pt i.sub { color: #555; }
-.pt tr.pb { break-before: page; } .pt tr.closing { break-before: avoid; } .pt tr { break-inside: avoid; }
-.pagedjs_area { height: calc(100% - 6mm) !important; }
-@media screen { body { background: #e5e5e5; margin: 0; } .pagedjs_pages { padding: 12px 0; } .pagedjs_page { background: #fff; margin: 0 auto 12px; box-shadow: 0 1px 4px rgb(0 0 0 / .25); } }
+@page { size: ${pg.size || "A4"} ${pg.orientation || "portrait"}; margin: ${pg.margins || "15mm"};
+  @top-left { content: element(rt); vertical-align: bottom; padding-bottom: 3mm; }
+  @bottom-left { content: ${foot("left")}; } @bottom-center { content: ${foot("center")}; } @bottom-right { content: ${foot("right")}; } }
+@page :first { @top-left { content: none; } }
+.pagedjs_margin-bottom-left, .pagedjs_margin-bottom-center, .pagedjs_margin-bottom-right { font: 8pt system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: #8a8a8a; }
+html { font: 9pt/1.35 system-ui, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; color: #1c1c1c; font-variant-numeric: tabular-nums; }
+body { margin: 0; }
+.rhd { padding-bottom: 3mm; margin-bottom: 4mm; border-bottom: .5pt solid #c8c8c8; }
+.rhd h1 { font-size: 14pt; font-weight: 600; margin: 0 0 2mm; letter-spacing: .01em; }
+.rt { position: running(rt); font: 8pt system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: #8a8a8a; }   /* 第 2 页起的页眉：报表名 · 期间 */
+.facts { display: grid; grid-template-columns: 1fr auto; column-gap: 12mm; color: #6b6b6b; font-size: 8.5pt; line-height: 1.55; }
+.facts .r { text-align: right; }
+table.pt { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.pt th { font-size: 8pt; font-weight: 500; color: #5c5c5c; background: #f2f2f2; text-align: left; padding: 1.5mm 1.2mm; border-bottom: .5pt solid #9a9a9a;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .03em; }
+.pt th.num { text-align: right; }
+.pt td { padding: 1.05mm 1.2mm; vertical-align: top; border-bottom: .25pt solid #ececec; }
+.pt .num { text-align: right; white-space: nowrap; } .pt .dt { white-space: nowrap; }
+.pt .sub { display: block; color: #8a8a8a; font-size: 7.5pt; line-height: 1.2; }
+.pt .note { color: #8a8a8a; font-weight: 400; margin-left: 2.5mm; font-size: 8pt; }
+.pt tr.heading td { background: #f5f6f8; font-weight: 600; border-bottom: 0; border-top: 2.5mm solid #fff; padding-top: 1.4mm; padding-bottom: 1.4mm; }
+.pt tbody tr.heading:first-child td { border-top: 0; }
+.pt tr.opening td { color: #6b6b6b; } .pt tr.opening td.lbl { font-style: italic; }
+.pt tr.closing td { font-weight: 600; border-top: .5pt solid #8a8a8a; border-bottom: 0; }
+.pt tr.total td { font-weight: 600; border-bottom: 0; }
+.pt tr.total.first td { border-top: 1pt solid #1c1c1c; padding-top: 1.8mm; }
+.pt tr.total.last td { border-bottom: 2.4pt double #1c1c1c; }
+.pt tr.pb { break-before: page; } .pt tr.closing, .pt tr.opening { break-before: avoid; } .pt tr.heading { break-after: avoid; } .pt tr { break-inside: avoid; }
+.pagedjs_area { height: calc(100% - 7mm) !important; }
+@media screen { body { background: #e6e6e6; } .pagedjs_pages { padding: 16px 0; } .pagedjs_page { background: #fff; margin: 0 auto 16px; box-shadow: 0 1px 6px rgb(0 0 0 / .22); } }
 </style>
 <script>window.PagedConfig = { auto: true, after: f => parent.postMessage({ paged: f.total }, "*") };</script>
 <script src="${PAGEDJS}"></script>
@@ -136,19 +157,23 @@ class RepeatTableHeader extends Paged.Handler {
 }
 Paged.registerHandlers(RepeatTableHeader);
 </script></head><body>
-<div class="phl">${left}</div><div class="phr">${right}</div>
-${rh}${tableHtml(result.rows, true)}
+<div class="rt">${esc(title ? fill(title.text) : D.title)}${result.record?.period ? "  ·  期间：" + esc(result.record.period) : ""}</div>
+<div class="rhd"><h1>${esc(title ? fill(title.text) : D.title)}</h1>
+  <div class="facts"><div>${left.map(x => `<div>${esc(x)}</div>`).join("")}</div><div class="r">${side("right").map(x => `<div>${esc(x)}</div>`).join("")}</div></div></div>
+${tableHtml(result.rows, true)}
 </body></html>`;
   }
   function printPreview() {
     const ov = $("rpPrint");
     ov.innerHTML = `<div class="ppbar"><b>打印预览</b><span class="muted" id="ppInfo">正在分页…</span><span class="grow"></span>
-      <button class="btn" data-pp="print" disabled>${icon("printer")}打印 / 另存为 PDF</button><button class="btn outline" data-pp="close">关闭</button></div><iframe id="ppFrame" title="打印预览"></iframe>`;
+      <button class="btn outline" data-pp="tab">在新标签页打开打印版</button><button class="btn" data-pp="print" disabled>${icon("printer")}打印 / 另存为 PDF</button><button class="btn outline" data-pp="close">关闭</button></div><iframe id="ppFrame" title="打印预览"></iframe>`;
     ov.hidden = false; paintIcons(ov);
-    const fr = $("ppFrame"); fr.srcdoc = printHtml();
+    const fr = $("ppFrame"), html = printHtml(); fr.srcdoc = html;
     const onMsg = e => { if (e.source !== fr.contentWindow || !e.data?.paged) return; $("ppInfo").textContent = `A4 · 共 ${e.data.paged} 页`; ov.querySelector('[data-pp="print"]').disabled = false; removeEventListener("message", onMsg); };
     addEventListener("message", onMsg);
-    ov.onclick = e => { const b = e.target.closest("[data-pp]"); if (!b) return; if (b.dataset.pp === "close") { ov.hidden = true; ov.innerHTML = ""; } else fr.contentWindow.print(); };
+    ov.onclick = e => { const b = e.target.closest("[data-pp]"); if (!b) return; if (b.dataset.pp === "close") { ov.hidden = true; ov.innerHTML = ""; }
+      else if (b.dataset.pp === "tab") window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");   // iframe 里打印不稳时用：打印版在自己的标签页里分页，再 Ctrl+P
+      else fr.contentWindow.print(); };
   }
   // ---------- (d) Excel：ExcelJS 生成真的 .xlsx ----------
   let xlLoading = null;

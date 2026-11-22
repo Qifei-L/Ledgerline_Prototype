@@ -7,8 +7,8 @@ const DATASOURCES = {
   "customer-posting-groups": () => ({ rows: [...new Set(CUSTOMERS.map(c => c.custPg))].map(code => ({ code, label: code })) }),
   // 客户 - 明细试算表（BC 报表 104 Customer - Detail Trial Bal.）
   // 参数：from、to（日期筛选）、customer（编号）、custPostingGroup、searchName、amountsInLcy、excludeBalanceOnly、flat（Excel 平表）
-  // 每个客户：标题行（编号 名称；余额列 = 期间前余额 StartBalanceLCY）→ 期间里过账的每条客户分类账分录（金额 = 期间里的 Amount (LCY) 或原币金额；
-  // 余额（本币）从 StartBalanceLCY + StartBalAdjLCY 起逐笔累计，同 BC）→ 合计行（客户名称、借方 / 贷方合计、期末余额）；
+  // 每个客户：标题行（名称，编号灰字）→ 期初余额行（期间前余额 StartBalanceLCY；BC 印在标题行上）→ 期间里过账的每条客户分类账分录（金额 = 期间里的 Amount (LCY) 或原币金额；
+  // 余额（本币）从 StartBalanceLCY + StartBalAdjLCY 起逐笔累计，同 BC）→ 合计行（借方 / 贷方合计、期末余额）；
   // 最后两行：期间前合计（本币）、合计（本币）（本期净变动、各客户期末余额合计）。
   "customer-detail-trial-bal": p => {
     const from = p.from || "0000-00-00", to = p.to || "9999-12-31", lcy = !!p.amountsInLcy, dc = SETUP.showAmounts === "debitCredit";
@@ -23,7 +23,8 @@ const DATASOURCES = {
       const adj = r2(ents.reduce((s, e) => s + cleNetIn(e, from, to), 0) - inPer.reduce((s, e) => s + cleLcyIn(e, from, to), 0));   // StartBalAdjLCY
       if (!inPer.length && (start === 0 || p.excludeBalanceOnly)) return;   // BC：PrintOnlyIfDetail := ExcludeBalanceOnly or (StartBalanceLCY = 0)
       let bal = r2(start + adj), tDr = 0, tCr = 0;
-      rows.push({ rowType: "heading", bold: true, indent: 0, custNo: c.no, description: `${c.no} ${c.name}`, balanceLcy: start });
+      rows.push({ rowType: "heading", bold: true, indent: 0, custNo: c.no, description: c.name, note: c.no });
+      rows.push({ rowType: "opening", bold: false, indent: 1, custNo: c.no, description: "期初余额", balanceLcy: start });   // BC 印在标题行的 StartBalanceLCY
       flat.push({ custNo: c.no, custName: c.name, custPg: c.custPg, postingDate: from === "0000-00-00" ? "" : from, documentType: "期初余额", description: "期间前的余额（本币）", amountLcy: start });
       if (adj) flat.push({ custNo: c.no, custName: c.name, custPg: c.custPg, postingDate: from === "0000-00-00" ? "" : from, documentType: "期初余额调整", description: "期间里记在期间前分录上的明细（如汇兑损益）", amountLcy: adj });
       inPer.forEach(e => {
@@ -38,7 +39,7 @@ const DATASOURCES = {
           dept: e.dept || "", project: e.project || "", entryNo: e.entryNo });
       });
       const cur = lcy ? "" : c.cur || "";   // 合计行的币种（一个客户一个币种）
-      rows.push({ rowType: "closing", bold: true, indent: 0, custNo: c.no, description: c.name, currency: cur,
+      rows.push({ rowType: "closing", bold: true, indent: 0, custNo: c.no, description: "合计", currency: cur,
         debit: dc ? r2(tDr) : null, credit: dc ? r2(tCr) : null, amount: dc ? null : r2(tDr - tCr), balanceLcy: bal });
       startSum += start; endSum += bal;
     });

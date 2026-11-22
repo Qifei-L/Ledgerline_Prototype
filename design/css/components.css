@@ -469,3 +469,15 @@ table.dl.rp i.sub { color: var(--muted-foreground); font-size: 12px; }
 .rm.d { color: var(--success, #15803d); border-color: currentColor; } .rm.g { color: var(--link); border-color: currentColor; } .rm.p { color: #b45309; border-color: currentColor; }
 /* 顶部目录条：页面多了放不下时在条内横向滚动，不撑宽页面 */
 .toc { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/* 报表网页预览：和打印同样的层次（客户色带、期初灰斜体、合计细线、总计单线 + 双线） */
+table.dl.rp tr.heading td { background: color-mix(in oklch, var(--muted) 75%, transparent); font-weight: 600; border-top: 10px solid var(--background); }
+table.dl.rp tbody tr.heading:first-child td { border-top: 0; }
+table.dl.rp .note { color: var(--muted-foreground); font-weight: 400; margin-left: 8px; font-size: 12px; }
+table.dl.rp .sub { display: block; color: var(--muted-foreground); font-size: 11px; line-height: 1.3; }
+table.dl.rp tr.opening td { color: var(--muted-foreground); } table.dl.rp tr.opening td.lbl { font-style: italic; }
+table.dl.rp tr.closing td { font-weight: 600; border-top: 1px solid color-mix(in oklch, var(--border), var(--foreground) 35%); background: none; }
+table.dl.rp tr.total td { font-weight: 600; background: none; border-bottom: 0; }
+table.dl.rp tr.total.first td { border-top: 1.5px solid var(--foreground); }
+table.dl.rp tr.total.last td { border-bottom: 3px double var(--foreground); }
+table.dl.rp td { border-left: 0; }
+table.dl.rp thead th { border-left: 0; }
