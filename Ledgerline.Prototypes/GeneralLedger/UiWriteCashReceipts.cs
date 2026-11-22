@@ -55,10 +55,74 @@ public static class UiWriteCashReceipts
             values["balAccountType"] = JnlAccType.Bank.Text();
             values["balAccountNo"] = bank;
         }
+        var apply = values.Get("appliesToEntries") as JsonArray;
+        values.Remove("appliesToEntries");
+        if (apply != null && req.Op != "delete") return WithApplication(gl, req with { Params = p, Values = values }, apply);
         var res = UiWrite.Writes["journal-lines"](gl, req with { Params = p, Values = values });
         var row = new UiData.Row();
         foreach (var (k, v) in (Dictionary<string, object?>)res) row[k] = v;
         return UiData.DecorateReceipts(gl, row);
+    }
+
+    /// The web 核销 dialog's write: the line's values, then its marks (Applies-to ID) replaced by appliesToEntries
+    /// [ { entryNo, amountToApply } ] (核销金额 positive, in the entry's terms; its whole remaining = all of it), as 核销分录 marks
+    /// them (customer-apply-entry / vendor-apply-entry). [] only drops the marks (a single document goes by appliesToDocNo). The
+    /// line's amount stays as written. A refused value or entry leaves the batch and the marks as they were.
+    static object WithApplication(GlBook gl, WriteReq req, JsonArray apply)
+    {
+        var b = gl.Batch(req.Params.Str("batch")!, create: req.Op == "insert", template: GlBook.CashReceiptTemplate);
+        var lines = b.Lines.ToList();
+        var lastLineNo = b.LastLineNo;
+        var series = gl.Batches.Where(x => x.Template == b.Template).Select(x => (x, x.LastNo)).ToList();
+        var old = req.Key.Int("lineNo") is int k ? b.Lines.FirstOrDefault(l => l.LineNo == k) : null;
+        var oldApply = old == null ? default : (Entries: old.AppliesToEntries, old.AppliesToDocNo);
+        var marks = gl.CvEntries.Where(e => e.AppliesToId != null || e.AmountToApply != 0).Select(e => (e, e.AppliesToId, e.AmountToApply)).ToList();
+        try
+        {
+            // The old marks go first (核销单据编号 drops the list without unmarking the entries).
+            if (old != null)
+            {
+                var side = old.AccType == JnlAccType.Vendor ? CvSide.Vendor : CvSide.Customer;
+                foreach (var no in old.AppliesToEntries)
+                    if (gl.CvOf(side).FirstOrDefault(e => e.No == no) is { } e && e.AppliesToId == old.DocNo) { e.AppliesToId = null; e.AmountToApply = 0; }
+                old.AppliesToEntries = [];
+            }
+            var res = (Dictionary<string, object?>)UiWrite.Writes["journal-lines"](gl, req);
+            var lineNo = (res.GetValueOrDefault("key") as Dictionary<string, object?>)?.GetValueOrDefault("lineNo") as int? ?? throw new ArgumentException("写入后找不到这一行");
+            var l = b.Lines.First(x => x.LineNo == lineNo);
+            if (apply.Count > 0)
+            {
+                if (l.AccType is not (JnlAccType.Customer or JnlAccType.Vendor)) throw new UiFieldException("accountType", "只有客户、供应商行能核销");
+                var keep = l.Amount;
+                var cust = l.AccType == JnlAccType.Customer;
+                var ctx = new JsonObject { ["template"] = b.Template, ["batch"] = b.Name, ["lineNo"] = (decimal)l.LineNo };
+                var a = cust ? gl.CustApplyContext(ctx) : gl.ApplyContext(ctx);
+                foreach (var en in apply.OfType<JsonObject>())
+                {
+                    var no = en.Int("entryNo") ?? throw new UiFieldException("appliesToEntries", "核销分录缺分录号");
+                    var amt = en.Dec("amountToApply") ?? 0;
+                    if (cust) gl.CustSetAmountToApply(a, gl.Cv(CvSide.Customer, no), amt);
+                    else gl.SetAmountToApply(a, gl.Cv(CvSide.Vendor, no), amt);
+                }
+                l.Amount = keep;
+            }
+            var row = new UiData.Row();
+            foreach (var (key, v) in (Dictionary<string, object?>)UiData.JournalLinesOf(gl, b.Template, b.Name)) row[key] = v;
+            row["key"] = res.GetValueOrDefault("key");
+            return UiData.DecorateReceipts(gl, row);
+        }
+        catch (Exception)
+        {
+            b.Lines.Clear();
+            b.Lines.AddRange(lines);
+            b.LastLineNo = lastLineNo;
+            foreach (var (x, n) in series) x.LastNo = n;
+            if (old != null) (old.AppliesToEntries, old.AppliesToDocNo) = (oldApply.Entries, oldApply.AppliesToDocNo);
+            foreach (var (e, id, amt) in marks) { e.AppliesToId = id; e.AmountToApply = amt; }
+            foreach (var e in gl.CvEntries.Where(e => (e.AppliesToId != null || e.AmountToApply != 0) && !marks.Any(m => m.e == e)))
+            { e.AppliesToId = null; e.AmountToApply = 0; }
+            throw;
+        }
     }
 
     /// Save a whole batch edited locally (the Qt sheet): params { batch, lines: [ { the line's fields as journal-lines writes them,

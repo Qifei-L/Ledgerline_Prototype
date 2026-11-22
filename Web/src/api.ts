@@ -49,7 +49,7 @@ export function query(params: Record<string, string>): string {
 
 export const getJson = (path: string) => send("GET", path);
 export const getData = (source: string, params: Record<string, string> = {}) => send("GET", `/api/ui/data/${enc(source)}${query(params)}`);
-export const write = (name: string, body: { op: string; key: unknown; values: Record<string, string>; params: Record<string, string> }) =>
+export const write = (name: string, body: { op: string; key: unknown; values: Record<string, unknown>; params: Record<string, string> }) =>
   send("POST", `/api/ui/write/${enc(name)}`, body);
 export const run = (action: string, params: Record<string, string>, preview: boolean) =>
   send("POST", `/api/ui/run/${enc(action)}`, { params, preview });

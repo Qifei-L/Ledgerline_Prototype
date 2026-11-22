@@ -18,6 +18,7 @@ import { Filters, initialValues, type Values } from "../Filters";
 import { CellPicker, type PickerOption, type PickerTab } from "../picker/index";
 import { PreviewDialog, type Dialog, type DialogError } from "../PreviewDialog";
 import { CellTip, ProblemsButton, RowStatus, type Problem, type RowState } from "../Problems";
+import { ApplyDialog, type ApplyCtx, type Applied, type ApplyMark } from "../ApplyDialog";
 
 type Texts = Record<string, string>;
 
@@ -40,6 +41,8 @@ interface GRow {
   cellBad: Record<string, string>;
   /** Just saved: the status column shows a check that fades. */
   flash: boolean;
+  /** 核销 decided in the dialog, written with the row's next save (null: nothing pending). */
+  apply: Applied | null;
 }
 
 /** The row status column's width (no title, not in the column layout). */
@@ -53,7 +56,9 @@ const GROW_LINES = 5;
 const LINE_H = 16;
 
 const same = (a: Texts, b: Texts) => Object.keys(a).every((k) => a[k] === b[k]);
-const used = (r: GRow) => r.raw !== null || !same(r.vals, r.saved);
+const used = (r: GRow) => r.raw !== null || !same(r.vals, r.saved) || r.apply !== null;
+/** Typed or applied since the last write. */
+const dirty = (r: GRow) => !same(r.vals, r.saved) || r.apply !== null;
 const cellId = (r: GRow, c: Column) => `${r.id}:${c.key}`;
 
 /** What an editable cell shows for the server's row: amounts grouped (blank for 0), `sign: negate` the other way round. */
@@ -190,6 +195,9 @@ export function EntryPage({ page }: { page: Page }) {
   const win = useRowWindow(grid.el, g.rows.length, ROW_H, HEAD_H, FOOT_H);
   const firstEdit = shown.find((c) => c.edit) ?? cols.find((c) => c.edit)!;
   const sumCol = shown.find((c) => isNumeric(c) && c.edit);
+  /** The 核销 column (a cash receipt journal): one cell that opens the apply dialog. */
+  const applyCol = cols.find((c) => c.edit === "apply");
+  const [applyRow, setApplyRow] = useState<{ r: GRow; ctx: ApplyCtx } | null>(null);
 
   // ---------- rows ----------
 
@@ -201,13 +209,13 @@ export function EntryPage({ page }: { page: Page }) {
       // The scope's field is left blank: the server fills it from the write's params.
       vals[c.key] = !c.carry || c.key === scope?.rowField ? "" : up !== "" ? up : c.default ?? (c.edit === "date" ? workDate() : "");
     }
-    return { id: g.nextId++, raw: null, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, visited: new Set(), cellBad: {}, flash: false };
+    return { id: g.nextId++, raw: null, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, visited: new Set(), cellBad: {}, flash: false, apply: null };
   }
 
   function fromServer(raw: Row): GRow {
     const vals: Texts = {};
     for (const c of cols) vals[c.key] = editText(c, raw);
-    return { id: g.nextId++, raw, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, visited: new Set(), cellBad: {}, flash: false };
+    return { id: g.nextId++, raw, vals, saved: { ...vals }, sent: {}, saving: false, bad: null, badMsg: "", left: false, visited: new Set(), cellBad: {}, flash: false, apply: null };
   }
 
   /** Keep one blank row at the end. */
@@ -354,7 +362,7 @@ export function EntryPage({ page }: { page: Page }) {
   /** The row was left: write it when something changed and its required cells are filled. */
   function leave(id: number) {
     const r = g.rows.find((x) => x.id === id);
-    if (!r || r.saving || !used(r) || same(r.vals, r.saved)) return;
+    if (!r || r.saving || !used(r) || !dirty(r)) return;
     if (cols.some((c) => c.required && !r.vals[c.key].trim())) return void (r.left = true);
     if (Object.keys(r.cellBad).length) return;
     save(r);
@@ -411,10 +419,10 @@ export function EntryPage({ page }: { page: Page }) {
     r.sent = { ...r.vals };
     const gen = g.gen;
     const job = (async () => {
-      const values: Texts = {};
+      const values: Record<string, unknown> = {};
       for (const c of cols) {
         const t = r.sent[c.key];
-        if (!c.edit || (insert && !t.trim()) || (!insert && t === r.saved[c.key])) continue;
+        if (!c.edit || c.edit === "apply" || (insert && !t.trim()) || (!insert && t === r.saved[c.key])) continue;
         const v = await normalize(c, t, r);
         if (typeof v !== "string") {
           r.saving = false;
@@ -422,19 +430,27 @@ export function EntryPage({ page }: { page: Page }) {
         }
         values[c.key] = v;
       }
+      // 核销 from the dialog: marks (Applies-to ID) replace the old ones; one whole document goes as 核销单据编号.
+      const applied = r.apply;
+      if (applied) {
+        values.appliesToEntries = applied.entries;
+        values.appliesToDocNo = applied.docNo;
+      }
       const key = insert ? null : Object.fromEntries(w.key.map((k) => [k, r.raw![k]]));
       const params = fill(w.params, valuesRef.current);
       try {
         const j = await write(w.name, { op: insert ? "insert" : "update", key, values, params });
         r.saving = false;
         if (gen !== g.gen) return;
+        if (r.apply === applied) r.apply = null;
         merge(r, j);
         if (insert) batchesChanged();
         setStatus("");
       } catch (e) {
         r.saving = false;
         if (gen !== g.gen) return;
-        const f = e instanceof Refusal ? e.field : "";
+        let f = e instanceof Refusal ? e.field : "";
+        if (applyCol && ["entryNo", "amountToApply", "appliesToEntries", "appliesToDocNo"].includes(f)) f = applyCol.key;
         const col = shown.find((c) => c.key === f) ?? cols.find((c) => c.key === f && c.edit) ?? firstEdit;
         refused(r, shown.includes(col) ? col.key : firstEdit.key, (e as Error).message);
       }
@@ -465,7 +481,7 @@ export function EntryPage({ page }: { page: Page }) {
     ensureBlank();
     redraw();
     // Typed again while it was being written: write again once it is left.
-    if (!same(r.vals, r.saved) && g.cur !== r.id) leave(r.id);
+    if (dirty(r) && g.cur !== r.id) leave(r.id);
   }
 
   function refused(r: GRow, key: string, msg: string) {
@@ -568,7 +584,7 @@ export function EntryPage({ page }: { page: Page }) {
 
   // ---------- keyboard and focus ----------
 
-  function onFocus(r: GRow, c: Column, input: Editor) {
+  function onFocus(r: GRow, c: Column, input: HTMLElement) {
     const old = g.cur;
     const oldCell = g.focus;
     g.cur = r.id;
@@ -577,7 +593,7 @@ export function EntryPage({ page }: { page: Page }) {
     if (oldCell && oldCell !== g.focus) leaveCell(oldCell);
     if (g.pick && g.pick.cell !== cellId(r, c)) g.pick = null;
     if (old !== null && old !== r.id) leave(old);
-    if (picks(c)) openPick(r, c, input);
+    if (picks(c)) openPick(r, c, input as Editor);
     if (input instanceof HTMLTextAreaElement) grow(input);
     win.show(g.rows.indexOf(r));
     redraw();
@@ -623,6 +639,71 @@ export function EntryPage({ page }: { page: Page }) {
       g.rows.push(nr);
       focusTo.current = cellId(nr, firstEdit);
     }
+    redraw();
+  }
+
+  // ---------- 核销 ----------
+
+  /** The row's choice / lookup value of a column (choices as their values, "code name" as the code). */
+  const valueOf = (r: GRow, key: string) => {
+    const c = cols.find((x) => x.key === key);
+    if (!c) return text(r.raw?.[key]);
+    const t = cellValue(c, r.vals);
+    return c.options?.find((o) => o.label === t)?.value ?? t;
+  };
+
+  /** What the 核销 cell shows: grey 「未核销」, the one document, or 「3 张 · 3,500.00」. */
+  function applyText(r: GRow): string {
+    if (r.apply) return r.apply.count === 0 ? "" : r.apply.count === 1 ? r.apply.first : `${r.apply.count} 张 · ${fmtMoney(r.apply.total)}`;
+    const list = (r.raw?.appliesToEntryList ?? []) as Row[];
+    if (list.length > 1) {
+      const t = list.reduce((s, e) => s.plus(e.sameDirection === true ? new Decimal(text(e.applyCash) || 0).neg() : text(e.applyCash) || 0), new Decimal(0));
+      return `${list.length} 张 · ${fmtMoney(t.abs())}`;
+    }
+    if (list.length === 1) return text(list[0].documentNo);
+    return text(r.raw?.appliesToDocNo);
+  }
+
+  /** The row's application as the dialog starts from: what is pending, else the marks, else 核销单据编号. */
+  function currentApply(r: GRow): ApplyCtx["current"] {
+    if (r.apply) return { entries: r.apply.entries, docNo: r.apply.docNo };
+    const list = (r.raw?.appliesToEntryList ?? []) as Row[];
+    return {
+      entries: list.map((e): ApplyMark => ({ entryNo: Number(e.entryNo), amountToApply: text(e.amountToApply) })),
+      docNo: text(r.raw?.appliesToDocNo),
+    };
+  }
+
+  function openApply(r: GRow) {
+    closePick();
+    const amt = parseAmount(r.vals.amount ?? "");
+    setApplyRow({
+      r,
+      ctx: {
+        accountType: valueOf(r, "accountType"), accountNo: valueOf(r, "accountNo"),
+        accountName: r.vals.accountName || text(r.raw?.accountName), documentType: valueOf(r, "documentType"),
+        postingDate: parseDate(r.vals.postingDate ?? "") ?? workDate(),
+        amount: amt && !amt.isZero() ? amt : null,
+        current: currentApply(r),
+      },
+    });
+  }
+
+  /** 「确定」: the application (and the amount, when it follows) into the row, then the row is written as usual. */
+  async function applyDone(r: GRow, a: Applied, amount: Decimal | null) {
+    setApplyRow(null);
+    r.apply = a;
+    if (amount && sumCol) {
+      r.vals[sumCol.key] = fmtMoney(amount);
+      delete r.cellBad[sumCol.key];
+    }
+    if (r.bad === applyCol?.key || r.bad === sumCol?.key) r.bad = null;
+    if (applyCol) focusTo.current = cellId(r, applyCol);
+    redraw();
+    while (g.pending.size) await Promise.allSettled([...g.pending]);
+    if (!g.rows.includes(r)) return;
+    if (cols.some((c) => c.required && !r.vals[c.key].trim())) r.left = true;
+    else if (!r.saving && !Object.keys(r.cellBad).length) save(r);
     redraw();
   }
 
@@ -775,7 +856,7 @@ export function EntryPage({ page }: { page: Page }) {
     allProbs.push(...list);
   });
   const rowState = (r: GRow): RowState =>
-    r.saving ? "saving" : probs.get(r.id)!.length ? "error" : r.flash ? "saved" : used(r) && !same(r.vals, r.saved) ? "dirty" : "none";
+    r.saving ? "saving" : probs.get(r.id)!.length ? "error" : r.flash ? "saved" : used(r) && dirty(r) ? "dirty" : "none";
   const tipCell = [g.hover, g.focus].find((id) => id && cellMsg.has(id)) ?? null;
   const tipTarget = tipCell ? body.current?.querySelector<HTMLElement>(`td[data-td="${CSS.escape(tipCell)}"]`) : null;
   const onHover = (e: MouseEvent) => {
@@ -858,6 +939,24 @@ export function EntryPage({ page }: { page: Page }) {
                           )}
                         </td>
                         {shown.map((c) => {
+                          if (c.edit === "apply") {
+                            const id = cellId(r, c);
+                            const t = applyText(r);
+                            return (
+                              <td key={c.key} data-td={id} className={"ap" + (cellMsg.has(id) ? " missing" : "")}>
+                                <button type="button" className={"apply-cell" + (t ? "" : " none")} data-cell={id} title={t ? `${t}（点开改核销）` : "点开选要核销的单据"}
+                                  onFocus={(e) => onFocus(r, c, e.currentTarget)} onClick={() => openApply(r)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === "F4" || e.key === " ") {
+                                      e.preventDefault();
+                                      openApply(r);
+                                    }
+                                  }}>
+                                  {t || "未核销"}
+                                </button>
+                              </td>
+                            );
+                          }
                           if (!c.edit) return <td key={c.key} className={"ro" + (isNumeric(c) ? " num" : "")}>{r.vals[c.key]}</td>;
                           const id = cellId(r, c);
                           const ev = {
@@ -904,6 +1003,14 @@ export function EntryPage({ page }: { page: Page }) {
       )}
       <CellTip target={tipTarget} msg={tipCell ? cellMsg.get(tipCell)! : ""} />
       {dialog && <PreviewDialog dialog={dialog} onClose={() => setDialog(null)} />}
+      {applyRow && (
+        <ApplyDialog ctx={applyRow.ctx} onOk={(a, amount) => applyDone(applyRow.r, a, amount)}
+          onCancel={() => {
+            const r = applyRow.r;
+            setApplyRow(null);
+            if (applyCol && g.rows.includes(r)) focusTo.current = cellId(r, applyCol);
+          }} />
+      )}
     </div>
   );
 }

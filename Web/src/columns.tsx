@@ -46,11 +46,14 @@ function load(p: Page): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(storeKey(p)) ?? "null");
     if (s && typeof s === "object") {
-      // A column added to the description since: at its place at the end, shown as the description says.
-      const order = (Array.isArray(s.order) ? s.order : []).filter((k: string) => d.order.includes(k));
+      // A column added to the description since: right after the column it follows there, shown as the description says.
+      const order: string[] = (Array.isArray(s.order) ? s.order : []).filter((k: string) => d.order.includes(k));
+      d.order.forEach((k, i) => {
+        if (!order.includes(k)) order.splice(i === 0 ? 0 : order.indexOf(d.order[i - 1]) + 1, 0, k);
+      });
       // Required columns are always shown.
       const visibility = { ...d.visibility, ...s.visibility, ...Object.fromEntries(p.columns.filter((c) => c.required).map((c) => [c.key, true])) };
-      return { sizing: s.sizing ?? {}, visibility, order: [...order, ...d.order.filter((k) => !order.includes(k))] };
+      return { sizing: s.sizing ?? {}, visibility, order };
     }
   } catch {
     // no storage: the defaults

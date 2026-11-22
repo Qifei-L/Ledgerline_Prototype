@@ -55,6 +55,8 @@ public static partial class UiData
     /// line can apply to (核销单据编号's options): the other direction only (BC: Applies-to entries have the opposite sign). A
     /// payment or credit memo line (also a line with no type) pays what the customer owes / what we owe the vendor; a refund or
     /// invoice line takes the other side (earlier payments, credit memos). Remaining shown as a plain amount.
+    /// all=true: the same direction too (sameDirection = true; netted against the other direction, web 核销 dialog). Each row also
+    /// carries the entry (entryNo, documentType, postingDate, dueDate, currency, remaining, pmtDiscDate, remPmtDisc; plain amounts).
     static object JournalApplyDocs(GlBook gl, IQueryCollection q)
     {
         var t = JnlAccTypeText.Parse(Str(q, "accountType"));
@@ -67,9 +69,14 @@ public static partial class UiData
         var pays = lineType is CvDocType.None or CvDocType.Payment or CvDocType.CreditMemo;
         // Amounts carry the G/L sign: what a customer owes is positive, what we owe a vendor negative.
         var wantPositive = cust == pays;
-        var rows = gl.CvOf(cust ? CvSide.Customer : CvSide.Vendor).Where(e => e.ContactId == c.Id && e.Open && e.Remaining != 0 && e.Remaining > 0 == wantPositive)
+        var all = Str(q, "all") == "true";
+        var rows = gl.CvOf(cust ? CvSide.Customer : CvSide.Vendor).Where(e => e.ContactId == c.Id && e.Open && e.Remaining != 0 && (all || e.Remaining > 0 == wantPositive))
+            .OrderBy(e => e.Remaining > 0 != wantPositive).ThenBy(e => e.Date).ThenBy(e => e.No)
             .Select(e => R(("documentNo", e.DocNo),
-                ("label", $"{(e.DocType.Text() is { Length: > 0 } dt ? dt : "（无类型）")} {D(e.Date)} 剩余 {Math.Abs(e.Remaining):N2} {(e.Currency == "" ? "" : e.Currency)}".TrimEnd())));
+                ("label", $"{(e.DocType.Text() is { Length: > 0 } dt ? dt : "（无类型）")} {D(e.Date)} 剩余 {Math.Abs(e.Remaining):N2} {(e.Currency == "" ? "" : e.Currency)}".TrimEnd()),
+                ("entryNo", e.No), ("documentType", e.DocType.Text()), ("postingDate", D(e.Date)),
+                ("dueDate", e.DocType == CvDocType.Payment ? "" : D(e.DueDate)), ("currency", e.Currency), ("remaining", Math.Abs(e.Remaining)),
+                ("pmtDiscDate", D(e.PmtDiscDate)), ("remPmtDisc", Math.Abs(e.RemPmtDiscPossible)), ("sameDirection", e.Remaining > 0 != wantPositive)));
         return List(rows, q, ["documentNo", "label"]);
     }
 }

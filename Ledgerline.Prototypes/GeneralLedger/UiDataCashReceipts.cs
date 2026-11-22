@@ -40,9 +40,14 @@ public static partial class UiData
             var b = gl.Batches.FirstOrDefault(x => x.Template == GlBook.CashReceiptTemplate && x.Lines.Any(l => l.LineNo == (row.GetValueOrDefault("lineNo") as int? ?? -1))
                 && (r.GetValueOrDefault("record") as Row)?.GetValueOrDefault("batch") as string == x.Name);
             var line = b?.Lines.FirstOrDefault(l => l.LineNo == (row["lineNo"] as int? ?? -1));
+            // A vendor line's marks are vendor entries. sameDirection: netted against the others (a credit memo); applyCash: what the
+            // entry takes of the line's amount (核销金额 less the payment discount it still gets).
+            var side = line?.AccType == JnlAccType.Vendor ? CvSide.Vendor : CvSide.Customer;
+            var a = line == null ? null : new GlBook.ApplyFrom(null, b, line, line.DocNo, null!, line.Currency, line.Date);
             row["appliesToEntryList"] = line == null ? new List<Row>() : line.AppliesToEntries
-                .Select(no => gl.CvOf(CvSide.Customer).FirstOrDefault(e => e.No == no)).OfType<CvEntry>()
-                .Select(e => R(("entryNo", e.No), ("documentNo", e.DocNo), ("amountToApply", Math.Abs(e.AmountToApply)), ("remaining", Math.Abs(e.Remaining)))).ToList();
+                .Select(no => gl.CvOf(side).FirstOrDefault(e => e.No == no)).OfType<CvEntry>()
+                .Select(e => R(("entryNo", e.No), ("documentNo", e.DocNo), ("amountToApply", Math.Abs(e.AmountToApply)), ("remaining", Math.Abs(e.Remaining)),
+                    ("sameDirection", GlBook.SameDirection(side, a!, e)), ("applyCash", Math.Abs(GlBook.ToApply(e) - GlBook.DiscOf(a!, e))))).ToList();
         }
         return r;
     }
