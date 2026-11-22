@@ -4,6 +4,7 @@
 import { ScrollView, CheckBox, Button, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Chevron, CloseMark } from "theme.slint";
 import { DataTable, ColumnDef, TableRow, Tip, Editing } from "datatable.slint";
+import { SimpleGrid, SimpleState } from "simplegrid.slint";
 import { DateField, PeriodSelector, FilterBox, LinkButton } from "widgets.slint";
 
 export struct PFilter {
@@ -1341,7 +1342,7 @@ export component PageView inherits Rectangle {
         if PageState.kind == "Report" && PageState.layout == "sideBySide": SideBySideView {
             vertical-stretch: 1;
         }
-        if (PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate" || PageState.kind == "Journal" || PageState.kind == "Matrix") && PageState.layout == "": DataTable {
+        if (PageState.kind == "List" || PageState.kind == "Report" || PageState.kind == "Worksheet" || PageState.kind == "Navigate" || PageState.kind == "Journal" || PageState.kind == "Matrix") && PageState.layout == "" && !SimpleState.on: DataTable {
             vertical-stretch: 1;
             table-id: "page";
             editable: PageState.editable;
@@ -1375,6 +1376,9 @@ export component PageView inherits Rectangle {
             back => {
                 PageState.back();
             }
+        }
+        if SimpleState.on: SimpleGrid {
+            vertical-stretch: 1;
         }
         if PageState.kind == "Journal" && PageState.footer.length > 0: JournalFooter { }
         // A processing job has no table: where it would be, what running it does.
