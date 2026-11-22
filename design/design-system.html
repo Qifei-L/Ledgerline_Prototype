@@ -3990,9 +3990,10 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
 .lgrid .jss_worksheet > thead { position: sticky; top: var(--h-bar); z-index: 3; }
 .lgrid .jss_worksheet > thead > tr > td { position: static !important; background: var(--background); color: var(--muted-foreground); font-weight: 500; font-size: 12px;
   height: var(--h-head); padding: 0 6px; border: 0; border-bottom: 1px solid var(--border); text-align: left; }
-.lgrid .jss_worksheet > thead > tr > td.selected { background: var(--background); color: var(--foreground); box-shadow: inset 0 -2px 0 var(--sel); }
-/* 焦点格所在的列头：字更深、更粗 */
-.lgrid .jss_worksheet > thead > tr > td.cur-col { color: var(--foreground); font-weight: 600; }
+.lgrid .jss_worksheet > thead > tr > td.selected { background: var(--background); color: var(--muted-foreground); box-shadow: none; }
+/* 选区里的列头：字更深、更粗；整列选中时再加一条蓝下划线 */
+.lgrid .jss_worksheet > thead > tr > td.hd-on { color: var(--foreground); font-weight: 600; }
+.lgrid.sel-col .jss_worksheet > thead > tr > td.hd-on { box-shadow: inset 0 -2px 0 var(--sel); }
 /* 格线：很淡的横线，竖线几乎看不见 */
 .lgrid .jss_worksheet > tbody > tr > td { height: var(--h-row); padding: 0 6px; line-height: 18px; white-space: nowrap; background-color: transparent;
   border-top: 0; border-right: 0; border-bottom: 1px solid color-mix(in oklch, var(--border) 65%, transparent); border-left: 1px solid color-mix(in oklch, var(--border) 25%, transparent); }
@@ -4004,20 +4005,21 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/%3E%3Cpath d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/%3E%3C/svg%3E"); }
 .lgrid .jss_worksheet > tbody > tr.armed > td:first-child { color: var(--danger); background-color: var(--danger-fill) !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cc2827' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/%3E%3Cpath d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/%3E%3C/svg%3E") !important; }
-.lgrid .jss_worksheet > tbody > tr.selected > td:first-child { color: var(--foreground); font-weight: 600; box-shadow: inset -2px 0 0 var(--sel); }
-/* 焦点格所在的行：很淡的灰底，行号变深、变粗 */
-.lgrid .jss_worksheet > tbody > tr.cur-row > td { background-color: color-mix(in oklch, var(--muted) 70%, transparent); }
-.lgrid .jss_worksheet > tbody > tr.cur-row > td:first-child { color: var(--foreground); font-weight: 600; }
+/* 焦点格所在的行：很淡的灰底；选区里的行：行号变深、变粗 */
+.lgrid .jss_worksheet > tbody > tr.act-row > td { background-color: color-mix(in oklch, var(--muted) 70%, transparent); }
+.lgrid .jss_worksheet > tbody > tr.num-on > td:first-child { color: var(--foreground); font-weight: 600; }
 /* 行状态：有问题的行，行号变红、左边一条红线 */
 .lgrid .jss_worksheet > tbody > tr.err > td:first-child { color: var(--danger); font-weight: 600; box-shadow: inset 2px 0 0 var(--danger); }
 /* 选区：主题蓝（和外框的链接色同一个） */
 .lgrid .jss_worksheet .highlight { background-color: var(--sel-fill) !important; }
+/* 整行 / 整列：只有很淡的蓝底，没有外框 */
+.lgrid.sel-row .jss_worksheet .highlight, .lgrid.sel-col .jss_worksheet .highlight { background-color: color-mix(in oklch, var(--link) 5%, transparent) !important; }
 .lgrid .jss_worksheet .highlight-selected { background-color: transparent !important; }
-.lgrid:not(.single) .jss_worksheet .highlight-top { border-top: 1px solid var(--sel); box-shadow: 0 -1px var(--sel); }
-.lgrid:not(.single) .jss_worksheet .highlight-left { border-left: 1px solid var(--sel); box-shadow: -1px 0 var(--sel); }
-.lgrid:not(.single) .jss_worksheet .highlight-right { border-right: 2px solid var(--sel); }
-.lgrid:not(.single) .jss_worksheet .highlight-bottom { border-bottom: 2px solid var(--sel); }
-.lgrid:not(.single) .jss_worksheet .highlight-top.highlight-left { box-shadow: -1px -1px var(--sel); }
+/* 拖选的范围：淡蓝底 + 细蓝边 */
+.lgrid.sel-range .jss_worksheet .highlight-top { border-top: 1px solid var(--sel); }
+.lgrid.sel-range .jss_worksheet .highlight-left { border-left: 1px solid var(--sel); }
+.lgrid.sel-range .jss_worksheet .highlight-right { border-right: 1px solid var(--sel); }
+.lgrid.sel-range .jss_worksheet .highlight-bottom { border-bottom: 1px solid var(--sel); }
 .lgrid .jss_worksheet .selection { background-color: var(--sel-fill); }
 .lgrid .jss_worksheet .selection-left { border-left: 1px dashed var(--sel); }
 .lgrid .jss_worksheet .selection-right { border-right: 1px dashed var(--sel); }
@@ -4079,10 +4081,16 @@ select.input { appearance: none; padding-right: 24px; cursor: pointer;
   border-radius: var(--radius-sm); box-shadow: var(--shadow-md); padding: 4px 8px; font-size: 12px; line-height: 1.45; pointer-events: none; }
 .ctip b { font-weight: 500; }
 .ctip.static { position: relative; display: inline-block; }
-/* N 个问题：表格上方一条，点哪条跳到哪格 */
+/* N 个问题：页面底栏，红色计数 + 普通深色文字，点哪条跳到哪格 */
 .issues { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .issues .cnt { display: inline-flex; align-items: center; gap: 4px; color: var(--danger); font-weight: 600; }
-.issues .it { all: unset; cursor: pointer; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--danger-fill); color: var(--danger); white-space: nowrap; }
+.issues .it { all: unset; cursor: pointer; color: var(--foreground); white-space: nowrap; }
+.issues .sep { color: var(--muted-foreground); }
+.issues .more { all: unset; cursor: pointer; color: var(--link); white-space: nowrap; }
+.issues .more:hover { text-decoration: underline; }
+.issues .dd .menu { top: auto; bottom: calc(100% + 4px); right: 0; z-index: 75; min-width: 220px; max-height: 240px; overflow: auto; }
+.issues .menu .it { display: block; padding: 4px 8px; border-radius: var(--radius-sm); }
+.issues .menu .it:hover { background: var(--accent); text-decoration: none; }
 .issues .it:hover { text-decoration: underline; }
 .issues.ok .cnt { color: var(--success); }
 .minirow { display: grid; grid-template-columns: 36px 72px 96px 1fr 96px; font-size: 13px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
@@ -4423,10 +4431,9 @@ table.tbl .input { height: 22px; width: 110px; margin-left: auto; font-size: 12p
         </div>
       </div>
       <div class="demo">
-        <h3 class="sub" style="margin-top:0">N 个问题（表格上方）</h3>
-        <div class="issues"><span class="cnt"><i data-i="alert"></i>3 个问题</span>
-          <button class="it" data-jump="1,2">第 3 行 · 过账日期不对</button><button class="it" data-jump="3,3">第 4 行 · 账户必填</button><button class="it" data-jump="5,4">第 5 行 · 核销不对</button>
-          <span class="muted">点一条跳到那一格（这里跳到第 6 节的表格）。真实页面里它在页脚，和合计放一起。</span></div>
+        <h3 class="sub" style="margin-top:0">N 个问题（页面底栏）</h3>
+        <div class="row"><span id="issuesDemo"></span></div>
+        <p class="xs muted" style="margin:6px 0 0">点一条跳到那一格（这里跳到第 6 节的表格）；超过 3 条时点“还有 N 条”看全部。它放在页面底栏，和合计一起。</p>
         <div class="issues ok" style="margin-top:8px"><span class="cnt"><i data-i="ok"></i>没有问题</span><span class="muted">可以过账</span></div>
       </div>
       <div class="cols" style="margin-top:12px">
@@ -4804,9 +4811,7 @@ function makeGrid({ el, foot, rows, widths, seq, onRow }) {
       stats = k ? `选中：计数<b>${cnt}</b>求和<b>${fmt(tot)}</b>` : `选中：计数<b>${cnt}</b>`;
     }
     const ps = g.problems();
-    const issues = ps.length
-      ? `<span class="issues"><span class="cnt">${icon("alert")}${ps.length} 个问题</span>` + ps.slice(0, 4).map(p => `<button class="it" data-grid="${el.id}" data-jump="${p.x},${p.y}">第 ${p.y + 1} 行 · ${NAMES[p.x]}${p.kind === "miss" ? "必填" : "不对"}</button>`).join("") + (ps.length > 4 ? `<span class="muted">还有 ${ps.length - 4} 个</span>` : "") + `</span>`
-      : `<span class="issues ok"><span class="cnt">${icon("ok")}没有问题</span></span>`;
+    const issues = issuesHtml(ps.map(p => ({ x: p.x, y: p.y, text: `第 ${p.y + 1} 行 · ${NAMES[p.x]}${p.kind === "miss" ? "必填" : "不对"}` })), el.id);
     foot.innerHTML = `<span>合计<b>${n}</b> 张</span><span>收款合计<b>${fmt(sum)}</b> USD</span><span class="stats">${stats}</span><span class="msg">${g.msg}</span><span class="grow"></span>${issues}`;
   };
   g.decorate = () => {
@@ -4878,14 +4883,34 @@ function makeGrid({ el, foot, rows, widths, seq, onRow }) {
   return g;
 }
 // 焦点格所在的行、列：行浅灰底，行号和列头字更深
+// 选区的种类：单格、整行（点行号）、整列（点列头）、拖选范围；每种只有一种框
 function markCur(g) {
-  g.el.querySelectorAll(".cur-row, .cur-col").forEach(e => e.classList.remove("cur-row", "cur-col"));
-  g.el.classList.remove("inactive");
-  const s = g.sel; if (!s) { g.el.classList.remove("single"); return; }
-  g.el.classList.toggle("single", s[0] === s[2] && s[1] === s[3]);
-  const tr = g.td(1, s[1])?.parentElement; if (tr) tr.classList.add("cur-row");
-  g.ws.headers?.[s[0]]?.classList.add("cur-col");
+  g.el.querySelectorAll(".act-row, .num-on, .hd-on").forEach(e => e.classList.remove("act-row", "num-on", "hd-on"));
+  g.el.classList.remove("inactive", "single", "sel-row", "sel-col", "sel-range");
+  const s = g.sel; if (!s) return;
+  const x1 = Math.min(s[0], s[2]), x2 = Math.max(s[0], s[2]), y1 = Math.min(s[1], s[3]), y2 = Math.max(s[1], s[3]);
+  const rows = g.ws.getData().length;
+  const kind = x1 === 0 && x2 >= C.memo && x1 !== x2 ? "sel-row" : y1 === 0 && y2 >= rows - 1 && y1 !== y2 ? "sel-col" : x1 === x2 && y1 === y2 ? "single" : "sel-range";
+  g.el.classList.add(kind);
+  const tr = y => g.td(1, y)?.parentElement;
+  tr(s[1])?.classList.add("act-row");
+  if (kind !== "sel-col") for (let y = y1; y <= y2; y++) tr(y)?.classList.add("num-on");
+  if (kind !== "sel-row") for (let x = x1; x <= Math.min(x2, C.memo); x++) g.ws.headers?.[x]?.classList.add("hd-on");
 }
+// "N 个问题"：最多列 3 条，多的放进“还有 N 条”的小列表
+function issuesHtml(list, gridId) {
+  if (!list.length) return `<span class="issues ok"><span class="cnt">${icon("ok")}没有问题</span></span>`;
+  const it = p => `<button class="it" data-grid="${gridId}" data-jump="${p.x},${p.y}">${p.text}</button>`;
+  return `<span class="issues"><span class="cnt">${icon("alert")}${list.length} 个问题</span>`
+    + list.slice(0, 3).map(it).join('<span class="sep"> · </span>')
+    + (list.length > 3 ? `<span class="sep"> · </span><span class="dd"><button class="more" data-more>还有 ${list.length - 3} 条</button><div class="menu" hidden>${list.map(it).join("")}</div></span>` : "")
+    + `</span>`;
+}
+document.addEventListener("click", e => {
+  const m = e.target.closest("[data-more]"); if (!m) return;
+  e.stopPropagation(); const menu = m.nextElementSibling; const was = menu.hidden;
+  document.querySelectorAll(".split .menu, .dd .menu").forEach(x => x.hidden = true); menu.hidden = !was;
+}, true);
 function disarm(g) { if (g.armed < 0) return; g.td(0, g.armed)?.parentElement.classList.remove("armed"); g.armed = -1; }
 function showTip(g) {
   const tip = $("ctip"), s = g.sel;
@@ -4930,6 +4955,12 @@ document.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => GRIDS.fi
 document.querySelectorAll("[data-redo]").forEach(b => b.onclick = () => GRIDS.find(k => k.el.id === b.dataset.redo).ws.redo());
 
 const BLANK = () => ["", "", "", "", "", "", "", "", ""];
+function renderIssuesDemo() {
+  $("issuesDemo").innerHTML = issuesHtml([
+    { x: 1, y: 2, text: "第 3 行 · 过账日期不对" }, { x: 3, y: 3, text: "第 4 行 · 账户必填" }, { x: 5, y: 4, text: "第 5 行 · 核销不对" },
+    { x: 3, y: 5, text: "第 6 行 · 账户必填" }, { x: 4, y: 6, text: "第 7 行 · 收款金额必填" },
+  ], "g1");
+}
 const g1 = makeGrid({ el: $("g1"), foot: $("g1foot"), seq: 1006, widths: [72, 104, 80, 236, 108, 132, 112, 280], rows: [
   ["", "2026-11-01", "RC-1001", "C10110", 4150, "INV-2026-0277:4150", "ABA-777001", "10 月房费", "1"],
   ["", "2026-11-03", "RC-1002", "C10010", 7150, "INV-2026-0288:3200;INV-2026-0301:2450;INV-2026-0311:1500", "ABA-778120", "10 月工程款，三张发票", ""],
@@ -4939,6 +4970,7 @@ const g1 = makeGrid({ el: $("g1"), foot: $("g1foot"), seq: 1006, widths: [72, 10
   BLANK(), BLANK(),
 ] });
 
+renderIssuesDemo();
 // 第 9 节：收款日记账（样张的数据）+ 信息栏跟着选中的行走
 function factbox(g) {
   const data = g.ws.getData(), y = g.sel ? g.sel[1] : -1, r = data[y];
