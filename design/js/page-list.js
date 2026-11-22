@@ -6,23 +6,23 @@ const PAGES = {
     st: { open: ["draft", "未发布"], released: ["posted", "已发布"], pending: ["warning", "待审批"] },
     stFilter: { open: ["未发布", i => i.st === "open"], released: ["已发布", i => i.st === "released"], pending: ["待审批", i => i.st === "pending"] },
     cols: [{ k: "st", title: "状态", width: 64, lock: true }, { k: "no", title: "单据编号", width: 76, lock: true }, { k: "date", title: "单据日期", width: 82 },
-      { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 150 }, { k: "cur", title: "币种", width: 44 }, { k: "amt", title: "金额", width: 96, num: true },
+      { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 130 }, { k: "cur", title: "币种", width: 44 }, { k: "amt", title: "金额", width: 96, num: true }, { k: "gross", title: "含税金额", width: 96, num: true },
       { k: "ref", title: "外部单据编号", width: 96, hide: true }, { k: "memo", title: "描述", width: 140, hide: true }],
     acts: `<button class="btn outline" data-ls="post"><i data-i="check"></i>过账</button><button class="btn outline" data-ls="release">发布</button><button class="btn outline" data-ls="print"><i data-i="printer"></i>打印</button><button class="btn" data-ls="new"><i data-i="plus"></i>新建</button>`,
-    more: [["preview", "预览过账"], ["copy", "复制"], ["delete", "删除", true], ["approve", "发送审批"], ["email", "发邮件"]],
-    bulk: [["post", "过账"], ["release", "发布"], ["print", "打印"], ["delete", "删除", true]], sums: ["amt"] },
+    more: [["preview", "预览过账"], ["reopen", "取消发布"], ["copy", "复制"], ["delete", "删除", true], ["approve", "发送审批"], ["email", "发邮件"]],
+    bulk: [["post", "过账"], ["release", "发布"], ["reopen", "取消发布"], ["print", "打印"], ["delete", "删除", true]], sums: ["amt", "gross"] },
   posted: { label: "已过账", rows: POSTED,
     st: { unpaid: ["posted", "未收"], partial: ["warning", "部分收款"], paid: ["success", "已收清"], overdue: ["danger", "逾期"], cancelled: ["posted", "已取消"], corrected: ["posted", "已更正"] },
     stFilter: { overdue: ["逾期", i => !dead(i) && i.open !== 0 && i.due < TODAY], open: ["未收清", i => !dead(i) && i.open !== 0], paid: ["已收清", i => !dead(i) && i.open === 0],
       cancelled: ["已取消", i => i.st === "cancelled"], corrected: ["已更正", i => i.st === "corrected"] },
     cols: [{ k: "st", title: "状态", width: 72, lock: true }, { k: "no", title: "单据编号", width: 82, lock: true }, { k: "date", title: "过账日期", width: 82 },
-      { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 116 }, { k: "cur", title: "币种", width: 44 }, { k: "amt", title: "金额", width: 96, num: true },
-      { k: "open", title: "未收", width: 96, num: true }, { k: "src", title: "原单据编号", width: 90, hide: true }, { k: "memo", title: "描述", width: 140, hide: true }],
+      { k: "due", title: "到期日", width: 82 }, { k: "cust", title: "客户", width: 116 }, { k: "cur", title: "币种", width: 44 }, { k: "amt", title: "金额", width: 92, num: true }, { k: "gross", title: "含税金额", width: 92, num: true },
+      { k: "open", title: "未收", width: 92, num: true }, { k: "src", title: "原单据编号", width: 90, hide: true }, { k: "memo", title: "描述", width: 140, hide: true }],
     acts: `<button class="btn" data-ls="receive">收款</button><button class="btn outline" data-ls="edit">修改</button><button class="btn outline" data-ls="print"><i data-i="printer"></i>打印</button><button class="btn outline" data-ls="export"><i data-i="download"></i>导出</button>`,
     more: [["delete", "删除", true], ["credit", "开贷项通知单"], ["copy", "复制"], ["entries", "查找分录"], ["custentries", "客户分录"], ["email", "发邮件"]],
-    bulk: [["receive", "收款"], ["edit", "修改"], ["print", "打印"], ["export", "导出"], ["delete", "删除", true]], sums: ["amt", "open"] },
+    bulk: [["receive", "收款"], ["edit", "修改"], ["print", "打印"], ["export", "导出"], ["delete", "删除", true]], sums: ["amt", "gross", "open"] },
 };
-const ACT_TEXT = { post: "过账", release: "发布", print: "打印", export: "导出到 Excel", credit: "开贷项通知单", receive: "收款", new: "新建发票（草稿）", preview: "预览过账",
+const ACT_TEXT = { post: "过账", release: "发布", reopen: "取消发布", print: "打印", export: "导出到 Excel", credit: "开贷项通知单", receive: "收款", new: "新建发票（草稿）", preview: "预览过账",
   copy: "复制成新草稿", approve: "发送审批", email: "发邮件", entries: "查找分录", custentries: "客户分录" };
 const moreHtml = items => `<span class="dd"><button class="btn outline icon" data-more-acts aria-label="更多"><i data-i="more"></i></button><div class="menu" hidden>${items.map(([a, t, red]) => `<button data-ls="${a}" class="${red ? "dangerous" : ""}">${t}</button>`).join("")}</div></span>`;
 let lsPage = "draft", LS, lsOrder, lsHidden, lsPicked = new Set(), lsAnchor = null, lsWs = null, lsRows = [], lsFromRowNum = false;
@@ -46,7 +46,7 @@ function lsList() {
   return list;
 }
 function lsBuild() {
-  if (lsWs) jspreadsheet.destroy($("g3"));
+  if (lsWs) { try { jspreadsheet.destroy($("g3")); } catch (_) {} $("g3").innerHTML = ""; }
   lsWs = jspreadsheet($("g3"), {
     worksheets: [{ data: [lsOrder.map(() => "")], columns: lsOrder.map(k => ({ title: lcol(k).title, width: lcol(k).width, type: lcol(k).num ? "numeric" : "text", align: lcol(k).num ? "right" : "left" })),
       editable: false, columnDrag: true, columnSorting: false, allowInsertRow: false, allowManualInsertRow: false, allowDeleteRow: false, allowInsertColumn: false,
@@ -84,13 +84,14 @@ function lsRender() {
       td("st").innerHTML = `<span class="badge ${P().st[i.st][0]}">${P().st[i.st][1]}</span>`;
       td("no").innerHTML = `<a class="doclink" data-no="${i.no}">${i.no}</a>`;
       td("amt").textContent = money(i.amt, i.cur);
+      if (td("gross")) td("gross").textContent = money(i.gross, i.cur);
       if (td("open")) {
         td("open").style.color = i.st === "overdue" ? "var(--danger)" : "";
         if (i.st === "corrected") td("open").innerHTML = `<a class="lk" data-no="${i.newNo}" title="已更正为 ${i.newNo}（${i.memoNo} 冲掉原发票）">→ ${i.newNo}</a>`;
         else if (i.st === "cancelled") td("open").innerHTML = `<span class="muted" title="${i.memoNo} 整张抵消">${i.memoNo} 抵消</span>`;
         else td("open").textContent = money(i.open, i.cur);
       }
-      if (dead(i)) td("amt").style.textDecoration = "line-through"; else td("amt").style.textDecoration = "";
+      ["amt", "gross"].forEach(k => { if (td(k)) td(k).style.textDecoration = dead(i) ? "line-through" : ""; });
     });
   }
   lsPaint();
@@ -100,9 +101,9 @@ function lsPaint() {
   lsRows.forEach((i, y) => { const tr = lsWs.records[y]?.[0]?.element.parentElement; if (tr) tr.classList.toggle("picked", lsPicked.has(i.no)); });
   const picked = lsRows.filter(i => lsPicked.has(i.no));
   $("lsActs").hidden = picked.length > 0; $("lsBulk").hidden = !picked.length;
-  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> 张：` + P().bulk.filter(([a]) => a !== "edit" || picked.length === 1).map(([a, t, red]) => `<button class="btn link" data-ls="${a}" ${red ? 'style="color:var(--destructive)"' : ""}>${t}</button>`).join('<span class="sep">·</span>')
+  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> 张：` + P().bulk.filter(([a]) => (a !== "edit" || picked.length === 1) && (a !== "release" || picked.some(i => i.st === "open")) && (a !== "reopen" || picked.some(i => i.st === "released"))).map(([a, t, red]) => `<button class="btn link" data-ls="${a}" ${red ? 'style="color:var(--destructive)"' : ""}>${t}</button>`).join('<span class="sep">·</span>')
     + `<span class="sep">·</span><button class="btn link" style="color:var(--muted-foreground)" data-ls="unpick">取消选择</button>`;
-  const lbl = { amt: "金额", open: "未收" };
+  const lbl = { amt: "金额", gross: "含税金额", open: "未收" };
   $("g3foot").innerHTML = `<span>共 <b>${lsRows.length}</b> 张</span>` + P().sums.map(k => `<span>${lbl[k]} ${sums(lsRows, k) || "—"}</span>`).join("") + `<span class="grow"></span>`
     + (picked.length ? `<span>已选 <b>${picked.length}</b> 张：金额 ${sums(picked, "amt")}</span>` : "");
   lsFactbox(picked.length === 1 ? picked[0] : null);
@@ -115,7 +116,10 @@ function lsFbFits() {
   return need <= $("listFrame").querySelector(".pagebody").clientWidth - 280 - 12;
 }
 function lsFactbox(inv) {
-  const m = fb3Stored(), fits = lsFbFits(); $("fb3Auto").hidden = !m;
+  const m = fb3Stored(), want = m ? m === "open" : !!inv, side = $("subnav3"); $("fb3Auto").hidden = !m;
+  if (want && !lsFbFits() && !side.classList.contains("closed")) { side.classList.add("closed"); side.dataset.auto = "1"; fitChips(); }
+  else if (!want && side.dataset.auto) { side.classList.remove("closed"); delete side.dataset.auto; fitChips(); }
+  const fits = lsFbFits();
   setFb($("fb3"), fits && (m ? m === "open" : !!inv));
   $("fb3").querySelector("[data-fbtoggle]").title = fits ? "" : "显示的列太多，放不下信息栏";
   if (!inv) { $("fb3T").textContent = "信息"; $("fb3Body").innerHTML = `<div class="fs muted">选中一张发票，看这个客户的情况</div>`; return; }
@@ -232,6 +236,7 @@ $("listFrame").addEventListener("click", e => {
   if (act === "clear") { Object.assign(LS, { q: "", period: "全部", from: "", to: "", cust: [], cur: [], st: [] }); $("lsQ").value = ""; lsRender(); }
   else if (act === "unpick") { lsPicked.clear(); lsWs.resetSelection(); lsPaint(); }
   else if (act === "edit" || act === "delete") lsEditDelete(act);
+  else if (act === "release" || act === "reopen") lsRelease(act);
   else toast(`${ACT_TEXT[act] || act}${n ? `：选中的 ${n} 张` : ""}（样张不做事）`);
 });
 // 点列头排序（拖动、拉宽不算）；点行号选中（Shift 连选、Ctrl 加选）
@@ -283,11 +288,21 @@ $("lsColMenu").addEventListener("change", e => {
 });
 $("lsColMenu").addEventListener("input", e => { if (e.target.id === "cmQ") { lsColQ = e.target.value; const pos = e.target.selectionStart; lsColMenu(); $("cmQ").focus(); $("cmQ").setSelectionRange(pos, pos); } });
 $("fb3").querySelector("[data-fbtoggle]").addEventListener("click", () => {
+  const side = $("subnav3");
+  if (!$("fb3").classList.contains("closed") && !lsFbFits() && !side.classList.contains("closed")) { side.classList.add("closed"); side.dataset.auto = "1"; fitChips(); }
   if (!lsFbFits()) { setFb($("fb3"), false); toast("显示的列太多，放不下信息栏：先在列设置里隐藏几列", true); return; }
   try { localStorage.setItem(fb3Key(), $("fb3").classList.contains("closed") ? "closed" : "open"); } catch (_) {} $("fb3Auto").hidden = false;
 });
 $("fb3Auto").onclick = () => { try { localStorage.removeItem(fb3Key()); } catch (_) {} lsPaint(); };
-document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => { b.closest(".subnav").classList.toggle("closed"); if (lsWs) lsPaint(); });
+document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => { const sn = b.closest(".subnav"); sn.classList.toggle("closed"); delete sn.dataset.auto; if (lsWs) { lsPaint(); fitChips(); } });
+// 发布 / 取消发布（BC Release / Reopen）：不弹确认，直接改状态
+function lsRelease(act) {
+  const from = act === "release" ? "open" : "released", to = act === "release" ? "released" : "open";
+  const picked = lsRows.filter(i => lsPicked.has(i.no)), hit = picked.filter(i => i.st === from);
+  if (!picked.length) { toast("先选中一张发票", true); return; }
+  if (!hit.length) { toast(act === "release" ? "选中的发票不是“未发布”" : "选中的发票不是“已发布”", true); return; }
+  hit.forEach(i => i.st = to); lsRender(); toast(act === "release" ? "已发布" : "已取消发布");
+}
 // 更多：页头右边的 ⋯
 $("lsActs").addEventListener("click", e => { const b = e.target.closest("[data-more-acts]"); if (!b) return; e.stopPropagation(); const m = b.nextElementSibling; m.hidden = !m.hidden; });
 // ---- 修改 / 删除：用户看到的就是普通的改和删，不讲后台怎么记账 ----
@@ -303,7 +318,7 @@ function lsDialog(title, buttons) {
 }
 // BC 不让改 / 删的两种情况：一句话 + 一个按钮，不解释
 const LOCKED_UNTIL = "2026-10-31";   // 样张假设：10 月及以前已结账
-const blockOf = (i, verb) => i.amt - i.open > 0 ? [`这张发票已收款，先撤销收款再${verb}`, "unapply", "撤销收款"]
+const blockOf = (i, verb) => i.gross - i.open > 0 ? [`这张发票已收款，先撤销收款再${verb}`, "unapply", "撤销收款"]
   : i.date <= LOCKED_UNTIL ? ["这个月已结账，请开贷项通知单调整", "credit", "开贷项通知单"] : null;
 function lsNotice(no, [line, act, label]) {
   const ov = $("lsDlg");
@@ -334,7 +349,7 @@ function lsSimSave(no, kind) {
   const bad = blockOf(i, "改"); if (bad) { lsNotice(no, bad); return; }
   if (kind === "fields") { toast("已保存"); return; }
   const n = `PSI-0${psiSeq++}`;
-  POSTED.push({ ...i, no: n, date: TODAY, open: i.amt, st: i.due < TODAY ? "overdue" : "unpaid", memoNo: undefined, newNo: undefined });
+  POSTED.push({ ...i, no: n, date: TODAY, open: i.gross, st: i.due < TODAY ? "overdue" : "unpaid", memoNo: undefined, newNo: undefined });
   Object.assign(i, { st: "corrected", open: 0, memoNo: nextMemo(), newNo: n });
   lsPicked = new Set([n]); lsRender(); toastHtml(`已保存为 <a class="lk" href="#" data-no="${n}">${n}</a>`);
 }
