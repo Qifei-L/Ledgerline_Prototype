@@ -32,9 +32,13 @@
       <li><a href="page-cust-detail.html">客户明细账</a><p>照 BC 104：按客户列期初余额、期初余额调整、每条分录、余额（本币）、合计；导出 Excel 是给数据透视表用的平表。</p></li>
       <li><a href="rules.html">已定规则</a><p>已经定下来的规则和后台做法（照 BC），放在一起，短条目。</p></li>
     </ul>
+    <h3 class="sub" style="margin-top:28px">导航（左边页面栏）</h3>
+    <p class="xs muted">照 BC 角色中心（Business Manager、Accountant）的导航分区，按中小企业会计精简。数据在 js/nav.js，所有页面共用；没设计的页面打开 <a href="page-todo.html?p=%E9%94%80%E5%94%AE%2F%E5%BA%94%E6%94%B6%E8%B4%A6%E9%BE%84">占位页</a>。鼠标停在一项上看对应的 BC 页面。</p>
+    <div data-navmap></div>
   </main>
 </div>
 
 
+<script src="js/nav.js"></script>
 </body>
 </html>

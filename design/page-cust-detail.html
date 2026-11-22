@@ -31,10 +31,10 @@
         <span>导出 Excel 看平表；期间换“上月”“今年”</span>
         <span>信息栏手动开 / 关过会记住 <button class="btn link" id="cdFbAuto" hidden>恢复自动</button></span>
       </div>
-      <div class="frame" id="cdFrame">
+      <div class="frame" id="cdFrame" data-nav="销售/客户明细账">
         <div class="app-bar">
           <span class="brand">Ledgerline</span>
-          <nav class="mods"><button class="mod">财务</button><button class="mod">现金管理</button><button class="mod here">销售</button><button class="mod">采购</button><button class="mod">库存</button><button class="mod">报表</button><button class="mod">设置</button></nav>
+          <nav class="mods"></nav>
           <span class="grow"></span>
           <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
           <span class="av">SC</span>
@@ -43,7 +43,7 @@
           <aside class="subnav" id="subnav3">
             <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
             <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
-            <div class="groups"><h6>单据</h6><a>销售报价</a><a href="page-list.html">销售发票</a><a>贷项通知</a><h6>往来</h6><a>客户</a><a href="page-cust-ledger.html">客户分类账</a><a class="on" href="page-cust-detail.html">客户明细账</a><a>应收账龄</a><h6>设置</h6><a>价格表</a></div>
+            <div class="groups"></div>
           </aside>
           <div class="pagewrap">
             <div class="page-head">
@@ -100,6 +100,7 @@
 <div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
 
 <script src="js/core.js"></script>
+<script src="js/nav.js"></script>
 <script src="data/accounts.js"></script>
 <script src="data/invoices.js"></script>
 <script src="data/ledger.js"></script>

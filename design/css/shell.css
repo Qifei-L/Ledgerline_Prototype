@@ -60,3 +60,6 @@
 
 /* 1280 以下：两栏变一栏（不做手机版） */
 
+/* 页面栏：分组多时自己滚动，公司切换留在上面 */
+.subnav { display: flex; flex-direction: column; }
+.subnav .groups { flex: 1; min-height: 0; overflow-y: auto; }

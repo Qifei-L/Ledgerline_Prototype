@@ -22,24 +22,16 @@ function factbox(g) {
 const g2 = makeGrid({ el: $("g2"), foot: $("g2foot"), seq: 1005, widths: [56, 88, 62, 140, 84, 96, 80, 60], onRow: factbox, rows: RECEIPTS_JOURNAL });
 
 // ---------- 9 模块栏 + 子菜单 ----------
-const MODULES = {
-  财务: [["总账", ["会计科目", "日记账凭证", "总账分录"]], ["期末", ["结账", "汇兑重估", "期间"]], ["税务", ["税率", "增值税申报"]]],
-  现金管理: [["日记账", ["收款日记账", "付款日记账"]], ["银行", ["银行账户", "银行对账", "银行对账单"]], ["设置", ["付款条件"]]],
-  销售: [["单据", ["销售报价", "销售发票", "贷项通知"]], ["往来", ["客户", "应收账龄"]], ["设置", ["价格表"]]],
-  采购: [["单据", ["采购订单", "采购发票", "费用"]], ["往来", ["供应商", "应付账龄"]]],
-  库存: [["物品", ["物品", "库存调整"]], ["查询", ["库存余额", "库存流水"]]],
-  报表: [["财务报表", ["资产负债表", "利润表", "试算平衡表"]], ["往来", ["应收账龄", "应付账龄"]]],
-  设置: [["公司", ["公司信息", "账套", "用户"]], ["初始化", ["期初余额", "编号规则"]]],
-};
+// 模块和页面来自 js/nav.js（全部页面共用）
 let curMod = "现金管理", coOpen = false, book = 0;
 const BOOKS = [["Mekong Trading", "2026 账簿", "MT"], ["Mekong Trading", "2025 账簿", "MT"], ["Angkor Build Co., Ltd.", "2026 账簿", "AB"]];
 function renderMods() {
-  $("modbar").innerHTML = Object.keys(MODULES).map(m => `<button class="mod ${m === curMod ? "here" : ""}" data-m="${m}" aria-pressed="${m === curMod}">${m}</button>`).join("");
+  $("modbar").innerHTML = navModsHtml(curMod);
   const closed = $("subnav").classList.contains("closed"), [co, yr, ini] = BOOKS[book];
   $("subnav").innerHTML = `<button class="cosw" id="coBtn" title="${co} · ${yr}" aria-haspopup="menu" aria-expanded="${coOpen}"><span class="ini">${ini}</span><span class="nm"><b>${co}</b><span>${yr}</span></span>${icon("down")}</button>`
     + (coOpen ? `<div class="colist"><div class="menu">${BOOKS.map(([c, y], k) => `<button data-book="${k}" class="${k === book ? "on" : ""}"><span>${c}<br><span class="s">${y}</span></span>${icon("check", "ck")}</button>`).join("")}</div></div>` : "")
     + `<div class="sh"><span class="t">${curMod}</span><span class="grow"></span><button class="btn ghost icon sm" id="subToggle" aria-label="${closed ? "展开页面栏" : "收起页面栏"}" title="${closed ? "展开页面栏" : "收起页面栏"}">${icon("panelleft")}</button></div>`
-    + `<div class="groups">` + MODULES[curMod].map(([g, pages]) => `<h6>${g}</h6>${pages.map(p => `<a class="${p === "收款日记账" ? "on" : ""}">${p}</a>`).join("")}`).join("") + `</div>`;
+    + `<div class="groups">${navGroupsHtml(curMod, "现金管理/收款日记账")}</div>`;
 }
 $("modbar").addEventListener("click", e => { const b = e.target.closest(".mod"); if (b) { curMod = b.dataset.m; renderMods(); } });
 $("subnav").addEventListener("click", e => {

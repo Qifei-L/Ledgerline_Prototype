@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>占位页 · Ledgerline 设计</title>
+<link rel="stylesheet" href="vendor/jsuites.css">
+<link rel="stylesheet" href="vendor/jspreadsheet.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+<script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
+</head>
+<body>
+<header class="doc-top">
+  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="page-journal.html" class="">日记账页</a><a href="page-list.html" class="">列表页</a><a href="page-document.html" class="">单据页</a><a href="page-cust-ledger.html" class="">客户分类账</a><a href="page-cust-detail.html" class="">客户明细账</a><a href="rules.html" class="">已定规则</a></nav>
+</header>
+
+<div class="doc wide">
+  <main>
+    <h1 class="pg-title">占位页</h1>
+    <section class="s">
+      <p class="cap"><b class="k">用在哪</b>：左边页面栏里还没设计的页面都打开这一页，好让导航结构先完整。上面写着它对应 BC 的哪个页面或报表。</p>
+      <div class="frame" id="todoFrame" data-nav="?">
+        <div class="app-bar">
+          <span class="brand">Ledgerline</span>
+          <nav class="mods"></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav" id="subnav3">
+            <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"></div>
+          </aside>
+          <div class="pagewrap">
+            <div class="page-head"><h1 id="todoT">…</h1><span class="cd-per" id="todoG"></span></div>
+            <div class="empty-state" style="padding:72px 16px">
+              <div class="ico"><i data-i="layers"></i></div>
+              <b>这一页还没设计</b>
+              <div class="xs" id="todoBc"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
+
+<script src="js/core.js"></script>
+<script src="js/nav.js"></script>
+<script>
+  document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => b.closest(".subnav").classList.toggle("closed"));
+  paintIcons();
+</script>
+</body>
+</html>

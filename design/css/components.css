@@ -380,3 +380,10 @@ table.dl .dc { color: var(--muted-foreground); font-size: 12px; margin-right: 2p
 table.dl tr.adj td { color: var(--muted-foreground); }
 table.dl tr.adj td.num { color: var(--foreground); }
 @media print { .cd-newpage tbody + tbody { break-before: page; } }
+/* 目录里的整张导航图（● 已设计 ○ 还没设计） */
+.navmap { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px 20px; margin-top: 8px; }
+.nm-mod h5 { margin: 0 0 4px; font-size: 13px; }
+.nm-g { display: flex; flex-direction: column; margin-bottom: 6px; }
+.nm-g a { color: var(--muted-foreground); text-decoration: none; font-size: 12px; line-height: 20px; }
+.nm-g a.done { color: var(--link); }
+.nm-g a:hover { text-decoration: underline; }
