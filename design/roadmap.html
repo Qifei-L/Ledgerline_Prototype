@@ -31,7 +31,14 @@
     <h2>2. 设计还要做的</h2>
     <ul>
       <li>按角色做减法的完整菜单：先列 BC 全部角色中心菜单，再改设计，加角色切换。<span class="rm g">进行中</span></li>
-      <li>筛选组件选型：评估 bazza/ui Data Table Filter、shadcn 分面筛选、react-querybuilder。<span class="rm p">待定</span></li>
+      <li>筛选组件选型<span class="rm d">已定</span>
+        <ul>
+          <li>主筛选 = bazza/ui Data Table Filter（MIT，shadcn 方式复制进项目，配 TanStack）。</li>
+          <li>我们外加：BC 表达式输入、视图保存、筛选总计依据、为空 / 不为空。</li>
+          <li>上线前要修：中文翻译错误、区间最小值默认 0、日期可手输加快捷期间、无障碍名称、react-day-picker 属性、锁定 TanStack 版本。</li>
+          <li>简单列表可用 shadcn 分面筛选；需要嵌套 与 / 或、规则、导出 SQL 时再加 react-querybuilder。</li>
+          <li>第 3 步统一 React 版本（Core 是 19，原型网页是 18）。</li>
+        </ul></li>
       <li>其余模块和页面按 BC 逐个定（销售菜单已定）。<span class="rm g">进行中</span></li>
       <li>Debit Note = 销售发票加“类型”。<span class="rm p">待定</span></li>
       <li>首页 / 角色中心。<span class="rm p">待定</span></li>
