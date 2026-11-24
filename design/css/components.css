@@ -617,7 +617,7 @@ body.app .app-bar { position: sticky; top: 0; z-index: 41; }
 .msteps { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
 .mstep { border-top: 1px solid var(--border); }
 .mstep:first-child { border-top: 0; }
-.mstep > .mh { display: grid; grid-template-columns: 28px minmax(0, 1fr) 220px 120px; gap: 10px; align-items: center; min-height: 48px; padding: 6px 12px; cursor: pointer; }
+.mstep > .mh { display: grid; grid-template-columns: 28px minmax(0, 1fr) 320px 100px; gap: 10px; align-items: center; min-height: 48px; padding: 6px 12px; cursor: pointer; }
 .mstep > .mh:hover { background: color-mix(in oklch, var(--muted) 50%, transparent); }
 .mstep .no { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--border); color: var(--muted-foreground); }
 .mstep.done .no { background: var(--success); color: #fff; box-shadow: none; }

@@ -4,15 +4,15 @@ const NAV = {
   财务: [
     ["总账", [["科目表", null, "Chart of Accounts（页面 16）"], ["科目类别", null, "G/L Account Categories（页面 790）"], ["一般日记账", null, "General Journal（页面 39）"],
       ["定期日记账", null, "Recurring General Journal（页面 283）"], ["总账分录", null, "General Ledger Entries（页面 20）"], ["总账登记簿", null, "G/L Registers（页面 116）"]]],
-    ["期末", [["会计期间", null, "Accounting Periods（页面 100）"], ["锁定日期", null, "General Ledger Setup 的 Allow Posting From / To（页面 118）"],
+    ["期末", [["月结", "page-month-end.html", "Ledgerline：把 BC 的期末处理（报表 596、795、1002、20、94 和锁定日期）排成一张清单，BC 没有这一页"], ["会计期间", null, "Accounting Periods（页面 100）"], ["锁定日期", null, "General Ledger Setup 的 Allow Posting From / To（页面 118）"],
       ["调整汇率", null, "Exch. Rate Adjustment（报表 596）"], ["年度结账", null, "Close Income Statement（报表 94）"]]],
     ["税务", [["增值税申报", null, "VAT Report List（页面 744）"], ["增值税报表设置", null, "VAT Statement Names（页面 320）"], ["增值税结算", null, "Calc. and Post VAT Settlement（报表 20）"]]],
     ["固定资产", [["固定资产", null, "Fixed Asset List（页面 5601）"], ["固定资产日记账", null, "Fixed Asset G/L Journal（页面 5628）"], ["计算折旧", null, "Calculate Depreciation（报表 5692）"]]],
     ["设置", [["币种与汇率", null, "Currencies（页面 5）"], ["维度", null, "Dimensions（页面 536）"], ["预算", null, "G/L Budget Names（页面 121）"]]],
   ],
   现金管理: [
-    ["日记账", [["收款日记账", "page-journal.html", "Cash Receipt Journal（页面 255）"], ["付款日记账", null, "Payment Journal（页面 256）"], ["付款对账日记账", null, "Pmt. Reconciliation Journals（页面 1294）"]]],
-    ["银行", [["银行账户", null, "Bank Account List（页面 371）"], ["银行对账", null, "Bank Acc. Reconciliation List（页面 388）"], ["银行对账单", null, "Bank Account Statement List（页面 389）"]]],
+    ["日记账", [["收款日记账", "page-cash-journal.html", "Cash Receipt Journal（页面 255）"], ["付款日记账", "page-cash-journal.html?j=payment", "Payment Journal（页面 256）"], ["付款对账日记账", "page-pmt-recon.html", "Payment Reconciliation Journal（页面 1290；清单 Pmt. Reconciliation Journals 页面 1294）"]]],
+    ["银行", [["银行账户", null, "Bank Account List（页面 371）"], ["银行对账", "page-bank-rec.html", "Bank Acc. Reconciliation（页面 379；清单 Bank Acc. Reconciliation List 页面 388）"], ["银行对账单", null, "Bank Account Statement List（页面 389）"]]],
     ["现金流", [["现金流预测", null, "Cash Flow Forecast List（页面 849）"]]],
   ],
   // 销售：照 BC Business Manager 角色中心的 Sales 菜单，原样顺序、不分组（见 bc/sales-menu.md）。
@@ -27,7 +27,7 @@ const NAV = {
       ["财务费用通知单", "page-list.html?l=finchg", "Finance Charge Memo List（页面 448）", ["未发出", "已发出", "Issued Fin. Charge Memo List（页面 452）"]]]],
   ],
   采购: [
-    ["单据", [["采购报价", null, "Purchase Quotes（页面 9306）"], ["采购订单", null, "Purchase Order List（页面 9307）"], ["采购发票", null, "Purchase Invoices（页面 9308）+ Posted Purchase Invoices（页面 146）"],
+    ["单据", [["采购报价", null, "Purchase Quotes（页面 9306）"], ["采购订单", null, "Purchase Order List（页面 9307）"], ["采购发票", "page-purch-invoice.html", "Purchase Invoice（页面 51）；清单 Purchase Invoices（页面 9308）+ Posted Purchase Invoices（页面 146）"],
       ["采购贷项通知单", null, "Purchase Credit Memos（页面 9309）"], ["采购退货单", null, "Purchase Return Order List（页面 9311）"], ["收到的单据", null, "Incoming Documents（页面 190）"]]],
     ["日记账", [["采购日记账", null, "Purchase Journal（页面 254）"]]],
     ["往来", [["供应商", null, "Vendor List（页面 27）"], ["供应商分类账", null, "Vendor Ledger Entries（页面 29）"], ["供应商明细账", null, "Vendor - Detail Trial Balance（报表 304）"],

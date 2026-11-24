@@ -24,7 +24,7 @@
   <main>
     <h1 class="pg-title">组件</h1>
     <p class="pg-lead">每个组件单独看：用在哪、样子、交互。上面几个是能直接操作的例子；下面的清单、筛选、卡片、单据、报表直接嵌着应用里的页面（同一套代码）。规则和后台做法见 <a class="lk" href="rules.html">已定规则</a>，计划见 <a class="lk" href="roadmap.html">路线图</a>。</p>
-    <nav class="subtoc"><a href="#s4">按钮</a><a href="#s5">输入</a><a href="#s6">可编辑表格</a><a href="#s7">提示与错误</a><a href="#s8">弹窗与侧栏</a><a href="#s10">状态标签</a><a href="#cList">只读清单</a><a href="#cFilter">筛选</a><a href="#cCol">列设置 · 信息栏</a><a href="#cCard">卡片</a><a href="#cDoc">单据</a><a href="#cGrid">设置表</a><a href="#cReport">报表</a><a href="#cEmpty">加载中 · 没有结果</a><a href="#cShell">应用外框</a></nav>
+    <nav class="subtoc"><a href="#s4">按钮</a><a href="#s5">输入</a><a href="#s6">可编辑表格</a><a href="#s7">提示与错误</a><a href="#s8">弹窗与侧栏</a><a href="#s10">状态标签</a><a href="#cList">只读清单</a><a href="#cFilter">筛选</a><a href="#cCol">列设置 · 信息栏</a><a href="#cCard">卡片</a><a href="#cDoc">单据</a><a href="#cGrid">设置表</a><a href="#cReport">报表</a><a href="#cEmpty">加载中 · 没有结果</a><a href="#cShell">应用外框</a><a href="#cRc">角色中心</a><a href="#cFb">信息栏位置</a><a href="#cApply">核销</a><a href="#cPreview">过账预览</a><a href="#cNav">查找分录</a><a href="#cRec">对账两栏</a><a href="#cSteps">月结步骤</a></nav>
 <!-- ========== 4 按钮 ========== -->
     <section class="s" id="s4">
       <h2>按钮</h2>
@@ -272,6 +272,78 @@
       <p class="cap"><b class="k">样子</b>：顶栏模块、左边页面栏（可收起）、页头、页面、底栏。</p>
       <p class="cap"><b class="k">交互</b>：点模块换左边的菜单；点菜单打开页面；没设计的打开占位页。</p>
       <div class="embed"><iframe src="app.html" title="应用外框" loading="lazy" style="height:460px"></iframe><a class="lk xs" href="app.html">在应用里打开</a></div>
+    </section>
+
+    <section class="s" id="cRc">
+      <h2>角色中心（首页）</h2>
+      <p class="cap"><b class="k">用在哪</b>：app.html：会计的首页（BC Accountant Role Center 9027）。</p>
+      <p class="cap"><b class="k">样子</b>：头条 → 动作按钮 → 磁贴（按 BC 的 Cue 组：财务业绩、审批、付款、进行中、现金管理）→ 右栏我的账户、应收账龄。红 = Unfavorable，琥珀 = Ambiguous，0 灰。</p>
+      <p class="cap"><b class="k">交互</b>：点磁贴打开筛好的清单；点头条里的链接打开单据。</p>
+      <div class="embed"><iframe src="app.html" title="角色中心（首页）" loading="lazy" style="height:560px"></iframe><a class="lk xs" href="app.html">在应用里打开</a></div>
+    </section>
+
+    <section class="s" id="cFb">
+      <h2>信息栏（FactBox）的位置</h2>
+      <p class="cap"><b class="k">用在哪</b>：BC 的清单、卡片、单据、日记账页都有 FactBox 区；我们统一放在主区右边，280px，不盖在表格上（已定规则）。报表、预览过账、银行对账两栏、角色中心不放信息栏（表太宽；角色中心右栏是 part，不是 FactBox）。</p>
+      <div class="fbmap">
+        <div class="m"><h5>清单页（客户、销售发票、客户分类账）</h5><div class="sk"><div>页面栏</div><div class="body"><i>页头 · 筛选</i><i class="tall">只读表格（选中一行）</i></div><div class="fbx">信息栏：选中那一行</div></div>
+          <p>没选行收起成 32px，选中一行自动展开；放不下先收起页面栏。客户清单：客户统计（Customer Statistics FactBox）、售至客户销售历史（Sales Hist. Sell-to FactBox）。</p></div>
+        <div class="m"><h5>卡片页（客户卡片、物品卡片）</h5><div class="sk"><div>页面栏</div><div class="body"><i>页头</i><i class="tall">快速选项卡</i></div><div class="fbx">信息栏：这张卡片</div></div>
+          <p>打开就展开。顺序照 BC 卡片的 FactBox 区：图片、附件、销售历史、统计、维度。</p></div>
+        <div class="m"><h5>单据 / 日记账（销售发票、采购发票、收款日记账）</h5><div class="sk"><div>页面栏</div><div class="body"><i>表头分组</i><i class="tall">行</i><i>合计</i></div><div class="fbx">信息栏：往来方 + 这一行</div></div>
+          <p>上面是表头的往来方（客户统计 / 供应商统计、购买历史、附件），下面是选中那一行（Sales Line / Purchase Line FactBox；日记账是“核销到”和这一行的分录）。</p></div>
+      </div>
+      <ul class="rules"><li><b>一个 FactBox = 一个 .fs 小块</b>：灰色小标题（悬停看 BC 英文名）+ 键值行；数字右对齐，能钻取的蓝字。</li>
+        <li><b>只放参考信息</b>：不在信息栏里改单据字段（客户分类账的“修改”例外，见已定规则）。</li>
+        <li><b>后台</b>：页面描述里的 FactBox part（BC 的 <code>area(factboxes)</code>），每个 part 带 SubPageLink；后台页面描述现在还没有 factboxes 这一段。</li></ul>
+    </section>
+
+    <section class="s" id="cApply">
+      <h2>核销（Apply Entries）</h2>
+      <p class="cap"><b class="k">用在哪</b>：收款 / 付款日记账、付款对账日记账（BC 页面 232 / 233）。</p>
+      <p class="cap"><b class="k">样子</b>：宽弹窗：上面一条“应用中的分录”，中间未结分录（核销标识、本次核销金额、付款折扣、最大付款容差），下面一排 BC 的合计字段；在容差内多一行选择。</p>
+      <p class="cap"><b class="k">交互</b>：点“核销标识”选 / 不选；改本次核销金额；余额在容差内选“记为付款容差 / 留作剩余金额”。</p>
+      <div class="embed"><iframe src="page-cash-journal.html" title="核销（Apply Entries）" loading="lazy" style="height:560px"></iframe><a class="lk xs" href="page-cash-journal.html">在应用里打开</a></div>
+    </section>
+
+    <section class="s" id="cPreview">
+      <h2>过账预览（Posting Preview）</h2>
+      <p class="cap"><b class="k">用在哪</b>：单据、日记账、对账的“预览过账”。</p>
+      <p class="cap"><b class="k">样子</b>：左边表名 + 分录数，右边那张表的分录；总账带合计和“借贷平衡”。</p>
+      <p class="cap"><b class="k">交互</b>：点表切换；客户 / 供应商分录点一行看明细分录；“过账”= 来源的过账。</p>
+      <div class="embed"><iframe src="page-posting-preview.html?src=rc" title="过账预览（Posting Preview）" loading="lazy" style="height:520px"></iframe><a class="lk xs" href="page-posting-preview.html?src=rc">在应用里打开</a></div>
+    </section>
+
+    <section class="s" id="cNav">
+      <h2>查找分录（Navigate）</h2>
+      <p class="cap"><b class="k">用在哪</b>：已过账单据、分类账分录上的“查找分录”，角色中心动作（BC 页面 344）。</p>
+      <p class="cap"><b class="k">样子</b>：上面按单据找 + 单据 + 来源三块；下面同过账预览的两栏。</p>
+      <p class="cap"><b class="k">交互</b>：改单据编号回车；点表看记录；点已过账单据那一行打开单据。</p>
+      <div class="embed"><iframe src="page-navigate.html?doc=PPI-0003" title="查找分录（Navigate）" loading="lazy" style="height:520px"></iframe><a class="lk xs" href="page-navigate.html?doc=PPI-0003">在应用里打开</a></div>
+    </section>
+
+    <section class="s" id="cRec">
+      <h2>对账两栏（银行对账 / 付款对账）</h2>
+      <p class="cap"><b class="k">用在哪</b>：银行对账（BC 379）、付款对账日记账（BC 1290）。</p>
+      <p class="cap"><b class="k">样子</b>：一排合计（差额红 / 绿）；银行对账左右两栏，匹配组用同一个编号（绿 = 自动，蓝 = 手动）；付款对账一张表 + 匹配可信度标签。</p>
+      <p class="cap"><b class="k">交互</b>：左右各选几行、合计相同就“手动匹配”；可信度低 / 无的行用“手动核销”或“差额转到科目”。</p>
+      <div class="embed"><iframe src="page-bank-rec.html" title="对账两栏（银行对账 / 付款对账）" loading="lazy" style="height:600px"></iframe><a class="lk xs" href="page-bank-rec.html">在应用里打开</a></div>
+    </section>
+
+    <section class="s" id="cSteps">
+      <h2>步骤清单（月结）</h2>
+      <p class="cap"><b class="k">用在哪</b>：月结（按 BC 期末处理排的清单）。</p>
+      <p class="cap"><b class="k">样子</b>：一步一行：编号圈（完成绿勾、进行中黑、没做空心、年末灰）、BC 对象、状态和结果一句话、动作按钮；点开左边请求页面、右边结果。</p>
+      <p class="cap"><b class="k">交互</b>：点一行展开 / 收起；“打开 / 运行”到对应的页面或报表。</p>
+      <div class="embed"><iframe src="page-month-end.html" title="步骤清单（月结）" loading="lazy" style="height:620px"></iframe><a class="lk xs" href="page-month-end.html">在应用里打开</a></div>
+    </section>
+
+    <section class="s" id="cExp">
+      <h2>费用录入（采购发票，科目行）</h2>
+      <p class="cap"><b class="k">用在哪</b>：采购发票（BC 51 / 55），行类型 = 总账科目。</p>
+      <p class="cap"><b class="k">样子</b>：同销售单据页；行上有增值税产品组、预扣税产品组和 %；合计框多“预扣税 / 应付供应商”，反向征收单独一行灰字。</p>
+      <p class="cap"><b class="k">交互</b>：选行看信息栏“这一行”的税；预览过账看增值税分录、预扣税分录。</p>
+      <div class="embed"><iframe src="page-purch-invoice.html" title="费用录入（采购发票，科目行）" loading="lazy" style="height:600px"></iframe><a class="lk xs" href="page-purch-invoice.html">在应用里打开</a></div>
     </section>
 
   </main>
