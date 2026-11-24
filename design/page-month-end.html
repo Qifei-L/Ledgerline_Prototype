@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>月结 · Ledgerline</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+</head>
+<body class="app">
+<div class="frame" data-nav="财务/月结">
+        <div class="app-bar">
+          <a class="brand" href="app.html">Ledgerline</a>
+          <nav class="mods"></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av" title="Sokha Chan">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav">
+            <button class="cosw" title="金边明达会计师事务所有限公司 · 2026 账簿"><span class="ini">MD</span><span class="nm"><b>明达会计师事务所</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">财务</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"></div>
+          </aside>
+          <div class="pagewrap">
+            <div class="page-head">
+              <h1>2026 年 11 月结账</h1><span class="badge warning" id="meBadge"></span><span class="cd-per">期间 2026-11-01 至 2026-11-30 · 允许过账：2026-10-01 至 2026-12-31</span>
+              <span class="grow"></span>
+              <div class="acts" id="meActs"></div>
+            </div>
+            <p class="fbnote" style="margin:-4px 0 12px">每一步都是 BC 现成的处理（报表 / 页面），按 BC 期末的顺序排；点一步看它的请求页面和结果。BC 没有这张清单，是我们把它们排在一起。</p>
+            <div class="msteps" id="meSteps"></div>
+            <div class="bnote" id="meNote"></div>
+          </div>
+        </div>
+
+      </div>
+
+<div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
+
+<script src="js/core.js"></script>
+<script src="js/nav.js"></script>
+<script src="data/firm.js"></script>
+<script src="js/firm-ui.js"></script>
+<script src="js/page-month-end.js"></script>
+<script>paintIcons();</script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>采购发票 · Ledgerline</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+</head>
+<body class="app">
+<div class="frame" data-nav="采购/采购发票">
+        <div class="app-bar">
+          <a class="brand" href="app.html">Ledgerline</a>
+          <nav class="mods"></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av" title="Sokha Chan">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav">
+            <button class="cosw" title="金边明达会计师事务所有限公司 · 2026 账簿"><span class="ini">MD</span><span class="nm"><b>明达会计师事务所</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">采购</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"></div>
+          </aside>
+          <div class="pagewrap">
+            <nav class="crumbs"><a class="lk" href="#" data-todo="采购发票清单（Purchase Invoices，页面 9308）">采购发票</a><span class="sep">›</span><span class="here" id="piCrumb"></span></nav>
+            <div class="page-head">
+              <h1 id="piTitle"></h1><span class="badge draft" id="piBadge">未发布</span>
+              <span class="grow"></span>
+              <div class="acts" id="piActs"></div>
+            </div>
+            <div class="pagebody">
+              <div class="main">
+                <div id="piHead"></div>
+                <div class="lines-h"><b>行</b><span class="grow"></span><span class="xs muted">科目行：费用直接记到总账科目；增值税、预扣税按行上的产品过账组 × 供应商的业务过账组</span></div>
+                <div id="piLines"></div>
+                <div class="totals-box" id="piTotals"></div>
+                <div class="bnote" id="piNote"></div>
+              </div>
+              <aside class="factbox" id="piFb">
+                <div class="fh"><span class="t">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="收起信息栏"><i data-i="panelright"></i></button></div>
+                <div id="piFbBody"></div>
+              </aside>
+            </div>
+          </div>
+        </div>
+
+        <div class="gridfoot pagefoot" id="piFoot"></div>
+      </div>
+
+<div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
+
+<script src="js/core.js"></script>
+<script src="js/nav.js"></script>
+<script src="data/firm.js"></script>
+<script src="js/firm-ui.js"></script>
+<script src="js/page-purch-invoice.js"></script>
+<script>paintIcons();</script>
+</body>
+</html>

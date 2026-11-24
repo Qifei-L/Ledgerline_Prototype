@@ -509,3 +509,145 @@ body.app .app-bar { position: sticky; top: 0; z-index: 41; }
 /* 基础页：图标 */
 .icongrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .icongrid .ic { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 12px; }
+/* ===== 2026-11-24 新加：角色中心、信息栏位置、核销、过账预览、查找分录、银行对账两栏、付款对账、月结步骤 ===== */
+/* 角色中心（BC Role Center）：头条 → 活动（磁贴按 BC 的组）→ 我的账户 */
+.rc-headline { padding: 4px 0 14px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.rc-headline h2 { margin: 0 0 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.rc-headline ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.rc-headline li { display: flex; gap: 8px; align-items: baseline; font-size: var(--fs-body); }
+.rc-headline li .t { color: var(--muted-foreground); font-size: 12px; width: 96px; flex-shrink: 0; }
+.rc-acts { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 14px; }
+.rc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+.cuegrp { margin-bottom: 16px; }
+.cuegrp > h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); display: flex; align-items: center; gap: 6px; }
+.cuegrp > h3 small { font-weight: 400; }
+.cues.rc { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+.cue.lg { min-height: 76px; padding: 10px 12px; justify-content: space-between; }
+.cue.lg b { font-size: 24px; letter-spacing: -0.01em; }
+.cue.lg.kpi b { font-size: 20px; }
+.cue.lg b small { font-size: 12px; font-weight: 400; color: var(--muted-foreground); margin-left: 3px; }
+.cue.bad b { color: var(--danger); }
+.cue.warn b { color: var(--warning); }
+.cue.zero b { color: var(--muted-foreground); font-weight: 500; }
+.cue.ours { border-style: dashed; }
+.rc-side .tablebox + .tablebox, .rc-side .tablebox + h3, .rc-side h3 { margin-top: 14px; }
+.rc-side h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+.rc-side h3:first-child { margin-top: 0; }
+/* 设计说明：页面右下“后台要什么”（只在设计稿里出现，正式版没有） */
+.bnote { margin: 20px 0 16px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius-md); font-size: 12px; color: var(--muted-foreground); background: color-mix(in oklch, var(--muted) 45%, transparent); }
+.bnote b { color: var(--foreground); font-weight: 600; }
+.bnote ul { margin: 4px 0 0; padding-left: 18px; }
+.bnote li { margin: 1px 0; }
+.bnote code { font-size: 11px; color: var(--foreground); }
+/* 只读的小表（对话框、两栏、预览里）：同清单的线和表头，不吸顶 */
+.lgrid.flat .lt thead th { position: static; }
+.lgrid.flat { overflow: auto; }
+.lgrid .lt tbody td.ctr { text-align: center; }
+.lgrid .lt tbody tr.dim > td { color: var(--muted-foreground); }
+.lgrid .lt tbody tr.sum > td { background: var(--muted); font-weight: 600; }
+.lgrid .lt tbody td .input { height: 22px; font-size: 12px; box-shadow: none; padding: 0 6px; }
+.lgrid .lt tbody td.edit { padding: 0 2px; }
+.lgrid .lt tbody td.edit .input { width: 100%; }
+.lgrid .lt tbody td.neg, .neg { color: var(--danger); }
+.lgrid .lt tbody td.pos { color: var(--success); }
+.lgrid .lt tbody tr { cursor: default; }
+.lgrid .lt tbody tr[data-pick] { cursor: pointer; }
+/* 核销（BC Apply Customer / Vendor Entries，页面 232 / 233）：宽弹窗 */
+.dialog.wide { max-width: 1220px; max-height: calc(100vh - 48px); }
+.dialog.wide .lgrid { max-height: 300px; }
+.applying { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 20px; padding: 8px 10px; background: var(--muted); border-radius: var(--radius-md); font-size: 12px; }
+.applying .kv { display: flex; justify-content: space-between; gap: 8px; }
+.applying .kv span:first-child { color: var(--muted-foreground); }
+.applying .kv span:last-child { font-variant-numeric: tabular-nums; }
+.apfoot { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.apfoot > div { padding: 6px 10px; border-left: 1px solid var(--border); }
+.apfoot > div:first-child { border-left: 0; }
+.apfoot span { display: block; font-size: 11px; color: var(--muted-foreground); }
+.apfoot b { display: block; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.apfoot b.over { color: var(--danger); }
+.tolline { display: flex; align-items: center; gap: 14px; font-size: 12px; padding: 6px 10px; border-radius: var(--radius-md); background: var(--warning-fill); }
+.tolline label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+.idmark { display: inline-block; min-width: 16px; text-align: center; font-size: 11px; color: var(--muted-foreground); }
+.idmark.on { color: var(--foreground); font-weight: 600; }
+/* 过账预览（BC Posting Preview）和查找分录（BC Navigate，页面 344）：上面是表名 + 分录数，下面是选中那张表的分录 */
+.ppl { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; align-items: start; }
+.ppl .tbls { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.ppl .tbls button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 12px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: var(--fs-body); }
+.ppl .tbls button:last-child { border-bottom: 0; }
+.ppl .tbls button:hover { background: var(--accent); }
+.ppl .tbls button.on { background: var(--sel-fill); box-shadow: inset 2px 0 0 var(--sel); font-weight: 500; }
+.ppl .tbls button .n { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--link); }
+.ppl .tbls button .c { font-size: 11px; color: var(--muted-foreground); font-weight: 400; }
+.ppl .tbls .th { display: flex; height: 28px; align-items: center; padding: 0 12px; background: var(--muted); color: var(--muted-foreground); font-size: 12px; border-bottom: 1px solid var(--border); }
+.ppl .tbls .th span:last-child { margin-left: auto; }
+.ppl .det h3 { margin: 0 0 6px; font-size: var(--fs-h); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.ppl .det h3 small { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.balok { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--success); }
+.balok.bad { color: var(--danger); }
+.navhead { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.navhead .box { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 10px 12px; }
+.navhead .box h5 { margin: 0 0 6px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+.navhead .box .kv { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: 12px; }
+.navhead .box .kv span:first-child { color: var(--muted-foreground); }
+.navfind { display: grid; grid-template-columns: 110px 1fr; gap: 6px 8px; align-items: center; }
+.navfind label { font-size: 12px; color: var(--muted-foreground); }
+/* 银行对账（BC 页面 379）：左边对账单行，右边银行账户分类账分录；同一组匹配同一个编号 */
+.recpanes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.recpane > .ph { display: flex; align-items: center; gap: 8px; height: 32px; }
+.recpane > .ph b { font-size: var(--fs-h); font-weight: 600; }
+.recpane > .ph .grow { flex: 1; }
+.recpane .lgrid { max-height: calc(100vh - 330px); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.recpane .lt { width: 100%; }
+.mno { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 4px; border-radius: 9px; font-size: 11px; font-weight: 600; background: var(--success-fill); color: var(--success); }
+.mno.man { background: var(--sel-fill); color: var(--link); }
+.recsum { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--radius-lg); margin-bottom: 12px; overflow: hidden; }
+.recsum > div { padding: 8px 12px; border-left: 1px solid var(--border); }
+.recsum > div:first-child { border-left: 0; }
+.recsum span { display: block; font-size: 11px; color: var(--muted-foreground); }
+.recsum b { display: block; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.recsum b.bad { color: var(--danger); }
+.recsum b.ok { color: var(--success); }
+/* 匹配可信度（BC Match Confidence）：圆点 + 字，同状态标签 */
+.badge.conf-high::before, .badge.conf-map::before { background: var(--success); }
+.badge.conf-med::before { background: var(--warning); }
+.badge.conf-low::before { background: var(--danger); }
+.badge.conf-none::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted-foreground); }
+.badge.conf-man::before { background: var(--link); }
+/* 月结（BC 期末处理按顺序排）：每一步 = 请求页面 + 结果 */
+.msteps { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.mstep { border-top: 1px solid var(--border); }
+.mstep:first-child { border-top: 0; }
+.mstep > .mh { display: grid; grid-template-columns: 28px minmax(0, 1fr) 220px 120px; gap: 10px; align-items: center; min-height: 48px; padding: 6px 12px; cursor: pointer; }
+.mstep > .mh:hover { background: color-mix(in oklch, var(--muted) 50%, transparent); }
+.mstep .no { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--border); color: var(--muted-foreground); }
+.mstep.done .no { background: var(--success); color: #fff; box-shadow: none; }
+.mstep.cur .no { background: var(--primary); color: var(--primary-foreground); box-shadow: none; }
+.mstep.na .no { color: var(--ring); box-shadow: inset 0 0 0 1.5px var(--border); }
+.mstep .tt b { display: block; font-weight: 600; }
+.mstep .tt span { display: block; font-size: 12px; color: var(--muted-foreground); }
+.mstep .res { font-size: 12px; color: var(--muted-foreground); }
+.mstep .res b { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
+.mstep .act { display: flex; justify-content: flex-end; }
+.mstep > .mb { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 16px; padding: 4px 12px 14px 50px; }
+.mstep:not(.open) > .mb { display: none; }
+.mstep.open > .mh { background: color-mix(in oklch, var(--muted) 50%, transparent); }
+.mstep .rqbox, .mstep .rsbox { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; background: var(--background); }
+.mstep .rqbox h6, .mstep .rsbox h6 { margin: 0 0 8px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+.mstep .rqrow { grid-template-columns: 130px 1fr; }
+.mstep .rqrow .ro { font-size: var(--fs-body); }
+/* 信息栏位置（组件页的示意图） */
+.fbmap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fbmap .m { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 10px; }
+.fbmap .m h5 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+.fbmap .sk { display: grid; grid-template-columns: 34px minmax(0, 1fr) 86px; gap: 6px; height: 150px; }
+.fbmap .sk > div { border-radius: var(--radius-sm); background: var(--muted); font-size: 10px; color: var(--muted-foreground); padding: 4px; }
+.fbmap .sk .fbx { background: var(--sel-fill); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--link) 35%, transparent); color: var(--link); }
+.fbmap .sk .body { display: flex; flex-direction: column; gap: 4px; background: none; padding: 0; }
+.fbmap .sk .body i { display: block; border-radius: 3px; background: var(--muted); height: 16px; font-style: normal; padding: 1px 4px; }
+.fbmap .sk .body i.tall { flex: 1; }
+.fbmap p { margin: 8px 0 0; font-size: 12px; color: var(--muted-foreground); }
+.rc-cues { display: flex; flex-wrap: wrap; column-gap: 28px; align-content: start; }
+.rc-cues .cues.rc { display: flex; gap: 8px; }
+.rc-cues .cue.lg { width: 156px; }
+.rc-cues .cue.lg.kpi { width: 176px; }
+.idmark { font-size: 11px; } .lgrid .lt td.ctr .btn.sm { padding: 0 4px; height: 20px; }

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>查找分录 · Ledgerline</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+</head>
+<body class="app">
+<div class="frame" data-nav="财务/">
+        <div class="app-bar">
+          <a class="brand" href="app.html">Ledgerline</a>
+          <nav class="mods"></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av" title="Sokha Chan">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav">
+            <button class="cosw" title="金边明达会计师事务所有限公司 · 2026 账簿"><span class="ini">MD</span><span class="nm"><b>明达会计师事务所</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">财务</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"></div>
+          </aside>
+          <div class="pagewrap">
+            <div class="page-head">
+              <h1 title="Find entries（Navigate，页面 344）">查找分录</h1>
+              <span class="grow"></span>
+              <div class="acts" id="nvActs"></div>
+            </div>
+            <div class="navhead">
+              <div class="box"><h5 title="Document">按单据找</h5><div class="navfind">
+                <label title="Document No.">单据编号</label><input class="input" id="nvDoc">
+                <label title="Posting Date">过账日期</label><input class="input" id="nvDate" placeholder="空 = 全部日期（可写 BC 筛选：1101..1130）">
+                <label title="External Document No.">外部单据编号</label><input class="input" id="nvExt" placeholder="">
+              </div></div>
+              <div class="box" id="nvDocBox"></div>
+              <div class="box" id="nvSrcBox"></div>
+            </div>
+            <div class="ppl">
+              <div><div class="tbls" id="nvTbls"></div><p class="xs muted" style="margin:8px 2px 0">试试：<a class="lk" href="?doc=RC-0002">RC-0002</a> · <a class="lk" href="?doc=PSI-0005">PSI-0005</a> · <a class="lk" href="?doc=PPI-0003">PPI-0003</a> · <a class="lk" href="?doc=PSI-0009">PSI-0009</a></p></div>
+              <div class="det" id="nvDet"></div>
+            </div>
+            <div class="bnote" id="nvNote"></div>
+          </div>
+        </div>
+
+      </div>
+
+<div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
+
+<script src="js/core.js"></script>
+<script src="js/nav.js"></script>
+<script src="data/firm.js"></script>
+<script src="js/firm-ui.js"></script>
+<script src="js/page-navigate.js"></script>
+<script>paintIcons();</script>
+</body>
+</html>

@@ -3,52 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ledgerline</title>
-<link rel="stylesheet" href="vendor/jsuites.css">
-<link rel="stylesheet" href="vendor/jspreadsheet.css">
+<title>首页 · Ledgerline</title>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/grid.css">
 <link rel="stylesheet" href="css/shell.css">
-<script src="https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jspreadsheet-ce@5.0.4/dist/index.js"></script>
 </head>
 <body class="app">
-<div class="frame" id="todoFrame" data-nav="销售/">
+<div class="frame" data-nav="财务/">
         <div class="app-bar">
           <a class="brand" href="app.html">Ledgerline</a>
           <nav class="mods"></nav>
           <span class="grow"></span>
           <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
-          <span class="av">SC</span>
+          <span class="av" title="Sokha Chan">SC</span>
         </div>
         <div class="appbody">
-          <aside class="subnav" id="subnav3">
-            <button class="cosw" title="Mekong Trading · 2026 账簿"><span class="ini">MT</span><span class="nm"><b>Mekong Trading</b><span>2026 账簿</span></span><i data-i="down"></i></button>
-            <div class="sh"><span class="t">销售</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+          <aside class="subnav">
+            <button class="cosw" title="金边明达会计师事务所有限公司 · 2026 账簿"><span class="ini">MD</span><span class="nm"><b>明达会计师事务所</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">财务</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
             <div class="groups"></div>
           </aside>
           <div class="pagewrap">
-            <div class="page-head"><h1>首页</h1><span class="cd-per">Mekong Trading · 2026 账簿</span></div>
-            <div class="empty-state" style="padding:48px 16px 24px"><div class="ico"><i data-i="layers"></i></div><b>角色中心还没设计</b><div class="xs">从顶栏的模块和左边的菜单进入各页面</div></div>
-            <div class="homego">
-              <a href="page-customers.html">客户</a><a href="page-list.html?l=items">物品</a><a href="page-list.html?l=quotes">销售报价</a><a href="page-list.html?l=orders">销售订单</a><a href="page-list.html?l=invoices">销售发票</a><a href="page-list.html?l=crmemos">销售贷项通知单</a><a href="page-journal.html">收款日记账</a>
-              <a href="page-cust-ledger.html">客户分类账</a><a href="page-cust-detail.html">客户 - 明细试算表</a><a href="page-payment-terms.html">付款条件</a>
+            <div class="rc-headline" title="BC：Headline RC Business Manager（Essential Business Headlines）">
+              <h2 id="rcHello"></h2>
+              <ul id="rcHeads"></ul>
             </div>
+            <div class="rc-acts" id="rcActs"></div>
+            <div class="rc-grid">
+              <div id="rcCues" class="rc-cues"></div>
+              <aside class="rc-side" id="rcSide"></aside>
+            </div>
+            <div class="bnote" id="rcNote"></div>
           </div>
         </div>
+
       </div>
-
-
 
 <div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
 
 <script src="js/core.js"></script>
 <script src="js/nav.js"></script>
-<script>
-  if (!document.getElementById("todoT")) {}
-  document.querySelectorAll("[data-subtoggle]").forEach(b => b.onclick = () => b.closest(".subnav").classList.toggle("closed"));
-  paintIcons();
-</script>
+<script src="data/firm.js"></script>
+<script src="js/firm-ui.js"></script>
+<script src="js/page-home.js"></script>
+<script>paintIcons();</script>
 </body>
 </html>
