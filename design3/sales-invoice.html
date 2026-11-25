@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDI-008 · 销售发票 · Ledgerline（设计三：一张表）</title>
+<!--
+  设计三「一张表」—— 销售发票（草稿，录入状态）试水页。单个文件，不依赖外部资源。
+
+  理念：整张单据就是一张工作表。单据头、行、合计都是格子，一个绿色光标从头走到尾；
+        上面的编辑栏说出“现在在哪一格、这一格是怎么算出来的”；
+        模块 = 顶部的工作簿，销售里的页面 = 底部的工作表标签；最下面一条是状态栏（就绪 / 输入）。
+
+  参照的 BC 对象：
+    Sales Invoice（页面 43）              —— 单据头字段、动作（过账 F9、预览过账 Ctrl+Alt+F9）
+    Sales Invoice Subform（页面 47）       —— 行的列、行下面的合计（小计、折扣、增值税、含税合计）
+    Sales Line FactBox（页面 9087）        —— “这一行”
+    Customer Statistics FactBox（页面 9082）—— 客户余额、信用额度
+    Sales Line 表 37                       —— 行金额 = 数量 × 单价 ×（1 − 行折扣 %）；到期日 = 单据日期 + 付款条件
+  用词沿用第一套设计稿（design/page-document.html、js/page-document.js、js/factbox-sales.js）。
+-->
+<style>
+:root {
+  /* —— 颜色 —— */
+  --c-band: #0d2a20;            /* 顶部工作簿条 */
+  --c-band-2: #17392d;
+  --c-band-ink: #d9e8e0;
+  --c-band-mute: #8fa99c;
+  --c-sheet: #ffffff;           /* 格子底色 */
+  --c-gutter: #eef3f0;          /* 行号槽、列头 */
+  --c-gutter-ink: #5d6f66;
+  --c-dock: #f5f8f6;            /* 下方停靠区 */
+  --c-calc: #f4f7f5;            /* 算出来的格子（不能改） */
+  --c-rule: #dbe4de;            /* 格线 */
+  --c-rule-strong: #b4c3ba;
+  --c-ink: #10231b;
+  --c-ink-2: #44564d;
+  --c-ink-3: #7c8c84;
+  --c-ink-4: #a9b6af;
+  --c-accent: #0a8a52;          /* 光标、主动作 */
+  --c-accent-deep: #066a3e;
+  --c-accent-tint: #e3f4ea;
+  --c-accent-tint-2: #c9e9d7;
+  --c-mint: #7df0b4;            /* 深底上的数字 */
+  --c-problem: #d2401a;
+  --c-problem-tint: #fdeee8;
+  --c-shadow: rgba(13, 42, 32, .18);
+
+  /* —— 字 —— */
+  --font-ui: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif;
+  --fs-2xs: 10.5px;
+  --fs-xs: 11.5px;
+  --fs-sm: 12.5px;
+  --fs-md: 13.5px;
+  --fs-lg: 15px;
+  --fs-xl: 21px;
+  --fs-total: 31px;
+  --fw-normal: 400;
+  --fw-medium: 500;
+  --fw-bold: 650;
+
+  /* —— 间距、尺寸 —— */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --h-band: 44px;
+  --h-title: 58px;
+  --h-fx: 34px;
+  --h-headcell: 46px;
+  --h-strip: 24px;
+  --h-colhead: 30px;
+  --h-row: 34px;
+  --h-dock: 214px;
+  --h-tabs: 32px;
+  --h-status: 26px;
+  --w-gutter: 44px;
+  --w-type: 96px;
+  --w-no: 112px;
+  --w-qty: 92px;
+  --w-unit: 72px;
+  --w-price: 124px;
+  --w-disc: 92px;
+  --w-vat: 108px;
+  --w-amt: 152px;
+  --w-totals: calc(var(--w-price) + var(--w-disc) + var(--w-vat) + var(--w-amt));
+  --w-cust: 432px;
+  --cols: var(--w-gutter) var(--w-type) var(--w-no) minmax(0, 1fr) var(--w-qty) var(--w-unit) var(--w-price) var(--w-disc) var(--w-vat) var(--w-amt);
+  --radius: 3px;
+  --cursor-w: 2px;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--font-ui); font-size: var(--fs-md); color: var(--c-ink); background: var(--c-sheet);
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+  display: grid; overflow: hidden; min-width: 1280px;
+  grid-template-rows: var(--h-band) var(--h-title) var(--h-fx) minmax(0, 1fr) var(--h-dock) var(--h-tabs) var(--h-status);
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.grow { flex: 1; }
+.num { text-align: right; }
+kbd {
+  font: var(--fw-medium) var(--fs-2xs)/1 var(--font-ui); display: inline-block; padding: 3px 5px; min-width: 18px; text-align: center;
+  border: 1px solid var(--c-rule-strong); border-bottom-width: 2px; border-radius: var(--radius); background: var(--c-sheet); color: var(--c-ink-2);
+}
+
+/* ============ 工作簿条：模块 ============ */
+.band { background: var(--c-band); color: var(--c-band-ink); display: flex; align-items: stretch; padding: 0 var(--sp-4) 0 0; }
+.brand { width: var(--w-gutter); display: grid; place-items: center; background: var(--c-accent); color: #fff; font-weight: var(--fw-bold); font-size: var(--fs-lg); }
+.company { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-4); border: 0; background: none; color: var(--c-band-ink); border-right: 1px solid var(--c-band-2); }
+.company b { font-weight: var(--fw-medium); }
+.company span { color: var(--c-band-mute); font-size: var(--fs-sm); }
+.mods { display: flex; align-items: stretch; margin-left: var(--sp-2); }
+.mods a { display: flex; align-items: center; padding: 0 var(--sp-4); color: var(--c-band-mute); text-decoration: none; position: relative; }
+.mods a:hover { color: #fff; }
+.mods a.on { color: #fff; font-weight: var(--fw-medium); background: var(--c-band-2); }
+.mods a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--c-mint); }
+.find { align-self: center; display: flex; align-items: center; gap: var(--sp-2); height: 28px; width: 250px; padding: 0 var(--sp-2) 0 var(--sp-3); background: var(--c-band-2); border-radius: var(--radius); color: var(--c-band-mute); font-size: var(--fs-sm); }
+.find kbd { background: transparent; border-color: var(--c-band-mute); color: var(--c-band-mute); border-bottom-width: 1px; }
+.who { align-self: center; margin-left: var(--sp-3); width: 28px; height: 28px; border-radius: 50%; background: var(--c-mint); color: var(--c-band); display: grid; place-items: center; font-size: var(--fs-xs); font-weight: var(--fw-bold); }
+
+/* ============ 单据标题 + 动作 ============ */
+.title { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4) 0 0; border-bottom: 1px solid var(--c-rule-strong); }
+.back { width: var(--w-gutter); align-self: stretch; display: grid; place-items: center; border: 0; background: none; color: var(--c-ink-3); font-size: var(--fs-xl); border-right: 1px solid var(--c-rule); }
+.back:hover { background: var(--c-gutter); color: var(--c-ink); }
+.docno { font-size: var(--fs-xl); font-weight: var(--fw-bold); letter-spacing: -.01em; margin-left: var(--sp-1); }
+.kind { display: flex; flex-direction: column; gap: 2px; line-height: 1.15; padding-left: var(--sp-3); border-left: 1px solid var(--c-rule); }
+.kind small { font-size: var(--fs-xs); color: var(--c-ink-3); }
+.kind b { font-weight: var(--fw-medium); font-size: var(--fs-lg); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { font-size: var(--fs-xs); font-weight: var(--fw-medium); padding: 3px var(--sp-2); border-radius: var(--radius); border: 1px dashed var(--c-rule-strong); color: var(--c-ink-2); background: var(--c-gutter); }
+.saved { font-size: var(--fs-sm); color: var(--c-ink-3); display: flex; align-items: center; gap: 6px; }
+.saved i { width: 7px; height: 7px; border-radius: 50%; background: var(--c-accent); }
+.saved.busy i { background: var(--c-ink-4); }
+.btn { height: 34px; padding: 0 var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-2); border: 1px solid var(--c-rule-strong); background: var(--c-sheet); border-radius: var(--radius); font-weight: var(--fw-medium); white-space: nowrap; }
+.btn:hover { background: var(--c-gutter); }
+.btn kbd { border-bottom-width: 1px; }
+.btn.primary { background: var(--c-accent); border-color: var(--c-accent-deep); color: #fff; padding: 0 var(--sp-4); }
+.btn.primary:hover { background: var(--c-accent-deep); }
+.btn.primary kbd { background: transparent; border-color: rgba(255,255,255,.55); color: #fff; }
+.dd { position: relative; }
+.menu { position: absolute; right: 0; top: calc(100% + var(--sp-1)); z-index: 30; min-width: 190px; padding: var(--sp-1); background: var(--c-sheet); border: 1px solid var(--c-rule-strong); border-radius: var(--radius); box-shadow: 0 8px 24px var(--c-shadow); }
+.menu button { display: flex; width: 100%; align-items: center; height: 30px; padding: 0 var(--sp-3); border: 0; background: none; text-align: left; border-radius: var(--radius); }
+.menu button:hover { background: var(--c-accent-tint); }
+.menu button.danger { color: var(--c-problem); }
+.menu hr { border: 0; border-top: 1px solid var(--c-rule); margin: var(--sp-1) 0; }
+
+/* ============ 编辑栏：现在在哪一格 ============ */
+.fx { display: flex; align-items: stretch; border-bottom: 1px solid var(--c-rule-strong); background: var(--c-sheet); }
+.fx .mark { width: var(--w-gutter); display: grid; place-items: center; background: var(--c-gutter); color: var(--c-gutter-ink); font-style: italic; font-weight: var(--fw-bold); border-right: 1px solid var(--c-rule); }
+.fx .name { width: calc(var(--w-type) + var(--w-no)); display: flex; align-items: center; padding: 0 var(--sp-3); font-weight: var(--fw-medium); color: var(--c-accent-deep); border-right: 1px solid var(--c-rule); white-space: nowrap; }
+.fx .val { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-3); white-space: nowrap; overflow: hidden; }
+.fx .val .hint { color: var(--c-ink-3); font-size: var(--fs-sm); }
+.fx .val .eq { color: var(--c-ink-2); }
+.fx .val .eq b { font-weight: var(--fw-bold); color: var(--c-ink); }
+.keys { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); color: var(--c-ink-3); font-size: var(--fs-xs); border-left: 1px solid var(--c-rule); white-space: nowrap; }
+.keys span { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
+/* ============ 这张表 ============ */
+.sheet { display: flex; flex-direction: column; min-height: 0; }
+.nav { position: relative; cursor: cell; }
+.nav.cur { z-index: 5; }
+.nav.cur::before { content: ""; position: absolute; inset: -1px; border: var(--cursor-w) solid var(--c-accent); pointer-events: none; }
+.nav.cur::after { content: ""; position: absolute; right: -4px; bottom: -4px; width: 7px; height: 7px; background: var(--c-accent); border: 1px solid var(--c-sheet); pointer-events: none; }
+.nav input.ed { position: absolute; inset: 1px; z-index: 6; border: 0; outline: 0; padding: 0 var(--sp-3); background: var(--c-sheet); width: calc(100% - 2px); height: calc(100% - 2px); }
+.nav.cur.editing::before { box-shadow: 0 2px 10px var(--c-shadow); }
+.nav.cur.editing::after { display: none; }
+
+/* 单据头：也是格子 */
+.hr { display: grid; grid-template-columns: var(--w-gutter) repeat(10, minmax(0, 1fr)); height: var(--h-headcell); border-bottom: 1px solid var(--c-rule); }
+.hg { background: var(--c-gutter); color: var(--c-gutter-ink); font-size: var(--fs-xs); display: grid; place-items: center; border-right: 1px solid var(--c-rule); }
+.hc { grid-column: span 2; padding: 6px var(--sp-3) 0; border-right: 1px solid var(--c-rule); min-width: 0; }
+.hc.w4 { grid-column: span 4; }
+.hc label { display: block; font-size: var(--fs-2xs); color: var(--c-ink-3); line-height: 1.2; letter-spacing: .02em; }
+.hc label em { color: var(--c-problem); font-style: normal; }
+.hc .v { display: flex; align-items: baseline; gap: var(--sp-2); margin-top: 3px; font-size: var(--fs-lg); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; }
+.hc .v .t { overflow: hidden; text-overflow: ellipsis; }
+.hc .v .code { font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--c-accent-deep); background: var(--c-accent-tint); padding: 1px 6px; border-radius: var(--radius); }
+.hc .v .auto { font-size: var(--fs-2xs); font-weight: var(--fw-normal); color: var(--c-ink-3); }
+.hc .v .caret { margin-left: auto; color: var(--c-ink-4); font-size: var(--fs-2xs); }
+.hc .v.empty { color: var(--c-ink-4); font-weight: var(--fw-normal); }
+.hc.calc { background: var(--c-calc); }
+.hc input.ed { font-size: var(--fs-lg); font-weight: var(--fw-medium); padding-top: 14px; }
+.strip { height: var(--h-strip); display: grid; grid-template-columns: var(--w-gutter) 1fr; border-bottom: 1px solid var(--c-rule-strong); background: var(--c-gutter); font-size: var(--fs-xs); color: var(--c-gutter-ink); }
+.strip button { border: 0; background: none; text-align: left; padding: 0 var(--sp-3); color: inherit; display: flex; align-items: center; gap: var(--sp-2); }
+.strip button:hover { color: var(--c-accent-deep); }
+.strip .tw { display: grid; place-items: center; border-right: 1px solid var(--c-rule); font-size: var(--fs-2xs); }
+.strip b { font-weight: var(--fw-medium); color: var(--c-ink-2); }
+.pick { position: absolute; left: -1px; top: calc(100% + 1px); z-index: 40; width: calc(100% + 2px); background: var(--c-sheet); border: 1px solid var(--c-rule-strong); box-shadow: 0 8px 24px var(--c-shadow); font-size: var(--fs-md); font-weight: var(--fw-normal); }
+.pick div { display: flex; gap: var(--sp-3); padding: 7px var(--sp-3); cursor: pointer; }
+.pick div.on { background: var(--c-accent-tint); }
+.pick div span { color: var(--c-accent-deep); width: 60px; }
+.pick p { margin: 0; padding: 6px var(--sp-3); font-size: var(--fs-xs); color: var(--c-ink-3); border-top: 1px solid var(--c-rule); background: var(--c-dock); }
+
+/* 行 */
+.colhead, .row { display: grid; grid-template-columns: var(--cols); }
+.colhead { height: var(--h-colhead); background: var(--c-gutter); border-bottom: 1px solid var(--c-rule-strong); font-size: var(--fs-sm); color: var(--c-gutter-ink); font-weight: var(--fw-medium); }
+.colhead > div { display: flex; align-items: center; padding: 0 var(--sp-3); border-right: 1px solid var(--c-rule); white-space: nowrap; }
+.colhead > div.num { justify-content: flex-end; }
+.colhead > div.on { background: var(--c-accent-tint-2); color: var(--c-accent-deep); box-shadow: inset 0 -2px 0 var(--c-accent); }
+.colhead > div:first-child { justify-content: center; padding: 0; font-weight: var(--fw-normal); }
+.colhead em { font-style: normal; color: var(--c-problem); margin-left: 2px; }
+.colhead small { font-weight: var(--fw-normal); color: var(--c-ink-3); margin-left: 6px; font-size: var(--fs-2xs); }
+.rows { flex: 1; min-height: 0; overflow: hidden; }
+.row { height: var(--h-row); border-bottom: 1px solid var(--c-rule); }
+.row > .g { background: var(--c-gutter); color: var(--c-gutter-ink); font-size: var(--fs-xs); display: grid; place-items: center; border-right: 1px solid var(--c-rule); }
+.row > .c { display: flex; align-items: center; padding: 0 var(--sp-3); border-right: 1px solid var(--c-rule); white-space: nowrap; min-width: 0; }
+.row > .c > .t { overflow: hidden; text-overflow: ellipsis; }
+.row > .c.num { justify-content: flex-end; }
+.row > .c.amt { background: var(--c-calc); font-weight: var(--fw-medium); }
+.row > .c.code { font-weight: var(--fw-medium); }
+.row > .c.soft { color: var(--c-ink-2); }
+.row > .c .zero { color: var(--c-ink-4); }
+.row > .c.bad { background: var(--c-problem-tint); }
+.row > .c.bad::after { content: ""; position: absolute; top: 0; right: 0; border: 4px solid var(--c-problem); border-left-color: transparent; border-bottom-color: transparent; }
+.row > .c.bad.cur::after { right: -4px; top: auto; bottom: -4px; border: 1px solid var(--c-sheet); width: 7px; height: 7px; background: var(--c-accent); }
+.row.sel > .g { background: var(--c-accent); color: #fff; font-weight: var(--fw-bold); }
+.row.sel > .c { background: var(--c-accent-tint); }
+.row.sel > .c.amt { background: var(--c-accent-tint-2); }
+.row.sel > .c.bad { background: var(--c-problem-tint); }
+.row.blank > .g { color: var(--c-ink-4); }
+.row.blank > .c.amt { background: var(--c-sheet); }
+.row.blank.next > .c .ghost { color: var(--c-ink-4); font-size: var(--fs-sm); }
+.tdot { width: 7px; height: 7px; margin-right: var(--sp-2); flex: none; background: var(--c-ink-3); }
+.tdot.gl { border-radius: 50%; background: var(--c-ink-2); }
+.tdot.res { transform: rotate(45deg); background: #b7791f; }
+.tdot.item { background: var(--c-accent); }
+
+/* ============ 停靠区：这一行 / 客户 / 合计 ============ */
+.dock { display: grid; grid-template-columns: minmax(0, 1fr) var(--w-cust) var(--w-totals); background: var(--c-dock); border-top: 2px solid var(--c-band); min-height: 0; }
+.pane { padding: var(--sp-3) var(--sp-4); border-right: 1px solid var(--c-rule-strong); min-width: 0; overflow: hidden; }
+.pane h5 { margin: 0 0 var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--c-ink-2); letter-spacing: .06em; white-space: nowrap; }
+.pane h5 .tag { background: var(--c-accent); color: #fff; padding: 2px 7px; border-radius: var(--radius); letter-spacing: 0; }
+.pane h5 .sub { font-weight: var(--fw-normal); color: var(--c-ink-3); letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; }
+.pane h5 a { margin-left: auto; font-weight: var(--fw-normal); letter-spacing: 0; color: var(--c-accent-deep); text-decoration: none; }
+.lform { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); }
+.lf label { display: block; font-size: var(--fs-2xs); color: var(--c-ink-3); margin-bottom: 3px; }
+.lf select, .lf input { width: 100%; height: 30px; padding: 0 var(--sp-2); background: var(--c-sheet); border: 1px solid var(--c-rule-strong); border-radius: 0; outline: 0; }
+.lf select:focus, .lf input:focus { border-color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); }
+.lf select:disabled { background: var(--c-calc); color: var(--c-ink-4); }
+.lcalc { margin-top: var(--sp-3); display: flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); color: var(--c-ink-2); white-space: nowrap; }
+.lcalc b { color: var(--c-ink); font-weight: var(--fw-bold); }
+.lcalc .warn { color: var(--c-problem); font-weight: var(--fw-medium); }
+.lcalc .sep { width: 1px; height: 14px; background: var(--c-rule-strong); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-3); }
+.stats div span { display: block; font-size: var(--fs-2xs); color: var(--c-ink-3); }
+.stats div b { font-size: var(--fs-lg); font-weight: var(--fw-bold); }
+.stats div b.neg { color: var(--c-problem); }
+.meter { height: 6px; margin: var(--sp-2) 0 var(--sp-2); background: var(--c-rule); display: flex; }
+.meter i { background: var(--c-ink-2); }
+.meter i.this { background: var(--c-accent); }
+.open { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.open th { font-size: var(--fs-2xs); font-weight: var(--fw-normal); color: var(--c-ink-3); text-align: left; padding: 3px 0; border-bottom: 1px solid var(--c-rule-strong); }
+.open td { padding: 4px 0; border-bottom: 1px solid var(--c-rule); }
+.open th.num, .open td.num { text-align: right; }
+.open a { color: var(--c-accent-deep); text-decoration: none; font-weight: var(--fw-medium); }
+.open .late { color: var(--c-problem); }
+.open .none { color: var(--c-ink-3); border: 0; padding-top: var(--sp-3); }
+.totals { border-right: 0; padding: 0; display: flex; flex-direction: column; }
+.totals .tr { display: grid; grid-template-columns: 1fr var(--w-amt); align-items: center; height: 32px; border-bottom: 1px solid var(--c-rule); background: var(--c-sheet); }
+.totals .tr span { padding: 0 var(--sp-3); color: var(--c-ink-2); text-align: right; }
+.totals .tr span small { color: var(--c-ink-3); font-size: var(--fs-2xs); margin-right: var(--sp-2); }
+.totals .tr b { padding: 0 var(--sp-3); text-align: right; font-weight: var(--fw-medium); border-left: 1px solid var(--c-rule); height: 100%; display: flex; align-items: center; justify-content: flex-end; background: var(--c-calc); }
+.grand { flex: 1; background: var(--c-band); color: var(--c-band-ink); display: flex; flex-direction: column; justify-content: center; align-items: flex-end; padding: 0 var(--sp-3) 2px; }
+.grand span { font-size: var(--fs-sm); color: var(--c-band-mute); }
+.grand span b { color: var(--c-band-ink); font-weight: var(--fw-medium); margin-left: var(--sp-1); }
+.grand strong { font-size: var(--fs-total); font-weight: var(--fw-bold); color: var(--c-mint); letter-spacing: -.02em; line-height: 1.15; }
+.grand small { font-size: var(--fs-2xs); color: var(--c-band-mute); }
+
+/* ============ 工作表标签：销售里的页面 ============ */
+.tabs { display: flex; align-items: stretch; background: var(--c-gutter); border-top: 1px solid var(--c-rule-strong); font-size: var(--fs-sm); }
+.tabs .mod { width: var(--w-gutter); display: grid; place-items: center; background: var(--c-band); color: var(--c-band-ink); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+.tabs a { display: flex; align-items: center; padding: 0 14px; color: var(--c-ink-2); text-decoration: none; border-right: 1px solid var(--c-rule); white-space: nowrap; }
+.tabs a:hover { background: var(--c-sheet); }
+.tabs a.on { background: var(--c-sheet); color: var(--c-accent-deep); font-weight: var(--fw-bold); box-shadow: inset 0 3px 0 var(--c-accent); margin-top: -1px; }
+.tabs a.on small { font-weight: var(--fw-normal); color: var(--c-ink-3); margin-left: 6px; }
+.tabs .hint { display: flex; align-items: center; padding: 0 var(--sp-4); color: var(--c-ink-3); font-size: var(--fs-xs); gap: var(--sp-1); white-space: nowrap; }
+
+/* ============ 状态栏 ============ */
+.status { display: flex; align-items: center; background: var(--c-band); color: var(--c-band-mute); font-size: var(--fs-xs); white-space: nowrap; }
+.status .mode { width: var(--w-gutter); align-self: stretch; display: grid; place-items: center; background: var(--c-accent); color: #fff; font-weight: var(--fw-medium); }
+.status .mode.typing { background: var(--c-mint); color: var(--c-band); }
+.status > span { padding: 0 var(--sp-4); border-right: 1px solid var(--c-band-2); }
+.status > span b { color: var(--c-band-ink); font-weight: var(--fw-medium); margin-left: var(--sp-1); }
+.status .prob { color: #ffb59e; }
+.status .prob b { color: #ffd9cc; }
+.status .okk b { color: var(--c-mint); }
+.status .last { border: 0; }
+
+.toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: var(--c-band); color: #fff; padding: var(--sp-2) var(--sp-4); border-radius: var(--radius); font-size: var(--fs-sm); box-shadow: 0 8px 24px var(--c-shadow); opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 50; }
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- 工作簿条：模块 -->
+<header class="band">
+  <div class="brand">L</div>
+  <button class="company" title="换公司"><b>金边明达会计师事务所</b><span>2026 年 11 月 ▾</span></button>
+  <nav class="mods">
+    <a href="#">财务</a><a href="#">现金管理</a><a href="#" class="on">销售</a><a href="#">采购</a><a href="#">库存</a><a href="#">报表</a><a href="#">设置</a>
+  </nav>
+  <span class="grow"></span>
+  <div class="find"><span>搜索页面、客户、单据…</span><span class="grow"></span><kbd>Alt</kbd><kbd>Q</kbd></div>
+  <div class="who" title="Sokha Chan">SC</div>
+</header>
+
+<!-- 单据标题 + 动作 -->
+<section class="title">
+  <button class="back" title="回到列表" aria-label="回到列表">‹</button>
+  <span class="docno">SDI-008</span>
+  <span class="chip">草稿</span>
+  <div class="kind"><small>销售发票</small><b id="tCust"></b></div>
+  <span class="saved" id="saved"><i></i><span>已保存</span></span>
+  <span class="grow"></span>
+  <button class="btn" data-act="预览过账">预览过账 <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>F9</kbd></button>
+  <button class="btn" data-act="打印">打印</button>
+  <span class="dd">
+    <button class="btn" id="moreBtn" aria-haspopup="true">更多 ▾</button>
+    <div class="menu" id="moreMenu" hidden>
+      <button data-act="发布">发布</button><button data-act="发送审批">发送审批</button><button data-act="发邮件">发邮件</button>
+      <hr><button data-act="复制">复制</button><button data-act="列设置">列设置</button><button data-act="客户分录">客户分录</button>
+      <hr><button data-act="删除" class="danger">删除</button>
+    </div>
+  </span>
+  <button class="btn primary" data-act="过账">过账 <kbd>F9</kbd></button>
+</section>
+
+<!-- 编辑栏 -->
+<section class="fx">
+  <div class="mark">fx</div>
+  <div class="name" id="fxName"></div>
+  <div class="val" id="fxVal"></div>
+  <div class="keys">
+    <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 移动</span>
+    <span><kbd>Enter</kbd> 改格 · 确认后向下</span>
+    <span><kbd>Tab</kbd> 向右</span>
+    <span><kbd>Esc</kbd> 不改了</span>
+  </div>
+</section>
+
+<!-- 这张表：头 + 行 -->
+<main class="sheet" id="sheet">
+  <div id="head"></div>
+  <div class="strip"><span class="tw" id="moreTw">▸</span><button id="moreToggle"></button></div>
+  <div class="colhead" id="colhead"></div>
+  <div class="rows" id="rows"></div>
+</main>
+
+<!-- 停靠区 -->
+<section class="dock">
+  <div class="pane" id="paneLine"></div>
+  <div class="pane" id="paneCust"></div>
+  <div class="pane totals" id="paneTotals"></div>
+</section>
+
+<!-- 工作表标签：销售里的页面 -->
+<nav class="tabs">
+  <span class="mod">销售</span>
+  <a href="#">客户</a><a href="#">物品</a><a href="#">物品费用</a><a href="#">销售报价</a><a href="#">销售订单</a><a href="#">框架销售订单</a>
+  <a href="#" class="on">销售发票<small>SDI-008</small></a>
+  <a href="#">销售贷项通知单</a><a href="#">销售退货单</a><a href="#">催款单</a><a href="#">财务费用通知单</a>
+  <span class="grow"></span>
+  <span class="hint"><kbd>Ctrl</kbd><kbd>PgUp</kbd><kbd>PgDn</kbd> 换页面</span>
+</nav>
+
+<!-- 状态栏 -->
+<footer class="status">
+  <span class="mode" id="stMode">就绪</span>
+  <span>行<b id="stRows"></b></span>
+  <span>数量合计<b id="stQty"></b></span>
+  <span>小计<b id="stSub"></b></span>
+  <span>含税合计<b id="stTotal"></b></span>
+  <span id="stProb"></span>
+  <span class="grow last"></span>
+  <span class="last">USD · 单价不含税 · 增值税 10%</span>
+</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+// ================= 示例数据 =================
+const CUSTS = [
+  { no: "C00140", name: "Angkor Digital Solutions Co., Ltd.", bal: 3286.50, limit: 10000, terms: "30 天",
+    open: [["SI-000231", "2026-10-16", "2026-11-15", 1236.50, true], ["SI-000246", "2026-10-31", "2026-11-30", 1100.00], ["SI-000252", "2026-11-10", "2026-12-10", 950.00]] },
+  { no: "C00118", name: "Mekong Fresh Trading Co., Ltd.", bal: 0, limit: 5000, terms: "15 天", open: [] },
+  { no: "C00152", name: "Sorya Logistics Co., Ltd.", bal: 1420.00, limit: 0, terms: "30 天", open: [["SI-000249", "2026-11-05", "2026-12-05", 1420.00]] },
+  { no: "C00097", name: "Bayon Hospitality Group", bal: 0, limit: 8000, terms: "60 天", open: [] },
+];
+const head = {
+  cust: "C00140", postDate: "2026-11-25", docDate: "2026-11-25", due: "2026-12-25",
+  ext: "PO-ADS-1187", salesperson: "Sokha Chan", dept: "代账部", terms: "30 天", cur: "USD",
+  yourRef: "", memo: "11 月代账及税务服务", project: "", contact: "Chea Vannak", method: "银行转账",
+  bank: "ABA 美元户", inclVat: "否", location: "金边总部", shipTo: "默认（销售客户地址）", vatBus: "国内",
+};
+// [键, 标签, 必填, 宽格, 在“更多字段”里]
+const HEAD = [
+  ["cust", "客户", true, true], ["postDate", "过账日期", true], ["docDate", "单据日期", true], ["due", "到期日"],
+  ["ext", "外部单据编号"], ["salesperson", "销售员"], ["dept", "部门"], ["terms", "付款条件"], ["cur", "币种"],
+  ["yourRef", "您的参考号", false, false, true], ["memo", "备注（过账说明）", false, false, true], ["project", "项目", false, false, true], ["contact", "联系人", false, false, true], ["method", "付款方式", false, false, true],
+  ["bank", "公司银行账户", false, false, true], ["inclVat", "价格含税", false, false, true], ["location", "仓库 / 地点", false, false, true], ["shipTo", "收货地址", false, false, true], ["vatBus", "增值税业务组", false, false, true],
+];
+const HEAD_ROWS = [["cust", "postDate", "docDate", "due"], ["ext", "salesperson", "dept", "terms", "cur"]];
+const HEAD_MORE = [["yourRef", "memo", "project", "contact", "method"], ["bank", "inclVat", "location", "shipTo", "vatBus"]];
+const LISTED = { salesperson: 1, dept: 1, terms: 1, cur: 1, method: 1, bank: 1, inclVat: 1, location: 1, shipTo: 1, vatBus: 1, project: 1 };
+
+const TYPES = ["总账科目", "资源", "物品"], TDOT = { 总账科目: "gl", 资源: "res", 物品: "item" };
+const VG = { VAT10: [10, "增值税 10%"], VAT0: [0, "零税率 0%"], 免税: [0, "免税"] };
+const OPT = {
+  pg: ["服务", "零售", "杂项"], vg: Object.keys(VG), loc: ["", "金边总部", "金边二仓"],
+  dept: ["", "代账部", "税务部", "审计部"], proj: ["", "P-2026-031 Angkor 年度审计", "P-2026-044 税务健康检查"], defer: ["", "按月 12 期"],
+};
+const lines = [
+  { type: "总账科目", no: "6001", desc: "主营业务收入 — 2026 年 11 月代理记账服务费", qty: 1, unit: "月", price: 450, disc: 0, pg: "服务", vg: "VAT10", loc: "", dept: "代账部", proj: "", defer: "" },
+  { type: "资源", no: "R0020", desc: "高级会计师 — 月度税务申报与咨询", qty: 6, unit: "小时", price: 45, disc: 10, pg: "服务", vg: "VAT10", loc: "", dept: "税务部", proj: "", defer: "" },
+  { type: "物品", no: "I-1001", desc: "会计凭证装订册（A4，50 页）", qty: 12, unit: "本", price: 3.5, disc: 0, pg: "零售", vg: "VAT10", loc: "金边总部", dept: "代账部", proj: "", defer: "", stock: 86 },
+  { type: "物品", no: "I-1020", desc: "发票打印纸（三联，1000 份 / 箱）", qty: 5, unit: "箱", price: 28, disc: 5, pg: "零售", vg: "VAT10", loc: "金边总部", dept: "代账部", proj: "", defer: "", stock: 3 },
+];
+// [键, 列头, 右对齐, 必填, 能直接打字]
+const COLS = [["type", "类型"], ["no", "编号", 0, 1, 1], ["desc", "说明", 0, 0, 1], ["qty", "数量", 1, 1, 1], ["unit", "单位", 0, 0, 1],
+  ["price", "单价", 1, 1, 1], ["disc", "行折扣 %", 1, 0, 1], ["vat", "税"], ["amt", "行金额", 1]];
+const COLNAME = Object.fromEntries(COLS.map(c => [c[0], c[1]]));
+
+// ================= 计算（照 BC Sales Line：行金额 = 数量 × 单价 ×（1 − 行折扣 %），税按税组汇总后算）=================
+const $ = id => document.getElementById(id);
+const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const fmt = n => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const qf = n => Number.isInteger(n) ? String(n) : String(r2(n));
+const gross = l => r2(l.qty * l.price), net = l => r2(l.qty * l.price * (1 - l.disc / 100));
+const cust = () => CUSTS.find(c => c.no === head.cust);
+function totals() {
+  const sub = r2(lines.reduce((s, l) => s + gross(l), 0)), base = r2(lines.reduce((s, l) => s + net(l), 0));
+  const byVg = {}; lines.forEach(l => byVg[l.vg] = (byVg[l.vg] || 0) + net(l));
+  const vat = r2(Object.entries(byVg).reduce((s, [g, b]) => s + r2(b * VG[g][0] / 100), 0));
+  return { sub, disc: r2(sub - base), base, vat, total: r2(base + vat), qty: lines.reduce((s, l) => s + l.qty, 0) };
+}
+function problems() {
+  const out = [];
+  HEAD.forEach(f => { if (f[2] && !head[f[0]]) out.push({ id: "h:" + f[0], text: f[1] + "必填" }); });
+  lines.forEach((l, i) => {
+    if (!l.no) out.push({ id: `l:${i}:no`, text: `行 ${i + 1} 没有编号` });
+    if (!l.qty) out.push({ id: `l:${i}:qty`, text: `行 ${i + 1} 数量是 0` });
+    if (l.type === "物品" && l.stock !== undefined && l.qty > l.stock) out.push({ id: `l:${i}:qty`, text: `行 ${i + 1} 数量 ${qf(l.qty)} 超过库存 ${l.stock} ${l.unit}` });
+  });
+  return out;
+}
+
+// ================= 画 =================
+let cur = "l:1:qty", selLine = 1, showMore = false, editing = null, BLANKS = 12;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function headCell(k) {
+  const f = HEAD.find(x => x[0] === k), v = head[k];
+  let inner;
+  if (k === "cust") { const c = cust(); inner = c ? `<span class="t">${esc(c.name)}</span><span class="code">${c.no}</span>` : ""; }
+  else if (k === "due") inner = `<span class="t">${esc(v)}</span><span class="auto">= 单据日期 + ${esc(head.terms)}</span>`;
+  else inner = `<span class="t">${esc(v)}</span>` + (LISTED[k] ? '<span class="caret">▾</span>' : "");
+  const empty = !v;
+  return `<div class="hc nav${f[3] ? " w4" : ""}" data-id="h:${k}"><label>${f[1]}${f[2] ? " <em>*</em>" : ""}</label>
+    <div class="v${empty ? " empty" : ""}">${empty ? "—" : inner}</div></div>`;
+}
+function renderHead() {
+  const rows = showMore ? HEAD_ROWS.concat(HEAD_MORE) : HEAD_ROWS;
+  $("head").innerHTML = rows.map((r, i) => `<div class="hr" data-navrow><div class="hg">${i === 0 ? "头" : ""}</div>${r.map(headCell).join("")}</div>`).join("");
+  $("moreTw").textContent = showMore ? "▾" : "▸";
+  $("moreToggle").innerHTML = showMore ? "<b>收起次要字段</b>" : `<b>更多字段</b>（${HEAD.filter(f => f[4]).map(f => f[1]).join("、")}）`;
+  $("tCust").textContent = cust() ? cust().name : "选择客户…";
+}
+function cellHtml(l, i, [k, , right]) {
+  let inner = "", cls = "c nav" + (right ? " num" : "");
+  if (k === "type") inner = `<i class="tdot ${TDOT[l.type]}"></i><span class="t">${l.type}</span>`, cls += " soft";
+  else if (k === "no") inner = `<span class="t">${esc(l.no)}</span>`, cls += " code";
+  else if (k === "desc") inner = `<span class="t">${esc(l.desc)}</span>`;
+  else if (k === "qty") inner = qf(l.qty);
+  else if (k === "unit") inner = esc(l.unit), cls += " soft";
+  else if (k === "price") inner = fmt(l.price);
+  else if (k === "disc") inner = l.disc ? qf(l.disc) : '<span class="zero">0</span>';
+  else if (k === "vat") inner = VG[l.vg][1], cls += " soft";
+  else if (k === "amt") inner = fmt(net(l)), cls += " amt";
+  return `<div class="${cls}" data-id="l:${i}:${k}">${inner}</div>`;
+}
+function renderLines() {
+  const probIds = new Set(problems().map(p => p.id));
+  let html = lines.map((l, i) => `<div class="row${i === selLine ? " sel" : ""}" data-navrow data-line="${i}"><div class="g">${i + 1}</div>${COLS.map(c => cellHtml(l, i, c)).join("")}</div>`).join("");
+  for (let b = 0; b < BLANKS; b++) {
+    const i = lines.length + b;
+    html += `<div class="row blank${b === 0 ? " next" : ""}" data-navrow data-line="${i}"><div class="g">${b === 0 ? "＋" : i + 1}</div>${COLS.map(([k, , right]) =>
+      `<div class="c nav${right ? " num" : ""}${k === "amt" ? " amt" : ""}" data-id="l:${i}:${k}">${b === 0 && k === "desc" ? '<span class="ghost">在这里打编号或说明，加一行</span>' : ""}</div>`).join("")}</div>`;
+  }
+  $("rows").innerHTML = html;
+  probIds.forEach(id => document.querySelector(`[data-id="${id}"]`)?.classList.add("bad"));
+}
+function renderColhead() {
+  const k = cur.startsWith("l:") ? cur.split(":")[2] : "";
+  $("colhead").innerHTML = "<div></div>" + COLS.map(c => `<div class="${c[2] ? "num" : ""}${c[0] === k ? " on" : ""}">${c[1]}${c[3] ? "<em>*</em>" : ""}${c[0] === "amt" ? "<small>USD</small>" : ""}</div>`).join("");
+}
+const sel = (opts, v, key, dis) => `<select data-lk="${key}"${dis ? " disabled" : ""}>${opts.map(o => `<option${o === v ? " selected" : ""}>${o}</option>`).join("")}</select>`;
+function renderDock() {
+  const l = lines[selLine], T = totals(), c = cust();
+  // —— 这一行 ——
+  if (l) {
+    const short = l.type === "物品" && l.stock !== undefined && l.qty > l.stock;
+    const vatAmt = r2(net(l) * VG[l.vg][0] / 100);
+    $("paneLine").innerHTML = `<h5><span class="tag">行 ${selLine + 1}</span>这一行<span class="sub">${l.type} ${esc(l.no)} · ${esc(l.desc)}</span></h5>
+      <div class="lform">
+        <div class="lf"><label>过账组</label>${sel(OPT.pg, l.pg, "pg")}</div>
+        <div class="lf"><label>税组</label>${sel(OPT.vg, l.vg, "vg")}</div>
+        <div class="lf"><label>仓库${l.type === "物品" ? "" : "（只有物品行用）"}</label>${sel(OPT.loc, l.loc, "loc", l.type !== "物品")}</div>
+        <div class="lf"><label>部门</label>${sel(OPT.dept, l.dept, "dept")}</div>
+        <div class="lf"><label>项目</label>${sel(OPT.proj, l.proj, "proj")}</div>
+        <div class="lf"><label>递延代码</label>${sel(OPT.defer, l.defer, "defer")}</div>
+      </div>
+      <div class="lcalc"><span>行金额 <b>${fmt(net(l))}</b></span><span>增值税 <b>${fmt(vatAmt)}</b></span><span>含税金额 <b>${fmt(r2(net(l) + vatAmt))}</b></span>
+        ${l.type === "物品" && l.stock !== undefined ? `<i class="sep"></i><span class="${short ? "warn" : ""}">库存 ${l.stock} ${esc(l.unit)}${short ? `，这一行要 ${qf(l.qty)} ${esc(l.unit)}，不够` : ""}</span>` : ""}</div>`;
+  } else $("paneLine").innerHTML = `<h5>这一行</h5><div class="lcalc">选中一行看过账组、税组、仓库、部门</div>`;
+  // —— 客户 ——
+  if (c) {
+    const after = r2(c.bal + T.total), lim = c.limit, over = lim && after > lim;
+    const w = n => lim ? Math.min(100, n / lim * 100).toFixed(2) : 0;
+    $("paneCust").innerHTML = `<h5>客户<span class="sub">${c.no} · ${esc(c.name)}</span><a href="#">客户卡片 ›</a></h5>
+      <div class="stats"><div><span>余额（本币）</span><b>${fmt(c.bal)}</b></div><div><span>信用额度（本币）</span><b>${lim ? fmt(lim) : "不限"}</b></div>
+        <div><span>这张过账后的余额</span><b class="${over ? "neg" : ""}">${fmt(after)}</b></div></div>
+      <div class="meter" title="深色 = 现在的余额，绿色 = 这张发票"><i style="width:${w(c.bal)}%"></i><i class="this" style="width:${w(Math.min(T.total, Math.max(0, lim - c.bal)))}%"></i></div>
+      <table class="open"><thead><tr><th>未收的发票</th><th>过账日期</th><th>到期日</th><th class="num">未收</th></tr></thead><tbody>
+      ${c.open.length ? c.open.map(o => `<tr><td><a href="#">${o[0]}</a></td><td>${o[1]}</td><td class="${o[4] ? "late" : ""}">${o[2]}${o[4] ? " 逾期" : ""}</td><td class="num">${fmt(o[3])}</td></tr>`).join("")
+        : '<tr><td colspan="4" class="none">没有未收的发票</td></tr>'}</tbody></table>`;
+  } else $("paneCust").innerHTML = `<h5>客户</h5><div class="lcalc">选好客户后显示他的余额和未收的发票</div>`;
+  // —— 合计 ——
+  $("paneTotals").innerHTML = `
+    <div class="tr"><span>小计</span><b>${fmt(T.sub)}</b></div>
+    <div class="tr"><span><small>行折扣合计</small>折扣</span><b>${T.disc ? "-" + fmt(T.disc) : fmt(0)}</b></div>
+    <div class="tr"><span><small>${T.vat === r2(T.base * .1) ? `${fmt(T.base)} × 10%` : "按税组汇总"}</small>增值税</span><b>${fmt(T.vat)}</b></div>
+    <div class="grand"><span>含税合计<b>${head.cur}</b></span><strong id="grand">${fmt(T.total)}</strong><small>${fmt(T.sub)} − ${fmt(T.disc)} + ${fmt(T.vat)}</small></div>`;
+}
+function renderStatus() {
+  const T = totals(), P = problems();
+  $("stRows").textContent = lines.length; $("stQty").textContent = qf(T.qty); $("stSub").textContent = fmt(T.sub); $("stTotal").textContent = `${head.cur} ${fmt(T.total)}`;
+  $("stProb").className = P.length ? "prob" : "okk";
+  $("stProb").innerHTML = P.length ? `▲ ${P.length} 个问题<b>${esc(P[0].text)}</b>` : "<b>✓ 没有问题</b>";
+  $("stMode").textContent = editing ? "输入" : "就绪"; $("stMode").classList.toggle("typing", !!editing);
+}
+function renderFx() {
+  const p = cur.split(":"); let name, val;
+  if (p[0] === "h") {
+    const f = HEAD.find(x => x[0] === p[1]); name = "头 · " + f[1];
+    if (p[1] === "cust") val = `${esc(cust() ? cust().no + "　" + cust().name : "")}<span class="hint">打名称或编号都能找</span>`;
+    else if (p[1] === "due") val = `${esc(head.due)}<span class="eq">= 单据日期 ${esc(head.docDate)} + 付款条件 ${esc(head.terms)}</span><span class="hint">可以直接改</span>`;
+    else val = esc(head[p[1]]) + (LISTED[p[1]] ? '<span class="hint">打字查找，或 Alt+↓ 看清单</span>' : "");
+  } else {
+    const i = +p[1], k = p[2], l = lines[i]; name = `行 ${i + 1} · ${COLNAME[k]}`;
+    if (!l) val = '<span class="hint">空行 — 打编号或说明，加一行</span>';
+    else if (k === "amt") val = `<span class="eq">= 数量 ${qf(l.qty)} × 单价 ${fmt(l.price)}${l.disc ? ` ×（1 − ${qf(l.disc)}%）` : ""} = <b>${fmt(net(l))}</b></span><span class="hint">算出来的，不能改</span>`;
+    else if (k === "vat") val = `${VG[l.vg][1]}<span class="eq">税额 = ${fmt(net(l))} × ${VG[l.vg][0]}% = <b>${fmt(r2(net(l) * VG[l.vg][0] / 100))}</b></span><span class="hint">Enter 换下一个税组</span>`;
+    else if (k === "type") val = `${l.type}<span class="hint">Enter 换下一种：总账科目 / 资源 / 物品</span>`;
+    else if (k === "price") val = `${fmt(l.price)}<span class="hint">不含税 · ${head.cur}</span>`;
+    else if (k === "qty") { const pr = problems().find(x => x.id === cur); val = qf(l.qty) + `<span class="hint">${esc(l.unit)}</span>` + (pr ? `<span class="eq" style="color:var(--c-problem)">▲ ${esc(pr.text)}</span>` : ""); }
+    else if (k === "disc") val = `${qf(l.disc)}%` + (l.disc ? `<span class="eq">折掉 ${fmt(r2(gross(l) - net(l)))}</span>` : "");
+    else val = esc(l[k]);
+  }
+  $("fxName").textContent = name; $("fxVal").innerHTML = val;
+}
+function paintCursor() {
+  document.querySelectorAll(".nav.cur").forEach(e => e.classList.remove("cur"));
+  const el = document.querySelector(`[data-id="${cur}"]`); if (el) { el.classList.add("cur"); el.scrollIntoView({ block: "nearest" }); }
+  document.querySelectorAll(".row").forEach(r => r.classList.toggle("sel", +r.dataset.line === selLine && selLine < lines.length));
+}
+function renderAll() { renderHead(); renderLines(); renderColhead(); renderDock(); renderStatus(); renderFx(); paintCursor(); }
+
+// ================= 光标：头和行是同一张表 =================
+function setCur(id) {
+  cur = id; const p = id.split(":");
+  if (p[0] === "l" && +p[1] < lines.length && +p[1] !== selLine) { selLine = +p[1]; renderDock(); }
+  renderColhead(); renderFx(); paintCursor();
+}
+const navRows = () => [...document.querySelectorAll("[data-navrow]")].map(r => [...r.querySelectorAll(".nav")]);
+function move(dx, dy, wrap) {
+  const rows = navRows(); let y = rows.findIndex(r => r.some(e => e.dataset.id === cur)); if (y < 0) return;
+  let x = rows[y].findIndex(e => e.dataset.id === cur);
+  if (dx) {
+    x += dx;
+    if (x < 0) { if (wrap && y > 0) { y--; x = rows[y].length - 1; } else x = 0; }
+    else if (x >= rows[y].length) { if (wrap && y < rows.length - 1) { y++; x = 0; } else x = rows[y].length - 1; }
+  }
+  if (dy) {
+    const ny = y + dy; if (ny < 0 || ny >= rows.length) return;
+    const a = rows[y][x].getBoundingClientRect(), mid = a.left + Math.min(a.width / 2, 60);
+    x = rows[ny].findIndex(e => { const b = e.getBoundingClientRect(); return mid >= b.left && mid < b.right; }); if (x < 0) x = 0; y = ny;
+  }
+  setCur(rows[y][x].dataset.id);
+}
+
+// ================= 改格 =================
+function saving() { const s = $("saved"); s.classList.add("busy"); s.lastElementChild.textContent = "正在保存…"; clearTimeout(saving.t); saving.t = setTimeout(() => { s.classList.remove("busy"); s.lastElementChild.textContent = "已保存"; }, 600); }
+function addDays(d, n) { const t = new Date(d + "T00:00:00Z"); if (isNaN(t)) return d; t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+function calcDue() { const n = head.terms === "立即付款" ? 0 : parseInt(head.terms, 10); if (!isNaN(n)) head.due = addDays(head.docDate, n); }
+function cycle(arr, v) { return arr[(arr.indexOf(v) + 1) % arr.length]; }
+function startEdit(first) {
+  const p = cur.split(":"), el = document.querySelector(`[data-id="${cur}"]`); if (!el || editing) return;
+  let raw = "";
+  if (p[0] === "l") {
+    const i = +p[1], k = p[2]; let l = lines[i];
+    if (!l && i > lines.length) return setCur(`l:${lines.length}:${k}`);
+    if (k === "amt") return toast("行金额是算出来的，改数量、单价或行折扣 %");
+    if (l && k === "type") { l.type = cycle(TYPES, l.type); saving(); return renderAll(); }
+    if (l && k === "vat") { l.vg = cycle(OPT.vg, l.vg); saving(); return renderAll(); }
+    if (!l && (k === "type" || k === "vat")) return;
+    raw = l ? (k === "price" ? String(l.price) : String(l[k])) : "";
+  } else raw = p[1] === "cust" ? (cust() ? cust().name : "") : head[p[1]];
+  const inp = document.createElement("input"); inp.className = "ed" + (el.classList.contains("num") ? " num" : ""); inp.value = first !== undefined ? first : raw;
+  el.classList.add("editing"); el.appendChild(inp); inp.focus(); if (first === undefined) inp.select();
+  editing = { el, inp, id: cur, pick: 0 }; renderStatus();
+  if (cur === "h:cust") { inp.addEventListener("input", () => { editing.pick = 0; drawPick(); }); if (first !== undefined) drawPick(); }
+  inp.addEventListener("blur", () => editing && editing.inp === inp && commit());
+}
+function pickList() { const q = editing.inp.value.trim().toLowerCase(); return CUSTS.filter(c => !q || c.name.toLowerCase().includes(q) || c.no.toLowerCase().includes(q)); }
+function drawPick() {
+  editing.el.querySelector(".pick")?.remove(); const list = pickList();
+  const d = document.createElement("div"); d.className = "pick";
+  d.innerHTML = list.map((c, i) => `<div class="${i === editing.pick ? "on" : ""}" data-no="${c.no}"><span>${c.no}</span>${esc(c.name)}</div>`).join("") + `<p>${list.length ? "↑↓ 选 · Enter 确认" : "没有找到这个客户"}</p>`;
+  d.addEventListener("mousedown", e => { const r = e.target.closest("[data-no]"); if (r) { e.preventDefault(); head.cust = r.dataset.no; finish(true); } });
+  editing.el.appendChild(d);
+}
+function finish(changed) { editing = null; if (changed) saving(); renderAll(); }
+function commit() {
+  if (!editing) return; const { inp, id } = editing, v = inp.value.trim(), p = id.split(":"); let changed = false;
+  if (p[0] === "h") {
+    const k = p[1];
+    if (k === "cust") { const c = editing.el.querySelector(".pick") ? pickList()[editing.pick] : CUSTS.find(x => x.name === v || x.no === v.toUpperCase()); if (c && c.no !== head.cust) { head.cust = c.no; head.terms = c.terms; calcDue(); changed = true; } }
+    else if (head[k] !== v) { head[k] = v; if (k === "terms" || k === "docDate") calcDue(); changed = true; }
+  } else {
+    const i = +p[1], k = p[2]; let l = lines[i];
+    if (!l && v) { l = { type: "物品", no: "", desc: "", qty: 1, unit: "个", price: 0, disc: 0, pg: "零售", vg: "VAT10", loc: head.location, dept: head.dept, proj: "", defer: "" }; lines.push(l); selLine = i; }
+    if (l) {
+      if (k === "qty" || k === "price" || k === "disc") { const n = parseFloat(v.replace(/,/g, "")); if (!isNaN(n) && n >= 0 && !(k === "disc" && n > 100) && n !== l[k]) { l[k] = n; changed = true; } }
+      else if (l[k] !== v) { l[k] = v; changed = true; }
+    }
+  }
+  finish(changed);
+}
+function cancel() { editing = null; renderAll(); }
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 1800); }
+
+// ================= 键盘 =================
+document.addEventListener("keydown", e => {
+  if (e.key === "F9") { e.preventDefault(); return act(e.ctrlKey && e.altKey ? "预览过账" : "过账"); }
+  if (editing) {
+    const pick = editing.el.querySelector(".pick");
+    if (pick && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); const n = pickList().length; if (n) editing.pick = (editing.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n; return drawPick(); }
+    if (e.key === "Enter") { e.preventDefault(); commit(); move(0, 1); }
+    else if (e.key === "Tab") { e.preventDefault(); commit(); move(e.shiftKey ? -1 : 1, 0, true); }
+    else if (e.key === "Escape") { e.preventDefault(); cancel(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); commit(); move(0, e.key === "ArrowDown" ? 1 : -1); }
+    return;
+  }
+  if (e.target.closest(".dock")) { if (e.key === "Escape") { e.target.blur(); } return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (arrows[e.key]) { e.preventDefault(); move(...arrows[e.key]); }
+  else if (e.key === "Tab") { e.preventDefault(); move(e.shiftKey ? -1 : 1, 0, true); }
+  else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startEdit(); }
+  else if (e.key === "Home") { e.preventDefault(); move(-99, 0); }
+  else if (e.key === "End") { e.preventDefault(); move(99, 0); }
+  else if (e.key.length === 1 && e.key !== " ") { e.preventDefault(); startEdit(e.key); }
+});
+
+// ================= 鼠标 =================
+$("sheet").addEventListener("mousedown", e => {
+  const c = e.target.closest(".nav"); if (!c || e.target.closest(".pick") || e.target.classList.contains("ed")) return;
+  if (editing) commit(); setCur(c.dataset.id);
+});
+$("sheet").addEventListener("dblclick", e => { if (e.target.closest(".nav") && !editing) startEdit(); });
+$("moreToggle").onclick = () => { showMore = !showMore; if (!showMore && cur.startsWith("h:") && HEAD.find(f => f[0] === cur.slice(2))[4]) cur = "h:cust"; renderAll(); };
+$("paneLine").addEventListener("change", e => { const k = e.target.dataset.lk; if (!k) return; lines[selLine][k] = e.target.value; saving(); renderLines(); renderDock(); renderStatus(); renderFx(); paintCursor(); document.querySelector(`[data-lk="${k}"]`)?.focus(); });
+$("moreBtn").onclick = e => { e.stopPropagation(); $("moreMenu").hidden = !$("moreMenu").hidden; };
+document.addEventListener("click", () => $("moreMenu").hidden = true);
+function act(a) {
+  const P = problems();
+  if (a === "过账") toast(P.length ? `有 ${P.length} 个问题：${P[0].text}（样张不做事）` : "过账后生成已过账发票 SI-000253（样张不做事）");
+  else toast(a + "（样张不做事）");
+}
+document.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => act(b.dataset.act)));
+
+renderAll();
+</script>
+</body>
+</html>
