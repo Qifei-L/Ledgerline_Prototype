@@ -63,3 +63,7 @@
 /* 页面栏：分组多时自己滚动，公司切换留在上面 */
 .subnav { display: flex; flex-direction: column; }
 .subnav .groups { flex: 1; min-height: 0; overflow-y: auto; }
+
+/* Link back to the design index (design site only). */
+.app-bar .brand-index { font-size: 12px; opacity: .7; margin-right: 12px; text-decoration: none; color: inherit; }
+.app-bar .brand-index:hover { opacity: 1; text-decoration: underline; }
