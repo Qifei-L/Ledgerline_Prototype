@@ -32,7 +32,7 @@ const LIST = {
   bulkFilter: (a, picked) => (a !== "edit" || picked.length === 1) && (a !== "release" || picked.some(i => i.st === "open")) && (a !== "reopen" || picked.some(i => i.st === "released")),
   cell(i, td) {   // 已取消 / 已更正：“未收”列写去向，金额划掉；逾期的未收红字
     if (td("open")) {
-      td("open").style.color = i.st === "overdue" ? "var(--danger)" : "";
+      td("open").classList.toggle("neg", i.st === "overdue");
       if (i.st === "corrected") td("open").innerHTML = `<a class="lk" data-no="${i.newNo}" title="已更正为 ${i.newNo}（${i.memoNo} 冲掉原发票）">→ ${i.newNo}</a>`;
       else if (i.st === "cancelled") td("open").innerHTML = `<span class="muted" title="${i.memoNo} 整张抵消">${i.memoNo} 抵消</span>`;
     }
@@ -41,7 +41,7 @@ const LIST = {
   factbox(inv) {
   const mine = POSTED.filter(i => i.cust === inv.cust && !dead(i) && i.open !== 0);
   return { title: "客户 · " + inv.cust, html: `<div class="fs"><h5>余额</h5>${sums(mine, "open").split(" · ").filter(Boolean).map(s => `<div class="kv"><span class="muted">未收</span><span class="num">${s}</span></div>`).join("") || '<div class="muted">没有未收</div>'}
-      ${mine.some(i => i.st === "overdue") ? `<div class="kv"><span class="muted">其中逾期</span><span class="num" style="color:var(--danger)">${sums(mine.filter(i => i.st === "overdue"), "open")}</span></div>` : ""}</div>
+      ${mine.some(i => i.st === "overdue") ? `<div class="kv"><span class="muted">其中逾期</span><span class="num neg">${sums(mine.filter(i => i.st === "overdue"), "open")}</span></div>` : ""}</div>
     <div class="fs"><h5>未收的发票</h5>${mine.length ? `<table><thead><tr><th>发票</th><th>到期</th><th class="num">未收</th></tr></thead><tbody>${mine.map(i => `<tr><td><a class="lk" href="#" data-no="${i.no}">${i.no}</a></td><td>${i.due.slice(5)}</td><td class="num">${money(i.open, i.cur)}</td></tr>`).join("")}</tbody></table>` : '<div class="muted">没有</div>'}</div>
     <div class="fs"><h5>最近收款</h5>${(PAYS[inv.cust] || []).map(([d, no, a, c]) => `<div class="kv"><span>${d.slice(5)} <a class="lk" href="#">${no}</a></span><span class="num">${money(a, c)} ${c}</span></div>`).join("") || '<div class="muted">没有</div>'}</div>` };
   },

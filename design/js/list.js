@@ -92,8 +92,8 @@ function lsPaint() {
   const picked = lsRows.filter(i => lsPicked.has(i.no));
   $("lsActs").hidden = picked.length > 0 && !LIST.keepActs; $("lsBulk").hidden = !picked.length || !!LIST.keepActs;   // keepActs：页头按钮一直在，作用于选中的那一行（BC 的清单）
   const U = LIST.unit || "张";
-  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> ${U}：` + P().bulk.filter(([a]) => LIST.bulkFilter ? LIST.bulkFilter(a, picked) : true).map(([a, t, red]) => `<button class="btn link" data-ls="${a}" ${red ? 'style="color:var(--destructive)"' : ""}>${t}</button>`).join('<span class="sep">·</span>')
-    + `<span class="sep">·</span><button class="btn link" style="color:var(--muted-foreground)" data-ls="unpick">取消选择</button>`;
+  $("lsBulk").innerHTML = `已选 <b>${picked.length}</b> ${U}：` + P().bulk.filter(([a]) => LIST.bulkFilter ? LIST.bulkFilter(a, picked) : true).map(([a, t, red]) => `<button class="btn link${red ? " dangerous" : ""}" data-ls="${a}">${t}</button>`).join('<span class="sep">·</span>')
+    + `<span class="sep">·</span><button class="btn link muted" data-ls="unpick">取消选择</button>`;
   const sel = LIST.selSum || "amt";
   $("g3foot").innerHTML = `<span>共 <b>${lsRows.length}</b> ${U}</span>` + P().sums.map(k => `<span>${lcol(k)?.title || k} ${sums(lsRows, k) || "—"}</span>`).join("") + `<span class="grow"></span>`
     + (picked.length ? `<span>已选 <b>${picked.length}</b> ${U}：${lcol(sel)?.title || ""} ${sums(picked, sel)}</span>` : "");

@@ -59,11 +59,11 @@
         <table class="spec">
           <thead><tr><th style="width:230px">用在</th><th style="width:110px">字号 / 字重</th><th>样子</th></tr></thead>
           <tbody>
-            <tr><td>页面标题</td><td>18px / 600</td><td style="font-size:18px;font-weight:600">收款单 RC-0012</td></tr>
-            <tr><td>区块、弹窗标题</td><td>14px / 600</td><td style="font-size:14px;font-weight:600">核销发票</td></tr>
-            <tr><td>正文、输入、按钮、表格格子</td><td>13px / 400</td><td style="font-size:13px">收款金额会先核销最早到期的发票 · 7,150.00</td></tr>
-            <tr><td>表头、字段标签、说明、行号、状态标签</td><td>12px / 400</td><td style="font-size:12px">过账日期 · 往来单位 · 收款金额</td></tr>
-            <tr><td>角注、快捷键、提示行</td><td>11px / 400</td><td style="font-size:11px" class="muted">按 Tab 换页 · <kbd>Enter</kbd> 选中</td></tr>
+            <tr><td>页面标题</td><td>18px / 600</td><td style="font-size:var(--fs-title);font-weight:600">收款单 RC-0012</td></tr>
+            <tr><td>区块、弹窗标题</td><td>14px / 600</td><td style="font-size:var(--fs-h);font-weight:600">核销发票</td></tr>
+            <tr><td>正文、输入、按钮、表格格子</td><td>13px / 400</td><td style="font-size:var(--fs-body)">收款金额会先核销最早到期的发票 · 7,150.00</td></tr>
+            <tr><td>表头、字段标签、说明、行号、状态标签</td><td>12px / 400</td><td style="font-size:var(--fs-small)">过账日期 · 往来单位 · 收款金额</td></tr>
+            <tr><td>角注、快捷键、提示行</td><td>11px / 400</td><td style="font-size:var(--fs-tiny)" class="muted">按 Tab 换页 · <kbd>Enter</kbd> 选中</td></tr>
           </tbody>
         </table>
       </div>
@@ -135,7 +135,7 @@
     <section class="s" id="sLink">
       <h2>链接</h2>
       <p class="cap"><b class="k">用在哪</b>：能点开的东西：单据编号、面包屑、钻取的金额、页面里的说明链接。全站一个样子：链接蓝、不加下划线，鼠标停上去才有下划线。</p>
-      <div class="demo"><div class="row" style="gap:24px;align-items:baseline">
+      <div class="demo"><div class="row" style="gap:var(--sp-6);align-items:baseline">
         <a class="lk" href="#">PSI-0108</a>
         <span class="crumbs"><a href="#">客户</a><span class="sep">›</span><span>C10010</span></span>
         <span style="display:inline-block;width:120px;text-align:right" class="num"><a class="lk" href="#">5,235.00</a></span>

@@ -36,9 +36,9 @@
           <button class="btn ghost">取消</button>
           <button class="btn danger">删除</button>
           <button class="btn link">打开 RC-0012</button>
-          <span class="muted xs" style="margin-left:8px">主要 · 次要 · 幽灵 · 危险 · 链接</span>
+          <span class="muted xs" style="margin-left:var(--sp-2)">主要 · 次要 · 幽灵 · 危险 · 链接</span>
         </div>
-        <div class="row" style="margin-top:12px">
+        <div class="row" style="margin-top:var(--sp-3)">
           <button class="btn"><i data-i="check"></i>过账</button>
           <button class="btn outline"><i data-i="printer"></i>打印</button>
           <button class="btn outline icon" aria-label="更多"><i data-i="more"></i></button>
@@ -47,9 +47,9 @@
           <button class="btn ghost sm">全部清空</button>
           <button class="btn outline icon sm" aria-label="上一张"><i data-i="left"></i></button>
           <button class="btn" disabled>过账</button>
-          <span class="muted xs" style="margin-left:8px">默认 28px · 小号 24px · 只有图标 · 不可用</span>
+          <span class="muted xs" style="margin-left:var(--sp-2)">默认 28px · 小号 24px · 只有图标 · 不可用</span>
         </div>
-        <div class="row" style="margin-top:12px">
+        <div class="row" style="margin-top:var(--sp-3)">
           <div class="split" id="postSplit">
             <button class="btn"><i data-i="check"></i>过账</button>
             <button class="btn caret" aria-label="更多过账方式" aria-haspopup="menu"><i data-i="down"></i></button>
@@ -122,31 +122,31 @@
           <div class="minirow" style="max-width:360px">
             <div>3</div><div>草稿</div><div>2026-11-04</div><div style="color:var(--danger);box-shadow:inset 0 -2px 0 var(--danger);position:relative">Golden Star<span style="position:absolute;top:0;right:0;border-top:6px solid var(--danger);border-left:6px solid transparent"></span></div><div class="num" style="justify-content:flex-end">1,100.00</div>
           </div>
-          <div class="ctip static" style="margin:4px 0 0 196px"><b>账户</b>：找不到“Golden Star”，请从下拉里选</div>
-          <p class="xs muted" style="margin:8px 0 0">选中或鼠标停在格子上时出现；红三角 = 值不对，只有下划线 = 必填没填。</p>
+          <div class="ctip static" style="margin:var(--sp-1) 0 0 var(--sp-49)"><b>账户</b>：找不到“Golden Star”，请从下拉里选</div>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">选中或鼠标停在格子上时出现；红三角 = 值不对，只有下划线 = 必填没填。</p>
         </div>
         <div class="demo">
           <h3 class="sub" style="margin-top:0">行状态</h3>
           <div class="minirow">
             <div>1</div><div><span class="badge draft">草稿</span></div><div>2026-11-03</div><div>Angkor Build</div><div style="justify-content:flex-end">7,150.00</div>
-            <div class="e1">2</div><div style="color:var(--danger);font-weight:500;font-size:11px">2 个问题</div><div>2026-11-31</div><div class="miss"></div><div style="justify-content:flex-end">860.00</div>
+            <div class="e1">2</div><div style="color:var(--danger);font-weight:500;font-size:var(--fs-tiny)">2 个问题</div><div>2026-11-31</div><div class="miss"></div><div style="justify-content:flex-end">860.00</div>
             <div>3</div><div><span class="badge posted">已过账</span></div><div style="color:var(--muted-foreground)">2026-11-01</div><div style="color:var(--muted-foreground)">Mekong Trading</div><div style="justify-content:flex-end;color:var(--muted-foreground)">4,150.00</div>
           </div>
-          <p class="xs muted" style="margin:8px 0 0">有问题的行：行号变红、左边一条红线，状态列写“N 个问题”。</p>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">有问题的行：行号变红、左边一条红线，状态列写“N 个问题”。</p>
         </div>
       </div>
       <div class="demo">
         <h3 class="sub" style="margin-top:0">N 个问题（页面底栏）</h3>
         <div class="row"><span id="issuesDemo"></span></div>
-        <p class="xs muted" style="margin:6px 0 0">点一条跳到那一格（这里跳到上面“表格”里那张）；超过 3 条时点“还有 N 条”看全部。它放在页面底栏，和合计一起。</p>
-        <div class="issues ok" style="margin-top:8px"><span class="cnt"><i data-i="ok"></i>没有问题</span><span class="muted">可以过账</span></div>
+        <p class="xs muted" style="margin:var(--sp-1_5) 0 0">点一条跳到那一格（这里跳到上面“表格”里那张）；超过 3 条时点“还有 N 条”看全部。它放在页面底栏，和合计一起。</p>
+        <div class="issues ok" style="margin-top:var(--sp-2)"><span class="cnt"><i data-i="ok"></i>没有问题</span><span class="muted">可以过账</span></div>
       </div>
-      <div class="cols" style="margin-top:12px">
+      <div class="cols" style="margin-top:var(--sp-3)">
         <div class="demo">
           <h3 class="sub" style="margin-top:0">提示条（右下角，4 秒后消失）</h3>
           <div class="toast static"><i data-i="ok" class="ti"></i><span>已过账 3 张收款单，生成凭证 JV-0108 至 JV-0110</span></div>
-          <div class="toast static err" style="margin-top:8px"><i data-i="alert" class="ti"></i><span>2 张没过账：第 3 行日期不对，第 4 行账户必填</span></div>
-          <div class="row" style="margin-top:10px"><button class="btn outline sm" id="toastOk">弹一个成功提示</button><button class="btn outline sm" id="toastErr">弹一个失败提示</button></div>
+          <div class="toast static err" style="margin-top:var(--sp-2)"><i data-i="alert" class="ti"></i><span>2 张没过账：第 3 行日期不对，第 4 行账户必填</span></div>
+          <div class="row" style="margin-top:var(--sp-2_5)"><button class="btn outline sm" id="toastOk">弹一个成功提示</button><button class="btn outline sm" id="toastErr">弹一个失败提示</button></div>
         </div>
         <div class="demo">
           <h3 class="sub" style="margin-top:0">再确认（删除、作废、反过账）</h3>
@@ -155,17 +155,17 @@
             <p>收款单 RC-0013（Phnom Penh Fresh Mart，3,280.50 USD）会被删除，不能恢复。</p>
             <div class="foot"><button class="btn outline">取消</button><button class="btn danger">删除</button></div>
           </div>
-          <p class="xs muted" style="margin:8px 0 0">标题是一个问题；正文写清楚删的是哪一张、能不能恢复；危险按钮写动作，不写“确定”。</p>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">标题是一个问题；正文写清楚删的是哪一张、能不能恢复；危险按钮写动作，不写“确定”。</p>
         </div>
       </div>
     </section><!-- ========== 8 弹窗与侧栏 ========== -->
     <section class="s" id="s8">
       <h2>弹窗与侧栏</h2>
       <p class="cap"><b class="k">用在哪</b>：弹窗只用于一件要专心做完的小事（例如核销）；右侧信息栏（FactBox）放当前单据的参考信息和过账预览，可以收起。</p>
-      <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+      <div style="display:flex;gap:var(--sp-4);align-items:flex-start;flex-wrap:wrap">
         <div style="flex:1;min-width:480px">
           <div id="applyTplHost"></div>
-          <div class="row" style="margin-top:8px"><button class="btn outline sm" id="openApply">作为弹窗打开</button><span class="muted xs">改“本次核销”看合计；超出收款金额时变红、不能确定。</span></div>
+          <div class="row" style="margin-top:var(--sp-2)"><button class="btn outline sm" id="openApply">作为弹窗打开</button><span class="muted xs">改“本次核销”看合计；超出收款金额时变红、不能确定。</span></div>
         </div>
         <aside class="factbox" id="fb1">
           <div class="fh"><span class="t">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="收起信息栏"><i data-i="panelright"></i></button></div>
@@ -179,7 +179,7 @@
               <tbody><tr><td>1002 银行存款-ABA</td><td class="num">7,150.00</td><td></td></tr>
                 <tr><td>1122 应收账款</td><td></td><td class="num">6,650.00</td></tr>
                 <tr><td>2203 预收账款</td><td></td><td class="num">500.00</td></tr></tbody></table>
-            <div class="kv muted" style="margin-top:4px"><span>借贷平衡</span><span style="color:var(--success)">✓</span></div></div>
+            <div class="kv muted" style="margin-top:var(--sp-1)"><span>借贷平衡</span><span style="color:var(--success)">✓</span></div></div>
           <div class="fs"><h5>附件</h5><a class="lk" href="#">ABA-778120.pdf</a></div>
         </aside>
       </div>
@@ -258,11 +258,11 @@
 
     <section class="s" id="cEmpty">
       <h2>加载中 / 没有结果</h2>
-      <div class="cols" style="margin-top:12px">
+      <div class="cols" style="margin-top:var(--sp-3)">
         <div class="demo"><h3 class="sub" style="margin-top:0">加载中</h3><div class="skel-rows" aria-label="加载中"><div></div><div></div><div></div><div></div><div></div></div>
-          <p class="xs muted" style="margin:8px 0 0">表头先出来，行用灰条占位；超过 0.3 秒才显示，免得一闪。</p></div>
-        <div class="demo"><h3 class="sub" style="margin-top:0">没有结果</h3><div class="empty-state" style="padding:16px"><div class="ico"><i data-i="search"></i></div><b>没有符合条件的发票</b><div class="xs">换个条件，或者</div><button class="btn outline sm">清除筛选</button></div>
-          <p class="xs muted" style="margin:8px 0 0">筛选后一张都没有时，表格位置显示这个。</p></div>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">表头先出来，行用灰条占位；超过 0.3 秒才显示，免得一闪。</p></div>
+        <div class="demo"><h3 class="sub" style="margin-top:0">没有结果</h3><div class="empty-state" style="padding:var(--sp-4)"><div class="ico"><i data-i="search"></i></div><b>没有符合条件的发票</b><div class="xs">换个条件，或者</div><button class="btn outline sm">清除筛选</button></div>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">筛选后一张都没有时，表格位置显示这个。</p></div>
       </div>
     </section>
 
@@ -357,35 +357,35 @@
 
       <h3 class="sub">单据上：表头字段、行上的列、信息栏</h3>
       <div class="demo dimdemo" id="dimDemo"><div class="main" id="dimDemoDoc"></div><aside class="factbox" id="dimDemoFb"></aside></div>
-      <p class="xs muted" style="margin:6px 0 0">点一行看信息栏；点部门 / 项目格查找（试 Y2025：冻结，选不了）；页头“维度”或行 ⋯ 打开弹窗；表头改部门 → 问要不要更新行。第 2 行是组合错误（税务 × Riverside 酒店年审），第 3 行科目 660203 的部门“必须填写”但被删了。</p>
+      <p class="xs muted" style="margin:var(--sp-1_5) 0 0">点一行看信息栏；点部门 / 项目格查找（试 Y2025：冻结，选不了）；页头“维度”或行 ⋯ 打开弹窗；表头改部门 → 问要不要更新行。第 2 行是组合错误（税务 × Riverside 酒店年审），第 3 行科目 660203 的部门“必须填写”但被删了。</p>
 
       <h3 class="sub">维度弹窗（BC 页面 480）</h3>
-      <div class="row" style="margin-bottom:8px;gap:8px"><button class="btn outline sm" data-dxopen="head">打开：表头</button><button class="btn outline sm" data-dxopen="0">打开：第 1 行</button><button class="btn outline sm" data-dxopen="1">打开：第 2 行（组合错误）</button><button class="btn outline sm" data-dxopen="2">打开：第 3 行（缺必填）</button><button class="btn outline sm" data-dxopen="ro">打开：已过账（只读，页面 479）</button></div>
+      <div class="row" style="margin-bottom:var(--sp-2);gap:var(--sp-2)"><button class="btn outline sm" data-dxopen="head">打开：表头</button><button class="btn outline sm" data-dxopen="0">打开：第 1 行</button><button class="btn outline sm" data-dxopen="1">打开：第 2 行（组合错误）</button><button class="btn outline sm" data-dxopen="2">打开：第 3 行（缺必填）</button><button class="btn outline sm" data-dxopen="ro">打开：已过账（只读，页面 479）</button></div>
       <div id="dimDlgStatic"></div>
-      <p class="xs muted" style="margin:6px 0 12px">上面是第 2 行的弹窗（不弹出的样子）：错误写在表下，确定可以先存，过账时拦下（BC 在过账时检查组合和取值规则）。缺的必填维度多一行红底，点它直接加。</p>
+      <p class="xs muted" style="margin:var(--sp-1_5) 0 var(--sp-3)">上面是第 2 行的弹窗（不弹出的样子）：错误写在表下，确定可以先存，过账时拦下（BC 在过账时检查组合和取值规则）。缺的必填维度多一行红底，点它直接加。</p>
       <div id="dimDlgRo"></div>
 
-      <div class="cols" style="margin-top:12px">
+      <div class="cols" style="margin-top:var(--sp-3)">
         <div class="demo"><h3 class="sub" style="margin-top:0">查找维度值</h3><div id="dimLkVal" style="max-width:320px"></div>
-          <p class="xs muted" style="margin:8px 0 0">当前值打勾；冻结的（Blocked）灰、划线、写“已冻结”，点不了；快捷维度字段多一个“清除”（弹窗里删值用删行）。</p></div>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">当前值打勾；冻结的（Blocked）灰、划线、写“已冻结”，点不了；快捷维度字段多一个“清除”（弹窗里删值用删行）。</p></div>
         <div class="demo"><h3 class="sub" style="margin-top:0">查找维度（加一行时）</h3><div id="dimLkDim" style="max-width:320px"></div>
-          <p class="xs muted" style="margin:8px 0 0">已经有的维度不再列出；全局维度带标记。</p></div>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">已经有的维度不再列出；全局维度带标记。</p></div>
         <div class="demo"><h3 class="sub" style="margin-top:0">改表头维度：是否更新行上的维度？</h3><div id="dimConfirmStatic"></div>
-          <p class="xs muted" style="margin:8px 0 0">BC：You may have changed a dimension. Do you want to update the lines?（UpdateAllLineDim）。按钮写动作（已定规则的再确认）；关掉 = 只改表头。更新行 = 表头改了的维度改到每一行，表头删掉的维度只从值和表头一样的行上删（BC GetDeltaDimSetID）。</p></div>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">BC：You may have changed a dimension. Do you want to update the lines?（UpdateAllLineDim）。按钮写动作（已定规则的再确认）；关掉 = 只改表头。更新行 = 表头改了的维度改到每一行，表头删掉的维度只从值和表头一样的行上删（BC GetDeltaDimSetID）。</p></div>
       </div>
 
-      <div class="cols" style="margin-top:12px">
+      <div class="cols" style="margin-top:var(--sp-3)">
         <div class="demo"><h3 class="sub" style="margin-top:0">快捷维度 1–8（字段和列）</h3><div id="dimShortcuts"></div>
-          <p class="xs muted" style="margin:8px 0 0">表头字段 = 快捷维度 1、2（BC 单据表头只放 1、2，其余在弹窗里改）；行上的列 = 1–8 里设了的，3–8 默认收在列设置里。列标题 = 维度名称。</p></div>
+          <p class="xs muted" style="margin:var(--sp-2) 0 0">表头字段 = 快捷维度 1、2（BC 单据表头只放 1、2，其余在弹窗里改）；行上的列 = 1–8 里设了的，3–8 默认收在列设置里。列标题 = 维度名称。</p></div>
         <div class="demo"><h3 class="sub" style="margin-top:0">来源标记和取值规则</h3><div id="dimMarks"></div></div>
       </div>
 
-      <div class="demo" style="margin-top:12px">
+      <div class="demo" style="margin-top:var(--sp-3)">
         <h3 class="sub" style="margin-top:0">维度组合错误、缺必填（过账时）</h3>
         <div id="dimCombos"></div>
-        <p class="xs muted" style="margin:10px 0 4px">过账时的问题（BC Purch.-Post CheckDim：单据 + 行号 + 原因；BC 碰到第一条就停，我们在底栏一次列全，过账按钮弹第一条）：</p>
+        <p class="xs muted" style="margin:var(--sp-2_5) 0 var(--sp-1)">过账时的问题（BC Purch.-Post CheckDim：单据 + 行号 + 原因；BC 碰到第一条就停，我们在底栏一次列全，过账按钮弹第一条）：</p>
         <div id="dimPostErrs"></div>
-        <div class="toast static err" style="margin-top:8px"><i data-i="alert" class="ti"></i><span>采购发票（示例） 第 2 行使用的维度组合被冻结：维度组合 部门 - TAX 和 项目 - ANGKOR 不能同时使用。</span></div>
+        <div class="toast static err" style="margin-top:var(--sp-2)"><i data-i="alert" class="ti"></i><span>采购发票（示例） 第 2 行使用的维度组合被冻结：维度组合 部门 - TAX 和 项目 - ANGKOR 不能同时使用。</span></div>
       </div>
 
       <ul class="rules">

@@ -24,7 +24,7 @@ const LIST = {
   actText: { custcard: "打开客户卡片", unapply: "撤销核销" },
   bulkFilter: (a, picked) => ["detail", "edit", "apply", "unapply"].includes(a) ? picked.length === 1 : true,
   cell(i, td) {
-    if (td("rem")) td("rem").style.color = i.st === "overdue" ? "var(--danger)" : "";
+    if (td("rem")) td("rem").classList.toggle("neg", i.st === "overdue");
     if (td("st")) td("st").title = i.st === "overdue" ? `到期日 ${i.due} 已过` : "";
   },
   factbox(e) {
@@ -36,7 +36,7 @@ const LIST = {
         <p class="muted">只能改这几项（BC 的 Cust. Entry-Edit）；金额要改就开贷项通知单。</p></div>` };
     return { title: `${e.type} · ${e.no}`, html: `<div class="fs"><h5>单据</h5>
         <div class="kv"><span class="muted">${e.type}</span><a class="lk" href="#" data-no="${e.no}">${e.no}</a></div>${kv("客户", e.cust)}${kv("过账日期", e.date)}${kv("到期日", e.due)}
-        ${kv("原始金额", money(e.orig, e.cur) + " " + e.cur)}${kv("剩余金额", `<b style="${e.st === "overdue" ? "color:var(--danger)" : ""}">${money(e.rem, e.cur)}</b>`)}${kv("本币金额", money(e.lcy, "USD") + " USD")}
+        ${kv("原始金额", money(e.orig, e.cur) + " " + e.cur)}${kv("剩余金额", `<b class="${e.st === "overdue" ? "neg" : ""}">${money(e.rem, e.cur)}</b>`)}${kv("本币金额", money(e.lcy, "USD") + " USD")}
         ${e.onHold ? kv("暂挂", e.onHold) : ""}</div>
       <div class="fs"><h5>核销情况</h5>${e.applied.length ? `<table><thead><tr><th>日期</th><th>单据</th><th class="num">金额</th></tr></thead><tbody>${e.applied.map(a =>
         `<tr><td>${a.date.slice(5)}</td><td><a class="lk" href="#" data-no="${a.no}">${a.no}</a></td><td class="num">${money(a.amt, e.cur)}</td></tr>`).join("")}</tbody></table>` : '<div class="muted">还没有核销</div>'}</div>` };

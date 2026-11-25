@@ -28,7 +28,7 @@ const LIST = {
   bulkFilter: (a, picked) => (a !== "release" || picked.some(i => i.st === "open")) && (a !== "reopen" || picked.some(i => i.st === "released")),
   cell(i, td) {
     if (td("accepted")) td("accepted").textContent = i.accepted ? "是" : "";
-    if (td("validTo")) td("validTo").style.color = i.expired ? "var(--danger)" : "";   // 过期红字（同逾期）
+    if (td("validTo")) td("validTo").classList.toggle("neg", !!i.expired);   // 过期红字（同逾期）
   },
   factbox: q => ({ title: "客户 · " + q.cust, html: aCustStats(q.custNo) + aCustDetails(q.custNo) }),   // BC 9300：Customer Statistics + Customer Details
   onAct(act) {

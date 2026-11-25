@@ -288,7 +288,7 @@ function refresh() {
     let tail = "";
     if (KIND === "invoice") { const got = dDoc.posted ? dDoc.received || 0 : 0;
       tail = dDoc.dead ? `<span>抵消</span><span class="num">${dDoc.memoNo || ""}</span><span class="strong">未收</span><span class="num strong">${dm(0)}</span>`
-        : dDoc.posted ? `<span>已收</span><span class="num">${dm(got)}</span><span class="strong">未收</span><span class="num strong" style="${dDoc.status === "overdue" ? "color:var(--danger)" : ""}">${dm(Math.max(0, total - got))}</span>` : ""; }
+        : dDoc.posted ? `<span>已收</span><span class="num">${dm(got)}</span><span class="strong">未收</span><span class="num strong${dDoc.status === "overdue" ? " neg" : ""}">${dm(Math.max(0, total - got))}</span>` : ""; }
     if (KIND === "cm" && dDoc.posted) { const rem = dDoc.status === "cancelled" ? 0 : dDoc.rem ?? total;
       tail = `<span>已核销</span><span class="num">${dm(total - rem)}</span><span class="strong">剩余金额</span><span class="num strong">${dm(rem)}</span>`; }
     $("dTotals").innerHTML = `<span>小计（${incl ? "含税" : "不含税"}）</span><span class="num">${dm(T2.base)}</span><span>折扣</span><span class="num">${neg(T2.disc)}</span>
@@ -342,7 +342,7 @@ document.addEventListener("keydown", e => {
 const currentLines = () => dWs ? dWs.getData().filter(lineUsed).map(r => { const o = rowObj(r); delete o.amt; delete o.gross; if (CX.correction !== undefined) o.correction = o.correction === "是"; return o; }) : dDoc.lines;
 
 // ================= 信息栏（同列表页的规则：打开单据就展开；放不下先收起左边页面栏）=================
-const kv = (k, v, st = "") => `<div class="kv"><span class="muted">${k}</span><span class="num" ${st ? `style="${st}"` : ""}>${v}</span></div>`;
+const kv = (k, v, cls = "") => `<div class="kv"><span class="muted">${k}</span><span class="num${cls ? " " + cls : ""}">${v}</span></div>`;
 const dl = no => `<a class="lk" href="${docUrl(no)}">${no}</a>`;
 const custOpenInv = c => POSTED.filter(i => i.cust === c && i.open !== 0 && i.st !== "cancelled" && i.st !== "corrected");
 const selRow = () => dWs && dSelY >= 0 && dWs.getData()[dSelY] ? rowObj(dWs.getData()[dSelY]) : null;
@@ -351,7 +351,7 @@ const FB = {
     const c = dDoc.head.cust, mine = custOpenInv(c); if (!c) return `<div class="fs muted">选好客户后显示他的余额和未收的发票</div>`;
     const s = {}; CLE.filter(e => e.cust === c).forEach(e => { const v = cleRemAt(e, "2099-12-31", false); if (v) s[e.cur] = (s[e.cur] || 0) + v; });   // 余额 = 客户分类账（含贷项、催款附加费）
     return `<div class="fs"><h5>客户 · ${c}</h5>${Object.entries(s).map(([cu, v]) => kv("余额", `${cu} <b>${fmt(v, DOC_PLACES[cu])}</b>`)).join("") || '<div class="muted">没有余额</div>'}
-      ${mine.some(i => i.st === "overdue") ? kv("其中逾期", fmt(mine.filter(i => i.st === "overdue").reduce((a, i) => a + i.open, 0), DOC_PLACES[mine[0].cur]), "color:var(--danger)") : ""}</div>
+      ${mine.some(i => i.st === "overdue") ? kv("其中逾期", fmt(mine.filter(i => i.st === "overdue").reduce((a, i) => a + i.open, 0), DOC_PLACES[mine[0].cur]), "neg") : ""}</div>
       <div class="fs"><h5>未收的发票</h5>${mine.length ? `<table><thead><tr><th>发票</th><th>到期</th><th class="num">未收</th></tr></thead><tbody>${mine.map(i => `<tr><td>${dl(i.no)}</td><td>${i.due.slice(5)}</td><td class="num">${fmt(i.open, DOC_PLACES[i.cur])}</td></tr>`).join("")}</tbody></table>` : '<div class="muted">没有</div>'}</div>`;
   },
   lineItem() { const r = selRow(); if (r && r.type === "物品" && itemByNo(r.no)) return aLineItem(r.no);

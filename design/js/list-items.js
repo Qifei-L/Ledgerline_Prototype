@@ -52,7 +52,7 @@ const LIST = {
         it.inventory = r2(ents.reduce((s, e) => s + e.qty, 0));
       });
     } },
-  cell(i, td) { if (td("inventory")) td("inventory").style.color = i.inventory < 0 ? "var(--danger)" : ""; },
+  cell(i, td) { if (td("inventory")) td("inventory").classList.toggle("neg", i.inventory < 0); },
   factbox: i => ({ title: `${i.no} · ${i.desc}`, html: itemInvoicingFb(i) + itemPlanningFb(i) + itemAttrFb(i) }),
   onAct(act, picked) {
     const i = picked[0], need = () => { if (!i) toast("先选一个物品", true); return !i; };

@@ -55,7 +55,7 @@ function render() {
     <span class="dd"><button class="btn outline icon" data-ddbtn aria-label="更多"><i data-i="more"></i></button><div class="menu" hidden><button data-a="x" title="Find by Business Contact">按业务联系人查找</button><button data-a="x" title="Find by Item Reference">按物品参考号查找</button></div></span>`;
   if (!X) {
     $("nvDocBox").innerHTML = `<h5>单据</h5><div class="muted">没有找到 ${KEY}</div>`; $("nvSrcBox").innerHTML = `<h5>来源</h5><div class="muted">—</div>`;
-    $("nvTbls").innerHTML = `<div class="th"><span>相关分录</span><span>分录数</span></div><div class="empty-state" style="padding:20px">没有记录</div>`; $("nvDet").innerHTML = ""; return paintIcons();
+    $("nvTbls").innerHTML = `<div class="th"><span>相关分录</span><span>分录数</span></div><div class="empty-state" style="padding:var(--sp-5)">没有记录</div>`; $("nvDet").innerHTML = ""; return paintIcons();
   }
   const tabs = TBL.filter(t => count(t)), total = tabs.filter(t => t.k !== "posted").reduce((s, t) => s + count(t), 0);
   const docHref = KEY.startsWith("PSI") ? `page-document.html?no=${KEY}` : KEY.startsWith("RC") ? "page-cash-journal.html" : "page-purch-invoice.html";

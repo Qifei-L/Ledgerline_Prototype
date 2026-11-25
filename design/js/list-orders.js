@@ -46,7 +46,7 @@ const LIST = {
   bulkFilter: (a, picked) => (a !== "edit" || picked.length === 1) && (a !== "release" || picked.some(i => i.st === "open")) && (a !== "reopen" || picked.some(i => i.st === "released")),
   cell(i, td) {
     if (td("complete")) td("complete").textContent = i.complete ? "是" : "";
-    if (td("shipDate")) td("shipDate").style.color = i.late ? "var(--danger)" : "";
+    if (td("shipDate")) td("shipDate").classList.toggle("neg", !!i.late);
     if (td("printed")) td("printed").textContent = String(i.printed);
     if (lsPage === "posted" && i.st === "undone" && td("no")) td("no").style.textDecoration = "line-through";
   },

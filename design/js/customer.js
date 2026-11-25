@@ -17,7 +17,7 @@ function custStatsFb(c) {
     <h6 class="fsg">销售</h6>${kvRow("未结订单（本币）", usd(c.outOrders))}${kvRow("已发货未开票（本币）", usd(c.shippedNotInv))}${kvRow("未结发票（本币）", usd(c.outInv))}
     <h6 class="fsg">付款</h6>${kvRow("付款（本币）", usd(c.pay))}${kvRow("退款（本币）", usd(c.refunds))}${kvRow("最近收款日期", c.lastPayDate || "—")}
     <hr class="fshr">${kvRow("合计（本币）", `<b>${usd(c.total)}</b>`)}${kvRow("信用额度（本币）", usd(c.creditLimit))}
-    ${kvRow("到期余额（本币）", `<span style="${c.balDue > 0 ? "color:var(--danger)" : ""}">${usd(c.balDue)}</span>`)}${kvRow("销售总额（本币）", usd(c.sales))}${kvRow("已开票预付款金额（本币）", usd(c.invPrepmt))}</div>`;
+    ${kvRow("到期余额（本币）", `<span class="${c.balDue > 0 ? "neg" : ""}">${usd(c.balDue)}</span>`)}${kvRow("销售总额（本币）", usd(c.sales))}${kvRow("已开票预付款金额（本币）", usd(c.invPrepmt))}</div>`;
 }
 // BC 页面 9080 Sales Hist. Sell-to FactBox：进行中的单据和已过账单据的张数（点数字打开清单）
 function custHistFb(c) {

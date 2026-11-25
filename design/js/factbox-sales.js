@@ -3,7 +3,7 @@
 //   销售历史 = Sales Hist. Sell-to FactBox（页面 9080）· 这一行 = Sales Line FactBox（页面 9087）
 // 数据：data/invoices.js 的 POSTED（有就用）、data/customers.js 的 CUST_MASTER（有就用）、data/documents-A.js。
 const aFmt = (n, cur = "USD") => typeof fmt === "function" ? fmt(n, cur === "KHR" ? 0 : 2) : n.toLocaleString("en-US", { minimumFractionDigits: cur === "KHR" ? 0 : 2, maximumFractionDigits: cur === "KHR" ? 0 : 2 });
-const aKv = (k, v, style = "") => `<div class="kv"><span class="muted">${k}</span><span class="num" ${style ? `style="${style}"` : ""}>${v}</span></div>`;
+const aKv = (k, v, cls = "") => `<div class="kv"><span class="muted">${k}</span><span class="num${cls ? " " + cls : ""}">${v}</span></div>`;
 const aSum = (list, f) => list.reduce((s, i) => s + f(i), 0);
 
 // 客户统计（本币）：余额、未结订单、已发货未开票、逾期、信用额度
@@ -14,7 +14,7 @@ function aCustStats(custNo) {
   const ord = ORDERS.filter(o => o.custNo === custNo), outOrd = aSum(ord, o => aLcy(o.gross, o.cur) - o.sni), sni = aSum(ord, o => o.sni);
   return `<div class="fs"><h5>客户统计 · ${custNo}</h5>${aKv("余额（本币）", aFmt(bal))}${aKv("未结订单（本币）", aFmt(outOrd))}${aKv("已发货未开票（本币）", aFmt(sni))}
     ${aKv("合计（本币）", `<b>${aFmt(bal + outOrd + sni)}</b>`)}${m ? aKv("信用额度（本币）", m.creditLimit ? aFmt(m.creditLimit) : "不限") : ""}
-    ${overdue ? aKv("逾期金额（本币）", aFmt(overdue), "color:var(--danger)") : ""}</div>`;
+    ${overdue ? aKv("逾期金额（本币）", aFmt(overdue), "neg") : ""}</div>`;
 }
 // 客户详细信息：电话、邮件、联系人、付款条件
 function aCustDetails(custNo) {

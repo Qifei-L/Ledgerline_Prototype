@@ -34,7 +34,7 @@ const LIST = {
   // 信息栏：BC 446 / 450 只有系统的备注、链接；这里放客户的逾期发票（偏差）
   factbox(r) {
     const over = POSTED.filter(i => i.cust === r.cust && i.open !== 0 && i.due < TODAY && i.st !== "cancelled" && i.st !== "corrected");
-    return { title: "客户 · " + r.cust, html: `<div class="fs"><h5>逾期的发票</h5>${over.map(i => `<div class="kv"><span><a class="lk" href="#" data-no="${i.no}">${i.no}</a> 到期 ${i.due.slice(5)}</span><span class="num" style="color:var(--danger)">${money(i.open, i.cur)} ${i.cur}</span></div>`).join("") || '<div class="muted">没有</div>'}</div>
+    return { title: "客户 · " + r.cust, html: `<div class="fs"><h5>逾期的发票</h5>${over.map(i => `<div class="kv"><span><a class="lk" href="#" data-no="${i.no}">${i.no}</a> 到期 ${i.due.slice(5)}</span><span class="num neg">${money(i.open, i.cur)} ${i.cur}</span></div>`).join("") || '<div class="muted">没有</div>'}</div>
       <div class="fs"><h5>财务费用条件</h5>${FIN_CHARGE_TERMS.filter(t => t.code === r.terms).map(t => `<div class="kv"><span class="muted">利率</span><span>${t.interestRate}% / ${t.interestPeriodDays} 天</span></div><div class="kv"><span class="muted">宽限期</span><span>${t.grace}</span></div>`).join("")}</div>` };
   },
   onAct(act) {

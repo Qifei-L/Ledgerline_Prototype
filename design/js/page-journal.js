@@ -7,7 +7,7 @@ function factbox(g) {
   const a = parseNum(r[C.amt]), list = apps(r), applied = appsTotal(r), left = a === null ? null : Math.max(0, a - applied);
   const acc = accOf(r[C.acc]);
   $("fbNo").textContent = r[C.no];
-  $("fbBody").innerHTML = `<div class="fs"><h5>收款</h5><div style="font-size:16px;font-weight:600" class="num" >USD ${a === null ? "—" : fmt(a)}</div><div class="muted">ABA 美元户 · ${r[C.date] || "—"}</div>
+  $("fbBody").innerHTML = `<div class="fs"><h5>收款</h5><div style="font-size:var(--fs-lead);font-weight:600" class="num" >USD ${a === null ? "—" : fmt(a)}</div><div class="muted">ABA 美元户 · ${r[C.date] || "—"}</div>
       <div class="kv"><span class="muted">核销</span><span class="num">${fmt(applied)}</span></div><div class="kv"><span class="muted">预收款</span><span class="num">${left === null ? "—" : fmt(left)}</span></div></div>
     <div class="fs"><h5>核销到</h5>${list.length ? list.map(p => `<div class="kv"><a class="lk" href="#">${p.inv}</a><span class="num">${fmt(p.amt)}</span></div>`).join("") : `<div class="muted">没有核销</div>`}</div>
     <div class="fs"><h5>银行对账单</h5><span class="badge warning">未对账</span> <span class="muted">还没和 ABA 美元户的流水对上</span></div>
@@ -15,7 +15,7 @@ function factbox(g) {
       <tr><td>1002 银行存款 · ABA</td><td class="num">${a === null ? "" : fmt(a)}</td><td></td></tr>
       ${applied ? `<tr><td>1122 应收账款</td><td></td><td class="num">${fmt(applied)}</td></tr>` : ""}
       ${left ? `<tr><td>2203 预收账款</td><td></td><td class="num">${fmt(left)}</td></tr>` : ""}</tbody></table>
-      <div class="muted" style="margin-top:2px">${acc ? acc.name : "—"}</div></div>`;
+      <div class="muted" style="margin-top:var(--sp-0_5)">${acc ? acc.name : "—"}</div></div>`;
   const drafts = data.filter(k => used(k) && !k[C.posted]).length;
   $("g2badge").textContent = `草稿 ${drafts} 张`;
 }

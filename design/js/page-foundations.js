@@ -15,7 +15,7 @@ const SW_SEM = [
   ["成功", "--success", "#21763c", "已核销、借贷平衡、成功提示"],
   ["警告", "--warning", "#b0741c", "部分核销、没设置、要留意"],
   ["错误", "--danger", "#cc2827", "错误格、逾期、超额"],
-  ["危险按钮", "--destructive", "#e7000b", "删除、作废"],
+  ["危险按钮", "--destructive", "#cc2827", "删除、作废"],
 ];
 function swatches(el, list) {
   el.innerHTML = list.map(([n, v, hex, use]) => `<div class="sw"><div class="swc" style="background:var(${v})"></div>
@@ -26,7 +26,7 @@ if ($("swBase")) { swatches($("swBase"), SW_BASE); swatches($("swSem"), SW_SEM);
 // 间距
 if ($("sizeRows")) $("sizeRows").innerHTML = [
   ["表格行", 26], ["表头 / 合计行", 28], ["输入框、按钮", 28], ["小按钮", 24], ["标签", 20], ["模块栏", 36], ["顶栏", 44],
-].map(([n, h]) => `<tr><td>${n}</td><td class="num" style="text-align:left">${h}px</td><td><div style="height:${h}px;width:${h * 6}px;max-width:100%;background:var(--muted);border:1px solid var(--border);border-radius:3px"></div></td></tr>`).join("");
+].map(([n, h]) => `<tr><td>${n}</td><td class="num" style="text-align:left">${h}px</td><td><div style="height:${h}px;width:${h * 6}px;max-width:100%;background:var(--muted);border:1px solid var(--border);border-radius:var(--radius-xs)"></div></td></tr>`).join("");
 
 if ($("toastOk")) {   // 组件页才有下面这些例子
 // 提示条

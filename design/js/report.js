@@ -2,6 +2,10 @@
 // (a) 请求页面（filters）→ (b) 网页预览（我们的表格样式）→ (c) 打印 / 另存为 PDF（Paged.js 分页：A4、每页重复表头、页眉页脚、页码）→ (d) 导出 Excel（ExcelJS：排好版的表 + 平表“数据”）。
 // 数据来自 js/datasources.js（模拟后端）。用法：Report.open("reports/xxx.json", { preset })
 const PAGEDJS = "https://cdn.jsdelivr.net/npm/pagedjs@0.4.3/dist/paged.polyfill.min.js";
+// 打印版在 iframe / 新标签页里，没有 tokens.css：把打印用的颜色从 tokens.css（本页已加载）读出来写进去
+const PRINT_TOKENS = ["--print-ink", "--print-ink-2", "--print-ink-3", "--print-ink-4", "--print-rule", "--print-rule-2", "--print-rule-3",
+  "--print-head-bg", "--print-group-bg", "--print-desk", "--print-paper", "--print-shadow", "--sp-4"];
+const printTokens = () => { const cs = getComputedStyle(document.documentElement); return PRINT_TOKENS.map(n => `${n}: ${cs.getPropertyValue(n).trim()};`).join(" "); };
 const EXCELJS = "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js";
 const Report = (() => {
   const COMPANY = "Mekong Trading", USER = "SOKHA.CHAN";
@@ -114,36 +118,37 @@ const Report = (() => {
       return parts.join(" ") || "none"; };
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${esc(D.title)}</title>
 <style>
+:root { ${printTokens()} }
 @page { size: ${pg.size || "A4"} ${pg.orientation || "portrait"}; margin: ${pg.margins || "15mm"};
   @top-left { content: element(rt); vertical-align: bottom; padding-bottom: 3mm; }
   @bottom-left { content: ${foot("left")}; } @bottom-center { content: ${foot("center")}; } @bottom-right { content: ${foot("right")}; } }
 @page :first { @top-left { content: none; } }
-.pagedjs_margin-bottom-left, .pagedjs_margin-bottom-center, .pagedjs_margin-bottom-right { font: 8pt system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: #8a8a8a; }
-html { font: 9pt/1.35 system-ui, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; color: #1c1c1c; font-variant-numeric: tabular-nums; }
+.pagedjs_margin-bottom-left, .pagedjs_margin-bottom-center, .pagedjs_margin-bottom-right { font: 8pt system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--print-ink-4); }
+html { font: 9pt/1.35 system-ui, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; color: var(--print-ink); font-variant-numeric: tabular-nums; }
 body { margin: 0; }
-.rhd { padding-bottom: 3mm; margin-bottom: 4mm; border-bottom: .5pt solid #c8c8c8; }
+.rhd { padding-bottom: 3mm; margin-bottom: 4mm; border-bottom: .5pt solid var(--print-rule-2); }
 .rhd h1 { font-size: 14pt; font-weight: 600; margin: 0 0 2mm; letter-spacing: .01em; }
-.rt { position: running(rt); font: 8pt system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: #8a8a8a; }   /* 第 2 页起的页眉：报表名 · 期间 */
-.facts { display: grid; grid-template-columns: 1fr auto; column-gap: 12mm; color: #6b6b6b; font-size: 8.5pt; line-height: 1.55; }
+.rt { position: running(rt); font: 8pt system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--print-ink-4); }   /* 第 2 页起的页眉：报表名 · 期间 */
+.facts { display: grid; grid-template-columns: 1fr auto; column-gap: 12mm; color: var(--print-ink-3); font-size: 8.5pt; line-height: 1.55; }
 .facts .r { text-align: right; }
 table.pt { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.pt th { font-size: 8pt; font-weight: 500; color: #5c5c5c; background: #f2f2f2; text-align: left; padding: 1.5mm 1.2mm; border-bottom: .5pt solid #9a9a9a;
+.pt th { font-size: 8pt; font-weight: 500; color: var(--print-ink-2); background: var(--print-head-bg); text-align: left; padding: 1.5mm 1.2mm; border-bottom: .5pt solid var(--print-rule);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .03em; }
 .pt th.num { text-align: right; }
-.pt td { padding: 1.05mm 1.2mm; vertical-align: top; border-bottom: .25pt solid #ececec; }
+.pt td { padding: 1.05mm 1.2mm; vertical-align: top; border-bottom: .25pt solid var(--print-rule-3); }
 .pt .num { text-align: right; white-space: nowrap; } .pt .dt { white-space: nowrap; }
-.pt .sub { display: block; color: #8a8a8a; font-size: 7.5pt; line-height: 1.2; }
-.pt .note { color: #8a8a8a; font-weight: 400; margin-left: 2.5mm; font-size: 8pt; }
-.pt tr.heading td { background: #f5f6f8; font-weight: 600; border-bottom: 0; border-top: 2.5mm solid #fff; padding-top: 1.4mm; padding-bottom: 1.4mm; }
+.pt .sub { display: block; color: var(--print-ink-4); font-size: 7.5pt; line-height: 1.2; }
+.pt .note { color: var(--print-ink-4); font-weight: 400; margin-left: 2.5mm; font-size: 8pt; }
+.pt tr.heading td { background: var(--print-group-bg); font-weight: 600; border-bottom: 0; border-top: 2.5mm solid var(--print-paper); padding-top: 1.4mm; padding-bottom: 1.4mm; }
 .pt tbody tr.heading:first-child td { border-top: 0; }
-.pt tr.opening td { color: #6b6b6b; } .pt tr.opening td.lbl { font-style: italic; }
-.pt tr.closing td { font-weight: 600; border-top: .5pt solid #8a8a8a; border-bottom: 0; }
+.pt tr.opening td { color: var(--print-ink-3); } .pt tr.opening td.lbl { font-style: italic; }
+.pt tr.closing td { font-weight: 600; border-top: .5pt solid var(--print-ink-4); border-bottom: 0; }
 .pt tr.total td { font-weight: 600; border-bottom: 0; }
-.pt tr.total.first td { border-top: 1pt solid #1c1c1c; padding-top: 1.8mm; }
-.pt tr.total.last td { border-bottom: 2.4pt double #1c1c1c; }
+.pt tr.total.first td { border-top: 1pt solid var(--print-ink); padding-top: 1.8mm; }
+.pt tr.total.last td { border-bottom: 2.4pt double var(--print-ink); }
 .pt tr.pb { break-before: page; } .pt tr.closing, .pt tr.opening { break-before: avoid; } .pt tr.heading { break-after: avoid; } .pt tr { break-inside: avoid; }
 .pagedjs_area { height: calc(100% - 7mm) !important; }
-@media screen { body { background: #e6e6e6; } .pagedjs_pages { padding: 16px 0; } .pagedjs_page { background: #fff; margin: 0 auto 16px; box-shadow: 0 1px 6px rgb(0 0 0 / .22); } }
+@media screen { body { background: var(--print-desk); } .pagedjs_pages { padding: var(--sp-4) 0; } .pagedjs_page { background: var(--print-paper); margin: 0 auto var(--sp-4); box-shadow: var(--print-shadow); } }
 </style>
 <script>window.PagedConfig = { auto: true, after: f => parent.postMessage({ paged: f.total }, "*") };</script>
 <script src="${PAGEDJS}"></script>

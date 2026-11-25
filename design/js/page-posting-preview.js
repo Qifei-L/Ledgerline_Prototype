@@ -97,7 +97,7 @@ function render() {
   else if (cur.endsWith("dtl")) foot = `<td colspan="4">合计</td><td class="num">${fmt(sumOf(rows, r => r.amt))}</td><td></td>`;
   $("ppDet").innerHTML = `<h3 title="${T.en}（表 ${T.id}）">${T.t}<small>${T.en} · ${rows.length} 条</small>${bal}${filt && T.k.endsWith("dtl") ? `<span class="chip set"><span class="cl">分类账分录号：</span><span class="cv">${filt}</span><span class="x" data-unf>${icon("x")}</span></span>` : ""}</h3>`
     + ltab(T.cols, rows, { rn: true, foot, attr: r => T.drill ? `data-drill="${r.e}" title="点开看它的明细分录"` : "" })
-    + (T.drill ? `<p class="xs muted" style="margin:6px 2px">点一行看它的${T.k.startsWith("c") ? "客户" : "供应商"}明细分录（初始分录、核销、付款折扣、付款容差、汇兑损益）。</p>` : "");
+    + (T.drill ? `<p class="xs muted" style="margin:var(--sp-1_5) var(--sp-0_5)">点一行看它的${T.k.startsWith("c") ? "客户" : "供应商"}明细分录（初始分录、核销、付款折扣、付款容差、汇兑损益）。</p>` : "");
   paintIcons();
 }
 document.addEventListener("click", e => {

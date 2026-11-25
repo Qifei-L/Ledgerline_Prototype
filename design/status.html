@@ -11,21 +11,21 @@
 <link rel="stylesheet" href="css/grid.css">
 <link rel="stylesheet" href="css/shell.css">
 <style>
-  .st-sum { margin: 4px 0 14px; max-width: 760px; overflow-x: auto; }
+  .st-sum { margin: var(--sp-1) 0 var(--sp-3_5); max-width: 760px; overflow-x: auto; }
   .st-sum table.tbl td, .st-sum table.tbl th { height: 28px; }
-  .st-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+  .st-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); }
   .st-tools .seg { margin-left: 0; }
   .st-tools .input { width: 260px; max-width: 100%; }
   .st-wrap { overflow-x: auto; }
   .st-list { max-width: 1180px; }
-  .st-list td.bc { white-space: normal; color: var(--muted-foreground); font-size: 12px; line-height: 1.45; padding-top: 4px; padding-bottom: 4px; min-width: 260px; }
+  .st-list td.bc { white-space: normal; color: var(--muted-foreground); font-size: var(--fs-small); line-height: 1.45; padding-top: var(--sp-1); padding-bottom: var(--sp-1); min-width: 260px; }
   .st-list tr.mod td { background: var(--muted); font-weight: 600; height: 30px; }
-  .st-list tr.mod td small { font-weight: 400; color: var(--muted-foreground); margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .st-list tr.mod td small { font-weight: 400; color: var(--muted-foreground); margin-left: var(--sp-2); font-variant-numeric: tabular-nums; }
   .st-list td.g { color: var(--muted-foreground); }
   .st-list a { color: var(--link); text-decoration: none; }
   .st-list a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .badge.prog::before { background: var(--link); }
-  .st-empty { color: var(--muted-foreground); padding: 16px 0; }
+  .st-empty { color: var(--muted-foreground); padding: var(--sp-4) 0; }
 </style>
 </head>
 <body>

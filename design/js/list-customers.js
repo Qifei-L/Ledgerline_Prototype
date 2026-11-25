@@ -38,7 +38,7 @@ const LIST = {
         c.sales = sum(ents.filter(inD), salesLcyOf); c.pay = sum(ents.filter(e => e.type === "收付款" && inD(e)), e => -e.lcy);
       });
     } },
-  cell(c, td) { if (td("balDue")) td("balDue").style.color = c.balDue > 0 ? "var(--danger)" : ""; },
+  cell(c, td) { if (td("balDue")) td("balDue").classList.toggle("neg", c.balDue > 0); },
   factbox: c => ({ title: `${c.no} · ${c.name}`, html: custStatsFb(c) + custHistFb(c) }),
   onAct(act, picked) {
     const c = picked[0], need = () => { if (!c) toast("先选一个客户", true); return !c; };

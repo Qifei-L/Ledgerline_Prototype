@@ -71,12 +71,12 @@ function renderFb() {
   if (l.apply) {
     const rows = Object.entries(l.apply.sel).map(([e, a]) => { const x = entByNo(l, e); return `<div class="kv"><a class="lk" href="page-navigate.html?doc=${x.no}">${x.no}</a><span class="num">${fmt(Math.abs(a))}</span></div>`; }).join("");
     const applied = Object.values(l.apply.sel).reduce((s, a) => s + Math.abs(a), 0), diff = +(applied - l.amt).toFixed(2);
-    h += `<div class="fs"><h5>核销到</h5>${rows}${diff ? kvf(J === "receipt" ? "付款容差" : "付款折扣", fmt(diff)) : ""}<button class="btn link xs" data-apply="${sel}" style="margin-top:2px">打开核销…</button></div>`;
+    h += `<div class="fs"><h5>核销到</h5>${rows}${diff ? kvf(J === "receipt" ? "付款容差" : "付款折扣", fmt(diff)) : ""}<button class="btn link xs" data-apply="${sel}" style="margin-top:var(--sp-0_5)">打开核销…</button></div>`;
   }
   const gl = J === "receipt" ? [["1002", l.amt, 0], [l.at === "客户" ? "1122" : l.acc, 0, l.amt + (l.apply && l.apply.id ? 0.5 : 0)], ...(l.apply && l.apply.id ? [["660306", 0.5, 0]] : [])]
     : l.at === "供应商" ? [["2202", 495, 0], ["660304", 0, 9.9], ["1002", 0, 485.1]] : [[l.acc, l.amt, 0], ["1002", 0, l.amt]];
   h += `<div class="fs"><h5>这一行的分录</h5><table><thead><tr><th>科目</th><th class="num">借方</th><th class="num">贷方</th></tr></thead><tbody>${gl.map(([a, d, c]) => `<tr><td title="${GL[a]}">${a} ${(GL[a] || "").slice(0, 8)}</td><td class="num">${d ? fmt(d) : ""}</td><td class="num">${c ? fmt(c) : ""}</td></tr>`).join("")}</tbody></table>
-    <a class="lk" href="page-posting-preview.html?src=${JR.src}" style="display:inline-block;margin-top:4px">预览整批过账 →</a></div>
+    <a class="lk" href="page-posting-preview.html?src=${JR.src}" style="display:inline-block;margin-top:var(--sp-1)">预览整批过账 →</a></div>
     <div class="fs"><h5 title="Incoming Document">附件</h5>${l.ext ? `<a class="lk" href="#">${l.ext}.pdf</a>` : `<span class="muted">没有附件</span>`}</div>`;
   $("cjFbBody").innerHTML = h;
 }
