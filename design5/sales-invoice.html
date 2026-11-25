@@ -6,9 +6,9 @@
 <title>SDI-008 · 销售发票 · Ledgerline</title>
 <!--
   第五套设计（design5）· 销售发票，草稿录入状态（?state=posted 看已过账的只读样子；?demo=error 看出错状态）
-  理念「Fluent · 深青」：照微软 Fluent 2 设计系统做 —— Business Central 本身就是 Fluent 风格；主题是自己设计的（第 2 版，业主：不用默认蓝）。
-    · 主题用 Fluent 官方生成方式：16 级深青品牌色阶 → @fluentui/tokens 的 createLightTheme()；中性色按 Fluent token 名换成冷灰微青（tokens.css）。
-    · 外观：冷灰画布 + 白卡片（8px 圆角、shadow2 + 细边），深青应用栏；字对底 15.6:1，不发黄、不刺眼。
+  理念「Fluent · 蓝」：照微软 Fluent 2 设计系统做 —— Business Central 本身就是 Fluent 风格（第 3 版，业主：改成 Fluent 的蓝色）。
+    · 主题 = Fluent 官方 webLightTheme 原值（官方蓝色阶，主色 #0f6cbd；官方中性灰），见 tokens.css。深青版另存为 sales-invoice-teal.html。
+    · 外观同深青版：灰画布 + 白卡片（8px 圆角、shadow2 + 细边），深蓝应用栏。
     · 控件用微软官方的 Fluent UI Web Components 3.2.1（按钮、输入框、下拉 / 查找、复选框、菜单、提示、标记、进度条）。
     · 图标用微软官方的 Fluent System Icons（@fluentui/svg-icons 1.1.345），路径原样内嵌。
     · 版式照 BC 单据页：快速选项卡（FastTab）「常规」+「行」，右边信息栏（FactBox），底部状态条。
@@ -249,7 +249,7 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--spacingVe
 
   <!-- 顶栏 -->
   <header class="bar">
-    <div class="brand">Ledgerline<i>&nbsp;/ 5 深青</i></div>
+    <div class="brand">Ledgerline<i>&nbsp;/ 5 蓝</i></div>
     <nav class="mods" aria-label="模块">
       <a href="#">财务</a><a href="#">现金管理</a><a href="#" class="on">销售</a><a href="#">采购</a><a href="#">库存</a><a href="#">报表</a><a href="#">设置</a>
     </nav>
