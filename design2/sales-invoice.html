@@ -46,6 +46,7 @@
   --green: #2f6f44;          /* 没有问题 / 已保存 */
   --bar: #18212b;            /* 顶栏 */
   --bar-2: #26313d;
+  --entry: transparent;      /* 单据头填空区的底：默认透出页面底色 */
 
   /* 字 */
   --font-ui: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif;
@@ -147,26 +148,27 @@
   --bar: #17222f;
   --bar-2: #283545;
 }
-/* C · 蓝线账纸：柔白纸（不到纯白，不刺眼）+ 蓝灰格线 + 藏青顶栏，钢笔蓝压深一点 */
+/* C · 白纸黑字（老板指定）：近白略暖的页面，录入区纯白更亮；蓝黑字、浅冷灰线、深蓝黑顶栏；颜色只出现在要注意的地方 */
 :root[data-theme="c"] {
-  --paper: #f5f6f4;
-  --paper-deep: #eceeeb;
-  --sheet: #fefefd;
+  --paper: #fcfcfa;
+  --paper-deep: #f1f2f0;
+  --sheet: #ffffff;
+  --entry: #ffffff;
   --ink: #1a2433;
-  --ink-2: #445062;
-  --ink-3: #5c6776;
-  --ink-inv: #f4f6f8;
-  --ink-inv-2: #b7c3d1;
-  --rule: #d5dce1;
-  --rule-2: #a7b3bd;
-  --pen: #1b47b8;
-  --pen-wash: #e1e8f8;
-  --pen-wash-2: #eff3fb;
-  --red: #b3261e;
-  --red-wash: #fbe9e7;
+  --ink-2: #465468;
+  --ink-3: #5e6a7b;
+  --ink-inv: #fcfcfa;
+  --ink-inv-2: #b4bdc9;
+  --rule: #dce0e5;
+  --rule-2: #b1bac4;
+  --pen: #1d4ed8;
+  --pen-wash: #e2e9fb;
+  --pen-wash-2: #f0f4fe;
+  --red: #b42318;
+  --red-wash: #fce9e6;
   --green: #1f6a3d;
-  --bar: #22344b;
-  --bar-2: #31465f;
+  --bar: #1a2433;
+  --bar-2: #2b384b;
 }
 
 /* ============ 基础 ============ */
@@ -244,7 +246,7 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 #moreMenu { top: calc(var(--h-btn) + var(--s-1)); right: 0; width: var(--w-menu-pop); }
 
 /* 表头字段：纸上的填空格，一格一个字段，线在下面 */
-.fields { display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr 1fr; column-gap: var(--s-5); }
+.fields { background: var(--entry); display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr 1fr; column-gap: var(--s-5); }
 .f { position: relative; height: var(--h-field); display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: var(--s-1); border-bottom: var(--line) solid var(--rule-2); min-width: 0; }
 .f .lbl { position: absolute; top: var(--s-2); left: 0; }
 .f input, .f select { width: 100%; border: 0; background: none; padding: 0; height: var(--s-5); font-size: var(--fs-md); font-weight: var(--fw-medium); appearance: none; text-overflow: ellipsis; }
@@ -361,7 +363,7 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--s-2); }
     <span class="grow"></span>
     <div class="find"><span>搜索</span><kbd>Alt Q</kbd></div>
     <div class="co"><b>金边明达会计师事务所</b><span>2026 年 11 月</span><span>· Sokha Chan</span></div>
-    <div class="theme" role="group" aria-label="配色"><button type="button" data-theme-set="0" title="原配色">原</button><button type="button" data-theme-set="a" title="A · 白纸">A</button><button type="button" data-theme-set="b" title="B · 冷灰白">B</button><button type="button" data-theme-set="c" title="C · 蓝线账纸">C</button></div>
+    <div class="theme" role="group" aria-label="配色"><button type="button" data-theme-set="0" title="原配色">原</button><button type="button" data-theme-set="a" title="A · 白纸">A</button><button type="button" data-theme-set="b" title="B · 冷灰白">B</button><button type="button" data-theme-set="c" title="C · 白纸黑字">C</button></div>
   </header>
 
   <!-- 左侧菜单：销售（顺序照 BC Business Manager 的 Sales 菜单） -->
