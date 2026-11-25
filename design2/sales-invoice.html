@@ -106,7 +106,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .num { font-size: var(--fs-num); font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .code { font-family: var(--font-num); font-size: var(--fs-num); }
 .lbl { font-size: var(--fs-xs); color: var(--ink-3); letter-spacing: var(--track-label); white-space: nowrap; }
-kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; border: var(--line) solid currentColor; border-radius: var(--radius); padding: var(--line-2) var(--s-1); opacity: .7; }
+kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; border: var(--line) solid currentColor; border-radius: var(--radius); padding: var(--line-2) var(--s-1); }
 
 .app { --w-menu-now: var(--w-menu); display: grid; grid-template: var(--h-bar) 1fr var(--h-status) / var(--w-menu-now) 1fr var(--w-rail); height: 100vh; min-width: 0; }
 .app[data-menu="min"] { --w-menu-now: var(--w-menu-min); }
@@ -176,7 +176,9 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 #moreMenu { top: calc(var(--h-btn) + var(--s-1)); right: 0; width: var(--w-menu-pop); }
 
 /* 表头字段：纸上的填空格，一格一个字段，线在下面 */
-.fields { background: var(--entry); display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr 1fr; column-gap: var(--gap-fields-col); padding-top: var(--gap-fields-row); }
+/* 字段网格：白底板左右留 --pad-fields，6 等分列，名称 / 备注这类长字段占两列（.wide）；列距、行距、内边距都是 token */
+.fields { background: var(--entry); display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: var(--gap-fields-col); row-gap: var(--gap-fields-row); padding: var(--gap-fields-row) var(--pad-fields); }
+.fields .f.wide { grid-column: span 2; }
 .f { position: relative; height: var(--h-field); display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: var(--s-1); border-bottom: var(--line) solid var(--rule-2); min-width: 0; }
 .f .lbl { position: absolute; top: var(--s-2); left: 0; }
 .f input, .f select { width: 100%; border: 0; background: none; padding: 0; height: var(--s-5); font-size: var(--fs-md); font-weight: var(--fw-medium); appearance: none; text-overflow: ellipsis; }
@@ -188,12 +190,13 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 .f:focus-within .lbl { color: var(--pen); }
 .f input:focus-visible, .f select:focus-visible { box-shadow: none; }
 .f.req .lbl::after { content: " *"; color: var(--red); }
-.f.bad { border-bottom-color: var(--red); }
-.f.bad .lbl { color: var(--red); }
+/* 出错 / 必填未填：只在该处底下画一条红线（--bad 同一条线），标签不变红、不涂底色；说明在悬停提示（title）和底部状态条，焦点在这一格时才在右上角显示 */
+.f.bad { border-bottom: var(--line-2) solid var(--red); padding-bottom: calc(var(--s-1) - var(--line)); }
 .f input::placeholder { color: var(--ink-3); font-weight: var(--fw-normal); font-family: var(--font-ui); }
 .f.ro input { color: var(--ink-2); }
 .f .hint { position: absolute; right: 0; top: var(--s-2); font-size: var(--fs-xs); color: var(--ink-3); }
-.f.bad .hint { color: var(--red); }
+.f.bad .hint { color: var(--red); display: none; }
+.f.bad:focus-within .hint { display: block; }
 .fields.more { display: none; }
 .fields.more.open { display: grid; }
 #custPop { top: var(--h-field); left: 0; width: var(--w-cust-pop); margin: 0; list-style: none; }
@@ -226,7 +229,7 @@ table.lines { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .lines td[contenteditable] { text-overflow: clip; cursor: text; }
 .lines td.zero { color: var(--ink-3); }
 .lines tr.new td { color: var(--ink-3); font-weight: var(--fw-normal); }
-.lines td.bad { background: var(--red-wash); }
+.lines td.bad { box-shadow: var(--bad); }
 
 /* 合计：贴在金额栏下面，会计双线 */
 .foot { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-6); padding: var(--s-3) 0 var(--s-4); }
@@ -338,7 +341,7 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--s-2); }
 
     <!-- 表头字段 -->
     <div class="fields">
-      <div class="f req" id="fCust">
+      <div class="f req wide" id="fCust">
         <label class="lbl" for="iCust">客户</label><span class="hint">打名称或编号</span>
         <input id="iCust" autocomplete="off" spellcheck="false" value="C00140  Angkor Digital Solutions Co., Ltd.">
         <ul class="pop" id="custPop" hidden></ul>
@@ -348,7 +351,7 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--s-2); }
       <div class="f req" id="fExt"><label class="lbl" for="iExt">外部单据编号</label><span class="hint"></span><input id="iExt" class="code" placeholder="客户的订单号 / 合同号" value=""></div>
       <div class="f"><label class="lbl" for="iTerms">付款条件</label><select id="iTerms"><option>立即付款</option><option>15 天</option><option selected>30 天</option><option>60 天</option></select></div>
 
-      <div class="f"><label class="lbl" for="iMemo">备注（过账说明）</label><input id="iMemo" value="2026 年 11 月报税服务、账务清理、软件许可"></div>
+      <div class="f wide"><label class="lbl" for="iMemo">备注（过账说明）</label><input id="iMemo" value="2026 年 11 月报税服务、账务清理、软件许可"></div>
       <div class="f n req"><label class="lbl" for="iDoc">单据日期</label><input id="iDoc" value="2026-11-30"></div>
       <div class="f"><label class="lbl" for="iSp">销售员</label><select id="iSp"><option></option><option selected>Sokha Chan</option><option>Dara Kim</option><option>Lina Sok</option></select></div>
       <div class="f"><label class="lbl" for="iDept">部门</label><select id="iDept"><option></option><option selected>税务部</option><option>记账部</option><option>审计部</option></select></div>
@@ -507,7 +510,7 @@ function render() {
   $("sRows").textContent = U.length; $("sTotal").textContent = money(total);
   $("sIssues").className = "issues" + (probs.length ? "" : " ok");
   $("sIssues").innerHTML = probs.length ? `${probs.length} 个问题` + probs.slice(0, 2).map((p, i) => `<button data-p="${i}">${p.text}</button>`).join("") : "没有问题";
-  const ext = !$("iExt").value.trim(); $("fExt").classList.toggle("bad", ext); $("fExt").querySelector(".hint").textContent = ext ? "必填" : "";
+  const ext = !$("iExt").value.trim(); $("fExt").classList.toggle("bad", ext); $("fExt").title = ext ? "外部单据编号必填" : ""; $("fExt").querySelector(".hint").textContent = ext ? "必填" : "";
   $("sWhere").textContent = `第 ${sel.r + 1} 行 · ${["类型", "编号", "说明", "数量", "单位", "单价", "行折扣 %", "税"][sel.c]}`;
   renderRail(total);
 }
