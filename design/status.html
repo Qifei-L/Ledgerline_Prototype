@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>页面清单 · Ledgerline 设计</title>
+<link rel="stylesheet" href="vendor/jsuites.css">
+<link rel="stylesheet" href="vendor/jspreadsheet.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+<style>
+  .st-sum { margin: 4px 0 14px; max-width: 760px; overflow-x: auto; }
+  .st-sum table.tbl td, .st-sum table.tbl th { height: 28px; }
+  .st-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+  .st-tools .seg { margin-left: 0; }
+  .st-tools .input { width: 260px; max-width: 100%; }
+  .st-wrap { overflow-x: auto; }
+  .st-list { max-width: 1180px; }
+  .st-list td.bc { white-space: normal; color: var(--muted-foreground); font-size: 12px; line-height: 1.45; padding-top: 4px; padding-bottom: 4px; min-width: 260px; }
+  .st-list tr.mod td { background: var(--muted); font-weight: 600; height: 30px; }
+  .st-list tr.mod td small { font-weight: 400; color: var(--muted-foreground); margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .st-list td.g { color: var(--muted-foreground); }
+  .st-list a { color: var(--link); text-decoration: none; }
+  .st-list a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .badge.prog::before { background: var(--link); }
+  .st-empty { color: var(--muted-foreground); padding: 16px 0; }
+</style>
+</head>
+<body>
+<header class="doc-top">
+  <b>Ledgerline</b><span class="muted">设计 · v0.1 · 2026-11-22</span>
+  <nav class="toc"><a href="index.html" class="">目录</a><a href="foundations.html" class="">基础</a><a href="components.html" class="">组件</a><a href="app.html" class="">应用</a><a href="rules.html" class="">已定规则</a><a href="roadmap.html" class="">路线图</a><a href="status.html" class="on">页面清单</a></nav>
+</header>
+
+<div class="doc">
+  <main>
+    <h1 class="pg-title">页面清单</h1>
+    <p class="pg-lead">菜单里的每一页现在做到哪一步。清单直接从导航（js/nav.js）生成，菜单改了这里跟着变。标记：<span class="badge success">已实施</span> 正式前端做好并接上后端；<span class="badge posted">已设计</span> 有设计稿，能点开；<span class="badge draft">未设计</span> 还没设计，打开占位页；<span class="badge prog">进行中</span> 正在做正式前端。同一页在两个模块的菜单里都有时（如“物品”“应付账龄”），每处各算一次。</p>
+
+    <div class="st-sum" id="stSum"></div>
+    <div class="st-tools">
+      <div class="seg" id="stFilter" role="group" aria-label="按状态筛选"></div>
+      <input class="input" id="stQ" type="search" placeholder="搜索页面、模块、BC 页面号……" aria-label="搜索">
+    </div>
+    <div class="st-wrap"><table class="tbl st-list" id="stList"></table></div>
+  </main>
+</div>
+
+<script src="js/nav.js"></script>
+<script>
+// 已实施 = 正式前端（Web/）里做好并接上后端的页面。协调人手工维护：写设计页文件（含 ?参数）或 BC 页面号。
+const IMPLEMENTED = [];
+// 进行中：采购发票（BC 页面 51 Purchase Invoice + 55 Purch. Invoice Subform）正在做正式前端。做完接上后端后挪到 IMPLEMENTED。
+const IN_PROGRESS = [51, 55];
+
+// 不在菜单里的设计页和组件页样张（对照 design/*.html 和 nav.js 找出来的）。已经进菜单的会自动不在这里显示。
+const OTHER = [
+  ["应用", "首页（角色中心）", "app.html", "Business Manager Role Center（页面 9022）"],
+  ["单独页面", "预览过账", "page-posting-preview.html?src=pi", "G/L Posting Preview（页面 1570）"],
+  ["单独页面", "查找分录", "page-navigate.html", "Navigate / Find entries（页面 344）"],
+  ["单独页面", "客户卡片", "page-customer-card.html", "Customer Card（页面 21）"],
+  ["单独页面", "客户分类账", "page-cust-ledger.html", "Customer Ledger Entries（页面 25）"],
+  ["单独页面", "物品卡片", "page-item-card.html", "Item Card（页面 30）"],
+  ["单独页面", "银行账户卡片", "page-bank-account-card.html", "Bank Account Card（页面 370）"],
+  ["单独页面", "销售单据", "page-document.html", "Sales Quote / Order / Invoice / Credit Memo（页面 41、42、43、44 等）"],
+  ["单独页面", "日记账（旧版收款日记账）", "page-journal.html", "Cash Receipt Journal（页面 255）"],
+  ["组件页样张", "角色中心（首页）", "components.html#cRc", "Business Manager Role Center（页面 9022）"],
+  ["组件页样张", "信息栏（FactBox）的位置", "components.html#cFb", "FactBox，如 Customer Statistics FactBox（页面 9082）"],
+  ["组件页样张", "核销（Apply Entries）", "components.html#cApply", "Apply Customer Entries（页面 232）/ Apply Vendor Entries（页面 233）"],
+  ["组件页样张", "过账预览（Posting Preview）", "components.html#cPreview", "G/L Posting Preview（页面 1570）"],
+  ["组件页样张", "查找分录（Navigate）", "components.html#cNav", "Navigate（页面 344）"],
+  ["组件页样张", "对账两栏（银行对账 / 付款对账）", "components.html#cRec", "Bank Acc. Reconciliation（页面 379）/ Payment Reconciliation Journal（页面 1290）"],
+  ["组件页样张", "步骤清单（月结）", "components.html#cSteps", "Ledgerline 自己的月结清单（BC 没有这一页）"],
+  ["组件页样张", "费用录入（采购发票，科目行）", "components.html#cExp", "Purchase Invoice（页面 51）+ Purch. Invoice Subform（页面 55）"],
+  ["组件页样张", "维度（Dimensions）", "components.html#cDim", "Dimensions（页面 536）/ Edit Dimension Set Entries（页面 480）"],
+];
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const bcNums = bc => [...String(bc).matchAll(/页面 (\d+)/g)].map(m => +m[1]);
+const hit = (list, file, bc) => list.some(x => typeof x === "number" ? bcNums(bc).includes(x) : x === file || x === (file || "").split("?")[0]);
+const STATUS = { impl: ["已实施", "success"], design: ["已设计", "posted"], todo: ["未设计", "draft"] };
+
+// 菜单项：每个模块 › 分组 › [名称, 文件 | null, BC]
+const menuFiles = new Set();
+const ROWS = [];
+for (const m of NAV_MODS) for (const [g, items] of NAV[m]) for (const [p, file, bc] of items) {
+  if (file) menuFiles.add(file.split("#")[0]);
+  ROWS.push({ m, g: g || "", p, file, bc, st: hit(IMPLEMENTED, file, bc) ? "impl" : file ? "design" : "todo", prog: hit(IN_PROGRESS, file, bc) });
+}
+const MENU_N = ROWS.length;
+for (const [g, p, file, bc] of OTHER) {
+  if (menuFiles.has(file) || menuFiles.has(file.split("?")[0])) continue;
+  ROWS.push({ m: "其他已设计", g, p, file, bc, st: hit(IMPLEMENTED, file, bc) ? "impl" : "design", prog: hit(IN_PROGRESS, file, bc), other: true });
+}
+const MODS = [...NAV_MODS, "其他已设计"];
+
+const count = rows => ({ all: rows.length, impl: rows.filter(r => r.st === "impl").length, design: rows.filter(r => r.st === "design").length, todo: rows.filter(r => r.st === "todo").length, prog: rows.filter(r => r.prog).length });
+function paintSum() {
+  const line = (name, c, cls = "") => `<tr class="${cls}"><td>${name}</td><td class="num">${c.all}</td><td class="num">${c.impl}</td><td class="num">${c.design}${c.prog ? `<span class="muted xs">（进行中 ${c.prog}）</span>` : ""}</td><td class="num">${c.todo}</td></tr>`;
+  const menu = ROWS.filter(r => !r.other);
+  document.getElementById("stSum").innerHTML = `<table class="tbl"><thead><tr><th>模块</th><th class="num">共</th><th class="num">已实施</th><th class="num">已设计</th><th class="num">未设计</th></tr></thead><tbody>`
+    + NAV_MODS.map(m => line(m, count(ROWS.filter(r => r.m === m)))).join("")
+    + `</tbody><tfoot>${line("菜单合计", count(menu))}${line("其他已设计（不在菜单里）", count(ROWS.filter(r => r.other)))}</tfoot></table>`;
+}
+
+const FILTERS = [["all", "全部"], ["impl", "已实施"], ["design", "已设计"], ["todo", "未设计"]];
+let filter = "all";
+try { const v = localStorage.getItem("ll.status.filter"); if (FILTERS.some(f => f[0] === v)) filter = v; } catch (e) { }
+function paintFilter() {
+  const c = count(ROWS);
+  document.getElementById("stFilter").innerHTML = FILTERS.map(([k, t]) => `<button type="button" data-f="${k}" class="${k === filter ? "on" : ""}" aria-pressed="${k === filter}">${t}<small>${c[k]}</small></button>`).join("");
+}
+function paintList() {
+  const q = document.getElementById("stQ").value.trim().toLowerCase();
+  const rows = ROWS.filter(r => (filter === "all" || r.st === filter) && (!q || [r.m, r.g, r.p, r.bc, r.file].join(" ").toLowerCase().includes(q)));
+  let html = `<thead><tr><th>分组</th><th>页面</th><th>状态</th><th>对应 BC</th><th>设计稿</th></tr></thead><tbody>`;
+  for (const m of MODS) {
+    const rs = rows.filter(r => r.m === m); if (!rs.length) continue;
+    html += `<tr class="mod"><td colspan="5">${esc(m)}<small>${rs.length} 项</small></td></tr>`;
+    html += rs.map(r => { const [t, cls] = STATUS[r.st];
+      return `<tr><td class="g">${esc(r.g || "—")}</td><td>${esc(r.p)}</td><td><span class="badge ${cls}">${t}</span>${r.prog ? ` <span class="badge prog">进行中</span>` : ""}</td><td class="bc">${esc(r.bc)}</td><td>${r.file ? `<a href="${esc(r.file)}">${esc(r.file)}</a>` : `<span class="muted">—</span>`}</td></tr>`; }).join("");
+  }
+  if (!rows.length) html += `<tr><td colspan="5" class="st-empty">没有符合的页面。</td></tr>`;
+  document.getElementById("stList").innerHTML = html + `</tbody>`;
+}
+document.getElementById("stFilter").addEventListener("click", e => {
+  const b = e.target.closest("[data-f]"); if (!b) return;
+  filter = b.dataset.f; try { localStorage.setItem("ll.status.filter", filter); } catch (err) { }
+  paintFilter(); paintList();
+});
+document.getElementById("stQ").addEventListener("input", paintList);
+paintSum(); paintFilter(); paintList();
+</script>
+</body>
+</html>
