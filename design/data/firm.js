@@ -80,6 +80,28 @@ const BLE = [
 ];
 const BANK_BAL_1130 = BLE.reduce((s, b) => s + b.amt, 0);   // 41,369.00
 
+// 银行账户（BC 表 270 Bank Account；页面 371 清单 / 370 卡片）。ABA Bank = 后端演示账套 bank_account（编号 ABA Bank，过账组 BANK → 科目 1002，币种空 = 本币 USD）。
+// 余额 / 余额（本币）= 银行账户分类账分录合计（FlowField），11-30 = 41,369.00。上次对账单编号 = 1：BC 新建银行对账时就写回银行账户（Bank Acc. Reconciliation 表 SetLastStatementNoInBankAccount），
+// 对账单 1 还没过账，所以上次对账单余额还是 0.00；上次付款对账单编号 = 2（付款对账日记账，对账单 2）。银行账号、SWIFT 代码等通信 / 转账字段是设计样张，后端还没有这些字段。
+// ABA-THB 是设计样张（sample: true）：后端演示账套没有泰铢账户，也没有 BANK-THB 过账组和科目，没有分录。
+const BANK_PG = { BANK: "1002", "BANK-THB": "1003" };   // 银行账户过账组 → 科目；1003 只是样张，科目表里没有
+const BANK_ACCTS = [
+  { no: "ABA Bank", name: "ABA Bank", searchName: "ABA BANK", bankBranchNo: "", bankAccNo: "000 123 456", minBal: 0, ourContact: "", blocked: "否",
+    sepaDd: "", ctMsgNos: "", ddMsgNos: "", creditorNo: "", clearStd: "", clearCode: "", defaultForCur: "否", icEnable: "否", modified: "2026-11-02",
+    disableAutoMatch: "否", disableRecOpt: "否", tolType: "百分比", tolValue: 0,
+    address: "Preah Norodom Blvd", address2: "", postCode: "120102", city: "金边", country: "KH", phone: "", mobile: "", contact: "", fax: "", email: "", homePage: "www.ababank.com",
+    curCode: "", cur: "USD", postingGroup: "BANK", lastCheckNo: "", transitNo: "", lastStmtNo: "1", lastPmtStmtNo: "2", pmtRecNos: "", balLastStmt: 0,
+    swift: "ABAAKHPP", iban: "", importFormat: "ABA-CSV", exportFormat: "", entries: BLE, openRec: "1", openPmtRec: "2" },
+  { no: "ABA-THB", name: "ABA Bank（泰铢）", searchName: "ABA BANK（泰铢）", bankBranchNo: "", bankAccNo: "000 123 789", minBal: 0, ourContact: "", blocked: "否",
+    sepaDd: "", ctMsgNos: "", ddMsgNos: "", creditorNo: "", clearStd: "", clearCode: "", defaultForCur: "是", icEnable: "否", modified: "2026-11-02",
+    disableAutoMatch: "否", disableRecOpt: "否", tolType: "百分比", tolValue: 0,
+    address: "Preah Norodom Blvd", address2: "", postCode: "120102", city: "金边", country: "KH", phone: "", mobile: "", contact: "", fax: "", email: "", homePage: "www.ababank.com",
+    curCode: "THB", cur: "THB", postingGroup: "BANK-THB", lastCheckNo: "", transitNo: "", lastStmtNo: "", lastPmtStmtNo: "", pmtRecNos: "", balLastStmt: 0,
+    swift: "ABAAKHPP", iban: "", importFormat: "ABA-CSV", exportFormat: "", entries: [], sample: true },
+];
+BANK_ACCTS.forEach(b => { b.balance = +b.entries.reduce((s, e) => s + e.amt, 0).toFixed(2); b.balanceLcy = b.balance; b.glNo = BANK_PG[b.postingGroup]; });   // 样张没有外币分录，余额（本币）= 余额
+const bankByNo = no => BANK_ACCTS.find(b => b.no === no);
+
 // ABA 11 月对账单（对账单 1，2026-11-30），银行那边的写法
 const STMT1 = [
   { l: 1, date: "2026-11-02", text: "CAPITAL INJECTION MINGDA PARTNERS", amt: 40000 },
@@ -115,7 +137,7 @@ const STMT2 = [
 ];
 
 // 共用：按币种的小数位、日期比较
-const money = (n, cur) => fmt(n, cur === "KHR" ? 0 : 2);
+var money = (n, cur) => fmt(n, cur === "KHR" ? 0 : 2);   // var：银行账户清单（page-list.html?l=banks）同时加载 js/list.js，那里也有 money
 const isOverdue = (due, rem) => rem !== 0 && due < FIRM.workDate;
 
 // 维度（BC Dimension 348 / Dimension Value 349）：演示账套只有一个维度 部门 = 全局维度 1（总账设置），快捷维度 1 = 部门，2–8 没设

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>银行账户卡片 · Ledgerline</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/shell.css">
+</head>
+<body class="app">
+<div class="frame" id="ccFrame" data-nav="现金管理/银行账户">
+        <div class="app-bar">
+          <a class="brand" href="app.html">Ledgerline</a>
+          <nav class="mods"></nav>
+          <span class="grow"></span>
+          <button class="btn ghost icon sm sbtn" style="color:var(--bar-fg)" title="搜索（Alt+Q）" aria-label="搜索"><i data-i="search"></i></button>
+          <span class="av" title="Sokha Chan">SC</span>
+        </div>
+        <div class="appbody">
+          <aside class="subnav" id="subnavD">
+            <button class="cosw" title="金边明达会计师事务所有限公司 · 2026 账簿"><span class="ini">MD</span><span class="nm"><b>明达会计师事务所</b><span>2026 账簿</span></span><i data-i="down"></i></button>
+            <div class="sh"><span class="t">现金管理</span><span class="grow"></span><button class="btn ghost icon sm" data-subtoggle aria-label="收起页面栏"><i data-i="panelleft"></i></button></div>
+            <div class="groups"></div>
+          </aside>
+          <div class="pagewrap">
+            <nav class="crumbs" id="ccCrumbs"></nav>
+            <div class="page-head">
+              <h1 id="ccTitle" title="Bank Account Card（页面 370）"></h1><span class="badge danger" id="ccBadge" hidden></span><span class="badge draft" id="ccSample" hidden>样张</span>
+              <span class="grow"></span>
+              <div class="acts" id="ccActs"></div>
+            </div>
+            <div class="pagebody">
+              <div class="main"><div id="ccTabs"></div><div class="bnote" id="bkNote"></div></div>
+              <aside class="factbox" id="fbCc">
+                <div class="fh"><span class="t">信息</span><span class="grow"></span><button class="btn ghost icon sm" data-fbtoggle aria-label="收起信息栏"><i data-i="panelright"></i></button></div>
+                <div id="fbCcBody"></div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </div>
+
+<div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
+
+<script src="js/core.js"></script>
+<script src="js/nav.js"></script>
+<script src="data/firm.js"></script>
+<script src="js/firm-ui.js"></script>
+<script src="js/bank-account.js"></script>
+<script src="js/page-bank-account-card.js"></script>
+</body>
+</html>

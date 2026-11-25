@@ -71,14 +71,9 @@
 <div class="toast" id="toast" role="status"><i data-i="ok" class="ti"></i><span id="toastText"></span></div>
 
 <script src="js/core.js"></script>
-<script src="data/accounts.js"></script>
-<script src="data/invoices.js"></script>
-<script src="data/ledger.js"></script>
-<script src="data/customers.js"></script>
-<script src="js/picker.js"></script>
-<script src="js/grid.js"></script>
 <script>
-// 一个清单页，按地址换清单配置：?l=invoices | quotes | orders | blanket | crmemos | returns | reminders | finchg | items；?side=posted 打开已过账那一边
+// 一个清单页，按地址换清单配置：?l=invoices | quotes | orders | blanket | crmemos | returns | reminders | finchg | items | banks；?side=posted 打开已过账那一边
+// 第 3 项 = 模块（默认 销售）；明达会计师事务所的清单（数据 data/firm.js）不加载 Mekong Trading 的数据（invoices / ledger / customers，和 firm.js 的名字重复），页面栏的公司换成明达
 const LIST_SRC = {
   invoices: ["销售发票", ["js/apply.js", "js/list-invoices.js"]],
   quotes: ["销售报价", ["data/items.js", "data/documents-A.js", "js/factbox-sales.js", "js/list-sales-A.js", "js/list-quotes.js"]],
@@ -89,10 +84,14 @@ const LIST_SRC = {
   reminders: ["催款单", ["data/documents-B.js", "js/list-reminders.js"]],
   finchg: ["财务费用通知单", ["data/documents-B.js", "js/list-fin-charge-memos.js"]],
   items: ["物品", ["data/items.js", "data/documents.js", "js/customer.js", "js/item.js", "js/list-items.js"]],
+  banks: ["银行账户", ["data/firm.js", "js/firm-ui.js", "js/bank-account.js", "js/list-bank-accounts.js"], "现金管理"],
 };
 const LIST_KEY = LIST_SRC[new URLSearchParams(location.search).get("l")] ? new URLSearchParams(location.search).get("l") : "invoices";
-$("listFrame").dataset.nav = "销售/" + LIST_SRC[LIST_KEY][0]; document.title = LIST_SRC[LIST_KEY][0] + " · Ledgerline"; $("lsTitle").textContent = LIST_SRC[LIST_KEY][0];
-LIST_SRC[LIST_KEY][1].forEach(src => document.write(`<script src="${src}"><\/script>`));
+const LIST_MOD = LIST_SRC[LIST_KEY][2] || "销售", LIST_FIRM = LIST_MOD !== "销售";
+$("listFrame").dataset.nav = LIST_MOD + "/" + LIST_SRC[LIST_KEY][0]; document.title = LIST_SRC[LIST_KEY][0] + " · Ledgerline"; $("lsTitle").textContent = LIST_SRC[LIST_KEY][0];
+if (LIST_FIRM) { $("subnav3").querySelector(".sh .t").textContent = LIST_MOD; $("subnav3").querySelector(".cosw").outerHTML = `<button class="cosw" title="金边明达会计师事务所有限公司 · 2026 账簿"><span class="ini">MD</span><span class="nm"><b>明达会计师事务所</b><span>2026 账簿</span></span><i data-i="down"></i></button>`; $("lsQ").placeholder = "搜编号、名称、银行账号…"; }
+[...(LIST_FIRM ? ["data/accounts.js"] : ["data/accounts.js", "data/invoices.js", "data/ledger.js", "data/customers.js"]), "js/picker.js", "js/grid.js", ...LIST_SRC[LIST_KEY][1]]
+  .forEach(src => document.write(`<script src="${src}"><\/script>`));
 </script>
 <script src="js/nav.js"></script>
 <script src="js/filter-pane.js"></script>

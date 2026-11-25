@@ -9,7 +9,7 @@ const ACT_TEXT = { print: "打印", export: "导出到 Excel", entries: "查找�
 const moreHtml = items => `<span class="dd"><button class="btn outline icon" data-more-acts aria-label="更多"><i data-i="more"></i></button><div class="menu" hidden>${items.map(([a, t, red]) => `<button data-ls="${a}" class="${red ? "dangerous" : ""}">${t}</button>`).join("")}</div></span>`;
 let lsPage = "draft", LS, lsOrder, lsHidden, lsPicked = new Set(), lsAnchor = null, lsWs = null, lsRows = [];
 const P = () => PAGES[lsPage], lcol = k => P().cols.find(c => c.k === k), lidx = k => lsOrder.indexOf(k);
-const money = (n, cur) => fmt(n, PLACES[cur] ?? 2);
+var money = (n, cur) => fmt(n, PLACES[cur] ?? 2);   // var：明达的清单（?l=banks）同时加载 data/firm.js，那里也有 money
 const PERIODS = { 全部: () => true, 本月: i => i.date.startsWith("2026-11"), 上月: i => i.date.startsWith("2026-10"), 今年: i => i.date.startsWith("2026"),
   custom: i => (!LS.from || i.date >= LS.from) && (!LS.to || i.date <= LS.to) };
 const PERIOD_RANGE = { 本月: { from: "2026-11-01", to: "2026-11-30" }, 上月: { from: "2026-10-01", to: "2026-10-31" }, 今年: { from: "2026-01-01", to: "2026-12-31" } };   // 给筛选窗格显示快捷日期

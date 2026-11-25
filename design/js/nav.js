@@ -12,7 +12,7 @@ const NAV = {
   ],
   现金管理: [
     ["日记账", [["收款日记账", "page-cash-journal.html", "Cash Receipt Journal（页面 255）"], ["付款日记账", "page-cash-journal.html?j=payment", "Payment Journal（页面 256）"], ["付款对账日记账", "page-pmt-recon.html", "Payment Reconciliation Journal（页面 1290；清单 Pmt. Reconciliation Journals 页面 1294）"]]],
-    ["银行", [["银行账户", null, "Bank Account List（页面 371）"], ["银行对账", "page-bank-rec.html", "Bank Acc. Reconciliation（页面 379；清单 Bank Acc. Reconciliation List 页面 388）"], ["银行对账单", null, "Bank Account Statement List（页面 389）"]]],
+    ["银行", [["银行账户", "page-list.html?l=banks", "Bank Account List（页面 371）+ Bank Account Card（页面 370）"], ["银行对账", "page-bank-rec.html", "Bank Acc. Reconciliation（页面 379；清单 Bank Acc. Reconciliation List 页面 388）"], ["银行对账单", null, "Bank Account Statement List（页面 389）"]]],
     ["现金流", [["现金流预测", null, "Cash Flow Forecast List（页面 849）"]]],
   ],
   // 销售：照 BC Business Manager 角色中心的 Sales 菜单，原样顺序、不分组（见 bc/sales-menu.md）。
