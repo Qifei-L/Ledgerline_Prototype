@@ -24,7 +24,7 @@
   <main>
     <h1 class="pg-title">组件</h1>
     <p class="pg-lead">每个组件单独看：用在哪、样子、交互。上面几个是能直接操作的例子；下面的清单、筛选、卡片、单据、报表直接嵌着应用里的页面（同一套代码）。规则和后台做法见 <a class="lk" href="rules.html">已定规则</a>，计划见 <a class="lk" href="roadmap.html">路线图</a>。</p>
-    <nav class="subtoc"><a href="#s4">按钮</a><a href="#s5">输入</a><a href="#s6">可编辑表格</a><a href="#s7">提示与错误</a><a href="#s8">弹窗与侧栏</a><a href="#s10">状态标签</a><a href="#cList">只读清单</a><a href="#cFilter">筛选</a><a href="#cCol">列设置 · 信息栏</a><a href="#cCard">卡片</a><a href="#cDoc">单据</a><a href="#cGrid">设置表</a><a href="#cReport">报表</a><a href="#cEmpty">加载中 · 没有结果</a><a href="#cShell">应用外框</a><a href="#cRc">角色中心</a><a href="#cFb">信息栏位置</a><a href="#cApply">核销</a><a href="#cPreview">过账预览</a><a href="#cNav">查找分录</a><a href="#cRec">对账两栏</a><a href="#cSteps">月结步骤</a></nav>
+    <nav class="subtoc"><a href="#s4">按钮</a><a href="#s5">输入</a><a href="#s6">可编辑表格</a><a href="#s7">提示与错误</a><a href="#s8">弹窗与侧栏</a><a href="#s10">状态标签</a><a href="#cList">只读清单</a><a href="#cFilter">筛选</a><a href="#cCol">列设置 · 信息栏</a><a href="#cCard">卡片</a><a href="#cDoc">单据</a><a href="#cGrid">设置表</a><a href="#cReport">报表</a><a href="#cEmpty">加载中 · 没有结果</a><a href="#cShell">应用外框</a><a href="#cRc">角色中心</a><a href="#cFb">信息栏位置</a><a href="#cApply">核销</a><a href="#cPreview">过账预览</a><a href="#cNav">查找分录</a><a href="#cRec">对账两栏</a><a href="#cSteps">月结步骤</a><a href="#cDim">维度</a></nav>
 <!-- ========== 4 按钮 ========== -->
     <section class="s" id="s4">
       <h2>按钮</h2>
@@ -346,6 +346,65 @@
       <div class="embed"><iframe src="page-purch-invoice.html" title="费用录入（采购发票，科目行）" loading="lazy" style="height:600px"></iframe><a class="lk xs" href="page-purch-invoice.html">在应用里打开</a></div>
     </section>
 
+
+    <section class="s" id="cDim">
+      <h2>维度（Dimensions）</h2>
+      <p class="cap"><b class="k">用在哪</b>：单据表头和每一行（采购 / 销售发票、贷项通知单、订单）、一般日记账行；已过账单据和分类账分录只读。BC 对象：维度弹窗 = Edit Dimension Set Entries（页面 480，已过账的只读 = 页面 479）；快捷维度 = 总账设置的 Shortcut Dimension 1–8 Code；默认维度 = Default Dimension（表 352）+ Default Dimension Priority（页面 543）；组合 = Dimension Combinations（页面 538 / 539）；信息栏 = Dimension Set Entries FactBox（页面 699）。</p>
+      <p class="cap"><b class="k">样子</b>：表头和行上的快捷维度像普通的选择字段，值后面一个小标记写它从哪来（供应商、科目、项目、表头）；弹窗是一张四列小表（维度代码、维度名称、维度值代码、维度值名称）+ 来源；全局维度 1 / 2 带“全局”标记；冻结的值在查找里灰着、不能选。</p>
+      <p class="cap"><b class="k">交互</b>：页头“维度”和行 ⋯ 菜单“维度”（<kbd>Alt</kbd>+<kbd>D</kbd>）打开弹窗；弹窗里点代码格查找，最后一行“添加维度…”加一行，行号上点垃圾桶两次删一行（同可编辑表格）；确定 / 取消。改表头的维度、单据上已经有行时问“是否更新行上的维度？”。维度不对的行：行号变红，格子红三角，底栏“N 个问题”，过账时拦下。</p>
+      <p class="cap"><b class="k">示例数据</b>：部门（DEPARTMENT：AUDIT 审计、BOOKKEEPING 记账、TAX 税务）是演示账套的维度；<span class="exmark">示例</span> <b>项目</b>（PROJECT，全局维度 2）、项目卡片 J00010 和下面这张单据只在这一节，用来演示多个维度、组合和取值规则，演示账套里没有。在应用里看：<a class="lk" href="page-purch-invoice.html">采购发票 PI-0008</a>（只有部门）。</p>
+
+      <h3 class="sub">单据上：表头字段、行上的列、信息栏</h3>
+      <div class="demo dimdemo" id="dimDemo"><div class="main" id="dimDemoDoc"></div><aside class="factbox" id="dimDemoFb"></aside></div>
+      <p class="xs muted" style="margin:6px 0 0">点一行看信息栏；点部门 / 项目格查找（试 Y2025：冻结，选不了）；页头“维度”或行 ⋯ 打开弹窗；表头改部门 → 问要不要更新行。第 2 行是组合错误（税务 × Riverside 酒店年审），第 3 行科目 660203 的部门“必须填写”但被删了。</p>
+
+      <h3 class="sub">维度弹窗（BC 页面 480）</h3>
+      <div class="row" style="margin-bottom:8px;gap:8px"><button class="btn outline sm" data-dxopen="head">打开：表头</button><button class="btn outline sm" data-dxopen="0">打开：第 1 行</button><button class="btn outline sm" data-dxopen="1">打开：第 2 行（组合错误）</button><button class="btn outline sm" data-dxopen="2">打开：第 3 行（缺必填）</button><button class="btn outline sm" data-dxopen="ro">打开：已过账（只读，页面 479）</button></div>
+      <div id="dimDlgStatic"></div>
+      <p class="xs muted" style="margin:6px 0 12px">上面是第 2 行的弹窗（不弹出的样子）：错误写在表下，确定可以先存，过账时拦下（BC 在过账时检查组合和取值规则）。缺的必填维度多一行红底，点它直接加。</p>
+      <div id="dimDlgRo"></div>
+
+      <div class="cols" style="margin-top:12px">
+        <div class="demo"><h3 class="sub" style="margin-top:0">查找维度值</h3><div id="dimLkVal" style="max-width:320px"></div>
+          <p class="xs muted" style="margin:8px 0 0">当前值打勾；冻结的（Blocked）灰、划线、写“已冻结”，点不了；快捷维度字段多一个“清除”（弹窗里删值用删行）。</p></div>
+        <div class="demo"><h3 class="sub" style="margin-top:0">查找维度（加一行时）</h3><div id="dimLkDim" style="max-width:320px"></div>
+          <p class="xs muted" style="margin:8px 0 0">已经有的维度不再列出；全局维度带标记。</p></div>
+        <div class="demo"><h3 class="sub" style="margin-top:0">改表头维度：是否更新行上的维度？</h3><div id="dimConfirmStatic"></div>
+          <p class="xs muted" style="margin:8px 0 0">BC：You may have changed a dimension. Do you want to update the lines?（UpdateAllLineDim）。按钮写动作（已定规则的再确认）；关掉 = 只改表头。更新行 = 表头改了的维度改到每一行，表头删掉的维度只从值和表头一样的行上删（BC GetDeltaDimSetID）。</p></div>
+      </div>
+
+      <div class="cols" style="margin-top:12px">
+        <div class="demo"><h3 class="sub" style="margin-top:0">快捷维度 1–8（字段和列）</h3><div id="dimShortcuts"></div>
+          <p class="xs muted" style="margin:8px 0 0">表头字段 = 快捷维度 1、2（BC 单据表头只放 1、2，其余在弹窗里改）；行上的列 = 1–8 里设了的，3–8 默认收在列设置里。列标题 = 维度名称。</p></div>
+        <div class="demo"><h3 class="sub" style="margin-top:0">来源标记和取值规则</h3><div id="dimMarks"></div></div>
+      </div>
+
+      <div class="demo" style="margin-top:12px">
+        <h3 class="sub" style="margin-top:0">维度组合错误、缺必填（过账时）</h3>
+        <div id="dimCombos"></div>
+        <p class="xs muted" style="margin:10px 0 4px">过账时的问题（BC Purch.-Post CheckDim：单据 + 行号 + 原因；BC 碰到第一条就停，我们在底栏一次列全，过账按钮弹第一条）：</p>
+        <div id="dimPostErrs"></div>
+        <div class="toast static err" style="margin-top:8px"><i data-i="alert" class="ti"></i><span>采购发票（示例） 第 2 行使用的维度组合被冻结：维度组合 部门 - TAX 和 项目 - ANGKOR 不能同时使用。</span></div>
+      </div>
+
+      <ul class="rules">
+        <li><b>一个维度集</b>（Dimension Set ID）= 表头一个、每行一个；快捷维度字段只是它的一部分，改字段 = 改集。全局维度 1、2 同时写到字段上（分录也带）。</li>
+        <li><b>默认值</b>：表头从往来方卡片带；行 = 表头的集 + 行编号（科目 / 物品）+ 项目的默认维度；同一个维度两个来源，按默认维度优先级。</li>
+        <li><b>不改历史</b>：已过账单据、分类账分录的维度只读（页面 479）；要改用 BC 的更正（贷项通知单），或总账分录上的“更正维度”（BC 2583 Dimension Correction，还没设计）。</li>
+        <li><b>和 BC 不一样的地方</b>（待业主确认）：弹窗多一列“来源”、行上的格子带来源标记（BC 不显示值从哪来）；快捷维度格显示维度值名称、悬停看代码（BC 显示代码；沿用采购发票页现在的写法）；底栏一次列出全部维度问题（BC 过账碰到第一条就停）。</li>
+      </ul>
+      <div class="bnote"><b>设计说明 · 后台要什么</b>（只在设计稿里）
+        <ul>
+          <li><b>已有</b>：表 维度 348、维度值 349（冻结、全局维度编号）、维度组合 350 / 351、默认维度 352（取值规则 <code>value_posting</code>：<code>code_mandatory</code> / <code>same_code</code> / <code>no_code</code>）、默认维度优先级 354、维度集分录 480；页面 536 / 537 / 538 / 539 / 540 / 543、577 更改全局维度、479 维度集分录（只读清单）。引擎：表头 / 行 / 日记账行写入时按默认维度和优先级建集（BC CreateDim），快捷维度 1–8，表头改了改到行（<code>dimension::delta</code> = GetDeltaDimSetID），操作 <code>edit_dimensions</code>（页面 480：<code>table</code>、<code>key</code>、<code>dimensions</code>、<code>update_lines</code>），过账时 CheckDimIDComb / CheckDimValuePosting（BC 原话，带单据和行号），核对用例 <code>parity/dimension-cases.json</code>。</li>
+          <li><b>缺 1</b>：页面 51 / 55（还有 43 / 47、39）没有“维度”动作：表头加一个 Page 范围、行加一个 Repeater 范围的动作，跑 <code>edit_dimensions</code>。也没有页面 480 的描述（479 是 <code>editable: false</code>、按集编号排）：要一份可编辑的 480（维度代码、维度值代码可查找，名称只读），或者说明弹窗由前端画、只调 <code>edit_dimensions</code>。</li>
+          <li><b>缺 2</b>：表头直接改快捷维度字段时，引擎总是更新行（“BC 不弹窗时答是”），没有问句也没法答“否”。要么记录写入也能带 <code>update_lines</code>，并像动作的 <code>confirm</code>（<code>ConfirmPrompt</code>）一样给出问句；要么前端改表头维度一律走 <code>edit_dimensions</code>。</li>
+          <li><b>缺 3</b>：来源标记要知道每个值从哪来：<code>default_dim_id</code> 里算的时候知道（缓冲里有来源表），但不存也不返回。BC 也不存，这是我们加的（要业主同意）：建议读维度集时多返回 <code>source_table</code> / <code>source_no</code>（重新跑一遍 GetDefaultDimID 比对，值相同 = 来自默认）。</li>
+          <li><b>缺 4</b>：取值规则提示要“这一行适用的默认维度规则”：前端得知道行的来源（往来方、行编号、项目）再去查页面 540；建议一个读接口按记录返回适用的规则。</li>
+          <li><b>缺 5</b>：底栏一次列出全部维度问题：<code>check_document</code> 碰到第一条就返回（同 BC）；预览 / 检查要能返回全部问题，每条带 <code>line_no</code> 和维度代码（结构化错误），点一条跳到那一行那一格。</li>
+          <li><b>缺 6</b>：页面 51 的 <code>factBoxes</code> 只有供应商统计；加“维度”（BC 页面 699 Dimension Set Entries FactBox，链接选中行的 <code>dimension_set_id</code>），可以复用 479 的字段。</li>
+          <li><b>缺 7</b>：页面 55 的 repeater 只有快捷维度 1–3；照 BC 加到 8，按总账设置的 Shortcut Dimension 3–8 Code 决定显示不显示，列标题 = 维度名称（BC CaptionClass 1,2,n）。</li>
+        </ul></div>
+    </section>
   </main>
 </div>
 
@@ -366,5 +425,9 @@
 <script src="js/grid.js"></script>
 <script src="js/apply.js"></script>
 <script src="js/page-foundations.js"></script>
+<script src="data/firm.js"></script>
+<script src="js/firm-ui.js"></script>
+<script src="js/dimensions.js"></script>
+<script src="js/dim-demo.js"></script>
 </body>
 </html>

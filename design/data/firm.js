@@ -117,3 +117,16 @@ const STMT2 = [
 // 共用：按币种的小数位、日期比较
 const money = (n, cur) => fmt(n, cur === "KHR" ? 0 : 2);
 const isOverdue = (due, rem) => rem !== 0 && due < FIRM.workDate;
+
+// 维度（BC Dimension 348 / Dimension Value 349）：演示账套只有一个维度 部门 = 全局维度 1（总账设置），快捷维度 1 = 部门，2–8 没设
+const FIRM_DIMS = {
+  dims: { DEPARTMENT: { name: "部门", values: [["AUDIT", "审计"], ["BOOKKEEPING", "记账"], ["TAX", "税务"]] } },
+  globals: ["DEPARTMENT", ""],
+  shortcuts: ["DEPARTMENT", "", "", "", "", "", "", ""],
+  // 默认维度（BC Default Dimension 352）：演示账套没有，下面两条是采购发票 PI-0008 的设计样张。vp = Value Posting："" / mandatory / same / nocode
+  defaults: [
+    { t: "vend", no: "V00160", dim: "DEPARTMENT", val: "BOOKKEEPING", vp: "" },
+    { t: "gl", no: "660204", dim: "DEPARTMENT", val: "", vp: "mandatory" },
+  ],
+  combos: [], valueCombos: [],
+};
