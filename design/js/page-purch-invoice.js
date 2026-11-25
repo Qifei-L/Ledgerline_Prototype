@@ -1,18 +1,18 @@
 // 费用录入 = BC 采购发票（Purchase Invoice，页面 51；行 = Purchase Invoice Subform，页面 55），行类型“总账科目”（G/L Account）。
 // 增值税：行的 VAT Prod. Posting Group × 供应商的 VAT Bus. Posting Group → 增值税过账设置（KH：国内 × VAT10 = 10 %；境外 × VAT10 = 反向征收 10 %；个人 × VAT10 = 0 %）。
 // 预扣税：行的 WHT Product Posting Group × 供应商的 WHT Business Posting Group → 预扣税过账设置（KH 本地化，BC 亚太版的 WHT 同理）；开票时计提，供应商分录是扣税后的净额（演示账套的做法：付款付净额）。
-// 三张样张：?no=PI-0008（境外 IT：反向征收 + 预扣 14 %）、PI-0009（个人房东：没有增值税，预扣 10 %）、PI-0010（EDC 水电：增值税 10 %，不预扣）。
+// 三张样张：?no=PDI-008（境外 IT：反向征收 + 预扣 14 %）、PDI-009（个人房东：没有增值税，预扣 10 %）、PDI-010（EDC 水电：增值税 10 %，不预扣）。
 const PIS = {
-  "PI-0008": { vend: "V00160", ext: "BCIT-2026-1255", date: "2026-12-08", docDate: "2026-12-06", due: "2027-01-07", pmeth: "银行转账", dim: "记账",
+  "PDI-008": { vend: "V00160", ext: "BCIT-2026-1255", date: "2026-12-08", docDate: "2026-12-06", due: "2027-01-07", pmeth: "银行转账", dim: "记账",
     lines: [{ acc: "660204", desc: "2026 年 12 月云会计软件及 IT 支持", qty: 1, cost: 600, vat: "VAT10", wht: "服务", dept: "记账" },
             { acc: "660204", desc: "新增用户许可 3 个（12 月）", qty: 3, cost: 30, vat: "VAT10", wht: "服务", dept: "审计" }] },
-  "PI-0009": { vend: "V00140", ext: "RENT-2026-12", date: "2026-12-08", docDate: "2026-12-01", due: "2026-12-08", pmeth: "银行转账", dim: "",
+  "PDI-009": { vend: "V00140", ext: "RENT-2026-12", date: "2026-12-08", docDate: "2026-12-01", due: "2026-12-08", pmeth: "银行转账", dim: "",
     lines: [{ acc: "660202", desc: "2026 年 12 月办公室租金（BKK1）", qty: 1, cost: 2000, vat: "VAT10", wht: "租金", dept: "" }] },
-  "PI-0010": { vend: "V00120", ext: "EDC-2026-12-05118", date: "2026-12-08", docDate: "2026-12-05", due: "2026-12-08", pmeth: "银行转账", dim: "",
+  "PDI-010": { vend: "V00120", ext: "EDC-2026-12-05118", date: "2026-12-08", docDate: "2026-12-05", due: "2026-12-08", pmeth: "银行转账", dim: "",
     lines: [{ acc: "660207", desc: "2026 年 11—12 月电费", qty: 1, cost: 318, vat: "VAT10", wht: "", dept: "" },
             { acc: "660207", desc: "2026 年 11—12 月水费", qty: 1, cost: 42, vat: "VAT10", wht: "", dept: "" }] },
 };
-const NO = PIS[new URLSearchParams(location.search).get("no")] ? new URLSearchParams(location.search).get("no") : "PI-0008", P = PIS[NO], V = VENDS[P.vend];
+const NO = PIS[new URLSearchParams(location.search).get("no")] ? new URLSearchParams(location.search).get("no") : "PDI-008", P = PIS[NO], V = VENDS[P.vend];
 const vatPct = () => V.vatBus === "个人" ? 0 : 10, reverse = V.vatBus === "境外";
 const whtPct = l => l.wht && V.whtBus ? (WHT_PCT[`${V.whtBus}|${l.wht}`] ?? 0) : 0;
 const amt = l => l.qty * l.cost;
@@ -79,7 +79,7 @@ function renderFb() {
   const vb = P.vend === "V00110" ? 495 : 0;
   $("piFbBody").innerHTML = `<div class="fs"><h5 title="Incoming Document Files">附件</h5><a class="lk" href="#">${P.ext}.pdf</a></div>
     <div class="fs"><h5 title="Vendor Statistics FactBox">供应商统计 · ${P.vend}</h5><div class="kv"><span>${V.name}</span></div>${kv("余额（本币）", fmt(vb))}${kv("未结发票（本币）", fmt(vb))}${kv("逾期金额（本币）", "0.00")}${kv("本张发票（本币）", fmt(payable))}<hr class="fshr">${kv("合计（本币）", `<b>${fmt(vb + payable)}</b>`)}</div>
-    <div class="fs"><h5 title="Vendor Hist. Buy-from FactBox">供应商购买历史</h5>${kv("进行中的采购发票", `<a class="lk" href="#">1</a>`)}${kv("已过账采购发票", `<a class="lk" href="page-navigate.html?doc=PPI-0003">${P.vend === "V00140" ? 1 : 1}</a>`)}${kv("已过账采购贷项通知单", "0")}</div>
+    <div class="fs"><h5 title="Vendor Hist. Buy-from FactBox">供应商购买历史</h5>${kv("进行中的采购发票", `<a class="lk" href="#">1</a>`)}${kv("已过账采购发票", `<a class="lk" href="page-navigate.html?doc=PI-003">${P.vend === "V00140" ? 1 : 1}</a>`)}${kv("已过账采购贷项通知单", "0")}</div>
     <div class="fs"><h5 title="Purchase Line FactBox">这一行 · ${lineSel + 1}</h5><div class="kv"><span>${l.acc}</span><span>${GL[l.acc]}</span></div>
       ${kv("行金额", fmt(amt(l)))}${kv("增值税", reverse ? `反向征收 ${fmt(r2(amt(l) * 0.1))}` : fmt(r2(amt(l) * vatPct() / 100)))}${kv("预扣税", l.wht ? `${whtPct(l)}% · ${fmt(r2(amt(l) * whtPct(l) / 100))}` : "—")}
       ${l.wht ? kv("预扣税科目", V.whtBus === "非居民" ? "222122" : "222121") : ""}</div>
@@ -91,7 +91,7 @@ $("piNote").innerHTML = `<b>设计说明 · 后台要什么</b>（只在设计�
   <li>合计框里的“预扣税 / 应付供应商”要后台算（现在的 <code>amount_including_vat</code> 不含预扣税）：建议页面描述加 FlowField 或读预览接口 <code>effects.wht_entries</code>。反向征收的“自行计税”金额同理（<code>effects.vat_entries</code>）。</li>
   <li>动作照页面 51 的 actions：<code>PreviewPosting</code> / <code>Post</code>（<code>purch_post</code>）、<code>TestReport</code>（报表 402）、<code>CopyDocument</code>；发布 / 取消发布 = <code>release_purchase_document</code> / <code>reopen_purchase_document</code>。</li>
   <li>维度（组件见 <a class="lk" href="components.html#cDim">组件 · 维度</a>）：表头动作“维度”、行 ⋯ 菜单“维度”打开 BC 页面 480；表头部门 = 快捷维度 1，改了且有行时问“是否更新行上的维度？”（后台 <code>edit_dimensions</code> 的 <code>update_lines</code>）。表头部门来自供应商 V00160 的默认维度、科目 660204 的部门“必须填写”是设计样张（演示账套没有默认维度）。</li>
-  <li>编号：未过账 PI-，已过账 PPI-（照销售的 SI- / PSI-）；后台现在已过账的叫 PI-，待统一（同 HANDOVER 里销售编号的问题）。</li></ul>`;
+  <li>编号：未过账 PDI-，已过账 PI-（照销售的 SDI- / SI-）。</li></ul>`;
 // —— 维度：表头动作“维度”、表头的部门字段、行的部门格、行的 ⋯ 菜单 → 维度
 async function setHead(nw) {
   const old = P.hd, ch = [...new Set([...old, ...nw].map(e => e.dim))].filter(c => dimGet(old, c)?.val !== dimGet(nw, c)?.val);
@@ -137,7 +137,7 @@ document.addEventListener("click", e => {
   const tr = e.target.closest("tr[data-pick]"); if (tr) { lineSel = +tr.dataset.pick; render(); return; }
   const t = e.target.closest("[data-todo]"); if (t) { e.preventDefault(); toast(`${t.dataset.todo}：还没设计`); return; }
   const a = e.target.closest("[data-a]"); if (!a) return;
-  if (a.dataset.a === "post") { const es = allErrs(); if (es.length) toast(dimPostErr(`采购发票 ${NO}`, es[0].line, es[0]), true); else toast(`已过账为 PPI-0008（样张不改数据）`); }
+  if (a.dataset.a === "post") { const es = allErrs(); if (es.length) toast(dimPostErr(`采购发票 ${NO}`, es[0].line, es[0]), true); else toast(`已过账为 PI-008（样张不改数据）`); }
   else if (a.dataset.a === "dims") editHeadDims();
   else if (a.dataset.a === "stats") fdlg(`<div><h4>采购发票统计 · ${NO}</h4><div class="desc">Purchase Invoice Statistics（页面 400）</div></div>
     <div class="stat2"><div class="fs">${[["金额", fmt(base)], ["增值税 %", reverse ? "10（反向征收）" : vatPct()], ["增值税额", fmt(vat)], ["含税金额", fmt(gross)]].map(([k, v]) => `<div class="kv"><span class="muted">${k}</span><span class="num">${v}</span></div>`).join("")}</div>

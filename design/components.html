@@ -237,7 +237,7 @@
       <p class="cap"><b class="k">用在哪</b>：销售发票这类单据。</p>
       <p class="cap"><b class="k">样子</b>：表头分组（常规、付款、发货与开票），行表格，右下合计框。</p>
       <p class="cap"><b class="k">交互</b>：按状态能改 / 只读；显示更多；行的键盘同可编辑表格。</p>
-      <div class="embed"><iframe src="page-document.html?no=PSI-0108" title="单据：表头分组、行、合计" loading="lazy" style="height:620px"></iframe><a class="lk xs" href="page-document.html?no=PSI-0108">在应用里打开</a></div>
+      <div class="embed"><iframe src="page-document.html?no=SI-108" title="单据：表头分组、行、合计" loading="lazy" style="height:620px"></iframe><a class="lk xs" href="page-document.html?no=SI-108">在应用里打开</a></div>
     </section>
 
     <section class="s" id="cGrid">
@@ -320,7 +320,7 @@
       <p class="cap"><b class="k">用在哪</b>：已过账单据、分类账分录上的“查找分录”，角色中心动作（BC 页面 344）。</p>
       <p class="cap"><b class="k">样子</b>：上面按单据找 + 单据 + 来源三块；下面同过账预览的两栏。</p>
       <p class="cap"><b class="k">交互</b>：改单据编号回车；点表看记录；点已过账单据那一行打开单据。</p>
-      <div class="embed"><iframe src="page-navigate.html?doc=PPI-0003" title="查找分录（Navigate）" loading="lazy" style="height:520px"></iframe><a class="lk xs" href="page-navigate.html?doc=PPI-0003">在应用里打开</a></div>
+      <div class="embed"><iframe src="page-navigate.html?doc=PI-003" title="查找分录（Navigate）" loading="lazy" style="height:520px"></iframe><a class="lk xs" href="page-navigate.html?doc=PI-003">在应用里打开</a></div>
     </section>
 
     <section class="s" id="cRec">
@@ -353,7 +353,7 @@
       <p class="cap"><b class="k">用在哪</b>：单据表头和每一行（采购 / 销售发票、贷项通知单、订单）、一般日记账行；已过账单据和分类账分录只读。BC 对象：维度弹窗 = Edit Dimension Set Entries（页面 480，已过账的只读 = 页面 479）；快捷维度 = 总账设置的 Shortcut Dimension 1–8 Code；默认维度 = Default Dimension（表 352）+ Default Dimension Priority（页面 543）；组合 = Dimension Combinations（页面 538 / 539）；信息栏 = Dimension Set Entries FactBox（页面 699）。</p>
       <p class="cap"><b class="k">样子</b>：表头和行上的快捷维度像普通的选择字段，值后面一个小标记写它从哪来（供应商、科目、项目、表头）；弹窗是一张四列小表（维度代码、维度名称、维度值代码、维度值名称）+ 来源；全局维度 1 / 2 带“全局”标记；冻结的值在查找里灰着、不能选。</p>
       <p class="cap"><b class="k">交互</b>：页头“维度”和行 ⋯ 菜单“维度”（<kbd>Alt</kbd>+<kbd>D</kbd>）打开弹窗；弹窗里点代码格查找，最后一行“添加维度…”加一行，行号上点垃圾桶两次删一行（同可编辑表格）；确定 / 取消。改表头的维度、单据上已经有行时问“是否更新行上的维度？”。维度不对的行：行号变红，格子红三角，底栏“N 个问题”，过账时拦下。</p>
-      <p class="cap"><b class="k">示例数据</b>：部门（DEPARTMENT：AUDIT 审计、BOOKKEEPING 记账、TAX 税务）是演示账套的维度；<span class="exmark">示例</span> <b>项目</b>（PROJECT，全局维度 2）、项目卡片 J00010 和下面这张单据只在这一节，用来演示多个维度、组合和取值规则，演示账套里没有。在应用里看：<a class="lk" href="page-purch-invoice.html">采购发票 PI-0008</a>（只有部门）。</p>
+      <p class="cap"><b class="k">示例数据</b>：部门（DEPARTMENT：AUDIT 审计、BOOKKEEPING 记账、TAX 税务）是演示账套的维度；<span class="exmark">示例</span> <b>项目</b>（PROJECT，全局维度 2）、项目卡片 J00010 和下面这张单据只在这一节，用来演示多个维度、组合和取值规则，演示账套里没有。在应用里看：<a class="lk" href="page-purch-invoice.html">采购发票 PDI-008</a>（只有部门）。</p>
 
       <h3 class="sub">单据上：表头字段、行上的列、信息栏</h3>
       <div class="demo dimdemo" id="dimDemo"><div class="main" id="dimDemoDoc"></div><aside class="factbox" id="dimDemoFb"></aside></div>

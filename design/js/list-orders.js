@@ -68,7 +68,7 @@ const LIST = {
   },
 };
 // 过账（BC codeunit 81 Sales-Post (Yes/No) → Posting Selection Management）：先选 发货 / 开票 / 发货并开票（默认发货并开票）
-// 发货 → 已过账销售发货单 PSS-…；开票 → 已过账销售发票 PSI-…（只开已发货未开票的数量）；全部发完、开完的订单 BC 自动删除
+// 发货 → 已过账销售发货单 PSS-…；开票 → 已过账销售发票 SI-…（只开已发货未开票的数量）；全部发完、开完的订单 BC 自动删除
 async function aPostOrders() {
   const picked = aPicked(); if (!picked.length) { toast("先选中一张订单", true); return; }
   const bad = picked.find(i => i.st === "pending"); if (bad) { aPendingBlock(bad, "过账"); return; }
@@ -79,7 +79,7 @@ async function aPostOrders() {
     const ship = r !== "invoice", inv = r !== "ship";
     if (inv && !ship && o.sni === 0) return;   // 只开票但没有已发货未开票的：BC 提示“没有可过账的内容”
     let s = null; if (ship && !o.complete) { s = aNext("PSS"); SHIPMENTS.push({ no: s, date: A_TODAY, custNo: o.custNo, cust: o.cust, cur: o.cur, location: o.location, printed: 0, orderNo: o.no, src: o.no, ref: o.ref, shipDate: A_TODAY, agent: "", tracking: "", st: inv ? "invoiced" : "notinv", invNo: "", memo: o.memo }); }
-    let v = null; if (inv) { v = aNext("PSI"); if (s) SHIPMENTS[SHIPMENTS.length - 1].invNo = v; SHIPMENTS.filter(x => x.orderNo === o.no && x.st === "notinv").forEach(x => { x.st = "invoiced"; x.invNo = v; }); }
+    let v = null; if (inv) { v = aNext("SI"); if (s) SHIPMENTS[SHIPMENTS.length - 1].invNo = v; SHIPMENTS.filter(x => x.orderNo === o.no && x.st === "notinv").forEach(x => { x.st = "invoiced"; x.invNo = v; }); }
     if ((ship && inv) || (inv && o.complete)) ORDERS.splice(ORDERS.indexOf(o), 1);   // 全部发完、开完：订单删除（同 BC）
     else if (ship) Object.assign(o, { st: "released", shipped: true, complete: true, sni: aLcy(o.gross, o.cur), sniBase: aLcy(o.amt, o.cur), ready: false, late: false });
     else Object.assign(o, { sni: 0, sniBase: 0 });

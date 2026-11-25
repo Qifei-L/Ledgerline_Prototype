@@ -74,7 +74,7 @@ async function cmEditDelete(act) {
     const m = picked[0], bad = cmBlock(m);
     if (bad) { lsNotice(m.no, bad); return; }
     if ((await lsDialog(`删除 ${m.no}？${m.applies} 会恢复为未收`, [["cancel", "取消"], ["ok", "删除", "danger"]])) !== "ok") return;
-    const n = `PSI-0${122 + CM_POSTED.filter(cmDead).length}`;   // PSI-0121 已被发票“修改”模拟占用
+    const n = `SI-${122 + CM_POSTED.filter(cmDead).length}`;   // SI-121 已被发票“修改”模拟占用
     Object.assign(m, { st: "cancelled", newNo: n }); lsRender(); toastHtml(`已删除（冲回发票 <a class="lk" href="#">${n}</a>）`); return;
   }
   if ((await lsDialog(picked.length > 1 ? `删除 ${picked.length} 张贷项通知单？` : `删除 ${picked[0].no}？`, [["cancel", "取消"], ["ok", "删除", "danger"]])) !== "ok") return;

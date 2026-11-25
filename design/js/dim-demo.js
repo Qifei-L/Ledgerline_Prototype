@@ -55,7 +55,7 @@ function renderDimDemo() {
 // 不弹出的几种状态
 function renderDimStatic() {
   $("dimDlgStatic").innerHTML = `<div class="dialog dimdlg static"><div class="dimbody">${dimEditHtml({ title: "维度", desc: `采购发票（示例）· 第 2 行 · 660203 ${GL["660203"]} · 项目 J00010`, set: DX.lines[1].ds, sources: dlsrc(DX.lines[1]), armed: -1 })}</div></div>`;
-  $("dimDlgRo").innerHTML = `<div class="dialog dimdlg static"><div class="dimbody">${dimEditHtml({ title: "维度", desc: "已过账采购发票 PPI-0007 · 第 1 行 · Dimension Set Entries（页面 479，只读）", set: [{ dim: "DEPARTMENT", val: "BOOKKEEPING", src: null }], readOnly: true })}</div></div>`;
+  $("dimDlgRo").innerHTML = `<div class="dialog dimdlg static"><div class="dimbody">${dimEditHtml({ title: "维度", desc: "已过账采购发票 PI-007 · 第 1 行 · Dimension Set Entries（页面 479，只读）", set: [{ dim: "DEPARTMENT", val: "BOOKKEEPING", src: null }], readOnly: true })}</div></div>`;
   $("dimLkVal").innerHTML = dimLookupStatic({ dim: "PROJECT", cur: "ANGKOR", hover: 2, clear: true });
   $("dimLkDim").innerHTML = dimLookupStatic({ skip: ["DEPARTMENT"] });
   $("dimConfirmStatic").innerHTML = `<div class="dialog static" style="max-width:460px;box-shadow:var(--shadow-md)"><div><h4>是否更新行上的维度？</h4><div class="desc">表头的维度改了，单据上已经有 3 行</div></div>
@@ -102,7 +102,7 @@ document.addEventListener("click", async e => {
   const d = t.dataset;
   if (d.dxa === "head") return dxHead();
   if (d.dxa === "post") { const es = dAll(); return es.length ? toast(dimPostErr("采购发票（示例）", es[0].line, es[0]), true) : toast("已过账（样张不改数据）"); }
-  if (d.dxopen) { if (d.dxopen === "head") return dxHead(); if (d.dxopen === "ro") return dimEdit({ title: "维度", desc: "已过账采购发票 PPI-0007 · 第 1 行 · Dimension Set Entries（页面 479，只读）", set: [{ dim: "DEPARTMENT", val: "BOOKKEEPING", src: null }], readOnly: true }); return dxLine(+d.dxopen); }
+  if (d.dxopen) { if (d.dxopen === "head") return dxHead(); if (d.dxopen === "ro") return dimEdit({ title: "维度", desc: "已过账采购发票 PI-007 · 第 1 行 · Dimension Set Entries（页面 479，只读）", set: [{ dim: "DEPARTMENT", val: "BOOKKEEPING", src: null }], readOnly: true }); return dxLine(+d.dxopen); }
   if (d.dxmore != null) return dxLine(+d.dxmore);
   if (d.dxiss) { dSel = +d.dxiss - 1; return renderDimDemo(); }
   if (d.dimfld) { const c = DEMO_DIMS.shortcuts[+d.dimfld - 1], v = await dimLookup(t, { dim: c, cur: dimGet(DX.hd, c)?.val, clear: true });

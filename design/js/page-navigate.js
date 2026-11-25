@@ -3,20 +3,20 @@
 // 从哪进：已过账单据、分类账分录、日记账行的“查找分录”（BC 的 Find entries，Ctrl+Alt+Q），角色中心的动作。
 const DOCS = {
   "RC-0002": { date: "2026-11-14", type: "付款", src: ["客户", "C00150"], docT: "收款（已过账的日记账行）", ext: "ABA-TT-77110",
-    gl: [["1002", "收款 PSI-0005", 3630, 0], ["1122", "收款 PSI-0005", 0, 3630], ["660305", "收款 PSI-0005 银行手续费", 3, 0], ["1002", "收款 PSI-0005 银行手续费", 0, 3]],
-    cle: [{ e: 13, dt: "付款", party: "C00150", desc: "收款 PSI-0005", amt: -3630, rem: 0, open: false }],
+    gl: [["1002", "收款 SI-005", 3630, 0], ["1122", "收款 SI-005", 0, 3630], ["660305", "收款 SI-005 银行手续费", 3, 0], ["1002", "收款 SI-005 银行手续费", 0, 3]],
+    cle: [{ e: 13, dt: "付款", party: "C00150", desc: "收款 SI-005", amt: -3630, rem: 0, open: false }],
     dtl: [{ e: 14, typ: "初始分录", party: "C00150", amt: -3630, le: 13 }, { e: 15, typ: "核销", party: "C00150", amt: 3630, le: 13 }, { e: 16, typ: "核销", party: "C00150", amt: -3630, le: 5 }],
-    bank: [{ e: 5, desc: "收款 PSI-0005", amt: 3630 }, { e: 6, desc: "收款 PSI-0005 银行手续费", amt: -3 }] },
-  "PPI-0003": { date: "2026-11-10", type: "发票", src: ["供应商", "V00160"], docT: "已过账采购发票", ext: "BCIT-2026-1187", posted: ["已过账采购发票", "Purch. Inv. Header", 122],
+    bank: [{ e: 5, desc: "收款 SI-005", amt: 3630 }, { e: 6, desc: "收款 SI-005 银行手续费", amt: -3 }] },
+  "PI-003": { date: "2026-11-10", type: "发票", src: ["供应商", "V00160"], docT: "已过账采购发票", ext: "BCIT-2026-1187", posted: ["已过账采购发票", "Purch. Inv. Header", 122],
     gl: [["660204", "2026 年 11 月云会计软件及 IT 支持", 600, 0], ["222102", "2026 年 11 月云会计软件及 IT 支持", 60, 0], ["222104", "2026 年 11 月云会计软件及 IT 支持", 0, 60], ["222122", "预扣税 14%", 0, 84], ["2202", "Bangkok Cloud BCIT-2026-1187", 0, 516]],
     vle: [{ e: 3, dt: "发票", party: "V00160", desc: "BCIT-2026-1187", amt: -516, rem: 0, open: false }], vdtl: [{ e: 3, typ: "初始分录", party: "V00160", amt: -516, le: 3 }],
     vat: [{ typ: "采购", calc: "反向征收增值税", bus: "境外", prod: "VAT10", base: 600, amt: 60 }], wht: [{ bus: "非居民", prod: "服务", pct: 14, base: 600, amt: 84 }] },
 };
 // 销售发票：从客户分类账分录推出来（应收 = 含税；收入按 VAT 10 %，出口 0 %）
-CLE.filter(c => c.no.startsWith("PSI-")).forEach(c => {
+CLE.filter(c => c.no.startsWith("SI-")).forEach(c => {
   if (DOCS[c.no]) return;
   const lcy = c.cur === "USD" ? c.amt : c.lcy, exp = CUSTS[c.cust].vatBus === "出口", net = exp ? lcy : Math.round(lcy / 1.1 * 100) / 100, vat = Math.round((lcy - net) * 100) / 100;
-  const rev = c.no === "PSI-0005" ? [["600111", "2026 年 11 月记账服务", 0, 1500], ["600113", "年审支持 40 小时", 0, 1800]] : [[c.desc.includes("税务") ? "600112" : "600111", c.desc, 0, net]];
+  const rev = c.no === "SI-005" ? [["600111", "2026 年 11 月记账服务", 0, 1500], ["600113", "年审支持 40 小时", 0, 1800]] : [[c.desc.includes("税务") ? "600112" : "600111", c.desc, 0, net]];
   DOCS[c.no] = { date: c.date, type: "发票", src: ["客户", c.cust], docT: "已过账销售发票", ext: "", posted: ["已过账销售发票", "Sales Invoice Header", 112],
     gl: [["1122", c.desc, lcy, 0], ...rev, ...(vat ? [["222101", c.desc, 0, vat]] : [])],
     cle: [{ e: c.e, dt: "发票", party: c.cust, desc: c.desc, amt: c.amt, cur: c.cur, rem: c.rem, open: c.rem !== 0 }],
@@ -58,7 +58,7 @@ function render() {
     $("nvTbls").innerHTML = `<div class="th"><span>相关分录</span><span>分录数</span></div><div class="empty-state" style="padding:var(--sp-5)">没有记录</div>`; $("nvDet").innerHTML = ""; return paintIcons();
   }
   const tabs = TBL.filter(t => count(t)), total = tabs.filter(t => t.k !== "posted").reduce((s, t) => s + count(t), 0);
-  const docHref = KEY.startsWith("PSI") ? `page-document.html?no=${KEY}` : KEY.startsWith("RC") ? "page-cash-journal.html" : "page-purch-invoice.html";
+  const docHref = KEY.startsWith("SI-") ? `page-document.html?no=${KEY}` : KEY.startsWith("RC") ? "page-cash-journal.html" : "page-purch-invoice.html";
   $("nvDocBox").innerHTML = `<h5 title="Document">单据</h5><div class="kv"><span>单据类型</span><span>${X.docT}</span></div><div class="kv"><span>单据编号</span><span><a class="lk" href="${docHref}">${KEY}</a></span></div><div class="kv"><span>过账日期</span><span>${X.date}</span></div><div class="kv"><span>找到</span><span>${tabs.length} 张表 · ${total} 条分录</span></div>`;
   $("nvSrcBox").innerHTML = `<h5 title="Source">来源</h5><div class="kv"><span title="Source Type">来源类型</span><span>${X.src[0]}</span></div><div class="kv"><span title="Source No.">来源编号</span><span><a class="lk" href="${X.src[0] === "客户" ? "page-customer-card.html" : "#"}">${X.src[1]}</a></span></div><div class="kv"><span title="Source Name">来源名称</span><span>${pn(X.src[1])}</span></div>`;
   $("nvTbls").innerHTML = `<div class="th"><span title="Table Name">相关分录</span><span title="No. of Entries">分录数</span></div>` + tabs.map(t => `<button data-t="${t.k}" class="${t.k === cur ? "on" : ""}" title="${t.en()}">${t.t()}<span class="n">${count(t)}</span></button>`).join("");
@@ -70,7 +70,7 @@ function render() {
   paintIcons();
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-t]"); if (t) { if (t.dataset.t === "posted") { location.href = KEY.startsWith("PSI") ? `page-document.html?no=${KEY}` : "page-purch-invoice.html"; return; } cur = t.dataset.t; render(); return; }
+  const t = e.target.closest("[data-t]"); if (t) { if (t.dataset.t === "posted") { location.href = KEY.startsWith("SI-") ? `page-document.html?no=${KEY}` : "page-purch-invoice.html"; return; } cur = t.dataset.t; render(); return; }
   const a = e.target.closest("[data-a]"); if (!a) return;
   if (a.dataset.a === "find") { const v = $("nvDoc").value.trim(); location.search = "?doc=" + encodeURIComponent(v); }
   else if (a.dataset.a === "show") toast(`打开${TBL.find(x => x.k === cur).t()}清单，筛选单据编号 = ${KEY}（样张不跳转）`);

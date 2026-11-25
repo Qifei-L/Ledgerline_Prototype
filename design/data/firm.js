@@ -1,6 +1,6 @@
 // 样张数据：金边明达会计师事务所（后端演示账套 demo/accounting-firm-2026-11.json，2026 年 11 月，本币 USD，增值税 10 %，泰铢客户）。
-// 11 月的单据、分录、金额照演示账套；12 月的几张（PI-0008…、RC-0008…、对账单 2）是设计样张，接着演示账套往下走。
-// 编号按设计的规则：未过账 SI- / PI-，已过账 PSI- / PPI-（演示账套里已过账的 SI-001 = 这里的 PSI-0001，PI-001 = PPI-0001），收款 RC-，付款 PY-。
+// 11 月的单据、分录、金额照演示账套；12 月的几张（PDI-008…、RC-0008…、对账单 2）是设计样张，接着演示账套往下走。
+// 编号照后台的编号系列：未过账 SDI- / PDI-（S-DRAFT / P-DRAFT），已过账 SI- / PI-（S-INV / P-INV，3 位），收款 RC-，付款 PY-。
 // 工作日期 2026-12-08：11 月在结账，12 月的银行流水已经进来。
 const FIRM = { name: "金边明达会计师事务所有限公司", short: "明达会计师事务所", ini: "MD", book: "2026 账簿", lcy: "USD", workDate: "2026-12-08", user: "Sokha Chan" };
 
@@ -40,20 +40,20 @@ const WHT_PCT = { "居民个人|租金": 10, "居民个人|服务": 15, "非居�
 // 客户分类账分录（截至 12-08，12 月还没过账）。amt / rem 是原币，lcy 是本币（USD）
 // 剩余金额 rem ≠ 0 = 未结。到期日 = 单据日期 + 付款条件
 const CLE = [
-  { e: 1, date: "2026-11-05", type: "发票", no: "PSI-0001", cust: "C00110", desc: "2026 年 11 月记账服务", cur: "USD", amt: 880, rem: 0, due: "2026-12-05" },
-  { e: 2, date: "2026-11-05", type: "发票", no: "PSI-0002", cust: "C00120", desc: "2026 年 11 月记账服务", cur: "USD", amt: 880, rem: 480, due: "2026-12-05" },
-  { e: 3, date: "2026-11-05", type: "发票", no: "PSI-0003", cust: "C00130", desc: "2026 年 11 月记账服务", cur: "USD", amt: 880, rem: 880, due: "2026-12-05" },
-  { e: 4, date: "2026-11-05", type: "发票", no: "PSI-0004", cust: "C00140", desc: "2026 年 11 月记账服务", cur: "USD", amt: 880, rem: 880, due: "2026-12-05", maxTol: 1 },
-  { e: 5, date: "2026-11-05", type: "发票", no: "PSI-0005", cust: "C00150", desc: "2026 年 11 月记账服务、年审支持", cur: "USD", amt: 3630, rem: 0, due: "2026-12-05" },
-  { e: 6, date: "2026-11-05", type: "发票", no: "PSI-0006", cust: "C00160", desc: "2026 年 10 月集团报表包", cur: "THB", amt: 120000, rem: 0, due: "2027-01-04", lcy: 3396 },
-  { e: 7, date: "2026-11-05", type: "发票", no: "PSI-0007", cust: "C00170", desc: "常年顾问：2026 年 11 月", cur: "USD", amt: 1320, rem: 1320, due: "2026-12-05", maxTol: 1 },
-  { e: 8, date: "2026-11-24", type: "发票", no: "PSI-0008", cust: "C00140", desc: "税务登记信息变更", cur: "USD", amt: 385, rem: 385, due: "2026-12-24", maxTol: 1 },
-  { e: 9, date: "2026-11-27", type: "发票", no: "PSI-0009", cust: "C00160", desc: "2026 年 11 月集团报表包", cur: "THB", amt: 120000, rem: 120000, due: "2027-01-26", lcy: 3540 },
+  { e: 1, date: "2026-11-05", type: "发票", no: "SI-001", cust: "C00110", desc: "2026 年 11 月记账服务", cur: "USD", amt: 880, rem: 0, due: "2026-12-05" },
+  { e: 2, date: "2026-11-05", type: "发票", no: "SI-002", cust: "C00120", desc: "2026 年 11 月记账服务", cur: "USD", amt: 880, rem: 480, due: "2026-12-05" },
+  { e: 3, date: "2026-11-05", type: "发票", no: "SI-003", cust: "C00130", desc: "2026 年 11 月记账服务", cur: "USD", amt: 880, rem: 880, due: "2026-12-05" },
+  { e: 4, date: "2026-11-05", type: "发票", no: "SI-004", cust: "C00140", desc: "2026 年 11 月记账服务", cur: "USD", amt: 880, rem: 880, due: "2026-12-05", maxTol: 1 },
+  { e: 5, date: "2026-11-05", type: "发票", no: "SI-005", cust: "C00150", desc: "2026 年 11 月记账服务、年审支持", cur: "USD", amt: 3630, rem: 0, due: "2026-12-05" },
+  { e: 6, date: "2026-11-05", type: "发票", no: "SI-006", cust: "C00160", desc: "2026 年 10 月集团报表包", cur: "THB", amt: 120000, rem: 0, due: "2027-01-04", lcy: 3396 },
+  { e: 7, date: "2026-11-05", type: "发票", no: "SI-007", cust: "C00170", desc: "常年顾问：2026 年 11 月", cur: "USD", amt: 1320, rem: 1320, due: "2026-12-05", maxTol: 1 },
+  { e: 8, date: "2026-11-24", type: "发票", no: "SI-008", cust: "C00140", desc: "税务登记信息变更", cur: "USD", amt: 385, rem: 385, due: "2026-12-24", maxTol: 1 },
+  { e: 9, date: "2026-11-27", type: "发票", no: "SI-009", cust: "C00160", desc: "2026 年 11 月集团报表包", cur: "THB", amt: 120000, rem: 120000, due: "2027-01-26", lcy: 3540 },
   { e: 10, date: "2026-11-20", type: "发票", no: "DN-0001", cust: "C00130", desc: "代缴 2026 年 10 月增值税（借项通知单）", cur: "USD", amt: 860, rem: 0, due: "2026-12-20", pg: "代收代缴" },
 ];
-// 供应商分类账分录：11 月的都付清了；PPI-0007 是 12-02 过账的文具发票（单据上的付款条件改成 1M(8D)：8 天内付款折扣 2 %）
+// 供应商分类账分录：11 月的都付清了；PI-007 是 12-02 过账的文具发票（单据上的付款条件改成 1M(8D)：8 天内付款折扣 2 %）
 const VLE = [
-  { e: 7, date: "2026-12-02", type: "发票", no: "PPI-0007", ext: "LOS-56120", vend: "V00110", desc: "文具、打印纸、档案柜", cur: "USD", amt: -495, rem: -495, due: "2027-01-02", discDate: "2026-12-10", disc: -9.9, maxTol: 1 },
+  { e: 7, date: "2026-12-02", type: "发票", no: "PI-007", ext: "LOS-56120", vend: "V00110", desc: "文具、打印纸、档案柜", cur: "USD", amt: -495, rem: -495, due: "2027-01-02", discDate: "2026-12-10", disc: -9.9, maxTol: 1 },
 ];
 
 // 银行账户分类账分录：ABA Bank（USD），11 月（演示账套的收付款）
@@ -62,15 +62,15 @@ const BLE = [
   { e: 2, date: "2026-11-03", no: "PY-0001", desc: "11 月租金（扣预扣税 10%）· Sok Dara", amt: -1800 },
   { e: 3, date: "2026-11-10", no: "RC-0001", desc: "收到客户代缴款：2026 年 10 月增值税 · Sovann", amt: 1250 },
   { e: 4, date: "2026-11-12", no: "GJ-0002", desc: "代客户向税务总局缴纳 10 月增值税 · Sovann", amt: -1250 },
-  { e: 5, date: "2026-11-14", no: "RC-0002", desc: "收款 PSI-0005 · Riverside Boutique Hotel", amt: 3630 },
-  { e: 6, date: "2026-11-14", no: "RC-0002", desc: "收款 PSI-0005 银行手续费", amt: -3 },
-  { e: 7, date: "2026-11-18", no: "RC-0003", desc: "收款 PSI-0001 · Mekong Agro", amt: 880 },
-  { e: 8, date: "2026-11-18", no: "RC-0004", desc: "部分收款 PSI-0002 · Sovann", amt: 400 },
+  { e: 5, date: "2026-11-14", no: "RC-0002", desc: "收款 SI-005 · Riverside Boutique Hotel", amt: 3630 },
+  { e: 6, date: "2026-11-14", no: "RC-0002", desc: "收款 SI-005 银行手续费", amt: -3 },
+  { e: 7, date: "2026-11-18", no: "RC-0003", desc: "收款 SI-001 · Mekong Agro", amt: 880 },
+  { e: 8, date: "2026-11-18", no: "RC-0004", desc: "部分收款 SI-002 · Sovann", amt: 400 },
   { e: 9, date: "2026-11-20", no: "PY-0002", desc: "EDC 电费水费", amt: -374 },
   { e: 10, date: "2026-11-20", no: "PY-0003", desc: "文具 · Lucky Office Supply", amt: -203.5 },
   { e: 11, date: "2026-11-20", no: "DN-0001", desc: "代缴 10 月增值税 · Lotus Garment", amt: -860 },
   { e: 12, date: "2026-11-21", no: "PY-0004", desc: "客户午餐招待 · Malis Restaurant", amt: -132 },
-  { e: 13, date: "2026-11-25", no: "RC-0005", desc: "收款 PSI-0006（泰铢 120,000.00）· Siam Retail", amt: 3480 },
+  { e: 13, date: "2026-11-25", no: "RC-0005", desc: "收款 SI-006（泰铢 120,000.00）· Siam Retail", amt: 3480 },
   { e: 14, date: "2026-11-25", no: "PY-0005", desc: "11 月 IT 服务（扣预扣税 14%）· Bangkok Cloud", amt: -516 },
   { e: 15, date: "2026-11-25", no: "PY-0005", desc: "酒店年审外勤（扣预扣税 15%）· Sophea Lim", amt: -765 },
   { e: 16, date: "2026-11-27", no: "RC-0006", desc: "预收 12 月记账服务费 · Riverside Boutique Hotel", amt: 1650 },
@@ -129,8 +129,8 @@ const STMT1_END = 42136.42;
 // ABA 12 月第一周流水（付款对账日记账，对账单 2，2026-12-07）
 const STMT2 = [
   { l: 1, date: "2026-12-01", text: "IBFT SOPHEA LIM 25112026", amt: -765, conf: "high", acct: ["银行账户", "ABA Bank"], docs: "PY-0005（分录 15）", applied: -765, rel: "Sophea Lim" },
-  { l: 2, date: "2026-12-01", text: "TRF FROM SOVANN CONSTRUCTION CO LTD REF SI-002", amt: 480, conf: "high", acct: ["客户", "C00120"], docs: "PSI-0002", applied: 480, rel: "Sovann Construction Co., Ltd." },
-  { l: 3, date: "2026-12-02", text: "LOTUS GARMENT SUPPLIES PMT NOV", amt: 880, conf: "med", acct: ["客户", "C00130"], docs: "PSI-0003", applied: 880, rel: "Lotus Garment Supplies Co., Ltd." },
+  { l: 2, date: "2026-12-01", text: "TRF FROM SOVANN CONSTRUCTION CO LTD REF SI-002", amt: 480, conf: "high", acct: ["客户", "C00120"], docs: "SI-002", applied: 480, rel: "Sovann Construction Co., Ltd." },
+  { l: 3, date: "2026-12-02", text: "LOTUS GARMENT SUPPLIES PMT NOV", amt: 880, conf: "med", acct: ["客户", "C00130"], docs: "SI-003", applied: 880, rel: "Lotus Garment Supplies Co., Ltd." },
   { l: 4, date: "2026-12-04", text: "ABA SERVICE CHARGE SWIFT IN", amt: -1.5, conf: "map", acct: ["总账科目", "660305"], docs: "", applied: -1.5, rel: "" },
   { l: 5, date: "2026-12-05", text: "CASH DEPOSIT BR 012", amt: 250, conf: "none", acct: ["", ""], docs: "", applied: 0, rel: "" },
   { l: 6, date: "2026-12-06", text: "MEKONG AGRO TRADING DEC ADVANCE", amt: 400, conf: "low", acct: ["客户", "C00110"], docs: "", applied: 0, rel: "Mekong Agro Trading Co., Ltd." },
@@ -145,7 +145,7 @@ const FIRM_DIMS = {
   dims: { DEPARTMENT: { name: "部门", values: [["AUDIT", "审计"], ["BOOKKEEPING", "记账"], ["TAX", "税务"]] } },
   globals: ["DEPARTMENT", ""],
   shortcuts: ["DEPARTMENT", "", "", "", "", "", "", ""],
-  // 默认维度（BC Default Dimension 352）：演示账套没有，下面两条是采购发票 PI-0008 的设计样张。vp = Value Posting："" / mandatory / same / nocode
+  // 默认维度（BC Default Dimension 352）：演示账套没有，下面两条是采购发票 PDI-008 的设计样张。vp = Value Posting："" / mandatory / same / nocode
   defaults: [
     { t: "vend", no: "V00160", dim: "DEPARTMENT", val: "BOOKKEEPING", vp: "" },
     { t: "gl", no: "660204", dim: "DEPARTMENT", val: "", vp: "mandatory" },

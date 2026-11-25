@@ -89,13 +89,13 @@ async function lsEditDelete(act) {
   lsPicked.clear(); lsRender(); toast(picked.length > 1 ? `已删除 ${picked.length} 张` : "已删除");
 }
 // 模拟“修改后保存”：只改 BC 1355 那组字段（到期日、承诺付款日、争议状态、备注、您的参考号、付款方式…）只说“已保存”；
-// 改了别的（外部单据编号、金额…），后台一次做完 取消 + 新发票 + 过账，就说“已保存为 PSI-0121”
+// 改了别的（外部单据编号、金额…），后台一次做完 取消 + 新发票 + 过账，就说“已保存为 SI-121”
 function lsSimSave(no, kind) {
   if (lsPage !== "posted") lsOpenPage("posted");
   const i = POSTED.find(x => x.no === no); if (!i || dead(i)) { toast(`${no} 已经删除或改过了`, true); return; }
   const bad = blockOf(i, "改"); if (bad) { lsNotice(no, bad); return; }
   if (kind === "fields") { toast("已保存"); return; }
-  const n = `PSI-0${psiSeq++}`;
+  const n = `SI-${psiSeq++}`;
   POSTED.push({ ...i, no: n, date: TODAY, open: i.gross, st: i.due < TODAY ? "overdue" : "unpaid", memoNo: undefined, newNo: undefined });
   Object.assign(i, { st: "corrected", open: 0, memoNo: nextMemo(), newNo: n });
   lsPicked = new Set([n]); lsRender(); toastHtml(`已保存为 <a class="lk" href="#" data-no="${n}">${n}</a>`);

@@ -9,7 +9,7 @@ let sel = 4;
 const diff = l => +(l.amt - l.applied).toFixed(2);
 const accLabel = l => !l.acct[1] ? `<span class="muted">—</span>` : l.acct[0] === "客户" ? `${l.acct[1]} <span class="muted">${CUSTS[l.acct[1]].name}</span>` : l.acct[0] === "总账科目" ? `${l.acct[1]} <span class="muted">${GL[l.acct[1]]}</span>` : l.acct[1];
 // 匹配依据（BC Payment Application Rules 的三项）：关联方、单据编号 / 外部单据编号、金额（含容差）
-const WHY = { 1: ["是（银行账户）", "是 PY-0005", "是"], 2: ["是（名称）", "是 SI-002 → PSI-0002", "是"], 3: ["是（名称）", "否", "是（一张未结发票）"], 4: ["—", "—", "文本映射：ABA SERVICE CHARGE → 660305"], 5: ["否", "否", "否"], 6: ["是（名称）", "否", "否（这个客户没有未结分录）"] };
+const WHY = { 1: ["是（银行账户）", "是 PY-0005", "是"], 2: ["是（名称）", "是 SI-002", "是"], 3: ["是（名称）", "否", "是（一张未结发票）"], 4: ["—", "—", "文本映射：ABA SERVICE CHARGE → 660305"], 5: ["否", "否", "否"], 6: ["是（名称）", "否", "否（这个客户没有未结分录）"] };
 function render() {
   const need = LN.filter(l => diff(l) !== 0 || ["low", "none"].includes(l.conf)).length;
   $("prBadge").textContent = need ? `${need} 行要看` : "可以过账"; $("prBadge").className = `badge ${need ? "warning" : "success"}`;
@@ -94,5 +94,5 @@ document.addEventListener("click", e => {
 $("prNote").innerHTML = `<b>设计说明 · 后台要什么</b>（只在设计稿里）<ul>
   <li>页面 = BC 1290 + 1291（行）+ 1292（已核销分录）；后台已有页面和动作：<code>ImportBankTransactions</code>、<code>ApplyAutomatically</code>、<code>ApplyEntries</code>（<code>pmt_rec_apply_manually</code>）、<code>TransferDiffToAccount</code>（<code>pmt_rec_transfer_difference</code>）、<code>Post</code>、<code>PreviewPosting</code>、<code>TestReport</code>。匹配可信度的写法同后台：高 / 高 - 文本到科目映射 / 中 / 低 / 无 / 手动 / 已接受。</li>
   <li><b>缺</b>：“接受核销”（Accept Applications）、“只过账付款”（Post Payments Only，BC 1290 的另一个过账动作）后台没有；信息栏的“匹配依据”要后台给出每行命中的规则（BC 的 Payment Application Rules：关联方、单据编号、金额），现在只有可信度；手动核销的候选列表（页面 1292 的全部未结分录 + 可信度）要一个接口，现在 <code>pmt_rec_apply_manually</code> 只收 entry_nos。</li>
-  <li>泰铢发票（PSI-0009）不在候选里：后台规定“只核销和银行同币种的未结分录”，同 BC 默认。</li></ul>`;
+  <li>泰铢发票（SI-009）不在候选里：后台规定“只核销和银行同币种的未结分录”，同 BC 默认。</li></ul>`;
 render();

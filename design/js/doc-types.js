@@ -194,7 +194,7 @@ const DOC_TYPES_A = {
 
 // ================= 销售发票（BC 43 Sales Invoice / 132 Posted Sales Invoice）=================
 // 按钮按状态写在 js/page-document.js 的 invoiceActs（已过账发票的“修改”是方案 B：改了别的生成新发票）
-const DOC_TYPE_INVOICE = { bc: "Sales Invoice（页面 43）/ Posted Sales Invoice（页面 132）", title: "销售发票", postedTitle: "已过账销售发票", list: "销售发票", prefix: "SI-", postedPrefix: "PSI-",
+const DOC_TYPE_INVOICE = { bc: "Sales Invoice（页面 43）/ Posted Sales Invoice（页面 132）", title: "销售发票", postedTitle: "已过账销售发票", list: "销售发票", prefix: "SDI-", postedPrefix: "SI-",
   st: { open: ["draft", "未发布"], released: ["posted", "已发布"], pending: ["warning", "待审批"], unpaid: ["posted", "未收"], partial: ["warning", "部分收款"],
     paid: ["success", "已收清"], overdue: ["danger", "逾期"], cancelled: ["posted", "已取消"], corrected: ["posted", "已更正"] },
   groups: [
@@ -256,7 +256,7 @@ const B_CONTACT_MORE = [["phone", "电话", "text", false, null, false, true, "A
   ["canceledTxt", "已取消", "ro", false, null, true, true, "A"]];
 const DOC_TYPES_B = {
   // ---- 销售贷项通知单（BC 44 Sales Credit Memo / 134 Posted Sales Credit Memo）----
-  cm: { bc: "Sales Credit Memo（页面 44）/ Posted Sales Credit Memo（页面 134）", title: "销售贷项通知单", postedTitle: "已过账销售贷项通知单", list: "销售贷项通知单", prefix: "SCR-", postedPrefix: "SCM-",
+  cm: { bc: "Sales Credit Memo（页面 44）/ Posted Sales Credit Memo（页面 134）", title: "销售贷项通知单", postedTitle: "已过账销售贷项通知单", list: "销售贷项通知单", prefix: "SDI-", postedPrefix: "SCM-",
     st: { ...B_ST_DRAFT, unpaid: ["posted", "未付"], partial: ["warning", "部分"], paid: ["success", "已付"], cancelled: ["posted", "已取消"] },
     groups: [
       { id: "gen", title: "常规", fixed: true, fields: [["cust", "客户", "cust", true, null, false, false, "P"], ["contact", "联系人", "text", false, null, false, false, "S"],
@@ -400,10 +400,11 @@ const DOC_TYPES = { invoice: DOC_TYPE_INVOICE, ...DOC_TYPES_A, ...DOC_TYPES_B };
 const DOC_LIST_URL = { invoice: "page-list.html?l=invoices", quote: "page-list.html?l=quotes", order: "page-list.html?l=orders", blanket: "page-list.html?l=blanket",
   shipment: "page-list.html?l=orders&side=posted", cm: "page-list.html?l=crmemos", ro: "page-list.html?l=returns", rr: "page-list.html?l=returns&side=posted",
   rm: "page-list.html?l=reminders", fc: "page-list.html?l=finchg" };
-const DOC_PREFIX = [["IFCM-", "fc"], ["FCM-", "fc"], ["IRM-", "rm"], ["RM-", "rm"], ["PSI-", "invoice"], ["SI-", "invoice"], ["SQ-", "quote"], ["BSO-", "blanket"], ["SO-", "order"],
-  ["PSS-", "shipment"], ["SCR-", "cm"], ["SCM-", "cm"], ["SRO-", "ro"], ["PRR-", "rr"]];
-const docKindOf = no => (DOC_PREFIX.find(([p]) => String(no || "").startsWith(p)) || [null, null])[1];
-const docIsPosted = no => /^(PSI|PSS|SCM|PRR|IRM|IFCM)-/.test(no || "");
+const DOC_PREFIX = [["IFCM-", "fc"], ["FCM-", "fc"], ["IRM-", "rm"], ["RM-", "rm"], ["SI-", "invoice"], ["SDI-", "invoice"], ["SQ-", "quote"], ["BSO-", "blanket"], ["SO-", "order"],
+  ["PSS-", "shipment"], ["SCM-", "cm"], ["SRO-", "ro"], ["PRR-", "rr"]];
+// 草稿发票和草稿贷项通知单同用后台的草稿编号系列 S-DRAFT（SDI-），看编号分不出类型：在贷项通知单草稿里的是 cm
+const docKindOf = no => typeof CM_DRAFTS !== "undefined" && CM_DRAFTS.some(c => c.no === no) ? "cm" : (DOC_PREFIX.find(([p]) => String(no || "").startsWith(p)) || [null, null])[1];
+const docIsPosted = no => /^(SI|PSS|SCM|PRR|IRM|IFCM)-/.test(no || "");
 const docUrl = no => "page-document.html?no=" + encodeURIComponent(no);
 // 地址里的单据类型：?no=编号 · ?doc=类型&no=编号 · ?new=1（发票）/ ?new=quote|order|blanket · ?doc=cm&new=1
 function docKindFromUrl() {

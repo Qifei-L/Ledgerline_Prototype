@@ -14,10 +14,10 @@ const STEPS = [
     rq: rq([["银行账户", "Bank Account No.", "ABA Bank（USD）"], ["对账单编号", "Statement No.", "1"], ["对账单日期", "Statement Date", "2026-11-30"], ["对账单期末余额", "Statement Ending Balance", "42,136.42"]]),
     rs: kv("对账单期末余额", "42,136.42") + kv("账上余额（1002）", fmt(BANK_BAL_1130)) + kv("在途：Sophea Lim 付款（12-01 到账）", "(765.00)") + kv("对账单有、账上没有：利息", "3.42") + kv("对账单有、账上没有：短信费", "(1.00)")
       + `<hr class="fshr"><div style="font-size:var(--fs-small)"><span class="muted">要做：</span>手动匹配酒店收款（3,630.00 − 3.00 = 3,627.00）、Bangkok Cloud（银行晚一天）；利息、短信费转到一般日记账。</div>` },
-  { st: "done", t: "调整汇率", en: "Exch. Rate Adjustment（报表 596）", res: "1 条客户分录：未实现汇兑收益 60.00", when: "11-30 · Sokha", act: ["page-navigate.html?doc=PSI-0009", "查找分录"],
+  { st: "done", t: "调整汇率", en: "Exch. Rate Adjustment（报表 596）", res: "1 条客户分录：未实现汇兑收益 60.00", when: "11-30 · Sokha", act: ["page-navigate.html?doc=SI-009", "查找分录"],
     rq: rq([["结束日期", "Ending Date", "2026-11-30"], ["过账日期", "Posting Date", "2026-11-30"], ["单据编号", "Document No.", "EXR-2026-11"], ["币种", "Currency Code", "全部（THB 汇率 0.0295）"],
       ["调整客户", "Adjust Customers", true], ["调整供应商", "Adjust Vendors", true], ["调整银行账户", "Adjust Bank Accounts", true], ["调整总账科目（报告币种）", "Adjust G/L Accounts for Add.-Reporting Currency", false]]),
-    rs: ltab([{ t: "分录", fmt: () => "PSI-0009 Siam Retail" }, { t: "原币", num: true, w: 92, fmt: () => "THB 120,000.00" }, { t: "调整前", num: true, w: 76, fmt: () => "3,480.00" }, { t: "调整后", num: true, w: 76, fmt: () => "3,540.00" }, { t: "未实现收益", num: true, w: 80, fmt: () => "60.00" }], [{}])
+    rs: ltab([{ t: "分录", fmt: () => "SI-009 Siam Retail" }, { t: "原币", num: true, w: 92, fmt: () => "THB 120,000.00" }, { t: "调整前", num: true, w: 76, fmt: () => "3,480.00" }, { t: "调整后", num: true, w: 76, fmt: () => "3,540.00" }, { t: "未实现收益", num: true, w: 80, fmt: () => "60.00" }], [{}])
       + `<div style="margin-top:var(--sp-1_5)">${kv("借 1122 应收账款", "60.00")}${kv("贷 660303 财务费用—汇兑损益（未实现）", "60.00")}</div>` },
   { st: "done", t: "调整成本 - 物品分录", en: "Adjust Cost - Item Entries（报表 795）", res: "没有要调整的物品分录", when: "11-30 · Sokha", act: ["#", "再运行"],
     rq: rq([["物品编号筛选", "Item No. Filter", "（全部）"], ["物品类别筛选", "Item Category Filter", "（全部）"], ["过账到总账", "Post to G/L", true]]),

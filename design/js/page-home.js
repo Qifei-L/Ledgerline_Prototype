@@ -10,7 +10,7 @@ $("rcHeads").innerHTML = [
   ["最近逾期的发票", `12 月 5 日起有 <a class="lk" href="page-cust-ledger.html">${overdue.length} 张发票逾期</a>，共 ${fmt(overdueAmt)} USD`, "Recently Overdue Invoices"],
   ["增值税申报", `<a class="lk" href="#" data-todo="增值税申报（VAT Return，页面 740）">2026-11 增值税申报</a>还没提交，12 月 20 日到期`, "Open VAT Return"],
   ["最大客户", `11 月销售额最高的客户是 Siam Retail Holdings（6,876.00 USD）`, "Top Customer"],
-  ["最大一笔销售", `11 月最大一笔销售是 <a class="lk" href="page-navigate.html?doc=PSI-0005">PSI-0005</a> Riverside Boutique Hotel，3,630.00 USD`, "Largest Sale"],
+  ["最大一笔销售", `11 月最大一笔销售是 <a class="lk" href="page-navigate.html?doc=SI-005">SI-005</a> Riverside Boutique Hotel，3,630.00 USD`, "Largest Sale"],
 ].map(([t, h, en]) => `<li title="${en}"><span class="t">${t}</span><span>${h}</span></li>`).join("");
 // BC 角色中心顶部的动作（Actions）：新建、付款、任务；“月结”是我们的页面
 $("rcActs").innerHTML = [
@@ -30,7 +30,7 @@ $("rcCues").innerHTML =
     cue(2, "待我审批的请求", "Requests to Approve", { cls: "warn" }), cue(1, "我发出的审批请求", "Requests Sent for Approval")]) +
   grp("付款", "Payments · Accountant Activities", [
     cue(overdue.length, "逾期销售单据", "Overdue Sales Documents", { cls: "bad", href: "page-cust-ledger.html" }), cue(0, "今天到期的采购单据", "Purchase Documents Due Today"),
-    cue(0, "逾期采购单据", "Overdue Purchase Documents"), cue(1, "下周采购折扣", "Purchase Discounts Next Week：PPI-0007 在 12-10 前付款可享 2 %", { cls: "warn", href: "page-cash-journal.html?j=payment" })]) +
+    cue(0, "逾期采购单据", "Overdue Purchase Documents"), cue(1, "下周采购折扣", "Purchase Discounts Next Week：PI-007 在 12-10 前付款可享 2 %", { cls: "warn", href: "page-cash-journal.html?j=payment" })]) +
   grp("进行中", "Ongoing Sales / Ongoing Purchase · O365 Activities", [
     cue(0, "进行中的销售发票", "Ongoing Sales Invoices", { href: "page-list.html?l=invoices" }), cue(3, "进行中的采购发票", "Ongoing Purchase Invoices", { href: "page-purch-invoice.html" })]) +
   grp("现金管理", "Cash Management", [

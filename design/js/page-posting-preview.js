@@ -1,45 +1,45 @@
 // 预览过账 = BC Posting Preview（G/L Posting Preview，页面 115）：右侧信息栏是这次过账会写的表和分录数（Related Entries / No. of Entries），
 // 点一张表看它的分录；客户 / 供应商分类账分录点一行 → 看它的明细分录。数据就是后台预览接口返回的 effects（每个分类账一组）。
 // BC 的预览页没有“过账”按钮；这里放了来源单据的“过账”（同一个操作，不带 preview），过账后回到来源页。
-// ?src=rc 收款日记账 · py 付款日记账 · pi 采购发票（&no=PI-0008 / PI-0009 / PI-0010）
-const q = new URLSearchParams(location.search), SRC = q.get("src") || "pi", PNO = q.get("no") || "PI-0008";
+// ?src=rc 收款日记账 · py 付款日记账 · pi 采购发票（&no=PDI-008 / PDI-009 / PDI-010）
+const q = new URLSearchParams(location.search), SRC = q.get("src") || "pi", PNO = q.get("no") || "PDI-008";
 const D = "2026-12-08";
 const g = (no, acc, desc, dr, cr, dt = "付款") => ({ date: D, dt, no, acc, desc, dr, cr });
 const SC = {
   rc: { title: "收款日记账 · 默认批", back: "page-cash-journal.html", nav: "现金管理/收款日记账", srcLabel: "收款日记账",
-    gl: [g("RC-0008", "1002", "收款 PSI-0004、PSI-0008（支票 ACL-30087）", 1264.5, 0), g("RC-0008", "1122", "收款 PSI-0004、PSI-0008（支票 ACL-30087）", 0, 1265), g("RC-0008", "660306", "付款容差", 0.5, 0),
-         g("RC-0009", "1002", "收款 PSI-0007", 1320, 0), g("RC-0009", "1122", "收款 PSI-0007", 0, 1320)],
-    cle: [{ e: 11, no: "RC-0008", dt: "付款", party: "C00140", desc: "收款 PSI-0004、PSI-0008", amt: -1264.5, rem: 0, due: D, open: false },
-          { e: 12, no: "RC-0009", dt: "付款", party: "C00170", desc: "收款 PSI-0007", amt: -1320, rem: 0, due: D, open: false }],
-    cleCh: [{ e: 4, no: "PSI-0004", dt: "发票", party: "C00140", desc: "2026 年 11 月记账服务", amt: 880, rem: 0, due: "2026-12-05", open: false },
-            { e: 8, no: "PSI-0008", dt: "发票", party: "C00140", desc: "税务登记信息变更", amt: 385, rem: 0, due: "2026-12-24", open: false },
-            { e: 7, no: "PSI-0007", dt: "发票", party: "C00170", desc: "常年顾问：2026 年 11 月", amt: 1320, rem: 0, due: "2026-12-05", open: false }],
+    gl: [g("RC-0008", "1002", "收款 SI-004、SI-008（支票 ACL-30087）", 1264.5, 0), g("RC-0008", "1122", "收款 SI-004、SI-008（支票 ACL-30087）", 0, 1265), g("RC-0008", "660306", "付款容差", 0.5, 0),
+         g("RC-0009", "1002", "收款 SI-007", 1320, 0), g("RC-0009", "1122", "收款 SI-007", 0, 1320)],
+    cle: [{ e: 11, no: "RC-0008", dt: "付款", party: "C00140", desc: "收款 SI-004、SI-008", amt: -1264.5, rem: 0, due: D, open: false },
+          { e: 12, no: "RC-0009", dt: "付款", party: "C00170", desc: "收款 SI-007", amt: -1320, rem: 0, due: D, open: false }],
+    cleCh: [{ e: 4, no: "SI-004", dt: "发票", party: "C00140", desc: "2026 年 11 月记账服务", amt: 880, rem: 0, due: "2026-12-05", open: false },
+            { e: 8, no: "SI-008", dt: "发票", party: "C00140", desc: "税务登记信息变更", amt: 385, rem: 0, due: "2026-12-24", open: false },
+            { e: 7, no: "SI-007", dt: "发票", party: "C00170", desc: "常年顾问：2026 年 11 月", amt: 1320, rem: 0, due: "2026-12-05", open: false }],
     dtl: [{ e: 31, typ: "初始分录", no: "RC-0008", party: "C00140", amt: -1264.5, le: 11 }, { e: 32, typ: "付款容差", no: "RC-0008", party: "C00140", amt: -0.5, le: 11 },
           { e: 33, typ: "核销", no: "RC-0008", party: "C00140", amt: 1265, le: 11 }, { e: 34, typ: "核销", no: "RC-0008", party: "C00140", amt: -880, le: 4 },
           { e: 35, typ: "核销", no: "RC-0008", party: "C00140", amt: -385, le: 8 }, { e: 36, typ: "初始分录", no: "RC-0009", party: "C00170", amt: -1320, le: 12 },
           { e: 37, typ: "核销", no: "RC-0009", party: "C00170", amt: 1320, le: 12 }, { e: 38, typ: "核销", no: "RC-0009", party: "C00170", amt: -1320, le: 7 }],
-    bank: [{ e: 20, no: "RC-0008", desc: "收款 PSI-0004、PSI-0008（支票 ACL-30087）", amt: 1264.5 }, { e: 21, no: "RC-0009", desc: "收款 PSI-0007", amt: 1320 }] },
+    bank: [{ e: 20, no: "RC-0008", desc: "收款 SI-004、SI-008（支票 ACL-30087）", amt: 1264.5 }, { e: 21, no: "RC-0009", desc: "收款 SI-007", amt: 1320 }] },
   py: { title: "付款日记账 · 默认批", back: "page-cash-journal.html?j=payment", nav: "现金管理/付款日记账", srcLabel: "付款日记账",
-    gl: [g("PY-0006", "2202", "文具 PPI-0007", 495, 0), g("PY-0006", "660304", "付款折扣 PPI-0007", 0, 9.9), g("PY-0006", "1002", "文具 PPI-0007", 0, 485.1),
+    gl: [g("PY-0006", "2202", "文具 PI-007", 495, 0), g("PY-0006", "660304", "付款折扣 PI-007", 0, 9.9), g("PY-0006", "1002", "文具 PI-007", 0, 485.1),
       ...[["222103", "缴 2026 年 11 月增值税", 752.5], ["222121", "缴 11 月预扣税（居民）", 335], ["222122", "缴 11 月预扣税（非居民）", 84], ["222107", "缴 11 月工资薪金税", 305], ["222106", "缴 11 月预缴利润税（1%）", 149.26]]
         .flatMap(([a, d, v]) => [g("PY-0007", a, d, v, 0), g("PY-0007", "1002", d, 0, v)]), g("PY-0008", "224103", "缴 11 月 NSSF", 109.1, 0), g("PY-0008", "1002", "缴 11 月 NSSF", 0, 109.1)],
-    vle: [{ e: 8, no: "PY-0006", dt: "付款", party: "V00110", desc: "文具 PPI-0007", amt: 485.1, rem: 0, due: D, open: false }],
-    vleCh: [{ e: 7, no: "PPI-0007", dt: "发票", party: "V00110", desc: "文具、打印纸、档案柜", amt: -495, rem: 0, due: "2027-01-02", open: false }],
+    vle: [{ e: 8, no: "PY-0006", dt: "付款", party: "V00110", desc: "文具 PI-007", amt: 485.1, rem: 0, due: D, open: false }],
+    vleCh: [{ e: 7, no: "PI-007", dt: "发票", party: "V00110", desc: "文具、打印纸、档案柜", amt: -495, rem: 0, due: "2027-01-02", open: false }],
     vdtl: [{ e: 21, typ: "初始分录", no: "PY-0006", party: "V00110", amt: 485.1, le: 8 }, { e: 22, typ: "付款折扣", no: "PY-0006", party: "V00110", amt: 9.9, le: 8 },
            { e: 23, typ: "核销", no: "PY-0006", party: "V00110", amt: -495, le: 8 }, { e: 24, typ: "核销", no: "PY-0006", party: "V00110", amt: 495, le: 7 }],
-    bank: [["PY-0006", "文具 PPI-0007", -485.1], ["PY-0007", "缴 2026 年 11 月增值税", -752.5], ["PY-0007", "缴 11 月预扣税（居民）", -335], ["PY-0007", "缴 11 月预扣税（非居民）", -84],
+    bank: [["PY-0006", "文具 PI-007", -485.1], ["PY-0007", "缴 2026 年 11 月增值税", -752.5], ["PY-0007", "缴 11 月预扣税（居民）", -335], ["PY-0007", "缴 11 月预扣税（非居民）", -84],
            ["PY-0007", "缴 11 月工资薪金税", -305], ["PY-0007", "缴 11 月预缴利润税（1%）", -149.26], ["PY-0008", "缴 11 月 NSSF", -109.1]].map(([no, desc, amt], i) => ({ e: 20 + i, no, desc, amt })) },
 };
 const PIX = {   // 采购发票（与 js/page-purch-invoice.js 的样张一致）
-  "PI-0008": { vend: "V00160", desc: "BCIT-2026-1255", gl: [["660204", 690, 0], ["222102", 69, 0], ["222104", 0, 69], ["222122", 0, 96.6], ["2202", 0, 593.4]],
+  "PDI-008": { vend: "V00160", desc: "BCIT-2026-1255", gl: [["660204", 690, 0], ["222102", 69, 0], ["222104", 0, 69], ["222122", 0, 96.6], ["2202", 0, 593.4]],
     vat: [{ typ: "采购", calc: "反向征收增值税", bus: "境外", prod: "VAT10", base: 690, amt: 69 }], wht: [{ bus: "非居民", prod: "服务", pct: 14, base: 690, amt: 96.6, acc: "222122" }], vamt: -593.4, due: "2027-01-07" },
-  "PI-0009": { vend: "V00140", desc: "RENT-2026-12", gl: [["660202", 2000, 0], ["222121", 0, 200], ["2202", 0, 1800]],
+  "PDI-009": { vend: "V00140", desc: "RENT-2026-12", gl: [["660202", 2000, 0], ["222121", 0, 200], ["2202", 0, 1800]],
     vat: [{ typ: "采购", calc: "一般增值税", bus: "个人", prod: "VAT10", base: 2000, amt: 0 }], wht: [{ bus: "居民个人", prod: "租金", pct: 10, base: 2000, amt: 200, acc: "222121" }], vamt: -1800, due: "2026-12-08" },
-  "PI-0010": { vend: "V00120", desc: "EDC-2026-12-05118", gl: [["660207", 360, 0], ["222102", 36, 0], ["2202", 0, 396]],
+  "PDI-010": { vend: "V00120", desc: "EDC-2026-12-05118", gl: [["660207", 360, 0], ["222102", 36, 0], ["2202", 0, 396]],
     vat: [{ typ: "采购", calc: "一般增值税", bus: "国内", prod: "VAT10", base: 360, amt: 36 }], wht: [], vamt: -396, due: "2026-12-08" },
 };
 if (SRC === "pi") {
-  const x = PIX[PNO] || PIX["PI-0008"], doc = "PPI-0008";
+  const x = PIX[PNO] || PIX["PDI-008"], doc = "PI-008";
   SC.pi = { title: `采购发票 ${PNO}（过账后编号 ${doc}）`, back: `page-purch-invoice.html?no=${PNO}`, nav: "采购/采购发票", srcLabel: `采购发票 › ${PNO}`,
     gl: x.gl.map(([a, dr, cr]) => g(doc, a, `${VENDS[x.vend].name.split("（")[0]} ${x.desc}`, dr, cr, "发票")),
     vle: [{ e: 9, no: doc, dt: "发票", party: x.vend, desc: x.desc, amt: x.vamt, rem: x.vamt, due: x.due, open: true }],

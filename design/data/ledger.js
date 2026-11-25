@@ -1,24 +1,24 @@
 // 样张数据：客户分类账（BC Cust. Ledger Entry）和明细分录（Detailed Cust. Ledg. Entry），由 data/invoices.js 的发票、收款拼出来，
-// 另加两张更早的发票、两张贷项通知单。本币 USD；汇率：KHR 4,100，THB 35.30（收款那天汇率不同就有汇兑收益：RC-1013 按 35.00 → PSI-0109；RC-1012 按 4,000 → 10 月的 PSI-0103，记在 11 月）。
+// 另加两张更早的发票、两张贷项通知单。本币 USD；汇率：KHR 4,100，THB 35.30（收款那天汇率不同就有汇兑收益：RC-1013 按 35.00 → SI-109；RC-1012 按 4,000 → 10 月的 SI-103，记在 11 月）。
 const RATE = { USD: 1, KHR: 4100, THB: 35.30 };
 const lcyOf = (amt, cur, rate) => Math.round(amt / (rate || RATE[cur]) * 100) / 100;
 const OLD_INVOICES = [   // 编号, 过账日期, 到期日, 客户, 币种, 含税金额, 说明（都已收清）
-  ["PSI-0081", "2026-08-30", "2026-09-29", "Mekong Trading", "USD", 3900, "8 月货款"],
-  ["PSI-0084", "2026-09-05", "2026-10-05", "Angkor Build Co., Ltd.", "USD", 2800, "9 月工程材料"],
+  ["SI-081", "2026-08-30", "2026-09-29", "Mekong Trading", "USD", 3900, "8 月货款"],
+  ["SI-084", "2026-09-05", "2026-10-05", "Angkor Build Co., Ltd.", "USD", 2800, "9 月工程材料"],
 ];
 const RECEIPTS_CLE = [   // 收款单, 日期, 客户, 币种, 金额, 当天汇率, 核销到
-  ["RC-0950", "2026-09-30", "Mekong Trading", "USD", 3900, 1, "PSI-0081"],
-  ["RC-0981", "2026-10-08", "Angkor Build Co., Ltd.", "USD", 2800, 1, "PSI-0084"],
-  ["RC-1006", "2026-11-05", "Phnom Penh Fresh Mart", "USD", 2695, 1, "PSI-0102"],
-  ["RC-1010", "2026-11-12", "Angkor Build Co., Ltd.", "USD", 6150, 1, "PSI-0108"],
-  ["RC-1011", "2026-11-13", "Siem Reap Hotel Supply", "USD", 1650, 1, "PSI-0104"],
-  ["RC-1012", "2026-11-15", "金边建材贸易", "KHR", 2500000, 4000, "PSI-0103"],
-  ["RC-1013", "2026-11-16", "Bangkok Office Mart", "THB", 12800, 35.00, "PSI-0109"],
-  ["RC-1014", "2026-11-17", "暹粒五星酒店", "USD", 4000, 1, "PSI-0106"],
+  ["RC-0950", "2026-09-30", "Mekong Trading", "USD", 3900, 1, "SI-081"],
+  ["RC-0981", "2026-10-08", "Angkor Build Co., Ltd.", "USD", 2800, 1, "SI-084"],
+  ["RC-1006", "2026-11-05", "Phnom Penh Fresh Mart", "USD", 2695, 1, "SI-102"],
+  ["RC-1010", "2026-11-12", "Angkor Build Co., Ltd.", "USD", 6150, 1, "SI-108"],
+  ["RC-1011", "2026-11-13", "Siem Reap Hotel Supply", "USD", 1650, 1, "SI-104"],
+  ["RC-1012", "2026-11-15", "金边建材贸易", "KHR", 2500000, 4000, "SI-103"],
+  ["RC-1013", "2026-11-16", "Bangkok Office Mart", "THB", 12800, 35.00, "SI-109"],
+  ["RC-1014", "2026-11-17", "暹粒五星酒店", "USD", 4000, 1, "SI-106"],
 ];
 const MEMOS_CLE = [   // 贷项通知单, 日期, 客户, 币种, 金额, 冲的发票, 说明
-  ["SCM-001", "2026-10-02", "Mekong Trading", "USD", 990, "PSI-0098", "取消 PSI-0098"],
-  ["SCM-002", "2026-11-16", "Bangkok Office Mart", "THB", 15000, "PSI-0099", "更正 PSI-0099（改为 PSI-0120）"],
+  ["SCM-001", "2026-10-02", "Mekong Trading", "USD", 990, "SI-098", "取消 SI-098"],
+  ["SCM-002", "2026-11-16", "Bangkok Office Mart", "THB", 15000, "SI-099", "更正 SI-099（改为 SI-120）"],
 ];
 const CLE = [];
 let ENO = 1000;
@@ -56,7 +56,7 @@ CLE.forEach(e => {
   e.lcy = r2(e.details.filter(d => LEDGER_AMT.has(d.t)).reduce((s, d) => s + d.lcy, 0));
   e.remLcy = r2(e.details.reduce((s, d) => s + d.lcy, 0));
   e.st = e.rem === 0 ? "closed" : e.due < TODAY ? "overdue" : "open";
-  if (e.no === "PSI-0108") Object.assign(e, { dept: "工程部", project: "P-2026-018 金边 B 工地" });
+  if (e.no === "SI-108") Object.assign(e, { dept: "工程部", project: "P-2026-018 金边 B 工地" });
 });
 CLE.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.entryNo - b.entryNo);
 // 按期间算（同 BC 带日期筛选的 FlowField）：期间里的本币金额、期末那天的剩余金额

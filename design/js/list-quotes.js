@@ -46,7 +46,7 @@ async function aMakeFromQuote(act) {
   const q = picked[0], toOrder = act === "makeorder"; if (aPendingBlock(q, toOrder ? "生成订单" : "生成发票")) return;
   const r = await lsDialog(toOrder ? `把 ${q.no} 转为订单？` : `把 ${q.no} 转为发票？`, [["cancel", "取消"], ["ok", toOrder ? "生成订单" : "生成发票", ""]]);
   if (r !== "ok") return;
-  const no = aNext(toOrder ? "SO" : "SI");
+  const no = aNext(toOrder ? "SO" : "SDI");
   if (toOrder) ORDERS.push({ ...q, no, st: "open", postDate: q.date, shipDate: q.reqDel || q.date, quoteNo: q.no, blanketNo: "", sniBase: 0, sni: 0, complete: false, shipped: false, ready: false, late: false });
   QUOTES.splice(QUOTES.indexOf(q), 1); lsPicked.clear(); lsRender();
   toastHtml(`已生成${toOrder ? "订单" : "发票"} ${toOrder ? aLink(no) : `<a class="lk" href="page-document.html?no=${no}">${no}</a>`}`);

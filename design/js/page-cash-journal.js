@@ -5,12 +5,12 @@ const J = new URLSearchParams(location.search).get("j") === "payment" ? "payment
 const JR = {
   receipt: { title: "收款日记账", bc: "Cash Receipt Journal（页面 255）", tpl: "cash_receipt", amtT: "贷方金额", amtEn: "Credit Amount", nav: "现金管理/收款日记账", src: "rc",
     lines: [
-      { date: "2026-12-08", dt: "付款", no: "RC-0008", at: "客户", acc: "C00140", desc: "收款 PSI-0004、PSI-0008（支票 ACL-30087）", ext: "ACL-30087", amt: 1264.5, apply: { id: "RC-0008", sel: { 4: 880, 8: 385 } } },
-      { date: "2026-12-08", dt: "付款", no: "RC-0009", at: "客户", acc: "C00170", desc: "收款 PSI-0007", ext: "ABA-TT-88120", amt: 1320, apply: { doc: "PSI-0007", sel: { 7: 1320 } } },
+      { date: "2026-12-08", dt: "付款", no: "RC-0008", at: "客户", acc: "C00140", desc: "收款 SI-004、SI-008（支票 ACL-30087）", ext: "ACL-30087", amt: 1264.5, apply: { id: "RC-0008", sel: { 4: 880, 8: 385 } } },
+      { date: "2026-12-08", dt: "付款", no: "RC-0009", at: "客户", acc: "C00170", desc: "收款 SI-007", ext: "ABA-TT-88120", amt: 1320, apply: { doc: "SI-007", sel: { 7: 1320 } } },
     ] },
   payment: { title: "付款日记账", bc: "Payment Journal（页面 256）", tpl: "payment", amtT: "借方金额", amtEn: "Debit Amount", nav: "现金管理/付款日记账", src: "py",
     lines: [
-      { date: "2026-12-08", dt: "付款", no: "PY-0006", at: "供应商", acc: "V00110", desc: "文具 PPI-0007（8 天内付款折扣 2%）", ext: "", amt: 485.1, apply: { id: "PY-0006", sel: { 7: -495 } } },
+      { date: "2026-12-08", dt: "付款", no: "PY-0006", at: "供应商", acc: "V00110", desc: "文具 PI-007（8 天内付款折扣 2%）", ext: "", amt: 485.1, apply: { id: "PY-0006", sel: { 7: -495 } } },
       { date: "2026-12-08", dt: "付款", no: "PY-0007", at: "总账科目", acc: "222103", desc: "缴 2026 年 11 月增值税", amt: 752.5 },
       { date: "2026-12-08", dt: "付款", no: "PY-0007", at: "总账科目", acc: "222121", desc: "缴 11 月预扣税（居民：房租 200、外聘 135）", amt: 335 },
       { date: "2026-12-08", dt: "付款", no: "PY-0007", at: "总账科目", acc: "222122", desc: "缴 11 月预扣税（非居民：Bangkok Cloud）", amt: 84 },

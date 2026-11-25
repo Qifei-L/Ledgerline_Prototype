@@ -1,13 +1,13 @@
 // 单据页引擎：销售的全部单据共用这一份代码，按单据类型（编号前缀）挑 js/doc-types.js 的配置。
 // 表头分组 + 行（Jspreadsheet）+ 合计 + 信息栏 + 按状态的动作。
-// 地址：?no=SI-0114 · ?no=PSI-0108&edit=1 · ?no=SO-0051 · ?doc=cm&no=SCM-002 · ?new=1（发票）· ?new=order · ?doc=cm&new=1&from=PSI-0108（开贷项通知单）
+// 地址：?no=SDI-114 · ?no=SI-108&edit=1 · ?no=SO-0051 · ?doc=cm&no=SCM-002 · ?new=1（发票）· ?new=order · ?doc=cm&new=1&from=SI-108（开贷项通知单）
 const Q = new URLSearchParams(location.search);
 const DOC_PLACES = { USD: 2, KHR: 0, THB: 2 };
 const DOC_LOCKED_UNTIL = "2026-10-31";   // 样张假设：10 月及以前已结账
 // 新建时的下一个编号；过账 / 生成后的编号（样张不改数据，只在提示里用）
-const NEXT_NO = { invoice: "SI-0121", quote: "SQ-0047", order: "SO-0058", blanket: "BSO-0006", cm: "SCR-0007", ro: "SRO-0005", rm: "RM-0005", fc: "FCM-0003" };
-const NEXT_POSTED = { invoice: "PSI-0121", order: "PSI-0122", shipment: "PSS-0036", cm: "SCM-004", rr: "PRR-0003", rm: "IRM-0003", fc: "IFCM-0002", cancelInv: "PSI-0122" };
-const DOC_DEFAULT = { invoice: "SI-0120", quote: "SQ-0041", order: "SO-0051", blanket: "BSO-0003", shipment: "PSS-0033", cm: "SCR-0004", ro: "SRO-0002", rr: "PRR-0002", rm: "RM-0003", fc: "FCM-0002" };
+const NEXT_NO = { invoice: "SDI-121", quote: "SQ-0047", order: "SO-0058", blanket: "BSO-0006", cm: "SDI-121", ro: "SRO-0005", rm: "RM-0005", fc: "FCM-0003" };
+const NEXT_POSTED = { invoice: "SI-121", order: "SI-122", shipment: "PSS-0036", cm: "SCM-004", rr: "PRR-0003", rm: "IRM-0003", fc: "IFCM-0002", cancelInv: "SI-122" };
+const DOC_DEFAULT = { invoice: "SDI-120", quote: "SQ-0041", order: "SO-0051", blanket: "BSO-0003", shipment: "PSS-0033", cm: "SDI-004", ro: "SRO-0002", rr: "PRR-0002", rm: "RM-0003", fc: "FCM-0002" };
 OPTIONS["物品"] = ITEMS.filter(i => i.blocked !== "是").map(i => [i.no, i.name, i.unit]);
 REVENUE_ACCOUNTS.forEach(a => { if (!OPTIONS["科目"].some(o => o[0] === a[0])) OPTIONS["科目"].push(a); });
 const custCode = name => OPTIONS["客户"].find(o => o[1] === name)?.[0] || "";
