@@ -1,0 +1,99 @@
+/* ============ design2「账页」的 token：第二套视觉的唯一来源 ============
+   颜色、字号、行高、间距、宽度、线条只在这里写值；design2 的页面和真前端（ledgerline_core_backend/web，
+   src/styles/tokens.css 是这份文件的副本，npm run tokens:check 比对）都从这里取，别处一律 var(--…)。
+   默认值就是配色 C「白纸黑字」（老板指定）：近白略暖的页面，录入区纯白；蓝黑字、浅冷灰线、深蓝黑顶栏；
+   颜色只出现在要注意的地方（钢笔蓝 = 当前格 / 正在录入，红 = 问题 / 负数，绿 = 没有问题 / 已保存）。 */
+:root {
+  color-scheme: light;
+
+  /* 纸和墨 */
+  --paper: #f4f5f3;          /* 桌面 / 页边 */
+  --paper-deep: #e9ebe8;     /* 左侧菜单、表头底 */
+  --sheet: #ffffff;          /* 账纸 */
+  --entry: #ffffff;          /* 单据头填空区的底 */
+  --ink: #1a2433;            /* 蓝黑墨水：正文 */
+  --ink-2: #465468;          /* 次要文字 */
+  --ink-3: #5e6a7b;          /* 标签、提示 */
+  --ink-inv: #fcfcfa;        /* 深底上的字 */
+  --ink-inv-2: #b4bdc9;
+  --rule: #dce0e5;           /* 细格线 */
+  --rule-2: #b1bac4;         /* 重一点的线 */
+  --pen: #1d4ed8;            /* 钢笔蓝：当前格、链接、正在录入 */
+  --pen-wash: #e2e9fb;       /* 当前行底色 */
+  --pen-wash-2: #f0f4fe;
+  --red: #b42318;            /* 红字：问题、负数、危险动作 */
+  --red-wash: #fce9e6;
+  --green: #1f6a3d;          /* 没有问题 / 已保存 */
+  --bar: #1a2433;            /* 顶栏 */
+  --bar-2: #2b384b;
+
+  /* 字 */
+  --font-ui: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif;
+  --font-num: "JetBrains Mono", "Cascadia Mono", "SF Mono", "Consolas", "DejaVu Sans Mono", ui-monospace, monospace;
+  --fs-xs: 12px;             /* 标签、表头、小标题、状态栏、快捷键提示 */
+  --fs-sm: 12px;             /* 次要说明 */
+  --fs-menu: 13px;           /* 左侧菜单 */
+  --fs-num: 13px;            /* 等宽数字、编号、日期（等宽字显大，13 与 14 的中文视觉等高） */
+  --fs-md: 14px;             /* 正文、字段的值、表格、页边栏的值、合计 */
+  --fs-lg: 16px;             /* 客户名 */
+  --fs-xl: 20px;
+  --fs-doc: 22px;            /* 单号 */
+  --fs-total: 24px;          /* 含税合计 */
+  --fw-normal: 400;
+  --fw-medium: 500;
+  --fw-bold: 650;
+  --lh: 1.35;
+  --lh-tight: 1;             /* 单号、kbd */
+  --lh-total: 1.2;           /* 含税合计 */
+  --track-label: 0.04em;
+  --track-tight: -0.02em;    /* 单号 */
+  --track-wide: 0.1em;       /* 「···」 */
+
+  /* 间距（4 的倍数） */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+
+  /* 线和尺寸 */
+  --line: 1px;
+  --line-2: 2px;
+  --line-dbl: 3px;           /* 会计双线、金额栏前的双竖线 */
+  --radius: 2px;
+  --h-bar: 44px;
+  --h-row: 32px;             /* 表格一行 */
+  --h-th: 28px;
+  --h-field: 52px;           /* 表头一个填空格 */
+  --h-morebar: 36px;         /* 「显示更多」那一行 */
+  --gap-fields-row: var(--s-2);  /* 表头每排字段上方的留白 */
+  --gap-fields-col: var(--s-6);  /* 表头字段之间的横向间隔 */
+  --h-btn: 30px;
+  --h-status: 30px;
+  --h-rail-row: 28px;
+  --w-menu: 172px;
+  --w-menu-min: 44px;        /* 菜单收起后的窄条 */
+  --w-rail: 312px;
+  --w-totals: 316px;
+  --w-menu-pop: 168px;
+  --w-cust-pop: 420px;
+  --w-find: 200px;           /* 顶栏的搜索 */
+  --w-keys: 420px;           /* 快捷键提示条最宽 */
+  --w-kv-label: 108px;       /* 页边栏一行的标签 */
+
+  /* 行表格的列宽 */
+  --c-idx: 30px;
+  --c-type: 58px;
+  --c-no: 92px;
+  --c-qty: 66px;
+  --c-unit: 52px;
+  --c-price: 98px;
+  --c-disc: 76px;
+  --c-vat: 54px;
+  --c-amt: 118px;
+
+  --z-pop: 20;
+  --focus: 0 0 0 var(--line-2) var(--pen);
+}

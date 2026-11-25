@@ -23,97 +23,35 @@
   document.documentElement.setAttribute("data-theme", ok.test(t || "") ? t : "c");
 })();
 </script>
+<link rel="stylesheet" href="tokens.css">
 <style>
-/* ============ design2 的 token（颜色、字号、间距都在这里） ============ */
-:root {
-  /* 纸和墨 */
-  --paper: #f4f1e8;          /* 桌面 / 页边 */
-  --paper-deep: #ebe7da;     /* 左侧菜单、表头底 */
-  --sheet: #fffdf8;          /* 账纸 */
-  --ink: #18212b;            /* 蓝黑墨水：正文 */
-  --ink-2: #47515e;          /* 次要文字 */
-  --ink-3: #737a85;          /* 标签、提示 */
-  --ink-inv: #f4f1e8;        /* 深底上的字 */
+/* token（颜色、字号、间距、宽度、线条）都在 design2/tokens.css，默认配色 C；这里只留三套备选配色，只换颜色变量 */
+/* 原配色 · 暖黄账纸 */
+:root[data-theme="0"] {
+  --paper: #f4f1e8;
+  --paper-deep: #ebe7da;
+  --sheet: #fffdf8;
+  --entry: transparent;
+  --ink: #18212b;
+  --ink-2: #47515e;
+  --ink-3: #737a85;
+  --ink-inv: #f4f1e8;
   --ink-inv-2: #a9b0ba;
-  --rule: #d8d2c1;           /* 细格线 */
-  --rule-2: #bfb8a3;         /* 重一点的线 */
-  --pen: #1d4ed8;            /* 钢笔蓝：当前格、链接、正在录入 */
-  --pen-wash: #e4ebfb;       /* 当前行底色 */
+  --rule: #d8d2c1;
+  --rule-2: #bfb8a3;
+  --pen: #1d4ed8;
+  --pen-wash: #e4ebfb;
   --pen-wash-2: #f0f4fd;
-  --red: #b42318;            /* 红字：问题、负数、危险动作 */
+  --red: #b42318;
   --red-wash: #fbe9e6;
-  --green: #2f6f44;          /* 没有问题 / 已保存 */
-  --bar: #18212b;            /* 顶栏 */
+  --green: #2f6f44;
+  --bar: #18212b;
   --bar-2: #26313d;
-  --entry: transparent;      /* 单据头填空区的底：默认透出页面底色 */
-
-  /* 字 */
-  --font-ui: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif;
-  --font-num: "JetBrains Mono", "Cascadia Mono", "SF Mono", "Consolas", "DejaVu Sans Mono", ui-monospace, monospace;
-  --fs-xs: 12px;            /* 标签、表头、小标题、状态栏、快捷键提示 */
-  --fs-sm: 12px;            /* 次要说明 */
-  --fs-menu: 13px;          /* 左侧菜单 */
-  --fs-num: 13px;           /* 等宽数字、编号、日期（等宽字显大，13 与 14 的中文视觉等高） */
-  --fs-md: 14px;            /* 正文、字段的值、表格、页边栏的值、合计 */
-  --fs-lg: 16px;            /* 客户名 */
-  --fs-xl: 20px;
-  --fs-doc: 22px;            /* 单号 */
-  --fs-total: 24px;          /* 含税合计 */
-  --fw-normal: 400;
-  --fw-medium: 500;
-  --fw-bold: 650;
-  --lh: 1.35;
-  --track-label: 0.04em;
-
-  /* 间距（4 的倍数） */
-  --s-1: 4px;
-  --s-2: 8px;
-  --s-3: 12px;
-  --s-4: 16px;
-  --s-5: 20px;
-  --s-6: 24px;
-  --s-8: 32px;
-
-  /* 线和尺寸 */
-  --line: 1px;
-  --line-2: 2px;
-  --radius: 2px;
-  --h-bar: 44px;
-  --h-row: 32px;             /* 表格一行 */
-  --h-th: 28px;
-  --h-field: 52px;           /* 表头一个填空格（原 46：标签和值之间多 6px） */
-  --h-morebar: 36px;         /* 「显示更多」那一行（原 32） */
-  --gap-fields-row: var(--s-2);  /* 表头每排字段上方的留白：标题区与第一排、排与排之间（原 0） */
-  --gap-fields-col: var(--s-6);  /* 表头字段之间的横向间隔（原 20） */
-  --h-btn: 30px;
-  --h-status: 30px;
-  --h-rail-row: 28px;
-  --w-menu: 172px;
-  --w-menu-min: 44px;        /* 菜单收起后的窄条 */
-  --w-rail: 312px;
-  --w-totals: 316px;
-  --w-menu-pop: 168px;
-  --w-cust-pop: 420px;
-
-  /* 行表格的列宽 */
-  --c-idx: 30px;
-  --c-type: 58px;
-  --c-no: 92px;
-  --c-qty: 66px;
-  --c-unit: 52px;
-  --c-price: 98px;
-  --c-disc: 76px;
-  --c-vat: 54px;
-  --c-amt: 118px;
-
-  --z-pop: 20;
-  --focus: 0 0 0 var(--line-2) var(--pen);
 }
-
-/* ============ 配色方案：只换颜色变量，别的都不动。默认（data-theme="0"）是上面的原配色 ============ */
 /* A · 白纸：接近纯白的纸面，墨色和线不变味，只去掉黄 */
 :root[data-theme="a"] {
   --paper: #f7f7f5;
+  --entry: transparent;
   --paper-deep: #eeeeeb;
   --sheet: #ffffff;
   --ink: #18212b;
@@ -135,6 +73,7 @@
 /* B · 冷灰白：很浅的冷灰纸面，墨和线跟着偏冷 */
 :root[data-theme="b"] {
   --paper: #f4f6f9;
+  --entry: transparent;
   --paper-deep: #e9ecf1;
   --sheet: #fcfdfe;
   --ink: #15202d;
@@ -153,28 +92,7 @@
   --bar: #17222f;
   --bar-2: #283545;
 }
-/* C · 白纸黑字（老板指定）：近白略暖的页面，录入区纯白更亮；蓝黑字、浅冷灰线、深蓝黑顶栏；颜色只出现在要注意的地方 */
-:root[data-theme="c"] {
-  --paper: #f4f5f3;
-  --paper-deep: #e9ebe8;
-  --sheet: #ffffff;
-  --entry: #ffffff;
-  --ink: #1a2433;
-  --ink-2: #465468;
-  --ink-3: #5e6a7b;
-  --ink-inv: #fcfcfa;
-  --ink-inv-2: #b4bdc9;
-  --rule: #dce0e5;
-  --rule-2: #b1bac4;
-  --pen: #1d4ed8;
-  --pen-wash: #e2e9fb;
-  --pen-wash-2: #f0f4fe;
-  --red: #b42318;
-  --red-wash: #fce9e6;
-  --green: #1f6a3d;
-  --bar: #1a2433;
-  --bar-2: #2b384b;
-}
+/* C · 白纸黑字（老板指定）= tokens.css 的默认值 */
 
 /* ============ 基础 ============ */
 * { box-sizing: border-box; }
@@ -203,7 +121,7 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 .bar .grow { flex: 1; }
 .bar .co { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4); color: var(--ink-inv-2); font-size: var(--fs-sm); border-left: var(--line) solid var(--bar-2); }
 .bar .co b { color: var(--ink-inv); font-weight: var(--fw-medium); }
-.bar .find { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) var(--s-4); padding: 0 var(--s-3); background: var(--bar-2); color: var(--ink-inv-2); font-size: var(--fs-sm); border-radius: var(--radius); min-width: 200px; justify-content: space-between; }
+.bar .find { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) var(--s-4); padding: 0 var(--s-3); background: var(--bar-2); color: var(--ink-inv-2); font-size: var(--fs-sm); border-radius: var(--radius); min-width: var(--w-find); justify-content: space-between; }
 .bar .theme { display: flex; align-items: center; gap: var(--line); padding: 0 var(--s-3); border-left: var(--line) solid var(--bar-2); }
 .bar .theme button { min-width: var(--s-5); height: var(--s-5); padding: 0 var(--s-1); font-size: var(--fs-xs); color: var(--ink-inv-2); border-radius: var(--radius); }
 .bar .theme button:hover { color: var(--ink-inv); }
@@ -248,7 +166,7 @@ a.go:hover, button.go:hover { text-decoration: underline; }
 
 /* 标题区（同销售发票） */
 .head { display: flex; align-items: flex-end; gap: var(--s-5); padding-bottom: var(--s-3); border-bottom: var(--line-2) solid var(--ink); }
-.head .no { font: var(--fw-bold) var(--fs-doc)/1 var(--font-num); letter-spacing: -0.02em; }
+.head .no { font: var(--fw-bold) var(--fs-doc)/1 var(--font-num); letter-spacing: var(--track-tight); }
 .head .who { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .head .kind { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .tag { font-size: var(--fs-xs); font-weight: var(--fw-medium); padding: var(--line) var(--s-2); border: var(--line) solid var(--ink); border-radius: var(--radius); color: var(--ink); letter-spacing: var(--track-label); white-space: nowrap; }
@@ -273,7 +191,7 @@ a.go:hover, button.go:hover { text-decoration: underline; }
 .eq .res { min-width: 128px; }
 .eq .res .lbl { color: var(--ink); font-weight: var(--fw-bold); letter-spacing: 0; font-size: var(--fs-md); }
 .eq .res .lbl small { font: var(--fw-normal) var(--fs-xs) var(--font-num); color: var(--ink-3); margin-left: var(--s-1); }
-.eq .res .num { font: var(--fw-bold) var(--fs-total)/1.2 var(--font-num); padding: 0 0 var(--s-1); width: 100%; border-bottom: 3px double var(--ink); }
+.eq .res .num { font: var(--fw-bold) var(--fs-total)/1.2 var(--font-num); padding: 0 0 var(--s-1); width: 100%; border-bottom: var(--line-dbl) double var(--ink); }
 .eq .res.bad .num { color: var(--red); }
 
 /* 区块标题：一句问题 */
@@ -316,7 +234,7 @@ a.go:hover, button.go:hover { text-decoration: underline; }
 
 /* 二、记账凭证 */
 .vch td { height: var(--h-row); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vch th.amt, .vch td.amt { border-left: 3px double var(--rule-2); }
+.vch th.amt, .vch td.amt { border-left: var(--line-dbl) double var(--rule-2); }
 .vch td.acc .code { margin-right: var(--s-2); }
 .vch td.acc { font-weight: var(--fw-medium); }
 .vch td.why { font-size: var(--fs-sm); color: var(--ink-2); }
@@ -330,7 +248,7 @@ a.go:hover, button.go:hover { text-decoration: underline; }
 .vch tr.aux .n { font-family: var(--font-num); }
 .vch tfoot td { height: calc(var(--h-row) + var(--s-2)); border-top: var(--line) solid var(--ink); font-weight: var(--fw-bold); }
 .vch tfoot td.lab { text-align: right; }
-.vch tfoot .dbl { display: inline-block; min-width: 100%; padding-bottom: var(--line-2); border-bottom: 3px double var(--ink); }
+.vch tfoot .dbl { display: inline-block; min-width: 100%; padding-bottom: var(--line-2); border-bottom: var(--line-dbl) double var(--ink); }
 .vch tfoot td.why { color: var(--green); font-weight: var(--fw-medium); }
 .nopost { padding: var(--s-4); border-bottom: var(--line) solid var(--rule); color: var(--ink-2); }
 .nopost b { color: var(--ink); }
@@ -351,7 +269,7 @@ a.go:hover, button.go:hover { text-decoration: underline; }
 .rail { background: var(--paper); border-left: var(--line) solid var(--rule-2); padding: var(--s-4) var(--s-5) 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-5); }
 .rail h3 { margin: 0 0 var(--s-2); display: flex; align-items: baseline; justify-content: space-between; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-3); letter-spacing: var(--track-label); padding-bottom: var(--s-1); border-bottom: var(--line) solid var(--ink); }
 .rail h3 b { color: var(--ink); font-size: var(--fs-md); font-weight: var(--fw-bold); letter-spacing: 0; }
-.kv { display: grid; grid-template-columns: 108px 1fr; align-items: center; min-height: var(--h-rail-row); border-bottom: var(--line) solid var(--rule); }
+.kv { display: grid; grid-template-columns: var(--w-kv-label) 1fr; align-items: center; min-height: var(--h-rail-row); border-bottom: var(--line) solid var(--rule); }
 .kv > span:first-child { color: var(--ink-2); font-size: var(--fs-sm); }
 .kv .v { padding: 0 var(--s-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kv .v.num { text-align: right; }
