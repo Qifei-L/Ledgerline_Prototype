@@ -1,4 +1,4 @@
-// 预览过账 = BC Posting Preview（G/L Posting Preview，页面 115）：左边是这次过账会写的表和分录数（Related Entries / No. of Entries），
+// 预览过账 = BC Posting Preview（G/L Posting Preview，页面 115）：右侧信息栏是这次过账会写的表和分录数（Related Entries / No. of Entries），
 // 点一张表看它的分录；客户 / 供应商分类账分录点一行 → 看它的明细分录。数据就是后台预览接口返回的 effects（每个分类账一组）。
 // BC 的预览页没有“过账”按钮；这里放了来源单据的“过账”（同一个操作，不带 preview），过账后回到来源页。
 // ?src=rc 收款日记账 · py 付款日记账 · pi 采购发票（&no=PI-0008 / PI-0009 / PI-0010）
@@ -108,8 +108,11 @@ document.addEventListener("click", e => {
   if (a.dataset.a === "post") toast(`已过账（${S.title}）· 样张不改数据`); else toast("导出 Excel：每张表一个工作表（样张不做事）");
 });
 $("ppNote").innerHTML = `<b>设计说明 · 后台要什么</b>（只在设计稿里）<ul>
-  <li>数据 = 预览接口：<code>POST /api/v1/books/{book}/pages/{page}/actions/PreviewPosting</code>（= 过账操作加 <code>?preview=true</code>）返回的 <code>effects</code>：<code>gl</code>（带科目名称）、<code>total_debit / total_credit</code>、<code>cust_ledger_entries</code>、<code>detailed_cust_entries</code>、<code>vendor_ledger_entries</code>、<code>detailed_vendor_entries</code>、<code>vat_entries</code>、<code>wht_entries</code>、<code>bank_entries</code>、<code>item_ledger_entries</code>、<code>value_entries</code>，以及 <code>*_changed</code>（被核销改动的已有分录）。左边的表 = 非空的那几组；表名和列名要从表注册表（<code>/ui/tables/{table}</code>）拿 caption。</li>
+  <li>数据 = 预览接口：<code>POST /api/v1/books/{book}/pages/{page}/actions/PreviewPosting</code>（= 过账操作加 <code>?preview=true</code>）返回的 <code>effects</code>：<code>gl</code>（带科目名称）、<code>total_debit / total_credit</code>、<code>cust_ledger_entries</code>、<code>detailed_cust_entries</code>、<code>vendor_ledger_entries</code>、<code>detailed_vendor_entries</code>、<code>vat_entries</code>、<code>wht_entries</code>、<code>bank_entries</code>、<code>item_ledger_entries</code>、<code>value_entries</code>，以及 <code>*_changed</code>（被核销改动的已有分录）。右侧信息栏的表 = 非空的那几组；表名和列名要从表注册表（<code>/ui/tables/{table}</code>）拿 caption。</li>
   <li>BC 的预览只列新写的分录；“核销后结清”这两组来自 <code>*_changed</code>，是我们加的（让会计看到哪几张发票被结清）。待定：要不要留。</li>
   <li>失败的预览：后台回 422 <code>errors</code>（全部问题一次给）→ 这一页不出表，只列问题，点一条回到来源页那一格。</li>
   <li>“过账”= 同一个动作不带 preview；BC 的预览页没有这个按钮（BC 要关掉预览再点过账）。待定。</li></ul>`;
+// 右侧信息栏可以收起（同采购发票的信息栏按钮）；每页记住开 / 收（同日记账页的做法）
+try { if (localStorage.getItem("ll.fb.posting-preview") === "closed") setFb($("ppFb"), false); } catch (_) {}
+$("ppFb").querySelector("[data-fbtoggle]").addEventListener("click", () => { try { localStorage.setItem("ll.fb.posting-preview", $("ppFb").classList.contains("closed") ? "closed" : "open"); } catch (_) {} });
 render();

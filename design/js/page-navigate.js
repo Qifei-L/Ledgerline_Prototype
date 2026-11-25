@@ -1,5 +1,5 @@
 // 查找分录 = BC Navigate（页面 344，Find entries）：按单据编号 + 过账日期，在所有表里找这张单据的记录；
-// 左边“相关分录”= 表名 + 分录数（BC 的 Table Name / No. of Records），已过账单据本身也是一行（点开单据）；右边是选中那张表的记录。
+// 右侧信息栏“相关分录”= 表名 + 分录数（BC 的 Table Name / No. of Records），已过账单据本身也是一行（点开单据）；主区是选中那张表的记录。
 // 从哪进：已过账单据、分类账分录、日记账行的“查找分录”（BC 的 Find entries，Ctrl+Alt+Q），角色中心的动作。
 const DOCS = {
   "RC-0002": { date: "2026-11-14", type: "付款", src: ["客户", "C00150"], docT: "收款（已过账的日记账行）", ext: "ABA-TT-77110",
@@ -79,6 +79,9 @@ document.addEventListener("click", e => {
 $("nvDoc").addEventListener("keydown", e => { if (e.key === "Enter") location.search = "?doc=" + encodeURIComponent(e.target.value.trim()); });
 $("nvNote").innerHTML = `<b>设计说明 · 后台要什么</b>（只在设计稿里）<ul>
   <li>照 BC Navigate（页面 344）：输入单据编号、过账日期（可空，BC 筛选写法），在每张带“单据编号 + 过账日期”的表里数记录。BC 里 Navigate 是单据和分录上的动作（Find entries），不在菜单里；这里从角色中心和各单据进。</li>
-  <li><b>后台还没有这个接口</b>：要一个 <code>GET /api/v1/books/{book}/navigate?document_no=&amp;posting_date=</code> → <code>[{ table, caption, count }]</code> + 单据和来源（来源类型、编号、名称），右边的记录用现有的 <code>GET …/pages/{page}/data?filter.document_no=…&amp;filter.posting_date=…</code>（总账分录 20、客户分类账 25、明细 573、供应商 29、明细 574、增值税 315、预扣税 50110、银行 372）。</li>
+  <li><b>后台还没有这个接口</b>：要一个 <code>GET /api/v1/books/{book}/navigate?document_no=&amp;posting_date=</code> → <code>[{ table, caption, count }]</code> + 单据和来源（来源类型、编号、名称），主区的记录用现有的 <code>GET …/pages/{page}/data?filter.document_no=…&amp;filter.posting_date=…</code>（总账分录 20、客户分类账 25、明细 573、供应商 29、明细 574、增值税 315、预扣税 50110、银行 372）。</li>
   <li>“显示相关分录”= 打开那张表的清单页并带上筛选（BC 的 Show Related Entries）。</li></ul>`;
+// 右侧信息栏可以收起（同采购发票的信息栏按钮）；每页记住开 / 收（同日记账页的做法）
+try { if (localStorage.getItem("ll.fb.navigate") === "closed") setFb($("nvFb"), false); } catch (_) {}
+$("nvFb").querySelector("[data-fbtoggle]").addEventListener("click", () => { try { localStorage.setItem("ll.fb.navigate", $("nvFb").classList.contains("closed") ? "closed" : "open"); } catch (_) {} });
 render();

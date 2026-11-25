@@ -284,7 +284,7 @@
 
     <section class="s" id="cFb">
       <h2>信息栏（FactBox）的位置</h2>
-      <p class="cap"><b class="k">用在哪</b>：BC 的清单、卡片、单据、日记账页都有 FactBox 区；我们统一放在主区右边，280px，不盖在表格上（已定规则）。报表、预览过账、银行对账两栏、角色中心不放信息栏（表太宽；角色中心右栏是 part，不是 FactBox）。</p>
+      <p class="cap"><b class="k">用在哪</b>：BC 的清单、卡片、单据、日记账页都有 FactBox 区；我们统一放在主区右边，280px，不盖在表格上（已定规则）。报表、银行对账两栏、角色中心不放信息栏（表太宽；角色中心右栏是 part，不是 FactBox）。</p>
       <div class="fbmap">
         <div class="m"><h5>清单页（客户、销售发票、客户分类账）</h5><div class="sk"><div>页面栏</div><div class="body"><i>页头 · 筛选</i><i class="tall">只读表格（选中一行）</i></div><div class="fbx">信息栏：选中那一行</div></div>
           <p>没选行收起成 32px，选中一行自动展开；放不下先收起页面栏。客户清单：客户统计（Customer Statistics FactBox）、售至客户销售历史（Sales Hist. Sell-to FactBox）。</p></div>
@@ -293,7 +293,8 @@
         <div class="m"><h5>单据 / 日记账（销售发票、采购发票、收款日记账）</h5><div class="sk"><div>页面栏</div><div class="body"><i>表头分组</i><i class="tall">行</i><i>合计</i></div><div class="fbx">信息栏：往来方 + 这一行</div></div>
           <p>上面是表头的往来方（客户统计 / 供应商统计、购买历史、附件），下面是选中那一行（Sales Line / Purchase Line FactBox；日记账是“核销到”和这一行的分录）。</p></div>
       </div>
-      <ul class="rules"><li><b>一个 FactBox = 一个 .fs 小块</b>：灰色小标题（悬停看 BC 英文名）+ 键值行；数字右对齐，能钻取的蓝字。</li>
+      <ul class="rules"><li><b>预览过账、查找分录（页面 344）</b>：“相关分录 + 分录数”清单放在右侧信息栏（<code>.factbox .tbls</code>），和其他页一样；点一张表，主区显示它的分录，客户 / 供应商分类账分录点一行仍可钻取明细分录。信息栏可以收起成 32px 窄条，主区占满；每页记住开 / 收（localStorage）。</li>
+        <li><b>一个 FactBox = 一个 .fs 小块</b>：灰色小标题（悬停看 BC 英文名）+ 键值行；数字右对齐，能钻取的蓝字。</li>
         <li><b>只放参考信息</b>：不在信息栏里改单据字段（客户分类账的“修改”例外，见已定规则）。</li>
         <li><b>后台</b>：页面描述里的 FactBox part（BC 的 <code>area(factboxes)</code>），每个 part 带 SubPageLink；后台页面描述现在还没有 factboxes 这一段。</li></ul>
     </section>
