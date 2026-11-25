@@ -2,45 +2,75 @@
 /* ===== Ledgerline 设计规范：变量（shadcn Neutral = Core 的 data-look="plain"，只亮色） ===== */
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
-  --background: oklch(1 0 0);            /* #ffffff */
+  /* 颜色只在这里写值；其它文件一律 var(--…)。同一个值只写一次，别名用 var() 指过去（npm run lint:style 检查） */
+  --white: oklch(1 0 0);                 /* #ffffff */
+  --black: oklch(0 0 0);                 /* #000000：只用于 color-mix 加深 */
+  --background: var(--white);
   --foreground: oklch(0.145 0 0);        /* #0a0a0a */
-  --card: oklch(1 0 0);
-  --popover: oklch(1 0 0);
+  --card: var(--background);
+  --popover: var(--background);
   --primary: oklch(0.205 0 0);           /* #171717 */
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
+  --primary-foreground: oklch(0.985 0 0); /* #fafafa */
   --muted: oklch(0.97 0 0);              /* #f5f5f5 */
+  --secondary: var(--muted);
+  --accent: var(--muted);
   --muted-foreground: oklch(0.556 0 0);  /* #737373 */
-  --accent: oklch(0.97 0 0);
-  --destructive: oklch(0.577 0.245 27.325); /* #e7000b */
   --border: oklch(0.922 0 0);            /* #e5e5e5 */
-  --input: oklch(0.922 0 0);
+  --input: var(--border);
   --ring: oklch(0.708 0 0);              /* #a1a1a1 */
   --link: oklch(0.48 0.15 255);          /* #0e5caf */
   --success: oklch(0.5 0.12 150);        /* #21763c */
   --warning: oklch(0.608 0.122 70.5);    /* #b0741c */
   --danger: oklch(0.55 0.2 27);          /* #cc2827 */
+  --destructive: var(--danger);          /* 以前单独一个 #e7000b，并入 --danger */
   --success-fill: color-mix(in oklch, var(--success) 12%, transparent);
   --warning-fill: color-mix(in oklch, var(--warning) 12%, transparent);
   --danger-fill: color-mix(in oklch, var(--danger) 12%, transparent);
-  --bar-bg: oklch(0.145 0 0);
-  --bar-fg: oklch(0.985 0 0);
-  --bar-muted: oklch(0.708 0 0);
+  --sidebar: var(--primary-foreground);  /* 左侧页面栏底色 #fafafa */
+  --overlay: rgb(0 0 0 / 0.45);          /* 弹窗、打印预览后面的遮罩 */
+  --bar-bg: var(--foreground);
+  --bar-fg: var(--primary-foreground);
+  --bar-muted: var(--ring);
   --bar-hover: oklch(0.269 0 0);
   --bar-border: oklch(1 0 0 / 10%);
+  --bar-input-border: oklch(1 0 0 / 20%);
+  --bar-input-bg: oklch(1 0 0 / 6%);
   --sel: var(--link);
   --sel-fill: color-mix(in oklch, var(--link) 7%, transparent);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
+  /* 打印版报表（js/report.js 的 iframe 里用；打印用浅一点的灰） */
+  --print-ink: #1c1c1c;
+  --print-ink-2: #5c5c5c;                /* 表头字 */
+  --print-ink-3: #6b6b6b;                /* 说明、期初行 */
+  --print-ink-4: #8a8a8a;                /* 页眉页脚、副行、横线 */
+  --print-rule: #9a9a9a;                 /* 表头下线 */
+  --print-rule-2: #c8c8c8;               /* 报表头下线 */
+  --print-rule-3: #ececec;               /* 行线 */
+  --print-head-bg: #f2f2f2;
+  --print-group-bg: #f5f6f8;
+  --print-desk: var(--border);           /* 屏幕上纸张后面的灰底（以前 #e6e6e6） */
+  --print-paper: var(--white);
+  --print-shadow: 0 1px 6px rgb(0 0 0 / 0.22);
+  /* 圆角 */
+  --radius: 0.5rem;
+  --radius-px: 1px;
+  --radius-xs: 3px;
+  --radius-sm: calc(var(--radius) - 4px);  /* 4px */
+  --radius-md: calc(var(--radius) - 2px);  /* 6px */
+  --radius-lg: var(--radius);              /* 8px */
+  --radius-full: 999px;
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-  /* 字号与密度 */
-  --fs-title: 18px; --fs-h: 14px; --fs-body: 13px; --fs-table: 13px; --fs-tiny: 11px;
-  --h-control: 28px; --h-control-sm: 24px; --h-row: 26px; --h-head: 28px; --h-bar: 44px;
+  /* 字号 */
+  --fs-hero: 24px; --fs-display: 20px; --fs-title: 18px; --fs-lead: 16px; --fs-sub: 15px; --fs-h: 14px;
+  --fs-body: 13px; --fs-table: var(--fs-body); --fs-small: 12px; --fs-tiny: 11px; --fs-micro: 10px;
+  /* 高度（密度） */
+  --h-control: 28px; --h-control-sm: 24px; --h-row: 26px; --h-head: var(--h-control); --h-bar: 44px;
+  /* 间距：--sp-N = N × 4px（另有几个对齐用的特殊值） */
+  --sp-px: 1px; --sp-0_5: 2px; --sp-0_75: 3px; --sp-1: 4px; --sp-1_25: 5px; --sp-1_5: 6px; --sp-1_75: 7px; --sp-2: 8px; --sp-2_5: 10px;
+  --sp-3: 12px; --sp-3_5: 14px; --sp-4: 16px; --sp-4_5: 18px; --sp-5: 20px; --sp-5_5: 22px; --sp-6: 24px; --sp-7: 28px; --sp-8: 32px;
+  --sp-10: 40px; --sp-12: 48px; --sp-12_5: 50px; --sp-18: 72px; --sp-19: 76px; --sp-20: 80px; --sp-28: 112px; --sp-49: 196px;
 }
 *, *::before, *::after { box-sizing: border-box; border-color: var(--border); }
 [hidden] { display: none !important; }
@@ -51,7 +81,7 @@ svg.i { width: 14px; height: 14px; flex-shrink: 0; fill: none; stroke: currentCo
 .num { font-variant-numeric: tabular-nums; text-align: right; }
 .muted { color: var(--muted-foreground); }
 .xs { font-size: var(--fs-table); }
-code { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--muted); padding: 1px 4px; border-radius: 3px; }
-kbd { display: inline-flex; align-items: center; justify-content: center; height: 18px; min-width: 18px; padding: 0 4px; border-radius: var(--radius-sm);
-  background: var(--muted); border: 1px solid var(--border); color: var(--muted-foreground); font: 500 11px ui-sans-serif, system-ui, sans-serif; }
+code { font: var(--fs-tiny) ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--muted); padding: var(--sp-px) var(--sp-1); border-radius: var(--radius-xs); }
+kbd { display: inline-flex; align-items: center; justify-content: center; height: 18px; min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--radius-sm);
+  background: var(--muted); border: 1px solid var(--border); color: var(--muted-foreground); font: 500 var(--fs-tiny) ui-sans-serif, system-ui, sans-serif; }
 
