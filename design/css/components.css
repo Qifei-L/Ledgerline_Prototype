@@ -591,6 +591,34 @@ body.app .app-bar { position: sticky; top: 0; z-index: 41; }
 .navhead .box .kv span:first-child { color: var(--muted-foreground); }
 .navfind { display: grid; grid-template-columns: 110px 1fr; gap: var(--sp-1_5) var(--sp-2); align-items: center; }
 .navfind label { font-size: var(--fs-small); color: var(--muted-foreground); }
+/* 查找分录的“关联单据”：上游 → 本单据 → 下游 一条链（和 BC 不一样，见页面设计说明）。一张单据一个小框，同一层并列的上下叠；虚线框 = BC 过账后删掉的报价 / 订单 */
+.relchain { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-2_5) var(--sp-3); margin-bottom: var(--sp-3); }
+.relchain .rh { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1_5); }
+.relchain .rh h5 { margin: 0; font-size: var(--fs-tiny); font-weight: 500; color: var(--muted-foreground); }
+.relchain .rlanes { display: flex; align-items: stretch; gap: var(--sp-1); }
+.relchain .rz { display: flex; flex-direction: column; min-width: 0; }
+.relchain .rzl { font-size: var(--fs-micro); color: var(--muted-foreground); padding: 0 0 var(--sp-1) var(--sp-5); }
+.relchain .rz:first-child .rzl { padding-left: 0; }
+.relchain .rrow { flex: 1; display: flex; align-items: stretch; gap: var(--sp-1); }
+.relchain .rcol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1_5); }
+.relchain .rarr { flex: none; align-self: center; display: grid; place-items: center; width: 16px; color: var(--muted-foreground); }
+.relchain .rnode { display: block; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--sp-1_5) var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: inherit; text-decoration: none; }
+.relchain a.rnode:hover { background: var(--accent); }
+.relchain .rnode.cur { background: var(--sel-fill); border-color: var(--sel); }
+.relchain .rnode.gone { border-style: dashed; }
+.relchain .rnode .rk { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1_5); font-size: var(--fs-tiny); color: var(--muted-foreground); }
+.relchain .rnode .rk > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.relchain .rnode .rk .badge { font-size: var(--fs-tiny); height: auto; color: var(--foreground); }
+.relchain .rnode .rno { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.relchain a.rnode .rno { color: var(--link); }
+.relchain .rnode .rmemo { color: var(--muted-foreground); font-size: var(--fs-tiny); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.relchain .rnode .kv { display: flex; justify-content: space-between; gap: var(--sp-2); }
+.relchain .rnode .kv span:first-child { color: var(--muted-foreground); }
+.relchain .rnode .kv .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.relchain .rnode .rg { margin-top: var(--sp-0_5); font-size: var(--fs-tiny); color: var(--muted-foreground); }
+.relchain .rnone { align-self: flex-start; border: 1px dashed var(--border); border-radius: var(--radius-md); padding: var(--sp-1_5) var(--sp-2); font-size: var(--fs-tiny); color: var(--muted-foreground); }
+.relchain .rnone2 { margin-top: var(--sp-1_5); }
+@media (max-width: 1100px) { .relchain .rlanes { flex-wrap: wrap; } .relchain .rz { flex-basis: 100% !important; } }
 /* 银行对账（BC 页面 379）：左边对账单行，右边银行账户分类账分录；同一组匹配同一个编号 */
 .recpanes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
 .recpane > .ph { display: flex; align-items: center; gap: var(--sp-2); height: 32px; }
