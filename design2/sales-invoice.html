@@ -21,7 +21,7 @@
   var ok = /^[0abc]$/, t = null;
   try { t = new URLSearchParams(location.search).get("theme"); } catch (e) {}
   if (!ok.test(t || "")) { try { t = localStorage.getItem("design2-theme"); } catch (e) {} }
-  document.documentElement.setAttribute("data-theme", ok.test(t || "") ? t : "0");
+  document.documentElement.setAttribute("data-theme", ok.test(t || "") ? t : "c");
 })();
 </script>
 <style>
@@ -90,6 +90,7 @@
   --h-status: 30px;
   --h-rail-row: 28px;
   --w-menu: 172px;
+  --w-menu-min: 44px;        /* 菜单收起后的窄条 */
   --w-rail: 312px;
   --w-totals: 316px;
   --w-menu-pop: 168px;
@@ -189,7 +190,8 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .lbl { font-size: var(--fs-xs); color: var(--ink-3); letter-spacing: var(--track-label); white-space: nowrap; }
 kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; border: var(--line) solid currentColor; border-radius: var(--radius); padding: var(--line-2) var(--s-1); opacity: .7; }
 
-.app { display: grid; grid-template: var(--h-bar) 1fr var(--h-status) / var(--w-menu) 1fr var(--w-rail); height: 100vh; min-width: 0; }
+.app { --w-menu-now: var(--w-menu); display: grid; grid-template: var(--h-bar) 1fr var(--h-status) / var(--w-menu-now) 1fr var(--w-rail); height: 100vh; min-width: 0; }
+.app[data-menu="min"] { --w-menu-now: var(--w-menu-min); }
 
 /* ============ 顶栏：模块 ============ */
 .bar { grid-column: 1 / -1; display: flex; align-items: stretch; background: var(--bar); color: var(--ink-inv); }
@@ -210,13 +212,18 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 
 /* ============ 左侧菜单：销售 ============ */
 .menu { background: var(--paper-deep); border-right: var(--line) solid var(--rule); padding: var(--s-4) 0; overflow: hidden; }
-.menu h2 { margin: 0 var(--s-4) var(--s-2); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-3); letter-spacing: var(--track-label); }
+.menu .top { display: flex; align-items: center; justify-content: space-between; margin: 0 var(--s-2) var(--s-2) var(--s-4); }
+.menu h2 { margin: 0; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-3); letter-spacing: var(--track-label); }
 .menu a { font-size: var(--fs-menu); display: flex; justify-content: space-between; align-items: center; height: var(--h-rail-row); padding: 0 var(--s-4); color: var(--ink-2); text-decoration: none; border-left: var(--line-2) solid transparent; }
 .menu a:hover { color: var(--ink); background: var(--paper); }
 .menu a.on { color: var(--ink); font-weight: var(--fw-bold); border-left-color: var(--ink); background: var(--paper); }
 .menu a .n { font: var(--fs-xs) var(--font-num); color: var(--ink-3); font-weight: var(--fw-normal); }
 .menu .sub a { padding-left: var(--s-8); height: var(--s-6); font-size: var(--fs-menu); }
 .menu .sub a.on { font-weight: var(--fw-medium); border-left-color: transparent; background: none; color: var(--pen); }
+.menu .fold { width: var(--s-6); height: var(--s-6); display: grid; place-items: center; color: var(--ink-3); font-size: var(--fs-md); line-height: 1; border-radius: var(--radius); }
+.menu .fold:hover { color: var(--ink); background: var(--paper); }
+.app[data-menu="min"] .menu .top { margin: 0; justify-content: center; }
+.app[data-menu="min"] .menu .top h2, .app[data-menu="min"] .menu > a, .app[data-menu="min"] .menu > hr, .app[data-menu="min"] .menu > .sub { display: none; }
 .menu hr { border: 0; border-top: var(--line) solid var(--rule); margin: var(--s-2) var(--s-4); }
 
 /* ============ 单据：一张账纸 ============ */
@@ -373,7 +380,7 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--s-2); }
 
   <!-- 左侧菜单：销售（顺序照 BC Business Manager 的 Sales 菜单） -->
   <nav class="menu" aria-label="销售">
-    <h2>销售</h2>
+    <div class="top"><h2>销售</h2><button type="button" class="fold" id="menuFold" aria-expanded="true" title="收起菜单（Alt+M）" aria-label="收起菜单">‹</button></div>
     <a href="#">客户</a>
     <a href="#">物品</a>
     <a href="#">物品费用</a>
@@ -507,6 +514,23 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--s-2); }
     show();
   }));
   show();
+})();
+
+/* 左侧菜单收起 / 展开：按钮或 Alt+M；状态记在 localStorage */
+(function () {
+  const app = document.querySelector(".app"), btn = document.getElementById("menuFold");
+  const set = (min, save) => {
+    app.dataset.menu = min ? "min" : "";
+    btn.textContent = min ? "›" : "‹";
+    btn.setAttribute("aria-expanded", String(!min));
+    btn.title = (min ? "展开菜单" : "收起菜单") + "（Alt+M）";
+    btn.setAttribute("aria-label", min ? "展开菜单" : "收起菜单");
+    if (save) try { localStorage.setItem("design2-menu", min ? "min" : "full"); } catch (e) {}
+  };
+  const toggle = () => set(app.dataset.menu !== "min", true);
+  try { set(localStorage.getItem("design2-menu") === "min", false); } catch (e) {}
+  btn.addEventListener("click", toggle);
+  document.addEventListener("keydown", e => { if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "m" || e.key === "M" || e.code === "KeyM")) { e.preventDefault(); toggle(); } });
 })();
 
 // ---------- 样张数据：金边明达会计师事务所，2026 年 11 月，USD，增值税 10% ----------
