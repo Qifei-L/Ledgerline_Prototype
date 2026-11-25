@@ -49,21 +49,21 @@ fluent-dropdown input:focus-visible { outline: none; }
 /* ============ 顶栏：BC 的深色应用栏 ============ */
 .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--spacingHorizontalM); background: var(--ll-bar); color: var(--colorNeutralForegroundInverted); padding: 0 var(--spacingHorizontalL) 0 0; }
 .brand { width: var(--ll-w-nav); flex-shrink: 0; padding-left: var(--spacingHorizontalL); font-size: var(--fontSizeBase400); line-height: var(--lineHeightBase400); font-weight: var(--fontWeightSemibold); }
-.brand i { font-style: normal; font-weight: var(--fontWeightRegular); color: var(--colorBrandStroke2); }
+.brand i { font-style: normal; font-weight: var(--fontWeightRegular); color: var(--colorNeutralForegroundInverted); }
 .app[data-nav="min"] .brand { width: auto; }
 .mods { display: flex; align-self: stretch; }
-.mods a { display: flex; align-items: center; padding: 0 var(--spacingHorizontalM); color: var(--colorBrandStroke2); text-decoration: none; position: relative; }
+.mods a { display: flex; align-items: center; padding: 0 var(--spacingHorizontalM); color: var(--colorNeutralForegroundInverted); text-decoration: none; position: relative; }
 .mods a:hover { color: var(--colorNeutralForegroundInverted); background: var(--colorBrandBackgroundSelected); }
 .mods a.on { color: var(--colorNeutralForegroundInverted); font-weight: var(--fontWeightSemibold); }
 .mods a.on::after { content: ""; position: absolute; left: var(--spacingHorizontalM); right: var(--spacingHorizontalM); bottom: 0; height: 3px; border-radius: var(--borderRadiusCircular) var(--borderRadiusCircular) 0 0; background: var(--colorBrandStroke2); }
 .bar .grow { flex: 1; }
-.find { display: flex; align-items: center; gap: var(--spacingHorizontalS); height: var(--ll-h-ctl); width: 240px; padding: 0 var(--spacingHorizontalM); border-radius: var(--borderRadiusMedium); background: var(--colorBrandBackgroundSelected); color: var(--colorNeutralForegroundInverted); }
+.find { display: flex; align-items: center; gap: var(--spacingHorizontalS); height: var(--ll-h-ctl); width: 240px; padding: 0 var(--spacingHorizontalM); border-radius: var(--borderRadiusMedium); background: transparent; border: var(--strokeWidthThin) solid var(--colorBrandStroke2); color: var(--colorNeutralForegroundInverted); }
 .find span { flex: 1; }
 .find kbd { background: transparent; color: var(--colorNeutralForegroundInverted); border-color: var(--colorBrandStroke2); }
-.co { display: flex; flex-direction: column; align-items: flex-end; line-height: var(--lineHeightBase200); font-size: var(--fontSizeBase200); color: var(--colorBrandStroke2); }
+.co { display: flex; flex-direction: column; align-items: flex-end; line-height: var(--lineHeightBase200); font-size: var(--fontSizeBase200); color: var(--colorNeutralForegroundInverted); }
 .co b { color: var(--colorNeutralForegroundInverted); font-weight: var(--fontWeightSemibold); font-size: var(--fontSizeBase300); }
-.view { display: flex; gap: 2px; padding: 2px; border-radius: var(--borderRadiusMedium); background: var(--colorBrandBackgroundSelected); font-size: var(--fontSizeBase200); }
-.view a { padding: 2px var(--spacingHorizontalS); border-radius: var(--borderRadiusSmall); color: var(--colorBrandStroke2); text-decoration: none; }
+.view { display: flex; gap: 2px; padding: 2px; border-radius: var(--borderRadiusMedium); background: transparent; border: var(--strokeWidthThin) solid var(--colorBrandStroke2); font-size: var(--fontSizeBase200); }
+.view a { padding: 2px var(--spacingHorizontalS); border-radius: var(--borderRadiusSmall); color: var(--colorNeutralForegroundInverted); text-decoration: none; }
 .view a:hover { color: var(--colorNeutralForegroundInverted); }
 .view a.on { background: var(--colorNeutralBackground1); color: var(--ll-ink); font-weight: var(--fontWeightSemibold); }
 
@@ -76,7 +76,7 @@ fluent-dropdown input:focus-visible { outline: none; }
 .nav a.on { background: var(--colorBrandBackground2); color: var(--colorNeutralForeground2Selected); font-weight: var(--fontWeightSemibold); }
 .nav a.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: var(--borderRadiusCircular); background: var(--colorCompoundBrandStroke); }
 .nav .sub a { padding-left: var(--spacingHorizontalXXL); height: 28px; font-size: var(--fontSizeBase200); }
-.nav .sub a.on { background: none; color: var(--colorBrandForeground1); }
+.nav .sub a.on { background: none; color: var(--ll-ink); font-weight: var(--fontWeightSemibold); }
 .nav .sub a.on::before { display: none; }
 .nav .n { font-size: var(--fontSizeBase200); color: var(--ll-ink-3); font-weight: var(--fontWeightRegular); }
 .nav hr { width: 100%; border: 0; border-top: var(--strokeWidthThin) solid var(--colorNeutralStroke2); margin: var(--spacingVerticalXS) 0; }

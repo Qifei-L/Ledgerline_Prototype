@@ -507,12 +507,50 @@
   --fontFamilyBase: 'Segoe UI Variable Text', 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', sans-serif;
 }
 
+
+/* ---------- 二·续、对比度加强（第 4 版，业主：「文字能不能加点对比度」）—— 以下是覆盖 Fluent 中性色 token 的值，token 名不变 ----------
+   旧值 → 新值（深青），对比度按 WCAG 计算：
+     colorNeutralForeground1  正文          #1b2529 → #0b1215   对白底 ≥18.8:1，对画布 #e8edef ≥16.0:1
+     colorNeutralForeground2  标签/表头/菜单 #3b474d → #25313a   对白底和各档灰底 ≥10.7:1
+     colorNeutralForeground3  提示/空值      #55636a → #3a464d   对白底和各档灰底 ≥7.8:1
+     colorNeutralForeground4  占位文字       #5f6d74 → #3d4a51   对白底和各档灰底 ≥7.3:1
+     colorNeutralStroke1      控件框/表头线   #c9d2d6 → #9daab0
+     colorNeutralStroke2      卡片边/表格横线 #dce3e6 → #bcc7cc
+     colorNeutralStroke3      表格竖线/细分隔 #eaeef0 → #d6dee1
+     colorNeutralStrokeAccessible 字段下划线 #5f6d74 → #43515a
+   画布改用 colorNeutralBackground4（#e8edef，第三段 --ll-page），白卡片 + 加深的卡片边，和画布分得开。 */
+:root {
+  --colorNeutralForeground1: #0b1215;
+  --colorNeutralForeground1Hover: #0b1215;
+  --colorNeutralForeground1Pressed: #0b1215;
+  --colorNeutralForeground1Selected: #0b1215;
+  --colorNeutralForeground2: #25313a;
+  --colorNeutralForeground2Hover: #0b1215;
+  --colorNeutralForeground2Pressed: #0b1215;
+  --colorNeutralForeground2Selected: #0b1215;
+  --colorNeutralForeground2Link: #25313a;
+  --colorNeutralForeground2LinkHover: #0b1215;
+  --colorNeutralForeground3: #3a464d;
+  --colorNeutralForeground3Hover: #25313a;
+  --colorNeutralForeground3Pressed: #25313a;
+  --colorNeutralForeground3Selected: #25313a;
+  --colorNeutralForeground4: #3d4a51;
+  --colorNeutralStroke1: #9daab0;
+  --colorNeutralStroke1Hover: #43515a;
+  --colorNeutralStroke1Pressed: #3a464d;
+  --colorNeutralStroke2: #bcc7cc;
+  --colorNeutralStroke3: #d6dee1;
+  --colorNeutralStrokeAccessible: #43515a;
+  --colorNeutralStrokeAccessibleHover: #3a464d;
+  --colorNeutralStrokeAccessiblePressed: #25313a;
+}
+
 /* ---------- 三、页面用的别名和尺寸（颜色只引用 Fluent token） ---------- */
 :root {
   /* 面：冷灰画布 + 白卡片（快速选项卡、行、信息栏都是卡片） */
-  --ll-page: var(--colorNeutralBackground2);          /* 画布 #f5f7f8 */
+  --ll-page: var(--colorNeutralBackground4);          /* 画布 #e8edef */
   --ll-nav: var(--colorNeutralBackground1);           /* 左侧菜单：白 */
-  --ll-rail: var(--colorNeutralBackground2);
+  --ll-rail: var(--colorNeutralBackground4);
   --ll-card: var(--colorNeutralBackground1);
   --ll-card-radius: var(--borderRadiusXLarge);        /* 卡片 8px（Fluent 卡片可用的大圆角档） */
   --ll-card-shadow: var(--shadow2);                   /* 卡片只用最浅的 shadow2 + 一条细边，不抢字 */
@@ -524,8 +562,8 @@
   --ll-ink-3: var(--colorNeutralForeground3);
   --ll-empty: var(--colorNeutralForeground3);
   --ll-err: var(--colorPaletteRedBorder2);
-  --ll-err-text: var(--colorPaletteRedForeground1);
-  --ll-ok: var(--colorPaletteGreenForeground1);
+  --ll-err-text: #751d1f;   /* 底栏「N 个问题」：Fluent 官方 red.shade30（对白底 10.8:1） */
+  --ll-ok: #094509;         /* 已保存 / 没有问题：Fluent 官方 green.shade30（对白底 11.3:1） */
   --ll-sel-row: var(--colorBrandBackground2);         /* 选中行：色阶 160 #ecf8f7 */
   --ll-cur: var(--colorCompoundBrandStroke);          /* 当前格：色阶 80 */
 
