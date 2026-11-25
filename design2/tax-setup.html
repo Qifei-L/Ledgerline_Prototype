@@ -1,0 +1,1110 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>税务设置 · Ledgerline</title>
+<!--
+  第二套设计（design2）· 税务设置
+  理念同「账页」：一张账纸、填空格、页边栏；颜色只有蓝黑、钢笔蓝（当前格）、红字（问题）。
+  这一页要回答会计的三个问题：
+    1. 本公司有哪些税、记到哪、每月怎么结、现在配得对不对？          → 总览
+    2. 某一类对方 × 某一类商品，到底算什么税？                        → 矩阵（行 = 业务过账组，列 = 产品过账组）
+    3. 我这样配，一张单据过账会记成什么？                              → 试算一下（税 + 借贷凭证，实时）
+  后台规则照 BC：VAT Business / Product Posting Group（表 323 / 324）、VAT Posting Setup（表 325，页面 472）、
+    Calc. and Post VAT Settlement（报表 20）、VAT Statement（表 255 / 256）、VAT Return Period（表 737）。
+    预扣税、分摊行、税组成员、税标签、税种结算组、报告币是我们的柬埔寨扩展（页面 50104–50123）。
+  数据照起步账套 crates/engine/packages/seed/starter-kh.json 的税配置（科目号、组、税率、标签都是原值）。
+-->
+<script>
+/* 配色：?theme=a|b|c|0 优先，其次上次的选择；在出画面之前就定好，免得闪一下 */
+(function () {
+  var ok = /^[0abc]$/, t = null;
+  try { t = new URLSearchParams(location.search).get("theme"); } catch (e) {}
+  if (!ok.test(t || "")) { try { t = localStorage.getItem("design2-theme"); } catch (e) {} }
+  document.documentElement.setAttribute("data-theme", ok.test(t || "") ? t : "c");
+})();
+</script>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* token（颜色、字号、间距、宽度、线条）都在 design2/tokens.css，默认配色 C；这里只留三套备选配色，只换颜色变量 */
+/* 原配色 · 暖黄账纸 */
+:root[data-theme="0"] {
+  --paper: #f4f1e8;
+  --paper-deep: #ebe7da;
+  --sheet: #fffdf8;
+  --entry: transparent;
+  --ink: #18212b;
+  --ink-2: #47515e;
+  --ink-3: #737a85;
+  --ink-inv: #f4f1e8;
+  --ink-inv-2: #a9b0ba;
+  --rule: #d8d2c1;
+  --rule-2: #bfb8a3;
+  --pen: #1d4ed8;
+  --pen-wash: #e4ebfb;
+  --pen-wash-2: #f0f4fd;
+  --red: #b42318;
+  --red-wash: #fbe9e6;
+  --green: #2f6f44;
+  --bar: #18212b;
+  --bar-2: #26313d;
+}
+/* A · 白纸：接近纯白的纸面，墨色和线不变味，只去掉黄 */
+:root[data-theme="a"] {
+  --paper: #f7f7f5;
+  --entry: transparent;
+  --paper-deep: #eeeeeb;
+  --sheet: #ffffff;
+  --ink: #18212b;
+  --ink-2: #454f5c;
+  --ink-3: #5f6773;
+  --ink-inv: #f7f7f5;
+  --ink-inv-2: #b1b8c1;
+  --rule: #dddcd7;
+  --rule-2: #b8b7b0;
+  --pen: #1d4ed8;
+  --pen-wash: #e2e9fb;
+  --pen-wash-2: #f0f4fe;
+  --red: #b42318;
+  --red-wash: #fce9e6;
+  --green: #25693c;
+  --bar: #18212b;
+  --bar-2: #2a3542;
+}
+/* B · 冷灰白：很浅的冷灰纸面，墨和线跟着偏冷 */
+:root[data-theme="b"] {
+  --paper: #f4f6f9;
+  --entry: transparent;
+  --paper-deep: #e9ecf1;
+  --sheet: #fcfdfe;
+  --ink: #15202d;
+  --ink-2: #414d5d;
+  --ink-3: #5d6877;
+  --ink-inv: #f4f6f9;
+  --ink-inv-2: #aeb8c5;
+  --rule: #d6dbe2;
+  --rule-2: #aab3bf;
+  --pen: #1a4bcc;
+  --pen-wash: #dfe7fa;
+  --pen-wash-2: #edf2fd;
+  --red: #b3261e;
+  --red-wash: #fbe8e6;
+  --green: #22683d;
+  --bar: #17222f;
+  --bar-2: #283545;
+}
+/* C · 白纸黑字（老板指定）= tokens.css 的默认值 */
+
+/* ============ 基础 ============ */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: var(--fw-normal) var(--fs-md)/var(--lh) var(--font-ui); color: var(--ink); background: var(--paper); overflow: hidden; -webkit-font-smoothing: antialiased; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+:focus { outline: none; }
+:focus-visible { box-shadow: var(--focus); }
+.num { font-size: var(--fs-num); font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.code { font-family: var(--font-num); font-size: var(--fs-num); }
+.lbl { font-size: var(--fs-xs); color: var(--ink-3); letter-spacing: var(--track-label); white-space: nowrap; }
+kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; border: var(--line) solid currentColor; border-radius: var(--radius); padding: var(--line-2) var(--s-1); opacity: .7; }
+
+.app { --w-menu-now: var(--w-menu); display: grid; grid-template: var(--h-bar) 1fr var(--h-status) / var(--w-menu-now) 1fr var(--w-rail); height: 100vh; min-width: 0; }
+.app[data-menu="min"] { --w-menu-now: var(--w-menu-min); }
+
+/* ============ 顶栏：模块 ============ */
+.bar { grid-column: 1 / -1; display: flex; align-items: stretch; background: var(--bar); color: var(--ink-inv); }
+.brand { width: var(--w-menu); display: flex; align-items: center; padding-left: var(--s-4); font-weight: var(--fw-bold); font-size: var(--fs-lg); letter-spacing: var(--track-label); }
+.brand i { font-style: normal; color: var(--ink-inv-2); font-weight: var(--fw-normal); }
+.mods { display: flex; }
+.mods a { font-size: var(--fs-md); display: flex; align-items: center; padding: 0 var(--s-4); color: var(--ink-inv-2); text-decoration: none; border-bottom: var(--line-2) solid transparent; border-top: var(--line-2) solid transparent; }
+.mods a:hover { color: var(--ink-inv); }
+.mods a.on { color: var(--ink-inv); border-bottom-color: var(--ink-inv); font-weight: var(--fw-medium); }
+.bar .grow { flex: 1; }
+.bar .co { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4); color: var(--ink-inv-2); font-size: var(--fs-sm); border-left: var(--line) solid var(--bar-2); }
+.bar .co b { color: var(--ink-inv); font-weight: var(--fw-medium); }
+.bar .find { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) var(--s-4); padding: 0 var(--s-3); background: var(--bar-2); color: var(--ink-inv-2); font-size: var(--fs-sm); border-radius: var(--radius); min-width: var(--w-find); justify-content: space-between; }
+.bar .theme { display: flex; align-items: center; gap: var(--line); padding: 0 var(--s-3); border-left: var(--line) solid var(--bar-2); }
+.bar .theme button { min-width: var(--s-5); height: var(--s-5); padding: 0 var(--s-1); font-size: var(--fs-xs); color: var(--ink-inv-2); border-radius: var(--radius); }
+.bar .theme button:hover { color: var(--ink-inv); }
+.bar .theme button[aria-pressed="true"] { background: var(--bar-2); color: var(--ink-inv); font-weight: var(--fw-medium); }
+
+/* ============ 左侧菜单 ============ */
+.menu { background: var(--paper-deep); border-right: var(--line) solid var(--rule); padding: var(--s-4) 0; overflow: hidden; }
+.menu .top { display: flex; align-items: center; justify-content: space-between; margin: 0 var(--s-2) var(--s-2) var(--s-4); }
+.menu h2 { margin: 0; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-3); letter-spacing: var(--track-label); }
+.menu a { font-size: var(--fs-menu); display: flex; justify-content: space-between; align-items: center; height: var(--h-rail-row); padding: 0 var(--s-4); color: var(--ink-2); text-decoration: none; border-left: var(--line-2) solid transparent; }
+.menu a:hover { color: var(--ink); background: var(--paper); }
+.menu a.on { color: var(--ink); font-weight: var(--fw-bold); border-left-color: var(--ink); background: var(--paper); }
+.menu a .n { font: var(--fs-xs) var(--font-num); color: var(--ink-3); font-weight: var(--fw-normal); }
+.menu .sub a { padding-left: var(--s-8); height: var(--s-6); font-size: var(--fs-menu); }
+.menu .sub a.on { font-weight: var(--fw-medium); border-left-color: transparent; background: none; color: var(--pen); }
+.menu .fold { width: var(--s-6); height: var(--s-6); display: grid; place-items: center; color: var(--ink-3); font-size: var(--fs-md); line-height: 1; border-radius: var(--radius); }
+.menu .fold:hover { color: var(--ink); background: var(--paper); }
+.app[data-menu="min"] .menu .top { margin: 0; justify-content: center; }
+.app[data-menu="min"] .menu .top h2, .app[data-menu="min"] .menu > a, .app[data-menu="min"] .menu > hr, .app[data-menu="min"] .menu > .sub { display: none; }
+.menu hr { border: 0; border-top: var(--line) solid var(--rule); margin: var(--s-2) var(--s-4); }
+
+/* ============ 税务设置：这一页自己的尺寸（值只在这里写一次，下面一律 var） ============ */
+:root {
+  --h-tab: 36px;
+  --h-cell: 76px;            /* 矩阵一格 */
+  --h-cell-wht: 64px;
+  --w-mx-head: 132px;        /* 矩阵的行表头 */
+  --w-eq-res: 128px;
+  --c-box: 56px;             /* 申报表的栏号 */
+  --c-money: 112px;
+  --c-khr: 124px;
+  --c-pct: 60px;
+  --c-m-pct: 40px;
+  --c-m-acc: 76px;
+  --c-period: 76px;
+  --c-state: 84px;
+  --c-rate: 96px;
+  --c-lv: 68px;
+  --c-act: 128px;
+  --c-acct: 232px;
+  --w-chip-b: 148px;
+  --hatch: repeating-linear-gradient(135deg, transparent 0, transparent var(--s-1), var(--rule) var(--s-1), var(--rule) calc(var(--s-1) + var(--line)));
+}
+
+/* ============ 主区 ============ */
+.doc { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s-4) var(--s-6) var(--s-6); }
+a.go, button.go { color: var(--pen); text-decoration: none; cursor: pointer; }
+a.go:hover, button.go:hover { text-decoration: underline; }
+.head { display: flex; align-items: flex-end; gap: var(--s-5); padding-bottom: var(--s-3); border-bottom: var(--line-2) solid var(--ink); }
+.head .no { font: var(--fw-bold) var(--fs-doc)/var(--lh-tight) var(--font-ui); }
+.head .who { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.head .kind { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.head .cust { font-size: var(--fs-lg); font-weight: var(--fw-medium); white-space: nowrap; }
+.head .grow { flex: 1; }
+.tag { font-size: var(--fs-xs); font-weight: var(--fw-medium); padding: var(--line) var(--s-2); border: var(--line) solid var(--ink); border-radius: var(--radius); color: var(--ink); letter-spacing: var(--track-label); white-space: nowrap; }
+.tag.ok { color: var(--green); border-color: var(--green); }
+.tag.bad { color: var(--red); border-color: var(--red); }
+.tag.soft { color: var(--ink-2); border-color: var(--rule-2); }
+.saved { font-size: var(--fs-sm); color: var(--green); white-space: nowrap; padding-bottom: var(--s-2); }
+.saved.dirty { color: var(--pen); }
+.acts { display: flex; align-items: center; gap: var(--s-2); }
+.btn { height: var(--h-btn); padding: 0 var(--s-3); display: inline-flex; align-items: center; gap: var(--s-2); border-radius: var(--radius); white-space: nowrap; color: var(--ink); }
+.btn.line { border: var(--line) solid var(--rule-2); background: var(--sheet); }
+.btn.line:hover { border-color: var(--ink); }
+.btn.text:hover { background: var(--paper-deep); }
+.btn.main { background: var(--ink); color: var(--ink-inv); font-weight: var(--fw-bold); padding: 0 var(--s-4); }
+.btn.main:hover { background: var(--bar-2); }
+.btn[disabled] { opacity: .45; cursor: default; }
+
+/* 分页：总览 / 两张矩阵 / 结算与申报 / 试算 */
+.tabs { display: flex; gap: var(--s-6); border-bottom: var(--line) solid var(--rule-2); }
+.tabs button { height: var(--h-tab); display: inline-flex; align-items: center; gap: var(--s-2); color: var(--ink-2); border-bottom: var(--line-2) solid transparent; margin-bottom: calc(-1 * var(--line)); white-space: nowrap; }
+.tabs button:hover { color: var(--ink); }
+.tabs button.on { color: var(--ink); font-weight: var(--fw-bold); border-bottom-color: var(--ink); }
+.tabs .n { font: var(--fw-normal) var(--fs-xs) var(--font-num); color: var(--ink-3); }
+.tabs .n.bad { color: var(--red); font-weight: var(--fw-medium); }
+.tabs .gap { flex: 1; }
+.tabs button.try { color: var(--pen); }
+.tabs button.try.on { border-bottom-color: var(--pen); }
+
+/* 结论：一句话 + 一道算式 */
+.verdict { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-6); padding: var(--s-4) 0 var(--s-1); }
+.verdict h1 { margin: 0 0 var(--s-1); font-size: var(--fs-lg); font-weight: var(--fw-bold); }
+.verdict p { margin: 0; color: var(--ink-2); }
+.verdict.bad h1 { color: var(--red); }
+.eq { display: flex; align-items: flex-end; gap: var(--s-3); flex: none; padding-right: var(--s-2); }
+.eq .t { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
+.eq .t .num { font-size: var(--fs-md); padding-bottom: var(--s-2); }
+.eq i { font-style: normal; color: var(--ink-3); padding-bottom: var(--s-2); }
+.eq .res { min-width: var(--w-eq-res); }
+.eq .res .lbl { color: var(--ink); font-weight: var(--fw-bold); letter-spacing: 0; font-size: var(--fs-md); }
+.eq .res .lbl small { font: var(--fw-normal) var(--fs-xs) var(--font-num); color: var(--ink-3); margin-left: var(--s-1); }
+.eq .res .num { font: var(--fw-bold) var(--fs-total)/var(--lh-total) var(--font-num); padding: 0 0 var(--s-1); width: 100%; border-bottom: var(--line-dbl) double var(--ink); }
+
+.sec { display: flex; align-items: baseline; gap: var(--s-3); margin: var(--s-5) 0 var(--s-2); }
+.sec h2 { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-bold); }
+.sec span { font-size: var(--fs-sm); color: var(--ink-3); }
+.sec .grow { flex: 1; }
+.sec button { font-size: var(--fs-sm); color: var(--pen); }
+.sec button:hover { text-decoration: underline; }
+
+/* 账纸 */
+.sheet { background: var(--sheet); border: var(--line) solid var(--rule-2); border-top: var(--line-2) solid var(--ink); }
+.sheet table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.sheet th { height: var(--h-th); background: var(--paper-deep); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-2); letter-spacing: var(--track-label); text-align: left; padding: 0 var(--s-2); border-bottom: var(--line) solid var(--rule-2); white-space: nowrap; }
+.sheet th.num { text-align: right; font-family: var(--font-ui); }
+.sheet th:not(:last-child), .sheet td:not(:last-child) { border-right: var(--line) solid var(--rule); }
+.sheet td { padding: 0 var(--s-2); border-bottom: var(--line) solid var(--rule); }
+.sheet tbody tr:last-child td, .sheet tfoot td { border-bottom: 0; }
+.sheet td.idx { text-align: center; font: var(--fs-xs) var(--font-num); color: var(--ink-3); background: var(--paper-deep); padding: 0; }
+.aside { margin: var(--s-2) 0 0; font-size: var(--fs-sm); color: var(--ink-3); }
+.aside b { color: var(--ink-2); font-weight: var(--fw-medium); }
+.dot { display: inline-block; width: var(--s-2); height: var(--s-2); border-radius: 50%; background: currentColor; flex: none; }
+.c-red { color: var(--red); } .c-green { color: var(--green); } .c-soft { color: var(--ink-3); } .c-pen { color: var(--pen); }
+.warn { font-size: var(--fs-xs); color: var(--red); border-bottom: var(--line) dashed var(--red); cursor: help; white-space: nowrap; }
+
+/* 总览：一种税一行 */
+.taxes td { padding: var(--s-3) var(--s-2); vertical-align: top; line-height: var(--s-5); }
+.taxes tr[data-go] { cursor: pointer; }
+.taxes tr[data-go]:hover td:not(.idx) { background: var(--pen-wash-2); }
+.taxes td.idx { padding-top: var(--s-3); }
+.taxes .name { font-weight: var(--fw-bold); }
+.taxes .sub { font-size: var(--fs-sm); color: var(--ink-2); }
+.taxes .rate { font: var(--fw-bold) var(--fs-lg)/var(--s-5) var(--font-num); }
+.taxes .acc { display: flex; gap: var(--s-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.taxes .acc .code { flex: none; }
+.taxes .acc span:last-child { color: var(--ink-2); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
+.taxes .st { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+
+/* 要处理的问题：一条一行 */
+.todo td { height: calc(var(--h-row) + var(--s-3)); padding-top: var(--s-2); padding-bottom: var(--s-2); line-height: var(--s-5); vertical-align: top; }
+.todo td.lv { font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+.todo td.lv span { display: inline-flex; align-items: center; gap: var(--s-2); }
+.todo td.what b { font-weight: var(--fw-medium); }
+.todo td.what small { display: block; font-size: var(--fs-sm); color: var(--ink-2); }
+.todo td.act { text-align: right; white-space: nowrap; font-size: var(--fs-sm); }
+
+/* 矩阵：行 = 业务过账组，列 = 产品过账组 */
+.mx th { height: auto; padding: var(--s-2); vertical-align: bottom; white-space: normal; letter-spacing: 0; }
+.mx th .nm { display: block; font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx th .cd { display: block; font: var(--fw-normal) var(--fs-xs) var(--font-num); color: var(--ink-3); }
+.mx th .who { display: block; font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--ink-3); margin-top: var(--line-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx thead th.corner { vertical-align: middle; font-size: var(--fs-xs); color: var(--ink-3); font-weight: var(--fw-normal); line-height: var(--s-5); }
+.mx tbody th { border-bottom: var(--line) solid var(--rule); vertical-align: middle; }
+.mx tbody tr:last-child th { border-bottom: 0; }
+.mx td { height: var(--h-cell); padding: 0; vertical-align: top; cursor: pointer; position: relative; }
+.mx.wht td { height: var(--h-cell-wht); }
+.mx td:hover { background: var(--pen-wash-2); }
+.mx td.sel { box-shadow: inset 0 0 0 var(--line-2) var(--pen); background: var(--pen-wash-2); }
+.mx .cell { display: flex; flex-direction: column; gap: var(--line-2); padding: var(--s-2); height: 100%; }
+.mx .top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-1); }
+.mx .pct { font: var(--fw-bold) var(--fs-lg)/var(--s-5) var(--font-num); }
+.mx .pct small { font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--ink-3); }
+.mx .how { font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx .how.pen { color: var(--pen); font-weight: var(--fw-medium); }
+.mx .ac { font: var(--fs-xs)/var(--s-4) var(--font-num); color: var(--ink-2); white-space: nowrap; margin-top: auto; }
+.mx .ac i { font-style: normal; font-family: var(--font-ui); color: var(--ink-3); }
+.mx .ac .none { color: var(--rule-2); }
+.mx .id { font: var(--fs-xs)/var(--s-4) var(--font-num); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx td.zero .pct { color: var(--ink-2); font-weight: var(--fw-medium); }
+.mx td.empty { background: var(--hatch); }
+.mx td.empty:hover, .mx td.empty.sel { background: var(--hatch), var(--pen-wash-2); }
+.mx td.empty .cell { justify-content: center; align-items: center; gap: var(--s-1); color: var(--ink-3); font-size: var(--fs-sm); }
+.mx td.empty .cell b { font-weight: var(--fw-medium); background: var(--sheet); padding: 0 var(--s-2); }
+.mx td.empty .cell em { font-style: normal; font-size: var(--fs-xs); background: var(--sheet); padding: 0 var(--s-1); }
+.mx td.empty.need .cell b, .mx td.empty.need .cell em { color: var(--red); }
+.mx td.flag::after { content: ""; position: absolute; top: 0; right: 0; border: var(--s-2) solid transparent; border-top-color: var(--red); border-right-color: var(--red); border-width: var(--s-1); }
+.mx td.changed::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--line-dbl); background: var(--pen); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin-top: var(--s-2); font-size: var(--fs-xs); color: var(--ink-3); }
+.legend span { display: inline-flex; align-items: center; gap: var(--s-2); }
+.legend i { width: var(--s-4); height: var(--s-3); border: var(--line) solid var(--rule-2); background: var(--sheet); position: relative; }
+.legend i.e { background: var(--hatch); }
+.legend i.f::after { content: ""; position: absolute; top: 0; right: 0; border: var(--s-1) solid transparent; border-top-color: var(--red); border-right-color: var(--red); border-width: calc(var(--s-1) - var(--line)); }
+.legend i.c { border-left: var(--line-dbl) solid var(--pen); }
+
+/* 凭证、税表、申报表 */
+.vch td { height: var(--h-row); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vch th.amt, .vch td.amt { border-left: var(--line-dbl) double var(--rule-2); }
+.vch td.acc .code { margin-right: var(--s-2); }
+.vch td.acc { font-weight: var(--fw-medium); }
+.vch td.why { font-size: var(--fs-sm); color: var(--ink-2); }
+.vch td.why.wrap { white-space: normal; line-height: var(--s-4); padding-top: var(--s-1); padding-bottom: var(--s-1); }
+.vch tfoot td { height: calc(var(--h-row) + var(--s-2)); border-top: var(--line) solid var(--ink); font-weight: var(--fw-bold); }
+.vch tfoot td.lab { text-align: right; }
+.vch tfoot .dbl { display: inline-block; min-width: 100%; padding-bottom: var(--line-2); border-bottom: var(--line-dbl) double var(--ink); }
+.vch tfoot td.why { color: var(--green); font-weight: var(--fw-medium); }
+.vch tr.grp td { background: var(--paper); font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--ink); height: var(--h-th); }
+.vch tr.off td { color: var(--ink-3); }
+.vch tr.off td.acc { font-weight: var(--fw-normal); }
+.vch tr[data-x] { cursor: pointer; }
+.vch tr[data-x]:hover td:not(.idx) { background: var(--pen-wash-2); }
+.vch tr.calc td { font-weight: var(--fw-medium); }
+.vch tr.calc td.box { font-weight: var(--fw-bold); }
+.vch tr.aux td { height: auto; white-space: normal; background: var(--paper); padding: var(--s-2) var(--s-3); font-size: var(--fs-sm); color: var(--ink-2); line-height: var(--s-6); }
+.vch tr.aux td.idx { background: var(--paper-deep); }
+.vch tr.aux b { color: var(--ink); font-weight: var(--fw-medium); }
+.vch td.box { font-family: var(--font-num); font-size: var(--fs-num); font-weight: var(--fw-medium); }
+.vch td.src { font-size: var(--fs-sm); color: var(--ink-2); }
+.vch td.khr { font-size: var(--fs-xs); color: var(--ink-3); }
+.chip { display: inline-flex; align-items: center; gap: var(--s-1); height: var(--s-5); padding: 0 var(--s-2); margin: 0 var(--s-1) var(--line-2) 0; border: var(--line) solid var(--rule-2); border-radius: var(--radius); background: var(--sheet); font-size: var(--fs-xs); color: var(--ink); white-space: nowrap; vertical-align: middle; }
+button.chip:hover { border-color: var(--pen); color: var(--pen); }
+.chip.tg { font-family: var(--font-num); color: var(--ink-2); background: var(--paper-deep); border-color: var(--rule); }
+.chip.bad { border-color: var(--red); color: var(--red); }
+.chip.on { border-color: var(--ink); background: var(--ink); color: var(--ink-inv); }
+
+/* 结算组：一组一张小凭证 */
+.groups { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); align-items: start; }
+.groups .cap { display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-2); border-bottom: var(--line) solid var(--rule-2); }
+.groups .cap b { font-weight: var(--fw-bold); }
+.groups .cap span { font-size: var(--fs-sm); color: var(--ink-3); }
+.groups .cap .grow { flex: 1; }
+.groups .setup { padding: 0 var(--s-2); border-bottom: var(--line) solid var(--rule-2); }
+.groups .setup .kv:last-child { border-bottom: 0; }
+
+/* 试算：填空格 */
+.fields { background: var(--entry); display: grid; grid-template-columns: 0.7fr 1.6fr 1.4fr 0.9fr; column-gap: var(--gap-fields-col); padding-top: var(--gap-fields-row); }
+.f { position: relative; height: var(--h-field); display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: var(--s-1); border-bottom: var(--line) solid var(--rule-2); min-width: 0; }
+.f .lbl { position: absolute; top: var(--s-2); left: 0; }
+.f input, .f select { width: 100%; border: 0; background: none; padding: 0; height: var(--s-5); font-size: var(--fs-md); font-weight: var(--fw-medium); appearance: none; text-overflow: ellipsis; }
+.f.n input { font-size: var(--fs-num); font-family: var(--font-num); text-align: right; }
+.f select { cursor: pointer; }
+.f:has(select)::after { content: "▾"; position: absolute; right: 0; bottom: var(--s-1); color: var(--ink-3); font-size: var(--fs-xs); pointer-events: none; }
+.f:hover { border-bottom-color: var(--ink); }
+.f:focus-within { border-bottom: var(--line-2) solid var(--pen); padding-bottom: calc(var(--s-1) - var(--line)); }
+.f:focus-within .lbl { color: var(--pen); }
+.f input:focus-visible, .f select:focus-visible { box-shadow: none; }
+.f .hint { position: absolute; right: 0; top: var(--s-2); font-size: var(--fs-xs); color: var(--ink-3); }
+.presets { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-top: var(--s-3); font-size: var(--fs-sm); color: var(--ink-3); }
+.presets .chip { margin: 0; height: var(--s-6); font-size: var(--fs-sm); }
+.miss { margin-top: var(--s-4); padding: var(--s-3); background: var(--red-wash); color: var(--red); border-left: var(--line-2) solid var(--red); line-height: var(--s-5); }
+.miss b { font-weight: var(--fw-bold); }
+.miss p { margin: var(--s-1) 0 0; color: var(--ink); font-size: var(--fs-sm); }
+.miss .btn { margin-top: var(--s-2); }
+
+/* 设计说明 */
+.notes { margin-top: var(--s-8); padding-top: var(--s-3); border-top: var(--line) solid var(--rule-2); font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.6; }
+.notes h4 { margin: 0 0 var(--s-1); font-size: var(--fs-sm); color: var(--ink); }
+.notes ul { margin: 0; padding-left: var(--s-5); }
+.notes b { color: var(--ink); font-weight: var(--fw-medium); }
+
+/* ============ 页边栏 ============ */
+.rail { background: var(--paper); border-left: var(--line) solid var(--rule-2); padding: var(--s-4) var(--s-5) var(--s-4); overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: var(--s-5); }
+.rail h3 { margin: 0 0 var(--s-2); display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-3); letter-spacing: var(--track-label); padding-bottom: var(--s-1); border-bottom: var(--line) solid var(--ink); white-space: nowrap; }
+.rail h3 b { color: var(--ink); font-size: var(--fs-md); font-weight: var(--fw-bold); letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; }
+.rail .what { font-weight: var(--fw-medium); margin: var(--s-2) 0 var(--s-1); }
+.rail .what .code { color: var(--pen); font-weight: var(--fw-normal); }
+.rail .say { margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); background: var(--sheet); border-left: var(--line-2) solid var(--ink); font-size: var(--fs-sm); line-height: var(--s-5); color: var(--ink); }
+.rail .say b { font-weight: var(--fw-bold); }
+.kv { display: grid; grid-template-columns: var(--w-kv-label) 1fr; align-items: center; min-height: var(--h-rail-row); border-bottom: var(--line) solid var(--rule); }
+.kv > span:first-child { color: var(--ink-2); font-size: var(--fs-sm); }
+.kv select, .kv input { width: 100%; height: calc(var(--h-rail-row) - var(--line)); border: 0; background: none; padding: 0 var(--s-1); appearance: none; font-size: var(--fs-md); min-width: 0; text-overflow: ellipsis; }
+.kv input.code, .kv select.code { font-size: var(--fs-num); font-family: var(--font-num); }
+.kv select { cursor: pointer; background: linear-gradient(var(--ink-3), var(--ink-3)) right var(--s-1) center / var(--s-2) var(--line) no-repeat; padding-right: var(--s-4); }
+.kv select:hover, .kv input:hover { background-color: var(--sheet); }
+.kv select:focus-visible, .kv input:focus-visible { box-shadow: inset 0 0 0 var(--line-2) var(--pen); background-color: var(--sheet); }
+.kv .ro { padding: 0 var(--s-1); color: var(--ink-3); font-size: var(--fs-sm); }
+.kv .v { padding: 0 var(--s-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kv .v.wrap { white-space: normal; padding-top: var(--s-1); padding-bottom: var(--s-1); line-height: var(--s-5); }
+.kv.strong > span:first-child, .kv.strong .v { font-weight: var(--fw-bold); color: var(--ink); }
+.kv.chg > span:first-child { color: var(--pen); font-weight: var(--fw-medium); }
+.kv.chg > span:first-child::after { content: " ●"; font-size: var(--fs-xs); }
+.kv.bad > span:first-child { color: var(--red); }
+.rail a { color: var(--pen); text-decoration: none; }
+.rail a:hover { text-decoration: underline; }
+.rail .hint { margin: var(--s-2) 0 0; font-size: var(--fs-xs); color: var(--ink-3); line-height: var(--s-5); }
+.rail .row { display: flex; gap: var(--s-2); margin-top: var(--s-3); }
+.guard { margin-top: var(--s-3); padding: var(--s-2) var(--s-3); background: var(--red-wash); border-left: var(--line-2) solid var(--red); font-size: var(--fs-sm); line-height: var(--s-5); }
+.guard b { color: var(--red); font-weight: var(--fw-bold); }
+.guard ul { margin: var(--s-1) 0 0; padding-left: var(--s-4); }
+.guard .alt { margin-top: var(--s-2); color: var(--ink-2); }
+.guard.info { background: var(--pen-wash-2); border-left-color: var(--pen); }
+.guard.info b { color: var(--pen); }
+table.open { width: 100%; border-collapse: collapse; margin-top: var(--s-1); table-layout: fixed; }
+.open th { font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--ink-3); text-align: left; height: var(--s-6); letter-spacing: var(--track-label); }
+.open th.num { text-align: right; font-family: var(--font-ui); }
+.open td { height: var(--s-6); border-top: var(--line) solid var(--rule); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.open td.num { font-size: var(--fs-num); }
+
+/* ============ 底部状态 ============ */
+.status { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-5); padding: 0 var(--s-4); background: var(--sheet); border-top: var(--line) solid var(--ink); font-size: var(--fs-sm); color: var(--ink-2); white-space: nowrap; }
+.status b { color: var(--ink); font-family: var(--font-num); font-weight: var(--fw-bold); }
+.status .grow { flex: 1; }
+.issues { display: flex; align-items: center; gap: var(--s-2); color: var(--red); font-weight: var(--fw-medium); }
+.issues::before { content: ""; width: var(--s-2); height: var(--s-2); background: currentColor; border-radius: 50%; }
+.issues.ok { color: var(--green); }
+.status .where { color: var(--ink-3); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="bar">
+    <div class="brand">Ledgerline<i>&nbsp;/ 2</i></div>
+    <nav class="mods" aria-label="模块">
+      <a href="#">财务</a><a href="#">现金管理</a><a href="#">销售</a><a href="#">采购</a><a href="#">库存</a><a href="#">报表</a><a href="#" class="on">设置</a>
+    </nav>
+    <span class="grow"></span>
+    <div class="find"><span>搜索</span><kbd>Alt Q</kbd></div>
+    <div class="co"><b>金边明达会计师事务所</b><span>2026 年 11 月</span><span>· Sokha Chan</span></div>
+    <div class="theme" role="group" aria-label="配色"><button type="button" data-theme-set="0" title="原配色">原</button><button type="button" data-theme-set="a" title="A · 白纸">A</button><button type="button" data-theme-set="b" title="B · 冷灰白">B</button><button type="button" data-theme-set="c" title="C · 白纸黑字">C</button></div>
+  </header>
+
+  <!-- 左侧菜单：设置 -->
+  <nav class="menu" aria-label="设置">
+    <div class="top"><h2>设置</h2><button type="button" class="fold" id="menuFold" aria-expanded="true" title="收起菜单（Alt+M）" aria-label="收起菜单">‹</button></div>
+    <a href="#">公司信息</a>
+    <a href="#">会计期间</a>
+    <a href="#">总账设置</a>
+    <hr>
+    <a href="#">过账组</a>
+    <a href="#" class="on">税务设置</a>
+    <a href="#">币种和汇率</a>
+    <a href="#">付款条件</a>
+    <hr>
+    <a href="#">编号规则</a>
+    <a href="#">用户和权限</a>
+  </nav>
+
+  <main class="doc" id="doc">
+    <div class="head">
+      <div class="no">税务设置</div>
+      <div class="who">
+        <div class="kind"><span>柬埔寨 · 本位币 USD · 报告币 KHR</span><span>·</span><span class="tag" id="headTag"></span></div>
+        <div class="cust">增值税 · 公共照明税 · 预扣税 · 预缴利润税</div>
+      </div>
+      <span class="grow"></span>
+      <span class="saved" id="saved">已保存 14:32</span>
+      <div class="acts">
+        <button class="btn text" title="把全部税务设置打成一份清单">打印设置清单</button>
+        <button class="btn line" id="btnRevert" disabled>全部还原</button>
+        <button class="btn main" id="btnSave" disabled>保存修改</button>
+      </div>
+    </div>
+
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div id="view"></div>
+
+    <div class="notes">
+      <h4>设计说明（只在设计稿里）</h4>
+      <ul>
+        <li><b>矩阵 = BC 的增值税过账设置 VAT Posting Setup（表 325，页面 472）</b>：一格就是表里的一行。行 = 增值税业务过账组 VAT Business Posting Group（表 323，页面 470，写在客户 / 供应商卡片上）；列 = 增值税产品过账组 VAT Product Posting Group（表 324，页面 471，写在物品 / 科目上）。格子和页边栏里的字段都是原字段：增值税标识 VAT Identifier、增值税 % VAT %、增值税计算类型 VAT Calculation Type（一般增值税 / 反向征收增值税 / 全额增值税）、销项税科目 Sales VAT Account、进项税科目 Purchase VAT Account、反向征收增值税科目 Reverse Chrg. VAT Acc.、不可抵扣增值税 % Non-Deductible VAT %、描述。空格子 = 表里没有这一行：BC 过账时报「增值税过账设置不存在」，这里提前用斜线格标出来；「新建（从…复制）」= BC 的 Copy - VAT Posting Setup（报表 85）。</li>
+        <li><b>我们的柬埔寨扩展（不在 BC W1 里）</b>：分摊行（页面 50104：一个组合的税记到哪个科目、打什么税标签）、税组成员（页面 50105：一格里两个税，公共照明税 5% 先算、计入增值税的计税基础）、税标签（页面 50106）、预扣税业务组 / 产品组 / 过账设置（页面 50107–50109，分摊行 50112）、报告币设置和报告汇率表（页面 50120 / 50121）。预扣税矩阵的字段：预扣税 %、最低金额、收入类型、申报表、应交科目（分摊行上的科目）。</li>
+        <li><b>结算</b> = BC 的 Calc. and Post VAT Settlement（报表 20）：把本期未结的增值税分录 VAT Entry（表 254）标成已结，逐个税科目冲平，差额记到结算科目（BC 在请求页上填 Settlement Account，我们把默认值存在总账设置的增值税结算科目 222103）。<b>税种结算组</b>是业主 2026-11-24 的决定（正在做）：增值税和公共照明税各结到自己的应交 / 留抵科目，不互抵；页面上的「留抵科目待定」是起步账套真实的缺口。</li>
+        <li><b>申报</b> = BC 的增值税报表 VAT Statement（表 255 / 256，页面 317）+ 增值税申报期间 VAT Return Period（表 737）+ VAT Return（表 740）。行的取数方式照起步账套原样：按税标签汇总（我们的扩展）、公式、科目汇总、上期结转；「取数」那一栏的人话是从分摊行的标签反推出来的，不是另存的数据。瑞尔 = 报告币（BC 的 Additional Reporting Currency）。</li>
+        <li><b>改配置的保护照 BC</b>：已过账的增值税分录不改（税率、科目都记在分录上），改税率只影响以后过账的单据；税率真的调整时 BC 的做法是新建产品过账组，用增值税税率变更工具（VAT Rate Change Setup，页面 550）换组。页边栏只是在保存前把「已过账几笔、未过账几张」说出来。</li>
+        <li><b>我们自己加的呈现（偏离 BC 的界面，不改规则、不新增过账逻辑）</b>：① 总览（一种税一行 + 要处理的问题）——BC 没有这一页；② 把页面 472 的清单画成交叉表，格子里直接写税率和科目，空格子用斜线；③ 每个格子一句人话（「卖：… 买：…」）；④ 「试算一下」——用当前配置（含未保存的修改）走一遍 BC 的过账算法，只显示、不过账，相当于单据上的「预览过账」（BC Preview Posting）提前到设置页；⑤ 申报表每行的「取数」人话和「不进申报表的组合」检查；⑥ 结算组的「如果今天结算」预览。</li>
+        <li><b>样张数据</b>：组、税率、科目号、标签、申报表行都是起步账套 starter-kh.json 的原值；本月金额、已过账笔数、未过账单据是样张。公共照明税 5% 是起步账套的现值，<b>税率待核对</b>。预缴利润税在起步账套里没有过账设置，只在申报表里按营业额 × 1% 算出来。</li>
+      </ul>
+    </div>
+  </main>
+
+  <aside class="rail" id="rail" aria-label="详细信息"></aside>
+
+  <footer class="status">
+    <span><b>4</b> 种税</span>
+    <span>增值税组合 <b id="sVat"></b></span>
+    <span>预扣税组合 <b id="sWht"></b></span>
+    <span class="issues" id="sIssues"></span>
+    <span class="grow"></span>
+    <span class="where" id="sWhere"></span>
+    <span>申报期间 <b>2026-11</b> · 到期 <b>2026-12-20</b></span>
+  </footer>
+</div>
+
+<script>
+/* 配色切换、菜单收起：同销售发票 */
+(function () {
+  const root = document.documentElement, btns = document.querySelectorAll("[data-theme-set]");
+  const show = () => btns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeSet === root.dataset.theme)));
+  btns.forEach(b => b.addEventListener("click", () => { root.dataset.theme = b.dataset.themeSet; try { localStorage.setItem("design2-theme", b.dataset.themeSet); } catch (e) {} show(); }));
+  show();
+  const app = document.querySelector(".app"), btn = document.getElementById("menuFold");
+  const set = (min, save) => { app.dataset.menu = min ? "min" : ""; btn.textContent = min ? "›" : "‹"; btn.setAttribute("aria-expanded", String(!min));
+    btn.title = (min ? "展开菜单" : "收起菜单") + "（Alt+M）"; btn.setAttribute("aria-label", min ? "展开菜单" : "收起菜单");
+    if (save) try { localStorage.setItem("design2-menu", min ? "min" : "full"); } catch (e) {} };
+  const toggle = () => set(app.dataset.menu !== "min", true);
+  try { set(localStorage.getItem("design2-menu") === "min", false); } catch (e) {}
+  btn.addEventListener("click", toggle);
+  document.addEventListener("keydown", e => { if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "m" || e.key === "M" || e.code === "KeyM")) { e.preventDefault(); toggle(); } });
+})();
+
+// ================= 数据：起步账套 starter-kh.json 的税配置（原值） =================
+const ACC = { "1122": "应收账款", "1126": "预缴利润税", "1405": "库存商品", "2202": "应付账款",
+  "222101": "销项税（Output VAT）", "222102": "进项税（Input VAT）", "222103": "应交增值税（结算）", "222104": "反向征收增值税（境外服务）",
+  "222105": "应交公共照明税（PLT）", "222106": "应交预缴利润税", "222121": "应交预扣税—居民", "222122": "应交预扣税—非居民",
+  "600101": "商品销售收入", "600102": "商品销售收入—出口", "600104": "服务收入",
+  "660201": "管理费用—招待费", "660202": "管理费用—租金", "660203": "管理费用—专业服务费", "660204": "管理费用—境外 IT 服务" };
+const TAXACC = ["222101", "222102", "222103", "222104", "222105"];
+// 增值税业务过账组（表 323）、产品过账组（表 324）：[代码, 名称, 补充]
+const VB = [["DOMESTIC", "境内登记", ""], ["EXPORT", "境外客户", "0%"], ["FOREIGN", "非居民供应商", "反向征收"], ["INDIVIDUAL", "未登记个人", ""], ["IMPORT", "进口货物", ""], ["CUSTOMS", "海关总署", ""]];
+const VP = [["VAT10", "一般 10%", ""], ["NO-VAT", "不征增值税", ""], ["ENTERTAIN", "招待费", "进项税不得抵扣"], ["ALCOHOL", "酒类、烟草", "公共照明税 + 增值税"], ["IMPORT-VAT", "进口增值税", "海关征收"]];
+const CALC = { normal_vat: "一般增值税", reverse_charge_vat: "反向征收增值税", full_vat: "全额增值税" };
+// 增值税过账设置（表 325）+ 分摊行上的税标签（ts = 销售，tp = 采购）；used / last / drafts 是样张（已过账的增值税分录、未过账单据）
+const VPS = [
+  { vb: "DOMESTIC", vp: "VAT10", id: "VAT10", pct: 10, calc: "normal_vat", sales: "222101", purch: "222102", rc: "", nd: 0, desc: "", ts: ["S10"], tp: ["P10"], used: 46, last: "SI-008 · 11-24", drafts: 3 },
+  { vb: "DOMESTIC", vp: "NO-VAT", id: "NONTAX", pct: 0, calc: "normal_vat", sales: "222101", purch: "222102", rc: "", nd: 0, desc: "不征增值税（2023 年《税法》第 63 条）", ts: ["NT"], tp: ["NT-IN"], used: 7, last: "PI-019 · 11-21", drafts: 0 },
+  { vb: "DOMESTIC", vp: "ENTERTAIN", id: "VAT10ND", pct: 10, calc: "normal_vat", sales: "222101", purch: "", rc: "", nd: 100, desc: "招待、娱乐的进项税不得抵扣（《税法》第 70 条）", ts: ["S10"], tp: ["ND"], used: 3, last: "PI-017 · 11-18", drafts: 0 },
+  { vb: "DOMESTIC", vp: "ALCOHOL", id: "ALC", pct: 15.5, calc: "normal_vat", sales: "222101", purch: "222102", rc: "", nd: 0, desc: "公共照明税 5%（酒类、烟草）；增值税 10% 的税基含公共照明税", ts: ["PLT", "S10"], tp: ["PLT-IN", "P10"], used: 6, last: "SI-007 · 11-20", drafts: 1,
+    members: [{ code: "PLT5", name: "公共照明税", type: "PLT", pct: 5, affects: true, sales: "222105", purch: "", ndp: true, ts: ["PLT"], tp: ["PLT-IN"] },
+              { code: "VAT10", name: "增值税", type: "VAT", pct: 10, affects: false, sales: "222101", purch: "222102", ndp: false, ts: ["S10"], tp: ["P10"] }] },
+  { vb: "EXPORT", vp: "VAT10", id: "ZERO", pct: 0, calc: "normal_vat", sales: "222101", purch: "", rc: "", nd: 0, desc: "出口货物 0%", ts: ["S0"], tp: [], used: 4, last: "SI-006 · 11-12", drafts: 0 },
+  { vb: "EXPORT", vp: "NO-VAT", id: "ZERO", pct: 0, calc: "normal_vat", sales: "222101", purch: "", rc: "", nd: 0, desc: "", ts: [], tp: [], used: 0, last: "", drafts: 0, norep: true },
+  { vb: "FOREIGN", vp: "VAT10", id: "RC10", pct: 10, calc: "reverse_charge_vat", sales: "222101", purch: "222102", rc: "222104", nd: 0, desc: "非居民提供的服务由买方反向征收 10%（Sub-Decree 49/2024 第 23(3) 条）", ts: [], tp: ["RC", "RCIN"], used: 2, last: "PI-015 · 11-10", drafts: 0 },
+  { vb: "INDIVIDUAL", vp: "VAT10", id: "NOVAT", pct: 0, calc: "normal_vat", sales: "", purch: "222102", rc: "", nd: 0, desc: "卖方没有登记增值税，发票不带税", ts: [], tp: [], used: 5, last: "PI-020 · 11-22", drafts: 1 },
+  { vb: "IMPORT", vp: "VAT10", id: "IMP0", pct: 0, calc: "normal_vat", sales: "", purch: "222102", rc: "", nd: 0, desc: "进口货物的增值税由海关在进口环节征收，不在供应商发票上", ts: [], tp: [], used: 1, last: "PI-012 · 11-06", drafts: 0 },
+  { vb: "CUSTOMS", vp: "NO-VAT", id: "NOVAT", pct: 0, calc: "normal_vat", sales: "", purch: "222102", rc: "", nd: 0, desc: "关税不是增值税", ts: [], tp: [], used: 1, last: "PI-013 · 11-07", drafts: 0 },
+  { vb: "CUSTOMS", vp: "IMPORT-VAT", id: "IMP10", pct: 10, calc: "full_vat", sales: "", purch: "222102", rc: "", nd: 0, desc: "进口增值税 10%，税基 = 海关完税价格 + 关税（可抵扣进项税）", ts: [], tp: ["IMP"], used: 1, last: "PI-013 · 11-07", drafts: 0 },
+];
+const NEED = { "EXPORT|ALCOHOL": "未过账的销售发票 SDI-011 用到" };   // 样张：没配但已经有单据在用的组合
+// 预扣税业务组、产品组、过账设置（我们的扩展，页面 50107–50109；acct = 分摊行的科目）
+const WB = [["RESIDENT", "居民个人", "不开税务发票"], ["RESIDENT-CO", "居民企业", "开税务发票"], ["NONRESIDENT", "非居民", "境外"]];
+const WP = [["RENT", "租金", "动产、不动产"], ["SERVICES", "服务费", "管理费、技术服务费"], ["ROYALTY", "特许权使用费", "无形资产"], ["INTEREST", "利息", "非银行"]];
+const W = (wb, wp, pct, type, desc, used) => ({ wb, wp, pct, min: 0, type, form: wb === "NONRESIDENT" ? "WHT-NR" : "WHT-R", acct: wb === "NONRESIDENT" ? "222122" : "222121", desc, used });
+const WPS = [
+  W("RESIDENT", "RENT", 10, "租金 10%", "付给居民的动产、不动产租金", 2), W("RESIDENT", "SERVICES", 15, "服务费 15%", "居民提供服务，没有税务发票", 1),
+  W("RESIDENT", "ROYALTY", 15, "特许权使用费 15%", "付给居民的特许权使用费", 0), W("RESIDENT", "INTEREST", 15, "利息 15%", "非银行居民的利息", 0),
+  W("RESIDENT-CO", "RENT", 10, "租金 10%", "付给居民企业的租金", 0), W("RESIDENT-CO", "SERVICES", 0, "服务费（开税务发票，不扣）", "居民企业开税务发票的服务费不扣", 0),
+  W("RESIDENT-CO", "ROYALTY", 15, "特许权使用费 15%", "付给居民企业的特许权使用费", 0), W("RESIDENT-CO", "INTEREST", 15, "利息 15%", "付给居民企业的利息", 0),
+  W("NONRESIDENT", "RENT", 14, "非居民 14%（租金）", "付给非居民的租金", 0), W("NONRESIDENT", "SERVICES", 14, "非居民 14%（服务）", "付给非居民的柬埔寨来源所得", 2),
+  W("NONRESIDENT", "ROYALTY", 14, "非居民 14%（特许权）", "付给非居民的特许权使用费", 0), W("NONRESIDENT", "INTEREST", 14, "非居民 14%（利息）", "付给非居民的利息", 0),
+];
+const FORM = { "WHT-R": "居民", "WHT-NR": "非居民" };
+// 主数据（起步账套）：客户 / 供应商卡片上的组，物品上的组
+const CUST = [{ no: "C00010", name: "Angkor Build Co., Ltd.", gb: "DOMESTIC", vb: "DOMESTIC" }, { no: "C00020", name: "Phnom Penh Fresh Mart", gb: "DOMESTIC", vb: "DOMESTIC" }, { no: "C00030", name: "Bangkok Import Co., Ltd.", gb: "EXPORT", vb: "EXPORT" }];
+const VEND = [{ no: "V00010", name: "Golden Cement Co., Ltd.", vb: "DOMESTIC" }, { no: "V00020", name: "Kampot Farm", vb: "DOMESTIC" }, { no: "V00030", name: "Riverside Restaurant", vb: "DOMESTIC" },
+  { no: "V00040", name: "Dara Chan（仓库业主）", vb: "INDIVIDUAL", wb: "RESIDENT" }, { no: "V00050", name: "Sophea Lim（顾问）", vb: "INDIVIDUAL", wb: "RESIDENT" },
+  { no: "V00060", name: "Bangkok IT Services Co., Ltd.", vb: "FOREIGN", wb: "NONRESIDENT" }, { no: "V00070", name: "Siam Steel Coil Co., Ltd.", vb: "IMPORT" }, { no: "V00080", name: "海关总署（GDCE）", vb: "CUSTOMS" }];
+const ITEM = [{ no: "10001", name: "水泥", gp: "GOODS", vp: "VAT10", inv: 1, sell: 1 }, { no: "10002", name: "新鲜蔬菜", gp: "AGRICULTURE", vp: "NO-VAT", inv: 1, sell: 1 },
+  { no: "10003", name: "安装服务", gp: "SERVICES", vp: "VAT10", sell: 1 }, { no: "10004", name: "商务招待", gp: "ENTERTAIN", vp: "ENTERTAIN" },
+  { no: "10005", name: "仓库租金", gp: "RENT", vp: "VAT10", wp: "RENT" }, { no: "10006", name: "咨询服务", gp: "SERVICES", vp: "VAT10", wp: "SERVICES", sell: 1 },
+  { no: "10007", name: "IT 支持服务", gp: "FOREIGN-SVC", vp: "VAT10", wp: "SERVICES" }, { no: "10008", name: "进口钢卷", gp: "GOODS", vp: "VAT10", inv: 1, sell: 1 },
+  { no: "10009", name: "进口增值税（海关征收）", gp: "IMPORT-VAT", vp: "IMPORT-VAT" }, { no: "10010", name: "柴油发电机", gp: "GOODS", vp: "VAT10", inv: 1, sell: 1 }, { no: "10012", name: "啤酒", gp: "GOODS", vp: "ALCOHOL", inv: 1, sell: 1 }];
+const PURCH_ACC = { SERVICES: "660203", ENTERTAIN: "660201", RENT: "660202", "FOREIGN-SVC": "660204" };   // 常规过账设置的采购科目
+// 增值税报表 MONTHLY（表 256）：栏号、说明、取数方式（原值）
+const ST = [
+  { h: "预缴利润税" },
+  { box: "P1", d: "营业额（不含增值税）", f: "[V1] + [V3] + [V4]" }, { box: "P2", d: "预缴利润税 1%", f: "[P1] * 0.01" },
+  { h: "增值税" },
+  { box: "V1", d: "应税销售额（10%）", tags: ["S10"], at: "base", pt: "sale" }, { box: "V2", d: "销项税额", tags: ["S10"], at: "amount", pt: "sale" },
+  { box: "V3", d: "零税率销售额（出口）", tags: ["S0"], at: "base", pt: "sale" }, { box: "V4", d: "不征税销售额", tags: ["NT"], at: "base", pt: "sale" },
+  { box: "V5", d: "反向征收：非居民服务额", tags: ["RC"], at: "base", pt: "purchase" }, { box: "V6", d: "反向征收：应缴增值税", tags: ["RC"], at: "amount", pt: "purchase" },
+  { box: "V7", d: "本地采购额（可抵扣）", tags: ["P10"], at: "base", pt: "purchase" }, { box: "V8", d: "本地采购进项税", tags: ["P10"], at: "amount", pt: "purchase" },
+  { box: "V9", d: "反向征收进项税（当月可抵扣）", tags: ["RCIN"], at: "amount", pt: "purchase" },
+  { box: "V15", d: "进口货物计税价格（海关完税价格 + 关税）", tags: ["IMP"], at: "base", pt: "purchase" }, { box: "V16", d: "进口增值税（海关征收，可抵扣）", tags: ["IMP"], at: "amount", pt: "purchase" },
+  { box: "V17", d: "不征税采购额", tags: ["NT-IN"], at: "base", pt: "purchase" },
+  { box: "V10", d: "可抵扣进项合计", f: "[V8] + [V9] + [V16]" }, { box: "V12", d: "上月结转的留抵税额", carry: "V14" },
+  { box: "V11", d: "本月应纳增值税", f: "max(0, [V2] + [V6] - [V10] - [V12])" }, { box: "V14", d: "结转下月的留抵税额", f: "max(0, [V10] + [V12] - [V2] - [V6])" },
+  { box: "ND", ref: 1, d: "参考：不可抵扣的进项税（招待，计入费用）", tags: ["ND"], at: "nd", pt: "purchase" },
+  { box: "95", ref: 1, d: "核对：总账 222101..222104 净额", acct: "222101..222104" },
+  { h: "公共照明税（PLT）" },
+  { box: "L1", d: "PLT 应税销售额（酒类、烟草）", tags: ["PLT"], at: "base", pt: "sale" }, { box: "L2", d: "PLT 税额 5%", tags: ["PLT"], at: "amount", pt: "sale" },
+  { box: "L3", ref: 1, d: "参考：采购时供应商收的 PLT（计入成本）", tags: ["PLT-IN"], at: "nd", pt: "purchase" },
+];
+const STW = [{ box: "RB", d: "居民：所得额", tags: ["WHT-R"], at: "base" }, { box: "RT", d: "居民：预扣税额", tags: ["WHT-R"], at: "amount" }, { box: "NB", d: "非居民：所得额", tags: ["WHT-NR"], at: "base" }, { box: "NT", d: "非居民：预扣税额", tags: ["WHT-NR"], at: "amount" }];
+// 样张：2026-11-01 至 11-25 已过账的增值税 / 预扣税分录，按税标签汇总
+const TAGV = { S10: { base: 28460, amount: 2846 }, S0: { base: 6500, amount: 0 }, NT: { base: 1250, amount: 0 }, RC: { base: 800, amount: 80 }, RCIN: { base: 800, amount: 80 },
+  P10: { base: 9300, amount: 930 }, IMP: { base: 4000, amount: 400 }, "NT-IN": { base: 620, amount: 0 }, PLT: { base: 1200, amount: 60 }, ND: { nd: 45 }, "PLT-IN": { nd: 30 },
+  "WHT-R": { base: 2000, amount: 225 }, "WHT-NR": { base: 800, amount: 112 } };
+const KHR_RATE = 4015;   // 报告汇率表：2026-11-14 起 1 USD = 4,015 KHR（样张）
+
+// ================= 工具 =================
+const $ = id => document.getElementById(id);
+const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const money = n => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const khr = n => Math.round(n).toLocaleString("en-US");
+const pctFmt = n => (Math.round(n * 100) / 100) + "%";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const nm = (list, code) => (list.find(x => x[0] === code) || [code, code])[1];
+const acc = no => no ? `<span class="code">${no}</span> ${ACC[no] || ""}` : "";
+const vps = (vb, vp) => VPS.find(r => r.vb === vb && r.vp === vp);
+const wps = (wb, wp) => WPS.find(r => r.wb === wb && r.wp === wp);
+const comboName = r => `${nm(VB, r.vb)} × ${nm(VP, r.vp)}`;
+
+const S = { tab: "overview", vsel: "DOMESTIC|VAT10", wsel: "RESIDENT|RENT", open: new Set(), copyFrom: "", savedAt: "14:32",
+  trial: { dir: "sale", party: "C00010", item: "10001", amt: 1000 } };
+
+// 未保存的修改：第一次改时留一份原值
+const EDIT_V = ["id", "pct", "calc", "sales", "purch", "rc", "nd", "desc"], EDIT_W = ["pct", "min", "type", "form", "acct", "desc"];
+function snap(r) { if (!r._o) r._o = JSON.parse(JSON.stringify(r, (k, v) => k === "_o" ? undefined : v)); }
+function changed(r, k) { if (!r._o) return false;
+  if (k === "members") return r.members && r.members.some((m, i) => m.pct !== r._o.members[i].pct);
+  return String(r[k]) !== String(r._o[k]); }
+const dirtyKeys = r => r._new ? ["new"] : !r._o ? [] : (r.wb ? EDIT_W : [...EDIT_V, "members"]).filter(k => changed(r, k));
+const allDirty = () => [...VPS, ...WPS].filter(r => dirtyKeys(r).length);
+function groupPct(r) { let base = 100, tot = 0; r.members.forEach(m => { const t = base * m.pct / 100; tot += t; if (m.affects) base += t; }); return Math.round(tot * 1000) / 1000; }
+
+// ================= 检查：现在配置有没有问题 =================
+function problems() {
+  const out = [];
+  VPS.filter(r => r.norep || (r.sales && !r.ts.length && r.vb === "EXPORT")).forEach(r => out.push({ lv: "bad", tab: "vat", cell: r.vb + "|" + r.vp,
+    t: `${comboName(r)}：没有分摊行，这类销售不进申报表`, s: "V3（零税率销售额）和 V4（不征税销售额）都取不到它 → 营业额 P1 少算，预缴利润税跟着少缴。出口蔬菜就走这一格。" }));
+  Object.entries(NEED).filter(([k]) => !vps(...k.split("|"))).forEach(([k, why]) => { const [vb, vp] = k.split("|");
+    out.push({ lv: "bad", tab: "vat", cell: k, t: `${nm(VB, vb)} × ${nm(VP, vp)}：没有配置，但${why}`, s: "过账时会被拦住（增值税过账设置不存在）。先在矩阵里把这一格配上。" }); });
+  VPS.forEach(r => { if (r.pct > 0 && r.calc !== "full_vat" && r.sales === "" && r.ts.length) out.push({ lv: "bad", tab: "vat", cell: r.vb + "|" + r.vp, t: `${comboName(r)}：销项税科目没填`, s: "有销售会用到这一格，过账时找不到科目。" });
+    if (r.calc === "reverse_charge_vat" && !r.rc) out.push({ lv: "bad", tab: "vat", cell: r.vb + "|" + r.vp, t: `${comboName(r)}：反向征收增值税科目没填`, s: "反向征收要一借一贷两个科目。" }); });
+  out.push({ lv: "bad", tab: "settle", t: "增值税结算组没有留抵科目", s: "进项大于销项的月份，留抵税额没有科目可以结转；科目表里还没有这个科目，要先建（待业主确认科目号）。" });
+  out.push({ lv: "warn", tab: "vat", cell: "DOMESTIC|ALCOHOL", t: "公共照明税 5%：税率待核对", s: "起步账套的现值是 5%，计税基础 = 不含税售价；请对照税务局最新规定核对税率和计税基础。" });
+  out.push({ lv: "warn", tab: "settle", t: "预缴利润税没有过账设置，只在申报表里算", s: "P2 = 营业额 P1 × 1%。月末要手工做一张日记账把它记到 222106 应交预缴利润税（对方科目 1126 预缴利润税）。" });
+  out.push({ lv: "warn", tab: "wht", t: "客户代扣我方的预扣税：没有配置", s: "预扣税业务组现在都只用于供应商；如果有客户付款时会扣我方预扣税，要加一个业务组和「被扣预扣税」科目。" });
+  return out;
+}
+
+// ================= 申报表取数（从分摊行的标签反推） =================
+function stValues() {
+  const v = {};
+  const one = r => { let x = 0;
+    if (r.tags) x = r.tags.reduce((a, t) => a + ((TAGV[t] || {})[r.at] || 0), 0);
+    else if (r.carry) x = 0;
+    else if (r.acct) x = (v.V2 || 0) + (v.V6 || 0) - (v.V10 || 0);
+    else if (r.f) x = Function("max", "return " + r.f.replace(/\[(\w+)\]/g, (m, b) => v[b] || 0))(Math.max);
+    v[r.box] = r2(x); };
+  const all = [...ST, ...STW]; all.filter(r => r.tags).forEach(one); all.filter(r => !r.h && !r.tags && r.box[0] !== "P").forEach(one); all.filter(r => !r.h && r.box[0] === "P").forEach(one); return v;
+}
+function feeders(r) {   // 哪些组合的分录会进这一行
+  if (!r.tags) return [];
+  const out = [];
+  VPS.forEach(s => { const list = s.members || [s]; const hit = list.some(m => (r.pt === "sale" ? m.ts : m.tp).some(t => r.tags.includes(t))); if (hit) out.push(s); });
+  return out;
+}
+const boxesFor = (tags, pt) => ST.filter(r => r.tags && r.pt === pt && r.tags.some(t => tags.includes(t))).map(r => r.box);
+function unreported() {   // 有方向、却没有任何标签的组合
+  const out = [];
+  VPS.forEach(s => { if (s.sales && !s.ts.length) out.push({ s, dir: "销售", bad: s.vb !== "FOREIGN" }); if (s.purch && !s.tp.length) out.push({ s, dir: "采购", bad: false }); });
+  return out;
+}
+
+// ================= 试算：照 BC 的过账算法走一遍，只显示、不过账 =================
+function trial(t) {
+  const sale = t.dir === "sale", party = (sale ? CUST : VEND).find(p => p.no === t.party) || (sale ? CUST : VEND)[0], item = ITEM.find(i => i.no === t.item), A = r2(+t.amt || 0);
+  const s = vps(party.vb, item.vp), res = { sale, party, item, A, s, taxes: [], lines: [], chain: [], notes: [] };
+  res.chain.push([sale ? "客户" : "供应商", `<span class="code">${party.no}</span>`, "增值税业务过账组", `${nm(VB, party.vb)}`, party.vb]);
+  res.chain.push(["物品", `<span class="code">${item.no}</span> ${item.name}`, "增值税产品过账组", `${nm(VP, item.vp)}`, item.vp]);
+  if (!s) { res.err = { t: `过账会被拦住：增值税过账设置里没有「${nm(VB, party.vb)} × ${nm(VP, item.vp)}」这一格`, s: `${sale ? "客户" : "供应商"} ${party.no} 的增值税业务过账组是 ${party.vb}，物品 ${item.no} 的增值税产品过账组是 ${item.vp}；这两个组的组合没有配置，所以系统不知道该算什么税、记到哪个科目。`, cell: party.vb + "|" + item.vp }; return res; }
+  const D = [], C = []; let total = A;
+  if (sale) {
+    const rev = (party.gb === "EXPORT" && (item.gp === "GOODS" || item.gp === "AGRICULTURE")) ? "600102" : (item.gp === "GOODS" || item.gp === "AGRICULTURE") ? "600101" : "600104";
+    let base = A, turnover = 0;
+    (s.members || [{ name: "增值税", pct: s.pct, sales: s.sales, ts: s.ts, single: 1 }]).forEach(m => {
+      const tx = s.calc === "reverse_charge_vat" ? 0 : r2(base * m.pct / 100);
+      if (tx && !m.sales) res.err = { t: `过账会被拦住：「${comboName(s)}」的销项税科目没填`, s: "这一格有税率却没有销项税科目。", cell: s.vb + "|" + s.vp };
+      res.taxes.push({ name: m.name, base, pct: m.pct, amt: tx, acct: tx ? m.sales : "", boxes: boxesFor(m.ts, "sale"), note: !tx ? (s.id === "ZERO" ? "零税率，不加税" : m.pct ? "" : "不加税") : "" });
+      if (tx) C.push([m.sales, tx, `${m.name} ${pctFmt(m.pct)} × ${money(base)}`]);
+      if (m.ts.some(x => ["S10", "S0", "NT"].includes(x))) turnover += base;
+      total = r2(total + tx); if (m.affects) base = r2(base + tx);
+    });
+    D.push(["1122", total, `应收 ${party.name}（客户过账组的应收科目）`]);
+    C.unshift([rev, A, `${item.name}（常规过账设置的销售科目）`]);
+    res.turnover = turnover; res.pot = r2(turnover * 0.01);
+    if (!turnover) res.notes.push({ bad: 1, t: "这笔销售不进申报表：这一格没有分摊行 / 税标签，营业额 P1 取不到它，预缴利润税会少算。" });
+    res.chain.push(["常规过账设置", `<span class="code">${party.gb} × ${item.gp}</span>`, "销售科目", acc(rev)]);
+  } else {
+    const exp = item.inv ? "1405" : PURCH_ACC[item.gp] || ""; let cost = A, base = A;
+    if (s.calc === "full_vat") {
+      const b = s.pct ? r2(A / s.pct * 100) : 0;
+      if (!s.purch) res.err = { t: `过账会被拦住：「${comboName(s)}」的进项税科目没填`, s: "", cell: s.vb + "|" + s.vp };
+      res.taxes.push({ name: "增值税（全额）", base: b, pct: s.pct, amt: A, acct: s.purch, boxes: boxesFor(s.tp, "purchase"), note: "整行金额都是税；计税价格填在单据行上" });
+      D.push([s.purch, A, `全额增值税：整行金额都是进项税`]); cost = 0;
+    } else if (s.calc === "reverse_charge_vat") {
+      const tx = r2(A * s.pct / 100);
+      if (!s.purch || !s.rc) res.err = { t: `过账会被拦住：「${comboName(s)}」的进项税科目或反向征收增值税科目没填`, s: "", cell: s.vb + "|" + s.vp };
+      res.taxes.push({ name: "增值税（反向征收）", base: A, pct: s.pct, amt: tx, acct: s.purch, acct2: s.rc, boxes: boxesFor(s.tp, "purchase"), note: "不付给供应商：一边记进项，一边记应缴" });
+      D.push([s.purch, tx, `反向征收的进项税 ${pctFmt(s.pct)} × ${money(A)}（当月可抵扣）`]); C.push([s.rc, tx, "反向征收的应缴增值税（买方代缴）"]);
+    } else {
+      (s.members || [{ name: "增值税", pct: s.pct, purch: s.purch, tp: s.tp, ndp: false, single: 1 }]).forEach(m => {
+        const tx = r2(base * m.pct / 100), ndPct = m.single ? s.nd : m.ndp ? 100 : 0, nd = r2(tx * ndPct / 100), ded = r2(tx - nd);
+        if (ded && !m.purch) res.err = { t: `过账会被拦住：「${comboName(s)}」的进项税科目没填`, s: "", cell: s.vb + "|" + s.vp };
+        res.taxes.push({ name: m.name, base, pct: m.pct, amt: tx, acct: ded ? m.purch : "", boxes: boxesFor(m.tp, "purchase"), note: nd ? `不可抵扣，计入${item.inv ? "存货成本" : "费用"}` : !tx ? (s.desc.split("（")[0] || "不带税") : "" });
+        if (ded) D.push([m.purch, ded, `${m.name} ${pctFmt(m.pct)} × ${money(base)}（可抵扣）`]);
+        cost = r2(cost + nd); total = r2(total + tx); if (m.affects) base = r2(base + tx);
+      });
+    }
+    if (cost) D.unshift([exp, cost, item.inv ? `${item.name}入库${cost !== A ? "（含不可抵扣的税 " + money(r2(cost - A)) + "）" : ""}` : `${item.name}${cost !== A ? "（含不可抵扣的税 " + money(r2(cost - A)) + "）" : ""}`]);
+    if (exp && !item.inv) res.chain.push(["物品的常规产品过账组", `<span class="code">${item.gp}</span>`, "采购科目", acc(exp)]);
+    let pay = total;
+    if (party.wb && item.wp) {
+      const w = wps(party.wb, item.wp);
+      res.chain.push(["供应商 / 物品", `${party.wb} × ${item.wp}`, "预扣税过账设置", w ? `${pctFmt(w.pct)} → ${w.acct}` : "没有配置", "wht:" + party.wb + "|" + item.wp]);
+      if (!w) res.err = { t: `过账会被拦住：预扣税过账设置里没有「${nm(WB, party.wb)} × ${nm(WP, item.wp)}」`, s: "", wcell: party.wb + "|" + item.wp };
+      else { const wt = A >= (w.min || 0) ? r2(A * w.pct / 100) : 0;
+        res.taxes.push({ name: `预扣税（${FORM[w.form]}）`, base: A, pct: w.pct, amt: wt, acct: wt ? w.acct : "", boxes: [`预扣税月报 · ${FORM[w.form]}`], note: wt ? "从应付里扣下，替对方缴给税务局" : w.pct ? "低于最低金额，不扣" : "不扣", wht: 1 });
+        if (wt) { C.push([w.acct, wt, `代扣预扣税 ${pctFmt(w.pct)} × ${money(A)}（不含增值税）`]); pay = r2(pay - wt); res.wht = wt; } }
+    }
+    C.push(["2202", pay, `应付 ${party.name}${res.wht ? "（已扣预扣税）" : ""}`]); res.pay = pay;
+  }
+  res.total = total; res.D = D; res.C = C;
+  res.chain.push(["增值税过账设置", comboName(s), "增值税标识", `<span class="code">${esc(s.id)}</span>`, "vat:" + s.vb + "|" + s.vp]);
+  return res;
+}
+
+// ================= 画：分页 =================
+const TABS = [["overview", "总览"], ["vat", "增值税过账设置"], ["wht", "预扣税过账设置"], ["settle", "结算与申报"], ["trial", "试算一下"]];
+function render() {
+  const P = problems(), bad = P.filter(p => p.lv === "bad").length, warn = P.length - bad, dirty = allDirty();
+  const cnt = { overview: bad ? `<span class="n bad">${bad} 个问题</span>` : "", vat: `<span class="n">${VPS.length} / ${VB.length * VP.length}</span>`, wht: `<span class="n">${WPS.length} / ${WB.length * WP.length}</span>`, settle: "", trial: "" };
+  $("tabs").innerHTML = TABS.map(([k, n]) => (k === "trial" ? `<span class="gap"></span>` : "") + `<button role="tab" data-tab="${k}" class="${k === S.tab ? "on" : ""}${k === "trial" ? " try" : ""}" aria-selected="${k === S.tab}">${k === "trial" ? "▸ " : ""}${n}${cnt[k]}</button>`).join("");
+  $("headTag").className = "tag " + (bad ? "bad" : "ok"); $("headTag").textContent = bad ? `${bad} 个问题要处理` : "配置没有问题";
+  $("sVat").textContent = `${VPS.length} / ${VB.length * VP.length}`; $("sWht").textContent = `${WPS.length} / ${WB.length * WP.length}`;
+  $("sIssues").className = "issues" + (bad ? "" : " ok"); $("sIssues").textContent = bad ? `${bad} 个问题 · ${warn} 个提醒` : `没有问题 · ${warn} 个提醒`;
+  $("saved").className = "saved" + (dirty.length ? " dirty" : ""); $("saved").textContent = dirty.length ? `${dirty.length} 处修改未保存` : `已保存 ${S.savedAt}`;
+  $("btnSave").disabled = $("btnRevert").disabled = !dirty.length;
+  ({ overview: vOverview, vat: vVat, wht: vWht, settle: vSettle, trial: vTrial })[S.tab](P);
+}
+
+// ---------- 总览 ----------
+function vOverview(P) {
+  const v = stValues(), bad = P.filter(p => p.lv === "bad").length, nv = P.filter(p => p.lv === "bad" && (p.tab === "vat" || p.t.includes("增值税"))).length, wht = r2(v.RT + v.NT), due = r2(v.V11 + v.L2 + wht + v.P2);
+  const a = (no, what) => `<div class="acc"><span class="code">${no}</span><span>${what}</span></div>`;
+  const st = (lv, t) => `<span class="st ${lv === "ok" ? "c-green" : lv === "bad" ? "c-red" : "c-soft"}"><i class="dot"></i>${t}</span>`;
+  $("view").innerHTML = `
+    <div class="verdict${bad ? " bad" : ""}"><div><h1>本公司有 4 种税，配置${bad ? `有 ${bad} 个问题要处理` : "没有问题"}</h1>
+      <p>增值税和公共照明税跟着单据自动算，月末各自结算；预扣税在付款给个人和非居民时代扣；预缴利润税按营业额 1% 在申报表里算。每月 20 日前向税务局（GDT）申报上月。</p></div>
+      <div class="eq"><div class="t"><span class="lbl">增值税</span><span class="num">${money(v.V11)}</span></div><i>+</i><div class="t"><span class="lbl">公共照明税</span><span class="num">${money(v.L2)}</span></div><i>+</i>
+        <div class="t"><span class="lbl">预扣税</span><span class="num">${money(wht)}</span></div><i>+</i><div class="t"><span class="lbl">预缴利润税</span><span class="num">${money(v.P2)}</span></div><i>=</i>
+        <div class="t res"><span class="lbl">11 月至今应交<small>USD</small></span><span class="num">${money(due)}</span></div></div></div>
+
+    <div class="sec"><h2>本公司的税</h2><span>一种税一行；点一行去看它的设置</span></div>
+    <div class="sheet taxes"><table>
+      <colgroup><col style="width:var(--c-idx)"><col style="width:17%"><col style="width:16%"><col><col style="width:23%"><col style="width:12%"></colgroup>
+      <thead><tr><th></th><th>税</th><th>税率</th><th>记到哪些科目</th><th>每月怎么结算、申报</th><th>配置</th></tr></thead><tbody>
+      <tr data-go="vat"><td class="idx">1</td><td><div class="name">增值税</div><div class="sub">卖东西加收，买东西可抵扣</div></td>
+        <td><div class="rate">10%</div><div class="sub">出口 0% · 不征税 · 反向征收 10% · 进口 10%（海关征）</div></td>
+        <td>${a("222101", "销项税")}${a("222102", "进项税")}${a("222104", "反向征收（境外服务）")}</td>
+        <td>销项 − 进项，差额结到 <span class="code">222103</span> 应交增值税（结算）<div class="sub">月度申报 V1–V17</div></td>
+        <td>${st(nv ? "bad" : "ok", nv ? nv + " 个问题" : "没有问题")}<div class="sub">${VPS.length} 个组合</div></td></tr>
+      <tr data-go="vat" data-cell="DOMESTIC|ALCOHOL"><td class="idx">2</td><td><div class="name">公共照明税</div><div class="sub">卖酒类、烟草时加收（PLT）</div></td>
+        <td><div class="rate">${pctFmt(vps("DOMESTIC", "ALCOHOL").members[0].pct)} <span class="warn" title="起步账套的现值，请对照税务局最新规定核对">税率待核对</span></div><div class="sub">先算；增值税 10% 的计税基础含它</div></td>
+        <td>${a("222105", "应交公共照明税（PLT）")}<div class="sub">采购时供应商收的：计入存货成本</div></td>
+        <td>单独结到 <span class="code">222105</span>，不和增值税互抵<div class="sub">月度申报 L1–L2</div></td>
+        <td>${st("soft", "1 个提醒")}<div class="sub">1 个组合</div></td></tr>
+      <tr data-go="wht"><td class="idx">3</td><td><div class="name">预扣税</div><div class="sub">付款时替对方扣下、代缴</div></td>
+        <td><div class="rate">10% – 15%</div><div class="sub">居民：租金 10%，服务 / 特许权 / 利息 15% · 非居民 14%</div></td>
+        <td>${a("222121", "应交预扣税—居民")}${a("222122", "应交预扣税—非居民")}</td>
+        <td>不用结算：缴税时直接冲这两个科目<div class="sub">预扣税月报（居民 / 非居民）</div></td>
+        <td>${st("soft", "1 个提醒")}<div class="sub">${WPS.length} 个组合</div></td></tr>
+      <tr data-go="settle"><td class="idx">4</td><td><div class="name">预缴利润税</div><div class="sub">每月按营业额预缴</div></td>
+        <td><div class="rate">1%</div><div class="sub">营业额（不含增值税）× 1%</div></td>
+        <td>${a("222106", "应交预缴利润税")}${a("1126", "预缴利润税")}</td>
+        <td>申报表 P1 × 1% = P2；月末手工做日记账<div class="sub">月度申报 P1–P2</div></td>
+        <td>${st("soft", "1 个提醒")}<div class="sub">没有过账设置</div></td></tr>
+      </tbody></table></div>
+
+    <div class="sec"><h2>要处理的</h2><span>${bad} 个问题会让单据过不了账或者报错税；${P.length - bad} 个提醒请核对</span></div>
+    <div class="sheet todo"><table>
+      <colgroup><col style="width:var(--c-idx)"><col style="width:var(--c-lv)"><col><col style="width:var(--c-act)"></colgroup>
+      <tbody>${P.map((p, i) => `<tr><td class="idx">${i + 1}</td><td class="lv"><span class="${p.lv === "bad" ? "c-red" : "c-soft"}"><i class="dot"></i>${p.lv === "bad" ? "问题" : "提醒"}</span></td>
+        <td class="what"><b>${p.t}</b><small>${p.s}</small></td><td class="act"><button class="go" data-go="${p.tab}" data-cell="${p.cell || ""}">${{ vat: "去增值税矩阵", wht: "去预扣税矩阵", settle: "去结算与申报" }[p.tab]} →</button></td></tr>`).join("")}</tbody></table></div>
+    <p class="aside">不确定配得对不对？到 <button class="go" data-tab="trial">试算一下</button> 选一个客户或供应商、一个物品，填金额，直接看会算什么税、记到哪个科目。</p>`;
+  $("rail").innerHTML = `<section><h3><span>本月应交</span><b>2026-11 · 至 11-25</b></h3>
+      <div class="kv"><span>增值税</span><span class="v num">${money(v.V11)}</span></div>
+      <div class="kv"><span>公共照明税</span><span class="v num">${money(v.L2)}</span></div>
+      <div class="kv"><span>预扣税—居民</span><span class="v num">${money(v.RT)}</span></div>
+      <div class="kv"><span>预扣税—非居民</span><span class="v num">${money(v.NT)}</span></div>
+      <div class="kv"><span>预缴利润税</span><span class="v num">${money(v.P2)}</span></div>
+      <div class="kv strong"><span>合计 USD</span><span class="v num">${money(due)}</span></div>
+      <div class="kv"><span>折合 KHR</span><span class="v num">${khr(due * KHR_RATE)}</span></div>
+      <p class="hint">按已过账的增值税分录、预扣税分录算；还没结算。瑞尔按报告汇率 ${khr(KHR_RATE)} 折算。</p></section>
+    <section><h3><span>增值税申报期间</span><b>每月 20 日前</b></h3>
+      <table class="open"><colgroup><col style="width:var(--c-period)"><col><col style="width:var(--c-state)"></colgroup><thead><tr><th>期间</th><th>到期</th><th class="num">状态</th></tr></thead><tbody>
+      <tr><td class="code">2026-10</td><td class="code">2026-11-20</td><td class="num c-green" style="font-family:var(--font-ui)">已申报</td></tr>
+      <tr><td class="code">2026-11</td><td class="code">2026-12-20</td><td class="num" style="font-family:var(--font-ui)">还有 25 天</td></tr>
+      <tr><td class="code">2026-12</td><td class="code">2027-01-20</td><td class="num c-soft" style="font-family:var(--font-ui)">未开始</td></tr></tbody></table></section>
+    <section><h3><span>谁决定算什么税</span><b>两张卡片</b></h3>
+      <div class="kv"><span>客户 / 供应商</span><span class="v wrap">增值税业务过账组、预扣税业务组</span></div>
+      <div class="kv"><span>物品 / 科目</span><span class="v wrap">增值税产品过账组、预扣税产品组</span></div>
+      <p class="hint">两边的组在过账设置里交叉，得到税率和科目。所以改税率不用动客户和物品，只改矩阵里的一格。</p></section>`;
+  $("sWhere").textContent = "总览";
+}
+
+// ---------- 增值税矩阵 ----------
+function vatCell(vb, vp) {
+  const r = vps(vb, vp), k = vb + "|" + vp, sel = S.vsel === k ? " sel" : "";
+  if (!r) { const need = NEED[k]; return `<td class="empty${need ? " need" : ""}${sel}" data-cell="${k}" title="没有配置：这种组合过账时会被拦住"><div class="cell"><b>未配置</b>${need ? `<em>有单据在用</em>` : ""}</div></td>`; }
+  const tag = r.members ? `含公共照明税 ${pctFmt(r.members[0].pct)}` : r.calc === "reverse_charge_vat" ? "反向征收" : r.calc === "full_vat" ? "全额增值税" : r.nd ? `进项 ${r.nd}% 不可抵扣` : r.id === "ZERO" ? "零税率" : r.pct ? "" : "不带税";
+  const a = (l, no) => `<i>${l}</i> ${no ? no : `<span class="none">——</span>`}`;
+  return `<td class="${r.pct ? "" : "zero"}${problems().some(p => p.cell === k && p.lv === "bad") ? " flag" : ""}${dirtyKeys(r).length ? " changed" : ""}${sel}" data-cell="${k}"><div class="cell">
+    <div class="top"><span class="pct">${r.members ? pctFmt(r.members[1].pct) + `<small> + ${pctFmt(r.members[0].pct)}</small>` : pctFmt(r.pct)}</span><span class="id">${esc(r.id)}</span></div>
+    <div class="how${r.calc !== "normal_vat" || r.members ? " pen" : ""}">${tag || "&nbsp;"}</div>
+    <div class="ac">${a("销", r.sales)} ${a("进", r.nd === 100 ? "" : r.purch)}</div></div></td>`;
+}
+function vVat() {
+  const cu = vb => CUST.filter(c => c.vb === vb).length, ve = vb => VEND.filter(c => c.vb === vb).length, it = vp => ITEM.filter(i => i.vp === vp).length;
+  const who = vb => [cu(vb) && `${cu(vb)} 客户`, ve(vb) && `${ve(vb)} 供应商`].filter(Boolean).join(" · ") || "没有人用";
+  $("view").innerHTML = `
+    <div class="verdict"><div><h1>对方是谁（行）× 卖的买的是什么（列）= 算什么税</h1>
+      <p>行是客户 / 供应商卡片上的<b>增值税业务过账组</b>，列是物品 / 科目上的<b>增值税产品过账组</b>。一格 = 一条增值税过账设置；点一格，在右边改税率和科目。</p></div>
+      <div class="acts"><button class="btn text">＋ 业务过账组</button><button class="btn text">＋ 产品过账组</button></div></div>
+    <div class="sheet mx" style="margin-top:var(--s-3)"><table>
+      <colgroup><col style="width:var(--w-mx-head)">${VP.map(() => "<col>").join("")}</colgroup>
+      <thead><tr><th class="corner">业务过账组 ↓<br>产品过账组 →</th>${VP.map(([c, n, x]) => `<th><span class="nm">${n}</span><span class="cd">${c}</span><span class="who">${it(c)} 个物品</span></th>`).join("")}</tr></thead>
+      <tbody>${VB.map(([c, n, x]) => `<tr><th><span class="nm">${n}</span><span class="cd">${c}</span><span class="who">${who(c)}</span></th>${VP.map(([p]) => vatCell(c, p)).join("")}</tr>`).join("")}</tbody></table></div>
+    <div class="legend"><span><i></i>已配置：大字是增值税 %，下面是销项税科目、进项税科目</span><span><i class="e"></i>未配置：这种组合过账会被拦住</span><span><i class="f"></i>有问题</span><span><i class="c"></i>改了还没保存</span></div>
+    <p class="aside">${VB.length * VP.length - VPS.length} 个格子没有配置。多数本来就不会发生（比如向海关买招待）；<b>真有业务用到时再配</b>，不必填满。</p>`;
+  railVat(); $("sWhere").textContent = "增值税过账设置 · " + S.vsel.replace("|", " × ");
+}
+const kvIn = (r, k, label, cls, extra) => `<label class="kv${changed(r, k) ? " chg" : ""}"><span>${label}</span><input data-k="${k}" class="${cls || ""}" value="${esc(r[k])}" ${extra || ""}></label>`;
+const kvAcc = (r, k, label, list) => `<label class="kv${changed(r, k) ? " chg" : ""}"><span>${label}</span><select data-k="${k}" class="code"><option value="">（不填）</option>${(list || TAXACC).map(a => `<option value="${a}"${r[k] === a ? " selected" : ""}>${a} ${ACC[a]}</option>`).join("")}</select></label>`;
+function sayVat(r) {
+  const sell = !r.sales && !r.ts.length ? "一般不会有销售。" : r.members ? `卖：先加 <b>${pctFmt(r.members[0].pct)}</b> 公共照明税（记 ${r.members[0].sales}），再按含公共照明税的金额加 <b>${pctFmt(r.members[1].pct)}</b> 增值税（记 ${r.members[1].sales}）。`
+    : r.calc === "reverse_charge_vat" ? "卖：不加税。" : r.pct ? `卖：加收 <b>${pctFmt(r.pct)}</b> 增值税，记 ${r.sales || "——"}。` : `卖：不加税${r.id === "ZERO" ? "（零税率）" : ""}。`;
+  const buy = !r.purch && !r.nd ? "一般不会有采购。" : r.members ? `买：公共照明税计入成本，增值税 ${pctFmt(r.members[1].pct)} 可抵扣（记 ${r.members[1].purch}）。`
+    : r.calc === "reverse_charge_vat" ? `买：供应商不收税，我方自己算 <b>${pctFmt(r.pct)}</b>：进项记 ${r.purch}，应缴记 ${r.rc || "——"}，一借一贷。`
+    : r.calc === "full_vat" ? `买：整行金额都是税（海关税单），全额记进项 ${r.purch}。` : r.nd === 100 ? `买：${pctFmt(r.pct)} 的税<b>不能抵扣</b>，并进费用。` : r.pct ? `买：<b>${pctFmt(r.pct)}</b> 进项税可抵扣，记 ${r.purch}。` : "买：发票不带税。";
+  return sell + "<br>" + buy;
+}
+function guard(r) {
+  const d = dirtyKeys(r); if (!d.length || r._new) return "";
+  const rate = d.some(k => ["pct", "calc", "nd", "members"].includes(k)), acct = d.some(k => ["sales", "purch", "rc", "acct"].includes(k));
+  if (!r.used) return `<div class="guard info"><b>这一格还没有分录用过</b>，改了直接生效，不影响任何历史。</div>`;
+  return `<div class="guard"><b>这一格已经过账 ${r.used} 笔${r.wb ? "预扣税" : "增值税"}分录</b>${r.last ? `（最近 ${r.last}）` : ""}
+    <ul>${rate || acct ? `<li>已过账的不变：${r.used} 笔仍按原来的${rate ? "税率" : ""}${rate && acct ? "和" : ""}${acct ? "科目" : ""}留在账上和申报表里。</li>` : ""}
+    <li>只影响以后：保存之后过账的单据才用新的设置。</li>
+    ${r.drafts ? `<li>${r.drafts} 张未过账的单据会按新设置重算，请逐张看一眼。</li>` : ""}
+    ${acct ? `<li>本期旧科目上的余额还没结算；建议先做完本月结算再改科目。</li>` : ""}</ul>
+    ${rate && !r.wb ? `<div class="alt">如果是法规调整了税率：BC 的做法是新建一个增值税产品过账组（例如 VAT12），用增值税税率变更工具给物品换组，新旧税率在申报表上分得开。<br><button class="go" data-act="revert">不直接改，还原这一格</button></div>` : ""}</div>`;
+}
+function railVat() {
+  const [vb, vp] = S.vsel.split("|"), r = vps(vb, vp);
+  if (!r) { const from = S.copyFrom || (VPS.find(x => x.vp === vp) || VPS.find(x => x.vb === vb) || VPS[0]); const f = typeof from === "string" ? vps(...from.split("|")) : from;
+    $("rail").innerHTML = `<section><h3><span>这一格</span><b>未配置</b></h3>
+      <div class="what">${nm(VB, vb)} × ${nm(VP, vp)}<br><span class="code">${vb} × ${vp}</span></div>
+      <div class="say">这种组合<b>现在不能过账</b>：对方属于「${nm(VB, vb)}」、物品属于「${nm(VP, vp)}」的单据，过账时会被拦住（增值税过账设置不存在）。${NEED[S.vsel] ? `<br><b class="c-red">${NEED[S.vsel]}。</b>` : ""}</div>
+      <div class="kv"><span>会用到的对方</span><span class="v">${CUST.filter(c => c.vb === vb).length} 个客户 · ${VEND.filter(c => c.vb === vb).length} 个供应商</span></div>
+      <div class="kv"><span>会用到的物品</span><span class="v">${ITEM.filter(i => i.vp === vp).map(i => i.name).join("、") || "没有"}</span></div>
+      <label class="kv"><span>从哪一格复制</span><select id="copyFrom">${VPS.map(x => `<option value="${x.vb}|${x.vp}"${x === f ? " selected" : ""}>${comboName(x)} · ${pctFmt(x.pct)}</option>`).join("")}</select></label>
+      <div class="row"><button class="btn main" data-act="create">新建这一格</button></div>
+      <p class="hint">新建后税率、科目照抄选中的那一格，再按实际改。不会发生的组合不用配。</p></section>`; return; }
+  const bad = problems().filter(p => p.cell === S.vsel);
+  $("rail").innerHTML = `<section><h3><span>这一格</span><b>${nm(VB, vb)} × ${nm(VP, vp)}</b></h3>
+      <div class="what"><span class="code">${vb} × ${vp}</span></div>
+      <div class="say">${sayVat(r)}</div>
+      ${bad.map(p => `<div class="guard"><b>${p.lv === "bad" ? "问题" : "提醒"}：</b>${p.t.split("：").slice(1).join("：")}。${p.s}</div>`).join("")}
+      ${r.members ? `<div class="kv"><span>增值税 %</span><span class="v num">${pctFmt(groupPct(r))} <span class="c-soft" style="font-family:var(--font-ui);font-size:var(--fs-xs)">两个税合起来</span></span></div>` : kvIn(r, "pct", "增值税 %", "code", 'inputmode="decimal"')}
+      <label class="kv${changed(r, "calc") ? " chg" : ""}"><span>增值税计算类型</span><select data-k="calc">${Object.entries(CALC).map(([k, n]) => `<option value="${k}"${r.calc === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+      ${kvIn(r, "id", "增值税标识", "code")}
+      ${kvAcc(r, "sales", "销项税科目")}${kvAcc(r, "purch", "进项税科目")}
+      ${r.calc === "reverse_charge_vat" ? kvAcc(r, "rc", "反向征收科目") : ""}
+      ${kvIn(r, "nd", "不可抵扣增值税 %", "code", 'inputmode="decimal"')}
+      ${kvIn(r, "desc", "描述", "", `title="${esc(r.desc)}"`)}
+      ${guard(r)}
+      ${dirtyKeys(r).length ? `<div class="row"><button class="btn main" data-act="save">保存这一格${r.used ? "（只影响以后）" : ""}</button><button class="btn line" data-act="revert">还原</button></div>` : ""}</section>
+    ${r.members ? `<section><h3><span>税组成员</span><b>按顺序算</b></h3>
+      <table class="open"><colgroup><col style="width:var(--s-5)"><col><col style="width:var(--c-m-pct)"><col style="width:var(--c-m-acc)"></colgroup><thead><tr><th></th><th>税</th><th class="num">%</th><th class="num">销售记到</th></tr></thead><tbody>
+      ${r.members.map((m, i) => `<tr><td class="code c-soft">${i + 1}</td><td>${m.name}${m.type === "PLT" ? ` <span class="warn" title="起步账套的现值，请对照税务局最新规定核对">待核对</span>` : ""}</td>
+        <td class="num"><input data-m="${i}" value="${m.pct}" inputmode="decimal" style="width:100%;border:0;border-bottom:var(--line) solid var(--rule-2);background:none;text-align:right;font:inherit;padding:0"></td><td class="num">${m.sales}</td></tr>`).join("")}</tbody></table>
+      <p class="hint">第 1 个税算完，加进第 2 个税的计税基础：1,000 → 公共照明税 50 → 增值税按 1,050 算。采购时供应商收的公共照明税不可抵扣，计入成本。</p></section>` : ""}
+    <section><h3><span>进申报表哪一行</span><b>月度申报</b></h3>
+      <div class="kv"><span>销售</span><span class="v wrap">${(r.members || [r]).flatMap(m => boxesFor(m.ts, "sale")).join(" · ") || `<span class="${r.sales && r.vb === "EXPORT" ? "c-red" : "c-soft"}">不进申报表</span>`}</span></div>
+      <div class="kv"><span>采购</span><span class="v wrap">${(r.members || [r]).flatMap(m => boxesFor(m.tp, "purchase")).join(" · ") || `<span class="c-soft">不进申报表</span>`}</span></div>
+      <div class="kv"><span>税标签</span><span class="v wrap">${[...r.ts, ...r.tp].map(t => `<span class="chip tg">${t}</span>`).join("") || `<span class="c-soft">没有</span>`}</span></div></section>
+    <section><h3><span>用过吗</span><b>${r.used ? r.used + " 笔分录" : "还没用过"}</b></h3>
+      <div class="kv"><span>已过账</span><span class="v">${r.used ? `<a href="find-entries.html">${r.used} 笔增值税分录</a>` : `<span class="c-soft">没有</span>`}</span></div>
+      ${r.used ? `<div class="kv"><span>最近一笔</span><span class="v code">${r.last}</span></div>` : ""}
+      <div class="kv"><span>未过账单据</span><span class="v">${r.drafts ? r.drafts + " 张" : `<span class="c-soft">没有</span>`}</span></div>
+      <div class="row"><button class="btn line" data-act="try">▸ 用这一格试算</button></div></section>`;
+}
+
+// ---------- 预扣税矩阵 ----------
+function vWht() {
+  const ve = wb => VEND.filter(v => v.wb === wb).length, it = wp => ITEM.filter(i => i.wp === wp).length;
+  $("view").innerHTML = `
+    <div class="verdict"><div><h1>付给谁（行）× 付的是什么（列）= 扣多少预扣税</h1>
+      <p>行是供应商卡片上的<b>预扣税业务组</b>，列是物品 / 科目上的<b>预扣税产品组</b>。发票过账或付款时（先发生的那一个）按不含增值税的金额扣，从应付里减掉，记到应交预扣税。</p></div></div>
+    <div class="sheet mx wht" style="margin-top:var(--s-3)"><table>
+      <colgroup><col style="width:calc(var(--w-mx-head) + var(--s-8))">${WP.map(() => "<col>").join("")}</colgroup>
+      <thead><tr><th class="corner">预扣税业务组 ↓<br>预扣税产品组 →</th>${WP.map(([c, n, x]) => `<th><span class="nm">${n}</span><span class="cd">${c}</span><span class="who">${x} · ${it(c)} 个物品</span></th>`).join("")}</tr></thead>
+      <tbody>${WB.map(([c, n, x]) => `<tr><th><span class="nm">${n}</span><span class="cd">${c}</span><span class="who">${x} · ${ve(c) || "没有"}${ve(c) ? " 个" : ""}供应商</span></th>${WP.map(([p]) => { const r = wps(c, p), k = c + "|" + p;
+        return r ? `<td class="${r.pct ? "" : "zero"}${dirtyKeys(r).length ? " changed" : ""}${S.wsel === k ? " sel" : ""}" data-cell="${k}"><div class="cell"><div class="top"><span class="pct">${r.pct ? pctFmt(r.pct) : "不扣"}</span><span class="id">${FORM[r.form]}月报</span></div>
+          <div class="ac"><i>记到</i> ${r.acct}${r.min ? ` · <i>满</i> ${money(r.min)}` : ""}</div></div></td>` : `<td class="empty${S.wsel === k ? " sel" : ""}" data-cell="${k}"><div class="cell"><b>未配置</b></div></td>`; }).join("")}</tr>`).join("")}</tbody></table></div>
+    <div class="legend"><span><i></i>大字是预扣税 %；下面是应交科目</span><span><i class="c"></i>改了还没保存</span><span>供应商卡片上没有预扣税业务组 = 不扣（例如开税务发票的本地公司买货）</span></div>
+    <div class="sec"><h2>还没覆盖的情况</h2></div>
+    <div class="sheet todo"><table><colgroup><col style="width:var(--c-idx)"><col style="width:var(--c-lv)"><col></colgroup><tbody>
+      <tr><td class="idx">1</td><td class="lv"><span class="c-soft"><i class="dot"></i>提醒</span></td><td class="what"><b>客户代扣我方的预扣税：没有配置</b><small>三个业务组都只用于供应商。如果有客户付款时扣我方的预扣税，要加一个用于客户的业务组和「被扣预扣税」科目（收款时：借 银行、借 被扣预扣税、贷 应收账款）。</small></td></tr>
+      <tr><td class="idx">2</td><td class="lv"><span class="c-soft"><i class="dot"></i>提醒</span></td><td class="what"><b>最低金额都是 0</b><small>12 个组合都没有填最低金额，任何金额都扣。如果有起扣点，在页边栏的「最低金额」里填。</small></td></tr></tbody></table></div>`;
+  const [wb, wp] = S.wsel.split("|"), r = wps(wb, wp);
+  $("rail").innerHTML = r ? `<section><h3><span>这一格</span><b>${nm(WP, wp)} · ${r.pct ? pctFmt(r.pct) : "不扣"}</b></h3>
+      <div class="what">${nm(WB, wb)} × ${nm(WP, wp)}<br><span class="code">${wb} × ${wp}</span></div>
+      <div class="say">${r.pct ? `付 1,000.00 的${nm(WP, wp)}给「${nm(WB, wb).split("（")[0]}」：扣 <b>${money(1000 * r.pct / 100)}</b> 记到 ${r.acct}，实付 <b>${money(1000 - 1000 * r.pct / 100)}</b>。` : "这种付款<b>不扣预扣税</b>，全额付给对方。"}</div>
+      ${kvIn(r, "pct", "预扣税 %", "code", 'inputmode="decimal"')}${kvIn(r, "min", "最低金额", "code", 'inputmode="decimal"')}${kvIn(r, "type", "收入类型")}
+      <label class="kv${changed(r, "form") ? " chg" : ""}"><span>申报表</span><select data-k="form"><option value="WHT-R"${r.form === "WHT-R" ? " selected" : ""}>预扣税月报 · 居民</option><option value="WHT-NR"${r.form === "WHT-NR" ? " selected" : ""}>预扣税月报 · 非居民</option></select></label>
+      ${kvAcc(r, "acct", "应交科目", ["222121", "222122"])}${kvIn(r, "desc", "描述", "", `title="${esc(r.desc)}"`)}
+      ${guard(r)}
+      ${dirtyKeys(r).length ? `<div class="row"><button class="btn main" data-act="save">保存这一格${r.used ? "（只影响以后）" : ""}</button><button class="btn line" data-act="revert">还原</button></div>` : ""}</section>
+    <section><h3><span>什么时候扣</span><b>先发生的那个</b></h3>
+      <div class="kv"><span>先收到发票</span><span class="v wrap">发票过账时扣；付款付净额</span></div>
+      <div class="kv"><span>先付款</span><span class="v wrap">付款时扣；之后的发票不再扣</span></div>
+      <div class="kv"><span>计税基础</span><span class="v wrap">不含增值税的金额</span></div></section>
+    <section><h3><span>用过吗</span><b>${r.used ? r.used + " 笔分录" : "还没用过"}</b></h3>
+      <div class="kv"><span>已过账</span><span class="v">${r.used ? `<a href="find-entries.html">${r.used} 笔预扣税分录</a>` : `<span class="c-soft">没有</span>`}</span></div>
+      <div class="kv"><span>会用到的供应商</span><span class="v">${VEND.filter(v => v.wb === wb).map(v => v.no).join("、") || "没有"}</span></div>
+      <div class="kv"><span>会用到的物品</span><span class="v">${ITEM.filter(i => i.wp === wp).map(i => i.name).join("、") || "没有"}</span></div></section>` : "";
+  $("sWhere").textContent = "预扣税过账设置 · " + S.wsel.replace("|", " × ");
+}
+
+// ---------- 结算与申报 ----------
+function vSettle() {
+  const v = stValues(), T = TAGV, out = r2(T.S10.amount), rc = T.RC.amount, inp = r2(T.P10.amount + T.RCIN.amount + T.IMP.amount), net = r2(out + rc - inp), plt = T.PLT.amount;
+  const vl = (a, d, c, why) => `<tr><td class="acc"><span class="code">${a}</span>${ACC[a]}</td><td class="num amt">${d ? money(d) : ""}</td><td class="num">${c ? money(c) : ""}</td></tr>`;
+  const src = r => r.f ? r.f.replace(/\[(\w+)\]/g, "$1").replace(/\*/g, "×").replace(/-/g, "−").replace("max(0, ", "不小于 0：").replace(/\)$/, "")
+    : r.carry ? `上月的 ${r.carry}` : r.acct ? `科目 ${r.acct} 的本月净额` : (() => { const f = feeders(r); return `${f.length ? f.map(s => nm(VB, s.vb) + "×" + nm(VP, s.vp)).join("、") : "没有组合"} 的${r.pt === "sale" ? "销售" : "采购"} · ${{ base: "计税基础", amount: "税额", nd: "不可抵扣税额" }[r.at]}`; })();
+  const row = (r, i) => { if (r.h) return `<tr class="grp"><td class="idx"></td><td colspan="5">${r.h}</td></tr>`;
+    const x = S.open.has(r.box), calc = !!r.f && !r.ref, val = v[r.box];
+    return `<tr data-x="${r.box}" class="${calc ? "calc" : ""}${r.ref ? " off" : ""}"><td class="idx">${x ? "▾" : "▸"}</td><td class="box">${r.ref ? "" : r.box}</td><td class="acc" title="${esc(r.d)}">${r.d}</td><td class="src" title="${esc(src(r))}">${src(r)}</td>
+      <td class="num amt">${money(val)}</td><td class="num khr">${khr(val * KHR_RATE)}</td></tr>` + (x ? `<tr class="aux"><td class="idx"></td><td colspan="5">${aux(r)}</td></tr>` : ""); };
+  const aux = r => r.tags ? `<b>取数方式</b> 按税标签汇总 ${r.tags.map(t => `<span class="chip tg">${t}</span>`).join("")} · ${r.pt === "sale" ? "销售" : "采购"} · 取${{ base: "计税基础", amount: "税额", nd: "不可抵扣税额" }[r.at]}<br>
+      <b>这些格子的分录会进来</b> ${feeders(r).map(s => `<button class="chip" data-go="vat" data-cell="${s.vb}|${s.vp}">${comboName(s)}</button>`).join("") || "没有"}`
+    : r.f ? `<b>取数方式</b> 公式 <span class="code">${esc(r.f)}</span>` : r.carry ? `<b>取数方式</b> 上期结转：上一个申报期间的 ${r.carry}（结转下月的留抵税额）` : `<b>取数方式</b> 科目汇总 <span class="code">${r.acct}</span>；应当等于 V2 + V6 − V10 = ${money(v.V2 + v.V6 - v.V10)} ${v["95"] === r2(v.V2 + v.V6 - v.V10) ? `<span class="c-green">对上了</span>` : ""}`;
+  const un = unreported();
+  $("view").innerHTML = `
+    <div class="verdict"><div><h1>月末结算两笔，互不抵扣；20 日前申报</h1>
+      <p>增值税结到 <span class="code">222103</span>，公共照明税结到 <span class="code">222105</span>；预扣税和预缴利润税不用结算。申报表的数从已过账的增值税分录按税标签汇总，瑞尔按报告汇率折算。</p></div>
+      <div class="eq"><div class="t"><span class="lbl">销项 + 反向征收</span><span class="num">${money(out + rc)}</span></div><i>−</i><div class="t"><span class="lbl">可抵扣进项</span><span class="num">${money(inp)}</span></div><i>=</i>
+        <div class="t res"><span class="lbl">本月应纳增值税<small>USD</small></span><span class="num">${money(net)}</span></div></div></div>
+
+    <div class="sec"><h2>一、税种结算组</h2><span>每个组结到自己的科目；下面是「如果今天结算 2026-11」的凭证（预览，没过账）</span></div>
+    <div class="groups">
+      <div class="sheet vch"><div class="cap"><b>增值税</b><span class="code">VAT</span><span class="grow"></span><span>11 个组合里的增值税</span></div>
+        <div class="setup"><div class="kv"><span>应交科目</span><span class="v">${acc("222103")}</span></div>
+          <div class="kv bad"><span>留抵科目</span><span class="v c-red">待定 · 科目表里还没有</span></div></div>
+        <table><colgroup><col><col style="width:var(--c-money)"><col style="width:var(--c-money)"></colgroup><thead><tr><th>科目</th><th class="num amt">借方</th><th class="num">贷方</th></tr></thead><tbody>
+          ${vl("222101", out, 0)}${vl("222104", rc, 0)}${vl("222102", 0, inp)}${vl("222103", 0, net)}</tbody>
+          <tfoot><tr><td class="lab">合计</td><td class="num amt"><span class="dbl">${money(out + rc)}</span></td><td class="num"><span class="dbl">${money(inp + net)}</span></td></tr></tfoot></table></div>
+      <div class="sheet vch"><div class="cap"><b>公共照明税</b><span class="code">PLT</span><span class="grow"></span><span>酒类、烟草组合里的公共照明税</span></div>
+        <div class="setup"><div class="kv"><span>应交科目</span><span class="v">${acc("222105")}</span></div>
+          <div class="kv"><span>留抵科目</span><span class="v">${acc("222105")}</span></div></div>
+        <table><colgroup><col><col style="width:var(--c-money)"><col style="width:var(--c-money)"></colgroup><thead><tr><th>科目</th><th class="num amt">借方</th><th class="num">贷方</th></tr></thead><tbody>
+          ${vl("222105", plt, 0)}${vl("222105", 0, plt)}<tr><td class="why" colspan="3" style="white-space:normal;line-height:var(--s-5);padding-top:var(--s-1);padding-bottom:var(--s-1)">税科目和应交科目是同一个：结算只把分录标成已结，${money(plt)} 留在 222105 等缴款。</td></tr><tr><td class="why" colspan="3">不和增值税的进项互抵。</td></tr></tbody>
+          <tfoot><tr><td class="lab">合计</td><td class="num amt"><span class="dbl">${money(plt)}</span></td><td class="num"><span class="dbl">${money(plt)}</span></td></tr></tfoot></table></div>
+    </div>
+    <p class="aside"><b>预扣税</b>不结算：缴税时直接 借 222121 / 222122，贷 银行。<b>预缴利润税</b>：月末手工日记账记 ${money(v.P2)} 到 222106（对方 1126），系统还没有自动做。</p>
+
+    <div class="sec"><h2>二、月度申报表每一行取什么</h2><span>点一行看取数方式和来源的格子</span><span class="grow"></span><span>11 月至今 · 报告汇率 ${khr(KHR_RATE)}</span></div>
+    <div class="sheet vch"><table>
+      <colgroup><col style="width:var(--c-idx)"><col style="width:var(--c-box)"><col style="width:29%"><col><col style="width:var(--c-money)"><col style="width:var(--c-khr)"></colgroup>
+      <thead><tr><th></th><th>栏</th><th>说明</th><th>取数</th><th class="num amt">USD</th><th class="num">KHR</th></tr></thead>
+      <tbody>${ST.map(row).join("")}</tbody></table></div>
+
+    <div class="sec"><h2>三、不进申报表的组合</h2><span>${un.length} 个；其中 ${un.filter(u => u.bad).length} 个是销售，会漏报营业额</span></div>
+    <div class="sheet todo"><table><colgroup><col style="width:var(--c-idx)"><col style="width:var(--c-lv)"><col><col style="width:var(--c-act)"></colgroup><tbody>
+      ${un.sort((a, b) => b.bad - a.bad).map((u, i) => `<tr><td class="idx">${i + 1}</td><td class="lv"><span class="${u.bad ? "c-red" : "c-soft"}"><i class="dot"></i>${u.bad ? "问题" : "知道就行"}</span></td>
+        <td class="what"><b>${comboName(u.s)} · ${u.dir}</b><small>${u.bad ? "没有分摊行和税标签：销售额进不了 V3 / V4，营业额 P1 和预缴利润税会少算。" : u.s.desc || (u.s.vb === "FOREIGN" ? "这个业务过账组只用于供应商，不会有销售。" : "分摊行上没有税标签。")}</small></td>
+        <td class="act"><button class="go" data-go="vat" data-cell="${u.s.vb}|${u.s.vp}">去看这一格 →</button></td></tr>`).join("")}</tbody></table></div>
+
+    <div class="sec"><h2>四、预扣税月报</h2><span>按预扣税分录的税标签汇总</span></div>
+    <div class="sheet vch"><table>
+      <colgroup><col style="width:var(--c-idx)"><col style="width:var(--c-box)"><col style="width:29%"><col><col style="width:var(--c-money)"><col style="width:var(--c-khr)"></colgroup>
+      <tbody>${STW.map((r, i) => `<tr><td class="idx">${i + 1}</td><td class="box">${r.box}</td><td class="acc">${r.d}</td><td class="src">${WPS.filter(w => r.tags.includes(w.form) && w.pct).length} 个预扣税组合（${FORM[r.tags[0]]}）· ${r.at === "base" ? "计税基础" : "税额"}</td><td class="num amt">${money(v[r.box])}</td><td class="num khr">${khr(v[r.box] * KHR_RATE)}</td></tr>`).join("")}</tbody></table></div>`;
+  $("rail").innerHTML = `<section><h3><span>申报期间</span><b>2026-11</b></h3>
+      <div class="kv"><span>起止</span><span class="v code">2026-11-01 – 11-30</span></div>
+      <div class="kv"><span>到期日</span><span class="v code">2026-12-20</span></div>
+      <div class="kv"><span>状态</span><span class="v">未结 · 还有 25 天</span></div>
+      <div class="kv"><span>申报表</span><span class="v">月度申报 <span class="code">MONTHLY</span></span></div>
+      <div class="row"><button class="btn line">计算并过账增值税结算…</button></div>
+      <p class="hint">结算把本期未结的增值税分录标成已结；已结的分录不能再改，更正要做贷项通知单。</p></section>
+    <section><h3><span>总账设置</span><b>结算</b></h3>
+      <div class="kv"><span>增值税结算科目</span><span class="v">${acc("222103")}</span></div>
+      <div class="kv"><span>增值税舍入</span><span class="v">最接近 · 0.01</span></div>
+      <p class="hint">某个结算组没填科目时，用这里的增值税结算科目兜底。</p></section>
+    <section><h3><span>报告币</span><b>KHR 柬埔寨瑞尔</b></h3>
+      <div class="kv"><span>折算方式</span><span class="v">逐笔分录</span></div>
+      <div class="kv"><span>金额舍入</span><span class="v code">1</span></div>
+      <div class="kv"><span>舍入残差科目</span><span class="v"><span class="code">660309</span></span></div>
+      <table class="open"><colgroup><col><col style="width:var(--c-rate)"></colgroup><thead><tr><th>报告汇率表 · 起始日期</th><th class="num">1 USD =</th></tr></thead><tbody>
+        <tr><td class="code">2026-11-14</td><td class="num">4,015</td></tr><tr><td class="code">2026-11-01</td><td class="num">4,020</td></tr><tr><td class="code">2026-10-01</td><td class="num">4,010</td></tr></tbody></table>
+      <p class="hint">申报表的瑞尔栏用分录过账当天的报告汇率；这里为了看懂，统一按 ${khr(KHR_RATE)} 折算。</p></section>`;
+  $("sWhere").textContent = "结算与申报";
+}
+
+// ---------- 试算 ----------
+const PRESETS = [["卖水泥给国内客户", "sale", "C00010", "10001", 1000], ["卖啤酒（公共照明税）", "sale", "C00020", "10012", 1000], ["出口钢卷", "sale", "C00030", "10008", 6500],
+  ["境外 IT 服务费", "purchase", "V00060", "10007", 1000], ["个人房东的租金", "purchase", "V00040", "10005", 1500], ["招待费", "purchase", "V00030", "10004", 450],
+  ["海关进口增值税", "purchase", "V00080", "10009", 400], ["出口啤酒", "sale", "C00030", "10012", 2000]];
+function vTrial() {
+  const t = S.trial, sale = t.dir === "sale", parties = sale ? CUST : VEND, items = ITEM.filter(i => !sale || i.sell);
+  if (!parties.some(p => p.no === t.party)) t.party = parties[0].no; if (!items.some(i => i.no === t.item)) t.item = items[0].no;
+  $("view").innerHTML = `
+    <div class="verdict"><div><h1>试算一下：这张单据过账会记成什么</h1><p>选对方和物品、填金额，按现在的设置${allDirty().length ? `（<b class="c-pen">含 ${allDirty().length} 处未保存的修改</b>）` : ""}算出税和借贷。只显示，不过账。</p></div></div>
+    <div class="fields">
+      <div class="f"><label class="lbl" for="tDir">做什么</label><select id="tDir"><option value="sale"${sale ? " selected" : ""}>销售发票</option><option value="purchase"${sale ? "" : " selected"}>采购发票</option></select></div>
+      <div class="f"><label class="lbl" for="tParty">${sale ? "客户" : "供应商"}</label><span class="hint" id="tPartyHint"></span><select id="tParty">${parties.map(p => `<option value="${p.no}"${p.no === t.party ? " selected" : ""}>${p.no}  ${p.name}</option>`).join("")}</select></div>
+      <div class="f"><label class="lbl" for="tItem">物品</label><span class="hint" id="tItemHint"></span><select id="tItem">${items.map(i => `<option value="${i.no}"${i.no === t.item ? " selected" : ""}>${i.no}  ${i.name}</option>`).join("")}</select></div>
+      <div class="f n"><label class="lbl" for="tAmt" id="tAmtLbl">金额（不含税）</label><span class="hint">USD</span><input id="tAmt" inputmode="decimal" value="${t.amt}"></div>
+    </div>
+    <div class="presets"><span>常见的：</span>${PRESETS.map((p, i) => `<button class="chip${p[1] === t.dir && p[2] === t.party && p[3] === t.item ? " on" : ""}" data-preset="${i}">${p[0]}</button>`).join("")}</div>
+    <div id="tOut"></div>`;
+  trialOut();
+}
+function trialOut() {
+  const R = trial(S.trial), { sale, party, item, A, s } = R;
+  $("tPartyHint").textContent = party.vb + (party.wb ? " · " + party.wb : ""); $("tItemHint").textContent = item.vp + (item.wp && !sale ? " · " + item.wp : "");
+  $("tAmtLbl").textContent = s && s.calc === "full_vat" ? "金额（= 税单上的税额）" : "金额（不含税）";
+  const chain = `<section><h3><span>用到的设置</span><b>从卡片到科目</b></h3>${R.chain.map(c => `<div class="kv"><span>${c[2]}</span><span class="v">${c[4] && /^(vat|wht):/.test(c[4]) ? `<a href="#" data-go="${c[4].split(":")[0]}" data-cell="${c[4].split(":")[1]}">${c[3]}</a>` : c[3]}</span></div>
+      <p class="hint" style="margin:0 0 var(--s-1)">来自${c[0]} ${c[1]}</p>`).join("")}</section>`;
+  if (R.err) {
+    $("tOut").innerHTML = `<div class="miss"><b>${R.err.t}</b>${R.err.s ? `<p>${R.err.s}</p>` : ""}<button class="btn line" data-go="${R.err.wcell ? "wht" : "vat"}" data-cell="${R.err.cell || R.err.wcell}">去矩阵里配这一格 →</button></div>
+      <p class="aside">BC 也是这样：过账时找不到这两个组的增值税过账设置就报错，单据留在未过账。</p>`;
+    $("rail").innerHTML = chain + `<section><h3><span>结果</span><b class="c-red">不能过账</b></h3><p class="hint">配好这一格之后回到这里再试。</p></section>`;
+    $("sWhere").textContent = "试算 · 不能过账"; return;
+  }
+  const vat = R.taxes.filter(x => !x.wht), taxSum = r2(vat.reduce((a, x) => a + (x.acct2 ? 0 : x.amt), 0)), rcx = vat.find(x => x.acct2);
+  const dSum = r2(R.D.reduce((a, l) => a + l[1], 0)), cSum = r2(R.C.reduce((a, l) => a + l[1], 0));
+  const words = [];
+  vat.forEach(x => { if (x.acct2) words.push(`反向征收增值税 ${money(x.amt)}（不付给供应商）`); else if (x.amt) words.push(`${sale ? "加收" : ""}${x.name.replace("（全额）", "")} ${money(x.amt)}${x.note && x.note.includes("不可抵扣") ? "（不可抵扣）" : ""}`); });
+  if (!vat.some(x => x.amt)) words.push("不带增值税");
+  if (R.wht) words.push(`代扣预扣税 ${money(R.wht)}`);
+  const head = s.calc === "full_vat" ? `付给${party.name}进口增值税 ${money(A)}：整笔都是可抵扣的进项税` : `${sale ? "卖" : "买"} ${money(A)} 的「${item.name}」${sale ? "给" : "，供应商"} ${party.name}：${words.join("，")}`;
+  $("tOut").innerHTML = `
+    <div class="verdict"><div><h1>${head}</h1><p>${sale ? `客户应付 ${money(R.total)}。` : `实付供应商 ${money(R.pay)}。`}${sale && R.turnover ? `这笔销售让本月营业额多 ${money(R.turnover)}，月末预缴利润税多 ${money(R.pot)}（不在这张发票上记）。` : ""}</p></div>
+      <div class="eq"><div class="t"><span class="lbl">${s.calc === "full_vat" ? "税单金额" : "不含税"}</span><span class="num">${money(A)}</span></div>
+        ${s.calc !== "full_vat" ? `<i>+</i><div class="t"><span class="lbl">${sale ? "加收的税" : "供应商收的税"}</span><span class="num">${money(taxSum)}</span></div>` : ""}
+        ${R.wht ? `<i>−</i><div class="t"><span class="lbl">代扣预扣税</span><span class="num">${money(R.wht)}</span></div>` : ""}<i>=</i>
+        <div class="t res"><span class="lbl">${sale ? "应收客户" : "应付供应商"}<small>USD</small></span><span class="num">${money(sale ? R.total : R.pay)}</span></div></div></div>
+    ${R.notes.map(n => `<div class="miss" style="margin-top:var(--s-2)"><b>${n.t}</b></div>`).join("")}
+
+    <div class="sec"><h2>一、会算哪些税</h2><span>一种税一行</span></div>
+    <div class="sheet vch"><table>
+      <colgroup><col style="width:var(--c-idx)"><col style="width:17%"><col style="width:var(--c-money)"><col style="width:var(--c-pct)"><col style="width:var(--c-money)"><col style="width:16%"><col></colgroup>
+      <thead><tr><th></th><th>税</th><th class="num">计税基础</th><th class="num">税率</th><th class="num amt">税额</th><th>记到</th><th>进申报表</th></tr></thead><tbody>
+      ${R.taxes.map((x, i) => `<tr><td class="idx">${i + 1}</td><td class="acc">${x.name}</td><td class="num">${money(x.base)}</td><td class="num">${pctFmt(x.pct)}</td><td class="num amt">${money(x.amt)}</td>
+        <td class="why">${x.acct ? `<span class="code">${x.acct}</span>${x.acct2 ? ` / <span class="code">${x.acct2}</span>` : ""}` : x.note || "——"}</td><td class="why wrap">${x.boxes.length ? x.boxes.join(" · ") : `<span class="c-soft">不进</span>`}${x.acct && x.note ? ` · ${x.note}` : ""}</td></tr>`).join("")}
+      ${sale ? `<tr class="off"><td class="idx">${R.taxes.length + 1}</td><td class="acc">预缴利润税</td><td class="num">${money(R.turnover)}</td><td class="num">1%</td><td class="num amt">${money(R.pot)}</td><td class="why">月末日记账</td><td class="why">${R.turnover ? "P1 · P2 · 不在这张发票上过账" : `<span class="c-red">营业额取不到这笔</span>`}</td></tr>` : ""}</tbody></table></div>
+
+    <div class="sec"><h2>二、记账凭证</h2><span>预览 · 借贷${dSum === cSum ? "相等" : "不相等"}</span></div>
+    <div class="sheet vch"><table>
+      <colgroup><col style="width:var(--c-idx)"><col style="width:32%"><col><col style="width:var(--c-money)"><col style="width:var(--c-money)"></colgroup>
+      <thead><tr><th></th><th>科目</th><th>这一行怎么来的</th><th class="num amt">借方</th><th class="num">贷方</th></tr></thead><tbody>
+      ${R.D.map((l, i) => `<tr><td class="idx">${i + 1}</td><td class="acc"><span class="code">${l[0]}</span>${ACC[l[0]] || ""}</td><td class="why">${l[2]}</td><td class="num amt">${money(l[1])}</td><td class="num"></td></tr>`).join("")}
+      ${R.C.map((l, i) => `<tr><td class="idx">${R.D.length + i + 1}</td><td class="acc"><span class="code">${l[0]}</span>${ACC[l[0]] || ""}</td><td class="why">${l[2]}</td><td class="num amt"></td><td class="num">${money(l[1])}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td class="idx"></td><td class="lab" colspan="2">合计</td><td class="num amt"><span class="dbl">${money(dSum)}</span></td><td class="num"><span class="dbl">${money(cSum)}</span></td></tr></tfoot></table></div>
+    <p class="aside">${item.inv ? (sale ? "物品出库的成本分录（借 销售成本、贷 库存商品）跟税无关，这里没有画。" : "物品行直接记入库存商品；库存成本的其他分录跟税无关，这里没有画。") : "0% 的税不生成总账分录，只留一笔增值税分录给申报表用。"}</p>`;
+  $("rail").innerHTML = chain + `<section><h3><span>想改？</span><b>改这一格</b></h3>
+      <div class="say">${sayVat(s)}</div>
+      <div class="row"><button class="btn line" data-go="vat" data-cell="${s.vb}|${s.vp}">去改「${comboName(s)}」</button></div>
+      <p class="hint">在矩阵里改了税率或科目（不用保存），回到这里就按新的算。</p></section>`;
+  $("sWhere").textContent = `试算 · ${party.vb} × ${item.vp}`;
+}
+
+// ================= 事件 =================
+function go(tab, cell) { S.tab = tab; if (cell) { if (tab === "vat") S.vsel = cell; if (tab === "wht") S.wsel = cell; } render(); $("doc").scrollTop = 0; }
+document.addEventListener("click", e => {
+  const tab = e.target.closest("[data-tab]"); if (tab) { go(tab.dataset.tab); return; }
+  const g = e.target.closest("[data-go]"); if (g) { e.preventDefault(); go(g.dataset.go, g.dataset.cell); return; }
+  const td = e.target.closest(".mx td[data-cell]"); if (td) { if (S.tab === "vat") { S.vsel = td.dataset.cell; S.copyFrom = ""; } else S.wsel = td.dataset.cell; render(); return; }
+  const x = e.target.closest("tr[data-x]"); if (x) { S.open.has(x.dataset.x) ? S.open.delete(x.dataset.x) : S.open.add(x.dataset.x); const y = $("doc").scrollTop; render(); $("doc").scrollTop = y; return; }
+  const p = e.target.closest("[data-preset]"); if (p) { const q = PRESETS[+p.dataset.preset]; S.trial = { dir: q[1], party: q[2], item: q[3], amt: q[4] }; render(); return; }
+  const a = e.target.closest("[data-act]"); if (a) act(a.dataset.act);
+});
+function cur() { return S.tab === "vat" ? vps(...S.vsel.split("|")) : wps(...S.wsel.split("|")); }
+function stamp() { const d = new Date(); S.savedAt = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+function revert(r) { if (r._new) { VPS.splice(VPS.indexOf(r), 1); return; } if (r._o) { const o = r._o; Object.keys(o).forEach(k => r[k] = o[k]); delete r._o; } }
+function act(a) {
+  const r = cur();
+  if (a === "save" && r) { delete r._o; delete r._new; stamp(); }
+  if (a === "revert" && r) revert(r);
+  if (a === "create") { const [vb, vp] = S.vsel.split("|"), f = vps(...$("copyFrom").value.split("|")); const n = JSON.parse(JSON.stringify(f, (k, v) => k === "_o" ? undefined : v));
+    Object.assign(n, { vb, vp, used: 0, last: "", drafts: NEED[S.vsel] ? 1 : 0, _new: true, norep: false }); VPS.push(n); }
+  if (a === "try" && r) { const sale = !!r.sales && CUST.some(c => c.vb === r.vb), p = (sale ? CUST : VEND).find(c => c.vb === r.vb), i = ITEM.find(i => i.vp === r.vp && (!sale || i.sell)) || ITEM.find(i => i.vp === r.vp);
+    if (p && i) { S.trial = { dir: sale ? "sale" : "purchase", party: p.no, item: i.no, amt: 1000 }; S.tab = "trial"; } }
+  render();
+}
+$("btnSave").addEventListener("click", () => { allDirty().forEach(r => { delete r._o; delete r._new; }); stamp(); render(); });
+$("btnRevert").addEventListener("click", () => { allDirty().forEach(revert); render(); });
+// 页边栏：改这一格（改完就算，保存前都可以还原）
+$("rail").addEventListener("change", e => {
+  const el = e.target, r = cur();
+  if (el.id === "copyFrom") { S.copyFrom = el.value; return; }
+  if (!r) return;
+  if (el.dataset.m != null) { snap(r); const n = parseFloat(el.value); if (!isNaN(n) && n >= 0) r.members[+el.dataset.m].pct = n; r.pct = groupPct(r); render(); return; }
+  const k = el.dataset.k; if (!k) return; snap(r);
+  if (["pct", "nd", "min"].includes(k)) { const n = parseFloat(el.value.replace(/[%,]/g, "")); r[k] = isNaN(n) || n < 0 ? r[k] : k === "min" ? n : Math.min(100, n); }
+  else r[k] = el.value;
+  if (k === "form") r.acct = r.form === "WHT-NR" ? "222122" : "222121";
+  render();
+});
+// 试算：改组合重画，改金额只重算结果（不打断输入）
+$("view").addEventListener("change", e => { const id = e.target.id; if (id === "tDir") { S.trial.dir = e.target.value; render(); } else if (id === "tParty") { S.trial.party = e.target.value; render(); } else if (id === "tItem") { S.trial.item = e.target.value; render(); } });
+$("view").addEventListener("input", e => { if (e.target.id === "tAmt") { const n = parseFloat(e.target.value.replace(/,/g, "")); S.trial.amt = isNaN(n) || n < 0 ? 0 : n; trialOut(); } });
+
+// ?tab=vat&cell=DOMESTIC|VAT10 直接打开某一页（截图、分享用）
+(function () { try { const q = new URLSearchParams(location.search), t = q.get("tab"), c = q.get("cell"); if (TABS.some(x => x[0] === t)) S.tab = t; if (c) { if (S.tab === "wht") S.wsel = c; else S.vsel = c; }
+  const p = q.get("preset"); if (p != null && PRESETS[+p]) { const x = PRESETS[+p]; S.trial = { dir: x[1], party: x[2], item: x[3], amt: x[4] }; } } catch (e) {} })();
+render();
+</script>
+</body>
+</html>
