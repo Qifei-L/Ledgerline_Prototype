@@ -6,8 +6,9 @@
 <title>SDI-008 · 销售发票 · Ledgerline</title>
 <!--
   第五套设计（design5）· 销售发票，草稿录入状态（?state=posted 看已过账的只读样子；?demo=error 看出错状态）
-  理念「Fluent」：照微软 Fluent 2 设计系统做 —— Business Central 本身就是 Fluent 风格。
-    · 颜色、字体、圆角、阴影、间距全部来自 Fluent 2 官方主题 webLightTheme（design5/tokens.css 第一段，原样照抄）。
+  理念「Fluent · 深青」：照微软 Fluent 2 设计系统做 —— Business Central 本身就是 Fluent 风格；主题是自己设计的（第 2 版，业主：不用默认蓝）。
+    · 主题用 Fluent 官方生成方式：16 级深青品牌色阶 → @fluentui/tokens 的 createLightTheme()；中性色按 Fluent token 名换成冷灰微青（tokens.css）。
+    · 外观：冷灰画布 + 白卡片（8px 圆角、shadow2 + 细边），深青应用栏；字对底 15.6:1，不发黄、不刺眼。
     · 控件用微软官方的 Fluent UI Web Components 3.2.1（按钮、输入框、下拉 / 查找、复选框、菜单、提示、标记、进度条）。
     · 图标用微软官方的 Fluent System Icons（@fluentui/svg-icons 1.1.345），路径原样内嵌。
     · 版式照 BC 单据页：快速选项卡（FastTab）「常规」+「行」，右边信息栏（FactBox），底部状态条。
@@ -48,21 +49,21 @@ fluent-dropdown input:focus-visible { outline: none; }
 /* ============ 顶栏：BC 的深色应用栏 ============ */
 .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--spacingHorizontalM); background: var(--ll-bar); color: var(--colorNeutralForegroundInverted); padding: 0 var(--spacingHorizontalL) 0 0; }
 .brand { width: var(--ll-w-nav); flex-shrink: 0; padding-left: var(--spacingHorizontalL); font-size: var(--fontSizeBase400); line-height: var(--lineHeightBase400); font-weight: var(--fontWeightSemibold); }
-.brand i { font-style: normal; font-weight: var(--fontWeightRegular); color: var(--colorNeutralForegroundInverted2); }
+.brand i { font-style: normal; font-weight: var(--fontWeightRegular); color: var(--colorBrandStroke2); }
 .app[data-nav="min"] .brand { width: auto; }
 .mods { display: flex; align-self: stretch; }
-.mods a { display: flex; align-items: center; padding: 0 var(--spacingHorizontalM); color: var(--colorNeutralForegroundInverted2); text-decoration: none; position: relative; }
-.mods a:hover { color: var(--colorNeutralForegroundInverted); background: var(--colorNeutralBackgroundInvertedHover); }
+.mods a { display: flex; align-items: center; padding: 0 var(--spacingHorizontalM); color: var(--colorBrandStroke2); text-decoration: none; position: relative; }
+.mods a:hover { color: var(--colorNeutralForegroundInverted); background: var(--colorBrandBackgroundSelected); }
 .mods a.on { color: var(--colorNeutralForegroundInverted); font-weight: var(--fontWeightSemibold); }
-.mods a.on::after { content: ""; position: absolute; left: var(--spacingHorizontalM); right: var(--spacingHorizontalM); bottom: 0; height: 3px; border-radius: var(--borderRadiusCircular) var(--borderRadiusCircular) 0 0; background: var(--colorBrandForegroundInverted); }
+.mods a.on::after { content: ""; position: absolute; left: var(--spacingHorizontalM); right: var(--spacingHorizontalM); bottom: 0; height: 3px; border-radius: var(--borderRadiusCircular) var(--borderRadiusCircular) 0 0; background: var(--colorBrandStroke2); }
 .bar .grow { flex: 1; }
-.find { display: flex; align-items: center; gap: var(--spacingHorizontalS); height: var(--ll-h-ctl); width: 240px; padding: 0 var(--spacingHorizontalM); border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackgroundInvertedHover); color: var(--colorNeutralForegroundInverted2); }
+.find { display: flex; align-items: center; gap: var(--spacingHorizontalS); height: var(--ll-h-ctl); width: 240px; padding: 0 var(--spacingHorizontalM); border-radius: var(--borderRadiusMedium); background: var(--colorBrandBackgroundSelected); color: var(--colorNeutralForegroundInverted); }
 .find span { flex: 1; }
-.find kbd { background: transparent; color: var(--colorNeutralForegroundInverted2); border-color: var(--colorNeutralStrokeOnBrand2); }
-.co { display: flex; flex-direction: column; align-items: flex-end; line-height: var(--lineHeightBase200); font-size: var(--fontSizeBase200); color: var(--colorNeutralForegroundInverted2); }
+.find kbd { background: transparent; color: var(--colorNeutralForegroundInverted); border-color: var(--colorBrandStroke2); }
+.co { display: flex; flex-direction: column; align-items: flex-end; line-height: var(--lineHeightBase200); font-size: var(--fontSizeBase200); color: var(--colorBrandStroke2); }
 .co b { color: var(--colorNeutralForegroundInverted); font-weight: var(--fontWeightSemibold); font-size: var(--fontSizeBase300); }
-.view { display: flex; gap: 2px; padding: 2px; border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackgroundInvertedHover); font-size: var(--fontSizeBase200); }
-.view a { padding: 2px var(--spacingHorizontalS); border-radius: var(--borderRadiusSmall); color: var(--colorNeutralForegroundInverted2); text-decoration: none; }
+.view { display: flex; gap: 2px; padding: 2px; border-radius: var(--borderRadiusMedium); background: var(--colorBrandBackgroundSelected); font-size: var(--fontSizeBase200); }
+.view a { padding: 2px var(--spacingHorizontalS); border-radius: var(--borderRadiusSmall); color: var(--colorBrandStroke2); text-decoration: none; }
 .view a:hover { color: var(--colorNeutralForegroundInverted); }
 .view a.on { background: var(--colorNeutralBackground1); color: var(--ll-ink); font-weight: var(--fontWeightSemibold); }
 
@@ -72,8 +73,8 @@ fluent-dropdown input:focus-visible { outline: none; }
 .nav h2 { margin: var(--spacingVerticalS) var(--spacingHorizontalS) var(--spacingVerticalXS); font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); font-weight: var(--fontWeightSemibold); color: var(--ll-ink-2); }
 .nav a { position: relative; display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 var(--spacingHorizontalS) 0 var(--spacingHorizontalM); border-radius: var(--borderRadiusMedium); color: var(--colorNeutralForeground2); text-decoration: none; white-space: nowrap; }
 .nav a:hover { background: var(--colorSubtleBackgroundHover); color: var(--colorNeutralForeground2Hover); }
-.nav a.on { background: var(--colorSubtleBackgroundSelected); color: var(--colorNeutralForeground2Selected); font-weight: var(--fontWeightSemibold); }
-.nav a.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: var(--borderRadiusCircular); background: var(--colorNeutralForeground2BrandSelected); }
+.nav a.on { background: var(--colorBrandBackground2); color: var(--colorNeutralForeground2Selected); font-weight: var(--fontWeightSemibold); }
+.nav a.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: var(--borderRadiusCircular); background: var(--colorCompoundBrandStroke); }
 .nav .sub a { padding-left: var(--spacingHorizontalXXL); height: 28px; font-size: var(--fontSizeBase200); }
 .nav .sub a.on { background: none; color: var(--colorBrandForeground1); }
 .nav .sub a.on::before { display: none; }
@@ -82,10 +83,10 @@ fluent-dropdown input:focus-visible { outline: none; }
 .app[data-nav="min"] .nav > :not(.ham) { display: none; }
 
 /* ============ 单据主区 ============ */
-.doc { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--spacingVerticalM) var(--ll-pad) 0; }
+.doc { display: flex; flex-direction: column; gap: var(--spacingVerticalM); min-width: 0; min-height: 0; padding: var(--spacingVerticalM) var(--ll-pad) var(--spacingVerticalM); }
 
 /* 标题区 */
-.head { display: flex; align-items: center; gap: var(--spacingHorizontalM); padding-bottom: var(--spacingVerticalS); }
+.head { display: flex; align-items: center; gap: var(--spacingHorizontalM); padding: 0 var(--spacingHorizontalXS); }
 .head .crumb { font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); color: var(--ll-ink-2); display: flex; align-items: center; gap: var(--spacingHorizontalXS); }
 .head .crumb a { color: var(--colorNeutralForeground2Link); text-decoration: none; }
 .head .crumb a:hover { color: var(--colorBrandForegroundLinkHover); text-decoration: underline; }
@@ -101,7 +102,7 @@ fluent-dropdown input:focus-visible { outline: none; }
 .acts kbd { margin-left: var(--spacingHorizontalXS); background: transparent; color: inherit; border-color: currentColor; opacity: .8; }
 
 /* 快速选项卡（BC FastTab）：标题行 + 内容；收起时标题行右边显示摘要 */
-.ft { border-top: var(--strokeWidthThin) solid var(--colorNeutralStroke2); }
+.ft { background: var(--ll-card); border-radius: var(--ll-card-radius); box-shadow: var(--ll-card-shadow); border: var(--strokeWidthThin) solid var(--colorNeutralStroke2); padding: 0 var(--ll-pad); }
 .ft-h { display: flex; align-items: center; gap: var(--spacingHorizontalS); height: var(--ll-h-fasttab); }
 .ft-h .tog { display: flex; align-items: center; gap: var(--spacingHorizontalXS); padding: 0 var(--spacingHorizontalXS) 0 0; height: 32px; background: none; border: 0; cursor: pointer; font-size: var(--fontSizeBase400); line-height: var(--lineHeightBase400); font-weight: var(--fontWeightSemibold); color: var(--ll-ink); border-radius: var(--borderRadiusMedium); }
 .ft-h .tog .ico { color: var(--ll-ink-2); transition: transform var(--durationFaster) var(--curveEasyEase); }
@@ -166,7 +167,7 @@ table.lines { width: 100%; border-collapse: separate; border-spacing: 0; table-l
 .posted .lines td.cur { box-shadow: none; background: var(--ll-sel-row) !important; }
 
 /* 列设置：照 design/components.html（勾选显示、⋮⋮ 拖动换顺序、恢复默认），外观 = Fluent Popover */
-#colMenu { margin: 0; padding: var(--spacingVerticalS) var(--spacingHorizontalS); width: var(--ll-w-colmenu); max-height: min(480px, 70vh); overflow: auto; border: var(--strokeWidthThin) solid var(--colorTransparentStroke); border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground1); box-shadow: var(--shadow16); color: var(--ll-ink); inset: unset; position: fixed; }
+#colMenu { margin: 0; padding: var(--spacingVerticalS) var(--spacingHorizontalS); width: var(--ll-w-colmenu); max-height: min(480px, 70vh); overflow: auto; border: var(--strokeWidthThin) solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusLarge); background: var(--colorNeutralBackground1); box-shadow: var(--shadow16); color: var(--ll-ink); inset: unset; position: fixed; }
 #colMenu h4 { margin: 0 var(--spacingHorizontalXS) var(--spacingVerticalXS); font-size: var(--fontSizeBase300); font-weight: var(--fontWeightSemibold); }
 #colMenu .cm-h { padding: var(--spacingVerticalS) var(--spacingHorizontalXS) var(--spacingVerticalXXS); font-size: var(--fontSizeBase200); font-weight: var(--fontWeightSemibold); color: var(--ll-ink-2); }
 #colMenu ul { list-style: none; margin: 0; padding: 0; min-height: 4px; }
@@ -190,6 +191,7 @@ fluent-tooltip .terr .ico { color: var(--ll-err); }
 
 /* 合计 + 快捷键 */
 .foot { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacingHorizontalXXL); padding: var(--spacingVerticalM) 0; }
+.lines-ft .grid-wrap { margin-top: 0; }
 .keys { display: flex; flex-wrap: wrap; gap: var(--spacingVerticalS) var(--spacingHorizontalL); max-width: 440px; font-size: var(--fontSizeBase200); color: var(--ll-ink-2); padding-top: 2px; }
 .keys span { display: inline-flex; gap: var(--spacingHorizontalXS); align-items: center; }
 .totals { width: var(--ll-w-totals); margin: 0; display: grid; grid-template-columns: 1fr auto; row-gap: var(--spacingVerticalXXS); padding-right: var(--spacingHorizontalS); }
@@ -202,11 +204,11 @@ fluent-tooltip .terr .ico { color: var(--ll-err); }
 .totals dd.grand { font-size: var(--fontSizeBase500); line-height: var(--lineHeightBase500); font-weight: var(--fontWeightSemibold); }
 
 /* ============ 信息栏（FactBox）：参考信息，卡片 = Fluent Card ============ */
-.rail { background: var(--ll-rail); border-left: var(--strokeWidthThin) solid var(--colorNeutralStroke2); padding: var(--spacingVerticalS) var(--spacingHorizontalM) var(--spacingVerticalM); overflow: hidden auto; display: flex; flex-direction: column; gap: var(--spacingVerticalM); }
+.rail { background: var(--ll-rail); padding: var(--spacingVerticalS) var(--spacingHorizontalM) var(--spacingVerticalM); overflow: hidden auto; display: flex; flex-direction: column; gap: var(--spacingVerticalM); }
 .rail-h { display: flex; align-items: center; justify-content: space-between; font-size: var(--fontSizeBase300); font-weight: var(--fontWeightSemibold); }
 .app[data-rail="min"] .rail { padding: var(--spacingVerticalS) 4px; }
 .app[data-rail="min"] .rail > :not(.rail-h), .app[data-rail="min"] .rail-h span { display: none; }
-.card { background: var(--ll-card); border-radius: var(--borderRadiusMedium); box-shadow: var(--shadow4); padding: var(--spacingVerticalM); }
+.card { background: var(--ll-card); border-radius: var(--ll-card-radius); box-shadow: var(--ll-card-shadow); border: var(--strokeWidthThin) solid var(--colorNeutralStroke2); padding: var(--spacingVerticalM); }
 .card h3 { margin: 0 0 var(--spacingVerticalS); display: flex; align-items: baseline; justify-content: space-between; gap: var(--spacingHorizontalS); font-size: var(--fontSizeBase300); line-height: var(--lineHeightBase300); font-weight: var(--fontWeightSemibold); }
 .card h3 small { font-size: var(--fontSizeBase200); font-weight: var(--fontWeightRegular); color: var(--ll-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .what { margin: 0 0 var(--spacingVerticalS); color: var(--ll-ink-2); font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); }
@@ -231,7 +233,7 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--spacingVe
 .open tbody tr.sel:hover td { background: var(--colorBrandBackground2Hover); }
 
 /* ============ 底部状态条 ============ */
-.status { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--spacingHorizontalXL); padding: 0 var(--spacingHorizontalL); background: var(--colorNeutralBackground3); border-top: var(--strokeWidthThin) solid var(--colorNeutralStroke2); font-size: var(--fontSizeBase200); color: var(--ll-ink-2); }
+.status { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--spacingHorizontalXL); padding: 0 var(--spacingHorizontalL); background: var(--colorNeutralBackground1); border-top: var(--strokeWidthThin) solid var(--colorNeutralStroke2); font-size: var(--fontSizeBase200); color: var(--ll-ink-2); }
 .status b { color: var(--ll-ink); font-weight: var(--fontWeightSemibold); font-variant-numeric: tabular-nums; }
 .status .grow { flex: 1; }
 .issues { display: flex; align-items: center; gap: var(--spacingHorizontalS); color: var(--ll-err-text); font-weight: var(--fontWeightSemibold); }
@@ -247,7 +249,7 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--spacingVe
 
   <!-- 顶栏 -->
   <header class="bar">
-    <div class="brand">Ledgerline<i>&nbsp;/ 5</i></div>
+    <div class="brand">Ledgerline<i>&nbsp;/ 5 深青</i></div>
     <nav class="mods" aria-label="模块">
       <a href="#">财务</a><a href="#">现金管理</a><a href="#" class="on">销售</a><a href="#">采购</a><a href="#">库存</a><a href="#">报表</a><a href="#">设置</a>
     </nav>

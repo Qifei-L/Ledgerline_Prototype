@@ -1,11 +1,14 @@
-/* ============ design5「Fluent」的 token：第五套视觉的唯一来源 ============
-   第一段 = 微软 Fluent 2 官方主题 webLightTheme 的全部 token（459 个），原样照抄，不改值：
-     来源 npm 包 @fluentui/tokens@1.0.0-alpha.24（2026-08-11 发布）的 webLightTheme，
-     是 @fluentui/web-components@3.2.1 的 setTheme() 会写到页面上的同一组 CSS 变量；
-     Fluent 的 Web Components（按钮、输入框、下拉、复选框、菜单、提示）就读这些变量。
-   第二段 = 我们页面自己的少量尺寸（行高、栏宽、列宽），颜色一律引用第一段的 Fluent token，不自己调色。 */
+/* ============ design5「Fluent · 深青」的 token：第五套视觉的唯一来源（第 2 版主题）============
+   做法 = Fluent 官方的主题生成方式：自定义一组 16 级品牌色阶（BrandVariants），交给 @fluentui/tokens 的 createLightTheme() 生成整套主题。
+     · 品牌色：深青（petrol teal，OKLCH 色相 195°），主色 = 色阶 80 #007f80，对白底 4.83:1；链接 = 70 #006f70（5.99:1）。
+     · 色阶（BrandVariants，传给 createLightTheme 的原值）：
+       10: "#000f10",  20: "#001e1e",  30: "#002d2e",  40: "#003d3f",  50: "#004e4f",  60: "#005e60",  70: "#006f70",  80: "#007f80",  90: "#008f90",  100: "#2f9f9f",  110: "#55aeae",  120: "#77bdbc",  130: "#97cbca",  140: "#b1dbda",  150: "#cfe9e9",  160: "#ecf8f7",
+     · 生成：@fluentui/tokens@1.0.0-alpha.24 的 createLightTheme(brand)，459 个 token 原样写进第一段，不改值。
+   第二段 = 中性色按 Fluent 的 token 名重设：冷灰微带青（不发黄），正文 #1b2529 对白底 15.6:1，标签 9.6:1，提示 6.2:1；
+     线、底色都是同一色相的冷灰。Fluent 的 Web Components（@fluentui/web-components@3.2.1）直接读这些变量。
+   第三段 = 页面自己的别名和尺寸，颜色一律引用前两段的 Fluent token。 */
 
-/* ---------- 一、Fluent 2 webLightTheme（官方值） ---------- */
+/* ---------- 一、createLightTheme(深青色阶) 生成的 Fluent 主题（官方生成，原样） ---------- */
 :root {
   color-scheme: light;
   --borderRadiusNone: 0;
@@ -97,16 +100,16 @@
   --colorNeutralForeground2Hover: #242424;
   --colorNeutralForeground2Pressed: #242424;
   --colorNeutralForeground2Selected: #242424;
-  --colorNeutralForeground2BrandHover: #0f6cbd;
-  --colorNeutralForeground2BrandPressed: #115ea3;
-  --colorNeutralForeground2BrandSelected: #0f6cbd;
+  --colorNeutralForeground2BrandHover: #007f80;
+  --colorNeutralForeground2BrandPressed: #006f70;
+  --colorNeutralForeground2BrandSelected: #007f80;
   --colorNeutralForeground3: #616161;
   --colorNeutralForeground3Hover: #424242;
   --colorNeutralForeground3Pressed: #424242;
   --colorNeutralForeground3Selected: #424242;
-  --colorNeutralForeground3BrandHover: #0f6cbd;
-  --colorNeutralForeground3BrandPressed: #115ea3;
-  --colorNeutralForeground3BrandSelected: #0f6cbd;
+  --colorNeutralForeground3BrandHover: #007f80;
+  --colorNeutralForeground3BrandPressed: #006f70;
+  --colorNeutralForeground3BrandSelected: #007f80;
   --colorNeutralForeground4: #707070;
   --colorNeutralForeground5: #616161;
   --colorNeutralForeground5Hover: #242424;
@@ -114,21 +117,21 @@
   --colorNeutralForeground5Selected: #242424;
   --colorNeutralForegroundDisabled: #bdbdbd;
   --colorNeutralForegroundInvertedDisabled: rgba(255, 255, 255, 0.4);
-  --colorBrandForegroundLink: #115ea3;
-  --colorBrandForegroundLinkHover: #0f548c;
-  --colorBrandForegroundLinkPressed: #0c3b5e;
-  --colorBrandForegroundLinkSelected: #115ea3;
+  --colorBrandForegroundLink: #006f70;
+  --colorBrandForegroundLinkHover: #005e60;
+  --colorBrandForegroundLinkPressed: #003d3f;
+  --colorBrandForegroundLinkSelected: #006f70;
   --colorNeutralForeground2Link: #424242;
   --colorNeutralForeground2LinkHover: #242424;
   --colorNeutralForeground2LinkPressed: #242424;
   --colorNeutralForeground2LinkSelected: #242424;
-  --colorCompoundBrandForeground1: #0f6cbd;
-  --colorCompoundBrandForeground1Hover: #115ea3;
-  --colorCompoundBrandForeground1Pressed: #0f548c;
-  --colorBrandForeground1: #0f6cbd;
-  --colorBrandForeground2: #115ea3;
-  --colorBrandForeground2Hover: #0f548c;
-  --colorBrandForeground2Pressed: #0a2e4a;
+  --colorCompoundBrandForeground1: #007f80;
+  --colorCompoundBrandForeground1Hover: #006f70;
+  --colorCompoundBrandForeground1Pressed: #005e60;
+  --colorBrandForeground1: #007f80;
+  --colorBrandForeground2: #006f70;
+  --colorBrandForeground2Hover: #005e60;
+  --colorBrandForeground2Pressed: #002d2e;
   --colorNeutralForeground1Static: #242424;
   --colorNeutralForegroundStaticInverted: #ffffff;
   --colorNeutralForegroundInverted: #ffffff;
@@ -141,13 +144,13 @@
   --colorNeutralForegroundInvertedLinkHover: #ffffff;
   --colorNeutralForegroundInvertedLinkPressed: #ffffff;
   --colorNeutralForegroundInvertedLinkSelected: #ffffff;
-  --colorBrandForegroundInverted: #479ef5;
-  --colorBrandForegroundInvertedHover: #62abf5;
-  --colorBrandForegroundInvertedPressed: #479ef5;
-  --colorBrandForegroundOnLight: #0f6cbd;
-  --colorBrandForegroundOnLightHover: #115ea3;
-  --colorBrandForegroundOnLightPressed: #0e4775;
-  --colorBrandForegroundOnLightSelected: #0f548c;
+  --colorBrandForegroundInverted: #2f9f9f;
+  --colorBrandForegroundInvertedHover: #55aeae;
+  --colorBrandForegroundInvertedPressed: #2f9f9f;
+  --colorBrandForegroundOnLight: #007f80;
+  --colorBrandForegroundOnLightHover: #006f70;
+  --colorBrandForegroundOnLightPressed: #004e4f;
+  --colorBrandForegroundOnLightSelected: #005e60;
   --colorNeutralBackground1: #ffffff;
   --colorNeutralBackground1Hover: #f5f5f5;
   --colorNeutralBackground1Pressed: #e0e0e0;
@@ -205,23 +208,23 @@
   --colorNeutralStencil2Alpha: rgba(0, 0, 0, 0.05);
   --colorBackgroundOverlay: rgba(0, 0, 0, 0.4);
   --colorScrollbarOverlay: rgba(0, 0, 0, 0.5);
-  --colorBrandBackground: #0f6cbd;
-  --colorBrandBackgroundHover: #115ea3;
-  --colorBrandBackgroundPressed: #0c3b5e;
-  --colorBrandBackgroundSelected: #0f548c;
-  --colorCompoundBrandBackground: #0f6cbd;
-  --colorCompoundBrandBackgroundHover: #115ea3;
-  --colorCompoundBrandBackgroundPressed: #0f548c;
-  --colorBrandBackgroundStatic: #0f6cbd;
-  --colorBrandBackground2: #ebf3fc;
-  --colorBrandBackground2Hover: #cfe4fa;
-  --colorBrandBackground2Pressed: #96c6fa;
-  --colorBrandBackground3Static: #0f548c;
-  --colorBrandBackground4Static: #0c3b5e;
+  --colorBrandBackground: #007f80;
+  --colorBrandBackgroundHover: #006f70;
+  --colorBrandBackgroundPressed: #003d3f;
+  --colorBrandBackgroundSelected: #005e60;
+  --colorCompoundBrandBackground: #007f80;
+  --colorCompoundBrandBackgroundHover: #006f70;
+  --colorCompoundBrandBackgroundPressed: #005e60;
+  --colorBrandBackgroundStatic: #007f80;
+  --colorBrandBackground2: #ecf8f7;
+  --colorBrandBackground2Hover: #cfe9e9;
+  --colorBrandBackground2Pressed: #97cbca;
+  --colorBrandBackground3Static: #005e60;
+  --colorBrandBackground4Static: #003d3f;
   --colorBrandBackgroundInverted: #ffffff;
-  --colorBrandBackgroundInvertedHover: #ebf3fc;
-  --colorBrandBackgroundInvertedPressed: #b4d6fa;
-  --colorBrandBackgroundInvertedSelected: #cfe4fa;
+  --colorBrandBackgroundInvertedHover: #ecf8f7;
+  --colorBrandBackgroundInvertedPressed: #b1dbda;
+  --colorBrandBackgroundInvertedSelected: #cfe9e9;
   --colorNeutralCardBackground: #fafafa;
   --colorNeutralCardBackgroundHover: #ffffff;
   --colorNeutralCardBackgroundPressed: #f5f5f5;
@@ -230,7 +233,7 @@
   --colorNeutralStrokeAccessible: #616161;
   --colorNeutralStrokeAccessibleHover: #575757;
   --colorNeutralStrokeAccessiblePressed: #4d4d4d;
-  --colorNeutralStrokeAccessibleSelected: #0f6cbd;
+  --colorNeutralStrokeAccessibleSelected: #007f80;
   --colorNeutralStroke1: #d1d1d1;
   --colorNeutralStroke1Hover: #c7c7c7;
   --colorNeutralStroke1Pressed: #b3b3b3;
@@ -247,14 +250,14 @@
   --colorNeutralStrokeOnBrand2Hover: #ffffff;
   --colorNeutralStrokeOnBrand2Pressed: #ffffff;
   --colorNeutralStrokeOnBrand2Selected: #ffffff;
-  --colorBrandStroke1: #0f6cbd;
-  --colorBrandStroke2: #b4d6fa;
-  --colorBrandStroke2Hover: #77b7f7;
-  --colorBrandStroke2Pressed: #0f6cbd;
-  --colorBrandStroke2Contrast: #b4d6fa;
-  --colorCompoundBrandStroke: #0f6cbd;
-  --colorCompoundBrandStrokeHover: #115ea3;
-  --colorCompoundBrandStrokePressed: #0f548c;
+  --colorBrandStroke1: #007f80;
+  --colorBrandStroke2: #b1dbda;
+  --colorBrandStroke2Hover: #77bdbc;
+  --colorBrandStroke2Pressed: #007f80;
+  --colorBrandStroke2Contrast: #b1dbda;
+  --colorCompoundBrandStroke: #007f80;
+  --colorCompoundBrandStrokeHover: #006f70;
+  --colorCompoundBrandStrokePressed: #005e60;
   --colorNeutralStrokeDisabled: #e0e0e0;
   --colorNeutralStrokeDisabled2: #ebebeb;
   --colorNeutralStrokeInvertedDisabled: rgba(255, 255, 255, 0.4);
@@ -469,48 +472,83 @@
   --shadow64Brand: 0 0 8px rgba(0,0,0,0.30), 0 32px 64px rgba(0,0,0,0.25);
 }
 
-/* ---------- 二、页面用的别名和尺寸（颜色只引用上面的 Fluent token） ---------- */
+/* ---------- 二、中性色：冷灰微青（Fluent token 名不变，只换值）、字体、圆角 ---------- */
 :root {
-  /* 面 */
-  --ll-page: var(--colorNeutralBackground1);          /* 单据主区：白 */
-  --ll-nav: var(--colorNeutralBackground3);           /* 左侧菜单 #f5f5f5 */
-  --ll-rail: var(--colorNeutralBackground3);          /* 右侧信息栏的底 */
-  --ll-card: var(--colorNeutralBackground1);          /* 信息栏里的卡片 */
-  --ll-bar: var(--colorNeutralBackgroundInverted);    /* 顶栏（BC 的深色应用栏）#292929 */
-  --ll-head: var(--colorNeutralBackground2);          /* 表格表头 #fafafa */
-  /* 字：正文一律 Foreground1 #242424，标签 Foreground2 #424242，提示 Foreground3 #616161（对白底 6.0:1，都过 WCAG AA） */
+  --colorNeutralForeground1: #1b2529;
+  --colorNeutralForeground1Hover: #1b2529;
+  --colorNeutralForeground1Pressed: #1b2529;
+  --colorNeutralForeground1Selected: #1b2529;
+  --colorNeutralForeground2: #3b474d;
+  --colorNeutralForeground2Hover: #1b2529;
+  --colorNeutralForeground2Pressed: #1b2529;
+  --colorNeutralForeground2Selected: #1b2529;
+  --colorNeutralForeground3: #55636a;
+  --colorNeutralForeground4: #5f6d74;
+  --colorNeutralBackground1: #ffffff;
+  --colorNeutralBackground1Hover: #f3f6f7;
+  --colorNeutralBackground1Pressed: #e9eef0;
+  --colorNeutralBackground1Selected: #eef2f3;
+  --colorNeutralBackground2: #f5f7f8;
+  --colorNeutralBackground3: #eef2f3;
+  --colorNeutralBackground4: #e8edef;
+  --colorNeutralBackground5: #e2e8ea;
+  --colorSubtleBackgroundHover: #eef2f3;
+  --colorSubtleBackgroundPressed: #e4eaec;
+  --colorSubtleBackgroundSelected: #e8edef;
+  --colorNeutralStroke1: #c9d2d6;
+  --colorNeutralStroke1Hover: #b3bfc4;
+  --colorNeutralStroke1Pressed: #a6b3b9;
+  --colorNeutralStroke2: #dce3e6;
+  --colorNeutralStroke3: #eaeef0;
+  --colorNeutralStrokeAccessible: #5f6d74;
+  --colorNeutralStrokeAccessibleHover: #4c595f;
+  --colorNeutralStrokeAccessiblePressed: #3b474d;
+  /* 字体：Fluent 规范的 Segoe UI 家族，Windows 11 上用可变字重版 Segoe UI Variable */
+  --fontFamilyBase: 'Segoe UI Variable Text', 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', sans-serif;
+}
+
+/* ---------- 三、页面用的别名和尺寸（颜色只引用 Fluent token） ---------- */
+:root {
+  /* 面：冷灰画布 + 白卡片（快速选项卡、行、信息栏都是卡片） */
+  --ll-page: var(--colorNeutralBackground2);          /* 画布 #f5f7f8 */
+  --ll-nav: var(--colorNeutralBackground1);           /* 左侧菜单：白 */
+  --ll-rail: var(--colorNeutralBackground2);
+  --ll-card: var(--colorNeutralBackground1);
+  --ll-card-radius: var(--borderRadiusXLarge);        /* 卡片 8px（Fluent 卡片可用的大圆角档） */
+  --ll-card-shadow: var(--shadow2);                   /* 卡片只用最浅的 shadow2 + 一条细边，不抢字 */
+  --ll-bar: var(--colorBrandBackgroundPressed);       /* 顶栏：品牌色阶 40 深青 */
+  --ll-head: var(--colorNeutralBackground3);          /* 表格表头 */
+  /* 字 */
   --ll-ink: var(--colorNeutralForeground1);
   --ll-ink-2: var(--colorNeutralForeground2);
   --ll-ink-3: var(--colorNeutralForeground3);
-  --ll-empty: var(--colorNeutralForeground3);         /* 空值「未填」「—」：比正文浅，但仍清楚 */
-  --ll-err: var(--colorPaletteRedBorder2);            /* 错误 / 必填没填的下划线 #d13438 */
-  --ll-err-text: var(--colorPaletteRedForeground1);   /* 底栏「N 个问题」 */
+  --ll-empty: var(--colorNeutralForeground3);
+  --ll-err: var(--colorPaletteRedBorder2);
+  --ll-err-text: var(--colorPaletteRedForeground1);
   --ll-ok: var(--colorPaletteGreenForeground1);
-  --ll-sel-row: var(--colorBrandBackground2);         /* 选中行 #ebf3fc */
-  --ll-cur: var(--colorCompoundBrandStroke);          /* 当前格的框 #0f6cbd */
+  --ll-sel-row: var(--colorBrandBackground2);         /* 选中行：色阶 160 #ecf8f7 */
+  --ll-cur: var(--colorCompoundBrandStroke);          /* 当前格：色阶 80 */
 
-  /* 字体：Fluent 的 Segoe UI 系 + 中文 */
   --ll-font: var(--fontFamilyBase), "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif;
 
   /* 尺寸（Fluent 的 4px 格） */
-  --ll-h-bar: 48px;            /* 顶栏（Fluent 应用头 48） */
+  --ll-h-bar: 48px;
   --ll-h-status: 28px;
-  --ll-h-row: 32px;            /* 表格一行（Fluent Table size="small" 的紧凑档） */
+  --ll-h-row: 32px;
   --ll-h-th: 32px;
-  --ll-h-ctl: 32px;            /* 输入框、下拉（Fluent medium） */
-  --ll-h-fasttab: 40px;        /* 快速选项卡的标题行 */
+  --ll-h-ctl: 32px;
+  --ll-h-fasttab: 40px;
   --ll-w-nav: 208px;
-  --ll-w-nav-min: 48px;        /* 收起后的窄条 = 一个图标按钮宽 */
-  --ll-w-rail: 280px;          /* 信息栏（design/components.html：右边 280px） */
+  --ll-w-nav-min: 48px;
+  --ll-w-rail: 280px;
   --ll-w-rail-min: 40px;
   --ll-w-totals: 300px;
   --ll-w-colmenu: 264px;
   --ll-w-lookup: 440px;
-  --ll-gap-col: var(--spacingHorizontalL);   /* 字段之间 16 */
-  --ll-gap-row: var(--spacingVerticalM);     /* 字段两排之间 12 */
-  --ll-pad: var(--spacingHorizontalXXL);     /* 主区左右外边距 24，所有块对齐这一条线 */
+  --ll-gap-col: var(--spacingHorizontalL);
+  --ll-gap-row: var(--spacingVerticalM);
+  --ll-pad: var(--spacingHorizontalL);       /* 画布边距 16，卡片内边距 16 */
 
-  /* 行表格的列宽 */
   --c-idx: 36px;
   --c-type: 64px;
   --c-no: 92px;
