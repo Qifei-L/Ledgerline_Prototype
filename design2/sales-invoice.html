@@ -51,13 +51,15 @@
   /* 字 */
   --font-ui: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif;
   --font-num: "JetBrains Mono", "Cascadia Mono", "SF Mono", "Consolas", "DejaVu Sans Mono", ui-monospace, monospace;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-lg: 15px;
+  --fs-xs: 12px;            /* 标签、表头、小标题、状态栏、快捷键提示 */
+  --fs-sm: 12px;            /* 次要说明 */
+  --fs-menu: 13px;          /* 左侧菜单 */
+  --fs-num: 13px;           /* 等宽数字、编号、日期（等宽字显大，13 与 14 的中文视觉等高） */
+  --fs-md: 14px;            /* 正文、字段的值、表格、页边栏的值、合计 */
+  --fs-lg: 16px;            /* 客户名 */
   --fs-xl: 20px;
-  --fs-doc: 30px;            /* 单号 */
-  --fs-total: 22px;          /* 含税合计 */
+  --fs-doc: 22px;            /* 单号 */
+  --fs-total: 24px;          /* 含税合计 */
   --fw-normal: 400;
   --fw-medium: 500;
   --fw-bold: 650;
@@ -80,7 +82,10 @@
   --h-bar: 44px;
   --h-row: 32px;             /* 表格一行 */
   --h-th: 28px;
-  --h-field: 46px;           /* 表头一个填空格 */
+  --h-field: 52px;           /* 表头一个填空格（原 46：标签和值之间多 6px） */
+  --h-morebar: 36px;         /* 「显示更多」那一行（原 32） */
+  --gap-fields-row: var(--s-2);  /* 表头每排字段上方的留白：标题区与第一排、排与排之间（原 0） */
+  --gap-fields-col: var(--s-6);  /* 表头字段之间的横向间隔（原 20） */
   --h-btn: 30px;
   --h-status: 30px;
   --h-rail-row: 28px;
@@ -179,8 +184,8 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 :focus { outline: none; }
 :focus-visible { box-shadow: var(--focus); }
-.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.code { font-family: var(--font-num); }
+.num { font-size: var(--fs-num); font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.code { font-family: var(--font-num); font-size: var(--fs-num); }
 .lbl { font-size: var(--fs-xs); color: var(--ink-3); letter-spacing: var(--track-label); white-space: nowrap; }
 kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; border: var(--line) solid currentColor; border-radius: var(--radius); padding: var(--line-2) var(--s-1); opacity: .7; }
 
@@ -191,7 +196,7 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 .brand { width: var(--w-menu); display: flex; align-items: center; padding-left: var(--s-4); font-weight: var(--fw-bold); font-size: var(--fs-lg); letter-spacing: var(--track-label); }
 .brand i { font-style: normal; color: var(--ink-inv-2); font-weight: var(--fw-normal); }
 .mods { display: flex; }
-.mods a { display: flex; align-items: center; padding: 0 var(--s-4); color: var(--ink-inv-2); text-decoration: none; border-bottom: var(--line-2) solid transparent; border-top: var(--line-2) solid transparent; }
+.mods a { font-size: var(--fs-md); display: flex; align-items: center; padding: 0 var(--s-4); color: var(--ink-inv-2); text-decoration: none; border-bottom: var(--line-2) solid transparent; border-top: var(--line-2) solid transparent; }
 .mods a:hover { color: var(--ink-inv); }
 .mods a.on { color: var(--ink-inv); border-bottom-color: var(--ink-inv); font-weight: var(--fw-medium); }
 .bar .grow { flex: 1; }
@@ -206,11 +211,11 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 /* ============ 左侧菜单：销售 ============ */
 .menu { background: var(--paper-deep); border-right: var(--line) solid var(--rule); padding: var(--s-4) 0; overflow: hidden; }
 .menu h2 { margin: 0 var(--s-4) var(--s-2); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-3); letter-spacing: var(--track-label); }
-.menu a { display: flex; justify-content: space-between; align-items: center; height: var(--h-rail-row); padding: 0 var(--s-4); color: var(--ink-2); text-decoration: none; border-left: var(--line-2) solid transparent; }
+.menu a { font-size: var(--fs-menu); display: flex; justify-content: space-between; align-items: center; height: var(--h-rail-row); padding: 0 var(--s-4); color: var(--ink-2); text-decoration: none; border-left: var(--line-2) solid transparent; }
 .menu a:hover { color: var(--ink); background: var(--paper); }
 .menu a.on { color: var(--ink); font-weight: var(--fw-bold); border-left-color: var(--ink); background: var(--paper); }
 .menu a .n { font: var(--fs-xs) var(--font-num); color: var(--ink-3); font-weight: var(--fw-normal); }
-.menu .sub a { padding-left: var(--s-8); height: var(--s-6); font-size: var(--fs-sm); }
+.menu .sub a { padding-left: var(--s-8); height: var(--s-6); font-size: var(--fs-menu); }
 .menu .sub a.on { font-weight: var(--fw-medium); border-left-color: transparent; background: none; color: var(--pen); }
 .menu hr { border: 0; border-top: var(--line) solid var(--rule); margin: var(--s-2) var(--s-4); }
 
@@ -220,7 +225,7 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 /* 标题区 */
 .head { display: flex; align-items: flex-end; gap: var(--s-5); padding-bottom: var(--s-3); border-bottom: var(--line-2) solid var(--ink); }
 .head .no { font: var(--fw-bold) var(--fs-doc)/1 var(--font-num); letter-spacing: -0.02em; }
-.head .who { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; padding-bottom: var(--line-2); }
+.head .who { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; padding-bottom: 0; }
 .head .kind { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .head .kind a { color: var(--ink-3); text-decoration: none; }
 .head .kind a:hover { color: var(--pen); }
@@ -246,11 +251,11 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 #moreMenu { top: calc(var(--h-btn) + var(--s-1)); right: 0; width: var(--w-menu-pop); }
 
 /* 表头字段：纸上的填空格，一格一个字段，线在下面 */
-.fields { background: var(--entry); display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr 1fr; column-gap: var(--s-5); }
+.fields { background: var(--entry); display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr 1fr; column-gap: var(--gap-fields-col); padding-top: var(--gap-fields-row); }
 .f { position: relative; height: var(--h-field); display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: var(--s-1); border-bottom: var(--line) solid var(--rule-2); min-width: 0; }
 .f .lbl { position: absolute; top: var(--s-2); left: 0; }
 .f input, .f select { width: 100%; border: 0; background: none; padding: 0; height: var(--s-5); font-size: var(--fs-md); font-weight: var(--fw-medium); appearance: none; text-overflow: ellipsis; }
-.f.n input { font-family: var(--font-num); font-weight: var(--fw-normal); }
+.f.n input, .f input.code { font-size: var(--fs-num); font-family: var(--font-num); font-weight: var(--fw-normal); }
 .f select { cursor: pointer; }
 .f:has(select)::after { content: "▾"; position: absolute; right: 0; bottom: var(--s-1); color: var(--ink-3); font-size: var(--fs-xs); pointer-events: none; }
 .f:hover { border-bottom-color: var(--ink); }
@@ -303,7 +308,7 @@ table.lines { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .keys { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); font-size: var(--fs-xs); color: var(--ink-3); padding-top: var(--s-1); max-width: 420px; }
 .keys span { display: inline-flex; gap: var(--s-1); align-items: center; }
 .totals { width: var(--w-totals); display: grid; grid-template-columns: 1fr auto; row-gap: var(--s-1); padding-right: var(--s-2); }
-.totals dt { color: var(--ink-2); font-size: var(--fs-sm); align-self: center; }
+.totals dt { color: var(--ink-2); font-size: var(--fs-md); align-self: center; }
 .totals dd { margin: 0; }
 .totals .neg { color: var(--red); }
 .totals .sumline { grid-column: 1 / -1; border-top: var(--line) solid var(--ink); margin-top: var(--s-1); }
