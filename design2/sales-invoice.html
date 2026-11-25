@@ -15,6 +15,15 @@
     行类型 = BC Sales Line Type（科目 / 物品 / 资源）；仓库只对物品行有效（BC Location Code）；
     外部单据编号必填 = Sales & Receivables Setup 的 Ext. Doc. No. Mandatory。
 -->
+<script>
+/* 配色：?theme=a|b|c|0 优先，其次上次的选择；在出画面之前就定好，免得闪一下 */
+(function () {
+  var ok = /^[0abc]$/, t = null;
+  try { t = new URLSearchParams(location.search).get("theme"); } catch (e) {}
+  if (!ok.test(t || "")) { try { t = localStorage.getItem("design2-theme"); } catch (e) {} }
+  document.documentElement.setAttribute("data-theme", ok.test(t || "") ? t : "0");
+})();
+</script>
 <style>
 /* ============ design2 的 token（颜色、字号、间距都在这里） ============ */
 :root {
@@ -95,6 +104,71 @@
   --focus: 0 0 0 var(--line-2) var(--pen);
 }
 
+/* ============ 配色方案：只换颜色变量，别的都不动。默认（data-theme="0"）是上面的原配色 ============ */
+/* A · 白纸：接近纯白的纸面，墨色和线不变味，只去掉黄 */
+:root[data-theme="a"] {
+  --paper: #f7f7f5;
+  --paper-deep: #eeeeeb;
+  --sheet: #ffffff;
+  --ink: #18212b;
+  --ink-2: #454f5c;
+  --ink-3: #5f6773;
+  --ink-inv: #f7f7f5;
+  --ink-inv-2: #b1b8c1;
+  --rule: #dddcd7;
+  --rule-2: #b8b7b0;
+  --pen: #1d4ed8;
+  --pen-wash: #e2e9fb;
+  --pen-wash-2: #f0f4fe;
+  --red: #b42318;
+  --red-wash: #fce9e6;
+  --green: #25693c;
+  --bar: #18212b;
+  --bar-2: #2a3542;
+}
+/* B · 冷灰白：很浅的冷灰纸面，墨和线跟着偏冷 */
+:root[data-theme="b"] {
+  --paper: #f4f6f9;
+  --paper-deep: #e9ecf1;
+  --sheet: #fcfdfe;
+  --ink: #15202d;
+  --ink-2: #414d5d;
+  --ink-3: #5d6877;
+  --ink-inv: #f4f6f9;
+  --ink-inv-2: #aeb8c5;
+  --rule: #d6dbe2;
+  --rule-2: #aab3bf;
+  --pen: #1a4bcc;
+  --pen-wash: #dfe7fa;
+  --pen-wash-2: #edf2fd;
+  --red: #b3261e;
+  --red-wash: #fbe8e6;
+  --green: #22683d;
+  --bar: #17222f;
+  --bar-2: #283545;
+}
+/* C · 蓝线账纸：柔白纸（不到纯白，不刺眼）+ 蓝灰格线 + 藏青顶栏，钢笔蓝压深一点 */
+:root[data-theme="c"] {
+  --paper: #f5f6f4;
+  --paper-deep: #eceeeb;
+  --sheet: #fefefd;
+  --ink: #1a2433;
+  --ink-2: #445062;
+  --ink-3: #5c6776;
+  --ink-inv: #f4f6f8;
+  --ink-inv-2: #b7c3d1;
+  --rule: #d5dce1;
+  --rule-2: #a7b3bd;
+  --pen: #1b47b8;
+  --pen-wash: #e1e8f8;
+  --pen-wash-2: #eff3fb;
+  --red: #b3261e;
+  --red-wash: #fbe9e7;
+  --green: #1f6a3d;
+  --bar: #22344b;
+  --bar-2: #31465f;
+}
+
 /* ============ 基础 ============ */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -122,6 +196,10 @@ kbd { font: var(--fw-medium) var(--fs-xs)/1 var(--font-num); color: inherit; bor
 .bar .co { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4); color: var(--ink-inv-2); font-size: var(--fs-sm); border-left: var(--line) solid var(--bar-2); }
 .bar .co b { color: var(--ink-inv); font-weight: var(--fw-medium); }
 .bar .find { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) var(--s-4); padding: 0 var(--s-3); background: var(--bar-2); color: var(--ink-inv-2); font-size: var(--fs-sm); border-radius: var(--radius); min-width: 200px; justify-content: space-between; }
+.bar .theme { display: flex; align-items: center; gap: var(--line); padding: 0 var(--s-3); border-left: var(--line) solid var(--bar-2); }
+.bar .theme button { min-width: var(--s-5); height: var(--s-5); padding: 0 var(--s-1); font-size: var(--fs-xs); color: var(--ink-inv-2); border-radius: var(--radius); }
+.bar .theme button:hover { color: var(--ink-inv); }
+.bar .theme button[aria-pressed="true"] { background: var(--bar-2); color: var(--ink-inv); font-weight: var(--fw-medium); }
 
 /* ============ 左侧菜单：销售 ============ */
 .menu { background: var(--paper-deep); border-right: var(--line) solid var(--rule); padding: var(--s-4) 0; overflow: hidden; }
@@ -283,6 +361,7 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--s-2); }
     <span class="grow"></span>
     <div class="find"><span>搜索</span><kbd>Alt Q</kbd></div>
     <div class="co"><b>金边明达会计师事务所</b><span>2026 年 11 月</span><span>· Sokha Chan</span></div>
+    <div class="theme" role="group" aria-label="配色"><button type="button" data-theme-set="0" title="原配色">原</button><button type="button" data-theme-set="a" title="A · 白纸">A</button><button type="button" data-theme-set="b" title="B · 冷灰白">B</button><button type="button" data-theme-set="c" title="C · 蓝线账纸">C</button></div>
   </header>
 
   <!-- 左侧菜单：销售（顺序照 BC Business Manager 的 Sales 菜单） -->
@@ -411,11 +490,23 @@ table.open { width: 100%; border-collapse: collapse; margin-top: var(--s-2); }
 </div>
 
 <script>
+/* 配色切换（原 / A / B / C）：只换 <html data-theme>，选择记在 localStorage */
+(function () {
+  const root = document.documentElement, btns = document.querySelectorAll("[data-theme-set]");
+  const show = () => btns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeSet === root.dataset.theme)));
+  btns.forEach(b => b.addEventListener("click", () => {
+    root.dataset.theme = b.dataset.themeSet;
+    try { localStorage.setItem("design2-theme", b.dataset.themeSet); } catch (e) {}
+    show();
+  }));
+  show();
+})();
+
 // ---------- 样张数据：金边明达会计师事务所，2026 年 11 月，USD，增值税 10% ----------
 const CUSTS = [["C00110", "Mekong Agro Trading Co., Ltd."], ["C00120", "Sovann Construction Co., Ltd."], ["C00130", "Lotus Garment Supplies Co., Ltd."],
   ["C00140", "Angkor Digital Solutions Co., Ltd."], ["C00150", "Riverside Boutique Hotel Co., Ltd."], ["C00160", "Siam Retail Holdings Public Co., Ltd."], ["C00170", "Golden Rice Export Co., Ltd."]];
 // 客户 C00140：客户分类账里未收的两张（照第一套样张数据 data/firm.js）
-const CUST = { no: "C00140", balance: 1265, limit: 5000, open: [["PSI-0004", "2026-12-05", 880], ["PSI-0008", "2026-12-24", 385]] };
+const CUST = { no: "C00140", balance: 1265, limit: 5000, open: [["SI-004", "2026-12-05", 880], ["SI-008", "2026-12-24", 385]] };
 // 行 = BC Sales Line：类型、编号、说明、数量、单位、单价、行折扣 %、增值税产品过账组（决定税率）
 const VAT_PG = { "标准 10%": 10, "零税率": 0, "免税": 0 };
 let lines = [
