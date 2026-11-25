@@ -1,0 +1,12 @@
+{
+  "name": "ledgerline-design",
+  "private": true,
+  "description": "Design site style checks (tokens only)",
+  "scripts": {
+    "lint:style": "stylelint \"css/**/*.css\" && node tools/check-inline-styles.mjs"
+  },
+  "devDependencies": {
+    "stylelint": "^18.1.0",
+    "stylelint-declaration-strict-value": "^1.13.0"
+  }
+}
