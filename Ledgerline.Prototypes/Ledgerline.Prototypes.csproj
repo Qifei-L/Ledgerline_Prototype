@@ -8,12 +8,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Page descriptions for the desktop: next to the exe too, for when it runs outside the project folder. -->
-    <Content Update="UiPages\**\*.json" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="MessagePack" Version="3.1.12" />
     <PackageReference Include="MudBlazor" Version="9.14.0" />
   </ItemGroup>
 

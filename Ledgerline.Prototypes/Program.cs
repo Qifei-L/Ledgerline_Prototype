@@ -22,8 +22,6 @@ app.MapGlApi();
 app.MapInventoryCostApi();
 app.MapFinanceApi();
 app.MapPartyCardApi();
-app.MapUiApi();
-app.MapUiPages();
 app.MapFinReportApi();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();
