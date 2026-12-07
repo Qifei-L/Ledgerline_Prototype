@@ -1,0 +1,148 @@
+@page "/gl/documents"
+@inject GlBook Gl
+@inject DialogService Dialog
+@inject NotificationService Notify
+
+<PageTitle>已过账单据与凭证</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">已过账单据与直接凭证（@(_rows.Count) 张）</RadzenText>
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+            <RadzenButton Text="新建普通凭证" Icon="post_add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@OpenVoucherDialog" />
+            <RadzenButton Text="新建直接收付款单" Icon="payments" ButtonStyle="ButtonStyle.Secondary" Size="ButtonSize.Small" Click="@OpenPaymentDialog" />
+        </RadzenStack>
+    </RadzenStack>
+
+    <RadzenDataGrid Data="@_rows" TItem="DocRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                    AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
+        <Columns>
+            <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
+            <RadzenDataGridColumn Property="No" Title="单据号" Width="120px" />
+            <RadzenDataGridColumn Property="Kind" Title="类型" Width="110px" />
+            <RadzenDataGridColumn Property="Date" Title="过账日期" Width="110px" FormatString="{0:yyyy-MM-dd}" />
+            <RadzenDataGridColumn Property="Contact" Title="往来方" Width="180px" />
+            <RadzenDataGridColumn Property="Currency" Title="币种" Width="80px" />
+            <RadzenDataGridColumn Property="Amount" Title="借贷合计" Width="140px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+            <RadzenDataGridColumn Property="Origin" Title="来源说明" />
+            <RadzenDataGridColumn Property="RegisterNo" Title="过账批次" Width="95px" />
+        </Columns>
+    </RadzenDataGrid>
+</RadzenStack>
+
+@code {
+    record DocRow(int Id, string No, string Kind, DateTime Date, string Contact, string Currency, decimal Amount, string Origin, int RegisterNo);
+    List<DocRow> _rows = [];
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload()
+    {
+        var debitByDoc = Gl.Entries.GroupBy(e => e.DocId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit));
+        _rows = Gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+            .Select(d => new DocRow(d.Id, d.No, d.Kind.Text(), d.Date, Gl.M.ContactById(d.ContactId)?.Name ?? "",
+                d.Currency == "" ? Gl.Company.Currency : d.Currency, debitByDoc.GetValueOrDefault(d.Id), d.Origin, d.RegisterNo))
+            .ToList();
+    }
+
+    async Task OpenVoucherDialog()
+    {
+        var postingAccs = Gl.M.Accounts.Where(a => Gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code).ToList();
+        var date = Gl.WorkDate;
+        var drAcc = postingAccs.FirstOrDefault(a => a.Code == "6602")?.Code ?? postingAccs[0].Code;
+        var crAcc = postingAccs.FirstOrDefault(a => a.Code == "1002")?.Code ?? postingAccs[^1].Code;
+        decimal amount = 1000m;
+        string memo = "直接普通凭证";
+        string? taxCode = null;
+        string? err = null;
+
+        var ok = await Dialog.OpenAsync("过账普通凭证（无日记账批）", ds => @<RadzenStack Gap="0.75rem">
+            <RadzenFormField Text="过账日期" Variant="Variant.Outlined"><RadzenDatePicker @bind-Value="date" DateFormat="yyyy-MM-dd" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="借方科目" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@postingAccs" TextProperty="Label" ValueProperty="Code" @bind-Value="drAcc" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="贷方科目" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@postingAccs" TextProperty="Label" ValueProperty="Code" @bind-Value="crAcc" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="金额" Variant="Variant.Outlined"><RadzenNumeric @bind-Value="amount" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="可选：直接拆税（采购含税税种）" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@Gl.M.Taxes.Where(t => !t.IsWithholding)" TextProperty="Label" ValueProperty="Code" AllowClear="true" @bind-Value="taxCode" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="摘要" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="memo" Style="width:100%" /></RadzenFormField>
+            @if (err != null) { <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@err</RadzenAlert> }
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="取消" ButtonStyle="ButtonStyle.Light" Click="@(() => ds.Close(false))" />
+                <RadzenButton Text="过账凭证" Icon="check" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
+                    try
+                    {
+                        lock (Gl)
+                        {
+                            GlOps.Post(Gl, new("manual", date, null, null, null,
+                            [
+                                new(null, 0, 0, taxCode, drAcc, amount, 0, memo, GenPostingType: taxCode != null ? "purchase" : null),
+                                new(null, 0, 0, null, crAcc, 0, amount, memo)
+                            ]));
+                            Gl.Save();
+                        }
+                        ds.Close(true);
+                    }
+                    catch (ArgumentException ex) { err = ex.Message; }
+                })" />
+            </RadzenStack>
+        </RadzenStack>, new DialogOptions { Width = "500px" });
+
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "凭证已过账", $"{memo} · {amount:N2}");
+        }
+    }
+
+    async Task OpenPaymentDialog()
+    {
+        var side = "customer";
+        var contacts = Gl.M.Contacts.Where(c => c.IsCustomer).ToList();
+        var contact = contacts.FirstOrDefault()?.Name ?? "";
+        var bank = Gl.M.BankAccounts.FirstOrDefault()?.Code ?? "";
+        var date = Gl.WorkDate;
+        decimal amount = 1000m;
+        string desc = "直接收款单";
+        string? err = null;
+
+        var ok = await Dialog.OpenAsync("过账直接收付款单", ds => @<RadzenStack Gap="0.75rem">
+            <RadzenFormField Text="方向" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@(new[] { new { K = "customer", V = "客户收款单" }, new { K = "vendor", V = "供应商付款单" } })"
+                                TextProperty="V" ValueProperty="K" @bind-Value="side"
+                                Change="@(_ => { contacts = Gl.M.Contacts.Where(c => side == "customer" ? c.IsCustomer : c.IsVendor).ToList(); contact = contacts.FirstOrDefault()?.Name ?? ""; })"
+                                Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="往来方" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@contacts" TextProperty="Name" ValueProperty="Name" @bind-Value="contact" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="银行账户" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@Gl.M.BankAccounts" TextProperty="Code" ValueProperty="Code" @bind-Value="bank" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="过账日期" Variant="Variant.Outlined"><RadzenDatePicker @bind-Value="date" DateFormat="yyyy-MM-dd" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="金额" Variant="Variant.Outlined"><RadzenNumeric @bind-Value="amount" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="说明" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="desc" Style="width:100%" /></RadzenFormField>
+            @if (err != null) { <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@err</RadzenAlert> }
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="取消" ButtonStyle="ButtonStyle.Light" Click="@(() => ds.Close(false))" />
+                <RadzenButton Text="过账收付款单" Icon="check" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
+                    try
+                    {
+                        lock (Gl) { Gl.PostDirectPayment(new(side, contact, date, amount, bank, desc)); Gl.Save(); }
+                        ds.Close(true);
+                    }
+                    catch (ArgumentException ex) { err = ex.Message; }
+                })" />
+            </RadzenStack>
+        </RadzenStack>, new DialogOptions { Width = "500px" });
+
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "收付款单已过账", $"{contact} · {amount:N2}");
+        }
+    }
+}

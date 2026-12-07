@@ -1,0 +1,296 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+// Warehouse work on top of the posting engine (BC): physical inventory counts, assembly, and replenishment.
+// Each posts through GlOps.Post as ordinary inventory adjustment documents, so costing, G/L and item ledger stay one pipeline.
+
+public enum PhysCountStatus { Open, Posted }
+
+/// 实物盘点单 (BC: Phys. Inventory Journal). Calculate fills each line's 账面数量 (Qty. (Calculated)) as of the count date;
+/// 实盘数量 (Qty. (Phys. Inventory)) starts equal to it and is overwritten by the count. Posting writes one inventory
+/// adjustment document for the differences.
+public class PhysCount
+{
+    public int Id { get; set; }
+    public string No { get; set; } = "";
+    public DateTime Date { get; set; }
+    public int LocationId { get; set; }
+    public PhysCountStatus Status { get; set; }
+    /// The adjustment document the count posted (blank while open, or when nothing differed).
+    public string PostedDocNo { get; set; } = "";
+    public List<PhysCountLine> Lines { get; set; } = new();
+}
+
+public class PhysCountLine
+{
+    public int LineNo { get; set; }
+    public int ItemId { get; set; }
+    public string? LotNo { get; set; }
+    public string? SerialNo { get; set; }
+    public decimal QtyCalculated { get; set; }
+    public decimal QtyCounted { get; set; }
+    public decimal Difference => QtyCounted - QtyCalculated;
+}
+
+/// 物料清单 (BC: Assembly BOM): the components one unit of the parent item consumes.
+public class Bom
+{
+    public int Id { get; set; }
+    public int ParentItemId { get; set; }
+    public List<BomLine> Lines { get; set; } = new();
+}
+
+public class BomLine
+{
+    public int ItemId { get; set; }
+    public decimal QtyPer { get; set; }
+}
+
+/// 组装单 (BC: Posted Assembly Order): what was built, and the two adjustment documents it posted.
+public class AssemblyRecord
+{
+    public int Id { get; set; }
+    public string No { get; set; } = "";
+    public DateTime Date { get; set; }
+    public int ItemId { get; set; }
+    public decimal Qty { get; set; }
+    public int LocationId { get; set; }
+    /// Consumption document (components out) and output document (parent in, at the consumed cost).
+    public string ConsumptionDocNo { get; set; } = "";
+    public string OutputDocNo { get; set; } = "";
+    public decimal Cost { get; set; }
+}
+
+/// 再订货策略 (BC: Reordering Policy), the two this prototype plans with.
+public enum ReorderPolicy { FixedReorderQty, MaximumQty }
+
+/// 商品补货参数 (BC: Item card, Planning FastTab).
+public class ItemPlanning
+{
+    public int ItemId { get; set; }
+    public ReorderPolicy Policy { get; set; }
+    /// 再订货点 (Reorder Point): plan when projected available stock is at or below it.
+    public decimal ReorderPoint { get; set; }
+    /// 再订货数量 (Reorder Quantity), for the fixed reorder quantity policy.
+    public decimal ReorderQty { get; set; }
+    /// 最大库存 (Maximum Inventory), for the maximum quantity policy.
+    public decimal MaxInventory { get; set; }
+    /// 供应商 (Vendor No.) the suggestion is ordered from; 0 = none, the suggestion can't become an order.
+    public int VendorId { get; set; }
+}
+
+public partial class BcMaster
+{
+    public List<PhysCount> PhysCounts { get; set; } = new();
+    public List<Bom> Boms { get; set; } = new();
+    public List<AssemblyRecord> Assemblies { get; set; } = new();
+    public List<ItemPlanning> Plannings { get; set; } = new();
+}
+
+public record PhysCountReq(DateTime Date, string Location, List<string>? Items = null, bool IncludeZero = false);
+public record PhysCountLineReq(int LineNo, decimal QtyCounted);
+public record BomReq(string Item, List<BomLineReq> Lines);
+public record BomLineReq(string Item, decimal QtyPer);
+public record AssemblyReq(string Item, decimal Qty, DateTime Date, string? Location = null);
+public record PlanningReq(string Item, string Policy, decimal ReorderPoint, decimal ReorderQty = 0, decimal MaxInventory = 0, string? Vendor = null);
+/// One line of the planning worksheet (BC: Planning Worksheet / Requisition Worksheet).
+public record PlanningSuggestion(int ItemId, int VendorId, decimal OnHand, decimal OnPurchaseOrder, decimal OnSalesOrder,
+    decimal ProjectedAvailable, decimal ReorderPoint, decimal SuggestedQty);
+
+public static class WarehouseOps
+{
+    static int NextNo<T>(IEnumerable<T> list, Func<T, string> no, string prefix) =>
+        list.Select(x => no(x)).Where(x => x.StartsWith(prefix + "-"))
+            .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
+
+    static Location Loc(BcMaster m, string name) => GlOps.Named(m.Locations, l => l.Name, name, "仓库");
+
+    /// Stock at a location as of a date, per lot / serial (BC: Calculate Inventory).
+    static Dictionary<(int Item, string? Lot, string? Serial), decimal> StockAt(GlBook gl, int locationId, DateTime asOf) =>
+        gl.Iles.Where(e => e.LocationId == locationId && e.Date <= asOf)
+            .GroupBy(e => (e.ItemId, e.LotNo, e.SerialNo))
+            .ToDictionary(g => g.Key, g => g.Sum(e => e.Qty));
+
+    // ---------- physical inventory ----------
+
+    /// New count with lines calculated as of its date (BC: Calculate Inventory). Only inventory items; zero-stock items
+    /// only when asked (BC: Items Not on Inventory).
+    public static PhysCount NewCount(GlBook gl, PhysCountReq r)
+    {
+        var m = gl.M;
+        var loc = Loc(m, r.Location);
+        var only = r.Items?.Select(i => GlOps.FindItem(m, i).Id).ToHashSet();
+        var stock = StockAt(gl, loc.Id, r.Date);
+        var c = new PhysCount { Id = m.NextId(), No = $"PHYS-{NextNo(m.PhysCounts, x => x.No, "PHYS"):000}", Date = r.Date, LocationId = loc.Id };
+        foreach (var item in m.Items.Where(i => i.Type == ItemType.Inventory && (only == null || only.Contains(i.Id))))
+        {
+            var rows = stock.Where(kv => kv.Key.Item == item.Id && kv.Value != 0).OrderBy(kv => kv.Key.Lot).ThenBy(kv => kv.Key.Serial).ToList();
+            if (rows.Count == 0 && !r.IncludeZero) continue;
+            if (rows.Count == 0)
+                c.Lines.Add(new PhysCountLine { LineNo = c.Lines.Count + 1, ItemId = item.Id });
+            foreach (var (k, qty) in rows)
+                c.Lines.Add(new PhysCountLine { LineNo = c.Lines.Count + 1, ItemId = item.Id, LotNo = k.Lot, SerialNo = k.Serial, QtyCalculated = qty, QtyCounted = qty });
+        }
+        m.PhysCounts.Add(c);
+        return c;
+    }
+
+    static PhysCount OpenCount(BcMaster m, string no)
+    {
+        var c = m.PhysCounts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到盘点单：{no}");
+        if (c.Status != PhysCountStatus.Open) throw new ArgumentException($"{no} 已过账");
+        return c;
+    }
+
+    /// Enter counted quantities (实盘数量).
+    public static PhysCount SetCounted(GlBook gl, string no, List<PhysCountLineReq> lines)
+    {
+        var c = OpenCount(gl.M, no);
+        foreach (var l in lines)
+        {
+            if (l.QtyCounted < 0) throw new ArgumentException("实盘数量不能小于 0");
+            var line = c.Lines.FirstOrDefault(x => x.LineNo == l.LineNo) ?? throw new ArgumentException($"{no} 没有第 {l.LineNo} 行");
+            line.QtyCounted = l.QtyCounted;
+        }
+        return c;
+    }
+
+    /// Post the differences as one inventory adjustment on the count date (BC: Post on the Phys. Inventory Journal).
+    public static PhysCount PostCount(GlBook gl, string no)
+    {
+        var m = gl.M;
+        var c = OpenCount(m, no);
+        var diffs = c.Lines.Where(l => l.Difference != 0).ToList();
+        if (diffs.Count > 0)
+        {
+            var req = new DocReq("adjustment", c.Date, null, m.LocName(c.LocationId), null,
+                diffs.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, l.Difference, 0, null, null, 0, 0, $"盘点 {c.No}",
+                    Lot: l.LotNo, Serial: l.SerialNo)).ToList());
+            var d = GlOps.Post(gl, req);
+            d.Origin = $"盘点 {c.No}";
+            c.PostedDocNo = d.No;
+        }
+        c.Status = PhysCountStatus.Posted;
+        return c;
+    }
+
+    // ---------- assembly ----------
+
+    public static Bom PutBom(BcMaster m, BomReq r)
+    {
+        var parent = GlOps.FindItem(m, r.Item);
+        if (parent.Type != ItemType.Inventory) throw new ArgumentException($"{parent.Name} 不是库存商品，不能组装");
+        if (r.Lines.Count == 0) throw new ArgumentException("物料清单至少要有一个组件");
+        var lines = new List<BomLine>();
+        foreach (var l in r.Lines)
+        {
+            var comp = GlOps.FindItem(m, l.Item);
+            if (comp.Id == parent.Id) throw new ArgumentException("组件不能是成品本身");
+            if (comp.Type != ItemType.Inventory) throw new ArgumentException($"组件 {comp.Name} 不是库存商品");
+            if (l.QtyPer <= 0) throw new ArgumentException($"组件 {comp.Name} 的单位用量要大于 0");
+            if (lines.Any(x => x.ItemId == comp.Id)) throw new ArgumentException($"组件 {comp.Name} 重复");
+            lines.Add(new BomLine { ItemId = comp.Id, QtyPer = l.QtyPer });
+        }
+        var bom = m.Boms.FirstOrDefault(b => b.ParentItemId == parent.Id);
+        if (bom == null) m.Boms.Add(bom = new Bom { Id = m.NextId(), ParentItemId = parent.Id });
+        bom.Lines = lines;
+        return bom;
+    }
+
+    /// Build: components out, then the parent in at what the components cost (BC: Post Assembly Order). Both documents are
+    /// inventory adjustments on the same date and location; the inventory adjustment account nets to zero.
+    public static AssemblyRecord Assemble(GlBook gl, AssemblyReq r)
+    {
+        var m = gl.M;
+        var parent = GlOps.FindItem(m, r.Item);
+        var bom = m.Boms.FirstOrDefault(b => b.ParentItemId == parent.Id) ?? throw new ArgumentException($"{parent.Name} 没有物料清单");
+        if (r.Qty <= 0) throw new ArgumentException("组装数量要大于 0");
+        if (parent.Tracking != TrackingCode.None || bom.Lines.Any(l => m.ItemById(l.ItemId)!.Tracking != TrackingCode.None))
+            throw new ArgumentException("本原型的组装不处理批号 / 序列号商品");
+        var location = r.Location ?? m.LocName(m.Locations.FirstOrDefault()?.Id ?? 0);
+        var no = $"ASM-{NextNo(m.Assemblies, x => x.No, "ASM"):000}";
+        var (consumed, output, cost) = gl.Atomic(() =>
+        {
+            var use = GlOps.Post(gl, new DocReq("adjustment", r.Date, null, location, null,
+                bom.Lines.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, -Money.Round(l.QtyPer * r.Qty), 0, null, null, 0, 0, $"组装 {no} 消耗")).ToList()));
+            use.Origin = $"组装消耗 {no}";
+            // What the components cost leaving stock: the value entries the consumption just posted.
+            var total = -gl.Values.Where(v => v.DocNo == use.No && !v.IsAdjustment).Sum(v => v.Amount);
+            var made = GlOps.Post(gl, new DocReq("adjustment", r.Date, null, location, null,
+                [new LineReq(parent.Name, r.Qty, 0, null, null, 0, 0, $"组装 {no} 产出", CostAmount: total)]));
+            made.Origin = $"组装产出 {no}";
+            return (use, made, total);
+        });
+        var rec = new AssemblyRecord
+        {
+            Id = m.NextId(), No = no, Date = r.Date, ItemId = parent.Id, Qty = r.Qty, LocationId = consumed.LocationId,
+            ConsumptionDocNo = consumed.No, OutputDocNo = output.No, Cost = cost
+        };
+        m.Assemblies.Add(rec);
+        return rec;
+    }
+
+    // ---------- replenishment ----------
+
+    public static ItemPlanning PutPlanning(BcMaster m, PlanningReq r)
+    {
+        var item = GlOps.FindItem(m, r.Item);
+        if (item.Type != ItemType.Inventory) throw new ArgumentException($"{item.Name} 不是库存商品");
+        var policy = r.Policy switch
+        {
+            "fixed" or "FixedReorderQty" or "固定再订货数量" => ReorderPolicy.FixedReorderQty,
+            "max" or "MaximumQty" or "最大数量" => ReorderPolicy.MaximumQty,
+            _ => throw new ArgumentException($"再订货策略看不懂：{r.Policy}（fixed / max）")
+        };
+        if (r.ReorderPoint < 0) throw new ArgumentException("再订货点不能小于 0");
+        if (policy == ReorderPolicy.FixedReorderQty && r.ReorderQty <= 0) throw new ArgumentException("固定再订货数量策略要填再订货数量");
+        if (policy == ReorderPolicy.MaximumQty && r.MaxInventory <= r.ReorderPoint) throw new ArgumentException("最大库存要大于再订货点");
+        var vendor = 0;
+        if (r.Vendor != null)
+        {
+            var v = GlOps.Named(m.Contacts, c => c.Name, r.Vendor, "供应商");
+            if (!v.IsVendor) throw new ArgumentException($"{v.Name} 不是供应商");
+            vendor = v.Id;
+        }
+        var p = m.Plannings.FirstOrDefault(x => x.ItemId == item.Id);
+        if (p == null) m.Plannings.Add(p = new ItemPlanning { ItemId = item.Id });
+        p.Policy = policy; p.ReorderPoint = r.ReorderPoint; p.ReorderQty = r.ReorderQty; p.MaxInventory = r.MaxInventory; p.VendorId = vendor;
+        return p;
+    }
+
+    /// Planning worksheet: items whose projected available stock (on hand + open purchase orders − open sales orders) is at
+    /// or below the reorder point, with the quantity the policy orders.
+    public static List<PlanningSuggestion> Suggest(GlBook gl)
+    {
+        var m = gl.M;
+        var list = new List<PlanningSuggestion>();
+        foreach (var p in m.Plannings)
+        {
+            var onHand = gl.ItemQty(p.ItemId);
+            var onPo = OrderOps.Outstanding(m, OrderSide.Purchase, p.ItemId);
+            var onSo = OrderOps.Outstanding(m, OrderSide.Sales, p.ItemId);
+            var available = onHand + onPo - onSo;
+            if (available > p.ReorderPoint) continue;
+            decimal qty;
+            if (p.Policy == ReorderPolicy.MaximumQty) qty = p.MaxInventory - available;
+            else
+            {
+                // Fixed reorder quantity: as many lots as it takes to get above the reorder point.
+                var lots = Math.Floor((p.ReorderPoint - available) / p.ReorderQty) + 1;
+                qty = lots * p.ReorderQty;
+            }
+            list.Add(new PlanningSuggestion(p.ItemId, p.VendorId, onHand, onPo, onSo, available, p.ReorderPoint, qty));
+        }
+        return list;
+    }
+
+    /// Carry out the suggestions: one purchase order per vendor (BC: Carry Out Action Message).
+    public static List<TradeOrder> CarryOut(GlBook gl, DateTime date, string? location)
+    {
+        var m = gl.M;
+        var s = Suggest(gl);
+        if (s.Any(x => x.VendorId == 0))
+            throw new ArgumentException($"这些商品没有填供应商，不能下采购订单：{string.Join("、", s.Where(x => x.VendorId == 0).Select(x => m.ItemById(x.ItemId)!.Name))}");
+        return s.GroupBy(x => x.VendorId).Select(g => OrderOps.NewOrder(gl, new OrderReq("purchase", m.ContactById(g.Key)!.Name, date, location,
+            g.Select(x => new OrderLineReq(m.ItemById(x.ItemId)!.Name, x.SuggestedQty)).ToList()))).ToList();
+    }
+}

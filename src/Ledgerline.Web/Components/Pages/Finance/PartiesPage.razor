@@ -1,0 +1,67 @@
+@page "/ar/customers"
+@page "/ap/vendors"
+@inject GlBook Gl
+@inject NavigationManager Nav
+@inject DialogService Dialog
+@inject NotificationService Notify
+
+<PageTitle>@(IsCustomer ? "客户" : "供应商")</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@(IsCustomer ? "客户（Customers）" : "供应商（Vendors）") · @_rows.Count</RadzenText>
+
+    <RadzenDataGrid Data="@_rows" TItem="PartyRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                    AllowSorting="true" AllowPaging="true" PageSize="20" Density="Density.Compact">
+        <Columns>
+            <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
+            <RadzenDataGridColumn Property="Code" Title="业务代码" Width="125px" />
+            <RadzenDataGridColumn Property="Name" Title="名称" Width="210px" />
+            <RadzenDataGridColumn Property="FiscalPosition" Title="税务映射规则" Width="135px" />
+            <RadzenDataGridColumn Property="Currency" Title="币种" Width="80px" />
+            <RadzenDataGridColumn Property="PaymentTerms" Title="付款条件" Width="115px" />
+            <RadzenDataGridColumn Property="OpenInvoices" Title="未结发票" Width="95px" TextAlign="TextAlign.Right" />
+            <RadzenDataGridColumn Property="Balance" Title="本位币余额" Width="140px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+            <RadzenDataGridColumn Title="操作" Width="100px" Sortable="false" Filterable="false">
+                <Template Context="r">
+                    <RadzenButton Text="改码" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Rename(r))" />
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenStack>
+
+@code {
+    record PartyRow(int Id, string Code, string Name, string FiscalPosition, string Currency, string PaymentTerms, int OpenInvoices, decimal Balance);
+    bool IsCustomer => new Uri(Nav.Uri).AbsolutePath.StartsWith("/ar");
+    List<PartyRow> _rows = [];
+
+    protected override void OnParametersSet() => Reload();
+
+    void Reload()
+    {
+        var side = IsCustomer ? CvSide.Customer : CvSide.Vendor;
+        _rows = Gl.M.Contacts.Where(c => IsCustomer ? c.IsCustomer : c.IsVendor)
+            .OrderBy(c => c.Code)
+            .Select(c =>
+            {
+                var st = Gl.Stats(side, c.Id, DateTime.MaxValue.Date);
+                return new PartyRow(c.Id, c.Code, c.Name, Gl.M.FiscalPositionById(c.FiscalPositionId)?.Code ?? "（标准境内）",
+                    c.Currency == "" ? Gl.Company.Currency : c.Currency, c.PaymentTerms, st.OpenInvoices, st.Balance);
+            }).ToList();
+    }
+
+    async Task Rename(PartyRow row)
+    {
+        var ok = await Dialog.OpenAsync<RenameCodeDialog>($"修改往来方代码 · {row.Name}", new Dictionary<string, object?>
+        {
+            ["EntityId"] = row.Id,
+            ["CurrentCode"] = row.Code,
+            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameContactCode(Gl.M, row.Id, newCode); Gl.Save(); } })
+        });
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "业务代码已更新", $"系统主键 #{row.Id} 保持不变");
+        }
+    }
+}

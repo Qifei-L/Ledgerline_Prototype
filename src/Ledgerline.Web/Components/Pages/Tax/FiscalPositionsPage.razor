@@ -1,0 +1,113 @@
+@page "/tax/fiscal-positions"
+@inject GlBook Gl
+@inject DialogService Dialog
+@inject NotificationService Notify
+
+<PageTitle>税务映射规则</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+        <div>
+            <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">税务映射规则（Fiscal Positions · @Gl.M.FiscalPositions.Count 条）</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                境内一般往来方无需配置规则；仅对出口客户、境外供应商、未登记个人、海关等配置自动税种替换规则。
+            </RadzenText>
+        </div>
+        <RadzenButton Text="新增映射规则" Icon="add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@OpenAdd" />
+    </RadzenStack>
+
+    <RadzenDataGrid Data="@_rows" TItem="FpRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                    AllowSorting="true" Density="Density.Compact">
+        <Columns>
+            <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
+            <RadzenDataGridColumn Property="Code" Title="规则代码" Width="140px" />
+            <RadzenDataGridColumn Property="Name" Title="名称" Width="220px" />
+            <RadzenDataGridColumn Property="Description" Title="说明" Width="260px" />
+            <RadzenDataGridColumn Property="Maps" Title="税种替换规则" />
+            <RadzenDataGridColumn Property="ContactsCount" Title="适用往来方数" Width="120px" TextAlign="TextAlign.Right" />
+            <RadzenDataGridColumn Title="操作" Width="90px" Sortable="false" Filterable="false">
+                <Template Context="r">
+                    <RadzenButton Text="改码" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Rename(r))" />
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenStack>
+
+@code {
+    record FpRow(int Id, string Code, string Name, string Description, string Maps, int ContactsCount);
+    List<FpRow> _rows = [];
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload()
+    {
+        _rows = Gl.M.FiscalPositions.OrderBy(f => f.Code).Select(f =>
+        {
+            var maps = string.Join("；", f.TaxMaps.Select(m =>
+            {
+                var src = m.SourceTaxId == 0 ? $"所有{(m.SourceCategory?.Text() ?? "税种")}" : Gl.M.Tax(m.SourceTaxId)?.Code ?? $"#{m.SourceTaxId}";
+                var dst = m.DestTaxId is int d ? Gl.M.Tax(d)?.Code ?? $"#{d}" : "免除（移除税种）";
+                return $"{src} → {dst}";
+            }));
+            return new FpRow(f.Id, f.Code, f.Name, f.Description, maps, Gl.M.Contacts.Count(c => c.FiscalPositionId == f.Id));
+        }).ToList();
+    }
+
+    async Task Rename(FpRow row)
+    {
+        var ok = await Dialog.OpenAsync<RenameCodeDialog>($"修改规则代码 · {row.Name}", new Dictionary<string, object?>
+        {
+            ["EntityId"] = row.Id,
+            ["CurrentCode"] = row.Code,
+            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameFiscalPositionCode(Gl.M, row.Id, newCode); Gl.Save(); } })
+        });
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "规则代码已更新", $"系统主键 #{row.Id} 保持不变");
+        }
+    }
+
+    async Task OpenAdd()
+    {
+        string code = "", name = "", desc = "", srcCat = "vat";
+        string? destTax = Gl.M.Taxes.FirstOrDefault()?.Code;
+        string? err = null;
+
+        var ok = await Dialog.OpenAsync("新增税务映射规则", ds => @<RadzenStack Gap="0.75rem">
+            <RadzenFormField Text="规则代码" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="code" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="名称" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="name" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="说明" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="desc" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="源税种分类（通配）" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@(new[] { new { K = "vat", V = "所有增值税" }, new { K = "wht", V = "所有预扣税" } })"
+                                TextProperty="V" ValueProperty="K" @bind-Value="srcCat" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="替换为目标税种（留空 = 免除）" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@Gl.M.Taxes" TextProperty="Label" ValueProperty="Code" AllowClear="true" @bind-Value="destTax" Style="width:100%" />
+            </RadzenFormField>
+            @if (err != null) { <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@err</RadzenAlert> }
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="取消" ButtonStyle="ButtonStyle.Light" Click="@(() => ds.Close(false))" />
+                <RadzenButton Text="保存规则" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
+                    try
+                    {
+                        lock (Gl)
+                        {
+                            GlOps.PutFiscalPosition(Gl.M, new(code, name == "" ? code : name, desc, [new(SourceCategory: srcCat, DestTax: destTax)]));
+                            Gl.Save();
+                        }
+                        ds.Close(true);
+                    }
+                    catch (ArgumentException ex) { err = ex.Message; }
+                })" />
+            </RadzenStack>
+        </RadzenStack>, new DialogOptions { Width = "500px" });
+
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "税务映射规则已保存", code);
+        }
+    }
+}

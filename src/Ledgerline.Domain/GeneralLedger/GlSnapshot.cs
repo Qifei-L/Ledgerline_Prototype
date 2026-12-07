@@ -1,0 +1,91 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+public record DimPair(string? Dept, string? Project);
+
+/// Everything the G/L book holds, as plain data for snapshotting or persistence.
+public class GlSnapshot
+{
+    public BcMaster M { get; set; } = new();
+    public List<GlDoc> Docs { get; set; } = new();
+    public List<GlEntry> Entries { get; set; } = new();
+    public List<GlRegister> Registers { get; set; } = new();
+    public List<Ile> Iles { get; set; } = new();
+    public List<ValueEntry> Values { get; set; } = new();
+    public DateTime AllowFrom { get; set; }
+    public DateTime AllowTo { get; set; }
+    public Dictionary<int, AccInfo> Info { get; set; } = new();
+    public Dictionary<int, DimPair> ItemDims { get; set; } = new();
+    public Dictionary<int, DimPair> ContactDims { get; set; } = new();
+    public List<BudgetEntry> Budget { get; set; } = new();
+    public bool ShowReversed { get; set; }
+    public bool CorrectionDefault { get; set; }
+    public List<string> Notes { get; set; } = new();
+    public List<SavedView> Views { get; set; } = new();
+    public List<SavedAnalysis> Analyses { get; set; } = new();
+    public Dictionary<string, List<string>> ColumnPrefs { get; set; } = new();
+    public List<VatEntry> VatEntries { get; set; } = new();
+    public List<VatReturnPeriod> VatPeriods { get; set; } = new();
+    public List<VatReturn> VatReturns { get; set; } = new();
+    public List<WhtEntry> WhtEntries { get; set; } = new();
+    public List<CvEntry> CvEntries { get; set; } = new();
+    public List<DtlEntry> DtlEntries { get; set; } = new();
+    public List<BankEntry> BankEntries { get; set; } = new();
+    public List<BankRec> BankRecs { get; set; } = new();
+    public List<ReminderDoc> Reminders { get; set; } = new();
+    public List<ReminderDoc> FinChargeMemos { get; set; } = new();
+    public List<ExchAdjRegister> ExchAdjRegisters { get; set; } = new();
+    public int Format { get; set; }
+    public const int CurrentFormat = 6;
+}
+
+public partial class GlBook
+{
+    public GlSnapshot ToSnapshot() => new()
+    {
+        M = M, Docs = Docs, Entries = Entries, Registers = Registers, Iles = Iles, Values = Values,
+        AllowFrom = AllowFrom, AllowTo = AllowTo, Info = Info,
+        ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
+        ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
+        Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
+        Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
+        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
+        CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
+        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, Format = GlSnapshot.CurrentFormat
+    };
+
+    public void FromSnapshot(GlSnapshot s)
+    {
+        M = s.M;
+        Docs.Clear(); Docs.AddRange(s.Docs);
+        Entries.Clear(); Entries.AddRange(s.Entries);
+        Registers.Clear(); Registers.AddRange(s.Registers);
+        Iles.Clear(); Iles.AddRange(s.Iles);
+        Values.Clear(); Values.AddRange(s.Values);
+        AllowFrom = s.AllowFrom; AllowTo = s.AllowTo;
+        Info.Clear(); foreach (var (k, v) in s.Info) Info[k] = v;
+        ItemDims.Clear(); foreach (var (k, v) in s.ItemDims) ItemDims[k] = (v.Dept, v.Project);
+        ContactDims.Clear(); foreach (var (k, v) in s.ContactDims) ContactDims[k] = (v.Dept, v.Project);
+        Budget.Clear(); Budget.AddRange(s.Budget);
+        ShowReversed = s.ShowReversed;
+        CorrectionDefault = s.CorrectionDefault;
+        Notes.Clear(); Notes.AddRange(s.Notes);
+        Views.Clear(); Views.AddRange(s.Views ?? []);
+        Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
+        ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
+        VatEntries.Clear(); VatEntries.AddRange(s.VatEntries ?? []);
+        VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
+        VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
+        WhtEntries.Clear(); WhtEntries.AddRange(s.WhtEntries ?? []);
+        CvEntries.Clear(); CvEntries.AddRange(s.CvEntries ?? []);
+        DtlEntries.Clear(); DtlEntries.AddRange(s.DtlEntries ?? []);
+        BankEntries.Clear(); BankEntries.AddRange(s.BankEntries ?? []);
+        BankRecs.Clear(); BankRecs.AddRange(s.BankRecs ?? []);
+        Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);
+        FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos ?? []);
+        ExchAdjRegisters.Clear(); ExchAdjRegisters.AddRange(s.ExchAdjRegisters ?? []);
+        _undo.Clear();
+        Money.Decimals = M.Company.AmountDecimals;
+        RestoreCounters();
+        FinReports.Seed(this);
+    }
+}

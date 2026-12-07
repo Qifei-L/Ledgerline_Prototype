@@ -1,0 +1,87 @@
+@inherits LayoutComponentBase
+@inject GlBook Gl
+@inject NavigationManager Nav
+@inject NotificationService Notify
+
+<RadzenComponents @rendermode="InteractiveServer" />
+
+<RadzenLayout>
+    <RadzenHeader>
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Gap="0.5rem" class="rz-px-4 rz-py-2">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenSidebarToggle Click="@(() => _sidebarExpanded = !_sidebarExpanded)" />
+                <RadzenText TextStyle="TextStyle.H6" class="rz-m-0" Style="font-weight:700">Ledgerline ERP</RadzenText>
+                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{Gl.Company.Country} · {Gl.Company.Currency}")" />
+            </RadzenStack>
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenDropDown TValue="string" Data="@Gl.Companies" TextProperty="Name" ValueProperty="Code"
+                                Value="@Gl.Company.Code" Change="@OnCompanyChange" Style="width:240px" />
+                <RadzenButton Text="重置演示数据" Icon="restart_alt" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@ResetDemo" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenHeader>
+
+    <RadzenSidebar @bind-Expanded="@_sidebarExpanded">
+        <RadzenPanelMenu>
+            <RadzenPanelMenuItem Text="工作台" Path="/" Icon="dashboard" />
+            <RadzenPanelMenuItem Text="总账" Icon="account_balance">
+                <RadzenPanelMenuItem Text="科目表" Path="/gl/coa" Icon="account_tree" />
+                <RadzenPanelMenuItem Text="总账分录" Path="/gl/entries" Icon="list_alt" />
+                <RadzenPanelMenuItem Text="已过账单据与凭证" Path="/gl/documents" Icon="description" />
+                <RadzenPanelMenuItem Text="试算平衡与报表" Path="/gl/reports" Icon="balance" />
+            </RadzenPanelMenuItem>
+            <RadzenPanelMenuItem Text="税务（纯配置化）" Icon="receipt_long">
+                <RadzenPanelMenuItem Text="税种配置" Path="/tax/taxes" Icon="percent" />
+                <RadzenPanelMenuItem Text="税务映射规则" Path="/tax/fiscal-positions" Icon="alt_route" />
+                <RadzenPanelMenuItem Text="多税 / 复合税试算" Path="/tax/calculator" Icon="calculate" />
+                <RadzenPanelMenuItem Text="税务与预扣税分录" Path="/tax/entries" Icon="fact_check" />
+                <RadzenPanelMenuItem Text="税务申报与结算" Path="/tax/returns" Icon="assignment_turned_in" />
+            </RadzenPanelMenuItem>
+            <RadzenPanelMenuItem Text="应收" Icon="payments">
+                <RadzenPanelMenuItem Text="客户" Path="/ar/customers" Icon="person" />
+                <RadzenPanelMenuItem Text="应收分类账与账龄" Path="/ar/entries" Icon="hourglass_bottom" />
+            </RadzenPanelMenuItem>
+            <RadzenPanelMenuItem Text="应付" Icon="store">
+                <RadzenPanelMenuItem Text="供应商" Path="/ap/vendors" Icon="local_shipping" />
+                <RadzenPanelMenuItem Text="应付分类账与账龄" Path="/ap/entries" Icon="hourglass_top" />
+            </RadzenPanelMenuItem>
+            <RadzenPanelMenuItem Text="银行" Icon="account_balance_wallet">
+                <RadzenPanelMenuItem Text="银行账户与对账" Path="/bank/accounts" Icon="savings" />
+            </RadzenPanelMenuItem>
+            <RadzenPanelMenuItem Text="存货" Icon="inventory_2">
+                <RadzenPanelMenuItem Text="商品、分类账与估值" Path="/inventory/items" Icon="warehouse" />
+            </RadzenPanelMenuItem>
+            <RadzenPanelMenuItem Text="外币与设置" Icon="settings">
+                <RadzenPanelMenuItem Text="币种与汇率调整" Path="/settings/currencies" Icon="currency_exchange" />
+                <RadzenPanelMenuItem Text="总账与基础主数据" Path="/settings/master" Icon="tune" />
+            </RadzenPanelMenuItem>
+        </RadzenPanelMenu>
+    </RadzenSidebar>
+
+    <RadzenBody>
+        <div class="rz-p-4">
+            @Body
+        </div>
+    </RadzenBody>
+</RadzenLayout>
+
+@code {
+    bool _sidebarExpanded = true;
+
+    void OnCompanyChange(object value)
+    {
+        if (value is string code && code != Gl.Company.Code)
+        {
+            lock (Gl) Gl.OpenCompany(code);
+            Notify.Notify(NotificationSeverity.Info, "已切换公司", $"{Gl.Company.Name}（{Gl.Company.Currency}）");
+            Nav.NavigateTo(Nav.Uri, forceLoad: true);
+        }
+    }
+
+    void ResetDemo()
+    {
+        lock (Gl) { Gl.Reset(false); Gl.Save(); }
+        Notify.Notify(NotificationSeverity.Success, "已重置", $"{Gl.Company.Name} 演示数据已重新生成");
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+}

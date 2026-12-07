@@ -1,0 +1,252 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+public enum LineAccountType { GL, Customer, Vendor, Bank }
+
+public static class LineAccountTypeText
+{
+    public static string Text(this LineAccountType t) => t switch
+    {
+        LineAccountType.Customer => "客户",
+        LineAccountType.Vendor => "供应商",
+        LineAccountType.Bank => "银行账户",
+        _ => "总账科目"
+    };
+}
+
+public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt }
+
+public static class GlKindText
+{
+    public static string Text(this GlKind k) => k switch
+    {
+        GlKind.PurchaseInvoice => "采购发票",
+        GlKind.SalesInvoice => "销售发票",
+        GlKind.SalesCreditMemo => "销售贷项",
+        GlKind.PurchaseCreditMemo => "采购贷项",
+        GlKind.Journal => "普通凭证",
+        GlKind.Adjustment => "库存调整",
+        GlKind.Transfer => "仓库调拨",
+        GlKind.PurchaseReceipt => "采购收货",
+        _ => "?"
+    };
+
+    public static string Prefix(this GlKind k) => k switch
+    {
+        GlKind.PurchaseInvoice => "PI", GlKind.SalesInvoice => "SI", GlKind.SalesCreditMemo => "SCM",
+        GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", GlKind.PurchaseReceipt => "RCPT", _ => "ADJ"
+    };
+
+    public static bool HasItems(this GlKind k) => k != GlKind.Journal;
+}
+
+public class GlLine
+{
+    // Item lines
+    public int ItemId { get; set; }
+    public decimal Qty { get; set; }
+    public decimal Price { get; set; }
+    /// Taxes applied to this line (immutable Tax.Id list: VAT, WHT, compound taxes, fixed taxes, etc.).
+    public List<int> TaxIds { get; set; } = new();
+    // Journal lines
+    public int AccountId { get; set; }
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public string Memo { get; set; } = "";
+    /// Dimensions given on the line (override defaults).
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    public string? ReasonCode { get; set; }
+    /// Item tracking for this line (one lot or serial per line).
+    public string? LotNo { get; set; }
+    public string? SerialNo { get; set; }
+    public DateTime? Expiry { get; set; }
+    /// Correction documents: index of the line they correct on the original document.
+    public int OrigLine { get; set; } = -1;
+    /// Voucher lines on a bank account: immutable bank account Id, display code, and the amount in the bank's currency.
+    public int BankAccountId { get; set; }
+    public string? BankCode { get; set; }
+    public decimal BankAmount { get; set; }
+    /// Voucher lines: the account as entered (科目类型 + 编号: G/L account code, customer / vendor name, bank account code).
+    public LineAccountType? AccType { get; set; }
+    public string? AccNo { get; set; }
+    /// Voucher lines with direct tax: posting type (Sale/Purchase) and TaxIds.
+    public VatEntryType? VatPostingType { get; set; }
+    public decimal? VatBaseOnLine { get; set; }
+
+    // Recorded at posting
+    /// 不含税金额: the line amount excluding tax, as the tax engine worked it out (WHT is calculated on it).
+    public decimal NetAmount { get; set; }
+    public int IleNo { get; set; }
+    public int SalesAccountId { get; set; }
+    public int CogsAccountId { get; set; }
+    public string SalesSource { get; set; } = "";
+    public string CogsSource { get; set; } = "";
+
+    /// 附加费 (Charge (Item)) line: immutable item charge Id, code, and how its amount is assigned to item ledger entries
+    /// (BC: 商品附加费分配 / Item Charge Assignment; method = 平均 / 按金额 / 按重量 / 按体积).
+    public int ChargeId { get; set; }
+    public string? ChargeNo { get; set; }
+    public string AssignMethod { get; set; } = "";
+    public List<ChargeAssign> Assign { get; set; } = new();
+    /// Invoice line made from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): the receipt's item ledger entry.
+    public int ReceiptIleNo { get; set; }
+    /// 增值税基数 (VAT Base) stated on a 全额税 (Full VAT) line: the whole line is VAT, so its base comes from the source document
+    /// (e.g. import VAT: customs value + duty from the customs declaration). Written to the VAT entries; nothing posts to G/L from it.
+    public decimal? VatBase { get; set; }
+    /// Positive inventory adjustment at a stated cost (BC: 单位成本 on an item journal line), e.g. assembly output at what its
+    /// components cost. Blank = at the item's current average cost.
+    public decimal? CostAmount { get; set; }
+
+    public GlLine Copy() => (GlLine)MemberwiseClone();
+}
+
+public class GlDoc
+{
+    public int Id { get; set; }
+    public string No { get; set; } = "";
+    public GlKind Kind { get; set; }
+    public DateTime Date { get; set; }
+    public int ContactId { get; set; }
+    public int LocationId { get; set; }
+    public int ToLocationId { get; set; }
+    public List<GlLine> Lines { get; set; } = new();
+    public bool Posted { get; set; }
+    /// The posted document this one corrects (credit memo, reversal).
+    public int AppliesToDocId { get; set; }
+    public int RegisterNo { get; set; }
+    /// Dimensions given on the document (override defaults).
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    /// Where a journal came from: "", "定期日记账 …", "分摊".
+    public string Origin { get; set; } = "";
+    /// 原因代码 (Reason Code), carried onto every entry.
+    public string? ReasonCode { get; set; }
+    /// 更正 (Correction): post on the same side with negative amounts (red ink).
+    public bool Correction { get; set; }
+    /// 增值税日期 (VAT Date): which VAT return period the document's VAT belongs to; blank = the posting date.
+    public DateTime? VatDate { get; set; }
+    /// 币种 (blank = LCY) and the rate it posted at: 1 unit = Rate LCY. Line prices are in the document's currency.
+    public string Currency { get; set; } = "";
+    public decimal Rate { get; set; } = 1;
+    /// 付款条件, and what it gave: 到期日, 付款折扣日期, 付款折扣 %.
+    public string PaymentTerms { get; set; } = "";
+    public DateTime? DueDate { get; set; }
+    public DateTime? PmtDiscDate { get; set; }
+    public decimal PmtDiscPct { get; set; }
+    /// 外部单据号 (the vendor's invoice no., the customer's order no.).
+    public string ExtDocNo { get; set; } = "";
+}
+
+/// G/L entry: appended at posting, never changed.
+public class GlEntry
+{
+    public int No { get; set; }
+    public DateTime Date { get; set; }
+    public int DocId { get; set; }
+    public string DocNo { get; set; } = "";
+    public int AccountId { get; set; }
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public int ContactId { get; set; }
+    /// Dimension: location.
+    public int LocationId { get; set; }
+    public string Memo { get; set; } = "";
+    /// Bucket and cell the account came from.
+    public string Source { get; set; } = "";
+    public int RegisterNo { get; set; }
+    /// Global dimensions.
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    /// Transaction = one posting; reversal works on whole transactions.
+    public int TransactionNo { get; set; }
+    public bool Reversed { get; set; }
+    public int ReversedByNo { get; set; }
+    public int ReversalOfNo { get; set; }
+    /// Year-end closing entry, dated on the closing date ("C" date).
+    public bool Closing { get; set; }
+    /// 来源代码 (Source Code): which posting process made it.
+    public string SourceCode { get; set; } = "";
+    public string? ReasonCode { get; set; }
+    /// 更正: red-ink entry (negative amount on the same side).
+    public bool Correction { get; set; }
+    /// Direct tax metadata on G/L entry (when split from a voucher line).
+    public VatEntryType? GenPostingType { get; set; }
+    public string? TaxCode { get; set; }
+    public decimal VatAmount { get; set; }
+}
+
+/// One posting batch and the entry numbers it appended.
+public class GlRegister
+{
+    public int No { get; set; }
+    public string What { get; set; } = "";
+    public int From { get; set; }
+    public int To { get; set; }
+    public string SourceCode { get; set; } = "";
+}
+
+/// One item charge assignment line: which item ledger entry, 分配数量 (Qty. to Assign) and, once posted, 分配金额 (Amount to Assign, LCY).
+public class ChargeAssign
+{
+    public int IleNo { get; set; }
+    public decimal Qty { get; set; }
+    public decimal Amount { get; set; }
+}
+
+/// Item ledger entry: quantity movement, appended at posting.
+public class Ile
+{
+    public int No { get; set; }
+    public DateTime Date { get; set; }
+    public int DocId { get; set; }
+    public string DocNo { get; set; } = "";
+    public int ItemId { get; set; }
+    public int LocationId { get; set; }
+    public decimal Qty { get; set; }
+    /// Purchase receipt: its invoiced amount.
+    public decimal? FixedAmount { get; set; }
+    /// Correction: the entry whose cost this one takes (return of a sale, return to a vendor, reverse adjustment).
+    public int ApplyFromIle { get; set; }
+    /// Inventory account in force at posting: inbound goes into it; outbound with no stock left uses it.
+    public int InvAccountId { get; set; }
+    /// Where cost differences go: COGS (sales) or the adjustment account.
+    public int OffsetAccountId { get; set; }
+    public string SourceCode { get; set; } = "";
+    /// 追踪: lot / serial (and the lot's expiry) this entry moved.
+    public string? LotNo { get; set; }
+    public string? SerialNo { get; set; }
+    public DateTime? Expiry { get; set; }
+    /// Posted purchase receipt (not invoiced yet): the interim accounts its expected cost went to (BC: 存货科目（暂估）, 存货应计科目（暂估）).
+    public bool FromReceipt { get; set; }
+    public int InterimAccountId { get; set; }
+    public int AccrualAccountId { get; set; }
+}
+
+/// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.
+public class ValueEntry
+{
+    public int No { get; set; }
+    public int IleNo { get; set; }
+    public DateTime Date { get; set; }
+    public string DocNo { get; set; } = "";
+    public int ItemId { get; set; }
+    public decimal Amount { get; set; }
+    public int InvAccountId { get; set; }
+    public int OffsetAccountId { get; set; }
+    public bool IsAdjustment { get; set; }
+    /// The date the cost belongs to (the item ledger entry's date).
+    public DateTime ValuationDate { get; set; }
+    public string SourceCode { get; set; } = "";
+    /// 成本金额（预期）(Cost Amount (Expected)): the part of Amount that is expected cost; the rest is 成本金额（实际）.
+    public decimal ExpectedAmount { get; set; }
+    /// 预期成本 (Expected Cost): the entry records a receipt's expected cost.
+    public bool ExpectedCost { get; set; }
+    /// 已过账到总账的预期成本 (Expected Cost Posted to G/L).
+    public decimal ExpectedPostedToGl { get; set; }
+    /// 商品分类账分录数量 (Item Ledger Entry Quantity) and 已开票数量 (Invoiced Quantity).
+    public decimal IleQty { get; set; }
+    public decimal InvoicedQty { get; set; }
+    /// 商品附加费编号 (Item Charge No.).
+    public string? ChargeNo { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public decimal ActualAmount => Amount - ExpectedAmount;
+}

@@ -1,0 +1,113 @@
+@page "/bank/accounts"
+@inject GlBook Gl
+@inject DialogService Dialog
+@inject NotificationService Notify
+
+<PageTitle>银行账户与对账</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">银行账户、分类账分录与银行对账</RadzenText>
+
+    <RadzenTabs>
+        <Tabs>
+            <RadzenTabsItem Text="@($"银行账户（{Gl.M.BankAccounts.Count}）")">
+                <RadzenDataGrid Data="@_accounts" TItem="BankRow" AllowSorting="true" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
+                        <RadzenDataGridColumn Property="Code" Title="银行代码" Width="130px" />
+                        <RadzenDataGridColumn Property="Name" Title="名称" Width="190px" />
+                        <RadzenDataGridColumn Property="BankAccountNo" Title="银行账号" Width="160px" />
+                        <RadzenDataGridColumn Property="Currency" Title="币种" Width="80px" />
+                        <RadzenDataGridColumn Property="GlAccount" Title="总账科目" />
+                        <RadzenDataGridColumn Property="Balance" Title="原币余额" Width="135px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="BalanceLcy" Title="本位币余额" Width="135px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Title="操作" Width="90px" Sortable="false">
+                            <Template Context="r">
+                                <RadzenButton Text="改码" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Rename(r))" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="@($"银行分类账分录（{Gl.BankEntries.Count}）")">
+                <RadzenDataGrid Data="@_entries" TItem="BankEntryRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                                AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn Property="No" Title="#" Width="70px" />
+                        <RadzenDataGridColumn Property="Bank" Title="银行代码" Width="115px" />
+                        <RadzenDataGridColumn Property="Date" Title="日期" Width="105px" FormatString="{0:yyyy-MM-dd}" />
+                        <RadzenDataGridColumn Property="DocNo" Title="单据号" Width="115px" />
+                        <RadzenDataGridColumn Property="Description" Title="说明" />
+                        <RadzenDataGridColumn Property="Currency" Title="币种" Width="75px" />
+                        <RadzenDataGridColumn Property="Amount" Title="金额" Width="125px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="AmountLcy" Title="本位币" Width="125px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="StatementNo" Title="对账单" Width="100px" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="@($"银行对账单（{Gl.BankRecs.Count}）")">
+                <RadzenDataGrid Data="@Gl.BankRecs.OrderBy(r => r.Posted).ThenByDescending(r => r.StatementDate)" TItem="BankRec" Density="Density.Compact" ExpandMode="DataGridExpandMode.Single">
+                    <Template Context="rec">
+                        <RadzenDataGrid Data="@rec.Lines" TItem="BankRecLine" Density="Density.Compact">
+                            <Columns>
+                                <RadzenDataGridColumn Property="LineNo" Title="行号" Width="85px" />
+                                <RadzenDataGridColumn Property="Date" Title="日期" Width="110px" FormatString="{0:yyyy-MM-dd}" />
+                                <RadzenDataGridColumn Property="Amount" Title="金额" Width="130px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                                <RadzenDataGridColumn Property="Description" Title="说明" />
+                                <RadzenDataGridColumn Property="Reference" Title="参考号" Width="140px" />
+                                <RadzenDataGridColumn Title="差额" Width="110px" TextAlign="TextAlign.Right">
+                                    <Template Context="l">@Gl.LineDifference(rec, l).ToString("N2")</Template>
+                                </RadzenDataGridColumn>
+                            </Columns>
+                        </RadzenDataGrid>
+                    </Template>
+                    <Columns>
+                        <RadzenDataGridColumn Title="银行" Width="120px"><Template Context="r">@Gl.BankCodeOf(r)</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn Property="StatementNo" Title="对账单号" Width="115px" />
+                        <RadzenDataGridColumn Title="类型" Width="115px"><Template Context="r">@(r.Type == BankRecType.BankRec ? "银行账户对账" : "付款对账")</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn Property="StatementDate" Title="日期" Width="110px" FormatString="{0:yyyy-MM-dd}" />
+                        <RadzenDataGridColumn Property="BalanceLastStatement" Title="期初余额" Width="130px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="EndingBalance" Title="期末余额" Width="130px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Title="状态" Width="85px"><Template Context="r">@(r.Posted ? "已过账" : "未过账")</Template></RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+        </Tabs>
+    </RadzenTabs>
+</RadzenStack>
+
+@code {
+    record BankRow(int Id, string Code, string Name, string BankAccountNo, string Currency, string GlAccount, decimal Balance, decimal BalanceLcy);
+    record BankEntryRow(int No, string Bank, DateTime Date, string DocNo, string Description, string Currency, decimal Amount, decimal AmountLcy, string StatementNo);
+    List<BankRow> _accounts = [];
+    List<BankEntryRow> _entries = [];
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload()
+    {
+        _accounts = Gl.M.BankAccounts.Select(b => new BankRow(
+            b.Id, b.Code, b.Name, b.BankAccountNo, b.Currency == "" ? Gl.Company.Currency : b.Currency,
+            Gl.M.AccLabel(b.AccountId), Gl.BankBalance(b.Id), Gl.BankBalanceLcy(b.Id))).ToList();
+        _entries = Gl.BankEntries.OrderByDescending(e => e.No).Select(e => new BankEntryRow(
+            e.No, Gl.BankCodeOf(e), e.Date, e.DocNo, e.Description, e.Currency == "" ? Gl.Company.Currency : e.Currency,
+            e.Amount, e.AmountLcy, e.StatementNo)).ToList();
+    }
+
+    async Task Rename(BankRow row)
+    {
+        var ok = await Dialog.OpenAsync<RenameCodeDialog>($"修改银行账户代码 · {row.Name}", new Dictionary<string, object?>
+        {
+            ["EntityId"] = row.Id,
+            ["CurrentCode"] = row.Code,
+            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { FinanceOps.RenameBankCode(Gl, row.Id, newCode); Gl.Save(); } })
+        });
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "银行代码已更新", $"系统主键 #{row.Id} 保持不变，分录与对账单已同步反映新代码");
+        }
+    }
+}

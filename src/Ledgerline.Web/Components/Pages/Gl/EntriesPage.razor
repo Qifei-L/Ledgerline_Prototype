@@ -1,0 +1,71 @@
+@page "/gl/entries"
+@inject GlBook Gl
+@inject NotificationService Notify
+
+<PageTitle>总账分录</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">总账分录（General Ledger Entries · @(_rows.Count) 条）</RadzenText>
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+            <RadzenCheckBox @bind-Value="_showReversed" Change="@((bool _) => Reload())" Name="showRev" />
+            <RadzenLabel Text="显示已冲销" Component="showRev" />
+        </RadzenStack>
+    </RadzenStack>
+
+    <RadzenDataGrid Data="@_rows" TItem="EntryRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                    AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
+        <Columns>
+            <RadzenDataGridColumn Property="No" Title="分录号" Width="85px" />
+            <RadzenDataGridColumn Property="Date" Title="过账日期" Width="110px" FormatString="{0:yyyy-MM-dd}" />
+            <RadzenDataGridColumn Property="DocNo" Title="单据号" Width="115px" />
+            <RadzenDataGridColumn Property="Account" Title="科目" Width="210px" />
+            <RadzenDataGridColumn Property="Debit" Title="借方" Width="125px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+            <RadzenDataGridColumn Property="Credit" Title="贷方" Width="125px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+            <RadzenDataGridColumn Property="Memo" Title="摘要" />
+            <RadzenDataGridColumn Property="SourceCode" Title="来源" Width="105px" />
+            <RadzenDataGridColumn Property="Dept" Title="部门" Width="90px" />
+            <RadzenDataGridColumn Property="Status" Title="状态" Width="85px" />
+            <RadzenDataGridColumn Title="操作" Width="90px" Sortable="false" Filterable="false">
+                <Template Context="r">
+                    @if (!r.Reversed && !r.Closing && r.CanReverse)
+                    {
+                        <RadzenButton Text="冲销" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Warning" Click="@(() => Reverse(r.No))" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenStack>
+
+@code {
+    record EntryRow(int No, DateTime Date, string DocNo, string Account, decimal Debit, decimal Credit, string Memo, string SourceCode, string Dept, string Status, bool Reversed, bool Closing, bool CanReverse);
+    List<EntryRow> _rows = [];
+    bool _showReversed = true;
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload()
+    {
+        var cancelled = Gl.CancelledDocs();
+        _rows = Gl.Entries
+            .Where(e => _showReversed || !Gl.Hidden(e, cancelled))
+            .OrderByDescending(e => e.No)
+            .Select(e => new EntryRow(
+                e.No, e.Date, e.DocNo, Gl.M.AccLabel(e.AccountId), e.Debit, e.Credit, e.Memo, e.SourceCode, e.Dept ?? "",
+                e.Closing ? "结转" : e.Reversed ? "已冲销" : "正常", e.Reversed, e.Closing,
+                Gl.Doc(e.DocId)?.Kind == GlKind.Journal))
+            .ToList();
+    }
+
+    void Reverse(int entryNo)
+    {
+        try
+        {
+            lock (Gl) { Gl.ReverseTransaction(entryNo, reason: "CORRECT"); Gl.Save(); }
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "冲销成功", $"已冲销分录 #{entryNo} 所属交易");
+        }
+        catch (ArgumentException ex) { Notify.Notify(NotificationSeverity.Error, "冲销失败", ex.Message); }
+    }
+}

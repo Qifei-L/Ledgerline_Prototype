@@ -1,0 +1,113 @@
+@page "/inventory/items"
+@inject GlBook Gl
+@inject DialogService Dialog
+@inject NotificationService Notify
+
+<PageTitle>商品与存货估值</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">商品主数据、分类账与存货估值</RadzenText>
+        <RadzenButton Text="运行调整成本" Icon="tune" ButtonStyle="ButtonStyle.Secondary" Size="ButtonSize.Small" Click="@RunAdjustCost" />
+    </RadzenStack>
+
+    <RadzenTabs>
+        <Tabs>
+            <RadzenTabsItem Text="@($"商品清单（{Gl.M.Items.Count}）")">
+                <RadzenDataGrid Data="@_items" TItem="ItemRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                                AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="80px" />
+                        <RadzenDataGridColumn Property="No" Title="商品编号" Width="105px" />
+                        <RadzenDataGridColumn Property="Name" Title="名称" Width="170px" />
+                        <RadzenDataGridColumn Property="Type" Title="类型" Width="80px" />
+                        <RadzenDataGridColumn Property="Costing" Title="计价法" Width="135px" />
+                        <RadzenDataGridColumn Property="Taxes" Title="默认税种" Width="150px" />
+                        <RadzenDataGridColumn Property="Qty" Title="库存数量" Width="105px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="Value" Title="库存价值" Width="130px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Title="操作" Width="90px" Sortable="false" Filterable="false">
+                            <Template Context="r">
+                                <RadzenButton Text="改码" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Rename(r))" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="@($"存货估值（截至 {Gl.WorkDate:yyyy-MM-dd}）")">
+                <RadzenDataGrid Data="@_val" TItem="ValuationRow" AllowSorting="true" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn Title="商品编号" Width="110px"><Template Context="r">@r.Item.No</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn Title="商品名称"><Template Context="r">@r.Item.Name</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn Property="Qty" Title="库存数量" Width="115px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="InvoicedQty" Title="已开票数量" Width="115px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="Expected" Title="预期成本（暂估）" Width="150px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="Actual" Title="实际成本" Width="150px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="Total" Title="估值合计" Width="150px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="@($"商品分类账（{Gl.Iles.Count}）")">
+                <RadzenDataGrid Data="@_iles" TItem="IleRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                                AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn Property="No" Title="#" Width="70px" />
+                        <RadzenDataGridColumn Property="Date" Title="日期" Width="105px" FormatString="{0:yyyy-MM-dd}" />
+                        <RadzenDataGridColumn Property="DocNo" Title="单据号" Width="115px" />
+                        <RadzenDataGridColumn Property="Item" Title="商品" Width="170px" />
+                        <RadzenDataGridColumn Property="Location" Title="仓库" Width="110px" />
+                        <RadzenDataGridColumn Property="Qty" Title="数量" Width="105px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                        <RadzenDataGridColumn Property="Tracking" Title="批号 / 序列号" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+        </Tabs>
+    </RadzenTabs>
+</RadzenStack>
+
+@code {
+    record ItemRow(int Id, string No, string Name, string Type, string Costing, string Taxes, decimal Qty, decimal Value);
+    record IleRow(int No, DateTime Date, string DocNo, string Item, string Location, decimal Qty, string Tracking);
+    List<ItemRow> _items = [];
+    List<ValuationRow> _val = [];
+    List<IleRow> _iles = [];
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload()
+    {
+        var values = Gl.ItemValues();
+        _items = Gl.M.Items.Select(i => new ItemRow(
+            i.Id, i.No, i.Name, i.Type.Text(), i.Costing.Text(),
+            Gl.M.TaxLabels(i.SalesTaxIds.Union(i.PurchaseTaxIds)),
+            Gl.ItemQty(i.Id), values.GetValueOrDefault(i.Id))).ToList();
+        _val = Gl.InventoryValuation(Gl.WorkDate);
+        _iles = Gl.Iles.OrderByDescending(e => e.No).Select(e => new IleRow(
+            e.No, e.Date, e.DocNo, Gl.M.ItemById(e.ItemId)?.Name ?? "", Gl.M.LocName(e.LocationId), e.Qty,
+            e.SerialNo ?? e.LotNo ?? "")).ToList();
+    }
+
+    async Task Rename(ItemRow row)
+    {
+        var ok = await Dialog.OpenAsync<RenameCodeDialog>($"修改商品编号 · {row.Name}", new Dictionary<string, object?>
+        {
+            ["EntityId"] = row.Id,
+            ["CurrentCode"] = row.No,
+            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameItemCode(Gl.M, row.Id, newCode); Gl.Save(); } })
+        });
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "商品编号已更新", $"系统主键 #{row.Id} 保持不变");
+        }
+    }
+
+    void RunAdjustCost()
+    {
+        int n;
+        lock (Gl) { n = Gl.AdjustCost(); Gl.Save(); }
+        Reload();
+        Notify.Notify(NotificationSeverity.Info, "调整成本完成", n == 0 ? "所有成本已最新，无需追加分录" : $"追加 {n} 条价值调整分录");
+    }
+}

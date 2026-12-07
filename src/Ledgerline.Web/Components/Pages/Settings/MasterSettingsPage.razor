@@ -1,0 +1,85 @@
+@page "/settings/master"
+@inject GlBook Gl
+@inject DialogService Dialog
+@inject NotificationService Notify
+
+<PageTitle>总账与基础主数据</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">总账设置、仓库与变更日志</RadzenText>
+
+    <RadzenTabs>
+        <Tabs>
+            <RadzenTabsItem Text="总账与期间设置">
+                <RadzenCard Variant="Variant.Outlined" Style="max-width:600px">
+                    <RadzenStack Gap="0.75rem">
+                        <RadzenRow>
+                            <RadzenColumn Size="6"><RadzenFormField Text="允许过账从" Variant="Variant.Outlined" Style="width:100%"><RadzenDatePicker @bind-Value="_from" DateFormat="yyyy-MM-dd" Style="width:100%" /></RadzenFormField></RadzenColumn>
+                            <RadzenColumn Size="6"><RadzenFormField Text="允许过账到" Variant="Variant.Outlined" Style="width:100%"><RadzenDatePicker @bind-Value="_to" DateFormat="yyyy-MM-dd" Style="width:100%" /></RadzenFormField></RadzenColumn>
+                        </RadzenRow>
+                        <RadzenText TextStyle="TextStyle.Body2">本位币：@Gl.Company.Currency（小数位：@Gl.Company.AmountDecimals）· 增值税结算科目：@Gl.M.AccLabel(Gl.M.Vat.SettlementAccountId)</RadzenText>
+                        <RadzenButton Text="保存期间设置" Icon="save" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@SavePeriod" Style="width:140px" />
+                    </RadzenStack>
+                </RadzenCard>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="@($"仓库（{Gl.M.Locations.Count}）")">
+                <RadzenDataGrid Data="@Gl.M.Locations" TItem="Location" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="90px" />
+                        <RadzenDataGridColumn Property="Code" Title="仓库代码" Width="160px" />
+                        <RadzenDataGridColumn Property="Name" Title="仓库名称" />
+                        <RadzenDataGridColumn Title="操作" Width="100px" Sortable="false">
+                            <Template Context="l">
+                                <RadzenButton Text="改码" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => RenameLocation(l))" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="@($"变更日志（{Gl.M.ChangeLog.Count}）")">
+                <RadzenDataGrid Data="@Gl.M.ChangeLog.OrderByDescending(c => c.No)" TItem="ChangeLogEntry"
+                                AllowFiltering="true" FilterMode="FilterMode.Simple" AllowPaging="true" PageSize="25" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn Property="No" Title="#" Width="70px" />
+                        <RadzenDataGridColumn Property="Time" Title="时间" Width="150px" FormatString="{0:yyyy-MM-dd HH:mm}" />
+                        <RadzenDataGridColumn Property="Table" Title="表" Width="120px" />
+                        <RadzenDataGridColumn Property="Record" Title="记录" Width="150px" />
+                        <RadzenDataGridColumn Property="Field" Title="字段" Width="130px" />
+                        <RadzenDataGridColumn Property="Old" Title="原值" />
+                        <RadzenDataGridColumn Property="New" Title="新值" />
+                        <RadzenDataGridColumn Property="Type" Title="动作" Width="80px" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+        </Tabs>
+    </RadzenTabs>
+</RadzenStack>
+
+@code {
+    DateTime? _from, _to;
+
+    protected override void OnInitialized()
+    {
+        _from = Gl.AllowFrom;
+        _to = Gl.AllowTo;
+    }
+
+    void SavePeriod()
+    {
+        lock (Gl) { GlOps.SetPeriod(Gl, new(_from, _to)); Gl.Save(); }
+        Notify.Notify(NotificationSeverity.Success, "允许过账期间已更新");
+    }
+
+    async Task RenameLocation(Location l)
+    {
+        var ok = await Dialog.OpenAsync<RenameCodeDialog>($"修改仓库代码 · {l.Name}", new Dictionary<string, object?>
+        {
+            ["EntityId"] = l.Id,
+            ["CurrentCode"] = l.Code,
+            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameLocationCode(Gl.M, l.Id, newCode); Gl.Save(); } })
+        });
+        if (ok is true) Notify.Notify(NotificationSeverity.Success, "仓库代码已更新", $"系统主键 #{l.Id} 保持不变");
+    }
+}

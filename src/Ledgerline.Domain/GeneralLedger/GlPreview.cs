@@ -1,0 +1,41 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+/// What a posting would append, without keeping it (预览过账).
+public record PostingPreview(List<GlEntry> Entries, List<VatEntry> Vat, List<Ile> Iles, string? Error, string What)
+{
+    /// Customer / vendor detailed entries, bank ledger entries.
+    public List<DtlEntry> Dtl { get; init; } = [];
+    public List<CvEntry> Cv { get; init; } = [];
+    public List<BankEntry> Bank { get; init; } = [];
+}
+
+public partial class GlBook
+{
+    /// Run a posting, collect what it appended, then cut everything back (lists, number series, indexes, changed records).
+    public PostingPreview DryRun(string what, Func<object?> post)
+    {
+        var mark = MarkNow();
+        string? error = null;
+        _depth++;
+        try { post(); }
+        catch (ArgumentException e) { error = e.Message; }
+        var entries = Entries.Skip(mark.Counts[1]).ToList();
+        var vat = VatEntries.Skip(mark.Counts[5]).Select(v => v.Copy()).ToList();
+        var iles = Iles.Skip(mark.Counts[2]).ToList();
+        var cv = CvEntries.Skip(mark.Counts[6]).ToList();
+        var dtl = DtlEntries.Skip(mark.Counts[7]).ToList();
+        var bank = BankEntries.Skip(mark.Counts[8]).ToList();
+        Rollback(mark, true);
+        _depth--;
+        if (_depth == 0) _undo.Clear();
+        return new PostingPreview(entries, vat, iles, error, what) { Cv = cv, Dtl = dtl, Bank = bank };
+    }
+
+    /// Preview the credit memo / reversal of a posted document, dated on the document date or, outside the allowed period, its first day.
+    public PostingPreview PreviewCorrection(GlDoc orig)
+    {
+        var date = InRange(orig.Date) ? orig.Date : AllowFrom;
+        var kind = orig.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销单" };
+        return DryRun($"{orig.No} 的{kind}（过账日期 {date:yyyy-MM-dd}）", () => GlOps.Reverse(this, orig.No, new ReverseReq(date)));
+    }
+}

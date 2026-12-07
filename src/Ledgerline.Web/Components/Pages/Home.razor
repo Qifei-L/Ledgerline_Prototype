@@ -1,0 +1,70 @@
+@page "/"
+@inject GlBook Gl
+
+<PageTitle>工作台 · @Gl.Company.Name</PageTitle>
+
+<RadzenStack Gap="1.25rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+        <div>
+            <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">@Gl.Company.Name</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                本位币：@Gl.Company.Currency · 允许过账期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")
+                @if (Gl.Company.ReturnCurrency != "") { <span> · 税务申报币种：@Gl.Company.ReturnCurrency</span> }
+            </RadzenText>
+        </div>
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+            <RadzenButton Text="税种配置" Icon="percent" ButtonStyle="ButtonStyle.Primary" Click="@(() => Nav.NavigateTo("/tax/taxes"))" />
+            <RadzenButton Text="直接凭证 / 收付款" Icon="add_circle" ButtonStyle="ButtonStyle.Secondary" Click="@(() => Nav.NavigateTo("/gl/documents"))" />
+        </RadzenStack>
+    </RadzenStack>
+
+    <RadzenRow Gap="1rem">
+        <RadzenColumn Size="12" SizeMD="3">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.Overline" class="rz-color-secondary">已过账单据 / 总账分录</RadzenText>
+                <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@Gl.Docs.Count(d => d.Posted) 张 / @Gl.Entries.Count 条</RadzenText>
+                <RadzenText TextStyle="TextStyle.Caption">借贷合计：@Gl.Entries.Sum(e => e.Debit).ToString("N2") @Gl.Company.Currency</RadzenText>
+            </RadzenCard>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="3">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.Overline" class="rz-color-secondary">纯配置化税种 / 映射规则</RadzenText>
+                <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@Gl.M.Taxes.Count 个税种 / @Gl.M.FiscalPositions.Count 条规则</RadzenText>
+                <RadzenText TextStyle="TextStyle.Caption">VAT 分录 @Gl.VatEntries.Count 条 · WHT 分录 @Gl.WhtEntries.Count 条</RadzenText>
+            </RadzenCard>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="3">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.Overline" class="rz-color-secondary">应收 / 应付未结清分录</RadzenText>
+                <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">
+                    @Gl.CvEntries.Count(e => e.Side == CvSide.Customer && e.Open) 笔 / @Gl.CvEntries.Count(e => e.Side == CvSide.Vendor && e.Open) 笔
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Caption">客户 @Gl.M.Contacts.Count(c => c.IsCustomer) · 供应商 @Gl.M.Contacts.Count(c => c.IsVendor)</RadzenText>
+            </RadzenCard>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="3">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.Overline" class="rz-color-secondary">银行账户 / 商品</RadzenText>
+                <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@Gl.M.BankAccounts.Count 个账户 / @Gl.M.Items.Count 个商品</RadzenText>
+                <RadzenText TextStyle="TextStyle.Caption">银行本位币余额：@Gl.M.BankAccounts.Sum(b => Gl.BankBalanceLcy(b.Id)).ToString("N2")</RadzenText>
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+    @if (Gl.Notes.Count > 0)
+    {
+        <RadzenCard Variant="Variant.Outlined">
+            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">当前账簿业务要点</RadzenText>
+            <RadzenStack Gap="0.4rem">
+                @foreach (var n in Gl.Notes)
+                {
+                    <RadzenText TextStyle="TextStyle.Body2">• @n</RadzenText>
+                }
+            </RadzenStack>
+        </RadzenCard>
+    }
+</RadzenStack>
+
+@code {
+    [Inject] NavigationManager Nav { get; set; } = null!;
+}

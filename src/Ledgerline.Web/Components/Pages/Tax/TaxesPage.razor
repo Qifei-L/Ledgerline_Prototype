@@ -1,0 +1,158 @@
+@page "/tax/taxes"
+@inject GlBook Gl
+@inject DialogService Dialog
+@inject NotificationService Notify
+
+<PageTitle>税种配置（纯配置化）</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+        <div>
+            <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">税种主数据（@Gl.M.Taxes.Count 个）</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                所有增值税、预扣税、反向征收、全额税、固定税、税上加税均通过独立税种 + 分配行 + 标签纯配置化定义。
+            </RadzenText>
+        </div>
+        <RadzenButton Text="新增税种" Icon="add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@OpenAddTax" />
+    </RadzenStack>
+
+    <RadzenDataGrid Data="@_rows" TItem="TaxRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                    AllowSorting="true" AllowPaging="true" PageSize="20" Density="Density.Compact">
+        <Columns>
+            <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
+            <RadzenDataGridColumn Property="Code" Title="税码" Width="125px" />
+            <RadzenDataGridColumn Property="Name" Title="名称" Width="210px" />
+            <RadzenDataGridColumn Property="Category" Title="分类" Width="85px" />
+            <RadzenDataGridColumn Property="AmountType" Title="计税方式" Width="100px" />
+            <RadzenDataGridColumn Property="RateText" Title="税率 / 额" Width="95px" TextAlign="TextAlign.Right" />
+            <RadzenDataGridColumn Property="Flags" Title="特性" Width="130px" />
+            <RadzenDataGridColumn Property="Trigger" Title="实现时机" Width="115px" />
+            <RadzenDataGridColumn Property="Repartition" Title="分配行（科目与标签）" />
+            <RadzenDataGridColumn Title="操作" Width="90px" Sortable="false" Filterable="false">
+                <Template Context="r">
+                    <RadzenButton Text="改码" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Rename(r))" />
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenStack>
+
+@code {
+    record TaxRow(int Id, string Code, string Name, string Category, string AmountType, string RateText, string Flags, string Trigger, string Repartition);
+    List<TaxRow> _rows = [];
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload()
+    {
+        _rows = Gl.M.Taxes.OrderBy(t => t.Category).ThenBy(t => t.Sequence).ThenBy(t => t.Code)
+            .Select(t =>
+            {
+                var flags = new List<string>();
+                if (t.PriceIncluded) flags.Add("含税价");
+                if (t.IncludeBaseAmount) flags.Add("税上加税");
+                if (t.IsReverseCharge) flags.Add("反向征收");
+                if (t.Blocked) flags.Add("已冻结");
+                var rateText = t.AmountType == TaxAmountType.Fixed ? $"{t.Rate:N2}/单位" : $"{t.Rate * 100:0.##}%";
+                return new TaxRow(t.Id, t.Code, t.Name, t.Category.Text(), t.AmountType.Text(), rateText,
+                    string.Join(" · ", flags), t.Trigger.Text(), GlOps.RepText(Gl.M, t.Repartition));
+            }).ToList();
+    }
+
+    async Task Rename(TaxRow row)
+    {
+        var ok = await Dialog.OpenAsync<RenameCodeDialog>($"修改税种代码 · {row.Name}", new Dictionary<string, object?>
+        {
+            ["EntityId"] = row.Id,
+            ["CurrentCode"] = row.Code,
+            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameTaxCode(Gl.M, row.Id, newCode); Gl.Save(); } })
+        });
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "税码已更新", $"系统主键 #{row.Id} 不变，所有历史税务分录同步生效");
+        }
+    }
+
+    async Task OpenAddTax()
+    {
+        var postingAccs = Gl.M.Accounts.Where(a => Gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code).ToList();
+        string code = "", name = "", category = "vat", amountType = "percent", trigger = "invoice";
+        decimal percent = 10m;
+        bool priceIncl = false, compound = false;
+        int seq = 10;
+        string? salesAcc = postingAccs.FirstOrDefault(a => a.Code == "222101")?.Code ?? postingAccs[0].Code;
+        string? purchAcc = postingAccs.FirstOrDefault(a => a.Code == "222102")?.Code ?? postingAccs[0].Code;
+        string salesTag = "", purchTag = "";
+        string? err = null;
+
+        var ok = await Dialog.OpenAsync("新增纯配置化税种", ds => @<RadzenStack Gap="0.75rem">
+            <RadzenRow>
+                <RadzenColumn Size="6"><RadzenFormField Text="税码" Variant="Variant.Outlined" Style="width:100%"><RadzenTextBox @bind-Value="code" Style="width:100%" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="6"><RadzenFormField Text="名称" Variant="Variant.Outlined" Style="width:100%"><RadzenTextBox @bind-Value="name" Style="width:100%" /></RadzenFormField></RadzenColumn>
+            </RadzenRow>
+            <RadzenRow>
+                <RadzenColumn Size="4">
+                    <RadzenFormField Text="分类" Variant="Variant.Outlined" Style="width:100%">
+                        <RadzenDropDown TValue="string" Data="@(new[] { new { K = "vat", V = "增值税" }, new { K = "wht", V = "预扣税" }, new { K = "other", V = "其他税（如消费税）" } })"
+                                        TextProperty="V" ValueProperty="K" @bind-Value="category" Style="width:100%" />
+                    </RadzenFormField>
+                </RadzenColumn>
+                <RadzenColumn Size="4">
+                    <RadzenFormField Text="计税方式" Variant="Variant.Outlined" Style="width:100%">
+                        <RadzenDropDown TValue="string" Data="@(new[] { new { K = "percent", V = "百分比" }, new { K = "division", V = "倒算比例" }, new { K = "fixed", V = "固定税额" }, new { K = "full-tax", V = "全额税" } })"
+                                        TextProperty="V" ValueProperty="K" @bind-Value="amountType" Style="width:100%" />
+                    </RadzenFormField>
+                </RadzenColumn>
+                <RadzenColumn Size="4"><RadzenFormField Text="税率 % / 固定额" Variant="Variant.Outlined" Style="width:100%"><RadzenNumeric @bind-Value="percent" Style="width:100%" /></RadzenFormField></RadzenColumn>
+            </RadzenRow>
+            <RadzenRow>
+                <RadzenColumn Size="4"><RadzenFormField Text="计算顺序" Variant="Variant.Outlined" Style="width:100%"><RadzenNumeric @bind-Value="seq" Style="width:100%" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="4"><RadzenCheckBox @bind-Value="priceIncl" Name="pi" /><RadzenLabel Text="价格含税" Component="pi" class="rz-ml-1" /></RadzenColumn>
+                <RadzenColumn Size="4"><RadzenCheckBox @bind-Value="compound" Name="cmp" /><RadzenLabel Text="税上加税" Component="cmp" class="rz-ml-1" /></RadzenColumn>
+            </RadzenRow>
+            <RadzenRow>
+                <RadzenColumn Size="6">
+                    <RadzenFormField Text="销项科目" Variant="Variant.Outlined" Style="width:100%">
+                        <RadzenDropDown TValue="string" Data="@postingAccs" TextProperty="Label" ValueProperty="Code" AllowClear="true" @bind-Value="salesAcc" Style="width:100%" />
+                    </RadzenFormField>
+                </RadzenColumn>
+                <RadzenColumn Size="6">
+                    <RadzenFormField Text="进项 / 应付科目" Variant="Variant.Outlined" Style="width:100%">
+                        <RadzenDropDown TValue="string" Data="@postingAccs" TextProperty="Label" ValueProperty="Code" AllowClear="true" @bind-Value="purchAcc" Style="width:100%" />
+                    </RadzenFormField>
+                </RadzenColumn>
+            </RadzenRow>
+            <RadzenRow>
+                <RadzenColumn Size="6"><RadzenFormField Text="销项报表标签" Variant="Variant.Outlined" Style="width:100%"><RadzenTextBox @bind-Value="salesTag" Style="width:100%" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="6"><RadzenFormField Text="进项报表标签" Variant="Variant.Outlined" Style="width:100%"><RadzenTextBox @bind-Value="purchTag" Style="width:100%" /></RadzenFormField></RadzenColumn>
+            </RadzenRow>
+            @if (err != null) { <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@err</RadzenAlert> }
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="取消" ButtonStyle="ButtonStyle.Light" Click="@(() => ds.Close(false))" />
+                <RadzenButton Text="保存税种" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
+                    try
+                    {
+                        lock (Gl)
+                        {
+                            GlOps.PutTax(Gl.M, new(code, name == "" ? code : name, percent, Category: category, AmountType: amountType,
+                                PriceIncluded: priceIncl, IncludeBaseAmount: compound, Sequence: seq, Trigger: trigger,
+                                SalesAccount: salesAcc, PurchaseAccount: purchAcc,
+                                SalesTags: string.IsNullOrWhiteSpace(salesTag) ? null : [salesTag.Trim()],
+                                PurchaseTags: string.IsNullOrWhiteSpace(purchTag) ? null : [purchTag.Trim()]));
+                            Gl.Save();
+                        }
+                        ds.Close(true);
+                    }
+                    catch (ArgumentException ex) { err = ex.Message; }
+                })" />
+            </RadzenStack>
+        </RadzenStack>, new DialogOptions { Width = "640px" });
+
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "税种已保存", $"{code} {name}");
+        }
+    }
+}

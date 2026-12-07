@@ -1,0 +1,468 @@
+using System.Collections.Concurrent;
+using Ledgerline.Domain.Abstractions;
+using Ledgerline.Domain.Platform;
+using Ledgerline.Prototypes.GeneralLedger;
+
+namespace Ledgerline.Application.Platform;
+
+/// Manages isolated live GlBook instances for all books in memory (no DB persistence yet).
+/// Each book has an immutable integer Id and an editable business Code.
+public sealed class MultiBookManager(
+    IBookRegistryStore registry,
+    ICompanyCatalog templates,
+    IMembershipStore memberships,
+    IRoleStore roles,
+    AccessControlService access)
+{
+    readonly ConcurrentDictionary<int, GlBook> _liveBooks = new();
+    readonly object _createLock = new();
+
+    public IReadOnlyList<CompanyDef> Templates => templates.All;
+
+    public BookRecord? FindRecord(int bookId) => registry.FindById(bookId);
+
+    public BookRecord? FindRecordByCode(string code) => registry.FindByCode(code);
+
+    public BookRecord GetDefaultBookRecord() =>
+        registry.FindByCode("DEMO")
+        ?? registry.List(includeArchived: false).FirstOrDefault()
+        ?? throw new NotFoundDomainException("尚未初始化任何活动账套");
+
+    /// Resolves a live isolated GlBook instance by immutable BookId (lazily instantiating from its template if needed).
+    public GlBook GetLiveBook(int bookId)
+    {
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        return _liveBooks.GetOrAdd(rec.Id, _ => BuildGlBook(rec, seedDemoData: true));
+    }
+
+    public (BookRecord Record, GlBook Book) ResolveBook(int? bookId, string? bookCode)
+    {
+        BookRecord? rec = null;
+        if (bookId is int id && id > 0)
+            rec = registry.FindById(id) ?? throw new NotFoundDomainException($"账套不存在：#{id}");
+        else if (!string.IsNullOrWhiteSpace(bookCode))
+            rec = registry.FindByCode(bookCode.Trim()) ?? throw new NotFoundDomainException($"账套代码不存在：{bookCode}");
+        else
+            rec = GetDefaultBookRecord();
+
+        return (rec, GetLiveBook(rec.Id));
+    }
+
+    public IReadOnlyList<BookSummaryView> ListBooks(int actorUserId, bool includeArchived = false)
+    {
+        var user = access.RequireActiveUser(actorUserId);
+        var allRoles = roles.List().ToDictionary(r => r.Id);
+        var myMemberships = memberships.ListByUser(actorUserId).ToDictionary(m => m.BookId);
+        var result = new List<BookSummaryView>();
+
+        foreach (var rec in registry.List(includeArchived))
+        {
+            var hasMembership = myMemberships.TryGetValue(rec.Id, out var mem);
+            if (!user.IsSuperAdmin && !hasMembership) continue;
+
+            string? roleCode = null, roleName = null;
+            if (hasMembership && mem != null && allRoles.TryGetValue(mem.RoleId, out var r))
+            {
+                roleCode = r.Code;
+                roleName = r.Name;
+            }
+            else if (user.IsSuperAdmin)
+            {
+                roleCode = "superadmin";
+                roleName = "超级管理员";
+            }
+
+            result.Add(ToSummary(rec, roleCode, roleName));
+        }
+
+        return result;
+    }
+
+    public BookSummaryView GetBookSummary(int actorUserId, int bookId)
+    {
+        access.RequirePermission(actorUserId, bookId, Permissions.BooksRead);
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var mem = memberships.Find(actorUserId, bookId);
+        var role = mem != null ? roles.FindById(mem.RoleId) : null;
+        return ToSummary(rec, role?.Code, role?.Name);
+    }
+
+    public BookSummaryView CreateBook(int actorUserId, CreateBookReq req, string? ip = null)
+    {
+        var actor = access.RequireActiveUser(actorUserId);
+        access.RequirePermission(actorUserId, null, Permissions.BooksManage);
+
+        var code = AccessControlService.NormalizeRequired(req.Code, "账套代码").ToUpperInvariant();
+        var name = AccessControlService.NormalizeRequired(req.Name, "账套名称");
+        if (code.Length > 24 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_')))
+            throw new ArgumentException("账套代码仅允许 1-24 位字母、数字、连字符或下划线");
+
+        BookRecord created;
+        lock (_createLock)
+        {
+            if (registry.CodeExists(code))
+                throw new ConflictDomainException($"账套代码已存在：{code}");
+
+            var tplCode = string.IsNullOrWhiteSpace(req.TemplateCode) ? "EMPTY" : req.TemplateCode.Trim().ToUpperInvariant();
+            var tpl = tplCode == "EMPTY" ? null : FindTemplateOrNull(tplCode);
+            if (tplCode != "EMPTY" && tpl == null)
+                throw new ArgumentException($"未知国家/账套模板：{tplCode}（可选：DEMO / TH / VN / KH / EMPTY）");
+
+            var now = DateTime.UtcNow;
+            var rec = new BookRecord
+            {
+                Code = code,
+                Name = name,
+                Country = (req.Country ?? tpl?.Country ?? "CN").Trim().ToUpperInvariant(),
+                Currency = (req.Currency ?? tpl?.Currency ?? "CNY").Trim().ToUpperInvariant(),
+                AmountDecimals = Math.Clamp(req.AmountDecimals ?? tpl?.Decimals ?? 2, 0, 4),
+                VatDueDay = Math.Clamp(req.VatDueDay ?? tpl?.VatDueDay ?? 15, 1, 28),
+                ReturnCurrency = (req.ReturnCurrency ?? tpl?.ReturnCurrency ?? "").Trim().ToUpperInvariant(),
+                TemplateCode = tplCode,
+                TimeZone = string.IsNullOrWhiteSpace(req.TimeZone) ? DefaultTimeZone(req.Country ?? tpl?.Country ?? "CN") : req.TimeZone.Trim(),
+                Locale = string.IsNullOrWhiteSpace(req.Locale) ? DefaultLocale(req.Country ?? tpl?.Country ?? "CN") : req.Locale.Trim(),
+                Status = BookStatus.Active,
+                Notes = req.Notes?.Trim() ?? "",
+                CreatedAtUtc = now,
+                CreatedByUserId = actorUserId,
+                UpdatedAtUtc = now
+            };
+
+            created = registry.Add(rec);
+            var live = BuildGlBook(created, seedDemoData: req.SeedDemoData && tpl != null);
+            _liveBooks[created.Id] = live;
+        }
+
+        // Assign creator as owner of the new book
+        var ownerRole = roles.FindByCode("owner");
+        if (ownerRole != null)
+        {
+            memberships.Upsert(new BookMembership
+            {
+                UserId = actorUserId,
+                BookId = created.Id,
+                RoleId = ownerRole.Id,
+                IsDefault = false,
+                AssignedAtUtc = DateTime.UtcNow,
+                AssignedByUserId = actorUserId
+            });
+        }
+
+        access.Log(actor, created.Id, "book.created", created.Code,
+            $"创建账套 #{created.Id} {created.Name}（模板 {created.TemplateCode}，币种 {created.Currency}，预置演示数据={req.SeedDemoData}）", true, ip);
+
+        return ToSummary(created, "owner", ownerRole?.Name ?? "账套所有者");
+    }
+
+    public BookSummaryView UpdateBook(int actorUserId, int bookId, UpdateBookReq req, string? ip = null)
+    {
+        var actor = access.RequireActiveUser(actorUserId);
+        access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
+
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        if (req.Name != null) rec.Name = AccessControlService.NormalizeRequired(req.Name, "账套名称");
+        if (req.Country != null) rec.Country = AccessControlService.NormalizeRequired(req.Country, "国家").ToUpperInvariant();
+        if (req.VatDueDay is int day) rec.VatDueDay = Math.Clamp(day, 1, 28);
+        if (req.ReturnCurrency != null) rec.ReturnCurrency = req.ReturnCurrency.Trim().ToUpperInvariant();
+        if (req.TimeZone != null) rec.TimeZone = AccessControlService.NormalizeRequired(req.TimeZone, "时区");
+        if (req.Locale != null) rec.Locale = AccessControlService.NormalizeRequired(req.Locale, "语言");
+        if (req.Notes != null) rec.Notes = req.Notes.Trim();
+        rec.UpdatedAtUtc = DateTime.UtcNow;
+
+        var saved = registry.Update(rec);
+        SyncCompanyInfo(saved);
+
+        access.Log(actor, saved.Id, "book.updated", saved.Code, $"更新账套信息 {saved.Name}（时区 {saved.TimeZone}）", true, ip);
+        return ToSummary(saved);
+    }
+
+    public BookSummaryView RenameBookCode(int actorUserId, int bookId, string newCode, string? ip = null)
+    {
+        var actor = access.RequireActiveUser(actorUserId);
+        access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
+
+        var code = AccessControlService.NormalizeRequired(newCode, "账套代码").ToUpperInvariant();
+        if (code.Length > 24 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_')))
+            throw new ArgumentException("账套代码仅允许 1-24 位字母、数字、连字符或下划线");
+
+        BookRecord saved;
+        string oldCode;
+        lock (_createLock)
+        {
+            var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            if (registry.CodeExists(code, excludeId: bookId))
+                throw new ConflictDomainException($"账套代码已被占用：{code}");
+            oldCode = rec.Code;
+            rec.Code = code;
+            rec.UpdatedAtUtc = DateTime.UtcNow;
+            saved = registry.Update(rec);
+        }
+
+        SyncCompanyInfo(saved);
+        access.Log(actor, saved.Id, "book.renamed", saved.Code, $"账套 #{saved.Id} 改码：{oldCode} → {saved.Code}", true, ip);
+        return ToSummary(saved);
+    }
+
+    public BookSummaryView CopyBook(int actorUserId, int sourceBookId, CopyBookReq req, string? ip = null)
+    {
+        var actor = access.RequireActiveUser(actorUserId);
+        access.RequirePermission(actorUserId, sourceBookId, Permissions.BooksRead);
+        access.RequirePermission(actorUserId, null, Permissions.BooksManage);
+
+        var sourceRec = registry.FindById(sourceBookId) ?? throw new NotFoundDomainException($"源账套不存在：#{sourceBookId}");
+        var code = AccessControlService.NormalizeRequired(req.Code, "新账套代码").ToUpperInvariant();
+        var name = AccessControlService.NormalizeRequired(req.Name, "新账套名称");
+        if (code.Length > 24 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_')))
+            throw new ArgumentException("账套代码仅允许 1-24 位字母、数字、连字符或下划线");
+
+        var sourceBook = GetLiveBook(sourceBookId);
+        GlSnapshot snap;
+        lock (sourceBook)
+        {
+            snap = sourceBook.ToSnapshot();
+        }
+
+        BookRecord created;
+        lock (_createLock)
+        {
+            if (registry.CodeExists(code))
+                throw new ConflictDomainException($"账套代码已存在：{code}");
+
+            var now = DateTime.UtcNow;
+            created = registry.Add(new BookRecord
+            {
+                Code = code,
+                Name = name,
+                Country = sourceRec.Country,
+                Currency = sourceRec.Currency,
+                AmountDecimals = sourceRec.AmountDecimals,
+                VatDueDay = sourceRec.VatDueDay,
+                ReturnCurrency = sourceRec.ReturnCurrency,
+                TemplateCode = sourceRec.TemplateCode,
+                TimeZone = sourceRec.TimeZone,
+                Locale = sourceRec.Locale,
+                Status = BookStatus.Active,
+                Notes = req.Notes?.Trim() ?? $"复制自 {sourceRec.Code}",
+                CreatedAtUtc = now,
+                CreatedByUserId = actorUserId,
+                UpdatedAtUtc = now
+            });
+
+            var targetBook = BuildGlBook(created, seedDemoData: false);
+            lock (targetBook)
+            {
+                if (req.IncludeTransactions)
+                {
+                    targetBook.FromSnapshot(snap);
+                }
+                else
+                {
+                    // Copy master setup only (no historical transactions)
+                    var masterOnly = new GlSnapshot
+                    {
+                        Format = snap.Format,
+                        Master = snap.Master,
+                        AllowFrom = snap.AllowFrom,
+                        AllowTo = snap.AllowTo,
+                        Info = snap.Info,
+                        ItemDims = snap.ItemDims,
+                        ContactDims = snap.ContactDims,
+                        ShowReversed = snap.ShowReversed,
+                        CorrectionDefault = snap.CorrectionDefault,
+                        Views = snap.Views,
+                        Reports = snap.Reports
+                    };
+                    targetBook.FromSnapshot(masterOnly);
+                }
+                ApplyCompanyInfo(targetBook, created);
+                targetBook.Save();
+            }
+            _liveBooks[created.Id] = targetBook;
+        }
+
+        var ownerRole = roles.FindByCode("owner");
+        if (ownerRole != null)
+        {
+            memberships.Upsert(new BookMembership
+            {
+                UserId = actorUserId,
+                BookId = created.Id,
+                RoleId = ownerRole.Id,
+                IsDefault = false,
+                AssignedAtUtc = DateTime.UtcNow,
+                AssignedByUserId = actorUserId
+            });
+        }
+
+        access.Log(actor, created.Id, "book.copied", created.Code,
+            $"从 {sourceRec.Code} 复制账套 #{created.Id}（含交易分录={req.IncludeTransactions}）", true, ip);
+
+        return ToSummary(created, "owner", ownerRole?.Name ?? "账套所有者");
+    }
+
+    public BookSummaryView SetStatus(int actorUserId, int bookId, BookStatus status, string? ip = null)
+    {
+        var actor = access.RequireActiveUser(actorUserId);
+        access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
+
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        if (status == BookStatus.Archived && registry.List(includeArchived: false).Count <= 1 && rec.Status == BookStatus.Active)
+            throw new ArgumentException("系统至少需要保留一个活动账套");
+
+        rec.Status = status;
+        rec.UpdatedAtUtc = DateTime.UtcNow;
+        var saved = registry.Update(rec);
+
+        access.Log(actor, saved.Id, status == BookStatus.Archived ? "book.archived" : "book.restored",
+            saved.Code, $"变更账套状态为 {status}", true, ip);
+        return ToSummary(saved);
+    }
+
+    public BookSummaryView ResetBook(int actorUserId, int bookId, bool empty, string? ip = null)
+    {
+        var actor = access.RequireActiveUser(actorUserId);
+        access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
+
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var book = GetLiveBook(bookId);
+        lock (book)
+        {
+            book.Reset(empty);
+            ApplyCompanyInfo(book, rec);
+            book.Save();
+        }
+
+        access.Log(actor, rec.Id, "book.reset", rec.Code, empty ? "清空账套业务数据（仅保留基础科目）" : "重置为模板演示数据", true, ip);
+        return ToSummary(rec);
+    }
+
+    /// Registers a pre-built starter book during startup seeding.
+    internal BookRecord EnsureSeedBook(CompanyDef def, GlBook? existingInstance = null)
+    {
+        var existing = registry.FindByCode(def.Code);
+        if (existing != null)
+        {
+            if (existingInstance != null) _liveBooks[existing.Id] = existingInstance;
+            return existing;
+        }
+
+        var now = DateTime.UtcNow;
+        var created = registry.Add(new BookRecord
+        {
+            Code = def.Code,
+            Name = def.Name,
+            Country = def.Country,
+            Currency = def.Currency,
+            AmountDecimals = def.Decimals,
+            VatDueDay = def.VatDueDay,
+            ReturnCurrency = def.ReturnCurrency,
+            TemplateCode = def.Code,
+            TimeZone = DefaultTimeZone(def.Country),
+            Locale = DefaultLocale(def.Country),
+            Status = BookStatus.Active,
+            Notes = $"内置国家模板账套（{def.Country} · {def.Currency}）",
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        });
+
+        _liveBooks[created.Id] = existingInstance ?? BuildGlBook(created, seedDemoData: true);
+        return created;
+    }
+
+    GlBook BuildGlBook(BookRecord rec, bool seedDemoData)
+    {
+        var tpl = FindTemplateOrNull(rec.TemplateCode);
+        var singleCatalog = new SingleCompanyCatalog(new CompanyDef(
+            rec.Code,
+            rec.Name,
+            rec.Country,
+            rec.Currency,
+            rec.AmountDecimals,
+            rec.VatDueDay,
+            rec.ReturnCurrency,
+            tpl != null ? tpl.Basic : BcMaster.Basic,
+            tpl != null && seedDemoData ? tpl.Seed : _ => { },
+            tpl?.AllowFrom ?? new DateTime(2026, 1, 1),
+            tpl?.AllowTo ?? new DateTime(2026, 12, 31)));
+
+        var memStore = new InMemoryBookStore { CurrentCompany = rec.Code };
+        var gl = new GlBook(memStore, singleCatalog);
+        ApplyCompanyInfo(gl, rec);
+        gl.Save();
+        return gl;
+    }
+
+    void SyncCompanyInfo(BookRecord rec)
+    {
+        if (_liveBooks.TryGetValue(rec.Id, out var book))
+        {
+            lock (book)
+            {
+                ApplyCompanyInfo(book, rec);
+                book.Save();
+            }
+        }
+    }
+
+    static void ApplyCompanyInfo(GlBook gl, BookRecord rec)
+    {
+        gl.M.Company.Code = rec.Code;
+        gl.M.Company.Name = rec.Name;
+        gl.M.Company.Country = rec.Country;
+        gl.M.Company.Currency = rec.Currency;
+        gl.M.Company.AmountDecimals = rec.AmountDecimals;
+        gl.M.Company.VatDueDay = rec.VatDueDay;
+        gl.M.Company.ReturnCurrency = rec.ReturnCurrency;
+    }
+
+    BookSummaryView ToSummary(BookRecord rec, string? roleCode = null, string? roleName = null)
+    {
+        var gl = GetLiveBook(rec.Id);
+        int postedDocs, entries, taxes, contacts, items;
+        decimal totalDebit;
+        lock (gl)
+        {
+            postedDocs = gl.Docs.Count(d => d.Posted);
+            entries = gl.Entries.Count;
+            taxes = gl.M.Taxes.Count;
+            contacts = gl.M.Contacts.Count;
+            items = gl.M.Items.Count;
+            totalDebit = gl.Entries.Sum(e => e.Debit);
+        }
+
+        return new BookSummaryView(
+            rec.Id, rec.Code, rec.Name, rec.Country, rec.Currency,
+            rec.AmountDecimals, rec.VatDueDay, rec.ReturnCurrency,
+            rec.TemplateCode, rec.TimeZone, rec.Locale, rec.Status.ToString(),
+            rec.Notes, rec.CreatedAtUtc, rec.UpdatedAtUtc,
+            memberships.ListByBook(rec.Id).Count,
+            postedDocs, entries, taxes, contacts, items, totalDebit,
+            roleCode, roleName);
+    }
+
+    CompanyDef? FindTemplateOrNull(string code) =>
+        templates.All.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+
+    static string DefaultTimeZone(string country) => country.ToUpperInvariant() switch
+    {
+        "TH" => "Asia/Bangkok",
+        "VN" => "Asia/Ho_Chi_Minh",
+        "KH" => "Asia/Phnom_Penh",
+        "US" => "America/New_York",
+        _ => "Asia/Shanghai"
+    };
+
+    static string DefaultLocale(string country) => country.ToUpperInvariant() switch
+    {
+        "TH" => "en-US",
+        "VN" => "en-US",
+        "KH" => "km-KH",
+        _ => "zh-CN"
+    };
+
+    sealed class SingleCompanyCatalog(CompanyDef def) : ICompanyCatalog
+    {
+        public IReadOnlyList<CompanyDef> All { get; } = [def];
+        public CompanyDef Find(string code) => def;
+    }
+}
