@@ -150,7 +150,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mcp.Invoke(uid, bookId, req.Tool, req.Args, PlatformHttp.ClientIp(http));
+                return mcp.Invoke(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), req.Tool, req.Args);
             }));
 
         app.MapPost("/api/books/{bookId:int}/mcp/confirm/{token}", (
@@ -161,7 +161,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mcp.ConfirmAndExecute(uid, bookId, token, PlatformHttp.ClientIp(http));
+                return mcp.ConfirmAndExecute(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), token);
             }));
 
         // ============================================================

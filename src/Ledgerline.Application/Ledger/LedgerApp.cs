@@ -290,7 +290,8 @@ public sealed class LedgerApp(BookCommandExecutor exec)
         _ => Permissions.GlPost
     };
 
-    static PostingApprovalCheck? DocApproval(GlBook gl, DocReq r)
+    /// 凭证过账前的审批检查；MCP 确认记账凭证也用这一个。
+    internal static PostingApprovalCheck? DocApproval(GlBook gl, DocReq r)
     {
         ApprovalDocType? docType = r.Type switch
         {

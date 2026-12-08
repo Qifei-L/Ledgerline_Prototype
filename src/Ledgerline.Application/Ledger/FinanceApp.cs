@@ -246,13 +246,17 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     public PostedDocRowView DirectPayment(Caller c, DirectPaymentReq r) =>
         exec.Write(c, IsCustomerSide(r.Side) ? Permissions.ArWrite : Permissions.ApWrite,
-            ApprovalRequirement.Check(gl => new PostingApprovalCheck(ApprovalDocType.DirectPayment, r.DocNo ?? r.Description ?? "", r.Amount,
-                string.IsNullOrWhiteSpace(r.CurrencyCode) ? gl.M.Company.Currency : r.CurrencyCode)),
+            ApprovalRequirement.Check(gl => DirectPaymentApproval(gl, r)),
             "finance.direct_payment.posted", gl =>
             {
                 var d = gl.PostDirectPayment(r);
                 return new PostedDocRowView(d.Id, d.No, D(d.Date), d.RegisterNo);
             }, v => v.No);
+
+    /// 收付款单过账前的审批检查；MCP 确认收付款也用这一个。
+    internal static PostingApprovalCheck DirectPaymentApproval(GlBook gl, DirectPaymentReq r) =>
+        new(ApprovalDocType.DirectPayment, r.DocNo ?? r.Description ?? "", r.Amount,
+            string.IsNullOrWhiteSpace(r.CurrencyCode) ? gl.M.Company.Currency : r.CurrencyCode);
 
     public PreviewView DirectPaymentPreview(Caller c, DirectPaymentReq r) =>
         exec.Read(c, IsCustomerSide(r.Side) ? Permissions.ArRead : Permissions.ApRead,

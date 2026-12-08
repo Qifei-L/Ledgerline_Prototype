@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using Ledgerline.Application.FixedAssets;
+using Ledgerline.Application.Ledger;
 using Ledgerline.Application.Platform;
 using Ledgerline.Application.Reporting;
 using Ledgerline.Domain.Ai;
@@ -162,11 +163,13 @@ public sealed class AccountingSkillsService
 public sealed class McpDispatcherService(
     MultiBookManager books,
     AccessControlService access,
+    BookCommandExecutor exec,
     StandardReportService reports,
     FixedAssetService fixedAssets,
     AccountingSkillsService skills)
 {
     static readonly TimeSpan ConfirmationTtl = TimeSpan.FromMinutes(5);
+    static readonly ApprovalRequirement TaxSetup = ApprovalRequirement.Exempt("只建/改税种，不过账");
 
     readonly ConcurrentDictionary<string, McpConfirmationTicket> _tickets = new(StringComparer.Ordinal);
     readonly object _ticketLock = new();
@@ -348,8 +351,9 @@ public sealed class McpDispatcherService(
 
     public IReadOnlyList<McpToolDefinition> ListTools() => ToolCatalog;
 
-    public McpInvokeResult Invoke(int userId, int bookId, string toolName, JsonElement? args, string? ip = null)
+    public McpInvokeResult Invoke(Caller c, string toolName, JsonElement? args)
     {
+        var (userId, bookId) = (c.UserId, c.BookId);
         access.RequireActiveUser(userId);
         if (string.IsNullOrWhiteSpace(toolName))
             return Fail("工具名称 (tool) 不能为空");
@@ -361,10 +365,10 @@ public sealed class McpDispatcherService(
         {
             // Read tools (immediate)
             "list_books" => RunListBooks(userId, root),
-            "get_gl_summary" => RunGetGlSummary(userId, bookId, root),
+            "get_gl_summary" => RunGetGlSummary(c, root),
             "get_trial_balance" => RunGetTrialBalance(userId, bookId, root),
-            "list_taxes" => RunListTaxes(userId, bookId, root),
-            "compute_tax" => RunComputeTax(userId, bookId, root),
+            "list_taxes" => RunListTaxes(c, root),
+            "compute_tax" => RunComputeTax(c, root),
             "get_aged_ar" => RunGetAgedReport(userId, bookId, "aged-accounts-receivable", root),
             "get_aged_ap" => RunGetAgedReport(userId, bookId, "aged-accounts-payable", root),
             "list_fixed_assets" => RunListFixedAssets(userId, bookId, root),
@@ -372,17 +376,18 @@ public sealed class McpDispatcherService(
             "get_skill" => RunGetSkill(root),
 
             // Write tools (Phase 1: validate + preview + issue 5-minute single-use confirmation ticket)
-            "post_voucher" => PreviewPostVoucher(userId, bookId, root),
-            "post_direct_payment" => PreviewPostDirectPayment(userId, bookId, root),
-            "create_tax" => PreviewCreateTax(userId, bookId, root),
+            "post_voucher" => PreviewPostVoucher(c, root),
+            "post_direct_payment" => PreviewPostDirectPayment(c, root),
+            "create_tax" => PreviewCreateTax(c, root),
 
             _ => Fail($"未知 MCP 工具：{toolName}")
         };
     }
 
-    public McpInvokeResult ConfirmAndExecute(int userId, int bookId, string token, string? ip = null)
+    public McpInvokeResult ConfirmAndExecute(Caller c, string token)
     {
-        var actor = access.RequireActiveUser(userId);
+        var (userId, bookId) = (c.UserId, c.BookId);
+        access.RequireActiveUser(userId);
         if (string.IsNullOrWhiteSpace(token))
             return Fail("确认令牌不能为空");
 
@@ -421,9 +426,9 @@ public sealed class McpDispatcherService(
 
         var data = ticket.ToolName switch
         {
-            "post_voucher" => ExecutePostVoucher(actor, bookId, root, trimmedToken, ip),
-            "post_direct_payment" => ExecutePostDirectPayment(actor, bookId, root, trimmedToken, ip),
-            "create_tax" => ExecuteCreateTax(actor, bookId, root, trimmedToken, ip),
+            "post_voucher" => ExecutePostVoucher(c, root),
+            "post_direct_payment" => ExecutePostDirectPayment(c, root),
+            "create_tax" => ExecuteCreateTax(c, root),
             _ => throw new InvalidOperationException($"不支持确认执行的工具：{ticket.ToolName}")
         };
 
@@ -447,14 +452,15 @@ public sealed class McpDispatcherService(
         return Ok(new { count = list.Count, books = list });
     }
 
-    McpInvokeResult RunGetGlSummary(int userId, int bookId, JsonElement args)
+    McpInvokeResult RunGetGlSummary(Caller c, JsonElement args)
     {
+        var bookId = c.BookId;
         EnsureBookExists(bookId);
-        access.RequirePermission(userId, bookId, Permissions.GlRead);
-        var asOf = GetDate(args, "asOf");
-        var gl = books.GetLiveBook(bookId);
+        return exec.Read(c, Permissions.GlRead, gl => GlSummary(gl, bookId, GetDate(args, "asOf")));
+    }
 
-        lock (gl)
+    static McpInvokeResult GlSummary(GlBook gl, int bookId, DateTime? asOf)
+    {
         {
             var balances = gl.Balances(asOf ?? DateTime.MaxValue)
                 .Where(kv => kv.Value != 0)
@@ -510,28 +516,29 @@ public sealed class McpDispatcherService(
         return Ok(report);
     }
 
-    McpInvokeResult RunListTaxes(int userId, int bookId, JsonElement args)
+    McpInvokeResult RunListTaxes(Caller c, JsonElement args)
     {
-        EnsureBookExists(bookId);
-        access.RequirePermission(userId, bookId, Permissions.TaxRead);
-        var category = GetString(args, "category");
-        TaxCategory? filter = string.IsNullOrWhiteSpace(category) ? null : TaxText.ParseCategory(category);
-
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+        EnsureBookExists(c.BookId);
+        return exec.Read(c, Permissions.TaxRead, gl =>
         {
+            var category = GetString(args, "category");
+            TaxCategory? filter = string.IsNullOrWhiteSpace(category) ? null : TaxText.ParseCategory(category);
             var list = gl.M.Taxes
                 .Where(t => filter == null || t.Category == filter)
                 .Select(t => FormatTax(gl, t))
                 .ToList();
             return Ok(new { count = list.Count, taxes = list });
-        }
+        });
     }
 
-    McpInvokeResult RunComputeTax(int userId, int bookId, JsonElement args)
+    McpInvokeResult RunComputeTax(Caller c, JsonElement args)
     {
-        EnsureBookExists(bookId);
-        access.RequirePermission(userId, bookId, Permissions.TaxRead);
+        EnsureBookExists(c.BookId);
+        return exec.Read(c, Permissions.TaxRead, gl => ComputeTax(gl, args));
+    }
+
+    static McpInvokeResult ComputeTax(GlBook gl, JsonElement args)
+    {
 
         var taxCodes = GetStringList(args, "taxes");
         if (taxCodes.Count == 0)
@@ -550,8 +557,6 @@ public sealed class McpDispatcherService(
         var amountIncludesTax = GetBool(args, "amountIncludesTax") ?? false;
         var fullTaxBase = GetDecimal(args, "fullTaxBase");
 
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
         {
             var taxes = taxCodes.Select(gl.M.TaxByCode).ToList();
             var res = TaxEngine.ComputeAll(taxes, use, doc, amount, qty, amountIncludesTax, fullTaxBase);
@@ -635,13 +640,11 @@ public sealed class McpDispatcherService(
     // Write Tool Phase 1: Validate + DryRun Preview + Issue Ticket
     // =========================================================================
 
-    McpInvokeResult PreviewPostVoucher(int userId, int bookId, JsonElement args)
+    McpInvokeResult PreviewPostVoucher(Caller c, JsonElement args)
     {
+        var (userId, bookId) = (c.UserId, c.BookId);
         EnsureBookExists(bookId);
-        access.RequirePermission(userId, bookId, Permissions.GlPost);
-
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+        return exec.Read(c, Permissions.GlPost, gl =>
         {
             var req = ParseVoucherReq(gl, args);
             var preview = gl.DryRun($"MCP 记账凭证（{req.Date:yyyy-MM-dd}）", () => GlOps.Post(gl, req));
@@ -677,17 +680,16 @@ public sealed class McpDispatcherService(
                     }).ToList()
                 },
                 Error: null);
-        }
+        });
     }
 
-    McpInvokeResult PreviewPostDirectPayment(int userId, int bookId, JsonElement args)
+    McpInvokeResult PreviewPostDirectPayment(Caller c, JsonElement args)
     {
+        var (userId, bookId) = (c.UserId, c.BookId);
         EnsureBookExists(bookId);
         var req = ParseDirectPaymentReq(books.GetLiveBook(bookId), args);
-        RequireDirectPaymentPermission(userId, bookId, req.Side);
 
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+        return exec.Read(c, DirectPaymentPermission(req.Side), gl =>
         {
             var preview = gl.DryRun($"MCP 直接收付款（{req.Side} {req.Contact} {req.Amount:N2}）", () => gl.PostDirectPayment(req));
             if (preview.Error != null)
@@ -720,18 +722,16 @@ public sealed class McpDispatcherService(
                     }).ToList()
                 },
                 Error: null);
-        }
+        });
     }
 
-    McpInvokeResult PreviewCreateTax(int userId, int bookId, JsonElement args)
+    McpInvokeResult PreviewCreateTax(Caller c, JsonElement args)
     {
+        var (userId, bookId) = (c.UserId, c.BookId);
         EnsureBookExists(bookId);
-        access.RequirePermission(userId, bookId, Permissions.TaxManage);
-
-        var req = ParseTaxReq(args);
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+        return exec.Read(c, Permissions.TaxManage, gl =>
         {
+            var req = ParseTaxReq(args);
             ValidateTaxReqWithoutMutation(gl.M, req);
             var existing = gl.M.Taxes.FirstOrDefault(t => t.Code.Equals(req.Code, StringComparison.OrdinalIgnoreCase));
             var verb = existing == null ? "Create" : "Update";
@@ -758,25 +758,22 @@ public sealed class McpDispatcherService(
                     reverseChargeAccount = req.ReverseChargeAccount
                 },
                 Error: null);
-        }
+        });
     }
 
     // =========================================================================
     // Write Tool Phase 2: Confirmed Real Execution on GlBook
+    // 走统一入口：和网页记账一样受用户记账期间、过账前校验、审批规则约束。
     // =========================================================================
 
-    object ExecutePostVoucher(UserAccount actor, int bookId, JsonElement args, string token, string? ip)
-    {
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+    object ExecutePostVoucher(Caller c, JsonElement args) =>
+        exec.Write(c, Permissions.GlPost,
+            ApprovalRequirement.Check(gl => LedgerApp.DocApproval(gl, ParseVoucherReq(gl, args))),
+            "mcp.post_voucher", gl =>
         {
             var req = ParseVoucherReq(gl, args);
             var doc = GlOps.Post(gl, req);
-            gl.Save();
-
             var entries = gl.Entries.Where(e => e.DocId == doc.Id).ToList();
-            access.Log(actor, bookId, "mcp.post_voucher", doc.No,
-                $"MCP 确认过账凭证 {doc.No}（token={token}，{entries.Count} 条分录）", true, ip);
 
             return new
             {
@@ -796,21 +793,18 @@ public sealed class McpDispatcherService(
                     memo = e.Memo
                 }).ToList()
             };
-        }
-    }
+        }, v => v.docNo);
 
-    object ExecutePostDirectPayment(UserAccount actor, int bookId, JsonElement args, string token, string? ip)
+    object ExecutePostDirectPayment(Caller c, JsonElement args)
     {
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+        var side = NormalizePaymentSide(GetString(args, "side"));
+        return exec.Write(c, DirectPaymentPermission(side),
+            ApprovalRequirement.Check(gl => FinanceApp.DirectPaymentApproval(gl, ParseDirectPaymentReq(gl, args))),
+            "mcp.post_direct_payment", gl =>
         {
             var req = ParseDirectPaymentReq(gl, args);
             var doc = gl.PostDirectPayment(req);
-            gl.Save();
-
             var entries = gl.Entries.Where(e => e.DocId == doc.Id).ToList();
-            access.Log(actor, bookId, "mcp.post_direct_payment", doc.No,
-                $"MCP 确认过账直接收付款 {doc.No}（{req.Side} {req.Contact} {req.Amount:N2}，token={token}）", true, ip);
 
             return new
             {
@@ -823,24 +817,15 @@ public sealed class McpDispatcherService(
                 registerNo = doc.RegisterNo,
                 entriesCount = entries.Count
             };
-        }
+        }, v => v.docNo);
     }
 
-    object ExecuteCreateTax(UserAccount actor, int bookId, JsonElement args, string token, string? ip)
-    {
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+    object ExecuteCreateTax(Caller c, JsonElement args) =>
+        exec.Write(c, Permissions.TaxManage, TaxSetup, "mcp.create_tax", gl =>
         {
-            var req = ParseTaxReq(args);
-            var tax = GlOps.PutTax(gl.M, req);
-            gl.Save();
-
-            access.Log(actor, bookId, "mcp.create_tax", tax.Code,
-                $"MCP 确认创建/更新税种 {tax.Code}（税率 {tax.Rate:0.####}，token={token}）", true, ip);
-
-            return FormatTax(gl, tax);
-        }
-    }
+            var tax = GlOps.PutTax(gl.M, ParseTaxReq(args));
+            return (tax.Code, View: FormatTax(gl, tax));
+        }, v => v.Code).View;
 
     // =========================================================================
     // Ticket Management & Validation Helpers
@@ -909,13 +894,13 @@ public sealed class McpDispatcherService(
         }
     }
 
-    void RequireDirectPaymentPermission(int userId, int bookId, string normalizedSide)
-    {
-        var required = normalizedSide.Equals("customer", StringComparison.OrdinalIgnoreCase)
+    void RequireDirectPaymentPermission(int userId, int bookId, string normalizedSide) =>
+        access.RequirePermission(userId, bookId, DirectPaymentPermission(normalizedSide));
+
+    static string DirectPaymentPermission(string normalizedSide) =>
+        normalizedSide.Equals("customer", StringComparison.OrdinalIgnoreCase)
             ? Permissions.ArWrite
             : Permissions.ApWrite;
-        access.RequirePermission(userId, bookId, required);
-    }
 
     static DocReq ParseVoucherReq(GlBook gl, JsonElement args)
     {
