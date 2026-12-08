@@ -39,14 +39,19 @@ public static class PlatformHttp
         return null;
     }
 
-    /// 这个请求的调用方：令牌里的用户 + 请求头 / 查询串里的账套（都没给就是默认账套）+ 来源 IP。
+    /// 这个请求的调用方：令牌里的用户 + 账套（路径里的 /books/{bookId} 优先，其次请求头 / 查询串，都没给就是默认账套）+ 来源 IP。
     public static Caller CallerOf(HttpContext http)
     {
         var userId = RequireUserId(http);
         var exec = http.RequestServices.GetRequiredService<BookCommandExecutor>();
-        var bookId = exec.ResolveBookId(ReadBookId(http), ReadBookCode(http));
+        var bookId = RouteBookId(http) is int rid
+            ? exec.ResolveBookId(rid, null)
+            : exec.ResolveBookId(ReadBookId(http), ReadBookCode(http));
         return new Caller(userId, bookId, ClientIp(http));
     }
+
+    static int? RouteBookId(HttpContext http) =>
+        http.Request.RouteValues.TryGetValue("bookId", out var v) && int.TryParse(v?.ToString(), out var id) ? id : null;
 
     public static string? ClientIp(HttpContext http)
     {
