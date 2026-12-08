@@ -8,7 +8,8 @@ public record PaymentTermsReq(string? Description, string? DueDateCalculation, s
 public record PaymentToleranceReq(decimal? Percent = null, decimal? MaxAmount = null);
 /// 客户 / 供应商过账组 with the accounts applications, reminders and finance charge memos post to.
 public record PartyGroupFullReq(string Code, string Account, string? PaymentDiscDebit = null, string? PaymentDiscCredit = null,
-    string? PaymentToleranceDebit = null, string? PaymentToleranceCredit = null, string? InterestAccount = null, string? AdditionalFeeAccount = null);
+    string? PaymentToleranceDebit = null, string? PaymentToleranceCredit = null, string? InterestAccount = null, string? AdditionalFeeAccount = null,
+    string? InvoiceRoundingAccount = null);
 /// The finance fields of a customer / vendor card.
 public record PartyFinanceReq(string? CurrencyCode = null, string? PaymentTermsCode = null, string? ReminderTermsCode = null,
     string? FinChargeTermsCode = null, decimal? CreditLimit = null, string? ApplicationMethod = null);
@@ -117,6 +118,7 @@ public static class FinanceOps
         Set(r.PaymentToleranceCredit, () => g.PmtTolCreditAccId, v => g.PmtTolCreditAccId = v, "付款容差贷方科目");
         Set(r.InterestAccount, () => g.InterestAccId, v => g.InterestAccId = v, "利息科目");
         Set(r.AdditionalFeeAccount, () => g.AddFeeAccId, v => g.AddFeeAccId = v, "附加费科目");
+        Set(r.InvoiceRoundingAccount, () => g.InvRoundingAccId, v => g.InvRoundingAccId = v, "发票舍入科目");
         return g;
     }
 

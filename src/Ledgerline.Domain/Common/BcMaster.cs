@@ -386,6 +386,8 @@ public class PartyGroup : IMasterEntity
     public int PmtTolCreditAccId { get; set; }
     public int InterestAccId { get; set; }
     public int AddFeeAccId { get; set; }
+    /// 发票舍入科目 (Invoice Rounding Account): the difference when a sales document's total is rounded (Sales Setup 发票舍入).
+    public int InvRoundingAccId { get; set; }
 }
 
 /// 变更日志 row: one changed field of master data or setup.

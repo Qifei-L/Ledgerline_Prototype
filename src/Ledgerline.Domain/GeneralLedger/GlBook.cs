@@ -782,6 +782,8 @@ public partial class GlBook
             newIles.Add(ile);
         }
         _calcF = null;
+        if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote && !fcy && d.InvRoundingPrecision > 0)
+            gross = InvoiceRounding(d, contact!, gross);
         if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote
                    or GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote)
             PartyEntry(d, orig, contact!, gross, fcy ? grossF : gross);
@@ -858,6 +860,20 @@ public partial class GlBook
         d.Posted = true;
         Close();
         return null;
+    }
+
+    /// 发票舍入 (BC Invoice Rounding): the document total rounded to the nearest multiple of the precision (half away from zero);
+    /// the difference posts to the customer posting group's 发票舍入科目, with no tax. Returns the rounded total.
+    decimal InvoiceRounding(GlDoc d, Contact contact, decimal gross)
+    {
+        var p = d.InvRoundingPrecision;
+        var rounded = Math.Round(gross / p, MidpointRounding.AwayFromZero) * p;
+        var diff = rounded - gross;
+        if (diff == 0) return gross;
+        var g = M.CustomerGroups.FirstOrDefault(x => x.Code == contact.CustomerGroup) ?? throw new ArgumentException($"{contact.Name} 没有客户过账组");
+        if (g.InvRoundingAccId == 0) throw new ArgumentException($"客户过账组 {g.Code} 没有填发票舍入科目（销售设置开了「发票舍入」，本单差额 {diff:0.####}）");
+        Gl(d, d.Date, new Cell(g.InvRoundingAccId, $"客户过账组 {g.Code} 发票舍入"), -diff, "发票舍入");
+        return rounded;
     }
 
     /// The receivables / payables line of a sales or purchase document and its customer / vendor ledger entry; a credit memo

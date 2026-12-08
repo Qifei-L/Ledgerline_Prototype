@@ -175,6 +175,8 @@ public sealed class BcConfigService(
         bool hasDimRules;
         bool hasVariants;
         bool salesExactCost, purchExactCost, salesDirectCm, salesDirectDn, purchDirectCm, purchDirectDn;
+        bool invRounding, strictPurchPrice, receiptOnInvoice, shipmentOnInvoice;
+        decimal roundingPrecision;
         List<(string Dim, string? Value, string? Name)> blockedDims;
         lock (state.Sync)
         {
@@ -187,6 +189,11 @@ public sealed class BcConfigService(
             salesDirectDn = state.SalesSetup.AllowDirectDebitNote;
             purchDirectCm = state.PurchaseSetup.AllowDirectCreditMemo;
             purchDirectDn = state.PurchaseSetup.AllowDirectDebitNote;
+            invRounding = state.SalesSetup.InvoiceRounding;
+            roundingPrecision = state.GlSetup.InvoiceRoundingPrecision;
+            strictPurchPrice = state.PurchaseSetup.StrictPurchasePricing;
+            receiptOnInvoice = state.PurchaseSetup.ReceiptOnInvoice;
+            shipmentOnInvoice = state.SalesSetup.DefaultShipmentOnInvoice;
             // Value null = the whole dimension is blocked; a value matches by code or by name (as FindDimensionValue does).
             blockedDims = state.Dimensions.Values.Where(x => x.Blocked).Select(x => (x.Code, (string?)null, (string?)null))
                 .Concat(state.Dimensions.Values.SelectMany(x => x.Values.Where(v => v.Blocked).Select(v => (x.Code, (string?)v.Code, (string?)v.Name))))
@@ -234,6 +241,41 @@ public sealed class BcConfigService(
                     throw new ValidationDomainException(
                         $"{(doc.Kind is GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt ? "销售" : "采购")}设置开了「强制精确成本回冲」：" +
                         $"{item.Name} 要指定原出入库分录（按原单退货）后再过账");
+            }
+        }
+
+        // 发票舍入: the sales document's total is rounded to G/L Setup's precision when it posts.
+        doc.InvRoundingPrecision = invRounding && doc.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote
+            ? roundingPrecision : 0m;
+
+        // 开票时默认自动收货 / 发货 off: an invoice can't move stock itself; its stock lines come from posted receipt / shipment lines.
+        if (!receiptOnInvoice && doc.Kind == GlKind.PurchaseInvoice || !shipmentOnInvoice && doc.Kind == GlKind.SalesInvoice)
+        {
+            var purchase = doc.Kind == GlKind.PurchaseInvoice;
+            foreach (var l in doc.Lines)
+            {
+                if (l.ItemId == 0 || l.ChargeNo != null || (purchase ? l.ReceiptIleNo : l.ShipmentIleNo) != 0) continue;
+                var item = gl.M.ItemById(l.ItemId);
+                if (item == null || item.Type != ItemType.Inventory) continue;
+                throw new ValidationDomainException(purchase
+                    ? $"采购设置没有开「开票时默认自动收货」：{item.Name} 要先过账收货，再从收货行开票"
+                    : $"销售设置没有开「开票时默认自动发货」：{item.Name} 要先过账发货，再从发货行开票");
+            }
+        }
+
+        // 严格采购定价校验: a purchase line's unit price must be the price list's price for the vendor, item, currency, quantity
+        // and date (GlBook.PriceFor); an item with no applicable price-list line is not checked.
+        if (strictPurchPrice && doc.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt && doc.AppliesToDocId == 0)
+        {
+            foreach (var l in doc.Lines)
+            {
+                if (l.ItemId == 0 || l.ChargeNo != null) continue;
+                var item = gl.M.ItemById(l.ItemId);
+                if (item == null) continue;
+                if (gl.PriceFor(OrderSide.Purchase, item, doc.ContactId.Value, doc.Currency, Math.Abs(l.Qty), doc.Date) is not { } listed) continue;
+                if (l.Price != listed)
+                    throw new ValidationDomainException(
+                        $"采购设置开了「严格采购定价校验」：{item.Name} 单价 {l.Price:0.####} 和价格表的 {listed:0.####}{(doc.Currency == "" ? "" : " " + doc.Currency)} 不同");
             }
         }
 
