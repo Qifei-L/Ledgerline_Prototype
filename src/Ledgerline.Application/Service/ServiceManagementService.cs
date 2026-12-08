@@ -154,34 +154,36 @@ public sealed record InvoiceServiceOrderResult(
 /// After-Sales Service Management application service porting Service Items & Warranty checks,
 /// Loaner equipment lending/return, Service Contracts with monthly revenue deferral schedules,
 /// and Field Service Orders (warranty auto-application, dispatch, SLA compliance, and G/L invoicing).
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
 public sealed class ServiceManagementService(
     IServiceManagementStore store,
-    MultiBookManager books,
-    AccessControlService access,
-    IBookClock clock)
+    BookCommandExecutor exec)
 {
     readonly object _opLock = new();
 
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改售后服务记录，不过账");
+    static readonly ApprovalRequirement ServicePosting = ApprovalRequirement.Exempt("服务合同预收、递延收入确认、服务单开票凭证，沿用原来不走审批");
+
     // ---------- Service Item CRUD & Warranty ----------
 
-    public IReadOnlyList<ServiceItem> ListServiceItems(int bookId, string? customerCode = null) =>
-        store.ListServiceItems(bookId, customerCode);
+    public IReadOnlyList<ServiceItem> ListServiceItems(Caller caller, string? customerCode = null) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListServiceItems(caller.BookId, customerCode)));
 
-    public ServiceItem GetServiceItem(int bookId, int serviceItemId) =>
-        store.FindServiceItemById(bookId, serviceItemId)
-        ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}");
+    public ServiceItem GetServiceItem(Caller caller, int serviceItemId) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindServiceItemById(caller.BookId, serviceItemId)
+            ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}")));
 
-    public ServiceItem CreateServiceItem(int actorUserId, int bookId, CreateServiceItemReq req, string? ip = null)
+    public ServiceItem CreateServiceItem(Caller caller, CreateServiceItemReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.item_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        var bookId = caller.BookId;
         if (req.WarrantyPartsUntil != null || req.WarrantyLaborUntil != null)
-            books.RequireModuleFeature(bookId, ModuleFeature.Warranty, "服务设备不能填保修期");
+            gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务设备不能填保修期");
 
         var name = AccessControlService.NormalizeRequired(req.Name, "服务设备名称");
         var itemCode = AccessControlService.NormalizeRequired(req.ItemCode, "关联物料编码").ToUpperInvariant();
         var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
-        var installDate = (req.InstallDate ?? clock.TodayInBook(bookId)).Date;
+        var installDate = (req.InstallDate ?? exec.TodayInBook(bookId)).Date;
         var status = string.IsNullOrWhiteSpace(req.Status) ? ServiceItemStatus.Installed : ParseServiceItemStatus(req.Status);
 
         ValidateWarrantyDates(installDate, req.WarrantyPartsUntil, req.WarrantyLaborUntil);
@@ -211,22 +213,19 @@ public sealed class ServiceManagementService(
             });
         }
 
-        access.Log(actor, bookId, "service.item_created", created.Code,
-            $"创建服务设备 {created.Code} {created.Name}（客户 {created.CustomerCode}）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.Code);
 
-    public ServiceItem UpdateServiceItem(int actorUserId, int bookId, int serviceItemId, UpdateServiceItemReq req, string? ip = null)
+    public ServiceItem UpdateServiceItem(Caller caller, int serviceItemId, UpdateServiceItemReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.item_updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
         if (req.WarrantyPartsUntil != null || req.WarrantyLaborUntil != null)
-            books.RequireModuleFeature(bookId, ModuleFeature.Warranty, "服务设备不能填保修期");
+            gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务设备不能填保修期");
 
         ServiceItem saved;
         lock (_opLock)
         {
-            var item = store.FindServiceItemById(bookId, serviceItemId)
+            var item = store.FindServiceItemById(caller.BookId, serviceItemId)
                 ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}");
 
             if (req.Name != null) item.Name = AccessControlService.NormalizeRequired(req.Name, "服务设备名称");
@@ -242,31 +241,30 @@ public sealed class ServiceManagementService(
             saved = store.UpdateServiceItem(item);
         }
 
-        access.Log(actor, bookId, "service.item_updated", saved.Code,
-            $"更新服务设备 #{saved.Id} {saved.Code} {saved.Name}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.Code);
 
-    public WarrantyCheckResult CheckWarranty(int bookId, int serviceItemId, DateTime? asOfDate = null)
+    public WarrantyCheckResult CheckWarranty(Caller caller, int serviceItemId, DateTime? asOfDate = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        books.RequireModuleFeature(bookId, ModuleFeature.Warranty);
-        var item = store.FindServiceItemById(bookId, serviceItemId)
+        gl.M.RequireModuleFeature(ModuleFeature.Warranty);
+        var item = store.FindServiceItemById(caller.BookId, serviceItemId)
             ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}");
 
-        var asOf = (asOfDate ?? clock.TodayInBook(bookId)).Date;
+        var asOf = (asOfDate ?? exec.TodayInBook(caller.BookId)).Date;
         return EvaluateWarranty(item, asOf);
-    }
+    });
 
     // ---------- Loaner CRUD & Lending / Return ----------
 
-    public IReadOnlyList<LoanerItem> ListLoaners(int bookId) =>
-        store.ListLoaners(bookId);
+    public IReadOnlyList<LoanerItem> ListLoaners(Caller caller) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListLoaners(caller.BookId)));
 
-    public LoanerItem CreateLoaner(int actorUserId, int bookId, CreateLoanerReq req, string? ip = null)
+    public LoanerItem CreateLoaner(Caller caller, CreateLoanerReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.loaner_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Loaners);
+        gl.M.RequireModuleFeature(ModuleFeature.Loaners);
+        var bookId = caller.BookId;
 
         var name = AccessControlService.NormalizeRequired(req.Name, "备用机名称");
         var status = string.IsNullOrWhiteSpace(req.Status) ? LoanerStatus.Available : ParseLoanerStatus(req.Status);
@@ -294,20 +292,16 @@ public sealed class ServiceManagementService(
             });
         }
 
-        access.Log(actor, bookId, "service.loaner_created", created.Code,
-            $"创建备用机 {created.Code} {created.Name}", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.Code);
 
-    public LoanerItem UpdateLoaner(int actorUserId, int bookId, int loanerId, UpdateLoanerReq req, string? ip = null)
+    public LoanerItem UpdateLoaner(Caller caller, int loanerId, UpdateLoanerReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.loaner_updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
         LoanerItem saved;
         lock (_opLock)
         {
-            var loaner = store.FindLoanerById(bookId, loanerId)
+            var loaner = store.FindLoanerById(caller.BookId, loanerId)
                 ?? throw new NotFoundDomainException($"备用机不存在：#{loanerId}");
 
             if (req.Name != null) loaner.Name = AccessControlService.NormalizeRequired(req.Name, "备用机名称");
@@ -325,16 +319,14 @@ public sealed class ServiceManagementService(
             saved = store.UpdateLoaner(loaner);
         }
 
-        access.Log(actor, bookId, "service.loaner_updated", saved.Code,
-            $"更新备用机 #{saved.Id} {saved.Code} {saved.Name}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.Code);
 
-    public LoanerItem LendLoaner(int actorUserId, int bookId, int loanerId, LendLoanerReq req, string? ip = null)
+    public LoanerItem LendLoaner(Caller caller, int loanerId, LendLoanerReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.loaner_lent", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Loaners);
+        gl.M.RequireModuleFeature(ModuleFeature.Loaners);
+        var bookId = caller.BookId;
 
         LoanerItem savedLoaner;
         ServiceOrder linkedOrder;
@@ -360,54 +352,47 @@ public sealed class ServiceManagementService(
             linkedOrder = store.UpdateOrder(order);
         }
 
-        access.Log(actor, bookId, "service.loaner_lent", savedLoaner.Code,
-            $"备用机 {savedLoaner.Code} 借出至服务单 {linkedOrder.No}", true, ip);
-        return savedLoaner;
-    }
+        return (Loaner: Snapshot.Copy(savedLoaner), Order: linkedOrder.No);
+    }, r => $"{r.Loaner.Code} → {r.Order}").Loaner;
 
-    public LoanerItem ReturnLoaner(int actorUserId, int bookId, int loanerId, string? ip = null)
+    public LoanerItem ReturnLoaner(Caller caller, int loanerId) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.loaner_returned", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
         LoanerItem savedLoaner;
-        int? previousOrderId;
         lock (_opLock)
         {
-            var loaner = store.FindLoanerById(bookId, loanerId)
+            var loaner = store.FindLoanerById(caller.BookId, loanerId)
                 ?? throw new NotFoundDomainException($"备用机不存在：#{loanerId}");
 
             if (loaner.Status != LoanerStatus.Lent || loaner.CurrentlyLentToOrderId == null)
                 throw new ArgumentException($"备用机 {loaner.Code} 当前未借出，无需归还");
 
-            previousOrderId = loaner.CurrentlyLentToOrderId;
             loaner.CurrentlyLentToOrderId = null;
             loaner.Status = LoanerStatus.Available;
             savedLoaner = store.UpdateLoaner(loaner);
         }
 
-        access.Log(actor, bookId, "service.loaner_returned", savedLoaner.Code,
-            $"备用机 {savedLoaner.Code} 已从服务单 #{previousOrderId} 归还入库", true, ip);
-        return savedLoaner;
-    }
+        return Snapshot.Copy(savedLoaner);
+    }, r => r.Code);
 
     // ---------- Service Contract CRUD, Sign & Revenue Deferral Recognition ----------
 
-    public IReadOnlyList<ServiceContract> ListContracts(int bookId, string? customerCode = null, string? status = null)
+    public IReadOnlyList<ServiceContract> ListContracts(Caller caller, string? customerCode = null, string? status = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
         ServiceContractStatus? parsed = string.IsNullOrWhiteSpace(status) ? null : ParseContractStatus(status);
-        return store.ListContracts(bookId, customerCode, parsed);
-    }
+        return Snapshot.CopyAll(store.ListContracts(caller.BookId, customerCode, parsed));
+    });
 
-    public ServiceContract GetContract(int bookId, int contractId) =>
-        store.FindContractById(bookId, contractId)
-        ?? throw new NotFoundDomainException($"服务合同不存在：#{contractId}");
+    public ServiceContract GetContract(Caller caller, int contractId) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindContractById(caller.BookId, contractId)
+            ?? throw new NotFoundDomainException($"服务合同不存在：#{contractId}")));
 
-    public ServiceContract CreateContract(int actorUserId, int bookId, CreateServiceContractReq req, string? ip = null)
+    public ServiceContract CreateContract(Caller caller, CreateServiceContractReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.contract_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.ServiceContracts);
+        gl.M.RequireModuleFeature(ModuleFeature.ServiceContracts);
+        var bookId = caller.BookId;
 
         var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
         if (req.EndDate.Date < req.StartDate.Date)
@@ -441,25 +426,16 @@ public sealed class ServiceManagementService(
             });
         }
 
-        access.Log(actor, bookId, "service.contract_created", created.No,
-            $"创建服务合同报价 {created.No}（客户 {created.CustomerCode}，年费 {created.AnnualAmount:N2}，{created.BillingMonths} 个月）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.No);
 
     /// Signs a Quote service contract and generates the monthly ServiceDeferralEntry schedule
     /// (absorbing exact rounding residual on the final month). Optionally posts prepaid billing to G/L.
-    public SignServiceContractResult SignContract(
-        int actorUserId,
-        int bookId,
-        int contractId,
-        SignServiceContractReq? req = null,
-        string? ip = null)
+    public SignServiceContractResult SignContract(Caller caller, int contractId, SignServiceContractReq? req = null) =>
+        exec.Write(caller, Permissions.GlPost, ServicePosting, "service.contract_signed", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.ServiceContracts);
-
-        var gl = books.GetLiveBook(bookId);
+        gl.M.RequireModuleFeature(ModuleFeature.ServiceContracts);
+        var bookId = caller.BookId;
 
         lock (_opLock)
         {
@@ -469,7 +445,6 @@ public sealed class ServiceManagementService(
             if (contract.Status != ServiceContractStatus.Quote)
                 throw new ArgumentException($"服务合同 {contract.No} 当前状态为 {contract.Status}，只有 Quote 状态才能签约");
 
-            lock (gl)
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
                 var months = contract.BillingMonths;
@@ -517,29 +492,18 @@ public sealed class ServiceManagementService(
                 contract.Deferrals = deferrals;
                 var saved = store.UpdateContract(contract);
 
-                access.Log(actor, bookId, "service.contract_signed", saved.No,
-                    $"签约服务合同 {saved.No}，生成 {deferrals.Count} 期递延收入计划，总金额 {totalContractAmount:N2}", true, ip);
-
-                return new SignServiceContractResult(saved, totalContractAmount, deferrals.Count, prepaidGlDocNo);
+                return Snapshot.Copy(new SignServiceContractResult(saved, totalContractAmount, deferrals.Count, prepaidGlDocNo));
             }
         }
-    }
+    }, r => r.Contract.No);
 
     /// Recognizes all unrecognized monthly deferral entries with PeriodDate <= upToDate and posts
-    /// DR Deferred Revenue / CR Service Revenue via GlOps.Post.
-    public RecognizeDeferralResult RecognizeDeferral(
-        int actorUserId,
-        int bookId,
-        int contractId,
-        DateTime upToDate,
-        RecognizeDeferralReq? req = null,
-        string? ip = null)
+    /// DR Deferred Revenue / CR Service Revenue via GlOps.Post. 截止日不填就用账套今天。
+    public RecognizeDeferralResult RecognizeDeferral(Caller caller, int contractId, DateTime? upToDate, RecognizeDeferralReq? req = null) =>
+        exec.Write(caller, Permissions.GlPost, ServicePosting, "service.deferral_recognized", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
-        var cutoff = upToDate.Date;
-        var gl = books.GetLiveBook(bookId);
+        var bookId = caller.BookId;
+        var cutoff = (upToDate ?? exec.TodayInBook(bookId)).Date;
 
         lock (_opLock)
         {
@@ -557,17 +521,16 @@ public sealed class ServiceManagementService(
             if (dueEntries.Count == 0)
             {
                 var remaining = contract.Deferrals.Where(d => !d.Recognized).Sum(d => d.Amount);
-                return new RecognizeDeferralResult(contract, cutoff, 0, 0m, remaining, null);
+                return Snapshot.Copy(new RecognizeDeferralResult(contract, cutoff, 0, 0m, remaining, null));
             }
 
-            lock (gl)
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
                 var totalToRecognize = Round(dueEntries.Sum(d => d.Amount), decimals);
                 if (totalToRecognize <= 0m)
                 {
                     var remaining = contract.Deferrals.Where(d => !d.Recognized).Sum(d => d.Amount);
-                    return new RecognizeDeferralResult(contract, cutoff, 0, 0m, remaining, null);
+                    return Snapshot.Copy(new RecognizeDeferralResult(contract, cutoff, 0, 0m, remaining, null));
                 }
 
                 var postingDate = ResolvePostingDate(gl, bookId, req?.PostingDate);
@@ -593,34 +556,32 @@ public sealed class ServiceManagementService(
                 var saved = store.UpdateContract(contract);
                 var remainingAfter = Round(saved.Deferrals.Where(d => !d.Recognized).Sum(d => d.Amount), decimals);
 
-                access.Log(actor, bookId, "service.deferral_recognized", saved.No,
-                    $"服务合同 {saved.No} 确认 {dueEntries.Count} 期递延收入 {totalToRecognize:N2}，凭证 {doc.No}", true, ip);
-
-                return new RecognizeDeferralResult(saved, cutoff, dueEntries.Count, totalToRecognize, remainingAfter, doc.No);
+                return Snapshot.Copy(new RecognizeDeferralResult(saved, cutoff, dueEntries.Count, totalToRecognize, remainingAfter, doc.No));
             }
         }
-    }
+    }, r => $"{r.Contract.No} → {r.GlDocNo ?? "无凭证"}");
 
     // ---------- Service Order Lifecycle (Create -> Dispatch -> Resolve -> Invoice) ----------
 
-    public IReadOnlyList<ServiceOrder> ListOrders(int bookId, string? customerCode = null, string? status = null)
+    public IReadOnlyList<ServiceOrder> ListOrders(Caller caller, string? customerCode = null, string? status = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
         ServiceOrderStatus? parsed = string.IsNullOrWhiteSpace(status) ? null : ParseOrderStatus(status);
-        return store.ListOrders(bookId, customerCode, parsed);
-    }
+        return Snapshot.CopyAll(store.ListOrders(caller.BookId, customerCode, parsed));
+    });
 
-    public ServiceOrder GetOrder(int bookId, int orderId) =>
-        store.FindOrderById(bookId, orderId)
-        ?? throw new NotFoundDomainException($"服务单不存在：#{orderId}");
+    public ServiceOrder GetOrder(Caller caller, int orderId) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindOrderById(caller.BookId, orderId)
+            ?? throw new NotFoundDomainException($"服务单不存在：#{orderId}")));
 
     /// Creates a new Service Order and automatically applies warranty coverage to Part/Labor lines
     /// when the linked ServiceItem has an active warranty window.
-    public ServiceOrder CreateOrder(int actorUserId, int bookId, CreateServiceOrderReq req, string? ip = null)
+    public ServiceOrder CreateOrder(Caller caller, CreateServiceOrderReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.order_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        var bookId = caller.BookId;
         if (req.Lines?.Any(l => l.CoveredByWarranty == true) == true)
-            books.RequireModuleFeature(bookId, ModuleFeature.Warranty, "服务单明细不能标保修");
+            gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务单明细不能标保修");
 
         var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
         var priority = string.IsNullOrWhiteSpace(req.Priority) ? ServicePriority.Normal : ParsePriority(req.Priority);
@@ -641,7 +602,7 @@ public sealed class ServiceManagementService(
             {
                 var si = store.FindServiceItemById(bookId, siId)
                     ?? throw new NotFoundDomainException($"服务设备不存在：#{siId}");
-                warranty = EvaluateWarranty(si, req.CreatedAtUtc?.Date ?? clock.TodayInBook(bookId));
+                warranty = EvaluateWarranty(si, req.CreatedAtUtc?.Date ?? exec.TodayInBook(bookId));
             }
 
             var no = string.IsNullOrWhiteSpace(req.No)
@@ -673,21 +634,13 @@ public sealed class ServiceManagementService(
             });
         }
 
-        access.Log(actor, bookId, "service.order_created", created.No,
-            $"创建服务单 {created.No}（客户 {created.CustomerCode}，优先级 {created.Priority}，共 {created.Lines.Count} 行）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.No);
 
-    public DispatchServiceOrderResult DispatchOrder(
-        int actorUserId,
-        int bookId,
-        int orderId,
-        DispatchServiceOrderReq req,
-        string? ip = null)
+    public DispatchServiceOrderResult DispatchOrder(Caller caller, int orderId, DispatchServiceOrderReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.order_dispatched", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
+        var bookId = caller.BookId;
         var technician = AccessControlService.NormalizeRequired(req.AssignedTechnician, "指派工程师");
 
         ServiceOrder saved;
@@ -716,23 +669,15 @@ public sealed class ServiceManagementService(
             responseBreached = saved.SlaResponseHours > 0m && responseElapsedHours > saved.SlaResponseHours;
         }
 
-        access.Log(actor, bookId, "service.order_dispatched", saved.No,
-            $"服务单 {saved.No} 派工给 {saved.AssignedTechnician}（响应耗时 {responseElapsedHours:0.##}h，SLA {(responseBreached ? "超时" : "达标")}）", true, ip);
+        return Snapshot.Copy(new DispatchServiceOrderResult(saved, responseElapsedHours, responseBreached));
+    }, r => $"{r.Order.No} → {r.Order.AssignedTechnician}");
 
-        return new DispatchServiceOrderResult(saved, responseElapsedHours, responseBreached);
-    }
-
-    public ResolveServiceOrderResult ResolveOrder(
-        int actorUserId,
-        int bookId,
-        int orderId,
-        ResolveServiceOrderReq? req = null,
-        string? ip = null)
+    public ResolveServiceOrderResult ResolveOrder(Caller caller, int orderId, ResolveServiceOrderReq? req = null) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "service.order_resolved", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        var bookId = caller.BookId;
         if (req?.AdditionalLines?.Any(l => l.CoveredByWarranty == true) == true)
-            books.RequireModuleFeature(bookId, ModuleFeature.Warranty, "服务单明细不能标保修");
+            gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务单明细不能标保修");
 
         ServiceOrder saved;
         decimal responseElapsedHours;
@@ -775,32 +720,22 @@ public sealed class ServiceManagementService(
         }
 
         var compliant = !responseBreached && !resolveBreached;
-        access.Log(actor, bookId, "service.order_resolved", saved.No,
-            $"服务单 {saved.No} 已解决（解决耗时 {resolveElapsedHours:0.##}h，SLA {(compliant ? "达标" : "违约")}）", true, ip);
 
-        return new ResolveServiceOrderResult(
+        return Snapshot.Copy(new ResolveServiceOrderResult(
             saved,
             responseElapsedHours,
             resolveElapsedHours,
             responseBreached,
             resolveBreached,
-            compliant);
-    }
+            compliant));
+    }, r => r.Order.No);
 
     /// Invoices a Resolved Service Order, applying 100% discount to warranty-covered lines and posting
     /// DR Accounts Receivable / CR Service Revenue via GlOps.Post for net billable amounts.
-    public InvoiceServiceOrderResult InvoiceOrder(
-        int actorUserId,
-        int bookId,
-        int orderId,
-        InvoiceServiceOrderReq? req = null,
-        string? ip = null)
+    public InvoiceServiceOrderResult InvoiceOrder(Caller caller, int orderId, InvoiceServiceOrderReq? req = null) =>
+        exec.Write(caller, Permissions.GlPost, ServicePosting, "service.order_invoiced", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
-        var gl = books.GetLiveBook(bookId);
-
+        var bookId = caller.BookId;
         lock (_opLock)
         {
             var order = store.FindOrderById(bookId, orderId)
@@ -809,7 +744,6 @@ public sealed class ServiceManagementService(
             if (order.Status != ServiceOrderStatus.Resolved)
                 throw new ArgumentException($"服务单 {order.No} 当前状态为 {order.Status}，只有 Resolved 状态才能开票入账");
 
-            lock (gl)
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
                 decimal gross = 0m;
@@ -853,13 +787,10 @@ public sealed class ServiceManagementService(
                 order.Status = ServiceOrderStatus.Invoiced;
                 var saved = store.UpdateOrder(order);
 
-                access.Log(actor, bookId, "service.order_invoiced", saved.No,
-                    $"服务单 {saved.No} 开票完成：原价 {gross:N2}，质保减免 {warrantyDiscount:N2}，实收 {netBillable:N2}，凭证 {glDocNo ?? "无（全额质保）"}", true, ip);
-
-                return new InvoiceServiceOrderResult(saved, gross, warrantyDiscount, netBillable, glDocNo);
+                return Snapshot.Copy(new InvoiceServiceOrderResult(saved, gross, warrantyDiscount, netBillable, glDocNo));
             }
         }
-    }
+    }, r => $"{r.Order.No} → {r.InvoicedGlDocNo ?? "无凭证"}");
 
     // ---------- Internal Helpers ----------
 
@@ -1001,15 +932,13 @@ public sealed class ServiceManagementService(
 
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
-        var doc = GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
-        gl.Save();
-        return doc;
+        return GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
     }
 
     DateTime ResolvePostingDate(GlBook gl, int bookId, DateTime? requested)
     {
         if (requested is DateTime d) return d.Date;
-        var today = clock.TodayInBook(bookId);
+        var today = exec.TodayInBook(bookId);
         if (gl.InRange(today)) return today;
         return today < gl.AllowFrom ? gl.AllowFrom.Date : gl.AllowTo.Date;
     }
