@@ -181,7 +181,10 @@
     string _editText = "";
     bool _focusEdit;
 
-    bool _focusInput = true;
+    // The caret goes back to the box only after the user acted (a starter picked, sent, answer done, edit cancelled),
+    // never on opening the page or a conversation: the owner did not want the caret (and Windows' marker next to it) there unasked.
+    bool _focusInput;
+    bool _fitInput; // a restored draft: size the box to it without taking the caret
     bool _scrollBottom;
     DotNetObjectReference<Home>? _self;
 
@@ -275,8 +278,8 @@
         _text = AiChatStore.Drafts.GetValueOrDefault(DraftKey) ?? "";
         _editIndex = null;
         _mentions = new();
-        _focusInput = true;
         _scrollBottom = true;
+        _fitInput = true;
     }
 
     string DraftKey => _chat?.Id ?? "";
@@ -308,7 +311,13 @@
         else if (_focusInput)
         {
             _focusInput = false;
+            _fitInput = false;
             await JS.InvokeVoidAsync("llAiFocus");
+        }
+        if (_fitInput)
+        {
+            _fitInput = false;
+            await JS.InvokeVoidAsync("llAiFit");
         }
         if (_scrollBottom)
         {

@@ -86,7 +86,7 @@
         <span>分段跨度：<b>@_days 天 / 期</b></span>
         <span>
             未清总额：<b>@Ui.Amt(grandTotal)</b>
-            （<b>@rows.Count</b> 家@side.Text() · <b>@itemCount</b> 笔单据@(overdueTotal != 0 ? $" · 其中逾期 {Ui.Amt(overdueTotal)}" : "")）
+            （<b>@rows.Count</b> 家@(side.Text()) ·<b>@itemCount</b> 笔单据@(overdueTotal != 0 ? $" · 其中逾期 {Ui.Amt(overdueTotal)}" : "")）
         </span>
     </div>
 
@@ -237,7 +237,7 @@
         {
             <tfoot>
                 <tr class="grand">
-                    <td colspan="2">合 计（共 @rows.Count 家@side.Text() · @itemCount 笔未清单据）</td>
+                    <td colspan="2">合 计（共 @rows.Count 家@(side.Text()) ·@itemCount 笔未清单据）</td>
                     @for (var k = 0; k < heads.Length; k++)
                     {
                         <td class="ll-rep-num @(k == 0 ? "gl-sep" : "")">@Ui.Amt(bucketTotals[k])</td>

@@ -65,6 +65,11 @@ window.llAiCopy = async function (text) {
     window.llAiInit = function (ref) { page = ref; };
     window.llAiDispose = function () { page = null; mention = null; };
 
+    window.llAiFit = function () {
+        const t = box();
+        if (t) fit(t);
+    };
+
     // Caret to the end of the box (after a starter question, sending, switching conversations). Leaves the caret where it is when
     // the box already has it (typing the next question while an answer comes), and never takes it from another field.
     window.llAiFocus = function () {

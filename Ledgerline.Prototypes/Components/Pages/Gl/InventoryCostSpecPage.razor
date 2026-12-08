@@ -63,7 +63,7 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>估值日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（取数口径：<b>@(_byValuation ? "成本日期 / Valuation Date" : "过账日期 / Posting Date")</b>）</span>
+        <span>估值日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（取数口径：<b>@(_byValuation ? "成本日期" : "过账日期")</b>）</span>
         <span>金额单位：<b>@Gl.Company.Currency</b></span>
         <span>
             总账存货科目核对：

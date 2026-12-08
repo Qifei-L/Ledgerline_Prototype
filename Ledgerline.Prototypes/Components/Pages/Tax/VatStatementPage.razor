@@ -117,10 +117,10 @@
     <header class="ll-rep-header">
         <h1 class="ll-rep-title">增值税申报报表</h1>
         <div class="ll-rep-company">@Gl.Company.Name</div>
-        <div class="ll-rep-subtitle">@cur.Template / @cur.Name@(string.IsNullOrWhiteSpace(cur.Description) ? "" : $" · {cur.Description}")</div>
     </header>
 
     <div class="ll-rep-meta">
+        <span>报表模板：<b>@cur.Template / @cur.Name</b></span>
         <span>申报期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（分录口径：<b>@SelLabel(_sel)</b>）</span>
         <span>
             申报币种：
@@ -176,7 +176,7 @@
                 else
                 {
                     <tr>
-                        <th class="c" style="width:78px">栏号 (Box)</th>
+                        <th class="c" style="width:78px">栏号</th>
                         <th class="l" style="width:78px">行号</th>
                         <th class="l">申报项目说明</th>
                         <th class="l" style="width:290px">计税规则 / 公式口径</th>

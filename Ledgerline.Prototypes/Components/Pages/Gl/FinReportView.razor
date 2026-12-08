@@ -101,10 +101,6 @@
     <header class="ll-rep-header">
         <h1 class="ll-rep-title">@rep.Name</h1>
         <div class="ll-rep-company">@Gl.Company.Name</div>
-        @if (!string.IsNullOrWhiteSpace(rep.Description))
-        {
-            <div class="ll-rep-subtitle">@rep.Description</div>
-        }
     </header>
 
     <div class="ll-rep-meta">
@@ -133,8 +129,8 @@
                         }
                     </tr>
                     <tr>
-                        <th class="l" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">Row</th>
-                        <th class="l" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">Line Description</th>
+                        <th class="l"></th>
+                        <th class="l"></th>
                         @foreach (var c in cols)
                         {
                             var cl = calc.Cols.Lines[c];

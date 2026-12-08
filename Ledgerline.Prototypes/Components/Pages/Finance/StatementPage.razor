@@ -201,7 +201,7 @@ else
                 <tbody>
                     <tr class="sec-sub">
                         <td class="ll-rep-code">@s.From.ToString("yyyy-MM-dd")</td>
-                        <td colspan="4">期初余额（Opening Balance）</td>
+                        <td colspan="4">期初余额</td>
                         <td class="ll-rep-num gl-sep"><span class="zero">—</span></td>
                         <td class="ll-rep-num">@Ui.Amt(Gl, s.Currency, s.Opening)</td>
                     </tr>
@@ -243,7 +243,7 @@ else
                 <tfoot>
                     <tr class="grand">
                         <td class="ll-rep-code">@s.To.ToString("yyyy-MM-dd")</td>
-                        <td colspan="4">期末余额（Closing Balance · 本期共 @s.Lines.Count 笔变动）</td>
+                        <td colspan="4">期末余额（本期共 @s.Lines.Count 笔变动）</td>
                         <td class="ll-rep-num gl-sep">@Ui.Amt(Gl, s.Currency, netChange)</td>
                         <td class="ll-rep-num">@Ui.Amt(Gl, s.Currency, s.Closing)</td>
                     </tr>
