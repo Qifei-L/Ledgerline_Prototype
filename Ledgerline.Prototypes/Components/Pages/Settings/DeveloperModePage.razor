@@ -1,4 +1,5 @@
 @page "/settings/developer"
+@inject NavigationManager Nav
 
 @* 开发者模式：勾上后菜单、搜索和设置区里显示还没做的占位页面（标“未做”）；不勾就全部收起来。 *@
 <PageTitle>开发者模式</PageTitle>
@@ -11,5 +12,5 @@
 </div>
 
 @code {
-    void Set(bool on) => PageMap.DevMode = on;
+    void Set(bool on) { PageMap.DevMode = on; Nav.NavigateTo(Nav.Uri, forceLoad: true); }
 }
