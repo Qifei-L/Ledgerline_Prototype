@@ -1,5 +1,6 @@
 using Ledgerline.Api;
 using Ledgerline.Application.BcConfig;
+using Ledgerline.Application.Inventory;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
@@ -217,19 +218,8 @@ public static partial class FinanceApi
             };
         }));
         // 缺货检查: an item's stock at a warehouse against a quantity about to be sold; warn = Sales Setup 缺货提醒 applies.
-        api.MapGet("/items/{name}/stock-check", (HttpContext http, string name, decimal? qty, string? location) => Do(http, Permissions.ArRead, gl =>
-        {
-            var item = GlOps.FindItem(gl.M, name);
-            var loc = gl.M.RequireLocationId(location, "缺货检查");
-            var onHand = gl.OnHand(item.Id, loc.Value);
-            var short_ = item.Type == ItemType.Inventory && onHand < (qty ?? 0m);
-            return new
-            {
-                item = item.Name, location = gl.M.LocName(loc.Value), onHand, qty = qty ?? 0m,
-                shortQty = short_ ? (qty ?? 0m) - onHand : 0m, warn = short_ && gl.M.SalesSetup.StockoutWarning,
-                blockedByNegativeStock = short_ && gl.M.InvSetup.PreventNegativeInventory
-            };
-        }));
+        api.MapGet("/items/{name}/stock-check", (HttpContext http, string name, decimal? qty, string? location, InventoryApp inv) =>
+            ApiExecutor.App(http, c => inv.StockCheck(c, name, qty, location)));
         api.MapPost("/applications", (HttpContext http, ApplyReq r) => WExempt(http, IsCustomerSide(r.Side) ? Permissions.ArApply : Permissions.ApApply, "核销/对账", gl =>
         {
             var app = gl.PostApplication(r);

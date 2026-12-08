@@ -9,19 +9,6 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// Local API for item charges, expected cost and the inventory reports.
 public static class InventoryCostApi
 {
-    static IResult Do(HttpContext http, string perm, Func<GlBook, object?> f) => ApiExecutor.Read(http, perm, f);
-    static IResult WExempt(HttpContext http, string perm, string reason, Func<GlBook, object?> f) =>
-        ApiExecutor.Write(http, perm, ApprovalRequirement.Exempt(reason), f);
-
-    public static object ValueOut(GlBook gl, ValueEntry v) => new
-    {
-        no = v.No, postingDate = v.Date.ToString("yyyy-MM-dd"), valuationDate = v.ValuationDate.ToString("yyyy-MM-dd"), doc = v.DocNo,
-        itemLedgerEntryNo = v.IleNo, item = gl.M.ItemById(v.ItemId)?.Name,
-        itemLedgerEntryQuantity = v.IleQty, invoicedQuantity = v.InvoicedQty,
-        costAmountExpected = v.ExpectedAmount, costAmountActual = v.ActualAmount, expectedCostPostedToGl = v.ExpectedPostedToGl,
-        expectedCost = v.ExpectedCost, entryType = v.EntryType.ToString(), itemChargeNo = v.ChargeNo, adjustment = v.IsAdjustment, account = gl.M.AccLabel(v.InvAccountId)
-    };
-
     public static void MapInventoryCostApi(this WebApplication app)
     {
         var api = app.MapGroup("/api");

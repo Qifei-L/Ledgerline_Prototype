@@ -55,3 +55,31 @@ public sealed record PlanningSuggestionView(string Item, string? Vendor, decimal
 
 /// 删除结果：被删的那条的编号或 id。
 public sealed record DeletedView<T>(T Deleted);
+
+// ---------- 仓库、商品类别、商品 ----------
+
+public sealed record LocationView(int Id, string Code, string Name, string Name2, string Address, string Address2, string City,
+    string PostCode, string County, string Country, string Contact, string Phone, string Fax, string Email, string HomePage);
+public sealed record LocationCodeView(int Id, string Code, string Name);
+public sealed record CategoryView(int Id, string Code, string Description, int? ParentId, string? Parent, int Level, int Items, int ItemsIncludingChildren);
+
+public sealed record ItemView(int Id, string No, string Item, string Type, string BaseUnit, int? CategoryId, string? Category, string CostingMethod,
+    string GenProdPostingGroup, string InventoryPostingGroup, IReadOnlyList<string> SalesTaxes, IReadOnlyList<string> PurchaseTaxes,
+    decimal UnitCost, decimal LastDirectCost, decimal StandardCost, decimal IndirectCostPercent, bool CostIsAdjusted,
+    decimal UnitPrice, decimal ProfitPercent, string PriceProfitCalc, decimal PriceForSales,
+    bool Blocked, bool SalesBlocked, bool PurchaseBlocked, string TrackingCode, IReadOnlyList<TrackingView> Tracking,
+    decimal Inventory, decimal Value, decimal GrossWeight, decimal NetWeight, decimal UnitVolume, string Barcode);
+public sealed record TrackingView(string? Lot, string? Serial, string Location, decimal Qty, string? Expiry);
+public sealed record ItemSavedView(ItemView Item, string Note);
+
+public sealed record ItemListView(int Total, int Page, int PageSize, Dictionary<string, string> Filters, long Ms, IReadOnlyList<ItemListRow> Items);
+public sealed record ItemListRow(string No, string Item, string Type, string? Category, string BaseUnit, string CostingMethod,
+    string GenProdPostingGroup, string InventoryPostingGroup, IReadOnlyList<string> SalesTaxes, IReadOnlyList<string> PurchaseTaxes,
+    decimal UnitPrice, string Blocked, string TrackingCode, decimal Inventory, decimal Value);
+
+public sealed record ItemLedgerView(string Item, decimal Qty, decimal Value, Dictionary<string, decimal> ValueByAccount, IReadOnlyList<ItemLedgerEntryView> Entries);
+public sealed record ItemLedgerEntryView(int No, string Date, string Doc, string Location, decimal Qty, string? LotNo, string? SerialNo, string? Expiry,
+    string Account, decimal InvoicedQuantity, decimal CostAmountExpected, decimal CostAmountActual, IReadOnlyList<ValueEntryView> Values);
+
+public sealed record AdjustCostView(long Ms, int ValueEntriesAppended, int GlEntriesAppended, int? Register);
+public sealed record StockCheckView(string Item, string Location, decimal OnHand, decimal Qty, decimal ShortQty, bool Warn, bool BlockedByNegativeStock);

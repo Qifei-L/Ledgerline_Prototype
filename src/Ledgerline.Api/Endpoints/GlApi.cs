@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ledgerline.Api;
+using Ledgerline.Application.Inventory;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
@@ -239,20 +240,6 @@ public static class GlApi
         return new { ms = sw.ElapsedMilliseconds, glEntriesAppended = gl.Entries.Count - e0, valueEntriesAppended = gl.Values.Count - v0, document = DocOut(gl, d) };
     }
 
-    static object ItemOut(GlBook gl, Item i) => new
-    {
-        id = i.Id, no = i.No, item = i.Name, type = i.Type.Text(), baseUnit = i.Unit, categoryId = i.CategoryId, category = i.Category, costingMethod = i.Costing.Text(),
-        genProdPostingGroup = i.GenProd, inventoryPostingGroup = i.InvGroup,
-        salesTaxes = i.SalesTaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).ToList(),
-        purchaseTaxes = i.PurchaseTaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).ToList(),
-        unitCost = gl.UnitCost(i), lastDirectCost = gl.LastDirectCost(i), standardCost = i.StandardCost, indirectCostPercent = i.IndirectCostPercent,
-        costIsAdjusted = gl.CostAdjusted(i),
-        unitPrice = i.UnitPrice, profitPercent = gl.ShownProfitPercent(i), priceProfitCalc = i.PriceCalc.Text(), priceForSales = gl.EffectivePrice(i),
-        blocked = i.Blocked, salesBlocked = i.SalesBlocked, purchaseBlocked = i.PurchaseBlocked, trackingCode = i.Tracking.Text(),
-        tracking = gl.OnHand(i.Id).Select(x => new { lot = x.Lot, serial = x.Serial, location = gl.M.LocName(x.Location), qty = x.Qty, expiry = x.Expiry?.ToString("yyyy-MM-dd") }),
-        inventory = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id), grossWeight = i.GrossWeight, netWeight = i.NetWeight, unitVolume = i.UnitVolume, barcode = i.Barcode
-    };
-
     static object ContactOut(GlBook gl, Contact c) => new
     {
         id = c.Id, code = c.Code, name = c.Name, customer = c.IsCustomer, vendor = c.IsVendor, genBusPostingGroup = c.GenBus,
@@ -277,11 +264,6 @@ public static class GlApi
         @base = w.Base, percent = w.Percent, amount = w.Amount, account = gl.M.AccLabel(w.AccountId), certificateNo = w.CertificateNo == "" ? null : w.CertificateNo,
         transaction = w.TransactionNo, tags = w.Tags
     };
-
-    static Dictionary<string, string> ViewFilters(GlBook gl, string page, string name) =>
-        ItemFilter.Predefined.FirstOrDefault(p => p.Name == name).Filters
-        ?? gl.Views.FirstOrDefault(v => v.Page == page && v.Name == name)?.Filters
-        ?? throw new ArgumentException($"没有视图：{name}");
 
     static object ViewsOf(GlBook gl, string page) =>
         (page == "items" ? ItemFilter.Predefined.Select(p => new { name = p.Name, predefined = true, filters = p.Filters }) : [])
@@ -352,9 +334,9 @@ public static class GlApi
             gl.M.TimeRegister.Where(e => user == null || e.User == user).OrderBy(e => e.Date).ThenBy(e => e.User)
                 .Select(e => new { user = e.User, date = e.Date.ToString("yyyy-MM-dd"), firstAt = e.FirstAt.ToString("HH:mm:ss"), lastAt = e.LastAt.ToString("HH:mm:ss"), minutes = e.Minutes, postings = e.Postings })
                 .ToList()));
-        api.MapPost("/locations", (HttpContext http, LocationReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.AddLocation(gl.M, r)));
-        api.MapPut("/locations/{id:int}", (HttpContext http, int id, LocationReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.SetLocation(gl.M, id, r)));
-        api.MapPut("/locations/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => { var l = GlOps.RenameLocationCode(gl.M, id, r.Code); return new { id = l.Id, code = l.Code, name = l.Name }; }));
+        api.MapPost("/locations", (HttpContext http, LocationReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.AddLocation(c, r)));
+        api.MapPut("/locations/{id:int}", (HttpContext http, int id, LocationReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetLocation(c, id, r)));
+        api.MapPut("/locations/{id:int}/code", (HttpContext http, int id, RenameCodeReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.RenameLocationCode(c, id, r)));
         api.MapPost("/contacts", (HttpContext http, ContactReq r) => WExempt(http, ContactWritePermission(r), "主数据维护", gl =>
         {
             var c = GlOps.AddContact(gl.M, r);
@@ -368,39 +350,17 @@ public static class GlApi
             GlOps.SetContact(gl.M, c, r);
             return ContactOut(gl, c);
         }));
-        api.MapPost("/item-categories", (HttpContext http, CategoryReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.AddCategory(gl.M, r).Code));
-        api.MapPut("/item-categories/{id:int}", (HttpContext http, int id, CategoryReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.SetCategory(gl.M, id, r).Code));
-        api.MapDelete("/item-categories/{id:int}", (HttpContext http, int id) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => new { deleted = GlOps.DeleteCategory(gl.M, id).Code }));
-        api.MapGet("/item-categories", (HttpContext http) => Do(http, Permissions.InventoryRead, gl =>
-        {
-            var (direct, total) = gl.M.CategoryCounts();
-            return gl.M.CategoryTree().Select(x => new
-            {
-                id = x.Cat.Id, code = x.Cat.Code, description = x.Cat.Description, parentId = x.Cat.ParentId, parent = x.Cat.Parent, level = x.Depth,
-                items = direct.GetValueOrDefault(x.Cat.Code), itemsIncludingChildren = total.GetValueOrDefault(x.Cat.Code)
-            }).ToList();
-        }));
-        api.MapPost("/item-templates", (HttpContext http, TemplateReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.PutTemplate(gl.M, r).Code));
-        api.MapDelete("/item-templates/{id:int}", (HttpContext http, int id) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => new { deleted = GlOps.DeleteTemplate(gl.M, id).Code }));
-        api.MapPost("/items", (HttpContext http, ItemReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl =>
-        {
-            var i = GlOps.AddItem(gl.M, r);
-            if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
-            return ItemOut(gl, i);
-        }));
-        api.MapPut("/items/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl => ItemOut(gl, GlOps.RenameItemCode(gl.M, id, r.Code))));
-        api.MapDelete("/items/{id:int}", (HttpContext http, int id) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl =>
-        {
-            var i = GlOps.DeleteItem(gl, id);
-            return new { deleted = $"{i.No} {i.Name}" };
-        }));
-        api.MapGet("/items/{name}", (HttpContext http, string name) => Do(http, Permissions.InventoryRead, gl => ItemOut(gl, GlOps.FindItem(gl.M, name))));
-        api.MapPut("/items/{name}", (HttpContext http, string name, ItemReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl =>
-        {
-            var i = GlOps.FindItem(gl.M, name);
-            GlOps.SetItem(gl.M, i, r);
-            return new { item = ItemOut(gl, i), note = "只影响以后过账" };
-        }));
+        api.MapPost("/item-categories", (HttpContext http, CategoryReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.AddCategory(c, r)));
+        api.MapPut("/item-categories/{id:int}", (HttpContext http, int id, CategoryReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetCategory(c, id, r)));
+        api.MapDelete("/item-categories/{id:int}", (HttpContext http, int id, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteCategory(c, id)));
+        api.MapGet("/item-categories", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Categories(c)));
+        api.MapPost("/item-templates", (HttpContext http, TemplateReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.PutTemplate(c, r)));
+        api.MapDelete("/item-templates/{id:int}", (HttpContext http, int id, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteTemplate(c, id)));
+        api.MapPost("/items", (HttpContext http, ItemReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.AddItem(c, r)));
+        api.MapPut("/items/{id:int}/code", (HttpContext http, int id, RenameCodeReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.RenameItemCode(c, id, r)));
+        api.MapDelete("/items/{id:int}", (HttpContext http, int id, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteItem(c, id)));
+        api.MapGet("/items/{name}", (HttpContext http, string name, InventoryApp inv) => ApiExecutor.App(http, c => inv.Item(c, name)));
+        api.MapPut("/items/{name}", (HttpContext http, string name, ItemReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetItem(c, name, r)));
         // Posting setup tables (one row per exact combination; PUT creates or replaces the row)
         api.MapGet("/setup/general", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => gl.M.GeneralSetups
             .OrderBy(g => g.GenBus, StringComparer.Ordinal).ThenBy(g => g.GenProd, StringComparer.Ordinal)
@@ -414,19 +374,13 @@ public static class GlApi
                 inventoryVariance = gl.M.Code(g.InventoryVarianceAccountId), mfgVariance = gl.M.Code(g.MfgVarianceAccountId)
             }).ToList()));
         api.MapPut("/setup/general", (HttpContext http, GeneralSetupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => { GlOps.PutGeneralSetup(gl.M, r); return gl.M.GeneralSetups.Count; }));
-        api.MapPut("/setup/inventory", (HttpContext http, InventorySetupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => { GlOps.PutInventorySetup(gl.M, r); return gl.M.InventorySetups.Count; }));
+        api.MapPut("/setup/inventory", (HttpContext http, InventorySetupReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.PutInventorySetup(c, r)));
         api.MapPut("/posting-groups", (HttpContext http, GroupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => GlOps.PutGroup(gl.M, r)));
         api.MapPut("/setup/customer-groups", (HttpContext http, PartyGroupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code));
         api.MapPut("/setup/vendor-groups", (HttpContext http, PartyGroupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code));
         api.MapPost("/documents", (HttpContext http, DocReq r) => W(http, DocPermission(r.Type), gl => DocApproval(gl, r), gl => Timed(gl, () => GlOps.Post(gl, r))));
         api.MapPost("/documents/{no}/reverse", (HttpContext http, string no, ReverseReq? r) => WExempt(http, Permissions.GlReverse, "凭证冲销", gl => Timed(gl, () => GlOps.Reverse(gl, no, r))));
-        api.MapPost("/adjust-cost", (HttpContext http, AdjustCostReq? r) => WExempt(http, Permissions.InventoryCost, "成本调整", gl =>
-        {
-            var e0 = gl.Entries.Count;
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var n = gl.AdjustCost(r?.Items is { Count: > 0 } its ? its.Select(x => GlOps.FindItem(gl.M, x).Id).ToHashSet() : null);
-            return new { ms = sw.ElapsedMilliseconds, valueEntriesAppended = n, glEntriesAppended = gl.Entries.Count - e0, register = n == 0 ? (int?)null : gl.Registers.Last().No };
-        }));
+        api.MapPost("/adjust-cost", (HttpContext http, AdjustCostReq? r, InventoryApp inv) => ApiExecutor.App(http, c => inv.AdjustCost(c, r)));
 
         api.MapGet("/settings", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => Settings(gl)));
         api.MapPut("/settings", (HttpContext http, SettingsReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl =>
@@ -528,45 +482,14 @@ public static class GlApi
         api.MapGet("/vat/settlements", (HttpContext http) => Do(http, Permissions.TaxRead, gl => gl.Registers.Where(x => x.SourceCode == "VATSTMT").Select(x => RegOut(gl, x)).ToList()));
 
         // ---------- many items, list views, analysis mode ----------
-        api.MapPost("/bulk-items", (HttpContext http, BulkItemsReq? r) => WExempt(http, Permissions.InventoryWrite, "批量导入", gl => BulkItems.Run(gl, r ?? new BulkItemsReq())));
+        api.MapPost("/bulk-items", (HttpContext http, BulkItemsReq? r, InventoryApp inv) => ApiExecutor.App(http, c => inv.BulkItems(c, r)));
         api.MapGet("/items", (HttpContext http, string? search, string? category, string? type, string? blocked, bool? hasStock, string? costing,
-            string? genProd, string? invGroup, string? tax, string? view, string? sort, bool? desc, int? page, int? pageSize) => Do(http, Permissions.InventoryRead, gl =>
-        {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var f = view != null ? ItemFilter.From(ViewFilters(gl, "items", view)) : new ItemFilter
+            string? genProd, string? invGroup, string? tax, string? view, string? sort, bool? desc, int? page, int? pageSize, InventoryApp inv) =>
+            ApiExecutor.App(http, c => inv.Items(c, new ItemFilter
             {
                 Search = search, Category = category, Type = type, Blocked = blocked, HasStock = hasStock, Costing = costing,
                 GenProd = genProd, InvGroup = invGroup, Tax = tax
-            };
-            var rows = f.Apply(gl);
-            var values = gl.ItemValues();
-            IEnumerable<Item> sorted = sort switch
-            {
-                null or "no" => rows.OrderBy(i => i.No),
-                "name" => rows.OrderBy(i => i.Name, StringComparer.Ordinal),
-                "price" => rows.OrderBy(i => i.UnitPrice),
-                "inventory" => rows.OrderBy(i => gl.ItemQty(i.Id)),
-                "value" => rows.OrderBy(i => values.GetValueOrDefault(i.Id)),
-                "category" => rows.OrderBy(i => i.Category),
-                _ => throw new ArgumentException($"排序字段看不懂：{sort}（no / name / price / inventory / value / category）")
-            };
-            if (desc == true) sorted = sorted.Reverse();
-            var size = Math.Clamp(pageSize ?? 100, 1, 1000);
-            var p = Math.Max(1, page ?? 1);
-            return new
-            {
-                total = rows.Count, page = p, pageSize = size, filters = f.ToDict(), ms = sw.ElapsedMilliseconds,
-                items = sorted.Skip((p - 1) * size).Take(size).Select(i => new
-                {
-                    no = i.No, item = i.Name, type = i.Type.Text(), category = i.Category, baseUnit = i.Unit, costingMethod = i.Costing.Text(),
-                    genProdPostingGroup = i.GenProd, inventoryPostingGroup = i.InvGroup,
-                    salesTaxes = i.SalesTaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).ToList(),
-                    purchaseTaxes = i.PurchaseTaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).ToList(),
-                    unitPrice = i.UnitPrice, blocked = ItemFilter.BlockText(i), trackingCode = i.Tracking.Text(),
-                    inventory = gl.ItemQty(i.Id), value = values.GetValueOrDefault(i.Id)
-                }).ToList()
-            };
-        }));
+            }, view, sort, desc, page, pageSize)));
         api.MapGet("/views", (HttpContext http, string? page) => Do(http, Permissions.ReportsRead, gl => ViewsOf(gl, page ?? "items")));
         api.MapPost("/views", (HttpContext http, ViewReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => gl.SaveView(r.Page ?? "items", r.Name, r.Filters ?? new())));
         api.MapDelete("/views/{page}/{name}", (HttpContext http, string page, string name) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => new { deleted = gl.Views.RemoveAll(v => v.Page == page && v.Name == name) }));
@@ -685,25 +608,7 @@ public static class GlApi
                 totalCredit = bal.Where(x => x.Value < 0).Sum(x => -x.Value)
             };
         }));
-        api.MapGet("/item-ledger", (HttpContext http, string item) => Do(http, Permissions.InventoryRead, gl =>
-        {
-            var i = GlOps.FindItem(gl.M, item);
-            return new
-            {
-                item = i.Name, qty = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id),
-                valueByAccount = gl.ItemValueByAccount(i.Id).Where(kv => kv.Value != 0).ToDictionary(kv => gl.M.AccLabel(kv.Key), kv => kv.Value),
-                entries = gl.Iles.Where(e => e.ItemId == i.Id).Select(e => new
-                {
-                    no = e.No, date = e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, location = gl.M.LocName(e.LocationId), qty = e.Qty,
-                    lotNo = e.LotNo, serialNo = e.SerialNo, expiry = e.Expiry?.ToString("yyyy-MM-dd"),
-                    account = gl.M.AccLabel(e.InvAccountId),
-                    invoicedQuantity = (e.FromReceipt || e.FromShipment) ? gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.InvoicedQty) : e.Qty,
-                    costAmountExpected = gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.ExpectedAmount),
-                    costAmountActual = gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.ActualAmount),
-                    values = gl.Values.Where(v => v.IleNo == e.No).Select(v => InventoryCostApi.ValueOut(gl, v))
-                })
-            };
-        }));
+        api.MapGet("/item-ledger", (HttpContext http, string item, InventoryApp inv) => ApiExecutor.App(http, c => inv.ItemLedger(c, item)));
         api.MapGet("/documents", (HttpContext http) => Do(http, Permissions.GlRead, gl => gl.Docs.Where(d => d.Posted)
             .Select(d => new { no = d.No, type = d.Kind.Text(), date = d.Date.ToString("yyyy-MM-dd"), correctedBy = gl.CorrectedBy(d)?.No }).ToList()));
         api.MapGet("/documents/{no}", (HttpContext http, string no) => Do(http, Permissions.GlRead, gl =>
