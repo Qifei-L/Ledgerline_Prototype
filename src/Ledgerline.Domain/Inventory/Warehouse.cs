@@ -186,6 +186,7 @@ public static class WarehouseOps
 
     public static Bom PutBom(BcMaster m, BomReq r)
     {
+        m.RequireModuleFeature(ModuleFeature.Assembly);
         var parent = GlOps.FindItem(m, r.Item);
         if (parent.Type != ItemType.Inventory) throw new ArgumentException($"{parent.Name} 不是库存商品，不能组装");
         if (r.Lines.Count == 0) throw new ArgumentException("物料清单至少要有一个组件");
@@ -211,6 +212,7 @@ public static class WarehouseOps
     public static AssemblyRecord Assemble(GlBook gl, AssemblyReq r)
     {
         var m = gl.M;
+        m.RequireModuleFeature(ModuleFeature.Assembly);
         var parent = GlOps.FindItem(m, r.Item);
         var bom = m.Boms.FirstOrDefault(b => b.ParentItemId == parent.Id) ?? throw new ArgumentException($"{parent.Name} 没有物料清单");
         if (r.Qty <= 0) throw new ArgumentException("组装数量要大于 0");

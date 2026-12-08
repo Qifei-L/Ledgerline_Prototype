@@ -160,6 +160,7 @@ public sealed class WmsService(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
         EnsureBookExists(bookId);
+        books.RequireModuleFeature(bookId, ModuleFeature.Bins);
 
         var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
         var binCode = NormalizeCode(req.Code, "库位代码");
@@ -226,6 +227,7 @@ public sealed class WmsService(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
         EnsureBookExists(bookId);
+        books.RequireModuleFeature(bookId, ModuleFeature.Bins);
 
         var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
         var binCode = NormalizeCode(req.BinCode, "库位代码");
@@ -309,6 +311,7 @@ public sealed class WmsService(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
         EnsureBookExists(bookId);
+        books.RequireModuleFeature(bookId, ModuleFeature.WarehouseActivities);
 
         var actType = ParseActivityType(req.Type);
         var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
@@ -393,6 +396,7 @@ public sealed class WmsService(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
         EnsureBookExists(bookId);
+        books.RequireModuleFeature(bookId, ModuleFeature.WarehouseActivities);
 
         WarehouseActivity registered;
         lock (_opLock)
@@ -622,6 +626,7 @@ public sealed class WmsService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
+        if (!string.IsNullOrWhiteSpace(req?.FromBinCode)) books.RequireModuleFeature(bookId, ModuleFeature.Bins, "调拨不能指定库位");
         var gl = books.GetLiveBook(bookId);
 
         TransferOrder saved;
@@ -722,6 +727,7 @@ public sealed class WmsService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
+        if (!string.IsNullOrWhiteSpace(req?.ToBinCode)) books.RequireModuleFeature(bookId, ModuleFeature.Bins, "调拨不能指定库位");
         var gl = books.GetLiveBook(bookId);
 
         TransferOrder saved;
@@ -1284,5 +1290,14 @@ public sealed class WmsService(
         WmsActivityType.Pick => "拣货",
         WmsActivityType.Movement => "移库",
         _ => type.ToString()
+    };
+
+    /// What this service holds that still uses a 模块功能: bins, open warehouse activities.
+    public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
+    {
+        ModuleFeature.Bins => FeatureSwitches.Few(store.ListBins(bookId).Select(b => $"库位 {b.LocationCode}/{b.Code}")),
+        ModuleFeature.WarehouseActivities => FeatureSwitches.Few(store.ListActivities(bookId)
+            .Where(a => a.Status == WmsActivityStatus.Open).Select(a => $"未登记的仓库作业 {a.No}")),
+        _ => []
     };
 }

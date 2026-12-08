@@ -116,11 +116,12 @@ public static class GovernanceApi
                 return svc.ListDelegates(bookId);
             }));
 
-        delegates.MapPost("", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, CreateApprovalDelegateReq req) =>
+        delegates.MapPost("", (HttpContext http, AccessControlService access, ApprovalService svc, MultiBookManager books, int bookId, CreateApprovalDelegateReq req) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
                 access.RequirePermission(uid, bookId, req.UserId == uid ? Permissions.BooksRead : Permissions.SettingsManage);
+                books.RequireModuleFeature(bookId, Prototypes.GeneralLedger.ModuleFeature.ApprovalDelegates);
                 return svc.CreateDelegate(bookId, req);
             }, StatusCodes.Status201Created));
 

@@ -175,6 +175,8 @@ public sealed class ServiceManagementService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        if (req.WarrantyPartsUntil != null || req.WarrantyLaborUntil != null)
+            books.RequireModuleFeature(bookId, ModuleFeature.Warranty, "服务设备不能填保修期");
 
         var name = AccessControlService.NormalizeRequired(req.Name, "服务设备名称");
         var itemCode = AccessControlService.NormalizeRequired(req.ItemCode, "关联物料编码").ToUpperInvariant();
@@ -218,6 +220,8 @@ public sealed class ServiceManagementService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        if (req.WarrantyPartsUntil != null || req.WarrantyLaborUntil != null)
+            books.RequireModuleFeature(bookId, ModuleFeature.Warranty, "服务设备不能填保修期");
 
         ServiceItem saved;
         lock (_opLock)
@@ -245,6 +249,7 @@ public sealed class ServiceManagementService(
 
     public WarrantyCheckResult CheckWarranty(int bookId, int serviceItemId, DateTime? asOfDate = null)
     {
+        books.RequireModuleFeature(bookId, ModuleFeature.Warranty);
         var item = store.FindServiceItemById(bookId, serviceItemId)
             ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}");
 
@@ -261,6 +266,7 @@ public sealed class ServiceManagementService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Loaners);
 
         var name = AccessControlService.NormalizeRequired(req.Name, "备用机名称");
         var status = string.IsNullOrWhiteSpace(req.Status) ? LoanerStatus.Available : ParseLoanerStatus(req.Status);
@@ -328,6 +334,7 @@ public sealed class ServiceManagementService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Loaners);
 
         LoanerItem savedLoaner;
         ServiceOrder linkedOrder;
@@ -400,6 +407,7 @@ public sealed class ServiceManagementService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.ServiceContracts);
 
         var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
         if (req.EndDate.Date < req.StartDate.Date)
@@ -449,6 +457,7 @@ public sealed class ServiceManagementService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.ServiceContracts);
 
         var gl = books.GetLiveBook(bookId);
 
@@ -610,6 +619,8 @@ public sealed class ServiceManagementService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        if (req.Lines?.Any(l => l.CoveredByWarranty == true) == true)
+            books.RequireModuleFeature(bookId, ModuleFeature.Warranty, "服务单明细不能标保修");
 
         var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
         var priority = string.IsNullOrWhiteSpace(req.Priority) ? ServicePriority.Normal : ParsePriority(req.Priority);
@@ -720,6 +731,8 @@ public sealed class ServiceManagementService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        if (req?.AdditionalLines?.Any(l => l.CoveredByWarranty == true) == true)
+            books.RequireModuleFeature(bookId, ModuleFeature.Warranty, "服务单明细不能标保修");
 
         ServiceOrder saved;
         decimal responseElapsedHours;
@@ -1097,5 +1110,18 @@ public sealed class ServiceManagementService(
         "part" or "sparepart" or "spare_part" or "配件" or "备件" => ServiceOrderLineKind.Part,
         "fee" or "费用" => ServiceOrderLineKind.Fee,
         _ => throw new ArgumentException($"不支持的服务单行类型：{raw}（可选：Labor / Part / Fee）")
+    };
+
+    /// What this service holds that still uses a 模块功能: contracts quoted or signed, loaners not retired,
+    /// service items with a warranty period.
+    public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
+    {
+        ModuleFeature.ServiceContracts => FeatureSwitches.Few(store.ListContracts(bookId)
+            .Where(c => c.Status is ServiceContractStatus.Quote or ServiceContractStatus.Signed).Select(c => $"服务合同 {c.No}")),
+        ModuleFeature.Loaners => FeatureSwitches.Few(store.ListLoaners(bookId)
+            .Where(l => l.Status != LoanerStatus.Retired).Select(l => $"借用机 {l.Code}")),
+        ModuleFeature.Warranty => FeatureSwitches.Few(store.ListServiceItems(bookId)
+            .Where(i => i.WarrantyPartsUntil != null || i.WarrantyLaborUntil != null).Select(i => $"服务设备 {i.Code} 的保修期")),
+        _ => []
     };
 }

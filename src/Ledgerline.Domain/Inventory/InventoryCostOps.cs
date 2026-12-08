@@ -34,6 +34,8 @@ public static class InventoryCostOps
 
     public static InventorySettings SetInventorySettings(BcMaster m, InventorySettingsReq r)
     {
+        // 存货功能开关 first, before anything changes.
+        if (r.DefaultCostingMethod != null) m.CheckCosting(GlOps.Costing(r.DefaultCostingMethod.Trim().ToLowerInvariant()), "存货设置的默认成本核算方法");
         if (r.ExpectedCostPostingToGl is { } e)
         {
             m.Log("存货设置", "存货设置", "预期成本过账到总账", m.InvSetup.ExpectedCostPostingToGl ? "是" : "否", e ? "是" : "否");
@@ -81,7 +83,6 @@ public static class InventoryCostOps
         if (r.DefaultCostingMethod != null)
         {
             var c = GlOps.Costing(r.DefaultCostingMethod.Trim().ToLowerInvariant());
-            m.CheckCosting(c, "存货设置的默认成本核算方法");
             if (c != s.DefaultCostingMethod)
             {
                 m.Log("存货设置", "存货设置", "默认成本核算方法", s.DefaultCostingMethod.Text(), c.Text());

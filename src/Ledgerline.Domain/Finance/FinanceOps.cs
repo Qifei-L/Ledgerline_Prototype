@@ -182,6 +182,8 @@ public static class FinanceOps
         var m = gl.M;
         var b = m.BankAccounts.FirstOrDefault(x => x.Code == code);
         var isNew = b == null;
+        // 多币种 (往来与购销功能开关) first, before anything changes.
+        if (r.CurrencyCode != null) m.CheckCurrency(r.CurrencyCode, $"银行账户 {code} ");
         if (b == null)
         {
             if (r.PostingGroup == null) throw new ArgumentException("新银行账户要填银行账户过账组（postingGroup）");
@@ -192,7 +194,6 @@ public static class FinanceOps
         if (r.CurrencyCode != null && r.CurrencyCode != b.Currency)
         {
             if (gl.BankEntries.Any(e => e.BankAccountId == b.Id)) throw new ArgumentException($"银行账户 {b.Code} 已经有分录，不能改币种");
-            m.CheckCurrency(r.CurrencyCode, $"银行账户 {b.Code} ");
             Currency? cur = null;
             if (r.CurrencyCode != "")
                 cur = m.Currencies.FirstOrDefault(x => x.Code == r.CurrencyCode) ?? throw new ArgumentException($"找不到币种：{r.CurrencyCode}");

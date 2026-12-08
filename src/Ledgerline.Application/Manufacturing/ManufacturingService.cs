@@ -336,6 +336,7 @@ public sealed class ManufacturingService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
 
         var code = NormalizeCode(req.Code, "工作中心编号");
         var name = AccessControlService.NormalizeRequired(req.Name, "工作中心名称");
@@ -368,6 +369,7 @@ public sealed class ManufacturingService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
 
         WorkCenter saved;
         lock (_opLock)
@@ -399,6 +401,7 @@ public sealed class ManufacturingService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
 
         var code = NormalizeCode(req.Code, "工艺路线编号");
         var version = string.IsNullOrWhiteSpace(req.Version) ? "V1" : NormalizeCode(req.Version, "工艺路线版本");
@@ -431,6 +434,7 @@ public sealed class ManufacturingService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
 
         Routing saved;
         lock (_opLock)
@@ -460,6 +464,7 @@ public sealed class ManufacturingService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
 
         Routing saved;
         lock (_opLock)
@@ -490,6 +495,7 @@ public sealed class ManufacturingService(
         decimal lotSize = 1m,
         DateTime? asOfDate = null)
     {
+        if (!string.IsNullOrWhiteSpace(routingCode)) books.RequireModuleFeature(bookId, ModuleFeature.Routings, "不能按工艺路线算成本");
         if (string.IsNullOrWhiteSpace(bomCode))
             throw new ArgumentException("BOM 编号（bomCode）不能为空");
         if (lotSize <= 0m)
@@ -620,6 +626,7 @@ public sealed class ManufacturingService(
         List<MrpDemandInput>? demands = null,
         bool includeSystemOrders = true)
     {
+        books.RequireModuleFeature(bookId, ModuleFeature.Mrp);
         var manualDemands = demands ?? [];
         if (!includeSystemOrders && manualDemands.Count == 0)
             return [];
@@ -886,6 +893,7 @@ public sealed class ManufacturingService(
         var itemCode = NormalizeItemKey(req.ItemCode, "产成品物料编码");
         var bomCode = NormalizeCode(req.BomCode, "BOM 编号");
         var routingCode = string.IsNullOrWhiteSpace(req.RoutingCode) ? null : NormalizeCode(req.RoutingCode, "工艺路线编号");
+        if (routingCode != null) books.RequireModuleFeature(bookId, ModuleFeature.Routings, "生产订单不能带工艺路线");
         var initialStatus = string.IsNullOrWhiteSpace(req.Status)
             ? ProductionOrderStatus.Planned
             : ParseOrderStatus(req.Status);
@@ -1338,6 +1346,7 @@ public sealed class ManufacturingService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Subcontracting);
 
         var vendorCode = AccessControlService.NormalizeRequired(req.VendorCode, "委外供应商编码");
         if (req.OperationNo <= 0)
@@ -1409,6 +1418,7 @@ public sealed class ManufacturingService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Subcontracting);
 
         var gl = books.GetLiveBook(bookId);
 
@@ -1826,5 +1836,16 @@ public sealed class ManufacturingService(
         "finished" or "已完工" => ProductionOrderStatus.Finished,
         "cancelled" or "canceled" or "已取消" => ProductionOrderStatus.Cancelled,
         _ => throw new ArgumentException($"不支持的生产订单状态：{raw}（可选：Planned / FirmPlanned / Released / Finished / Cancelled）")
+    };
+
+    /// What this service holds that still uses a 模块功能: routings and work centers, subcontract orders not settled or cancelled.
+    public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
+    {
+        ModuleFeature.Routings => FeatureSwitches.Few(store.ListRoutings(bookId).Select(r => $"工艺路线 {r.Code}")
+            .Concat(store.ListWorkCenters(bookId).Select(w => $"工作中心 {w.Code}"))),
+        ModuleFeature.Subcontracting => FeatureSwitches.Few(store.ListSubcontractOrders(bookId)
+            .Where(s => s.Status is SubcontractOrderStatus.Open or SubcontractOrderStatus.Sent or SubcontractOrderStatus.Received)
+            .Select(s => $"未结算的委外单 {s.No}")),
+        _ => []
     };
 }

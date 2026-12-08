@@ -1,6 +1,13 @@
 using Ledgerline.Api;
+using Ledgerline.Application.BcConfig;
+using Ledgerline.Application.FixedAssets;
+using Ledgerline.Application.Governance;
+using Ledgerline.Application.Manufacturing;
 using Ledgerline.Application.Platform;
+using Ledgerline.Application.Projects;
+using Ledgerline.Application.Service;
 using Ledgerline.Application.TradeExt;
+using Ledgerline.Application.Wms;
 using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -44,5 +51,56 @@ public static class FeatureSwitchApi
                 return TradeFeaturesOut(gl, f => ext.TradeFeatureUse(bookId, f));
             });
         });
+
+        api.MapGet("/setup/module-features", (HttpContext http, MultiBookManager books, [AsParameters] ModuleServices s) =>
+        {
+            var bookId = books.ResolveBook(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http)).Record.Id;
+            return Do(http, Permissions.SettingsRead, gl => ModuleFeaturesOut(gl, f => s.Use(bookId, f)));
+        });
+        api.MapPut("/setup/module-features", (HttpContext http, TradeFeaturesReq r, MultiBookManager books, [AsParameters] ModuleServices s) =>
+        {
+            var bookId = books.ResolveBook(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http)).Record.Id;
+            return WExempt(http, Permissions.SettingsManage, "设置变更", gl =>
+            {
+                var want = FeatureSwitches.Want<ModuleFeature>(r.Level, r.Feature, r.On, ModuleFeatureText.On, ModuleFeatureText.Text, "模块");
+                gl.SetModuleFeatures(want, f => s.Use(bookId, f));
+                return ModuleFeaturesOut(gl, f => s.Use(bookId, f));
+            });
+        });
+    }
+
+    static object ModuleFeaturesOut(GlBook gl, Func<ModuleFeature, List<string>> other) => new
+    {
+        level = gl.M.CurrentModuleLevel.ToString(),
+        levelName = gl.M.CurrentModuleLevel.Text(),
+        features = Enum.GetValues<ModuleFeature>().Select(f => new
+        {
+            feature = f.ToString(), module = f.Module(), name = f.Text(), on = gl.M.ModuleFeatureOn(f),
+            inUse = gl.ModuleFeatureUse(f).Concat(other(f)).ToList()
+        }).ToList()
+    };
+
+    /// The module services that keep data outside the book; each says what still uses a 模块功能.
+    public sealed record ModuleServices(
+        ManufacturingService Mfg, ServiceManagementService Svc, WmsService Wms, FixedAssetService Fa,
+        ProjectAndResourceService Proj, ApprovalService Approvals, BcConfigService Bc)
+    {
+        public List<string> Use(int bookId, ModuleFeature f)
+        {
+            var rows = Mfg.ModuleFeatureUse(bookId, f)
+                .Concat(Svc.ModuleFeatureUse(bookId, f))
+                .Concat(Wms.ModuleFeatureUse(bookId, f))
+                .Concat(Fa.ModuleFeatureUse(bookId, f))
+                .Concat(Proj.ModuleFeatureUse(bookId, f))
+                .Concat(Bc.ModuleFeatureUse(bookId, f)).ToList();
+            if (f == ModuleFeature.ApprovalDelegates)
+            {
+                var today = DateTime.UtcNow.Date;
+                rows.AddRange(FeatureSwitches.Few(Approvals.ListDelegates(bookId)
+                    .Where(d => d.Active && d.ToDate.Date >= today)
+                    .Select(d => $"代理审批（到 {d.ToDate:yyyy-MM-dd}）")));
+            }
+            return rows;
+        }
     }
 }

@@ -494,6 +494,9 @@ public sealed class FixedAssetService(
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
 
         var bookDef = ResolveBookDefinition(bookId, depBookCode);
+        // 多折旧账簿 off: only the company book.
+        if (!bookDef.Code.Equals(DefaultCompanyBookCode, StringComparison.OrdinalIgnoreCase))
+            books.RequireModuleFeature(bookId, ModuleFeature.MultiDepBooks, $"只能用公司折旧账簿 {DefaultCompanyBookCode}，不能用 {bookDef.Code}");
         var gl = books.GetLiveBook(bookId);
 
         FaAssetBook saved;
@@ -852,6 +855,7 @@ public sealed class FixedAssetService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.WriteDown);
 
         var bookDef = ResolveBookDefinition(bookId, req.BookCode);
         var entryType = ParseAdjustmentType(req.EntryType);
@@ -1563,6 +1567,7 @@ public sealed class FixedAssetService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Insurance);
         EnsureDefaultBooks(bookId);
 
         var policyNo = NormalizeCode(req.PolicyNo, "保险单号");
@@ -2343,5 +2348,16 @@ public sealed class FixedAssetService(
         FaEntryType.Appreciation => "固定资产重估增值",
         FaEntryType.Maintenance => "固定资产维护费",
         _ => type.ToString()
+    };
+
+    /// What this service holds that still uses a 模块功能: assets in a depreciation book other than the company one,
+    /// insurance policies.
+    public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
+    {
+        ModuleFeature.MultiDepBooks => FeatureSwitches.Few(store.ListAssetBooks(bookId)
+            .Where(b => !b.BookCode.Equals(DefaultCompanyBookCode, StringComparison.OrdinalIgnoreCase))
+            .Select(b => $"资产 {store.FindAssetById(bookId, b.AssetId)?.Code ?? $"#{b.AssetId}"} 在折旧账簿 {b.BookCode}")),
+        ModuleFeature.Insurance => FeatureSwitches.Few(store.ListInsurancePolicies(bookId).Select(p => $"保险单 {p.PolicyNo}")),
+        _ => []
     };
 }

@@ -328,6 +328,9 @@ public static class PartyCardOps
     public static Contact SetCard(GlBook gl, Contact c, PartyCardReq r)
     {
         var m = gl.M;
+        // 维度规则 (模块功能开关) first, before anything changes: a default dimension value or a value-posting rule.
+        if ((r.DefaultDimensions ?? []).Any(d => !string.IsNullOrEmpty(d.Value) || d.ValuePosting != null))
+            m.RequireModuleFeature(ModuleFeature.DimensionRules, $"往来方 {c.Name} 不能设默认维度");
         // 1. Common fields: names, address, communication, tax identifiers.
         if (r.Name2 != null) c.Name2 = r.Name2;
         if (r.SearchName != null) c.SearchName = r.SearchName;

@@ -764,6 +764,7 @@ public sealed class BcConfigService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
+        books.RequireModuleFeature(bookId, ModuleFeature.DimensionRules);
 
         var entityCode = NormalizeRequired(req.EntityCode, "实体代码");
         var dimCode = NormalizeCode(req.DimensionCode, "维度代码");
@@ -916,6 +917,7 @@ public sealed class BcConfigService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
+        books.RequireModuleFeature(bookId, ModuleFeature.DimensionRules);
 
         var dim1Code = NormalizeCode(req.Dimension1Code, "维度 1 代码");
         var dim2Code = NormalizeCode(req.Dimension2Code, "维度 2 代码");
@@ -1181,6 +1183,16 @@ public sealed class BcConfigService(
             };
             return rows.Count > 5 ? [.. rows.Take(5), $"等 {rows.Count} 个"] : rows;
         }
+    }
+
+    /// What this service holds that still uses a 模块功能 (维度规则: default-dimension and combination rules).
+    public List<string> ModuleFeatureUse(int bookId, ModuleFeature f)
+    {
+        if (f != ModuleFeature.DimensionRules) return [];
+        var state = GetOrSeedState(bookId);
+        lock (state.Sync)
+            return FeatureSwitches.Few(state.DefaultDimensions.Select(d => $"默认维度规则 {d.EntityCode} · {d.DimensionCode}")
+                .Concat(state.DimensionCombinations.Select(c => $"维度组合规则 {c.Dimension1Code} × {c.Dimension2Code}")));
     }
 
     public IReadOnlyList<ItemUom> ListItemUoms(int actorUserId, int bookId, string? itemCode = null)

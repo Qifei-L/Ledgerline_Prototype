@@ -271,6 +271,7 @@ public static class GlOps
     public static void SetContact(BcMaster m, Contact c, ContactReq r, bool isNew = false)
     {
         var before = (c.GenBus, Fp: m.FiscalPositionById(c.FiscalPositionId)?.Code, c.CustomerGroup, c.VendorGroup);
+        if (r.CurrencyCode != null) m.CheckCurrency(r.CurrencyCode, $"往来方 {c.Name} ");
         if (r.CustomerPostingGroup != null && m.CustomerGroups.All(g => g.Code != r.CustomerPostingGroup)) throw new ArgumentException($"找不到客户过账组：{r.CustomerPostingGroup}");
         if (r.VendorPostingGroup != null && m.VendorGroups.All(g => g.Code != r.VendorPostingGroup)) throw new ArgumentException($"找不到供应商过账组：{r.VendorPostingGroup}");
         if (r.GenBusPostingGroup != null) c.GenBus = Group(m, m.GenBusGroups, r.GenBusPostingGroup);
@@ -300,10 +301,12 @@ public static class GlOps
 
     public static ItemTemplate PutTemplate(BcMaster m, TemplateReq r)
     {
+        // 存货功能开关 first, before anything changes.
+        if (r.CostingMethod != null) m.CheckCosting(Costing(r.CostingMethod), $"商品模板 {r.Code} ");
         var t = m.Templates.FirstOrDefault(x => x.Code == r.Code);
         if (t == null) { m.Templates.Add(t = new ItemTemplate { Id = m.NextId(), Code = r.Code }); m.Log("商品模板", t.Code, "代码", null, t.Code, "新增"); }
         if (r.Category != null) { t.Category = r.Category; t.CategoryId = m.Categories.FirstOrDefault(c => c.Code == r.Category)?.Id; }
-        if (r.CostingMethod != null) { t.Costing = Costing(r.CostingMethod); m.CheckCosting(t.Costing, $"商品模板 {t.Code} "); }
+        if (r.CostingMethod != null) t.Costing = Costing(r.CostingMethod);
         if (r.GenProdPostingGroup != null) t.GenProd = Group(m, m.GenProdGroups, r.GenProdPostingGroup);
         if (r.InventoryPostingGroup != null) t.InvGroup = Group(m, m.InvGroups, r.InventoryPostingGroup);
         if ((r.SalesTaxes ?? r.Taxes) is { } st) t.SalesTaxIds = ResolveTaxCodes(m, st);
@@ -332,7 +335,10 @@ public static class GlOps
         var before = (item.Category, item.Costing, item.GenProd, item.InvGroup, SalesTaxes: m.TaxLabels(item.SalesTaxIds), PurchaseTaxes: m.TaxLabels(item.PurchaseTaxIds));
         var before2 = (item.Type, item.UnitPrice, item.ProfitPercent, item.PriceCalc, item.StandardCost, item.IndirectCostPercent, item.Blocked, item.SalesBlocked, item.PurchaseBlocked, item.Unit);
         var beforeTracking = item.Tracking;
-        if (r.TrackingCode != null) { item.Tracking = ParseTracking(r.TrackingCode); m.CheckTracking(item.Tracking, $"商品 {item.Name} "); }
+        // 存货功能开关 first, before anything changes.
+        if (r.TrackingCode != null) m.CheckTracking(ParseTracking(r.TrackingCode), $"商品 {item.Name} ");
+        if (r.CostingMethod != null || isNew) m.CheckCosting(r.CostingMethod != null ? Costing(r.CostingMethod) : item.Costing, $"商品 {item.Name} ");
+        if (r.TrackingCode != null) item.Tracking = ParseTracking(r.TrackingCode);
         if (r.Type != null) item.Type = ParseType(r.Type);
         if (r.UnitPrice is { } up) item.UnitPrice = up;
         if (r.ProfitPercent is { } pp) item.ProfitPercent = pp;
@@ -355,7 +361,6 @@ public static class GlOps
         }
         if (r.Unit != null) item.Unit = r.Unit;
         if (r.CostingMethod != null) item.Costing = Costing(r.CostingMethod);
-        if (r.CostingMethod != null || isNew) m.CheckCosting(item.Costing, $"商品 {item.Name} ");
         if (r.GenProdPostingGroup != null) item.GenProd = Group(m, m.GenProdGroups, r.GenProdPostingGroup);
         if (r.InventoryPostingGroup != null) item.InvGroup = Group(m, m.InvGroups, r.InventoryPostingGroup);
         if ((r.SalesTaxes ?? r.Taxes) is { } st) item.SalesTaxIds = ResolveTaxCodes(m, st);
@@ -457,6 +462,13 @@ public static class GlOps
         var trigger = r.Trigger != null ? TaxText.ParseTrigger(r.Trigger) : tx?.Trigger ?? TaxTrigger.Invoice;
         if (category == TaxCategory.Vat && trigger != TaxTrigger.Invoice && !m.GlSetup.UnrealizedVatEnabled)
             throw new ArgumentException($"总账设置没有开「允许未实现增值税」：增值税税码 {code} 不能设为「{trigger.Text()}」");
+        // 模块功能开关 (预扣税, 反向征税): an unblocked code of that kind can't be made while it is off.
+        if (!(r.Blocked ?? tx?.Blocked ?? false))
+        {
+            if (category == TaxCategory.Wht) m.RequireModuleFeature(ModuleFeature.Withholding, $"税码 {code} 不能用");
+            var reverse = r.Repartition != null ? r.Repartition.Any(x => x.Percent < 0) : r.ReverseChargeAccount != null || (tx?.IsReverseCharge ?? false);
+            if (reverse) m.RequireModuleFeature(ModuleFeature.ReverseCharge, $"税码 {code} 不能用");
+        }
         if (tx == null) m.Taxes.Add(tx = new Tax { Id = m.NextId(), Code = code, Name = r.Name ?? code });
         var before = (tx.Name, tx.Rate, tx.AmountType, tx.Trigger, Reps: RepText(m, tx.Repartition), tx.Blocked);
         if (r.Name != null) tx.Name = r.Name;
@@ -519,6 +531,7 @@ public static class GlOps
     {
         if (string.IsNullOrWhiteSpace(r.Code)) throw new ArgumentException("税务映射规则代码必填");
         var code = r.Code.Trim();
+        m.RequireModuleFeature(ModuleFeature.TaxMapping);
         var fp = m.FiscalPositions.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         var isNew = fp == null;
         if (fp == null) m.FiscalPositions.Add(fp = new FiscalPosition { Id = m.NextId(), Code = code, Name = r.Name ?? code });
@@ -700,6 +713,7 @@ public static class GlOps
                 if (gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException($"{l.Account} 不是过账科目");
                 if (l.Allocations is { Count: > 0 } al)
                 {
+                    m.RequireModuleFeature(ModuleFeature.Allocation, "凭证行不能分摊");
                     // Allocation: one line becomes a line per share (account and dimensions from the share).
                     var sign = l.Debit != 0 ? 1 : -1;
                     foreach (var (a, amt) in GlBook.Allocate(l.Debit != 0 ? l.Debit : l.Credit, al.Select(x => new Alloc(x.Account, x.Percent, x.Dept, x.Project)).ToList()))
@@ -856,6 +870,7 @@ public static class GlOps
     public static string SetDefaultDims(GlBook gl, DimDefaultReq r)
     {
         var m = gl.M;
+        if (r.Dept != null || r.Project != null) m.RequireModuleFeature(ModuleFeature.DimensionRules, "不能设默认维度");
         switch (r.Table)
         {
             case "account":
@@ -877,6 +892,7 @@ public static class GlOps
 
     public static void SetBudget(GlBook gl, BudgetReq r)
     {
+        gl.M.RequireModuleFeature(ModuleFeature.Budget);
         var acc = Acc(gl.M, r.Account);
         var month = DateTime.Parse(r.Month + "-01");
         var old = gl.Budget.FirstOrDefault(b => b.AccountId == acc && b.Month == month && b.Dept == r.Dept);

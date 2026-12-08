@@ -237,6 +237,7 @@ public partial class GlBook
     /// - customer / vendor detailed entries get their amounts at their ledger entry's date, so open items carry their original value.
     public ParallelCurrency AddParallelCurrency(ParallelCurrencyReq r) => Atomic(() =>
     {
+        M.RequireModuleFeature(ModuleFeature.ParallelCurrency);
         if (r.Slot < 1 || r.Slot > MaxParallel) throw new ArgumentException($"平行币种位置要在 1 ~ {MaxParallel}");
         var code = (r.Currency ?? "").Trim().ToUpperInvariant();
         if (code == "") throw new ArgumentException("要填币种");

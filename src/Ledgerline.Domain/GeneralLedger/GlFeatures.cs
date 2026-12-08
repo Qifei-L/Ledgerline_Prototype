@@ -295,6 +295,7 @@ public partial class GlBook
     // ---------- budget ----------
     public void SetBudget(int accountId, DateTime month, decimal amount, string? dept = null)
     {
+        M.RequireModuleFeature(ModuleFeature.Budget);
         var m = new DateTime(month.Year, month.Month, 1);
         Budget.RemoveAll(b => b.AccountId == accountId && b.Month == m && b.Dept == dept);
         Budget.Add(new BudgetEntry(accountId, m, amount, dept));

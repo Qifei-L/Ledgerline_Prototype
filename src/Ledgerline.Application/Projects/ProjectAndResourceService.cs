@@ -248,6 +248,7 @@ public sealed class ProjectAndResourceService(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
         EnsureBookExists(bookId);
+        books.RequireModuleFeature(bookId, ModuleFeature.Resources);
 
         var name = AccessControlService.NormalizeRequired(req.Name, "资源名称");
         var resType = string.IsNullOrWhiteSpace(req.Type) ? ResourceType.Person : ParseResourceType(req.Type);
@@ -367,6 +368,7 @@ public sealed class ProjectAndResourceService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Resources);
         var gl = books.GetLiveBook(bookId);
 
         if (req.Quantity == 0m)
@@ -809,6 +811,7 @@ public sealed class ProjectAndResourceService(
             throw new ArgumentException("项目消耗数量必须大于 0");
 
         var sourceKind = NormalizeSourceKind(req.SourceKind);
+        if (sourceKind == "Resource") books.RequireModuleFeature(bookId, ModuleFeature.Resources, "项目消耗不能用资源");
         var sourceCodeRaw = AccessControlService.NormalizeRequired(req.SourceCode, "来源代码");
 
         ProjectLedgerEntry projEntry;
@@ -1151,6 +1154,7 @@ public sealed class ProjectAndResourceService(
         DateTime asOfDate,
         WipMethod? methodOverride = null)
     {
+        books.RequireModuleFeature(bookId, ModuleFeature.Wip);
         var gl = books.GetLiveBook(bookId);
         var precision = GetAmountDecimals(gl);
 
@@ -1177,6 +1181,7 @@ public sealed class ProjectAndResourceService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
+        books.RequireModuleFeature(bookId, ModuleFeature.Wip);
         var gl = books.GetLiveBook(bookId);
 
         WipMethod? methodOverride = !string.IsNullOrWhiteSpace(req?.Method)
@@ -1874,4 +1879,20 @@ public sealed class ProjectAndResourceService(
         "glexpense" or "gl_expense" or "gl-expense" or "gl" or "glaccount" or "gl_account" or "expense" or "费用" => "GlExpense",
         _ => throw new ArgumentException($"不支持的项目消耗来源类型：{raw}（可选：Resource / Item / GlExpense）")
     };
+
+    /// What this service holds that still uses a 模块功能: resources, WIP entries of projects not yet completed.
+    public List<string> ModuleFeatureUse(int bookId, ModuleFeature f)
+    {
+        switch (f)
+        {
+            case ModuleFeature.Resources:
+                return FeatureSwitches.Few(store.ListResources(bookId).Select(r => $"资源 {r.Code}"));
+            case ModuleFeature.Wip:
+                var open = store.ListProjects(bookId).Where(p => p.Status != ProjectStatus.Completed).ToDictionary(p => p.Id, p => p.Code);
+                return FeatureSwitches.Few(store.ListProjectWipEntries(bookId).Where(w => open.ContainsKey(w.ProjectId))
+                    .Select(w => open[w.ProjectId]).Distinct().Select(c => $"未完工项目 {c} 有在制分录"));
+            default:
+                return [];
+        }
+    }
 }

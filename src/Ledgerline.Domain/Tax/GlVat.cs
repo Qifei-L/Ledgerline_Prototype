@@ -426,6 +426,7 @@ public partial class GlBook
     // ---------- periods and returns ----------
     public List<VatReturnPeriod> CreateVatPeriods(int year)
     {
+        M.RequireModuleFeature(ModuleFeature.VatReturns);
         var made = new List<VatReturnPeriod>();
         for (var m = 1; m <= 12; m++)
         {
@@ -445,6 +446,7 @@ public partial class GlBook
 
     public VatReturn CreateVatReturn(string periodNo, string? template = null, string? statement = null)
     {
+        M.RequireModuleFeature(ModuleFeature.VatReturns);
         var p = VatPeriod(periodNo);
         if (p.ReturnNo != null) throw new ArgumentException($"申报期间 {p.No} 已经有申报 {p.ReturnNo}");
         var name = statement != null
@@ -508,6 +510,7 @@ public partial class GlBook
 
     public SettleResult SettleVat(DateTime from, DateTime to, DateTime postingDate, string? docNo, bool post)
     {
+        if (post) M.RequireModuleFeature(ModuleFeature.VatReturns, "不能过账增值税结算");
         var open = Settleable(from, to).ToList();
         var lines = open.GroupBy(v => (v.AccountId, v.TaxId, Code: TaxCodeOf(v), v.Type, v.AmountType))
             .Select(g => new SettleLine(g.Key.AccountId, g.Key.TaxId, g.Key.Code, g.Key.Type, g.Key.AmountType, g.Sum(v => v.Base), g.Sum(v => v.Amount), g.Count()))
