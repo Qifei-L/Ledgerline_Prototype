@@ -9,26 +9,30 @@
 
 <div class="ll-ai">
     <aside class="ll-ai-side">
-        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" FullWidth="true" OnClick="NewChat">新对话</MudButton>
-        <div class="ll-ai-side-title">历史记录</div>
+        <button type="button" class="ll-ai-new" @onclick="NewChat">
+            <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />新对话
+        </button>
         @{ var chats = AiChatStore.List(Book); }
-        @if (chats.Count == 0)
-        {
-            <div class="ll-ai-empty">还没有对话</div>
-        }
-        @foreach (var c in chats)
-        {
-            var id = c.Id;
-            <div class="ll-ai-hist @(_chat?.Id == id ? "active" : "")" @onclick="@(() => Open(id))" title="@c.Title">
-                <div class="ll-ai-hist-text">
-                    <div class="ll-ai-hist-title">@c.Title</div>
-                    <div class="ll-ai-hist-date">@When(c.Updated)</div>
-                </div>
-                <span @onclick:stopPropagation="true">
-                    <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Class="ll-ai-hist-del" OnClick="@(() => Delete(id))" aria-label="删除" />
-                </span>
-            </div>
-        }
+        <div class="ll-ai-hist-list">
+            @if (chats.Count == 0)
+            {
+                <div class="ll-ai-empty">还没有对话</div>
+            }
+            @foreach (var g in chats.GroupBy(c => Group(c.Updated)))
+            {
+                <div class="ll-ai-side-title">@g.Key</div>
+                @foreach (var c in g)
+                {
+                    var id = c.Id;
+                    <div class="ll-ai-hist @(_chat?.Id == id ? "active" : "")" @onclick="@(() => Open(id))" title="@c.Title">
+                        <div class="ll-ai-hist-title">@c.Title</div>
+                        <span @onclick:stopPropagation="true">
+                            <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Class="ll-ai-hist-del" OnClick="@(() => Delete(id))" aria-label="删除" />
+                        </span>
+                    </div>
+                }
+            }
+        </div>
     </aside>
 
     <section class="ll-ai-main">
@@ -38,6 +42,12 @@
                 <div class="ll-ai-hello">有什么可以帮你？</div>
                 <div class="ll-ai-sub">@Gl.Company.Name</div>
                 @Input()
+                <div class="ll-ai-starters">
+                    @foreach (var s in Starters)
+                    {
+                        <button type="button" class="ll-ai-starter" @onclick="@(() => _text = s)">@s</button>
+                    }
+                </div>
             </div>
         }
         else
@@ -46,13 +56,24 @@
                 <div class="ll-ai-msgs">
                     @foreach (var m in _chat.Messages)
                     {
-                        <div class="ll-ai-msg @(m.Role == "user" ? "user" : "bot")">
-                            <div class="ll-ai-bubble">@m.Text</div>
-                        </div>
+                        @if (m.Role == "user")
+                        {
+                            <div class="ll-ai-msg user"><div class="ll-ai-bubble">@m.Text</div></div>
+                        }
+                        else
+                        {
+                            <div class="ll-ai-msg bot">
+                                <div class="ll-ai-avatar">L</div>
+                                <div class="ll-ai-text">@m.Text</div>
+                            </div>
+                        }
                     }
                     @if (_busy)
                     {
-                        <div class="ll-ai-msg bot"><div class="ll-ai-bubble ll-ai-wait">正在思考…</div></div>
+                        <div class="ll-ai-msg bot">
+                            <div class="ll-ai-avatar">L</div>
+                            <div class="ll-ai-text ll-ai-wait"><span></span><span></span><span></span></div>
+                        </div>
                     }
                 </div>
             </div>
@@ -68,14 +89,22 @@
 
     string Book => Gl.Company.Code;
 
+    // Enter sends and Shift+Enter breaks the line: done in wwwroot/ai-ux.js, which also skips Enter while a Chinese IME is composing.
     RenderFragment Input() =>
         @<div class="ll-ai-input">
-            <textarea rows="3" placeholder="输入问题，Enter 发送，Shift+Enter 换行" @bind="_text" @bind:event="oninput" @onkeyup="KeyUp" disabled="@_busy"></textarea>
-            <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_text))" OnClick="Send" aria-label="发送" />
+            <textarea rows="1" placeholder="输入问题，Enter 发送，Shift+Enter 换行" @bind="_text" @bind:event="oninput" disabled="@_busy"></textarea>
+            <button type="button" class="ll-ai-send" disabled="@(_busy || string.IsNullOrWhiteSpace(_text))" @onclick="Send" aria-label="发送">
+                <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" />
+            </button>
         </div>;
 
-    static string When(DateTime d) => d.Date == DateTime.Today ? d.ToString("HH:mm") : d.Year == DateTime.Today.Year ? d.ToString("M月d日") : d.ToString("yyyy-MM-dd");
+    static readonly string[] Starters = ["本月利润是多少", "哪些客户的款逾期了", "现在库存最多的商品", "上个月要交多少增值税"];
+
+    static string Group(DateTime d)
+    {
+        var days = (DateTime.Today - d.Date).Days;
+        return days <= 0 ? "今天" : days == 1 ? "昨天" : days < 7 ? "近 7 天" : "更早";
+    }
 
     void NewChat() { _chat = null; _text = ""; }
 
@@ -85,11 +114,6 @@
     {
         AiChatStore.Delete(id);
         if (_chat?.Id == id) _chat = null;
-    }
-
-    async Task KeyUp(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter" && !e.ShiftKey) await Send();
     }
 
     async Task Send()
