@@ -81,7 +81,13 @@ public static class PageMap
         // 银行
         new("银行", "银行账户", "/bank/accounts", "银行账户", "Bank Accounts", "银行账户币种、科目与实时余额", Icons.Material.Outlined.AccountBalance),
         new("银行", "银行账户", "/bank/entries", "银行账户分类账分录", "Bank Account Ledger Entries", "银行收支流水与对账状态", Icons.Material.Outlined.ReceiptLong),
+        new("银行", "银行账户", "/todo/check-entries", "支票分类账分录", "Check Ledger Entries", "开出支票的登记、作废和兑付状态", Icons.Material.Outlined.Money),
         new("银行", "对账", "/bank/reconciliations", "银行对账", "Bank Acc. Reconciliations", "银行对账单自动/手动勾兑与过账", Icons.Material.Outlined.FactCheck),
+        new("银行", "对账", "/todo/payment-reconciliations", "付款对账日记账", "Payment Reconciliation Journals", "导入银行流水，自动匹配客户收款、供应商付款并过账", Icons.Material.Outlined.Rule),
+        new("银行", "报表", "/todo/bank-detail-tb", "银行账户明细账", "Bank Acc. - Detail Trial Bal.", "每个银行账户期初、逐笔收支和期末余额", Icons.Material.Outlined.MenuBook),
+        new("银行", "报表", "/todo/cash-flow-forecast", "现金流量预测", "Cash Flow Forecasts", "按应收、应付、订单和预算预测未来现金余额", Icons.Material.Outlined.ShowChart),
+        new("银行", "设置", "/todo/bank-match-rules", "文本到科目映射", "Text-to-Account Mapping", "银行流水摘要含某些文字时自动对应到科目或往来方", Icons.Material.Outlined.Rule),
+        new("银行", "设置", "/todo/bank-formats", "银行导入导出格式", "Bank Export/Import Setup", "银行对账单文件格式（CSV、CAMT、MT940 等）", Icons.Material.Outlined.ImportExport),
         // 存货
         new("存货", "资料", "/gl/items", "商品", "Items", "商品主数据、类别筛选与库存分析", Icons.Material.Outlined.Inventory2),
         new("存货", "资料", "/items/categories", "商品类别", "Item Categories", "商品层级分类与统计树", Icons.Material.Outlined.FolderOpen),
