@@ -146,15 +146,21 @@ public sealed record UpsertItemVariantReq(
 
 /// Business Central configuration & customization engine (G/L, Sales, Purchases, User Posting Windows,
 /// Multi-Dimensions + Default/Combination Validation, Item UOMs, Item Variants, and Live Role Centers).
+/// 按调用方读写的方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）。
+/// 统一入口本身要用这里的过账前校验和用户过账期间，所以入口是延迟取的（Lazy），免得互相等着构造。
 public sealed class BcConfigService(
     MultiBookManager books,
     AccessControlService access,
     ApprovalService approvals,
-    IBookClock clock,
     IMembershipStore memberships,
-    IRoleStore roles) : IUserPostingWindowProvider, IBookPrePostValidator
+    IRoleStore roles,
+    Lazy<BookCommandExecutor> lazyExec) : IUserPostingWindowProvider, IBookPrePostValidator
 {
     readonly ConcurrentDictionary<BookId, BookBcConfigState> _states = new();
+
+    BookCommandExecutor exec => lazyExec.Value;
+
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改设置，不过账");
 
     // ============================================================
     // IUserPostingWindowProvider
@@ -249,7 +255,7 @@ public sealed class BcConfigService(
                 if (l.ItemId != 0 && !string.IsNullOrWhiteSpace(l.VariantCode))
                 {
                     var item = gl.M.ItemById(l.ItemId);
-                    if (item != null) ValidateVariant(bookId, item.No, l.VariantCode);
+                    if (item != null) ValidateVariant(gl, bookId, item.No, l.VariantCode);
                 }
             }
         }
@@ -266,7 +272,7 @@ public sealed class BcConfigService(
                 if (!string.IsNullOrWhiteSpace(proj)) dims["PROJECT"] = proj;
                 var accCode = l.AccountId != 0 ? gl.M.Acc(l.AccountId)?.Code : null;
                 var itemCode = l.ItemId != 0 ? gl.M.ItemById(l.ItemId)?.No : null;
-                ValidateDimensions(bookId, dims, accCode, contactCode, itemCode, l.BankCode);
+                ValidateDimensions(gl, bookId, dims, accCode, contactCode, itemCode, l.BankCode);
             }
         }
     }
@@ -315,24 +321,15 @@ public sealed class BcConfigService(
         return s;
     }
 
-    public GlSetup GetGlSetup(int actorUserId, int bookId)
-    {
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var gl = books.GetLiveBook(bookId);
-        lock (gl) return GlSetupOf(gl, bookId);
-    }
+    public GlSetup GetGlSetup(Caller caller) =>
+        exec.Read(caller, Permissions.SettingsRead, gl => GlSetupOf(gl, caller.BookId));
 
-    public GlSetup UpdateGlSetup(int actorUserId, int bookId, UpdateGlSetupReq req, string? ip = null)
+    public GlSetup UpdateGlSetup(Caller caller, UpdateGlSetupReq req) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.gl_setup.updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var gl = books.GetLiveBook(bookId);
-
         if (req.InvoiceRoundingPrecision is { } prec && prec <= 0m)
             throw new ValidationDomainException("发票舍入精度（InvoiceRoundingPrecision）必须大于 0");
 
-        GlSetup snapshot;
-        lock (gl)
         {
             var m = gl.M;
             var s = m.GlSetup;
@@ -364,37 +361,21 @@ public sealed class BcConfigService(
             s.UpdatedAtUtc = DateTime.UtcNow;
             if (req.AllowPostingFrom.HasValue || req.AllowPostingTo.HasValue)
                 GlOps.SetPeriod(gl, new PeriodReq(req.AllowPostingFrom?.Date, req.AllowPostingTo?.Date));
-            gl.Save();
-            snapshot = GlSetupOf(gl, bookId);
+            return GlSetupOf(gl, caller.BookId);
         }
+    }, s => $"允许过账 {s.AllowPostingFrom:yyyy-MM-dd} ~ {s.AllowPostingTo:yyyy-MM-dd}，舍入精度 {s.InvoiceRoundingPrecision}，VAT 舍入 {s.VatRoundingType}");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.gl_setup.updated",
-            $"book:{bookId}",
-            $"更新总账设置（允许过账：{snapshot.AllowPostingFrom:yyyy-MM-dd} ~ {snapshot.AllowPostingTo:yyyy-MM-dd}，舍入精度：{snapshot.InvoiceRoundingPrecision}，VAT舍入：{snapshot.VatRoundingType}）",
-            true,
-            ip);
+    public SalesReceivablesSetup GetSalesSetup(Caller caller) =>
+        exec.Read(caller, Permissions.SettingsRead, gl =>
+        {
+            var s = gl.M.SalesSetup.Clone();
+            s.BookId = BookId.From(caller.BookId);
+            return s;
+        });
 
-        return snapshot;
-    }
-
-    public SalesReceivablesSetup GetSalesSetup(int actorUserId, int bookId)
+    public SalesReceivablesSetup UpdateSalesSetup(Caller caller, UpdateSalesSetupReq req) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.sales_setup.updated", gl =>
     {
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var gl = books.GetLiveBook(bookId);
-        lock (gl) { var s = gl.M.SalesSetup.Clone(); s.BookId = BookId.From(bookId); return s; }
-    }
-
-    public SalesReceivablesSetup UpdateSalesSetup(int actorUserId, int bookId, UpdateSalesSetupReq req, string? ip = null)
-    {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var gl = books.GetLiveBook(bookId);
-
-        SalesReceivablesSetup snapshot;
-        lock (gl)
         {
             var m = gl.M;
             var s = m.SalesSetup;
@@ -414,38 +395,23 @@ public sealed class BcConfigService(
             Put(m, T, "过账时检查预付款", req.CheckPrepmtWhenPosting, () => s.CheckPrepmtWhenPosting, v => s.CheckPrepmtWhenPosting = v);
             Put(m, T, "默认发货数量", req.DefaultQtyToShip, () => s.DefaultQtyToShip, v => s.DefaultQtyToShip = v);
             s.UpdatedAtUtc = DateTime.UtcNow;
-            gl.Save();
-            snapshot = s.Clone();
-            snapshot.BookId = BookId.From(bookId);
+            var snapshot = s.Clone();
+            snapshot.BookId = BookId.From(caller.BookId);
+            return snapshot;
         }
+    }, s => $"精确成本回冲={s.ExactCostReversingMandatory}，超信用额度禁止过账={s.BlockOverCreditLimit}");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.sales_setup.updated",
-            $"book:{bookId}",
-            $"更新销售与应收设置（精确成本冲销={snapshot.ExactCostReversingMandatory}，超信用冻结={snapshot.BlockOverCreditLimit}）",
-            true,
-            ip);
+    public PurchasesPayablesSetup GetPurchaseSetup(Caller caller) =>
+        exec.Read(caller, Permissions.SettingsRead, gl =>
+        {
+            var s = gl.M.PurchaseSetup.Clone();
+            s.BookId = BookId.From(caller.BookId);
+            return s;
+        });
 
-        return snapshot;
-    }
-
-    public PurchasesPayablesSetup GetPurchaseSetup(int actorUserId, int bookId)
+    public PurchasesPayablesSetup UpdatePurchaseSetup(Caller caller, UpdatePurchaseSetupReq req) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.purchase_setup.updated", gl =>
     {
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var gl = books.GetLiveBook(bookId);
-        lock (gl) { var s = gl.M.PurchaseSetup.Clone(); s.BookId = BookId.From(bookId); return s; }
-    }
-
-    public PurchasesPayablesSetup UpdatePurchaseSetup(int actorUserId, int bookId, UpdatePurchaseSetupReq req, string? ip = null)
-    {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var gl = books.GetLiveBook(bookId);
-
-        PurchasesPayablesSetup snapshot;
-        lock (gl)
         {
             var m = gl.M;
             var s = m.PurchaseSetup;
@@ -462,45 +428,33 @@ public sealed class BcConfigService(
             Put(m, T, "过账时检查预付款", req.CheckPrepmtWhenPosting, () => s.CheckPrepmtWhenPosting, v => s.CheckPrepmtWhenPosting = v);
             Put(m, T, "默认收货数量", req.DefaultQtyToReceive, () => s.DefaultQtyToReceive, v => s.DefaultQtyToReceive = v);
             s.UpdatedAtUtc = DateTime.UtcNow;
-            gl.Save();
-            snapshot = s.Clone();
-            snapshot.BookId = BookId.From(bookId);
+            var snapshot = s.Clone();
+            snapshot.BookId = BookId.From(caller.BookId);
+            return snapshot;
         }
-
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.purchase_setup.updated",
-            $"book:{bookId}",
-            $"更新采购与应付设置（外部单号必填={snapshot.ExtDocNoMandatory}，严格采购价={snapshot.StrictPurchasePricing}）",
-            true,
-            ip);
-
-        return snapshot;
-    }
+    }, s => $"外部单据号必填={s.ExtDocNoMandatory}，严格采购定价校验={s.StrictPurchasePricing}");
 
     // ============================================================
     // 2. User Posting Setups (BC Table 91)
     // ============================================================
 
-    public IReadOnlyList<UserPostingSetup> ListUserSetups(int actorUserId, int bookId)
-    {
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var state = GetOrSeedState(bookId);
-        lock (state.Sync)
+    public IReadOnlyList<UserPostingSetup> ListUserSetups(Caller caller) =>
+        exec.Read(caller, Permissions.SettingsRead, gl =>
         {
-            return state.UserSetups.Values
-                .OrderBy(u => u.UserId)
-                .Select(u => u.Clone())
-                .ToList();
-        }
-    }
+            var state = GetOrSeedState(caller.BookId);
+            lock (state.Sync)
+            {
+                return (IReadOnlyList<UserPostingSetup>)state.UserSetups.Values
+                    .OrderBy(u => u.UserId)
+                    .Select(u => u.Clone())
+                    .ToList();
+            }
+        });
 
-    public UserPostingSetup UpsertUserSetup(int actorUserId, int bookId, UpsertUserPostingSetupReq req, string? ip = null)
+    public UserPostingSetup UpsertUserSetup(Caller caller, UpsertUserPostingSetupReq req) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.user_setup.upserted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-
+        var bookId = caller.BookId;
         if (req.UserId.IsNone)
             throw new ValidationDomainException("用户 ID 无效");
 
@@ -514,7 +468,6 @@ public sealed class BcConfigService(
                 $"用户 {targetUser.Username} 的允许过账起始日（{from.Value:yyyy-MM-dd}）不能晚于截止日（{to.Value:yyyy-MM-dd}）");
 
         var state = GetOrSeedState(bookId);
-        UserPostingSetup saved;
         lock (state.Sync)
         {
             var entry = new UserPostingSetup
@@ -531,78 +484,54 @@ public sealed class BcConfigService(
                 UpdatedAtUtc = DateTime.UtcNow
             };
             state.UserSetups[req.UserId] = entry;
-            saved = entry.Clone();
+            return entry.Clone();
         }
+    }, s => $"{s.Username}：{s.AllowPostingFrom?.ToString("yyyy-MM-dd") ?? "不限"} ~ {s.AllowPostingTo?.ToString("yyyy-MM-dd") ?? "不限"}");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.user_setup.upserted",
-            targetUser.Username,
-            $"维护用户过账设置（{from?.ToString("yyyy-MM-dd") ?? "不限"} ~ {to?.ToString("yyyy-MM-dd") ?? "不限"}）",
-            true,
-            ip);
-
-        return saved;
-    }
-
-    public void DeleteUserSetup(int actorUserId, int bookId, int targetUserId, string? ip = null)
+    public void DeleteUserSetup(Caller caller, int targetUserId) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.user_setup.deleted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
+        var bookId = caller.BookId;
         var state = GetOrSeedState(bookId);
-
-        UserPostingSetup removed;
         lock (state.Sync)
         {
             var uid = UserId.From(targetUserId);
             if (!state.UserSetups.TryGetValue(uid, out var existing))
                 throw new NotFoundDomainException($"账套 #{bookId} 不存在用户 #{targetUserId} 的过账窗口设置");
-            removed = existing;
             state.UserSetups.Remove(uid);
+            return existing;
         }
-
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.user_setup.deleted",
-            removed.Username,
-            $"删除用户 #{targetUserId}（{removed.Username}）的过账窗口设置",
-            true,
-            ip);
-    }
+    }, removed => $"用户 #{targetUserId}（{removed.Username}）");
 
     // ============================================================
     // 3. Dimensions, Default Dimensions & Dimension Combinations
     // ============================================================
 
-    public IReadOnlyList<DimensionDef> ListDimensions(int actorUserId, int bookId)
-    {
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var state = GetOrSeedState(bookId);
-        lock (state.Sync)
+    public IReadOnlyList<DimensionDef> ListDimensions(Caller caller) =>
+        exec.Read(caller, Permissions.SettingsRead, gl =>
         {
-            return state.Dimensions.Values
-                .OrderByDescending(d => d.IsGlobal1)
-                .ThenByDescending(d => d.IsGlobal2)
-                .ThenBy(d => d.Code, StringComparer.OrdinalIgnoreCase)
-                .Select(d => d.Clone())
-                .ToList();
-        }
-    }
+            var state = GetOrSeedState(caller.BookId);
+            lock (state.Sync)
+            {
+                return (IReadOnlyList<DimensionDef>)state.Dimensions.Values
+                    .OrderByDescending(d => d.IsGlobal1)
+                    .ThenByDescending(d => d.IsGlobal2)
+                    .ThenBy(d => d.Code, StringComparer.OrdinalIgnoreCase)
+                    .Select(d => d.Clone())
+                    .ToList();
+            }
+        });
 
-    public DimensionDef UpsertDimension(int actorUserId, int bookId, UpsertDimensionReq req, string? ip = null)
+    public DimensionDef UpsertDimension(Caller caller, UpsertDimensionReq req) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.dimension.upserted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-
+        var bookId = caller.BookId;
         var code = NormalizeCode(req.Code, "维度代码");
         var name = NormalizeRequired(req.Name, "维度名称");
         if (req.IsGlobal1 && req.IsGlobal2)
             throw new ValidationDomainException($"维度「{code}」不能同时设为全局维度 1 和全局维度 2");
 
         var state = GetOrSeedState(bookId);
-        DimensionDef saved;
         lock (state.Sync)
         {
             if (req.IsGlobal1)
@@ -655,37 +584,18 @@ public sealed class BcConfigService(
                 dim.Values = nextValues;
             }
 
-            saved = dim.Clone();
+            return dim.Clone();
         }
+    }, d => $"{d.Code}（{d.Name}，值数量={d.Values.Count}，Global1={d.IsGlobal1}，Global2={d.IsGlobal2}）");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.dimension.upserted",
-            code,
-            $"维护维度 {code}（{name}，值数量={saved.Values.Count}，Global1={saved.IsGlobal1}，Global2={saved.IsGlobal2}）",
-            true,
-            ip);
-
-        return saved;
-    }
-
-    public DimensionValueDef UpsertDimensionValue(
-        int actorUserId,
-        int bookId,
-        string dimensionCode,
-        UpsertDimensionValueReq req,
-        string? ip = null)
+    public DimensionValueDef UpsertDimensionValue(Caller caller, string dimensionCode, UpsertDimensionValueReq req) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.dimension_value.upserted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-
         var dimCode = NormalizeCode(dimensionCode, "维度代码");
         var valCode = NormalizeCode(req.Code, "维度值代码");
         var valName = string.IsNullOrWhiteSpace(req.Name) ? valCode : req.Name.Trim();
 
-        var state = GetOrSeedState(bookId);
-        DimensionValueDef saved;
+        var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
         {
             if (!state.Dimensions.TryGetValue(dimCode, out var dim))
@@ -710,29 +620,14 @@ public sealed class BcConfigService(
                 existing.Blocked = req.Blocked;
             }
 
-            saved = existing.Clone();
+            return (Dim: dimCode, Value: existing.Clone());
         }
+    }, r => $"{r.Dim}={r.Value.Code}（{r.Value.Name}，类型={r.Value.ValueType}，冻结={r.Value.Blocked}）").Value;
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.dimension_value.upserted",
-            $"{dimCode}:{valCode}",
-            $"维护维度值 {dimCode}={valCode}（{valName}，类型={saved.ValueType}，冻结={saved.Blocked}）",
-            true,
-            ip);
-
-        return saved;
-    }
-
-    public IReadOnlyList<DefaultDimensionRule> ListDefaultDimensions(
-        int actorUserId,
-        int bookId,
-        string? entityType = null,
-        string? entityCode = null)
+    public IReadOnlyList<DefaultDimensionRule> ListDefaultDimensions(Caller caller, string? entityType = null, string? entityCode = null) =>
+        exec.Read(caller, Permissions.SettingsRead, gl =>
     {
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var state = GetOrSeedState(bookId);
+        var state = GetOrSeedState(caller.BookId);
 
         DefaultDimEntityType? parsedType = null;
         if (!string.IsNullOrWhiteSpace(entityType))
@@ -754,17 +649,13 @@ public sealed class BcConfigService(
                 .Select(r => r.Clone())
                 .ToList();
         }
-    }
+    });
 
-    public DefaultDimensionRule UpsertDefaultDimension(
-        int actorUserId,
-        int bookId,
-        UpsertDefaultDimensionReq req,
-        string? ip = null)
+    public DefaultDimensionRule UpsertDefaultDimension(Caller caller, UpsertDefaultDimensionReq req) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.default_dimension.upserted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        books.RequireModuleFeature(bookId, ModuleFeature.DimensionRules);
+        gl.M.RequireModuleFeature(ModuleFeature.DimensionRules);
+        var bookId = caller.BookId;
 
         var entityCode = NormalizeRequired(req.EntityCode, "实体代码");
         var dimCode = NormalizeCode(req.DimensionCode, "维度代码");
@@ -776,14 +667,12 @@ public sealed class BcConfigService(
             throw new ValidationDomainException("默认维度过账规则为 NoCode（不能有代码）时，不可指定默认维度值代码");
 
         var state = GetOrSeedState(bookId);
-        var gl = books.GetLiveBook(bookId);
 
         AccountId? accountId = null;
         ItemId? itemId = null;
         ContactId? contactId = null;
         BankAccountId? bankAccountId = null;
 
-        lock (gl)
         {
             switch (req.EntityType)
             {
@@ -807,7 +696,6 @@ public sealed class BcConfigService(
             }
         }
 
-        DefaultDimensionRule saved;
         lock (state.Sync)
         {
             if (!state.Dimensions.TryGetValue(dimCode, out var dim))
@@ -855,69 +743,43 @@ public sealed class BcConfigService(
             existing.DimensionValueCode = canonicalValCode;
             existing.ValuePosting = req.ValuePosting;
 
-            saved = existing.Clone();
+            return existing.Clone();
         }
+    }, r => $"#{r.Id} {r.EntityType}:{r.EntityCode}:{r.DimensionCode}（值={r.DimensionValueCode ?? "空"}，约束={r.ValuePosting}）");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.default_dimension.upserted",
-            $"{saved.EntityType}:{saved.EntityCode}:{saved.DimensionCode}",
-            $"维护默认维度规则 #{saved.Id}（值={saved.DimensionValueCode ?? "空"}，约束={saved.ValuePosting}）",
-            true,
-            ip);
-
-        return saved;
-    }
-
-    public void DeleteDefaultDimension(int actorUserId, int bookId, int id, string? ip = null)
+    public void DeleteDefaultDimension(Caller caller, int id) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.default_dimension.deleted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var state = GetOrSeedState(bookId);
-
-        DefaultDimensionRule removed;
+        var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
         {
             var idx = state.DefaultDimensions.FindIndex(r => r.Id == id);
             if (idx < 0)
                 throw new NotFoundDomainException($"默认维度规则不存在：#{id}");
-            removed = state.DefaultDimensions[idx];
+            var removed = state.DefaultDimensions[idx];
             state.DefaultDimensions.RemoveAt(idx);
+            return removed;
         }
+    }, r => $"#{r.Id} {r.EntityType}:{r.EntityCode}:{r.DimensionCode}");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.default_dimension.deleted",
-            $"{removed.EntityType}:{removed.EntityCode}:{removed.DimensionCode}",
-            $"删除默认维度规则 #{id}",
-            true,
-            ip);
-    }
-
-    public IReadOnlyList<DimensionCombinationRule> ListDimensionCombinations(int actorUserId, int bookId)
-    {
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var state = GetOrSeedState(bookId);
-        lock (state.Sync)
+    public IReadOnlyList<DimensionCombinationRule> ListDimensionCombinations(Caller caller) =>
+        exec.Read(caller, Permissions.SettingsRead, gl =>
         {
-            return state.DimensionCombinations
-                .OrderBy(r => r.Id)
-                .Select(r => r.Clone())
-                .ToList();
-        }
-    }
+            var state = GetOrSeedState(caller.BookId);
+            lock (state.Sync)
+            {
+                return state.DimensionCombinations
+                    .OrderBy(r => r.Id)
+                    .Select(r => r.Clone())
+                    .ToList();
+            }
+        });
 
-    public DimensionCombinationRule UpsertDimensionCombination(
-        int actorUserId,
-        int bookId,
-        UpsertDimensionCombinationReq req,
-        string? ip = null)
+    public DimensionCombinationRule UpsertDimensionCombination(Caller caller, UpsertDimensionCombinationReq req) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.dimension_combination.upserted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        books.RequireModuleFeature(bookId, ModuleFeature.DimensionRules);
+        gl.M.RequireModuleFeature(ModuleFeature.DimensionRules);
+        var bookId = caller.BookId;
 
         var dim1Code = NormalizeCode(req.Dimension1Code, "维度 1 代码");
         var dim2Code = NormalizeCode(req.Dimension2Code, "维度 2 代码");
@@ -925,7 +787,6 @@ public sealed class BcConfigService(
             throw new ValidationDomainException("维度组合规则中的两个维度代码不能相同");
 
         var state = GetOrSeedState(bookId);
-        DimensionCombinationRule saved;
         lock (state.Sync)
         {
             if (!state.Dimensions.TryGetValue(dim1Code, out var dim1))
@@ -979,51 +840,42 @@ public sealed class BcConfigService(
             existing.RuleType = req.RuleType;
             existing.BlockedPairs = normalizedPairs;
 
-            saved = existing.Clone();
+            return existing.Clone();
         }
+    }, r => $"#{r.Id} {r.Dimension1Code}×{r.Dimension2Code}（类型={r.RuleType}，受限值对={r.BlockedPairs.Count}）");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.dimension_combination.upserted",
-            $"{saved.Dimension1Code}×{saved.Dimension2Code}",
-            $"维护维度组合规则 #{saved.Id}（类型={saved.RuleType}，受限值对={saved.BlockedPairs.Count}）",
-            true,
-            ip);
-
-        return saved;
-    }
-
-    public void DeleteDimensionCombination(int actorUserId, int bookId, int id, string? ip = null)
+    public void DeleteDimensionCombination(Caller caller, int id) =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.dimension_combination.deleted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var state = GetOrSeedState(bookId);
-
-        DimensionCombinationRule removed;
+        var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
         {
             var idx = state.DimensionCombinations.FindIndex(r => r.Id == id);
             if (idx < 0)
                 throw new NotFoundDomainException($"维度组合规则不存在：#{id}");
-            removed = state.DimensionCombinations[idx];
+            var removed = state.DimensionCombinations[idx];
             state.DimensionCombinations.RemoveAt(idx);
+            return removed;
         }
+    }, r => $"#{r.Id} {r.Dimension1Code}×{r.Dimension2Code}");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.dimension_combination.deleted",
-            $"{removed.Dimension1Code}×{removed.Dimension2Code}",
-            $"删除维度组合规则 #{id}",
-            true,
-            ip);
-    }
+    /// 维度校验（试一组维度值能不能过账）。
+    public DimensionValidationResult ValidateDimensions(Caller caller, ValidateDimensionsReq req) =>
+        exec.Read(caller, Permissions.BooksRead, gl => ValidateDimensions(
+            gl,
+            caller.BookId,
+            req.DimensionValues ?? new Dictionary<string, string?>(),
+            req.AccountCode,
+            req.ContactCode,
+            req.ItemCode,
+            req.BankCode));
 
     /// Real runtime dimension validator: checks blocked dimensions/values, non-standard value types,
     /// DefaultDimensionRule constraints (CodeMandatory / SameCode / NoCode), and DimensionCombinationRule
     /// restrictions (Blocked / Limited value pairs), throwing ValidationDomainException with exact Chinese errors.
-    public DimensionValidationResult ValidateDimensions(
+    /// The caller holds the book (inside the unified entry, or the pre-posting hook).
+    DimensionValidationResult ValidateDimensions(
+        GlBook gl,
         int bookId,
         IReadOnlyDictionary<string, string?> dimValues,
         string? accountCode = null,
@@ -1036,7 +888,6 @@ public sealed class BcConfigService(
         ArgumentNullException.ThrowIfNull(dimValues);
 
         var state = GetOrSeedState(bookId);
-        var gl = books.GetLiveBook(bookId);
 
         // Resolve optional master entity records so rules keyed by Code / No / Name / Id all match seamlessly
         Item? resolvedItem = null;
@@ -1044,7 +895,6 @@ public sealed class BcConfigService(
         BankAccount? resolvedBank = null;
         Account? resolvedAccount = null;
 
-        lock (gl)
         {
             if (!string.IsNullOrWhiteSpace(accountCode))
                 resolvedAccount = gl.M.Accounts.FirstOrDefault(a => a.Code.Equals(accountCode.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -1162,13 +1012,6 @@ public sealed class BcConfigService(
     // 4. Item Units of Measure (BC Table 5404)
     // ============================================================
 
-    /// 存货功能开关 kept in the book.
-    void RequireInvFeature(int bookId, InvFeature f)
-    {
-        var gl = books.GetLiveBook(bookId);
-        lock (gl) gl.M.RequireInvFeature(f);
-    }
-
     /// What this service holds that still uses a 存货功能 (变体, 多计量单位), for turning it off.
     public List<string> InvFeatureUse(int bookId, InvFeature f)
     {
@@ -1195,31 +1038,30 @@ public sealed class BcConfigService(
                 .Concat(state.DimensionCombinations.Select(c => $"维度组合规则 {c.Dimension1Code} × {c.Dimension2Code}")));
     }
 
-    public IReadOnlyList<ItemUom> ListItemUoms(int actorUserId, int bookId, string? itemCode = null)
-    {
-        RequireSettingsOrInventoryRead(actorUserId, bookId);
-        var state = GetOrSeedState(bookId);
-        var normalizedFilter = ResolveCanonicalItemCodeOrRaw(bookId, itemCode);
-
-        lock (state.Sync)
+    public IReadOnlyList<ItemUom> ListItemUoms(Caller caller, string? itemCode = null) =>
+        exec.Read(caller, SettingsOrInventoryRead(caller), gl =>
         {
-            return state.ItemUoms
-                .Where(u => normalizedFilter == null
-                            || u.ItemCode.Equals(normalizedFilter, StringComparison.OrdinalIgnoreCase)
-                            || (itemCode != null && u.ItemCode.Equals(itemCode.Trim(), StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(u => u.ItemCode, StringComparer.OrdinalIgnoreCase)
-                .ThenByDescending(u => u.IsBase)
-                .ThenBy(u => u.Code, StringComparer.OrdinalIgnoreCase)
-                .Select(u => u.Clone())
-                .ToList();
-        }
-    }
+            var state = GetOrSeedState(caller.BookId);
+            var normalizedFilter = ResolveCanonicalItemCodeOrRaw(gl, itemCode);
 
-    public ItemUom UpsertItemUom(int actorUserId, int bookId, UpsertItemUomReq req, string? ip = null)
+            lock (state.Sync)
+            {
+                return state.ItemUoms
+                    .Where(u => normalizedFilter == null
+                                || u.ItemCode.Equals(normalizedFilter, StringComparison.OrdinalIgnoreCase)
+                                || (itemCode != null && u.ItemCode.Equals(itemCode.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    .OrderBy(u => u.ItemCode, StringComparer.OrdinalIgnoreCase)
+                    .ThenByDescending(u => u.IsBase)
+                    .ThenBy(u => u.Code, StringComparer.OrdinalIgnoreCase)
+                    .Select(u => u.Clone())
+                    .ToList();
+            }
+        });
+
+    public ItemUom UpsertItemUom(Caller caller, UpsertItemUomReq req) =>
+        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, "bc_config.item_uom.upserted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireSettingsOrInventoryWrite(actorUserId, bookId);
-
+        var bookId = caller.BookId;
         var rawItemCode = NormalizeRequired(req.ItemCode, "商品编码");
         var uomCode = NormalizeCode(req.Code, "计量单位代码");
         if (req.QtyPerUnitOfMeasure <= 0m)
@@ -1230,11 +1072,10 @@ public sealed class BcConfigService(
             throw new ValidationDomainException("计量单位的长、宽、高和重量不能为负数");
 
         // 多计量单位 off: only the item's base unit.
-        if (!req.IsBase) RequireInvFeature(bookId, InvFeature.MultiUom);
-        var (itemId, canonicalItemCode) = ResolveItemIdentity(bookId, rawItemCode);
+        if (!req.IsBase) gl.M.RequireInvFeature(InvFeature.MultiUom);
+        var (itemId, canonicalItemCode) = ResolveItemIdentity(gl, rawItemCode);
         var state = GetOrSeedState(bookId);
 
-        ItemUom saved;
         lock (state.Sync)
         {
             ItemUom? existing = null;
@@ -1281,75 +1122,41 @@ public sealed class BcConfigService(
             existing.Height = req.Height;
             existing.Weight = req.Weight;
 
-            saved = existing.Clone();
+            return existing.Clone();
         }
+    }, u => $"{u.ItemCode}:{u.Code}（换算={u.QtyPerUnitOfMeasure}，基本单位={u.IsBase}）");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.item_uom.upserted",
-            $"{saved.ItemCode}:{saved.Code}",
-            $"维护商品计量单位 {saved.ItemCode} · {saved.Code}（换算={saved.QtyPerUnitOfMeasure}，基本单位={saved.IsBase}）",
-            true,
-            ip);
-
-        return saved;
-    }
-
-    public void DeleteItemUom(int actorUserId, int bookId, int id, string? ip = null)
+    public void DeleteItemUom(Caller caller, int id) =>
+        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, "bc_config.item_uom.deleted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireSettingsOrInventoryWrite(actorUserId, bookId);
-        var state = GetOrSeedState(bookId);
-
-        ItemUom removed;
+        var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
         {
             var idx = state.ItemUoms.FindIndex(u => u.Id == id);
             if (idx < 0)
                 throw new NotFoundDomainException($"商品计量单位不存在：#{id}");
 
-            removed = state.ItemUoms[idx];
+            var removed = state.ItemUoms[idx];
             if (removed.IsBase && state.ItemUoms.Count(u => u.ItemCode.Equals(removed.ItemCode, StringComparison.OrdinalIgnoreCase)) > 1)
                 throw new ValidationDomainException($"商品「{removed.ItemCode}」的基本计量单位「{removed.Code}」在存在其他换算单位时不可直接删除");
 
             state.ItemUoms.RemoveAt(idx);
+            return removed;
         }
-
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.item_uom.deleted",
-            $"{removed.ItemCode}:{removed.Code}",
-            $"删除商品计量单位 #{id}（{removed.ItemCode} · {removed.Code}）",
-            true,
-            ip);
-    }
-
-    /// Converts a quantity in the specified item UOM into the item's base unit quantity.
-    public decimal ConvertToBaseQty(int bookId, string itemCode, string uomCode, decimal qty) =>
-        ConvertToBaseQtyCore(bookId, itemCode, uomCode, qty).BaseQty;
+    }, u => $"#{u.Id} {u.ItemCode}:{u.Code}");
 
     /// RBAC-checked UOM conversion returning full conversion metadata for API callers.
-    public UomConversionResult ConvertToBaseQtyDetailed(
-        int actorUserId,
-        int bookId,
-        string itemCode,
-        string uomCode,
-        decimal qty)
-    {
-        RequireSettingsOrInventoryRead(actorUserId, bookId);
-        return ConvertToBaseQtyCore(bookId, itemCode, uomCode, qty);
-    }
+    public UomConversionResult ConvertToBaseQtyDetailed(Caller caller, string itemCode, string uomCode, decimal qty) =>
+        exec.Read(caller, SettingsOrInventoryRead(caller), gl => ConvertToBaseQtyCore(gl, caller.BookId, itemCode, uomCode, qty));
 
-    UomConversionResult ConvertToBaseQtyCore(int bookId, string itemCode, string uomCode, decimal qty)
+    UomConversionResult ConvertToBaseQtyCore(GlBook gl, int bookId, string itemCode, string uomCode, decimal qty)
     {
         if (bookId <= 0)
             throw new ValidationDomainException("账套 ID 无效");
         var rawItem = NormalizeRequired(itemCode, "商品编码");
         var rawUom = NormalizeCode(uomCode, "计量单位代码");
 
-        var (itemId, canonicalItemCode, fallbackBaseUnit) = ResolveItemIdentityWithBaseUnit(bookId, rawItem);
+        var (itemId, canonicalItemCode, fallbackBaseUnit) = ResolveItemIdentityWithBaseUnit(gl, rawItem);
         var state = GetOrSeedState(bookId);
 
         lock (state.Sync)
@@ -1397,37 +1204,36 @@ public sealed class BcConfigService(
     // 5. Item Variants (BC Table 5401)
     // ============================================================
 
-    public IReadOnlyList<ItemVariant> ListItemVariants(int actorUserId, int bookId, string? itemCode = null)
-    {
-        RequireSettingsOrInventoryRead(actorUserId, bookId);
-        var state = GetOrSeedState(bookId);
-        var normalizedFilter = ResolveCanonicalItemCodeOrRaw(bookId, itemCode);
-
-        lock (state.Sync)
+    public IReadOnlyList<ItemVariant> ListItemVariants(Caller caller, string? itemCode = null) =>
+        exec.Read(caller, SettingsOrInventoryRead(caller), gl =>
         {
-            return state.ItemVariants
-                .Where(v => normalizedFilter == null
-                            || v.ItemCode.Equals(normalizedFilter, StringComparison.OrdinalIgnoreCase)
-                            || (itemCode != null && v.ItemCode.Equals(itemCode.Trim(), StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(v => v.ItemCode, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(v => v.Code, StringComparer.OrdinalIgnoreCase)
-                .Select(v => v.Clone())
-                .ToList();
-        }
-    }
+            var state = GetOrSeedState(caller.BookId);
+            var normalizedFilter = ResolveCanonicalItemCodeOrRaw(gl, itemCode);
 
-    public ItemVariant UpsertItemVariant(int actorUserId, int bookId, UpsertItemVariantReq req, string? ip = null)
+            lock (state.Sync)
+            {
+                return state.ItemVariants
+                    .Where(v => normalizedFilter == null
+                                || v.ItemCode.Equals(normalizedFilter, StringComparison.OrdinalIgnoreCase)
+                                || (itemCode != null && v.ItemCode.Equals(itemCode.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    .OrderBy(v => v.ItemCode, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(v => v.Code, StringComparer.OrdinalIgnoreCase)
+                    .Select(v => v.Clone())
+                    .ToList();
+            }
+        });
+
+    public ItemVariant UpsertItemVariant(Caller caller, UpsertItemVariantReq req) =>
+        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, "bc_config.item_variant.upserted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireSettingsOrInventoryWrite(actorUserId, bookId);
-        RequireInvFeature(bookId, InvFeature.Variants);
+        gl.M.RequireInvFeature(InvFeature.Variants);
+        var bookId = caller.BookId;
 
         var rawItemCode = NormalizeRequired(req.ItemCode, "商品编码");
         var variantCode = NormalizeCode(req.Code, "变体代码");
-        var (itemId, canonicalItemCode) = ResolveItemIdentity(bookId, rawItemCode);
+        var (itemId, canonicalItemCode) = ResolveItemIdentity(gl, rawItemCode);
         var state = GetOrSeedState(bookId);
 
-        ItemVariant saved;
         lock (state.Sync)
         {
             ItemVariant? existing = null;
@@ -1459,49 +1265,28 @@ public sealed class BcConfigService(
             existing.Description = string.IsNullOrWhiteSpace(req.Description) ? variantCode : req.Description.Trim();
             existing.Blocked = req.Blocked;
 
-            saved = existing.Clone();
+            return existing.Clone();
         }
+    }, v => $"{v.ItemCode}:{v.Code}（{v.Description}，冻结={v.Blocked}）");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.item_variant.upserted",
-            $"{saved.ItemCode}:{saved.Code}",
-            $"维护商品变体 {saved.ItemCode} · {saved.Code}（{saved.Description}，冻结={saved.Blocked}）",
-            true,
-            ip);
-
-        return saved;
-    }
-
-    public void DeleteItemVariant(int actorUserId, int bookId, int id, string? ip = null)
+    public void DeleteItemVariant(Caller caller, int id) =>
+        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, "bc_config.item_variant.deleted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireSettingsOrInventoryWrite(actorUserId, bookId);
-        var state = GetOrSeedState(bookId);
-
-        ItemVariant removed;
+        var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
         {
             var idx = state.ItemVariants.FindIndex(v => v.Id == id);
             if (idx < 0)
                 throw new NotFoundDomainException($"商品变体不存在：#{id}");
-            removed = state.ItemVariants[idx];
+            var removed = state.ItemVariants[idx];
             state.ItemVariants.RemoveAt(idx);
+            return removed;
         }
+    }, v => $"#{v.Id} {v.ItemCode}:{v.Code}");
 
-        access.Log(
-            actor,
-            bookId,
-            "bc_config.item_variant.deleted",
-            $"{removed.ItemCode}:{removed.Code}",
-            $"删除商品变体 #{id}（{removed.ItemCode} · {removed.Code}）",
-            true,
-            ip);
-    }
-
-    /// Validates an optional item variant code at runtime; throws ValidationDomainException if unknown or blocked.
-    public ItemVariant? ValidateVariant(int bookId, string itemCode, string? variantCode)
+    /// Validates an optional item variant code at runtime (the pre-posting hook, which holds the book);
+    /// throws ValidationDomainException if unknown or blocked.
+    ItemVariant? ValidateVariant(GlBook gl, int bookId, string itemCode, string? variantCode)
     {
         if (bookId <= 0)
             throw new ValidationDomainException("账套 ID 无效");
@@ -1510,7 +1295,7 @@ public sealed class BcConfigService(
             return null;
 
         var code = variantCode.Trim().ToUpperInvariant();
-        var (_, canonicalItemCode) = ResolveItemIdentity(bookId, rawItem);
+        var (_, canonicalItemCode) = ResolveItemIdentity(gl, rawItem);
         var state = GetOrSeedState(bookId);
 
         lock (state.Sync)
@@ -1533,31 +1318,32 @@ public sealed class BcConfigService(
     // 6. Role Centers & Live Workbench Cues
     // ============================================================
 
-    public IReadOnlyList<RoleCenterProfile> ListRoleCenters(int actorUserId, int bookId)
-    {
-        access.RequirePermission(actorUserId, bookId, Permissions.BooksRead);
-        var state = GetOrSeedState(bookId);
-        lock (state.Sync)
+    public IReadOnlyList<RoleCenterProfile> ListRoleCenters(Caller caller) =>
+        exec.Read(caller, Permissions.BooksRead, gl =>
         {
-            return state.RoleCenters.Values
-                .OrderBy(r => RoleCenterSortOrder(r.RoleCode))
-                .Select(r => r.Clone())
-                .ToList();
-        }
-    }
+            var state = GetOrSeedState(caller.BookId);
+            lock (state.Sync)
+            {
+                return state.RoleCenters.Values
+                    .OrderBy(r => RoleCenterSortOrder(r.RoleCode))
+                    .Select(r => r.Clone())
+                    .ToList();
+            }
+        });
 
-    /// Returns the live Role Center workbench for the specified user & book with real cue counts from GlBook & ApprovalService.
-    public RoleCenterWorkbench GetRoleCenterForUser(int bookId, int userId, string? overrideRole = null)
+    /// Returns the live Role Center workbench for the caller in this book with real cue counts from GlBook & ApprovalService.
+    public RoleCenterWorkbench GetRoleCenterForUser(Caller caller, string? overrideRole = null) =>
+        exec.Read(caller, Permissions.BooksRead, gl =>
     {
+        var bookId = caller.BookId;
+        var userId = caller.UserId;
         var user = access.RequireActiveUser(userId);
-        access.RequirePermission(userId, bookId, Permissions.BooksRead);
 
         var bookRec = books.FindRecord(bookId)
             ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
 
         var state = GetOrSeedState(bookId);
-        var gl = books.GetLiveBook(bookId);
-        var today = clock.TodayInBook(bookId);
+        var today = exec.TodayInBook(bookId);
 
         var mem = memberships.Find(userId, bookId);
         var assignedRoleDef = mem != null ? roles.FindById(mem.RoleId) : null;
@@ -1577,9 +1363,8 @@ public sealed class BcConfigService(
             dimensionCount = state.Dimensions.Count;
         }
 
-        // Compute real live metrics from GlBook under book lock
+        // Compute real live metrics from GlBook (the unified entry holds the book)
         LiveBookMetrics metrics;
-        lock (gl)
         {
             var openSalesOrders = gl.M.Orders.Count(o => o.Side == OrderSide.Sales && o.Status == OrderStatus.Open);
             var openSalesAmount = gl.M.Orders
@@ -1684,7 +1469,7 @@ public sealed class BcConfigService(
             AsOfDate: today,
             Profile: profile,
             AvailableRoles: RoleCenterCodes.All);
-    }
+    });
 
     // ============================================================
     // Lazy Per-Book Seeding & Internal Helpers
@@ -2108,41 +1893,35 @@ public sealed class BcConfigService(
         _ => 99
     };
 
-    void RequireSettingsOrInventoryRead(int userId, int bookId)
-    {
-        access.RequireActiveUser(userId);
-        if (access.HasPermission(userId, bookId, Permissions.SettingsRead)
-            || access.HasPermission(userId, bookId, Permissions.InventoryRead))
-            return;
-        access.RequirePermission(userId, bookId, Permissions.SettingsRead);
-    }
+    /// 计量单位、变体：有「设置查看」或「存货查看」都能看。给统一入口的是调用方有的那一个；两个都没有时按「设置查看」报错，和原来一样。
+    string SettingsOrInventoryRead(Caller c) =>
+        !access.HasPermission(c.UserId, c.BookId, Permissions.SettingsRead)
+        && access.HasPermission(c.UserId, c.BookId, Permissions.InventoryRead)
+            ? Permissions.InventoryRead
+            : Permissions.SettingsRead;
 
-    void RequireSettingsOrInventoryWrite(int userId, int bookId)
-    {
-        access.RequireActiveUser(userId);
-        if (access.HasPermission(userId, bookId, Permissions.SettingsManage)
-            || access.HasPermission(userId, bookId, Permissions.InventoryWrite))
-            return;
-        access.RequirePermission(userId, bookId, Permissions.SettingsManage);
-    }
+    /// 计量单位、变体：有「设置管理」或「存货编辑」都能改；两个都没有时按「设置管理」报错。
+    string SettingsOrInventoryWrite(Caller c) =>
+        !access.HasPermission(c.UserId, c.BookId, Permissions.SettingsManage)
+        && access.HasPermission(c.UserId, c.BookId, Permissions.InventoryWrite)
+            ? Permissions.InventoryWrite
+            : Permissions.SettingsManage;
 
-    string? ResolveCanonicalItemCodeOrRaw(int bookId, string? itemCode)
+    static string? ResolveCanonicalItemCodeOrRaw(GlBook gl, string? itemCode)
     {
         if (string.IsNullOrWhiteSpace(itemCode)) return null;
-        var (_, canonical) = ResolveItemIdentity(bookId, itemCode.Trim());
+        var (_, canonical) = ResolveItemIdentity(gl, itemCode.Trim());
         return canonical;
     }
 
-    (ItemId ItemId, string CanonicalCode) ResolveItemIdentity(int bookId, string rawItemCode)
+    static (ItemId ItemId, string CanonicalCode) ResolveItemIdentity(GlBook gl, string rawItemCode)
     {
-        var (itemId, canonicalCode, _) = ResolveItemIdentityWithBaseUnit(bookId, rawItemCode);
+        var (itemId, canonicalCode, _) = ResolveItemIdentityWithBaseUnit(gl, rawItemCode);
         return (itemId, canonicalCode);
     }
 
-    (ItemId ItemId, string CanonicalCode, string? BaseUnit) ResolveItemIdentityWithBaseUnit(int bookId, string rawItemCode)
+    static (ItemId ItemId, string CanonicalCode, string? BaseUnit) ResolveItemIdentityWithBaseUnit(GlBook gl, string rawItemCode)
     {
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
         {
             var found = FindItemInBook(gl.M, rawItemCode);
             if (found == null)
