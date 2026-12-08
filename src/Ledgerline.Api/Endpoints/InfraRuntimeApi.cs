@@ -268,7 +268,8 @@ public static class InfraRuntimeApi
             UpgradeDryRunReq? req,
             ISnapshotUpgradeRunner upgrades,
             MultiBookManager books,
-            AccessControlService access) =>
+            AccessControlService access,
+            BookCommandExecutor exec) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
@@ -282,16 +283,10 @@ public static class InfraRuntimeApi
                     return upgrades.Upgrade(provided, dryRun: true);
                 }
 
-                var (rec, gl) = books.ResolveBook(
+                var rec = books.ResolveBook(
                     req?.BookId ?? PlatformHttp.ReadBookId(http),
-                    PlatformHttp.ReadBookCode(http));
-                access.RequirePermission(uid, rec.Id, Permissions.SettingsManage);
-
-                GlSnapshot snap;
-                lock (gl)
-                {
-                    snap = gl.ToSnapshot();
-                }
+                    PlatformHttp.ReadBookCode(http)).Record;
+                var snap = exec.Read(new Caller(uid, rec.Id, PlatformHttp.ClientIp(http)), Permissions.SettingsManage, gl => gl.ToSnapshot());
 
                 if (req?.SimulatedFormat is int targetSimFmt)
                     snap.Format = targetSimFmt;
