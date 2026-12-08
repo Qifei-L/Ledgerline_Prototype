@@ -116,6 +116,14 @@ public static class DependencyInjection
         services.AddSingleton<InventoryApp>();
         services.AddSingleton<Ledgerline.Application.Trade.TradeApp>();
         services.AddSingleton<Ledgerline.Application.Trade.NotesApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.LedgerApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.SetupApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.AnalysisApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.TaxApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.FinanceApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.PartyCardApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.FinReportApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.FeatureSwitchApp>();
 
         // P0 Governance (No. Series + Approval Workflow)
         services.AddSingleton<INoSeriesStore, InMemoryNoSeriesStore>();
