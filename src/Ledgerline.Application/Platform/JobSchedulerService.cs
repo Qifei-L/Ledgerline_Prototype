@@ -28,7 +28,8 @@ public sealed class JobSchedulerService(
     ApprovalService approvals,
     FixedAssetService fixedAssets,
     IDomainEventBus eventBus,
-    AccessControlService access)
+    AccessControlService access,
+    BookCommandExecutor exec)
 {
     public const string JobFxAdjustPreview = "fx-adjust-preview";
     public const string JobAdjustCost = "adjust-cost";
@@ -179,6 +180,13 @@ public sealed class JobSchedulerService(
         return RequireManageableJob(actor, jobId);
     }
 
+    /// 用户手动立即执行：先查能否管理这个任务，再执行。
+    public Task<BackgroundJob> RunJobNow(int actorUserId, long jobId, CancellationToken ct = default)
+    {
+        EnsureCanRunJob(actorUserId, jobId);
+        return ExecuteJobNow(jobId, ct);
+    }
+
     // ============================================================
     // 2. Execution Engine (with Backoff Retry & DeadLetter)
     // ============================================================
@@ -295,23 +303,20 @@ public sealed class JobSchedulerService(
 
     object RunFxAdjustPreview(BackgroundJob job, JsonElement payload)
     {
-        var (rec, gl) = books.ResolveBook(job.BookId, null);
+        var (rec, _) = books.ResolveBook(job.BookId, null);
         var endDate = ReadDate(payload, "endDate") ?? DateTime.UtcNow.Date;
         var currencies = ReadStringList(payload, "currencies");
         var customers = ReadBool(payload, "customers") ?? true;
         var vendors = ReadBool(payload, "vendors") ?? true;
         var banks = ReadBool(payload, "banks") ?? true;
 
-        List<ExchAdjLine> lines;
-        lock (gl)
-        {
-            lines = gl.ExchAdjLines(new ExchAdjReq(
-                EndDate: endDate,
-                Currencies: currencies,
-                Customers: customers,
-                Vendors: vendors,
-                Banks: banks));
-        }
+        // 和折旧预览一样：按排队人的身份走统一入口读账套（排队时查的是账套读权限）。
+        var lines = exec.Read(JobCaller(job, rec.Id, "汇兑调整预览"), Permissions.BooksRead, g => g.ExchAdjLines(new ExchAdjReq(
+            EndDate: endDate,
+            Currencies: currencies,
+            Customers: customers,
+            Vendors: vendors,
+            Banks: banks)));
 
         var adjusted = lines.Where(l => l.Diff != 0).ToList();
         return new
@@ -341,27 +346,22 @@ public sealed class JobSchedulerService(
 
     object RunAdjustCost(BackgroundJob job, JsonElement payload)
     {
-        var (rec, gl) = books.ResolveBook(job.BookId, null);
+        var (rec, _) = books.ResolveBook(job.BookId, null);
         var itemFilters = ReadStringList(payload, "items");
 
-        int adjustedCount;
-        int valueCount;
-        int glCount;
-        lock (gl)
-        {
-            HashSet<int>? itemIds = null;
-            if (itemFilters is { Count: > 0 })
+        // 按排队人的身份走统一入口写账套：权限、记账期间、过账前校验、审计和页面上的“调整成本”一样。
+        var (adjustedCount, valueCount, glCount) = exec.Write(JobCaller(job, rec.Id, "成本调整"), Permissions.InventoryCost,
+            ApprovalRequirement.Exempt("成本调整"), "inventory.cost.adjusted", gl =>
             {
-                itemIds = itemFilters.Select(key => GlOps.FindItem(gl.M, key).Id).ToHashSet();
-            }
+                HashSet<int>? itemIds = null;
+                if (itemFilters is { Count: > 0 })
+                {
+                    itemIds = itemFilters.Select(key => GlOps.FindItem(gl.M, key).Id).ToHashSet();
+                }
 
-            adjustedCount = gl.AdjustCost(itemIds);
-            if (adjustedCount > 0)
-                gl.Save();
-
-            valueCount = gl.Values.Count;
-            glCount = gl.Entries.Count;
-        }
+                var n = gl.AdjustCost(itemIds);
+                return (n, gl.Values.Count, gl.Entries.Count);
+            }, v => $"job#{job.Id} {v.n}");
 
         return new
         {
@@ -627,6 +627,14 @@ public sealed class JobSchedulerService(
     // ============================================================
     // Helpers
     // ============================================================
+
+    /// 后台任务没有登录用户，按排队人的身份进统一入口。
+    static Caller JobCaller(BackgroundJob job, int bookId, string what)
+    {
+        var userId = job.CreatedByUserId
+            ?? throw new InvalidOperationException($"{what}任务没有排队人，无法按排队人的权限读写账套");
+        return new Caller(userId, bookId);
+    }
 
     BackgroundJob RequireManageableJob(UserAccount actor, long jobId)
     {
