@@ -116,11 +116,10 @@ public sealed record RevaluationPreview(
 /// warehouse bins and bin balances, atomic Put-away / Pick / Movement activities,
 /// two-step Transfer Orders with In-Transit location and G/L transfer bridge,
 /// and live Inventory Revaluation preview & balanced G/L variance voucher posting.
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
 public sealed class WmsService(
     IWmsStore store,
-    MultiBookManager books,
-    AccessControlService access,
-    IBookClock clock)
+    BookCommandExecutor exec)
 {
     public const string DefaultInTransitLocationCode = "IN-TRANSIT";
     const string DefaultTransitBinCode = "IN-TRANSIT";
@@ -128,16 +127,19 @@ public sealed class WmsService(
 
     readonly object _opLock = new();
 
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改仓储记录，不过账");
+    static readonly ApprovalRequirement WmsPosting = ApprovalRequirement.Exempt("调拨、存货重估凭证，沿用原来不走审批");
+
     // ---------- Warehouse Bin CRUD & Bin Contents ----------
 
     public IReadOnlyList<WarehouseBin> ListBins(
-        int bookId,
+        Caller caller,
         string? locationCode = null,
         string? zoneType = null,
-        bool? blocked = null)
+        bool? blocked = null) =>
+        exec.Read(caller, Permissions.InventoryRead, gl =>
     {
-        EnsureBookExists(bookId);
-        IEnumerable<WarehouseBin> q = store.ListBins(bookId, locationCode);
+        IEnumerable<WarehouseBin> q = store.ListBins(caller.BookId, locationCode);
         if (!string.IsNullOrWhiteSpace(zoneType))
         {
             var parsedZone = ParseZoneType(zoneType);
@@ -145,22 +147,18 @@ public sealed class WmsService(
         }
         if (blocked is bool blk)
             q = q.Where(b => b.Blocked == blk);
-        return q.ToList();
-    }
+        return Snapshot.CopyAll(q);
+    });
 
-    public WarehouseBin GetBin(int bookId, int binId)
-    {
-        EnsureBookExists(bookId);
-        return store.FindBinById(bookId, binId)
-            ?? throw new NotFoundDomainException($"库位不存在：#{binId}");
-    }
+    public WarehouseBin GetBin(Caller caller, int binId) =>
+        exec.Read(caller, Permissions.InventoryRead, gl => Snapshot.Copy(store.FindBinById(caller.BookId, binId)
+            ?? throw new NotFoundDomainException($"库位不存在：#{binId}")));
 
-    public WarehouseBin CreateBin(int actorUserId, int bookId, CreateBinReq req, string? ip = null)
+    public WarehouseBin CreateBin(Caller caller, CreateBinReq req) =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.bin.created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
-        EnsureBookExists(bookId);
-        books.RequireModuleFeature(bookId, ModuleFeature.Bins);
+        gl.M.RequireModuleFeature(ModuleFeature.Bins);
+        var bookId = caller.BookId;
 
         var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
         var binCode = NormalizeCode(req.Code, "库位代码");
@@ -187,21 +185,16 @@ public sealed class WmsService(
             });
         }
 
-        access.Log(actor, bookId, "wms.bin.created", $"{created.LocationCode}:{created.Code}",
-            $"创建库位 {created.Code}（{created.Name}，区类型 {created.ZoneType}）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => $"{r.LocationCode}:{r.Code}");
 
-    public WarehouseBin UpdateBin(int actorUserId, int bookId, int binId, UpdateBinReq req, string? ip = null)
+    public WarehouseBin UpdateBin(Caller caller, int binId, UpdateBinReq req) =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.bin.updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
-        EnsureBookExists(bookId);
-
         WarehouseBin saved;
         lock (_opLock)
         {
-            var bin = store.FindBinById(bookId, binId)
+            var bin = store.FindBinById(caller.BookId, binId)
                 ?? throw new NotFoundDomainException($"库位不存在：#{binId}");
 
             if (req.Name != null) bin.Name = AccessControlService.NormalizeRequired(req.Name, "库位名称");
@@ -216,18 +209,15 @@ public sealed class WmsService(
             saved = store.UpdateBin(bin);
         }
 
-        access.Log(actor, bookId, "wms.bin.updated", $"{saved.LocationCode}:{saved.Code}",
-            $"更新库位 {saved.Code}（冻结={saved.Blocked}，容量={saved.CapacityQty}）", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => $"{r.LocationCode}:{r.Code}");
 
     /// Seeds/receives stock into a bin (positive Qty) or adjusts stock out of a bin (negative Qty).
-    public BinContent AdjustBinStock(int actorUserId, int bookId, AdjustBinStockReq req, string? ip = null)
+    public BinContent AdjustBinStock(Caller caller, AdjustBinStockReq req) =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.bin.stock_adjusted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
-        EnsureBookExists(bookId);
-        books.RequireModuleFeature(bookId, ModuleFeature.Bins);
+        gl.M.RequireModuleFeature(ModuleFeature.Bins);
+        var bookId = caller.BookId;
 
         var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
         var binCode = NormalizeCode(req.BinCode, "库位代码");
@@ -269,49 +259,40 @@ public sealed class WmsService(
             });
         }
 
-        access.Log(actor, bookId, "wms.bin.stock_adjusted", $"{locationCode}:{binCode}:{itemCode}",
-            $"库位库存变动 {req.Qty:+0.####;-0.####}，结存 {updated.Qty:0.####}" +
-            (string.IsNullOrWhiteSpace(req.Reason) ? "" : $"（{req.Reason.Trim()}）"), true, ip);
-        return updated;
-    }
+        return Snapshot.Copy(updated);
+    }, r => $"{r.LocationCode}:{r.BinCode}:{r.ItemCode} {req.Qty:+0.####;-0.####} → {r.Qty:0.####}");
 
     public IReadOnlyList<BinContent> ListBinContents(
-        int bookId,
+        Caller caller,
         string? locationCode = null,
         string? itemCode = null,
-        string? binCode = null)
-    {
-        EnsureBookExists(bookId);
-        return store.ListBinContents(bookId, locationCode, itemCode, binCode);
-    }
+        string? binCode = null) =>
+        exec.Read(caller, Permissions.InventoryRead, gl =>
+            Snapshot.CopyAll(store.ListBinContents(caller.BookId, locationCode, itemCode, binCode)));
 
     // ---------- Warehouse Activities (Put-away / Pick / Movement) ----------
 
     public IReadOnlyList<WarehouseActivity> ListActivities(
-        int bookId,
+        Caller caller,
         string? type = null,
         string? status = null,
-        string? locationCode = null)
+        string? locationCode = null) =>
+        exec.Read(caller, Permissions.InventoryRead, gl =>
     {
-        EnsureBookExists(bookId);
         WmsActivityType? parsedType = string.IsNullOrWhiteSpace(type) ? null : ParseActivityType(type);
         WmsActivityStatus? parsedStatus = string.IsNullOrWhiteSpace(status) ? null : ParseActivityStatus(status);
-        return store.ListActivities(bookId, parsedType, parsedStatus, locationCode);
-    }
+        return Snapshot.CopyAll(store.ListActivities(caller.BookId, parsedType, parsedStatus, locationCode));
+    });
 
-    public WarehouseActivity GetActivity(int bookId, int activityId)
-    {
-        EnsureBookExists(bookId);
-        return store.FindActivityById(bookId, activityId)
-            ?? throw new NotFoundDomainException($"仓库作业单不存在：#{activityId}");
-    }
+    public WarehouseActivity GetActivity(Caller caller, int activityId) =>
+        exec.Read(caller, Permissions.InventoryRead, gl => Snapshot.Copy(store.FindActivityById(caller.BookId, activityId)
+            ?? throw new NotFoundDomainException($"仓库作业单不存在：#{activityId}")));
 
-    public WarehouseActivity CreateActivity(int actorUserId, int bookId, CreateActivityReq req, string? ip = null)
+    public WarehouseActivity CreateActivity(Caller caller, CreateActivityReq req) =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.activity.created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
-        EnsureBookExists(bookId);
-        books.RequireModuleFeature(bookId, ModuleFeature.WarehouseActivities);
+        gl.M.RequireModuleFeature(ModuleFeature.WarehouseActivities);
+        var bookId = caller.BookId;
 
         var actType = ParseActivityType(req.Type);
         var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
@@ -384,19 +365,16 @@ public sealed class WmsService(
             });
         }
 
-        access.Log(actor, bookId, "wms.activity.created", created.No,
-            $"创建{ActivityTypeLabel(created.Type)}单 {created.No}（仓库 {created.LocationCode}，{created.Lines.Count} 行）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.No);
 
     /// Atomically registers a warehouse activity, validating every bin (exists, not blocked, capacity)
     /// and sufficient source bin balance for Pick/Movement before committing any balance mutation.
-    public WarehouseActivity RegisterActivity(int actorUserId, int bookId, int activityId, string? ip = null)
+    public WarehouseActivity RegisterActivity(Caller caller, int activityId) =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.activity.registered", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
-        EnsureBookExists(bookId);
-        books.RequireModuleFeature(bookId, ModuleFeature.WarehouseActivities);
+        gl.M.RequireModuleFeature(ModuleFeature.WarehouseActivities);
+        var bookId = caller.BookId;
 
         WarehouseActivity registered;
         lock (_opLock)
@@ -512,33 +490,26 @@ public sealed class WmsService(
             registered = store.UpdateActivity(activity);
         }
 
-        access.Log(actor, bookId, "wms.activity.registered", registered.No,
-            $"登记{ActivityTypeLabel(registered.Type)}单 {registered.No}（{registered.Lines.Count} 行）", true, ip);
-        return registered;
-    }
+        return Snapshot.Copy(registered);
+    }, r => r.No);
 
     // ---------- Two-Step Transfer Orders with In-Transit Location ----------
 
-    public IReadOnlyList<TransferOrder> ListTransferOrders(int bookId, string? status = null)
+    public IReadOnlyList<TransferOrder> ListTransferOrders(Caller caller, string? status = null) =>
+        exec.Read(caller, Permissions.InventoryRead, gl =>
     {
-        EnsureBookExists(bookId);
         TransferOrderStatus? parsed = string.IsNullOrWhiteSpace(status) ? null : ParseTransferStatus(status);
-        return store.ListTransferOrders(bookId, parsed);
-    }
+        return Snapshot.CopyAll(store.ListTransferOrders(caller.BookId, parsed));
+    });
 
-    public TransferOrder GetTransferOrder(int bookId, int orderId)
+    public TransferOrder GetTransferOrder(Caller caller, int orderId) =>
+        exec.Read(caller, Permissions.InventoryRead, gl => Snapshot.Copy(store.FindTransferOrderById(caller.BookId, orderId)
+            ?? throw new NotFoundDomainException($"调拨单不存在：#{orderId}")));
+
+    public TransferOrder CreateTransferOrder(Caller caller, CreateTransferOrderReq req) =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.transfer.created", gl =>
     {
-        EnsureBookExists(bookId);
-        return store.FindTransferOrderById(bookId, orderId)
-            ?? throw new NotFoundDomainException($"调拨单不存在：#{orderId}");
-    }
-
-    public TransferOrder CreateTransferOrder(int actorUserId, int bookId, CreateTransferOrderReq req, string? ip = null)
-    {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
-        var gl = books.GetLiveBook(bookId);
-
+        var bookId = caller.BookId;
         var fromLoc = NormalizeLocationCode(req.FromLocationCode, "调出仓库");
         var toLoc = NormalizeLocationCode(req.ToLocationCode, "调入仓库");
         var inTransitLoc = string.IsNullOrWhiteSpace(req.InTransitLocationCode)
@@ -554,11 +525,7 @@ public sealed class WmsService(
         if (req.Lines == null || req.Lines.Count == 0)
             throw new ArgumentException("调拨单至少需要一条商品明细行");
 
-        DateTime defaultDate;
-        lock (gl)
-        {
-            defaultDate = DefaultPostingDate(gl, bookId);
-        }
+        var defaultDate = DefaultPostingDate(gl, bookId);
 
         var shipmentDate = (req.ShipmentDate ?? defaultDate).Date;
         var receiptDate = (req.ReceiptDate ?? shipmentDate).Date;
@@ -609,25 +576,16 @@ public sealed class WmsService(
             });
         }
 
-        access.Log(actor, bookId, "wms.transfer.created", created.No,
-            $"创建两步调拨单 {created.No}：{created.FromLocationCode} → {created.InTransitLocationCode} → {created.ToLocationCode}（{created.Lines.Count} 行）",
-            true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.No);
 
     /// Step 1 of two-step transfer: ships stock from FromLocation into InTransitLocation,
     /// updates QtyShipped, and posts a G/L transfer out on GlBook when both locations & setups match.
-    public TransferOrder ShipTransferOrder(
-        int actorUserId,
-        int bookId,
-        int orderId,
-        ShipTransferOrderReq? req = null,
-        string? ip = null)
+    public TransferOrder ShipTransferOrder(Caller caller, int orderId, ShipTransferOrderReq? req = null) =>
+        exec.Write(caller, Permissions.InventoryWrite, WmsPosting, "wms.transfer.shipped", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
-        if (!string.IsNullOrWhiteSpace(req?.FromBinCode)) books.RequireModuleFeature(bookId, ModuleFeature.Bins, "调拨不能指定库位");
-        var gl = books.GetLiveBook(bookId);
+        if (!string.IsNullOrWhiteSpace(req?.FromBinCode)) gl.M.RequireModuleFeature(ModuleFeature.Bins, "调拨不能指定库位");
+        var bookId = caller.BookId;
 
         TransferOrder saved;
         string? postedGlDocNo = null;
@@ -680,7 +638,6 @@ public sealed class WmsService(
 
             // Attempt G/L transfer FromLocation -> InTransitLocation if both exist in GlBook with valid setups.
             var shipDate = (req?.PostingDate ?? order.ShipmentDate).Date;
-            lock (gl)
             {
                 var fromGlLoc = FindGlLocation(gl, order.FromLocationCode);
                 var transitGlLoc = FindGlLocation(gl, order.InTransitLocationCode);
@@ -710,25 +667,16 @@ public sealed class WmsService(
             saved = store.UpdateTransferOrder(order);
         }
 
-        access.Log(actor, bookId, "wms.transfer.shipped", saved.No,
-            $"调拨单 {saved.No} 发货至在途仓 {saved.InTransitLocationCode}" +
-            (postedGlDocNo != null ? $"（G/L 调拨单：{postedGlDocNo}）" : ""), true, ip);
-        return saved;
-    }
+        return (Order: Snapshot.Copy(saved), Doc: postedGlDocNo);
+    }, r => r.Doc == null ? r.Order.No : $"{r.Order.No} → {r.Doc}").Order;
 
     /// Step 2 of two-step transfer: receives in-transit stock into ToLocation,
     /// posts real inventory transfer on GlBook via GlOps.Post when locations & items match, and updates status.
-    public TransferOrder ReceiveTransferOrder(
-        int actorUserId,
-        int bookId,
-        int orderId,
-        ReceiveTransferOrderReq? req = null,
-        string? ip = null)
+    public TransferOrder ReceiveTransferOrder(Caller caller, int orderId, ReceiveTransferOrderReq? req = null) =>
+        exec.Write(caller, Permissions.InventoryWrite, WmsPosting, "wms.transfer.received", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryWrite);
-        if (!string.IsNullOrWhiteSpace(req?.ToBinCode)) books.RequireModuleFeature(bookId, ModuleFeature.Bins, "调拨不能指定库位");
-        var gl = books.GetLiveBook(bookId);
+        if (!string.IsNullOrWhiteSpace(req?.ToBinCode)) gl.M.RequireModuleFeature(ModuleFeature.Bins, "调拨不能指定库位");
+        var bookId = caller.BookId;
 
         TransferOrder saved;
         string? postedGlDocNo = null;
@@ -764,7 +712,6 @@ public sealed class WmsService(
 
             // Post real inventory transfer on GlBook via GlOps.Post when applicable.
             var recvDate = (req?.PostingDate ?? order.ReceiptDate).Date;
-            lock (gl)
             {
                 var fromGlLoc = FindGlLocation(gl, order.FromLocationCode);
                 var transitGlLoc = FindGlLocation(gl, order.InTransitLocationCode);
@@ -800,31 +747,24 @@ public sealed class WmsService(
             saved = store.UpdateTransferOrder(order);
         }
 
-        access.Log(actor, bookId, "wms.transfer.received", saved.No,
-            $"调拨单 {saved.No} 收货入库 {saved.ToLocationCode}（状态：{saved.Status}" +
-            (postedGlDocNo != null ? $"，G/L 调拨单：{postedGlDocNo}" : "") + "）", true, ip);
-        return saved;
-    }
+        return (Order: Snapshot.Copy(saved), Doc: postedGlDocNo);
+    }, r => r.Doc == null ? r.Order.No : $"{r.Order.No} → {r.Doc}").Order;
 
     // ---------- Inventory Revaluation (Preview & G/L Posting) ----------
 
-    public IReadOnlyList<InventoryRevaluation> ListRevaluations(int bookId, string? itemCode = null)
+    public IReadOnlyList<InventoryRevaluation> ListRevaluations(Caller caller, string? itemCode = null) =>
+        exec.Read(caller, Permissions.InventoryRead, gl =>
     {
-        var gl = books.GetLiveBook(bookId);
         string? resolvedItemCode = itemCode;
         if (!string.IsNullOrWhiteSpace(itemCode))
-        {
-            lock (gl)
-            {
-                resolvedItemCode = FindGlItem(gl, itemCode)?.No ?? itemCode;
-            }
-        }
-        return store.ListRevaluations(bookId, resolvedItemCode);
-    }
+            resolvedItemCode = FindGlItem(gl, itemCode)?.No ?? itemCode;
+        return Snapshot.CopyAll(store.ListRevaluations(caller.BookId, resolvedItemCode));
+    });
 
-    public RevaluationPreview PreviewRevaluation(int bookId, PreviewRevalReq req) =>
-        PreviewRevaluation(
-            bookId,
+    public RevaluationPreview PreviewRevaluation(Caller caller, PreviewRevalReq req) =>
+        exec.Read(caller, Permissions.InventoryRead, gl => Snapshot.Copy(PreviewRevaluation(
+            gl,
+            caller.BookId,
             req.ItemCode,
             req.NewUnitCost,
             req.InventoryAccountCode,
@@ -832,25 +772,24 @@ public sealed class WmsService(
             req.LocationCode,
             req.ApplyToIleNo,
             req.UpdateStandardCost,
-            req.PostingDate);
+            req.PostingDate)));
 
     /// Previews inventory revaluation via GlBook.PreviewRevaluation (live open inbound layers & subledger values).
-    public RevaluationPreview PreviewRevaluation(
+    RevaluationPreview PreviewRevaluation(
+        GlBook gl,
         int bookId,
         string itemCode,
         decimal newUnitCost,
-        string? inventoryAccountCode = null,
-        string? varianceAccountCode = null,
-        string? locationCode = null,
-        int? applyToIleNo = null,
-        bool updateStandardCost = false,
-        DateTime? postingDate = null)
+        string? inventoryAccountCode,
+        string? varianceAccountCode,
+        string? locationCode,
+        int? applyToIleNo,
+        bool updateStandardCost,
+        DateTime? postingDate)
     {
         if (newUnitCost < 0m)
             throw new ValidationDomainException("新单位成本（NewUnitCost）不能为负数");
 
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
         {
             var normItem = AccessControlService.NormalizeRequired(itemCode, "商品代码");
             var item = FindGlItem(gl, normItem)
@@ -884,24 +823,16 @@ public sealed class WmsService(
 
     /// Posts a domain-native inventory revaluation via GlBook.PostRevaluation (writes Revaluation ValueEntry records
     /// directly into gl.Values and posts balanced Inventory / Variance G/L entries), then saves the audit record.
-    public InventoryRevaluation PostRevaluation(
-        int actorUserId,
-        int bookId,
-        PostRevalReq req,
-        string? ip = null)
+    public InventoryRevaluation PostRevaluation(Caller caller, PostRevalReq req) =>
+        exec.Write(caller, Permissions.InventoryCost, WmsPosting, "wms.revaluation.posted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.InventoryCost);
-
+        var bookId = caller.BookId;
         if (req.NewUnitCost < 0m)
             throw new ValidationDomainException("新单位成本（NewUnitCost）不能为负数");
-
-        var gl = books.GetLiveBook(bookId);
 
         InventoryRevaluation created;
         lock (_opLock)
         {
-            lock (gl)
             {
                 var normItem = AccessControlService.NormalizeRequired(req.ItemCode, "商品代码");
                 var item = FindGlItem(gl, normItem)
@@ -921,7 +852,6 @@ public sealed class WmsService(
                     Dept: req.Dept,
                     Project: req.Project,
                     UpdateStandardCost: req.UpdateStandardCost));
-                gl.Save();
 
                 var preview = result.Preview;
                 created = store.AddRevaluation(new InventoryRevaluation
@@ -935,21 +865,16 @@ public sealed class WmsService(
                     RevalAmount = preview.RevalAmount,
                     GlDocNo = result.DocNo,
                     Reason = reason,
-                    CreatedByUserId = actorUserId,
+                    CreatedByUserId = caller.UserId,
                     CreatedAtUtc = DateTime.UtcNow
                 });
             }
         }
 
-        access.Log(actor, bookId, "wms.revaluation.posted", created.ItemCode,
-            $"存货重估 {created.ItemCode}：单价 {created.OldUnitCost:0.####} → {created.NewUnitCost:0.####}，重估金额 {created.RevalAmount:+0.00;-0.00}（G/L 凭证：{created.GlDocNo}）",
-            true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => $"{r.ItemCode} → {r.GlDocNo}");
 
     // ---------- Internal Helpers ----------
-
-    void EnsureBookExists(int bookId) => _ = books.GetLiveBook(bookId);
 
     DateTime ResolveRevalDate(GlBook gl, int bookId, int itemId, DateTime? requestedDate, bool requireInRange)
     {
@@ -1019,7 +944,6 @@ public sealed class WmsService(
 
         var doc = GlOps.Post(gl, new DocReq("transfer", postingDate, null, fromLoc.Name, toLoc.Name, glLines));
         doc.Origin = origin;
-        gl.Save();
         return doc;
     }
 
@@ -1186,7 +1110,7 @@ public sealed class WmsService(
 
     DateTime DefaultPostingDate(GlBook gl, int bookId)
     {
-        var today = clock.TodayInBook(bookId);
+        var today = exec.TodayInBook(bookId);
         return gl.InRange(today) ? today : gl.AllowTo.Date;
     }
 
@@ -1282,14 +1206,6 @@ public sealed class WmsService(
         "received" or "已收货" => TransferOrderStatus.Received,
         "cancelled" or "canceled" or "已取消" => TransferOrderStatus.Cancelled,
         _ => throw new ArgumentException($"不支持的调拨单状态：{raw}（可选：Open / Shipped / PartiallyReceived / Received / Cancelled）")
-    };
-
-    static string ActivityTypeLabel(WmsActivityType type) => type switch
-    {
-        WmsActivityType.PutAway => "上架",
-        WmsActivityType.Pick => "拣货",
-        WmsActivityType.Movement => "移库",
-        _ => type.ToString()
     };
 
     /// What this service holds that still uses a 模块功能: bins, open warehouse activities.
