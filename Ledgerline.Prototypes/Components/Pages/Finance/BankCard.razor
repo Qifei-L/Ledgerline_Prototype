@@ -1,14 +1,15 @@
 @page "/bank/accounts/{Code}"
-@inject GlBook Gl
+@inject UiBook Book
 
-@if (((int.TryParse(Code, out var bid) ? Gl.M.BankById(bid) : null) ?? Gl.M.BankAccounts.FirstOrDefault(x => x.Code == Code)) is { } b)
+@if (Book.Read(Permissions.BankRead, Load) is { } v)
 {
-    var es = Gl.BankEntries.Where(e => e.BankAccountId == b.Id).ToList();
+    var b = v.B;
+    var es = v.Entries;
     var bal = es.Sum(e => e.Amount);
     var balLcy = es.Sum(e => e.AmountLcy);
-    var gl = Gl.Entries.Where(e => e.AccountId == b.AccountId).Sum(e => e.Debit - e.Credit);
+    var gl = v.GlBalance;
     var unrec = es.Where(e => e.Open && !e.Reversed && e.StatementStatus != BankStmtStatus.Closed).ToList();
-    var recs = Gl.BankRecs.Where(r => r.BankAccountId == b.Id).OrderByDescending(r => r.StatementDate).ToList();
+    string A(decimal x) => x.ToString("N" + v.Decimals);
     <PageTitle>@b.Code</PageTitle>
     <CardPage Title="@($"{b.Code} {b.Name}")" En="Bank Account Card">
         <ChildContent>
@@ -16,22 +17,22 @@
                 <Field Label="编号" Value="@b.Code" Importance="Importance.Promoted" />
                 <Field Label="名称" Value="@b.Name" />
                 <Field Label="银行账号" Value="@b.BankAccountNo" />
-                <Field Label="余额" Value="@Ui.Amt(Gl, b.Currency, bal)" Numeric="true" Importance="Importance.Promoted" />
+                <Field Label="余额" Value="@A(bal)" Numeric="true" Importance="Importance.Promoted" />
                 <Field Label="余额（本位币）" Value="@Ui.Amt(balLcy)" Numeric="true" />
             </FastTab>
             <FastTab Title="过账" Tip="银行账户过账组决定总账科目；外币户的分录记原币和本位币。">
-                <Field Label="币种" Value="@(b.Currency == "" ? $"本位币（{Gl.Company.Currency}）" : b.Currency)" Importance="Importance.Promoted" />
+                <Field Label="币种" Value="@(b.Currency == "" ? $"本位币（{v.CompanyCurrency}）" : b.Currency)" Importance="Importance.Promoted" />
                 <Field Label="银行账户过账组"><MudLink Href="/setup/bank-groups" Typo="Typo.inherit">@b.PostingGroup</MudLink></Field>
-                <Field Label="总账科目" Value="@Gl.M.AccLabel(b.AccountId)" />
+                <Field Label="总账科目" Value="@v.Account" />
             </FastTab>
             <FastTab Title="对账" Tip="上次对账单号和余额在对账单过账时更新。">
                 <Field Label="上次对账单号" Value="@b.LastStatementNo" Importance="Importance.Promoted" />
-                <Field Label="上次对账单余额" Value="@Ui.Amt(Gl, b.Currency, b.BalanceLastStatement)" Numeric="true" />
-                <Field Label="未对账分录" Value="@($"{unrec.Count} 条，合计 {Ui.Amt(Gl, b.Currency, unrec.Sum(e => e.Amount))}")" />
+                <Field Label="上次对账单余额" Value="@A(b.BalanceLastStatement)" Numeric="true" />
+                <Field Label="未对账分录" Value="@($"{unrec.Count} 条，合计 {A(unrec.Sum(e => e.Amount))}")" />
                 <Field Label="对账单">
-                    @foreach (var r in recs)
+                    @foreach (var (r, bankCode) in v.Recs)
                     {
-                        <MudLink Href="@($"/bank/reconciliations/{Uri.EscapeDataString(Gl.BankCodeOf(r))}/{Uri.EscapeDataString(r.StatementNo)}")" Typo="Typo.inherit" Class="mr-2">@r.StatementNo@(r.Posted ? "" : "（未过账）")</MudLink>
+                        <MudLink Href="@($"/bank/reconciliations/{Uri.EscapeDataString(bankCode)}/{Uri.EscapeDataString(r.StatementNo)}")" Typo="Typo.inherit" Class="mr-2">@r.StatementNo@(r.Posted ? "" : "（未过账）")</MudLink>
                     }
                 </Field>
             </FastTab>
@@ -39,10 +40,10 @@
                 <MudSimpleTable Dense="true" Hover="true">
                     <thead><tr><th>#</th><th>日期</th><th>单据号</th><th>描述</th><th style="text-align:right">金额</th><th style="text-align:right">金额（本位币）</th><th>对账单</th></tr></thead>
                     <tbody>
-                        @foreach (var e in es.OrderByDescending(e => e.No).Take(15))
+                        @foreach (var (e, href) in v.Recent)
                         {
-                            <tr style="@(e.Reversed ? "color:var(--ll-muted)" : "")"><td>@e.No</td><td>@Ui.D(e.Date)</td><td>@Ui.Link(Ui.DocHref(Gl, e.DocNo, e.DocId), e.DocNo)</td><td>@e.Description</td>
-                                <td style="text-align:right">@Ui.Amt(Gl, b.Currency, e.Amount)</td><td style="text-align:right">@Ui.Amt(e.AmountLcy)</td><td>@e.StatementNo</td></tr>
+                            <tr style="@(e.Reversed ? "color:var(--ll-muted)" : "")"><td>@e.No</td><td>@Ui.D(e.Date)</td><td>@Ui.Link(href, e.DocNo)</td><td>@e.Description</td>
+                                <td style="text-align:right">@A(e.Amount)</td><td style="text-align:right">@Ui.Amt(e.AmountLcy)</td><td>@e.StatementNo</td></tr>
                         }
                     </tbody>
                 </MudSimpleTable>
@@ -51,15 +52,15 @@
         </ChildContent>
         <FactBoxes>
             <CardFactBox Title="余额">
-                <FactRow Label="@($"余额（{(b.Currency == "" ? Gl.Company.Currency : b.Currency)}）")" Value="@Ui.Amt(Gl, b.Currency, bal)" Strong="true" />
+                <FactRow Label="@($"余额（{(b.Currency == "" ? v.CompanyCurrency : b.Currency)}）")" Value="@A(bal)" Strong="true" />
                 <FactRow Label="余额（本位币）" Value="@Ui.Amt(balLcy)" />
                 <FactRow Label="总账科目余额" Value="@Ui.Amt(gl)" />
                 <FactRow Label="差额" Value="@Ui.Amt(gl - balLcy)" />
             </CardFactBox>
             <CardFactBox Title="对账">
                 <FactRow Label="上次对账单" Value="@b.LastStatementNo" />
-                <FactRow Label="上次对账单余额" Value="@Ui.Amt(Gl, b.Currency, b.BalanceLastStatement)" />
-                <FactRow Label="未对账分录合计" Value="@Ui.Amt(Gl, b.Currency, unrec.Sum(e => e.Amount))" />
+                <FactRow Label="上次对账单余额" Value="@A(b.BalanceLastStatement)" />
+                <FactRow Label="未对账分录合计" Value="@A(unrec.Sum(e => e.Amount))" />
             </CardFactBox>
         </FactBoxes>
     </CardPage>
@@ -71,4 +72,19 @@ else
 
 @code {
     [Parameter] public string Code { get; set; } = "";
+
+    sealed record View(BankAccount B, List<BankEntry> Entries, decimal GlBalance, int Decimals, string CompanyCurrency, string Account,
+        List<(BankRec Rec, string BankCode)> Recs, List<(BankEntry Entry, string? DocHref)> Recent);
+
+    /// 卡片要的都在账套锁里取：银行账户、它的分录、总账余额、对账单、最近分录的单据链接、金额小数位。
+    View? Load(GlBook gl)
+    {
+        if (((int.TryParse(Code, out var bid) ? gl.M.BankById(bid) : null) ?? gl.M.BankAccounts.FirstOrDefault(x => x.Code == Code)) is not { } b) return null;
+        var es = gl.BankEntries.Where(e => e.BankAccountId == b.Id).ToList();
+        return new View(b, es,
+            gl.Entries.Where(e => e.AccountId == b.AccountId).Sum(e => e.Debit - e.Credit),
+            gl.DecimalsOf(b.Currency), gl.Company.Currency, gl.M.AccLabel(b.AccountId),
+            gl.BankRecs.Where(r => r.BankAccountId == b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList(),
+            es.OrderByDescending(e => e.No).Take(15).Select(e => (e, Ui.DocHref(gl, e.DocNo, e.DocId))).ToList());
+    }
 }

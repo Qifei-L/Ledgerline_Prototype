@@ -1,21 +1,21 @@
 @page "/gl/values"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>价值分录</PageTitle>
 <ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
 <ListViews Page="values" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var iles = Ile != null ? new HashSet<int> { Ile.Value } : Doc == null ? null : Gl.Iles.Where(e => e.DocNo == Doc).Select(e => e.No).ToHashSet();
-    var cancelled = Gl.CancelledDocs();
-    var set = Analysis.For(Gl, "values");
-    var rows = Analysis.Drill(Gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || (Ile == null && v.DocNo == Doc)) && (Item == null || v.ItemId == Item) && (Charge == null || v.ChargeNo == Charge) && (From == null || v.Date >= From) && (To == null || v.Date <= To)).OrderByDescending(v => v.Date).ThenByDescending(v => v.No).Where(v => Gl.ShowReversed || !Gl.Hidden(v, cancelled)), set, _drill);
+    var view = Book.Read(Permissions.InventoryRead, Load);
+    var set = view.Set;
+    var rows = view.Rows;
 }
-@if (Ile is int ileNo && ileNo >= 1 && ileNo <= Gl.Iles.Count)
+@if (view.Head is { } head)
 {
-    var e = Gl.Iles[ileNo - 1];
-    var vs = Gl.Values.Where(v => v.IleNo == ileNo).ToList();
+    var ileNo = Ile!.Value;
+    var e = head.Ile;
+    var vs = head.Values;
     <MudText Typo="Typo.body2" Class="mb-2">
-        商品分类账分录 #@ileNo（<MudLink Href="@($"/gl/doc/{e.DocId}")" Typo="Typo.inherit">@e.DocNo</MudLink>，@(Gl.M.ItemById(e.ItemId)?.Name)，数量 @e.Qty.ToString("#,0.###")）的全部价值分录：
+        商品分类账分录 #@ileNo（<MudLink Href="@($"/gl/doc/{e.DocId}")" Typo="Typo.inherit">@e.DocNo</MudLink>，@head.ItemName，数量 @e.Qty.ToString("#,0.###")）的全部价值分录：
         货款 @vs.Where(v => v.ChargeNo == null && !v.IsAdjustment).Sum(v => v.ActualAmount).ToString("N2")
         @foreach (var g in vs.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo)) { <span> + 附加费 @g.Key @g.Sum(v => v.Amount).ToString("N2")</span> }
         @if (vs.Any(v => v.IsAdjustment)) { <span> + 调整 @vs.Where(v => v.IsAdjustment).Sum(v => v.Amount).ToString("N2")</span> }
@@ -42,6 +42,31 @@ else
     [SupplyParameterFromQuery(Name = "from")] public DateTime? From { get; set; }
     [SupplyParameterFromQuery(Name = "to")] public DateTime? To { get; set; }
     bool _analysis;
+    List<(int Id, string No, string Name)> _items = [];
+
+    record IleHead(Ile Ile, string? ItemName, List<ValueEntry> Values);
+    record View(AnaSet Set, List<ValueEntry> Rows, IleHead? Head);
+
+    /// 在账套锁里筛好行，连同分录抬头和筛选面板用的商品表。
+    View Load(GlBook gl)
+    {
+        var iles = Ile != null ? new HashSet<int> { Ile.Value } : Doc == null ? null : gl.Iles.Where(e => e.DocNo == Doc).Select(e => e.No).ToHashSet();
+        var cancelled = gl.CancelledDocs();
+        var set = Analysis.For(gl, "values");
+        var rows = Analysis.Drill(gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || (Ile == null && v.DocNo == Doc)) && (Item == null || v.ItemId == Item) && (Charge == null || v.ChargeNo == Charge) && (From == null || v.Date >= From) && (To == null || v.Date <= To)).OrderByDescending(v => v.Date).ThenByDescending(v => v.No).Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)), set, _drill);
+        IleHead? head = null;
+        if (Ile is int ileNo && ileNo >= 1 && ileNo <= gl.Iles.Count)
+        {
+            var e = gl.Iles[ileNo - 1];
+            head = new IleHead(e, gl.M.ItemById(e.ItemId)?.Name, gl.Values.Where(v => v.IleNo == ileNo).ToList());
+        }
+        _items = gl.M.Items.Where(x => x.Type == ItemType.Inventory).Select(x => ((int)x.Id, x.No, x.Name)).ToList();
+        _itemFilterName = Item is { } i ? gl.M.ItemById(i)?.Name : null;
+        return new View(set, rows, head);
+    }
+
+    string? _itemFilterName;
+    string ItemName(int id) => id == Item ? _itemFilterName ?? "" : _items.FirstOrDefault(x => x.Id == id).Name ?? "";
 
     // 无筛选打开时默认看本月；从单据/商品/分录钻取过来时看全部日期。
     protected override void OnInitialized()
@@ -82,7 +107,7 @@ else
     {
         var l = new List<(string, Action)>();
         if (From != null || To != null) l.Add(($"期间 {ViewDict.RangeText(From, To)}", () => { From = null; To = null; }));
-        if (Item is { } i) l.Add(($"商品 {Gl.M.ItemById(i)?.Name}", () => Item = null));
+        if (Item is { } i) l.Add(($"商品 {ItemName(i)}", () => Item = null));
         if (Charge != null) l.Add(($"附加费 {Charge}", () => Charge = null));
         if (Doc != null) l.Add(($"单据 {Doc}", () => Doc = null));
         if (Ile != null) l.Add(($"商品分类账分录 #{Ile}", () => Ile = null));
@@ -93,8 +118,8 @@ else
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">
             <MudSelect T="int?" @bind-Value="Item" Label="商品" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       ToStringFunc="@(id => id is { } x ? Gl.M.ItemById(x)?.Name ?? "" : "")">
-                @foreach (var it in Gl.M.Items.Where(x => x.Type == ItemType.Inventory)) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
+                       ToStringFunc="@(id => id is { } x ? ItemName(x) : "")">
+                @foreach (var it in _items) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
             </MudSelect>
             <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
             <DateRangeFilter @bind-From="From" @bind-To="To" />

@@ -1,9 +1,10 @@
 @* 分析模式 (BC's data analysis mode): drag fields into 行 / 列 / 值 / 筛选; the server groups and totals; click a cell to see its rows. *@
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.AnalysisApp AnaApp
 
 <div class="ll-ana-bar">
     <MudChip T="string" Size="Size.Small" Variant="@(_tab == null ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" OnClick="@(() => Load(null))">新分析</MudChip>
-    @foreach (var a in Gl.Analyses.Where(a => a.Page == Page))
+    @foreach (var a in AnaApp.Analyses(Book.Me, Page))
     {
         var name = a.Name;
         <MudChip T="string" Size="Size.Small" Variant="@(_tab == name ? Variant.Filled : Variant.Outlined)" Color="Color.Primary"
@@ -136,7 +137,8 @@
     {
         _error = null;
         _layout = Layout();
-        try { _res = Analysis.Pivot(_rows, Set, _layout); }
+        // 字段（科目名称、往来方……）要查账本：在账套锁里算。
+        try { _res = Book.Read(Permissions.BooksRead, _ => Analysis.Pivot(_rows, Set, _layout)); }
         catch (ArgumentException e) { _error = e.Message; _res = null; }
     }
 
@@ -178,14 +180,14 @@
     List<string> Distinct(string field)
     {
         var f = Set.F(field);
-        return _rows.Select(f.Text).Distinct().OrderBy(x => x, StringComparer.Ordinal).Take(300).ToList();
+        return Book.Read(Permissions.BooksRead, _ => _rows.Select(f.Text).Distinct().OrderBy(x => x, StringComparer.Ordinal).Take(300).ToList());
     }
 
     void Load(string? name)
     {
         _tab = name;
         _saveName = name;
-        var saved = name == null ? null : Gl.Analyses.FirstOrDefault(a => a.Page == Page && a.Name == name);
+        var saved = name == null ? null : AnaApp.Analyses(Book.Me, Page).FirstOrDefault(a => a.Name == name);
         Apply(saved?.Layout ?? Default ?? new AnaLayout());
         Recompute();
         _dc?.Refresh();
@@ -193,16 +195,13 @@
 
     void SaveTab()
     {
-        lock (Gl)
-        {
-            try { Gl.SaveAnalysis(Page, _saveName!, Layout()); Gl.Save(); _tab = _saveName!.Trim(); }
-            catch (ArgumentException e) { _error = e.Message; }
-        }
+        try { AnaApp.SaveAnalysis(Book.Me, new SaveAnalysisReq(Page, _saveName!, Layout())); _tab = _saveName!.Trim(); }
+        catch (ArgumentException e) { _error = e.Message; }
     }
 
     void DeleteTab(string name)
     {
-        lock (Gl) { Gl.Analyses.RemoveAll(a => a.Page == Page && a.Name == name); Gl.Save(); }
+        AnaApp.DeleteAnalysis(Book.Me, Page, name);
         if (_tab == name) Load(null);
     }
 

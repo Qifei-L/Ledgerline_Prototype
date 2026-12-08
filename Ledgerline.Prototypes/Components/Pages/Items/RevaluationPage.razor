@@ -1,5 +1,5 @@
 @page "/items/revaluation"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
 @* 存货重估 list: one row per posted revaluation document (one item each); 新建重估 opens the revaluation journal
@@ -9,7 +9,8 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/revaluation/new">新建重估</MudButton>
 </ActionBar>
 <ListViews Page="revaluation" Presets="Presets" Current="ToDict()" OnUse="UseView" />
-<DataTable T="RevalRow" Items="@(Rows().Where(r => (_fItem == null || r.ItemId == _fItem) && (_fFrom == null || r.Date >= _fFrom) && (_fTo == null || r.Date <= _fTo)).ToList())" Columns="Cols" PageKey="revaluation"
+@{ (_rows, _items) = Book.Read(Permissions.InventoryRead, gl => (Rows(gl), Items(gl))); }
+<DataTable T="RevalRow" Items="@(_rows.Where(r => (_fItem == null || r.ItemId == _fItem) && (_fFrom == null || r.Date >= _fFrom) && (_fTo == null || r.Date <= _fTo)).ToList())" Columns="Cols" PageKey="revaluation"
            RowHref="@(r => $"/gl/doc/{r.DocNo}")" Empty="还没有存货重估。点右上角「新建重估」开始。" Toolbar="Bar" />
 
 @code {
@@ -41,7 +42,7 @@
     List<(string, Action)> Active()
     {
         var l = new List<(string, Action)>();
-        if (_fItem is { } i) l.Add(($"商品 {Gl.M.ItemById(i)?.Name}", () => _fItem = null));
+        if (_fItem is { } i) l.Add(($"商品 {_items.FirstOrDefault(x => x.Id == i)?.Name}", () => _fItem = null));
         if (_fFrom != null || _fTo != null) l.Add(($"期间 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
         return l;
     }
@@ -50,32 +51,38 @@
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">
             <MudSelect T="int?" @bind-Value="_fItem" Label="商品" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       ToStringFunc="@(id => id is { } x ? Gl.M.ItemById(x)?.Name ?? "" : "")">
-                @foreach (var it in Gl.M.Items.Where(x => x.Type == ItemType.Inventory)) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
+                       ToStringFunc="@(id => id is { } x ? _items.FirstOrDefault(i => i.Id == x)?.Name ?? "" : "")">
+                @foreach (var it in _items) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
             </MudSelect>
             <DateRangeFilter @bind-From="_fFrom" @bind-To="_fTo" />
         </FilterButton>
     };
 
     /// One posted revaluation document: its item, new unit cost, net amount (its layers can go both ways) and variance account.
-    record RevalRow(GlDoc Doc, string DocNo, DateTime Date, string Items, int? ItemId, string Locations, string Reason,
-        decimal NewUnitCost, decimal Amount, string Variance, string Origin);
+    record RevalRow(int DocId, string DocNo, DateTime Date, string Items, int? ItemId, string Locations, string Reason,
+        decimal NewUnitCost, decimal Amount, string Variance, string Origin, string Corr);
+    record ItemPick(int Id, string No, string Name);
 
-    List<RevalRow> Rows() => Gl.Docs
+    List<RevalRow> _rows = [];
+    List<ItemPick> _items = [];
+
+    static List<ItemPick> Items(GlBook gl) => gl.M.Items.Where(x => x.Type == ItemType.Inventory).Select(i => new ItemPick(i.Id, i.No, i.Name)).ToList();
+
+    static List<RevalRow> Rows(GlBook gl) => gl.Docs
         .Where(d => d.Posted && d.Kind == GlKind.Revaluation)
         .Select(d =>
         {
-            var vals = Gl.Values.Where(v => v.DocNo == d.No).ToList();
+            var vals = gl.Values.Where(v => v.DocNo == d.No).ToList();
             var ids = vals.Select(v => (int)v.ItemId).Distinct().ToList();
-            var items = string.Join("、", ids.Select(id => Gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : ""));
-            var locs = string.Join("、", vals.Select(v => Gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1)?.LocationId ?? 0).Distinct()
-                .Select(id => Gl.M.LocName(id)).Where(n => n.Length > 0));
-            var variance = string.Join("、", vals.Select(v => (int)v.OffsetAccountId).Distinct().Select(a => Gl.M.AccLabel(a)));
-            return new RevalRow(d, d.No, d.Date, items, ids.Count == 1 ? ids[0] : null, locs, d.ReasonCode ?? "",
+            var items = string.Join("、", ids.Select(id => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : ""));
+            var locs = string.Join("、", vals.Select(v => gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1)?.LocationId ?? 0).Distinct()
+                .Select(id => gl.M.LocName(id)).Where(n => n.Length > 0));
+            var variance = string.Join("、", vals.Select(v => (int)v.OffsetAccountId).Distinct().Select(a => gl.M.AccLabel(a)));
+            return new RevalRow(d.Id, d.No, d.Date, items, ids.Count == 1 ? ids[0] : null, locs, d.ReasonCode ?? "",
                 vals.Select(v => v.RevalUnitCost ?? 0m).FirstOrDefault(),
-                vals.Sum(v => v.Amount), variance, d.Origin ?? "");
+                vals.Sum(v => v.Amount), variance, d.Origin ?? "", CorrText(gl, d));
         })
-        .OrderByDescending(r => r.Date).ThenByDescending(r => r.Doc.Id)
+        .OrderByDescending(r => r.Date).ThenByDescending(r => r.DocId)
         .ToList();
 
     List<DataCol<RevalRow>> Cols => _cols ??=
@@ -89,11 +96,11 @@
         DataCol<RevalRow>.Money("amount", "重估金额", r => r.Amount),
         DataCol<RevalRow>.Text("variance", "差异科目", r => r.Variance, MinWidth: 140),
         DataCol<RevalRow>.Text("origin", "说明", r => r.Origin, MinWidth: 200, MaxWidth: 420, Default: false),
-        DataCol<RevalRow>.Text("corr", "冲销", r => CorrText(r.Doc), Default: false),
+        DataCol<RevalRow>.Text("corr", "冲销", r => r.Corr, Default: false),
     ];
     List<DataCol<RevalRow>>? _cols;
 
     static string? ItemHref(RevalRow r) => r.ItemId == null ? null : $"/gl/items/{r.ItemId}";
 
-    string CorrText(GlDoc d) => d.AppliesToDocId != 0 ? "冲销单" : Gl.CorrectedBy(d) is { } by ? $"已被 {by.No} 冲销" : "";
+    static string CorrText(GlBook gl, GlDoc d) => d.AppliesToDocId != 0 ? "冲销单" : gl.CorrectedBy(d) is { } by ? $"已被 {by.No} 冲销" : "";
 }

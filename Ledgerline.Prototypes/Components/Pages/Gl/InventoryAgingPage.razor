@@ -1,19 +1,18 @@
 @page "/gl/inventory-aging"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
 @* 库龄分析: stock on hand as of a date split by how long it has been in (GlBook.InventoryAging). Ages are worked out
    first-in-first-out from the receipts; values are at the item's unit cost on that date, so the total equals 存货估值. *@
-<PageTitle>库龄分析表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var asOf = _asOf ?? Gl.WorkDate;
-    var rows = Gl.InventoryAging(asOf);
+    var co = _co = Book.Company();
+    var (asOf, rows) = Book.Read(Permissions.InventoryRead, gl => { var a = _asOf ?? gl.WorkDate; return (a, gl.InventoryAging(a)); });
     var labels = BucketLabels();
     var n = labels.Count;
     var totalValue = rows.Sum(r => r.Value);
     var bucketTotals = Enumerable.Range(0, n).Select(i => rows.Sum(r => r.BucketValue[i])).ToList();
 }
+<PageTitle>库龄分析表 · @co.Name</PageTitle>
 
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
@@ -40,12 +39,12 @@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
         <h1 class="ll-rep-title">库龄分析表</h1>
-        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（@rows.Count 种在库商品 · @(_byQty ? "按数量" : "按金额")）</span>
-        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>金额单位：<b>@co.Currency</b></span>
         <span>库龄按先进先出推算入库日期；金额合计与同日「存货估值」一致</span>
     </div>
 
@@ -119,7 +118,7 @@
     </table>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 在库数量看作最近几次入库剩下的；仓库之间调拨不算入库，货物保持第一次入库的库龄</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 在库数量看作最近几次入库剩下的；仓库之间调拨不算入库，货物保持第一次入库的库龄</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -127,6 +126,7 @@
 @code {
     DateTime? _asOf;
     bool _byQty;
+    UiBook.CompanyHead _co = new("", "", "", "");
 
     /// 0–30、31–60 … and the last one "365 以上", from GlBook.InventoryAgingBuckets.
     static List<string> BucketLabels()
@@ -152,7 +152,7 @@
 
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
-        var fileName = $"InventoryAging_{Gl.Company.Code}_{asOf:yyyyMMdd}.csv";
+        var fileName = $"InventoryAging_{_co.Code}_{asOf:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

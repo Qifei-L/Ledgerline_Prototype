@@ -1,15 +1,17 @@
 @page "/tax/returns"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>增值税申报</PageTitle>
 <ActionBar />
 <ListViews Page="vat-returns" Presets="Presets" Current="ToDict()" OnUse="@(d => { _status = ViewDict.Str(d, "status"); _stmt = ViewDict.Str(d, "statement"); })" />
-<DataTable T="VatReturn" Items="@(Gl.VatReturns.Where(r => (_status == null || r.Status.Text() == _status) && (_stmt == null || r.Template + " / " + r.Statement == _stmt)).OrderByDescending(r => r.Start).ToList())"
+@{ _all = Book.Read(Permissions.TaxRead, gl => gl.VatReturns.ToList()); }
+<DataTable T="VatReturn" Items="@(_all.Where(r => (_status == null || r.Status.Text() == _status) && (_stmt == null || r.Template + " / " + r.Statement == _stmt)).OrderByDescending(r => r.Start).ToList())"
            Columns="Cols" PageKey="vat-returns" Style="max-width:1000px" RowHref="@(r => $"/tax/returns/{r.No}")" Toolbar="Bar" />
 
 @code {
     // ---- views and 筛选 ----
     string? _status, _stmt;
+    List<VatReturn> _all = [];
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
@@ -35,7 +37,7 @@
                 @foreach (var s in Enum.GetValues<VatReturnStatus>()) { <MudSelectItem T="string" Value="@s.Text()">@s.Text()</MudSelectItem> }
             </MudSelect>
             <MudSelect T="string" @bind-Value="_stmt" Label="报表" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var s in Gl.VatReturns.Select(r => r.Template + " / " + r.Statement).Distinct()) { <MudSelectItem T="string" Value="s">@s</MudSelectItem> }
+                @foreach (var s in _all.Select(r => r.Template + " / " + r.Statement).Distinct()) { <MudSelectItem T="string" Value="s">@s</MudSelectItem> }
             </MudSelect>
         </FilterButton>
     };

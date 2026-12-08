@@ -7,6 +7,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddMudServices();
 builder.Services.AddScoped<Ledgerline.Prototypes.Components.Shared.DocNavPopup>();
+// 页面读写账套的唯一入口（经统一入口：权限、锁、保存、审计）。
+builder.Services.AddScoped<Ledgerline.Prototypes.Components.Shared.UiBook>();
 // Chinese text for MudBlazor's own chrome (data grid, pagers).
 builder.Services.AddTransient<MudBlazor.MudLocalizer, Ledgerline.Prototypes.Components.Shared.ZhMudLocalizer>();
 

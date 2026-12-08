@@ -1,5 +1,5 @@
 @* Pick one posting account by typing its code or part of its name (as ItemPicker does for items). Value is the account code. *@
-@inject GlBook Gl
+@inject UiBook Book
 
 <MudAutocomplete T="Account" Value="Current" ValueChanged="Changed" SearchFunc="Find" ToStringFunc="@(a => a == null ? "" : a.Label)"
                  Label="@Label" Disabled="Disabled" Clearable="true" ResetValueOnEmptyText="true" MaxItems="50"
@@ -12,15 +12,19 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Class { get; set; }
 
-    Account? Current => Value == null ? null : Gl.M.Accounts.FirstOrDefault(a => a.Code == Value);
+    Account? Current => Value == null ? null : Book.Read(Permissions.BooksRead, gl => gl.M.Accounts.FirstOrDefault(a => a.Code == Value));
 
     Task Changed(Account? a) => ValueChanged.InvokeAsync(a?.Code);
 
     Task<IEnumerable<Account>> Find(string? text, CancellationToken _)
     {
         var s = text?.Trim() ?? "";
-        IEnumerable<Account> q = Gl.M.Accounts.Where(a => Gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal);
-        if (s != "") q = q.Where(a => a.Code.StartsWith(s, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(s, StringComparison.OrdinalIgnoreCase));
-        return Task.FromResult(q.Take(50));
+        var list = Book.Read(Permissions.BooksRead, gl =>
+        {
+            IEnumerable<Account> q = gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal);
+            if (s != "") q = q.Where(a => a.Code.StartsWith(s, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(s, StringComparison.OrdinalIgnoreCase));
+            return q.Take(50).ToList();
+        });
+        return Task.FromResult<IEnumerable<Account>>(list);
     }
 }

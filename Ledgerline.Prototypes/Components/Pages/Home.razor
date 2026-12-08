@@ -2,14 +2,14 @@
 @implements IDisposable
 @using Ledgerline.Application.Ai
 @using Ledgerline.Domain.Ai
-@inject GlBook Gl
+@inject UiBook Book
 @inject ILlmClient Llm
 @inject AccountingSkillsService Skills
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<PageTitle>首页 · @Gl.Company.Name</PageTitle>
+<PageTitle>首页 · @_co.Name</PageTitle>
 
 <div class="ll-ai">
     <aside class="ll-ai-side">
@@ -17,7 +17,7 @@
             <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />新对话
         </button>
         @{
-            var all = AiChatStore.List(Book);
+            var all = AiChatStore.List(BookCode);
             var chats = Filter(all);
         }
         @if (all.Count > 0)
@@ -67,7 +67,7 @@
         {
             <div class="ll-ai-welcome">
                 <div class="ll-ai-hello">有什么可以帮你？</div>
-                <div class="ll-ai-sub">@Gl.Company.Name</div>
+                <div class="ll-ai-sub">@_co.Name</div>
                 @Input()
                 <div class="ll-ai-starters">
                     @foreach (var s in Starters)
@@ -193,7 +193,11 @@
     int _mentionIdx;
     bool _showMention;
 
-    string Book => Gl.Company.Code;
+    /// 公司名称和代码，页面打开时读一次。
+    UiBook.CompanyHead _co = new("", "", "", "");
+    string BookCode => _co.Code;
+
+    protected override void OnInitialized() => _co = Book.Company();
 
     // Enter sends and Shift+Enter breaks the line: done in wwwroot/ai-ux.js, which also skips Enter while a Chinese IME is composing.
     // While an answer is coming the arrow becomes a stop button.
@@ -251,16 +255,16 @@
 
     System.Text.RegularExpressions.Regex? DocNos()
     {
-        lock (Gl)
+        return Book.Read(Permissions.BooksRead, gl =>
         {
-            var key = Book + "|" + Gl.Docs.Count;
+            var key = BookCode + "|" + gl.Docs.Count;
             if (key != _docRxKey)
             {
-                _docRx = AiMarkdown.DocPattern(Gl.Docs.Select(d => d.No));
+                _docRx = AiMarkdown.DocPattern(gl.Docs.Select(d => d.No).ToList());
                 _docRxKey = key;
             }
             return _docRx;
-        }
+        });
     }
 
     // The open conversation is in the address (?c=…), so going to a document and back returns to it.
@@ -270,7 +274,7 @@
     protected override void OnParametersSet()
     {
         var chat = C == null ? null : AiChatStore.Get(C);
-        chat = chat?.Book == Book ? chat : null;
+        chat = chat?.Book == BookCode ? chat : null;
         if (_loaded && chat?.Id == _chat?.Id) return; // same conversation (a new one just sent goes from "" to its id here too)
         if (_loaded) KeepDraft();
         _loaded = true;
@@ -383,20 +387,20 @@
         bool Hit(string s) => q == "" || s.Contains(q, StringComparison.OrdinalIgnoreCase);
         // A bare "@" shows a few of each kind (newest documents first); typed text gives each kind more room.
         var (nDoc, nParty, nItem) = q == "" ? (3, 2, 3) : (5, 4, 5);
-        var list = new List<MentionItem>();
-        lock (Gl)
+        return Book.Read(Permissions.BooksRead, gl =>
         {
-            list.AddRange(Gl.Docs.Where(d => d.No != "" && Hit(d.No))
+            var list = new List<MentionItem>();
+            list.AddRange(gl.Docs.Where(d => d.No != "" && Hit(d.No))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).Take(nDoc)
                 .Select(d => new MentionItem(d.Kind.Text(), d.No, d.Date.ToString("yyyy-MM-dd"), d.No)));
-            list.AddRange(Gl.M.Contacts.Where(c => c.IsCustomer && (Hit(c.Code) || Hit(c.Name))).Take(nParty)
+            list.AddRange(gl.M.Contacts.Where(c => c.IsCustomer && (Hit(c.Code) || Hit(c.Name))).Take(nParty)
                 .Select(c => new MentionItem("客户", c.Code, c.Name, $"{c.Code} {c.Name}")));
-            list.AddRange(Gl.M.Contacts.Where(c => c.IsVendor && (Hit(c.Code) || Hit(c.Name))).Take(nParty)
+            list.AddRange(gl.M.Contacts.Where(c => c.IsVendor && (Hit(c.Code) || Hit(c.Name))).Take(nParty)
                 .Select(c => new MentionItem("供应商", c.Code, c.Name, $"{c.Code} {c.Name}")));
-            list.AddRange(Gl.M.Items.Where(i => Hit(i.No) || Hit(i.Name)).Take(nItem)
+            list.AddRange(gl.M.Items.Where(i => Hit(i.No) || Hit(i.Name)).Take(nItem)
                 .Select(i => new MentionItem("商品", i.No, i.Name, $"{i.No} {i.Name}")));
-        }
-        return list;
+            return list;
+        });
     }
 
     // ---- change a sent question: the answers after it go, the new wording is asked ----
@@ -467,7 +471,7 @@
         _mentions = new();
         AiChatStore.Drafts.TryRemove(DraftKey, out _);
         var isNew = _chat == null;
-        _chat ??= new AiChat { Book = Book, Title = text.Length > 30 ? text[..30] + "…" : text };
+        _chat ??= new AiChat { Book = BookCode, Title = text.Length > 30 ? text[..30] + "…" : text };
         _chat.Messages.Add(new("user", text, DateTime.Now));
         AiChatStore.Save(_chat);
         if (isNew) Nav.NavigateTo("/?c=" + _chat.Id);
@@ -525,12 +529,11 @@
         var sb = new System.Text.StringBuilder(string.IsNullOrWhiteSpace(baseSystem)
             ? "You are the Ledgerline AI accounting assistant. Answer concisely, in the user's language."
             : baseSystem);
-        lock (Gl)
-        {
-            sb.AppendLine();
-            sb.AppendLine($"Company: {Gl.Company.Name} | Work date: {Gl.WorkDate:yyyy-MM-dd}");
-            sb.AppendLine($"Accounts: {Gl.M.Accounts.Count}, posted documents: {Gl.Docs.Count(d => d.Posted)}, G/L entries: {Gl.Entries.Count}");
-        }
+        var (name, work, accounts, docs, entries) = Book.Read(Permissions.BooksRead,
+            gl => (gl.Company.Name, gl.WorkDate, gl.M.Accounts.Count, gl.Docs.Count(d => d.Posted), gl.Entries.Count));
+        sb.AppendLine();
+        sb.AppendLine($"Company: {name} | Work date: {work:yyyy-MM-dd}");
+        sb.AppendLine($"Accounts: {accounts}, posted documents: {docs}, G/L entries: {entries}");
         return sb.ToString();
     }
 

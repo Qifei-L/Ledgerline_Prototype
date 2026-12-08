@@ -1,6 +1,6 @@
 @* 查找分录: one document's entries in every ledger table, one tab per table. Used by the /gl/navigate page and the 查找分录 popup. *@
 @using Ledgerline.Prototypes.Components.Pages.Finance
-@inject GlBook Gl
+@inject UiBook Book
 
 <div class="ll-nav-search" @onkeyup="@(async e => { if (e.Key == "Enter") await Find(); })">
     <MudAutocomplete T="string" Value="_doc" SearchFunc="Suggest" ValueChanged="Picked" TextChanged="@(t => _doc = t)" CoerceText="false"
@@ -17,21 +17,22 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Find">查找</MudButton>
 </div>
 
+@{ var m = Book.Read(Permissions.GlRead, Load); }
 @if (string.IsNullOrWhiteSpace(Doc))
 {
     <MudText Typo="Typo.body2" Class="ll-nav-hint">输入单据号，看这张单据在每张表里记了哪些分录。最近过账：</MudText>
     <div class="ll-nav-chips">
-        @foreach (var d in Gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.RegisterNo).Take(10))
+        @foreach (var d in m.Recent)
         {
-            <a class="ll-nav-chip" href="" @onclick="@(() => Go(d.No))" @onclick:preventDefault="true"><b>@d.No</b><span>@d.Kind.Text()</span><span>@Party(d.ContactId)</span></a>
+            <a class="ll-nav-chip" href="" @onclick="@(() => Go(d.No))" @onclick:preventDefault="true"><b>@d.No</b><span>@d.Kind</span><span>@d.Party</span></a>
         }
     </div>
 }
 else
 {
-    var docNo = Gl.Doc(Doc)?.No ?? Gl.Entries.FirstOrDefault(e => e.DocNo.Equals(Doc, StringComparison.OrdinalIgnoreCase))?.DocNo ?? Doc.Trim();
-    var doc = Gl.Doc(docNo);
-    var related = DocNav.Rows(Gl, docNo, Date);
+    var docNo = m.DocNo;
+    var doc = m.Doc;
+    var related = m.Related;
 
     @if (related.Count == 0)
     {
@@ -52,36 +53,33 @@ else
     else
     {
         var adj = AdjPrefix + docNo;
-        var adjCount = doc == null ? 0 : Gl.Entries.Count(e => e.DocNo == adj);
-        var orig = doc == null && docNo.StartsWith(AdjPrefix) ? Gl.Doc(docNo[AdjPrefix.Length..]) : null;
-        var dates = Gl.Entries.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).Select(e => e.Date).Distinct().OrderBy(x => x).ToList();
 
         <div class="ll-nav-info">
             @if (doc != null)
             {
                 <MudLink Href="@($"/gl/doc/{doc.Id}")" Class="ll-nav-no">@doc.No</MudLink>
-                <span class="ll-nav-tag">@doc.Kind.Text()</span>
+                <span class="ll-nav-tag">@doc.Kind</span>
                 <span>@Ui.D(doc.Date)</span>
-                @if (doc.ContactId != 0) { <span>@Party(doc.ContactId)</span> }
-                <span class="ll-nav-amt">@Ui.Amt(Amount(doc))@(doc.Currency == "" ? "" : " " + doc.Currency)</span>
+                @if (doc.ContactId != 0) { <span>@doc.Party</span> }
+                <span class="ll-nav-amt">@Ui.Amt(doc.Amount)@(doc.Currency == "" ? "" : " " + doc.Currency)</span>
                 <MudSpacer />
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Href="@($"/gl/doc/{doc.Id}")">打开单据</MudButton>
             }
             else
             {
                 <span class="ll-nav-no">@docNo</span>
-                <span class="ll-nav-tag">@(orig != null ? "调整成本" : "结转")</span>
-                <span>@string.Join("、", dates.Select(x => x.ToString("yyyy-MM-dd")))</span>
+                <span class="ll-nav-tag">@(m.Orig != null ? "调整成本" : "结转")</span>
+                <span>@string.Join("、", m.Dates.Select(x => x.ToString("yyyy-MM-dd")))</span>
                 <MudSpacer />
-                @if (orig != null)
+                @if (m.Orig is { } orig)
                 {
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Href="@($"/gl/doc/{orig.Id}")">打开原单据 @orig.No</MudButton>
                 }
             }
         </div>
-        @if (adjCount > 0)
+        @if (m.AdjCount > 0)
         {
-            <MudText Typo="Typo.body2" Class="ll-nav-hint">后续调整：<MudLink OnClick="@(() => Go(adj))">@adj</MudLink>，@adjCount 笔分录</MudText>
+            <MudText Typo="Typo.body2" Class="ll-nav-hint">后续调整：<MudLink OnClick="@(() => Go(adj))">@adj</MudLink>，@m.AdjCount 笔分录</MudText>
         }
 
         <MudTabs Elevation="0" ApplyEffectsToContainer="true" PanelClass="pt-2" Class="ll-nav-tabs">
@@ -89,7 +87,7 @@ else
             {
                 <MudTabPanel Text="@($"{row.Table}（{row.Count}）")">
                     <div class="ll-nav-open"><MudLink Href="@row.Href">在列表中打开</MudLink></div>
-                    @Body(row, docNo)
+                    @Body(row, m.Tables)
                 </MudTabPanel>
             }
         </MudTabs>
@@ -126,27 +124,89 @@ else
         if (!string.IsNullOrWhiteSpace(v)) await Find();
     }
 
-    string Party(int id) => id == 0 ? "" : Gl.M.ContactById(id)?.Name ?? "";
-
     static decimal Amount(GlDoc d) => d.Kind == GlKind.Journal
         ? d.Lines.Sum(l => l.Debit)
         : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price));
+
+    // ---- What the panel shows, read in the book lock ----
+
+    record RecentDoc(string No, string Kind, string Party);
+    record DocInfo(int Id, string No, string Kind, DateTime Date, int ContactId, string Party, decimal Amount, string Currency);
+
+    /// Each tab's entries, plus the names its columns show (party, item, location, bank code, cost of an item ledger entry).
+    record Tables(
+        List<GlEntry> Gl, List<CvEntry> CvCust, List<CvEntry> CvVend, List<DtlEntry> DtlCust, List<DtlEntry> DtlVend,
+        List<BankEntry> Bank, List<VatEntry> Vat, List<WhtEntry> Wht, List<Ile> Iles, List<ValueEntry> Values,
+        Dictionary<int, string> Parties, Dictionary<ItemId, string> Items, Dictionary<LocationId, string> Locations,
+        Dictionary<BankEntry, string> BankCodes, Dictionary<int, decimal> IleCost)
+    {
+        public static readonly Tables Empty = new([], [], [], [], [], [], [], [], [], [], [], [], [], new(ReferenceEqualityComparer.Instance), []);
+    }
+
+    record Model(List<RecentDoc> Recent, string DocNo, DocInfo? Doc, List<NavRow> Related, int AdjCount, (int Id, string No)? Orig, List<DateTime> Dates, Tables Tables);
+
+    Model Load(GlBook gl)
+    {
+        string Party(int id) => id == 0 ? "" : gl.M.ContactById(id)?.Name ?? "";
+        _cands ??= Cands(gl, Party);
+
+        if (string.IsNullOrWhiteSpace(Doc))
+            return new Model(gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.RegisterNo).Take(10).Select(d => new RecentDoc(d.No, d.Kind.Text(), Party(d.ContactId))).ToList(),
+                "", null, [], 0, null, [], Tables.Empty);
+
+        var docNo = gl.Doc(Doc)?.No ?? gl.Entries.FirstOrDefault(e => e.DocNo.Equals(Doc, StringComparison.OrdinalIgnoreCase))?.DocNo ?? Doc.Trim();
+        var doc = gl.Doc(docNo);
+        var related = DocNav.Rows(gl, docNo, Date);
+        if (related.Count == 0) return new Model([], docNo, null, related, 0, null, [], Tables.Empty);
+
+        var adj = AdjPrefix + docNo;
+        var adjCount = doc == null ? 0 : gl.Entries.Count(e => e.DocNo == adj);
+        var orig = doc == null && docNo.StartsWith(AdjPrefix) ? gl.Doc(docNo[AdjPrefix.Length..]) : null;
+        var dates = gl.Entries.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).Select(e => e.Date).Distinct().OrderBy(x => x).ToList();
+        var info = doc == null ? null : new DocInfo(doc.Id, doc.No, doc.Kind.Text(), doc.Date, doc.ContactId, Party(doc.ContactId), Amount(doc), doc.Currency);
+
+        var iles = gl.Iles.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+        var ileNos = iles.Select(e => e.No).ToHashSet();
+        var bank = gl.BankEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+        var cv = gl.CvEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+        var dtl = gl.DtlEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+        var wht = gl.WhtEntries.Where(w => w.DocNo == docNo && On(w.Date)).ToList();
+        var partyIds = cv.Select(e => e.ContactId).Concat(dtl.Select(x => x.ContactId)).Concat(wht.Select(w => w.ContactId)).Distinct();
+        var tables = new Tables(
+            gl.Entries.Where(e => e.DocNo == docNo && On(e.Date)).ToList(),
+            cv.Where(e => e.Side == CvSide.Customer).ToList(),
+            cv.Where(e => e.Side == CvSide.Vendor).ToList(),
+            dtl.Where(e => e.Side == CvSide.Customer).ToList(),
+            dtl.Where(e => e.Side == CvSide.Vendor).ToList(),
+            bank,
+            gl.VatEntries.Where(v => v.DocNo == docNo && On(v.PostingDate)).ToList(),
+            wht,
+            iles,
+            gl.Values.Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && On(v.Date))).ToList(),
+            partyIds.ToDictionary(id => id, Party),
+            iles.Select(e => e.ItemId).Distinct().ToDictionary(id => id, id => gl.M.ItemById(id)?.Name ?? ""),
+            iles.Select(e => e.LocationId).Distinct().ToDictionary(id => id, id => gl.M.LocName(id)),
+            bank.ToDictionary(e => e, e => gl.BankCodeOf(e), (IEqualityComparer<BankEntry>)ReferenceEqualityComparer.Instance),
+            ileNos.ToDictionary(no => no, no => gl.Values.Where(v => v.IleNo == no).Sum(v => v.Amount)));
+        return new Model([], docNo, info, related, adjCount, orig == null ? null : (orig.Id, orig.No), dates, tables);
+    }
 
     // ---- Suggestions: posted documents, plus entry-only numbers (adjust cost, closing) ----
 
     record DocCand(string No, string Kind, DateTime Date, string Party);
 
     Dictionary<string, DocCand>? _cands;
-    Dictionary<string, DocCand> Cands()
+    static Dictionary<string, DocCand> Cands(GlBook gl, Func<int, string> party)
     {
-        if (_cands != null) return _cands;
         var map = new Dictionary<string, DocCand>(StringComparer.OrdinalIgnoreCase);
-        foreach (var d in Gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.RegisterNo))
-            map.TryAdd(d.No, new(d.No, d.Kind.Text(), d.Date, Party(d.ContactId)));
-        foreach (var e in Gl.Entries.Where(e => e.DocId == 0).Reverse())
+        foreach (var d in gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.RegisterNo))
+            map.TryAdd(d.No, new(d.No, d.Kind.Text(), d.Date, party(d.ContactId)));
+        foreach (var e in gl.Entries.Where(e => e.DocId == 0).Reverse())
             map.TryAdd(e.DocNo, new(e.DocNo, e.DocNo.StartsWith(AdjPrefix) ? "调整成本" : "结转", e.Date, ""));
-        return _cands = map;
+        return map;
     }
+
+    Dictionary<string, DocCand> Cands() => _cands ??= Book.Read(Permissions.GlRead, gl => Cands(gl, id => id == 0 ? "" : gl.M.ContactById(id)?.Name ?? ""));
 
     DocCand Cand(string no) => Cands().TryGetValue(no, out var c) ? c : new(no, "", default, "");
 
@@ -183,28 +243,27 @@ else
 
     bool On(DateTime d) => Date == null || d.Date == Date.Value.Date;
 
-    RenderFragment Body(NavRow row, string no) => row.Table switch
-    {
-        "总账分录" => @<GlEntryTable Entries="@Gl.Entries.Where(e => e.DocNo == no && On(e.Date)).ToList()" PageKey="nav-gl" />,
-        "客户分类账分录" => @<DataTable T="CvEntry" Items="@Cv(CvSide.Customer, no)" Columns="@CvCols(CvSide.Customer)" PageKey="nav-cust" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-        "供应商分类账分录" => @<DataTable T="CvEntry" Items="@Cv(CvSide.Vendor, no)" Columns="@CvCols(CvSide.Vendor)" PageKey="nav-vend" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-        "明细客户分类账分录" => @<DataTable T="DtlEntry" Items="@Dtl(CvSide.Customer, no)" Columns="@DtlCols(CvSide.Customer)" PageKey="nav-cdtl" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-        "明细供应商分类账分录" => @<DataTable T="DtlEntry" Items="@Dtl(CvSide.Vendor, no)" Columns="@DtlCols(CvSide.Vendor)" PageKey="nav-vdtl" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-        "银行账户分类账分录" => @<DataTable T="BankEntry" Items="@Gl.BankEntries.Where(e => e.DocNo == no && On(e.Date)).ToList()" Columns="BankCols" PageKey="nav-bank" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-        "增值税分录" => @<VatEntryTable Entries="@Gl.VatEntries.Where(v => v.DocNo == no && On(v.PostingDate)).ToList()" PageKey="nav-vat" />,
-        "预扣税分录" => @<DataTable T="WhtEntry" Items="@Gl.WhtEntries.Where(w => w.DocNo == no && On(w.Date)).ToList()" Columns="WhtCols" PageKey="nav-wht" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-        "商品分类账分录" => @<DataTable T="Ile" Items="@Iles(no)" Columns="IleCols" PageKey="nav-ile" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-        "价值分录" => @<ValueTable Values="@Values(no)" PageKey="nav-values" />,
-        _ => @<span></span>,
-    };
+    /// The names the current tabs' columns show (set by Body, read by the columns when the tables render).
+    Tables _t = Tables.Empty;
+    string Party(int id) => _t.Parties.TryGetValue(id, out var n) ? n : "";
 
-    List<CvEntry> Cv(CvSide side, string no) => Gl.CvEntries.Where(e => e.Side == side && e.DocNo == no && On(e.Date)).ToList();
-    List<DtlEntry> Dtl(CvSide side, string no) => Gl.DtlEntries.Where(e => e.Side == side && e.DocNo == no && On(e.Date)).ToList();
-    List<Ile> Iles(string no) => Gl.Iles.Where(e => e.DocNo == no && On(e.Date)).ToList();
-    List<ValueEntry> Values(string no)
+    RenderFragment Body(NavRow row, Tables t)
     {
-        var iles = Iles(no).Select(e => e.No).ToHashSet();
-        return Gl.Values.Where(v => iles.Contains(v.IleNo) || (v.DocNo == no && On(v.Date))).ToList();
+        _t = t;
+        return row.Table switch
+        {
+            "总账分录" => @<GlEntryTable Entries="@t.Gl" PageKey="nav-gl" />,
+            "客户分类账分录" => @<DataTable T="CvEntry" Items="@t.CvCust" Columns="@CvCols(CvSide.Customer)" PageKey="nav-cust" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "供应商分类账分录" => @<DataTable T="CvEntry" Items="@t.CvVend" Columns="@CvCols(CvSide.Vendor)" PageKey="nav-vend" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "明细客户分类账分录" => @<DataTable T="DtlEntry" Items="@t.DtlCust" Columns="@DtlCols(CvSide.Customer)" PageKey="nav-cdtl" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "明细供应商分类账分录" => @<DataTable T="DtlEntry" Items="@t.DtlVend" Columns="@DtlCols(CvSide.Vendor)" PageKey="nav-vdtl" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "银行账户分类账分录" => @<DataTable T="BankEntry" Items="@t.Bank" Columns="BankCols" PageKey="nav-bank" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "增值税分录" => @<VatEntryTable Entries="@t.Vat" PageKey="nav-vat" />,
+            "预扣税分录" => @<DataTable T="WhtEntry" Items="@t.Wht" Columns="WhtCols" PageKey="nav-wht" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "商品分类账分录" => @<DataTable T="Ile" Items="@t.Iles" Columns="IleCols" PageKey="nav-ile" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "价值分录" => @<ValueTable Values="@t.Values" PageKey="nav-values" />,
+            _ => @<span></span>,
+        };
     }
 
     readonly Dictionary<CvSide, List<DataCol<CvEntry>>> _cv = new();
@@ -238,7 +297,7 @@ else
     List<DataCol<BankEntry>> BankCols => _bank ??=
     [
         DataCol<BankEntry>.Int("no", "分录号", e => e.No, Id: true),
-        DataCol<BankEntry>.Text("bank", "银行账户", e => Gl.BankCodeOf(e), MinWidth: 90),
+        DataCol<BankEntry>.Text("bank", "银行账户", e => _t.BankCodes.GetValueOrDefault(e) ?? "", MinWidth: 90),
         DataCol<BankEntry>.Date("date", "过账日期", e => e.Date),
         DataCol<BankEntry>.Text("desc", "描述", e => e.Description, MinWidth: 180, MaxWidth: 320),
         DataCol<BankEntry>.Text("currency", "币种", e => e.Currency, MinWidth: 46),
@@ -264,11 +323,10 @@ else
     [
         DataCol<Ile>.Int("no", "序号", e => e.No, Id: true),
         DataCol<Ile>.Date("date", "过账日期", e => e.Date),
-        DataCol<Ile>.Text("item", "商品", e => ItemName(e.ItemId), MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
-        DataCol<Ile>.Text("location", "仓库", e => Gl.M.LocName(e.LocationId)),
+        DataCol<Ile>.Text("item", "商品", e => _t.Items.GetValueOrDefault(e.ItemId) ?? "", MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
+        DataCol<Ile>.Text("location", "仓库", e => _t.Locations.GetValueOrDefault(e.LocationId) ?? ""),
         DataCol<Ile>.Number("qty", "数量", e => e.Qty, Format: "#,0.###"),
-        DataCol<Ile>.Money("cost", "成本金额", e => Gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.Amount), Href: e => $"/gl/values?ile={e.No}"),
+        DataCol<Ile>.Money("cost", "成本金额", e => _t.IleCost.GetValueOrDefault(e.No), Href: e => $"/gl/values?ile={e.No}"),
     ];
     List<DataCol<Ile>>? _ile;
-    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
 }

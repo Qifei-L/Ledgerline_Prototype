@@ -1,14 +1,15 @@
 @page "/ar/aging"
 @page "/ap/aging"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
 @{
     var side = Ui.SideOf(Nav.Uri);
     var isAr = side == CvSide.Customer;
-    var asOf = _asOf ?? Gl.WorkDate;
-    var rows = Gl.Aging(side, asOf, _days);
+    var v = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side, _asOf ?? gl.WorkDate, _days));
+    var asOf = v.AsOf;
+    var rows = v.Rows;
     string[] heads =
     [
         "未到期",
@@ -18,22 +19,20 @@
         $"{3 * _days}天以上"
     ];
 
-    var hasFcy = rows.Any(r => !string.IsNullOrEmpty(r.Currency));
+    var hasFcy = rows.Any(r => !string.IsNullOrEmpty(r.R.Currency));
     var colCount = hasFcy ? 9 : 8;
-    var bucketTotals = Enumerable.Range(0, heads.Length).Select(k => rows.Sum(r => r.Buckets[k])).ToArray();
-    var grandTotal = rows.Sum(r => r.Total);
+    var bucketTotals = Enumerable.Range(0, heads.Length).Select(k => rows.Sum(r => r.R.Buckets[k])).ToArray();
+    var grandTotal = rows.Sum(r => r.R.Total);
     var overdueTotal = bucketTotals.Skip(1).Sum();
     var itemCount = rows.Sum(r => r.Items.Count);
-    var allExpanded = rows.Count > 0 && rows.All(r => _open.Contains(r.Contact.Id));
+    var allExpanded = rows.Count > 0 && rows.All(r => _open.Contains(r.R.Contact.Id));
 
-    var controlGroups = isAr ? Gl.M.CustomerGroups : Gl.M.VendorGroups;
-    var controlAccs = controlGroups.Select(g => g.AccountId).Distinct().ToList();
-    var glBalance = controlAccs.Sum(a => Gl.Entries.Where(e => e.AccountId == a && e.Date <= asOf).Sum(e => e.Debit - e.Credit));
+    var glBalance = v.Control.Sum(c => c.Balance);
     var diff = grandTotal - glBalance;
     var reconciled = diff == 0;
 }
 
-<PageTitle>@(isAr ? "应收账款账龄分析表" : "应付账款账龄分析表") · @Gl.Company.Name</PageTitle>
+<PageTitle>@(isAr ? "应收账款账龄分析表" : "应付账款账龄分析表") · @v.CompanyName</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
@@ -64,7 +63,7 @@
     </div>
 
     <div class="ll-rep-bar-right">
-        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(side, asOf, heads, rows, hasFcy))">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(side, v, heads, hasFcy))">
             <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
@@ -77,12 +76,12 @@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
         <h1 class="ll-rep-title">@(isAr ? "应收账款账龄分析表" : "应付账款账龄分析表")</h1>
-        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <div class="ll-rep-company">@v.CompanyName</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（按到期日分段）</span>
-        <span>金额单位：<b>@Gl.Company.Currency</b>（本位币，含汇率调整）</span>
+        <span>金额单位：<b>@v.Currency</b>（本位币，含汇率调整）</span>
         <span>分段跨度：<b>@_days 天 / 期</b></span>
         <span>
             未清总额：<b>@Ui.Amt(grandTotal)</b>
@@ -94,7 +93,7 @@
         <thead>
             <tr class="tier1">
                 <th class="l" colspan="2">@(isAr ? "客户信息" : "供应商信息")</th>
-                <th class="c gl-sep" colspan="5">账龄分段（本位币 @Gl.Company.Currency）</th>
+                <th class="c gl-sep" colspan="5">账龄分段（本位币 @v.Currency）</th>
                 <th class="c gl-sep" colspan="@(hasFcy ? 2 : 1)">余额合计</th>
             </tr>
             <tr>
@@ -124,8 +123,9 @@
             }
             else
             {
-                @foreach (var r in rows)
+                @foreach (var pr in rows)
                 {
+                    var r = pr.R;
                     var open = _open.Contains(r.Contact.Id);
                     var partyNo = PartyCode(r.Contact, side);
                     <tr class="data-row" style="cursor:pointer" @onclick="@(() => ToggleParty(r.Contact.Id))" title="点击展开或收起未清单据明细">
@@ -162,7 +162,7 @@
                                 }
                                 else
                                 {
-                                    @($"{r.Currency} {Ui.Amt(Gl, r.Currency, r.TotalFcy)}")
+                                    @($"{r.Currency} {pr.Fcy}")
                                 }
                             </td>
                         }
@@ -170,9 +170,10 @@
 
                     @if (open)
                     {
-                        @foreach (var item in r.Items)
+                        @foreach (var ir in pr.Items)
                         {
-                            var docHref = Ui.DocHref(Gl, item.Entry.DocNo, item.Entry.DocId);
+                            var item = ir.I;
+                            var docHref = ir.Href;
                             <tr style="background:#fafbfd">
                                 <td class="ll-rep-code" style="padding-left:26px;color:#64748b">
                                     <a href="@Ui.EntryLink(side, item.Entry.No)" class="ll-rep-drill" title="查看分类账分录">#@item.Entry.No</a>
@@ -222,7 +223,7 @@
                                         }
                                         else
                                         {
-                                            @($"{item.Entry.Currency} {Ui.Amt(Gl, item.Entry.Currency, item.Remaining)}")
+                                            @($"{item.Entry.Currency} {ir.Fcy}")
                                         }
                                     </td>
                                 }
@@ -254,7 +255,7 @@
 
     <footer class="ll-rep-footer">
         <span>
-            总账统驭科目核对：@string.Join("，", controlAccs.Select(a => $"{Gl.M.AccLabel(a)} 余额 {Ui.Amt(Gl.Entries.Where(e => e.AccountId == a && e.Date <= asOf).Sum(e => e.Debit - e.Credit))}"))
+            总账统驭科目核对：@string.Join("，", v.Control.Select(c => $"{c.Label} 余额 {Ui.Amt(c.Balance)}"))
             ·
             @if (reconciled)
             {
@@ -274,20 +275,36 @@
     int _days = 30;
     readonly HashSet<int> _open = new();
 
-    protected override void OnInitialized() => _asOf = Gl.WorkDate;
+    sealed record ItemRow(GlBook.AgingItem I, string? Href, string Fcy);
+    sealed record PartyRow(GlBook.AgingRow R, string Fcy, List<ItemRow> Items);
+    sealed record ControlAcc(string Label, decimal Balance);
+    sealed record View(string CompanyName, string CompanyCode, string Currency, DateTime AsOf, List<PartyRow> Rows, List<ControlAcc> Control);
 
-    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Gl.WorkDate;
+    /// 账龄行、单据链接、原币金额和统驭科目余额，都在账套锁里一次取完。
+    static View Load(GlBook gl, CvSide side, DateTime asOf, int days)
+    {
+        var rows = gl.Aging(side, asOf, days).Select(r => new PartyRow(r, Ui.Amt(gl, r.Currency, r.TotalFcy),
+            r.Items.Select(i => new ItemRow(i, Ui.DocHref(gl, i.Entry.DocNo, i.Entry.DocId), Ui.Amt(gl, i.Entry.Currency, i.Remaining))).ToList())).ToList();
+        var groups = side == CvSide.Customer ? gl.M.CustomerGroups : gl.M.VendorGroups;
+        var control = groups.Select(g => g.AccountId).Distinct()
+            .Select(a => new ControlAcc(gl.M.AccLabel(a), gl.Entries.Where(e => e.AccountId == a && e.Date <= asOf).Sum(e => e.Debit - e.Credit))).ToList();
+        return new View(gl.Company.Name, gl.Company.Code, gl.Company.Currency, asOf, rows, control);
+    }
+
+    protected override void OnInitialized() => _asOf = Book.Read(Permissions.BooksRead, gl => gl.WorkDate);
+
+    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Book.Read(Permissions.BooksRead, gl => gl.WorkDate);
 
     void ToggleParty(int contactId)
     {
         if (!_open.Remove(contactId)) _open.Add(contactId);
     }
 
-    void ToggleAll(List<GlBook.AgingRow> rows, bool expand)
+    void ToggleAll(List<PartyRow> rows, bool expand)
     {
         _open.Clear();
         if (expand)
-            foreach (var r in rows) _open.Add(r.Contact.Id);
+            foreach (var r in rows) _open.Add(r.R.Contact.Id);
     }
 
     static string PartyCode(Contact c, CvSide side)
@@ -298,18 +315,20 @@
 
     async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
 
-    async Task ExportCsv(CvSide side, DateTime asOf, string[] heads, List<GlBook.AgingRow> rows, bool hasFcy)
+    async Task ExportCsv(CvSide side, View v, string[] heads, bool hasFcy)
     {
+        var asOf = v.AsOf;
+        var rows = v.Rows.Select(pr => pr.R).ToList();
         var sb = new System.Text.StringBuilder();
         var headerCols = new List<string> { "编号", $"{side.Text()}名称", "币种" };
         headerCols.AddRange(heads);
-        headerCols.Add($"本位币合计({Gl.Company.Currency})");
+        headerCols.Add($"本位币合计({v.Currency})");
         if (hasFcy) headerCols.Add("原币余额");
         sb.AppendLine(string.Join(",", headerCols.Select(Csv)));
 
         foreach (var r in rows)
         {
-            var curText = r.Currency == "" ? Gl.Company.Currency : r.Currency == "*" ? "多币种" : r.Currency;
+            var curText = r.Currency == "" ? v.Currency : r.Currency == "*" ? "多币种" : r.Currency;
             var cols = new List<string>
             {
                 Csv(PartyCode(r.Contact, side)),
@@ -323,7 +342,7 @@
             sb.AppendLine(string.Join(",", cols));
         }
 
-        var totalCols = new List<string> { Csv("合计"), Csv($"共 {rows.Count} 家{side.Text()}"), Csv(Gl.Company.Currency) };
+        var totalCols = new List<string> { Csv("合计"), Csv($"共 {rows.Count} 家{side.Text()}"), Csv(v.Currency) };
         for (var k = 0; k < heads.Length; k++) totalCols.Add(rows.Sum(r => r.Buckets[k]).ToString("0.00"));
         totalCols.Add(rows.Sum(r => r.Total).ToString("0.00"));
         if (hasFcy) totalCols.Add("");
@@ -332,7 +351,7 @@
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var prefix = side == CvSide.Customer ? "AR_Aging" : "AP_Aging";
-        var fileName = $"{prefix}_{Gl.Company.Code}_{asOf:yyyyMMdd}.csv";
+        var fileName = $"{prefix}_{v.CompanyCode}_{asOf:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

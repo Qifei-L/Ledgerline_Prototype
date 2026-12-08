@@ -1,53 +1,12 @@
 @page "/trade/debit-notes"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Trade.NotesApp Notes
 @inject ISnackbar Snackbar
 
-<PageTitle>借项通知单 · @Gl.Company.Name</PageTitle>
+<PageTitle>借项通知单 · @_companyName</PageTitle>
 
 @{
-    var drafts = Gl.M.NoteDrafts
-        .Where(n => n.Kind.IsDebitNote() && n.Status == NoteStatus.Draft)
-        .Select(n => new DebitRow(
-            IsDraft: true,
-            No: n.No,
-            IsSales: n.Kind.IsSales(),
-            KindBadge: n.Kind == NoteDocKind.SalesDebitNote ? "SDND" : "PDND",
-            ContactName: Gl.M.ContactById(n.ContactId.Value)?.Name ?? "",
-            Date: n.Date,
-            AppliesToDocNo: n.AppliesToDocNo,
-            ReasonCode: n.ReasonCode,
-            Currency: n.Currency,
-            Amount: n.Lines.Sum(l => l.Amount),
-            HasChargeRollup: n.Lines.Any(l => l.LineType == "Charge"),
-            LineSummary: SummarizeDraftLines(n),
-            RegisterNo: 0))
-        .ToList();
-
-    var posted = Gl.Docs
-        .Where(d => d.Posted && d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)
-        .Select(d =>
-        {
-            var isSales = d.Kind == GlKind.SalesDebitNote;
-            var cv = Gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No);
-            var amt = cv != null
-                ? Math.Abs(cv.Amount)
-                : d.Lines.Sum(l => Math.Abs((l.Qty == 0m ? 1m : l.Qty) * l.Price));
-            return new DebitRow(
-                IsDraft: false,
-                No: d.No,
-                IsSales: isSales,
-                KindBadge: isSales ? "SDN" : "PDN",
-                ContactName: Gl.M.ContactById(d.ContactId)?.Name ?? "",
-                Date: d.Date,
-                AppliesToDocNo: d.OriginalDocNo,
-                ReasonCode: d.ReasonCode ?? "",
-                Currency: d.Currency,
-                Amount: amt,
-                HasChargeRollup: d.Lines.Any(l => l.ChargeNo != null),
-                LineSummary: SummarizePostedLines(d),
-                RegisterNo: d.RegisterNo);
-        })
-        .ToList();
+    var (drafts, posted) = Book.Read(Permissions.TradeRead, Load);
 
     var allRows = drafts.Concat(posted)
         .OrderByDescending(r => r.IsDraft)
@@ -297,7 +256,7 @@
                         {
                             <MudItem xs="12" sm="4">
                                 <MudSelect T="string" @bind-Value="line.ChargeNo" Label="商品附加费" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                    @foreach (var ch in Gl.M.ItemCharges)
+                                    @foreach (var ch in _look.Charges)
                                     {
                                         <MudSelectItem T="string" Value="@ch.No">@ch.No · @ch.Description</MudSelectItem>
                                     }
@@ -309,9 +268,9 @@
                         </MudItem>
                         <MudItem xs="6" sm="2" Class="d-flex align-center gap-1">
                             <MudSelect T="string" @bind-Value="line.TaxCode" Label="税码" Clearable="true" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                @foreach (var tx in Gl.M.Taxes.Where(t => !t.Blocked))
+                                @foreach (var tx in _look.Taxes)
                                 {
-                                    <MudSelectItem T="string" Value="@tx.Code">@tx.Code</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@tx">@tx</MudSelectItem>
                                 }
                             </MudSelect>
                             @if (_newLines.Count > 1)
@@ -326,7 +285,7 @@
                                 <MudSelect T="string" @bind-Value="line.AssignToDoc" Label="分配至原采购入库单/发票" Clearable="true" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                                     @foreach (var pd in PurchaseInboundDocs())
                                     {
-                                        <MudSelectItem T="string" Value="@pd.No">@pd.No · @pd.Kind.Text() · @Gl.M.ContactById(pd.ContactId)?.Name · @pd.Date.ToString("yyyy-MM-dd")</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@pd.No">@pd.No · @pd.KindText · @pd.Contact · @pd.Date.ToString("yyyy-MM-dd")</MudSelectItem>
                                     }
                                 </MudSelect>
                             </MudItem>
@@ -375,8 +334,7 @@
             <MudSelect T="string" @bind-Value="_copyInvoiceNo" Label="选择已过账销售/采购发票 (SI → SDN / PI → PDN)" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                 @foreach (var inv in AllPostedInvoices())
                 {
-                    var cname = Gl.M.ContactById(inv.ContactId)?.Name ?? "";
-                    <MudSelectItem T="string" Value="@inv.No">@inv.No · @inv.Kind.Text() · @cname · @inv.Date.ToString("yyyy-MM-dd")</MudSelectItem>
+                    <MudSelectItem T="string" Value="@inv.No">@inv.No · @inv.KindText · @inv.Contact · @inv.Date.ToString("yyyy-MM-dd")</MudSelectItem>
                 }
             </MudSelect>
             <MudDatePicker @bind-Date="_copyDate" Label="借项日期" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
@@ -429,10 +387,91 @@
     bool _copyPostNow;
     string? _copyErr;
 
-    record DebitRow(
+    string _companyName = "";
+    Look _look = new([], [], [], [], [], [], DateTime.Today);
+
+    public sealed record DebitRow(
         bool IsDraft, string No, bool IsSales, string KindBadge, string ContactName,
         DateTime Date, string AppliesToDocNo, string ReasonCode, string Currency,
         decimal Amount, bool HasChargeRollup, string LineSummary, int RegisterNo);
+
+    // ---------- 对话框要的下拉数据（打开对话框时在账套锁内取出） ----------
+
+    public sealed record ContactPick(int Id, string Name, bool IsCustomer, bool IsVendor);
+    public sealed record DocPick(string No, GlKind Kind, string KindText, int ContactId, string Contact, DateTime Date);
+    public sealed record AccountPick(string Code, string Name);
+    public sealed record ChargePick(string No, string Description);
+
+    public sealed record Look(List<ContactPick> Contacts, List<DocPick> Invoices, List<DocPick> Inbound, List<AccountPick> Accounts,
+        List<ChargePick> Charges, List<string> Taxes, DateTime PostDate);
+
+    protected override void OnInitialized() => _companyName = Book.Company().Name;
+
+    static (List<DebitRow> Drafts, List<DebitRow> Posted) Load(GlBook gl)
+    {
+        var drafts = gl.M.NoteDrafts
+            .Where(n => n.Kind.IsDebitNote() && n.Status == NoteStatus.Draft)
+            .Select(n => new DebitRow(
+                IsDraft: true,
+                No: n.No,
+                IsSales: n.Kind.IsSales(),
+                KindBadge: n.Kind == NoteDocKind.SalesDebitNote ? "SDND" : "PDND",
+                ContactName: gl.M.ContactById(n.ContactId.Value)?.Name ?? "",
+                Date: n.Date,
+                AppliesToDocNo: n.AppliesToDocNo,
+                ReasonCode: n.ReasonCode,
+                Currency: n.Currency,
+                Amount: n.Lines.Sum(l => l.Amount),
+                HasChargeRollup: n.Lines.Any(l => l.LineType == "Charge"),
+                LineSummary: SummarizeDraftLines(gl, n),
+                RegisterNo: 0))
+            .ToList();
+
+        var posted = gl.Docs
+            .Where(d => d.Posted && d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)
+            .Select(d =>
+            {
+                var isSales = d.Kind == GlKind.SalesDebitNote;
+                var cv = gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No);
+                var amt = cv != null
+                    ? Math.Abs(cv.Amount)
+                    : d.Lines.Sum(l => Math.Abs((l.Qty == 0m ? 1m : l.Qty) * l.Price));
+                return new DebitRow(
+                    IsDraft: false,
+                    No: d.No,
+                    IsSales: isSales,
+                    KindBadge: isSales ? "SDN" : "PDN",
+                    ContactName: gl.M.ContactById(d.ContactId)?.Name ?? "",
+                    Date: d.Date,
+                    AppliesToDocNo: d.OriginalDocNo,
+                    ReasonCode: d.ReasonCode ?? "",
+                    Currency: d.Currency,
+                    Amount: amt,
+                    HasChargeRollup: d.Lines.Any(l => l.ChargeNo != null),
+                    LineSummary: SummarizePostedLines(gl, d),
+                    RegisterNo: d.RegisterNo);
+            })
+            .ToList();
+        return (drafts, posted);
+    }
+
+    static DocPick Pick(GlBook gl, GlDoc d) =>
+        new(d.No, d.Kind, d.Kind.Text(), d.ContactId.Value, gl.M.ContactById(d.ContactId)?.Name ?? "", d.Date);
+
+    static Look LoadLook(GlBook gl) => new(
+        gl.M.Contacts.Select(c => new ContactPick(c.Id, c.Name, c.IsCustomer, c.IsVendor)).ToList(),
+        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+            .Select(d => Pick(gl, d)).ToList(),
+        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice
+                           && gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+            .Select(d => Pick(gl, d)).ToList(),
+        gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal)
+            .Select(a => new AccountPick(a.Code, a.Name)).ToList(),
+        gl.M.ItemCharges.Select(ch => new ChargePick(ch.No, ch.Description)).ToList(),
+        gl.M.Taxes.Where(t => !t.Blocked).Select(t => t.Code).ToList(),
+        BcUiHelper.DefaultPostDate(gl));
 
     sealed class DebitLineForm
     {
@@ -446,50 +485,43 @@
         public string Description { get; set; } = "";
     }
 
-    IEnumerable<Contact> ContactsForSide(string side) =>
-        Gl.M.Contacts.Where(c => side == "sales" ? c.IsCustomer : c.IsVendor).OrderBy(c => c.Name);
+    IEnumerable<ContactPick> ContactsForSide(string side) =>
+        _look.Contacts.Where(c => side == "sales" ? c.IsCustomer : c.IsVendor).OrderBy(c => c.Name);
 
-    IEnumerable<GlDoc> InvoicesForSide(string side, string contactName)
+    IEnumerable<DocPick> InvoicesForSide(string side, string contactName)
     {
         var expectedKind = side == "sales" ? GlKind.SalesInvoice : GlKind.PurchaseInvoice;
-        var cId = Gl.M.Contacts.FirstOrDefault(c => c.Name == contactName)?.Id;
-        return Gl.Docs
-            .Where(d => d.Posted && d.Kind == expectedKind && (cId == null || d.ContactId == cId))
-            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id);
+        var cId = _look.Contacts.FirstOrDefault(c => c.Name == contactName)?.Id;
+        return _look.Invoices.Where(d => d.Kind == expectedKind && (cId == null || d.ContactId == cId));
     }
 
-    IEnumerable<GlDoc> AllPostedInvoices() =>
-        Gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
-               .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id);
+    IEnumerable<DocPick> AllPostedInvoices() => _look.Invoices;
 
-    IEnumerable<GlDoc> PurchaseInboundDocs() =>
-        Gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice
-                           && Gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
-               .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id);
+    IEnumerable<DocPick> PurchaseInboundDocs() => _look.Inbound;
 
-    IEnumerable<Account> PostingAccounts() =>
-        Gl.M.Accounts.Where(a => Gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal);
+    IEnumerable<AccountPick> PostingAccounts() => _look.Accounts;
 
-    string SummarizeDraftLines(NoteDraft n) =>
+    static string SummarizeDraftLines(GlBook gl, NoteDraft n) =>
         string.Join("；", n.Lines.Select(l => l.LineType == "Charge"
             ? $"{l.ChargeNo}({string.Join(",", l.AssignToDocs)}) {l.Amount:N2}"
             : l.LineType == "Item"
-                ? $"{Gl.M.ItemById(l.ItemId)?.Name ?? l.Description} × {l.Qty:0.###}"
-                : $"{(l.AccountId != 0 ? Gl.M.AccLabel(l.AccountId) : l.Description)} {l.Amount:N2}"));
+                ? $"{gl.M.ItemById(l.ItemId)?.Name ?? l.Description} × {l.Qty:0.###}"
+                : $"{(l.AccountId != 0 ? gl.M.AccLabel(l.AccountId) : l.Description)} {l.Amount:N2}"));
 
-    string SummarizePostedLines(GlDoc d) =>
+    static string SummarizePostedLines(GlBook gl, GlDoc d) =>
         string.Join("；", d.Lines.Select(l => l.ChargeNo != null
             ? $"{l.ChargeNo} 附加费 ({l.Assign.Count}项入库滚入)"
             : l.ItemId != 0
-                ? $"{Gl.M.ItemById(l.ItemId)?.Name ?? l.Memo} × {Math.Abs(l.Qty):0.###}"
-                : $"{(l.AccountId != 0 ? Gl.M.AccLabel(l.AccountId) : l.Memo)}"));
+                ? $"{gl.M.ItemById(l.ItemId)?.Name ?? l.Memo} × {Math.Abs(l.Qty):0.###}"
+                : $"{(l.AccountId != 0 ? gl.M.AccLabel(l.AccountId) : l.Memo)}"));
 
     void OpenNewDialog()
     {
+        _look = Book.Read(Permissions.TradeRead, LoadLook);
         _newErr = null;
         _newSide = _sideFilter == "purchase" ? "purchase" : "sales";
         _newContact = ContactsForSide(_newSide).FirstOrDefault()?.Name ?? "";
-        _newDate = BcUiHelper.DefaultPostDate(Gl);
+        _newDate = _look.PostDate;
         _newAppliesTo = null;
         _newReason = "PRICE-ADJ";
         _newExtDocNo = "";
@@ -508,7 +540,7 @@
     {
         var defaultAcc = PostingAccounts().FirstOrDefault(a => side == "sales" ? a.Code.StartsWith("6001") : a.Code.StartsWith("6401") || a.Code.StartsWith("6602"))
             ?? PostingAccounts().FirstOrDefault();
-        var defaultCharge = Gl.M.ItemCharges.FirstOrDefault();
+        var defaultCharge = _look.Charges.FirstOrDefault();
         var defaultInbound = PurchaseInboundDocs().FirstOrDefault();
         return new DebitLineForm
         {
@@ -530,7 +562,6 @@
         try
         {
             if (string.IsNullOrWhiteSpace(_newContact)) throw new ArgumentException("请选择往来方");
-            var kind = _newSide == "sales" ? NoteDocKind.SalesDebitNote : NoteDocKind.PurchaseDebitNote;
             var lineReqs = _newLines.Select(l => new NoteDraftLineReq(
                 LineType: l.LineType,
                 Account: l.LineType == "Account" ? l.AccountCode : null,
@@ -545,29 +576,19 @@
             var req = new NoteDraftReq(
                 Side: _newSide,
                 Contact: _newContact,
-                Date: _newDate ?? BcUiHelper.DefaultPostDate(Gl),
+                Date: _newDate ?? _look.PostDate,
                 ExternalDocNo: _newExtDocNo,
                 AppliesToDocNo: _newAppliesTo,
                 ReasonCode: _newReason,
                 Lines: lineReqs,
                 PostImmediately: postNow);
 
-            string msg;
-            lock (Gl)
+            var msg = Notes.NewNote(Book.Me, true, req) switch
             {
-                var draft = NoteOps.NewNoteDraft(Gl, kind, req);
-                if (postNow)
-                {
-                    var (_, doc) = NoteOps.PostNoteDraft(Gl, draft.No);
-                    Gl.Save();
-                    msg = $"已创建并过账借项通知单 {doc.No}";
-                }
-                else
-                {
-                    Gl.Save();
-                    msg = $"已创建借项通知单草稿 {draft.No}";
-                }
-            }
+                Ledgerline.Application.Trade.PostedNoteView p => $"已创建并过账借项通知单 {p.No}",
+                Ledgerline.Application.Trade.DraftNoteView d => $"已创建借项通知单草稿 {d.No}",
+                _ => "已保存"
+            };
             _newOpen = false;
             Snackbar.Add(msg, Severity.Success);
         }
@@ -579,9 +600,10 @@
 
     void OpenCopyDialog()
     {
+        _look = Book.Read(Permissions.TradeRead, LoadLook);
         _copyErr = null;
         _copyInvoiceNo = AllPostedInvoices().FirstOrDefault()?.No ?? "";
-        _copyDate = BcUiHelper.DefaultPostDate(Gl);
+        _copyDate = _look.PostDate;
         _copyReason = "PRICE-ADJ";
         _copyExtDocNo = "";
         _copyPostNow = false;
@@ -594,29 +616,18 @@
         try
         {
             if (string.IsNullOrWhiteSpace(_copyInvoiceNo)) throw new ArgumentException("请选择已过账发票");
-            string msg;
-            lock (Gl)
+            var invNo = _copyInvoiceNo;
+            var msg = Notes.CopyFromInvoice(Book.Me, true, new CopyFromInvoiceReq(
+                InvoiceNo: invNo,
+                Date: _copyDate ?? _look.PostDate,
+                ReasonCode: _copyReason,
+                ExternalDocNo: string.IsNullOrWhiteSpace(_copyExtDocNo) ? null : _copyExtDocNo.Trim(),
+                PostImmediately: _copyPostNow)) switch
             {
-                var orig = Gl.Doc(_copyInvoiceNo) ?? throw new ArgumentException($"找不到原发票：{_copyInvoiceNo}");
-                var kind = orig.Kind == GlKind.SalesInvoice ? NoteDocKind.SalesDebitNote : NoteDocKind.PurchaseDebitNote;
-                var draft = NoteOps.CopyFromInvoice(Gl, kind, new CopyFromInvoiceReq(
-                    InvoiceNo: orig.No,
-                    Date: _copyDate ?? BcUiHelper.DefaultPostDate(Gl),
-                    ReasonCode: _copyReason,
-                    ExternalDocNo: string.IsNullOrWhiteSpace(_copyExtDocNo) ? null : _copyExtDocNo.Trim(),
-                    PostImmediately: _copyPostNow));
-                if (_copyPostNow)
-                {
-                    var (_, doc) = NoteOps.PostNoteDraft(Gl, draft.No);
-                    Gl.Save();
-                    msg = $"已从 {orig.No} 复制并过账借项 {doc.No}";
-                }
-                else
-                {
-                    Gl.Save();
-                    msg = $"已从 {orig.No} 复制生成借项草稿 {draft.No}";
-                }
-            }
+                Ledgerline.Application.Trade.PostedNoteView p => $"已从 {invNo} 复制并过账借项 {p.No}",
+                Ledgerline.Application.Trade.DraftNoteView d => $"已从 {invNo} 复制生成借项草稿 {d.No}",
+                _ => "已保存"
+            };
             _copyOpen = false;
             Snackbar.Add(msg, Severity.Success);
         }
@@ -630,12 +641,7 @@
     {
         try
         {
-            GlDoc doc;
-            lock (Gl)
-            {
-                (_, doc) = NoteOps.PostNoteDraft(Gl, no);
-                Gl.Save();
-            }
+            var doc = Notes.PostNote(Book.Me, true, no, null);
             Snackbar.Add($"借项草稿 {no} 已过账 → {doc.No}", Severity.Success);
         }
         catch (Exception ex)
@@ -648,11 +654,7 @@
     {
         try
         {
-            lock (Gl)
-            {
-                NoteOps.DeleteNoteDraft(Gl, no);
-                Gl.Save();
-            }
+            Notes.DeleteNote(Book.Me, true, no);
             Snackbar.Add($"已删除借项草稿 {no}", Severity.Info);
         }
         catch (Exception ex)

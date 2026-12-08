@@ -1,6 +1,6 @@
 @page "/setup/payment-terms"
 @page "/setup/bank-groups"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
 @if (new Uri(Nav.Uri).AbsolutePath.EndsWith("bank-groups"))
@@ -11,10 +11,10 @@
         <MudSimpleTable Dense="true" Hover="true">
             <thead><tr><th>代码</th><th>总账科目</th><th>银行账户</th></tr></thead>
             <tbody>
-                @foreach (var g in Gl.M.BankGroups)
+                @foreach (var g in _v.BankGroups)
                 {
-                    <tr><td>@g.Code</td><td>@Gl.M.AccLabel(g.AccountId)</td>
-                        <td>@foreach (var b in Gl.M.BankAccounts.Where(b => b.PostingGroupId == g.Id || b.PostingGroup == g.Code)) { <MudLink Href="@($"/bank/accounts/{b.Id}")" Class="mr-2">@b.Code</MudLink> }</td></tr>
+                    <tr><td>@g.Code</td><td>@g.Account</td>
+                        <td>@foreach (var b in g.Banks) { <MudLink Href="@($"/bank/accounts/{b.Id}")" Class="mr-2">@b.Code</MudLink> }</td></tr>
                 }
             </tbody>
         </MudSimpleTable>
@@ -29,21 +29,21 @@ else
         <MudSimpleTable Dense="true" Hover="true">
             <thead><tr><th>代码</th><th>说明</th><th>到期日计算公式</th><th>折扣日期计算公式</th><th style="text-align:right">折扣 %</th><th>用的往来方</th></tr></thead>
             <tbody>
-                @foreach (var t in Gl.M.PaymentTermsList)
+                @foreach (var (t, users) in _v.PaymentTerms)
                 {
                     <tr><td>@t.Code</td><td>@t.Description</td><td>@t.DueDateCalc</td><td>@t.DiscountDateCalc</td><td style="text-align:right">@(t.DiscountPct == 0 ? "" : t.DiscountPct.ToString("0.##"))</td>
-                        <td>@string.Join("、", Gl.M.Contacts.Where(c => c.PaymentTerms == t.Code).Select(c => c.Name))</td></tr>
+                        <td>@users</td></tr>
                 }
-                @if (Gl.M.PaymentTermsList.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">没有付款条件</td></tr> }
+                @if (_v.PaymentTerms.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">没有付款条件</td></tr> }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
 
     <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">付款容差（总账设置）</MudText>
-    <MudText Typo="Typo.body2">付款容差 %：@Gl.M.PaymentTolerancePct.ToString("0.##") · 最大付款容差金额：@Ui.Amt(Gl.M.MaxPaymentTolerance)（本位币）</MudText>
+    <MudText Typo="Typo.body2">付款容差 %：@_v.TolerancePct.ToString("0.##") · 最大付款容差金额：@Ui.Amt(_v.MaxTolerance)（本位币）</MudText>
 
     <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">催款条件</MudText>
-    @foreach (var t in Gl.M.ReminderTermsList)
+    @foreach (var t in _v.ReminderTerms)
     {
         <MudPaper Elevation="1" Class="mb-2" Style="max-width:900px">
             <div class="pa-2"><b>@t.Code</b> @t.Description　最多 @(t.MaxReminders == 0 ? "不限" : t.MaxReminders.ToString()) 次</div>
@@ -55,19 +55,19 @@ else
             </MudSimpleTable>
         </MudPaper>
     }
-    @if (Gl.M.ReminderTermsList.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">没有催款条件。</MudText> }
+    @if (_v.ReminderTerms.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">没有催款条件。</MudText> }
 
     <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">财务费用条件</MudText>
     <MudPaper Elevation="1" Style="max-width:900px">
         <MudSimpleTable Dense="true" Hover="true">
             <thead><tr><th>代码</th><th>说明</th><th style="text-align:right">利率 %</th><th style="text-align:right">利息期间（天）</th><th>宽限期</th><th style="text-align:right">附加费</th><th style="text-align:right">最小金额</th><th>到期日计算公式</th></tr></thead>
             <tbody>
-                @foreach (var t in Gl.M.FinChargeTermsList)
+                @foreach (var t in _v.FinChargeTerms)
                 {
                     <tr><td>@t.Code</td><td>@t.Description</td><td style="text-align:right">@t.InterestRatePct.ToString("0.##")</td><td style="text-align:right">@t.InterestPeriodDays</td>
                         <td>@t.GracePeriod</td><td style="text-align:right">@Ui.Amt(t.AdditionalFee)</td><td style="text-align:right">@Ui.Amt(t.MinimumAmount)</td><td>@t.DueDateCalc</td></tr>
                 }
-                @if (Gl.M.FinChargeTermsList.Count == 0) { <tr><td colspan="8" class="mud-text-secondary">没有财务费用条件</td></tr> }
+                @if (_v.FinChargeTerms.Count == 0) { <tr><td colspan="8" class="mud-text-secondary">没有财务费用条件</td></tr> }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
@@ -77,12 +77,43 @@ else
         <MudSimpleTable Dense="true" Hover="true">
             <thead><tr><th></th><th>代码</th><th>应收 / 应付</th><th>付款折扣借 / 贷</th><th>付款容差借 / 贷</th><th>利息</th><th>附加费</th></tr></thead>
             <tbody>
-                @foreach (var (kind, g) in Gl.M.CustomerGroups.Select(g => ("客户", g)).Concat(Gl.M.VendorGroups.Select(g => ("供应商", g))))
+                @foreach (var g in _v.PartyGroups)
                 {
-                    <tr><td>@kind</td><td>@g.Code</td><td>@Gl.M.Code(g.AccountId)</td><td>@Gl.M.Code(g.PmtDiscDebitAccId) / @Gl.M.Code(g.PmtDiscCreditAccId)</td>
-                        <td>@Gl.M.Code(g.PmtTolDebitAccId) / @Gl.M.Code(g.PmtTolCreditAccId)</td><td>@Gl.M.Code(g.InterestAccId)</td><td>@Gl.M.Code(g.AddFeeAccId)</td></tr>
+                    <tr><td>@g.Kind</td><td>@g.Code</td><td>@g.Account</td><td>@g.DiscDebit / @g.DiscCredit</td>
+                        <td>@g.TolDebit / @g.TolCredit</td><td>@g.Interest</td><td>@g.AddFee</td></tr>
                 }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
+}
+
+@code {
+    sealed record BankRef(int Id, string Code);
+    sealed record BankGroupRow(string Code, string Account, List<BankRef> Banks);
+    sealed record PartyGroupRow(string Kind, string Code, string Account, string DiscDebit, string DiscCredit, string TolDebit, string TolCredit, string Interest, string AddFee);
+    sealed record View(
+        List<BankGroupRow> BankGroups,
+        List<(PaymentTerms Terms, string Users)> PaymentTerms,
+        decimal TolerancePct, decimal MaxTolerance,
+        List<ReminderTerms> ReminderTerms,
+        List<FinChargeTerms> FinChargeTerms,
+        List<PartyGroupRow> PartyGroups);
+
+    View _v = new([], [], 0, 0, [], [], []);
+
+    protected override void OnInitialized() =>
+        _v = Book.Read(Permissions.SettingsRead, gl =>
+        {
+            var m = gl.M;
+            PartyGroupRow Row(string kind, PartyGroup g) => new(kind, g.Code, m.Code(g.AccountId), m.Code(g.PmtDiscDebitAccId), m.Code(g.PmtDiscCreditAccId),
+                m.Code(g.PmtTolDebitAccId), m.Code(g.PmtTolCreditAccId), m.Code(g.InterestAccId), m.Code(g.AddFeeAccId));
+            return new View(
+                m.BankGroups.Select(g => new BankGroupRow(g.Code, m.AccLabel(g.AccountId),
+                    m.BankAccounts.Where(b => b.PostingGroupId == g.Id || b.PostingGroup == g.Code).Select(b => new BankRef(b.Id, b.Code)).ToList())).ToList(),
+                m.PaymentTermsList.Select(t => (Snapshot.Copy(t), string.Join("、", m.Contacts.Where(c => c.PaymentTerms == t.Code).Select(c => c.Name)))).ToList(),
+                m.PaymentTolerancePct, m.MaxPaymentTolerance,
+                Snapshot.CopyAll(m.ReminderTermsList),
+                Snapshot.CopyAll(m.FinChargeTermsList),
+                m.CustomerGroups.Select(g => Row("客户", g)).Concat(m.VendorGroups.Select(g => Row("供应商", g))).ToList());
+        });
 }

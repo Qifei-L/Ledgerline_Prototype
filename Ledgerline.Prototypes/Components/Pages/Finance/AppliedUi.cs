@@ -5,62 +5,78 @@ using Microsoft.AspNetCore.Components.Rendering;
 namespace Ledgerline.Prototypes.Components.Pages.Finance;
 
 /// 核销情况: what a customer / vendor ledger entry was applied to (or paid by), shown in lists without opening cards.
+/// 先在账套锁里用 Of 取出来（单据链接、金额都算好），再用 Cell 画；画的时候不再碰账本。
 public static class AppliedUi
 {
     /// How many counterparts a cell shows before "等 N 笔" (the full list is in the tooltip).
     const int Shown = 3;
+
+    /// One counterpart: its link (document, or ledger entry when it has none), its number and the amount applied.
+    public sealed record Part(string Href, string No, string Amount);
+
+    /// What an entry was applied to, worked out in the book lock.
+    public sealed record Applied(List<Part> Parts, string? Unapplied, string Full)
+    {
+        public static readonly Applied None = new([], null, "");
+    }
 
     /// Payments, refunds and credit memos pay other entries; what is left on them is "未核销".
     public static bool IsPaying(CvEntry e) => e.DocType is CvDocType.Payment or CvDocType.Refund or CvDocType.CreditMemo;
 
     static string NoOf(AppliedPart p) => p.Other.DocNo != "" ? p.Other.DocNo : $"#{p.Other.No}";
 
-    /// The full text, e.g. "SI-019 3,000.00; SI-020 1,240.00; 未核销 10,000.00" (amounts in the entry's currency).
-    public static string Text(GlBook gl, CvEntry e)
+    /// Call inside UiBook.Read: the counterparts, their links and amounts (in the entry's currency).
+    public static Applied Of(GlBook gl, CvEntry e)
     {
-        var items = gl.AppliedOf(e).Select(p => $"{NoOf(p)} {Ui.Amt(gl, e.Currency, p.Amount)}").ToList();
-        if (IsPaying(e) && e.Remaining != 0) items.Add($"未核销 {Ui.Amt(gl, e.Currency, Math.Abs(e.Remaining))}");
-        return string.Join("; ", items);
+        var parts = gl.AppliedOf(e).Select(p => new Part(
+            Ui.DocHref(gl, p.Other.DocNo, p.Other.DocId) ?? Ui.EntryLink(p.Other.Side, p.Other.No),
+            NoOf(p),
+            Ui.Amt(gl, e.Currency, p.Amount))).ToList();
+        var unapplied = IsPaying(e) && e.Remaining != 0 ? $"未核销 {Ui.Amt(gl, e.Currency, Math.Abs(e.Remaining))}" : null;
+        var items = parts.Select(p => $"{p.No} {p.Amount}").ToList();
+        if (unapplied != null) items.Add(unapplied);
+        return new Applied(parts, unapplied, string.Join("; ", items));
     }
 
+    /// The full text, e.g. "SI-019 3,000.00; SI-020 1,240.00; 未核销 10,000.00".
+    public static string Text(Applied a) => a.Full;
+
     /// The cell: the first few counterpart documents as links, "等 N 笔" for the rest, the unapplied rest last.
-    public static RenderFragment Cell(GlBook gl, CvEntry e) => b => Write(b, gl, e);
+    public static RenderFragment Cell(Applied a) => b => Write(b, a);
 
     /// Several entries in one cell (a bank entry posted with more than one customer / vendor entry).
-    public static RenderFragment Cell(GlBook gl, IReadOnlyList<CvEntry> entries) => b =>
+    public static RenderFragment Cell(IReadOnlyList<Applied> all) => b =>
     {
-        for (var i = 0; i < entries.Count; i++)
+        for (var i = 0; i < all.Count; i++)
         {
             if (i > 0) b.AddContent(0, "；");
-            Write(b, gl, entries[i]);
+            Write(b, all[i]);
         }
     };
 
-    static void Write(RenderTreeBuilder b, GlBook gl, CvEntry e)
+    static void Write(RenderTreeBuilder b, Applied a)
     {
-        var parts = gl.AppliedOf(e);
-        var full = Text(gl, e);
-        if (full == "") return;
+        if (a.Full == "") return;
         b.OpenElement(0, "span");
-        b.AddAttribute(1, "title", full);
+        b.AddAttribute(1, "title", a.Full);
         b.AddAttribute(2, "style", "white-space:nowrap");
         // 1. The first counterparts, each linked to its document (or its ledger entry when it has none).
-        for (var i = 0; i < Math.Min(Shown, parts.Count); i++)
+        for (var i = 0; i < Math.Min(Shown, a.Parts.Count); i++)
         {
-            var p = parts[i];
+            var p = a.Parts[i];
             if (i > 0) b.AddContent(3, "; ");
-            b.AddContent(4, Ui.Link(Ui.DocHref(gl, p.Other.DocNo, p.Other.DocId) ?? Ui.EntryLink(p.Other.Side, p.Other.No), NoOf(p)));
-            b.AddContent(5, " " + Ui.Amt(gl, e.Currency, p.Amount));
+            b.AddContent(4, Ui.Link(p.Href, p.No));
+            b.AddContent(5, " " + p.Amount);
         }
         // 2. The rest as a count; the tooltip has them all.
-        if (parts.Count > Shown) b.AddContent(6, $" 等 {parts.Count} 笔");
+        if (a.Parts.Count > Shown) b.AddContent(6, $" 等 {a.Parts.Count} 笔");
         // 3. What a payment still has to apply.
-        if (IsPaying(e) && e.Remaining != 0)
+        if (a.Unapplied != null)
         {
-            if (parts.Count > 0) b.AddContent(7, "; ");
+            if (a.Parts.Count > 0) b.AddContent(7, "; ");
             b.OpenElement(8, "span");
             b.AddAttribute(9, "style", "color:var(--mud-palette-warning-darken)");
-            b.AddContent(10, $"未核销 {Ui.Amt(gl, e.Currency, Math.Abs(e.Remaining))}");
+            b.AddContent(10, a.Unapplied);
             b.CloseElement();
         }
         b.CloseElement();

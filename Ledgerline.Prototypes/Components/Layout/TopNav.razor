@@ -2,7 +2,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject DocNavPopup DocNavPopup
-@inject GlBook Gl
+@inject UiBook Book
 
 @* Top navigation: module tabs whose menus open on hover by CSS alone (no server round trip), each menu laid out in columns,
    with the module's recently visited pages on top. A tab click opens the module's first page. AI 对话 (the home page) comes first. *@
@@ -107,7 +107,8 @@
         </div>
     };
 
-    record Hit(PageInfo? Page, string? Doc, Item? Item = null);
+    record ItemHit(int Id, string No, string Name, string Barcode);
+    record Hit(PageInfo? Page, string? Doc, ItemHit? Item = null);
 
     /// Pages whose name (then group, English name or description) contains the text; a text with a digit is first a document number.
     List<Hit> Hits()
@@ -121,7 +122,9 @@
         var doc = new Hit(null, q);
         if (q.Any(char.IsDigit)) pages.Insert(0, doc); else pages.Add(doc);
         // A scanned barcode opens its item: first, before any page or document number.
-        if (Gl.M.Items.FirstOrDefault(i => i.Barcode != "" && i.Barcode == q) is { } item) pages.Insert(0, new Hit(null, null, item));
+        var item = Book.Read(Permissions.BooksRead, gl =>
+            gl.M.Items.FirstOrDefault(i => i.Barcode != "" && i.Barcode == q) is { } i ? new ItemHit(i.Id, i.No, i.Name, i.Barcode) : null);
+        if (item != null) pages.Insert(0, new Hit(null, null, item));
         return pages;
     }
 

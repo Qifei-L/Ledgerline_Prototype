@@ -1,8 +1,10 @@
 @page "/items/planning"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject ISnackbar Snackbar
 
 <PageTitle>补货计划</PageTitle>
+@{ _view = Book.Read(Permissions.InventoryRead, Load); var Suggestions = _view.Suggestions; }
 <ActionBar>
     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">设置商品补货参数</MudButton>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.ShoppingCart" OnClick="OpenCarry" Disabled="@(Suggestions.Count == 0)">生成采购订单</MudButton>
@@ -12,8 +14,8 @@
     <MudTabPanel Text="@($"补货建议（{Suggestions.Count}）")">
         <DataTable T="PlanningSuggestion" Items="Suggestions" Columns="SugCols" PageKey="planning-suggestions" Empty="现在没有要补货的商品" />
     </MudTabPanel>
-    <MudTabPanel Text="@($"补货参数（{Gl.M.Plannings.Count}）")">
-        <DataTable T="ItemPlanning" Items="Gl.M.Plannings" Columns="ParamCols" PageKey="planning-params" Empty="还没有商品设置补货参数" />
+    <MudTabPanel Text="@($"补货参数（{_view.Plannings.Count}）")">
+        <DataTable T="ItemPlanning" Items="_view.Plannings" Columns="ParamCols" PageKey="planning-params" Empty="还没有商品设置补货参数" />
     </MudTabPanel>
 </MudTabs>
 
@@ -36,7 +38,7 @@
                 <MudNumericField T="decimal" @bind-Value="_max" Label="最大库存" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
             }
             <MudSelect T="string" @bind-Value="_vendor" Label="供应商" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var c in Gl.M.Contacts.Where(c => c.IsVendor).OrderBy(c => c.Name)) { <MudSelectItem T="string" Value="c.Name">@c.Name</MudSelectItem> }
+                @foreach (var c in _view.Vendors) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
             </MudSelect>
             <MudNumericField T="int" @bind-Value="_lead" Label="提前期（天）" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
             <MudNumericField T="decimal" @bind-Value="_safety" Label="安全库存" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
@@ -58,7 +60,7 @@
         <MudText Class="mb-2">按全部 @Suggestions.Count 条建议，每个供应商一张采购订单。</MudText>
         <DateField @bind-Value="_carryDate" Label="订单日期" Required="true" Width="100%" />
         <MudSelect T="string" @bind-Value="_carryLoc" Label="收货仓库" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
-            @foreach (var l in Gl.M.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
+            @foreach (var l in _view.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
         </MudSelect>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
@@ -83,10 +85,28 @@
     DateTime? _carryDate = DateTime.Today;
     string? _carryLoc;
 
-    List<PlanningSuggestion> Suggestions => WarehouseOps.Suggest(Gl);
+    /// 建议、参数和下拉框选项，在账套锁里抄出；商品和供应商名称按编号查好。
+    record View(List<PlanningSuggestion> Suggestions, List<ItemPlanning> Plannings, Dictionary<int, string> ItemTexts, Dictionary<int, string> VendorTexts,
+        List<string> Vendors, List<string> Locations, string? DefaultLocation);
 
-    string ItemText(int id) => Gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}";
-    string VendorText(int id) => id == 0 ? "" : Gl.M.ContactById(id)?.Name ?? $"#{id}";
+    View _view = new([], [], [], [], [], [], null);
+
+    static View Load(GlBook gl)
+    {
+        var sug = WarehouseOps.Suggest(gl);
+        var plans = gl.M.Plannings.ToList();
+        var itemIds = sug.Select(s => s.ItemId).Concat(plans.Select(p => p.ItemId)).Distinct();
+        var vendorIds = sug.Select(s => s.VendorId).Concat(plans.Select(p => p.VendorId)).Where(id => id != 0).Distinct();
+        return new(sug, plans,
+            itemIds.ToDictionary(id => id, id => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}"),
+            vendorIds.ToDictionary(id => id, id => gl.M.ContactById(id)?.Name ?? $"#{id}"),
+            gl.M.Contacts.Where(c => c.IsVendor).OrderBy(c => c.Name).Select(c => c.Name).ToList(),
+            gl.M.Locations.Select(l => l.Name).ToList(),
+            gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name);
+    }
+
+    string ItemText(int id) => _view.ItemTexts.GetValueOrDefault(id) ?? $"#{id}";
+    string VendorText(int id) => id == 0 ? "" : _view.VendorTexts.GetValueOrDefault(id) ?? $"#{id}";
 
     List<DataCol<PlanningSuggestion>> SugCols => _sugCols ??=
     [
@@ -123,7 +143,7 @@
     void Open(ItemPlanning? p)
     {
         _err = null; _editing = p != null;
-        _item = p == null ? null : Gl.M.ItemById(p.ItemId);
+        _item = p == null ? null : Book.Read(Permissions.InventoryRead, gl => gl.M.ItemById(p.ItemId));
         _policy = p?.Policy == ReorderPolicy.MaximumQty ? "max" : "fixed";
         _point = p?.ReorderPoint ?? 0; _qty = p?.ReorderQty ?? 0; _max = p?.MaxInventory ?? 0;
         _vendor = p == null || p.VendorId == 0 ? null : VendorText(p.VendorId);
@@ -135,7 +155,7 @@
     {
         _err = null;
         var r = new PlanningReq(_item!.Name, _policy, _point, _policy == "fixed" ? _qty : 0, _policy == "max" ? _max : 0, _vendor, _lead, _safety);
-        try { lock (Gl) { WarehouseOps.PutPlanning(Gl.M, r); Gl.Save(); } }
+        try { Inventory.PutPlanning(Book.Me, r); }
         catch (Exception ex) { _err = ex.Message; return; }
         _dlg = false;
         Snackbar.Add($"已保存 {_item.No} {_item.Name} 的补货参数", Severity.Success);
@@ -144,24 +164,29 @@
     void OpenCarry()
     {
         _err = null; _carryDate = DateTime.Today;
-        _carryLoc = Gl.M.LocationById(Gl.M.InvSetup.DefaultLocationId)?.Name ?? Gl.M.Locations.FirstOrDefault()?.Name;
+        _carryLoc = _view.DefaultLocation;
         _carryDlg = true;
     }
 
     void Carry()
     {
         _err = null;
-        List<TradeOrder> orders;
-        try { lock (Gl) { orders = Gl.Atomic(() => WarehouseOps.CarryOut(Gl, _carryDate!.Value, _carryLoc)); Gl.Save(); } }
+        List<string> orders;
+        // 全部订单一起生成：有一张出错就都不生成（和 InventoryApp.CarryOutPlanning 同一权限、同一审计动作）。
+        try
+        {
+            orders = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("补货计划"), "inventory.planning.carried_out",
+                gl => gl.Atomic(() => WarehouseOps.CarryOut(gl, _carryDate!.Value, _carryLoc)).Select(o => o.No).ToList(), v => string.Join(",", v));
+        }
         catch (Exception ex) { _err = ex.Message; return; }
         _carryDlg = false;
-        Snackbar.Add($"已生成采购订单：{string.Join("、", orders.Select(o => o.No))}", Severity.Success);
+        Snackbar.Add($"已生成采购订单：{string.Join("、", orders)}", Severity.Success);
     }
 
     void Delete()
     {
         _err = null;
-        try { lock (Gl) { WarehouseOps.DeletePlanning(Gl.M, _item!.Name); Gl.Save(); } }
+        try { Inventory.DeletePlanning(Book.Me, _item!.Name); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
         Snackbar.Add($"已删除 {_item.No} {_item.Name} 的补货参数", Severity.Success);

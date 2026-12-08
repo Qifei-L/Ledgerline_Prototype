@@ -1,23 +1,18 @@
 @page "/settings/locations"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject ISnackbar Snackbar
 
 <PageTitle>仓库</PageTitle>
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建仓库</MudButton>
 </ActionBar>
-@{
-    // Quantity per (location, item), one pass over the item ledger.
-    var qty = Gl.Iles.GroupBy(e => (e.LocationId, e.ItemId)).Select(g => (g.Key.LocationId, g.Key.ItemId, Qty: g.Sum(e => e.Qty))).Where(x => x.Qty != 0).ToList();
-    var negative = qty.Where(x => x.Qty < 0).OrderBy(x => x.LocationId).ToList();
-}
-@{ var locs = Gl.M.Locations.Select(l => new LocRow(l.Id, l.Code, l.Name, l.City, l.Contact, l.Phone, l.Email, string.Join(" ", new[] { l.Address, l.Address2 }.Where(x => x != "")), qty.Count(x => x.LocationId == l.Id && x.Qty > 0), negative.Count(x => x.LocationId == l.Id))).ToList(); }
-<DataTable T="LocRow" Items="locs" Columns="LocCols" PageKey="locations" Class="mb-4" Search="false" Empty="还没有仓库。点右上角「新建仓库」添加。" />
-@if (negative.Count > 0)
+@{ var view = Book.Read(Permissions.SettingsRead, Load); _countries = view.Countries; }
+<DataTable T="LocRow" Items="view.Locs" Columns="LocCols" PageKey="locations" Class="mb-4" Search="false" Empty="还没有仓库。点右上角「新建仓库」添加。" />
+@if (view.Negative.Count > 0)
 {
     <MudText Typo="Typo.subtitle1" Class="mb-1">负库存</MudText>
-    var negRows = negative.Select(x => new NegRow(x.LocationId, x.ItemId, x.Qty)).ToList();
-    <DataTable T="NegRow" Items="negRows" Columns="NegCols" PageKey="locations-negative" RowHref="@(x => $"/gl/items/{x.ItemId}")" />
+    <DataTable T="NegRow" Items="view.Negative" Columns="NegCols" PageKey="locations-negative" RowHref="@(x => $"/gl/items/{x.ItemId}")" />
 }
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
@@ -37,7 +32,7 @@
             <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.PostCode" Label="邮政编码" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="6">
                 <MudSelect T="string" @bind-Value="_f.Country" Label="国家/地区" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    @foreach (var c in Gl.M.Countries)
+                    @foreach (var c in _countries)
                     {
                         <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem>
                     }
@@ -61,6 +56,20 @@
 
 @code {
     record LocRow(int Id, string Code, string Name, string City, string Contact, string Phone, string Email, string Address, int InStock, int Negative);
+    record View(List<LocRow> Locs, List<NegRow> Negative, List<GroupCode> Countries);
+
+    List<GroupCode> _countries = [];
+
+    /// 在账套锁里算好各仓库的数量和负库存行。
+    static View Load(GlBook gl)
+    {
+        // Quantity per (location, item), one pass over the item ledger.
+        var qty = gl.Iles.GroupBy(e => (e.LocationId, e.ItemId)).Select(g => (g.Key.LocationId, g.Key.ItemId, Qty: g.Sum(e => e.Qty))).Where(x => x.Qty != 0).ToList();
+        var negative = qty.Where(x => x.Qty < 0).OrderBy(x => x.LocationId).ToList();
+        var locs = gl.M.Locations.Select(l => new LocRow(l.Id, l.Code, l.Name, l.City, l.Contact, l.Phone, l.Email, string.Join(" ", new[] { l.Address, l.Address2 }.Where(x => x != "")), qty.Count(x => x.LocationId == l.Id && x.Qty > 0), negative.Count(x => x.LocationId == l.Id))).ToList();
+        var neg = negative.Select(x => new NegRow(gl.M.LocName(x.LocationId), x.ItemId, gl.M.ItemById(x.ItemId)?.Name ?? "", x.Qty, gl.M.ItemById(x.ItemId)?.Unit ?? "")).ToList();
+        return new(locs, neg, gl.M.Countries.ToList());
+    }
 
     bool _dlg;
     int? _editId;
@@ -71,7 +80,7 @@
     void Open(int? id)
     {
         _editId = id; _err = null;
-        var l = id is { } i ? Gl.M.Locations.First(x => x.Id == i) : null;
+        var l = id is { } i ? Book.Read(Permissions.SettingsRead, gl => gl.M.Locations.First(x => x.Id == i)) : null;
         _f = l == null ? new() : new()
         {
             Code = l.Code, Name = l.Name, Name2 = l.Name2, Address = l.Address, Address2 = l.Address2, City = l.City, PostCode = l.PostCode,
@@ -89,11 +98,7 @@
             f.Phone ?? "", f.Fax ?? "", f.Email ?? "", f.HomePage ?? "");
         try
         {
-            lock (Gl)
-            {
-                if (_editId is { } id) GlOps.SetLocation(Gl.M, id, r); else GlOps.AddLocation(Gl.M, r);
-                Gl.Save();
-            }
+            if (_editId is { } id) Inventory.SetLocation(Book.Me, id, r); else Inventory.AddLocation(Book.Me, r);
         }
         catch (Exception ex) when (ex is ArgumentException or Ledgerline.Domain.Platform.ValidationDomainException) { _err = ex.Message; return; }
         _dlg = false;
@@ -104,7 +109,7 @@
     {
         <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(l.Id))" />
     };
-    record NegRow(int LocationId, int ItemId, decimal Qty);
+    record NegRow(string Location, int ItemId, string ItemName, decimal Qty, string Unit);
 
     static RenderFragment Chip(int n) => __builder =>
     {
@@ -127,15 +132,12 @@
         DataCol<LocRow>.Text("edit", "", l => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
 
-    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
-    string Unit(int id) => Gl.M.ItemById(id)?.Unit ?? "";
-
     List<DataCol<NegRow>>? _negCols;
     List<DataCol<NegRow>> NegCols => _negCols ??=
     [
-        DataCol<NegRow>.Text("location", "仓库", x => Gl.M.LocName(x.LocationId)),
-        DataCol<NegRow>.Text("item", "商品", x => ItemName(x.ItemId), Href: x => $"/gl/items/{x.ItemId}"),
+        DataCol<NegRow>.Text("location", "仓库", x => x.Location),
+        DataCol<NegRow>.Text("item", "商品", x => x.ItemName, Href: x => $"/gl/items/{x.ItemId}"),
         DataCol<NegRow>.Number("qty", "数量", x => x.Qty, Format: "#,0.###"),
-        DataCol<NegRow>.Text("unit", "单位", x => Unit(x.ItemId)),
+        DataCol<NegRow>.Text("unit", "单位", x => x.Unit),
     ];
 }

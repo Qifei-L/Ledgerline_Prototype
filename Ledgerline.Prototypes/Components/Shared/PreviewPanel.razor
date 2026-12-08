@@ -1,4 +1,4 @@
-@inject GlBook Gl
+@inject UiBook Book
 @* 预览过账: a side panel over the page with the entries a posting would create. Nothing is posted. *@
 @if (Preview != null)
 {
@@ -37,11 +37,12 @@
                 <MudSimpleTable Dense="true" Hover="true">
                     <thead><tr><th></th><th>分录</th><th>类型</th><th>单据号</th><th>币种</th><th style="text-align:right">金额</th><th style="text-align:right">金额（本位币）</th><th>核销到</th><th>科目</th></tr></thead>
                     <tbody>
+                        @{ var accLabels = Book.Read(Permissions.BooksRead, gl => Preview.Dtl.Select(d => d.OffsetAccountId).Distinct().Where(id => id != 0).ToDictionary(id => id, id => gl.M.AccLabel(id))); }
                         @foreach (var x in Preview.Dtl)
                         {
                             <tr><td>@x.Side.Text()</td><td>#@x.EntryNo</td><td>@x.Type.Text()@(x.Unapplied ? "（撤销）" : "")</td><td>@x.DocNo</td><td>@x.Currency</td>
                                 <td style="text-align:right">@x.Amount.ToString("N2")</td><td style="text-align:right">@x.AmountLcy.ToString("N2")</td>
-                                <td>@(x.AppliedEntryNo == 0 ? "" : $"#{x.AppliedEntryNo}")</td><td>@(x.OffsetAccountId == 0 ? "" : Gl.M.AccLabel(x.OffsetAccountId))</td></tr>
+                                <td>@(x.AppliedEntryNo == 0 ? "" : $"#{x.AppliedEntryNo}")</td><td>@(x.OffsetAccountId == 0 ? "" : accLabels[x.OffsetAccountId])</td></tr>
                         }
                     </tbody>
                 </MudSimpleTable>

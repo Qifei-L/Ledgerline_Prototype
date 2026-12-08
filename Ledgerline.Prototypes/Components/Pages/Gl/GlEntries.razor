@@ -1,13 +1,11 @@
 @page "/gl/entries"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>总账分录</PageTitle>
 <ActionBar Title="总账分录" En="General Ledger Entries"><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
 <ListViews Page="gl-entries" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var cancelled = Gl.CancelledDocs();
-    var set = Analysis.For(Gl, "gl-entries");
-    var rows = Analysis.Drill(Gl.Entries.Where(Match).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)), set, _drill);
+    var (set, rows) = Book.Read(Permissions.GlRead, Load);
 }
 <DrillBar Drill="_drill" OnChange="StateHasChanged" />
 @if (_analysis)
@@ -32,6 +30,18 @@ else
     [SupplyParameterFromQuery(Name = "reason")] public string? ReasonCode { get; set; }
     bool _analysis;
     Dictionary<string, List<string>> _drill = new();
+    List<GroupCode> _sourceCodes = [], _reasonCodes = [];
+
+    /// 在账套锁里筛好行，连同筛选面板用的代码表。
+    (AnaSet, List<GlEntry>) Load(GlBook gl)
+    {
+        var cancelled = gl.CancelledDocs();
+        var set = Analysis.For(gl, "gl-entries");
+        var rows = Analysis.Drill(gl.Entries.Where(e => Match(gl, e)).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)), set, _drill);
+        _sourceCodes = gl.M.SourceCodes.ToList();
+        _reasonCodes = gl.M.ReasonCodes.ToList();
+        return (set, rows);
+    }
     static readonly AnaLayout DefaultLayout = new()
     {
         Rows = ["一级科目", "科目"], Columns = ["年"], Values = [new() { Field = "净额", Agg = "sum" }]
@@ -83,10 +93,10 @@ else
             <MudTextField @bind-Value="Dept" Label="部门" Placeholder="（空）= 没有部门" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
             <MudTextField @bind-Value="Project" Label="项目" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
             <MudSelect T="string" @bind-Value="SourceCode" Label="来源代码" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var c in Gl.M.SourceCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
+                @foreach (var c in _sourceCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
             </MudSelect>
             <MudSelect T="string" @bind-Value="ReasonCode" Label="原因代码" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var c in Gl.M.ReasonCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
+                @foreach (var c in _reasonCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
             </MudSelect>
             <MudCheckBox T="bool" Value="@(Closing == false)" ValueChanged="@(v => Closing = v ? false : null)" Label="不含结转分录" Dense="true" Color="Color.Primary" />
         </FilterButton>
@@ -119,8 +129,8 @@ else
     static bool DimMatch(string? value, string? filter) =>
         string.IsNullOrWhiteSpace(filter) || (filter.Trim() == "（空）" ? value == null : value == filter.Trim());
 
-    bool Match(GlEntry e) =>
-        (string.IsNullOrWhiteSpace(Account) || Gl.AccountMatches(e, Account.Trim())) &&
+    bool Match(GlBook gl, GlEntry e) =>
+        (string.IsNullOrWhiteSpace(Account) || gl.AccountMatches(e, Account.Trim())) &&
         (From == null || e.Date >= From) && (To == null || e.Date <= To) &&
         (string.IsNullOrWhiteSpace(Doc) || e.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)) &&
         DimMatch(e.Dept, Dept) && DimMatch(e.Project, Project) &&

@@ -1,6 +1,7 @@
 @* The 视图 row above a list (as on 商品): the page's preset views, the views saved in the book for this page, then 存为视图.
    The chip whose filters equal the page's current filters is filled. *@
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.AnalysisApp Analysis
 
 <div class="ll-views">
     <span class="ll-views-label">视图</span>
@@ -10,7 +11,7 @@
         <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="@(ViewDict.Same(fl, Current) ? Variant.Filled : Variant.Outlined)"
                  OnClick="@(() => Use(fl))">@name</MudChip>
     }
-    @foreach (var v in Gl.Views.Where(v => v.Page == Page).ToList())
+    @foreach (var v in Analysis.Views(Book.Me, Page).Where(v => !v.Predefined).ToList())
     {
         var vv = v;
         <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="@(ViewDict.Same(vv.Filters, Current) ? Variant.Filled : Variant.Outlined)"
@@ -52,15 +53,9 @@
     {
         if (string.IsNullOrWhiteSpace(_name)) return;
         if (Presets.Any(p => p.Name == _name.Trim())) { _msg = $"「{_name.Trim()}」是预设视图，换个名字"; return; }
-        lock (Gl)
-        {
-            try { Gl.SaveView(Page, _name!, Current); Gl.Save(); _name = null; _saving = false; _msg = null; }
-            catch (ArgumentException e) { _msg = e.Message; }
-        }
+        try { Analysis.SaveView(Book.Me, new ViewReq(Page, _name!, Current)); _name = null; _saving = false; _msg = null; }
+        catch (ArgumentException e) { _msg = e.Message; }
     }
 
-    void Delete(string name)
-    {
-        lock (Gl) { Gl.Views.RemoveAll(v => v.Page == Page && v.Name == name); Gl.Save(); }
-    }
+    void Delete(string name) => Analysis.DeleteView(Book.Me, Page, name);
 }

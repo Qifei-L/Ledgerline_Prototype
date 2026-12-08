@@ -1,16 +1,26 @@
 @page "/setup/reason-codes"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>原因代码</PageTitle>
 <ActionBar />
-<DataTable T="GroupCode" Items="Gl.M.ReasonCodes" Columns="Cols" PageKey="reason-codes" Style="max-width:640px" RowHref="@(c => $"/gl/entries?reason={c.Code}")" />
+<DataTable T="GroupCode" Items="Book.Read(Permissions.SettingsRead, Load)" Columns="Cols" PageKey="reason-codes" Style="max-width:640px" RowHref="@(c => $"/gl/entries?reason={c.Code}")" />
 
 @code {
+    /// 每个代码用过的总账分录数，在账套锁里数好。
+    Dictionary<string, int> _count = new();
+
+    List<GroupCode> Load(GlBook gl)
+    {
+        var codes = gl.M.ReasonCodes.ToList();
+        _count = codes.Select(c => c.Code).Distinct().ToDictionary(code => code, code => gl.Entries.Count(e => e.ReasonCode == code));
+        return codes;
+    }
+
     List<DataCol<GroupCode>> Cols => _cols ??=
     [
         DataCol<GroupCode>.Text("code", "代码", c => c.Code),
         DataCol<GroupCode>.Text("desc", "说明", c => c.Description, MinWidth: 200),
-        DataCol<GroupCode>.Int("entries", "总账分录", c => Gl.Entries.Count(e => e.ReasonCode == c.Code), Href: c => $"/gl/entries?reason={c.Code}"),
+        DataCol<GroupCode>.Int("entries", "总账分录", c => _count[c.Code], Href: c => $"/gl/entries?reason={c.Code}"),
     ];
     List<DataCol<GroupCode>>? _cols;
 }

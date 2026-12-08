@@ -1,17 +1,17 @@
 @page "/gl/adjust"
-@inject GlBook Gl
+@inject UiBook Book
 @inject ISnackbar Snackbar
 
+@{ var (all, itemName) = Book.Read(Permissions.InventoryRead, gl => (Rows(gl, Item), Item is { } id ? gl.M.ItemById(id)?.Name : null)); }
 <PageTitle>调整成本</PageTitle>
 <ActionBar Title="总账" Links="ActionBar.Gl">
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.PlayArrow" OnClick="Run"
-               Disabled="@(!Gl.PendingAdjustments().Any(p => Item == null || p.Ile.ItemId == Item))">@(Item == null ? "运行调整成本" : "调整这个商品的成本")</MudButton>
+               Disabled="@(!all.Any(r => r.Status == "待调整"))">@(Item == null ? "运行调整成本" : "调整这个商品的成本")</MudButton>
 </ActionBar>
 @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@_err</MudAlert> }
-@if (Item != null) { <MudText Typo="Typo.body2" Class="mb-2">只看：@Gl.M.ItemById(Item.Value)?.Name　<MudLink Href="/gl/adjust">看全部</MudLink></MudText> }
+@if (Item != null) { <MudText Typo="Typo.body2" Class="mb-2">只看：@itemName　<MudLink Href="/gl/adjust">看全部</MudLink></MudText> }
 
 @{
-    var all = Rows();
     var shown = all.Where(r => _status == "" || r.Status == _status).ToList();
 }
 <div class="ll-count-head">
@@ -30,35 +30,40 @@
 @code {
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
 
-    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
     string? _err;
     string _status = "";
 
     /// One line of the list: a difference still to post (待调整) or an adjustment value entry already posted (已过账).
-    record AdjRow(string Status, DateTime Date, string Doc, string? DocHref, int ItemId, string Reason, int InvAcc, int OffsetAcc, decimal Amount, int IleNo);
+    /// 商品名称和科目显示名在账套锁里查好。
+    record AdjRow(string Status, DateTime Date, string Doc, string? DocHref, int ItemId, string ItemName, string Reason, string InvAcc, string OffsetAcc, decimal Amount, int IleNo);
 
-    List<AdjRow> Rows()
+    static List<AdjRow> Rows(GlBook gl, int? item)
     {
+        string Name(int id) => gl.M.ItemById(id)?.Name ?? "";
+        string Acc(int id) => gl.M.AccLabel(id);
         var list = new List<AdjRow>();
-        foreach (var p in Gl.PendingAdjustments().Where(p => Item == null || p.Ile.ItemId == Item))
+        foreach (var p in gl.PendingAdjustments().Where(p => item == null || p.Ile.ItemId == item))
         {
-            var reason = PendingReason(p.Ile) + (p.Date != p.Ile.Date ? $"；原日期所在期间已关闭，挪到 {p.Date:yyyy-MM-dd} 过账" : "");
-            list.Add(new("待调整", p.Date, p.Ile.DocNo, $"/gl/doc/{p.Ile.DocId}", p.Ile.ItemId, reason, p.Acc, p.Ile.OffsetAccountId, p.Diff, p.Ile.No));
+            var reason = PendingReason(gl, p.Ile) + (p.Date != p.Ile.Date ? $"；原日期所在期间已关闭，挪到 {p.Date:yyyy-MM-dd} 过账" : "");
+            list.Add(new("待调整", p.Date, p.Ile.DocNo, $"/gl/doc/{p.Ile.DocId}", p.Ile.ItemId, Name(p.Ile.ItemId), reason, Acc(p.Acc),
+                p.Ile.OffsetAccountId == 0 ? "（单据上）" : Acc(p.Ile.OffsetAccountId), p.Diff, p.Ile.No));
         }
-        foreach (var v in Gl.Values.Where(v => v.IsAdjustment && (Item == null || v.ItemId == Item)))
+        foreach (var v in gl.Values.Where(v => v.IsAdjustment && (item == null || v.ItemId == item)))
         {
-            var src = Gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1);
-            list.Add(new("已过账", v.Date, v.DocNo, src != null ? $"/gl/doc/{src.DocId}" : null, v.ItemId, src != null ? $"{src.DocNo} 的成本已按最新入库成本重算" : "已按最新入库成本重算", v.InvAccountId, v.OffsetAccountId, v.Amount, v.IleNo.Value));
+            var src = gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1);
+            list.Add(new("已过账", v.Date, v.DocNo, src != null ? $"/gl/doc/{src.DocId}" : null, v.ItemId, Name(v.ItemId),
+                src != null ? $"{src.DocNo} 的成本已按最新入库成本重算" : "已按最新入库成本重算", Acc(v.InvAccountId),
+                v.OffsetAccountId == 0 ? "（单据上）" : Acc(v.OffsetAccountId), v.Amount, v.IleNo.Value));
         }
         return list.OrderBy(r => r.Status == "待调整" ? 0 : 1).ThenByDescending(r => r.Date).ToList();
     }
 
     /// Why the entry's cost is out of date: the latest inbound cost change of the item (invoice price, item charge, revaluation)
     /// posted after the entry's own cost was set, for a date on or before the entry.
-    string PendingReason(Ile e)
+    static string PendingReason(GlBook gl, Ile e)
     {
-        var own = Gl.Values.Where(v => v.IleNo.Value == e.No).Select(v => v.No).DefaultIfEmpty(0).Max();
-        var cause = Gl.Values.Where(v => v.ItemId == e.ItemId && !v.IsAdjustment && v.No > own && v.ValuationDate <= e.Date)
+        var own = gl.Values.Where(v => v.IleNo.Value == e.No).Select(v => v.No).DefaultIfEmpty(0).Max();
+        var cause = gl.Values.Where(v => v.ItemId == e.ItemId && !v.IsAdjustment && v.No > own && v.ValuationDate <= e.Date)
             .OrderByDescending(v => v.No).FirstOrDefault();
         if (cause == null) return "入库成本有变化";
         var what = cause.ChargeNo != null ? $"附加费 {cause.ChargeNo}"
@@ -72,7 +77,12 @@
     {
         _err = null;
         int n;
-        try { lock (Gl) { n = Gl.AdjustCost(Item is { } i ? [i] : null); Gl.Save(); } }
+        // 和 InventoryApp.AdjustCost 同一权限、同一审计动作；这里按商品编号筛选。
+        try
+        {
+            n = Book.Write(Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), "inventory.cost.adjusted",
+                gl => gl.AdjustCost(Item is { } i ? [i] : null), v => v.ToString());
+        }
         catch (Exception ex) { _err = ex.Message; return; }
         Snackbar.Add(n == 0 ? "没有要调整的成本差额" : $"已调整 {n} 笔成本差额", Severity.Success);
     }
@@ -87,11 +97,11 @@
         DataCol<AdjRow>.Text("status", "状态", r => r.Status, Cell: StatusTag, MinWidth: 70),
         DataCol<AdjRow>.Date("date", "过账日期", r => r.Date),
         DataCol<AdjRow>.Text("doc", "单据", r => r.Doc, MinWidth: 120, Href: r => r.DocHref),
-        DataCol<AdjRow>.Text("item", "商品", r => ItemName(r.ItemId), MinWidth: 140, Href: r => $"/gl/items/{r.ItemId}"),
+        DataCol<AdjRow>.Text("item", "商品", r => r.ItemName, MinWidth: 140, Href: r => $"/gl/items/{r.ItemId}"),
         DataCol<AdjRow>.Text("reason", "原因", r => r.Reason, MinWidth: 220, MaxWidth: 420),
         DataCol<AdjRow>.Money("amount", "调整金额", r => r.Amount),
-        DataCol<AdjRow>.Text("inv", "存货科目", r => Gl.M.AccLabel(r.InvAcc), MinWidth: 130),
-        DataCol<AdjRow>.Text("offset", "对方科目", r => r.OffsetAcc == 0 ? "（单据上）" : Gl.M.AccLabel(r.OffsetAcc), MinWidth: 130, Default: false),
+        DataCol<AdjRow>.Text("inv", "存货科目", r => r.InvAcc, MinWidth: 130),
+        DataCol<AdjRow>.Text("offset", "对方科目", r => r.OffsetAcc, MinWidth: 130, Default: false),
         DataCol<AdjRow>.Int("ile", "商品分类账分录", r => r.IleNo, Href: r => $"/gl/values?ile={r.IleNo}", Default: false, Id: true),
     ];
     List<DataCol<AdjRow>>? _cols;

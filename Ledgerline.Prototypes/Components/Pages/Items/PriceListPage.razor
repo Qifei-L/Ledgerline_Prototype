@@ -1,5 +1,6 @@
 @page "/items/prices"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Trade.TradeApp Trade
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 
@@ -8,7 +9,8 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建价格</MudButton>
 </ActionBar>
 <ListViews Page="item-prices" Presets="Presets" Current="ToDict()" OnUse="UseView" />
-<DataTable T="PriceLine" Items="Rows()" Columns="Cols" PageKey="item-prices" Empty="@(Gl.M.PriceLines.Count == 0 ? "还没有价格行" : "没有符合筛选的价格行")" Toolbar="Bar" />
+@{ _view = Book.Read(Permissions.TradeRead, Load); }
+<DataTable T="PriceLine" Items="Rows()" Columns="Cols" PageKey="item-prices" Empty="@(_view.Rows.Count == 0 ? "还没有价格行" : "没有符合筛选的价格行")" Toolbar="Bar" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? "新建价格" : "编辑价格")</MudText></TitleContent>
@@ -20,14 +22,14 @@
             </MudSelect>
             <ItemPicker @bind-Value="_item" Required="true" />
             <MudSelect T="string" @bind-Value="_contact" Label="@(_side == "sales" ? "客户（空 = 全部客户）" : "供应商（空 = 全部供应商）")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var c in Gl.M.Contacts.Where(c => _side == "sales" ? c.IsCustomer : c.IsVendor).OrderBy(c => c.Name))
+                @foreach (var c in _side == "sales" ? _view.Customers : _view.Vendors)
                 {
-                    <MudSelectItem T="string" Value="c.Name">@c.Name</MudSelectItem>
+                    <MudSelectItem T="string" Value="c">@c</MudSelectItem>
                 }
             </MudSelect>
             <MudSelect T="string" @bind-Value="_currency" Label="币种" Variant="Variant.Outlined" Margin="Margin.Dense">
                 <MudSelectItem T="string" Value="@("")">本币</MudSelectItem>
-                @foreach (var c in Gl.M.Currencies) { <MudSelectItem T="string" Value="c.Code">@c.Code</MudSelectItem> }
+                @foreach (var c in _view.Currencies) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
             </MudSelect>
             <MudNumericField T="decimal" @bind-Value="_minQty" Label="最小数量" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
             <MudNumericField T="decimal" @bind-Value="_price" Label="单价" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
@@ -76,7 +78,7 @@
     void UseView(Dictionary<string, string> d)
     {
         _fSide = ViewDict.Str(d, "side") ?? "";
-        _fItem = ViewDict.Int(d, "item") is { } id ? Gl.M.ItemById(id) : null;
+        _fItem = ViewDict.Int(d, "item") is { } id ? ItemById(id) : null;
         _fContact = ViewDict.Str(d, "contact");
     }
 
@@ -99,9 +101,9 @@
             <ItemPicker Value="_fItem" ValueChanged="@((Item? i) => _fItem = i)" Label="商品" />
             <MudSelect T="string" @bind-Value="_fContact" Label="客户/供应商" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-filter-wide">
                 <MudSelectItem T="string" Value="@AllParties">只看适用全部的</MudSelectItem>
-                @foreach (var c in Gl.M.Contacts.Where(c => Gl.M.PriceLines.Any(p => p.ContactId == c.Id)).OrderBy(c => c.Name))
+                @foreach (var c in _view.Priced)
                 {
-                    <MudSelectItem T="string" Value="c.Name">@c.Name</MudSelectItem>
+                    <MudSelectItem T="string" Value="c">@c</MudSelectItem>
                 }
             </MudSelect>
         </FilterButton>
@@ -109,17 +111,39 @@
 
     protected override void OnInitialized()
     {
-        if (ItemParam is { } id && Gl.M.ItemById(id) is { } item)
+        if (ItemParam is { } id && ItemById(id) is { } item)
         {
             _fItem = item;
             if (New) { Open(null); _item = item; }
         }
     }
 
-    List<PriceLine> Rows() => Gl.M.PriceLines
+    Item? ItemById(int id) => Book.Read(Permissions.TradeRead, gl => gl.M.ItemById(id));
+
+    /// 价格行带上商品和客户/供应商的显示名；下拉框选项也一并抄出。
+    record Extra(string ItemText, string? Contact);
+    record View(List<PriceLine> Rows, Dictionary<PriceLine, Extra> X, List<string> Customers, List<string> Vendors, List<string> Priced, List<string> Currencies);
+
+    View _view = new([], [], [], [], [], []);
+
+    static View Load(GlBook gl)
+    {
+        var rows = gl.M.PriceLines.ToList();
+        var x = rows.ToDictionary(p => p, p => new Extra(gl.M.ItemById(p.ItemId) is { } i ? $"{i.No} {i.Name}" : $"#{p.ItemId}",
+                p.ContactId == 0 ? null : gl.M.ContactById(p.ContactId)?.Name),
+            (IEqualityComparer<PriceLine>)ReferenceEqualityComparer.Instance);
+        var contacts = gl.M.Contacts.OrderBy(c => c.Name).ToList();
+        return new(rows, x,
+            contacts.Where(c => c.IsCustomer).Select(c => c.Name).ToList(),
+            contacts.Where(c => c.IsVendor).Select(c => c.Name).ToList(),
+            contacts.Where(c => rows.Any(p => p.ContactId == c.Id)).Select(c => c.Name).ToList(),
+            gl.M.Currencies.Select(c => c.Code).ToList());
+    }
+
+    List<PriceLine> Rows() => _view.Rows
         .Where(p => _fSide == "" || (p.Side == OrderSide.Sales) == (_fSide == "sales"))
         .Where(p => _fItem == null || p.ItemId == _fItem.Id)
-        .Where(p => _fContact == null || (_fContact == AllParties ? p.ContactId == 0 : Gl.M.ContactById(p.ContactId)?.Name == _fContact))
+        .Where(p => _fContact == null || (_fContact == AllParties ? p.ContactId == 0 : _view.X[p].Contact == _fContact))
         .ToList();
 
     bool _dlg;
@@ -133,8 +157,8 @@
     List<DataCol<PriceLine>> Cols => _cols ??=
     [
         DataCol<PriceLine>.Text("side", "方向", p => p.Side == OrderSide.Sales ? "销售价" : "采购价", MinWidth: 70),
-        DataCol<PriceLine>.Text("item", "商品", p => ItemText(p.ItemId), Href: p => $"/gl/items/{p.ItemId}", MinWidth: 160, MaxWidth: 320),
-        DataCol<PriceLine>.Text("contact", "客户/供应商", p => p.ContactId == 0 ? "全部" : Gl.M.Contacts.FirstOrDefault(c => c.Id == p.ContactId)!.Name, MinWidth: 120),
+        DataCol<PriceLine>.Text("item", "商品", p => _view.X[p].ItemText, Href: p => $"/gl/items/{p.ItemId}", MinWidth: 160, MaxWidth: 320),
+        DataCol<PriceLine>.Text("contact", "客户/供应商", p => p.ContactId == 0 ? "全部" : _view.X[p].Contact ?? "", MinWidth: 120),
         DataCol<PriceLine>.Text("currency", "币种", p => p.Currency == "" ? "本币" : p.Currency, MinWidth: 60),
         DataCol<PriceLine>.Number("minQty", "最小数量", p => p.MinQty, Format: "0.###", BlankZero: true),
         DataCol<PriceLine>.Money("price", "单价", p => p.UnitPrice, Sum: false),
@@ -144,7 +168,6 @@
     ];
     List<DataCol<PriceLine>>? _cols;
 
-    string ItemText(int id) => Gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}";
 
     RenderFragment ActCell(PriceLine p) => __builder =>
     {
@@ -156,8 +179,8 @@
     {
         _err = null; _edit = p;
         _side = p?.Side == OrderSide.Purchase ? "purchase" : "sales";
-        _item = p == null ? null : Gl.M.ItemById(p.ItemId);
-        _contact = p == null || p.ContactId == 0 ? null : Gl.M.ContactById(p.ContactId)?.Name;
+        _item = p == null ? null : ItemById(p.ItemId);
+        _contact = p == null || p.ContactId == 0 ? null : _view.X[p].Contact;
         _currency = p?.Currency ?? ""; _minQty = p?.MinQty ?? 0; _price = p?.UnitPrice ?? 0; _start = p?.StartDate; _end = p?.EndDate;
         _dlg = true;
     }
@@ -166,7 +189,7 @@
     {
         _err = null;
         var r = new PriceLineReq(_side, _item!.Name, _price, _contact, _currency == "" ? null : _currency, _minQty, _start, _end);
-        try { lock (Gl) { if (_edit == null) OrderOps.AddPrice(Gl.M, r); else OrderOps.SetPrice(Gl.M, _edit.Id, r); Gl.Save(); } }
+        try { if (_edit == null) Trade.AddPrice(Book.Me, r); else Trade.SetPrice(Book.Me, _edit.Id, r); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
         Snackbar.Add($"{(_edit == null ? "已新建" : "已保存")}价格：{_item.No} {_item.Name} {_price:N2}", Severity.Success);
@@ -174,10 +197,10 @@
 
     async Task Delete(PriceLine p)
     {
-        var ok = await Dialogs.ShowMessageBoxAsync("删除价格", $"删除 {ItemText(p.ItemId)} 的这行{(p.Side == OrderSide.Sales ? "销售价" : "采购价")} {p.UnitPrice:N2}？",
+        var ok = await Dialogs.ShowMessageBoxAsync("删除价格", $"删除 {_view.X[p].ItemText} 的这行{(p.Side == OrderSide.Sales ? "销售价" : "采购价")} {p.UnitPrice:N2}？",
             yesText: "删除", cancelText: "取消");
         if (ok != true) return;
-        lock (Gl) { OrderOps.DeletePrice(Gl.M, p.Id); Gl.Save(); }
+        Trade.DeletePrice(Book.Me, p.Id);
         _dlg = false;
         Snackbar.Add("已删除价格行", Severity.Success);
     }

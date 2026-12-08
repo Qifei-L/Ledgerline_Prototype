@@ -1,18 +1,31 @@
 @page "/setup/inventory"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>存货过账设置</PageTitle>
 <ActionBar />
-<DataTable T="InventorySetup" Items="@(Gl.M.InventorySetups.OrderBy(x => x.Location).ThenBy(x => x.InvGroup).ToList())" Columns="Cols" PageKey="inventory-setup" Style="max-width:800px" />
-<GroupLists Lists="@([("存货过账组", Gl.M.InvGroups)])" />
+@{ var (setups, groups) = Book.Read(Permissions.SettingsRead, Load); }
+<DataTable T="InventorySetup" Items="@setups" Columns="Cols" PageKey="inventory-setup" Style="max-width:800px" />
+<GroupLists Lists="@([("存货过账组", groups)])" />
 
 @code {
+    /// 科目名称，在账套锁里和设置一起取出。
+    sealed record Extra(string Account, string Interim);
+    Dictionary<InventorySetup, Extra> _x = new(ReferenceEqualityComparer.Instance);
+
+    (List<InventorySetup>, List<GroupCode>) Load(GlBook gl)
+    {
+        var setups = gl.M.InventorySetups.OrderBy(x => x.Location).ThenBy(x => x.InvGroup).ToList();
+        _x = setups.ToDictionary(s => s, s => new Extra(gl.M.AccLabel(s.InventoryAccountId), s.InterimAccountId == 0 ? "" : gl.M.AccLabel(s.InterimAccountId)),
+            (IEqualityComparer<InventorySetup>)ReferenceEqualityComparer.Instance);
+        return (setups, gl.M.InvGroups.ToList());
+    }
+
     List<DataCol<InventorySetup>> Cols => _cols ??=
     [
         DataCol<InventorySetup>.Text("location", "仓库", s => s.Location == "" ? "（空）" : s.Location),
         DataCol<InventorySetup>.Text("group", "存货过账组", s => s.InvGroup),
-        DataCol<InventorySetup>.Text("account", "存货科目", s => Gl.M.AccLabel(s.InventoryAccountId), MinWidth: 160),
-        DataCol<InventorySetup>.Text("interim", "存货科目（暂估）", s => s.InterimAccountId == 0 ? "" : Gl.M.AccLabel(s.InterimAccountId), MinWidth: 160),
+        DataCol<InventorySetup>.Text("account", "存货科目", s => _x[s].Account, MinWidth: 160),
+        DataCol<InventorySetup>.Text("interim", "存货科目（暂估）", s => _x[s].Interim, MinWidth: 160),
     ];
     List<DataCol<InventorySetup>>? _cols;
 }

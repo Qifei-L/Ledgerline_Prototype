@@ -1,5 +1,5 @@
 @* VAT entries in a DataTable: G/L sign (sales VAT negative); totals in the footer. *@
-@inject GlBook Gl
+@inject UiBook Book
 
 <DataTable T="VatEntry" Items="_rows" Columns="Cols" PageKey="@PageKey" ShowDetail="true" Groupable="true" PageSize="100" Toolbar="Summary"
            RowClass="@(v => v.Type == VatEntryType.Settlement ? "hl" : v.Reversed ? "strike" : null)" />
@@ -11,9 +11,20 @@
     [Parameter] public RenderFragment? Summary { get; set; }
 
     IList<VatEntry> _rows = [];
-    protected override void OnParametersSet() => _rows = Entries as IList<VatEntry> ?? Entries.ToList();
+    /// 列里要从账本查的，在账套锁里和行一起取出。
+    sealed record Extra(string TaxCode, string TaxName, string Contact, string Account);
+    Dictionary<VatEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
-    string ContactName(int id) => Gl.M.ContactById(id)?.Name ?? "";
+    protected override void OnParametersSet()
+    {
+        _rows = Entries as IList<VatEntry> ?? Entries.ToList();
+        _x = Book.Read(Permissions.TaxRead, gl => _rows.Distinct<VatEntry>(ReferenceEqualityComparer.Instance).ToDictionary(v => v, v => new Extra(
+            gl.TaxCodeOf(v),
+            gl.M.Tax(v.TaxId)?.Name ?? v.TaxName,
+            gl.M.ContactById(v.ContactId)?.Name ?? "",
+            gl.M.AccLabel(v.AccountId)),
+            (IEqualityComparer<VatEntry>)ReferenceEqualityComparer.Instance));
+    }
     static string Unrealized(VatEntry v) => v.IsUnrealized ? $"{v.UnrealizedAmount:N2}（剩 {v.RemainingUnrealizedAmount:N2}）" : v.UnrealizedEntryNo != 0 ? $"实现 #{v.UnrealizedEntryNo}" : "";
 
     List<DataCol<VatEntry>> Cols => _cols ??=
@@ -27,21 +38,20 @@
         DataCol<VatEntry>.Money("base", "税基", v => v.Base),
         DataCol<VatEntry>.Money("amount", "税额", v => v.Amount),
         DataCol<VatEntry>.Money("nd", "不可抵扣", v => v.NonDeductible, Default: false, BlankZero: true),
-        DataCol<VatEntry>.Text("tax", "税码", v => Gl.TaxCodeOf(v)),
-        DataCol<VatEntry>.Text("taxName", "税种名称", v => TaxNameOf(v), Default: false),
+        DataCol<VatEntry>.Text("tax", "税码", v => _x[v].TaxCode),
+        DataCol<VatEntry>.Text("taxName", "税种名称", v => _x[v].TaxName, Default: false),
         DataCol<VatEntry>.Text("tags", "标签", v => string.Join(" ", v.Tags)),
         DataCol<VatEntry>.Int("rep", "分配行", v => v.RepIndex + 1, Default: false, Id: true),
         DataCol<VatEntry>.Text("unreal", "未实现税额", v => Unrealized(v), Default: false, MinWidth: 110),
         DataCol<VatEntry>.Text("paidWith", "缴税单据", v => v.PaidWith, Default: false),
         DataCol<VatEntry>.Text("calc", "计税方式", v => v.AmountType.Text(), Default: false),
-        DataCol<VatEntry>.Text("contact", "开票客户 / 付款供应商", v => ContactName(v.ContactId), MinWidth: 120),
+        DataCol<VatEntry>.Text("contact", "开票客户 / 付款供应商", v => _x[v].Contact, MinWidth: 120),
         DataCol<VatEntry>.Text("regNo", "税号", v => v.VatRegNo, Default: false, MinWidth: 120),
-        DataCol<VatEntry>.Text("account", "科目", v => Gl.M.AccLabel(v.AccountId), Default: false, MinWidth: 160),
+        DataCol<VatEntry>.Text("account", "科目", v => _x[v].Account, Default: false, MinWidth: 160),
         DataCol<VatEntry>.Text("closed", "已结", v => v.Closed ? "是" : ""),
         DataCol<VatEntry>.Text("closedBy", "结算分录号", v => v.ClosedByNo != 0 && v.ClosedByNo != v.No ? "#" + v.ClosedByNo : "", Default: false,
             Href: v => $"/tax/entries?no={v.ClosedByNo}"),
         DataCol<VatEntry>.Text("reversal", "冲销", v => v.ReversalOfNo != 0 ? "冲 #" + v.ReversalOfNo : v.ReversedByNo != 0 ? "被 #" + v.ReversedByNo + " 冲" : "", Default: false),
     ];
-    string TaxNameOf(VatEntry v) => Gl.M.Tax(v.TaxId)?.Name ?? v.TaxName;
     List<DataCol<VatEntry>>? _cols;
 }

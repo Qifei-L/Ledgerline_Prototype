@@ -1,16 +1,17 @@
 @page "/gl/change-log"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>变更日志</PageTitle>
+@{ var log = Book.Read(Permissions.SettingsRead, gl => gl.M.ChangeLog.ToList()); }
 <ActionBar>
     <MudSelect T="string" @bind-Value="_table" Label="表" Dense="true" Margin="Margin.Dense" Clearable="true" Style="max-width:170px">
-        @foreach (var t in Gl.M.ChangeLog.Select(c => c.Table).Distinct()) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
+        @foreach (var t in log.Select(c => c.Table).Distinct()) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
     </MudSelect>
     <MudTextField @bind-Value="_record" Label="记录" Immediate="true" Margin="Margin.Dense" Clearable="true" Style="max-width:160px" />
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
 </ActionBar>
 @{
-    var rows = Gl.M.ChangeLog.Where(c => (_table == null || c.Table == _table) && (string.IsNullOrWhiteSpace(_record) || c.Record.Contains(_record.Trim())))
+    var rows = log.Where(c => (_table == null || c.Table == _table) && (string.IsNullOrWhiteSpace(_record) || c.Record.Contains(_record.Trim())))
         .Where(c => (_from == null || c.Time >= _from) && (_to == null || c.Time < _to.Value.AddDays(1)))
         .OrderByDescending(c => c.Time).ThenByDescending(c => c.No).ToList();
 }

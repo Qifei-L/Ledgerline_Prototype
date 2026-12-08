@@ -1,48 +1,21 @@
 @page "/gl/by-dimension"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
-<PageTitle>按维度科目分析表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var from = _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
-    var to   = _to   ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+    var from = _from ?? new DateTime(_work.Year, 1, 1);
+    var to   = _to   ?? new DateTime(_work.Year, 12, 31);
     if (from > to) (from, to) = (to, from);
 
-    var cols  = Columns(from, to);
-    var cells = Cells(cols, from, to);
-
-    var rows = new List<DimRow>();
-    foreach (var (a, info, indent) in Gl.Chart())
-    {
-        if (info.Type is AccType.Heading or AccType.BeginTotal)
-        {
-            rows.Add(new DimRow(a.Code, a.Name, indent, IsHeader: true, IsTotal: false, IsPosting: false, "", new decimal[cols.Count]));
-            continue;
-        }
-        var isPosting = info.Type == AccType.Posting;
-        var accs = isPosting
-            ? [a.Id]
-            : Gl.M.Accounts
-                .Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, info.Totaling))
-                .Select(x => x.Id)
-                .ToList();
-        var vals = cols.Select(c => accs.Sum(id => cells.GetValueOrDefault((id, c.Key)))).ToArray();
-        if (isPosting && vals.All(v => v == 0)) continue;
-        rows.Add(new DimRow(
-            a.Code, a.Name, indent,
-            IsHeader: false,
-            IsTotal: !isPosting,
-            IsPosting: isPosting,
-            Filter: isPosting ? a.Code : info.Totaling,
-            Values: vals));
-    }
+    var (cols, rows, co, allowFrom, allowTo) = Book.Read(Permissions.GlRead, gl => Load(gl, from, to));
+    _companyCode = co.Code;
 
     var postingRows = rows.Where(r => r.IsPosting).ToList();
     var grandCols   = Enumerable.Range(0, cols.Count).Select(i => postingRows.Sum(r => r.Values[i])).ToArray();
     var isPeriodBal = _dim == "期间" && _balance;
     var grandTotal  = isPeriodBal ? (grandCols.Length > 0 ? grandCols[^1] : 0m) : grandCols.Sum();
 }
+<PageTitle>按维度科目分析表 · @co.Name</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar" style="max-width:1440px">
@@ -90,13 +63,13 @@
 <section class="ll-rep-sheet" style="max-width:1440px">
     <header class="ll-rep-header">
         <h1 class="ll-rep-title">按维度科目交叉分析表</h1>
-        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>分析维度：<b>@(_dim == "期间" ? "会计期间（按月）" : _dim)</b> · 口径：<b>@(_balance ? "截至期末余额" : "本期净发生额（不含结转分录）")</b></span>
         <span>统计期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b></span>
-        <span>金额单位：<b>@Gl.Company.Currency</b> · 明细科目：<b>@postingRows.Count</b> · 列数：<b>@cols.Count</b></span>
+        <span>金额单位：<b>@co.Currency</b> · 明细科目：<b>@postingRows.Count</b> · 列数：<b>@cols.Count</b></span>
     </div>
 
     <div style="overflow-x:auto;overflow-y:visible">
@@ -228,7 +201,7 @@
     </div>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@allowFrom.ToString("yyyy-MM-dd") ~ @allowTo.ToString("yyyy-MM-dd")</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -243,12 +216,54 @@
     record Col(string Key, string Label, string? Value, int Month);
     record DimRow(string Code, string Name, int Indent, bool IsHeader, bool IsTotal, bool IsPosting, string Filter, decimal[] Values);
 
-    protected override void OnInitialized() => SetPreset("thisYear");
+    DateTime _work = DateTime.Today;
+    string _companyCode = "";
+
+    protected override void OnInitialized()
+    {
+        _work = Book.WorkDate();
+        SetPreset("thisYear");
+    }
+
+    /// 在账套锁里算好列、每行各列的金额和公司抬头。
+    (List<Col> Cols, List<DimRow> Rows, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo) Load(GlBook gl, DateTime from, DateTime to)
+    {
+        var cols  = Columns(gl, from, to);
+        var cells = Cells(gl, cols, from, to);
+
+        var rows = new List<DimRow>();
+        foreach (var (a, info, indent) in gl.Chart())
+        {
+            if (info.Type is AccType.Heading or AccType.BeginTotal)
+            {
+                rows.Add(new DimRow(a.Code, a.Name, indent, IsHeader: true, IsTotal: false, IsPosting: false, "", new decimal[cols.Count]));
+                continue;
+            }
+            var isPosting = info.Type == AccType.Posting;
+            var accs = isPosting
+                ? [a.Id]
+                : gl.M.Accounts
+                    .Where(x => gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, info.Totaling))
+                    .Select(x => x.Id)
+                    .ToList();
+            var vals = cols.Select(c => accs.Sum(id => cells.GetValueOrDefault((id, c.Key)))).ToArray();
+            if (isPosting && vals.All(v => v == 0)) continue;
+            rows.Add(new DimRow(
+                a.Code, a.Name, indent,
+                IsHeader: false,
+                IsTotal: !isPosting,
+                IsPosting: isPosting,
+                Filter: isPosting ? a.Code : info.Totaling,
+                Values: vals));
+        }
+        var co = gl.Company;
+        return (cols, rows, new UiBook.CompanyHead(co.Name, co.Code, co.Country, co.Currency), gl.AllowFrom, gl.AllowTo);
+    }
 
     void SetPreset(string key)
     {
         _preset = key;
-        var d = Gl.WorkDate;
+        var d = _work;
         var monthStart = new DateTime(d.Year, d.Month, 1);
         var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
         (_from, _to) = key switch
@@ -263,17 +278,17 @@
 
     void OnFromChanged(DateTime? d)
     {
-        _from = d ?? _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
+        _from = d ?? _from ?? new DateTime(_work.Year, 1, 1);
         _preset = "";
     }
 
     void OnToChanged(DateTime? d)
     {
-        _to = d ?? _to ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+        _to = d ?? _to ?? new DateTime(_work.Year, 12, 31);
         _preset = "";
     }
 
-    List<Col> Columns(DateTime from, DateTime to)
+    List<Col> Columns(GlBook gl, DateTime from, DateTime to)
     {
         if (_dim == "期间")
         {
@@ -284,7 +299,7 @@
                 .Select(d => new Col($"{d:yyyy-MM}", $"{d:yyyy-MM}", null, d.Month + d.Year * 100))
                 .ToList();
         }
-        var values = Gl.Entries
+        var values = gl.Entries
             .Select(e => _dim == "部门" ? e.Dept : e.Project)
             .Where(v => v != null)
             .Distinct()
@@ -294,10 +309,10 @@
     }
 
     /// Sum per (account, column): net change in the range (closing entries excluded), or balance up to the end.
-    Dictionary<(int, string), decimal> Cells(List<Col> cols, DateTime from, DateTime to)
+    Dictionary<(int, string), decimal> Cells(GlBook gl, List<Col> cols, DateTime from, DateTime to)
     {
         var d = new Dictionary<(int, string), decimal>();
-        foreach (var e in Gl.Entries)
+        foreach (var e in gl.Entries)
         {
             string key;
             if (_dim == "期间")
@@ -378,7 +393,7 @@
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var dimTag = _dim == "部门" ? "Dept" : _dim == "项目" ? "Project" : "Period";
-        var fileName = $"GlByDimension_{dimTag}_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        var fileName = $"GlByDimension_{dimTag}_{_companyCode}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

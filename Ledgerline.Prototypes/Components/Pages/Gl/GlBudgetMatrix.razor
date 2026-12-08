@@ -1,61 +1,19 @@
 @page "/gl/budget-matrix"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
-
-<PageTitle>预算执行矩阵 · @Gl.Company.Name</PageTitle>
 
 @{
     var months = Enumerable.Range(1, 12).Select(m => new DateTime(_year, m, 1)).ToList();
-    var actual = Gl.Entries
-        .Where(e => e.Date.Year == _year && !e.Closing && (_dept == null || e.Dept == _dept))
-        .GroupBy(e => (e.AccountId.Value, e.Date.Month))
-        .ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
-    var budgets = Gl.Budget.Where(b => b.Month.Year == _year).ToList();
-    var accounts = Gl.Chart()
-        .Where(x => x.Info.Type == AccType.Posting && (x.Info.IncomeStatement || budgets.Any(b => b.AccountId == x.Acc.Id)))
-        .Select(x => x.Acc)
-        .ToList();
-
-    var rows = new List<BudgetRow>();
-    foreach (var a in accounts)
-    {
-        // Income accounts carry credit balances: show them positive, like the budget.
-        var sign = a.Code.StartsWith("60") ? -1 : 1;
-        var dimBudgets = budgets.Where(b => b.AccountId == a.Id && b.Dept == _dept).ToList();
-        var noDimBudget = _dept != null && dimBudgets.Count == 0 && budgets.Any(b => b.AccountId == a.Id && b.Dept == null);
-
-        var actArr = new decimal[12];
-        var budArr = new decimal[12];
-        for (var i = 0; i < 12; i++)
-        {
-            var m = months[i];
-            actArr[i] = sign * actual.GetValueOrDefault((a.Id, m.Month));
-            budArr[i] = dimBudgets.Where(b => b.Month == m).Sum(b => b.Amount);
-        }
-        rows.Add(new BudgetRow(a, noDimBudget, actArr, budArr, actArr.Sum(), budArr.Sum()));
-    }
+    var (rows, years, depts, co, allowFrom, allowTo) = Book.Read(Permissions.GlRead, gl => Load(gl, _year, _dept, months));
+    _companyCode = co.Code;
 
     var totAct = Enumerable.Range(0, 12).Select(i => rows.Sum(r => r.Actual[i])).ToArray();
     var totBud = Enumerable.Range(0, 12).Select(i => rows.Sum(r => r.Budget[i])).ToArray();
     var yearActual = rows.Sum(r => r.YearActual);
     var yearBudget = rows.Sum(r => r.YearBudget);
     var yearDiff   = yearActual - yearBudget;
-
-    var years = Gl.Entries.Select(e => e.Date.Year)
-        .Concat(Gl.Budget.Select(b => b.Month.Year))
-        .Append(Gl.WorkDate.Year)
-        .Append(DateTime.Today.Year)
-        .Distinct()
-        .OrderByDescending(y => y)
-        .ToList();
-
-    var depts = Gl.Entries.Select(e => e.Dept)
-        .Concat(Gl.Budget.Select(b => b.Dept))
-        .Where(v => v != null)
-        .Distinct()
-        .OrderBy(v => v)
-        .ToList();
 }
+<PageTitle>预算执行矩阵 · @co.Name</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar" style="max-width:1480px">
@@ -97,13 +55,13 @@
 <section class="ll-rep-sheet" style="max-width:1480px">
     <header class="ll-rep-header">
         <h1 class="ll-rep-title">@(_year)年度实际与预算对比矩阵</h1>
-        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>预算年度：<b>@(_year)年（1月 ～ 12月）</b>（不含结转分录）</span>
         <span>部门口径：<b>@(_dept ?? "全公司汇总")</b></span>
-        <span>金额单位：<b>@Gl.Company.Currency</b> · 全年实际 <b>@yearActual.ToString("N0")</b> / 预算 <b>@yearBudget.ToString("N0")</b> / 差额 <b>@yearDiff.ToString("N0")</b></span>
+        <span>金额单位：<b>@co.Currency</b> · 全年实际 <b>@yearActual.ToString("N0")</b> / 预算 <b>@yearBudget.ToString("N0")</b> / 差额 <b>@yearDiff.ToString("N0")</b></span>
     </div>
 
     <div style="overflow-x:auto;overflow-y:visible">
@@ -154,7 +112,7 @@
                         var rowDiff = r.YearActual - r.YearBudget;
                         <tr class="data-row">
                             <td style="position:sticky;left:0;z-index:1;background:#ffffff;border-right:1px solid #e2e8f0;white-space:nowrap">
-                                <span class="ll-rep-code" style="margin-right:6px">@r.Account.Code</span>@r.Account.Name
+                                <span class="ll-rep-code" style="margin-right:6px">@r.Code</span>@r.Name
                             </td>
 
                             @for (var i = 0; i < 12; i++)
@@ -166,7 +124,7 @@
                                 <td class="ll-rep-num gl-sep">
                                     @if (act != 0)
                                     {
-                                        <a href="@Drill(r.Account, m)" class="ll-rep-drill" title="查看 @m.ToString("yyyy-MM") 发生分录">@act.ToString("N0")</a>
+                                        <a href="@Drill(r.Code, m)" class="ll-rep-drill" title="查看 @m.ToString("yyyy-MM") 发生分录">@act.ToString("N0")</a>
                                     }
                                     else
                                     {
@@ -215,7 +173,7 @@
                             <td class="ll-rep-num gl-sep" style="font-weight:600;background:#fafbfd">
                                 @if (r.YearActual != 0)
                                 {
-                                    <a href="@DrillYear(r.Account)" class="ll-rep-drill" title="查看 @(_year) 全年发生分录">@r.YearActual.ToString("N0")</a>
+                                    <a href="@DrillYear(r.Code)" class="ll-rep-drill" title="查看 @(_year) 全年发生分录">@r.YearActual.ToString("N0")</a>
                                 }
                                 else
                                 {
@@ -297,7 +255,7 @@
     </div>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@allowFrom.ToString("yyyy-MM-dd") ~ @allowTo.ToString("yyyy-MM-dd")</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -307,16 +265,70 @@
     string? _dept;
     bool _pct;
 
-    record BudgetRow(Account Account, bool NoDimBudget, decimal[] Actual, decimal[] Budget, decimal YearActual, decimal YearBudget);
+    record BudgetRow(string Code, string Name, bool NoDimBudget, decimal[] Actual, decimal[] Budget, decimal YearActual, decimal YearBudget);
 
-    protected override void OnInitialized() => _year = Gl.WorkDate.Year;
+    string _companyCode = "";
 
-    string Drill(Account a, DateTime m) =>
-        $"/gl/entries?account={Uri.EscapeDataString(a.Code)}&from={m:yyyy-MM-dd}&to={m.AddMonths(1).AddDays(-1):yyyy-MM-dd}&closing=false"
+    protected override void OnInitialized() => _year = Book.WorkDate().Year;
+
+    /// 在账套锁里算好各科目各月的实际与预算，以及年度、部门下拉框和公司抬头。
+    static (List<BudgetRow> Rows, List<int> Years, List<string?> Depts, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo)
+        Load(GlBook gl, int year, string? dept, List<DateTime> months)
+    {
+        var actual = gl.Entries
+            .Where(e => e.Date.Year == year && !e.Closing && (dept == null || e.Dept == dept))
+            .GroupBy(e => (e.AccountId.Value, e.Date.Month))
+            .ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
+        var budgets = gl.Budget.Where(b => b.Month.Year == year).ToList();
+        var accounts = gl.Chart()
+            .Where(x => x.Info.Type == AccType.Posting && (x.Info.IncomeStatement || budgets.Any(b => b.AccountId == x.Acc.Id)))
+            .Select(x => x.Acc)
+            .ToList();
+
+        var rows = new List<BudgetRow>();
+        foreach (var a in accounts)
+        {
+            // Income accounts carry credit balances: show them positive, like the budget.
+            var sign = a.Code.StartsWith("60") ? -1 : 1;
+            var dimBudgets = budgets.Where(b => b.AccountId == a.Id && b.Dept == dept).ToList();
+            var noDimBudget = dept != null && dimBudgets.Count == 0 && budgets.Any(b => b.AccountId == a.Id && b.Dept == null);
+
+            var actArr = new decimal[12];
+            var budArr = new decimal[12];
+            for (var i = 0; i < 12; i++)
+            {
+                var m = months[i];
+                actArr[i] = sign * actual.GetValueOrDefault((a.Id, m.Month));
+                budArr[i] = dimBudgets.Where(b => b.Month == m).Sum(b => b.Amount);
+            }
+            rows.Add(new BudgetRow(a.Code, a.Name, noDimBudget, actArr, budArr, actArr.Sum(), budArr.Sum()));
+        }
+
+        var years = gl.Entries.Select(e => e.Date.Year)
+            .Concat(gl.Budget.Select(b => b.Month.Year))
+            .Append(gl.WorkDate.Year)
+            .Append(DateTime.Today.Year)
+            .Distinct()
+            .OrderByDescending(y => y)
+            .ToList();
+
+        var depts = gl.Entries.Select(e => e.Dept)
+            .Concat(gl.Budget.Select(b => b.Dept))
+            .Where(v => v != null)
+            .Distinct()
+            .OrderBy(v => v)
+            .ToList();
+
+        var co = gl.Company;
+        return (rows, years, depts, new UiBook.CompanyHead(co.Name, co.Code, co.Country, co.Currency), gl.AllowFrom, gl.AllowTo);
+    }
+
+    string Drill(string code, DateTime m) =>
+        $"/gl/entries?account={Uri.EscapeDataString(code)}&from={m:yyyy-MM-dd}&to={m.AddMonths(1).AddDays(-1):yyyy-MM-dd}&closing=false"
         + (_dept == null ? "" : $"&dept={Uri.EscapeDataString(_dept)}");
 
-    string DrillYear(Account a) =>
-        $"/gl/entries?account={Uri.EscapeDataString(a.Code)}&from={_year}-01-01&to={_year}-12-31&closing=false"
+    string DrillYear(string code) =>
+        $"/gl/entries?account={Uri.EscapeDataString(code)}&from={_year}-01-01&to={_year}-12-31&closing=false"
         + (_dept == null ? "" : $"&dept={Uri.EscapeDataString(_dept)}");
 
     async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
@@ -341,7 +353,7 @@
 
         foreach (var r in rows)
         {
-            var fields = new List<string> { Esc(r.Account.Code), Esc(r.Account.Name) };
+            var fields = new List<string> { Esc(r.Code), Esc(r.Name) };
             for (var i = 0; i < 12; i++)
             {
                 var a = r.Actual[i];
@@ -379,7 +391,7 @@
         var deptTag = string.IsNullOrEmpty(_dept)
             ? "All"
             : string.Concat(_dept.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' ? ch : '_'));
-        var fileName = $"BudgetMatrix_{_year}_{deptTag}_{Gl.Company.Code}.csv";
+        var fileName = $"BudgetMatrix_{_year}_{deptTag}_{_companyCode}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

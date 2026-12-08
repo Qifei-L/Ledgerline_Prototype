@@ -1,15 +1,17 @@
 @page "/setup/general"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.SetupApp Setup
 @inject ISnackbar Snackbar
 
 <PageTitle>一般过账设置</PageTitle>
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
 </ActionBar>
-<DataTable T="GeneralSetup" Items="@(Gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList())" Columns="Cols" PageKey="general-setup" Groupable="true" />
-<GroupLists Lists="@([("一般业务过账组", Gl.M.GenBusGroups), ("一般产品过账组", Gl.M.GenProdGroups)])" />
+@{ var view = Book.Read(Permissions.SettingsRead, Load); _view = view; }
+<DataTable T="Row" Items="view.Rows" Columns="Cols" PageKey="general-setup" Groupable="true" />
+<GroupLists Lists="@([("一般业务过账组", view.Bus), ("一般产品过账组", view.Prod)])" />
 
-@* One row: gen. bus × gen. prod → the accounts posting uses. Saved through GlOps.PutGeneralSetup, which logs each change. *@
+@* One row: gen. bus × gen. prod → the accounts posting uses. Saved through SetupApp.PutGeneralSetup, which logs each change. *@
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? "新建一般过账设置" : $"一般过账设置 {B(_row.GenBus)} × {B(_row.GenProd)}")</MudText></TitleContent>
     <DialogContent>
@@ -18,11 +20,11 @@
             <div class="ll-form-grid two">
                 <MudSelect T="string" @bind-Value="_bus" Label="一般业务过账组" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
-                    @foreach (var g in Gl.M.GenBusGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+                    @foreach (var g in _view.Bus) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
                 </MudSelect>
                 <MudSelect T="string" @bind-Value="_prod" Label="一般产品过账组" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
-                    @foreach (var g in Gl.M.GenProdGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+                    @foreach (var g in _view.Prod) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
                 </MudSelect>
             </div>
         }
@@ -48,23 +50,38 @@
 </MudDialog>
 
 @code {
-    List<DataCol<GeneralSetup>> Cols => _cols ??=
+    /// 一行设置：科目显示名给表格，科目编号给编辑框。
+    record Acc(string Label, string? Code);
+    record Row(string GenBus, string GenProd, Acc Sales, Acc Cogs, Acc Purchase, Acc InvAdj, Acc DirectCostApplied, Acc OverheadApplied, Acc Accrual);
+    record View(List<Row> Rows, List<GroupCode> Bus, List<GroupCode> Prod);
+
+    View _view = new([], [], []);
+
+    /// 在账套锁里抄出所有行和科目名称。
+    static View Load(GlBook gl)
+    {
+        Acc A(int id) => new(id == 0 ? "" : gl.M.AccLabel(id), gl.M.Code(id));
+        var rows = gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd)
+            .Select(g => new Row(g.GenBus, g.GenProd, A(g.SalesAccountId), A(g.CogsAccountId), A(g.PurchaseAccountId), A(g.InvAdjAccountId),
+                A(g.DirectCostAppliedAccountId), A(g.OverheadAppliedAccountId), A(g.InvtAccrualInterimAccountId))).ToList();
+        return new(rows, gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList());
+    }
+
+    List<DataCol<Row>> Cols => _cols ??=
     [
-        DataCol<GeneralSetup>.Text("bus", "一般业务过账组", g => B(g.GenBus)),
-        DataCol<GeneralSetup>.Text("prod", "一般产品过账组", g => B(g.GenProd)),
-        DataCol<GeneralSetup>.Text("sales", "销售科目", g => Acc(g.SalesAccountId), MinWidth: 150),
-        DataCol<GeneralSetup>.Text("cogs", "销售成本科目", g => Acc(g.CogsAccountId), MinWidth: 150),
-        DataCol<GeneralSetup>.Text("purchase", "采购科目", g => Acc(g.PurchaseAccountId), MinWidth: 150),
-        DataCol<GeneralSetup>.Text("invAdj", "存货调整科目", g => Acc(g.InvAdjAccountId), MinWidth: 150),
-        DataCol<GeneralSetup>.Text("dca", "直接成本应用科目", g => Acc(g.DirectCostAppliedAccountId), MinWidth: 150),
-        DataCol<GeneralSetup>.Text("oha", "已分摊间接费用科目", g => Acc(g.OverheadAppliedAccountId), MinWidth: 150),
-        DataCol<GeneralSetup>.Text("accrual", "存货应计科目（暂估）", g => Acc(g.InvtAccrualInterimAccountId), MinWidth: 150),
-        DataCol<GeneralSetup>.Text("edit", "", g => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
+        DataCol<Row>.Text("bus", "一般业务过账组", g => B(g.GenBus)),
+        DataCol<Row>.Text("prod", "一般产品过账组", g => B(g.GenProd)),
+        DataCol<Row>.Text("sales", "销售科目", g => g.Sales.Label, MinWidth: 150),
+        DataCol<Row>.Text("cogs", "销售成本科目", g => g.Cogs.Label, MinWidth: 150),
+        DataCol<Row>.Text("purchase", "采购科目", g => g.Purchase.Label, MinWidth: 150),
+        DataCol<Row>.Text("invAdj", "存货调整科目", g => g.InvAdj.Label, MinWidth: 150),
+        DataCol<Row>.Text("dca", "直接成本应用科目", g => g.DirectCostApplied.Label, MinWidth: 150),
+        DataCol<Row>.Text("oha", "已分摊间接费用科目", g => g.OverheadApplied.Label, MinWidth: 150),
+        DataCol<Row>.Text("accrual", "存货应计科目（暂估）", g => g.Accrual.Label, MinWidth: 150),
+        DataCol<Row>.Text("edit", "", g => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
-    List<DataCol<GeneralSetup>>? _cols;
+    List<DataCol<Row>>? _cols;
     static string B(string s) => s == "" ? "（空）" : s;
-    string Acc(int id) => id == 0 ? "" : Gl.M.AccLabel(id);
-    string? Code(int id) => Gl.M.Code(id);
 
     class Form
     {
@@ -78,23 +95,23 @@
     }
 
     bool _dlg;
-    GeneralSetup? _row;
+    Row? _row;
     string _bus = "", _prod = "";
     Form _f = new();
     string? _err;
 
-    RenderFragment EditCell(GeneralSetup g) => __builder =>
+    RenderFragment EditCell(Row g) => __builder =>
     {
         <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(g))" />
     };
 
-    void Open(GeneralSetup? g)
+    void Open(Row? g)
     {
         _err = null; _row = g; _bus = ""; _prod = "";
         _f = g == null ? new() : new Form
         {
-            Sales = Code(g.SalesAccountId), Cogs = Code(g.CogsAccountId), Purchase = Code(g.PurchaseAccountId), InvAdj = Code(g.InvAdjAccountId),
-            DirectCostApplied = Code(g.DirectCostAppliedAccountId), OverheadApplied = Code(g.OverheadAppliedAccountId), Accrual = Code(g.InvtAccrualInterimAccountId)
+            Sales = g.Sales.Code, Cogs = g.Cogs.Code, Purchase = g.Purchase.Code, InvAdj = g.InvAdj.Code,
+            DirectCostApplied = g.DirectCostApplied.Code, OverheadApplied = g.OverheadApplied.Code, Accrual = g.Accrual.Code
         };
         _dlg = true;
     }
@@ -103,16 +120,12 @@
     {
         _err = null;
         var (bus, prod) = _row == null ? (_bus, _prod) : (_row.GenBus, _row.GenProd);
-        if (_row == null && Gl.M.GeneralSetups.Any(x => x.GenBus == bus && x.GenProd == prod)) { _err = $"{B(bus)} × {B(prod)} 已经有一行，去编辑那一行"; return; }
+        if (_row == null && Book.Read(Permissions.SettingsRead, gl => gl.M.GeneralSetups.Any(x => x.GenBus == bus && x.GenProd == prod))) { _err = $"{B(bus)} × {B(prod)} 已经有一行，去编辑那一行"; return; }
         // "" clears an account; every field is sent, unchanged ones are not logged.
         try
         {
-            lock (Gl)
-            {
-                GlOps.PutGeneralSetup(Gl.M, new GeneralSetupReq(bus, prod, _f.Sales ?? "", _f.Cogs ?? "", _f.Purchase ?? "", _f.InvAdj ?? "",
-                    DirectCostApplied: _f.DirectCostApplied ?? "", InvtAccrualInterim: _f.Accrual ?? "", OverheadApplied: _f.OverheadApplied ?? ""));
-                Gl.Save();
-            }
+            Setup.PutGeneralSetup(Book.Me, new GeneralSetupReq(bus, prod, _f.Sales ?? "", _f.Cogs ?? "", _f.Purchase ?? "", _f.InvAdj ?? "",
+                DirectCostApplied: _f.DirectCostApplied ?? "", InvtAccrualInterim: _f.Accrual ?? "", OverheadApplied: _f.OverheadApplied ?? ""));
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _dlg = false;

@@ -3,7 +3,7 @@
    per-column filter, quick search, column chooser (remembered per page in the book when PageKey is set), optional grouping,
    totals for Sum columns, paging (client, or server through ServerData), row click to a card or a detail panel. *@
 @typeparam T
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
@@ -223,14 +223,14 @@
         if (!_densityLoaded)
         {
             _densityLoaded = true;
-            if (Gl.ColumnPrefs.TryGetValue("grid:density", out var d) && d.Count > 0) _density = d[0];
+            if (Book.Pref("grid:density") is { Count: > 0 } d) _density = d[0];
         }
     }
 
     void SetDensity(string d)
     {
         _density = d;
-        lock (Gl) { Gl.ColumnPrefs["grid:density"] = [d]; Gl.Save(); }
+        Book.SetPref("grid:density", [d]);
     }
 
     async Task ClearAllFilters()
@@ -254,7 +254,7 @@
         sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Title))));
         foreach (var r in rows)
             sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Text(r)))));
-        var name = $"{(string.IsNullOrWhiteSpace(PageKey) ? "export" : PageKey)}_{Gl.Today():yyyyMMdd}.csv";
+        var name = $"{(string.IsNullOrWhiteSpace(PageKey) ? "export" : PageKey)}_{Book.Read(Permissions.BooksRead, gl => gl.Today()):yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("llDownloadCsv", name, sb.ToString());
     }
 
@@ -263,7 +263,7 @@
 
     // ---------- columns ----------
     HashSet<string> Visible =>
-        _memCols ?? (!string.IsNullOrEmpty(PageKey) && Gl.ColumnPrefs.TryGetValue("grid:" + PageKey, out var keys)
+        _memCols ?? (!string.IsNullOrEmpty(PageKey) && Book.Pref("grid:" + PageKey) is { } keys
             ? keys.ToHashSet()
             : Columns.Where(c => c.Default).Select(c => c.Key).ToHashSet());
 
@@ -271,11 +271,7 @@
     {
         if (keys.Count == 0) return;
         if (string.IsNullOrEmpty(PageKey)) { _memCols = keys; return; }
-        lock (Gl)
-        {
-            Gl.ColumnPrefs["grid:" + PageKey] = Columns.Where(c => keys.Contains(c.Key)).Select(c => c.Key).ToList();
-            Gl.Save();
-        }
+        Book.SetPref("grid:" + PageKey, Columns.Where(c => keys.Contains(c.Key)).Select(c => c.Key).ToList());
     }
 
     void ToggleCol(string key)
@@ -295,7 +291,7 @@
     {
         _memCols = null;
         if (string.IsNullOrEmpty(PageKey)) return;
-        lock (Gl) { Gl.ColumnPrefs.Remove("grid:" + PageKey); Gl.Save(); }
+        Book.SetPref("grid:" + PageKey, null);
     }
 
     // ---------- grouping ----------

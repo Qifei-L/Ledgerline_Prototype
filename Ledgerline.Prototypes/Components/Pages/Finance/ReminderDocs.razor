@@ -1,9 +1,9 @@
 @* 催款单 and 财务费用通知单 share one layout; each has its own page so switching between them starts fresh. *@
-@inject GlBook Gl
+@inject UiBook Book
 
 @{
     var fc = FinCharge;
-    var docs = (fc ? Gl.FinChargeMemos : Gl.Reminders).OrderByDescending(r => r.PostingDate).ToList();
+    var docs = Book.Read(Permissions.ArRead, gl => Load(gl, fc));
     var what = fc ? "财务费用通知单" : "催款单";
 }
 <PageTitle>@what</PageTitle>
@@ -27,32 +27,55 @@
     DateTime? _asOf;
     List<ReminderDoc>? _suggested;
 
-    protected override void OnInitialized() => _asOf = Gl.WorkDate;
+    /// 单据上要从账本查的：客户名称、各币种的小数位。在账套锁里和单据一起取出。
+    readonly Dictionary<int, string> _names = new();
+    readonly Dictionary<string, int> _decimals = new();
 
-    void Suggest(bool fc)
+    void Remember(GlBook gl, IEnumerable<ReminderDoc> docs)
     {
-        lock (Gl)
+        foreach (var r in docs)
         {
-            var mark = Gl.MarkNow();
-            try { _suggested = (fc ? Gl.CreateFinChargeMemos(new(_asOf!.Value)) : Gl.CreateReminders(new(_asOf!.Value))).ToList(); }
-            catch (ArgumentException e) { _suggested = []; Console.WriteLine(e.Message); }
-            finally { Gl.Rollback(mark, true); }
+            _names[r.ContactId] = gl.M.ContactById(r.ContactId)!.Name;
+            _decimals[r.Currency] = gl.DecimalsOf(r.Currency);
         }
     }
 
+    List<ReminderDoc> Load(GlBook gl, bool fc)
+    {
+        var docs = (fc ? gl.FinChargeMemos : gl.Reminders).OrderByDescending(r => r.PostingDate).ToList();
+        Remember(gl, docs);
+        return docs;
+    }
+
+    protected override void OnInitialized() => _asOf = Book.Read(Permissions.BooksRead, gl => gl.WorkDate);
+
+    void Suggest(bool fc) => _suggested = Book.Read(Permissions.ArRead, gl =>
+    {
+        var mark = gl.MarkNow();
+        try
+        {
+            var made = (fc ? gl.CreateFinChargeMemos(new(_asOf!.Value)) : gl.CreateReminders(new(_asOf!.Value))).ToList();
+            Remember(gl, made);
+            return made;
+        }
+        catch (ArgumentException e) { Console.WriteLine(e.Message); return []; }
+        finally { gl.Rollback(mark, true); }
+    });
+
+    string Amt(string cur, decimal v) => v.ToString("N" + _decimals[cur]);
+
     RenderFragment DocBlock(ReminderDoc r, bool preview) => __builder =>
     {
-        var c = Gl.M.ContactById(r.ContactId)!;
         <MudPaper Elevation="0" Class="pa-2 mb-3" Style="border:1px solid var(--ll-border)">
             <div class="d-flex flex-wrap gap-4 align-center mb-1">
                 <b>@(r.Issued ? r.IssuedNo : r.No)</b>
                 <span>@(r.Issued ? "已发出" : preview ? "预览" : "草稿")@(r.Issued ? $"（草稿 {r.No}）" : "")</span>
-                <MudLink Href="@($"/ar/customers/{c.Id}")">@c.Name</MudLink>
+                <MudLink Href="@($"/ar/customers/{r.ContactId}")">@_names[r.ContactId]</MudLink>
                 <span>过账日期 @r.PostingDate.ToString("yyyy-MM-dd")</span>
                 <span>到期日 @r.DueDate.ToString("yyyy-MM-dd")</span>
                 @if (!r.FinCharge) { <span>级别 @r.Level（@r.Terms）</span> } else { <span>条件 @r.Terms</span> }
                 @if (r.Currency != "") { <span>币种 @r.Currency</span> }
-                <span>合计 <b class="ll-num">@Ui.Amt(Gl, r.Currency, r.Total)</b></span>
+                <span>合计 <b class="ll-num">@Amt(r.Currency, r.Total)</b></span>
                 @if (r.EntryNo != 0) { <MudLink Href="@Ui.EntryLink(CvSide.Customer, r.EntryNo)">客户分录 #@r.EntryNo</MudLink> }
             </div>
             <MudSimpleTable Dense="true" Hover="true">
@@ -64,10 +87,10 @@
                             <td>@l.Type</td>
                             <td>@if (l.EntryNo != 0) { <MudLink Href="@Ui.EntryLink(CvSide.Customer, l.EntryNo)">@l.DocNo</MudLink> }</td>
                             <td>@Ui.D(l.DueDate)</td>
-                            <td style="text-align:right">@(l.EntryNo == 0 ? "" : Ui.Amt(Gl, r.Currency, l.OriginalAmount))</td>
-                            <td style="text-align:right">@(l.EntryNo == 0 ? "" : Ui.Amt(Gl, r.Currency, l.RemainingAmount))</td>
+                            <td style="text-align:right">@(l.EntryNo == 0 ? "" : Amt(r.Currency, l.OriginalAmount))</td>
+                            <td style="text-align:right">@(l.EntryNo == 0 ? "" : Amt(r.Currency, l.RemainingAmount))</td>
                             <td style="text-align:right">@(l.Days == 0 ? "" : l.Days.ToString())</td>
-                            <td style="text-align:right">@(l.Amount == 0 ? "" : Ui.Amt(Gl, r.Currency, l.Amount))</td>
+                            <td style="text-align:right">@(l.Amount == 0 ? "" : Amt(r.Currency, l.Amount))</td>
                             <td>@l.Description</td>
                         </tr>
                     }

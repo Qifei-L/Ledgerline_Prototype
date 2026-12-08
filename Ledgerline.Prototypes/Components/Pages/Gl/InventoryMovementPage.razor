@@ -1,16 +1,19 @@
 @page "/gl/inventory-movement"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
 @* 收发存汇总表: per item, opening + receipts − issues = closing over a period (GlBook.InventoryMovement). The closing equals
    存货估值 on the end date: same basis (quantity by entry date, value by posting date, variance excluded). *@
-<PageTitle>收发存汇总表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var from = _from ?? FirstOfMonth(Gl.WorkDate);
-    var to = _to ?? Gl.WorkDate;
-    var rows = Gl.InventoryMovement(from, to);
+    var co = _co = Book.Company();
+    var (from, to, rows) = Book.Read(Permissions.InventoryRead, gl =>
+    {
+        var f = _from ?? FirstOfMonth(gl.WorkDate);
+        var t = _to ?? gl.WorkDate;
+        return (f, t, gl.InventoryMovement(f, t));
+    });
 }
+<PageTitle>收发存汇总表 · @co.Name</PageTitle>
 
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
@@ -38,12 +41,12 @@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
         <h1 class="ll-rep-title">收发存汇总表</h1>
-        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（@rows.Count 种商品）</span>
-        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>金额单位：<b>@co.Currency</b></span>
         <span>期末金额与同日「存货估值」一致</span>
     </div>
 
@@ -116,13 +119,14 @@
     </table>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 收入含采购、退货收货、盘盈、调入、生产完工，以及后来补进这些入库的成本；发出含销售、领用、盘亏、调出，以及调整成本补进的销售成本</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 收入含采购、退货收货、盘盈、调入、生产完工，以及后来补进这些入库的成本；发出含销售、领用、盘亏、调出，以及调整成本补进的销售成本</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
 
 @code {
     DateTime? _from, _to;
+    UiBook.CompanyHead _co = new("", "", "", "");
 
     static DateTime FirstOfMonth(DateTime d) => new(d.Year, d.Month, 1);
 
@@ -138,7 +142,7 @@
 
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
-        var fileName = $"InventoryMovement_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        var fileName = $"InventoryMovement_{_co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

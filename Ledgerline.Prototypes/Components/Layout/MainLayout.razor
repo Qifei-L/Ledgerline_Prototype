@@ -2,7 +2,7 @@
 @implements IDisposable
 @inject DocNavPopup DocNavPopup
 @inject NavigationManager Nav
-@inject GlBook Gl
+@inject UiBook Book
 
 <MudThemeProvider Theme="_theme" />
 <MudPopoverProvider />
@@ -23,7 +23,7 @@
         <TopNav Current="cur">
         @* 公司 (BC: one company per country): switching saves this company's book and opens the other one, for every open page. *@
         <div class="ll-company-sel mr-2" style="width:236px">
-            <MudSelect T="string" Value="@Gl.Company.Code" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
+            <MudSelect T="string" Value="@Book.Read(Permissions.BooksRead, gl => gl.Company.Code)" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
                        Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Business" IconSize="Size.Small" aria-label="公司">
                 @foreach (var c in Ledgerline.Prototypes.Demo.Companies.All)
                 {
@@ -107,22 +107,22 @@
     protected override void OnInitialized() => Nav.LocationChanged += Changed;
 
     /// Breadcrumb label of a detail page keyed by an internal id: the record's No. and name, as on its card.
-    string? CrumbName(string prefix, int id) => prefix switch
+    string? CrumbName(string prefix, int id) => Book.Read(Permissions.BooksRead, gl => prefix switch
     {
-        "/ar/customers/" => Gl.M.ContactById(id) is { } c ? $"{c.Cust.No} {c.Name}".Trim() : null,
-        "/ap/vendors/" => Gl.M.ContactById(id) is { } v ? $"{v.Vend.No} {v.Name}".Trim() : null,
-        "/gl/items/" => Gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}".Trim() : null,
-        "/gl/tracking/" => Gl.M.ItemById(id) is { } t ? $"{t.No} {t.Name}".Trim() : null,
-        "/gl/doc/" => Gl.Doc(id) is { } d ? $"{d.Kind.Text()} {d.No}" : null,
+        "/ar/customers/" => gl.M.ContactById(id) is { } c ? $"{c.Cust.No} {c.Name}".Trim() : null,
+        "/ap/vendors/" => gl.M.ContactById(id) is { } v ? $"{v.Vend.No} {v.Name}".Trim() : null,
+        "/gl/items/" => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}".Trim() : null,
+        "/gl/tracking/" => gl.M.ItemById(id) is { } t ? $"{t.No} {t.Name}".Trim() : null,
+        "/gl/doc/" => gl.Doc(id) is { } d ? $"{d.Kind.Text()} {d.No}" : null,
         _ => null,
-    };
+    });
 
     void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         InvokeAsync(StateHasChanged);
 
     void SwitchCompany(string code)
     {
-        lock (Gl) { Gl.OpenCompany(code); }
+        Book.Write(Permissions.BooksRead, ApprovalRequirement.Exempt("切换页面上的公司，不过账"), "ui.company.opened", gl => gl.OpenCompany(code), code);
         Nav.NavigateTo(Nav.Uri, forceLoad: true);
     }
 

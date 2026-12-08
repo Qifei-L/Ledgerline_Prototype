@@ -1,47 +1,15 @@
 @page "/gl/coa"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 
-<PageTitle>科目表 · @Gl.Company.Name</PageTitle>
+<PageTitle>科目表 · @_companyName</PageTitle>
 
 @{
     DateTime f = _from ?? DateTime.MinValue, t = _to ?? DateTime.MaxValue;
-    var (net, bal) = Gl.Sums(f, t, _closing);
-    var (dr, cr) = Gl.Turnover(f, t, _closing);
-
-    decimal SumRange(Dictionary<int, decimal> d, string totaling) =>
-        Gl.M.Accounts
-          .Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, totaling))
-          .Sum(x => d.GetValueOrDefault(x.Id));
-
-    decimal SumRow(Dictionary<int, decimal> d, Account a, AccInfo i) =>
-        i.Type == AccType.Posting ? d.GetValueOrDefault(a.Id)
-        : i.Type is AccType.EndTotal or AccType.Total ? SumRange(d, i.Totaling)
-        : 0m;
-
-    var allRows = Gl.Chart().Select(x =>
-    {
-        var (a, info, indent) = x;
-        var (n, b) = Gl.Amounts(a, f, t, _closing, net, bal);
-        var section = a.Code.Length > 0 ? a.Code[0] switch
-        {
-            '1' => "asset",
-            '2' => "liab",
-            '4' => "equity",
-            '6' => "pnl",
-            _ => "other"
-        } : "other";
-        return new CoaRow(a.Id, a.Code, a.Name, indent, info.Type, info.Totaling, Dims(info),
-            SumRow(dr, a, info), SumRow(cr, a, info), n, b,
-            info.Type == AccType.Posting ? a.Code : info.Totaling, section);
-    }).ToList();
-
-    var assetBal  = SumRange(bal, "1000..1999");
-    var liabBal   = SumRange(bal, "2000..2999");
-    var eqBal     = SumRange(bal, "4000..4999");
-    var pnlBal    = SumRange(bal, "6000..6999");
-    var trialDiff = SumRange(bal, "1000..6999");
+    var (allRows, assetBal, liabBal, eqBal, pnlBal, trialDiff) = Book.Read(Permissions.GlRead, gl => Load(gl, f, t, _closing));
+    _allRows = allRows;
 
     // Section, posting-only, non-zero, then folded BeginTotal groups.
     var visible = new List<CoaRow>(allRows.Count);
@@ -140,6 +108,48 @@
 
     record CoaRow(int Id, string Code, string Name, int Indent, AccType AccType, string Totaling, string Dims,
         decimal Debit, decimal Credit, decimal Net, decimal Balance, string Filter, string Section);
+
+    string _companyName = "";
+    List<CoaRow> _allRows = [];
+
+    protected override void OnInitialized() => _companyName = Book.Company().Name;
+
+    /// 在账套锁里算好整张科目表的发生额、余额和各大类合计。
+    static (List<CoaRow> Rows, decimal Asset, decimal Liab, decimal Eq, decimal Pnl, decimal Diff) Load(GlBook gl, DateTime f, DateTime t, bool closing)
+    {
+        var (net, bal) = gl.Sums(f, t, closing);
+        var (dr, cr) = gl.Turnover(f, t, closing);
+
+        decimal SumRange(Dictionary<int, decimal> d, string totaling) =>
+            gl.M.Accounts
+              .Where(x => gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, totaling))
+              .Sum(x => d.GetValueOrDefault(x.Id));
+
+        decimal SumRow(Dictionary<int, decimal> d, Account a, AccInfo i) =>
+            i.Type == AccType.Posting ? d.GetValueOrDefault(a.Id)
+            : i.Type is AccType.EndTotal or AccType.Total ? SumRange(d, i.Totaling)
+            : 0m;
+
+        var rows = gl.Chart().Select(x =>
+        {
+            var (a, info, indent) = x;
+            var (n, b) = gl.Amounts(a, f, t, closing, net, bal);
+            var section = a.Code.Length > 0 ? a.Code[0] switch
+            {
+                '1' => "asset",
+                '2' => "liab",
+                '4' => "equity",
+                '6' => "pnl",
+                _ => "other"
+            } : "other";
+            return new CoaRow(a.Id, a.Code, a.Name, indent, info.Type, info.Totaling, Dims(info),
+                SumRow(dr, a, info), SumRow(cr, a, info), n, b,
+                info.Type == AccType.Posting ? a.Code : info.Totaling, section);
+        }).ToList();
+
+        return (rows, SumRange(bal, "1000..1999"), SumRange(bal, "2000..2999"), SumRange(bal, "4000..4999"),
+            SumRange(bal, "6000..6999"), SumRange(bal, "1000..6999"));
+    }
 
     List<DataCol<CoaRow>> Cols => _cols ??=
     [
@@ -265,8 +275,8 @@
 
     void CollapseAll()
     {
-        foreach (var (a, info, _) in Gl.Chart())
-            if (info.Type == AccType.BeginTotal) _collapsed.Add(a.Code);
+        foreach (var r in _allRows)
+            if (r.AccType == AccType.BeginTotal) _collapsed.Add(r.Code);
     }
 
     void OpenAddDialog()
@@ -280,12 +290,14 @@
         try
         {
             _dlgErr = null;
-            lock (Gl)
+            // 和 LedgerApp.AddAccount 同一权限、同一审计动作；这里还要记下是不是损益类科目。
+            var (code, name, income) = (_newCode.Trim(), _newName.Trim(), _newIsIncome);
+            Book.Write(Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), "ledger.account.created", gl =>
             {
-                var created = GlOps.AddAccount(Gl.M, new AccountReq(_newCode.Trim(), _newName.Trim()));
-                Gl.InfoOf(created.Id).IncomeStatement = _newIsIncome;
-                Gl.Save();
-            }
+                var created = GlOps.AddAccount(gl.M, new AccountReq(code, name));
+                gl.InfoOf(created.Id).IncomeStatement = income;
+                return created.Code;
+            }, v => v);
             _addOpen = false;
             Snackbar.Add($"已新增科目 {_newCode.Trim()} {_newName.Trim()}", Severity.Success);
         }
@@ -306,11 +318,7 @@
         try
         {
             _renameErr = null;
-            lock (Gl)
-            {
-                GlOps.RenameAccountCode(Gl.M, _renameId, _renameNewCode.Trim());
-                Gl.Save();
-            }
+            Ledger.RenameAccountCode(Book.Me, _renameId, new RenameCodeReq(_renameNewCode.Trim()));
             _renameOpen = false;
             Snackbar.Add($"科目编号已改为 {_renameNewCode.Trim()}", Severity.Success);
         }

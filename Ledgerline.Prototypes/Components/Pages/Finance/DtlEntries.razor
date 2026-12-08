@@ -1,6 +1,6 @@
 @page "/ar/detailed"
 @page "/ap/detailed"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
 @{ var side = Ui.SideOf(Nav.Uri); }
@@ -8,9 +8,7 @@
 <ActionBar />
 <ListViews Page="@($"{side}-dtl")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var rows = Gl.DtlEntries.Where(x => x.Side == side && (Entry == null || x.EntryNo == Entry) && (Contact == null || x.ContactId == Contact) && (_type == null || x.Type.Text() == _type)
-        && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)
-        && (DocNo == null || x.DocNo == DocNo) && (DocDate == null || x.Date == DocDate)).OrderByDescending(x => x.No).ToList();
+    var rows = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side));
 }
 <DataTable T="DtlEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-dtl")" RowClass="@(x => x.Unapplied ? "ll-rev" : null)" Toolbar="@Bar(side)" />
 
@@ -21,6 +19,39 @@
     [SupplyParameterFromQuery(Name = "date")] public DateTime? DocDate { get; set; }
     string? _type;
     DateTime? _from, _to;
+
+    // ---- 在账套锁里取出：行，以及列里要查账本的东西 ----
+    sealed record Extra(string Name, string OtherDoc, string? OtherHref, string Account);
+    Dictionary<DtlEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
+    /// 筛选面板用的往来方；选中的那个（可能不在这一边）的名称和标签另存。
+    List<(int Id, string Name)> _parties = [];
+    (string Name, string Label)? _chosen;
+
+    List<DtlEntry> Load(GlBook gl, CvSide side)
+    {
+        var rows = gl.DtlEntries.Where(x => x.Side == side && (Entry == null || x.EntryNo == Entry) && (Contact == null || x.ContactId == Contact) && (_type == null || x.Type.Text() == _type)
+            && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)
+            && (DocNo == null || x.DocNo == DocNo) && (DocDate == null || x.Date == DocDate)).OrderByDescending(x => x.No).ToList();
+        _x = rows.ToDictionary(x => x, x =>
+        {
+            // The counterpart of an application (or of the discount / gain / loss it brought): its document type and number.
+            var o = x.AppliedEntryNo != 0 ? gl.CvOrNull(side, x.AppliedEntryNo) : null;
+            return new Extra(gl.M.ContactById(x.ContactId)!.Name,
+                o == null ? "" : $"{o.DocType.Text()} {o.DocNo}".Trim(),
+                o == null ? null : Ui.DocHref(gl, o.DocNo, o.DocId) ?? Ui.EntryLink(side, o.No),
+                x.OffsetAccountId == 0 ? "" : gl.M.AccLabel(x.OffsetAccountId));
+        }, (IEqualityComparer<DtlEntry>)ReferenceEqualityComparer.Instance);
+        _parties = gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).Select(c => (c.Id, c.Name)).ToList();
+        _chosen = Contact is { } cid && gl.M.ContactById(cid) is { } chosen ? (chosen.Name, Ui.PartyLabel(chosen, side)) : null;
+        return rows;
+    }
+
+    string PartyName(int? id)
+    {
+        if (id is not { } i) return "";
+        foreach (var p in _parties) if (p.Id == i) return p.Name;
+        return i == Contact && _chosen is { } c ? c.Name : "";
+    }
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
@@ -55,7 +86,7 @@
         var l = new List<(string, Action)>();
         if (_type != null) l.Add(($"分录类型 {_type}", () => _type = null));
         if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
-        if (Contact is { } cid) l.Add(($"{side.Text()} {(Gl.M.ContactById(cid) is { } c ? Ui.PartyLabel(c, side) : cid.ToString())}", () => Contact = null));
+        if (Contact is { } cid) l.Add(($"{side.Text()} {(_chosen is { } c ? c.Label : cid.ToString())}", () => Contact = null));
         if (Entry != null) l.Add(($"分类账分录 #{Entry}", () => Entry = null));
         if (DocNo != null) l.Add(($"单据 {DocNo}{(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")}", () => { DocNo = null; DocDate = null; }));
         return l;
@@ -68,8 +99,8 @@
                 @foreach (var t in Enum.GetValues<DtlType>()) { <MudSelectItem T="string" Value="@t.Text()">@t.Text()</MudSelectItem> }
             </MudSelect>
             <MudSelect T="int?" @bind-Value="Contact" Label="@side.Text()" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       ToStringFunc="@(id => id is { } i && Gl.M.ContactById(i) is { } c ? c.Name : "")">
-                @foreach (var c in Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor))
+                       ToStringFunc="@(id => PartyName(id))">
+                @foreach (var c in _parties)
                 {
                     <MudSelectItem T="int?" Value="c.Id">@c.Name</MudSelectItem>
                 }
@@ -82,10 +113,6 @@
     readonly Dictionary<CvSide, List<DataCol<DtlEntry>>> _cols = new();
     List<DataCol<DtlEntry>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);
 
-    /// The counterpart of an application (or of the discount / gain / loss it brought): its document type and number.
-    string OtherDoc(CvSide side, DtlEntry x) => x.AppliedEntryNo != 0 && Gl.CvOrNull(side, x.AppliedEntryNo) is { } o ? $"{o.DocType.Text()} {o.DocNo}".Trim() : "";
-    string? OtherHref(CvSide side, DtlEntry x) => x.AppliedEntryNo != 0 && Gl.CvOrNull(side, x.AppliedEntryNo) is { } o ? Ui.DocHref(Gl, o.DocNo, o.DocId) ?? Ui.EntryLink(side, o.No) : null;
-
     List<DataCol<DtlEntry>> Cols(CvSide side) =>
     [
         DataCol<DtlEntry>.Int("no", "序号", x => x.No, Id: true),
@@ -94,16 +121,16 @@
         DataCol<DtlEntry>.Text("type", "分录类型", x => x.Type.Text(), MinWidth: 80),
         DataCol<DtlEntry>.Text("docType", "凭证类型", x => x.DocType.Text(), MinWidth: 60),
         DataCol<DtlEntry>.Text("docNo", "单据号", x => x.DocNo, MinWidth: 100),
-        DataCol<DtlEntry>.Text("name", side.Text(), x => Gl.M.ContactById(x.ContactId)!.Name, MinWidth: 130),
+        DataCol<DtlEntry>.Text("name", side.Text(), x => _x[x].Name, MinWidth: 130),
         DataCol<DtlEntry>.Text("currency", "币种", x => x.Currency, MinWidth: 46),
         DataCol<DtlEntry>.Number("amount", "金额", x => x.Amount, Format: "N2"),
         DataCol<DtlEntry>.Money("lcy", "金额（本位币）", x => x.AmountLcy),
         DataCol<DtlEntry>.Int("applied", "对方分录", x => x.AppliedEntryNo, BlankZero: true, Href: x => x.AppliedEntryNo == 0 ? null : Ui.EntryLink(side, x.AppliedEntryNo), Id: true),
-        DataCol<DtlEntry>.Text("appliedDoc", "对方单据", x => OtherDoc(side, x), MinWidth: 120, Href: x => OtherHref(side, x)),
+        DataCol<DtlEntry>.Text("appliedDoc", "对方单据", x => _x[x].OtherDoc, MinWidth: 120, Href: x => _x[x].OtherHref),
         DataCol<DtlEntry>.Int("app", "核销号", x => x.ApplicationNo, BlankZero: true, Id: true),
         DataCol<DtlEntry>.Text("unapplied", "已撤销", x => x.Unapplied ? "是" : "", MinWidth: 50),
         DataCol<DtlEntry>.Int("unappliedBy", "撤销分录号", x => x.UnappliedByNo, BlankZero: true, Default: false, Id: true),
-        DataCol<DtlEntry>.Text("account", "对方科目", x => x.OffsetAccountId == 0 ? "" : Gl.M.AccLabel(x.OffsetAccountId), MinWidth: 160),
+        DataCol<DtlEntry>.Text("account", "对方科目", x => _x[x].Account, MinWidth: 160),
         DataCol<DtlEntry>.Date("initialDue", "初始到期日", x => x.InitialDueDate, Default: false),
         DataCol<DtlEntry>.Text("initialType", "初始凭证类型", x => x.InitialDocType.Text(), Default: false),
         DataCol<DtlEntry>.Int("txn", "交易号", x => x.TransactionNo, Default: false, Id: true),

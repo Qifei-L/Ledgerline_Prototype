@@ -1,10 +1,10 @@
 @page "/tax/entries"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>增值税分录</PageTitle>
 <ActionBar />
 <ListViews Page="vat-entries" Presets="Presets" Current="ToDict()" OnUse="UseView" />
-@{ var rows = Rows(); }
+@{ var rows = Book.Read(Permissions.TaxRead, Rows); }
 @if (_drill != null)
 {
     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@_drill</MudAlert>
@@ -65,7 +65,7 @@
             <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
             <DateRangeFilter Label="增值税日期" @bind-From="From" @bind-To="To" />
             <MudSelect T="string" @bind-Value="TaxCode" Label="税种" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var t in Gl.M.Taxes.Where(t => !t.IsWithholding)) { <MudSelectItem T="string" Value="t.Code">@t.Label</MudSelectItem> }
+                @foreach (var t in _taxes) { <MudSelectItem T="string" Value="t.Code">@t.Label</MudSelectItem> }
             </MudSelect>
             <MudSelect T="string" @bind-Value="Closed" Label="已结" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(v => v == "true" ? "已结" : v == "false" ? "未结" : "")">
@@ -87,22 +87,26 @@
         return l;
     }
 
-    List<VatEntry> Rows()
+    /// 筛选面板用的税种，和行一起在账套锁里取出。
+    List<Tax> _taxes = [];
+
+    List<VatEntry> Rows(GlBook gl)
     {
-        IEnumerable<VatEntry> rows = Gl.VatEntries;
+        _taxes = gl.M.Taxes.Where(t => !t.IsWithholding).ToList();
+        IEnumerable<VatEntry> rows = gl.VatEntries;
         _drill = null;
         if (Template != null && Name != null && Line != null && From != null && To != null)
         {
-            var l = Gl.StatementLines(Template, Name).FirstOrDefault(x => x.LineNo == Line);
+            var l = gl.StatementLines(Template, Name).FirstOrDefault(x => x.LineNo == Line);
             _drill = $"增值税报表 {Template} / {Name} 第 {l?.RowNo} 行「{l?.Description}」在 {From:yyyy-MM-dd} ~ {To:yyyy-MM-dd}（{SelText(Sel)}）的增值税分录";
-            try { rows = Gl.DrillStatement(Template, Name, Line.Value, From.Value, To.Value, Sel ?? "all"); }
+            try { rows = gl.DrillStatement(Template, Name, Line.Value, From.Value, To.Value, Sel ?? "all"); }
             catch (ArgumentException e) { _drill = e.Message; rows = []; }
             return rows.ToList();
         }
         return rows.Where(v => (No == null || v.No == No)
                 && (From == null || v.VatDate >= From) && (To == null || v.VatDate <= To)
                 && (Type == null || v.Type.Text() == Type)
-                && (TaxCode == null || Gl.TaxCodeOf(v).Equals(TaxCode, StringComparison.OrdinalIgnoreCase))
+                && (TaxCode == null || gl.TaxCodeOf(v).Equals(TaxCode, StringComparison.OrdinalIgnoreCase))
                 && (Closed == null || v.Closed == (Closed == "true"))
                 && (string.IsNullOrWhiteSpace(Doc) || v.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)))
             .ToList();

@@ -1,5 +1,6 @@
 @page "/gl/items"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.AnalysisApp AnaApp
 @using Ledgerline.Prototypes.Components.Pages.Items
 @inject NavigationManager Nav
 
@@ -12,10 +13,7 @@
 </ActionBar>
 
 @{
-    var values = Gl.ItemValues();
-    var filtered = _f.Apply(Gl);
-    var set = Analysis.For(Gl, "items");
-    var rows = _drill.Count == 0 ? filtered : Analysis.Drill(filtered, set, _drill);
+    var (set, rows, values) = Book.Read(Permissions.InventoryRead, Load);
 }
 
 @* Views: built-in and saved *@
@@ -26,7 +24,7 @@
         var fl = filters; var n = name;
         <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="@(_view == n ? Variant.Filled : Variant.Outlined)" OnClick="@(() => UseView(n, fl))">@n</MudChip>
     }
-    @foreach (var v in Gl.Views.Where(v => v.Page == "items").ToList())
+    @foreach (var v in AnaApp.Views(Book.Me, "items").Where(v => !v.Predefined).ToList())
     {
         var vv = v;
         <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="@(_view == vv.Name ? Variant.Filled : Variant.Outlined)"
@@ -55,7 +53,6 @@ else
 {
     _rows = rows;
     _values = values;
-    Stock();
     _sig = Signature();
     <DataTable @ref="_table" T="Item" ServerData="LoadItems" Columns="Cols" PageKey="items" PageSize="100" RowHref="@(i => $"/gl/items/{i.Id}")" Toolbar="FilterBar" />
 }
@@ -81,6 +78,38 @@ else
             _f.Category = CategoryParam;
             _view = null;
         }
+    }
+
+    /// 每个商品列表里要算的数（税种、单位成本、库存数量、再订货点），在账套锁内算好。
+    record ItemX(string SalesTax, string PurchTax, decimal UnitCost, decimal Qty, decimal? ReorderPoint);
+
+    Dictionary<int, ItemX> _x = new();
+    List<(int Id, string Name)> _locs = [];
+    List<(string Code, int Depth)> _catTree = [];
+    Dictionary<string, int> _catCounts = new();
+    int _noCategory;
+    string[] _genProds = [], _invGroups = [], _taxCodes = [];
+
+    /// 在账套锁里筛好商品，并把列表、筛选面板要的东西一次取好。
+    (AnaSet, List<Item>, Dictionary<int, decimal>) Load(GlBook gl)
+    {
+        var values = gl.ItemValues();
+        var filtered = _f.Apply(gl);
+        var set = Analysis.For(gl, "items");
+        var rows = _drill.Count == 0 ? filtered : Analysis.Drill(filtered, set, _drill);
+
+        var plans = gl.M.Plannings.GroupBy(p => p.ItemId).ToDictionary(g => g.Key, g => g.First().ReorderPoint);
+        _x = rows.ToDictionary(i => (int)i.Id, i => new ItemX(gl.M.TaxLabels(i.SalesTaxIds), gl.M.TaxLabels(i.PurchaseTaxIds),
+            gl.UnitCost(i), gl.ItemQty(i.Id), plans.TryGetValue(i.Id, out var rp) ? rp : null));
+        Stock(gl);
+        _locs = gl.M.Locations.Select(l => ((int)l.Id, l.Name)).ToList();
+        _catTree = gl.M.CategoryTree().Select(t => (t.Item1.Code, t.Item2)).ToList();
+        _catCounts = gl.M.CategoryCounts().Total;
+        _noCategory = gl.M.Items.Count(i => i.Category == null);
+        _genProds = gl.M.GenProdGroups.Select(g => g.Code).ToArray();
+        _invGroups = gl.M.InvGroups.Select(g => g.Code).ToArray();
+        _taxCodes = gl.M.Taxes.Select(t => t.Code).ToArray();
+        return (set, rows, values);
     }
 
     static readonly AnaLayout DefaultLayout = new()
@@ -119,19 +148,18 @@ else
     /// 商品类别: the tree as an indented list, with the item count (sub-categories included).
     RenderFragment CategoryPick() => __builder =>
     {
-        var counts = CategoryCounts();
+        var counts = _catCounts;
         <MudSelect T="string" Value="_f.Category" ValueChanged="@(v => { _f.Category = v; Changed(); })" Label="商品类别" Clearable="true" Dense="true"
                    Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3">
-            @foreach (var (c, depth) in Gl.M.CategoryTree())
+            @foreach (var (cat, depth) in _catTree)
             {
-                <MudSelectItem T="string" Value="c.Code" Style="@($"padding-left:{16 + depth * 16}px")">
-                    <span>@c.Code</span><span class="ll-select-count">@counts.GetValueOrDefault(c.Code)</span>
+                <MudSelectItem T="string" Value="cat" Style="@($"padding-left:{16 + depth * 16}px")">
+                    <span>@cat</span><span class="ll-select-count">@counts.GetValueOrDefault(cat)</span>
                 </MudSelectItem>
             }
-            @{ var none = Gl.M.Items.Count(i => i.Category == null); }
-            @if (none > 0)
+            @if (_noCategory > 0)
             {
-                <MudSelectItem T="string" Value="ItemFilter.NoCategory">没有类别<span class="ll-select-count">@none</span></MudSelectItem>
+                <MudSelectItem T="string" Value="ItemFilter.NoCategory">没有类别<span class="ll-select-count">@_noCategory</span></MudSelectItem>
             }
         </MudSelect>
     };
@@ -161,9 +189,9 @@ else
                         </div>
                         <div>
                             @Pick("计价方法", _f.Costing, v => _f.Costing = v, Enum.GetValues<CostingMethod>().Select(c => c.Text()).ToArray())
-                            @Pick(GenProdTitle, _f.GenProd, v => _f.GenProd = v, Gl.M.GenProdGroups.Select(g => g.Code).ToArray())
-                            @Pick(InvGroupTitle, _f.InvGroup, v => _f.InvGroup = v, Gl.M.InvGroups.Select(g => g.Code).ToArray())
-                            @Pick("税种", _f.Tax, v => _f.Tax = v, Gl.M.Taxes.Select(t => t.Code).ToArray())
+                            @Pick(GenProdTitle, _f.GenProd, v => _f.GenProd = v, _genProds)
+                            @Pick(InvGroupTitle, _f.InvGroup, v => _f.InvGroup = v, _invGroups)
+                            @Pick("税种", _f.Tax, v => _f.Tax = v, _taxCodes)
                         </div>
                     </div>
                     <div class="ll-filter-foot">
@@ -193,21 +221,20 @@ else
     void SaveView()
     {
         if (string.IsNullOrWhiteSpace(_viewName)) return;
-        lock (Gl)
-        {
-            try { _view = Gl.SaveView("items", _viewName!, _f.ToDict()).Name; Gl.Save(); _viewName = null; _saving = false; }
-            catch (ArgumentException e) { _msg = e.Message; }
-        }
+        try { _view = AnaApp.SaveView(Book.Me, new ViewReq("items", _viewName!, _f.ToDict())).Name; _viewName = null; _saving = false; }
+        catch (ArgumentException e) { _msg = e.Message; }
     }
 
     void DeleteView(string name)
     {
-        lock (Gl) { Gl.Views.RemoveAll(v => v.Page == "items" && v.Name == name); Gl.Save(); }
+        AnaApp.DeleteView(Book.Me, "items", name);
         if (_view == name) _view = null;
     }
 
     static string Blocked(Item i) => ItemFilter.BlockText(i) == "否" ? "" : ItemFilter.BlockText(i);
     static string Tracking(Item i) => i.Tracking == TrackingCode.None ? "" : i.Tracking.Text();
+
+    ItemX X(Item i) => _x.TryGetValue(i.Id, out var x) ? x : new ItemX("", "", 0, 0, null);
 
     List<DataCol<Item>> Cols => _cols ??=
     [
@@ -220,12 +247,12 @@ else
         DataCol<Item>.Text("costing", "计价方法", i => i.Costing.Text(), Default: false),
         DataCol<Item>.Text("genProd", GenProdTitle, i => i.GenProd, Default: false),
         DataCol<Item>.Text("invGroup", InvGroupTitle, i => i.InvGroup, Default: false),
-        DataCol<Item>.Text("salesTax", "销售税种", i => Gl.M.TaxLabels(i.SalesTaxIds), Default: false),
-        DataCol<Item>.Text("purchTax", "采购税种", i => Gl.M.TaxLabels(i.PurchaseTaxIds), Default: false),
+        DataCol<Item>.Text("salesTax", "销售税种", i => X(i).SalesTax, Default: false),
+        DataCol<Item>.Text("purchTax", "采购税种", i => X(i).PurchTax, Default: false),
         DataCol<Item>.Text("tracking", "追踪代码", i => Tracking(i), Default: false),
         DataCol<Item>.Money("price", "单价", i => i.UnitPrice, Sum: false, BlankZero: true),
-        DataCol<Item>.Money("cost", "单位成本", i => Gl.UnitCost(i), Sum: false, Default: false),
-        DataCol<Item>.Number("qty", "库存数量", i => Gl.ItemQty(i.Id), Format: "#,0.###", BlankZero: true),
+        DataCol<Item>.Money("cost", "单位成本", i => X(i).UnitCost, Sum: false, Default: false),
+        DataCol<Item>.Number("qty", "库存数量", i => X(i).Qty, Format: "#,0.###", BlankZero: true),
         DataCol<Item>.Number("onPo", "采购在途", i => _onPo.GetValueOrDefault(i.Id), Format: "#,0.###", BlankZero: true, Default: false),
         DataCol<Item>.Number("onSo", "销售待发", i => _onSo.GetValueOrDefault(i.Id), Format: "#,0.###", BlankZero: true, Default: false),
         DataCol<Item>.Number("avail", "可用量", i => Available(i), Format: "#,0.###", BlankZero: true, Cell: AvailCell),
@@ -240,36 +267,36 @@ else
     Dictionary<(int Item, int Loc), decimal> _locQty = new();
 
     /// Open order quantities and stock per location, once per render (not per cell).
-    void Stock()
+    void Stock(GlBook gl)
     {
         _onPo = new(); _onSo = new();
-        foreach (var o in Gl.M.Orders.Where(o => o.Status == OrderStatus.Open))
+        foreach (var o in gl.M.Orders.Where(o => o.Status == OrderStatus.Open))
             foreach (var l in o.Lines.Where(l => l.ItemId != 0 && l.OutstandingQty != 0))
             {
                 var d = o.Side == OrderSide.Purchase ? _onPo : _onSo;
                 d[l.ItemId] = d.GetValueOrDefault(l.ItemId) + l.OutstandingQty;
             }
-        _locQty = Gl.Iles.GroupBy(e => ((int)e.ItemId, (int)e.LocationId)).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty));
+        _locQty = gl.Iles.GroupBy(e => ((int)e.ItemId, (int)e.LocationId)).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty));
     }
 
     /// 可用量 = 库存 + 采购在途 − 销售待发 (the same figure 补货计划 compares with the reorder point).
-    decimal Available(Item i) => i.Type != ItemType.Inventory ? 0 : Gl.ItemQty(i.Id) + _onPo.GetValueOrDefault(i.Id) - _onSo.GetValueOrDefault(i.Id);
+    decimal Available(Item i) => i.Type != ItemType.Inventory ? 0 : X(i).Qty + _onPo.GetValueOrDefault(i.Id) - _onSo.GetValueOrDefault(i.Id);
 
     RenderFragment AvailCell(Item i) => __builder =>
     {
         if (i.Type != ItemType.Inventory) return;
         var a = Available(i);
-        var p = Gl.M.Plannings.FirstOrDefault(x => x.ItemId == i.Id);
-        var low = p != null && a <= p.ReorderPoint;
-        <span class="@(low ? "ll-neg" : null)" title="@(low ? $"不高于再订货点 {p!.ReorderPoint:0.###}" : null)">@(a == 0 ? "" : a.ToString("#,0.###"))</span>
+        var rp = X(i).ReorderPoint;
+        var low = rp != null && a <= rp;
+        <span class="@(low ? "ll-neg" : null)" title="@(low ? $"不高于再订货点 {rp:0.###}" : null)">@(a == 0 ? "" : a.ToString("#,0.###"))</span>
     };
 
     decimal LocQty(int item, int loc) => _locQty.GetValueOrDefault((item, loc));
 
     /// One stock column per location; shown by default when there are only a few locations.
-    List<DataCol<Item>> LocationCols() => Gl.M.Locations
+    List<DataCol<Item>> LocationCols() => _locs
         .Select(l => DataCol<Item>.Number($"loc{l.Id}", $"库存·{l.Name}", i => LocQty(i.Id, l.Id), Format: "#,0.###", BlankZero: true,
-            Default: Gl.M.Locations.Count <= 3))
+            Default: _locs.Count <= 3))
         .ToList();
     List<DataCol<Item>>? _cols;
 
@@ -294,9 +321,6 @@ else
     {
         if (_table != null && _sig != _loaded) { _loaded = _sig; await _table.ReloadAsync(); }
     }
-
-    /// Items per category including everything below it.
-    Dictionary<string, int> CategoryCounts() => Gl.M.CategoryCounts().Total;
 
     void DrillTo(Dictionary<string, List<string>> d)
     {

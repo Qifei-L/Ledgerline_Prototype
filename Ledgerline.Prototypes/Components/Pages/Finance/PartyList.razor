@@ -1,15 +1,13 @@
 @page "/ar/customers"
 @page "/ap/vendors"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
-@{ var side = Ui.SideOf(Nav.Uri); var asOf = Gl.WorkDate; }
+@{ var side = Ui.SideOf(Nav.Uri); var (asOf, all) = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side)); }
 <PageTitle>@(side == CvSide.Customer ? "客户" : "供应商")</PageTitle>
 <ActionBar />
 <ListViews Page="@($"{side}-list")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var all = Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor)
-        .Select(c => new Row(c, Gl.Stats(side, c.Id, asOf))).ToList();
     var rows = all.Where(r => (_cur == null || r.C.Currency == _cur) && (_group == null || Group(side, r.C) == _group)
         && (!_hasBal || r.S.Balance != 0) && (!_overdue || r.S.BalanceDue != 0)).ToList();
 }
@@ -18,6 +16,13 @@
 
 @code {
     record Row(Contact C, GlBook.CvStats S);
+
+    static (DateTime AsOf, List<Row> All) Load(GlBook gl, CvSide side)
+    {
+        var asOf = gl.WorkDate;
+        return (asOf, gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor)
+            .Select(c => new Row(c, gl.Stats(side, c.Id, asOf))).ToList());
+    }
 
     string? _cur, _group;
     bool _hasBal, _overdue;

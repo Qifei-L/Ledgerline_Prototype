@@ -1,19 +1,22 @@
 @page "/gl/sales-margin"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
 @* 商品销售毛利: per item over a period, invoiced sales (excluding tax, LCY) net of credit memos, against the cost of the goods
    those sales took out, adjust cost included (GlBook.SalesMargin). *@
-<PageTitle>商品销售毛利表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var from = _from ?? new DateTime(Gl.WorkDate.Year, Gl.WorkDate.Month, 1);
-    var to = _to ?? Gl.WorkDate;
-    var rows = Gl.SalesMargin(from, to);
+    var co = _co = Book.Company();
+    var (from, to, rows) = Book.Read(Permissions.InventoryRead, gl =>
+    {
+        var f = _from ?? new DateTime(gl.WorkDate.Year, gl.WorkDate.Month, 1);
+        var t = _to ?? gl.WorkDate;
+        return (f, t, gl.SalesMargin(f, t));
+    });
     var sumRev = rows.Sum(r => r.Revenue);
     var sumCost = rows.Sum(r => r.Cost);
     var sumMargin = sumRev - sumCost;
 }
+<PageTitle>商品销售毛利表 · @co.Name</PageTitle>
 
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
@@ -41,12 +44,12 @@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
         <h1 class="ll-rep-title">商品销售毛利表</h1>
-        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（@rows.Count 种商品）</span>
-        <span>金额单位：<b>@Gl.Company.Currency</b>（收入不含税）</span>
+        <span>金额单位：<b>@co.Currency</b>（收入不含税）</span>
         <span>毛利率：<b>@(sumRev == 0m ? "—" : (sumMargin / sumRev).ToString("0.0%"))</b></span>
     </div>
 
@@ -101,13 +104,14 @@
     </table>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 收入 = 销售发票 + 销售借项 − 销售贷项（不含税）；成本 = 销售出库的实际成本，含调整成本补进的差额；发货未开票的预期成本不算</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 收入 = 销售发票 + 销售借项 − 销售贷项（不含税）；成本 = 销售出库的实际成本，含调整成本补进的差额；发货未开票的预期成本不算</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
 
 @code {
     DateTime? _from, _to;
+    UiBook.CompanyHead _co = new("", "", "", "");
 
     async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
 
@@ -121,7 +125,7 @@
 
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
-        var fileName = $"SalesMargin_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        var fileName = $"SalesMargin_{_co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }
