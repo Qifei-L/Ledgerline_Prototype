@@ -23,6 +23,9 @@ public static class AiChatStore
     static string File => Path.Combine(Directory.GetCurrentDirectory(), "data", "ai-chats.json");
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    /// Unsent text in the box, per conversation ("" = a new one): kept while the app runs, not saved to the file.
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Drafts = new();
+
     static List<AiChat> All()
     {
         if (_all != null) return _all;

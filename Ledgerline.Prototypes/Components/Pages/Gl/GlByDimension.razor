@@ -89,9 +89,8 @@
 @* ---------- Formal Financial Statement Paper ---------- *@
 <section class="ll-rep-sheet" style="max-width:1440px">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">按维度科目交叉分析表</h1>
-        <div class="ll-rep-subtitle">G/L @(_balance ? "Balance" : "Net Change") Matrix by @(_dim == "部门" ? "Department" : _dim == "项目" ? "Project" : "Period")</div>
+        <div class="ll-rep-company">@Gl.Company.Name</div>
     </header>
 
     <div class="ll-rep-meta">

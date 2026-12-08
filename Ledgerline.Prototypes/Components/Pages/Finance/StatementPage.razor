@@ -69,9 +69,8 @@
 {
     <section class="ll-rep-sheet">
         <header class="ll-rep-header">
-            <div class="ll-rep-company">@Gl.Company.Name</div>
             <h1 class="ll-rep-title">@(isAr ? "客户往来对账单" : "供应商往来对账单")</h1>
-            <div class="ll-rep-subtitle">@(isAr ? "Statement of Account — Receivable" : "Statement of Account — Payable")</div>
+            <div class="ll-rep-company">@Gl.Company.Name</div>
         </header>
 
         <div class="ll-rep-meta">
@@ -118,9 +117,8 @@ else
 
         <section class="ll-rep-sheet" style="@(hasPageBreak ? "break-after:page;page-break-after:always" : null)">
             <header class="ll-rep-header">
-                <div class="ll-rep-company">@Gl.Company.Name</div>
                 <h1 class="ll-rep-title">@(isAr ? "客户往来对账单" : "供应商往来对账单")</h1>
-                <div class="ll-rep-subtitle">@(isAr ? "Statement of Account — Receivable" : "Statement of Account — Payable")</div>
+                <div class="ll-rep-company">@Gl.Company.Name</div>
             </header>
 
             @* Official External Statement Counterparty & Statement Metadata Block *@

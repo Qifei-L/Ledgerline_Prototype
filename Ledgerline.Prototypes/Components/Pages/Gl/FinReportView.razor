@@ -99,9 +99,12 @@
 @* ---------- Formal Financial Statement Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">@rep.Name</h1>
-        <div class="ll-rep-subtitle">Financial Statement@(string.IsNullOrWhiteSpace(rep.Description) ? "" : $" · {rep.Description}")</div>
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        @if (!string.IsNullOrWhiteSpace(rep.Description))
+        {
+            <div class="ll-rep-subtitle">@rep.Description</div>
+        }
     </header>
 
     <div class="ll-rep-meta">

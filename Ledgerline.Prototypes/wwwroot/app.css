@@ -924,12 +924,13 @@ html, body {
     margin-bottom: 4px;
 }
 
+/* 报表抬头：标题在上，公司名在标题下面 */
 .ll-rep-company {
     font-size: var(--ll-fs-md);
-    font-weight: 500;
+    font-weight: 400;
     color: #475569;
     letter-spacing: 0.04em;
-    margin-bottom: 4px;
+    margin-top: 6px;
 }
 
 .ll-rep-title {
@@ -942,12 +943,14 @@ html, body {
     line-height: 1.3;
 }
 
+/* Blazor puts focus on the page's <h1> after each navigation (FocusOnNavigate, for screen readers): no outline box for it. */
+h1:focus { outline: none; }
+
+/* 报表模板名或说明（只有增值税报表、自定义财务报表有） */
 .ll-rep-subtitle {
-    font-size: var(--ll-fs-xs);
-    font-weight: 500;
+    font-size: var(--ll-fs-sm);
+    font-weight: 400;
     color: #94a3b8;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
     margin-top: 2px;
 }
 
@@ -1236,7 +1239,7 @@ html, body {
 .ll-ai-search .mud-icon-root { font-size: 16px; }
 .ll-ai-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-text); }
 .ll-ai-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ll-ai-welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 24px 12vh; }
+.ll-ai-welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 24px 2vh; }
 .ll-ai-hello { font-size: var(--ll-fs-xl); font-weight: 700; color: var(--ll-text); }
 .ll-ai-sub { font-size: var(--ll-fs-sm); color: var(--ll-muted); margin: 6px 0 24px; }
 .ll-ai-welcome .ll-ai-input { width: min(720px, 100%); }
@@ -1277,7 +1280,27 @@ html, body {
 .ll-ai-md th[style*="right"], .ll-ai-md td[style*="right"] { text-align: right; }
 /* 回答下面的按钮：最后一条一直显示，其余移上去才显示 */
 .ll-ai-actions { display: flex; gap: 2px; margin: 6px 0 0 -6px; min-height: 26px; visibility: hidden; }
-.ll-ai-msg.bot:hover .ll-ai-actions, .ll-ai-msg.bot.last .ll-ai-actions { visibility: visible; }
+.ll-ai-msg.bot:hover .ll-ai-actions, .ll-ai-msg.bot.last .ll-ai-actions, .ll-ai-msg.user:hover .ll-ai-actions { visibility: visible; }
+/* 自己发的问题：气泡 + 下面的「修改」 */
+.ll-ai-user { display: flex; flex-direction: column; align-items: flex-end; max-width: 75%; }
+.ll-ai-user .ll-ai-bubble { max-width: 100%; }
+.ll-ai-user .ll-ai-actions { margin: 4px -6px 0 0; }
+.ll-ai-edit { width: min(600px, 85%); border: 1px solid var(--ll-muted-2); border-radius: 12px; padding: 10px 12px 8px; background: #fff; box-shadow: var(--ll-shadow-sm); }
+.ll-ai-edit textarea { box-sizing: border-box; display: block; transition: height 0.08s ease-out; width: 100%; min-height: 24px; max-height: 240px; padding: 0; border: 0; outline: 0; resize: none; overflow-y: hidden; font: inherit; font-size: var(--ll-fs-base); line-height: 1.6; color: var(--ll-text); background: transparent; }
+.ll-ai-edit-bar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.ll-ai-edit-bar button { height: 28px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: var(--ll-fs-sm); cursor: pointer; }
+.ll-ai-edit-cancel { border: 1px solid var(--ll-border); background: #fff; color: var(--ll-text); }
+.ll-ai-edit-cancel:hover { border-color: var(--ll-muted-2); }
+.ll-ai-edit-send { border: 0; background: var(--ll-accent); color: #fff; }
+.ll-ai-edit-send:hover { background: var(--ll-accent-hover); }
+.ll-ai-edit-send:disabled { background: var(--ll-border); color: var(--ll-muted-2); cursor: default; }
+/* @ 引用列表：在输入框上方 */
+.ll-ai-mention { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: 340px; overflow-y: auto; padding: 4px; background: #fff; border: 1px solid var(--ll-border); border-radius: 10px; box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.05); }
+.ll-ai-mention-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: var(--ll-fs-sm); color: var(--ll-text); cursor: pointer; }
+.ll-ai-mention-item.active { background: var(--ll-border-subtle); }
+.ll-ai-mention-kind { flex: 0 0 84px; color: var(--ll-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ll-ai-mention-code { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.ll-ai-mention-name { flex: 1; min-width: 0; color: var(--ll-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ll-ai-act { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: var(--ll-fs-xs); color: var(--ll-muted); cursor: pointer; }
 .ll-ai-act:hover { background: var(--ll-border-subtle); color: var(--ll-text); }
 .ll-ai-act .mud-icon-root { font-size: 15px; }
@@ -1287,9 +1310,9 @@ html, body {
 .ll-ai-wait span:nth-child(3) { animation-delay: 0.3s; }
 @keyframes ll-ai-dot { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
 .ll-ai-bottom { padding: 8px 24px 20px; max-width: 800px; width: 100%; margin: 0 auto; }
-.ll-ai-input { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--ll-border); border-radius: 12px; padding: 10px 10px 10px 14px; background: #fff; box-shadow: var(--ll-shadow-sm); }
+.ll-ai-input { position: relative; display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--ll-border); border-radius: 12px; padding: 10px 10px 10px 14px; background: #fff; box-shadow: var(--ll-shadow-sm); }
 .ll-ai-input:focus-within { border-color: var(--ll-muted-2); }
-.ll-ai-input textarea { flex: 1; min-height: 24px; max-height: 200px; padding: 2px 0; border: 0; outline: 0; resize: none; overflow-y: auto; font: inherit; font-size: var(--ll-fs-base); line-height: 1.6; color: var(--ll-text); background: transparent; }
+.ll-ai-input textarea { box-sizing: border-box; flex: 1; min-height: 28px; max-height: 200px; padding: 2px 0; border: 0; outline: 0; resize: none; overflow-y: hidden; font: inherit; font-size: var(--ll-fs-base); line-height: 1.6; color: var(--ll-text); background: transparent; transition: height 0.08s ease-out; }
 .ll-ai-send { flex: 0 0 30px; height: 30px; border: 0; border-radius: 8px; background: var(--ll-accent); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .ll-ai-send:hover { background: var(--ll-accent-hover); }
 .ll-ai-send.stop { background: var(--ll-text); }

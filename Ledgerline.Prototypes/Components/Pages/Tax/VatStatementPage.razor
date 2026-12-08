@@ -13,9 +13,8 @@
 {
     <section class="ll-rep-sheet">
         <header class="ll-rep-header">
-            <div class="ll-rep-company">@Gl.Company.Name</div>
             <h1 class="ll-rep-title">增值税申报报表</h1>
-            <div class="ll-rep-subtitle">Statutory VAT Statement</div>
+            <div class="ll-rep-company">@Gl.Company.Name</div>
         </header>
         <div style="text-align:center;padding:40px 16px;color:#64748b;font-size:var(--ll-fs-base)">
             当前账簿尚未配置增值税报表模板。
@@ -116,9 +115,9 @@
 @* ---------- Formal Statutory Tax Return Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">增值税申报报表</h1>
-        <div class="ll-rep-subtitle">Statutory VAT Statement · @cur.Template / @cur.Name@(string.IsNullOrWhiteSpace(cur.Description) ? "" : $" · {cur.Description}")</div>
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <div class="ll-rep-subtitle">@cur.Template / @cur.Name@(string.IsNullOrWhiteSpace(cur.Description) ? "" : $" · {cur.Description}")</div>
     </header>
 
     <div class="ll-rep-meta">

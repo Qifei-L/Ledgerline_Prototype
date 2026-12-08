@@ -16,7 +16,15 @@ public static partial class AiMarkdown
         .DisableHtml()
         .Build();
 
-    public static string ToHtml(string text, IReadOnlySet<string> docNos)
+    /// A pattern that finds any of these document numbers as a whole (not inside a longer number or code);
+    /// null when there are none. Numbers can hold Chinese text and dashes ("中行美元户-2026-11-1"), so the real list is matched.
+    public static Regex? DocPattern(IEnumerable<string> docNos)
+    {
+        var nos = docNos.Where(n => n != "").Distinct().OrderByDescending(n => n.Length).Select(Regex.Escape).ToList();
+        return nos.Count == 0 ? null : new Regex(@"(?<![A-Za-z0-9\-])(?:" + string.Join("|", nos) + @")(?![A-Za-z0-9\-])", RegexOptions.CultureInvariant);
+    }
+
+    public static string ToHtml(string text, Regex? docPattern)
     {
         var html = Markdown.ToHtml(text, Pipeline);
         var sb = new StringBuilder(html.Length + 64);
@@ -30,10 +38,9 @@ public static partial class AiMarkdown
                 else if (CloseSkip().IsMatch(s)) inside = Math.Max(0, inside - 1);
                 sb.Append(s.StartsWith("<a ", StringComparison.Ordinal) ? SafeLink(s) : s);
             }
-            else if (inside > 0 || docNos.Count == 0) sb.Append(s);
-            else sb.Append(DocToken().Replace(s, m => docNos.Contains(m.Value)
-                ? $"<a class=\"ll-ai-doc\" href=\"/gl/doc/{Uri.EscapeDataString(m.Value)}\">{m.Value}</a>"
-                : m.Value));
+            else if (inside > 0 || docPattern == null) sb.Append(s);
+            else sb.Append(docPattern.Replace(s, m =>
+                $"<a class=\"ll-ai-doc\" href=\"/gl/doc/{Uri.EscapeDataString(m.Value)}\">{m.Value}</a>"));
         }
         return sb.ToString();
     }
@@ -55,5 +62,4 @@ public static partial class AiMarkdown
     [GeneratedRegex(@"^<(a|code|pre)[\s>]")] private static partial Regex OpenSkip();
     [GeneratedRegex(@"^</(a|code|pre)>")] private static partial Regex CloseSkip();
     [GeneratedRegex(@"href=""([^""]*)""")] private static partial Regex Href();
-    [GeneratedRegex(@"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+")] private static partial Regex DocToken();
 }
