@@ -74,23 +74,23 @@ public static class CambodiaBook
             Clause: "非居民提供的服务由买方反向征收 10%（Sub-Decree 49/2024 第 23(3) 条）"));
         GlOps.PutTax(m, new("NOVAT", "未登记卖方 / 关税不征税 0%", 0, Repartition: [Buy(100, "222102")], Clause: "不征增值税"));
         GlOps.PutTax(m, new("IMP0", "进口货物（发票不含柬税）", 0, Repartition: [Buy(100, "222102")], Clause: "进口货物的增值税由海关在进口环节征收，不在供应商发票上"));
-        GlOps.PutTax(m, new("IMP10", "海关进口增值税 10%（全额税）", 10, AmountType: "full-tax", Repartition: [Buy(100, "222102", "IMP")],
+        GlOps.PutTax(m, new("IMP10", "海关进口增值税 10%（全额税）", 10, AmountType: TaxAmountType.FullTax, Repartition: [Buy(100, "222102", "IMP")],
             Clause: "进口增值税 10%，基数 = 海关完税价格 + 关税（可抵扣进项税）"));
         GlOps.SetVatSettings(m, new(UseVatDate: true, MaxVatDifference: 0, SettlementAccount: "222103"));
         GlOps.SetReturnCurrency(m, new("KHR", 0, "NBC", [new(new DateTime(2026, 10, 30), 4073m), new(new DateTime(2026, 11, 30), 4070m)]));
 
-        GlOps.PutTax(m, new("WHT-R-SVC", "居民个人服务预扣税 15%", 15, Category: "wht", Trigger: "payment", ReturnForm: "WHT-R", RevenueType: "服务费 15%",
-            Repartition: [new("purchase", 100, "222121", ["WHT-R"])]));
-        GlOps.PutTax(m, new("WHT-R-RENT", "居民个人租金预扣税 10%", 10, Category: "wht", Trigger: "payment", ReturnForm: "WHT-R", RevenueType: "租金 10%",
-            Repartition: [new("purchase", 100, "222121", ["WHT-R"])]));
-        GlOps.PutTax(m, new("WHT-NR", "非居民预扣税 14%", 14, Category: "wht", Trigger: "payment", ReturnForm: "WHT-NR", RevenueType: "非居民 14%",
-            Repartition: [new("purchase", 100, "222122", ["WHT-NR"])]));
+        GlOps.PutTax(m, new("WHT-R-SVC", "居民个人服务预扣税 15%", 15, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "WHT-R", RevenueType: "服务费 15%",
+            Repartition: [new(TaxUse.Purchase, 100, "222121", ["WHT-R"])]));
+        GlOps.PutTax(m, new("WHT-R-RENT", "居民个人租金预扣税 10%", 10, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "WHT-R", RevenueType: "租金 10%",
+            Repartition: [new(TaxUse.Purchase, 100, "222121", ["WHT-R"])]));
+        GlOps.PutTax(m, new("WHT-NR", "非居民预扣税 14%", 14, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "WHT-NR", RevenueType: "非居民 14%",
+            Repartition: [new(TaxUse.Purchase, 100, "222122", ["WHT-NR"])]));
 
-        GlOps.PutFiscalPosition(m, new("EXPORT", "出口客户（0%）", "出口货物 0% 零税率", [new(SourceCategory: "vat", DestTax: "ZERO")]));
+        GlOps.PutFiscalPosition(m, new("EXPORT", "出口客户（0%）", "出口货物 0% 零税率", [new(SourceCategory: TaxCategory.Vat, DestTax: "ZERO")]));
         GlOps.PutFiscalPosition(m, new("FOREIGN", "非居民服务供应商（RC10 + WHT-NR）", "非居民服务反向征收 10% + 预扣税 14%",
-            [new(SourceCategory: "vat", DestTax: "RC10"), new(SourceCategory: "wht", DestTax: "WHT-NR")]));
-        GlOps.PutFiscalPosition(m, new("RES-IND", "未登记居民个人（无 VAT）", "居民个人不带增值税", [new(SourceCategory: "vat", DestTax: "NOVAT")]));
-        GlOps.PutFiscalPosition(m, new("IMPORT", "境外货物进口供应商", "发票不含柬埔寨增值税", [new(SourceCategory: "vat", DestTax: "IMP0")]));
+            [new(SourceCategory: TaxCategory.Vat, DestTax: "RC10"), new(SourceCategory: TaxCategory.Wht, DestTax: "WHT-NR")]));
+        GlOps.PutFiscalPosition(m, new("RES-IND", "未登记居民个人（无 VAT）", "居民个人不带增值税", [new(SourceCategory: TaxCategory.Vat, DestTax: "NOVAT")]));
+        GlOps.PutFiscalPosition(m, new("IMPORT", "境外货物进口供应商", "发票不含柬埔寨增值税", [new(SourceCategory: TaxCategory.Vat, DestTax: "IMP0")]));
         GlOps.PutFiscalPosition(m, new("CUSTOMS", "海关总署（GDCE）", "关税不征增值税，进口增值税用全额税", [new("VAT10", DestTax: "NOVAT")]));
 
         Groups(m, "gen-prod", ("附加费", "商品附加费（关税、运费）"), ("进口增值税", "海关征收的进口增值税（全额税，不进成本）"));
@@ -111,13 +111,13 @@ public static class CambodiaBook
 
         GlOps.AddItem(m, new("水泥", "吨", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT10"]));
         GlOps.AddItem(m, new("新鲜蔬菜", "公斤", GenProdPostingGroup: "农产品", InventoryPostingGroup: "商品", Taxes: ["NONTAX"]));
-        GlOps.AddItem(m, new("安装服务", "次", Type: "service", GenProdPostingGroup: "服务", Taxes: ["VAT10"]));
-        GlOps.AddItem(m, new("商务招待", "次", Type: "service", GenProdPostingGroup: "招待", Taxes: ["VAT10ND"]));
-        GlOps.AddItem(m, new("仓库租金", "月", Type: "service", GenProdPostingGroup: "租金", Taxes: ["VAT10", "WHT-R-RENT"]));
-        GlOps.AddItem(m, new("咨询服务", "次", Type: "service", GenProdPostingGroup: "服务", Taxes: ["VAT10", "WHT-R-SVC"]));
-        GlOps.AddItem(m, new("IT 支持服务", "月", Type: "service", GenProdPostingGroup: "境外服务", Taxes: ["VAT10", "WHT-R-SVC"]));
+        GlOps.AddItem(m, new("安装服务", "次", Type: ItemType.Service, GenProdPostingGroup: "服务", Taxes: ["VAT10"]));
+        GlOps.AddItem(m, new("商务招待", "次", Type: ItemType.Service, GenProdPostingGroup: "招待", Taxes: ["VAT10ND"]));
+        GlOps.AddItem(m, new("仓库租金", "月", Type: ItemType.Service, GenProdPostingGroup: "租金", Taxes: ["VAT10", "WHT-R-RENT"]));
+        GlOps.AddItem(m, new("咨询服务", "次", Type: ItemType.Service, GenProdPostingGroup: "服务", Taxes: ["VAT10", "WHT-R-SVC"]));
+        GlOps.AddItem(m, new("IT 支持服务", "月", Type: ItemType.Service, GenProdPostingGroup: "境外服务", Taxes: ["VAT10", "WHT-R-SVC"]));
         GlOps.AddItem(m, new(Coil, "吨", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT10"]));
-        GlOps.AddItem(m, new(ImportVat, "次", Type: "service", GenProdPostingGroup: "进口增值税", Taxes: ["IMP10"]));
+        GlOps.AddItem(m, new(ImportVat, "次", Type: ItemType.Service, GenProdPostingGroup: "进口增值税", Taxes: ["IMP10"]));
 
         GlOps.PutVatStatement(m, "VAT", "月度申报", MonthlyReturn(false));
         GlOps.PutVatStatement(m, "VAT", "预扣税", new("预扣税月报",
@@ -188,7 +188,7 @@ public static class CambodiaBook
         const decimal customsValue = 55000m, duty = 3850m;
         var customs = GlOps.Post(gl, new("purchase", D(11, 6), Gdce, null, null,
         [
-            new(null, 1, duty, null, null, 0, 0, null, Charge: "CUSTOMS", AssignMethod: "amount", AssignTo: [goods.No]),
+            new(null, 1, duty, null, null, 0, 0, null, Charge: "CUSTOMS", AssignMethod: ChargeAssignMethod.Amount, AssignTo: [goods.No]),
             new(ImportVat, 1, Money.Round((customsValue + duty) * 0.10m), null, null, 0, 0, null, VatBaseAmount: customsValue + duty),
         ], ExternalDocNo: "GDCE SAD 2611-00873"));
         // 4. Paid to GDCE from the bank: 3,850 + 5,885 = 9,735.

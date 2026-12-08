@@ -170,21 +170,21 @@ public static class DemoBook
             PurchaseTags: ["RCIN"], ReverseChargeTags: ["RC"], Clause: "境外单位提供的服务，由购买方代扣代缴增值税"));
         GlOps.PutTax(m, new("VAT13ND", "集体福利 13%（不可抵扣）", 13, SalesAccount: "222101", PurchaseAccount: "222102", NonDeductiblePercent: 100,
             SalesTags: ["S13"], NonDeductibleTags: ["ND"], Clause: "用于集体福利的购进货物，进项税额不得抵扣"));
-        GlOps.PutTax(m, new("IMPVAT", "海关进口增值税（全额税）", 13, AmountType: "full-tax", SalesAccount: "222101", PurchaseAccount: "222102", PurchaseTags: ["IMP"]));
+        GlOps.PutTax(m, new("IMPVAT", "海关进口增值税（全额税）", 13, AmountType: TaxAmountType.FullTax, SalesAccount: "222101", PurchaseAccount: "222102", PurchaseTags: ["IMP"]));
         GlOps.PutTax(m, new("VAT13P", "13% 部分抵扣（60% 抵扣 / 40% 进成本）", 13,
-            Repartition: [new("sale", 100, "222101", ["S13"]), new("purchase", 60, "222102", ["P13"]), new("purchase", 40, null, ["ND"], NonDeductible: true)],
+            Repartition: [new(TaxUse.Sale, 100, "222101", ["S13"]), new(TaxUse.Purchase, 60, "222102", ["P13"]), new(TaxUse.Purchase, 40, null, ["ND"], NonDeductible: true)],
             Clause: "兼用于免税项目的购进，进项税按 60% 抵扣"));
-        GlOps.PutTax(m, new("VAT13C", "13% 收款时实现（收付实现制）", 13, Trigger: "payment", UnrealizedSalesAccount: "222105",
-            Repartition: [new("sale", 100, "222101", ["S13C"], Unrealized: true), new("purchase", 100, "222102", ["P13"])],
+        GlOps.PutTax(m, new("VAT13C", "13% 收款时实现（收付实现制）", 13, Trigger: TaxTrigger.Payment, UnrealizedSalesAccount: "222105",
+            Repartition: [new(TaxUse.Sale, 100, "222101", ["S13C"], Unrealized: true), new(TaxUse.Purchase, 100, "222102", ["P13"])],
             Clause: "销项税在收款时实现"));
-        GlOps.PutTax(m, new("OUT0", "跨境应税服务免税 0%", 0, Repartition: [new("sale", 100, "222101")], Clause: "跨境应税服务免征增值税"));
+        GlOps.PutTax(m, new("OUT0", "跨境应税服务免税 0%", 0, Repartition: [new(TaxUse.Sale, 100, "222101")], Clause: "跨境应税服务免征增值税"));
 
         GlOps.PutFiscalPosition(m, new("EXPORT", "出口客户（零税率）", "出口货物/服务自动适用 0% 零税率",
-            [new(SourceCategory: "vat", DestTax: "EXP0")]));
+            [new(SourceCategory: TaxCategory.Vat, DestTax: "EXP0")]));
         GlOps.PutFiscalPosition(m, new("FOREIGN-SVC", "境外服务供应商（反向征收）", "境外单位提供服务自动适用 6% 反向征收",
-            [new(SourceCategory: "vat", DestTax: "RC6")]));
+            [new(SourceCategory: TaxCategory.Vat, DestTax: "RC6")]));
         GlOps.PutFiscalPosition(m, new("CROSS-BORDER", "境外客户（跨境免税）", "跨境应税服务免征增值税，不计入境内增值税表",
-            [new(SourceCategory: "vat", DestTax: "OUT0")]));
+            [new(SourceCategory: TaxCategory.Vat, DestTax: "OUT0")]));
 
         GlOps.SetVatSettings(m, new(UseVatDate: true, MaxVatDifference: 0, SettlementAccount: "222103"));
         VatStatement(m);
@@ -194,9 +194,9 @@ public static class DemoBook
         GlOps.AddCategory(m, new("钢材", "原材料", "板材、型材等钢材"));
         GlOps.AddCategory(m, new("贵金属", "原材料", "金、银等贵金属"));
         GlOps.AddCategory(m, new("成品", null, "可直接销售的成品"));
-        GlOps.PutTemplate(m, new("钢材", "钢材", "average", "钢材", "原材料", Taxes: ["VAT13"]));
-        GlOps.PutTemplate(m, new("贵金属", "贵金属", "fifo", "贵金属", "原材料", Taxes: ["VAT13"]));
-        GlOps.PutTemplate(m, new("成品", "成品", "average", "成品", "库存商品", Taxes: ["VAT13"]));
+        GlOps.PutTemplate(m, new("钢材", "钢材", CostingMethod.Average, "钢材", "原材料", Taxes: ["VAT13"]));
+        GlOps.PutTemplate(m, new("贵金属", "贵金属", CostingMethod.Fifo, "贵金属", "原材料", Taxes: ["VAT13"]));
+        GlOps.PutTemplate(m, new("成品", "成品", CostingMethod.Average, "成品", "库存商品", Taxes: ["VAT13"]));
 
         // Customers and vendors (domestic contacts need NO FiscalPosition at all!)
         GlOps.AddContact(m, new("华东机械", GenBusPostingGroup: "国内", CustomerPostingGroup: "国内客户", VatRegistrationNo: "91310115DEMO00001X"));
@@ -211,21 +211,21 @@ public static class DemoBook
         GlOps.AddItem(m, new("热轧钢板", "吨", Template: "钢材"));
         GlOps.AddItem(m, new("白银锭", "克", Template: "贵金属"));
         GlOps.AddItem(m, new("精密轴承", "件", Template: "成品"));
-        GlOps.SetItem(m, GlOps.FindItem(m, "热轧钢板"), new("热轧钢板", PriceProfitCalc: "price=cost+profit", ProfitPercent: 15, IndirectCostPercent: 2));
-        GlOps.SetItem(m, GlOps.FindItem(m, "白银锭"), new("白银锭", UnitPrice: 7.2m, ProfitPercent: 20, PriceProfitCalc: "none", TrackingCode: "lot-expiry"));
-        GlOps.AddItem(m, new("精密仪器", "台", Template: "成品", CostingMethod: "specific", TrackingCode: "serial", UnitPrice: 18000, PriceProfitCalc: "none"));
-        GlOps.SetItem(m, GlOps.FindItem(m, "精密轴承"), new("精密轴承", UnitPrice: 150, PriceProfitCalc: "profit=price-cost", StandardCost: 80));
+        GlOps.SetItem(m, GlOps.FindItem(m, "热轧钢板"), new("热轧钢板", PriceProfitCalc: PriceProfitCalc.PriceFromProfit, ProfitPercent: 15, IndirectCostPercent: 2));
+        GlOps.SetItem(m, GlOps.FindItem(m, "白银锭"), new("白银锭", UnitPrice: 7.2m, ProfitPercent: 20, PriceProfitCalc: PriceProfitCalc.None, TrackingCode: TrackingCode.LotExpiry));
+        GlOps.AddItem(m, new("精密仪器", "台", Template: "成品", CostingMethod: CostingMethod.Specific, TrackingCode: TrackingCode.Serial, UnitPrice: 18000, PriceProfitCalc: PriceProfitCalc.None));
+        GlOps.SetItem(m, GlOps.FindItem(m, "精密轴承"), new("精密轴承", UnitPrice: 150, PriceProfitCalc: PriceProfitCalc.ProfitFromPrice, StandardCost: 80));
 
         // Services and non-inventory items: assign their default Taxes directly!
         GlOps.PutGeneralSetup(m, new("国内", "服务", "600104", null, "6601", null));
         GlOps.PutGeneralSetup(m, new("出口", "服务", "600104", null, "6601", null));
         GlOps.PutGeneralSetup(m, new("国内", "辅料", "600101", null, "6601", null));
-        GlOps.AddItem(m, new("安装服务", "次", Type: "service", GenProdPostingGroup: "服务", Taxes: ["VAT6"], UnitPrice: 2000, PriceProfitCalc: "none"));
-        GlOps.AddItem(m, new("包装材料", "箱", Type: "non-inventory", GenProdPostingGroup: "辅料", Taxes: ["VAT13"]));
+        GlOps.AddItem(m, new("安装服务", "次", Type: ItemType.Service, GenProdPostingGroup: "服务", Taxes: ["VAT6"], UnitPrice: 2000, PriceProfitCalc: PriceProfitCalc.None));
+        GlOps.AddItem(m, new("包装材料", "箱", Type: ItemType.NonInventory, GenProdPostingGroup: "辅料", Taxes: ["VAT13"]));
         GlOps.PutGeneralSetup(m, new("境外", "服务", "600104", null, "6602", null));
         GlOps.PutGeneralSetup(m, new("国内", "福利", "600101", null, "6602", null));
-        GlOps.AddItem(m, new("境外软件服务", "年", Type: "service", GenProdPostingGroup: "服务", Taxes: ["VAT6"]));
-        GlOps.AddItem(m, new("员工福利品", "箱", Type: "non-inventory", GenProdPostingGroup: "福利", Taxes: ["VAT13ND"]));
+        GlOps.AddItem(m, new("境外软件服务", "年", Type: ItemType.Service, GenProdPostingGroup: "服务", Taxes: ["VAT6"]));
+        GlOps.AddItem(m, new("员工福利品", "箱", Type: ItemType.NonInventory, GenProdPostingGroup: "福利", Taxes: ["VAT13ND"]));
         GlOps.SetDefaultDims(gl, new("item", "热轧钢板", null, "项目A"));
         GlOps.SetDefaultDims(gl, new("account", "6602", "管理部", null));
 

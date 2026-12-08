@@ -18,7 +18,7 @@ public static class GlApi
         api.MapPost("/companies/{code}/open", (HttpContext http, string code, LedgerApp gl) => ApiExecutor.App(http, c => gl.OpenCompany(c, code)));
 
         // ---------- 纯配置化税种 (Taxes) 与 税务映射规则 (Fiscal Positions) ----------
-        api.MapGet("/taxes", (HttpContext http, string? category, TaxApp tax) => ApiExecutor.App(http, c => tax.Taxes(c, category)));
+        api.MapGet("/taxes", (HttpContext http, string? category, TaxApp tax) => ApiExecutor.App(http, c => tax.Taxes(c, CodeEnum.ParseOptional<TaxCategory>(category))));
         api.MapPut("/taxes", (HttpContext http, TaxReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.PutTax(c, r)));
         api.MapPut("/taxes/{id:int}/code", (HttpContext http, int id, RenameCodeReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.RenameTaxCode(c, id, r)));
         api.MapGet("/fiscal-positions", (HttpContext http, TaxApp tax) => ApiExecutor.App(http, c => tax.FiscalPositions(c)));

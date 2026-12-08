@@ -360,6 +360,28 @@ public sealed class SpreadsheetImporter(
                 rowHasError = true;
             }
 
+            CostingMethod? costingMethod = null;
+            if (!string.IsNullOrWhiteSpace(costing))
+            {
+                if (CodeEnum.TryParse<CostingMethod>(costing, out var cm)) costingMethod = cm;
+                else
+                {
+                    errors.Add(new ImportRowError(row.RowNumber, "CostingMethod", $"计价方法无效：{costing}（average / fifo / standard / specific）"));
+                    rowHasError = true;
+                }
+            }
+
+            ItemType? itemType = null;
+            if (!string.IsNullOrWhiteSpace(type))
+            {
+                if (CodeEnum.TryParse<ItemType>(type, out var it)) itemType = it;
+                else
+                {
+                    errors.Add(new ImportRowError(row.RowNumber, "Type", $"商品类型无效：{type}（inventory / service / non-inventory）"));
+                    rowHasError = true;
+                }
+            }
+
             var taxes = SplitList(taxesRaw);
             var salesTaxes = SplitList(salesTaxesRaw);
             var purchaseTaxes = SplitList(purchaseTaxesRaw);
@@ -392,10 +414,10 @@ public sealed class SpreadsheetImporter(
                         Name: name!,
                         Unit: EmptyToNull(unit),
                         Category: EmptyToNull(category),
-                        CostingMethod: EmptyToNull(costing),
+                        CostingMethod: costingMethod,
                         GenProdPostingGroup: EmptyToNull(genProd),
                         InventoryPostingGroup: EmptyToNull(invGrp),
-                        Type: EmptyToNull(type),
+                        Type: itemType,
                         UnitPrice: unitPrice,
                         StandardCost: stdCost,
                         Taxes: taxes,

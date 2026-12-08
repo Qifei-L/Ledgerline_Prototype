@@ -23,7 +23,7 @@ public static class InventoryCostDemo
         GlOps.PutTax(m, new("ZERO", "国际运输零税率", 0, SalesAccount: "222101", PurchaseAccount: "222102", Clause: "国际运输服务适用增值税零税率"));
         GlOps.PutTax(m, new("NOVAT", "不征增值税（关税等）", 0, SalesAccount: "222101", PurchaseAccount: "222102", Clause: "关税不是增值税"));
         GlOps.PutFiscalPosition(m, new("IMPORT", "境外货物进口供应商", "进口货物发票不含中国增值税，由海关代征",
-            [new(SourceCategory: "vat", DestTax: "IMP0")]));
+            [new(SourceCategory: TaxCategory.Vat, DestTax: "IMP0")]));
         GlOps.PutFiscalPosition(m, new("CUSTOMS", "海关（关税与进口增值税）", "关税不征增值税，进口增值税使用全额税",
             [new(SourceTax: "VAT13", DestTax: "NOVAT"), new(SourceTax: "VAT6", DestTax: "NOVAT")]));
         // A foreign goods vendor posts its goods with the 境外 business group.
@@ -65,10 +65,10 @@ public static class InventoryCostDemo
         var rc = gl.Docs.First(d => d.Posted && d.Kind == GlKind.PurchaseReceipt && d.ExtDocNo == "OSM-DN-2610").No;
         GlOps.Post(gl, new("sale", D(2026, 11, 10), "Pacific Trading", "主仓库", null, [L(Cr, 25, 4800), L(Ss, 15, 10500)], ExternalDocNo: "PT-PO-1110"));
         GlOps.Post(gl, new("purchase", D(2026, 11, 12), Forwarder, "主仓库", null,
-            [new(null, 1, 15000, "ZERO", null, 0, 0, null, Charge: "FREIGHT", AssignMethod: "weight", AssignTo: [rc])],
+            [new(null, 1, 15000, "ZERO", null, 0, 0, null, Charge: "FREIGHT", AssignMethod: ChargeAssignMethod.Weight, AssignTo: [rc])],
             ExternalDocNo: "YH-2611-088"));
         GlOps.Post(gl, new("purchase", D(2026, 11, 14), Customs, "主仓库", null,
-            [new(null, 1, 36000, null, null, 0, 0, null, Charge: "CUSTOMS", AssignMethod: "amount", AssignTo: [rc])],
+            [new(null, 1, 36000, null, null, 0, 0, null, Charge: "CUSTOMS", AssignMethod: ChargeAssignMethod.Amount, AssignTo: [rc])],
             ExternalDocNo: "海关缴款书 2611-0042"));
         gl.AdjustCost([GlOps.FindItem(m, Cr).Id, GlOps.FindItem(m, Ss).Id]);
 

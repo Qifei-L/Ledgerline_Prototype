@@ -163,8 +163,8 @@ else
             var ile = gl.Iles[a.IleNo - 1];
             var b = l.AssignMethod switch
             {
-                "amount" => ile.FixedAmount ?? 0, "weight" => ile.Qty * (ItemOf(ile.ItemId)?.GrossWeight ?? 0),
-                "volume" => ile.Qty * (ItemOf(ile.ItemId)?.UnitVolume ?? 0), "equally" => 1, _ => 0
+                ChargeAssignMethod.Amount => ile.FixedAmount ?? 0, ChargeAssignMethod.Weight => ile.Qty * (ItemOf(ile.ItemId)?.GrossWeight ?? 0),
+                ChargeAssignMethod.Volume => ile.Qty * (ItemOf(ile.ItemId)?.UnitVolume ?? 0), ChargeAssignMethod.Equally => 1, _ => 0
             };
             return new AssignRow(l, chargeLines.IndexOf(l) + 1, a, ile, InventoryCostOps.MethodText(l.AssignMethod), IName(ile.ItemId), b);
         })).ToList();

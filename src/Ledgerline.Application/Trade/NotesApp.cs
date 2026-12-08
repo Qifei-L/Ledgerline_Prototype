@@ -264,7 +264,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         n.PostedDocNo == "" ? null : n.PostedDocNo, n.Lines.Sum(l => l.Amount),
         n.Lines.Select(l => new DraftNoteLineView(l.LineNo, l.LineType, l.ItemId == 0 ? null : l.ItemId, l.ItemId == 0 ? null : gl.M.ItemById(l.ItemId)?.Name,
             l.AccountId == 0 ? null : l.AccountId, l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.ChargeNo, l.Description, l.Qty, l.UnitPrice,
-            l.Amount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode, l.AssignToDocs.ToList(), l.AssignMethod,
+            l.Amount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode, l.AssignToDocs.ToList(), l.AssignMethod == ChargeAssignMethod.None ? null : l.AssignMethod,
             l.OrigLine < 0 ? null : l.OrigLine + 1, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.Dept, l.Project)).ToList());
 
     static PostedNoteView PostedOf(GlBook gl, GlDoc d)

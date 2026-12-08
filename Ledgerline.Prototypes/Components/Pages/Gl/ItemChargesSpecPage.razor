@@ -278,14 +278,14 @@
 
     static string Desc(GlBook gl, string no) => gl.M.ItemCharges.FirstOrDefault(c => c.No == no)?.Description ?? "";
 
-    static string Method(string m) => m switch
+    static string Method(ChargeAssignMethod m) => m switch
     {
-        "equally" => "平均",
-        "amount"  => "按金额",
-        "weight"  => "按重量",
-        "volume"  => "按体积",
-        "manual"  => "手动",
-        _         => m
+        ChargeAssignMethod.Equally => "平均",
+        ChargeAssignMethod.Amount  => "按金额",
+        ChargeAssignMethod.Weight  => "按重量",
+        ChargeAssignMethod.Volume  => "按体积",
+        ChargeAssignMethod.Manual  => "手动",
+        _                          => ""
     };
 
     /// What this entry counted for in the split: its quantity × weight / volume, or its goods amount; with its share of the charge line.
@@ -294,21 +294,21 @@
         var item = gl.M.ItemById(ile.ItemId)!;
         decimal Weight(Ile e) => line.AssignMethod switch
         {
-            "amount" => e.FixedAmount ?? 0,
-            "weight" => e.Qty * (gl.M.ItemById(e.ItemId)?.GrossWeight ?? 0),
-            "volume" => e.Qty * (gl.M.ItemById(e.ItemId)?.UnitVolume ?? 0),
-            _        => 1
+            ChargeAssignMethod.Amount => e.FixedAmount ?? 0,
+            ChargeAssignMethod.Weight => e.Qty * (gl.M.ItemById(e.ItemId)?.GrossWeight ?? 0),
+            ChargeAssignMethod.Volume => e.Qty * (gl.M.ItemById(e.ItemId)?.UnitVolume ?? 0),
+            _                         => 1
         };
         var own = Weight(ile);
         var text = line.AssignMethod switch
         {
-            "amount"  => $"{own:N2}（货款）",
-            "weight"  => $"{ile.Qty:#,0.###} {item.Unit} × 毛重 {item.GrossWeight:#,0.###} kg = {own:#,0.###} kg",
-            "volume"  => $"{ile.Qty:#,0.###} {item.Unit} × 单位体积 {item.UnitVolume:#,0.#####} m³ = {own:#,0.###} m³",
-            "equally" => $"1 份（共 {line.Assign.Count} 份）",
-            _         => $"分配数量 {line.Assign.First(a => a.IleNo == ile.No).Qty:0.#####}"
+            ChargeAssignMethod.Amount  => $"{own:N2}（货款）",
+            ChargeAssignMethod.Weight  => $"{ile.Qty:#,0.###} {item.Unit} × 毛重 {item.GrossWeight:#,0.###} kg = {own:#,0.###} kg",
+            ChargeAssignMethod.Volume  => $"{ile.Qty:#,0.###} {item.Unit} × 单位体积 {item.UnitVolume:#,0.#####} m³ = {own:#,0.###} m³",
+            ChargeAssignMethod.Equally => $"1 份（共 {line.Assign.Count} 份）",
+            _                          => $"分配数量 {line.Assign.First(a => a.IleNo == ile.No).Qty:0.#####}"
         };
-        if (line.AssignMethod is "manual" or "equally") return text;
+        if (line.AssignMethod is ChargeAssignMethod.Manual or ChargeAssignMethod.Equally) return text;
         var total = line.Assign.Sum(a => Weight(gl.Iles[a.IleNo - 1]));
         return total == 0 ? text : $"{text}，占 {own / total:0.##%}";
     }

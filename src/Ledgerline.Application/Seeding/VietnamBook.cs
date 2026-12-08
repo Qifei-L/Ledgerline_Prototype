@@ -67,19 +67,19 @@ public static class VietnamBook
         GlOps.PutTax(m, new("VAT8ND", "8% 进项不可抵扣（≥ 500 万现金）", 8, Repartition: [Sale("222101", "S10", "S8"), Buy(100, null, "ND")],
             Clause: "单张发票含税 ≥ 500 万越盾而没有非现金支付凭证，进项税不得抵扣（Nghị định 181/2025/NĐ-CP）"));
         GlOps.PutTax(m, new("VAT0", "出口零税率 0%", 0, Repartition: [Sale("222101", "S0")], Clause: "出口货物 0%"));
-        GlOps.PutTax(m, new("FCTVAT", "外国承包商增值税 5%（倒算含税）", 5, AmountType: "division", PriceIncluded: true,
+        GlOps.PutTax(m, new("FCTVAT", "外国承包商增值税 5%（倒算含税）", 5, AmountType: TaxAmountType.Division, PriceIncluded: true,
             Repartition: [Sale("222101"), Buy(100, "222102", "P"), Buy(-100, "222121", "FCT-VAT")],
             Clause: "外国承包商增值税（服务 5% × 含税合同价），付款方代缴后作为进项抵扣"));
         GlOps.PutTax(m, new("NOVAT", "个人无增值税发票 0%", 0, Repartition: [Buy(100, "222102")]));
         GlOps.SetVatSettings(m, new(UseVatDate: true, MaxVatDifference: 0, SettlementAccount: "222103"));
 
-        GlOps.PutTax(m, new("FCT-CIT", "外国承包商企业所得税 5%", 5, Category: "wht", Trigger: "payment", ReturnForm: "FCT", RevenueType: "企业所得税 5%（服务）",
-            Repartition: [new("purchase", 100, "222122", ["FCT-CIT"])]));
-        GlOps.PutTax(m, new("PIT", "代扣个人所得税 10%", 10, Category: "wht", Trigger: "payment", ReturnForm: "PIT", RevenueType: "个人劳务所得 10%（单次 ≥ 500 万越盾）",
-            Repartition: [new("purchase", 100, "222123", ["PIT"])]));
+        GlOps.PutTax(m, new("FCT-CIT", "外国承包商企业所得税 5%", 5, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "FCT", RevenueType: "企业所得税 5%（服务）",
+            Repartition: [new(TaxUse.Purchase, 100, "222122", ["FCT-CIT"])]));
+        GlOps.PutTax(m, new("PIT", "代扣个人所得税 10%", 10, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "PIT", RevenueType: "个人劳务所得 10%（单次 ≥ 500 万越盾）",
+            Repartition: [new(TaxUse.Purchase, 100, "222123", ["PIT"])]));
 
-        GlOps.PutFiscalPosition(m, new("EXPORT", "出口客户（0%）", "出口货物适用 0% 零税率", [new(SourceCategory: "vat", DestTax: "VAT0")]));
-        GlOps.PutFiscalPosition(m, new("INDIVIDUAL", "个人（无 VAT 发票）", "个人卖方不带增值税", [new(SourceCategory: "vat", DestTax: "NOVAT")]));
+        GlOps.PutFiscalPosition(m, new("EXPORT", "出口客户（0%）", "出口货物适用 0% 零税率", [new(SourceCategory: TaxCategory.Vat, DestTax: "VAT0")]));
+        GlOps.PutFiscalPosition(m, new("INDIVIDUAL", "个人（无 VAT 发票）", "个人卖方不带增值税", [new(SourceCategory: TaxCategory.Vat, DestTax: "NOVAT")]));
 
         GlOps.AddContact(m, new("Công ty TNHH Phú Thịnh", GenBusPostingGroup: "国内", CustomerPostingGroup: "国内客户", VatRegistrationNo: "0301234567", Country: "VN"));
         GlOps.AddContact(m, new("Phòng khám Tâm An", GenBusPostingGroup: "国内", CustomerPostingGroup: "国内客户", VatRegistrationNo: "0302345678", Country: "VN"));
@@ -94,10 +94,10 @@ public static class VietnamBook
         GlOps.AddItem(m, new("笔记本电脑", "台", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT8"]));
         GlOps.AddItem(m, new("钢管", "根", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT10"]));
         GlOps.AddItem(m, new("医疗器械", "套", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT5"]));
-        GlOps.AddItem(m, new("职业培训", "期", Type: "service", GenProdPostingGroup: "服务", Taxes: ["KCT"]));
-        GlOps.AddItem(m, new("办公用品", "批", Type: "non-inventory", GenProdPostingGroup: "办公用品", Taxes: ["VAT8"]));
-        GlOps.AddItem(m, new("境外咨询服务", "次", Type: "service", GenProdPostingGroup: "境外服务", Taxes: ["FCTVAT", "FCT-CIT"]));
-        GlOps.AddItem(m, new("翻译服务", "次", Type: "service", GenProdPostingGroup: "服务", Taxes: ["NOVAT", "PIT"]));
+        GlOps.AddItem(m, new("职业培训", "期", Type: ItemType.Service, GenProdPostingGroup: "服务", Taxes: ["KCT"]));
+        GlOps.AddItem(m, new("办公用品", "批", Type: ItemType.NonInventory, GenProdPostingGroup: "办公用品", Taxes: ["VAT8"]));
+        GlOps.AddItem(m, new("境外咨询服务", "次", Type: ItemType.Service, GenProdPostingGroup: "境外服务", Taxes: ["FCTVAT", "FCT-CIT"]));
+        GlOps.AddItem(m, new("翻译服务", "次", Type: ItemType.Service, GenProdPostingGroup: "服务", Taxes: ["NOVAT", "PIT"]));
 
         Statement(m);
     }

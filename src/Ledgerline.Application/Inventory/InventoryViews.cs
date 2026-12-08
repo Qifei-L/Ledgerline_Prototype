@@ -8,7 +8,7 @@ namespace Ledgerline.Application.Inventory;
 public sealed record ItemChargeView(int Id, string No, string Description, string GenProdPostingGroup, IReadOnlyList<string> Taxes);
 
 public sealed record InventorySettingsView(bool ExpectedCostPostingToGl, int DefaultLocationId, string? DefaultLocation,
-    string AverageCostCalcType, bool LocationMandatory, bool PreventNegativeInventory, string DefaultCostingMethod, bool VariantMandatoryIfExists,
+    AverageCostCalcType AverageCostCalcType, bool LocationMandatory, bool PreventNegativeInventory, CostingMethod DefaultCostingMethod, bool VariantMandatoryIfExists,
     int TransferSteps, string? InTransitLocation);
 
 public sealed record InvFeaturesView(string Level, string LevelName, IReadOnlyList<InvFeatureView> Features);
@@ -67,19 +67,19 @@ public sealed record LocationView(int Id, string Code, string Name, string Name2
 public sealed record LocationCodeView(int Id, string Code, string Name);
 public sealed record CategoryView(int Id, string Code, string Description, int? ParentId, string? Parent, int Level, int Items, int ItemsIncludingChildren);
 
-public sealed record ItemView(int Id, string No, string Item, string Type, string BaseUnit, int? CategoryId, string? Category, string CostingMethod,
+public sealed record ItemView(int Id, string No, string Item, ItemType Type, string BaseUnit, int? CategoryId, string? Category, CostingMethod CostingMethod,
     string GenProdPostingGroup, string InventoryPostingGroup, IReadOnlyList<string> SalesTaxes, IReadOnlyList<string> PurchaseTaxes,
     decimal UnitCost, decimal LastDirectCost, decimal StandardCost, decimal IndirectCostPercent, bool CostIsAdjusted,
-    decimal UnitPrice, decimal ProfitPercent, string PriceProfitCalc, decimal PriceForSales,
-    bool Blocked, bool SalesBlocked, bool PurchaseBlocked, string TrackingCode, IReadOnlyList<TrackingView> Tracking,
+    decimal UnitPrice, decimal ProfitPercent, PriceProfitCalc PriceProfitCalc, decimal PriceForSales,
+    bool Blocked, bool SalesBlocked, bool PurchaseBlocked, TrackingCode TrackingCode, IReadOnlyList<TrackingView> Tracking,
     decimal Inventory, decimal Value, decimal GrossWeight, decimal NetWeight, decimal UnitVolume, string Barcode);
 public sealed record TrackingView(string? Lot, string? Serial, string Location, decimal Qty, string? Expiry);
 public sealed record ItemSavedView(ItemView Item, string Note);
 
 public sealed record ItemListView(int Total, int Page, int PageSize, Dictionary<string, string> Filters, long Ms, IReadOnlyList<ItemListRow> Items);
-public sealed record ItemListRow(string No, string Item, string Type, string? Category, string BaseUnit, string CostingMethod,
+public sealed record ItemListRow(string No, string Item, ItemType Type, string? Category, string BaseUnit, CostingMethod CostingMethod,
     string GenProdPostingGroup, string InventoryPostingGroup, IReadOnlyList<string> SalesTaxes, IReadOnlyList<string> PurchaseTaxes,
-    decimal UnitPrice, string Blocked, string TrackingCode, decimal Inventory, decimal Value);
+    decimal UnitPrice, string Blocked, TrackingCode TrackingCode, decimal Inventory, decimal Value);
 
 public sealed record ItemLedgerView(string Item, decimal Qty, decimal Value, Dictionary<string, decimal> ValueByAccount, IReadOnlyList<ItemLedgerEntryView> Entries);
 public sealed record ItemLedgerEntryView(int No, string Date, string Doc, string Location, decimal Qty, string? LotNo, string? SerialNo, string? Expiry,

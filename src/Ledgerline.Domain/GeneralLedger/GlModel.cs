@@ -140,7 +140,7 @@ public class GlLine
     /// (BC: 商品附加费分配 / Item Charge Assignment; method = 平均 / 按金额 / 按重量 / 按体积).
     public int ChargeId { get; set; }
     public string? ChargeNo { get; set; }
-    public string AssignMethod { get; set; } = "";
+    public ChargeAssignMethod AssignMethod { get; set; }
     public List<ChargeAssign> Assign { get; set; } = new();
     /// Invoice line made from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): the receipt's item ledger entry.
     public int ReceiptIleNo { get; set; }

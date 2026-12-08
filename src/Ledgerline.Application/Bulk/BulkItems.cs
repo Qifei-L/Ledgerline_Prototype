@@ -11,19 +11,19 @@ public record BulkItemsReq(int Count = 10000, int Seed = 7, decimal Movers = 0.1
 public static class BulkItems
 {
     /// A leaf category and how its items look.
-    record Leaf(string[] Path, ItemType Type, string Unit, string Costing, string GenProd, string Inv, string Vat,
+    record Leaf(string[] Path, ItemType Type, string Unit, CostingMethod Costing, string GenProd, string Inv, string Vat,
         decimal Min, decimal Max, string Track, int Weight, string[] Stems, string[][] Specs);
 
     static readonly string[] Brands = ["宝钢", "鞍钢", "首钢", "沙钢", "河钢"];
 
     static Leaf Inv(string path, string unit, string costing, string genProd, string inv, decimal min, decimal max, int weight, string[] stems, string[][] specs, string track = "none") =>
-        new(path.Split('/'), ItemType.Inventory, unit, costing, genProd, inv, "VAT13", min, max, track, weight, stems, specs);
+        new(path.Split('/'), ItemType.Inventory, unit, CodeEnum.Parse<CostingMethod>(costing), genProd, inv, "VAT13", min, max, track, weight, stems, specs);
 
     static Leaf NonInv(string path, string unit, string genProd, decimal min, decimal max, int weight, string[] stems, string[][] specs) =>
-        new(path.Split('/'), ItemType.NonInventory, unit, "average", genProd, "", "VAT13", min, max, "none", weight, stems, specs);
+        new(path.Split('/'), ItemType.NonInventory, unit, CostingMethod.Average, genProd, "", "VAT13", min, max, "none", weight, stems, specs);
 
     static Leaf Svc(string path, string unit, string vat, decimal min, decimal max, int weight, string[] stems, string[][] specs) =>
-        new(path.Split('/'), ItemType.Service, unit, "average", "服务", "", vat, min, max, "none", weight, stems, specs);
+        new(path.Split('/'), ItemType.Service, unit, CostingMethod.Average, "服务", "", vat, min, max, "none", weight, stems, specs);
 
     static string[] R(string fmt, params int[] xs) => xs.Select(x => string.Format(fmt, x)).ToArray();
 
@@ -174,13 +174,14 @@ public static class BulkItems
                 var name = Name(m, leaf, rnd);
                 var price = Math.Round(leaf.Min + (leaf.Max - leaf.Min) * (decimal)rnd.NextDouble(), leaf.Max < 50 ? 2 : 0, MidpointRounding.AwayFromZero);
                 var cost = Math.Round(price * (0.6m + 0.25m * (decimal)rnd.NextDouble()), 2, MidpointRounding.AwayFromZero);
-                var track = leaf.Track == "serial-some" ? (rnd.NextDouble() < 0.4 ? "serial" : "none") : leaf.Track;
-                var calc = rnd.NextDouble() switch { < 0.7 => "none", < 0.9 => "price=cost+profit", _ => "profit=price-cost" };
+                // "serial-some": 四成序列号、其余不追踪（造数规则，不是追踪代码）。
+                var track = leaf.Track == "serial-some" ? (rnd.NextDouble() < 0.4 ? TrackingCode.Serial : TrackingCode.None) : CodeEnum.Parse<TrackingCode>(leaf.Track);
+                var calc = rnd.NextDouble() switch { < 0.7 => PriceProfitCalc.None, < 0.9 => PriceProfitCalc.PriceFromProfit, _ => PriceProfitCalc.ProfitFromPrice };
                 var item = GlOps.AddItem(m, new(name, leaf.Unit, Category: leaf.Path[^1], CostingMethod: leaf.Costing,
                     GenProdPostingGroup: leaf.GenProd, InventoryPostingGroup: leaf.Inv == "" ? null : leaf.Inv, Taxes: [leaf.Vat],
-                    Type: leaf.Type switch { ItemType.Service => "service", ItemType.NonInventory => "non-inventory", _ => "inventory" },
-                    UnitPrice: price, ProfitPercent: calc == "price=cost+profit" ? rnd.Next(10, 36) : 0, PriceProfitCalc: calc,
-                    StandardCost: leaf.Costing == "standard" ? cost : null,
+                    Type: leaf.Type,
+                    UnitPrice: price, ProfitPercent: calc == PriceProfitCalc.PriceFromProfit ? rnd.Next(10, 36) : 0, PriceProfitCalc: calc,
+                    StandardCost: leaf.Costing == CostingMethod.Standard ? cost : null,
                     IndirectCostPercent: leaf.Type == ItemType.Inventory && rnd.NextDouble() < 0.3 ? rnd.Next(1, 6) : null,
                     TrackingCode: leaf.Type == ItemType.Inventory ? track : null));
                 plans.Add(new(item, leaf, cost));

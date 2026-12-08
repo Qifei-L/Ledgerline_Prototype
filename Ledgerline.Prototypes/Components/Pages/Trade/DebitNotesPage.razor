@@ -290,11 +290,11 @@
                                 </MudSelect>
                             </MudItem>
                             <MudItem xs="12" sm="3">
-                                <MudSelect T="string" @bind-Value="line.AssignMethod" Label="分摊方法" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                    <MudSelectItem T="string" Value="@("equally")">平均 (equally)</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("amount")">按金额 (amount)</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("weight")">按重量 (weight)</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("volume")">按体积 (volume)</MudSelectItem>
+                                <MudSelect T="ChargeAssignMethod" @bind-Value="line.AssignMethod" Label="分摊方法" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="ChargeAssignMethod" Value="@ChargeAssignMethod.Equally">平均 (equally)</MudSelectItem>
+                                    <MudSelectItem T="ChargeAssignMethod" Value="@ChargeAssignMethod.Amount">按金额 (amount)</MudSelectItem>
+                                    <MudSelectItem T="ChargeAssignMethod" Value="@ChargeAssignMethod.Weight">按重量 (weight)</MudSelectItem>
+                                    <MudSelectItem T="ChargeAssignMethod" Value="@ChargeAssignMethod.Volume">按体积 (volume)</MudSelectItem>
                                 </MudSelect>
                             </MudItem>
                             <MudItem xs="12" sm="3">
@@ -481,7 +481,7 @@
         public decimal Amount { get; set; } = 200m;
         public string? TaxCode { get; set; }
         public string? AssignToDoc { get; set; }
-        public string AssignMethod { get; set; } = "amount";
+        public ChargeAssignMethod AssignMethod { get; set; } = ChargeAssignMethod.Amount;
         public string Description { get; set; } = "";
     }
 
@@ -549,7 +549,7 @@
             ChargeNo = defaultCharge?.No ?? "",
             Amount = 200m,
             AssignToDoc = defaultInbound?.No,
-            AssignMethod = "amount",
+            AssignMethod = ChargeAssignMethod.Amount,
             Description = side == "sales" ? "销售补差价 / 附加费" : "采购补差价 / 运保附加费"
         };
     }
@@ -571,7 +571,7 @@
                 Amount: l.Amount,
                 Taxes: string.IsNullOrWhiteSpace(l.TaxCode) ? null : [l.TaxCode],
                 AssignTo: l.LineType == "Charge" && !string.IsNullOrWhiteSpace(l.AssignToDoc) ? [l.AssignToDoc] : null,
-                AssignMethod: l.LineType == "Charge" ? l.AssignMethod : null)).ToList();
+                AssignMethod: l.LineType == "Charge" ? l.AssignMethod : ChargeAssignMethod.None)).ToList();
 
             var req = new NoteDraftReq(
                 Side: _newSide,

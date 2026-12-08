@@ -21,8 +21,8 @@
                     <MudSelectItem T="string" Value="c.Code" Style="@($"padding-left:{16 + depth * 16}px")">@c.Code</MudSelectItem>
                 }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_costing" Label="计价方法" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var (code, text) in Costings) { <MudSelectItem T="string" Value="code">@text</MudSelectItem> }
+            <MudSelect T="CostingMethod" @bind-Value="_costing" Label="计价方法" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in Costings) { <MudSelectItem T="CostingMethod" Value="c">@c.Text()</MudSelectItem> }
             </MudSelect>
             <MudSelect T="string" @bind-Value="_genProd" Label="产品科目组" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var g in _view.GenProd) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
@@ -49,8 +49,7 @@
 </MudDialog>
 
 @code {
-    static readonly (string, string)[] Costings =
-        [("average", CostingMethod.Average.Text()), ("fifo", CostingMethod.Fifo.Text()), ("standard", CostingMethod.Standard.Text()), ("specific", CostingMethod.Specific.Text())];
+    static readonly CostingMethod[] Costings = [CostingMethod.Average, CostingMethod.Fifo, CostingMethod.Standard, CostingMethod.Specific];
 
     /// 模板的税种显示名和税种编号（编辑框用），在账套锁里算好。
     record Extra(string SalesLabels, string PurchaseLabels, List<string> SalesCodes, List<string> PurchaseCodes);
@@ -71,7 +70,8 @@
 
     bool _dlg;
     ItemTemplate? _edit;
-    string _code = "", _costing = "average";
+    string _code = "";
+    CostingMethod _costing = CostingMethod.Average;
     string? _category, _genProd, _invGroup, _err;
     IReadOnlyCollection<string> _salesTaxes = [], _purchaseTaxes = [];
 
@@ -98,8 +98,7 @@
         _edit = t; _err = null;
         _code = t?.Code ?? "";
         _category = t?.Category;
-        _costing = (t?.Costing ?? _view.DefaultCosting) switch
-            { CostingMethod.Fifo => "fifo", CostingMethod.Standard => "standard", CostingMethod.Specific => "specific", _ => "average" };
+        _costing = t?.Costing ?? _view.DefaultCosting;
         _genProd = t is { GenProd: not "" } ? t.GenProd : null;
         _invGroup = t is { InvGroup: not "" } ? t.InvGroup : null;
         _salesTaxes = t == null ? [] : _view.X[t].SalesCodes;

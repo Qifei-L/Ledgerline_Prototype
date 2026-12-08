@@ -2,12 +2,12 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 
 // Requests use names and codes, not ids: item name, account code, group code, location name.
 // Field names follow Business Central (genProdPostingGroup, inventoryPostingGroup, vatProdPostingGroup, ...).
-public record ItemReq(string Name, string? Unit = null, string? Template = null, string? Category = null, string? CostingMethod = null,
+public record ItemReq(string Name, string? Unit = null, string? Template = null, string? Category = null, CostingMethod? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null,
     string? Dept = null, string? Project = null,
-    string? Type = null, decimal? UnitPrice = null, decimal? ProfitPercent = null, string? PriceProfitCalc = null,
+    ItemType? Type = null, decimal? UnitPrice = null, decimal? ProfitPercent = null, PriceProfitCalc? PriceProfitCalc = null,
     decimal? StandardCost = null, decimal? IndirectCostPercent = null,
-    bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null,
+    bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, TrackingCode? TrackingCode = null,
     decimal? GrossWeight = null, decimal? NetWeight = null, decimal? UnitVolume = null,
     List<string>? Taxes = null, List<string>? SalesTaxes = null, List<string>? PurchaseTaxes = null, string? Barcode = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null,
@@ -22,16 +22,16 @@ public record LocationReq(string Name, string? Code = null,
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
 public record AccountSettingsReq(bool? Blocked = null, bool? DirectPosting = null, string? FxValuationAccount = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
-public record TemplateReq(string Code, string? Category = null, string? CostingMethod = null,
+public record TemplateReq(string Code, string? Category = null, CostingMethod? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null,
     List<string>? Taxes = null, List<string>? SalesTaxes = null, List<string>? PurchaseTaxes = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null,
     string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? OverheadApplied = null);
 public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null);
 /// Purely configurable Tax definition (handles VAT, WHT, Reverse Charge, Full Tax, Fixed Tax, Compound Tax).
-public record TaxReq(string Code, string? Name = null, decimal Percent = 0, string? Category = null, string? Scope = null, string? AmountType = null,
+public record TaxReq(string Code, string? Name = null, decimal Percent = 0, TaxCategory? Category = null, TaxScope? Scope = null, TaxAmountType? AmountType = null,
     bool? PriceIncluded = null, bool? IncludeBaseAmount = null, int? Sequence = null,
-    string? Trigger = null, string? UnrealizedSalesAccount = null, string? UnrealizedPurchaseAccount = null, string? TaxPaymentForm = null,
+    TaxTrigger? Trigger = null, string? UnrealizedSalesAccount = null, string? UnrealizedPurchaseAccount = null, string? TaxPaymentForm = null,
     string? ReturnForm = null, string? RevenueType = null,
     List<TaxRepReq>? Repartition = null,
     string? SalesAccount = null, string? PurchaseAccount = null, string? ReverseChargeAccount = null, decimal? NonDeductiblePercent = null,
@@ -39,14 +39,14 @@ public record TaxReq(string Code, string? Name = null, decimal Percent = 0, stri
     string? Clause = null, bool? Blocked = null);
 /// One repartition line: use = sale / purchase, doc = invoice / credit-memo, % of the tax, account (blank = the line's own account),
 /// nonDeductible, unrealized, tags.
-public record TaxRepReq(string Use, decimal Percent = 100, string? Account = null, List<string>? Tags = null, string? Doc = null,
+public record TaxRepReq(TaxUse? Use, decimal Percent = 100, string? Account = null, List<string>? Tags = null, TaxDoc Doc = TaxDoc.Invoice,
     bool NonDeductible = false, bool Unrealized = false);
 /// One mapping rule inside a FiscalPosition (SourceTax == null or "*" matches any tax of SourceCategory; DestTax == null drops the tax).
-public record FiscalPositionMapReq(string? SourceTax = null, string? SourceCategory = null, string? DestTax = null);
+public record FiscalPositionMapReq(string? SourceTax = null, TaxCategory? SourceCategory = null, string? DestTax = null);
 public record FiscalPositionReq(string Code, string? Name = null, string? Description = null, List<FiscalPositionMapReq>? TaxMaps = null);
 public record ReturnCurrencyReq(string? Currency = null, int? Decimals = null, string? RateSource = null, List<ReturnRateReq>? Rates = null);
 public record ReturnRateReq(DateTime Date, decimal Rate, string? Currency = null, string? Source = null);
-public record TaxCalcReq(List<string> Taxes, string Use, decimal Amount, decimal Qty = 1, string? Doc = null, bool AmountIncludesTax = false, decimal? FullTaxBase = null);
+public record TaxCalcReq(List<string> Taxes, TaxUse? Use, decimal Amount, decimal Qty = 1, TaxDoc Doc = TaxDoc.Invoice, bool AmountIncludesTax = false, decimal? FullTaxBase = null);
 public record VatSettingsReq(bool? UseVatDate = null, decimal? MaxVatDifference = null, string? SettlementAccount = null);
 public record GroupReq(string Kind, string Code, string? Description);
 public record VatStmtLineReq(string? RowNo, string? Description, string Type, string? AccountTotaling = null, string? PostingType = null,
@@ -65,7 +65,7 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? Dept = null, string? Project = null, List<AllocReq>? Allocations = null,
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null,
     List<string>? Taxes = null,
-    string? Charge = null, string? AssignMethod = null, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
+    string? Charge = null, ChargeAssignMethod AssignMethod = ChargeAssignMethod.None, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
     string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null,
     string? Bank = null, string? GenPostingType = null, decimal? CostAmount = null,
     string? ShipmentNo = null, int? ShipmentLine = null, List<int>? SourceIleNos = null, string? OffsetAccount = null);
@@ -109,36 +109,6 @@ public static class GlOps
         if (list.All(g => g.Code != code)) list.Add(new GroupCode { Code = code });
         return code;
     }
-
-    public static CostingMethod Costing(string? s) => s switch
-    {
-        "fifo" or "FIFO" or "先进先出" => CostingMethod.Fifo,
-        "standard" or "标准" => CostingMethod.Standard,
-        "specific" or "个别计价" => CostingMethod.Specific,
-        _ => CostingMethod.Average
-    };
-
-    static TrackingCode ParseTracking(string s) => s switch
-    {
-        "none" or "无" => TrackingCode.None, "lot" or "批号" => TrackingCode.Lot, "serial" or "序列号" => TrackingCode.Serial,
-        "lot-expiry" or "批号+到期日" => TrackingCode.LotExpiry,
-        _ => throw new ArgumentException($"追踪代码看不懂：{s}（none / lot / serial / lot-expiry）")
-    };
-
-    static ItemType ParseType(string s) => s switch
-    {
-        "inventory" or "库存" => ItemType.Inventory, "service" or "服务" => ItemType.Service,
-        "non-inventory" or "noninventory" or "非库存" => ItemType.NonInventory,
-        _ => throw new ArgumentException($"商品类型看不懂：{s}（inventory / service / non-inventory）")
-    };
-
-    static PriceProfitCalc ParseCalc(string s) => s switch
-    {
-        "profit=price-cost" or "利润=价格−成本" or "利润=价格-成本" => PriceProfitCalc.ProfitFromPrice,
-        "price=cost+profit" or "价格=成本+利润" => PriceProfitCalc.PriceFromProfit,
-        "none" or "不计算" => PriceProfitCalc.None,
-        _ => throw new ArgumentException($"价格/利润计算看不懂：{s}（profit=price-cost / price=cost+profit / none）")
-    };
 
     // ---------- master data ----------
     public static Account AddAccount(BcMaster m, AccountReq r)
@@ -452,7 +422,7 @@ public static class GlOps
     public static ItemTemplate PutTemplate(BcMaster m, TemplateReq r)
     {
         // 存货功能开关 first, before anything changes.
-        if (r.CostingMethod != null) m.CheckCosting(Costing(r.CostingMethod), $"商品模板 {r.Code} ");
+        if (r.CostingMethod is { } cm) m.CheckCosting(cm, $"商品模板 {r.Code} ");
         var t = m.Templates.FirstOrDefault(x => x.Code == r.Code);
         if (t == null) { m.Templates.Add(t = new ItemTemplate { Id = m.NextId(), Code = r.Code }); m.Log("商品模板", t.Code, "代码", null, t.Code, "新增"); }
         // 类别: "" clears it; an unknown code is an error, like on the item.
@@ -462,7 +432,7 @@ public static class GlOps
             var cat = m.Categories.FirstOrDefault(c => c.Code == r.Category) ?? throw new ArgumentException($"找不到商品类别：{r.Category}");
             t.Category = cat.Code; t.CategoryId = cat.Id;
         }
-        if (r.CostingMethod != null) t.Costing = Costing(r.CostingMethod);
+        if (r.CostingMethod is { } c) t.Costing = c;
         if (r.GenProdPostingGroup != null) t.GenProd = Group(m, m.GenProdGroups, r.GenProdPostingGroup);
         if (r.InventoryPostingGroup != null) t.InvGroup = Group(m, m.InvGroups, r.InventoryPostingGroup);
         if ((r.SalesTaxes ?? r.Taxes) is { } st) t.SalesTaxIds = ResolveTaxCodes(m, st);
@@ -501,8 +471,8 @@ public static class GlOps
         var before2 = (item.Type, item.UnitPrice, item.ProfitPercent, item.PriceCalc, item.StandardCost, item.IndirectCostPercent, item.Blocked, item.SalesBlocked, item.PurchaseBlocked, item.Unit);
         var beforeTracking = item.Tracking;
         // 存货功能开关 first, before anything changes.
-        if (r.TrackingCode != null) m.CheckTracking(ParseTracking(r.TrackingCode), $"商品 {item.Name} ");
-        if (r.CostingMethod != null || isNew) m.CheckCosting(r.CostingMethod != null ? Costing(r.CostingMethod) : item.Costing, $"商品 {item.Name} ");
+        if (r.TrackingCode is { } tc) m.CheckTracking(tc, $"商品 {item.Name} ");
+        if (r.CostingMethod != null || isNew) m.CheckCosting(r.CostingMethod ?? item.Costing, $"商品 {item.Name} ");
         // 名称: a different name renames the item (names are unique, documents keep the item id).
         if (!isNew && !string.IsNullOrWhiteSpace(r.Name) && r.Name.Trim() != item.Name)
         {
@@ -512,11 +482,11 @@ public static class GlOps
             item.Name = name;
             m.ItemsChanged();
         }
-        if (r.TrackingCode != null) item.Tracking = ParseTracking(r.TrackingCode);
-        if (r.Type != null) item.Type = ParseType(r.Type);
+        if (r.TrackingCode is { } tracking) item.Tracking = tracking;
+        if (r.Type is { } type) item.Type = type;
         if (r.UnitPrice is { } up) item.UnitPrice = up;
         if (r.ProfitPercent is { } pp) item.ProfitPercent = pp;
-        if (r.PriceProfitCalc != null) item.PriceCalc = ParseCalc(r.PriceProfitCalc);
+        if (r.PriceProfitCalc is { } calc) item.PriceCalc = calc;
         if (r.StandardCost is { } sc) item.StandardCost = sc;
         if (r.IndirectCostPercent is { } ic) item.IndirectCostPercent = ic;
         if (r.Blocked is { } b1) item.Blocked = b1;
@@ -545,7 +515,7 @@ public static class GlOps
             item.Category = cat.Code;
         }
         if (r.Unit != null) item.Unit = r.Unit;
-        if (r.CostingMethod != null) item.Costing = Costing(r.CostingMethod);
+        if (r.CostingMethod is { } costing) item.Costing = costing;
         if (r.GenProdPostingGroup != null) item.GenProd = Group(m, m.GenProdGroups, r.GenProdPostingGroup);
         if (r.InventoryPostingGroup != null) item.InvGroup = Group(m, m.InvGroups, r.InventoryPostingGroup);
         if ((r.SalesTaxes ?? r.Taxes) is { } st) item.SalesTaxIds = ResolveTaxCodes(m, st);
@@ -633,7 +603,7 @@ public static class GlOps
 
     public static List<TaxRep> Reps(BcMaster m, List<TaxRepReq> reps) => reps.Select(x => new TaxRep
     {
-        Use = TaxText.ParseUse(x.Use), Doc = TaxText.ParseDoc(x.Doc), Percent = x.Percent, AccountId = Acc(m, x.Account),
+        Use = x.Use ?? throw new ArgumentException("分配行要给用途：sale / purchase"), Doc = x.Doc, Percent = x.Percent, AccountId = Acc(m, x.Account),
         NonDeductible = x.NonDeductible, Unrealized = x.Unrealized, Tags = x.Tags ?? []
     }).ToList();
 
@@ -648,8 +618,8 @@ public static class GlOps
         var tx = m.Taxes.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         var isNew = tx == null;
         // 允许未实现增值税 off (总账设置): a VAT code can only be recognised on the invoice.
-        var category = r.Category != null ? TaxText.ParseCategory(r.Category) : tx?.Category ?? TaxCategory.Vat;
-        var trigger = r.Trigger != null ? TaxText.ParseTrigger(r.Trigger) : tx?.Trigger ?? TaxTrigger.Invoice;
+        var category = r.Category ?? tx?.Category ?? TaxCategory.Vat;
+        var trigger = r.Trigger ?? tx?.Trigger ?? TaxTrigger.Invoice;
         if (category == TaxCategory.Vat && trigger != TaxTrigger.Invoice && !m.GlSetup.UnrealizedVatEnabled)
             throw new ArgumentException($"总账设置没有开「允许未实现增值税」：增值税税码 {code} 不能设为「{trigger.Text()}」");
         // 模块功能开关 (预扣税, 反向征税): an unblocked code of that kind can't be made while it is off.
@@ -662,14 +632,14 @@ public static class GlOps
         if (tx == null) m.Taxes.Add(tx = new Tax { Id = m.NextId(), Code = code, Name = r.Name ?? code });
         var before = (tx.Name, tx.Rate, tx.AmountType, tx.Trigger, Reps: RepText(m, tx.Repartition), tx.Blocked);
         if (r.Name != null) tx.Name = r.Name;
-        if (r.Category != null) tx.Category = TaxText.ParseCategory(r.Category);
-        if (r.Scope != null) tx.Scope = TaxText.ParseScope(r.Scope);
-        if (r.AmountType != null) tx.AmountType = TaxText.ParseAmountType(r.AmountType);
+        if (r.Category is { } cat) tx.Category = cat;
+        if (r.Scope is { } scope) tx.Scope = scope;
+        if (r.AmountType is { } amountType) tx.AmountType = amountType;
         tx.Rate = tx.AmountType == TaxAmountType.Fixed ? r.Percent : r.Percent / 100m;
         if (r.PriceIncluded is { } pi) tx.PriceIncluded = pi;
         if (r.IncludeBaseAmount is { } iba) tx.IncludeBaseAmount = iba;
         if (r.Sequence is { } seq) tx.Sequence = seq;
-        if (r.Trigger != null) tx.Trigger = TaxText.ParseTrigger(r.Trigger);
+        if (r.Trigger is { } trig) tx.Trigger = trig;
         else if (isNew && tx.IsWithholding) tx.Trigger = TaxTrigger.Payment;
         if (r.UnrealizedSalesAccount != null) tx.UnrealizedSalesAccountId = Acc(m, r.UnrealizedSalesAccount);
         if (r.UnrealizedPurchaseAccount != null) tx.UnrealizedPurchAccountId = Acc(m, r.UnrealizedPurchaseAccount);
@@ -732,7 +702,7 @@ public static class GlOps
             fp.TaxMaps = r.TaxMaps.Select(x => new FiscalPositionTaxMap
             {
                 SourceTaxId = string.IsNullOrWhiteSpace(x.SourceTax) || x.SourceTax == "*" ? 0 : m.TaxByCode(x.SourceTax).Id,
-                SourceCategory = x.SourceCategory == null ? null : TaxText.ParseCategory(x.SourceCategory),
+                SourceCategory = x.SourceCategory,
                 DestTaxId = string.IsNullOrWhiteSpace(x.DestTax) ? null : m.TaxByCode(x.DestTax).Id
             }).ToList();
         }

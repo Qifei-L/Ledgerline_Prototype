@@ -31,10 +31,10 @@
                 {
                     <MudTextField T="string" Value="@_item.No" Label="编号（在卡片上用「改编号」修改）" Disabled="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 }
-                <MudSelect T="string" @bind-Value="_type" Label="类型" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    <MudSelectItem T="string" Value="@("inventory")">库存</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("non-inventory")">非库存</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("service")">服务</MudSelectItem>
+                <MudSelect T="ItemType" @bind-Value="_type" Label="类型" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="ItemType" Value="ItemType.Inventory">库存</MudSelectItem>
+                    <MudSelectItem T="ItemType" Value="ItemType.NonInventory">非库存</MudSelectItem>
+                    <MudSelectItem T="ItemType" Value="ItemType.Service">服务</MudSelectItem>
                 </MudSelect>
                 <MudTextField T="string" @bind-Value="_unit" Label="基本计量单位" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 <MudSelect T="string" @bind-Value="_category" Label="商品类别" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -50,8 +50,8 @@
 
         <FastTab Title="库存" Wide="true">
             <div class="ll-form-grid">
-                <MudSelect T="string" @bind-Value="_tracking" Label="追踪代码" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    @foreach (var (code, text) in Trackings) { <MudSelectItem T="string" Value="code">@text</MudSelectItem> }
+                <MudSelect T="TrackingCode" @bind-Value="_tracking" Label="追踪代码" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var t in Trackings) { <MudSelectItem T="TrackingCode" Value="t">@t.Text()</MudSelectItem> }
                 </MudSelect>
                 <MudNumericField T="decimal" @bind-Value="_gross" Label="毛重（kg）" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
                 <MudNumericField T="decimal" @bind-Value="_net" Label="净重（kg）" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
@@ -61,15 +61,15 @@
 
         <FastTab Title="成本与过账" Wide="true">
             <div class="ll-form-grid">
-                <MudSelect T="string" @bind-Value="_costing" Label="计价方法" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    @foreach (var (code, text) in Costings) { <MudSelectItem T="string" Value="code">@text</MudSelectItem> }
+                <MudSelect T="CostingMethod" @bind-Value="_costing" Label="计价方法" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var c in Costings) { <MudSelectItem T="CostingMethod" Value="c">@c.Text()</MudSelectItem> }
                 </MudSelect>
                 <MudNumericField T="decimal" @bind-Value="_standardCost" Label="标准成本" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
                 <MudNumericField T="decimal" @bind-Value="_indirect" Label="间接成本 %" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
                 <MudSelect T="string" @bind-Value="_genProd" Label="一般产品过账组" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (var g in _look.GenProds) { <MudSelectItem T="string" Value="g">@g</MudSelectItem> }
                 </MudSelect>
-                <MudSelect T="string" @bind-Value="_invGroup" Label="存货过账组" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(_type != "inventory")">
+                <MudSelect T="string" @bind-Value="_invGroup" Label="存货过账组" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(_type != ItemType.Inventory)">
                     @foreach (var g in _look.InvGroups) { <MudSelectItem T="string" Value="g">@g</MudSelectItem> }
                 </MudSelect>
             </div>
@@ -79,10 +79,10 @@
             <div class="ll-form-grid">
                 <MudNumericField T="decimal" @bind-Value="_price" Label="单价" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
                 <MudNumericField T="decimal" @bind-Value="_profit" Label="利润率 %" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
-                <MudSelect T="string" @bind-Value="_calc" Label="价格/利润计算" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    <MudSelectItem T="string" Value="@("profit=price-cost")">利润 = 价格 − 成本</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("price=cost+profit")">价格 = 成本 + 利润</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("none")">不计算</MudSelectItem>
+                <MudSelect T="PriceProfitCalc" @bind-Value="_calc" Label="价格/利润计算" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="PriceProfitCalc" Value="PriceProfitCalc.ProfitFromPrice">利润 = 价格 − 成本</MudSelectItem>
+                    <MudSelectItem T="PriceProfitCalc" Value="PriceProfitCalc.PriceFromProfit">价格 = 成本 + 利润</MudSelectItem>
+                    <MudSelectItem T="PriceProfitCalc" Value="PriceProfitCalc.None">不计算</MudSelectItem>
                 </MudSelect>
                 <MudSelect T="string" @bind-SelectedValues="_salesTaxes" MultiSelection="true" Label="默认销售税种" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (var t in _look.Taxes) { <MudSelectItem T="string" Value="t.Code">@t.Code</MudSelectItem> }
@@ -134,12 +134,14 @@
 </CardPage>
 
 @code {
-    static readonly (string, string)[] Costings =
-        [("average", CostingMethod.Average.Text()), ("fifo", CostingMethod.Fifo.Text()), ("standard", CostingMethod.Standard.Text()), ("specific", CostingMethod.Specific.Text())];
-    static readonly (string, string)[] Trackings =
-        [("none", TrackingCode.None.Text()), ("lot", TrackingCode.Lot.Text()), ("serial", TrackingCode.Serial.Text()), ("lot-expiry", TrackingCode.LotExpiry.Text())];
+    static readonly CostingMethod[] Costings = [CostingMethod.Average, CostingMethod.Fifo, CostingMethod.Standard, CostingMethod.Specific];
+    static readonly TrackingCode[] Trackings = [TrackingCode.None, TrackingCode.Lot, TrackingCode.Serial, TrackingCode.LotExpiry];
 
-    string _name = "", _type = "inventory", _unit = "件", _costing = "average", _tracking = "none", _calc = "profit=price-cost";
+    string _name = "", _unit = "件";
+    ItemType _type = ItemType.Inventory;
+    CostingMethod _costing = CostingMethod.Average;
+    TrackingCode _tracking = TrackingCode.None;
+    PriceProfitCalc _calc = PriceProfitCalc.ProfitFromPrice;
     string? _genProd, _vendor, _template, _category, _invGroup, _err;
     IReadOnlyCollection<string> _salesTaxes = [], _purchaseTaxes = [];
     decimal _price, _profit, _standardCost, _indirect, _gross, _net, _volume;
@@ -148,7 +150,7 @@
     decimal _point, _reorderQty, _maxInv, _safety;
     int _lead;
     /// 补货 shows for stock items when the book's 补货计划 switch is on.
-    bool PlanningOn => _type == "inventory" && _look.PlanningFeature;
+    bool PlanningOn => _type == ItemType.Inventory && _look.PlanningFeature;
 
     /// 模板带出的字段（类别、计价方法、科目组、税种）。
     record TemplatePick(string Code, string? Category, CostingMethod Costing, string GenProd, string InvGroup, List<string> SalesTaxes, List<string> PurchaseTaxes);
@@ -191,11 +193,11 @@
             _item = found == null ? null : new ItemHead(found.Id, found.No, found.Name, found.Category);
             if (found is { } i)
             {
-                _name = i.Name; _type = TypeCode(i.Type); _unit = i.Unit; _category = i.Category; _tracking = TrackingCodeOf(i.Tracking);
-                _costing = CostingCode(i.Costing); _genProd = i.GenProd == "" ? null : i.GenProd; _invGroup = i.InvGroup == "" ? null : i.InvGroup;
+                _name = i.Name; _type = i.Type; _unit = i.Unit; _category = i.Category; _tracking = i.Tracking;
+                _costing = i.Costing; _genProd = i.GenProd == "" ? null : i.GenProd; _invGroup = i.InvGroup == "" ? null : i.InvGroup;
                 _salesTaxes = Codes(i.SalesTaxIds); _purchaseTaxes = Codes(i.PurchaseTaxIds);
                 _price = i.UnitPrice; _profit = i.ProfitPercent; _standardCost = i.StandardCost; _indirect = i.IndirectCostPercent;
-                _calc = i.PriceCalc switch { PriceProfitCalc.PriceFromProfit => "price=cost+profit", PriceProfitCalc.None => "none", _ => "profit=price-cost" };
+                _calc = i.PriceCalc;
                 _blocked = i.Blocked; _salesBlocked = i.SalesBlocked; _purchaseBlocked = i.PurchaseBlocked;
                 _gross = i.GrossWeight; _net = i.NetWeight; _volume = i.UnitVolume; _barcode = i.Barcode;
                 if (gl.M.Plannings.FirstOrDefault(x => x.ItemId == i.Id) is { } pl)
@@ -208,7 +210,7 @@
             else _err = $"找不到商品 #{id}";
         }
         // 新建: 科目组 start empty; the accountant picks them (or a template fills them), no silent first-in-list default.
-        else _costing = CostingCode(_look.DefaultCosting);
+        else _costing = _look.DefaultCosting;
         _start = Snap();
     }
 
@@ -217,21 +219,16 @@
         : _policy == "fixed" && _reorderQty <= 0 ? "固定再订货数量策略要填再订货数量"
         : _policy == "max" && _maxInv <= _point ? "最大库存要大于再订货点" : null;
 
-    static string TypeCode(ItemType t) => t switch { ItemType.Service => "service", ItemType.NonInventory => "non-inventory", _ => "inventory" };
-    static string TrackingCodeOf(TrackingCode t) => t switch { TrackingCode.Lot => "lot", TrackingCode.Serial => "serial", TrackingCode.LotExpiry => "lot-expiry", _ => "none" };
-
     /// A template fills category, costing, groups and taxes (the same fields AddItem takes from it).
     void UseTemplate(string? code)
     {
         _template = code;
         if (_look.Templates.FirstOrDefault(t => t.Code == code) is not { } t) return;
-        _category = t.Category; _costing = CostingCode(t.Costing);
+        _category = t.Category; _costing = t.Costing;
         if (t.GenProd != "") _genProd = t.GenProd;
         if (t.InvGroup != "") _invGroup = t.InvGroup;
         _salesTaxes = t.SalesTaxes.ToList(); _purchaseTaxes = t.PurchaseTaxes.ToList();
     }
-
-    static string CostingCode(CostingMethod c) => c switch { CostingMethod.Fifo => "fifo", CostingMethod.Standard => "standard", CostingMethod.Specific => "specific", _ => "average" };
 
     void Save()
     {
@@ -239,7 +236,7 @@
         // Category "" clears it on edit; BaseUnit is what SetItem reads for the unit (Unit only seeds a new item).
         var r = new ItemReq(_name.Trim(), Unit: _unit, BaseUnit: _item == null ? null : _unit,
             Category: _category ?? (_item?.Category != null ? "" : null), CostingMethod: _costing,
-            GenProdPostingGroup: string.IsNullOrEmpty(_genProd) ? null : _genProd, InventoryPostingGroup: _type == "inventory" ? _invGroup : null,
+            GenProdPostingGroup: string.IsNullOrEmpty(_genProd) ? null : _genProd, InventoryPostingGroup: _type == ItemType.Inventory ? _invGroup : null,
             Type: _type, UnitPrice: _price, ProfitPercent: _profit, PriceProfitCalc: _calc, StandardCost: _standardCost, IndirectCostPercent: _indirect,
             Blocked: _blocked, SalesBlocked: _salesBlocked, PurchaseBlocked: _purchaseBlocked, TrackingCode: _tracking,
             GrossWeight: _gross, NetWeight: _net, UnitVolume: _volume,

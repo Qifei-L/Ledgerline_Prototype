@@ -372,9 +372,9 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var size = Math.Clamp(pageSize ?? 100, 1, 1000);
             var p = Math.Max(1, page ?? 1);
             return new ItemListView(rows.Count, p, size, f.ToDict(), sw.ElapsedMilliseconds,
-                sorted.Skip((p - 1) * size).Take(size).Select(i => new ItemListRow(i.No, i.Name, i.Type.Text(), i.Category, i.Unit, i.Costing.Text(),
+                sorted.Skip((p - 1) * size).Take(size).Select(i => new ItemListRow(i.No, i.Name, i.Type, i.Category, i.Unit, i.Costing,
                     i.GenProd, i.InvGroup, Taxes(gl, i.SalesTaxIds), Taxes(gl, i.PurchaseTaxIds),
-                    i.UnitPrice, ItemFilter.BlockText(i), i.Tracking.Text(), gl.ItemQty(i.Id), values.GetValueOrDefault(i.Id))).ToList());
+                    i.UnitPrice, ItemFilter.BlockText(i), i.Tracking, gl.ItemQty(i.Id), values.GetValueOrDefault(i.Id))).ToList());
         });
 
     public ItemView Item(Caller c, string name) => exec.Read(c, Permissions.InventoryRead, gl => ItemOf(gl, GlOps.FindItem(gl.M, name)));
@@ -470,11 +470,11 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     static LocationView Location(Location l) => new(l.Id, l.Code, l.Name, l.Name2, l.Address, l.Address2, l.City, l.PostCode, l.County,
         l.Country, l.Contact, l.Phone, l.Fax, l.Email, l.HomePage);
 
-    static ItemView ItemOf(GlBook gl, Item i) => new(i.Id, i.No, i.Name, i.Type.Text(), i.Unit, i.CategoryId, i.Category, i.Costing.Text(),
+    static ItemView ItemOf(GlBook gl, Item i) => new(i.Id, i.No, i.Name, i.Type, i.Unit, i.CategoryId, i.Category, i.Costing,
         i.GenProd, i.InvGroup, Taxes(gl, i.SalesTaxIds), Taxes(gl, i.PurchaseTaxIds),
         gl.UnitCost(i), gl.LastDirectCost(i), i.StandardCost, i.IndirectCostPercent, gl.CostAdjusted(i),
-        i.UnitPrice, gl.ShownProfitPercent(i), i.PriceCalc.Text(), gl.EffectivePrice(i),
-        i.Blocked, i.SalesBlocked, i.PurchaseBlocked, i.Tracking.Text(),
+        i.UnitPrice, gl.ShownProfitPercent(i), i.PriceCalc, gl.EffectivePrice(i),
+        i.Blocked, i.SalesBlocked, i.PurchaseBlocked, i.Tracking,
         gl.OnHand(i.Id).Select(x => new TrackingView(x.Lot, x.Serial, gl.M.LocName(x.Location), x.Qty, x.Expiry?.ToString("yyyy-MM-dd"))).ToList(),
         gl.ItemQty(i.Id), gl.ItemValue(i.Id), i.GrossWeight, i.NetWeight, i.UnitVolume, i.Barcode);
 
@@ -485,7 +485,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     {
         var s = gl.M.InvSetup;
         return new(s.ExpectedCostPostingToGl, s.DefaultLocationId, s.DefaultLocationId == 0 ? null : gl.M.LocName(s.DefaultLocationId),
-            s.AverageCostCalcType.ToString(), s.LocationMandatory, s.PreventNegativeInventory, s.DefaultCostingMethod.Text(), s.VariantMandatoryIfExists,
+            s.AverageCostCalcType, s.LocationMandatory, s.PreventNegativeInventory, s.DefaultCostingMethod, s.VariantMandatoryIfExists,
             s.TransferSteps, s.InTransitLocationId == 0 ? null : gl.M.LocName(s.InTransitLocationId));
     }
 
