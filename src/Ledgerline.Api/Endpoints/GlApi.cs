@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Prototypes.GeneralLedger;
 
+/// 模块开关: module = Trade / Inventory / Manufacturing / ... or its Chinese name.
+public record ModuleSwitchReq(string Module, bool On);
+
 /// Local JSON API for the append-only G/L.
 public static class GlApi
 {
@@ -75,6 +78,7 @@ public static class GlApi
         no = d.No, type = d.Kind.Text(), date = d.Date.ToString("yyyy-MM-dd"),
         currency = d.Currency == "" ? null : d.Currency, currencyRate = d.Currency == "" ? (decimal?)null : d.Rate, dueDate = d.DueDate?.ToString("yyyy-MM-dd"),
         pmtDiscountDate = d.PmtDiscDate?.ToString("yyyy-MM-dd"), pmtDiscountPercent = d.PmtDiscPct, externalDocumentNo = d.ExtDocNo == "" ? null : d.ExtDocNo,
+        comment = d.Comment == "" ? null : d.Comment,
         ledgerEntries = gl.CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No).Select(e => FinanceApi.CvOut(gl, e)),
         contact = gl.M.ContactById(d.ContactId)?.Name, location = d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
         toLocation = d.ToLocationId == 0 ? null : gl.M.LocName(d.ToLocationId),
@@ -332,6 +336,22 @@ public static class GlApi
             return new { code, blocked = i.Blocked, directPosting = i.DirectPosting, fxValuationAccount = i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId) };
         }));
         api.MapPut("/accounts/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.GlCoaManage, "主数据维护", gl => { var a = GlOps.RenameAccountCode(gl.M, id, r.Code); return new { id = a.Id, code = a.Code, name = a.Name }; }));
+        // 删除科目: refused when it has entries, or (检查科目使用情况 on) when a setup still points to it.
+        api.MapDelete("/accounts/{code}", (HttpContext http, string code) => WExempt(http, Permissions.GlCoaManage, "主数据维护", gl => { var a = GlOps.DeleteAccount(gl, code); return new { deleted = a.Label }; }));
+        // 模块开关 (per book): 总账、税务、应收应付、银行 always on; the rest can be turned off.
+        api.MapGet("/setup/modules", (HttpContext http) => Do(http, Permissions.SettingsRead, gl =>
+            Enum.GetValues<BookModule>().Select(m => new { module = m.ToString(), name = m.Text(), on = gl.M.ModuleOn(m) }).ToList()));
+        api.MapPut("/setup/modules", (HttpContext http, ModuleSwitchReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl =>
+        {
+            var m = BookModuleText.Parse(r.Module);
+            gl.M.SetModule(m, r.On);
+            return new { module = m.ToString(), name = m.Text(), on = gl.M.ModuleOn(m) };
+        }));
+        // 用户过账时间登记 (总账设置 / 用户设置 · 登记时间).
+        api.MapGet("/setup/time-register", (HttpContext http, string? user) => Do(http, Permissions.SettingsRead, gl =>
+            gl.M.TimeRegister.Where(e => user == null || e.User == user).OrderBy(e => e.Date).ThenBy(e => e.User)
+                .Select(e => new { user = e.User, date = e.Date.ToString("yyyy-MM-dd"), firstAt = e.FirstAt.ToString("HH:mm:ss"), lastAt = e.LastAt.ToString("HH:mm:ss"), minutes = e.Minutes, postings = e.Postings })
+                .ToList()));
         api.MapPost("/locations", (HttpContext http, LocationReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => { var l = GlOps.AddLocation(gl.M, r); return new { id = l.Id, code = l.Code, name = l.Name }; }));
         api.MapPut("/locations/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => { var l = GlOps.RenameLocationCode(gl.M, id, r.Code); return new { id = l.Id, code = l.Code, name = l.Name }; }));
         api.MapPost("/contacts", (HttpContext http, ContactReq r) => WExempt(http, ContactWritePermission(r), "主数据维护", gl =>

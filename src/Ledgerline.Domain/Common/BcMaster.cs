@@ -20,6 +20,27 @@ public static class Money
     }
 
     public static decimal Round(decimal v) => Math.Round(v, Decimals, MidpointRounding.AwayFromZero);
+
+    static readonly AsyncLocal<Ledgerline.Domain.BcConfig.VatRoundingType?> _vatType = new();
+
+    /// 增值税舍入方式 (总账设置) for the taxes computed inside the scope; outside one, VAT rounds like any amount.
+    public static IDisposable VatScope(Ledgerline.Domain.BcConfig.VatRoundingType t)
+    {
+        var prev = _vatType.Value;
+        _vatType.Value = t;
+        return new ActionScope(() => _vatType.Value = prev);
+    }
+
+    public static bool VatNearest => (_vatType.Value ?? Ledgerline.Domain.BcConfig.VatRoundingType.Nearest) == Ledgerline.Domain.BcConfig.VatRoundingType.Nearest;
+
+    /// A VAT amount rounded to the current decimals: 四舍五入 (half away from zero), or 向上 / 向下 on the absolute amount.
+    public static decimal VatRound(decimal v) =>
+        VatNearest ? Round(v) : Ledgerline.Domain.BcConfig.RoundingTypeText.RoundTo(_vatType.Value!.Value, v, 1m / (decimal)Math.Pow(10, Decimals));
+
+    sealed class ActionScope(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
     /// The same rounding to another precision (a book's LCY decimals or a foreign currency's decimals).
     public static decimal Round(decimal v, int decimals) => Math.Round(v, Math.Clamp(decimals, 0, 6), MidpointRounding.AwayFromZero);
 
@@ -183,6 +204,14 @@ public class InventorySettings
     public int DefaultLocationId { get; set; }
     /// 平均成本核算维度: 默认按商品+仓库独立核算，防止跨仓串池拉偏单位成本.
     public AverageCostCalcType AverageCostCalcType { get; set; } = AverageCostCalcType.ItemLocation;
+    /// 必须指定仓库 (Location Mandatory): every stock line names its warehouse; the default warehouse is not used.
+    public bool LocationMandatory { get; set; }
+    /// 禁止负库存 (Prevent Negative Inventory): an outbound line can't take an item's stock at a warehouse below 0.
+    public bool PreventNegativeInventory { get; set; }
+    /// 默认成本核算方法 (Default Costing Method): for a new item that doesn't say.
+    public CostingMethod DefaultCostingMethod { get; set; } = CostingMethod.Average;
+    /// 有变体必须选变体 (Variant Mandatory if Exists).
+    public bool VariantMandatoryIfExists { get; set; }
 }
 
 /// 商品模板 (Item Template): pre-fills a new item's fields.
@@ -305,6 +334,38 @@ public class ReturnRate
     public DateTime Date { get; set; }
     public decimal Rate { get; set; }
     public string Source { get; set; } = "";
+}
+
+/// 模块 a book can turn off. 总账、税务、应收应付、银行 are the core and always on.
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum BookModule { Trade, Inventory, Manufacturing, Service, Warehouse, FixedAssets, Projects, Approvals }
+
+public static class BookModuleText
+{
+    public static string Text(this BookModule m) => m switch
+    {
+        BookModule.Trade => "购销", BookModule.Inventory => "存货", BookModule.Manufacturing => "生产", BookModule.Service => "服务",
+        BookModule.Warehouse => "仓储", BookModule.FixedAssets => "固定资产", BookModule.Projects => "项目", _ => "审批"
+    };
+
+    public static BookModule Parse(string s)
+    {
+        foreach (var m in Enum.GetValues<BookModule>())
+            if (m.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase) || m.Text() == s.Trim()) return m;
+        throw new ArgumentException($"没有模块：{s}（可选：{string.Join(" / ", Enum.GetValues<BookModule>().Select(x => x.Text()))}）");
+    }
+}
+
+/// 用户过账时间登记 (BC User Time Register): per user and day, the first and last posting time and how many documents posted.
+public class TimeRegisterEntry
+{
+    public string User { get; set; } = "";
+    public DateTime Date { get; set; }
+    public DateTime FirstAt { get; set; }
+    public DateTime LastAt { get; set; }
+    public int Postings { get; set; }
+    /// Minutes between the first and the last posting of the day.
+    public int Minutes => (int)(LastAt - FirstAt).TotalMinutes;
 }
 
 /// 总账设置里的增值税字段.
@@ -446,6 +507,41 @@ public partial class BcMaster
     public List<GroupCode> SourceCodes { get; set; } = new();
     public List<GroupCode> ReasonCodes { get; set; } = new();
     public List<ChangeLogEntry> ChangeLog { get; set; } = new();
+    /// 总账设置 / 销售与应收设置 / 采购与应付设置 (BC 表 98 / 311 / 312): the book's switches, written by the template when the book is made.
+    public Ledgerline.Domain.BcConfig.GlSetup GlSetup { get; set; } = new();
+    public Ledgerline.Domain.BcConfig.SalesReceivablesSetup SalesSetup { get; set; } = new();
+    public Ledgerline.Domain.BcConfig.PurchasesPayablesSetup PurchaseSetup { get; set; } = new();
+    /// 用户过账时间登记 (User Time Register), kept when 总账设置 or the user's setup turns 登记时间 on.
+    public List<TimeRegisterEntry> TimeRegister { get; set; } = new();
+    /// The setups above have been written for this book (when it was made, or once for a book made before they lived here).
+    public bool SetupsWritten { get; set; }
+    /// 模块开关: the modules turned off in this book (none listed = all on). Their documents don't post and their API refuses.
+    public List<BookModule> ModulesOff { get; set; } = new();
+    public bool ModuleOn(BookModule m) => !ModulesOff.Contains(m);
+
+    /// Refuses when the module is off.
+    public void RequireModule(BookModule m)
+    {
+        if (!ModuleOn(m)) throw new Ledgerline.Domain.Platform.ValidationDomainException($"本账套没有启用「{m.Text()}」模块（在设置 · 模块开关里打开）");
+    }
+
+    /// Turn a module on or off.
+    public void SetModule(BookModule m, bool on)
+    {
+        if (ModuleOn(m) == on) return;
+        Log("模块开关", m.Text(), "启用", on ? "否" : "是", on ? "是" : "否");
+        if (on) ModulesOff.Remove(m); else ModulesOff.Add(m);
+    }
+
+    /// The setup values that follow the book itself, written once: invoice rounding to the amount decimals, and unrealized VAT
+    /// allowed when a VAT code is recognised later than the invoice. Everything else keeps BC's default until the template sets it.
+    public void WriteSetupDefaults()
+    {
+        if (SetupsWritten) return;
+        GlSetup.InvoiceRoundingPrecision = 1m / (decimal)Math.Pow(10, Math.Clamp(Company.AmountDecimals, 0, 6));
+        GlSetup.UnrealizedVatEnabled = Taxes.Any(t => t.Category == TaxCategory.Vat && t.Trigger != TaxTrigger.Invoice);
+        SetupsWritten = true;
+    }
     public VatSettings Vat { get; set; } = new();
     public CompanyInfo Company { get; set; } = new();
     /// 申报汇率: rates for a return filed in another currency (Cambodia: KHR at the NBC month-end rate).
@@ -575,10 +671,15 @@ public partial class BcMaster
                 ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到仓库：{key}");
             return LocationId.From(found.Id);
         }
+        if (InvSetup.LocationMandatory)
+            throw new Ledgerline.Domain.Platform.ValidationDomainException($"存货设置开了「必须指定仓库」，要写明仓库（{context}）");
         if (InvSetup.DefaultLocationId != 0 && LocationById(InvSetup.DefaultLocationId) != null)
             return LocationId.From(InvSetup.DefaultLocationId);
         throw new Ledgerline.Domain.Platform.ValidationDomainException($"未指定仓库，且账套存货设置未配置默认仓库（{context}）");
     }
+
+    /// The warehouse a new document starts with: the default one, unless 存货设置 says 必须指定仓库 (then none).
+    public int DefaultLocationForNew => InvSetup.LocationMandatory ? 0 : InvSetup.DefaultLocationId;
     public Tax? Tax(int id) => Taxes.FirstOrDefault(t => t.Id == id);
     public Tax TaxByCode(string code) => Taxes.FirstOrDefault(t => t.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"找不到税种：{code}");

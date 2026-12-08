@@ -59,6 +59,7 @@ public partial class GlBook
         M = s.M;
         M.NoteDrafts ??= new();
         M.ReturnOrders ??= new();
+        M.WriteSetupDefaults();
         Docs.Clear(); Docs.AddRange(s.Docs);
         Entries.Clear(); Entries.AddRange(s.Entries);
         Registers.Clear(); Registers.AddRange(s.Registers);

@@ -19,7 +19,8 @@ public sealed record UpdateGlSetupReq(
     decimal? InvoiceRoundingPrecision = null,
     string? LocalCurrencyCode = null,
     bool? UnrealizedVatEnabled = null,
-    VatRoundingType? VatRoundingType = null);
+    VatRoundingType? VatRoundingType = null,
+    VatRoundingType? InvRoundingType = null);
 
 public sealed record UpdateSalesSetupReq(
     bool? ExactCostReversingMandatory = null,
@@ -29,7 +30,13 @@ public sealed record UpdateSalesSetupReq(
     bool? DefaultShipmentOnInvoice = null,
     bool? AllowDirectCreditMemo = null,
     bool? AllowDirectDebitNote = null,
-    bool? CopyCommentsToInvoice = null);
+    bool? CopyCommentsToInvoice = null,
+    bool? OverdueWarning = null,
+    bool? StockoutWarning = null,
+    bool? ReturnReceiptOnCreditMemo = null,
+    bool? ExtDocNoMandatory = null,
+    bool? CheckPrepmtWhenPosting = null,
+    DefaultQtyMode? DefaultQtyToShip = null);
 
 public sealed record UpdatePurchaseSetupReq(
     bool? ExactCostReversingMandatory = null,
@@ -37,7 +44,12 @@ public sealed record UpdatePurchaseSetupReq(
     bool? ReceiptOnInvoice = null,
     bool? AllowDirectCreditMemo = null,
     bool? AllowDirectDebitNote = null,
-    bool? StrictPurchasePricing = null);
+    bool? StrictPurchasePricing = null,
+    bool? InvoiceRounding = null,
+    bool? ReturnShipmentOnCreditMemo = null,
+    bool? CopyCommentsToInvoice = null,
+    bool? CheckPrepmtWhenPosting = null,
+    DefaultQtyMode? DefaultQtyToReceive = null);
 
 public sealed record UpsertUserPostingSetupReq(
     UserId UserId,
@@ -91,7 +103,8 @@ public sealed record DimensionValidationResult(
     int CheckedRuleCount,
     string Message);
 
-/// 信用额度检查: Balance + Amount = Total (LCY) against CreditLimit (0 = no limit); Warn / Block per Sales Setup.
+/// 信用额度检查: Balance + Amount = Total (LCY) against CreditLimit (0 = no limit); Warn / Block per Sales Setup;
+/// Overdue = open invoices past due, OverdueWarn when 逾期余额提醒 is on.
 public sealed record CreditCheckResult(
     string Customer,
     decimal CreditLimit,
@@ -100,7 +113,9 @@ public sealed record CreditCheckResult(
     decimal Total,
     bool Over,
     bool Warn,
-    bool Block);
+    bool Block,
+    decimal Overdue,
+    bool OverdueWarn);
 
 public sealed record UpsertItemUomReq(
     int? Id,
@@ -161,6 +176,14 @@ public sealed class BcConfigService(
         }
     }
 
+    /// 用户设置 · 登记时间 for this user in this book.
+    public bool RegisterTime(int bookId, int userId)
+    {
+        if (bookId <= 0 || userId <= 0) return false;
+        if (!_states.TryGetValue(BookId.From(bookId), out var state)) return false;
+        lock (state.Sync) return state.UserSetups.TryGetValue(UserId.From(userId), out var s) && s.RegisterTime;
+    }
+
     // ============================================================
     // IBookPrePostValidator
     // ============================================================
@@ -171,111 +194,32 @@ public sealed class BcConfigService(
         if (bookId <= 0) return;
         if (!_states.TryGetValue(BookId.From(bookId), out var state)) return;
 
-        bool extDocMandatory;
+        // The setup switches (总账 / 销售 / 采购 / 存货设置) are checked by GlBook itself; here only what this service keeps:
+        // dimensions and their rules, and item variants.
         bool hasDimRules;
         bool hasVariants;
-        bool salesExactCost, purchExactCost, salesDirectCm, salesDirectDn, purchDirectCm, purchDirectDn;
-        bool invRounding, strictPurchPrice, receiptOnInvoice, shipmentOnInvoice;
-        decimal roundingPrecision;
         List<(string Dim, string? Value, string? Name)> blockedDims;
         lock (state.Sync)
         {
-            extDocMandatory = state.PurchaseSetup.ExtDocNoMandatory;
             hasDimRules = state.DimensionCombinations.Count > 0 || state.DefaultDimensions.Count > 0;
             hasVariants = state.ItemVariants.Count > 0;
-            salesExactCost = state.SalesSetup.ExactCostReversingMandatory;
-            purchExactCost = state.PurchaseSetup.ExactCostReversingMandatory;
-            salesDirectCm = state.SalesSetup.AllowDirectCreditMemo;
-            salesDirectDn = state.SalesSetup.AllowDirectDebitNote;
-            purchDirectCm = state.PurchaseSetup.AllowDirectCreditMemo;
-            purchDirectDn = state.PurchaseSetup.AllowDirectDebitNote;
-            invRounding = state.SalesSetup.InvoiceRounding;
-            roundingPrecision = state.GlSetup.InvoiceRoundingPrecision;
-            strictPurchPrice = state.PurchaseSetup.StrictPurchasePricing;
-            receiptOnInvoice = state.PurchaseSetup.ReceiptOnInvoice;
-            shipmentOnInvoice = state.SalesSetup.DefaultShipmentOnInvoice;
             // Value null = the whole dimension is blocked; a value matches by code or by name (as FindDimensionValue does).
             blockedDims = state.Dimensions.Values.Where(x => x.Blocked).Select(x => (x.Code, (string?)null, (string?)null))
                 .Concat(state.Dimensions.Values.SelectMany(x => x.Values.Where(v => v.Blocked).Select(v => (x.Code, (string?)v.Code, (string?)v.Name))))
                 .ToList();
         }
 
-        if (extDocMandatory && doc.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote && string.IsNullOrWhiteSpace(doc.ExtDocNo))
-            throw new ValidationDomainException("采购设置已启用「外部单据号必填」，请填写供应商发票/单据号后再过账");
-
-        // 允许独立贷项 / 借项通知单 off: the note must name the posted invoice it corrects.
-        var direct = doc.AppliesToDocId == 0 && string.IsNullOrWhiteSpace(doc.OriginalDocNo);
-        if (direct)
-        {
-            var refused = doc.Kind switch
-            {
-                GlKind.SalesCreditMemo => !salesDirectCm ? "销售设置没有开「允许独立销售贷项通知单」" : null,
-                GlKind.SalesDebitNote => !salesDirectDn ? "销售设置没有开「允许独立销售借项通知单」" : null,
-                GlKind.PurchaseCreditMemo => !purchDirectCm ? "采购设置没有开「允许独立采购贷项通知单」" : null,
-                GlKind.PurchaseDebitNote => !purchDirectDn ? "采购设置没有开「允许独立采购借项通知单」" : null,
-                _ => null
-            };
-            if (refused != null)
-                throw new ValidationDomainException($"{refused}：{doc.Kind.Text()}要指定原发票后再过账");
-        }
-
-        // 强制精确成本回冲: every stock item coming back (sales return / credit memo) or going back (purchase return / credit memo)
-        // must take its cost from the original item entry: an apply-from entry, a line of the original invoice, or a return line.
-        var exact = doc.Kind switch
-        {
-            GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt => salesExactCost,
-            GlKind.PurchaseCreditMemo or GlKind.PurchaseReturnShipment => purchExactCost,
-            _ => false
-        };
-        var undo = doc.Kind is GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment && doc.AppliesToDocId != 0;
-        if (exact && !undo)
+        // 有变体必须选变体 (存货设置): a stock line of an item that has variants names one.
+        if (hasVariants && gl.M.InvSetup.VariantMandatoryIfExists)
         {
             foreach (var l in doc.Lines)
             {
-                if (l.ItemId == 0 || l.ChargeNo != null) continue;
+                if (l.ItemId == 0 || l.ChargeNo != null || !string.IsNullOrWhiteSpace(l.VariantCode)) continue;
                 var item = gl.M.ItemById(l.ItemId);
                 if (item == null || item.Type != ItemType.Inventory) continue;
-                var linked = l.ApplyFromIleNo != 0 || l.ReturnReceiptIleNo != 0 || l.ReturnShipmentIleNo != 0
-                    || l.OrigLine >= 0 && doc.AppliesToDocId != 0;
-                if (!linked)
-                    throw new ValidationDomainException(
-                        $"{(doc.Kind is GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt ? "销售" : "采购")}设置开了「强制精确成本回冲」：" +
-                        $"{item.Name} 要指定原出入库分录（按原单退货）后再过账");
-            }
-        }
-
-        // 发票舍入: the sales document's total is rounded to G/L Setup's precision when it posts.
-        doc.InvRoundingPrecision = invRounding && doc.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote
-            ? roundingPrecision : 0m;
-
-        // 开票时默认自动收货 / 发货 off: an invoice can't move stock itself; its stock lines come from posted receipt / shipment lines.
-        if (!receiptOnInvoice && doc.Kind == GlKind.PurchaseInvoice || !shipmentOnInvoice && doc.Kind == GlKind.SalesInvoice)
-        {
-            var purchase = doc.Kind == GlKind.PurchaseInvoice;
-            foreach (var l in doc.Lines)
-            {
-                if (l.ItemId == 0 || l.ChargeNo != null || (purchase ? l.ReceiptIleNo : l.ShipmentIleNo) != 0) continue;
-                var item = gl.M.ItemById(l.ItemId);
-                if (item == null || item.Type != ItemType.Inventory) continue;
-                throw new ValidationDomainException(purchase
-                    ? $"采购设置没有开「开票时默认自动收货」：{item.Name} 要先过账收货，再从收货行开票"
-                    : $"销售设置没有开「开票时默认自动发货」：{item.Name} 要先过账发货，再从发货行开票");
-            }
-        }
-
-        // 严格采购定价校验: a purchase line's unit price must be the price list's price for the vendor, item, currency, quantity
-        // and date (GlBook.PriceFor); an item with no applicable price-list line is not checked.
-        if (strictPurchPrice && doc.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt && doc.AppliesToDocId == 0)
-        {
-            foreach (var l in doc.Lines)
-            {
-                if (l.ItemId == 0 || l.ChargeNo != null) continue;
-                var item = gl.M.ItemById(l.ItemId);
-                if (item == null) continue;
-                if (gl.PriceFor(OrderSide.Purchase, item, doc.ContactId.Value, doc.Currency, Math.Abs(l.Qty), doc.Date) is not { } listed) continue;
-                if (l.Price != listed)
-                    throw new ValidationDomainException(
-                        $"采购设置开了「严格采购定价校验」：{item.Name} 单价 {l.Price:0.####} 和价格表的 {listed:0.####}{(doc.Currency == "" ? "" : " " + doc.Currency)} 不同");
+                bool has;
+                lock (state.Sync) has = state.ItemVariants.Any(v => !v.Blocked && (v.ItemId.Value == item.Id || v.ItemCode.Equals(item.No, StringComparison.OrdinalIgnoreCase)));
+                if (has) throw new ValidationDomainException($"存货设置开了「有变体必须选变体」：{item.Name} 有变体，要选一个变体后再过账");
             }
         }
 
@@ -327,118 +271,101 @@ public sealed class BcConfigService(
         }
     }
 
-    /// 超信用额度禁止过账 (Sales Setup): after a document has written its customer entries, a customer whose balance (LCY) now
-    /// exceeds a credit limit above 0 refuses the posting, when the document raised that balance (invoices, debit notes).
-    /// Payments, refunds and credit memos are never stopped.
-    public void ValidateAfterEntries(int bookId, GlBook gl, GlDoc doc)
+    /// 信用额度检查 for a customer and an amount about to be invoiced (LCY): balance now + amount against the card's credit limit,
+    /// and the overdue balance on the date. Warn / Block / OverdueWarn say what Sales Setup does with it; a credit limit of 0 means no limit.
+    public static CreditCheckResult CreditCheck(GlBook gl, Contact c, decimal amountLcy, DateTime asOf)
     {
-        if (bookId <= 0) return;
-        if (!_states.TryGetValue(BookId.From(bookId), out var state)) return;
-        bool block;
-        lock (state.Sync) block = state.SalesSetup.BlockOverCreditLimit;
-        if (!block) return;
-
-        var raised = gl.CvEntries
-            .Where(e => e.DocId == doc.Id && e.Side == CvSide.Customer && e.DocType is CvDocType.Invoice or CvDocType.DebitNote)
-            .GroupBy(e => e.ContactId);
-        foreach (var g in raised)
-        {
-            var amount = g.Sum(e => e.AmountLcy);
-            if (amount <= 0) continue;
-            var c = gl.M.ContactById(g.Key);
-            if (c == null) continue;
-            var check = CreditCheck(gl, c, 0m, state);
-            if (check.Over)
-                throw new ValidationDomainException(
-                    $"客户 {c.Name} 超出信用额度：额度 {check.CreditLimit:N2}，过账后余额 {check.Balance:N2}（本单 {amount:N2}）。销售设置开了「超信用额度禁止过账」");
-        }
-    }
-
-    /// 信用额度检查 for a customer and an amount about to be invoiced (LCY): balance now + amount against the card's credit limit.
-    /// Warn / Block say what Sales Setup does with it; a credit limit of 0 means no limit.
-    public CreditCheckResult CreditCheck(int bookId, GlBook gl, Contact c, decimal amountLcy) =>
-        CreditCheck(gl, c, amountLcy, GetOrSeedState(bookId));
-
-    static CreditCheckResult CreditCheck(GlBook gl, Contact c, decimal amountLcy, BookBcConfigState state)
-    {
-        bool warn, block;
-        lock (state.Sync) { warn = state.SalesSetup.CreditLimitWarning; block = state.SalesSetup.BlockOverCreditLimit; }
+        var s = gl.M.SalesSetup;
         var balance = gl.BalanceLcy(CvSide.Customer, c.Id);
         var total = balance + amountLcy;
         var over = c.CreditLimit > 0 && total > c.CreditLimit;
-        return new CreditCheckResult(c.Name, c.CreditLimit, balance, amountLcy, total, over, over && warn, over && block);
+        var overdue = gl.OverdueLcy(c.Id, asOf);
+        return new CreditCheckResult(c.Name, c.CreditLimit, balance, amountLcy, total, over, over && s.CreditLimitWarning, over && s.BlockOverCreditLimit,
+            overdue, overdue > 0 && s.OverdueWarning);
     }
 
     // ============================================================
     // 1. G/L, Sales & Receivables, Purchases & Payables Setups
     // ============================================================
 
+    /// One setting changed on a setup page: set it and write the book's change log (only when it really changes).
+    static void Put<T>(BcMaster m, string table, string field, T? value, Func<T> get, Action<T> set) where T : struct
+    {
+        if (value is not { } v || EqualityComparer<T>.Default.Equals(get(), v)) return;
+        m.Log(table, table, field, Show(get()), Show(v));
+        set(v);
+    }
+
+    static string Show<T>(T v) => v switch
+    {
+        bool b => b ? "是" : "否",
+        VatRoundingType t => t.Text(),
+        DefaultQtyMode q => q == DefaultQtyMode.Blank ? "空白" : "剩余数量",
+        _ => v?.ToString() ?? ""
+    };
+
+    /// 总账设置 as the page shows it: the book's GlSetup, with the posting window and the LCY read from where they live.
+    static GlSetup GlSetupOf(GlBook gl, int bookId)
+    {
+        var s = gl.M.GlSetup.Clone();
+        s.BookId = BookId.From(bookId);
+        s.AllowPostingFrom = gl.AllowFrom;
+        s.AllowPostingTo = gl.AllowTo;
+        s.LocalCurrencyCode = gl.M.Company.Currency;
+        return s;
+    }
+
     public GlSetup GetGlSetup(int actorUserId, int bookId)
     {
         access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var state = GetOrSeedState(bookId);
         var gl = books.GetLiveBook(bookId);
-
-        DateTime liveFrom, liveTo;
-        string liveCurrency;
-        lock (gl)
-        {
-            liveFrom = gl.AllowFrom;
-            liveTo = gl.AllowTo;
-            liveCurrency = gl.M.Company.Currency;
-        }
-
-        lock (state.Sync)
-        {
-            state.GlSetup.AllowPostingFrom = liveFrom;
-            state.GlSetup.AllowPostingTo = liveTo;
-            if (string.IsNullOrWhiteSpace(state.GlSetup.LocalCurrencyCode) && !string.IsNullOrWhiteSpace(liveCurrency))
-                state.GlSetup.LocalCurrencyCode = liveCurrency;
-            return state.GlSetup.Clone();
-        }
+        lock (gl) return GlSetupOf(gl, bookId);
     }
 
     public GlSetup UpdateGlSetup(int actorUserId, int bookId, UpdateGlSetupReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var state = GetOrSeedState(bookId);
         var gl = books.GetLiveBook(bookId);
 
         if (req.InvoiceRoundingPrecision is { } prec && prec <= 0m)
             throw new ValidationDomainException("发票舍入精度（InvoiceRoundingPrecision）必须大于 0");
 
         GlSetup snapshot;
-        lock (state.Sync)
+        lock (gl)
         {
-            var nextFrom = req.AllowPostingFrom?.Date ?? state.GlSetup.AllowPostingFrom;
-            var nextTo = req.AllowPostingTo?.Date ?? state.GlSetup.AllowPostingTo;
-            if (nextFrom.HasValue && nextTo.HasValue && nextFrom.Value > nextTo.Value)
-                throw new ValidationDomainException(
-                    $"允许过账起始日（{nextFrom.Value:yyyy-MM-dd}）不能晚于截止日（{nextTo.Value:yyyy-MM-dd}）");
+            var m = gl.M;
+            var s = m.GlSetup;
+            const string T = "总账设置";
+            var nextFrom = req.AllowPostingFrom?.Date ?? gl.AllowFrom;
+            var nextTo = req.AllowPostingTo?.Date ?? gl.AllowTo;
+            if (nextFrom > nextTo)
+                throw new ValidationDomainException($"允许过账起始日（{nextFrom:yyyy-MM-dd}）不能晚于截止日（{nextTo:yyyy-MM-dd}）");
 
-            if (req.AllowPostingFrom.HasValue) state.GlSetup.AllowPostingFrom = req.AllowPostingFrom.Value.Date;
-            if (req.AllowPostingTo.HasValue) state.GlSetup.AllowPostingTo = req.AllowPostingTo.Value.Date;
-            if (req.RegisterTime.HasValue) state.GlSetup.RegisterTime = req.RegisterTime.Value;
-            if (req.CheckGlAccountUsage.HasValue) state.GlSetup.CheckGlAccountUsage = req.CheckGlAccountUsage.Value;
-            if (req.InvoiceRoundingPrecision.HasValue) state.GlSetup.InvoiceRoundingPrecision = req.InvoiceRoundingPrecision.Value;
+            // 本位币 is 公司信息's currency: it can change only while the book has no entries.
             if (!string.IsNullOrWhiteSpace(req.LocalCurrencyCode))
-                state.GlSetup.LocalCurrencyCode = req.LocalCurrencyCode.Trim().ToUpperInvariant();
-            if (req.UnrealizedVatEnabled.HasValue) state.GlSetup.UnrealizedVatEnabled = req.UnrealizedVatEnabled.Value;
-            if (req.VatRoundingType.HasValue) state.GlSetup.VatRoundingType = req.VatRoundingType.Value;
-            state.GlSetup.UpdatedAtUtc = DateTime.UtcNow;
-
-            snapshot = state.GlSetup.Clone();
-        }
-
-        // Sync posting window directly into live GlBook (gl.AllowFrom / gl.AllowTo)
-        if (req.AllowPostingFrom.HasValue || req.AllowPostingTo.HasValue)
-        {
-            lock (gl)
             {
-                GlOps.SetPeriod(gl, new PeriodReq(req.AllowPostingFrom?.Date, req.AllowPostingTo?.Date));
-                gl.Save();
+                var lcy = req.LocalCurrencyCode.Trim().ToUpperInvariant();
+                if (lcy != m.Company.Currency)
+                {
+                    if (gl.Entries.Count > 0)
+                        throw new ValidationDomainException($"账套已有分录，本位币 {m.Company.Currency} 不能改成 {lcy}");
+                    m.Log("公司信息", "公司信息", "本位币", m.Company.Currency, lcy);
+                    m.Company.Currency = lcy;
+                }
             }
+
+            Put(m, T, "登记时间", req.RegisterTime, () => s.RegisterTime, v => s.RegisterTime = v);
+            Put(m, T, "检查科目使用情况", req.CheckGlAccountUsage, () => s.CheckGlAccountUsage, v => s.CheckGlAccountUsage = v);
+            Put(m, T, "发票舍入精度", req.InvoiceRoundingPrecision, () => s.InvoiceRoundingPrecision, v => s.InvoiceRoundingPrecision = v);
+            Put(m, T, "发票舍入方式", req.InvRoundingType, () => s.InvRoundingType, v => s.InvRoundingType = v);
+            Put(m, T, "允许未实现增值税", req.UnrealizedVatEnabled, () => s.UnrealizedVatEnabled, v => s.UnrealizedVatEnabled = v);
+            Put(m, T, "增值税舍入方式", req.VatRoundingType, () => s.VatRoundingType, v => s.VatRoundingType = v);
+            s.UpdatedAtUtc = DateTime.UtcNow;
+            if (req.AllowPostingFrom.HasValue || req.AllowPostingTo.HasValue)
+                GlOps.SetPeriod(gl, new PeriodReq(req.AllowPostingFrom?.Date, req.AllowPostingTo?.Date));
+            gl.Save();
+            snapshot = GlSetupOf(gl, bookId);
         }
 
         access.Log(
@@ -456,29 +383,40 @@ public sealed class BcConfigService(
     public SalesReceivablesSetup GetSalesSetup(int actorUserId, int bookId)
     {
         access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var state = GetOrSeedState(bookId);
-        lock (state.Sync) return state.SalesSetup.Clone();
+        var gl = books.GetLiveBook(bookId);
+        lock (gl) { var s = gl.M.SalesSetup.Clone(); s.BookId = BookId.From(bookId); return s; }
     }
 
     public SalesReceivablesSetup UpdateSalesSetup(int actorUserId, int bookId, UpdateSalesSetupReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var state = GetOrSeedState(bookId);
+        var gl = books.GetLiveBook(bookId);
 
         SalesReceivablesSetup snapshot;
-        lock (state.Sync)
+        lock (gl)
         {
-            if (req.ExactCostReversingMandatory.HasValue) state.SalesSetup.ExactCostReversingMandatory = req.ExactCostReversingMandatory.Value;
-            if (req.CreditLimitWarning.HasValue) state.SalesSetup.CreditLimitWarning = req.CreditLimitWarning.Value;
-            if (req.BlockOverCreditLimit.HasValue) state.SalesSetup.BlockOverCreditLimit = req.BlockOverCreditLimit.Value;
-            if (req.InvoiceRounding.HasValue) state.SalesSetup.InvoiceRounding = req.InvoiceRounding.Value;
-            if (req.DefaultShipmentOnInvoice.HasValue) state.SalesSetup.DefaultShipmentOnInvoice = req.DefaultShipmentOnInvoice.Value;
-            if (req.AllowDirectCreditMemo.HasValue) state.SalesSetup.AllowDirectCreditMemo = req.AllowDirectCreditMemo.Value;
-            if (req.AllowDirectDebitNote.HasValue) state.SalesSetup.AllowDirectDebitNote = req.AllowDirectDebitNote.Value;
-            if (req.CopyCommentsToInvoice.HasValue) state.SalesSetup.CopyCommentsToInvoice = req.CopyCommentsToInvoice.Value;
-            state.SalesSetup.UpdatedAtUtc = DateTime.UtcNow;
-            snapshot = state.SalesSetup.Clone();
+            var m = gl.M;
+            var s = m.SalesSetup;
+            const string T = "销售与应收设置";
+            Put(m, T, "强制精确成本回冲", req.ExactCostReversingMandatory, () => s.ExactCostReversingMandatory, v => s.ExactCostReversingMandatory = v);
+            Put(m, T, "信用额度提醒", req.CreditLimitWarning, () => s.CreditLimitWarning, v => s.CreditLimitWarning = v);
+            Put(m, T, "超信用额度禁止过账", req.BlockOverCreditLimit, () => s.BlockOverCreditLimit, v => s.BlockOverCreditLimit = v);
+            Put(m, T, "发票舍入", req.InvoiceRounding, () => s.InvoiceRounding, v => s.InvoiceRounding = v);
+            Put(m, T, "开票时默认自动发货", req.DefaultShipmentOnInvoice, () => s.DefaultShipmentOnInvoice, v => s.DefaultShipmentOnInvoice = v);
+            Put(m, T, "允许独立贷项通知单", req.AllowDirectCreditMemo, () => s.AllowDirectCreditMemo, v => s.AllowDirectCreditMemo = v);
+            Put(m, T, "允许独立借项通知单", req.AllowDirectDebitNote, () => s.AllowDirectDebitNote, v => s.AllowDirectDebitNote = v);
+            Put(m, T, "订单备注带到发票", req.CopyCommentsToInvoice, () => s.CopyCommentsToInvoice, v => s.CopyCommentsToInvoice = v);
+            Put(m, T, "逾期余额提醒", req.OverdueWarning, () => s.OverdueWarning, v => s.OverdueWarning = v);
+            Put(m, T, "缺货提醒", req.StockoutWarning, () => s.StockoutWarning, v => s.StockoutWarning = v);
+            Put(m, T, "贷项通知单时自动退货收货", req.ReturnReceiptOnCreditMemo, () => s.ReturnReceiptOnCreditMemo, v => s.ReturnReceiptOnCreditMemo = v);
+            Put(m, T, "外部单据号必填", req.ExtDocNoMandatory, () => s.ExtDocNoMandatory, v => s.ExtDocNoMandatory = v);
+            Put(m, T, "过账时检查预付款", req.CheckPrepmtWhenPosting, () => s.CheckPrepmtWhenPosting, v => s.CheckPrepmtWhenPosting = v);
+            Put(m, T, "默认发货数量", req.DefaultQtyToShip, () => s.DefaultQtyToShip, v => s.DefaultQtyToShip = v);
+            s.UpdatedAtUtc = DateTime.UtcNow;
+            gl.Save();
+            snapshot = s.Clone();
+            snapshot.BookId = BookId.From(bookId);
         }
 
         access.Log(
@@ -496,27 +434,37 @@ public sealed class BcConfigService(
     public PurchasesPayablesSetup GetPurchaseSetup(int actorUserId, int bookId)
     {
         access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-        var state = GetOrSeedState(bookId);
-        lock (state.Sync) return state.PurchaseSetup.Clone();
+        var gl = books.GetLiveBook(bookId);
+        lock (gl) { var s = gl.M.PurchaseSetup.Clone(); s.BookId = BookId.From(bookId); return s; }
     }
 
     public PurchasesPayablesSetup UpdatePurchaseSetup(int actorUserId, int bookId, UpdatePurchaseSetupReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var state = GetOrSeedState(bookId);
+        var gl = books.GetLiveBook(bookId);
 
         PurchasesPayablesSetup snapshot;
-        lock (state.Sync)
+        lock (gl)
         {
-            if (req.ExactCostReversingMandatory.HasValue) state.PurchaseSetup.ExactCostReversingMandatory = req.ExactCostReversingMandatory.Value;
-            if (req.ExtDocNoMandatory.HasValue) state.PurchaseSetup.ExtDocNoMandatory = req.ExtDocNoMandatory.Value;
-            if (req.ReceiptOnInvoice.HasValue) state.PurchaseSetup.ReceiptOnInvoice = req.ReceiptOnInvoice.Value;
-            if (req.AllowDirectCreditMemo.HasValue) state.PurchaseSetup.AllowDirectCreditMemo = req.AllowDirectCreditMemo.Value;
-            if (req.AllowDirectDebitNote.HasValue) state.PurchaseSetup.AllowDirectDebitNote = req.AllowDirectDebitNote.Value;
-            if (req.StrictPurchasePricing.HasValue) state.PurchaseSetup.StrictPurchasePricing = req.StrictPurchasePricing.Value;
-            state.PurchaseSetup.UpdatedAtUtc = DateTime.UtcNow;
-            snapshot = state.PurchaseSetup.Clone();
+            var m = gl.M;
+            var s = m.PurchaseSetup;
+            const string T = "采购与应付设置";
+            Put(m, T, "强制精确成本回冲", req.ExactCostReversingMandatory, () => s.ExactCostReversingMandatory, v => s.ExactCostReversingMandatory = v);
+            Put(m, T, "外部单据号必填", req.ExtDocNoMandatory, () => s.ExtDocNoMandatory, v => s.ExtDocNoMandatory = v);
+            Put(m, T, "开票时默认自动收货", req.ReceiptOnInvoice, () => s.ReceiptOnInvoice, v => s.ReceiptOnInvoice = v);
+            Put(m, T, "允许独立贷项通知单", req.AllowDirectCreditMemo, () => s.AllowDirectCreditMemo, v => s.AllowDirectCreditMemo = v);
+            Put(m, T, "允许独立借项通知单", req.AllowDirectDebitNote, () => s.AllowDirectDebitNote, v => s.AllowDirectDebitNote = v);
+            Put(m, T, "严格采购定价校验", req.StrictPurchasePricing, () => s.StrictPurchasePricing, v => s.StrictPurchasePricing = v);
+            Put(m, T, "发票舍入", req.InvoiceRounding, () => s.InvoiceRounding, v => s.InvoiceRounding = v);
+            Put(m, T, "贷项通知单时自动退货发货", req.ReturnShipmentOnCreditMemo, () => s.ReturnShipmentOnCreditMemo, v => s.ReturnShipmentOnCreditMemo = v);
+            Put(m, T, "订单备注带到发票", req.CopyCommentsToInvoice, () => s.CopyCommentsToInvoice, v => s.CopyCommentsToInvoice = v);
+            Put(m, T, "过账时检查预付款", req.CheckPrepmtWhenPosting, () => s.CheckPrepmtWhenPosting, v => s.CheckPrepmtWhenPosting = v);
+            Put(m, T, "默认收货数量", req.DefaultQtyToReceive, () => s.DefaultQtyToReceive, v => s.DefaultQtyToReceive = v);
+            s.UpdatedAtUtc = DateTime.UtcNow;
+            gl.Save();
+            snapshot = s.Clone();
+            snapshot.BookId = BookId.From(bookId);
         }
 
         access.Log(
@@ -1718,22 +1666,12 @@ public sealed class BcConfigService(
         var gl = books.GetLiveBook(bookId);
         var bid = BookId.From(bookId);
 
-        DateTime allowFrom, allowTo;
-        string currency;
-        int decimals;
-        bool hasUnrealizedVat;
         HashSet<string> existingDepts;
         HashSet<string> existingProjects;
         List<(int Id, string No, string Unit, decimal GrossWeight)> existingItems;
 
         lock (gl)
         {
-            allowFrom = gl.AllowFrom;
-            allowTo = gl.AllowTo;
-            currency = string.IsNullOrWhiteSpace(gl.M.Company.Currency) ? "CNY" : gl.M.Company.Currency;
-            decimals = gl.M.Company.AmountDecimals;
-            hasUnrealizedVat = gl.M.Taxes.Any(t => t.Trigger != TaxTrigger.Invoice);
-
             existingDepts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             existingProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1763,55 +1701,8 @@ public sealed class BcConfigService(
                 .ToList();
         }
 
-        var roundingPrecision = decimals switch
-        {
-            0 => 1m,
-            1 => 0.1m,
-            3 => 0.001m,
-            4 => 0.0001m,
-            _ => 0.01m
-        };
-
-        var state = new BookBcConfigState
-        {
-            GlSetup = new GlSetup
-            {
-                BookId = bid,
-                AllowPostingFrom = allowFrom,
-                AllowPostingTo = allowTo,
-                RegisterTime = false,
-                CheckGlAccountUsage = true,
-                InvoiceRoundingPrecision = roundingPrecision,
-                LocalCurrencyCode = currency,
-                UnrealizedVatEnabled = hasUnrealizedVat,
-                VatRoundingType = VatRoundingType.Nearest,
-                UpdatedAtUtc = DateTime.UtcNow
-            },
-            SalesSetup = new SalesReceivablesSetup
-            {
-                BookId = bid,
-                ExactCostReversingMandatory = true,
-                CreditLimitWarning = true,
-                BlockOverCreditLimit = false,
-                InvoiceRounding = true,
-                DefaultShipmentOnInvoice = true,
-                AllowDirectCreditMemo = true,
-                AllowDirectDebitNote = true,
-                CopyCommentsToInvoice = true,
-                UpdatedAtUtc = DateTime.UtcNow
-            },
-            PurchaseSetup = new PurchasesPayablesSetup
-            {
-                BookId = bid,
-                ExactCostReversingMandatory = true,
-                ExtDocNoMandatory = true,
-                ReceiptOnInvoice = true,
-                AllowDirectCreditMemo = true,
-                AllowDirectDebitNote = true,
-                StrictPurchasePricing = false,
-                UpdatedAtUtc = DateTime.UtcNow
-            }
-        };
+        // 总账 / 销售 / 采购设置 live in the book itself (BcMaster), written by the template when the book is made.
+        var state = new BookBcConfigState();
 
         // Seed Global Dimension 1: DEPT (部门)
         var deptDim = new DimensionDef
@@ -2315,9 +2206,6 @@ public sealed class BcConfigService(
     sealed class BookBcConfigState
     {
         public object Sync { get; } = new();
-        public GlSetup GlSetup { get; set; } = new();
-        public SalesReceivablesSetup SalesSetup { get; set; } = new();
-        public PurchasesPayablesSetup PurchaseSetup { get; set; } = new();
         public Dictionary<UserId, UserPostingSetup> UserSetups { get; } = [];
         public Dictionary<string, DimensionDef> Dimensions { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<DefaultDimensionRule> DefaultDimensions { get; } = [];

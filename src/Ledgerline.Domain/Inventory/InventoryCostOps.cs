@@ -1,7 +1,8 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 public record ItemChargeReq(string? Description = null, string? GenProdPostingGroup = null, List<string>? Taxes = null);
-public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, string? DefaultLocation = null, string? AverageCostCalcType = null);
+public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, string? DefaultLocation = null, string? AverageCostCalcType = null,
+    bool? LocationMandatory = null, bool? PreventNegativeInventory = null, string? DefaultCostingMethod = null, bool? VariantMandatoryIfExists = null);
 public record AdjustCostReq(List<string>? Items = null);
 
 /// Name-based operations for item charges, receipts and the inventory setup (API and demo seed share them).
@@ -64,6 +65,25 @@ public static class InventoryCostOps
             {
                 m.Log("存货设置", "存货设置", "平均成本计算类型", m.InvSetup.AverageCostCalcType.ToString(), next.ToString());
                 m.InvSetup.AverageCostCalcType = next;
+            }
+        }
+        var s = m.InvSetup;
+        void Flag(bool? v, bool old, string field, Action<bool> set)
+        {
+            if (v is not { } b || b == old) return;
+            m.Log("存货设置", "存货设置", field, old ? "是" : "否", b ? "是" : "否");
+            set(b);
+        }
+        Flag(r.LocationMandatory, s.LocationMandatory, "必须指定仓库", v => s.LocationMandatory = v);
+        Flag(r.PreventNegativeInventory, s.PreventNegativeInventory, "禁止负库存", v => s.PreventNegativeInventory = v);
+        Flag(r.VariantMandatoryIfExists, s.VariantMandatoryIfExists, "有变体必须选变体", v => s.VariantMandatoryIfExists = v);
+        if (r.DefaultCostingMethod != null)
+        {
+            var c = GlOps.Costing(r.DefaultCostingMethod.Trim().ToLowerInvariant());
+            if (c != s.DefaultCostingMethod)
+            {
+                m.Log("存货设置", "存货设置", "默认成本核算方法", s.DefaultCostingMethod.Text(), c.Text());
+                s.DefaultCostingMethod = c;
             }
         }
         return m.InvSetup;

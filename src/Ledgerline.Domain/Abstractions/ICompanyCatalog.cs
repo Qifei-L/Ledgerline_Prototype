@@ -12,8 +12,10 @@ public record CompanyDef(
     Func<BcMaster> Basic,
     Action<GlBook> Seed,
     DateTime AllowFrom,
-    DateTime AllowTo)
+    DateTime AllowTo,
+    Action<BcMaster>? Setups = null)
 {
+    /// Setups: the template's switch values (总账 / 销售 / 采购 / 存货设置, modules), written when the book is made.
     public CompanyInfo Info() => new()
     {
         Code = Code,

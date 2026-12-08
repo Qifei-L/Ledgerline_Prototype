@@ -1,3 +1,5 @@
+using Ledgerline.Domain.BcConfig;
+
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// Append-only general ledger (BC style). Posted documents and entries are never changed;
@@ -44,7 +46,7 @@ public partial class GlBook
     public bool IsMonthClosed(DateTime d) => ClosedMonths.Contains(d.ToString("yyyy-MM"));
     static readonly AsyncLocal<(DateTime? From, DateTime? To, string? User)?> _userPostingWindow = new();
     static readonly AsyncLocal<Action<GlBook, GlDoc>?> _prePostValidator = new();
-    static readonly AsyncLocal<Action<GlBook, GlDoc>?> _postedValidator = new();
+    static readonly AsyncLocal<(string User, bool RegisterTime)?> _postingUser = new();
 
     /// Binds a per-user allowed posting date window for the current async/call scope (BC User Setup).
     public static IDisposable UserPostingScope(DateTime? allowFrom, DateTime? allowTo, string? userName = null)
@@ -62,13 +64,23 @@ public partial class GlBook
         return new ScopeAction(() => _prePostValidator.Value = prev);
     }
 
-    /// Binds a check that runs after a document has written all its entries and before it commits (e.g. the credit limit,
-    /// which needs the customer's balance with this document in it). Throwing undoes the whole posting.
-    public static IDisposable PostedValidatorScope(Action<GlBook, GlDoc> validator)
+    /// Binds the user posting in the current scope, and whether their User Setup turns 登记时间 on (总账设置 can turn it on for all).
+    public static IDisposable PostingUserScope(string user, bool registerTime)
     {
-        var prev = _postedValidator.Value;
-        _postedValidator.Value = validator;
-        return new ScopeAction(() => _postedValidator.Value = prev);
+        var prev = _postingUser.Value;
+        _postingUser.Value = (user, registerTime);
+        return new ScopeAction(() => _postingUser.Value = prev);
+    }
+
+    /// 登记时间: a posted document counts in the user's time register for the day (first / last posting time, how many).
+    void RegisterPostingTime()
+    {
+        if (_postingUser.Value is not { } u || !(u.RegisterTime || M.GlSetup.RegisterTime)) return;
+        var now = BookNow;
+        var e = M.TimeRegister.FirstOrDefault(x => x.User == u.User && x.Date == now.Date);
+        if (e == null) M.TimeRegister.Add(e = new TimeRegisterEntry { User = u.User, Date = now.Date, FirstAt = now });
+        e.LastAt = now;
+        e.Postings++;
     }
 
     sealed class ScopeAction(Action dispose) : IDisposable
@@ -180,7 +192,7 @@ public partial class GlBook
     }
 
     public GlDoc NewDoc(GlKind k, DateTime date) =>
-        new() { Id = _id++, Kind = k, No = NextNo(k), Date = date, LocationId = LocationId.From(M.InvSetup.DefaultLocationId) };
+        new() { Id = _id++, Kind = k, No = NextNo(k), Date = date, LocationId = LocationId.From(M.DefaultLocationForNew) };
 
     // ---------- posting ----------
     GlRegister? _reg;
@@ -290,8 +302,10 @@ public partial class GlBook
         var mark = MarkNow();
         _depth++;
         using var _ = Money.Scope(M.Company.AmountDecimals);
+        using var __ = Money.VatScope(M.GlSetup.VatRoundingType);
         try
         {
+            CheckSetupBeforePost(d);
             _prePostValidator.Value?.Invoke(this, d);
             return PostCore(d, orig);
         }
@@ -541,7 +555,9 @@ public partial class GlBook
                 continue;
             }
             if (d.LocationId == 0)
-                throw new Ledgerline.Domain.Platform.ValidationDomainException($"单据 {d.No} 包含库存商品 {item.Name}，必须指定仓库或在存货设置中配置默认仓库");
+                throw new Ledgerline.Domain.Platform.ValidationDomainException(M.InvSetup.LocationMandatory
+                    ? $"存货设置开了「必须指定仓库」：单据 {d.No} 包含库存商品 {item.Name}，要写明仓库"
+                    : $"单据 {d.No} 包含库存商品 {item.Name}，必须指定仓库或在存货设置中配置默认仓库");
             var inv = M.Inventory(item, d.LocationId);
             var ile = new Ile
             {
@@ -782,7 +798,8 @@ public partial class GlBook
             newIles.Add(ile);
         }
         _calcF = null;
-        if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote && !fcy && d.InvRoundingPrecision > 0)
+        if (!fcy && (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote && M.SalesSetup.InvoiceRounding
+                     || d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote && M.PurchaseSetup.InvoiceRounding))
             gross = InvoiceRounding(d, contact!, gross);
         if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote
                    or GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote)
@@ -856,23 +873,30 @@ public partial class GlBook
         var hook = _hook;
         _hook = null;
         hook?.Invoke(d);
-        _postedValidator.Value?.Invoke(this, d);
+        CheckSetupAfterEntries(d, newIles);
         d.Posted = true;
+        if (_depth == 1) RegisterPostingTime();
         Close();
         return null;
     }
 
-    /// 发票舍入 (BC Invoice Rounding): the document total rounded to the nearest multiple of the precision (half away from zero);
-    /// the difference posts to the customer posting group's 发票舍入科目, with no tax. Returns the rounded total.
+    /// 发票舍入 (BC Invoice Rounding): the document total rounded to a multiple of 总账设置's precision, in its rounding type
+    /// (四舍五入 / 向上 / 向下, on the absolute amount); the difference posts to the customer / vendor posting group's 发票舍入科目,
+    /// with no tax. Returns the rounded total (signed like gross: receivables debit +, payables credit −).
     decimal InvoiceRounding(GlDoc d, Contact contact, decimal gross)
     {
-        var p = d.InvRoundingPrecision;
-        var rounded = Math.Round(gross / p, MidpointRounding.AwayFromZero) * p;
+        var p = M.GlSetup.InvoiceRoundingPrecision;
+        if (p <= 0) return gross;
+        var rounded = M.GlSetup.InvRoundingType.RoundTo(gross, p);
         var diff = rounded - gross;
         if (diff == 0) return gross;
-        var g = M.CustomerGroups.FirstOrDefault(x => x.Code == contact.CustomerGroup) ?? throw new ArgumentException($"{contact.Name} 没有客户过账组");
-        if (g.InvRoundingAccId == 0) throw new ArgumentException($"客户过账组 {g.Code} 没有填发票舍入科目（销售设置开了「发票舍入」，本单差额 {diff:0.####}）");
-        Gl(d, d.Date, new Cell(g.InvRoundingAccId, $"客户过账组 {g.Code} 发票舍入"), -diff, "发票舍入");
+        var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
+        var (groups, code, kind, setup) = sale
+            ? (M.CustomerGroups, contact.CustomerGroup, "客户", "销售")
+            : (M.VendorGroups, contact.VendorGroup, "供应商", "采购");
+        var g = groups.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"{contact.Name} 没有{kind}过账组");
+        if (g.InvRoundingAccId == 0) throw new ArgumentException($"{kind}过账组 {g.Code} 没有填发票舍入科目（{setup}设置开了「发票舍入」，本单差额 {diff:0.####}）");
+        Gl(d, d.Date, new Cell(g.InvRoundingAccId, $"{kind}过账组 {g.Code} 发票舍入"), -diff, "发票舍入");
         return rounded;
     }
 
@@ -1727,6 +1751,8 @@ public partial class GlBook
         var def = _companies.Find(_store.CurrentCompany);
         M = def.Basic();
         M.Company = def.Info();
+        M.WriteSetupDefaults();
+        def.Setups?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
         Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear(); Applications.Clear();
         ClosedMonths.Clear();

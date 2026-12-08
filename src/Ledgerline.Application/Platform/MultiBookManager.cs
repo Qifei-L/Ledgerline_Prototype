@@ -386,7 +386,9 @@ public sealed class MultiBookManager(
             tpl != null ? tpl.Basic : BcMaster.Basic,
             tpl != null && seedDemoData ? tpl.Seed : _ => { },
             tpl?.AllowFrom ?? new DateTime(2026, 1, 1),
-            tpl?.AllowTo ?? new DateTime(2026, 12, 31)));
+            tpl?.AllowTo ?? new DateTime(2026, 12, 31),
+            // The template's switch values; an empty book gets the SME values (docs/setup-switches.md).
+            tpl != null ? tpl.Setups : Ledgerline.Prototypes.Demo.SetupSwitches.Sme()));
 
         var memStore = new InMemoryBookStore { CurrentCompany = rec.Code };
         var gl = new GlBook(memStore, singleCatalog);

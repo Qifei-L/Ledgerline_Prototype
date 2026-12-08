@@ -204,17 +204,30 @@ public static partial class FinanceApi
                     overdue = s.Overdue.Select(o => new { documentNo = o.Entry.DocNo, dueDate = D(o.Entry.DueDate), remaining = o.Remaining, daysOverdue = o.DaysOverdue })
                 }).ToList()));
         }
-        // 信用额度检查: the customer's balance + an amount about to be invoiced (LCY) against the card's credit limit.
-        // warn = Sales Setup 超信用额度提醒 applies (show it, posting goes on); block = 超信用额度禁止过账 will refuse the posting.
-        api.MapGet("/customers/{name}/credit-check", (HttpContext http, string name, decimal? amount) => Do(http, Permissions.ArRead, gl =>
+        // 信用额度检查: the customer's balance + an amount about to be invoiced (LCY) against the card's credit limit, and the overdue
+        // balance on the date (default today). warn = Sales Setup 信用额度提醒 applies (show it, posting goes on); block = 超信用额度禁止过账
+        // will refuse the posting; overdueWarn = 逾期余额提醒 applies.
+        api.MapGet("/customers/{name}/credit-check", (HttpContext http, string name, decimal? amount, DateTime? date) => Do(http, Permissions.ArRead, gl =>
         {
-            var exec = http.RequestServices.GetRequiredService<BookCommandExecutor>();
-            var bookId = exec.ResolveBookId(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http));
-            var r = http.RequestServices.GetRequiredService<BcConfigService>().CreditCheck(bookId, gl, Party(gl, name, CvSide.Customer), amount ?? 0m);
+            var r = BcConfigService.CreditCheck(gl, Party(gl, name, CvSide.Customer), amount ?? 0m, (date ?? DateTime.Today).Date);
             return new
             {
                 customer = r.Customer, creditLimitLcy = r.CreditLimit == 0 ? (decimal?)null : r.CreditLimit, balanceLcy = r.Balance, amountLcy = r.Amount,
-                totalLcy = r.Total, overLimit = r.Over, warn = r.Warn, block = r.Block
+                totalLcy = r.Total, overLimit = r.Over, warn = r.Warn, block = r.Block, overdueLcy = r.Overdue, overdueWarn = r.OverdueWarn
+            };
+        }));
+        // 缺货检查: an item's stock at a warehouse against a quantity about to be sold; warn = Sales Setup 缺货提醒 applies.
+        api.MapGet("/items/{name}/stock-check", (HttpContext http, string name, decimal? qty, string? location) => Do(http, Permissions.ArRead, gl =>
+        {
+            var item = GlOps.FindItem(gl.M, name);
+            var loc = gl.M.RequireLocationId(location, "缺货检查");
+            var onHand = gl.OnHand(item.Id, loc.Value);
+            var short_ = item.Type == ItemType.Inventory && onHand < (qty ?? 0m);
+            return new
+            {
+                item = item.Name, location = gl.M.LocName(loc.Value), onHand, qty = qty ?? 0m,
+                shortQty = short_ ? (qty ?? 0m) - onHand : 0m, warn = short_ && gl.M.SalesSetup.StockoutWarning,
+                blockedByNegativeStock = short_ && gl.M.InvSetup.PreventNegativeInventory
             };
         }));
         api.MapPost("/applications", (HttpContext http, ApplyReq r) => WExempt(http, IsCustomerSide(r.Side) ? Permissions.ArApply : Permissions.ApApply, "核销/对账", gl =>

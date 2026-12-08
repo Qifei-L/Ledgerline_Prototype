@@ -9,6 +9,7 @@ public static class ApiEndpoints
     /// Maps all Ledgerline Minimal API endpoint groups onto the ASP.NET Core application.
     public static WebApplication MapLedgerlineApi(this WebApplication app)
     {
+        app.Use(ModuleGuard.Check);
         app.MapPlatformApi();
         app.MapGovernanceApi();
         app.MapBankingExtApi();

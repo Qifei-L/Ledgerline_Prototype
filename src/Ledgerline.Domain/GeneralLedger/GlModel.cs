@@ -199,9 +199,8 @@ public class GlDoc
     public string ExtDocNo { get; set; } = "";
     /// Reference to the original posted invoice / document (used by Debit Notes, Credit Memos, and Return Orders).
     public string OriginalDocNo { get; set; } = "";
-    /// 发票舍入精度 (Sales Setup 发票舍入 on, from G/L Setup) set before a sales document posts: its total (LCY documents)
-    /// is rounded to it, the difference going to the customer posting group's 发票舍入科目. 0 = no rounding.
-    public decimal InvRoundingPrecision { get; set; }
+    /// 备注: free text on the document; an order's 备注 comes along when 销售 / 采购设置 · 订单备注带到发票 is on.
+    public string Comment { get; set; } = "";
 }
 
 /// G/L entry: appended at posting, never changed.

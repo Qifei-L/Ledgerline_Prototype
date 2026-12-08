@@ -506,7 +506,7 @@ public static class NoteOps
             && lines.Any(l => l.LineType == "Item" && m.ItemById(l.ItemId)?.Type == ItemType.Inventory);
         if (!string.IsNullOrWhiteSpace(locationName) || needsInventoryLoc)
             return m.RequireLocationId(locationName, $"{kind.Text()}创建");
-        return m.InvSetup.DefaultLocationId != 0 ? LocationId.From(m.InvSetup.DefaultLocationId) : LocationId.None;
+        return m.DefaultLocationForNew != 0 ? LocationId.From(m.DefaultLocationForNew) : LocationId.None;
     }
 
     public static NoteDraft NewNoteDraft(GlBook gl, NoteDocKind kind, NoteDraftReq r)

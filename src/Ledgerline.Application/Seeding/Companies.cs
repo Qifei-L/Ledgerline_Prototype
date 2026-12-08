@@ -14,10 +14,14 @@ public static class Companies
 
     public static readonly List<CompanyDef> All =
     [
-        new("DEMO", "演示公司（中国）", "CN", "CNY", 2, 15, "", BcMaster.Basic, gl => { DemoBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, new(2026, 11, 1), new(2026, 11, 30)),
-        new("TH", "暹罗贸易有限公司（泰国）", "TH", "THB", 2, 15, "", ThaiBook.Basic, gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, From, To),
-        new("VN", "西贡贸易服务有限公司（越南）", "VN", "VND", 0, 20, "", VietnamBook.Basic, gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, From, To),
-        new("KH", "金边贸易有限公司（柬埔寨）", "KH", "USD", 2, 20, "KHR", CambodiaBook.Basic, gl => { CambodiaBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, From, To),
+        new("DEMO", "演示公司（中国）", "CN", "CNY", 2, 15, "", BcMaster.Basic, gl => { DemoBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, new(2026, 11, 1), new(2026, 11, 30),
+            SetupSwitches.Sme(unrealizedVat: true)),
+        new("TH", "暹罗贸易有限公司（泰国）", "TH", "THB", 2, 15, "", ThaiBook.Basic, gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, From, To,
+            SetupSwitches.Sme(unrealizedVat: true)),
+        new("VN", "西贡贸易服务有限公司（越南）", "VN", "VND", 0, 20, "", VietnamBook.Basic, gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, From, To,
+            SetupSwitches.Sme()),
+        new("KH", "金边贸易有限公司（柬埔寨）", "KH", "USD", 2, 20, "KHR", CambodiaBook.Basic, gl => { CambodiaBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, From, To,
+            SetupSwitches.Sme()),
     ];
 
     public static CompanyDef Find(string code) =>
@@ -32,8 +36,10 @@ static class Kit
 
     public static LineReq L(string item, decimal qty, decimal price, string? tax = null) =>
         new(item, qty, price, tax, null, 0, 0, null);
+    /// Purchase documents carry a vendor invoice no. (the SME template turns 外部单据号必填 on for purchases).
     public static GlDoc Bc(GlBook gl, string type, DateTime date, string contact, params LineReq[] lines) =>
-        GlOps.Post(gl, new DocReq(type, date, contact, gl.M.Locations.FirstOrDefault()?.Name, null, lines.ToList()));
+        GlOps.Post(gl, new DocReq(type, date, contact, gl.M.Locations.FirstOrDefault()?.Name, null, lines.ToList(),
+            ExternalDocNo: type.StartsWith("purchase", StringComparison.Ordinal) ? $"INV-{date:yyMMdd}-{gl.Docs.Count + 1}" : null));
     /// A payment applied to the invoice: all that is left, or the amount given (WHT and unrealized VAT in proportion).
     public static GlDoc Pay(GlBook gl, GlDoc invoice, DateTime date, string? bank = null, decimal? amount = null) => gl.PostPayment(new(invoice.No, date, bank, amount));
 

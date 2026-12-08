@@ -90,7 +90,7 @@ public static class OpsApi
     public record SuggestionOut(string Item, string? Vendor, decimal OnHand, decimal OnPurchaseOrder, decimal OnSalesOrder,
         decimal ProjectedAvailable, decimal ReorderPoint, decimal SuggestedQty);
     public record OrderOut(int Id, string No, string Type, string Contact, string Date, string Location, string? Currency, string? ExternalDocumentNo,
-        decimal PrepaymentPercent, string Status, List<OrderLineOut> Lines, List<string> PostedDocuments);
+        decimal PrepaymentPercent, string Status, List<OrderLineOut> Lines, List<string> PostedDocuments, string? Comment = null);
     public record OrderLineOut(int LineNo, string Item, decimal Qty, decimal Price, List<string>? Taxes, decimal QtyDelivered, decimal QtyInvoiced,
         decimal PrepaidGross, decimal PrepaidDeducted);
     public record PriceOut(int Id, string Type, string Item, string? Contact, string? Currency, decimal MinQty, decimal UnitPrice, string? StartDate, string? EndDate);
@@ -120,7 +120,7 @@ public static class OpsApi
         o.Currency == "" ? null : o.Currency, o.ExtDocNo == "" ? null : o.ExtDocNo, o.PrepaymentPct, o.Status.Text(),
         o.Lines.Select(l => new OrderLineOut(l.LineNo, gl.M.ItemById(l.ItemId)!.Name, l.Qty, l.Price,
             l.TaxIds?.Select(id => gl.M.Tax(id)!.Code).ToList(), l.QtyDelivered, l.QtyInvoiced, l.PrepaidGross, l.PrepaidDeducted)).ToList(),
-        o.PostedDocs);
+        o.PostedDocs, o.Comment == "" ? null : o.Comment);
 
     static PriceOut Out(GlBook gl, PriceLine p) => new(p.Id, p.Side == OrderSide.Sales ? "销售" : "采购", gl.M.ItemById(p.ItemId)!.Name,
         p.ContactId == 0 ? null : gl.M.ContactById(p.ContactId)?.Name, p.Currency == "" ? null : p.Currency, p.MinQty, p.UnitPrice, D(p.StartDate), D(p.EndDate));

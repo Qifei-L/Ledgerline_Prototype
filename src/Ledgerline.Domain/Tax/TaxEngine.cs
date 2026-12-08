@@ -211,7 +211,7 @@ public static class TaxEngine
             return new(t, use, doc, amount, fullTaxBase ?? 0, amount, Split(reps, fullTaxBase ?? 0, amount), true);
         if (t.AmountType == TaxAmountType.Fixed)
         {
-            var fxTax = Money.Round(Math.Abs(qty) * t.Rate);
+            var fxTax = Money.VatRound(Math.Abs(qty) * t.Rate);
             var fxBase = amountIncludesTax || t.PriceIncluded ? amount - fxTax : amount;
             return new(t, use, doc, amount, fxBase, fxTax, Split(reps, fxBase, fxTax), false);
         }
@@ -220,18 +220,20 @@ public static class TaxEngine
         decimal bas, tax;
         if (t.AmountType == TaxAmountType.Division)
         {
-            tax = Money.Round(amount * rate);
+            tax = Money.VatRound(amount * rate);
             bas = amountIncludesTax || t.PriceIncluded ? amount - tax : amount;
         }
         else if ((amountIncludesTax || t.PriceIncluded) && !t.IsReverseCharge)
         {
-            tax = amount - Money.Round(amount / (1 + rate));
+            // 四舍五入 rounds the base (the tax is what's left); 向上 / 向下 round the tax itself.
+            var exact = amount * rate / (1 + rate);
+            tax = Money.VatNearest ? amount - Money.Round(amount / (1 + rate)) : Money.VatRound(exact);
             bas = amount - tax;
         }
         else
         {
             bas = amount;
-            tax = Money.Round(amount * rate);
+            tax = Money.VatRound(amount * rate);
         }
         if (rate == 0) tax = 0;
         var parts = Split(reps, bas, tax);

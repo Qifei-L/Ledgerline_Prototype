@@ -1,3 +1,5 @@
+using Ledgerline.Domain.BcConfig;
+
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 // Sales and purchase orders (BC: Sales Order / Purchase Order) and price lists (BC: Sales / Purchase Price Lists).
@@ -34,6 +36,8 @@ public class TradeOrder
     public string ExtDocNo { get; set; } = "";
     /// 预付款百分比 (Prepayment %): the share of the order invoiced in advance.
     public decimal PrepaymentPct { get; set; }
+    /// 备注 (BC: Comments), copied to the order's invoices when 订单备注带到发票 is on.
+    public string Comment { get; set; } = "";
     public OrderStatus Status { get; set; }
     public List<OrderLine> Lines { get; set; } = new();
     /// Every document posted from this order, in posting order (receipts, invoices, prepayment invoices and deductions).
@@ -101,7 +105,7 @@ public partial class BcMaster
 }
 
 public record OrderReq(string Type, string Contact, DateTime Date, string? Location, List<OrderLineReq> Lines,
-    string? CurrencyCode = null, string? ExternalDocNo = null, decimal PrepaymentPercent = 0);
+    string? CurrencyCode = null, string? ExternalDocNo = null, decimal PrepaymentPercent = 0, string? Comment = null);
 public record OrderLineReq(string Item, decimal Qty, decimal? Price = null, List<string>? Taxes = null);
 /// Quantities to receive / ship / invoice per order line; null = everything still open on every line.
 public record OrderPostReq(DateTime Date, List<OrderQtyReq>? Lines = null, string? ExternalDocNo = null);
@@ -149,12 +153,12 @@ public static class OrderOps
         var hasInventory = r.Lines.Any(l => GlOps.FindItem(m, l.Item).Type == ItemType.Inventory);
         var locationId = r.Location != null || hasInventory
             ? m.RequireLocationId(r.Location, $"{side.Text()}创建").Value
-            : m.InvSetup.DefaultLocationId;
+            : m.DefaultLocationForNew;
         var o = new TradeOrder
         {
             Id = m.NextId(), No = $"{side.Prefix()}-{NextNo(m, side):000}", Side = side, ContactId = c.Id, Date = r.Date,
             LocationId = locationId,
-            Currency = currency, ExtDocNo = r.ExternalDocNo ?? "", PrepaymentPct = r.PrepaymentPercent
+            Currency = currency, ExtDocNo = r.ExternalDocNo ?? "", PrepaymentPct = r.PrepaymentPercent, Comment = r.Comment ?? ""
         };
         foreach (var l in r.Lines)
         {
@@ -174,8 +178,11 @@ public static class OrderOps
     }
 
     /// Quantity per line for a posting: the given ones, or everything still open.
-    static List<(OrderLine Line, decimal Qty)> Pick(TradeOrder o, List<OrderQtyReq>? given, Func<OrderLine, decimal> open, string what)
+    static List<(OrderLine Line, decimal Qty)> Pick(TradeOrder o, List<OrderQtyReq>? given, Func<OrderLine, decimal> open, string what,
+        string? blankRule = null)
     {
+        // 默认发货 / 收货数量 = 空白 (销售 / 采购设置): nothing is taken by default; every line says how much.
+        if (given == null && blankRule != null) throw new ArgumentException($"{blankRule}：{o.No} 要写明每行的{what}数量");
         if (given == null) return o.Lines.Where(l => open(l) > 0).Select(l => (l, open(l))).ToList();
         var picked = new List<(OrderLine, decimal)>();
         foreach (var g in given.Where(x => x.Qty != 0))
@@ -195,6 +202,35 @@ public static class OrderOps
 
     static List<string>? TaxCodes(BcMaster m, OrderLine l) => l.TaxIds?.Select(id => m.Tax(id)!.Code).ToList();
 
+    /// 默认发货 / 收货数量 = 空白: the rule's text for Pick, or null when the order's remaining quantity is the default.
+    static string? BlankRule(BcMaster m, OrderSide side) => side == OrderSide.Sales
+        ? m.SalesSetup.DefaultQtyToShip == DefaultQtyMode.Blank ? "销售设置的「默认发货数量」是空白" : null
+        : m.PurchaseSetup.DefaultQtyToReceive == DefaultQtyMode.Blank ? "采购设置的「默认收货数量」是空白" : null;
+
+    /// 过账时检查预付款 (销售 / 采购设置): an order with a prepayment % can't ship, receive or be invoiced until its prepayment
+    /// invoice is posted and fully paid.
+    static void CheckPrepayment(GlBook gl, TradeOrder o)
+    {
+        var m = gl.M;
+        var on = o.Side == OrderSide.Sales ? m.SalesSetup.CheckPrepmtWhenPosting : m.PurchaseSetup.CheckPrepmtWhenPosting;
+        if (!on || o.PrepaymentPct <= 0) return;
+        var setup = o.Side == OrderSide.Sales ? "销售设置" : "采购设置";
+        var tag = $"（预付款 {o.No}）";
+        var prep = gl.Docs.Where(d => d.Posted && o.PostedDocs.Contains(d.No) && d.Origin.EndsWith(tag)).Select(d => d.Id).ToHashSet();
+        if (prep.Count == 0)
+            throw new ArgumentException($"{setup}开了「过账时检查预付款」：{o.No} 的预付款（{o.PrepaymentPct:0.##}%）还没开预付款发票");
+        var unpaid = gl.CvEntries.Where(e => prep.Contains(e.DocId) && e.Open).Sum(e => e.Remaining);
+        if (unpaid != 0)
+            throw new ArgumentException($"{setup}开了「过账时检查预付款」：{o.No} 的预付款还有 {Math.Abs(unpaid):N2}{(o.Currency == "" ? "" : " " + o.Currency)} 没付清");
+    }
+
+    /// 订单备注带到发票 (销售 / 采购设置): the order's 备注 onto its invoice.
+    static void CopyComment(BcMaster m, TradeOrder o, GlDoc d)
+    {
+        var on = o.Side == OrderSide.Sales ? m.SalesSetup.CopyCommentsToInvoice : m.PurchaseSetup.CopyCommentsToInvoice;
+        if (on && o.Comment != "" && d.Comment == "") d.Comment = o.Comment;
+    }
+
     /// Post from an order as one unit: if any document fails, the book rolls back and the order's quantities go back too.
     static GlDoc Guarded(GlBook gl, TradeOrder o, Func<GlDoc> post)
     {
@@ -213,8 +249,9 @@ public static class OrderOps
     {
         var m = gl.M;
         var o = OpenOrder(m, no, OrderSide.Purchase);
-        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, "收货");
+        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, "收货", BlankRule(m, o.Side));
         if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要收的货");
+        CheckPrepayment(gl, o);
         var reqByLine = (r.Lines ?? []).ToDictionary(x => x.LineNo);
         return Guarded(gl, o, () => {
         var d = GlOps.Post(gl, new DocReq("receipt", r.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null,
@@ -316,6 +353,7 @@ public static class OrderOps
         var o = OpenOrder(m, no, OrderSide.Purchase);
         var picks = Pick(o, r.Lines, l => l.QtyDelivered - l.QtyInvoiced, "开票");
         if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有已收货、还没开票的数量");
+        CheckPrepayment(gl, o);
         var lines = new List<LineReq>();
         var plan = new List<(OrderReceipt Receipt, decimal Qty)>();
         foreach (var (line, qty) in picks)
@@ -335,6 +373,7 @@ public static class OrderOps
         var d = GlOps.Post(gl, new DocReq("purchase", r.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null, lines,
             CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo ?? (o.ExtDocNo == "" ? null : o.ExtDocNo)));
         d.Origin = $"{o.Side.Text()} {o.No}";
+        CopyComment(m, o, d);
         foreach (var (rc, take) in plan) rc.QtyInvoiced += take;
         foreach (var (line, qty) in picks) line.QtyInvoiced += qty;
         o.PostedDocs.Add(d.No);
@@ -349,8 +388,9 @@ public static class OrderOps
     {
         var m = gl.M;
         var o = OpenOrder(m, no, OrderSide.Sales);
-        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, "发货");
+        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, "发货", BlankRule(m, o.Side));
         if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要发的货");
+        CheckPrepayment(gl, o);
         var reqByLine = (r.Lines ?? []).ToDictionary(x => x.LineNo);
         return Guarded(gl, o, () =>
         {
@@ -450,6 +490,7 @@ public static class OrderOps
         var o = OpenOrder(m, no, OrderSide.Sales);
         var picks = Pick(o, r.Lines, l => l.QtyDelivered - l.QtyInvoiced, "开票");
         if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有已发货、还没开票的数量");
+        CheckPrepayment(gl, o);
         var lines = new List<LineReq>();
         var plan = new List<(OrderShipment Shipment, decimal Qty)>();
         foreach (var (line, qty) in picks)
@@ -470,6 +511,7 @@ public static class OrderOps
             var d = GlOps.Post(gl, new DocReq("sale", r.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null, lines,
                 CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo ?? (o.ExtDocNo == "" ? null : o.ExtDocNo)));
             d.Origin = $"{o.Side.Text()} {o.No}";
+            CopyComment(m, o, d);
             foreach (var (sh, take) in plan) sh.QtyInvoiced += take;
             foreach (var (line, qty) in picks) line.QtyInvoiced += qty;
             o.PostedDocs.Add(d.No);
@@ -487,14 +529,16 @@ public static class OrderOps
         // If there are already-shipped uninvoiced lines and no unshipped lines left (or lines match shipped), invoice from shipments
         if (o.Lines.Any(l => l.QtyDelivered > l.QtyInvoiced))
             return InvoiceSales(gl, no, r);
-        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyInvoiced, "发货开票");
+        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyInvoiced, "发货开票", BlankRule(m, o.Side));
         if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要发的货");
+        CheckPrepayment(gl, o);
         return Guarded(gl, o, () => {
         var d = GlOps.Post(gl, new DocReq("sale", r.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null,
             picks.Select(p => new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, $"{o.No} 第 {p.Line.LineNo} 行",
                 Taxes: TaxCodes(m, p.Line))).ToList(),
             CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo ?? (o.ExtDocNo == "" ? null : o.ExtDocNo)));
         d.Origin = $"{o.Side.Text()} {o.No}";
+        CopyComment(m, o, d);
         foreach (var (line, qty) in picks) { line.QtyDelivered += qty; line.QtyInvoiced += qty; }
         o.PostedDocs.Add(d.No);
         gl.AfterOrderInvoice(o, d, picks);

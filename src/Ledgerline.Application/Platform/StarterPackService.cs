@@ -59,8 +59,12 @@ public sealed class StarterPackService
                 addedCodes.Add(acc.Code);
             }
 
-            if (addedCodes.Count > 0)
-                gl.Save();
+            // 模块开关: the pack's default_modules are on, every other switchable module off (总账、税务、应收应付、银行 always on).
+            if (pack.Modules is { } on)
+                foreach (var m in Enum.GetValues<BookModule>())
+                    gl.M.SetModule(m, on.Contains(m));
+
+            gl.Save();
         }
 
         _access.Log(
@@ -68,7 +72,8 @@ public sealed class StarterPackService
             bookId,
             "starter_pack.applied",
             pack.Detail.Summary.Code,
-            $"将模板包 {pack.Detail.Summary.Code}（{pack.Detail.Summary.Name}）应用至账套 {rec.Code}：新增科目 {addedCodes.Count}，跳过已存在 {skipped}",
+            $"将模板包 {pack.Detail.Summary.Code}（{pack.Detail.Summary.Name}）应用至账套 {rec.Code}：新增科目 {addedCodes.Count}，跳过已存在 {skipped}" +
+            (pack.Modules is { } mods ? $"；启用模块：{string.Join("、", mods.Select(m => m.Text()))}" : ""),
             true,
             null);
 
@@ -157,8 +162,30 @@ public sealed class StarterPackService
             taxCount,
             description);
 
-        return new LoadedPack(new StarterPackDetail(summary, rawJson), accounts);
+        // default_modules: gl / ar_ap / bank / tax are the core; the others name switchable modules.
+        HashSet<BookModule>? modules = null;
+        if (root.TryGetProperty("default_modules", out var modsEl) && modsEl.ValueKind == JsonValueKind.Array)
+        {
+            modules = [];
+            foreach (var el in modsEl.EnumerateArray())
+                if (el.ValueKind == JsonValueKind.String && PackModule(el.GetString()!) is { } m) modules.Add(m);
+        }
+
+        return new LoadedPack(new StarterPackDetail(summary, rawJson), accounts, modules);
     }
+
+    static BookModule? PackModule(string code) => code.Trim().ToLowerInvariant() switch
+    {
+        "trade" or "sales" or "purchases" => BookModule.Trade,
+        "inventory" => BookModule.Inventory,
+        "manufacturing" or "mfg" or "assembly" => BookModule.Manufacturing,
+        "service" => BookModule.Service,
+        "warehouse" or "wms" => BookModule.Warehouse,
+        "fixed_assets" or "fa" => BookModule.FixedAssets,
+        "projects" or "jobs" or "resources" => BookModule.Projects,
+        "approvals" => BookModule.Approvals,
+        _ => null
+    };
 
     static string? GetString(JsonElement obj, string prop) =>
         obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String
@@ -197,5 +224,5 @@ public sealed class StarterPackService
     }
 
     sealed record PackAccount(string Code, string Name);
-    sealed record LoadedPack(StarterPackDetail Detail, IReadOnlyList<PackAccount> Accounts);
+    sealed record LoadedPack(StarterPackDetail Detail, IReadOnlyList<PackAccount> Accounts, HashSet<BookModule>? Modules);
 }

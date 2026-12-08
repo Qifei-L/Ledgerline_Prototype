@@ -71,7 +71,8 @@ public record RenameCodeReq(string Code);
 public record AssignReq(int Entry, decimal Qty);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
     string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
-    string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null);
+    string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null,
+    string? Comment = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
@@ -105,7 +106,7 @@ public static class GlOps
         return code;
     }
 
-    static CostingMethod Costing(string? s) => s switch
+    public static CostingMethod Costing(string? s) => s switch
     {
         "fifo" or "FIFO" or "先进先出" => CostingMethod.Fifo,
         "standard" or "标准" => CostingMethod.Standard,
@@ -151,6 +152,61 @@ public static class GlOps
         m.Log("科目", a.Code, "名称", a.Name, name);
         a.Name = name;
         return a;
+    }
+
+    /// 删除科目: never an account with entries. With 总账设置 · 检查科目使用情况 on, also not one a setup row points to
+    /// (posting groups, general / inventory setup, taxes, VAT settings, ...), which are listed in the error.
+    public static Account DeleteAccount(GlBook gl, string code)
+    {
+        var m = gl.M;
+        var a = m.Accounts.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到科目：{code}");
+        if (gl.Entries.Any(e => e.AccountId.Value == a.Id)) throw new ArgumentException($"科目 {a.Label} 已有分录，不能删除");
+        if (m.GlSetup.CheckGlAccountUsage && AccountUsage(m, a.Id) is { Count: > 0 } used)
+            throw new ArgumentException($"总账设置开了「检查科目使用情况」：科目 {a.Label} 还被这些设置用到，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
+        m.Accounts.Remove(a);
+        gl.Info.Remove(a.Id);
+        m.Log("科目", a.Code, "科目", a.Label, null, "删除");
+        return a;
+    }
+
+    static readonly Dictionary<string, string> UsageTables = new()
+    {
+        [nameof(BcMaster.GeneralSetups)] = "一般过账设置", [nameof(BcMaster.InventorySetups)] = "存货过账设置",
+        [nameof(BcMaster.CustomerGroups)] = "客户过账组", [nameof(BcMaster.VendorGroups)] = "供应商过账组",
+        [nameof(BcMaster.BankGroups)] = "银行账户过账组", [nameof(BcMaster.BankAccounts)] = "银行账户",
+        [nameof(BcMaster.Taxes)] = "税种", [nameof(BcMaster.ItemCharges)] = "商品附加费", [nameof(BcMaster.Vat)] = "增值税设置",
+        [nameof(BcMaster.Items)] = "商品", [nameof(BcMaster.Contacts)] = "往来方", [nameof(BcMaster.Currencies)] = "币种",
+        ["Prepayment"] = "预付款设置",
+    };
+
+    /// Where an account is used in the setup tables: every setup row's account fields (names ending in AccId / AccountId),
+    /// tax repartition lines included. Each hit reads "表 代码" in the accountant's words.
+    public static List<string> AccountUsage(BcMaster m, int accountId)
+    {
+        var hits = new List<string>();
+        bool Uses(object row) => row.GetType().GetProperties().Any(p =>
+            p.CanRead && p.GetIndexParameters().Length == 0 && (p.Name.EndsWith("AccId") || p.Name.EndsWith("AccountId"))
+            && (p.GetValue(row) switch { int i => i, AccountId id => id.Value, _ => 0 }) == accountId);
+        string Key(object row) => row.GetType().GetProperty("Code")?.GetValue(row) as string
+            ?? row.GetType().GetProperty("Name")?.GetValue(row) as string ?? "";
+        foreach (var p in typeof(BcMaster).GetProperties())
+        {
+            if (p.Name is nameof(BcMaster.Accounts) or nameof(BcMaster.ChangeLog) || p.GetIndexParameters().Length > 0) continue;
+            var table = UsageTables.GetValueOrDefault(p.Name, "设置");
+            var value = p.GetValue(m);
+            if (value is System.Collections.IEnumerable list and not string)
+            {
+                foreach (var row in list)
+                {
+                    if (row == null || row.GetType().IsPrimitive || row is string) continue;
+                    if (Uses(row) || row is Tax t && t.Repartition.Any(Uses)) hits.Add($"{table} {Key(row)}".Trim());
+                }
+            }
+            else if (value != null && !value.GetType().IsPrimitive && value is not string && value.GetType().Namespace?.StartsWith("Ledgerline") == true
+                     && Uses(value))
+                hits.Add(table);
+        }
+        return hits.Distinct().ToList();
     }
 
     /// Safely rename the user-facing business Code of any master entity without mutating its immutable system Id.
@@ -256,7 +312,8 @@ public static class GlOps
     public static Item AddItem(BcMaster m, ItemReq r)
     {
         if (m.ItemByName(r.Name) != null) throw new ArgumentException($"商品 {r.Name} 已有");
-        var item = new Item { Id = m.NextId(), No = m.NextItemNo(), Name = r.Name, Unit = r.Unit ?? "件" };
+        // 存货设置 · 默认成本核算方法 for an item that neither its template nor the request says.
+        var item = new Item { Id = m.NextId(), No = m.NextItemNo(), Name = r.Name, Unit = r.Unit ?? "件", Costing = m.InvSetup.DefaultCostingMethod };
         if (r.Template != null)
         {
             var t = m.Templates.FirstOrDefault(x => x.Code == r.Template) ?? throw new ArgumentException($"找不到商品模板：{r.Template}");
@@ -392,6 +449,11 @@ public static class GlOps
         var code = r.Code.Trim();
         var tx = m.Taxes.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         var isNew = tx == null;
+        // 允许未实现增值税 off (总账设置): a VAT code can only be recognised on the invoice.
+        var category = r.Category != null ? TaxText.ParseCategory(r.Category) : tx?.Category ?? TaxCategory.Vat;
+        var trigger = r.Trigger != null ? TaxText.ParseTrigger(r.Trigger) : tx?.Trigger ?? TaxTrigger.Invoice;
+        if (category == TaxCategory.Vat && trigger != TaxTrigger.Invoice && !m.GlSetup.UnrealizedVatEnabled)
+            throw new ArgumentException($"总账设置没有开「允许未实现增值税」：增值税税码 {code} 不能设为「{trigger.Text()}」");
         if (tx == null) m.Taxes.Add(tx = new Tax { Id = m.NextId(), Code = code, Name = r.Name ?? code });
         var before = (tx.Name, tx.Rate, tx.AmountType, tx.Trigger, Reps: RepText(m, tx.Repartition), tx.Blocked);
         if (r.Name != null) tx.Name = r.Name;
@@ -607,6 +669,7 @@ public static class GlOps
             if (d.Currency != "") gl.Cur(d.Currency);
             d.PaymentTerms = r.PaymentTermsCode ?? c.PaymentTerms;
             d.ExtDocNo = r.ExternalDocNo ?? "";
+            d.Comment = r.Comment ?? "";
             if (r.PaymentTermsCode != null && gl.Terms(r.PaymentTermsCode) is { } t)
             {
                 d.DueDate = DateFormula.Calc(t.DueDateCalc, r.Date);

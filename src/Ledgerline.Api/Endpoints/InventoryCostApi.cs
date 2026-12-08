@@ -17,7 +17,11 @@ public static class InventoryCostApi
         expectedCostPostingToGl = gl.M.InvSetup.ExpectedCostPostingToGl,
         defaultLocationId = gl.M.InvSetup.DefaultLocationId,
         defaultLocation = gl.M.InvSetup.DefaultLocationId == 0 ? null : gl.M.LocName(gl.M.InvSetup.DefaultLocationId),
-        averageCostCalcType = gl.M.InvSetup.AverageCostCalcType.ToString()
+        averageCostCalcType = gl.M.InvSetup.AverageCostCalcType.ToString(),
+        locationMandatory = gl.M.InvSetup.LocationMandatory,
+        preventNegativeInventory = gl.M.InvSetup.PreventNegativeInventory,
+        defaultCostingMethod = gl.M.InvSetup.DefaultCostingMethod.Text(),
+        variantMandatoryIfExists = gl.M.InvSetup.VariantMandatoryIfExists
     };
 
     static object ChargeOut(GlBook gl, ItemCharge c) => new { id = c.Id, no = c.No, description = c.Description, genProdPostingGroup = c.GenProd, taxes = c.TaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).ToList() };

@@ -41,15 +41,15 @@ public sealed record ApprovalRequirement
 public interface IUserPostingWindowProvider
 {
     (DateTime? AllowFrom, DateTime? AllowTo)? GetWindow(int bookId, int userId);
+
+    /// 用户设置 · 登记时间: this user's postings go into the time register (also when 总账设置 turns it on for everyone).
+    bool RegisterTime(int bookId, int userId) => false;
 }
 
-/// Optional hook allowing BC Config (dimensions, setups, variants) to validate every document prior to posting.
+/// Optional hook allowing BC Config (dimensions, variants) to validate every document prior to posting.
 public interface IBookPrePostValidator
 {
     void ValidateBeforePost(int bookId, GlBook gl, GlDoc doc);
-
-    /// After the document has written its entries, before it commits; throwing undoes the posting.
-    void ValidateAfterEntries(int bookId, GlBook gl, GlDoc doc) { }
 }
 
 /// Single unified entry point shared by all Minimal API endpoints and UI pages for reading/writing any book.
@@ -119,9 +119,7 @@ public sealed class BookCommandExecutor(
                 using var ___ = prePostValidator != null
                     ? GlBook.PrePostValidatorScope((b, doc) => prePostValidator.ValidateBeforePost(bookId, b, doc))
                     : null;
-                using var ____ = prePostValidator != null
-                    ? GlBook.PostedValidatorScope((b, doc) => prePostValidator.ValidateAfterEntries(bookId, b, doc))
-                    : null;
+                using var ____ = GlBook.PostingUserScope(actor.Username, userPostingWindows?.RegisterTime(bookId, actorUserId) ?? false);
 
                 var check = approval.Resolver?.Invoke(gl);
                 if (check != null)
