@@ -35,6 +35,11 @@ public sealed class MultiBookManager(
         return _liveBooks.GetOrAdd(rec.Id, _ => BuildGlBook(rec, seedDemoData: true));
     }
 
+    /// 某个已加载的账本对象是哪个账套（按对象本身找，不按公司代码）：页面用的那本账就是启动时登记的那个账套，
+    /// 页面上切换公司只是换了这本账里的内容，账套号不变。找不到返回 null。
+    public int? BookIdOf(GlBook gl) =>
+        _liveBooks.FirstOrDefault(kv => ReferenceEquals(kv.Value, gl)) is { Value: not null } hit ? hit.Key : null;
+
     public (BookRecord Record, GlBook Book) ResolveBook(int? bookId, string? bookCode)
     {
         BookRecord? rec = null;
