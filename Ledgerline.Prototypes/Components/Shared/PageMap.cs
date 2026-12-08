@@ -8,7 +8,7 @@ public record PageInfo(string Module, string Group, string Path, string Name, st
 /// Every page, in menu order. Titles, breadcrumbs, the side menu and the home index all read this.
 public static class PageMap
 {
-    public static readonly string[] Modules = ["总账", "销售", "采购", "银行", "存货", "仓库", "制造", "项目", "服务", "固定资产", "审批", "税务", "设置"];
+    public static readonly string[] Modules = ["总账", "销售", "采购", "银行", "存货", "仓库", "制造", "项目", "服务", "固定资产", "文档", "审批", "税务", "设置"];
 
     public static readonly List<PageInfo> All =
     [
@@ -24,6 +24,15 @@ public static class PageMap
         new("总账", "报表", "/gl/financial-reports", "财务报表", "Financial Reports", "资产负债表、利润表等可钻取报表", Icons.Material.Outlined.Assessment),
         new("总账", "报表", "/gl/by-dimension", "按维度看余额", "G/L Balance by Dimension", "按部门、项目或月份交叉汇总", Icons.Material.Outlined.TableChart),
         new("总账", "报表", "/gl/budget-matrix", "余额 / 预算", "G/L Balance/Budget", "按月对比实际发生额与预算", Icons.Material.Outlined.CompareArrows),
+        new("总账", "报表", "/todo/analysis-views", "分析视图", "Analysis Views", "按选定维度预先汇总分录，用于多维分析", Icons.Material.Outlined.ViewInAr),
+        new("总账", "报表", "/todo/analysis-by-dim", "按分析视图分析", "Analysis by Dimensions", "在分析视图上按维度、期间交叉钻取", Icons.Material.Outlined.PivotTableChart),
+        new("总账", "递延", "/todo/deferral-templates", "递延模板", "Deferral Templates", "收入或费用分几期、从哪天开始、按什么方法摊", Icons.Material.Outlined.EventRepeat),
+        new("总账", "递延", "/todo/deferral-schedules", "递延计划", "Deferral Schedules", "每张单据行的分摊计划和已摊金额", Icons.Material.Outlined.ViewTimeline),
+        new("总账", "递延", "/todo/deferral-summary", "递延汇总", "G/L Deferral Summary", "各递延科目的期初、摊销和余额", Icons.Material.Outlined.Summarize),
+        new("总账", "可持续性", "/todo/sust-accounts", "排放科目", "Sustainability Accounts", "按范围一、二、三划分的排放科目", Icons.Material.Outlined.EnergySavingsLeaf),
+        new("总账", "可持续性", "/todo/sust-journals", "排放日记账", "Sustainability Journals", "登记用电、燃料、差旅等产生的排放量", Icons.Material.Outlined.EditNote),
+        new("总账", "可持续性", "/todo/sust-entries", "排放分录", "Sustainability Ledger Entries", "已过账的排放明细（二氧化碳、甲烷、氧化亚氮）", Icons.Material.Outlined.FormatListBulleted),
+        new("总账", "可持续性", "/todo/sust-report", "排放报表", "Emissions Report", "按范围、期间、部门汇总排放量", Icons.Material.Outlined.Assessment),
         new("总账", "预算", "/todo/gl-budgets", "总账预算", "G/L Budgets", "按科目、月份和维度编制预算", Icons.Material.Outlined.Savings),
         new("总账", "期末", "/todo/gl-periods", "会计期间", "Accounting Periods", "会计年度与期间的开立、关闭", Icons.Material.Outlined.CalendarMonth),
         new("总账", "期末", "/gl/close", "结转损益", "Close Income Statement", "年度损益结转至未分配利润", Icons.Material.Outlined.Lock),
@@ -51,6 +60,13 @@ public static class PageMap
         new("销售", "催收", "/ar/finance-charges", "财务费用通知单", "Finance Charge Memos", "按逾期天数计收逾期利息", Icons.Material.Outlined.Percent),
         new("销售", "报表", "/ar/aging", "应收账龄", "Aged Accounts Receivable", "按到期日分段的客户应收账龄", Icons.Material.Outlined.HourglassBottom),
         new("销售", "报表", "/ar/statement", "客户对账单", "Customer Statement", "按客户和期间生成往来对账单", Icons.Material.Outlined.Article),
+        new("销售", "交货", "/todo/order-promising", "交货承诺", "Order Promising", "按可用库存和补货算出能承诺的交货日期", Icons.Material.Outlined.EventAvailable),
+        new("销售", "交货", "/todo/reservations", "预留分录", "Reservation Entries", "哪些库存、在途、采购已留给哪张订单", Icons.Material.Outlined.BookmarkBorder),
+        new("销售", "预算", "/todo/sales-budgets", "销售预算", "Sales Budgets", "按客户、商品、月份编制销售数量和金额预算", Icons.Material.Outlined.Savings),
+        new("销售", "订阅", "/todo/sub-customer-contracts", "客户订阅合同", "Customer Subscription Contracts", "按月、按年自动开票的客户合同", Icons.Material.Outlined.Autorenew),
+        new("销售", "订阅", "/todo/sub-vendor-contracts", "供应商订阅合同", "Vendor Subscription Contracts", "对应的供应商订阅成本", Icons.Material.Outlined.SyncAlt),
+        new("销售", "订阅", "/todo/sub-packages", "订阅套餐", "Subscription Packages", "套餐内容、计费周期和价格", Icons.Material.Outlined.Inventory2),
+        new("销售", "订阅", "/todo/sub-billing", "定期开票", "Recurring Billing", "按到期的计费期批量生成发票", Icons.Material.Outlined.ReceiptLong),
         new("销售", "报表", "/todo/customer-detail-tb", "客户明细账", "Customer Detail Trial Balance", "每个客户期初、逐笔发生和期末余额", Icons.Material.Outlined.MenuBook),
         new("销售", "报表", "/todo/customer-order-detail", "客户订单明细", "Customer - Order Detail", "未完成销售订单按客户、按发货日期列出", Icons.Material.Outlined.PendingActions),
         new("销售", "报表", "/todo/customer-top", "客户销售排行", "Customer - Top 10 List", "期间内销售额或余额最大的客户", Icons.Material.Outlined.Leaderboard),
@@ -74,6 +90,7 @@ public static class PageMap
         new("采购", "退货与调整", "/trade/return-orders?side=purchase", "采购退货订单", "Return Orders", "采购退货：收发货、贷项与对账", Icons.Material.Outlined.AssignmentReturn),
         new("采购", "报表", "/ap/aging", "应付账龄", "Aged Accounts Payable", "按到期日分段的供应商应付账龄", Icons.Material.Outlined.HourglassBottom),
         new("采购", "报表", "/ap/statement", "供应商对账单", "Vendor Statement", "按供应商和期间生成往来对账单", Icons.Material.Outlined.Article),
+        new("采购", "预算", "/todo/purchase-budgets", "采购预算", "Purchase Budgets", "按供应商、商品、月份编制采购数量和金额预算", Icons.Material.Outlined.Savings),
         new("采购", "报表", "/todo/vendor-detail-tb", "供应商明细账", "Vendor Detail Trial Balance", "每个供应商期初、逐笔发生和期末余额", Icons.Material.Outlined.MenuBook),
         new("采购", "报表", "/todo/vendor-order-detail", "供应商订单明细", "Vendor - Order Detail", "未完成采购订单按供应商、按预计收货日期列出", Icons.Material.Outlined.PendingActions),
         new("采购", "报表", "/todo/vendor-top", "供应商采购排行", "Vendor - Top 10 List", "期间内采购额或余额最大的供应商", Icons.Material.Outlined.Leaderboard),
@@ -183,6 +200,11 @@ public static class PageMap
         new("固定资产", "报表", "/todo/fa-book-value", "资产账面价值", "FA - Book Value", "期间内原值、累计折旧、净值变动", Icons.Material.Outlined.Assessment),
         new("固定资产", "报表", "/todo/fa-projected", "折旧预测", "FA - Projected Value", "未来各期的折旧额和净值", Icons.Material.Outlined.ShowChart),
         new("固定资产", "设置", "/todo/fa-posting-groups", "固定资产过账组", "FA Posting Groups", "原值、累计折旧、折旧费用、处置损益科目", Icons.Material.Outlined.GridOn),
+        // 文档
+        new("文档", "文档", "/todo/documents", "全部文档", "Documents", "上传的合同、发票、凭证附件，按往来方、单据、期间查找", Icons.Material.Outlined.FolderCopy),
+        new("文档", "文档", "/todo/documents-unlinked", "未关联文档", "Unlinked Documents", "已上传、还没挂到单据或往来方上的文件", Icons.Material.Outlined.LinkOff),
+        new("文档", "设置", "/todo/document-types", "文档类别", "Document Types", "合同、发票、银行回单等分类和必填要求", Icons.Material.Outlined.Label),
+        new("文档", "设置", "/todo/document-retention", "保存期限", "Retention Policies", "各类文档保存多少年、到期怎么处理", Icons.Material.Outlined.Schedule),
         // 审批（BC: Approvals / Workflows）
         new("审批", "审批", "/todo/approvals-mine", "待我审批", "Requests to Approve", "等我批准或拒绝的单据", Icons.Material.Outlined.Inbox),
         new("审批", "审批", "/todo/approvals-sent", "我提交的审批", "Approval Request Entries", "我发起的审批及进度", Icons.Material.Outlined.Send),
@@ -208,6 +230,8 @@ public static class PageMap
         new("设置", "收付款", "/setup/payment-terms", "付款条件和催收条件", "Payment / Reminder / Fin. Charge Terms", "付款期限、现金折扣、催款与利息规则", Icons.Material.Outlined.EventNote),
         new("设置", "收付款", "/setup/bank-groups", "银行账户过账组", "Bank Account Posting Groups", "银行账户过账组映射总账科目", Icons.Material.Outlined.AccountBalanceWallet),
         new("设置", "往来", "/setup/party-lookups", "客户 / 供应商代码表", "Party Lookup Codes", "销售员、付款方式、运输与价格组代码", Icons.Material.Outlined.ListAlt),
+        new("设置", "集成", "/todo/ecommerce-shops", "电商店铺", "Shopify Shops", "对接的网店：商品、库存、价格同步设置", Icons.Material.Outlined.Storefront),
+        new("设置", "集成", "/todo/ecommerce-orders", "电商订单同步", "Shop Orders", "从网店拉回的订单，转成销售订单或发票", Icons.Material.Outlined.CloudSync),
     ];
 
     /// Detail pages: path prefix → (list page path, label for the record).
