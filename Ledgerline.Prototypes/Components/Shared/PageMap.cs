@@ -8,7 +8,7 @@ public record PageInfo(string Module, string Group, string Path, string Name, st
 /// Every page, in menu order. Titles, breadcrumbs, the side menu and the home index all read this.
 public static class PageMap
 {
-    public static readonly string[] Modules = ["总账", "销售", "采购", "银行", "存货", "税务", "设置"];
+    public static readonly string[] Modules = ["总账", "销售", "采购", "银行", "存货", "仓库", "制造", "项目", "服务", "固定资产", "审批", "税务", "设置"];
 
     public static readonly List<PageInfo> All =
     [
@@ -124,6 +124,71 @@ public static class PageMap
         new("存货", "期末", "/gl/adjust", "调整成本", "Adjust Cost", "补算并过账存货成本差额调整", Icons.Material.Outlined.Tune),
         new("存货", "期末", "/items/revaluation", "存货重估", "Revaluation Journal", "按新单位成本重估在库存货，过账重估差额", Icons.Material.Outlined.PriceChange),
         new("存货", "期末", "/todo/inventory-periods", "存货期间", "Inventory Periods", "关闭存货期间后，该期间不能再过账库存", Icons.Material.Outlined.EventAvailable),
+        // 仓库（BC: Warehouse Management）
+        new("仓库", "资料", "/todo/whse-bins", "库位", "Bins", "仓库里的货架位置，按区划分", Icons.Material.Outlined.GridView),
+        new("仓库", "资料", "/todo/whse-bin-contents", "库位内容", "Bin Contents", "每个库位上放了哪些商品、多少数量", Icons.Material.Outlined.ViewModule),
+        new("仓库", "资料", "/todo/whse-employees", "仓库员工", "Warehouse Employees", "谁可以在哪个仓库做收货、拣货、上架", Icons.Material.Outlined.Badge),
+        new("仓库", "入库", "/todo/whse-receipts", "仓库收货单", "Warehouse Receipts", "按采购订单、退货、调拨到货收货", Icons.Material.Outlined.MoveToInbox),
+        new("仓库", "入库", "/todo/whse-putaways", "上架", "Put-aways", "把收到的货放到库位", Icons.Material.Outlined.Upload),
+        new("仓库", "出库", "/todo/whse-shipments", "仓库发货单", "Warehouse Shipments", "按销售订单、退货、调拨发货", Icons.Material.Outlined.Outbox),
+        new("仓库", "出库", "/todo/whse-picks", "拣货", "Picks", "从库位拣出要发的货", Icons.Material.Outlined.Download),
+        new("仓库", "库内", "/todo/whse-movements", "库位移动", "Movements", "库位之间搬货，不改仓库", Icons.Material.Outlined.SwapHoriz),
+        new("仓库", "库内", "/todo/whse-registered", "已登记仓库活动", "Registered Whse. Activities", "已完成的上架、拣货和移动", Icons.Material.Outlined.TaskAlt),
+        new("仓库", "账簿", "/todo/whse-entries", "仓库分录", "Warehouse Entries", "每个库位的数量进出流水", Icons.Material.Outlined.SwapVert),
+        // 制造（BC: Manufacturing）
+        new("制造", "资料", "/todo/mfg-boms", "生产物料清单", "Production BOMs", "生产一个成品要用的原材料和数量", Icons.Material.Outlined.AccountTree),
+        new("制造", "资料", "/todo/mfg-routings", "工艺路线", "Routings", "生产的工序顺序、每道工序用哪个工作中心和工时", Icons.Material.Outlined.Route),
+        new("制造", "资料", "/todo/mfg-work-centers", "工作中心", "Work Centers", "车间、产线：产能、日历和单位成本", Icons.Material.Outlined.Factory),
+        new("制造", "资料", "/todo/mfg-machine-centers", "机器中心", "Machine Centers", "工作中心下的具体机器", Icons.Material.Outlined.PrecisionManufacturing),
+        new("制造", "生产订单", "/todo/mfg-planned", "计划生产订单", "Planned Prod. Orders", "计划生成、还没确认的生产订单", Icons.Material.Outlined.EditCalendar),
+        new("制造", "生产订单", "/todo/mfg-released", "已下达生产订单", "Released Prod. Orders", "正在生产：领料、报工、产出", Icons.Material.Outlined.PlayCircle),
+        new("制造", "生产订单", "/todo/mfg-finished", "已完工生产订单", "Finished Prod. Orders", "已完工结案的生产订单", Icons.Material.Outlined.CheckCircle),
+        new("制造", "日记账", "/todo/mfg-consumption", "消耗日记账", "Consumption Journal", "登记生产领用的原材料", Icons.Material.Outlined.Remove),
+        new("制造", "日记账", "/todo/mfg-output", "产出日记账", "Output Journal", "登记完工数量和实际工时", Icons.Material.Outlined.Add),
+        new("制造", "计划", "/todo/mfg-planning", "计划工作表", "Planning Worksheet (MRP)", "按需求展开物料清单，建议生产和采购", Icons.Material.Outlined.CalendarMonth),
+        new("制造", "账簿", "/todo/mfg-capacity-entries", "产能分类账分录", "Capacity Ledger Entries", "每道工序实际用的工时和成本", Icons.Material.Outlined.Timer),
+        new("制造", "报表", "/todo/mfg-wip", "在制品估值", "Inventory Valuation - WIP", "未完工生产订单上的在制品成本", Icons.Material.Outlined.Inventory),
+        new("制造", "报表", "/todo/mfg-load", "工作中心负荷", "Work Center Load", "各工作中心按期间的产能和已排负荷", Icons.Material.Outlined.Speed),
+        // 项目（BC: Projects / Jobs）
+        new("项目", "项目", "/todo/jobs", "项目", "Projects", "项目卡片：客户、任务、预算和进度", Icons.Material.Outlined.Work),
+        new("项目", "项目", "/todo/job-planning", "项目计划行", "Project Planning Lines", "每个任务计划用的资源、商品、费用和开票金额", Icons.Material.Outlined.ViewTimeline),
+        new("项目", "项目", "/todo/job-journals", "项目日记账", "Project Journals", "把实际发生的工时、领料、费用记到项目", Icons.Material.Outlined.EditNote),
+        new("项目", "资源", "/todo/resources", "资源", "Resources", "人员和设备：单位成本、单价和容量", Icons.Material.Outlined.Groups),
+        new("项目", "资源", "/todo/time-sheets", "工时表", "Time Sheets", "按周登记每个资源在各项目上的工时", Icons.Material.Outlined.Schedule),
+        new("项目", "账簿", "/todo/job-entries", "项目分类账分录", "Project Ledger Entries", "项目上实际发生的成本和收入", Icons.Material.Outlined.ReceiptLong),
+        new("项目", "账簿", "/todo/resource-entries", "资源分类账分录", "Resource Ledger Entries", "每个资源实际用掉和开票的数量", Icons.Material.Outlined.FormatListBulleted),
+        new("项目", "期末", "/todo/job-wip", "计算并过账项目在制品", "Calc. and Post Project WIP", "按完工进度确认在制品和收入", Icons.Material.Outlined.Calculate),
+        new("项目", "报表", "/todo/job-actual-budget", "项目实际与预算", "Project Actual to Budget", "每个项目任务的预算、实际和差额", Icons.Material.Outlined.CompareArrows),
+        // 服务（BC: Service Management）
+        new("服务", "资料", "/todo/service-items", "服务项目", "Service Items", "卖给客户、要维修保养的设备，含保修期", Icons.Material.Outlined.Devices),
+        new("服务", "单据", "/todo/service-quotes", "服务报价单", "Service Quotes", "维修报价，可转成服务订单", Icons.Material.Outlined.RequestQuote),
+        new("服务", "单据", "/todo/service-orders", "服务订单", "Service Orders", "维修工单：故障、派工、用料和工时", Icons.Material.Outlined.Handyman),
+        new("服务", "单据", "/todo/service-invoices", "服务发票", "Service Invoices", "直接开服务费发票", Icons.Material.Outlined.Receipt),
+        new("服务", "合同", "/todo/service-contracts", "服务合同", "Service Contracts", "保养合同：范围、周期和按期开票", Icons.Material.Outlined.Description),
+        new("服务", "合同", "/todo/service-contract-quotes", "服务合同报价", "Service Contract Quotes", "合同签订前的报价", Icons.Material.Outlined.NoteAdd),
+        new("服务", "调度", "/todo/service-dispatch", "派工台", "Dispatch Board", "把服务订单分给技工、排时间", Icons.Material.Outlined.Assignment),
+        new("服务", "已过账", "/todo/posted-service-shipments", "已过账服务发货单", "Posted Service Shipments", "服务订单完工发出的记录", Icons.Material.Outlined.LocalShipping),
+        new("服务", "已过账", "/todo/posted-service-invoices", "已过账服务发票", "Posted Service Invoices", "已过账的服务发票", Icons.Material.Outlined.ReceiptLong),
+        new("服务", "账簿", "/todo/service-entries", "服务分类账分录", "Service Ledger Entries", "每个服务项目、合同上的用料、工时和开票", Icons.Material.Outlined.FormatListBulleted),
+        new("服务", "账簿", "/todo/warranty-entries", "保修分录", "Warranty Ledger Entries", "保修期内免费维修的成本", Icons.Material.Outlined.VerifiedUser),
+        // 固定资产（BC: Fixed Assets）
+        new("固定资产", "资料", "/todo/fixed-assets", "固定资产", "Fixed Assets", "资产卡片：类别、位置、责任人、折旧方法", Icons.Material.Outlined.Business),
+        new("固定资产", "资料", "/todo/fa-classes", "固定资产类别", "FA Classes / Subclasses", "资产分类：房屋、设备、车辆等", Icons.Material.Outlined.FolderOpen),
+        new("固定资产", "资料", "/todo/depreciation-books", "折旧簿", "Depreciation Books", "会计折旧、税务折旧分开算", Icons.Material.Outlined.MenuBook),
+        new("固定资产", "日记账", "/todo/fa-journals", "固定资产日记账", "FA G/L Journals", "购置、改良、减值、处置入账", Icons.Material.Outlined.EditNote),
+        new("固定资产", "日记账", "/todo/fa-calc-depreciation", "计算折旧", "Calculate Depreciation", "按期间批量算折旧并过账", Icons.Material.Outlined.Calculate),
+        new("固定资产", "日记账", "/todo/fa-maintenance", "维修登记", "Maintenance", "资产的维修保养费用", Icons.Material.Outlined.Build),
+        new("固定资产", "账簿", "/todo/fa-entries", "固定资产分类账分录", "FA Ledger Entries", "每项资产的购置、折旧、处置明细", Icons.Material.Outlined.ReceiptLong),
+        new("固定资产", "账簿", "/todo/fa-maintenance-entries", "维修分类账分录", "Maintenance Ledger Entries", "每项资产的维修费用明细", Icons.Material.Outlined.FormatListBulleted),
+        new("固定资产", "报表", "/todo/fa-book-value", "资产账面价值", "FA - Book Value", "期间内原值、累计折旧、净值变动", Icons.Material.Outlined.Assessment),
+        new("固定资产", "报表", "/todo/fa-projected", "折旧预测", "FA - Projected Value", "未来各期的折旧额和净值", Icons.Material.Outlined.ShowChart),
+        new("固定资产", "设置", "/todo/fa-posting-groups", "固定资产过账组", "FA Posting Groups", "原值、累计折旧、折旧费用、处置损益科目", Icons.Material.Outlined.GridOn),
+        // 审批（BC: Approvals / Workflows）
+        new("审批", "审批", "/todo/approvals-mine", "待我审批", "Requests to Approve", "等我批准或拒绝的单据", Icons.Material.Outlined.Inbox),
+        new("审批", "审批", "/todo/approvals-sent", "我提交的审批", "Approval Request Entries", "我发起的审批及进度", Icons.Material.Outlined.Send),
+        new("审批", "审批", "/todo/approvals-log", "审批记录", "Posted Approval Entries", "已完成的审批历史", Icons.Material.Outlined.History),
+        new("审批", "设置", "/todo/workflows", "审批流程", "Workflows", "哪些单据、超过多少金额要谁审批", Icons.Material.Outlined.AccountTree),
+        new("审批", "设置", "/todo/approval-users", "审批人设置", "Approval User Setup", "每个用户的审批人和金额上限", Icons.Material.Outlined.ManageAccounts),
         // 税务
         new("税务", "账簿", "/tax/entries", "增值税分录", "VAT Entries", "销项、进项与结算增值税明细", Icons.Material.Outlined.ReceiptLong),
         new("税务", "报表", "/tax/statement", "增值税报表", "VAT Statement", "按税码与标签汇总增值税报表", Icons.Material.Outlined.Summarize),
@@ -206,7 +271,8 @@ public static class PageMap
         return key.All(char.IsDigit) ? $"{label} #{key}" : key;
     }
 
-    public static string ModuleHome(string module) => All.First(x => x.Module == module && !IsTodo(x)).Path;
+    public static string ModuleHome(string module) =>
+        (All.FirstOrDefault(x => x.Module == module && !IsTodo(x)) ?? All.First(x => x.Module == module)).Path;
 
     /// A menu entry whose page isn't built yet: it opens the placeholder page.
     public static bool IsTodo(PageInfo p) => p.Path.StartsWith("/todo/");
