@@ -389,7 +389,8 @@ public sealed class DatasetQueryService(
     MultiBookManager books,
     FixedAssetService fixedAssets,
     FileCenterService files,
-    AccessControlService access)
+    AccessControlService access,
+    BookCommandExecutor exec)
 {
     static readonly IReadOnlyList<TableDatasetInfo> Catalog =
     [
@@ -636,21 +637,19 @@ public sealed class DatasetQueryService(
     public IReadOnlyList<TableDatasetInfo> ListDatasets() => Catalog;
 
     /// Lists dataset schemas accessible for a specific user and book.
-    public IReadOnlyList<TableDatasetInfo> ListDatasets(int actorUserId, int bookId)
+    public IReadOnlyList<TableDatasetInfo> ListDatasets(Caller caller)
     {
-        EnsureBookExists(bookId);
-        access.RequirePermission(actorUserId, bookId, Permissions.BooksRead);
-        return Catalog;
+        EnsureBookExists(caller.BookId);
+        return exec.Read(caller, Permissions.BooksRead, _ => Catalog);
     }
 
     /// Executes a Unified Table Query request against a live book dataset with RBAC enforcement.
     public TableQueryResult<Dictionary<string, object?>> Query(
-        int actorUserId,
-        int bookId,
+        Caller caller,
         string dataset,
         TableQueryReq? req = null)
     {
-        EnsureBookExists(bookId);
+        EnsureBookExists(caller.BookId);
         var normalized = NormalizeDatasetName(dataset);
         if (!CatalogByName.TryGetValue(normalized, out var info))
         {
@@ -658,8 +657,8 @@ public sealed class DatasetQueryService(
                 $"未知数据集：{dataset}（可选：{string.Join(", ", Catalog.Select(c => c.Name))}）");
         }
 
-        var (canAr, canAp) = CheckDatasetPermission(actorUserId, bookId, info);
-        var rows = LoadDatasetRows(actorUserId, bookId, info.Name, canAr, canAp);
+        var (perm, canAr, canAp) = DatasetPermission(caller, info);
+        var rows = exec.Read(caller, perm, gl => LoadDatasetRows(caller, gl, info.Name, canAr, canAp));
         return TableQueryEngine.Execute(rows, req);
     }
 
@@ -669,32 +668,32 @@ public sealed class DatasetQueryService(
             throw new NotFoundDomainException($"账套不存在：#{bookId}");
     }
 
-    (bool CanAr, bool CanAp) CheckDatasetPermission(int actorUserId, int bookId, TableDatasetInfo info)
+    /// 数据集要的读权限；往来方和往来明细是“应收读或应付读”二选一，挑调用方有的那个，两个都没有时报原来的错。
+    (string Perm, bool CanAr, bool CanAp) DatasetPermission(Caller caller, TableDatasetInfo info)
     {
         if (info.Name is "contacts" or "cv-entries")
         {
-            access.RequireActiveUser(actorUserId);
-            var canAr = access.HasPermission(actorUserId, bookId, Permissions.ArRead);
-            var canAp = access.HasPermission(actorUserId, bookId, Permissions.ApRead);
+            access.RequireActiveUser(caller.UserId);
+            var canAr = access.HasPermission(caller.UserId, caller.BookId, Permissions.ArRead);
+            var canAp = access.HasPermission(caller.UserId, caller.BookId, Permissions.ApRead);
             if (!canAr && !canAp)
                 throw new ForbiddenDomainException($"缺少所需权限：{Permissions.ArRead} 或 {Permissions.ApRead}", Permissions.ArRead);
-            return (canAr, canAp);
+            return (canAr ? Permissions.ArRead : Permissions.ApRead, canAr, canAp);
         }
 
-        access.RequirePermission(actorUserId, bookId, info.RequiredPermission);
-        return (true, true);
+        return (info.RequiredPermission, true, true);
     }
 
     List<Dictionary<string, object?>> LoadDatasetRows(
-        int actorUserId,
-        int bookId,
+        Caller caller,
+        GlBook gl,
         string dataset,
         bool canAr,
         bool canAp)
     {
         if (dataset == "fixed-assets")
         {
-            return fixedAssets.ListAssets(new Caller(actorUserId, bookId))
+            return fixedAssets.ListAssets(caller)
                 .Select(a => Row(
                     ("id", a.Id),
                     ("code", a.Code),
@@ -713,7 +712,7 @@ public sealed class DatasetQueryService(
 
         if (dataset == "files")
         {
-            return files.ListByBook(new Caller(actorUserId, bookId))
+            return files.ListByBook(caller)
                 .Select(f => Row(
                     ("id", f.Id),
                     ("fileName", f.FileName),
@@ -729,8 +728,6 @@ public sealed class DatasetQueryService(
                 .ToList();
         }
 
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
         {
             return dataset switch
             {
