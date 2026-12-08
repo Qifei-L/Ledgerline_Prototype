@@ -274,6 +274,15 @@ html, body {
 .ll-filter-foot { display: flex; justify-content: flex-end; padding-top: 4px; border-top: 1px solid var(--ll-border-subtle); }
 .ll-filter-backdrop { position: fixed; inset: 0; z-index: 1100; background: transparent; }
 
+/* Many small code tables: names on the left, the chosen table on the right. */
+.ll-lookups { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
+.ll-lookups-nav { display: flex; flex-direction: column; padding: 6px; background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 10px; position: sticky; top: 64px; }
+.ll-lookups-nav button { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ll-text-2); font: inherit; font-size: var(--ll-fs-sm); text-align: left; cursor: pointer; }
+.ll-lookups-nav button:hover { background: var(--ll-surface-subtle); }
+.ll-lookups-nav button.active { background: var(--ll-accent-soft); color: var(--ll-accent); font-weight: 600; }
+.ll-lookups-nav .n { color: var(--ll-muted-2); font-size: var(--ll-fs-xs); font-weight: 400; }
+.ll-lookups-title { font-size: var(--ll-fs-md); font-weight: 600; color: var(--ll-text); margin: 2px 0 8px; }
+
 /* Small status tag after a name in a list cell (e.g. 销售冻结). */
 .ll-tag-warn { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--ll-warn-bg); color: var(--ll-warn); font-size: var(--ll-fs-xs); line-height: 18px; vertical-align: 1px; }
 
