@@ -28,6 +28,14 @@ public partial class GlBook
             M.RequireModule(BookModule.Trade);
         if (d.Lines.Any(l => StockItem(l) != null)) M.RequireModule(BookModule.Inventory);
 
+        // 往来与购销功能开关: 外币单据; 收发货 (订单与收发货) and 退货收发货 (退货订单), except undoing one already posted.
+        M.CheckCurrency(d.Currency, $"{d.Kind.Text()}");
+        if (d.AppliesToDocId == 0)
+        {
+            if (d.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment) M.RequireTradeFeature(TradeFeature.Orders, $"不能单独过账{d.Kind.Text()}，直接开发票");
+            if (d.Kind is GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment) M.RequireTradeFeature(TradeFeature.ReturnOrders, $"不能单独过账{d.Kind.Text()}，直接开贷项通知单");
+        }
+
         // 存货功能开关: 调拨, 重估, 附加费, 变体, and items whose tracking / costing method the book has left off.
         if (d.Kind == GlKind.Transfer) M.RequireInvFeature(InvFeature.MultiLocation);
         if (d.Kind == GlKind.Revaluation) M.RequireInvFeature(InvFeature.Revaluation);

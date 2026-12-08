@@ -70,14 +70,7 @@ public static class InventoryCostApi
             var bookId = books.ResolveBook(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http)).Record.Id;
             return WExempt(http, Permissions.InventoryCost, "设置变更", gl =>
             {
-                Dictionary<InvFeature, bool> want;
-                if (r.Level != null)
-                {
-                    var on = InvFeatureText.ParseLevel(r.Level).On();
-                    want = Enum.GetValues<InvFeature>().ToDictionary(f => f, on.Contains);
-                }
-                else if (r.Feature != null && r.On is { } o) want = new() { [InvFeatureText.ParseFeature(r.Feature)] = o };
-                else throw new ArgumentException("要给 level（简单 / 标准 / 完整），或 feature + on");
+                var want = FeatureSwitches.Want<InvFeature>(r.Level, r.Feature, r.On, InvFeatureText.On, InvFeatureText.Text, "存货");
                 gl.SetInvFeatures(want, f => cfg.InvFeatureUse(bookId, f));
                 return InvFeaturesOut(gl, f => cfg.InvFeatureUse(bookId, f));
             });

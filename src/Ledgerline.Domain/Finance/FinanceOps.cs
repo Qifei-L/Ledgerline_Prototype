@@ -60,6 +60,7 @@ public static class FinanceOps
     {
         DateFormula.Check(r.DueDateCalculation); DateFormula.Check(r.DiscountDateCalculation);
         if (r.DiscountPercent < 0 || r.DiscountPercent >= 100) throw new ArgumentException("折扣 % 要在 0 ~ 100");
+        if (r.DiscountPercent != 0) m.RequireTradeFeature(TradeFeature.PaymentDiscount, $"付款条件 {code} 不能设折扣");
         var t = m.PaymentTermsList.FirstOrDefault(x => x.Code == code);
         var isNew = t == null;
         if (t == null) m.PaymentTermsList.Add(t = new PaymentTerms { Id = m.NextId(), Code = code });
@@ -97,6 +98,7 @@ public static class FinanceOps
 
     public static void SetTolerance(BcMaster m, PaymentToleranceReq r)
     {
+        if (r.Percent is { } and not 0 || r.MaxAmount is { } and not 0) m.RequireTradeFeature(TradeFeature.PaymentTolerance, "付款容差只能是 0");
         if (r.Percent is { } p) { m.Log("总账设置", "总账设置", "付款容差 %", m.PaymentTolerancePct.ToString("0.##"), p.ToString("0.##")); m.PaymentTolerancePct = p; }
         if (r.MaxAmount is { } a) { m.Log("总账设置", "总账设置", "最大付款容差金额", m.MaxPaymentTolerance.ToString("N2"), a.ToString("N2")); m.MaxPaymentTolerance = a; }
     }
@@ -127,6 +129,7 @@ public static class FinanceOps
         if (r.CurrencyCode != null)
         {
             if (r.CurrencyCode != "" && m.Currencies.All(x => x.Code != r.CurrencyCode)) throw new ArgumentException($"找不到币种：{r.CurrencyCode}");
+            m.CheckCurrency(r.CurrencyCode, $"往来方 {c.Name} ");
             m.Log("往来方", c.Name, "币种", c.Currency == "" ? null : c.Currency, r.CurrencyCode == "" ? null : r.CurrencyCode); c.Currency = r.CurrencyCode;
         }
         if (r.PaymentTermsCode != null)
@@ -189,6 +192,7 @@ public static class FinanceOps
         if (r.CurrencyCode != null && r.CurrencyCode != b.Currency)
         {
             if (gl.BankEntries.Any(e => e.BankAccountId == b.Id)) throw new ArgumentException($"银行账户 {b.Code} 已经有分录，不能改币种");
+            m.CheckCurrency(r.CurrencyCode, $"银行账户 {b.Code} ");
             Currency? cur = null;
             if (r.CurrencyCode != "")
                 cur = m.Currencies.FirstOrDefault(x => x.Code == r.CurrencyCode) ?? throw new ArgumentException($"找不到币种：{r.CurrencyCode}");

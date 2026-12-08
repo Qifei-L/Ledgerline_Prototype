@@ -16,7 +16,7 @@ public static class Companies
     [
         new("DEMO", "演示公司（中国）", "CN", "CNY", 2, 15, "", BcMaster.Basic, gl => { DemoBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, new(2026, 11, 1), new(2026, 11, 30),
             // the demo has bank and payment reconciliations, lots, serials, item charges and every costing method
-            SetupSwitches.Sme(unrealizedVat: true, bankRec: true, invLevel: InvLevel.Full)),
+            SetupSwitches.Sme(unrealizedVat: true, bankRec: true, invLevel: FeatureLevel.Full, tradeLevel: FeatureLevel.Full)),
         new("TH", "暹罗贸易有限公司（泰国）", "TH", "THB", 2, 15, "", ThaiBook.Basic, gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, From, To,
             SetupSwitches.Sme(unrealizedVat: true)),
         new("VN", "西贡贸易服务有限公司（越南）", "VN", "VND", 0, 20, "", VietnamBook.Basic, gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }, From, To,

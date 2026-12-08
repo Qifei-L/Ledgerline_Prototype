@@ -57,6 +57,7 @@ public partial class GlBook
     /// 创建催款单: one draft per customer and currency with something to remind (none if a draft for the customer is still open).
     public List<ReminderDoc> CreateReminders(CreateRemindersReq r) => Atomic(() =>
     {
+        M.RequireTradeFeature(TradeFeature.Reminders);
         var made = new List<ReminderDoc>();
         foreach (var c in M.Contacts.Where(c => c.IsCustomer && c.ReminderTerms != "" && (r.Customer == null || c.Name == r.Customer)))
         {
@@ -101,6 +102,7 @@ public partial class GlBook
     /// 创建财务费用通知单: interest on each overdue open invoice past the grace period, for the days since its due date or the last memo.
     public List<ReminderDoc> CreateFinChargeMemos(CreateRemindersReq r) => Atomic(() =>
     {
+        M.RequireTradeFeature(TradeFeature.Reminders);
         var made = new List<ReminderDoc>();
         foreach (var c in M.Contacts.Where(c => c.IsCustomer && c.FinChargeTerms != "" && (r.Customer == null || c.Name == r.Customer)))
         {

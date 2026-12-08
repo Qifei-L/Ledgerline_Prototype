@@ -166,6 +166,7 @@ public partial class GlBook
     /// Run the valuation on the key date: post on the key date, reverse on the next day; a rerun posts only the change.
     public List<ExchAdjRegister> AdjustExchRates(ExchAdjReq r) => Atomic(() =>
     {
+        M.RequireTradeFeature(TradeFeature.MultiCurrency);
         var key = r.EndDate.Date;
         if (r.PostingDate is { } pd && pd.Date != key)
             throw new ArgumentException($"外币重估在关键日 {key:yyyy-MM-dd} 过账、次日冲回，不另设过账日期（收到 {pd:yyyy-MM-dd}）");

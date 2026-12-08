@@ -142,6 +142,9 @@ public static class OrderOps
     public static TradeOrder NewOrder(GlBook gl, OrderReq r)
     {
         var m = gl.M;
+        m.RequireTradeFeature(TradeFeature.Orders, "直接开发票");
+        if (r.PrepaymentPercent != 0) m.RequireTradeFeature(TradeFeature.Prepayment, "订单不能设预付款 %");
+        m.CheckCurrency(r.CurrencyCode, "订单");
         var side = OrderText.ParseSide(r.Type);
         var c = GlOps.Named(m.Contacts, x => x.Name, r.Contact, side == OrderSide.Sales ? "客户" : "供应商");
         if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
@@ -551,6 +554,7 @@ public static class OrderOps
 
     public static PriceLine AddPrice(BcMaster m, PriceLineReq r)
     {
+        m.RequireTradeFeature(TradeFeature.PriceLists);
         var side = OrderText.ParseSide(r.Type);
         var item = GlOps.FindItem(m, r.Item);
         if (r.UnitPrice < 0) throw new ArgumentException("单价不能小于 0");

@@ -28,6 +28,7 @@ public static class ApiEndpoints
         app.MapInfraGovernanceApi();
         app.MapGlApi();
         app.MapInventoryCostApi();
+        app.MapFeatureSwitchApi();
         app.MapFinanceApi();
         app.MapPartyCardApi();
         app.MapFinReportApi();

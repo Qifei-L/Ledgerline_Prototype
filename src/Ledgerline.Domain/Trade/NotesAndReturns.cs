@@ -980,6 +980,7 @@ public static class ReturnOrderOps
     public static ReturnOrder NewReturnOrder(GlBook gl, ReturnOrderReq r)
     {
         var m = gl.M;
+        m.RequireTradeFeature(TradeFeature.ReturnOrders, "直接开贷项通知单");
         var side = ReturnOrderText.ParseSide(r.Side);
         var isSales = side == ReturnOrderSide.SalesReturn;
         var use = isSales ? TaxUse.Sale : TaxUse.Purchase;

@@ -204,7 +204,7 @@ public sealed class TradeExtService(
     public BlanketOrder CreateBlanketOrder(int actorUserId, int bookId, CreateBlanketOrderReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.BlanketOrders);
 
         var side = ParseSide(req.Side);
         if (req.Lines == null || req.Lines.Count == 0)
@@ -313,7 +313,7 @@ public sealed class TradeExtService(
         string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.BlanketOrders);
 
         var gl = books.GetLiveBook(bookId);
         var orderDate = (req?.OrderDate ?? clock.TodayInBook(bookId)).Date;
@@ -445,7 +445,7 @@ public sealed class TradeExtService(
     public PurchaseRequisition CreateRequisition(int actorUserId, int bookId, CreateRequisitionReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.Requisitions);
 
         if (req.Lines == null || req.Lines.Count == 0)
             throw new ArgumentException("采购申请单至少需要一行商品");
@@ -523,7 +523,7 @@ public sealed class TradeExtService(
     public PurchaseRequisition SubmitRequisition(int actorUserId, int bookId, int requisitionId, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.Requisitions);
         books.GetLiveBook(bookId);
 
         PurchaseRequisition saved;
@@ -549,7 +549,7 @@ public sealed class TradeExtService(
         string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.Requisitions);
         books.GetLiveBook(bookId);
 
         PurchaseRequisition saved;
@@ -614,7 +614,7 @@ public sealed class TradeExtService(
         string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.Requisitions);
 
         var gl = books.GetLiveBook(bookId);
         var orderDate = (req?.OrderDate ?? clock.TodayInBook(bookId)).Date;
@@ -758,7 +758,7 @@ public sealed class TradeExtService(
     public DropShipmentLink CreateDropShipment(int actorUserId, int bookId, CreateDropShipmentReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.DropShipment);
 
         if (req.Qty <= 0m)
             throw new ArgumentException("直发数量必须大于 0");
@@ -873,7 +873,7 @@ public sealed class TradeExtService(
         string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.DropShipment);
 
         var gl = books.GetLiveBook(bookId);
         var postingDate = (req?.PostingDate ?? clock.TodayInBook(bookId)).Date;
@@ -999,7 +999,7 @@ public sealed class TradeExtService(
     public TieredPriceRule CreatePriceRule(int actorUserId, int bookId, CreatePriceRuleReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.PriceLists);
         var gl = books.GetLiveBook(bookId);
 
         var side = ParseSide(req.Side);
@@ -1045,7 +1045,7 @@ public sealed class TradeExtService(
     public TieredPriceRule UpdatePriceRule(int actorUserId, int bookId, int ruleId, UpdatePriceRuleReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
+        RequireTradeWrite(actorUserId, bookId, TradeFeature.PriceLists);
         var gl = books.GetLiveBook(bookId);
 
         TieredPriceRule saved;
@@ -1728,6 +1728,28 @@ public sealed class TradeExtService(
 
     void RequireTradeWrite(int actorUserId, int bookId) =>
         access.RequirePermission(actorUserId, bookId, Permissions.TradeWrite);
+
+    /// Write permission, and the book's 往来与购销 switch for this feature must be on.
+    void RequireTradeWrite(int actorUserId, int bookId, TradeFeature f)
+    {
+        RequireTradeWrite(actorUserId, bookId);
+        var gl = books.GetLiveBook(bookId);
+        lock (gl) gl.M.RequireTradeFeature(f);
+    }
+
+    /// What this service still holds that uses a feature: unclosed blanket orders, requisitions not yet converted or
+    /// rejected, drop shipments not yet fulfilled. Price rules show up in the book's own price lines.
+    public List<string> TradeFeatureUse(int bookId, TradeFeature f) => f switch
+    {
+        TradeFeature.BlanketOrders => FeatureSwitches.Few(store.ListBlanketOrders(bookId)
+            .Where(b => b.Status != BlanketOrderStatus.Closed).Select(b => $"未关闭的一揽子订单 {b.No}")),
+        TradeFeature.Requisitions => FeatureSwitches.Few(store.ListRequisitions(bookId)
+            .Where(r => r.Status is RequisitionStatus.Draft or RequisitionStatus.Submitted or RequisitionStatus.Approved)
+            .Select(r => $"未完成的采购申请 {r.No}")),
+        TradeFeature.DropShipment => FeatureSwitches.Few(store.ListDropShipments(bookId)
+            .Where(d => d.Status == DropShipmentStatus.Linked).Select(d => $"未完成的直运 {d.SalesOrderNo}/{d.PurchaseOrderNo}")),
+        _ => []
+    };
 
     void RequireTradeOrGlWrite(int actorUserId, int bookId)
     {

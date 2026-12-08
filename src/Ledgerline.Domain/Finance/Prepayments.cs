@@ -54,6 +54,7 @@ public partial class GlBook
     /// Supports foreign currencies and multiple prepayment invoices per order up to the order's target Prepayment % (or explicit Percent).
     public GlDoc PostPrepaymentInvoice(string orderNo, PrepaymentInvoiceReq r) => Atomic(() =>
     {
+        M.RequireTradeFeature(TradeFeature.Prepayment);
         var o = OrderOps.Order(M, orderNo);
         if (o.Status != OrderStatus.Open) throw new ArgumentException($"{o.No} 已完成");
         var targetPct = r.Percent ?? o.PrepaymentPct;
