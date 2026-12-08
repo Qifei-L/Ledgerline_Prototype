@@ -1,49 +1,11 @@
 using Ledgerline.Application.Platform;
-using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
 namespace Ledgerline.Api.Endpoints;
 
-// ---------- Request DTOs ----------
-
-public sealed record SendNotificationReq(
-    int? UserId,
-    string? Category,
-    string Title,
-    string Message,
-    string? Severity = null,
-    int? BookId = null,
-    string? ActionRoute = null,
-    bool Force = false);
-
-public sealed record UpdateNotificationSettingReq(
-    string Category,
-    bool Enabled,
-    bool EmailDigest = false);
-
-public sealed record UpsertRetentionPolicyReq(
-    string Target,
-    int RetentionDays,
-    bool Enabled = true,
-    int? BookId = null);
-
-public sealed record CreateWebhookReq(
-    string Name,
-    string TargetUrl,
-    IReadOnlyList<string> EventPatterns,
-    string? Secret = null,
-    bool Active = true);
-
-public sealed record UpdateWebhookReq(
-    string? Name = null,
-    string? TargetUrl = null,
-    IReadOnlyList<string>? EventPatterns = null,
-    string? Secret = null,
-    bool? Active = null);
-
-/// Minimal APIs for Notifications (My Notifications), Retention Policies, Webhooks, and Telemetry.
+/// Minimal APIs for Notifications (My Notifications), Retention Policies, Webhooks, and Telemetry — forward to InfraGovernanceApp.
 public static class InfraGovernanceApi
 {
     public static void MapInfraGovernanceApi(this WebApplication app)
@@ -55,332 +17,105 @@ public static class InfraGovernanceApi
 
         notifications.MapGet("", (
             HttpContext http,
-            AccessControlService access,
-            INotificationService svc,
+            InfraGovernanceApp gov,
             bool? unreadOnly,
             bool? includeDismissed,
             string? category,
             int? limit) =>
+            PlatformHttp.Run(() => gov.Notifications(
+                PlatformHttp.RequireUserId(http),
+                unreadOnly ?? false,
+                includeDismissed ?? false,
+                category,
+                limit ?? 100)));
+
+        notifications.MapGet("/unread-count", (HttpContext http, InfraGovernanceApp gov) =>
+            PlatformHttp.Run(() => new { unreadCount = gov.UnreadNotificationCount(PlatformHttp.RequireUserId(http)) }));
+
+        notifications.MapPost("", (HttpContext http, InfraGovernanceApp gov, SendNotificationReq req) =>
             PlatformHttp.Run(() =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                return svc.ListForUser(
-                    uid,
-                    unreadOnly: unreadOnly ?? false,
-                    includeDismissed: includeDismissed ?? false,
-                    category: category,
-                    limit: limit ?? 100);
-            }));
-
-        notifications.MapGet("/unread-count", (
-            HttpContext http,
-            AccessControlService access,
-            INotificationService svc) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                return new { unreadCount = svc.UnreadCount(uid) };
-            }));
-
-        notifications.MapPost("", (
-            HttpContext http,
-            AccessControlService access,
-            INotificationService svc,
-            SendNotificationReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-
-                var targetUserId = req.UserId is int tid && tid > 0 ? tid : uid;
-                var bookId = req.BookId ?? PlatformHttp.ReadBookId(http);
-                if (targetUserId != uid)
-                    access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-
-                var severity = NotificationSeverityLevel.Info;
-                if (!string.IsNullOrWhiteSpace(req.Severity))
-                {
-                    if (!Enum.TryParse<NotificationSeverityLevel>(req.Severity.Trim(), ignoreCase: true, out severity))
-                        throw new ArgumentException($"无效的通知级别：{req.Severity}（可选：Info / Success / Warning / Error）");
-                }
-
-                var created = svc.Send(
-                    userId: targetUserId,
-                    category: string.IsNullOrWhiteSpace(req.Category) ? "system" : req.Category,
-                    title: req.Title,
-                    message: req.Message,
-                    severity: severity,
-                    bookId: bookId,
-                    actionRoute: req.ActionRoute,
-                    force: req.Force);
-
+                var created = gov.SendNotification(PlatformHttp.RequireUserId(http), PlatformHttp.ReadBookId(http), req);
                 if (created == null)
                     return (object)new { suppressed = true, reason = "目标用户已关闭该分类的通知偏好" };
-
                 return created;
             }, StatusCodes.Status201Created));
 
-        notifications.MapPost("/{id:long}/read", (
-            HttpContext http,
-            AccessControlService access,
-            INotificationService svc,
-            long id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                return svc.MarkRead(uid, id);
-            }));
+        notifications.MapPost("/{id:long}/read", (HttpContext http, InfraGovernanceApp gov, long id) =>
+            PlatformHttp.Run(() => gov.MarkNotificationRead(PlatformHttp.RequireUserId(http), id)));
 
-        notifications.MapPost("/read-all", (
-            HttpContext http,
-            AccessControlService access,
-            INotificationService svc,
-            string? category) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                var count = svc.MarkAllRead(uid, category);
-                return new { ok = true, markedRead = count };
-            }));
+        notifications.MapPost("/read-all", (HttpContext http, InfraGovernanceApp gov, string? category) =>
+            PlatformHttp.Run(() => new { ok = true, markedRead = gov.MarkAllNotificationsRead(PlatformHttp.RequireUserId(http), category) }));
 
-        notifications.MapDelete("/{id:long}", (
-            HttpContext http,
-            AccessControlService access,
-            INotificationService svc,
-            long id) =>
+        notifications.MapDelete("/{id:long}", (HttpContext http, InfraGovernanceApp gov, long id) =>
             PlatformHttp.Run(() =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                if (!svc.Dismiss(uid, id))
-                    throw new NotFoundDomainException($"通知不存在：#{id}");
+                gov.DismissNotification(PlatformHttp.RequireUserId(http), id);
                 return new { ok = true, dismissedId = id };
             }));
 
-        notifications.MapGet("/settings", (
-            HttpContext http,
-            AccessControlService access,
-            INotificationService svc) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                return svc.GetSettings(uid);
-            }));
+        notifications.MapGet("/settings", (HttpContext http, InfraGovernanceApp gov) =>
+            PlatformHttp.Run(() => gov.NotificationSettings(PlatformHttp.RequireUserId(http))));
 
-        notifications.MapPut("/settings", (
-            HttpContext http,
-            AccessControlService access,
-            INotificationService svc,
-            UpdateNotificationSettingReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                return svc.UpdateSetting(uid, req.Category, req.Enabled, req.EmailDigest);
-            }));
+        notifications.MapPut("/settings", (HttpContext http, InfraGovernanceApp gov, UpdateNotificationSettingReq req) =>
+            PlatformHttp.Run(() => gov.UpdateNotificationSetting(PlatformHttp.RequireUserId(http), req)));
 
         // ============================================================
         // 2. Retention Policies (/api/infra/retention)
         // ============================================================
         var retention = app.MapGroup("/api/infra/retention");
 
-        retention.MapGet("", (
-            HttpContext http,
-            AccessControlService access,
-            IRetentionPolicyService svc,
-            int? bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                var scopeBookId = bookId ?? PlatformHttp.ReadBookId(http);
-                access.RequirePermission(uid, scopeBookId, Permissions.SettingsRead);
-                return svc.ListPolicies(bookId);
-            }));
+        retention.MapGet("", (HttpContext http, InfraGovernanceApp gov, int? bookId) =>
+            PlatformHttp.Run(() => gov.RetentionPolicies(PlatformHttp.RequireUserId(http), bookId, PlatformHttp.ReadBookId(http))));
 
-        retention.MapPost("", (
-            HttpContext http,
-            AccessControlService access,
-            IRetentionPolicyService svc,
-            UpsertRetentionPolicyReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                var scopeBookId = req.BookId ?? PlatformHttp.ReadBookId(http);
-                access.RequirePermission(uid, scopeBookId, Permissions.SettingsManage);
+        retention.MapPost("", (HttpContext http, InfraGovernanceApp gov, UpsertRetentionPolicyReq req) =>
+            PlatformHttp.Run(() => gov.UpsertRetentionPolicy(PlatformHttp.RequireUserId(http), PlatformHttp.ReadBookId(http), req)));
 
-                if (string.IsNullOrWhiteSpace(req.Target)
-                    || !Enum.TryParse<RetentionTarget>(req.Target.Trim(), ignoreCase: true, out var target))
-                {
-                    throw new ArgumentException($"无效的保留目标：{req.Target}（可选：AuthAudit / RuntimeLogs / Notifications / BackgroundJobs / OutboxEmails / Backups）");
-                }
+        retention.MapPost("/{id:int}/run", (HttpContext http, InfraGovernanceApp gov, int id, bool? dryRun) =>
+            PlatformHttp.Run(() => gov.RunRetentionPolicy(PlatformHttp.RequireUserId(http), PlatformHttp.ReadBookId(http), id, dryRun ?? true)));
 
-                return svc.UpsertPolicy(uid, target, req.RetentionDays, req.Enabled, req.BookId);
-            }));
-
-        retention.MapPost("/{id:int}/run", (
-            HttpContext http,
-            AccessControlService access,
-            IRetentionPolicyService svc,
-            int id,
-            bool? dryRun) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, PlatformHttp.ReadBookId(http), Permissions.SettingsManage);
-                return svc.RunPolicy(uid, id, dryRun ?? true);
-            }));
-
-        retention.MapPost("/run-all", (
-            HttpContext http,
-            AccessControlService access,
-            IRetentionPolicyService svc,
-            bool? dryRun,
-            int? bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                var scopeBookId = bookId ?? PlatformHttp.ReadBookId(http);
-                access.RequirePermission(uid, scopeBookId, Permissions.SettingsManage);
-                return svc.RunAllDue(uid, dryRun ?? true, bookId);
-            }));
+        retention.MapPost("/run-all", (HttpContext http, InfraGovernanceApp gov, bool? dryRun, int? bookId) =>
+            PlatformHttp.Run(() => gov.RunAllRetentionPolicies(PlatformHttp.RequireUserId(http), bookId, PlatformHttp.ReadBookId(http), dryRun ?? true)));
 
         // ============================================================
         // 3. Webhooks (/api/books/{bookId:int}/webhooks)
         // ============================================================
         var webhooks = app.MapGroup("/api/books/{bookId:int}/webhooks");
 
-        webhooks.MapGet("", (
-            HttpContext http,
-            AccessControlService access,
-            IWebhookService svc,
-            int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsRead);
-                return svc.ListSubscriptions(bookId);
-            }));
+        webhooks.MapGet("", (HttpContext http, InfraGovernanceApp gov) =>
+            ApiExecutor.App(http, c => gov.Webhooks(c)));
 
-        webhooks.MapPost("", (
-            HttpContext http,
-            AccessControlService access,
-            IWebhookService svc,
-            int bookId,
-            CreateWebhookReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                return svc.CreateSubscription(
-                    bookId,
-                    uid,
-                    req.Name,
-                    req.TargetUrl,
-                    req.EventPatterns ?? [],
-                    req.Secret,
-                    req.Active);
-            }, StatusCodes.Status201Created));
+        webhooks.MapPost("", (HttpContext http, InfraGovernanceApp gov, CreateWebhookReq req) =>
+            ApiExecutor.App(http, c => gov.CreateWebhook(c, req), StatusCodes.Status201Created));
 
-        webhooks.MapPut("/{id:int}", (
-            HttpContext http,
-            AccessControlService access,
-            IWebhookService svc,
-            int bookId,
-            int id,
-            UpdateWebhookReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                return svc.UpdateSubscription(
-                    bookId,
-                    id,
-                    req.Name,
-                    req.TargetUrl,
-                    req.EventPatterns,
-                    req.Secret,
-                    req.Active);
-            }));
+        webhooks.MapPut("/{id:int}", (HttpContext http, InfraGovernanceApp gov, int id, UpdateWebhookReq req) =>
+            ApiExecutor.App(http, c => gov.UpdateWebhook(c, id, req)));
 
-        webhooks.MapDelete("/{id:int}", (
-            HttpContext http,
-            AccessControlService access,
-            IWebhookService svc,
-            int bookId,
-            int id) =>
-            PlatformHttp.Run(() =>
+        webhooks.MapDelete("/{id:int}", (HttpContext http, InfraGovernanceApp gov, int id) =>
+            ApiExecutor.App(http, c =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                if (!svc.DeleteSubscription(bookId, id))
-                    throw new NotFoundDomainException($"Webhook 订阅不存在：#{id}");
+                gov.DeleteWebhook(c, id);
                 return new { ok = true, deletedId = id };
             }));
 
-        webhooks.MapPost("/{id:int}/test", (
-            HttpContext http,
-            AccessControlService access,
-            IWebhookService svc,
-            int bookId,
-            int id,
-            bool? dryRun) =>
-            RunAsync(async () =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                return await svc.SendTestAsync(bookId, id, dryRun ?? false, http.RequestAborted);
-            }));
+        webhooks.MapPost("/{id:int}/test", (HttpContext http, InfraGovernanceApp gov, int id, bool? dryRun) =>
+            RunAsync(async () => await gov.TestWebhookAsync(PlatformHttp.CallerOf(http), id, dryRun ?? false, http.RequestAborted)));
 
-        webhooks.MapGet("/deliveries", (
-            HttpContext http,
-            AccessControlService access,
-            IWebhookService svc,
-            int bookId,
-            int? subscriptionId,
-            int? limit) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsRead);
-                return svc.ListDeliveries(bookId, subscriptionId, limit ?? 100);
-            }));
+        webhooks.MapGet("/deliveries", (HttpContext http, InfraGovernanceApp gov, int? subscriptionId, int? limit) =>
+            ApiExecutor.App(http, c => gov.WebhookDeliveries(c, subscriptionId, limit ?? 100)));
 
         // ============================================================
         // 4. Telemetry (/api/infra/telemetry)
         // ============================================================
         var telemetry = app.MapGroup("/api/infra/telemetry");
 
-        telemetry.MapGet("", (
-            HttpContext http,
-            AccessControlService access,
-            ITelemetryCollector collector) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                var scopeBookId = PlatformHttp.ReadBookId(http);
-                if (!access.HasPermission(uid, scopeBookId, Permissions.SettingsRead)
-                    && !access.HasPermission(uid, scopeBookId, Permissions.AuditRead))
-                {
-                    access.RequirePermission(uid, scopeBookId, Permissions.SettingsRead);
-                }
-                return collector.GetOverview();
-            }));
+        telemetry.MapGet("", (HttpContext http, InfraGovernanceApp gov) =>
+            PlatformHttp.Run(() => gov.TelemetryOverview(PlatformHttp.RequireUserId(http), PlatformHttp.ReadBookId(http))));
 
-        telemetry.MapPost("/reset", (
-            HttpContext http,
-            AccessControlService access,
-            ITelemetryCollector collector) =>
+        telemetry.MapPost("/reset", (HttpContext http, InfraGovernanceApp gov) =>
             PlatformHttp.Run(() =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, PlatformHttp.ReadBookId(http), Permissions.SettingsManage);
-                collector.Reset();
+                gov.ResetTelemetry(PlatformHttp.RequireUserId(http), PlatformHttp.ReadBookId(http));
                 return new { ok = true, resetAtUtc = DateTime.UtcNow };
             }));
     }

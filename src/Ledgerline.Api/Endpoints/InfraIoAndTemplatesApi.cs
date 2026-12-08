@@ -30,18 +30,6 @@ public sealed record SpreadsheetImportReq(
     string Content,
     bool DryRun = true);
 
-public sealed record RenderPdfReq(
-    string? ReportCode = null,
-    DateTime? AsOf = null,
-    DateTime? From = null,
-    DateTime? To = null,
-    string? Party = null,
-    bool? Landscape = null,
-    string? PageSize = null,
-    string? HeaderText = null,
-    string? FooterText = null,
-    string? Html = null);
-
 public sealed record ApplyConfigPackageReq(
     ConfigPackageSnapshot Package,
     bool DryRun = false);
@@ -163,59 +151,17 @@ public static class InfraIoAndTemplatesApi
         // ============================================================
         bookGroup.MapPost("/pdf/render", (
             HttpContext http,
-            StandardReportService reports,
-            IPdfRenderer pdfRenderer,
-            AccessControlService access,
-            MultiBookManager books,
+            PrintApp print,
             int bookId,
             RenderPdfReq req,
             CancellationToken ct) =>
             RunResultAsync(async () =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                string html;
-                string fileBase;
-                bool defaultLandscape = false;
-
-                if (!string.IsNullOrWhiteSpace(req.ReportCode))
-                {
-                    var report = reports.Run(
-                        new Caller(uid, bookId, PlatformHttp.ClientIp(http)),
-                        req.ReportCode.Trim(),
-                        req.From,
-                        req.To,
-                        req.AsOf,
-                        req.Party,
-                        forExport: true);
-                    html = reports.ExportPrintHtml(report);
-                    fileBase = $"{report.Code}-{DateTime.UtcNow:yyyyMMdd}";
-                    defaultLandscape = report.Columns.Count > 6;
-                }
-                else if (!string.IsNullOrWhiteSpace(req.Html))
-                {
-                    if (books.FindRecord(bookId) == null)
-                        throw new NotFoundDomainException($"账套不存在：#{bookId}");
-                    access.RequirePermission(uid, bookId, Permissions.ReportsExport);
-                    html = req.Html;
-                    fileBase = $"document-{bookId}-{DateTime.UtcNow:yyyyMMdd}";
-                }
-                else
-                {
-                    throw new ArgumentException("请提供 reportCode 或 html 内容");
-                }
-
-                var opts = new PdfRenderOptions(
-                    PageSize: string.IsNullOrWhiteSpace(req.PageSize) ? "A4" : req.PageSize.Trim(),
-                    Landscape: req.Landscape ?? defaultLandscape,
-                    HeaderText: req.HeaderText ?? "",
-                    FooterText: req.FooterText ?? "");
-
-                var rendered = await pdfRenderer.RenderHtmlAsync(html, opts, ct);
-                http.Response.Headers["X-Pdf-Engine"] = rendered.EngineName;
-                http.Response.Headers["X-Pdf-Native"] = rendered.NativePdfUsed ? "true" : "false";
-
-                var ext = rendered.Format.Equals("pdf", StringComparison.OrdinalIgnoreCase) ? "pdf" : "html";
-                return Results.File(rendered.Bytes, rendered.ContentType, $"{fileBase}.{ext}");
+                var file = await print.RenderPdfAsync(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), req, ct);
+                http.Response.Headers["X-Pdf-Engine"] = file.Result.EngineName;
+                http.Response.Headers["X-Pdf-Native"] = file.Result.NativePdfUsed ? "true" : "false";
+                return Results.File(file.Result.Bytes, file.Result.ContentType, file.FileName);
             }));
 
         // ============================================================
