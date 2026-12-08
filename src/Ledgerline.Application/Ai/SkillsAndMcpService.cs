@@ -687,10 +687,11 @@ public sealed class McpDispatcherService(
     {
         var (userId, bookId) = (c.UserId, c.BookId);
         EnsureBookExists(bookId);
-        var req = ParseDirectPaymentReq(books.GetLiveBook(bookId), args);
+        var side = NormalizePaymentSide(GetString(args, "side"));
 
-        return exec.Read(c, DirectPaymentPermission(req.Side), gl =>
+        return exec.Read(c, DirectPaymentPermission(side), gl =>
         {
+            var req = ParseDirectPaymentReq(gl, args);
             var preview = gl.DryRun($"MCP 直接收付款（{req.Side} {req.Contact} {req.Amount:N2}）", () => gl.PostDirectPayment(req));
             if (preview.Error != null)
                 return Fail(preview.Error);

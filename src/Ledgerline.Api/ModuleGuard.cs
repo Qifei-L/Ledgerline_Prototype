@@ -48,20 +48,12 @@ static class ModuleGuard
         if (module is { } mod)
         {
             var books = http.RequestServices.GetRequiredService<MultiBookManager>();
-            GlBook? gl = null;
-            // A book that can't be resolved here is left to the endpoint, which reports it in its own words.
-            try { gl = bookId is { } id ? books.GetLiveBook(id) : books.ResolveBook(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http)).Book; }
-            catch (Exception) { gl = null; }
-            if (gl != null)
+            // A book that can't be resolved here (null) is left to the endpoint, which reports it in its own words.
+            if (books.ModuleOn(mod, bookId, PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http)) == false)
             {
-                bool on;
-                lock (gl) on = gl.M.ModuleOn(mod);
-                if (!on)
-                {
-                    http.Response.StatusCode = StatusCodes.Status400BadRequest;
-                    await http.Response.WriteAsJsonAsync(new { error = $"本账套没有启用「{mod.Text()}」模块（在设置 · 模块开关里打开）", code = "module_off" });
-                    return;
-                }
+                http.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await http.Response.WriteAsJsonAsync(new { error = $"本账套没有启用「{mod.Text()}」模块（在设置 · 模块开关里打开）", code = "module_off" });
+                return;
             }
         }
         await next();

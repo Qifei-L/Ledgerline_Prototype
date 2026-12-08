@@ -132,6 +132,12 @@ public static class DependencyInjection
         services.AddSingleton<IApprovalStore, InMemoryApprovalStore>();
         services.AddSingleton<NumberingService>();
         services.AddSingleton<ApprovalService>();
+        services.AddSingleton<GovernanceApp>();
+        services.AddSingleton<InfraGovernanceApp>();
+        services.AddSingleton<Ledgerline.Application.Reporting.PrintApp>();
+        services.AddSingleton<DomainEventsApp>();
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<InfraRuntimeApp>(
+            sp, sp.GetRequiredService<IOptions<LedgerlineRuntimeOptions>>().Value));
 
         // P0 Banking (MT940 / OFX / CAMT.053 / CSV Import + Auto-Match)
         services.AddSingleton<IBankImportStore, InMemoryBankImportStore>();

@@ -1,17 +1,9 @@
-using System.Text.Json;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
 namespace Ledgerline.Api.Endpoints;
-
-public sealed record PublishDomainEventReq(
-    string EventType,
-    int? BookId = null,
-    string? EntityType = null,
-    string? EntityId = null,
-    string? PayloadJson = null);
 
 /// Minimal APIs for Organizations, Personal API Tokens, Sync Devices, Domain Event Bus, and Background Jobs.
 public static class PlatformExtApi
@@ -139,49 +131,16 @@ public static class PlatformExtApi
         // ============================================================
         var events = app.MapGroup("/api/events");
 
-        events.MapGet("", (HttpContext http, IDomainEventBus eventBus, AccessControlService access, int? bookId, string? prefix, string? eventTypePrefix, int? limit) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-                var targetBookId = bookId ?? PlatformHttp.ReadBookId(http);
-                if (targetBookId is int bid)
-                    access.RequirePermission(uid, bid, Permissions.BooksRead);
-                return eventBus.QueryRecent(targetBookId, eventTypePrefix ?? prefix, limit ?? 100);
-            }));
+        events.MapGet("", (HttpContext http, DomainEventsApp evts, int? bookId, string? prefix, string? eventTypePrefix, int? limit) =>
+            PlatformHttp.Run(() => evts.Recent(
+                PlatformHttp.RequireUserId(http),
+                bookId ?? PlatformHttp.ReadBookId(http),
+                eventTypePrefix ?? prefix,
+                limit)));
 
-        events.MapPost("", (HttpContext http, IDomainEventBus eventBus, AccessControlService access, PublishDomainEventReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequireActiveUser(uid);
-
-                var eventType = AccessControlService.NormalizeRequired(req.EventType, "事件类型（EventType）");
-                var targetBookId = req.BookId ?? PlatformHttp.ReadBookId(http);
-                if (targetBookId is int bid)
-                    access.RequirePermission(uid, bid, Permissions.BooksRead);
-
-                var payloadJson = string.IsNullOrWhiteSpace(req.PayloadJson) ? "{}" : req.PayloadJson.Trim();
-                try
-                {
-                    using var _ = JsonDocument.Parse(payloadJson);
-                }
-                catch (JsonException ex)
-                {
-                    throw new ArgumentException($"PayloadJson 不是合法的 JSON：{ex.Message}");
-                }
-
-                return eventBus.Publish(new DomainEvent
-                {
-                    EventType = eventType,
-                    BookId = targetBookId,
-                    EntityType = req.EntityType?.Trim() ?? "",
-                    EntityId = req.EntityId?.Trim() ?? "",
-                    PayloadJson = payloadJson,
-                    ActorUserId = uid,
-                    OccurredAtUtc = DateTime.UtcNow
-                });
-            }, StatusCodes.Status201Created));
+        events.MapPost("", (HttpContext http, DomainEventsApp evts, PublishDomainEventReq req) =>
+            PlatformHttp.Run(() => evts.Publish(PlatformHttp.RequireUserId(http), PlatformHttp.ReadBookId(http), req),
+                StatusCodes.Status201Created));
 
         // ============================================================
         // 5. Background Jobs (/api/jobs)
@@ -210,12 +169,7 @@ public static class PlatformExtApi
             }, StatusCodes.Status201Created));
 
         jobs.MapPost("/{id:long}/run", (HttpContext http, JobSchedulerService svc, long id) =>
-            RunAsync(async () =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                svc.EnsureCanRunJob(uid, id);
-                return await svc.ExecuteJobNow(id, http.RequestAborted);
-            }));
+            RunAsync(async () => await svc.RunJobNow(PlatformHttp.RequireUserId(http), id, http.RequestAborted)));
 
         jobs.MapPost("/{id:long}/retry", (HttpContext http, JobSchedulerService svc, long id) =>
             PlatformHttp.Run(() =>

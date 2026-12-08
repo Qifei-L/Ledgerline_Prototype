@@ -1,13 +1,10 @@
 using Ledgerline.Application.Governance;
-using Ledgerline.Application.Platform;
-using Ledgerline.Domain.Approval;
-using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
 namespace Ledgerline.Api.Endpoints;
 
-/// Minimal APIs for book-scoped Document Number Series and Multi-Level Approval Workflows.
+/// Minimal APIs for book-scoped Document Number Series and Multi-Level Approval Workflows — forward to GovernanceApp.
 public static class GovernanceApi
 {
     public static void MapGovernanceApi(this WebApplication app)
@@ -17,89 +14,42 @@ public static class GovernanceApi
         // ============================================================
         var noSeries = app.MapGroup("/api/books/{bookId:int}/no-series");
 
-        noSeries.MapGet("", (HttpContext http, AccessControlService access, NumberingService svc, int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsRead);
-                return svc.List(bookId);
-            }));
+        noSeries.MapGet("", (HttpContext http, GovernanceApp gov) =>
+            ApiExecutor.App(http, c => gov.NoSeries(c)));
 
-        noSeries.MapPost("", (HttpContext http, AccessControlService access, NumberingService svc, int bookId, CreateNoSeriesReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                return svc.Create(bookId, req);
-            }, StatusCodes.Status201Created));
+        noSeries.MapPost("", (HttpContext http, GovernanceApp gov, CreateNoSeriesReq req) =>
+            ApiExecutor.App(http, c => gov.CreateNoSeries(c, req), StatusCodes.Status201Created));
 
-        noSeries.MapPut("/{code}", (HttpContext http, AccessControlService access, NumberingService svc, int bookId, string code, UpdateNoSeriesReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                return svc.Update(bookId, code, req);
-            }));
+        noSeries.MapPut("/{code}", (HttpContext http, GovernanceApp gov, string code, UpdateNoSeriesReq req) =>
+            ApiExecutor.App(http, c => gov.UpdateNoSeries(c, code, req)));
 
-        noSeries.MapPost("/{code}/next", (HttpContext http, AccessControlService access, NumberingService svc, int bookId, string code, AllocateNextNoReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.AllocateNext(bookId, code, req?.Date);
-            }));
+        noSeries.MapPost("/{code}/next", (HttpContext http, GovernanceApp gov, string code, AllocateNextNoReq? req) =>
+            ApiExecutor.App(http, c => gov.AllocateNextNo(c, code, req?.Date)));
 
-        noSeries.MapGet("/{code}/preview", (HttpContext http, AccessControlService access, NumberingService svc, int bookId, string code, DateTime? date) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.PreviewNext(bookId, code, date);
-            }));
+        noSeries.MapGet("/{code}/preview", (HttpContext http, GovernanceApp gov, string code, DateTime? date) =>
+            ApiExecutor.App(http, c => gov.PreviewNextNo(c, code, date)));
 
-        noSeries.MapPost("/{code}/validate", (HttpContext http, AccessControlService access, NumberingService svc, int bookId, string code, ValidateManualNoReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.ValidateManual(bookId, code, req.Number, req.Reserve);
-            }));
+        noSeries.MapPost("/{code}/validate", (HttpContext http, GovernanceApp gov, string code, ValidateManualNoReq req) =>
+            ApiExecutor.App(http, c => gov.ValidateManualNo(c, code, req.Number, req.Reserve)));
 
         // ============================================================
         // 2. Approval Rules (/api/books/{bookId:int}/approvals/rules)
         // ============================================================
         var rules = app.MapGroup("/api/books/{bookId:int}/approvals/rules");
 
-        rules.MapGet("", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsRead);
-                return svc.ListRules(bookId);
-            }));
+        rules.MapGet("", (HttpContext http, GovernanceApp gov) =>
+            ApiExecutor.App(http, c => gov.ApprovalRules(c)));
 
-        rules.MapPost("", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, CreateApprovalRuleReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                return svc.CreateRule(bookId, req);
-            }, StatusCodes.Status201Created));
+        rules.MapPost("", (HttpContext http, GovernanceApp gov, CreateApprovalRuleReq req) =>
+            ApiExecutor.App(http, c => gov.CreateApprovalRule(c, req), StatusCodes.Status201Created));
 
-        rules.MapPut("/{id:int}", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, int id, UpdateApprovalRuleReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                return svc.UpdateRule(bookId, id, req);
-            }));
+        rules.MapPut("/{id:int}", (HttpContext http, GovernanceApp gov, int id, UpdateApprovalRuleReq req) =>
+            ApiExecutor.App(http, c => gov.UpdateApprovalRule(c, id, req)));
 
-        rules.MapDelete("/{id:int}", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, int id) =>
-            PlatformHttp.Run(() =>
+        rules.MapDelete("/{id:int}", (HttpContext http, GovernanceApp gov, int id) =>
+            ApiExecutor.App(http, c =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                svc.DeleteRule(bookId, id);
+                gov.DeleteApprovalRule(c, id);
                 return new { ok = true };
             }));
 
@@ -108,33 +58,16 @@ public static class GovernanceApi
         // ============================================================
         var delegates = app.MapGroup("/api/books/{bookId:int}/approvals/delegates");
 
-        delegates.MapGet("", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.ListDelegates(bookId);
-            }));
+        delegates.MapGet("", (HttpContext http, GovernanceApp gov) =>
+            ApiExecutor.App(http, c => gov.ApprovalDelegates(c)));
 
-        delegates.MapPost("", (HttpContext http, AccessControlService access, ApprovalService svc, MultiBookManager books, int bookId, CreateApprovalDelegateReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, req.UserId == uid ? Permissions.BooksRead : Permissions.SettingsManage);
-                books.RequireModuleFeature(bookId, Prototypes.GeneralLedger.ModuleFeature.ApprovalDelegates);
-                return svc.CreateDelegate(bookId, req);
-            }, StatusCodes.Status201Created));
+        delegates.MapPost("", (HttpContext http, GovernanceApp gov, CreateApprovalDelegateReq req) =>
+            ApiExecutor.App(http, c => gov.CreateApprovalDelegate(c, req), StatusCodes.Status201Created));
 
-        delegates.MapDelete("/{id:int}", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, int id) =>
-            PlatformHttp.Run(() =>
+        delegates.MapDelete("/{id:int}", (HttpContext http, GovernanceApp gov, int id) =>
+            ApiExecutor.App(http, c =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                var existing = svc.FindDelegate(bookId, id)
-                    ?? throw new NotFoundDomainException($"审批代理配置不存在：#{id}");
-                if (existing.UserId != uid)
-                    access.RequirePermission(uid, bookId, Permissions.SettingsManage);
-                svc.DeleteDelegate(bookId, id);
+                gov.DeleteApprovalDelegate(c, id);
                 return new { ok = true };
             }));
 
@@ -143,69 +76,25 @@ public static class GovernanceApi
         // ============================================================
         var requests = app.MapGroup("/api/books/{bookId:int}/approvals/requests");
 
-        requests.MapGet("", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, string? status) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
+        requests.MapGet("", (HttpContext http, GovernanceApp gov, string? status) =>
+            ApiExecutor.App(http, c => gov.ApprovalRequests(c, status)));
 
-                ApprovalStatus? parsedStatus = null;
-                if (!string.IsNullOrWhiteSpace(status))
-                {
-                    if (!Enum.TryParse<ApprovalStatus>(status.Trim(), ignoreCase: true, out var s))
-                        throw new ArgumentException($"无效的审批状态：{status}");
-                    parsedStatus = s;
-                }
+        requests.MapPost("", (HttpContext http, GovernanceApp gov, SubmitApprovalReq req) =>
+            ApiExecutor.App(http, c => gov.SubmitApproval(c, req), StatusCodes.Status201Created));
 
-                return svc.ListRequests(bookId, parsedStatus);
-            }));
+        requests.MapGet("/pending", (HttpContext http, GovernanceApp gov) =>
+            ApiExecutor.App(http, c => gov.PendingApprovals(c)));
 
-        requests.MapPost("", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, SubmitApprovalReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.Submit(uid, bookId, req);
-            }, StatusCodes.Status201Created));
+        requests.MapGet("/overdue", (HttpContext http, GovernanceApp gov, DateTime? asOfUtc) =>
+            ApiExecutor.App(http, c => gov.OverdueApprovals(c, asOfUtc)));
 
-        requests.MapGet("/pending", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.ListPendingForUser(uid, bookId);
-            }));
+        requests.MapPost("/{id:int}/approve", (HttpContext http, GovernanceApp gov, int id, ApprovalDecisionReq? req) =>
+            ApiExecutor.App(http, c => gov.Approve(c, id, req?.Comment)));
 
-        requests.MapGet("/overdue", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, DateTime? asOfUtc) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.ListOverdue(bookId, asOfUtc);
-            }));
+        requests.MapPost("/{id:int}/reject", (HttpContext http, GovernanceApp gov, int id, ApprovalDecisionReq? req) =>
+            ApiExecutor.App(http, c => gov.Reject(c, id, req?.Comment)));
 
-        requests.MapPost("/{id:int}/approve", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, int id, ApprovalDecisionReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.Approve(uid, bookId, id, req?.Comment);
-            }));
-
-        requests.MapPost("/{id:int}/reject", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, int id, ApprovalDecisionReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.Reject(uid, bookId, id, req?.Comment);
-            }));
-
-        requests.MapPost("/{id:int}/cancel", (HttpContext http, AccessControlService access, ApprovalService svc, int bookId, int id, ApprovalDecisionReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BooksRead);
-                return svc.Cancel(uid, bookId, id, req?.Comment);
-            }));
+        requests.MapPost("/{id:int}/cancel", (HttpContext http, GovernanceApp gov, int id, ApprovalDecisionReq? req) =>
+            ApiExecutor.App(http, c => gov.CancelApproval(c, id, req?.Comment)));
     }
 }

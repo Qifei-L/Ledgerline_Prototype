@@ -48,6 +48,16 @@ public sealed class MultiBookManager(
         return (rec, GetLiveBook(rec.Id));
     }
 
+    /// 模块开关的前置检查（API 在请求进端点之前调用，还没查用户）：路径上有账套号就按它找，否则按请求头/查询里的账套；
+    /// 账套解析不了返回 null，交给端点用自己的话报错。
+    public bool? ModuleOn(BookModule mod, int? routeBookId, int? bookId, string? bookCode)
+    {
+        GlBook gl;
+        try { gl = routeBookId is { } id ? GetLiveBook(id) : ResolveBook(bookId, bookCode).Book; }
+        catch (Exception) { return null; }
+        lock (gl) return gl.M.ModuleOn(mod);
+    }
+
     public IReadOnlyList<BookSummaryView> ListBooks(int actorUserId, bool includeArchived = false)
     {
         var user = access.RequireActiveUser(actorUserId);
