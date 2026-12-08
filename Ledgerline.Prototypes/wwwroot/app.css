@@ -1226,8 +1226,15 @@ html, body {
 .ll-ai-hist:hover { background: var(--ll-border-subtle); }
 .ll-ai-hist.active { background: var(--ll-border); }
 .ll-ai-hist-title { flex: 1; min-width: 0; font-size: var(--ll-fs-sm); color: var(--ll-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ll-ai-hist-del { visibility: hidden; color: var(--ll-muted) !important; }
-.ll-ai-hist:hover .ll-ai-hist-del { visibility: visible; }
+.ll-ai-hist-tools { display: none; }
+.ll-ai-hist:hover .ll-ai-hist-tools { display: flex; }
+.ll-ai-hist-tools .mud-icon-button { padding: 4px; color: var(--ll-muted); }
+.ll-ai-hist-tools .mud-icon-root { font-size: 16px; }
+.ll-ai-rename { display: block; width: calc(100% - 8px); height: 34px; margin: 0 4px; padding: 0 10px; border: 1px solid var(--ll-accent); border-radius: 6px; outline: none; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-text); background: #fff; }
+.ll-ai-search { display: flex; align-items: center; gap: 6px; height: 32px; margin: 0 4px 4px; padding: 0 10px; border: 1px solid var(--ll-border); border-radius: 8px; background: #fff; color: var(--ll-muted); }
+.ll-ai-search:focus-within { border-color: var(--ll-muted-2); }
+.ll-ai-search .mud-icon-root { font-size: 16px; }
+.ll-ai-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-text); }
 .ll-ai-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ll-ai-welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 24px 12vh; }
 .ll-ai-hello { font-size: var(--ll-fs-xl); font-weight: 700; color: var(--ll-text); }
@@ -1242,7 +1249,38 @@ html, body {
 .ll-ai-msg.user { justify-content: flex-end; }
 .ll-ai-bubble { max-width: 75%; padding: 9px 14px; border-radius: 12px; background: var(--ll-border-subtle); font-size: var(--ll-fs-base); line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: var(--ll-text); }
 .ll-ai-avatar { flex: 0 0 26px; height: 26px; border-radius: 6px; background: #1e293b; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: var(--ll-fs-sm); }
-.ll-ai-text { flex: 1; min-width: 0; padding-top: 2px; font-size: var(--ll-fs-base); line-height: 1.7; white-space: pre-wrap; word-break: break-word; color: var(--ll-text); }
+.ll-ai-body { flex: 1; min-width: 0; }
+.ll-ai-text { padding-top: 2px; font-size: var(--ll-fs-base); line-height: 1.7; white-space: pre-wrap; word-break: break-word; color: var(--ll-text); }
+.ll-ai-failed { color: var(--ll-muted); }
+/* 回答正文（Markdown） */
+.ll-ai-md { white-space: normal; }
+.ll-ai-md > :first-child { margin-top: 0; }
+.ll-ai-md > :last-child { margin-bottom: 0; }
+.ll-ai-md p, .ll-ai-md ul, .ll-ai-md ol, .ll-ai-md table, .ll-ai-md pre, .ll-ai-md blockquote { margin: 0 0 10px; }
+.ll-ai-md h1, .ll-ai-md h2, .ll-ai-md h3, .ll-ai-md h4 { margin: 16px 0 8px; font-size: var(--ll-fs-md); font-weight: 700; line-height: 1.5; }
+.ll-ai-md ul, .ll-ai-md ol { padding-left: 22px; }
+.ll-ai-md li { margin: 2px 0; }
+.ll-ai-md strong { font-weight: 700; }
+.ll-ai-md a { color: var(--ll-accent); text-decoration: none; }
+.ll-ai-md a:hover { text-decoration: underline; }
+.ll-ai-md a:not([href]) { color: inherit; text-decoration: none; }
+.ll-ai-md a.ll-ai-doc { font-variant-numeric: tabular-nums; border-bottom: 1px dashed var(--ll-accent-border); }
+.ll-ai-md a.ll-ai-doc:hover { text-decoration: none; border-bottom-style: solid; }
+.ll-ai-md code { padding: 1px 5px; border-radius: 4px; background: var(--ll-border-subtle); font-family: var(--ll-font-mono); font-size: 0.9em; }
+.ll-ai-md pre { padding: 10px 12px; border: 1px solid var(--ll-border); border-radius: 8px; background: var(--ll-surface-subtle); overflow-x: auto; }
+.ll-ai-md pre code { padding: 0; background: none; }
+.ll-ai-md blockquote { padding-left: 12px; border-left: 3px solid var(--ll-border); color: var(--ll-text-2); }
+.ll-ai-md hr { border: 0; border-top: 1px solid var(--ll-border); margin: 14px 0; }
+.ll-ai-md table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: var(--ll-fs-sm); }
+.ll-ai-md th, .ll-ai-md td { padding: 6px 12px; border-bottom: 1px solid var(--ll-border-subtle); text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ll-ai-md th { font-weight: 700; color: var(--ll-text-2); border-bottom-color: var(--ll-border); }
+.ll-ai-md th[style*="right"], .ll-ai-md td[style*="right"] { text-align: right; }
+/* 回答下面的按钮：最后一条一直显示，其余移上去才显示 */
+.ll-ai-actions { display: flex; gap: 2px; margin: 6px 0 0 -6px; min-height: 26px; visibility: hidden; }
+.ll-ai-msg.bot:hover .ll-ai-actions, .ll-ai-msg.bot.last .ll-ai-actions { visibility: visible; }
+.ll-ai-act { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: var(--ll-fs-xs); color: var(--ll-muted); cursor: pointer; }
+.ll-ai-act:hover { background: var(--ll-border-subtle); color: var(--ll-text); }
+.ll-ai-act .mud-icon-root { font-size: 15px; }
 .ll-ai-wait { display: flex; gap: 4px; align-items: center; height: 24px; }
 .ll-ai-wait span { width: 6px; height: 6px; border-radius: 50%; background: var(--ll-muted-2); animation: ll-ai-dot 1.2s infinite ease-in-out; }
 .ll-ai-wait span:nth-child(2) { animation-delay: 0.15s; }
@@ -1254,6 +1292,8 @@ html, body {
 .ll-ai-input textarea { flex: 1; min-height: 24px; max-height: 200px; padding: 2px 0; border: 0; outline: 0; resize: none; overflow-y: auto; font: inherit; font-size: var(--ll-fs-base); line-height: 1.6; color: var(--ll-text); background: transparent; }
 .ll-ai-send { flex: 0 0 30px; height: 30px; border: 0; border-radius: 8px; background: var(--ll-accent); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .ll-ai-send:hover { background: var(--ll-accent-hover); }
+.ll-ai-send.stop { background: var(--ll-text); }
+.ll-ai-send.stop:hover { background: var(--ll-text-2); }
 .ll-ai-send:disabled { background: var(--ll-border); color: var(--ll-muted-2); cursor: default; }
 .ll-ai-send .mud-icon-root { font-size: 18px; }
 .ll-nav-dialog .mud-dialog-content { min-height: 70vh; max-height: 80vh; overflow-y: auto; }

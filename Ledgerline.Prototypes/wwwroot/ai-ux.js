@@ -1,5 +1,24 @@
 // AI chat box: Enter sends, Shift+Enter breaks the line, Enter that confirms a Chinese IME word does nothing;
 // the box grows with its text up to the CSS max-height.
+// Copy text; true when it worked. Falls back to the old copy command when the browser refuses the clipboard API.
+window.llAiCopy = async function (text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        const t = document.createElement('textarea');
+        t.value = text;
+        t.style.position = 'fixed';
+        t.style.opacity = '0';
+        document.body.appendChild(t);
+        t.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch { ok = false; }
+        t.remove();
+        return ok;
+    }
+};
+
 (function () {
     function fit(t) {
         t.style.height = 'auto';
