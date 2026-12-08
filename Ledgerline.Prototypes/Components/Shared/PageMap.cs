@@ -39,6 +39,10 @@ public static class PageMap
         new("总账", "外币", "/gl/currencies", "币种", "Currencies", "外币汇率表与汇兑损益科目", Icons.Material.Outlined.CurrencyExchange),
         new("总账", "外币", "/gl/exch-adjust", "汇率调整", "Exch. Rate Adjustment", "重估未结清外币往来与银行余额", Icons.Material.Outlined.Autorenew),
         new("总账", "外币", "/gl/exch-adjust-registers", "汇率调整登记", "Exch. Rate Adjmt. Registers", "历次汇率重估基数与损益记录", Icons.Material.Outlined.History),
+        new("总账", "外币", "/todo/exch-rate-services", "汇率自动更新", "Exch. Rate Update Services", "从央行或汇率网站定时拉取汇率", Icons.Material.Outlined.CloudDownload),
+        new("总账", "外币", "/todo/parallel-currencies", "平行币种", "Additional Reporting Currency", "账本另用一种或多种币种同时记账，如集团报告币种", Icons.Material.Outlined.Layers),
+        new("总账", "外币", "/todo/parallel-tb", "平行币种试算平衡", "Trial Balance (ACY)", "按平行币种看的试算平衡", Icons.Material.Outlined.Balance),
+        new("总账", "外币", "/todo/fcy-balance", "外币余额", "Foreign Currency Balance", "各币种的往来、银行、科目外币余额和本位币折算", Icons.Material.Outlined.AccountBalance),
         new("总账", "工具", "/gl/navigate", "查找分录", "Find Entries", "按单据号定位各分类账分录", Icons.Material.Outlined.ManageSearch),
         new("总账", "工具", "/gl/change-log", "变更日志", "Change Log Entries", "主数据与配置字段修改审计", Icons.Material.Outlined.ManageHistory),
         // 销售
@@ -223,6 +227,7 @@ public static class PageMap
         new("税务", "预扣税", "/tax/wht", "预扣税分录", "WHT Entries", "付款预扣税明细与凭证汇总", Icons.Material.Outlined.RequestQuote),
         new("税务", "设置", "/tax/calculator", "税额试算", "Tax Calculator", "按税种与单据实时试算税基税额", Icons.Material.Outlined.Calculate),
         new("税务", "设置", "/setup/vat", "增值税过账设置", "VAT Posting Setup", "税率、计算类型、分配行与未实现税配置", Icons.Material.Outlined.Percent),
+        new("税务", "设置", "/todo/vat-reporting-currency", "申报币种", "VAT Reporting Currency", "增值税申报用的币种和申报汇率", Icons.Material.Outlined.CurrencyExchange),
         // 设置
         new("设置", "系统", "/settings/bc-config", "系统设置与维度", "BC Setup & Dimensions", "总账/销/采/存货设置、用户窗口、维度与单位变体", Icons.Material.Outlined.Tune),
         new("设置", "总账", "/setup/reason-codes", "原因代码", "Reason Codes", "单据与分录使用的业务原因代码", Icons.Material.Outlined.HelpOutline),
