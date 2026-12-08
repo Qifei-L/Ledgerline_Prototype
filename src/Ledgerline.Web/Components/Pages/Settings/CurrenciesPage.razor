@@ -1,5 +1,5 @@
 @page "/settings/currencies"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject NotificationService Notify
 
 <PageTitle>币种与汇率调整</PageTitle>
@@ -72,6 +72,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     DateTime? _endDate;
     List<ExchAdjLine> _lines = [];
 
@@ -90,10 +91,10 @@
     {
         try
         {
-            lock (Gl) { Gl.AdjustExchRates(new(_endDate ?? Gl.AllowTo)); Gl.Save(); }
+            Session.Write(Permissions.SettingsManage, ApprovalRequirement.Exempt("期末汇兑调整"), gl => { gl.AdjustExchRates(new(_endDate ?? gl.AllowTo)); return true; });
             Preview();
             Notify.Notify(NotificationSeverity.Success, "汇率调整已过账");
         }
-        catch (ArgumentException ex) { Notify.Notify(NotificationSeverity.Error, "调整失败", ex.Message); }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "调整失败", ex.Message); }
     }
 }

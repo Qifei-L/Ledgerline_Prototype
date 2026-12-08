@@ -1,13 +1,32 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-/// The only rounding helper: half away from zero, to the open company's amount decimals
-/// (BC: 总账设置 · 金额舍入精度; 2 for CNY/THB/USD, 0 for VND). Set when a company is opened.
+/// Per-book / per-currency rounding helper (half away from zero).
+/// Uses an AsyncLocal scope instead of a process-wide mutable static so concurrent books never overwrite each other.
 public static class Money
 {
-    public static int Decimals { get; set; } = 2;
+    static readonly AsyncLocal<int?> _scopedDecimals = new();
+
+    public static int Decimals
+    {
+        get => _scopedDecimals.Value ?? 2;
+        set => _scopedDecimals.Value = Math.Clamp(value, 0, 6);
+    }
+
+    public static IDisposable Scope(int decimals)
+    {
+        var prev = _scopedDecimals.Value;
+        _scopedDecimals.Value = Math.Clamp(decimals, 0, 6);
+        return new DecimalScope(prev);
+    }
+
     public static decimal Round(decimal v) => Math.Round(v, Decimals, MidpointRounding.AwayFromZero);
-    /// The same rounding to another precision (a foreign currency's amount decimals).
-    public static decimal Round(decimal v, int decimals) => Math.Round(v, decimals, MidpointRounding.AwayFromZero);
+    /// The same rounding to another precision (a book's LCY decimals or a foreign currency's decimals).
+    public static decimal Round(decimal v, int decimals) => Math.Round(v, Math.Clamp(decimals, 0, 6), MidpointRounding.AwayFromZero);
+
+    sealed class DecimalScope(int? prev) : IDisposable
+    {
+        public void Dispose() => _scopedDecimals.Value = prev;
+    }
 }
 
 /// 公司信息 (Company Information) plus the 总账设置 fields that differ per country.
@@ -152,11 +171,18 @@ public class ItemCharge : IMasterEntity
     public List<int> TaxIds { get; set; } = new();
 }
 
+/// 平均成本计算类型 (BC: Average Cost Calc. Type): per (Item, Location) by default, or company-wide per Item.
+public enum AverageCostCalcType { ItemLocation, Item }
+
 /// 存货设置 (Inventory Setup), the fields this prototype uses.
 public class InventorySettings
 {
-    /// 预期成本过账到总账 (Expected Cost Posting to G/L): receipts not yet invoiced post their expected cost to the interim accounts.
+    /// 预期成本过账到总账 (Expected Cost Posting to G/L): receipts/shipments not yet invoiced post their expected cost to the interim accounts.
     public bool ExpectedCostPostingToGl { get; set; }
+    /// 默认仓库 Id: required when a document omits an explicit warehouse; 0 = none (throws explicit validation error, never silently picks first location).
+    public int DefaultLocationId { get; set; }
+    /// 平均成本核算维度: 默认按商品+仓库独立核算，防止跨仓串池拉偏单位成本.
+    public AverageCostCalcType AverageCostCalcType { get; set; } = AverageCostCalcType.ItemLocation;
 }
 
 /// 商品模板 (Item Template): pre-fills a new item's fields.
@@ -250,6 +276,14 @@ public class GeneralSetup
     public int DirectCostAppliedAccountId { get; set; }
     /// 存货应计科目（暂估）(Invt. Accrual Acc. (Interim)): the credit side of a receipt's expected cost.
     public int InvtAccrualInterimAccountId { get; set; }
+    /// 销售成本科目（暂估）(COGS Account (Interim)): expected cost side for uninvoiced sales shipments.
+    public int CogsInterimAccountId { get; set; }
+    /// 采购价格差异科目 (Purchase Variance Account): standard cost inbound purchase variance.
+    public int PurchaseVarianceAccountId { get; set; }
+    /// 存货/重估差异科目 (Inventory Variance Account): revaluation and standard cost adjustment variance.
+    public int InventoryVarianceAccountId { get; set; }
+    /// 生产成本差异科目 (Manufacturing Variance Account): production order standard vs actual variance.
+    public int MfgVarianceAccountId { get; set; }
 }
 
 /// 存货过账设置 row: location × inventory posting group → inventory account.
@@ -446,7 +480,7 @@ public partial class BcMaster
         if (old == null && type == "修改") type = "新增";
         ChangeLog.Add(new ChangeLogEntry
         {
-            No = ChangeLog.Count + 1, Time = Clock ?? DateTime.Now, Table = table, Record = record, Field = field, Old = old, New = @new, Type = type
+            No = ChangeLog.Count + 1, Time = Clock ?? DateTime.UtcNow, Table = table, Record = record, Field = field, Old = old, New = @new, Type = type
         });
     }
 
@@ -516,6 +550,33 @@ public partial class BcMaster
     public BankAccount? BankById(int id) => BankAccounts.FirstOrDefault(b => b.Id == id);
     public ItemCategory? CategoryById(int id) => Categories.FirstOrDefault(c => c.Id == id);
     public Currency? CurrencyById(int id) => Currencies.FirstOrDefault(c => c.Id == id);
+
+    // Strongly-typed ID lookups (compile-time prevention of mixing AccountId / ItemId / LocationId / ContactId / TaxId)
+    public Account? Acc(AccountId id) => Acc(id.Value);
+    public Item? Item(ItemId id) => ItemById(id.Value);
+    public Contact? Contact(ContactId id) => ContactById(id.Value);
+    public Location? Location(LocationId id) => LocationById(id.Value);
+    public Tax? Tax(TaxId id) => Tax(id.Value);
+    public FiscalPosition? FiscalPosition(FiscalPositionId id) => FiscalPositionById(id.IsNone ? null : id.Value);
+    public BankAccount? Bank(BankAccountId id) => BankById(id.Value);
+
+    /// Strict warehouse resolution: explicit location code/name, or configured DefaultLocationId; NEVER silently picks Locations.FirstOrDefault().
+    public LocationId RequireLocationId(string? locationNameOrCode, string context)
+    {
+        if (!string.IsNullOrWhiteSpace(locationNameOrCode))
+        {
+            var key = locationNameOrCode.Trim();
+            var found = Locations.FirstOrDefault(l =>
+                    l.Name.Equals(key, StringComparison.OrdinalIgnoreCase) ||
+                    l.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
+                ?? Locations.FirstOrDefault(l => l.Name.Contains(key, StringComparison.OrdinalIgnoreCase))
+                ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到仓库：{key}");
+            return LocationId.From(found.Id);
+        }
+        if (InvSetup.DefaultLocationId != 0 && LocationById(InvSetup.DefaultLocationId) != null)
+            return LocationId.From(InvSetup.DefaultLocationId);
+        throw new Ledgerline.Domain.Platform.ValidationDomainException($"未指定仓库，且账套存货设置未配置默认仓库（{context}）");
+    }
     public Tax? Tax(int id) => Taxes.FirstOrDefault(t => t.Id == id);
     public Tax TaxByCode(string code) => Taxes.FirstOrDefault(t => t.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"找不到税种：{code}");
@@ -597,6 +658,65 @@ public partial class BcMaster
     public Cell InvAdj(Item i) => GenCell("", i.GenProd, g => g.InvAdjAccountId, "存货调整");
     public Cell DirectCostApplied(string genBus, string genProd) => GenCell(genBus, genProd, g => g.DirectCostAppliedAccountId, "直接成本应用");
     public Cell InvtAccrualInterim(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.InvtAccrualInterimAccountId, "存货应计（暂估）");
+
+    /// Expected COGS interim account for uninvoiced sales shipments (uses CogsInterimAccountId, else falls back to 1406 / CogsAccountId).
+    public Cell CogsInterim(Item i, Contact? c)
+    {
+        var row = GeneralRow(c?.GenBus ?? "", i.GenProd);
+        if (row.CogsInterimAccountId != 0)
+            return new(row.CogsInterimAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 发出商品/待结转成本（暂估）");
+        var shippedAcc = Accounts.FirstOrDefault(a => a.Code == "1406");
+        if (shippedAcc != null)
+            return new(shippedAcc.Id, "发出商品科目 1406（暂估销售成本）");
+        if (row.CogsAccountId != 0)
+            return new(row.CogsAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 销售成本（暂估）");
+        throw new Ledgerline.Domain.Platform.ValidationDomainException($"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} 缺少销售成本（暂估）科目");
+    }
+
+    /// Standard cost purchase price variance account (PurchaseVariance -> InventoryVariance -> InvAdj -> Cogs).
+    public Cell PurchaseVariance(Item i, Contact? c)
+    {
+        var row = GeneralSetups.FirstOrDefault(g => g.GenBus == (c?.GenBus ?? "") && g.GenProd == i.GenProd);
+        if (row is { PurchaseVarianceAccountId: not 0 })
+            return new(row.PurchaseVarianceAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 采购价格差异");
+        if (row is { InventoryVarianceAccountId: not 0 })
+            return new(row.InventoryVarianceAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 存货差异");
+        var blankRow = GeneralSetups.FirstOrDefault(g => g.GenBus == "" && g.GenProd == i.GenProd);
+        if (blankRow is { InventoryVarianceAccountId: not 0 })
+            return new(blankRow.InventoryVarianceAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货差异");
+        if (blankRow is { InvAdjAccountId: not 0 })
+            return new(blankRow.InvAdjAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货调整（标准成本差异）");
+        if (row is { CogsAccountId: not 0 })
+            return new(row.CogsAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 销售成本（采购价差）");
+        throw new Ledgerline.Domain.Platform.ValidationDomainException($"缺少标准成本采购价格差异科目：{B(c?.GenBus ?? "")} × {B(i.GenProd)}");
+    }
+
+    /// Inventory revaluation / standard cost adjustment variance account (InventoryVariance -> InvAdj).
+    public Cell InventoryVariance(Item i)
+    {
+        var blankRow = GeneralSetups.FirstOrDefault(g => g.GenBus == "" && g.GenProd == i.GenProd);
+        if (blankRow is { InventoryVarianceAccountId: not 0 })
+            return new(blankRow.InventoryVarianceAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货重估差异");
+        if (blankRow is { InvAdjAccountId: not 0 })
+            return new(blankRow.InvAdjAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货调整（重估差异）");
+        throw new Ledgerline.Domain.Platform.ValidationDomainException($"缺少存货重估差异科目：（空） × {B(i.GenProd)}");
+    }
+
+    /// Manufacturing variance account (MfgVariance -> InventoryVariance -> InvAdj -> Cogs).
+    public Cell MfgVariance(Item i)
+    {
+        var blankRow = GeneralSetups.FirstOrDefault(g => g.GenBus == "" && g.GenProd == i.GenProd);
+        if (blankRow is { MfgVarianceAccountId: not 0 })
+            return new(blankRow.MfgVarianceAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 生产成本差异");
+        if (blankRow is { InventoryVarianceAccountId: not 0 })
+            return new(blankRow.InventoryVarianceAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货差异");
+        if (blankRow is { InvAdjAccountId: not 0 })
+            return new(blankRow.InvAdjAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货调整（生产差异）");
+        var anyRow = GeneralSetups.FirstOrDefault(g => g.GenProd == i.GenProd && g.CogsAccountId != 0);
+        if (anyRow != null)
+            return new(anyRow.CogsAccountId, $"一般过账设置 {B(anyRow.GenBus)} × {B(i.GenProd)} · 销售成本（生产差异）");
+        throw new Ledgerline.Domain.Platform.ValidationDomainException($"缺少生产成本差异科目：{B(i.GenProd)}");
+    }
 
     public Cell InventoryInterim(Item i, int locationId)
     {

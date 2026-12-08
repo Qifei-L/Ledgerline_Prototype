@@ -14,7 +14,7 @@
                 @foreach (var g in Gl.M.BankGroups)
                 {
                     <tr><td>@g.Code</td><td>@Gl.M.AccLabel(g.AccountId)</td>
-                        <td>@foreach (var b in Gl.M.BankAccounts.Where(b => b.PostingGroup == g.Code)) { <MudLink Href="@($"/bank/accounts/{Uri.EscapeDataString(b.Code)}")" Class="mr-2">@b.Code</MudLink> }</td></tr>
+                        <td>@foreach (var b in Gl.M.BankAccounts.Where(b => b.PostingGroupId == g.Id || b.PostingGroup == g.Code)) { <MudLink Href="@($"/bank/accounts/{b.Id}")" Class="mr-2">@b.Code</MudLink> }</td></tr>
                 }
             </tbody>
         </MudSimpleTable>

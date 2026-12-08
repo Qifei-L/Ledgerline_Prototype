@@ -27,8 +27,20 @@
             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary">@label：@value</MudChip>
         }
     </div>
+    @if (d.Cell.Error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">公式计算错误：#错误: @d.Cell.Error</MudAlert>
+    }
     <MudText Typo="Typo.body2" Class="mb-2">
-        这一格：<b class="ll-num">@(d.Cell.Error ?? (d.Cell.Value is decimal v ? FrCalc.Format(v, rf) : "（标题行，没有金额）"))</b>
+        这一格：
+        @if (d.Cell.Error != null)
+        {
+            <span class="ll-fr-err" title="@d.Cell.Error">#错误: @d.Cell.Error</span>
+        }
+        else
+        {
+            <b class="ll-num">@(d.Cell.Value is decimal v ? FrCalc.Format(v, rf) : "（标题行，没有金额）")</b>
+        }
         @if (d.Kind is "entries" or "budget")
         {
             var total = d.Lines.Sum(l => l.Amount);
@@ -48,7 +60,18 @@
                     <tr>
                         <td>@x.Label</td>
                         <td style="text-align:right">
-                            @if (x.Value is decimal xv) { <a class="ll-dt-link" href="@Href(x.Row, x.Col)">@FrCalc.Format(xv, rf)</a> }
+                            @if (x.Error != null)
+                            {
+                                <a class="ll-fr-err" href="@Href(x.Row, x.Col)" title="@x.Error">#错误: @x.Error</a>
+                            }
+                            else if (x.Value is decimal xv)
+                            {
+                                <a class="ll-dt-link" href="@Href(x.Row, x.Col)">@FrCalc.Format(xv, rf)</a>
+                            }
+                            else
+                            {
+                                <span style="color:var(--ll-muted)">—</span>
+                            }
                         </td>
                     </tr>
                 }

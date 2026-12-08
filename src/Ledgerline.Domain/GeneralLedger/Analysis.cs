@@ -278,7 +278,7 @@ public static class Analysis
                 new("批号", o => E(o).LotNo ?? "（无）"), new("序列号", o => E(o).SerialNo ?? "（无）"),
                 new("存货科目", o => gl.M.AccLabel(E(o).InvAccountId)), new("来源代码", o => E(o).SourceCode),
                 new("数量", o => E(o).Qty.ToString("0.###"), o => E(o).Qty),
-                new("成本金额", o => cost.GetValueOrDefault(E(o).No).ToString("N2"), o => cost.GetValueOrDefault(E(o).No)),
+                new("成本金额", o => cost.GetValueOrDefault(IleNo.From(E(o).No)).ToString("N2"), o => cost.GetValueOrDefault(IleNo.From(E(o).No))),
             ]
         };
     }

@@ -10,7 +10,7 @@
 <div class="ll-filters">
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
     <MudSelect T="string" @bind-Value="_form" Label="申报表" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:140px">
-        @foreach (var f in Gl.M.WhtSetups.Select(w => w.ReturnForm).Distinct()) { <MudSelectItem T="string" Value="f">@f</MudSelectItem> }
+        @foreach (var f in Gl.M.Taxes.Where(t => t.IsWithholding).Select(w => w.ReturnForm).Where(x => x != "").Distinct()) { <MudSelectItem T="string" Value="f">@f</MudSelectItem> }
     </MudSelect>
 </div>
 @{
@@ -25,8 +25,8 @@
 @if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
 <DataTable T="WhtEntry" Items="rows" Columns="EntryCols" PageKey="wht-entries" ShowDetail="true" Groupable="true" />
 
-<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税过账设置（WHT Posting Setup）</MudText>
-<DataTable T="WhtSetup" Items="Gl.M.WhtSetups" Columns="SetupCols" PageKey="wht-setup" Empty="这家公司没有设预扣税" Style="max-width:1000px" />
+<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税种配置（WHT Taxes）</MudText>
+<DataTable T="Tax" Items="Gl.M.Taxes.Where(t => t.IsWithholding).ToList()" Columns="SetupCols" PageKey="wht-setup" Empty="这家公司没有设预扣税" Style="max-width:1000px" />
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
@@ -63,25 +63,24 @@
     ];
     List<DataCol<WhtEntry>>? _entryCols;
 
-    List<DataCol<WhtSetup>> SetupCols => _setupCols ??=
+    List<DataCol<Tax>> SetupCols => _setupCols ??=
     [
-        DataCol<WhtSetup>.Text("bus", "业务组", w => w.WhtBus),
-        DataCol<WhtSetup>.Text("prod", "产品组", w => w.WhtProd),
-        DataCol<WhtSetup>.Number("pct", "%", w => w.Percent, Format: "0.##"),
-        DataCol<WhtSetup>.Text("payable", "应付预扣税科目", w => Acc(w.PayableAccountId) + TagText(w, TaxUse.Purchase), MinWidth: 160),
-        DataCol<WhtSetup>.Text("prepaid", "预付预扣税科目", w => Acc(w.PrepaidAccountId) + TagText(w, TaxUse.Sale), MinWidth: 160),
-        DataCol<WhtSetup>.Text("revenue", "收入类型", w => w.RevenueType),
-        DataCol<WhtSetup>.Text("form", "申报表", w => w.ReturnForm),
+        DataCol<Tax>.Text("code", "税码", w => w.Code),
+        DataCol<Tax>.Text("name", "名称", w => w.Name, MinWidth: 140),
+        DataCol<Tax>.Number("pct", "%", w => w.Rate * 100, Format: "0.##"),
+        DataCol<Tax>.Text("payable", "应付预扣税科目", w => Acc(w.PayableAccountId) + TagText(w, TaxUse.Purchase), MinWidth: 160),
+        DataCol<Tax>.Text("prepaid", "预付预扣税科目", w => Acc(w.PrepaidAccountId) + TagText(w, TaxUse.Sale), MinWidth: 160),
+        DataCol<Tax>.Text("revenue", "收入类型", w => w.RevenueType),
+        DataCol<Tax>.Text("form", "申报表", w => w.ReturnForm),
     ];
-    List<DataCol<WhtSetup>>? _setupCols;
+    List<DataCol<Tax>>? _setupCols;
 
-    static string TagText(WhtSetup w, TaxUse u) => w.Repartition.FirstOrDefault(r => r.Use == u) is { Tags.Count: > 0 } r ? $" [{string.Join(", ", r.Tags)}]" : "";
+    static string TagText(Tax w, TaxUse u) => w.Repartition.FirstOrDefault(r => r.Use == u) is { Tags.Count: > 0 } r ? $" [{string.Join(", ", r.Tags)}]" : "";
     DateTime? _from, _to;
     string? _form;
 
     protected override void OnInitialized()
     {
-        // The latest month that has WHT entries, else the first allowed month.
         var last = Gl.WhtEntries.Select(w => (DateTime?)w.Date).Max() ?? Gl.AllowFrom;
         _from = new DateTime(last.Year, last.Month, 1);
         _to = _from.Value.AddMonths(1).AddDays(-1);

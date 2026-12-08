@@ -1,5 +1,5 @@
 @page "/tax/taxes"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject DialogService Dialog
 @inject NotificationService Notify
 
@@ -16,7 +16,7 @@
         <RadzenButton Text="新增税种" Icon="add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@OpenAddTax" />
     </RadzenStack>
 
-    <RadzenDataGrid Data="@_rows" TItem="TaxRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+    <RadzenDataGrid Data="@_rows" TItem="TaxRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                     AllowSorting="true" AllowPaging="true" PageSize="20" Density="Density.Compact">
         <Columns>
             <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
@@ -38,6 +38,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     record TaxRow(int Id, string Code, string Name, string Category, string AmountType, string RateText, string Flags, string Trigger, string Repartition);
     List<TaxRow> _rows = [];
 
@@ -65,7 +66,7 @@
         {
             ["EntityId"] = row.Id,
             ["CurrentCode"] = row.Code,
-            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameTaxCode(Gl.M, row.Id, newCode); Gl.Save(); } })
+            ["OnRename"] = (Action<string>)(newCode => Session.Write(Permissions.TaxManage, ApprovalRequirement.Exempt("主数据维护"), gl => { GlOps.RenameTaxCode(gl.M, row.Id, newCode); return true; }))
         });
         if (ok is true)
         {
@@ -133,18 +134,18 @@
                 <RadzenButton Text="保存税种" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
                     try
                     {
-                        lock (Gl)
+                        Session.Write(Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), gl =>
                         {
-                            GlOps.PutTax(Gl.M, new(code, name == "" ? code : name, percent, Category: category, AmountType: amountType,
+                            GlOps.PutTax(gl.M, new(code, name == "" ? code : name, percent, Category: category, AmountType: amountType,
                                 PriceIncluded: priceIncl, IncludeBaseAmount: compound, Sequence: seq, Trigger: trigger,
                                 SalesAccount: salesAcc, PurchaseAccount: purchAcc,
                                 SalesTags: string.IsNullOrWhiteSpace(salesTag) ? null : [salesTag.Trim()],
                                 PurchaseTags: string.IsNullOrWhiteSpace(purchTag) ? null : [purchTag.Trim()]));
-                            Gl.Save();
-                        }
+                            return true;
+                        });
                         ds.Close(true);
                     }
-                    catch (ArgumentException ex) { err = ex.Message; }
+                    catch (Exception ex) { err = ex.Message; }
                 })" />
             </RadzenStack>
         </RadzenStack>, new DialogOptions { Width = "640px" });

@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Ledgerline.Api;
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Approval;
+using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Prototypes.GeneralLedger;
@@ -7,8 +10,65 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// Local JSON API for the append-only G/L.
 public static class GlApi
 {
-    static IResult Do(GlBook gl, Func<object> f) => ApiExecutor.Read(gl, f);
-    static IResult W(GlBook gl, Func<object> f) => ApiExecutor.Write(gl, f);
+    static IResult Do(HttpContext http, string perm, Func<GlBook, object?> f) => ApiExecutor.Read(http, perm, f);
+    static IResult W(HttpContext http, string perm, Func<GlBook, PostingApprovalCheck?> approval, Func<GlBook, object?> f) =>
+        ApiExecutor.Write(http, perm, ApprovalRequirement.Check(approval), f);
+    static IResult WExempt(HttpContext http, string perm, string reason, Func<GlBook, object?> f) =>
+        ApiExecutor.Write(http, perm, ApprovalRequirement.Exempt(reason), f);
+
+    static PostingApprovalCheck? DocApproval(GlBook gl, DocReq r)
+    {
+        ApprovalDocType? docType = r.Type switch
+        {
+            "sale" => ApprovalDocType.SalesInvoice,
+            "purchase" => ApprovalDocType.PurchaseInvoice,
+            "manual" => ApprovalDocType.Voucher,
+            "receipt" => ApprovalDocType.PurchaseOrder,
+            _ => null
+        };
+        if (docType is not { } dt) return null;
+        var amount = (r.Lines ?? []).Sum(l =>
+        {
+            if (l.Debit != 0) return Math.Abs(l.Debit);
+            var price = l.Price;
+            if (price == 0 && !string.IsNullOrWhiteSpace(l.Item))
+            {
+                var item = gl.M.Items.FirstOrDefault(x => x.Name == l.Item || x.No == l.Item);
+                if (item != null)
+                {
+                    price = r.Type == "sale"
+                        ? gl.EffectivePrice(item)
+                        : (gl.LastDirectCost(item) > 0 ? gl.LastDirectCost(item) : item.StandardCost);
+                }
+            }
+            return Math.Abs(l.Qty * price);
+        });
+        var currency = string.IsNullOrWhiteSpace(r.CurrencyCode) ? gl.M.Company.Currency : r.CurrencyCode;
+        return new PostingApprovalCheck(dt, r.ExternalDocNo ?? "", amount, currency);
+    }
+
+    static PostingApprovalCheck WhtPaymentApproval(GlBook gl, WhtPaymentReq r)
+    {
+        var inv = gl.Doc(r.Invoice);
+        var amount = r.Amount ?? (inv != null
+            ? Math.Abs(gl.CvEntries.Where(e => e.DocId == inv.Id && e.DocNo == inv.No).Sum(e => e.Remaining))
+            : 0m);
+        var currency = inv != null && !string.IsNullOrWhiteSpace(inv.Currency) ? inv.Currency : gl.M.Company.Currency;
+        return new PostingApprovalCheck(ApprovalDocType.DirectPayment, r.DocNo ?? r.Invoice, amount, currency);
+    }
+
+    static string DocPermission(string? type) => type switch
+    {
+        "sale" => Permissions.ArWrite,
+        "purchase" => Permissions.ApWrite,
+        "receipt" or "adjustment" or "transfer" => Permissions.InventoryWrite,
+        _ => Permissions.GlPost
+    };
+
+    static string ContactWritePermission(ContactReq r) =>
+        r.Customer == true && r.Vendor != true ? Permissions.ArWrite
+        : r.Vendor == true && r.Customer != true ? Permissions.ApWrite
+        : Permissions.SettingsManage;
 
     static object DocOut(GlBook gl, GlDoc d) => new
     {
@@ -160,7 +220,10 @@ public static class GlApi
         sourceCode = e.SourceCode, reasonCode = e.ReasonCode, correction = e.Correction,
         genPostingType = e.GenPostingType?.Text(), taxCode = e.TaxCode, vatAmount = e.VatAmount == 0 ? (decimal?)null : e.VatAmount,
         reversedBy = e.ReversedByNo == 0 ? (int?)null : e.ReversedByNo, reversalOf = e.ReversalOfNo == 0 ? (int?)null : e.ReversalOfNo,
-        closing = e.Closing
+        closing = e.Closing,
+        // 交易币种 and the amount in it (blank on a LCY line); 平行币种金额 by currency.
+        currency = e.Currency == "" ? null : e.Currency, amountFcy = e.Currency == "" ? (decimal?)null : e.AmountFcy,
+        parallel = e.Parallel?.ToDictionary(kv => gl.ParallelOf(kv.Key).Currency, kv => kv.Value), parallelOnly = e.ParallelOnly
     };
 
     /// Post through the domain and report how long it took and how much was appended.
@@ -225,30 +288,30 @@ public static class GlApi
         var api = app.MapGroup("/api");
 
         // ---------- companies (BC: one company per country) ----------
-        api.MapGet("/companies", (GlBook gl) => Do(gl, () => gl.Companies.Select(c => new
+        api.MapGet("/companies", (HttpContext http) => Do(http, Permissions.BooksRead, gl => gl.Companies.Select(c => new
         {
             code = c.Code, name = c.Name, country = c.Country, currency = c.Currency, amountDecimals = c.Decimals,
             open = c.Code == gl.Company.Code, created = c.Code == gl.Company.Code || gl.CompanyExists(c.Code)
         }).ToList()));
-        api.MapGet("/company", (GlBook gl) => Do(gl, () => CompanyOut(gl.Company)));
-        api.MapPost("/companies/{code}/open", (GlBook gl, string code) => W(gl, () => { gl.OpenCompany(code); return CompanyOut(gl.Company); }));
+        api.MapGet("/company", (HttpContext http) => Do(http, Permissions.BooksRead, gl => CompanyOut(gl.Company)));
+        api.MapPost("/companies/{code}/open", (HttpContext http, string code) => WExempt(http, Permissions.BooksManage, "账套管理", gl => { gl.OpenCompany(code); return CompanyOut(gl.Company); }));
 
         // ---------- 纯配置化税种 (Taxes) 与 税务映射规则 (Fiscal Positions) ----------
-        api.MapGet("/taxes", (GlBook gl, string? category) => Do(gl, () =>
+        api.MapGet("/taxes", (HttpContext http, string? category) => Do(http, Permissions.TaxRead, gl =>
             gl.M.Taxes.Where(t => category == null || t.Category == TaxText.ParseCategory(category)).Select(t => TaxOut(gl, t)).ToList()));
-        api.MapPut("/taxes", (GlBook gl, TaxReq r) => W(gl, () => TaxOut(gl, GlOps.PutTax(gl.M, r))));
-        api.MapPut("/taxes/{id:int}/code", (GlBook gl, int id, RenameCodeReq r) => W(gl, () => TaxOut(gl, GlOps.RenameTaxCode(gl.M, id, r.Code))));
-        api.MapGet("/fiscal-positions", (GlBook gl) => Do(gl, () => gl.M.FiscalPositions.Select(fp => FiscalPositionOut(gl, fp)).ToList()));
-        api.MapPut("/fiscal-positions", (GlBook gl, FiscalPositionReq r) => W(gl, () => FiscalPositionOut(gl, GlOps.PutFiscalPosition(gl.M, r))));
-        api.MapPut("/fiscal-positions/{id:int}/code", (GlBook gl, int id, RenameCodeReq r) => W(gl, () => FiscalPositionOut(gl, GlOps.RenameFiscalPositionCode(gl.M, id, r.Code))));
+        api.MapPut("/taxes", (HttpContext http, TaxReq r) => WExempt(http, Permissions.TaxManage, "税种配置", gl => TaxOut(gl, GlOps.PutTax(gl.M, r))));
+        api.MapPut("/taxes/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.TaxManage, "主数据维护", gl => TaxOut(gl, GlOps.RenameTaxCode(gl.M, id, r.Code))));
+        api.MapGet("/fiscal-positions", (HttpContext http) => Do(http, Permissions.TaxRead, gl => gl.M.FiscalPositions.Select(fp => FiscalPositionOut(gl, fp)).ToList()));
+        api.MapPut("/fiscal-positions", (HttpContext http, FiscalPositionReq r) => WExempt(http, Permissions.TaxManage, "税种配置", gl => FiscalPositionOut(gl, GlOps.PutFiscalPosition(gl.M, r))));
+        api.MapPut("/fiscal-positions/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.TaxManage, "主数据维护", gl => FiscalPositionOut(gl, GlOps.RenameFiscalPositionCode(gl.M, id, r.Code))));
 
         // ---------- 预扣税 (WHT) ----------
-        api.MapGet("/wht/setup", (GlBook gl) => Do(gl, () => gl.M.Taxes.Where(t => t.IsWithholding).Select(t => TaxOut(gl, t)).ToList()));
-        api.MapPost("/wht/payments", (GlBook gl, WhtPaymentReq r) => W(gl, () => Timed(gl, () => gl.PostWhtPayment(r))));
-        api.MapPost("/payments", (GlBook gl, WhtPaymentReq r) => W(gl, () => Timed(gl, () => gl.PostWhtPayment(r))));
-        api.MapGet("/wht/entries", (GlBook gl, string? form, DateTime? from, DateTime? to) => Do(gl, () =>
+        api.MapGet("/wht/setup", (HttpContext http) => Do(http, Permissions.TaxRead, gl => gl.M.Taxes.Where(t => t.IsWithholding).Select(t => TaxOut(gl, t)).ToList()));
+        api.MapPost("/wht/payments", (HttpContext http, WhtPaymentReq r) => W(http, Permissions.GlPost, gl => WhtPaymentApproval(gl, r), gl => Timed(gl, () => gl.PostWhtPayment(r))));
+        api.MapPost("/payments", (HttpContext http, WhtPaymentReq r) => W(http, Permissions.GlPost, gl => WhtPaymentApproval(gl, r), gl => Timed(gl, () => gl.PostWhtPayment(r))));
+        api.MapGet("/wht/entries", (HttpContext http, string? form, DateTime? from, DateTime? to) => Do(http, Permissions.TaxRead, gl =>
             gl.WhtIn(form, from ?? DateTime.MinValue, to ?? DateTime.MaxValue).Select(w => WhtOut(gl, w)).ToList()));
-        api.MapGet("/wht/report", (GlBook gl, string? form, DateTime from, DateTime to) => Do(gl, () => new
+        api.MapGet("/wht/report", (HttpContext http, string? form, DateTime from, DateTime to) => Do(http, Permissions.TaxRead, gl => new
         {
             from = from.ToString("yyyy-MM-dd"), to = to.ToString("yyyy-MM-dd"), form,
             lines = gl.WhtReport(form, from, to),
@@ -256,31 +319,36 @@ public static class GlApi
         }));
 
         // ---------- write ----------
-        api.MapPost("/reset", (GlBook gl, ResetReq? r) => W(gl, () =>
+        api.MapPost("/reset", (HttpContext http, ResetReq? r) => WExempt(http, Permissions.BooksManage, "账套管理", gl =>
         {
             gl.Reset(r?.Empty ?? false);
             return new { company = gl.Company.Code, book = r?.Empty == true ? "空账（只有基础设置）" : "演示账簿" };
         }));
-        api.MapPost("/accounts", (GlBook gl, AccountReq r) => W(gl, () => { var a = GlOps.AddGlAccount(gl, r); return new { id = a.Id, code = a.Code, name = a.Name, label = a.Label }; }));
-        api.MapPut("/accounts/{code}", (GlBook gl, string code, RenameReq r) => W(gl, () => GlOps.RenameAccount(gl.M, code, r.Name).Label));
-        api.MapPut("/accounts/{id:int}/code", (GlBook gl, int id, RenameCodeReq r) => W(gl, () => { var a = GlOps.RenameAccountCode(gl.M, id, r.Code); return new { id = a.Id, code = a.Code, name = a.Name }; }));
-        api.MapPost("/locations", (GlBook gl, LocationReq r) => W(gl, () => { var l = GlOps.AddLocation(gl.M, r); return new { id = l.Id, code = l.Code, name = l.Name }; }));
-        api.MapPut("/locations/{id:int}/code", (GlBook gl, int id, RenameCodeReq r) => W(gl, () => { var l = GlOps.RenameLocationCode(gl.M, id, r.Code); return new { id = l.Id, code = l.Code, name = l.Name }; }));
-        api.MapPost("/contacts", (GlBook gl, ContactReq r) => W(gl, () =>
+        api.MapPost("/accounts", (HttpContext http, AccountReq r) => WExempt(http, Permissions.GlCoaManage, "主数据维护", gl => { var a = GlOps.AddGlAccount(gl, r); return new { id = a.Id, code = a.Code, name = a.Name, label = a.Label }; }));
+        api.MapPut("/accounts/{code}", (HttpContext http, string code, RenameReq r) => WExempt(http, Permissions.GlCoaManage, "主数据维护", gl => GlOps.RenameAccount(gl.M, code, r.Name).Label));
+        api.MapPut("/accounts/{code}/settings", (HttpContext http, string code, AccountSettingsReq r) => WExempt(http, Permissions.GlCoaManage, "主数据维护", gl =>
+        {
+            var i = GlOps.SetAccountSettings(gl, code, r);
+            return new { code, blocked = i.Blocked, directPosting = i.DirectPosting, fxValuationAccount = i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId) };
+        }));
+        api.MapPut("/accounts/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.GlCoaManage, "主数据维护", gl => { var a = GlOps.RenameAccountCode(gl.M, id, r.Code); return new { id = a.Id, code = a.Code, name = a.Name }; }));
+        api.MapPost("/locations", (HttpContext http, LocationReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => { var l = GlOps.AddLocation(gl.M, r); return new { id = l.Id, code = l.Code, name = l.Name }; }));
+        api.MapPut("/locations/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => { var l = GlOps.RenameLocationCode(gl.M, id, r.Code); return new { id = l.Id, code = l.Code, name = l.Name }; }));
+        api.MapPost("/contacts", (HttpContext http, ContactReq r) => WExempt(http, ContactWritePermission(r), "主数据维护", gl =>
         {
             var c = GlOps.AddContact(gl.M, r);
             if (r.Dept != null || r.Project != null) gl.ContactDims[c.Id] = (r.Dept, r.Project);
             return ContactOut(gl, c);
         }));
-        api.MapPut("/contacts/{id:int}/code", (GlBook gl, int id, RenameCodeReq r) => W(gl, () => ContactOut(gl, GlOps.RenameContactCode(gl.M, id, r.Code))));
-        api.MapPut("/contacts/{name}", (GlBook gl, string name, ContactReq r) => W(gl, () =>
+        api.MapPut("/contacts/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => ContactOut(gl, GlOps.RenameContactCode(gl.M, id, r.Code))));
+        api.MapPut("/contacts/{name}", (HttpContext http, string name, ContactReq r) => WExempt(http, ContactWritePermission(r), "主数据维护", gl =>
         {
             var c = GlOps.Named(gl.M.Contacts, x => x.Name, name, "往来方");
             GlOps.SetContact(gl.M, c, r);
             return ContactOut(gl, c);
         }));
-        api.MapPost("/item-categories", (GlBook gl, CategoryReq r) => W(gl, () => GlOps.AddCategory(gl.M, r).Code));
-        api.MapGet("/item-categories", (GlBook gl) => Do(gl, () =>
+        api.MapPost("/item-categories", (HttpContext http, CategoryReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.AddCategory(gl.M, r).Code));
+        api.MapGet("/item-categories", (HttpContext http) => Do(http, Permissions.InventoryRead, gl =>
         {
             var (direct, total) = gl.M.CategoryCounts();
             return gl.M.CategoryTree().Select(x => new
@@ -289,30 +357,30 @@ public static class GlApi
                 items = direct.GetValueOrDefault(x.Cat.Code), itemsIncludingChildren = total.GetValueOrDefault(x.Cat.Code)
             }).ToList();
         }));
-        api.MapPost("/item-templates", (GlBook gl, TemplateReq r) => W(gl, () => GlOps.PutTemplate(gl.M, r).Code));
-        api.MapPost("/items", (GlBook gl, ItemReq r) => W(gl, () =>
+        api.MapPost("/item-templates", (HttpContext http, TemplateReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.PutTemplate(gl.M, r).Code));
+        api.MapPost("/items", (HttpContext http, ItemReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl =>
         {
             var i = GlOps.AddItem(gl.M, r);
             if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
             return ItemOut(gl, i);
         }));
-        api.MapPut("/items/{id:int}/code", (GlBook gl, int id, RenameCodeReq r) => W(gl, () => ItemOut(gl, GlOps.RenameItemCode(gl.M, id, r.Code))));
-        api.MapGet("/items/{name}", (GlBook gl, string name) => Do(gl, () => ItemOut(gl, GlOps.FindItem(gl.M, name))));
-        api.MapPut("/items/{name}", (GlBook gl, string name, ItemReq r) => W(gl, () =>
+        api.MapPut("/items/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl => ItemOut(gl, GlOps.RenameItemCode(gl.M, id, r.Code))));
+        api.MapGet("/items/{name}", (HttpContext http, string name) => Do(http, Permissions.InventoryRead, gl => ItemOut(gl, GlOps.FindItem(gl.M, name))));
+        api.MapPut("/items/{name}", (HttpContext http, string name, ItemReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl =>
         {
             var i = GlOps.FindItem(gl.M, name);
             GlOps.SetItem(gl.M, i, r);
             return new { item = ItemOut(gl, i), note = "只影响以后过账" };
         }));
         // Posting setup tables (one row per exact combination; PUT creates or replaces the row)
-        api.MapPut("/setup/general", (GlBook gl, GeneralSetupReq r) => W(gl, () => { GlOps.PutGeneralSetup(gl.M, r); return gl.M.GeneralSetups.Count; }));
-        api.MapPut("/setup/inventory", (GlBook gl, InventorySetupReq r) => W(gl, () => { GlOps.PutInventorySetup(gl.M, r); return gl.M.InventorySetups.Count; }));
-        api.MapPut("/posting-groups", (GlBook gl, GroupReq r) => W(gl, () => GlOps.PutGroup(gl.M, r)));
-        api.MapPut("/setup/customer-groups", (GlBook gl, PartyGroupReq r) => W(gl, () => GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code));
-        api.MapPut("/setup/vendor-groups", (GlBook gl, PartyGroupReq r) => W(gl, () => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code));
-        api.MapPost("/documents", (GlBook gl, DocReq r) => W(gl, () => Timed(gl, () => GlOps.Post(gl, r))));
-        api.MapPost("/documents/{no}/reverse", (GlBook gl, string no, ReverseReq? r) => W(gl, () => Timed(gl, () => GlOps.Reverse(gl, no, r))));
-        api.MapPost("/adjust-cost", (GlBook gl, AdjustCostReq? r) => W(gl, () =>
+        api.MapPut("/setup/general", (HttpContext http, GeneralSetupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => { GlOps.PutGeneralSetup(gl.M, r); return gl.M.GeneralSetups.Count; }));
+        api.MapPut("/setup/inventory", (HttpContext http, InventorySetupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => { GlOps.PutInventorySetup(gl.M, r); return gl.M.InventorySetups.Count; }));
+        api.MapPut("/posting-groups", (HttpContext http, GroupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => GlOps.PutGroup(gl.M, r)));
+        api.MapPut("/setup/customer-groups", (HttpContext http, PartyGroupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code));
+        api.MapPut("/setup/vendor-groups", (HttpContext http, PartyGroupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code));
+        api.MapPost("/documents", (HttpContext http, DocReq r) => W(http, DocPermission(r.Type), gl => DocApproval(gl, r), gl => Timed(gl, () => GlOps.Post(gl, r))));
+        api.MapPost("/documents/{no}/reverse", (HttpContext http, string no, ReverseReq? r) => WExempt(http, Permissions.GlReverse, "凭证冲销", gl => Timed(gl, () => GlOps.Reverse(gl, no, r))));
+        api.MapPost("/adjust-cost", (HttpContext http, AdjustCostReq? r) => WExempt(http, Permissions.InventoryCost, "成本调整", gl =>
         {
             var e0 = gl.Entries.Count;
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -320,31 +388,31 @@ public static class GlApi
             return new { ms = sw.ElapsedMilliseconds, valueEntriesAppended = n, glEntriesAppended = gl.Entries.Count - e0, register = n == 0 ? (int?)null : gl.Registers.Last().No };
         }));
 
-        api.MapGet("/settings", (GlBook gl) => Do(gl, () => Settings(gl)));
-        api.MapPut("/settings", (GlBook gl, SettingsReq r) => W(gl, () =>
+        api.MapGet("/settings", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => Settings(gl)));
+        api.MapPut("/settings", (HttpContext http, SettingsReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl =>
         {
             GlOps.SetSettings(gl, r);
             return Settings(gl);
         }));
-        api.MapGet("/change-log", (GlBook gl, string? table, string? record, DateTime? from, DateTime? to) => Do(gl, () => gl.M.ChangeLog
+        api.MapGet("/change-log", (HttpContext http, string? table, string? record, DateTime? from, DateTime? to) => Do(http, Permissions.SettingsRead, gl => gl.M.ChangeLog
             .Where(c => (table == null || c.Table == table) && (record == null || c.Record.Contains(record)))
             .Where(c => (from == null || c.Time >= from) && (to == null || c.Time < to.Value.AddDays(1)))
             .Select(c => new { c.No, time = c.Time.ToString("yyyy-MM-dd HH:mm"), c.User, c.Table, c.Record, c.Field, c.Old, c.New, c.Type }).ToList()));
 
         // ---------- G/L features ----------
-        api.MapPut("/dimensions/defaults", (GlBook gl, DimDefaultReq r) => W(gl, () => GlOps.SetDefaultDims(gl, r)));
-        api.MapPost("/gl-entries/{no:int}/reverse-transaction", (GlBook gl, int no, ReverseReq? r) => W(gl, () => RegOut(gl, gl.ReverseTransaction(no, r?.Correction, r?.ReasonCode))));
-        api.MapPost("/registers/{no:int}/reverse", (GlBook gl, int no, ReverseReq? r) => W(gl, () => RegOut(gl, gl.ReverseRegister(no, r?.Correction, r?.ReasonCode))));
-        api.MapPost("/close-year", (GlBook gl, CloseYearReq r) => W(gl, () =>
+        api.MapPut("/dimensions/defaults", (HttpContext http, DimDefaultReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => GlOps.SetDefaultDims(gl, r)));
+        api.MapPost("/gl-entries/{no:int}/reverse-transaction", (HttpContext http, int no, ReverseReq? r) => WExempt(http, Permissions.GlReverse, "凭证冲销", gl => RegOut(gl, gl.ReverseTransaction(no, r?.Correction, r?.ReasonCode))));
+        api.MapPost("/registers/{no:int}/reverse", (HttpContext http, int no, ReverseReq? r) => WExempt(http, Permissions.GlReverse, "凭证冲销", gl => RegOut(gl, gl.ReverseRegister(no, r?.Correction, r?.ReasonCode))));
+        api.MapPost("/close-year", (HttpContext http, CloseYearReq r) => WExempt(http, Permissions.GlClose, "期间管理", gl =>
             RegOut(gl, gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account)))));
-        api.MapPut("/budget", (GlBook gl, List<BudgetReq> rows) => W(gl, () => { foreach (var b in rows) GlOps.SetBudget(gl, b); return new { rows = rows.Count }; }));
-        api.MapGet("/chart", (GlBook gl, DateTime? from, DateTime? to) => Do(gl, () =>
+        api.MapPut("/budget", (HttpContext http, List<BudgetReq> rows) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => { foreach (var b in rows) GlOps.SetBudget(gl, b); return new { rows = rows.Count }; }));
+        api.MapGet("/chart", (HttpContext http, DateTime? from, DateTime? to) => Do(http, Permissions.GlRead, gl =>
         {
             DateTime f = from ?? DateTime.MinValue, t = to ?? DateTime.MaxValue;
             var (net, bal) = gl.Sums(f, t, false);
-            return gl.Chart().Select(x => { var (n, b) = gl.Amounts(x.Acc, f, t, false, net, bal); return new { id = x.Acc.Id, code = x.Acc.Code, name = x.Acc.Name, type = x.Info.Type.Text(), totaling = x.Info.Totaling, indent = x.Indent, netChange = n, balance = b }; }).ToList();
+            return gl.Chart().Select(x => { var (n, b) = gl.Amounts(x.Acc, f, t, false, net, bal); return new { id = x.Acc.Id, code = x.Acc.Code, name = x.Acc.Name, type = x.Info.Type.Text(), totaling = x.Info.Totaling, indent = x.Indent, blocked = x.Info.Blocked, directPosting = x.Info.DirectPosting, fxValuationAccount = x.Info.FxValuationAccountId == 0 ? null : gl.M.Code(x.Info.FxValuationAccountId), netChange = n, balance = b }; }).ToList();
         }));
-        api.MapGet("/navigate", (GlBook gl, string doc, DateTime? date) => Do(gl, () => new
+        api.MapGet("/navigate", (HttpContext http, string doc, DateTime? date) => Do(http, Permissions.GlRead, gl => new
         {
             doc, date = date?.ToString("yyyy-MM-dd"),
             glEntries = gl.Entries.Count(e => e.DocNo == doc && (date == null || e.Date == date)),
@@ -355,38 +423,38 @@ public static class GlApi
         }));
 
         // ---------- 税务 (Purely Configurable Taxes) ----------
-        api.MapGet("/vat/setup", (GlBook gl) => Do(gl, () => new
+        api.MapGet("/vat/setup", (HttpContext http) => Do(http, Permissions.TaxRead, gl => new
         {
             settings = VatSettingsOut(gl),
             taxes = gl.M.Taxes.Select(t => TaxOut(gl, t)),
             fiscalPositions = gl.M.FiscalPositions.Select(fp => FiscalPositionOut(gl, fp))
         }));
-        api.MapPut("/vat/settings", (GlBook gl, VatSettingsReq r) => W(gl, () => { GlOps.SetVatSettings(gl.M, r); return VatSettingsOut(gl); }));
-        api.MapPost("/vat/compute", (GlBook gl, TaxCalcReq r) => Do(gl, () =>
+        api.MapPut("/vat/settings", (HttpContext http, VatSettingsReq r) => WExempt(http, Permissions.TaxManage, "设置变更", gl => { GlOps.SetVatSettings(gl.M, r); return VatSettingsOut(gl); }));
+        api.MapPost("/vat/compute", (HttpContext http, TaxCalcReq r) => Do(http, Permissions.TaxRead, gl =>
         {
             var taxes = r.Taxes.Select(gl.M.TaxByCode).ToList();
             return CalcOut(gl, TaxEngine.ComputeAll(taxes, TaxText.ParseUse(r.Use), TaxText.ParseDoc(r.Doc), r.Amount, r.Qty, r.AmountIncludesTax, r.FullTaxBase));
         }));
-        api.MapPost("/vat/tax-payments", (GlBook gl, TaxPaymentReq r) => W(gl, () => DocOut(gl, gl.PostTaxPayment(r))));
-        api.MapGet("/vat/return-currency", (GlBook gl) => Do(gl, () => new
+        api.MapPost("/vat/tax-payments", (HttpContext http, TaxPaymentReq r) => WExempt(http, Permissions.TaxReturn, "税务申报", gl => DocOut(gl, gl.PostTaxPayment(r))));
+        api.MapGet("/vat/return-currency", (HttpContext http) => Do(http, Permissions.TaxRead, gl => new
         {
             company = CompanyOut(gl.Company),
             rates = gl.M.ReturnRates.Select(x => new { currency = x.Currency, date = x.Date.ToString("yyyy-MM-dd"), rate = x.Rate, source = x.Source })
         }));
-        api.MapPut("/vat/return-currency", (GlBook gl, ReturnCurrencyReq r) => W(gl, () => CompanyOut(GlOps.SetReturnCurrency(gl.M, r))));
-        api.MapGet("/vat/entries", (GlBook gl, DateTime? from, DateTime? to, string? type, string? taxCode, bool? closed, string? doc, string? tag) => Do(gl, () =>
+        api.MapPut("/vat/return-currency", (HttpContext http, ReturnCurrencyReq r) => WExempt(http, Permissions.TaxManage, "设置变更", gl => CompanyOut(GlOps.SetReturnCurrency(gl.M, r))));
+        api.MapGet("/vat/entries", (HttpContext http, DateTime? from, DateTime? to, string? type, string? taxCode, bool? closed, string? doc, string? tag) => Do(http, Permissions.TaxRead, gl =>
             gl.VatEntries.Where(v => (from == null || v.VatDate >= from) && (to == null || v.VatDate <= to))
                 .Where(v => (type == null || v.Type.Text() == type || v.Type.ToString().Equals(type, StringComparison.OrdinalIgnoreCase))
                     && (taxCode == null || gl.TaxCodeOf(v).Equals(taxCode, StringComparison.OrdinalIgnoreCase))
                     && (closed == null || v.Closed == closed) && (doc == null || v.DocNo == doc) && (tag == null || v.Tags.Contains(tag)))
                 .Select(v => VatOut(gl, v)).ToList()));
-        api.MapGet("/vat/statements", (GlBook gl) => Do(gl, () => gl.M.VatStatementNames.Select(n => new
+        api.MapGet("/vat/statements", (HttpContext http) => Do(http, Permissions.TaxRead, gl => gl.M.VatStatementNames.Select(n => new
         {
             template = n.Template, name = n.Name, description = n.Description, lines = gl.StatementLines(n.Template, n.Name).Select(l => StmtLineOut(l))
         }).ToList()));
-        api.MapPut("/vat/statements/{template}/{name}", (GlBook gl, string template, string name, VatStatementReq r) => W(gl, () =>
+        api.MapPut("/vat/statements/{template}/{name}", (HttpContext http, string template, string name, VatStatementReq r) => WExempt(http, Permissions.TaxManage, "税种配置", gl =>
             GlOps.PutVatStatement(gl.M, template, name, r).Select(l => StmtLineOut(l)).ToList()));
-        api.MapGet("/vat/statements/{template}/{name}/preview", (GlBook gl, string template, string name, DateTime from, DateTime to, string? selection, bool? returnCurrency) => Do(gl, () =>
+        api.MapGet("/vat/statements/{template}/{name}/preview", (HttpContext http, string template, string name, DateTime from, DateTime to, string? selection, bool? returnCurrency) => Do(http, Permissions.TaxRead, gl =>
         {
             var conv = returnCurrency == true ? gl.ReturnConversion(to) : null;
             return new
@@ -396,43 +464,33 @@ public static class GlApi
                 lines = gl.CalcStatement(template, name, from, to, selection ?? "all", conv).Select(x => StmtLineOut(x.Line, x.Amount, true))
             };
         }));
-        api.MapGet("/vat/statements/{template}/{name}/lines/{lineNo:int}/entries", (GlBook gl, string template, string name, int lineNo, DateTime from, DateTime to, string? selection) =>
-            Do(gl, () => gl.DrillStatement(template, name, lineNo, from, to, selection ?? "all").Select(v => VatOut(gl, v)).ToList()));
-        api.MapGet("/vat/periods", (GlBook gl) => Do(gl, () => gl.VatPeriods.Select(PeriodOut).ToList()));
-        api.MapPost("/vat/periods", (GlBook gl, VatPeriodsReq r) => W(gl, () => gl.CreateVatPeriods(r.Year).Select(PeriodOut).ToList()));
-        api.MapGet("/vat/returns", (GlBook gl) => Do(gl, () => gl.VatReturns.Select(r => ReturnOut(gl, r)).ToList()));
-        api.MapGet("/vat/returns/{no}", (GlBook gl, string no) => Do(gl, () => ReturnOut(gl, gl.Return(no))));
-        api.MapPost("/vat/returns", (GlBook gl, VatReturnReq r) => W(gl, () => ReturnOut(gl, gl.CreateVatReturn(r.Period, r.Template, r.Statement))));
-        api.MapPost("/vat/returns/{no}/{action}", (GlBook gl, string no, string action) => W(gl, () => ReturnOut(gl, action switch
+        api.MapGet("/vat/statements/{template}/{name}/lines/{lineNo:int}/entries", (HttpContext http, string template, string name, int lineNo, DateTime from, DateTime to, string? selection) =>
+            Do(http, Permissions.TaxRead, gl => gl.DrillStatement(template, name, lineNo, from, to, selection ?? "all").Select(v => VatOut(gl, v)).ToList()));
+        api.MapGet("/vat/periods", (HttpContext http) => Do(http, Permissions.TaxRead, gl => gl.VatPeriods.Select(PeriodOut).ToList()));
+        api.MapPost("/vat/periods", (HttpContext http, VatPeriodsReq r) => WExempt(http, Permissions.TaxReturn, "期间管理", gl => gl.CreateVatPeriods(r.Year).Select(PeriodOut).ToList()));
+        api.MapGet("/vat/returns", (HttpContext http) => Do(http, Permissions.TaxRead, gl => gl.VatReturns.Select(r => ReturnOut(gl, r)).ToList()));
+        api.MapGet("/vat/returns/{no}", (HttpContext http, string no) => Do(http, Permissions.TaxRead, gl => ReturnOut(gl, gl.Return(no))));
+        api.MapPost("/vat/returns", (HttpContext http, VatReturnReq r) => WExempt(http, Permissions.TaxReturn, "税务申报", gl => ReturnOut(gl, gl.CreateVatReturn(r.Period, r.Template, r.Statement))));
+        api.MapPost("/vat/returns/{no}/{action}", (HttpContext http, string no, string action) => WExempt(http, Permissions.TaxReturn, "税务申报", gl => ReturnOut(gl, action switch
         {
             "suggest" => gl.SuggestReturnLines(no), "release" => gl.ReleaseReturn(no), "reopen" => gl.ReopenReturn(no), "submit" => gl.SubmitReturn(no),
             _ => throw new ArgumentException($"动作看不懂：{action}（suggest / release / reopen / submit）")
         })));
-        api.MapGet("/vat/returns/{no}/boxes/{box}/entries", (GlBook gl, string no, string box) => Do(gl, () =>
+        api.MapGet("/vat/returns/{no}/boxes/{box}/entries", (HttpContext http, string no, string box) => Do(http, Permissions.TaxRead, gl =>
         {
             var r = gl.Return(no);
             var line = gl.StatementLines(r.Template, r.Statement).FirstOrDefault(l => l.BoxNo == box) ?? throw new ArgumentException($"没有栏号 {box}");
             return gl.DrillStatement(r.Template, r.Statement, line.LineNo, r.Start, r.End, r.Selection).Select(v => VatOut(gl, v)).ToList();
         }));
-        api.MapPost("/vat/settlement", (GlBook gl, VatSettleReq r) =>
-            r.Post ? W(gl, () => SettleOut(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, true)))
-                   : Do(gl, () => SettleOut(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, false))));
-        api.MapGet("/vat/settlements", (GlBook gl) => Do(gl, () => gl.Registers.Where(x => x.SourceCode == "VATSTMT").Select(x => RegOut(gl, x)).ToList()));
+        api.MapPost("/vat/settlement", (HttpContext http, VatSettleReq r) =>
+            r.Post ? WExempt(http, Permissions.TaxReturn, "税务申报", gl => SettleOut(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, true)))
+                   : Do(http, Permissions.TaxRead, gl => SettleOut(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, false))));
+        api.MapGet("/vat/settlements", (HttpContext http) => Do(http, Permissions.TaxRead, gl => gl.Registers.Where(x => x.SourceCode == "VATSTMT").Select(x => RegOut(gl, x)).ToList()));
 
         // ---------- many items, list views, analysis mode ----------
-        api.MapPost("/bulk-items", (GlBook gl, BulkItemsReq? r) =>
-        {
-            lock (gl)
-            {
-                var res = Do(gl, () => BulkItems.Run(gl, r ?? new BulkItemsReq()));
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                gl.Save();
-                Console.WriteLine($"bulk-items: saved in {sw.ElapsedMilliseconds} ms");
-                return res;
-            }
-        });
-        api.MapGet("/items", (GlBook gl, string? search, string? category, string? type, string? blocked, bool? hasStock, string? costing,
-            string? genProd, string? invGroup, string? tax, string? view, string? sort, bool? desc, int? page, int? pageSize) => Do(gl, () =>
+        api.MapPost("/bulk-items", (HttpContext http, BulkItemsReq? r) => WExempt(http, Permissions.InventoryWrite, "批量导入", gl => BulkItems.Run(gl, r ?? new BulkItemsReq())));
+        api.MapGet("/items", (HttpContext http, string? search, string? category, string? type, string? blocked, bool? hasStock, string? costing,
+            string? genProd, string? invGroup, string? tax, string? view, string? sort, bool? desc, int? page, int? pageSize) => Do(http, Permissions.InventoryRead, gl =>
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var f = view != null ? ItemFilter.From(ViewFilters(gl, "items", view)) : new ItemFilter
@@ -469,12 +527,12 @@ public static class GlApi
                 }).ToList()
             };
         }));
-        api.MapGet("/views", (GlBook gl, string? page) => Do(gl, () => ViewsOf(gl, page ?? "items")));
-        api.MapPost("/views", (GlBook gl, ViewReq r) => W(gl, () => gl.SaveView(r.Page ?? "items", r.Name, r.Filters ?? new())));
-        api.MapDelete("/views/{page}/{name}", (GlBook gl, string page, string name) => W(gl, () => new { deleted = gl.Views.RemoveAll(v => v.Page == page && v.Name == name) }));
-        api.MapGet("/analysis/fields", (GlBook gl, string page) => Do(gl, () =>
+        api.MapGet("/views", (HttpContext http, string? page) => Do(http, Permissions.ReportsRead, gl => ViewsOf(gl, page ?? "items")));
+        api.MapPost("/views", (HttpContext http, ViewReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => gl.SaveView(r.Page ?? "items", r.Name, r.Filters ?? new())));
+        api.MapDelete("/views/{page}/{name}", (HttpContext http, string page, string name) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => new { deleted = gl.Views.RemoveAll(v => v.Page == page && v.Name == name) }));
+        api.MapGet("/analysis/fields", (HttpContext http, string page) => Do(http, Permissions.ReportsRead, gl =>
             Analysis.For(gl, page).Fields.Select(f => new { name = f.Name, numeric = f.Numeric }).ToList()));
-        api.MapPost("/analysis", (GlBook gl, AnalysisReq r) => Do(gl, () =>
+        api.MapPost("/analysis", (HttpContext http, AnalysisReq r) => Do(http, Permissions.ReportsRead, gl =>
         {
             var set = Analysis.For(gl, r.Page);
             var layout = r.Saved != null
@@ -497,31 +555,87 @@ public static class GlApi
                 })
             };
         }));
-        api.MapGet("/analyses", (GlBook gl, string? page) => Do(gl, () => gl.Analyses.Where(a => page == null || a.Page == page).ToList()));
-        api.MapPost("/analyses", (GlBook gl, SaveAnalysisReq r) => W(gl, () => gl.SaveAnalysis(r.Page, r.Name, r.Layout)));
-        api.MapDelete("/analyses/{page}/{name}", (GlBook gl, string page, string name) => W(gl, () => new { deleted = gl.Analyses.RemoveAll(a => a.Page == page && a.Name == name) }));
+        api.MapGet("/analyses", (HttpContext http, string? page) => Do(http, Permissions.ReportsRead, gl => gl.Analyses.Where(a => page == null || a.Page == page).ToList()));
+        api.MapPost("/analyses", (HttpContext http, SaveAnalysisReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => gl.SaveAnalysis(r.Page, r.Name, r.Layout)));
+        api.MapDelete("/analyses/{page}/{name}", (HttpContext http, string page, string name) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => new { deleted = gl.Analyses.RemoveAll(a => a.Page == page && a.Name == name) }));
 
-        // ---------- bulk ----------
-        api.MapPost("/bulk", (GlBook gl, BulkReq? r) => W(gl, () =>
+        // ---------- bulk & periods ----------
+        api.MapPost("/bulk", (HttpContext http, BulkReq? r) => WExempt(http, Permissions.GlPost, "批量导入", gl =>
         {
             r ??= new BulkReq();
             return Bulk.Load(gl, r, Bulk.Generate(r));
         }));
-        api.MapPut("/periods", (GlBook gl, PeriodReq r) => W(gl, () =>
+        api.MapPut("/periods", (HttpContext http, PeriodReq r) => WExempt(http, Permissions.GlClose, "期间管理", gl =>
         {
             GlOps.SetPeriod(gl, r);
             return new { from = gl.AllowFrom.ToString("yyyy-MM-dd"), to = gl.AllowTo.ToString("yyyy-MM-dd") };
         }));
+        api.MapGet("/periods/closed", (HttpContext http) => Do(http, Permissions.GlRead, gl => new
+        {
+            closedMonths = gl.ClosedMonths.OrderBy(x => x).ToList(),
+            allowFrom = gl.AllowFrom.ToString("yyyy-MM-dd"),
+            allowTo = gl.AllowTo.ToString("yyyy-MM-dd")
+        }));
+        api.MapPost("/periods/{year:int}/{month:int}/close", (HttpContext http, int year, int month) => WExempt(http, Permissions.GlClose, "期间管理", gl =>
+        {
+            var ym = gl.CloseMonth(year, month);
+            return new { closed = ym, closedMonths = gl.ClosedMonths.OrderBy(x => x).ToList() };
+        }));
+        api.MapPost("/periods/{year:int}/{month:int}/reopen", (HttpContext http, int year, int month) => WExempt(http, Permissions.GlClose, "期间管理", gl =>
+        {
+            var ym = gl.ReopenMonth(year, month);
+            return new { reopened = ym, closedMonths = gl.ClosedMonths.OrderBy(x => x).ToList() };
+        }));
 
         // ---------- read ----------
-        api.MapGet("/gl-entries", (GlBook gl, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project) => Do(gl, () => gl.Entries
+        api.MapGet("/gl-entries", (HttpContext http, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project) => Do(http, Permissions.GlRead, gl => gl.Entries
             .Where(e => account == null || gl.AccountMatches(e, account))
             .Where(e => doc == null || e.DocNo == doc)
             .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to))
             .Where(e => (dept == null || e.Dept == dept) && (project == null || e.Project == project))
             .Select(e => EntryOut(gl, e)).ToList()));
-        api.MapGet("/trial-balance", (GlBook gl, DateTime? asOf) => Do(gl, () =>
+        api.MapGet("/trial-balance", (HttpContext http, DateTime? asOf, DateTime? from, DateTime? to, bool? withClosing, bool? includeZero) => Do(http, Permissions.ReportsRead, gl =>
         {
+            if (from is DateTime f && to is DateTime t)
+            {
+                var openMap = gl.Balances(f.AddDays(-1));
+                var (drTurn, crTurn) = gl.Turnover(f, t, withClosing: withClosing ?? false);
+                var postingAccs = gl.M.Accounts
+                    .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
+                    .OrderBy(a => a.Code, StringComparer.Ordinal)
+                    .Select(a =>
+                    {
+                        var op = openMap.GetValueOrDefault(a.Id);
+                        var drT = drTurn.GetValueOrDefault(a.Id);
+                        var crT = crTurn.GetValueOrDefault(a.Id);
+                        var cl = op + drT - crT;
+                        return new
+                        {
+                            code = a.Code, name = a.Name, account = a.Label,
+                            openingDebit = Math.Max(op, 0m), openingCredit = Math.Max(-op, 0m),
+                            periodDebit = drT, periodCredit = crT,
+                            closingDebit = Math.Max(cl, 0m), closingCredit = Math.Max(-cl, 0m),
+                            debit = Math.Max(cl, 0m), credit = Math.Max(-cl, 0m)
+                        };
+                    })
+                    .Where(r => (includeZero ?? false) || r.openingDebit != 0 || r.openingCredit != 0 || r.periodDebit != 0 || r.periodCredit != 0 || r.closingDebit != 0 || r.closingCredit != 0)
+                    .ToList();
+                return new
+                {
+                    from = f.ToString("yyyy-MM-dd"),
+                    to = t.ToString("yyyy-MM-dd"),
+                    asOf = t.ToString("yyyy-MM-dd"),
+                    accounts = postingAccs,
+                    totalOpeningDebit = postingAccs.Sum(x => x.openingDebit),
+                    totalOpeningCredit = postingAccs.Sum(x => x.openingCredit),
+                    totalPeriodDebit = postingAccs.Sum(x => x.periodDebit),
+                    totalPeriodCredit = postingAccs.Sum(x => x.periodCredit),
+                    totalClosingDebit = postingAccs.Sum(x => x.closingDebit),
+                    totalClosingCredit = postingAccs.Sum(x => x.closingCredit),
+                    totalDebit = postingAccs.Sum(x => x.closingDebit),
+                    totalCredit = postingAccs.Sum(x => x.closingCredit)
+                };
+            }
             var bal = gl.Balances(asOf ?? DateTime.MaxValue).Where(kv => kv.Value != 0).OrderBy(kv => gl.M.Acc(kv.Key)?.Code).ToList();
             return new
             {
@@ -531,7 +645,7 @@ public static class GlApi
                 totalCredit = bal.Where(x => x.Value < 0).Sum(x => -x.Value)
             };
         }));
-        api.MapGet("/item-ledger", (GlBook gl, string item) => Do(gl, () =>
+        api.MapGet("/item-ledger", (HttpContext http, string item) => Do(http, Permissions.InventoryRead, gl =>
         {
             var i = GlOps.FindItem(gl.M, item);
             return new
@@ -543,17 +657,17 @@ public static class GlApi
                     no = e.No, date = e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, location = gl.M.LocName(e.LocationId), qty = e.Qty,
                     lotNo = e.LotNo, serialNo = e.SerialNo, expiry = e.Expiry?.ToString("yyyy-MM-dd"),
                     account = gl.M.AccLabel(e.InvAccountId),
-                    invoicedQuantity = e.FromReceipt ? gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.InvoicedQty) : e.Qty,
+                    invoicedQuantity = (e.FromReceipt || e.FromShipment) ? gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.InvoicedQty) : e.Qty,
                     costAmountExpected = gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.ExpectedAmount),
                     costAmountActual = gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.ActualAmount),
                     values = gl.Values.Where(v => v.IleNo == e.No).Select(v => InventoryCostApi.ValueOut(gl, v))
                 })
             };
         }));
-        api.MapGet("/documents", (GlBook gl) => Do(gl, () => gl.Docs.Where(d => d.Posted)
+        api.MapGet("/documents", (HttpContext http) => Do(http, Permissions.GlRead, gl => gl.Docs.Where(d => d.Posted)
             .Select(d => new { no = d.No, type = d.Kind.Text(), date = d.Date.ToString("yyyy-MM-dd"), correctedBy = gl.CorrectedBy(d)?.No }).ToList()));
-        api.MapGet("/documents/{no}", (GlBook gl, string no) => Do(gl, () =>
+        api.MapGet("/documents/{no}", (HttpContext http, string no) => Do(http, Permissions.GlRead, gl =>
             DocOut(gl, gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}"))));
-        api.MapGet("/registers", (GlBook gl) => Do(gl, () => gl.Registers.Select(r => new { no = r.No, what = r.What, sourceCode = r.SourceCode, from = r.From, to = r.To }).ToList()));
+        api.MapGet("/registers", (HttpContext http) => Do(http, Permissions.GlRead, gl => gl.Registers.Select(r => new { no = r.No, what = r.What, sourceCode = r.SourceCode, from = r.From, to = r.To }).ToList()));
     }
 }

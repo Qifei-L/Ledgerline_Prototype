@@ -53,7 +53,9 @@ public class OrderLine
     public decimal QtyInvoiced { get; set; }
     /// Purchase: the receipt lines this order line was received on, for invoicing from them (BC: Get Receipt Lines).
     public List<OrderReceipt> Receipts { get; set; } = new();
-    /// Prepayment invoiced on this line (gross, incl. VAT) and how much of it later invoices have deducted.
+    /// Sales: the shipment lines this order line was shipped on, for invoicing from them (BC: Get Shipment Lines).
+    public List<OrderShipment> Shipments { get; set; } = new();
+    /// Prepayment invoiced on this line (gross, incl. VAT, in order currency) and how much of it later invoices have deducted.
     public decimal PrepaidGross { get; set; }
     public decimal PrepaidDeducted { get; set; }
     public List<int> PrepaidTaxIds { get; set; } = new();
@@ -64,6 +66,15 @@ public class OrderReceipt
 {
     public string DocNo { get; set; } = "";
     /// 1-based line on the receipt document.
+    public int LineNo { get; set; }
+    public decimal Qty { get; set; }
+    public decimal QtyInvoiced { get; set; }
+}
+
+public class OrderShipment
+{
+    public string DocNo { get; set; } = "";
+    /// 1-based line on the shipment document.
     public int LineNo { get; set; }
     public decimal Qty { get; set; }
     public decimal QtyInvoiced { get; set; }
@@ -94,7 +105,8 @@ public record OrderReq(string Type, string Contact, DateTime Date, string? Locat
 public record OrderLineReq(string Item, decimal Qty, decimal? Price = null, List<string>? Taxes = null);
 /// Quantities to receive / ship / invoice per order line; null = everything still open on every line.
 public record OrderPostReq(DateTime Date, List<OrderQtyReq>? Lines = null, string? ExternalDocNo = null);
-public record OrderQtyReq(int LineNo, decimal Qty);
+public record OrderQtyReq(int LineNo, decimal Qty, string? Lot = null, string? Serial = null, DateTime? Expiry = null);
+public record UndoLinesReq(DateTime? Date = null, List<GlBook.ReturnLineReq>? Lines = null, string? ReasonCode = null);
 public record PriceLineReq(string Type, string Item, decimal UnitPrice, string? Contact = null, string? CurrencyCode = null,
     decimal MinQty = 0, DateTime? StartDate = null, DateTime? EndDate = null);
 
@@ -134,10 +146,14 @@ public static class OrderOps
         if (r.PrepaymentPercent < 0 || r.PrepaymentPercent > 100) throw new ArgumentException("预付款百分比要在 0 到 100 之间");
         var currency = r.CurrencyCode ?? c.Currency;
         if (currency != "") gl.Cur(currency);
+        var hasInventory = r.Lines.Any(l => GlOps.FindItem(m, l.Item).Type == ItemType.Inventory);
+        var locationId = r.Location != null || hasInventory
+            ? m.RequireLocationId(r.Location, $"{side.Text()}创建").Value
+            : m.InvSetup.DefaultLocationId;
         var o = new TradeOrder
         {
             Id = m.NextId(), No = $"{side.Prefix()}-{NextNo(m, side):000}", Side = side, ContactId = c.Id, Date = r.Date,
-            LocationId = r.Location != null ? GlOps.Named(m.Locations, l => l.Name, r.Location, "仓库").Id : m.Locations.FirstOrDefault()?.Id ?? 0,
+            LocationId = locationId,
             Currency = currency, ExtDocNo = r.ExternalDocNo ?? "", PrepaymentPct = r.PrepaymentPercent
         };
         foreach (var l in r.Lines)
@@ -146,7 +162,7 @@ public static class OrderOps
             if (l.Qty <= 0) throw new ArgumentException($"{item.Name} 的数量要大于 0");
             if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
             var price = l.Price ?? gl.PriceFor(side, item, c.Id, currency, l.Qty, r.Date)
-                ?? (side == OrderSide.Sales ? gl.EffectivePrice(item) : 0);
+                ?? (side == OrderSide.Sales ? gl.EffectivePrice(item) : gl.ResolvePurchasePrice(item, c.Id, currency, l.Qty, r.Date));
             o.Lines.Add(new OrderLine
             {
                 LineNo = o.Lines.Count + 1, ItemId = item.Id, Qty = l.Qty, Price = price,
@@ -184,7 +200,7 @@ public static class OrderOps
     {
         var before = System.Text.Json.JsonSerializer.Serialize(o);
         try { return gl.Atomic(post); }
-        catch (ArgumentException)
+        catch
         {
             var back = System.Text.Json.JsonSerializer.Deserialize<TradeOrder>(before)!;
             o.Lines = back.Lines; o.PostedDocs = back.PostedDocs; o.Status = back.Status;
@@ -199,9 +215,15 @@ public static class OrderOps
         var o = OpenOrder(m, no, OrderSide.Purchase);
         var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, "收货");
         if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要收的货");
+        var reqByLine = (r.Lines ?? []).ToDictionary(x => x.LineNo);
         return Guarded(gl, o, () => {
         var d = GlOps.Post(gl, new DocReq("receipt", r.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null,
-            picks.Select(p => new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, $"{o.No} 第 {p.Line.LineNo} 行")).ToList(),
+            picks.Select(p =>
+            {
+                reqByLine.TryGetValue(p.Line.LineNo, out var rq);
+                return new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, $"{o.No} 第 {p.Line.LineNo} 行",
+                    Lot: rq?.Lot, Serial: rq?.Serial, Expiry: rq?.Expiry);
+            }).ToList(),
             CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo));
         d.Origin = $"{o.Side.Text()} {o.No}";
         // A tracked item is split into one receipt line per lot / serial; walk the receipt lines in order to map them back.
@@ -221,6 +243,70 @@ public static class OrderOps
         o.PostedDocs.Add(d.No);
         return d;
         });
+    }
+
+    /// 撤销收货 (BC: Undo Receipt): reverses whole receipt OR specific line quantities that are still uninvoiced;
+    /// proportionally reverses expected cost (1409 / 220202) and restores order QtyDelivered / OrderReceipt accurately.
+    public static GlDoc UndoReceipt(GlBook gl, string no, CancelReq? r) =>
+        UndoReceiptLines(gl, no, new UndoLinesReq(r?.Date, null, r?.ReasonCode));
+
+    public static GlDoc UndoReceiptLines(GlBook gl, string no, UndoLinesReq? r)
+    {
+        var rc = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
+        if (rc.Kind != GlKind.PurchaseReceipt || !rc.Posted) throw new ArgumentException($"{no} 不是已过账的采购收货");
+        var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
+        var orders = gl.M.Orders.Where(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == no))).ToList();
+        var before = orders.Select(o => System.Text.Json.JsonSerializer.Serialize(o)).ToList();
+        try
+        {
+            return gl.Atomic(() =>
+            {
+                var undoByLine = partialLines != null
+                    ? partialLines.ToDictionary(x => x.LineNo, x => x.Qty)
+                    : Enumerable.Range(1, rc.Lines.Count).ToDictionary(i => i, i =>
+                    {
+                        var ile = gl.Iles[rc.Lines[i - 1].IleNo - 1];
+                        return ile.Qty - gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty);
+                    });
+
+                var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0)
+                    .Select(kv => new GlBook.ReturnLineReq(kv.Key, kv.Value)).ToList();
+                if (effectivePartial.Count == 0)
+                    throw new ArgumentException($"{no} 没有可撤销的未开票收货行");
+
+                var d = GlOps.Reverse(gl, no, new ReverseReq(r?.Date ?? rc.Date, null, r?.ReasonCode), effectivePartial);
+                d.Origin = partialLines == null ? $"撤销收货 {no}" : $"部分撤销收货 {no}";
+
+                foreach (var line in orders.SelectMany(o => o.Lines))
+                {
+                    for (var i = line.Receipts.Count - 1; i >= 0; i--)
+                    {
+                        var x = line.Receipts[i];
+                        if (!x.DocNo.Equals(no, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!undoByLine.TryGetValue(x.LineNo, out var uQty) || uQty <= 0) continue;
+                        x.Qty -= uQty;
+                        line.QtyDelivered -= uQty;
+                        if (x.Qty <= 0m) line.Receipts.RemoveAt(i);
+                    }
+                }
+                foreach (var o in orders)
+                {
+                    o.PostedDocs.Add(d.No);
+                    if (o.Status == OrderStatus.Completed && o.Lines.Any(l => l.QtyInvoiced < l.Qty))
+                        o.Status = OrderStatus.Open;
+                }
+                return d;
+            });
+        }
+        catch
+        {
+            for (var i = 0; i < orders.Count; i++)
+            {
+                var back = System.Text.Json.JsonSerializer.Deserialize<TradeOrder>(before[i])!;
+                orders[i].Lines = back.Lines; orders[i].PostedDocs = back.PostedDocs; orders[i].Status = back.Status;
+            }
+            throw;
+        }
     }
 
     /// Purchase order: invoice received quantities from their receipt lines (BC: Invoice). Expected cost becomes actual cost.
@@ -258,12 +344,149 @@ public static class OrderOps
         });
     }
 
-    /// Sales order: ship and invoice the quantities in one go (BC: Post → Ship and Invoice). This prototype has no separate
-    /// sales shipment document, so shipped = invoiced.
+    /// Sales order: post a Sales Shipment (BC: Ship). Posts outbound stock & expected COGS (发出商品) without recognizing revenue/AR yet.
+    public static GlDoc ShipSales(GlBook gl, string no, OrderPostReq r)
+    {
+        var m = gl.M;
+        var o = OpenOrder(m, no, OrderSide.Sales);
+        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, "发货");
+        if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要发的货");
+        var reqByLine = (r.Lines ?? []).ToDictionary(x => x.LineNo);
+        return Guarded(gl, o, () =>
+        {
+            var d = GlOps.Post(gl, new DocReq("shipment", r.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null,
+                picks.Select(p =>
+                {
+                    reqByLine.TryGetValue(p.Line.LineNo, out var rq);
+                    return new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, $"{o.No} 第 {p.Line.LineNo} 行",
+                        Lot: rq?.Lot, Serial: rq?.Serial, Expiry: rq?.Expiry);
+                }).ToList(),
+                CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo));
+            d.Origin = $"{o.Side.Text()} {o.No}";
+            var i = 0;
+            foreach (var (line, qty) in picks)
+            {
+                var left = qty;
+                while (left > 0 && i < d.Lines.Count)
+                {
+                    var sl = d.Lines[i];
+                    line.Shipments.Add(new OrderShipment { DocNo = d.No, LineNo = i + 1, Qty = sl.Qty });
+                    left -= sl.Qty;
+                    i++;
+                }
+                line.QtyDelivered += qty;
+            }
+            o.PostedDocs.Add(d.No);
+            return d;
+        });
+    }
+
+    /// 撤销销售发货 (BC: Undo Shipment): reverses whole shipment OR specific uninvoiced line quantities,
+    /// restores stock & reverses expected COGS (发出商品/暂估), and restores order QtyDelivered / OrderShipment.
+    public static GlDoc UndoShipment(GlBook gl, string no, UndoLinesReq? r = null)
+    {
+        var shp = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
+        if (shp.Kind != GlKind.SalesShipment || !shp.Posted) throw new ArgumentException($"{no} 不是已过账的销售发货单");
+        var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
+        var orders = gl.M.Orders.Where(o => o.Lines.Any(l => l.Shipments.Any(x => x.DocNo == no))).ToList();
+        var before = orders.Select(o => System.Text.Json.JsonSerializer.Serialize(o)).ToList();
+        try
+        {
+            return gl.Atomic(() =>
+            {
+                var undoByLine = partialLines != null
+                    ? partialLines.ToDictionary(x => x.LineNo, x => x.Qty)
+                    : Enumerable.Range(1, shp.Lines.Count).ToDictionary(i => i, i =>
+                    {
+                        var ile = gl.Iles[shp.Lines[i - 1].IleNo - 1];
+                        return Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
+                    });
+
+                var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0)
+                    .Select(kv => new GlBook.ReturnLineReq(kv.Key, kv.Value)).ToList();
+                if (effectivePartial.Count == 0)
+                    throw new ArgumentException($"{no} 没有可撤销的未开票发货行");
+
+                var d = GlOps.Reverse(gl, no, new ReverseReq(r?.Date ?? shp.Date, null, r?.ReasonCode), effectivePartial);
+                d.Origin = partialLines == null ? $"撤销发货 {no}" : $"部分撤销发货 {no}";
+
+                foreach (var line in orders.SelectMany(o => o.Lines))
+                {
+                    for (var i = line.Shipments.Count - 1; i >= 0; i--)
+                    {
+                        var x = line.Shipments[i];
+                        if (!x.DocNo.Equals(no, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!undoByLine.TryGetValue(x.LineNo, out var uQty) || uQty <= 0) continue;
+                        x.Qty -= uQty;
+                        line.QtyDelivered -= uQty;
+                        if (x.Qty <= 0m) line.Shipments.RemoveAt(i);
+                    }
+                }
+                foreach (var o in orders)
+                {
+                    o.PostedDocs.Add(d.No);
+                    if (o.Status == OrderStatus.Completed && o.Lines.Any(l => l.QtyInvoiced < l.Qty))
+                        o.Status = OrderStatus.Open;
+                }
+                return d;
+            });
+        }
+        catch
+        {
+            for (var i = 0; i < orders.Count; i++)
+            {
+                var back = System.Text.Json.JsonSerializer.Deserialize<TradeOrder>(before[i])!;
+                orders[i].Lines = back.Lines; orders[i].PostedDocs = back.PostedDocs; orders[i].Status = back.Status;
+            }
+            throw;
+        }
+    }
+
+    /// Sales order: invoice shipped quantities from posted shipment lines (BC: Invoice after Ship / Get Shipment Lines).
+    /// Settles expected COGS to actual COGS, recognizes revenue/tax/AR, and proportionally deducts prepayments.
+    public static GlDoc InvoiceSales(GlBook gl, string no, OrderPostReq r)
+    {
+        var m = gl.M;
+        var o = OpenOrder(m, no, OrderSide.Sales);
+        var picks = Pick(o, r.Lines, l => l.QtyDelivered - l.QtyInvoiced, "开票");
+        if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有已发货、还没开票的数量");
+        var lines = new List<LineReq>();
+        var plan = new List<(OrderShipment Shipment, decimal Qty)>();
+        foreach (var (line, qty) in picks)
+        {
+            var left = qty;
+            foreach (var sh in line.Shipments.Where(x => x.Qty > x.QtyInvoiced))
+            {
+                if (left == 0) break;
+                var take = Math.Min(left, sh.Qty - sh.QtyInvoiced);
+                lines.Add(new LineReq(null, take, line.Price, null, null, 0, 0, $"{o.No} 第 {line.LineNo} 行",
+                    Taxes: TaxCodes(m, line), ShipmentNo: sh.DocNo, ShipmentLine: sh.LineNo));
+                plan.Add((sh, take));
+                left -= take;
+            }
+        }
+        return Guarded(gl, o, () =>
+        {
+            var d = GlOps.Post(gl, new DocReq("sale", r.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null, lines,
+                CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo ?? (o.ExtDocNo == "" ? null : o.ExtDocNo)));
+            d.Origin = $"{o.Side.Text()} {o.No}";
+            foreach (var (sh, take) in plan) sh.QtyInvoiced += take;
+            foreach (var (line, qty) in picks) line.QtyInvoiced += qty;
+            o.PostedDocs.Add(d.No);
+            gl.AfterOrderInvoice(o, d, picks);
+            Done(o);
+            return d;
+        });
+    }
+
+    /// Sales order: ship and invoice in one go (BC: Post → Ship and Invoice), or invoice already-shipped lines if ShipSales was called first.
     public static GlDoc ShipAndInvoice(GlBook gl, string no, OrderPostReq r)
     {
         var m = gl.M;
         var o = OpenOrder(m, no, OrderSide.Sales);
+        // If there are already-shipped uninvoiced lines and no unshipped lines left (or lines match shipped), invoice from shipments
+        if (o.Lines.Any(l => l.QtyDelivered > l.QtyInvoiced))
+            return InvoiceSales(gl, no, r);
         var picks = Pick(o, r.Lines, l => l.Qty - l.QtyInvoiced, "发货开票");
         if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要发的货");
         return Guarded(gl, o, () => {
@@ -321,4 +544,40 @@ public partial class GlBook
                 && p.Currency == currency && qty >= p.MinQty
                 && (p.StartDate == null || date >= p.StartDate) && (p.EndDate == null || date <= p.EndDate))
             .Select(p => (decimal?)p.UnitPrice).Min();
+
+    /// Strict purchase price resolution (no silent 0!):
+    /// PriceList -> vendor's most recent purchase price -> global LastDirectCost -> StandardCost -> explicit ValidationDomainException.
+    public decimal ResolvePurchasePrice(Item item, int vendorId, string currency, decimal qty, DateTime date)
+    {
+        if (PriceFor(OrderSide.Purchase, item, vendorId, currency, qty, date) is decimal pl && pl > 0m)
+            return pl;
+
+        // Vendor-specific most recent posted purchase price (converting currency if needed)
+        if (vendorId != 0)
+        {
+            var vendorDoc = Docs
+                .Where(d => d.Posted && d.ContactId == vendorId && d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt)
+                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+                .Select(d => new { Doc = d, Line = d.Lines.FirstOrDefault(l => l.ItemId == item.Id && l.Price > 0) })
+                .FirstOrDefault(x => x.Line != null);
+            if (vendorDoc?.Line != null)
+            {
+                if (vendorDoc.Doc.Currency == currency) return vendorDoc.Line.Price;
+                var lcyPrice = vendorDoc.Doc.Currency == "" ? vendorDoc.Line.Price : ToLcy(vendorDoc.Line.Price, vendorDoc.Doc.Rate);
+                return currency == "" ? lcyPrice : RoundIn(currency, lcyPrice / RateAt(currency, date));
+            }
+        }
+
+        // Global most recent purchase cost (LCY) converted to document currency
+        var lastLcy = LastDirectCost(item);
+        if (lastLcy > 0m)
+            return currency == "" ? lastLcy : RoundIn(currency, lastLcy / RateAt(currency, date));
+
+        // Standard cost fallback
+        if (item.StandardCost > 0m)
+            return currency == "" ? item.StandardCost : RoundIn(currency, item.StandardCost / RateAt(currency, date));
+
+        throw new Ledgerline.Domain.Platform.ValidationDomainException(
+            $"商品 {item.Name} 未填写采购单价，且采购价目表、历史采购记录与标准成本均无可用价格，请明确填写单价");
+    }
 }

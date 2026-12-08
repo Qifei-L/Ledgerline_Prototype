@@ -1,0 +1,874 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Ledgerline.Domain.Abstractions;
+using Ledgerline.Domain.Platform;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
+
+namespace Ledgerline.Infrastructure.Governance;
+
+// ============================================================
+// 1. Webhooks (HMAC-SHA256 Signed Delivery + Event Bus Subscriber)
+// ============================================================
+
+/// Thread-safe in-memory webhook subscription registry and HMAC-SHA256 delivery engine
+/// with wildcard event pattern matching, URL safety validation, 5-second timeout, and delivery logs.
+public sealed class InMemoryWebhookService : IWebhookService, IDisposable
+{
+    public const string SignatureHeaderName = "X-Ledgerline-Signature";
+    public const string EventHeaderName = "X-Ledgerline-Event";
+    public const string DeliveryHeaderName = "X-Ledgerline-Delivery";
+    public const string TimestampHeaderName = "X-Ledgerline-Timestamp";
+    public const int MaxDeliveryLogs = 2000;
+
+    static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(5);
+    static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
+    readonly object _lock = new();
+    readonly Dictionary<int, StoredSubscription> _subscriptions = new();
+    readonly List<WebhookDeliveryLog> _deliveries = [];
+
+    readonly HttpClient _httpClient;
+    readonly bool _ownsHttpClient;
+    readonly ILogger<InMemoryWebhookService>? _logger;
+    readonly IDisposable? _eventSubscription;
+
+    int _nextSubscriptionId = 1;
+    long _nextDeliveryId;
+    int _disposed;
+
+    public InMemoryWebhookService(
+        IDomainEventBus? eventBus = null,
+        HttpClient? httpClient = null,
+        ILogger<InMemoryWebhookService>? logger = null)
+    {
+        _logger = logger;
+
+        if (httpClient != null)
+        {
+            _httpClient = httpClient;
+            _ownsHttpClient = false;
+        }
+        else
+        {
+            _httpClient = new HttpClient { Timeout = DeliveryTimeout };
+            _ownsHttpClient = true;
+        }
+
+        if (eventBus != null)
+            _eventSubscription = eventBus.Subscribe(HandleDomainEventAsync);
+    }
+
+    public IReadOnlyList<WebhookSubscription> ListSubscriptions(int bookId)
+    {
+        ValidateBookId(bookId);
+        lock (_lock)
+        {
+            return _subscriptions.Values
+                .Where(s => s.Model.BookId == bookId)
+                .OrderBy(s => s.Model.Id)
+                .Select(s => s.Model.Clone())
+                .ToList();
+        }
+    }
+
+    public WebhookSubscription CreateSubscription(
+        int bookId,
+        int actorUserId,
+        string name,
+        string targetUrl,
+        IEnumerable<string> eventPatterns,
+        string? secret = null,
+        bool active = true)
+    {
+        ValidateBookId(bookId);
+        var normalizedName = NormalizeRequired(name, "Webhook 名称");
+        var normalizedUrl = ValidateTargetUrl(targetUrl);
+        var patterns = NormalizePatterns(eventPatterns);
+        var resolvedSecret = string.IsNullOrWhiteSpace(secret)
+            ? GenerateSecret()
+            : secret.Trim();
+
+        lock (_lock)
+        {
+            var id = _nextSubscriptionId++;
+            var model = new WebhookSubscription
+            {
+                Id = id,
+                BookId = bookId,
+                Name = normalizedName,
+                TargetUrl = normalizedUrl,
+                EventPatterns = patterns,
+                SecretMasked = MaskSecret(resolvedSecret),
+                Active = active,
+                CreatedAtUtc = DateTime.UtcNow,
+                CreatedByUserId = actorUserId > 0 ? actorUserId : null
+            };
+
+            _subscriptions[id] = new StoredSubscription(model, resolvedSecret);
+            return model.Clone();
+        }
+    }
+
+    public WebhookSubscription UpdateSubscription(
+        int bookId,
+        int subscriptionId,
+        string? name = null,
+        string? targetUrl = null,
+        IEnumerable<string>? eventPatterns = null,
+        string? secret = null,
+        bool? active = null)
+    {
+        ValidateBookId(bookId);
+
+        lock (_lock)
+        {
+            if (!_subscriptions.TryGetValue(subscriptionId, out var stored) || stored.Model.BookId != bookId)
+                throw new NotFoundDomainException($"Webhook 订阅不存在：#{subscriptionId}");
+
+            if (name != null)
+                stored.Model.Name = NormalizeRequired(name, "Webhook 名称");
+
+            if (targetUrl != null)
+                stored.Model.TargetUrl = ValidateTargetUrl(targetUrl);
+
+            if (eventPatterns != null)
+                stored.Model.EventPatterns = NormalizePatterns(eventPatterns);
+
+            if (secret != null)
+            {
+                var trimmed = secret.Trim();
+                if (trimmed.Length < 8)
+                    throw new ArgumentException("Webhook 签名密钥长度不能少于 8 位");
+                stored.RawSecret = trimmed;
+                stored.Model.SecretMasked = MaskSecret(trimmed);
+            }
+
+            if (active.HasValue)
+                stored.Model.Active = active.Value;
+
+            return stored.Model.Clone();
+        }
+    }
+
+    public bool DeleteSubscription(int bookId, int subscriptionId)
+    {
+        ValidateBookId(bookId);
+        lock (_lock)
+        {
+            if (!_subscriptions.TryGetValue(subscriptionId, out var stored) || stored.Model.BookId != bookId)
+                return false;
+            return _subscriptions.Remove(subscriptionId);
+        }
+    }
+
+    public async Task<IReadOnlyList<WebhookDeliveryLog>> DispatchEventAsync(DomainEvent domainEvent, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        var eventType = domainEvent.EventType?.Trim() ?? "";
+        if (eventType.Length == 0)
+            return [];
+
+        List<(WebhookSubscription Model, string Secret)> matched;
+        lock (_lock)
+        {
+            matched = _subscriptions.Values
+                .Where(s =>
+                    s.Model.Active
+                    && (!domainEvent.BookId.HasValue || s.Model.BookId == domainEvent.BookId.Value)
+                    && s.Model.EventPatterns.Any(p => MatchesPattern(eventType, p)))
+                .Select(s => (s.Model.Clone(), s.RawSecret))
+                .ToList();
+        }
+
+        if (matched.Count == 0)
+            return [];
+
+        var tasks = matched.Select(target =>
+            DeliverOneAsync(target.Model, target.Secret, domainEvent, dryRun: false, ct));
+
+        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        return results;
+    }
+
+    public async Task<WebhookDeliveryLog> SendTestAsync(
+        int bookId,
+        int subscriptionId,
+        bool dryRun = false,
+        CancellationToken ct = default)
+    {
+        ValidateBookId(bookId);
+
+        WebhookSubscription model;
+        string secret;
+        lock (_lock)
+        {
+            if (!_subscriptions.TryGetValue(subscriptionId, out var stored) || stored.Model.BookId != bookId)
+                throw new NotFoundDomainException($"Webhook 订阅不存在：#{subscriptionId}");
+
+            model = stored.Model.Clone();
+            secret = stored.RawSecret;
+        }
+
+        var testEvent = new DomainEvent
+        {
+            Id = 0,
+            EventType = "webhook.test",
+            BookId = bookId,
+            EntityType = nameof(WebhookSubscription),
+            EntityId = subscriptionId.ToString(),
+            PayloadJson = JsonSerializer.Serialize(new
+            {
+                ping = true,
+                subscriptionId,
+                subscriptionName = model.Name,
+                dryRun,
+                sentAtUtc = DateTime.UtcNow
+            }, JsonOpts),
+            OccurredAtUtc = DateTime.UtcNow
+        };
+
+        return await DeliverOneAsync(model, secret, testEvent, dryRun, ct).ConfigureAwait(false);
+    }
+
+    public IReadOnlyList<WebhookDeliveryLog> ListDeliveries(int bookId, int? subscriptionId = null, int limit = 100)
+    {
+        ValidateBookId(bookId);
+        var take = Math.Clamp(limit, 1, 500);
+
+        lock (_lock)
+        {
+            IEnumerable<WebhookDeliveryLog> query = _deliveries.Where(d => d.BookId == bookId);
+            if (subscriptionId is int sid)
+                query = query.Where(d => d.SubscriptionId == sid);
+
+            return query
+                .OrderByDescending(d => d.AttemptedAtUtc)
+                .ThenByDescending(d => d.Id)
+                .Take(take)
+                .Select(d => d.Clone())
+                .ToList();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+            return;
+
+        _eventSubscription?.Dispose();
+        if (_ownsHttpClient)
+            _httpClient.Dispose();
+    }
+
+    // ---------- Delivery & Signing Helpers ----------
+
+    async Task HandleDomainEventAsync(DomainEvent ev, CancellationToken ct)
+    {
+        // Guard against recursive dispatch on webhook internal events
+        if (ev.EventType.StartsWith("webhook.", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        try
+        {
+            await DispatchEventAsync(ev, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Unhandled exception dispatching webhooks for event {EventType} (#{EventId})",
+                ev.EventType, ev.Id);
+        }
+    }
+
+    async Task<WebhookDeliveryLog> DeliverOneAsync(
+        WebhookSubscription sub,
+        string rawSecret,
+        DomainEvent ev,
+        bool dryRun,
+        CancellationToken ct)
+    {
+        var deliveryId = Interlocked.Increment(ref _nextDeliveryId);
+        var attemptedAtUtc = DateTime.UtcNow;
+        var timestampUnix = new DateTimeOffset(attemptedAtUtc).ToUnixTimeSeconds();
+
+        object? parsedData = null;
+        if (!string.IsNullOrWhiteSpace(ev.PayloadJson))
+        {
+            try
+            {
+                parsedData = JsonSerializer.Deserialize<JsonElement>(ev.PayloadJson);
+            }
+            catch
+            {
+                parsedData = ev.PayloadJson;
+            }
+        }
+
+        var bodyJson = JsonSerializer.Serialize(new
+        {
+            deliveryId,
+            eventId = ev.Id,
+            eventType = ev.EventType,
+            bookId = ev.BookId,
+            entityType = ev.EntityType,
+            entityId = ev.EntityId,
+            occurredAtUtc = ev.OccurredAtUtc,
+            data = parsedData
+        }, JsonOpts);
+
+        var signature = ComputeSignature(rawSecret, bodyJson);
+
+        if (dryRun)
+        {
+            var simulated = new WebhookDeliveryLog
+            {
+                Id = deliveryId,
+                SubscriptionId = sub.Id,
+                BookId = sub.BookId,
+                EventId = ev.Id,
+                EventType = ev.EventType,
+                TargetUrl = sub.TargetUrl,
+                RequestSignature = signature,
+                StatusCode = StatusCodes.Status200OK,
+                Success = true,
+                DurationMs = 0,
+                Error = null,
+                AttemptedAtUtc = attemptedAtUtc
+            };
+            RecordDelivery(simulated);
+            return simulated.Clone();
+        }
+
+        var startTs = Stopwatch.GetTimestamp();
+        int? statusCode = null;
+        var success = false;
+        string? error = null;
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, sub.TargetUrl)
+            {
+                Content = new StringContent(bodyJson, Encoding.UTF8, "application/json")
+            };
+            req.Headers.TryAddWithoutValidation(SignatureHeaderName, signature);
+            req.Headers.TryAddWithoutValidation(EventHeaderName, ev.EventType);
+            req.Headers.TryAddWithoutValidation(DeliveryHeaderName, deliveryId.ToString());
+            req.Headers.TryAddWithoutValidation(TimestampHeaderName, timestampUnix.ToString());
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(DeliveryTimeout);
+
+            using var resp = await _httpClient.SendAsync(req, timeoutCts.Token).ConfigureAwait(false);
+            statusCode = (int)resp.StatusCode;
+            success = statusCode is >= 200 and < 300;
+            if (!success)
+                error = $"HTTP {statusCode} {resp.ReasonPhrase}";
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            error = $"请求超时（超过 {DeliveryTimeout.TotalSeconds:0} 秒）";
+        }
+        catch (HttpRequestException ex)
+        {
+            error = $"网络请求失败：{ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+
+        var elapsedMs = Math.Round(Stopwatch.GetElapsedTime(startTs).TotalMilliseconds, 2);
+        var entry = new WebhookDeliveryLog
+        {
+            Id = deliveryId,
+            SubscriptionId = sub.Id,
+            BookId = sub.BookId,
+            EventId = ev.Id,
+            EventType = ev.EventType,
+            TargetUrl = sub.TargetUrl,
+            RequestSignature = signature,
+            StatusCode = statusCode,
+            Success = success,
+            DurationMs = elapsedMs,
+            Error = error,
+            AttemptedAtUtc = attemptedAtUtc
+        };
+
+        RecordDelivery(entry);
+        return entry.Clone();
+    }
+
+    void RecordDelivery(WebhookDeliveryLog log)
+    {
+        lock (_lock)
+        {
+            _deliveries.Add(log);
+            if (_deliveries.Count > MaxDeliveryLogs)
+                _deliveries.RemoveRange(0, _deliveries.Count - MaxDeliveryLogs);
+        }
+    }
+
+    public static string ComputeSignature(string secret, string payload)
+    {
+        var keyBytes = Encoding.UTF8.GetBytes(secret);
+        var payloadBytes = Encoding.UTF8.GetBytes(payload);
+        var mac = HMACSHA256.HashData(keyBytes, payloadBytes);
+        return "sha256=" + Convert.ToHexString(mac).ToLowerInvariant();
+    }
+
+    /// Wildcard event pattern matcher supporting '*' (e.g., "*", "book.*", "approval.*", "doc.posted").
+    public static bool MatchesPattern(string eventType, string pattern)
+    {
+        if (string.IsNullOrWhiteSpace(eventType) || string.IsNullOrWhiteSpace(pattern))
+            return false;
+
+        var text = eventType.Trim().ToLowerInvariant();
+        var pat = pattern.Trim().ToLowerInvariant();
+        if (pat == "*")
+            return true;
+
+        int ti = 0, pi = 0, starIdx = -1, matchIdx = 0;
+        while (ti < text.Length)
+        {
+            if (pi < pat.Length && (pat[pi] == '?' || pat[pi] == text[ti]))
+            {
+                ti++;
+                pi++;
+            }
+            else if (pi < pat.Length && pat[pi] == '*')
+            {
+                starIdx = pi;
+                matchIdx = ti;
+                pi++;
+            }
+            else if (starIdx != -1)
+            {
+                pi = starIdx + 1;
+                matchIdx++;
+                ti = matchIdx;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        while (pi < pat.Length && pat[pi] == '*')
+            pi++;
+
+        return pi == pat.Length;
+    }
+
+    public static string ValidateTargetUrl(string targetUrl)
+    {
+        var raw = NormalizeRequired(targetUrl, "目标回调地址（TargetUrl）");
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri))
+            throw new ArgumentException($"无效的 Webhook URL：{raw}");
+
+        if (!uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            && !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Webhook URL 仅支持 http 或 https 协议");
+        }
+
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+            throw new ArgumentException("Webhook URL 不允许包含明文凭据（userinfo）");
+
+        var host = uri.DnsSafeHost.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(host))
+            throw new ArgumentException("Webhook URL 缺少有效主机名");
+
+        // Block cloud metadata & link-local SSRF addresses while permitting localhost/dev endpoints
+        if (host is "metadata.google.internal" or "metadata.azure.internal" or "169.254.169.254" or "0.0.0.0" or "::")
+            throw new ArgumentException($"出于安全策略，禁止向保留地址注册 Webhook：{host}");
+
+        if (IPAddress.TryParse(host, out var ip))
+        {
+            if (ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
+                throw new ArgumentException($"出于安全策略，禁止向未指定地址注册 Webhook：{host}");
+
+            if (ip.IsIPv6LinkLocal)
+                throw new ArgumentException($"出于安全策略，禁止向链路本地地址注册 Webhook：{host}");
+
+            var bytes = ip.GetAddressBytes();
+            if (bytes.Length == 4 && bytes[0] == 169 && bytes[1] == 254)
+                throw new ArgumentException($"出于安全策略，禁止向链路本地/元数据地址注册 Webhook：{host}");
+        }
+
+        return uri.ToString();
+    }
+
+    static List<string> NormalizePatterns(IEnumerable<string> patterns)
+    {
+        ArgumentNullException.ThrowIfNull(patterns);
+        var normalized = patterns
+            .Select(p => p?.Trim() ?? "")
+            .Where(p => p.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (normalized.Count == 0)
+            throw new ArgumentException("至少需要指定一个事件订阅模式（如 book.*、doc.posted、approval.* 或 *）");
+
+        return normalized;
+    }
+
+    static string GenerateSecret()
+    {
+        var bytes = RandomNumberGenerator.GetBytes(24);
+        return "whsec_" + Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    static string MaskSecret(string secret)
+    {
+        if (string.IsNullOrEmpty(secret))
+            return "";
+        if (secret.Length <= 8)
+            return "****";
+        return $"{secret[..4]}****{secret[^4..]}";
+    }
+
+    static string NormalizeRequired(string? value, string label)
+    {
+        var v = value?.Trim() ?? "";
+        if (v.Length == 0)
+            throw new ArgumentException($"{label}不能为空");
+        return v;
+    }
+
+    static void ValidateBookId(int bookId)
+    {
+        if (bookId <= 0)
+            throw new ArgumentException("账套标识（BookId）必须为正整数");
+    }
+
+    sealed class StoredSubscription(WebhookSubscription model, string rawSecret)
+    {
+        public WebhookSubscription Model { get; } = model;
+        public string RawSecret { get; set; } = rawSecret;
+    }
+}
+
+// ============================================================
+// 2. Telemetry Collector (Lock-Free Counters + Per-Route Window + Slow Ops Ring)
+// ============================================================
+
+/// Low-overhead in-memory telemetry collector computing per-route Avg/P95/Max latency
+/// using bounded circular sample windows and tracking slow (>= 500ms) or failing (5xx / error) operations.
+public sealed class InMemoryTelemetryCollector : ITelemetryCollector
+{
+    public const double SlowThresholdMs = 500.0;
+    public const int SampleWindowSize = 512;
+    public const int MaxSlowOperations = 500;
+
+    readonly ConcurrentDictionary<string, RouteBucket> _buckets = new(StringComparer.OrdinalIgnoreCase);
+
+    readonly object _slowLock = new();
+    readonly SlowOperationEntry?[] _slowRing = new SlowOperationEntry?[MaxSlowOperations];
+    int _slowHead;
+    int _slowCount;
+
+    long _startedAtTicks = DateTime.UtcNow.Ticks;
+    long _totalRequests;
+    long _totalErrors;
+    long _totalDurationMicros;
+    int _inFlight;
+    long _nextSlowId;
+
+    public void RecordRequest(string method, string route, int statusCode, double durationMs, string? errorDetail = null)
+    {
+        var safeDuration = double.IsFinite(durationMs) && durationMs >= 0 ? durationMs : 0;
+        var isError = statusCode >= 500;
+        var now = DateTime.UtcNow;
+
+        var normalizedMethod = string.IsNullOrWhiteSpace(method) ? "UNKNOWN" : method.Trim().ToUpperInvariant();
+        var normalizedRoute = NormalizeRoute(route);
+        var routeKey = $"{normalizedMethod} {normalizedRoute}";
+
+        Interlocked.Increment(ref _totalRequests);
+        if (isError)
+            Interlocked.Increment(ref _totalErrors);
+        Interlocked.Add(ref _totalDurationMicros, (long)(safeDuration * 1000.0));
+
+        var bucket = _buckets.GetOrAdd(routeKey, _ => new RouteBucket());
+        bucket.Record(safeDuration, isError, now);
+
+        if (safeDuration >= SlowThresholdMs || isError)
+        {
+            AppendSlowOperation(new SlowOperationEntry(
+                Id: Interlocked.Increment(ref _nextSlowId),
+                Operation: routeKey,
+                Route: normalizedRoute,
+                StatusCode: statusCode,
+                DurationMs: Math.Round(safeDuration, 2),
+                IsError: isError,
+                Detail: string.IsNullOrWhiteSpace(errorDetail)
+                    ? (isError ? $"HTTP {statusCode}" : $"Slow request (>= {SlowThresholdMs:0}ms)")
+                    : errorDetail.Trim(),
+                TimestampUtc: now));
+        }
+    }
+
+    public void RecordOperation(string operation, double durationMs, bool isError = false, string? route = null, string? detail = null)
+    {
+        var opName = string.IsNullOrWhiteSpace(operation) ? "unnamed" : operation.Trim();
+        var safeDuration = double.IsFinite(durationMs) && durationMs >= 0 ? durationMs : 0;
+        var now = DateTime.UtcNow;
+
+        var bucketKey = $"OP {opName}";
+        var bucket = _buckets.GetOrAdd(bucketKey, _ => new RouteBucket());
+        bucket.Record(safeDuration, isError, now);
+
+        if (safeDuration >= SlowThresholdMs || isError)
+        {
+            AppendSlowOperation(new SlowOperationEntry(
+                Id: Interlocked.Increment(ref _nextSlowId),
+                Operation: opName,
+                Route: string.IsNullOrWhiteSpace(route) ? null : route.Trim(),
+                StatusCode: null,
+                DurationMs: Math.Round(safeDuration, 2),
+                IsError: isError,
+                Detail: string.IsNullOrWhiteSpace(detail)
+                    ? (isError ? "Operation failed" : $"Slow operation (>= {SlowThresholdMs:0}ms)")
+                    : detail.Trim(),
+                TimestampUtc: now));
+        }
+    }
+
+    public void IncrementInFlight() => Interlocked.Increment(ref _inFlight);
+
+    public void DecrementInFlight()
+    {
+        while (true)
+        {
+            var current = Volatile.Read(ref _inFlight);
+            if (current <= 0)
+                return;
+            if (Interlocked.CompareExchange(ref _inFlight, current - 1, current) == current)
+                return;
+        }
+    }
+
+    public TelemetryOverview GetOverview()
+    {
+        var startedAtUtc = new DateTime(Interlocked.Read(ref _startedAtTicks), DateTimeKind.Utc);
+        var totalReq = Interlocked.Read(ref _totalRequests);
+        var totalErr = Interlocked.Read(ref _totalErrors);
+        var totalMicros = Interlocked.Read(ref _totalDurationMicros);
+        var inFlight = Volatile.Read(ref _inFlight);
+        var overallAvgMs = totalReq > 0
+            ? Math.Round(totalMicros / 1000.0 / totalReq, 2)
+            : 0.0;
+
+        var endpoints = _buckets
+            .Select(kv => kv.Value.Snapshot(kv.Key))
+            .OrderByDescending(e => e.TotalCount)
+            .ThenBy(e => e.RouteKey, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        List<SlowOperationEntry> slowOps;
+        lock (_slowLock)
+        {
+            slowOps = new List<SlowOperationEntry>(_slowCount);
+            for (var i = 0; i < _slowCount; i++)
+            {
+                var idx = (_slowHead - 1 - i + MaxSlowOperations) % MaxSlowOperations;
+                var item = _slowRing[idx];
+                if (item != null)
+                    slowOps.Add(item);
+            }
+        }
+
+        return new TelemetryOverview(
+            startedAtUtc,
+            totalReq,
+            totalErr,
+            inFlight,
+            overallAvgMs,
+            endpoints,
+            slowOps);
+    }
+
+    public void Reset()
+    {
+        Interlocked.Exchange(ref _startedAtTicks, DateTime.UtcNow.Ticks);
+        Interlocked.Exchange(ref _totalRequests, 0);
+        Interlocked.Exchange(ref _totalErrors, 0);
+        Interlocked.Exchange(ref _totalDurationMicros, 0);
+        _buckets.Clear();
+
+        lock (_slowLock)
+        {
+            Array.Clear(_slowRing, 0, _slowRing.Length);
+            _slowHead = 0;
+            _slowCount = 0;
+        }
+    }
+
+    void AppendSlowOperation(SlowOperationEntry entry)
+    {
+        lock (_slowLock)
+        {
+            _slowRing[_slowHead] = entry;
+            _slowHead = (_slowHead + 1) % MaxSlowOperations;
+            if (_slowCount < MaxSlowOperations)
+                _slowCount++;
+        }
+    }
+
+    static string NormalizeRoute(string? route)
+    {
+        var r = route?.Trim() ?? "";
+        if (r.Length == 0)
+            return "/";
+        return r.StartsWith('/') ? r : "/" + r;
+    }
+
+    sealed class RouteBucket
+    {
+        readonly object _lock = new();
+        readonly double[] _samples = new double[SampleWindowSize];
+        int _sampleHead;
+        int _sampleCount;
+        long _totalCount;
+        long _errorCount;
+        double _totalDurationMs;
+        double _maxMs;
+        DateTime _lastSeenUtc = DateTime.UtcNow;
+
+        public void Record(double durationMs, bool isError, DateTime timestampUtc)
+        {
+            lock (_lock)
+            {
+                _totalCount++;
+                if (isError)
+                    _errorCount++;
+                _totalDurationMs += durationMs;
+                if (durationMs > _maxMs)
+                    _maxMs = durationMs;
+                _lastSeenUtc = timestampUtc;
+
+                _samples[_sampleHead] = durationMs;
+                _sampleHead = (_sampleHead + 1) % SampleWindowSize;
+                if (_sampleCount < SampleWindowSize)
+                    _sampleCount++;
+            }
+        }
+
+        public EndpointMetricSnapshot Snapshot(string routeKey)
+        {
+            long total;
+            long errors;
+            double totalMs;
+            double maxMs;
+            DateTime lastSeen;
+            double[] copy;
+
+            lock (_lock)
+            {
+                total = _totalCount;
+                errors = _errorCount;
+                totalMs = _totalDurationMs;
+                maxMs = _maxMs;
+                lastSeen = _lastSeenUtc;
+                copy = new double[_sampleCount];
+                Array.Copy(_samples, copy, _sampleCount);
+            }
+
+            var avgMs = total > 0 ? Math.Round(totalMs / total, 2) : 0.0;
+            var p95Ms = Math.Round(ComputePercentile(copy, 0.95), 2);
+            return new EndpointMetricSnapshot(
+                routeKey,
+                total,
+                errors,
+                avgMs,
+                p95Ms,
+                Math.Round(maxMs, 2),
+                lastSeen);
+        }
+
+        static double ComputePercentile(double[] values, double percentile)
+        {
+            if (values.Length == 0)
+                return 0.0;
+
+            Array.Sort(values);
+            if (values.Length == 1)
+                return values[0];
+
+            var rank = percentile * (values.Length - 1);
+            var lower = (int)Math.Floor(rank);
+            var upper = (int)Math.Ceiling(rank);
+            if (lower == upper)
+                return values[lower];
+
+            var weight = rank - lower;
+            return values[lower] + (values[upper] - values[lower]) * weight;
+        }
+    }
+}
+
+// ============================================================
+// 3. ASP.NET Core Telemetry Middleware
+// ============================================================
+
+/// ASP.NET Core middleware measuring every HTTP request with Stopwatch, maintaining in-flight gauge,
+/// and feeding normalized route metrics into ITelemetryCollector.
+public sealed class TelemetryMiddleware(RequestDelegate next, ITelemetryCollector telemetry)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        telemetry.IncrementInFlight();
+        var startTs = Stopwatch.GetTimestamp();
+        var statusCode = StatusCodes.Status200OK;
+        string? errorDetail = null;
+
+        try
+        {
+            await next(context);
+            statusCode = context.Response.StatusCode;
+        }
+        catch (Exception ex)
+        {
+            statusCode = StatusCodes.Status500InternalServerError;
+            errorDetail = $"{ex.GetType().Name}: {ex.Message}";
+            throw;
+        }
+        finally
+        {
+            var elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
+            telemetry.DecrementInFlight();
+            var route = ResolveRouteTemplate(context);
+            telemetry.RecordRequest(context.Request.Method, route, statusCode, elapsedMs, errorDetail);
+        }
+    }
+
+    static string ResolveRouteTemplate(HttpContext context)
+    {
+        if (context.GetEndpoint() is RouteEndpoint routeEndpoint
+            && !string.IsNullOrWhiteSpace(routeEndpoint.RoutePattern.RawText))
+        {
+            return "/" + routeEndpoint.RoutePattern.RawText.TrimStart('/');
+        }
+
+        var path = context.Request.Path.Value;
+        return string.IsNullOrWhiteSpace(path) ? "/" : path;
+    }
+}
+
+/// Extension method for registering TelemetryMiddleware in the ASP.NET Core request pipeline.
+public static class TelemetryMiddlewareExtensions
+{
+    public static IApplicationBuilder UseLedgerlineTelemetry(this IApplicationBuilder app) =>
+        app.UseMiddleware<TelemetryMiddleware>();
+}

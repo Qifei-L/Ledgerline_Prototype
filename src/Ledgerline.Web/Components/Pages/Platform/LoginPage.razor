@@ -1,0 +1,167 @@
+@page "/platform/login"
+@inject WebSessionState Session
+@inject NotificationService Notify
+
+<PageTitle>登录与 JWT 令牌</PageTitle>
+
+<RadzenStack Gap="1.25rem">
+    <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">认证登录与 JWT 会话管理</RadzenText>
+
+    <RadzenRow Gap="1rem">
+        <RadzenColumn Size="12" SizeMD="5">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenTabs>
+                    <Tabs>
+                        <RadzenTabsItem Text="账号登录">
+                            <RadzenStack Gap="0.75rem" class="rz-pt-2">
+                                <RadzenFormField Text="用户名或邮箱" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenTextBox @bind-Value="_login" Style="width:100%" />
+                                </RadzenFormField>
+                                <RadzenFormField Text="密码" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenPassword @bind-Value="_password" Style="width:100%" />
+                                </RadzenFormField>
+                                @if (_authErr != null)
+                                {
+                                    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_authErr</RadzenAlert>
+                                }
+                                <RadzenButton Text="登录并签发 JWT" Icon="login" ButtonStyle="ButtonStyle.Primary" Click="@DoLogin" />
+
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mt-2">一键切换内置演示账号：</RadzenText>
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem" Wrap="FlexWrap.Wrap">
+                                    <RadzenButton Text="admin (超管)" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Secondary" Click="@(() => QuickLogin("admin", "Admin123!"))" />
+                                    <RadzenButton Text="accountant (会计主管)" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Info" Click="@(() => QuickLogin("accountant", "Acct123!"))" />
+                                    <RadzenButton Text="viewer (只读审计)" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => QuickLogin("viewer", "View123!"))" />
+                                </RadzenStack>
+                            </RadzenStack>
+                        </RadzenTabsItem>
+                        <RadzenTabsItem Text="自主注册">
+                            <RadzenStack Gap="0.75rem" class="rz-pt-2">
+                                <RadzenFormField Text="用户名" Variant="Variant.Outlined" Style="width:100%"><RadzenTextBox @bind-Value="_regUser" Style="width:100%" /></RadzenFormField>
+                                <RadzenFormField Text="邮箱" Variant="Variant.Outlined" Style="width:100%"><RadzenTextBox @bind-Value="_regEmail" Style="width:100%" /></RadzenFormField>
+                                <RadzenFormField Text="显示名称" Variant="Variant.Outlined" Style="width:100%"><RadzenTextBox @bind-Value="_regName" Style="width:100%" /></RadzenFormField>
+                                <RadzenFormField Text="密码（至少 6 位）" Variant="Variant.Outlined" Style="width:100%"><RadzenPassword @bind-Value="_regPass" Style="width:100%" /></RadzenFormField>
+                                @if (_regErr != null)
+                                {
+                                    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_regErr</RadzenAlert>
+                                }
+                                <RadzenButton Text="注册并登录" Icon="person_add" ButtonStyle="ButtonStyle.Success" Click="@DoRegister" />
+                            </RadzenStack>
+                        </RadzenTabsItem>
+                    </Tabs>
+                </RadzenTabs>
+            </RadzenCard>
+        </RadzenColumn>
+
+        <RadzenColumn Size="12" SizeMD="7">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenStack Gap="0.75rem">
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+                        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">当前会话与 JWT 凭证</RadzenText>
+                        @if (Session.IsAuthenticated)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem">
+                                @if (!string.IsNullOrEmpty(Session.RefreshToken))
+                                {
+                                    <RadzenButton Text="轮换刷新令牌" Icon="refresh" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Info" Click="@DoRefresh" />
+                                }
+                                <RadzenButton Text="退出当前会话" Icon="logout" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => DoLogout(false))" />
+                                <RadzenButton Text="踢出全部设备" Icon="gpp_bad" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => DoLogout(true))" />
+                            </RadzenStack>
+                        }
+                    </RadzenStack>
+
+                    @if (Session.IsAuthenticated && Session.CurrentUser != null)
+                    {
+                        <RadzenRow>
+                            <RadzenColumn Size="6"><RadzenText TextStyle="TextStyle.Body2"><b>用户：</b>@Session.CurrentUser.DisplayName（@Session.CurrentUser.Username · #@Session.CurrentUser.Id）</RadzenText></RadzenColumn>
+                            <RadzenColumn Size="6"><RadzenText TextStyle="TextStyle.Body2"><b>TokenVersion：</b>v@(Session.CurrentUser.TokenVersion) · @(Session.CurrentUser.IsSuperAdmin ? "超级管理员" : "普通用户")</RadzenText></RadzenColumn>
+                            <RadzenColumn Size="6"><RadzenText TextStyle="TextStyle.Body2"><b>当前活动账套：</b>@Session.ActiveBookCode（#@Session.ActiveBookId）</RadzenText></RadzenColumn>
+                            <RadzenColumn Size="6"><RadzenText TextStyle="TextStyle.Body2"><b>有效权限数：</b>@Session.ActivePermissions.Count 项</RadzenText></RadzenColumn>
+                        </RadzenRow>
+
+                        <RadzenFormField Text="Access Token (HS256 Bearer JWT)" Variant="Variant.Outlined" Style="width:100%">
+                            <RadzenTextArea Value="@Session.AccessToken" Rows="3" ReadOnly="true" Style="width:100%;font-family:monospace;font-size:12px" />
+                        </RadzenFormField>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                            Access 过期时间（UTC）：@(Session.AccessExpiresAtUtc?.ToString("yyyy-MM-dd HH:mm:ss") ?? "-")
+                            @if (!string.IsNullOrEmpty(Session.RefreshToken))
+                            {
+                                <span> · Refresh Token（已轮换哈希落存）：<code>@Session.RefreshToken[..Math.Min(18, Session.RefreshToken.Length)]...</code></span>
+                            }
+                        </RadzenText>
+
+                        <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-m-0 rz-mt-2">可访问账套与角色</RadzenText>
+                        <RadzenDataGrid Data="@Session.AccessibleBooks" TItem="UserBookAccessView" Density="Density.Compact">
+                            <Columns>
+                                <RadzenDataGridColumn Property="BookId" Title="账套 ID" Width="80px" />
+                                <RadzenDataGridColumn Property="BookCode" Title="账套代码" Width="110px" />
+                                <RadzenDataGridColumn Property="BookName" Title="账套名称" />
+                                <RadzenDataGridColumn Property="Currency" Title="币种" Width="80px" />
+                                <RadzenDataGridColumn Property="RoleName" Title="账套角色" Width="130px" />
+                                <RadzenDataGridColumn Title="权限数" Width="85px" TextAlign="TextAlign.Right">
+                                    <Template Context="b">@b.Permissions.Count</Template>
+                                </RadzenDataGridColumn>
+                            </Columns>
+                        </RadzenDataGrid>
+                    }
+                    else
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">当前未登录，请使用左侧账号登录或注册新账号。</RadzenAlert>
+                    }
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+</RadzenStack>
+
+@code {
+    string _login = "admin", _password = "Admin123!";
+    string _regUser = "", _regEmail = "", _regName = "", _regPass = "";
+    string? _authErr, _regErr;
+
+    void DoLogin()
+    {
+        try
+        {
+            _authErr = null;
+            var res = Session.SignIn(_login, _password);
+            Notify.Notify(NotificationSeverity.Success, "登录成功", $"{res.User.DisplayName} 已签发 JWT");
+        }
+        catch (Exception ex) { _authErr = ex.Message; }
+    }
+
+    void QuickLogin(string user, string pass)
+    {
+        _login = user;
+        _password = pass;
+        DoLogin();
+    }
+
+    void DoRegister()
+    {
+        try
+        {
+            _regErr = null;
+            var res = Session.Register(_regUser, _regEmail, _regPass, _regName);
+            Notify.Notify(NotificationSeverity.Success, "注册并登录成功", $"{res.User.Username} 已加入默认账套");
+            _regUser = _regEmail = _regName = _regPass = "";
+        }
+        catch (Exception ex) { _regErr = ex.Message; }
+    }
+
+    void DoRefresh()
+    {
+        try
+        {
+            Session.RefreshSession();
+            Notify.Notify(NotificationSeverity.Info, "令牌已轮换", "旧 RefreshToken 已吊销，已签发新 JWT 对");
+        }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "刷新失败", ex.Message); }
+    }
+
+    void DoLogout(bool all)
+    {
+        Session.SignOut(all);
+        Notify.Notify(NotificationSeverity.Info, all ? "已退出全部设备" : "已退出登录", "会话已清理");
+    }
+}

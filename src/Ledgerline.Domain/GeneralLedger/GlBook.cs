@@ -11,8 +11,12 @@ public partial class GlBook
     public List<GlRegister> Registers { get; } = new();
     public List<Ile> Iles { get; } = new();
     public List<ValueEntry> Values { get; } = new();
+    /// Cost application links between inbound and outbound ILEs (recomputed deterministically by Replay).
+    public List<ItemApplication> Applications { get; } = new();
     public DateTime AllowFrom { get; set; }
     public DateTime AllowTo { get; set; }
+    /// Closed accounting months (format "yyyy-MM"). Posting into any closed month is rejected with PeriodClosedDomainException.
+    public HashSet<string> ClosedMonths { get; } = new(StringComparer.Ordinal);
     readonly IBookStore _store;
     readonly ICompanyCatalog _companies;
     int _id = 1;
@@ -34,7 +38,100 @@ public partial class GlBook
 
     public GlDoc? Doc(string no) => Docs.FirstOrDefault(d => d.No.Equals(no, StringComparison.OrdinalIgnoreCase));
     public GlDoc? Doc(int id) => Docs.FirstOrDefault(d => d.Id == id);
-    public bool InRange(DateTime d) => d >= AllowFrom && d <= AllowTo;
+    public GlDoc? Doc(DocId id) => Doc(id.Value);
+    public Ile? Ile(IleNo no) => no.Value >= 1 && no.Value <= Iles.Count ? Iles[no.Value - 1] : null;
+    public decimal RoundLcy(decimal v) => Money.Round(v, M.Company.AmountDecimals);
+    public bool IsMonthClosed(DateTime d) => ClosedMonths.Contains(d.ToString("yyyy-MM"));
+    static readonly AsyncLocal<(DateTime? From, DateTime? To, string? User)?> _userPostingWindow = new();
+    static readonly AsyncLocal<Action<GlBook, GlDoc>?> _prePostValidator = new();
+
+    /// Binds a per-user allowed posting date window for the current async/call scope (BC User Setup).
+    public static IDisposable UserPostingScope(DateTime? allowFrom, DateTime? allowTo, string? userName = null)
+    {
+        var prev = _userPostingWindow.Value;
+        _userPostingWindow.Value = (allowFrom, allowTo, userName);
+        return new ScopeAction(() => _userPostingWindow.Value = prev);
+    }
+
+    /// Binds a BC configuration pre-posting validator (dimension combinations, setup checks, variants) for the current scope.
+    public static IDisposable PrePostValidatorScope(Action<GlBook, GlDoc> validator)
+    {
+        var prev = _prePostValidator.Value;
+        _prePostValidator.Value = validator;
+        return new ScopeAction(() => _prePostValidator.Value = prev);
+    }
+
+    sealed class ScopeAction(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
+
+    /// Current business date/time in this book's configured clock (bound via IBookClock in BookCommandExecutor).
+    public DateTime BookNow => M.Clock ?? DateTime.UtcNow;
+    public DateTime Today() => BookNow.Date;
+
+    public bool InRange(DateTime d)
+    {
+        if (d < AllowFrom || d > AllowTo || IsMonthClosed(d)) return false;
+        if (_userPostingWindow.Value is { } w)
+        {
+            if (w.From is { } uf && d < uf) return false;
+            if (w.To is { } ut && d > ut) return false;
+        }
+        return true;
+    }
+
+    public DateTime FirstOpenDate()
+    {
+        if (AllowFrom > AllowTo)
+            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException("当前允许过账期间范围为空", AllowFrom.ToString("yyyy-MM"));
+        var d = AllowFrom.Date;
+        while (d <= AllowTo.Date)
+        {
+            if (!IsMonthClosed(d)) return d;
+            d = new DateTime(d.Year, d.Month, 1).AddMonths(1);
+        }
+        throw new Ledgerline.Domain.Platform.PeriodClosedDomainException(
+            $"允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd} 内所有月份均已关账",
+            AllowFrom.ToString("yyyy-MM"));
+    }
+
+    public void CheckPeriodOpen(DateTime d)
+    {
+        var ym = d.ToString("yyyy-MM");
+        if (ClosedMonths.Contains(ym))
+            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException($"会计期间 {ym} 已关账，不能在 {d:yyyy-MM-dd} 过账", ym);
+        if (d < AllowFrom || d > AllowTo)
+            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException($"{d:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}", ym);
+        if (_userPostingWindow.Value is { } w)
+        {
+            if (w.From is { } uf && d < uf)
+                throw new Ledgerline.Domain.Platform.PeriodClosedDomainException($"用户 {w.User ?? "当前用户"} 允许过账起始日为 {uf:yyyy-MM-dd}，不能在 {d:yyyy-MM-dd} 过账", ym);
+            if (w.To is { } ut && d > ut)
+                throw new Ledgerline.Domain.Platform.PeriodClosedDomainException($"用户 {w.User ?? "当前用户"} 允许过账截止日为 {ut:yyyy-MM-dd}，不能在 {d:yyyy-MM-dd} 过账", ym);
+        }
+    }
+
+    public string CloseMonth(int year, int month)
+    {
+        if (year < 1900 || year > 2999 || month < 1 || month > 12)
+            throw new Ledgerline.Domain.Platform.ValidationDomainException($"无效的会计月份：{year}-{month:00}");
+        var ym = $"{year:0000}-{month:00}";
+        ClosedMonths.Add(ym);
+        M.Log("期间控制", ym, "状态", "开放", "已关账");
+        return ym;
+    }
+
+    public string ReopenMonth(int year, int month)
+    {
+        if (year < 1900 || year > 2999 || month < 1 || month > 12)
+            throw new Ledgerline.Domain.Platform.ValidationDomainException($"无效的会计月份：{year}-{month:00}");
+        var ym = $"{year:0000}-{month:00}";
+        if (!ClosedMonths.Remove(ym))
+            throw new Ledgerline.Domain.Platform.ValidationDomainException($"会计期间 {ym} 当前未关账");
+        M.Log("期间控制", ym, "状态", "已关账", "开放");
+        return ym;
+    }
 
     string NextNo(GlKind k)
     {
@@ -60,6 +157,8 @@ public partial class GlBook
         _byItem.Clear();
         foreach (var e in Iles) Index(e);
         RecalcRemaining();
+        Applications.Clear();
+        if (Iles.Count > 0) Replay();
     }
 
     void Index(Ile e)
@@ -71,22 +170,35 @@ public partial class GlBook
     }
 
     public GlDoc NewDoc(GlKind k, DateTime date) =>
-        new() { Id = _id++, Kind = k, No = NextNo(k), Date = date, LocationId = M.Locations.FirstOrDefault()?.Id ?? 0 };
+        new() { Id = _id++, Kind = k, No = NextNo(k), Date = date, LocationId = LocationId.From(M.InvSetup.DefaultLocationId) };
 
     // ---------- posting ----------
     GlRegister? _reg;
 
-    void Gl(GlDoc d, DateTime date, Cell acc, decimal dmc, string memo, int loc = 0, int item = 0, GlLine? line = null)
+    /// One G/L line. fcy: the line's exact amount in the document's currency (a foreign-currency document); without it the line
+    /// is in LCY, or in the bank's currency on a bank line. Its parallel amounts are translated (or the exact ones given just before).
+    void Gl(GlDoc d, DateTime date, Cell acc, decimal dmc, string memo, int loc = 0, int item = 0, GlLine? line = null, decimal? fcy = null)
     {
-        if (dmc == 0) return;
+        var exact = _parExact;
+        _parExact = null;
+        if (dmc == 0)
+        {
+            // Nothing in LCY, yet an amount in the document's currency (a tax of a few KHR): it stays in the parallel currencies.
+            if (fcy is { } f && f != 0 && d.Currency != "" && ParallelFor(d, date, d.Currency, f, 0, exact) is { } only)
+                AddParOnly(d, date, acc, only, memo, d.Currency, f);
+            return;
+        }
+        CheckPostable(acc.Id);
         var (dept, proj) = Dims(d, line, item, acc.Id);
         var (debit, credit) = Sides(dmc, d.Correction);
+        var (cur, amountF) = TxAmount(d, acc.Id, dmc, fcy);
         Entries.Add(new GlEntry
         {
-            No = Entries.Count + 1, Date = date, DocId = d.Id, DocNo = d.No, AccountId = acc.Id,
-            Debit = debit, Credit = credit, ContactId = d.ContactId, LocationId = loc,
+            No = Entries.Count + 1, Date = date, DocId = DocId.From(d.Id), DocNo = d.No, AccountId = AccountId.From(acc.Id),
+            Debit = debit, Credit = credit, ContactId = d.ContactId, LocationId = LocationId.From(loc),
             Memo = memo, Source = acc.Source, RegisterNo = _reg!.No, TransactionNo = _txn, Dept = dept, Project = proj,
-            SourceCode = _reg!.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction
+            SourceCode = _reg!.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction,
+            Currency = cur, AmountFcy = amountF, Parallel = ParallelFor(d, date, cur, amountF, dmc, exact)
         });
         BankFromGl(Entries[^1], d, dmc);
     }
@@ -103,28 +215,63 @@ public partial class GlBook
     GlRegister Open(string what, string sourceCode)
     {
         NewTransaction();
+        _parBudget.Clear();
+        _parExact = null;
+        _cvGlUsed.Clear();
         return _reg = new GlRegister { No = Registers.Count + 1, What = what, From = Entries.Count + 1, SourceCode = sourceCode };
     }
 
     static string SourceCodeOf(GlDoc d) => d.Kind switch
     {
-        GlKind.SalesInvoice or GlKind.SalesCreditMemo => "SALES",
-        GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseReceipt => "PURCHASES",
+        GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote or GlKind.SalesShipment or GlKind.SalesReturnReceipt => "SALES",
+        GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote or GlKind.PurchaseReceipt or GlKind.PurchaseReturnShipment => "PURCHASES",
         GlKind.Adjustment => "INVTADJ",
         GlKind.Transfer => "TRANSFER",
+        GlKind.Revaluation => "REVAL",
+        GlKind.ProductionConsumption or GlKind.ProductionOutput => "MFG",
         _ => d.Origin.StartsWith("收款") ? "RECEIPT"
            : d.Origin.StartsWith("付款") ? "PAYMENT"
            : d.Origin.StartsWith("费用账单") ? "PURCHASES"
            : "VOUCHER"
     };
-    void Close() { _reg!.To = Entries.Count; Registers.Add(_reg); }
+    void Close()
+    {
+        BalanceParallel();
+        _reg!.To = Entries.Count;
+        VerifyRegisterBalanced(_reg);
+        Registers.Add(_reg);
+    }
+
+    /// Hard accounting invariant: every single posting register (documents, adjust-cost, revaluation, VAT settle, close-year,
+    /// reversals, applications, exchange adjustments) MUST balance DR == CR before finalizing; unbalanced postings throw and roll back.
+    void VerifyRegisterBalanced(GlRegister reg)
+    {
+        if (reg.To < reg.From) return;
+        decimal debit = 0m, credit = 0m;
+        for (var i = reg.From - 1; i < reg.To; i++)
+        {
+            debit += Entries[i].Debit;
+            credit += Entries[i].Credit;
+        }
+        if (debit != credit)
+            throw new Ledgerline.Domain.Platform.UnbalancedEntryDomainException(
+                $"过账批次 #{reg.No}（{reg.What}）借贷不平：借方 {debit:N2} ≠ 贷方 {credit:N2}（差额 {debit - credit:N2}），已整体撤回",
+                debit, credit);
+    }
 
 
-    /// Post a draft. Returns an error, or null.
+    /// Post a draft. Returns an error string for validation failures, or null on success.
+    /// Rolls back completely on ANY exception (including DomainException, NotFound, Forbidden, PeriodClosed, Unbalanced).
     public string? Post(GlDoc d)
     {
         if (d.Posted) return $"{d.No} 已过账，不能再改";
-        if (!InRange(d.Date)) return $"{d.Date:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}";
+        if (IsMonthClosed(d.Date)) return $"会计期间 {d.Date:yyyy-MM} 已关账，不能在 {d.Date:yyyy-MM-dd} 过账";
+        if (d.Date < AllowFrom || d.Date > AllowTo) return $"{d.Date:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}";
+        if (_userPostingWindow.Value is { } uw)
+        {
+            if (uw.From is { } uf && d.Date < uf) return $"用户 {uw.User ?? "当前用户"} 允许过账起始日为 {uf:yyyy-MM-dd}，不能在 {d.Date:yyyy-MM-dd} 过账";
+            if (uw.To is { } ut && d.Date > ut) return $"用户 {uw.User ?? "当前用户"} 允许过账截止日为 {ut:yyyy-MM-dd}，不能在 {d.Date:yyyy-MM-dd} 过账";
+        }
         if (d.Lines.Count == 0) return "没有行";
         if (d.Kind == GlKind.Journal && d.Lines.Sum(l => l.Debit - l.Credit) != 0) return "凭证借贷不平";
         var orig = d.AppliesToDocId == 0 ? null : Doc(d.AppliesToDocId);
@@ -132,8 +279,13 @@ public partial class GlBook
 
         var mark = MarkNow();
         _depth++;
-        try { return PostCore(d, orig); }
-        catch (ArgumentException e)
+        using var _ = Money.Scope(M.Company.AmountDecimals);
+        try
+        {
+            _prePostValidator.Value?.Invoke(this, d);
+            return PostCore(d, orig);
+        }
+        catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.ValidationDomainException or Ledgerline.Domain.Platform.PeriodClosedDomainException or Ledgerline.Domain.Platform.UnbalancedEntryDomainException)
         {
             // Nothing half-posted stays behind: cut every list back to where it was and undo what changed in place.
             Rollback(mark, false);
@@ -141,15 +293,25 @@ public partial class GlBook
             d.Posted = false;
             return e.Message;
         }
-        finally { _hook = null; _bankCtx = null; _depth--; if (_depth == 0) _undo.Clear(); }
+        catch
+        {
+            // Any other exception (NotFoundDomainException, ForbiddenDomainException, unexpected error) MUST also roll back completely before propagating.
+            Rollback(mark, false);
+            Docs.Remove(d);
+            d.Posted = false;
+            throw;
+        }
+        finally { _hook = null; _bankCtx = null; _parExact = null; _calcF = null; _depth--; if (_depth == 0) _undo.Clear(); }
     }
 
     /// Blocked items can't be bought or sold (BC's 冻结 / 销售冻结 / 采购冻结).
     static void CheckBlocked(Item item, GlKind kind)
     {
         if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
-        if (item.SalesBlocked && kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo) throw new ArgumentException($"商品 {item.Name} 已冻结销售");
-        if (item.PurchaseBlocked && kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo) throw new ArgumentException($"商品 {item.Name} 已冻结采购");
+        if (item.SalesBlocked && kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote or GlKind.SalesShipment or GlKind.SalesReturnReceipt)
+            throw new ArgumentException($"商品 {item.Name} 已冻结销售");
+        if (item.PurchaseBlocked && kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote or GlKind.PurchaseReceipt or GlKind.PurchaseReturnShipment)
+            throw new ArgumentException($"商品 {item.Name} 已冻结采购");
     }
 
     string? PostCore(GlDoc d, GlDoc? orig)
@@ -159,19 +321,25 @@ public partial class GlBook
         if (!Docs.Contains(d)) Docs.Add(d);
         var reg = Open($"过账 {d.No}", SourceCodeOf(d));
         d.RegisterNo = reg.No;
+        _ileFcy.Clear();
         var contact = M.ContactById(d.ContactId);
         var newIles = new List<Ile>();
         decimal gross = 0, grossF = 0;
         if (d.Kind != GlKind.Journal && d.Currency != "") d.Rate = RateAt(d.Currency, d.Date);
         var fcy = d.Kind != GlKind.Journal && d.Currency != "";
-        // Charge (Item) lines and lines invoicing a posted receipt: their value entries are appended after the new item ledger entries.
+        // Charge (Item) lines and lines invoicing/crediting receipts/shipments/returns: their value entries are appended after the new item ledger entries.
         var charges = new List<(GlLine Line, ItemCharge Charge, decimal Total)>();
         var invoiced = new List<(GlLine Line, decimal Actual)>();
+        var invoicedShipments = new List<GlLine>();
+        var creditedReturnReceipts = new List<GlLine>();
+        var creditedReturnShipments = new List<(GlLine Line, decimal ReturnNet)>();
 
         foreach (var l in d.Lines)
         {
+            _calcF = null;
             if (d.Kind == GlKind.Journal)
             {
+                if (l.AccType == LineAccountType.GL) CheckDirectPosting(l.AccountId);
                 if (l.VatPostingType is { } pt && l.TaxIds.Count > 0)
                 {
                     var lineTaxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException($"找不到税种 #{id}")).ToList();
@@ -182,20 +350,93 @@ public partial class GlBook
                     var glDrafts = new List<(Cell Acc, decimal Amount, string Memo)>();
                     var vatDrafts = new List<VatDraft>();
                     foreach (var vc in vres.Calcs) Distribute(vc.Tax, vc, g, l.AccountId, l.Memo, glDrafts, vatDrafts);
+                    // A foreign-currency line (a bill): the same split in the document's currency gives each line its own amount in it.
+                    LineTaxResult? vresF = null;
+                    List<(Cell Acc, decimal Amount, string Memo)>? glDraftsF = null;
+                    if (l.AmountFcy is { } lineF && d.Currency != "")
+                    {
+                        using (Money.Scope(DecimalsOf(d.Currency)))
+                            vresF = TaxEngine.ComputeAll(lineTaxes, use, TaxDoc.Invoice, Math.Abs(lineF), 1, amountIncludesTax: true, fullTaxBase: l.VatBaseOnLine);
+                        glDraftsF = new();
+                        foreach (var vc in vresF.Calcs) Distribute(vc.Tax, vc, g, l.AccountId, l.Memo, glDraftsF, new List<VatDraft>());
+                        if (glDraftsF.Count != glDrafts.Count || glDraftsF.Where((x, i) => x.Acc.Id != glDrafts[i].Acc.Id).Any()) glDraftsF = null;
+                    }
                     if (!vres.FullTax)
                     {
-                        Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), g * (vres.NetAmount + vres.IntoLine), l.Memo, 0, 0, l);
+                        Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), g * (vres.NetAmount + vres.IntoLine), l.Memo, 0, 0, l,
+                            vresF == null ? null : g * (vresF.NetAmount + vresF.IntoLine));
                         var ge = Entries[^1];
                         ge.GenPostingType = pt; ge.TaxCode = string.Join(", ", vres.Calcs.Select(c => c.Tax.Code)); ge.VatAmount = g * vres.Calcs.Sum(c => c.TaxAmount);
                     }
-                    foreach (var (acc, amt, memo) in glDrafts) Gl(d, d.Date, acc, amt, memo, 0, 0, l);
+                    for (var i = 0; i < glDrafts.Count; i++) Gl(d, d.Date, glDrafts[i].Acc, glDrafts[i].Amount, glDrafts[i].Memo, 0, 0, l, glDraftsF?[i].Amount);
                     foreach (var vd in vatDrafts) AddVatEntry(d, "凭证", vd);
                     continue;
                 }
                 if (l.BankAccountId != 0) _bankCtx = (l.BankAccountId, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? "付款" : "");
                 else if (l.BankCode != null) _bankCtx = (Bank(l.BankCode).Id, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? "付款" : "");
-                Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l);
+                Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l, l.AmountFcy);
                 _bankCtx = null;
+                continue;
+            }
+            // Standalone G/L Account line on Credit Memo or Debit Note (pure price/rebate/surcharge/fee adjustment, zero inventory movement).
+            if (l.ItemId == 0 && l.AccountId != 0 && l.ChargeNo == null && l.ReceiptIleNo == 0 && l.ShipmentIleNo == 0
+                && l.ReturnReceiptIleNo == 0 && l.ReturnShipmentIleNo == 0)
+            {
+                if (d.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote))
+                    throw new ArgumentException($"{d.Kind.Text()} 不支持总账科目行");
+                if (InfoOf(l.AccountId).Type != AccType.Posting)
+                    throw new ArgumentException($"科目 {M.AccLabel(l.AccountId)} 不是过账科目");
+                CheckDirectPosting(l.AccountId);
+                var accTaxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException($"找不到税种 #{id}")).ToList();
+                var qtyEff = l.Qty == 0 ? 1m : Math.Abs(l.Qty);
+                var accAmountF = Money.Round(qtyEff * l.Price, DecimalsOf(d.Currency));
+                var accAmount = fcy ? ToLcy(accAmountF, d.Rate) : accAmountF;
+                var accCalc = LineTaxes(d, accTaxes, accAmount, qtyEff, l.VatBase);
+                var accNet = accCalc.NetAmount;
+                l.NetAmount = accNet;
+                LineTaxResult accCalcF;
+                using (Money.Scope(DecimalsOf(d.Currency)))
+                    accCalcF = fcy ? LineTaxes(d, accTaxes, accAmountF, qtyEff, l.VatBase) : accCalc;
+                var accGrossSign = d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseCreditMemo ? 1 : -1;
+                grossF += accGrossSign * (accCalcF.NetAmount + accCalcF.Charged);
+                // The line's own amounts in the document's currency (its G/L lines and its taxes).
+                _calcF = fcy ? accCalcF : null;
+                decimal? netF = fcy ? accCalcF.NetAmount : null, netNdF = fcy ? accCalcF.NetAmount + accCalcF.IntoLine : null;
+
+                var label = string.IsNullOrWhiteSpace(l.Memo) ? M.AccLabel(l.AccountId) : l.Memo;
+                var cell = new Cell(l.AccountId, $"{d.Kind.Text()}科目行");
+                switch (d.Kind)
+                {
+                    case GlKind.SalesCreditMemo:
+                    {
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, accNet, $"{label}（销售贷项）", 0, 0, l, netF);
+                        var (vat, _) = PostAccountLineTaxes(d, l, label, accCalc, l.AccountId);
+                        gross -= accNet + vat;
+                        break;
+                    }
+                    case GlKind.PurchaseCreditMemo:
+                    {
+                        var (vat, nd) = PostAccountLineTaxes(d, l, label, accCalc, accCalc.FullTax ? 0 : l.AccountId);
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, -(accNet + nd), $"{label}（采购贷项）", 0, 0, l, -netNdF);
+                        gross += accNet + vat;
+                        break;
+                    }
+                    case GlKind.SalesDebitNote:
+                    {
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, -accNet, $"{label}（销售借项）", 0, 0, l, -netF);
+                        var (vat, _) = PostAccountLineTaxes(d, l, label, accCalc, l.AccountId);
+                        gross += accNet + vat;
+                        break;
+                    }
+                    case GlKind.PurchaseDebitNote:
+                    {
+                        var (vat, nd) = PostAccountLineTaxes(d, l, label, accCalc, accCalc.FullTax ? 0 : l.AccountId);
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, accNet + nd, $"{label}（采购借项）", 0, 0, l, netNdF);
+                        gross -= accNet + vat;
+                        break;
+                    }
+                }
+                _calcF = null;
                 continue;
             }
             var charge = l.ChargeNo == null ? null : M.Charge(l.ChargeNo);
@@ -209,17 +450,28 @@ public partial class GlBook
             var calc = LineTaxes(d, taxes, amount, l.Qty, l.VatBase);
             var net = calc.NetAmount;
             l.NetAmount = net;
-            var keepDec = Money.Decimals;
-            Money.Decimals = DecimalsOf(d.Currency);
-            var calcF = fcy ? LineTaxes(d, taxes, amountF, l.Qty, l.VatBase) : calc;
-            Money.Decimals = keepDec;
-            var grossSign = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseCreditMemo ? 1 : -1;
-            if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo)
+            LineTaxResult calcF;
+            using (Money.Scope(DecimalsOf(d.Currency)))
+                calcF = fcy ? LineTaxes(d, taxes, amountF, l.Qty, l.VatBase) : calc;
+            _calcF = fcy ? calcF : null;
+            var grossSign = d.Kind is GlKind.SalesInvoice or GlKind.SalesDebitNote or GlKind.PurchaseCreditMemo ? 1 : -1;
+            if (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote
+                       or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote)
                 grossF += grossSign * (calcF.NetAmount + calcF.Charged);
             var ol = orig != null && l.OrigLine >= 0 ? orig.Lines[l.OrigLine] : null;
             if (charge != null)
             {
-                if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("本原型只在采购发票上过账商品附加费行");
+                if (d.Kind == GlKind.SalesDebitNote)
+                {
+                    var s = M.Sales(item, contact);
+                    l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
+                    if (!calc.FullTax) Gl(d, d.Date, s, -net, $"{item.Name}（销售附加费）", 0, 0, l, NetF(-1));
+                    var (vat, _) = PostLineTaxes(d, l, item, calc, s.Id);
+                    gross += net + vat;
+                    continue;
+                }
+                if (d.Kind is not (GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote))
+                    throw new ArgumentException("本原型只在采购发票、采购借项通知单或销售借项通知单上过账商品附加费行");
                 charges.Add((l, charge, PostChargeLine(d, l, item, contact!, calc, net, ref gross)));
                 continue;
             }
@@ -229,20 +481,40 @@ public partial class GlBook
                 invoiced.Add((l, PostReceiptInvoiceLine(d, l, item, calc, net, ref gross)));
                 continue;
             }
-            if (d.Kind == GlKind.PurchaseReceipt && item.Type != ItemType.Inventory)
-                throw new ArgumentException($"{item.Name} 不是库存商品：本原型的采购收货只收库存商品");
-            if (item.Type != ItemType.Inventory)
+            if (l.ShipmentIleNo != 0)
             {
-                // 服务 / 非库存: straight to the general posting setup accounts; no stock, no item ledger, no COGS.
+                if (d.Kind != GlKind.SalesInvoice) throw new ArgumentException("只有销售发票能从发货行开票");
+                invoicedShipments.Add(PostShipmentInvoiceLine(d, l, item, contact!, calc, net, ref gross));
+                continue;
+            }
+            if (l.ReturnReceiptIleNo != 0)
+            {
+                if (d.Kind != GlKind.SalesCreditMemo) throw new ArgumentException("只有销售贷项通知单能从销售退货收货行开贷项");
+                creditedReturnReceipts.Add(PostReturnReceiptCreditLine(d, l, item, contact!, ol, orig, calc, net, ref gross));
+                continue;
+            }
+            if (l.ReturnShipmentIleNo != 0)
+            {
+                if (d.Kind != GlKind.PurchaseCreditMemo) throw new ArgumentException("只有采购贷项通知单能从采购退货发货行开贷项");
+                creditedReturnShipments.Add((l, PostReturnShipmentCreditLine(d, l, item, calc, net, ref gross)));
+                continue;
+            }
+            if (d.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment or GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment && item.Type != ItemType.Inventory)
+                throw new ArgumentException($"{item.Name} 不是库存商品：收发货与退货收发货单仅处理库存商品");
+            if (item.Type != ItemType.Inventory || d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)
+            {
+                // 服务 / 非库存，以及借项通知单商品行（仅补差价/附加费，不发生实物库存出入库）
                 PostNonStock(d, l, item, contact, ol, orig, calc, net, ref gross);
                 continue;
             }
+            if (d.LocationId == 0)
+                throw new Ledgerline.Domain.Platform.ValidationDomainException($"单据 {d.No} 包含库存商品 {item.Name}，必须指定仓库或在存货设置中配置默认仓库");
             var inv = M.Inventory(item, d.LocationId);
             var ile = new Ile
             {
-                No = Iles.Count + newIles.Count + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id,
-                LocationId = d.LocationId, InvAccountId = inv.Id, SourceCode = reg.SourceCode,
-                LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
+                No = Iles.Count + newIles.Count + 1, Date = d.Date, DocId = DocId.From(d.Id), DocNo = d.No, ItemId = ItemId.From(item.Id),
+                LocationId = d.LocationId, InvAccountId = AccountId.From(inv.Id), SourceCode = reg.SourceCode,
+                LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry, VariantCode = l.VariantCode
             };
             switch (d.Kind)
             {
@@ -251,37 +523,56 @@ public partial class GlBook
                     // Non-deductible VAT is part of the cost: it goes into the inventory value with the net amount.
                     var (vat, nd) = PostLineTaxes(d, l, item, calc, inv.Id);
                     ile.Qty = l.Qty; ile.FixedAmount = net + nd;
-                    ile.OffsetAccountId = M.Cogs(item, contact).Id;
+                    if (fcy) _ileFcy[ile.No] = calcF.NetAmount + calcF.IntoLine;
+                    ile.OffsetAccountId = AccountId.From(M.Cogs(item, contact).Id);
                     gross -= net + vat;
                     break;
                 }
                 case GlKind.SalesInvoice:
                 {
                     var s = M.Sales(item, contact); var c = M.Cogs(item, contact);
-                    l.SalesAccountId = s.Id; l.SalesSource = s.Source; l.CogsAccountId = c.Id; l.CogsSource = c.Source;
-                    ile.Qty = -l.Qty; ile.OffsetAccountId = c.Id;
-                    Gl(d, d.Date, s, -net, $"{item.Name} 收入", 0, item.Id, l);
+                    l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source; l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
+                    ile.Qty = -l.Qty; ile.OffsetAccountId = AccountId.From(c.Id);
+                    Gl(d, d.Date, s, -net, $"{item.Name} 收入", 0, item.Id, l, NetF(-1));
                     var (vat, _) = PostLineTaxes(d, l, item, calc, s.Id);
                     gross += net + vat;
                     break;
                 }
                 case GlKind.SalesCreditMemo:
                 {
-                    // Revenue, tax and COGS go back exactly where the original line posted them.
-                    l.SalesAccountId = ol!.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
-                    l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
-                    ile.Qty = l.Qty; ile.ApplyFromIle = ol.IleNo; ile.OffsetAccountId = ol.CogsAccountId;
-                    Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
+                    if (ol != null && ol.SalesAccountId != 0)
+                    {
+                        // Revenue, tax and COGS go back exactly where the original line posted them.
+                        l.SalesAccountId = ol.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
+                        l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
+                        ile.ApplyFromIle = l.ApplyFromIleNo != 0 ? l.ApplyFromIleNo : (ol.ShipmentIleNo != 0 ? ol.ShipmentIleNo : ol.IleNo);
+                    }
+                    else
+                    {
+                        var s = M.Sales(item, contact); var c = M.Cogs(item, contact);
+                        l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source; l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
+                        if (l.ApplyFromIleNo != 0) ile.ApplyFromIle = l.ApplyFromIleNo;
+                    }
+                    ile.Qty = l.Qty;
+                    ile.OffsetAccountId = l.CogsAccountId;
+                    Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l, NetF(1));
                     var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
                     gross -= net + vat;
                     break;
                 }
                 case GlKind.PurchaseCreditMemo:
                 {
-                    var src = Iles[ol!.IleNo - 1];
-                    ile.Qty = -l.Qty; ile.ApplyFromIle = src.No; ile.InvAccountId = src.InvAccountId;
-                    ile.OffsetAccountId = M.Cogs(item, contact).Id;
-                    var (vat, _) = PostLineTaxes(d, l, item, calc, src.InvAccountId);
+                    // A line invoiced from a receipt has no entry of its own: the goods go back out of the receipt's entry.
+                    var srcNo = l.ApplyFromIleNo != 0 ? l.ApplyFromIleNo : (ol != null ? (ol.ReceiptIleNo != 0 ? ol.ReceiptIleNo : ol.IleNo) : 0);
+                    ile.Qty = -l.Qty;
+                    if (srcNo != 0)
+                    {
+                        var src = Iles[srcNo - 1];
+                        ile.ApplyFromIle = src.No;
+                        ile.InvAccountId = src.InvAccountId;
+                    }
+                    ile.OffsetAccountId = AccountId.From(M.Cogs(item, contact).Id);
+                    var (vat, _) = PostLineTaxes(d, l, item, calc, ile.InvAccountId);
                     gross += net + vat;
                     break;
                 }
@@ -290,67 +581,242 @@ public partial class GlBook
                     ile.Qty = -l.Qty;
                     var into = new Ile
                     {
-                        No = ile.No + 1, Date = d.Date, DocId = d.Id, DocNo = d.No, ItemId = item.Id, LocationId = d.ToLocationId,
-                        Qty = l.Qty, ApplyFromIle = ile.No, InvAccountId = M.Inventory(item, d.ToLocationId).Id, SourceCode = reg.SourceCode,
+                        No = ile.No + 1, Date = d.Date, DocId = DocId.From(d.Id), DocNo = d.No, ItemId = ItemId.From(item.Id), LocationId = d.ToLocationId,
+                        Qty = l.Qty, ApplyFromIle = ile.No, InvAccountId = AccountId.From(M.Inventory(item, d.ToLocationId).Id), SourceCode = reg.SourceCode,
                         LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
                     };
                     l.IleNo = ile.No;
                     newIles.Add(ile);
                     newIles.Add(into);
                     continue;
+                case GlKind.PurchaseReceipt when ol != null:
+                {
+                    // 撤销收货 (Undo Receipt — full or partial quantity): reverses exact proportional expected cost & interim GL.
+                    var src = Iles[ol.IleNo - 1];
+                    var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+                    if (srcValues.Any(v => v.ChargeNo != null))
+                        throw new ArgumentException($"{orig!.No} 的 {item.Name} 已经分摊过附加费，不能撤销收货");
+                    var openQty = src.Qty - srcValues.Sum(v => v.InvoicedQty);
+                    var undoQty = l.Qty > 0 ? l.Qty : openQty;
+                    if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开票或撤销，没有可撤销的数量");
+                    if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开票数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
+                    var onHand = Iles.Where(e => e.ItemId == src.ItemId && e.LocationId == src.LocationId
+                        && (src.LotNo == null || e.LotNo == src.LotNo) && (src.SerialNo == null || e.SerialNo == src.SerialNo)).Sum(e => e.Qty);
+                    if (onHand < undoQty) throw new ArgumentException($"{item.Name} 在库只有 {onHand:0.####}，不够撤销 {orig!.No} 收的 {undoQty:0.####}");
+                    var undoneExp = UndoneReceiptExpected(src.No);
+                    var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected;
+                    var revExp = undoQty == openQty ? expOpen : RoundLcy(expOpen * undoQty / openQty);
+                    ile.Qty = -undoQty; ile.ApplyFromIle = src.No; ile.FromReceipt = true;
+                    ile.InvAccountId = src.InvAccountId; ile.OffsetAccountId = src.OffsetAccountId;
+                    ile.InterimAccountId = src.InterimAccountId; ile.AccrualAccountId = src.AccrualAccountId;
+                    ile.FixedAmount = -revExp;
+                    break;
+                }
                 case GlKind.PurchaseReceipt:
-                    // 预期成本 (expected cost): the receipt's amount until the invoice comes.
-                    ile.Qty = l.Qty; ile.FixedAmount = net; ile.FromReceipt = true;
-                    ile.OffsetAccountId = M.Cogs(item, contact).Id;
+                    // 预期成本 (expected cost): the receipt's amount (or standard cost for Standard items) until the invoice comes.
+                    ile.Qty = l.Qty;
+                    ile.FixedAmount = item.Costing == CostingMethod.Standard ? RoundLcy(l.Qty * item.StandardCost) : net;
+                    ile.FromReceipt = true;
+                    ile.OffsetAccountId = AccountId.From(M.Cogs(item, contact).Id);
                     if (M.InvSetup.ExpectedCostPostingToGl)
                     {
-                        ile.InterimAccountId = M.InventoryInterim(item, d.LocationId).Id;
-                        ile.AccrualAccountId = M.InvtAccrualInterim(item, contact).Id;
+                        ile.InterimAccountId = AccountId.From(M.InventoryInterim(item, d.LocationId).Id);
+                        ile.AccrualAccountId = AccountId.From(M.InvtAccrualInterim(item, contact).Id);
                     }
+                    break;
+                case GlKind.SalesShipment when ol != null:
+                {
+                    // 撤销销售发货 (Undo Sales Shipment — full or partial quantity before invoicing): restores stock & reverses expected COGS.
+                    var src = Iles[ol.IleNo - 1];
+                    var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+                    var shippedAbs = Math.Abs(src.Qty);
+                    var invoicedAbs = Math.Abs(srcValues.Sum(v => v.InvoicedQty));
+                    var openQty = shippedAbs - invoicedAbs;
+                    var undoQty = l.Qty > 0 ? l.Qty : openQty;
+                    if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开票或撤销，没有可撤销的发货数量");
+                    if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开票发货数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
+                    var undoneExp = UndoneShipmentExpected(src.No);
+                    var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected; // negative on outbound shipment
+                    var revExp = undoQty == openQty ? expOpen : RoundLcy(expOpen * undoQty / openQty);
+                    ile.Qty = undoQty; ile.ApplyFromIle = src.No; ile.FromShipment = true;
+                    ile.InvAccountId = src.InvAccountId; ile.OffsetAccountId = src.OffsetAccountId;
+                    ile.InterimAccountId = src.InterimAccountId; ile.AccrualAccountId = src.AccrualAccountId;
+                    ile.FixedAmount = -revExp; // positive restoring stock value
+                    break;
+                }
+                case GlKind.SalesShipment:
+                {
+                    var c = M.Cogs(item, contact);
+                    l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
+                    ile.Qty = -l.Qty; ile.FromShipment = true; ile.OffsetAccountId = AccountId.From(c.Id);
+                    if (M.InvSetup.ExpectedCostPostingToGl)
+                    {
+                        ile.InterimAccountId = AccountId.From(M.InventoryInterim(item, d.LocationId).Id);
+                        ile.AccrualAccountId = AccountId.From(M.CogsInterim(item, contact).Id);
+                    }
+                    break;
+                }
+                case GlKind.SalesReturnReceipt when ol != null:
+                {
+                    // 撤销销售退货收货 (Undo Sales Return Receipt — full or partial before crediting)
+                    var src = Iles[ol.IleNo - 1];
+                    var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+                    var openQty = src.Qty - srcValues.Sum(v => v.InvoicedQty);
+                    var undoQty = l.Qty > 0 ? l.Qty : openQty;
+                    if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开贷项或撤销，没有可撤销的数量");
+                    if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开贷项数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
+                    var onHand = Iles.Where(e => e.ItemId == src.ItemId && e.LocationId == src.LocationId
+                        && (src.LotNo == null || e.LotNo == src.LotNo) && (src.SerialNo == null || e.SerialNo == src.SerialNo)).Sum(e => e.Qty);
+                    if (onHand < undoQty) throw new ArgumentException($"{item.Name} 在库只有 {onHand:0.####}，不够撤销 {orig!.No} 退货收货的 {undoQty:0.####}");
+                    var undoneExp = UndoneReturnReceiptExpected(src.No);
+                    var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected;
+                    var revExp = undoQty == openQty ? expOpen : RoundLcy(expOpen * undoQty / openQty);
+                    ile.Qty = -undoQty; ile.ApplyFromIle = src.No; ile.FromReturnReceipt = true;
+                    ile.InvAccountId = src.InvAccountId; ile.OffsetAccountId = src.OffsetAccountId;
+                    ile.InterimAccountId = src.InterimAccountId; ile.AccrualAccountId = src.AccrualAccountId;
+                    ile.FixedAmount = -revExp;
+                    break;
+                }
+                case GlKind.SalesReturnReceipt:
+                {
+                    var c = M.Cogs(item, contact);
+                    l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
+                    ile.Qty = l.Qty; ile.FromReturnReceipt = true; ile.OffsetAccountId = AccountId.From(c.Id);
+                    if (l.ApplyFromIleNo != 0) ile.ApplyFromIle = l.ApplyFromIleNo;
+                    if (M.InvSetup.ExpectedCostPostingToGl)
+                    {
+                        ile.InterimAccountId = AccountId.From(M.InventoryInterim(item, d.LocationId).Id);
+                        ile.AccrualAccountId = AccountId.From(M.CogsInterim(item, contact).Id);
+                    }
+                    break;
+                }
+                case GlKind.PurchaseReturnShipment when ol != null:
+                {
+                    // 撤销采购退货发货 (Undo Purchase Return Shipment — full or partial before crediting)
+                    var src = Iles[ol.IleNo - 1];
+                    var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+                    var shippedAbs = Math.Abs(src.Qty);
+                    var creditedAbs = Math.Abs(srcValues.Sum(v => v.InvoicedQty));
+                    var openQty = shippedAbs - creditedAbs;
+                    var undoQty = l.Qty > 0 ? l.Qty : openQty;
+                    if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开贷项或撤销，没有可撤销的退货发货数量");
+                    if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开贷项退货发货数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
+                    var undoneExp = UndoneReturnShipmentExpected(src.No);
+                    var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected; // negative on outbound
+                    var revExp = undoQty == openQty ? expOpen : RoundLcy(expOpen * undoQty / openQty);
+                    ile.Qty = undoQty; ile.ApplyFromIle = src.No; ile.FromReturnShipment = true;
+                    ile.InvAccountId = src.InvAccountId; ile.OffsetAccountId = src.OffsetAccountId;
+                    ile.InterimAccountId = src.InterimAccountId; ile.AccrualAccountId = src.AccrualAccountId;
+                    ile.FixedAmount = -revExp; // positive restoring stock value
+                    break;
+                }
+                case GlKind.PurchaseReturnShipment:
+                {
+                    ile.Qty = -l.Qty; ile.FromReturnShipment = true;
+                    if (l.ApplyFromIleNo != 0)
+                    {
+                        var src = Iles[l.ApplyFromIleNo - 1];
+                        ile.ApplyFromIle = src.No;
+                        ile.InvAccountId = src.InvAccountId;
+                    }
+                    ile.OffsetAccountId = AccountId.From(M.Cogs(item, contact).Id);
+                    if (M.InvSetup.ExpectedCostPostingToGl)
+                    {
+                        ile.InterimAccountId = AccountId.From(M.InventoryInterim(item, d.LocationId).Id);
+                        ile.AccrualAccountId = AccountId.From(M.InvtAccrualInterim(item, contact).Id);
+                    }
+                    break;
+                }
+                case GlKind.ProductionConsumption:
+                    ile.Qty = -Math.Abs(l.Qty);
+                    ile.OffsetAccountId = AccountId.From(l.OffsetAccountOverrideId ?? M.InvAdj(item).Id);
+                    break;
+                case GlKind.ProductionOutput:
+                    ile.Qty = Math.Abs(l.Qty);
+                    if (l.CostAmount is decimal mfgCost) ile.FixedAmount = mfgCost;
+                    if (l.SourceIleNos is { Count: > 0 }) { ile.SourceIleNos = l.SourceIleNos.ToList(); ile.SourceShare = l.SourceShare; }
+                    ile.OffsetAccountId = AccountId.From(l.OffsetAccountOverrideId ?? M.InvAdj(item).Id);
                     break;
                 case GlKind.Adjustment:
                     ile.Qty = l.Qty;
                     if (l.Qty > 0 && l.CostAmount is decimal costAmount) ile.FixedAmount = costAmount;
-                    ile.OffsetAccountId = M.InvAdj(item).Id;
+                    if (l.Qty > 0 && l.SourceIleNos is { Count: > 0 }) { ile.SourceIleNos = l.SourceIleNos.ToList(); ile.SourceShare = l.SourceShare; }
+                    ile.OffsetAccountId = AccountId.From(l.OffsetAccountOverrideId ?? M.InvAdj(item).Id);
                     if (ol != null) ile.ApplyFromIle = ol.IleNo;
                     break;
             }
             l.IleNo = ile.No;
             newIles.Add(ile);
         }
-        if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.SalesInvoice or GlKind.SalesCreditMemo)
+        _calcF = null;
+        if (d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote
+                   or GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote)
             PartyEntry(d, orig, contact!, gross, fcy ? grossF : gross);
 
-        // Inventory value: purchases at their invoiced amount; everything else at the cost the replay gives now.
+        // Inventory value: purchases at their invoiced amount (or StandardCost + Variance); everything else at the cost the replay gives now.
         Iles.AddRange(newIles);
         foreach (var e in newIles) Index(e);
-        var exp = Replay(newIles.Select(e => e.ItemId).Distinct());
+        var exp = Replay(newIles.Select(e => (int)e.ItemId).Distinct());
         foreach (var ile in newIles)
         {
             if (ile.FromReceipt) { PostReceiptValue(d, ile); continue; }
+            if (ile.FromShipment) { PostShipmentValue(d, ile, exp); continue; }
+            if (ile.FromReturnReceipt) { PostReturnReceiptValue(d, ile, exp); continue; }
+            if (ile.FromReturnShipment) { PostReturnShipmentValue(d, ile, exp); continue; }
+            var item = M.ItemById(ile.ItemId)!;
+            var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
+
+            // Standard Cost inbound variance handling: inventory receives Qty * StandardCost; difference posts to Variance account.
+            if (item.Costing == CostingMethod.Standard && ile.Qty > 0 && ile.FixedAmount is decimal actualInb
+                && d.Kind is GlKind.PurchaseInvoice or GlKind.Adjustment or GlKind.ProductionOutput)
+            {
+                var stdVal = RoundLcy(ile.Qty * item.StandardCost);
+                var variance = actualInb - stdVal;
+                var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.Transfer ? 0 : ile.OffsetAccountId;
+                var ve = AddValue(d, ile, d.Date, ile.InvAccountId, offset, stdVal, false);
+                ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty;
+                Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), stdVal, $"{item.Name} 存货（标准成本）", ile.LocationId, item.Id, line);
+                if (offset != 0)
+                    Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -actualInb, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
+                if (variance != 0)
+                {
+                    var varCell = d.Kind == GlKind.ProductionOutput ? M.MfgVariance(item)
+                        : d.Kind == GlKind.PurchaseInvoice ? M.PurchaseVariance(item, contact)
+                        : M.InventoryVariance(item);
+                    var vve = AddValue(d, ile, d.Date, 0, varCell.Id, variance, false);
+                    vve.EntryType = ValueEntryType.Variance;
+                    Gl(d, d.Date, varCell, variance, $"{item.Name} 标准成本差异", ile.LocationId, item.Id, line);
+                }
+                continue;
+            }
+
             var first = true;
-            var parts = ile.FixedAmount is decimal f
+            var parts = ile.FixedAmount is decimal f && item.Costing != CostingMethod.Standard
                 ? [(ile.InvAccountId, f)]
                 : exp.Where(kv => kv.Key.Ile == ile.No).Select(kv => (kv.Key.Acc, kv.Value)).ToList();
             foreach (var (acc, amount) in parts)
             {
-                var item = M.ItemById(ile.ItemId)!;
-                var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.Transfer ? 0 : ile.OffsetAccountId;
+                // PurchaseCreditMemo offsets AP directly (no COGS pair unless return price != cost, handled below).
+                var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.Transfer ? 0 : ile.OffsetAccountId;
                 var ve = AddValue(d, ile, d.Date, acc, offset, amount, false);
                 // Shipped / received and invoiced at once: the first value entry carries the quantity, invoiced in full.
                 if (first) { ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty; first = false; }
-                var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
-                Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line);
+                // A foreign-currency purchase invoice's inventory line is the invoice line's amount in its currency.
+                Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line,
+                    ile.FixedAmount != null && _ileFcy.TryGetValue(ile.No, out var invF) ? invF : null);
                 if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
             }
         }
         foreach (var (l, actual) in invoiced) InvoiceReceipt(d, l, actual);
+        foreach (var l in invoicedShipments) InvoiceShipment(d, l);
+        foreach (var l in creditedReturnReceipts) CreditReturnReceipt(d, l);
+        foreach (var (l, retNet) in creditedReturnShipments) CreditReturnShipment(d, l, retNet);
         foreach (var (l, ch, total) in charges) AssignCharge(d, contact!, l, ch, total);
-        // A vendor return at a cost different from its price: the difference goes to COGS so the entry balances.
+        // A vendor return at a cost different from its price: ONLY the actual difference goes to variance/COGS so the entry balances.
         if (d.Kind == GlKind.PurchaseCreditMemo && newIles.Count > 0)
         {
             var diff = Entries.Where(e => e.RegisterNo == reg.No).Sum(e => e.Debit - e.Credit);
-            if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, "差额"), -diff, "退货成本差额");
+            if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, "采购退货成本差额"), -diff, "采购退货成本差额");
         }
         var hook = _hook;
         _hook = null;
@@ -364,13 +830,19 @@ public partial class GlBook
     /// is applied to the invoice it corrects (BC: 核销到单据号 on a corrective credit memo).
     void PartyEntry(GlDoc d, GlDoc? orig, Contact contact, decimal gross, decimal grossF)
     {
-        var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo;
+        var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
         var control = sale ? M.Receivables(contact) : M.Payables(contact);
-        Gl(d, d.Date, control, gross, sale ? "应收" : "应付");
+        Gl(d, d.Date, control, gross, sale ? "应收" : "应付", fcy: grossF);
         var side = sale ? CvSide.Customer : CvSide.Vendor;
-        var type = d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice ? CvDocType.Invoice : CvDocType.CreditMemo;
-        var (due, discDate, pct) = d.DueDate != null || d.PmtDiscDate != null ? (d.DueDate ?? d.Date, d.PmtDiscDate, d.PmtDiscPct) : DueDates(contact, d.Date, type);
-        if (type == CvDocType.Invoice) { d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = pct; }
+        var type = d.Kind switch
+        {
+            GlKind.SalesInvoice or GlKind.PurchaseInvoice => CvDocType.Invoice,
+            GlKind.SalesDebitNote or GlKind.PurchaseDebitNote => CvDocType.DebitNote,
+            _ => CvDocType.CreditMemo
+        };
+        var dueType = type == CvDocType.DebitNote ? CvDocType.Invoice : type;
+        var (due, discDate, pct) = d.DueDate != null || d.PmtDiscDate != null ? (d.DueDate ?? d.Date, d.PmtDiscDate, d.PmtDiscPct) : DueDates(contact, d.Date, dueType);
+        if (type is CvDocType.Invoice or CvDocType.DebitNote) { d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = pct; }
         var e = NewCv(side, d, contact, type, grossF, gross, control, $"{d.Kind.Text()} {d.No}", due, discDate, pct);
         if (orig != null && type == CvDocType.CreditMemo
             && CvEntries.FirstOrDefault(x => x.Side == side && x.DocId == orig.Id && x.DocNo == orig.No && x.Open) is { } inv && e.Remaining != 0)
@@ -386,7 +858,14 @@ public partial class GlBook
             case GlKind.PurchaseInvoice:
             {
                 var (vat, nd) = PostLineTaxes(d, l, item, calc, full ? 0 : M.Purchase(item, contact).Id);
-                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, $"{item.Name} 采购（{what}）{(nd != 0 ? "，含不可抵扣进项税" : "")}", 0, item.Id, l);
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, $"{item.Name} 采购（{what}）{(nd != 0 ? "，含不可抵扣进项税" : "")}", 0, item.Id, l, NetF(1, true));
+                gross -= net + vat;
+                break;
+            }
+            case GlKind.PurchaseDebitNote:
+            {
+                var (vat, nd) = PostLineTaxes(d, l, item, calc, full ? 0 : M.Purchase(item, contact).Id);
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, $"{item.Name} 采购借项{(nd != 0 ? "，含不可抵扣进项税" : "")}", 0, item.Id, l, NetF(1, true));
                 gross -= net + vat;
                 break;
             }
@@ -395,8 +874,20 @@ public partial class GlBook
                 if (!full)
                 {
                     var s = M.Sales(item, contact);
-                    l.SalesAccountId = s.Id; l.SalesSource = s.Source;
-                    Gl(d, d.Date, s, -net, $"{item.Name} 收入（{what}）", 0, item.Id, l);
+                    l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
+                    Gl(d, d.Date, s, -net, $"{item.Name} 收入（{what}）", 0, item.Id, l, NetF(-1));
+                }
+                var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
+                gross += net + vat;
+                break;
+            }
+            case GlKind.SalesDebitNote:
+            {
+                if (!full)
+                {
+                    var s = M.Sales(item, contact);
+                    l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
+                    Gl(d, d.Date, s, -net, $"{item.Name} 销售借项", 0, item.Id, l, NetF(-1));
                 }
                 var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
                 gross += net + vat;
@@ -404,8 +895,16 @@ public partial class GlBook
             }
             case GlKind.SalesCreditMemo:
             {
-                l.SalesAccountId = ol!.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
-                if (!full) Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l);
+                if (ol != null && ol.SalesAccountId != 0)
+                {
+                    l.SalesAccountId = ol.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
+                }
+                else
+                {
+                    var s = M.Sales(item, contact);
+                    l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
+                }
+                if (!full) Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l, NetF(1));
                 var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
                 gross -= net + vat;
                 break;
@@ -413,7 +912,7 @@ public partial class GlBook
             case GlKind.PurchaseCreditMemo:
             {
                 var (vat, nd) = PostLineTaxes(d, l, item, calc, full ? 0 : M.Purchase(item, contact).Id);
-                if (!full) Gl(d, d.Date, M.Purchase(item, contact), -(net + nd), $"{item.Name} 冲采购", 0, item.Id, l);
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), -(net + nd), $"{item.Name} 冲采购", 0, item.Id, l, NetF(-1, true));
                 gross += net + vat;
                 break;
             }
@@ -426,8 +925,8 @@ public partial class GlBook
     {
         var v = new ValueEntry
         {
-            No = Values.Count + 1, IleNo = ile.No, Date = date, DocNo = adj ? $"调整成本#{_reg!.No}" : d.No, ItemId = ile.ItemId,
-            Amount = amount, InvAccountId = acc, OffsetAccountId = offset, IsAdjustment = adj, ValuationDate = ile.Date,
+            No = Values.Count + 1, IleNo = IleNo.From(ile.No), Date = date, DocNo = adj ? $"调整成本#{_reg!.No}" : d.No, ItemId = ile.ItemId,
+            Amount = amount, InvAccountId = AccountId.From(acc), OffsetAccountId = AccountId.From(offset), IsAdjustment = adj, ValuationDate = ile.Date,
             SourceCode = _reg!.SourceCode
         };
         Values.Add(v);
@@ -444,17 +943,83 @@ public partial class GlBook
     {
         GlKind.SalesInvoice => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
         GlKind.SalesCreditMemo => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
+        GlKind.SalesReturnReceipt => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
         GlKind.Adjustment => "② 调整科目",
         _ => "② 成本科目"
     };
 
     // ---------- cost ----------
-    class Pool { public int Acc; public decimal Qty; public decimal Value; }
+    sealed class Pool { public int Loc; public int Acc; public decimal Qty; public decimal Value; }
+    sealed class FifoLayer
+    {
+        public int IleNo; public int Loc; public int Acc; public DateTime Date; public DateTime? Expiry;
+        public string? LotNo; public decimal QtyRem; public decimal ValRem;
+    }
+    sealed class NegOut { public int IleNo; public int Loc; public int Acc; public decimal QtyRem; }
 
-    /// What every item ledger entry's cost should be, per inventory account, replaying by posting date.
-    /// Cost: moving average within each account's pool; outbound drains the oldest account's pool first,
-    /// so stock received into an old account is relieved from that account.
-    public Dictionary<(int Ile, int Acc), decimal> Replay(IEnumerable<int>? itemIds = null)
+    /// Expands requested itemIds with any downstream assembled/manufactured parent items (via SourceIleNos)
+    /// and orders items topologically so components are ALWAYS replayed before their parent products.
+    List<int> OrderItemsForReplay(IEnumerable<int>? requested)
+    {
+        // Build dependency graph: componentItemId -> parentItemIds (from ILEs with SourceIleNos)
+        var dependents = new Dictionary<int, HashSet<int>>();
+        var prereqs = new Dictionary<int, HashSet<int>>();
+        foreach (var ile in Iles)
+        {
+            if (ile.SourceIleNos is not { Count: > 0 }) continue;
+            foreach (var srcNo in ile.SourceIleNos)
+            {
+                if (srcNo < 1 || srcNo > Iles.Count) continue;
+                var compItem = Iles[srcNo - 1].ItemId;
+                if (compItem == ile.ItemId) continue;
+                if (!dependents.TryGetValue(compItem, out var ds)) dependents[compItem] = ds = [];
+                ds.Add(ile.ItemId);
+                if (!prereqs.TryGetValue(ile.ItemId, out var ps)) prereqs[ile.ItemId] = ps = [];
+                ps.Add(compItem);
+            }
+        }
+
+        HashSet<int> scope;
+        if (requested == null)
+        {
+            scope = _byItem.Keys.ToHashSet();
+        }
+        else
+        {
+            scope = new HashSet<int>(requested);
+            // Include prerequisites AND downstream dependents so assembly/mfg cost adjustments propagate end-to-end
+            var queue = new Queue<int>(scope);
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                if (prereqs.TryGetValue(cur, out var ps))
+                    foreach (var p in ps) if (scope.Add(p)) queue.Enqueue(p);
+                if (dependents.TryGetValue(cur, out var ds))
+                    foreach (var d in ds) if (scope.Add(d)) queue.Enqueue(d);
+            }
+        }
+
+        // Kahn topological sort
+        var inDeg = scope.ToDictionary(id => id, id => prereqs.TryGetValue(id, out var ps) ? ps.Count(scope.Contains) : 0);
+        var ready = new Queue<int>(inDeg.Where(kv => kv.Value == 0).Select(kv => kv.Key).OrderBy(x => x));
+        var ordered = new List<int>(scope.Count);
+        while (ready.Count > 0)
+        {
+            var id = ready.Dequeue();
+            ordered.Add(id);
+            if (dependents.TryGetValue(id, out var ds))
+                foreach (var d in ds.Where(scope.Contains))
+                    if (--inDeg[d] == 0) ready.Enqueue(d);
+        }
+        // Fallback for any unexpected cycle
+        foreach (var id in scope.Where(x => !ordered.Contains(x))) ordered.Add(id);
+        return ordered;
+    }
+
+    /// What every item ledger entry's cost should be, per inventory account, replaying chronologically by posting date.
+    /// Implements all four costing methods: Average (per-location default or company-wide), FIFO (with FEFO + ItemApplication + negative fill),
+    /// Standard (fixed standard cost + chronological standard revaluations), and Specific (per lot/serial), plus assembly/production cost rollup.
+    public Dictionary<(int Ile, int Acc), decimal> Replay(IEnumerable<int>? itemIds = null, DateTime? upToDate = null)
     {
         var exp = new Dictionary<(int Ile, int Acc), decimal>();
         var totals = new Dictionary<int, decimal>();
@@ -466,125 +1031,470 @@ public partial class GlBook
         }
         bool Get(int no, out Ile e) { e = no >= 1 && no <= Iles.Count ? Iles[no - 1] : null!; return e != null; }
         GetIle getIle = Get;
-        // An inbound purchase costs what was posted to it directly: the invoice, or the receipt's expected cost and its invoice,
-        // plus item charges assigned to it later (BC: direct cost value entries; Adjust Cost carries them to what was sold).
+
         var direct = DirectCosts();
         decimal Fixed(Ile e, decimal f) => direct.TryGetValue(e.No, out var posted) ? posted : f;
 
-        foreach (var id in itemIds ?? _byItem.Keys)
+        // Index revaluation ValueEntries per item for chronological interleaving
+        var revalsByItem = Values
+            .Where(v => v.EntryType == ValueEntryType.Revaluation && (upToDate == null || v.Date <= upToDate.Value))
+            .GroupBy(v => v.ItemId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(v => v.Date).ThenBy(v => v.No).ToList());
+
+        var orderedIds = OrderItemsForReplay(itemIds);
+        var recordApps = upToDate == null;
+        var itemSet = orderedIds.ToHashSet();
+        if (recordApps) Applications.RemoveAll(a => a.InboundIleNo >= 1 && a.InboundIleNo <= Iles.Count && itemSet.Contains(Iles[a.InboundIleNo - 1].ItemId));
+        var nextAppNo = Applications.Count == 0 ? 1 : Applications.Max(a => a.No) + 1;
+        void AddApp(int inb, int outb, decimal qty, decimal cost, bool fillsNeg = false)
         {
-            var g = _byItem.GetValueOrDefault(id) ?? [];
-            if (M.ItemById(id) is { Costing: CostingMethod.Specific }) { ReplaySpecific(g, Add, Total, getIle, Fixed); continue; }
-            var pools = new List<Pool>();
-            decimal lastUnit = 0;
-            Pool P(int acc)
+            if (!recordApps || qty <= 0) return;
+            Applications.Add(new ItemApplication { No = nextAppNo++, InboundIleNo = IleNo.From(inb), OutboundIleNo = IleNo.From(outb), Qty = qty, CostAllocated = cost, FillsNegative = fillsNeg });
+        }
+
+        // Helper: resolve inbound cost from SourceIleNos (assembly/mfg rollup), FixedAmount, ApplyFromIle, or fallback
+        decimal? ResolveInboundFixed(Ile e)
+        {
+            if (e.SourceIleNos is { Count: > 0 })
             {
-                var p = pools.FirstOrDefault(x => x.Acc == acc);
-                if (p == null) pools.Add(p = new Pool { Acc = acc });
-                return p;
+                decimal sum = e.ExtraOutputCost;
+                foreach (var srcNo in e.SourceIleNos)
+                    sum += -Total(srcNo); // consumed ILEs have negative cost total
+                var share = e.SourceShare > 0m ? e.SourceShare : 1m;
+                return RoundLcy(sum * share);
             }
-            foreach (var e in g)
+            if (e.FixedAmount is decimal f) return Fixed(e, f);
+            if (e.ApplyFromIle != 0 && Get(e.ApplyFromIle, out var from) && from.Qty != 0)
+                return RoundLcy(e.Qty * Math.Abs(Total(from.No)) / Math.Abs(from.Qty));
+            return null;
+        }
+
+        foreach (var id in orderedIds)
+        {
+            var item = M.ItemById(id) ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到商品 #{id}");
+            var g = (_byItem.GetValueOrDefault(id) ?? []).Where(e => upToDate == null || e.Date <= upToDate.Value).ToList();
+            var revals = revalsByItem.GetValueOrDefault(ItemId.From(id)) ?? [];
+
+            switch (item.Costing)
             {
-                var tq = pools.Sum(p => p.Qty);
-                var avg = tq > 0 ? pools.Sum(p => p.Value) / tq : lastUnit;
-                if (e.Qty > 0)
-                {
-                    decimal amount;
-                    if (e.FixedAmount is decimal f) amount = Fixed(e, f);
-                    else if (e.ApplyFromIle != 0 && Get(e.ApplyFromIle, out var from) && from.Qty != 0)
-                        amount = Money.Round(e.Qty * Total(from.No) / from.Qty);
-                    else amount = Money.Round(e.Qty * avg);
-                    var p = P(e.InvAccountId);
-                    p.Qty += e.Qty; p.Value += amount;
-                    Add(e.No, p.Acc, amount);
-                    // Quantity back to zero with value left: the residual goes to COGS.
-                    if (p.Qty == 0 && p.Value != 0) { Add(e.No, p.Acc, -p.Value); p.Value = 0; }
-                }
-                else
-                {
-                    var remaining = -e.Qty;
-                    if (e.ApplyFromIle != 0 && Get(e.ApplyFromIle, out var inb) && inb.Qty != 0)
-                    {
-                        var p = P(inb.InvAccountId);
-                        var cost = Money.Round(remaining * Total(inb.No) / inb.Qty);
-                        p.Qty -= remaining; p.Value -= cost; Add(e.No, p.Acc, -cost);
-                        remaining = 0;
-                    }
-                    foreach (var p in pools.Where(p => p.Qty > 0).ToList())
-                    {
-                        if (remaining == 0) break;
-                        var take = Math.Min(remaining, p.Qty);
-                        var cost = take == p.Qty ? p.Value : Money.Round(take * p.Value / p.Qty);
-                        p.Qty -= take; p.Value -= cost; Add(e.No, p.Acc, -cost);
-                        remaining -= take;
-                    }
-                    if (remaining > 0)
-                    {
-                        // Negative stock: on the account in force at posting, at the last known cost.
-                        var p = P(e.InvAccountId);
-                        var cost = Money.Round(remaining * avg);
-                        p.Qty -= remaining; p.Value -= cost; Add(e.No, p.Acc, -cost);
-                    }
-                }
-                var q = pools.Sum(p => p.Qty);
-                if (q > 0) lastUnit = pools.Sum(p => p.Value) / q;
+                case CostingMethod.Specific:
+                    ReplaySpecific(g, revals, Add, Total, getIle, ResolveInboundFixed, AddApp);
+                    break;
+                case CostingMethod.Fifo:
+                    ReplayFifo(item, g, revals, Add, Total, getIle, ResolveInboundFixed, AddApp);
+                    break;
+                case CostingMethod.Standard:
+                    ReplayStandard(item, g, revals, Add);
+                    break;
+                case CostingMethod.Average:
+                    ReplayAverage(g, revals, M.InvSetup.AverageCostCalcType, Add, Total, getIle, ResolveInboundFixed);
+                    break;
+                default:
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"不支持的成本计价方法：{item.Costing}");
             }
         }
         return exp;
     }
 
-    /// 个别计价: every lot / serial is its own cost bucket; outbound takes the cost of the same lot / serial.
-    static void ReplaySpecific(IEnumerable<Ile> g, Action<int, int, decimal> add, Func<int, decimal> total, GetIle get, Func<Ile, decimal, decimal> fixedOf)
+    /// Weighted Average costing:
+    /// - ItemLocation (default): each (Location, InvAccount) has its own pool; outbound strictly drains its own Location (fixes cross-location 78.65 inflation).
+    /// - Item: outbound still relieves its own Location's inventory account, valued at company-wide moving average.
+    void ReplayAverage(
+        List<Ile> g, List<ValueEntry> revals, AverageCostCalcType calcType,
+        Action<int, int, decimal> add, Func<int, decimal> total, GetIle get, Func<Ile, decimal?> resolveInb)
     {
-        var buckets = new Dictionary<string, (decimal Qty, decimal Value, int Acc)>();
+        var pools = new List<Pool>();
+        var lastUnitByLoc = new Dictionary<int, decimal>();
+        decimal lastGlobalUnit = 0m;
+        var rvIdx = 0;
+
+        Pool P(int loc, int acc)
+        {
+            var p = pools.FirstOrDefault(x => x.Loc == loc && x.Acc == acc);
+            if (p == null) pools.Add(p = new Pool { Loc = loc, Acc = acc });
+            return p;
+        }
+
+        void ApplyRevalsBefore(DateTime date)
+        {
+            while (rvIdx < revals.Count && revals[rvIdx].Date < date)
+            {
+                var rv = revals[rvIdx++];
+                var ile = Iles[rv.IleNo - 1];
+                var p = P(ile.LocationId, rv.InvAccountId);
+                p.Value += rv.Amount;
+                add(rv.IleNo, rv.InvAccountId, rv.Amount);
+            }
+        }
+
+        void ApplyRevalsFor(Ile e)
+        {
+            while (rvIdx < revals.Count && revals[rvIdx].Date == e.Date && revals[rvIdx].IleNo == e.No)
+            {
+                var rv = revals[rvIdx++];
+                var p = P(e.LocationId, rv.InvAccountId);
+                p.Value += rv.Amount;
+                add(rv.IleNo, rv.InvAccountId, rv.Amount);
+            }
+        }
+
         foreach (var e in g)
         {
-            var key = e.SerialNo ?? e.LotNo ?? "";
-            (decimal Qty, decimal Value, int Acc) b = buckets.GetValueOrDefault(key, (0m, 0m, e.InvAccountId));
+            ApplyRevalsBefore(e.Date);
+
+            decimal CurrentAvg(int loc)
+            {
+                if (calcType == AverageCostCalcType.Item)
+                {
+                    var tq = pools.Sum(p => p.Qty);
+                    return tq > 0 ? pools.Sum(p => p.Value) / tq : lastGlobalUnit;
+                }
+                var locPools = pools.Where(p => p.Loc == loc).ToList();
+                var lq = locPools.Sum(p => p.Qty);
+                return lq > 0 ? locPools.Sum(p => p.Value) / lq
+                    : lastUnitByLoc.TryGetValue(loc, out var lu) ? lu
+                    : lastGlobalUnit;
+            }
+
             if (e.Qty > 0)
             {
-                var amount = (e.FixedAmount is decimal f ? fixedOf(e, f) : (decimal?)null)
-                    ?? (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var from) && from.Qty != 0 ? Money.Round(e.Qty * total(from.No) / from.Qty) : 0m);
-                b = (b.Qty + e.Qty, b.Value + amount, e.InvAccountId);
+                var amount = resolveInb(e) ?? RoundLcy(e.Qty * CurrentAvg(e.LocationId));
+                var p = P(e.LocationId, e.InvAccountId);
+                p.Qty += e.Qty; p.Value += amount;
+                add(e.No, p.Acc, amount);
+                if (p.Qty == 0 && p.Value != 0) { add(e.No, p.Acc, -p.Value); p.Value = 0; }
+            }
+            else
+            {
+                var remaining = -e.Qty;
+                if ((e.FromReceipt || e.FromReturnReceipt) && e.FixedAmount is decimal undoFixed)
+                {
+                    // Undo Purchase Receipt / Undo Sales Return Receipt keeps its exact reversed expected amount so later invoicing/crediting never creates ghost diffs.
+                    var p = P(e.LocationId, e.InvAccountId);
+                    p.Qty -= remaining; p.Value += undoFixed; add(e.No, p.Acc, undoFixed);
+                    remaining = 0;
+                }
+                else if (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var inb) && inb.Qty != 0)
+                {
+                    var p = P(inb.LocationId, inb.InvAccountId);
+                    var cost = RoundLcy(remaining * Math.Abs(total(inb.No)) / Math.Abs(inb.Qty));
+                    p.Qty -= remaining; p.Value -= cost; add(e.No, p.Acc, -cost);
+                    remaining = 0;
+                }
+
+                // Strictly drain pools matching THIS outbound entry's LocationId (oldest account first for COA/group migration safety)
+                var locPools = pools.Where(p => p.Loc == e.LocationId && p.Qty > 0).ToList();
+                var companyAvg = calcType == AverageCostCalcType.Item ? CurrentAvg(e.LocationId) : 0m;
+                foreach (var p in locPools)
+                {
+                    if (remaining == 0) break;
+                    var take = Math.Min(remaining, p.Qty);
+                    decimal cost;
+                    if (take == p.Qty) cost = p.Value;
+                    else if (calcType == AverageCostCalcType.Item) cost = RoundLcy(take * companyAvg);
+                    else cost = RoundLcy(take * p.Value / p.Qty);
+                    p.Qty -= take; p.Value -= cost; add(e.No, p.Acc, -cost);
+                    remaining -= take;
+                }
+
+                if (remaining > 0)
+                {
+                    var p = P(e.LocationId, e.InvAccountId);
+                    var cost = RoundLcy(remaining * CurrentAvg(e.LocationId));
+                    p.Qty -= remaining; p.Value -= cost; add(e.No, p.Acc, -cost);
+                }
+            }
+
+            ApplyRevalsFor(e);
+            var locQ = pools.Where(p => p.Loc == e.LocationId).Sum(p => p.Qty);
+            if (locQ > 0) lastUnitByLoc[e.LocationId] = pools.Where(p => p.Loc == e.LocationId).Sum(p => p.Value) / locQ;
+            var allQ = pools.Sum(p => p.Qty);
+            if (allQ > 0) lastGlobalUnit = pools.Sum(p => p.Value) / allQ;
+        }
+        ApplyRevalsBefore(DateTime.MaxValue);
+    }
+
+    /// FIFO (and FEFO for LotExpiry items) with ItemApplication cost linking, negative stock fill, and chronological Revaluation.
+    void ReplayFifo(
+        Item item, List<Ile> g, List<ValueEntry> revals,
+        Action<int, int, decimal> add, Func<int, decimal> total, GetIle get, Func<Ile, decimal?> resolveInb,
+        Action<int, int, decimal, decimal, bool> addApp)
+    {
+        var layers = new List<FifoLayer>();
+        var negatives = new List<NegOut>();
+        var allocCostByOut = new Dictionary<int, decimal>();
+        var lastUnitByLoc = new Dictionary<int, decimal>();
+        decimal lastGlobalUnit = 0m;
+        var rvIdx = 0;
+
+        void ApplyOneReval(ValueEntry rv)
+        {
+            var layer = layers.FirstOrDefault(l => l.IleNo == rv.IleNo && l.QtyRem > 0);
+            if (layer != null) layer.ValRem += rv.Amount;
+            else
+            {
+                var ile = Iles[rv.IleNo - 1];
+                var fallback = layers.LastOrDefault(l => l.Loc == ile.LocationId && l.QtyRem > 0);
+                if (fallback != null) fallback.ValRem += rv.Amount;
+            }
+            add(rv.IleNo, rv.InvAccountId, rv.Amount);
+        }
+
+        void ApplyRevalsBefore(DateTime date)
+        {
+            while (rvIdx < revals.Count && revals[rvIdx].Date < date)
+                ApplyOneReval(revals[rvIdx++]);
+        }
+
+        foreach (var e in g)
+        {
+            ApplyRevalsBefore(e.Date);
+
+            if (e.Qty > 0)
+            {
+                var unitFallback = lastUnitByLoc.TryGetValue(e.LocationId, out var lu) ? lu : lastGlobalUnit;
+                var amount = resolveInb(e) ?? RoundLcy(e.Qty * unitFallback);
                 add(e.No, e.InvAccountId, amount);
+                if (e.Qty > 0)
+                {
+                    var u = amount / e.Qty;
+                    lastUnitByLoc[e.LocationId] = u;
+                    lastGlobalUnit = u;
+                }
+
+                var qtyRem = e.Qty;
+                var valRem = amount;
+
+                // Fill open negative outbounds at the same location oldest-first (BC / Rust fill_negative)
+                foreach (var neg in negatives.Where(n => n.Loc == e.LocationId && n.QtyRem > 0).ToList())
+                {
+                    if (qtyRem <= 0) break;
+                    var take = Math.Min(neg.QtyRem, qtyRem);
+                    var cost = take == qtyRem ? valRem : RoundLcy(take * valRem / qtyRem);
+                    qtyRem -= take; valRem -= cost; neg.QtyRem -= take;
+                    addApp(e.No, neg.IleNo, take, cost, true);
+                    allocCostByOut[neg.IleNo] = allocCostByOut.GetValueOrDefault(neg.IleNo) + cost;
+                    var prevOutVal = total(neg.IleNo);
+                    var estRem = neg.QtyRem > 0 ? RoundLcy(neg.QtyRem * (lastUnitByLoc.TryGetValue(e.LocationId, out var lu2) ? lu2 : lastGlobalUnit)) : 0m;
+                    var allocSum = allocCostByOut.GetValueOrDefault(neg.IleNo);
+                    var target = -(allocSum + estRem);
+                    var diff = target - prevOutVal;
+                    if (diff != 0) add(neg.IleNo, neg.Acc, diff);
+                }
+                negatives.RemoveAll(n => n.QtyRem <= 0);
+
+                if (qtyRem > 0)
+                {
+                    layers.Add(new FifoLayer
+                    {
+                        IleNo = e.No, Loc = e.LocationId, Acc = e.InvAccountId,
+                        Date = e.Date, Expiry = e.Expiry, LotNo = e.LotNo,
+                        QtyRem = qtyRem, ValRem = valRem
+                    });
+                }
+                while (rvIdx < revals.Count && revals[rvIdx].Date == e.Date && revals[rvIdx].IleNo == e.No)
+                    ApplyOneReval(revals[rvIdx++]);
+            }
+            else
+            {
+                var remaining = -e.Qty;
+
+                if ((e.FromReceipt || e.FromReturnReceipt) && e.FixedAmount is decimal undoFixed)
+                {
+                    var exactLayer = layers.FirstOrDefault(l => l.IleNo == e.ApplyFromIle && l.QtyRem > 0);
+                    var absCost = -undoFixed;
+                    if (exactLayer != null)
+                    {
+                        exactLayer.QtyRem = Math.Max(0, exactLayer.QtyRem - remaining);
+                        exactLayer.ValRem -= absCost;
+                    }
+                    add(e.No, e.InvAccountId, undoFixed);
+                    addApp(e.ApplyFromIle, e.No, remaining, absCost, false);
+                    remaining = 0;
+                }
+                else if (e.ApplyFromIle != 0 && get(e.ApplyFromIle, out var inb) && inb.Qty != 0)
+                {
+                    var exactLayer = layers.FirstOrDefault(l => l.IleNo == inb.No && l.QtyRem > 0);
+                    decimal cost;
+                    if (exactLayer != null && exactLayer.QtyRem >= remaining)
+                    {
+                        cost = remaining == exactLayer.QtyRem ? exactLayer.ValRem : RoundLcy(remaining * exactLayer.ValRem / exactLayer.QtyRem);
+                        exactLayer.QtyRem -= remaining;
+                        exactLayer.ValRem -= cost;
+                    }
+                    else
+                    {
+                        cost = RoundLcy(remaining * Math.Abs(total(inb.No)) / Math.Abs(inb.Qty));
+                        if (exactLayer != null) { exactLayer.QtyRem = Math.Max(0, exactLayer.QtyRem - remaining); exactLayer.ValRem = Math.Max(0, exactLayer.ValRem - cost); }
+                    }
+                    add(e.No, inb.InvAccountId, -cost);
+                    addApp(inb.No, e.No, remaining, cost, false);
+                    remaining = 0;
+                }
+
+                if (remaining > 0)
+                {
+                    IEnumerable<FifoLayer> candidates = layers.Where(l => l.Loc == e.LocationId && l.QtyRem > 0
+                        && (e.LotNo == null || string.Equals(l.LotNo, e.LotNo, StringComparison.OrdinalIgnoreCase)));
+                    candidates = item.Tracking == TrackingCode.LotExpiry
+                        ? candidates.OrderBy(l => l.Expiry ?? DateTime.MaxValue).ThenBy(l => l.Date).ThenBy(l => l.IleNo)
+                        : candidates.OrderBy(l => l.Date).ThenBy(l => l.IleNo);
+
+                    foreach (var layer in candidates.ToList())
+                    {
+                        if (remaining <= 0) break;
+                        var take = Math.Min(remaining, layer.QtyRem);
+                        var cost = take == layer.QtyRem ? layer.ValRem : RoundLcy(take * layer.ValRem / layer.QtyRem);
+                        layer.QtyRem -= take;
+                        layer.ValRem -= cost;
+                        add(e.No, layer.Acc, -cost);
+                        addApp(layer.IleNo, e.No, take, cost, false);
+                        allocCostByOut[e.No] = allocCostByOut.GetValueOrDefault(e.No) + cost;
+                        remaining -= take;
+                    }
+                }
+
+                if (remaining > 0)
+                {
+                    var unitEst = lastUnitByLoc.TryGetValue(e.LocationId, out var lu) ? lu : lastGlobalUnit;
+                    var estCost = RoundLcy(remaining * unitEst);
+                    add(e.No, e.InvAccountId, -estCost);
+                    negatives.Add(new NegOut { IleNo = e.No, Loc = e.LocationId, Acc = e.InvAccountId, QtyRem = remaining });
+                }
+            }
+        }
+        ApplyRevalsBefore(DateTime.MaxValue);
+    }
+
+    /// Standard Cost valuation: every inbound and outbound is valued strictly at the active StandardCost on its date
+    /// (with chronological Revaluation entries updating the active standard cost after entries on/before the revaluation date).
+    void ReplayStandard(Item item, List<Ile> g, List<ValueEntry> revals, Action<int, int, decimal> add)
+    {
+        var stdCost = item.StandardCost;
+        if (revals.Count > 0)
+        {
+            var firstDirect = Values.FirstOrDefault(v => v.ItemId == item.Id && v.EntryType == ValueEntryType.DirectCost && v.IleQty > 0);
+            if (firstDirect != null && firstDirect.IleQty != 0)
+                stdCost = Math.Round(firstDirect.Amount / firstDirect.IleQty, 4, MidpointRounding.AwayFromZero);
+        }
+
+        var rvIdx = 0;
+        void ApplyRevalsBefore(DateTime date)
+        {
+            while (rvIdx < revals.Count && revals[rvIdx].Date < date)
+            {
+                var rv = revals[rvIdx++];
+                add(rv.IleNo, rv.InvAccountId, rv.Amount);
+                if (rv.RevalUnitCost is decimal newStd) stdCost = newStd;
+            }
+        }
+
+        foreach (var e in g)
+        {
+            ApplyRevalsBefore(e.Date);
+            var amt = RoundLcy(e.Qty * stdCost);
+            add(e.No, e.InvAccountId, amt);
+            while (rvIdx < revals.Count && revals[rvIdx].Date == e.Date && revals[rvIdx].IleNo == e.No)
+            {
+                var rv = revals[rvIdx++];
+                add(rv.IleNo, rv.InvAccountId, rv.Amount);
+                if (rv.RevalUnitCost is decimal newStd) stdCost = newStd;
+            }
+        }
+        ApplyRevalsBefore(DateTime.MaxValue);
+    }
+
+    /// 个别计价: every lot / serial is its own cost bucket; outbound takes the cost of the same lot / serial.
+    void ReplaySpecific(
+        List<Ile> g, List<ValueEntry> revals,
+        Action<int, int, decimal> add, Func<int, decimal> total, GetIle get, Func<Ile, decimal?> resolveInb,
+        Action<int, int, decimal, decimal, bool> addApp)
+    {
+        var buckets = new Dictionary<(int Loc, string Key), (decimal Qty, decimal Value, int Acc, int InbIle)>();
+        var rvIdx = 0;
+
+        void ApplyOneReval(ValueEntry rv)
+        {
+            var ile = Iles[rv.IleNo - 1];
+            var key = (ile.LocationId, ile.SerialNo ?? ile.LotNo ?? "");
+            if (buckets.TryGetValue(key, out var b))
+                buckets[key] = (b.Qty, b.Value + rv.Amount, b.Acc, b.InbIle);
+            add(rv.IleNo, rv.InvAccountId, rv.Amount);
+        }
+
+        void ApplyRevalsBefore(DateTime date)
+        {
+            while (rvIdx < revals.Count && revals[rvIdx].Date < date)
+                ApplyOneReval(revals[rvIdx++]);
+        }
+
+        foreach (var e in g)
+        {
+            ApplyRevalsBefore(e.Date);
+            var key = (e.LocationId, e.SerialNo ?? e.LotNo ?? "");
+            (decimal Qty, decimal Value, int Acc, int InbIle) b = buckets.GetValueOrDefault(key, (0m, 0m, e.InvAccountId, 0));
+            if (e.Qty > 0)
+            {
+                var amount = resolveInb(e) ?? 0m;
+                b = (b.Qty + e.Qty, b.Value + amount, e.InvAccountId, e.No);
+                add(e.No, e.InvAccountId, amount);
+            }
+            else if ((e.FromReceipt || e.FromReturnReceipt) && e.FixedAmount is decimal undoFixed)
+            {
+                var take = -e.Qty;
+                b = (b.Qty - take, b.Value + undoFixed, b.Acc, b.InbIle);
+                add(e.No, e.InvAccountId, undoFixed);
+                if (e.ApplyFromIle != 0) addApp(e.ApplyFromIle, e.No, take, -undoFixed, false);
             }
             else
             {
                 var take = -e.Qty;
-                var cost = b.Qty > 0 && take >= b.Qty ? b.Value : b.Qty > 0 ? Money.Round(take * b.Value / b.Qty) : 0m;
-                b = (b.Qty - take, b.Value - cost, b.Acc);
+                var cost = b.Qty > 0 && take >= b.Qty ? b.Value : b.Qty > 0 ? RoundLcy(take * b.Value / b.Qty) : 0m;
+                b = (b.Qty - take, b.Value - cost, b.Acc, b.InbIle);
                 add(e.No, b.Acc, -cost);
+                if (b.InbIle != 0) addApp(b.InbIle, e.No, take, cost, false);
             }
             buckets[key] = b;
+            while (rvIdx < revals.Count && revals[rvIdx].Date == e.Date && revals[rvIdx].IleNo == e.No)
+                ApplyOneReval(revals[rvIdx++]);
         }
+        ApplyRevalsBefore(DateTime.MaxValue);
     }
 
     delegate bool GetIle(int no, out Ile e);
 
     public record Pending(Ile Ile, int Acc, decimal Diff, DateTime Date);
 
-    /// Differences between what entries should cost and what was posted.
+    /// Differences between what entries should cost and what was posted (excluding Variance entries which post to P&L).
     public List<Pending> PendingAdjustments(HashSet<int>? items = null)
     {
         var exp = Replay(items);
-        var act = Values.Where(v => items == null || items.Contains(v.ItemId)).GroupBy(v => (v.IleNo, v.InvAccountId)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+        var expItems = exp.Keys.Select(k => Iles[k.Ile - 1].ItemId).ToHashSet();
+        var act = Values
+            .Where(v => v.EntryType != ValueEntryType.Variance && (items == null || expItems.Contains(v.ItemId)))
+            .GroupBy(v => ((int)v.IleNo, (int)v.InvAccountId))
+            .ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
         var list = new List<Pending>();
+        DateTime? firstOpen = null;
         foreach (var key in exp.Keys.Union(act.Keys).OrderBy(k => k.Item1))
         {
+            if (key.Item2 == 0) continue;
             var diff = exp.GetValueOrDefault(key) - act.GetValueOrDefault(key);
             if (diff == 0) continue;
             var ile = Iles[key.Item1 - 1];
-            list.Add(new(ile, key.Item2, diff, InRange(ile.Date) ? ile.Date : AllowFrom));
+            var targetDate = InRange(ile.Date) ? ile.Date : (firstOpen ??= FirstOpenDate());
+            list.Add(new(ile, key.Item2, diff, targetDate));
         }
         return list;
     }
 
-    /// Adjust Cost: append value entries and G/L entries for every difference. Nothing is changed.
+    /// Adjust Cost: append value entries and G/L entries for every difference atomically, checking open periods & DR == CR.
     /// items: BC's 商品编号筛选 (Item No. Filter) on 调整成本 - 商品分录; null = every item.
-    public int AdjustCost(HashSet<int>? items = null)
+    public int AdjustCost(HashSet<int>? items = null) => Atomic(() =>
     {
         var pending = PendingAdjustments(items);
         if (pending.Count == 0) return 0;
+        foreach (var dt in pending.Select(p => p.Date).Distinct()) CheckPeriodOpen(dt);
         var reg = Open("调整成本", "ADJCOST");
         var pseudo = new GlDoc { Id = 0, No = $"调整成本#{reg.No}" };
         foreach (var p in pending)
@@ -599,14 +1509,87 @@ public partial class GlBook
         }
         Close();
         return pending.Count;
-    }
+    });
 
     // ---------- corrections ----------
-    /// Credit memo for an invoice, or reversal of a journal / adjustment, as a new document copying the lines.
-    public GlDoc Correction(GlDoc orig, DateTime date)
+    /// Partial or full credit memo for a posted Sales or Purchase Invoice (tracks returned qty per line to prevent over-returns).
+    public record ReturnLineReq(int LineNo, decimal Qty);
+
+    /// Returns how much of each 0-based line on orig has already been returned by posted credit memos.
+    public Dictionary<int, decimal> ReturnedQtys(GlDoc orig)
     {
-        if (orig.Kind == GlKind.PurchaseReceipt) throw new ArgumentException("本原型不做撤销收货（Undo Receipt）");
-        if (orig.Lines.Any(l => l.ChargeNo != null || l.ReceiptIleNo != 0)) throw new ArgumentException("本原型不给带附加费行或收货行的发票开贷项");
+        var map = new Dictionary<int, decimal>();
+        foreach (var cm in Docs.Where(x => x.Posted && x.AppliesToDocId == orig.Id
+            && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)))
+            foreach (var l in cm.Lines.Where(l => l.OrigLine >= 0))
+                map[l.OrigLine] = map.GetValueOrDefault(l.OrigLine) + Math.Abs(l.Qty);
+        return map;
+    }
+
+    public GlDoc PartialCreditMemo(GlDoc orig, DateTime date, List<ReturnLineReq>? lines = null)
+    {
+        if (!orig.Posted) throw new Ledgerline.Domain.Platform.ValidationDomainException($"{orig.No} 尚未过账");
+        if (orig.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice))
+            throw new Ledgerline.Domain.Platform.ValidationDomainException($"部分退货只适用于已过账的销售发票或采购发票（{orig.No} 是 {orig.Kind.Text()}）");
+
+        var returned = ReturnedQtys(orig);
+        var kind = orig.Kind == GlKind.SalesInvoice ? GlKind.SalesCreditMemo : GlKind.PurchaseCreditMemo;
+        var picks = new List<(int Idx, GlLine Orig, decimal Qty)>();
+
+        if (lines == null || lines.Count == 0)
+        {
+            for (var i = 0; i < orig.Lines.Count; i++)
+            {
+                var ol = orig.Lines[i];
+                if (ol.ChargeNo != null) continue; // skip charge lines on default item return unless explicitly selected
+                var rem = Math.Abs(ol.Qty) - returned.GetValueOrDefault(i);
+                if (rem > 0) picks.Add((i, ol, rem));
+            }
+            if (picks.Count == 0) throw new Ledgerline.Domain.Platform.ValidationDomainException($"{orig.No} 的全部行均已退完");
+        }
+        else
+        {
+            var seen = new HashSet<int>();
+            foreach (var r in lines)
+            {
+                var idx = r.LineNo - 1;
+                if (idx < 0 || idx >= orig.Lines.Count)
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"{orig.No} 不存在第 {r.LineNo} 行");
+                if (!seen.Add(idx))
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"退货请求中第 {r.LineNo} 行重复");
+                var ol = orig.Lines[idx];
+                if (ol.ChargeNo != null)
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"第 {r.LineNo} 行是商品附加费（{ol.ChargeNo}），请单独冲销或调整附加费");
+                if (r.Qty <= 0)
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"第 {r.LineNo} 行退货数量必须大于 0");
+                var rem = Math.Abs(ol.Qty) - returned.GetValueOrDefault(idx);
+                if (r.Qty > rem)
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"第 {r.LineNo} 行最多还能退货 {rem:0.####}，不能退 {r.Qty:0.####}");
+                picks.Add((idx, ol, r.Qty));
+            }
+        }
+
+        var d = NewDoc(kind, date);
+        d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = DocId.From(orig.Id);
+        d.Currency = orig.Currency; d.Rate = orig.Rate;
+        d.Lines = picks.Select(p => new GlLine
+        {
+            ItemId = p.Orig.ItemId, Qty = p.Qty, Price = p.Orig.Price, TaxIds = p.Orig.TaxIds.ToList(),
+            Memo = $"部分退货 {orig.No} 第 {p.Idx + 1} 行", OrigLine = p.Idx,
+            LotNo = p.Orig.LotNo, SerialNo = p.Orig.SerialNo, Expiry = p.Orig.Expiry,
+            Dept = p.Orig.Dept, Project = p.Orig.Project
+        }).ToList();
+        return d;
+    }
+
+    /// Credit memo for an invoice, or reversal of a journal / adjustment / receipt / shipment, as a new document copying the lines.
+    public GlDoc Correction(GlDoc orig, DateTime date, List<ReturnLineReq>? partialLines = null)
+    {
+        if (orig.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+        {
+            if (partialLines is { Count: > 0 } || orig.Lines.Any(l => l.ChargeNo != null))
+                return PartialCreditMemo(orig, date, partialLines);
+        }
         var kind = orig.Kind switch
         {
             GlKind.SalesInvoice => GlKind.SalesCreditMemo,
@@ -614,9 +1597,26 @@ public partial class GlBook
             _ => orig.Kind
         };
         var d = NewDoc(kind, date);
-        d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = orig.Id;
+        d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = DocId.From(orig.Id);
         d.Currency = orig.Currency; d.Rate = orig.Rate;
         if (orig.Kind == GlKind.Transfer) { d.LocationId = orig.ToLocationId; d.ToLocationId = orig.LocationId; }
+        if (partialLines is { Count: > 0 } && orig.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment or GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment)
+        {
+            d.Lines = partialLines.Select(p =>
+            {
+                var idx = p.LineNo - 1;
+                if (idx < 0 || idx >= orig.Lines.Count)
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"{orig.No} 不存在第 {p.LineNo} 行");
+                var l = orig.Lines[idx];
+                return new GlLine
+                {
+                    ItemId = l.ItemId, Qty = p.Qty, Price = l.Price, TaxIds = l.TaxIds.ToList(),
+                    Memo = $"部分撤销 {orig.No} 第 {p.LineNo} 行", OrigLine = idx,
+                    LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
+                };
+            }).ToList();
+            return d;
+        }
         d.Lines = orig.Lines.Select((l, i) => new GlLine
         {
             ItemId = l.ItemId, Qty = kind == GlKind.Adjustment ? -l.Qty : l.Qty, Price = l.Price, TaxIds = l.TaxIds.ToList(),
@@ -626,15 +1626,18 @@ public partial class GlBook
         return d;
     }
 
-    public GlDoc? CorrectedBy(GlDoc d) => Docs.FirstOrDefault(x => x.Posted && x.AppliesToDocId == d.Id);
+    public GlDoc? CorrectedBy(GlDoc d) => Docs.FirstOrDefault(x => x.Posted && x.AppliesToDocId == d.Id
+        && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote));
 
     // ---------- views ----------
     public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.Where(e => e.Date <= asOf)
-        .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
+        .GroupBy(e => (int)e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
 
     public decimal ItemQty(int itemId) => _byItem.GetValueOrDefault(itemId)?.Sum(i => i.Qty) ?? 0;
+    public decimal ItemQty(ItemId itemId) => ItemQty(itemId.Value);
     public IReadOnlyList<Ile> ItemIles(int itemId) => _byItem.GetValueOrDefault(itemId) ?? [];
     public decimal ItemValue(int itemId) => ItemValues().GetValueOrDefault(itemId);
+    public decimal ItemValue(ItemId itemId) => ItemValue(itemId.Value);
 
     // Stock value per item, recomputed when value entries change (count, or a rollback / reset / load).
     Dictionary<int, decimal>? _valueByItem;
@@ -644,12 +1647,14 @@ public partial class GlBook
     {
         if (_valueByItem != null && _valueKey == (Values.Count, _version)) return _valueByItem;
         var d = new Dictionary<int, decimal>();
-        foreach (var v in Values) d[v.ItemId] = d.GetValueOrDefault(v.ItemId) + v.Amount;
+        foreach (var v in Values)
+            if (v.EntryType != ValueEntryType.Variance)
+                d[v.ItemId] = d.GetValueOrDefault(v.ItemId) + v.Amount;
         _valueKey = (Values.Count, _version);
         return _valueByItem = d;
     }
-    public Dictionary<int, decimal> ItemValueByAccount(int itemId) => Values.Where(v => v.ItemId == itemId)
-        .GroupBy(v => v.InvAccountId).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+    public Dictionary<int, decimal> ItemValueByAccount(int itemId) => Values.Where(v => v.ItemId == itemId && v.EntryType != ValueEntryType.Variance && v.InvAccountId != 0)
+        .GroupBy(v => (int)v.InvAccountId).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
 
     // ---------- demo ----------
     /// The open company (BC: one company per country; each has its own setup and entries).
@@ -672,8 +1677,9 @@ public partial class GlBook
         var def = _companies.Find(_store.CurrentCompany);
         M = def.Basic();
         M.Company = def.Info();
-        Money.Decimals = M.Company.AmountDecimals;
-        Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear();
+        using var _ = Money.Scope(M.Company.AmountDecimals);
+        Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear(); Applications.Clear();
+        ClosedMonths.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
         VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.Clear();

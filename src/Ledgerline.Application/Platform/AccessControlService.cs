@@ -13,6 +13,8 @@ public sealed class AccessControlService(
     IPasswordHasher passwordHasher,
     IAuthAuditStore audit)
 {
+    public UserAccount? FindUser(int userId) => users.FindById(userId);
+
     public UserAccount RequireUser(int userId) =>
         users.FindById(userId) ?? throw new UnauthorizedDomainException("用户不存在或已失效");
 

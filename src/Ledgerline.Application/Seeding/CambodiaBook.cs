@@ -182,7 +182,7 @@ public static class CambodiaBook
         // 1. The first import: the return gets its import rows (October's return was suggested before, without them).
         GlOps.PutVatStatement(m, "VAT", "月度申报", MonthlyReturn(true));
         // 2. Goods: 100 t × 500 = 50,000, received and invoiced; the foreign supplier charges no Cambodian VAT.
-        var goods = GlOps.Post(gl, new("purchase", D(11, 3), Steel, null, null, [L(Coil, 100, 500)], ExternalDocNo: "SSC-INV-2611-015"));
+        var goods = GlOps.Post(gl, new("purchase", D(11, 3), Steel, m.Locations[0].Name, null, [L(Coil, 100, 500)], ExternalDocNo: "SSC-INV-2611-015"));
         // 3. Customs declaration: customs value 55,000; duty 7% × 55,000 = 3,850 (item charge, by amount, to the goods);
         //    import VAT 10% × (55,000 + 3,850) = 5,885, the whole line is VAT, base 58,850.
         const decimal customsValue = 55000m, duty = 3850m;

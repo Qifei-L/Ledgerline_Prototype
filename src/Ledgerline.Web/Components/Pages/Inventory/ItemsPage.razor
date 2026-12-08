@@ -1,5 +1,5 @@
 @page "/inventory/items"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject DialogService Dialog
 @inject NotificationService Notify
 
@@ -14,7 +14,7 @@
     <RadzenTabs>
         <Tabs>
             <RadzenTabsItem Text="@($"商品清单（{Gl.M.Items.Count}）")">
-                <RadzenDataGrid Data="@_items" TItem="ItemRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                <RadzenDataGrid Data="@_items" TItem="ItemRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                                 AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
                     <Columns>
                         <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="80px" />
@@ -49,7 +49,7 @@
             </RadzenTabsItem>
 
             <RadzenTabsItem Text="@($"商品分类账（{Gl.Iles.Count}）")">
-                <RadzenDataGrid Data="@_iles" TItem="IleRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                <RadzenDataGrid Data="@_iles" TItem="IleRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                                 AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
                     <Columns>
                         <RadzenDataGridColumn Property="No" Title="#" Width="70px" />
@@ -67,6 +67,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     record ItemRow(int Id, string No, string Name, string Type, string Costing, string Taxes, decimal Qty, decimal Value);
     record IleRow(int No, DateTime Date, string DocNo, string Item, string Location, decimal Qty, string Tracking);
     List<ItemRow> _items = [];
@@ -94,7 +95,7 @@
         {
             ["EntityId"] = row.Id,
             ["CurrentCode"] = row.No,
-            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameItemCode(Gl.M, row.Id, newCode); Gl.Save(); } })
+            ["OnRename"] = (Action<string>)(newCode => Session.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), gl => { GlOps.RenameItemCode(gl.M, row.Id, newCode); return true; }))
         });
         if (ok is true)
         {
@@ -105,9 +106,12 @@
 
     void RunAdjustCost()
     {
-        int n;
-        lock (Gl) { n = Gl.AdjustCost(); Gl.Save(); }
-        Reload();
-        Notify.Notify(NotificationSeverity.Info, "调整成本完成", n == 0 ? "所有成本已最新，无需追加分录" : $"追加 {n} 条价值调整分录");
+        try
+        {
+            var n = Session.Write(Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), gl => gl.AdjustCost());
+            Reload();
+            Notify.Notify(NotificationSeverity.Info, "调整成本完成", n == 0 ? "所有成本已最新，无需追加分录" : $"追加 {n} 条价值调整分录");
+        }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "调整成本失败", ex.Message); }
     }
 }

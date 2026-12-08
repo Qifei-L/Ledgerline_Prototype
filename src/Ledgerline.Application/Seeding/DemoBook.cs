@@ -80,7 +80,7 @@ public static class DemoBook
 
         // A 2025 invoice found in 2026: refused, because 2025 is outside the allowed posting period.
         try { GlOps.Post(gl, new("purchase", D(2025, 12, 28), "上海钢材供应", "主仓库", null, [L("精密轴承", 10, 80)])); }
-        catch (ArgumentException e) { gl.Notes.Add($"2026 年补录一张 2025-12-28 的采购发票：被拒绝（{e.Message}）。"); }
+        catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.DomainException) { gl.Notes.Add($"2026 年补录一张 2025-12-28 的采购发票：被拒绝（{e.Message}）。"); }
 
         // Adjust Cost now: the 2025-12-05 sale's difference lands on the first allowed date, 2026-01-01.
         var before = gl.Values.Count;
@@ -104,7 +104,7 @@ public static class DemoBook
         gl.M.Clock = D(2026, 11, 19).AddHours(16);
         GlOps.SetItem(gl.M, GlOps.FindItem(gl.M, "白银锭"), new("白银锭", SalesBlocked: true));
         try { GlOps.Post(gl, new("sale", D(2026, 11, 20), "Pacific Trading", "主仓库", null, [L("白银锭", 100, 7.2m)])); }
-        catch (ArgumentException e) { gl.Notes.Add($"白银锭设了销售冻结，再开销售发票被拒绝：{e.Message}"); }
+        catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.DomainException) { gl.Notes.Add($"白银锭设了销售冻结，再开销售发票被拒绝：{e.Message}"); }
         gl.Notes.Add("精密仪器按序列号追踪、个别计价：三台进价 12,000 / 12,500 / 13,000，2026-11-21 卖出 SN-002，销售成本正好 12,500。白银锭按批号+到期日追踪，销售时没写批号就按到期日最早的批号出（FEFO）。");
         gl.Notes.Add("2026-11-18 的销售发票 SI 里有一行安装服务（服务）和一行精密轴承（库存）：服务只有收入和税，没有存货和销售成本；单价都是从商品卡片带过来的。");
         gl.Notes.Add("增值税：2024-01 到 2026-10 每月都已申报（已提交）并过账增值税结算，期间已关；2026-11 是开着的期间，申报已建议行、还没发布。");
@@ -228,8 +228,12 @@ public static class DemoBook
             ("100202", "银行存款—中行美元户"), ("6051", "其他业务收入—催款手续费"), ("660301", "财务费用—利息收支"),
             ("660302", "财务费用—汇兑损益（已实现）"), ("660303", "财务费用—汇兑损益（未实现）"), ("660304", "财务费用—现金折扣"),
             ("660305", "财务费用—银行手续费"), ("660306", "财务费用—付款容差"),
+            ("112201", "应收账款—汇率重估"), ("220201", "应付账款—汇率重估"),
         })
             GlOps.AddGlAccount(gl, new(code, name));
+        // Month-end FX valuation of open items goes next to receivables / payables (they take subledger lines only).
+        GlOps.SetAccountSettings(gl, "1122", new(FxValuationAccount: "112201"));
+        GlOps.SetAccountSettings(gl, "2202", new(FxValuationAccount: "220201"));
         foreach (var g in new[] { "国内客户", "国外客户" })
             FinanceOps.PutGroup(m, true, new(g, "1122", "660304", "660304", "660306", "660306", "660301", "6051"));
         foreach (var g in new[] { "国内供应商", "国外供应商" })

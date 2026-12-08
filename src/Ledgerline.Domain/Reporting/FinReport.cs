@@ -146,7 +146,7 @@ public class FrCell
 }
 
 public record FrDrillLine(GlEntry? Entry, BudgetEntry? Budget, decimal Amount);
-public record FrRef(string Label, decimal? Value, int Row, int Col);
+public record FrRef(string Label, decimal? Value, int Row, int Col, string? Error = null);
 
 /// What lies behind one cell: the filters that made it, and its entries (or the cells a formula is built from).
 public class FrDrill
@@ -512,6 +512,8 @@ public class FrCalc
         var row = Rows.Lines[r];
         if (row.Show == FrRowShow.No) return false;
         if (row.Show == FrRowShow.Yes || IsHeading(row)) return true;
+        // Never hide a row if any visible cell has a calculation error so the user always sees broken formulas.
+        if (VisibleCols.Any(c => Cell(r, c).Error != null)) return true;
         var vals = VisibleCols.Select(c => Cell(r, c).Value ?? 0).ToList();
         return row.Show switch
         {
@@ -522,13 +524,19 @@ public class FrCalc
     }
 
     /// Rounding factor: 无 = the company's decimals; 1 = whole numbers; 1000 / 1000000 = thousands / millions with one decimal.
-    public static string Format(decimal v, FrRounding rf) => rf switch
+    public static string Format(decimal v, FrRounding rf, int? decimals = null)
     {
-        FrRounding.None => Money.Round(v).ToString("N" + Money.Decimals),
-        FrRounding.One => Money.Round(v, 0).ToString("N0"),
-        FrRounding.Thousand => Money.Round(v / 1000, 1).ToString("N1"),
-        _ => Money.Round(v / 1000000, 1).ToString("N1"),
-    };
+        var dec = decimals ?? Money.Decimals;
+        return rf switch
+        {
+            FrRounding.None => Money.Round(v, dec).ToString("N" + dec),
+            FrRounding.One => Money.Round(v, 0).ToString("N0"),
+            FrRounding.Thousand => Money.Round(v / 1000, 1).ToString("N1"),
+            _ => Money.Round(v / 1000000, 1).ToString("N1"),
+        };
+    }
+
+    public string FormatValue(decimal v, FrRounding rf) => Format(v, rf, _gl.M.Company.AmountDecimals);
 
     // ---------- drill-down ----------
 
@@ -546,7 +554,10 @@ public class FrCalc
             d.Kind = "formula";
             d.Formula = $"列公式 {col.Formula}" + (col.ShowOppositeSign ? "，列显示相反符号" : "");
             foreach (var w in Words(col.Formula)) foreach (var j in ColRefs(w))
-                d.Refs.Add(new($"{Cols.Lines[j].ColumnNo} {Cols.Lines[j].Header}", Cell(r, j).Value, r, j));
+            {
+                var refCell = Cell(r, j);
+                d.Refs.Add(new($"{Cols.Lines[j].ColumnNo} {Cols.Lines[j].Header}", refCell.Value, r, j, refCell.Error));
+            }
             return d;
         }
         if (row.TotalingType is FrTotalingType.Formula or FrTotalingType.SetBaseForPercent)
@@ -557,10 +568,16 @@ public class FrCalc
                 ? $"（末尾 % = 除以百分比基数行 {Rows.Lines[b].RowNo}「{Rows.Lines[b].Description}」再 × 100）" : "")
                 + (row.ShowOppositeSign ? "，行显示相反符号" : "") + (col.ShowOppositeSign ? "，列显示相反符号" : "");
             foreach (var w in Words(expr)) foreach (var i in RowRefs(w))
-                d.Refs.Add(new($"{Rows.Lines[i].RowNo} {Rows.Lines[i].Description}", SafeRowValue(i, c), i, c));
+            {
+                var (val, err) = EvalRowRef(i, c);
+                d.Refs.Add(new($"{Rows.Lines[i].RowNo} {Rows.Lines[i].Description}", val, i, c, err));
+            }
             if (pct && row.TotalingType == FrTotalingType.Formula && BaseRow(r) is int br)
                 foreach (var w in Words(Rows.Lines[br].Totaling)) foreach (var i in RowRefs(w))
-                    d.Refs.Add(new($"基数：{Rows.Lines[i].RowNo} {Rows.Lines[i].Description}", SafeRowValue(i, c), i, c));
+                {
+                    var (val, err) = EvalRowRef(i, c);
+                    d.Refs.Add(new($"基数：{Rows.Lines[i].RowNo} {Rows.Lines[i].Description}", val, i, c, err));
+                }
             return d;
         }
         var budget = col.LedgerEntryType == FrLedgerType.BudgetEntries;
@@ -584,10 +601,11 @@ public class FrCalc
         return d;
     }
 
-    decimal? SafeRowValue(int i, int c)
+    (decimal? Value, string? Error) EvalRowRef(int i, int c)
     {
-        if (IsHeading(Rows.Lines[i])) return null;
-        try { return RowValue(i, c) * (Cols.Lines[c].ShowOppositeSign ? -1 : 1); } catch (FrError) { return null; }
+        if (IsHeading(Rows.Lines[i])) return (null, null);
+        try { return (RowValue(i, c) * (Cols.Lines[c].ShowOppositeSign ? -1 : 1), null); }
+        catch (FrError e) { return (null, e.Message); }
     }
 
     string DateNote(int r, int c)
@@ -716,7 +734,7 @@ public static class FinReports
     {
         if (m.FinRowDefs.All(x => x.Name != rowDef)) throw new ArgumentException($"没有行定义：{rowDef}");
         if (m.FinColDefs.All(x => x.Name != colDef)) throw new ArgumentException($"没有列定义：{colDef}");
-        if (dateFilter != null) DateFilter(dateFilter, DateTime.Today);
+        if (dateFilter != null) DateFilter(dateFilter, (m.Clock ?? DateTime.UtcNow).Date);
         var r = m.FinReports.FirstOrDefault(x => x.Name == name);
         if (r == null) { m.FinReports.Add(r = new FinancialReport { Name = name }); m.Log("财务报表", name, "名称", null, name, "新增"); }
         if (description != null) r.Description = description;

@@ -1,4 +1,7 @@
 using Ledgerline.Api;
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Approval;
+using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Prototypes.GeneralLedger;
@@ -6,8 +9,14 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// Local JSON API for receivables, payables, bank and currencies.
 public static partial class FinanceApi
 {
-    static IResult Do(GlBook gl, Func<object> f) => ApiExecutor.Read(gl, f);
-    static IResult W(GlBook gl, Func<object> f) => ApiExecutor.Write(gl, f);
+    static IResult Do(HttpContext http, string perm, Func<GlBook, object?> f) => ApiExecutor.Read(http, perm, f);
+    static IResult W(HttpContext http, string perm, Func<GlBook, PostingApprovalCheck?> approval, Func<GlBook, object?> f) =>
+        ApiExecutor.Write(http, perm, ApprovalRequirement.Check(approval), f);
+    static IResult WExempt(HttpContext http, string perm, string reason, Func<GlBook, object?> f) =>
+        ApiExecutor.Write(http, perm, ApprovalRequirement.Exempt(reason), f);
+
+    static bool IsCustomerSide(string? side) =>
+        string.Equals(side, "customer", StringComparison.OrdinalIgnoreCase) || side == "客户";
 
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
     static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
@@ -92,32 +101,55 @@ public static partial class FinanceApi
         var api = app.MapGroup("/api");
 
         // ---------- 币种 / 汇率 ----------
-        api.MapGet("/currencies", (GlBook gl) => Do(gl, () => gl.M.Currencies.Select(c => new
+        api.MapGet("/currencies", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => gl.M.Currencies.Select(c => new
         {
             id = c.Id, code = c.Code, description = c.Description, decimals = c.Decimals, unrealizedGainsAccount = gl.M.Code(c.UnrealizedGainsAccId),
             realizedGainsAccount = gl.M.Code(c.RealizedGainsAccId), unrealizedLossesAccount = gl.M.Code(c.UnrealizedLossesAccId),
             realizedLossesAccount = gl.M.Code(c.RealizedLossesAccId),
             rates = gl.M.ExchRates.Where(r => r.Currency == c.Code).Select(r => new { startingDate = D(r.StartingDate), rate = r.Rate, adjustmentRate = r.AdjustmentRate })
         }).ToList()));
-        api.MapPut("/currencies/{code}", (GlBook gl, string code, CurrencyReq r) => W(gl, () => FinanceOps.PutCurrency(gl.M, code, r).Code));
-        api.MapPut("/currencies/{code}/rates", (GlBook gl, string code, List<ExchRateReq> r) => W(gl, () =>
+        api.MapPut("/currencies/{code}", (HttpContext http, string code, CurrencyReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => FinanceOps.PutCurrency(gl.M, code, r).Code));
+        api.MapPut("/currencies/{code}/rates", (HttpContext http, string code, List<ExchRateReq> r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl =>
             FinanceOps.PutRates(gl.M, code, r).Select(x => new { startingDate = D(x.StartingDate), rate = x.Rate, adjustmentRate = x.AdjustmentRate }).ToList()));
 
+        // ---------- 平行币种 ----------
+        static object ParallelOut(GlBook gl, ParallelCurrency p) => new
+        {
+            slot = p.Slot, currency = p.Currency, decimals = p.Decimals, source = p.Source.Text(), date = p.Date.Text(),
+            roundingGainAccount = gl.M.Code(p.RoundingGainAccountId), roundingLossAccount = gl.M.Code(p.RoundingLossAccountId)
+        };
+        api.MapGet("/parallel-currencies", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => gl.M.ParallelCurrencies.Select(p => ParallelOut(gl, p)).ToList()));
+        // Adding one gives the whole history its amounts in it (translated, rounding lines, closings): it cannot be taken out again.
+        api.MapPost("/parallel-currencies", (HttpContext http, ParallelCurrencyReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl =>
+            ParallelOut(gl, gl.AddParallelCurrency(r))));
+        api.MapGet("/parallel-currencies/{currency}/trial-balance", (HttpContext http, string currency, DateTime? from, DateTime? to) => Do(http, Permissions.ReportsRead, gl =>
+        {
+            var p = gl.ParallelOf(currency.ToUpperInvariant());
+            var t = to ?? gl.WorkDate;
+            var f = from ?? new DateTime(t.Year, 1, 1);
+            var rows = gl.ParallelTrialBalance(p.Slot, f, t);
+            return new
+            {
+                currency = p.Currency, from = D(f), to = D(t), rows,
+                total = new { opening = rows.Sum(x => x.Opening), debit = rows.Sum(x => x.Debit), credit = rows.Sum(x => x.Credit), closing = rows.Sum(x => x.Closing) }
+            };
+        }));
+
         // ---------- 条件 / 设置 ----------
-        api.MapGet("/payment-terms", (GlBook gl) => Do(gl, () => gl.M.PaymentTermsList));
-        api.MapPut("/payment-terms/{code}", (GlBook gl, string code, PaymentTermsReq r) => W(gl, () => FinanceOps.PutPaymentTerms(gl.M, code, r)));
-        api.MapGet("/reminder-terms", (GlBook gl) => Do(gl, () => gl.M.ReminderTermsList));
-        api.MapPut("/reminder-terms/{code}", (GlBook gl, string code, ReminderTermsReq r) => W(gl, () => FinanceOps.PutReminderTerms(gl.M, code, r)));
-        api.MapGet("/finance-charge-terms", (GlBook gl) => Do(gl, () => gl.M.FinChargeTermsList));
-        api.MapPut("/finance-charge-terms/{code}", (GlBook gl, string code, FinChargeTermsReq r) => W(gl, () => FinanceOps.PutFinChargeTerms(gl.M, code, r)));
-        api.MapPut("/setup/payment-tolerance", (GlBook gl, PaymentToleranceReq r) => W(gl, () =>
+        api.MapGet("/payment-terms", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => gl.M.PaymentTermsList));
+        api.MapPut("/payment-terms/{code}", (HttpContext http, string code, PaymentTermsReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => FinanceOps.PutPaymentTerms(gl.M, code, r)));
+        api.MapGet("/reminder-terms", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => gl.M.ReminderTermsList));
+        api.MapPut("/reminder-terms/{code}", (HttpContext http, string code, ReminderTermsReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => FinanceOps.PutReminderTerms(gl.M, code, r)));
+        api.MapGet("/finance-charge-terms", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => gl.M.FinChargeTermsList));
+        api.MapPut("/finance-charge-terms/{code}", (HttpContext http, string code, FinChargeTermsReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => FinanceOps.PutFinChargeTerms(gl.M, code, r)));
+        api.MapPut("/setup/payment-tolerance", (HttpContext http, PaymentToleranceReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl =>
         {
             FinanceOps.SetTolerance(gl.M, r);
             return new { percent = gl.M.PaymentTolerancePct, maxAmount = gl.M.MaxPaymentTolerance };
         }));
-        api.MapPut("/setup/customer-posting-groups", (GlBook gl, PartyGroupFullReq r) => W(gl, () => FinanceOps.PutGroup(gl.M, true, r)));
-        api.MapPut("/setup/vendor-posting-groups", (GlBook gl, PartyGroupFullReq r) => W(gl, () => FinanceOps.PutGroup(gl.M, false, r)));
-        api.MapPut("/contacts/{name}/finance", (GlBook gl, string name, PartyFinanceReq r) => W(gl, () =>
+        api.MapPut("/setup/customer-posting-groups", (HttpContext http, PartyGroupFullReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => FinanceOps.PutGroup(gl.M, true, r)));
+        api.MapPut("/setup/vendor-posting-groups", (HttpContext http, PartyGroupFullReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => FinanceOps.PutGroup(gl.M, false, r)));
+        api.MapPut("/contacts/{name}/finance", (HttpContext http, string name, PartyFinanceReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl =>
         {
             var c = gl.M.Contacts.FirstOrDefault(x => x.Name == name) ?? throw new ArgumentException($"找不到往来方：{name}");
             FinanceOps.SetFinance(gl.M, c, r);
@@ -127,12 +159,14 @@ public static partial class FinanceApi
         // ---------- 客户 / 供应商 ----------
         foreach (var (side, path) in new[] { (CvSide.Customer, "customer"), (CvSide.Vendor, "vendor") })
         {
-            api.MapGet($"/{path}s", (GlBook gl) => Do(gl, () => gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).Select(c => PartyOut(gl, c, side)).ToList()));
-            api.MapGet($"/{path}-ledger-entries", (GlBook gl, string? name, bool? open, DateTime? from, DateTime? to) => Do(gl, () => gl.CvOf(side)
+            var readPerm = side == CvSide.Customer ? Permissions.ArRead : Permissions.ApRead;
+            var applyPerm = side == CvSide.Customer ? Permissions.ArApply : Permissions.ApApply;
+            api.MapGet($"/{path}s", (HttpContext http) => Do(http, readPerm, gl => gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).Select(c => PartyOut(gl, c, side)).ToList()));
+            api.MapGet($"/{path}-ledger-entries", (HttpContext http, string? name, bool? open, DateTime? from, DateTime? to) => Do(http, readPerm, gl => gl.CvOf(side)
                 .Where(e => (name == null || gl.M.ContactById(e.ContactId)?.Name == name) && (open == null || e.Open == open)
                     && (from == null || e.Date >= from) && (to == null || e.Date <= to))
                 .Select(e => CvOut(gl, e)).ToList()));
-            api.MapGet($"/{path}-ledger-entries/{{no:int}}", (GlBook gl, int no) => Do(gl, () =>
+            api.MapGet($"/{path}-ledger-entries/{{no:int}}", (HttpContext http, int no) => Do(http, readPerm, gl =>
             {
                 var e = gl.Cv(side, no);
                 return new
@@ -141,25 +175,26 @@ public static partial class FinanceApi
                     appliedEntries = gl.DtlOf(e).Where(x => x.Type == DtlType.Application && !x.Unapplied).Select(x => CvOut(gl, gl.Cv(side, x.AppliedEntryNo))).Distinct()
                 };
             }));
-            api.MapGet($"/detailed-{path}-ledger-entries", (GlBook gl, int? entry) => Do(gl, () =>
+            api.MapGet($"/detailed-{path}-ledger-entries", (HttpContext http, int? entry) => Do(http, readPerm, gl =>
                 gl.DtlEntries.Where(x => x.Side == side && (entry == null || x.EntryNo == entry)).Select(x => DtlOut(gl, x)).ToList()));
-            api.MapPost($"/{path}-ledger-entries/{{no:int}}/unapply", (GlBook gl, int no, UnapplyReq? r) => W(gl, () =>
+            api.MapPost($"/{path}-ledger-entries/{{no:int}}/unapply", (HttpContext http, int no, UnapplyReq? r) => WExempt(http, applyPerm, "核销/对账", gl =>
                 new { unappliedApplication = gl.Unapply(side, no, r), entry = CvOut(gl, gl.Cv(side, no)) }));
-            api.MapPost($"/{path}-ledger-entries/{{no:int}}/unapply/preview", (GlBook gl, int no, UnapplyReq? r) => Do(gl, () =>
+            api.MapPost($"/{path}-ledger-entries/{{no:int}}/unapply/preview", (HttpContext http, int no, UnapplyReq? r) => Do(http, readPerm, gl =>
                 PreviewOut(gl, gl.DryRun($"撤销核销（分录 #{no}）", () => gl.Unapply(side, no, r)))));
-            api.MapGet($"/aged-{(side == CvSide.Customer ? "receivables" : "payables")}", (GlBook gl, DateTime? asOf, int? periodDays) => Do(gl, () =>
+            api.MapGet($"/aged-{(side == CvSide.Customer ? "receivables" : "payables")}", (HttpContext http, DateTime? asOf, int? periodDays) => Do(http, readPerm, gl =>
             {
-                var rows = gl.Aging(side, asOf ?? DateTime.Today, periodDays ?? 30);
+                var asOfDate = asOf ?? gl.Today();
+                var rows = gl.Aging(side, asOfDate, periodDays ?? 30);
                 var days = periodDays ?? 30;
                 return new
                 {
-                    asOf = D(asOf ?? DateTime.Today), periodDays = days,
+                    asOf = D(asOfDate), periodDays = days,
                     columns = new[] { "未到期", $"1-{days} 天", $"{days + 1}-{2 * days} 天", $"{2 * days + 1}-{3 * days} 天", $"超过 {3 * days} 天" },
                     rows = rows.Select(r => new { name = r.Contact.Name, buckets = r.Buckets, totalLcy = r.Total, currency = r.Currency == "" ? null : r.Currency, totalFcy = r.TotalFcy }),
                     totals = Enumerable.Range(0, 5).Select(i => rows.Sum(r => r.Buckets[i]))
                 };
             }));
-            api.MapGet($"/{path}s/{{name}}/statement", (GlBook gl, string name, DateTime from, DateTime to) => Do(gl, () =>
+            api.MapGet($"/{path}s/{{name}}/statement", (HttpContext http, string name, DateTime from, DateTime to) => Do(http, readPerm, gl =>
                 gl.Statements(side, Party(gl, name, side).Id, from, to).Select(s => new
                 {
                     currency = s.Currency == "" ? null : s.Currency, from = D(s.From), to = D(s.To), openingBalance = s.Opening, closingBalance = s.Closing,
@@ -167,56 +202,71 @@ public static partial class FinanceApi
                     overdue = s.Overdue.Select(o => new { documentNo = o.Entry.DocNo, dueDate = D(o.Entry.DueDate), remaining = o.Remaining, daysOverdue = o.DaysOverdue })
                 }).ToList()));
         }
-        api.MapPost("/applications", (GlBook gl, ApplyReq r) => W(gl, () =>
+        api.MapPost("/applications", (HttpContext http, ApplyReq r) => WExempt(http, IsCustomerSide(r.Side) ? Permissions.ArApply : Permissions.ApApply, "核销/对账", gl =>
         {
             var app = gl.PostApplication(r);
             var side = CvText.ParseSide(r.Side);
             return new { application = app, detailedEntries = gl.DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app).Select(x => DtlOut(gl, x)) };
         }));
-        api.MapPost("/applications/preview", (GlBook gl, ApplyReq r) => Do(gl, () => PreviewOut(gl, gl.DryRun($"核销分录 #{r.EntryNo}", () => gl.PostApplication(r)))));
-        api.MapPost("/payments/preview", (GlBook gl, WhtPaymentReq r) => Do(gl, () => PreviewOut(gl, gl.DryRun($"付款 {r.Invoice}", () => gl.PostPayment(r)))));
+        api.MapPost("/applications/preview", (HttpContext http, ApplyReq r) => Do(http, IsCustomerSide(r.Side) ? Permissions.ArRead : Permissions.ApRead, gl =>
+            PreviewOut(gl, gl.DryRun($"核销分录 #{r.EntryNo}", () => gl.PostApplication(r)))));
+        api.MapPost("/payments/preview", (HttpContext http, WhtPaymentReq r) => Do(http, Permissions.GlRead, gl => PreviewOut(gl, gl.DryRun($"付款 {r.Invoice}", () => gl.PostPayment(r)))));
 
         // ---------- 催款单 / 财务费用通知单 ----------
-        api.MapGet("/reminders", (GlBook gl) => Do(gl, () => gl.Reminders.Select(r => ReminderOut(gl, r)).ToList()));
-        api.MapPost("/reminders/create", (GlBook gl, CreateRemindersReq r) => W(gl, () => gl.CreateReminders(r).Select(x => ReminderOut(gl, x)).ToList()));
-        api.MapGet("/finance-charge-memos", (GlBook gl) => Do(gl, () => gl.FinChargeMemos.Select(r => ReminderOut(gl, r)).ToList()));
-        api.MapPost("/finance-charge-memos/create", (GlBook gl, CreateRemindersReq r) => W(gl, () => gl.CreateFinChargeMemos(r).Select(x => ReminderOut(gl, x)).ToList()));
-        api.MapPost("/reminders/{no}/issue", (GlBook gl, string no, IssueReq? r) => W(gl, () => ReminderOut(gl, gl.Issue(no, r))));
-        api.MapPost("/finance-charge-memos/{no}/issue", (GlBook gl, string no, IssueReq? r) => W(gl, () => ReminderOut(gl, gl.Issue(no, r))));
+        api.MapGet("/reminders", (HttpContext http) => Do(http, Permissions.ArRead, gl => gl.Reminders.Select(r => ReminderOut(gl, r)).ToList()));
+        api.MapPost("/reminders/create", (HttpContext http, CreateRemindersReq r) => WExempt(http, Permissions.ArApply, "催款与计息", gl => gl.CreateReminders(r).Select(x => ReminderOut(gl, x)).ToList()));
+        api.MapGet("/finance-charge-memos", (HttpContext http) => Do(http, Permissions.ArRead, gl => gl.FinChargeMemos.Select(r => ReminderOut(gl, r)).ToList()));
+        api.MapPost("/finance-charge-memos/create", (HttpContext http, CreateRemindersReq r) => WExempt(http, Permissions.ArApply, "催款与计息", gl => gl.CreateFinChargeMemos(r).Select(x => ReminderOut(gl, x)).ToList()));
+        api.MapPost("/reminders/{no}/issue", (HttpContext http, string no, IssueReq? r) => WExempt(http, Permissions.ArApply, "催款与计息", gl => ReminderOut(gl, gl.Issue(no, r))));
+        api.MapPost("/finance-charge-memos/{no}/issue", (HttpContext http, string no, IssueReq? r) => WExempt(http, Permissions.ArApply, "催款与计息", gl => ReminderOut(gl, gl.Issue(no, r))));
 
         // ---------- 直接收付款单 / 费用账单 ----------
-        api.MapPost("/payments/direct", (GlBook gl, DirectPaymentReq r) => W(gl, () =>
-        {
-            var d = gl.PostDirectPayment(r);
-            return new { id = d.Id, no = d.No, date = D(d.Date), register = d.RegisterNo };
-        }));
-        api.MapPost("/payments/direct/preview", (GlBook gl, DirectPaymentReq r) => Do(gl, () =>
+        api.MapPost("/payments/direct", (HttpContext http, DirectPaymentReq r) => W(http,
+            IsCustomerSide(r.Side) ? Permissions.ArWrite : Permissions.ApWrite,
+            gl => new PostingApprovalCheck(
+                ApprovalDocType.DirectPayment,
+                r.DocNo ?? r.Description ?? "",
+                r.Amount,
+                string.IsNullOrWhiteSpace(r.CurrencyCode) ? gl.M.Company.Currency : r.CurrencyCode),
+            gl =>
+            {
+                var d = gl.PostDirectPayment(r);
+                return new { id = d.Id, no = d.No, date = D(d.Date), register = d.RegisterNo };
+            }));
+        api.MapPost("/payments/direct/preview", (HttpContext http, DirectPaymentReq r) => Do(http, IsCustomerSide(r.Side) ? Permissions.ArRead : Permissions.ApRead, gl =>
             PreviewOut(gl, gl.DryRun($"收付款单 {r.Contact}", () => gl.PostDirectPayment(r)))));
-        api.MapPost("/bills/direct", (GlBook gl, DirectBillReq r) => W(gl, () =>
-        {
-            var d = gl.PostDirectBill(r);
-            return new { id = d.Id, no = d.No, date = D(d.Date), register = d.RegisterNo };
-        }));
+        api.MapPost("/bills/direct", (HttpContext http, DirectBillReq r) => W(http,
+            IsCustomerSide(r.Side) ? Permissions.ArWrite : Permissions.ApWrite,
+            gl => new PostingApprovalCheck(
+                IsCustomerSide(r.Side) ? ApprovalDocType.SalesInvoice : ApprovalDocType.VendorBill,
+                r.DocNo ?? r.ExternalDocNo ?? r.Description ?? "",
+                r.Amount,
+                string.IsNullOrWhiteSpace(r.CurrencyCode) ? gl.M.Company.Currency : r.CurrencyCode),
+            gl =>
+            {
+                var d = gl.PostDirectBill(r);
+                return new { id = d.Id, no = d.No, date = D(d.Date), register = d.RegisterNo };
+            }));
 
         // ---------- 银行 ----------
-        api.MapGet("/bank-accounts", (GlBook gl) => Do(gl, () => gl.M.BankAccounts.Select(b => new
+        api.MapGet("/bank-accounts", (HttpContext http) => Do(http, Permissions.BankRead, gl => gl.M.BankAccounts.Select(b => new
         {
             id = b.Id, code = b.Code, name = b.Name, bankAccountNo = b.BankAccountNo, currency = b.Currency == "" ? null : b.Currency, postingGroup = b.PostingGroup,
             account = gl.M.AccLabel(b.AccountId), balance = gl.BankBalance(b.Id), balanceLcy = gl.BankBalanceLcy(b.Id),
             lastStatementNo = b.LastStatementNo, balanceLastStatement = b.BalanceLastStatement
         }).ToList()));
-        api.MapPut("/bank-accounts/{code}", (GlBook gl, string code, BankReq r) => W(gl, () => { var b = FinanceOps.PutBank(gl, code, r); return new { id = b.Id, code = b.Code, name = b.Name }; }));
-        api.MapPut("/bank-accounts/{id:int}/code", (GlBook gl, int id, RenameCodeReq r) => W(gl, () => { var b = FinanceOps.RenameBankCode(gl, id, r.Code); return new { id = b.Id, code = b.Code, name = b.Name }; }));
-        api.MapPut("/setup/bank-posting-groups", (GlBook gl, BankGroupReq r) => W(gl, () => FinanceOps.PutBankGroup(gl.M, r).Code));
-        api.MapGet("/bank-ledger-entries", (GlBook gl, string? bank, bool? open) => Do(gl, () =>
+        api.MapPut("/bank-accounts/{code}", (HttpContext http, string code, BankReq r) => WExempt(http, Permissions.BankWrite, "主数据维护", gl => { var b = FinanceOps.PutBank(gl, code, r); return new { id = b.Id, code = b.Code, name = b.Name }; }));
+        api.MapPut("/bank-accounts/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.BankWrite, "主数据维护", gl => { var b = FinanceOps.RenameBankCode(gl, id, r.Code); return new { id = b.Id, code = b.Code, name = b.Name }; }));
+        api.MapPut("/setup/bank-posting-groups", (HttpContext http, BankGroupReq r) => WExempt(http, Permissions.BankWrite, "设置变更", gl => FinanceOps.PutBankGroup(gl.M, r).Code));
+        api.MapGet("/bank-ledger-entries", (HttpContext http, string? bank, bool? open) => Do(http, Permissions.BankRead, gl =>
         {
             var bankId = bank == null ? (int?)null : gl.Bank(bank).Id;
             return gl.BankEntries.Where(e => (bankId == null || e.BankAccountId == bankId) && (open == null || e.Open == open)).Select(e => BankEntryOut(gl, e)).ToList();
         }));
-        api.MapGet("/bank-reconciliations", (GlBook gl) => Do(gl, () => gl.BankRecs.Select(r => RecOut(gl, r)).ToList()));
-        api.MapPost("/bank-reconciliations", (GlBook gl, BankRecReq r) => W(gl, () => RecOut(gl, gl.NewRec(r))));
-        api.MapGet("/bank-reconciliations/{bank}/{no}", (GlBook gl, string bank, string no) => Do(gl, () => RecOut(gl, gl.Rec(bank, no))));
-        api.MapPut("/bank-reconciliations/{bank}/{no}", (GlBook gl, string bank, string no, BankRecReq r) => W(gl, () =>
+        api.MapGet("/bank-reconciliations", (HttpContext http) => Do(http, Permissions.BankRead, gl => gl.BankRecs.Select(r => RecOut(gl, r)).ToList()));
+        api.MapPost("/bank-reconciliations", (HttpContext http, BankRecReq r) => WExempt(http, Permissions.BankReconcile, "核销/对账", gl => RecOut(gl, gl.NewRec(r))));
+        api.MapGet("/bank-reconciliations/{bank}/{no}", (HttpContext http, string bank, string no) => Do(http, Permissions.BankRead, gl => RecOut(gl, gl.Rec(bank, no))));
+        api.MapPut("/bank-reconciliations/{bank}/{no}", (HttpContext http, string bank, string no, BankRecReq r) => WExempt(http, Permissions.BankReconcile, "核销/对账", gl =>
         {
             var rec = gl.Rec(bank, no);
             if (rec.Posted) throw new ArgumentException("对账单已过账");
@@ -224,34 +274,35 @@ public static partial class FinanceApi
             if (r.EndingBalance is { } eb) rec.EndingBalance = eb;
             return RecOut(gl, rec);
         }));
-        api.MapPost("/bank-reconciliations/{bank}/{no}/import", async (GlBook gl, string bank, string no, HttpRequest req) =>
+        api.MapPost("/bank-reconciliations/{bank}/{no}/import", async (HttpContext http, string bank, string no) =>
         {
-            var body = await new StreamReader(req.Body).ReadToEndAsync();
-            return W(gl, () => RecOut(gl, gl.ImportStatement(bank, no, body)));
+            var body = await new StreamReader(http.Request.Body).ReadToEndAsync();
+            return WExempt(http, Permissions.BankReconcile, "核销/对账", gl => RecOut(gl, gl.ImportStatement(bank, no, body)));
         });
-        api.MapPost("/bank-reconciliations/{bank}/{no}/match", (GlBook gl, string bank, string no, MatchReq? r) => W(gl, () =>
+        api.MapPost("/bank-reconciliations/{bank}/{no}/match", (HttpContext http, string bank, string no, MatchReq? r) => WExempt(http, Permissions.BankReconcile, "核销/对账", gl =>
         {
             var rec = gl.Rec(bank, no);
             var n = rec.Type == BankRecType.BankRec ? gl.MatchBankRec(bank, no, r ?? new()) : gl.MatchPaymentRec(bank, no);
             return new { matched = n, reconciliation = RecOut(gl, rec) };
         }));
-        api.MapPost("/bank-reconciliations/{bank}/{no}/lines/{line:int}/match", (GlBook gl, string bank, string no, int line, ManualMatchReq r) =>
-            W(gl, () => { gl.MatchLine(bank, no, line, r); return RecOut(gl, gl.Rec(bank, no)); }));
-        api.MapPost("/bank-reconciliations/{bank}/{no}/preview", (GlBook gl, string bank, string no) => Do(gl, () =>
+        api.MapPost("/bank-reconciliations/{bank}/{no}/lines/{line:int}/match", (HttpContext http, string bank, string no, int line, ManualMatchReq r) =>
+            WExempt(http, Permissions.BankReconcile, "核销/对账", gl => { gl.MatchLine(bank, no, line, r); return RecOut(gl, gl.Rec(bank, no)); }));
+        api.MapPost("/bank-reconciliations/{bank}/{no}/preview", (HttpContext http, string bank, string no) => Do(http, Permissions.BankRead, gl =>
             PreviewOut(gl, gl.DryRun($"过账对账单 {bank} {no}", () => gl.PostRec(bank, no)))));
-        api.MapPost("/bank-reconciliations/{bank}/{no}/post", (GlBook gl, string bank, string no) => W(gl, () => RecOut(gl, gl.PostRec(bank, no))));
+        api.MapPost("/bank-reconciliations/{bank}/{no}/post", (HttpContext http, string bank, string no) => WExempt(http, Permissions.BankReconcile, "核销/对账", gl => RecOut(gl, gl.PostRec(bank, no))));
 
         // ---------- 汇率调整 ----------
-        api.MapPost("/exch-rate-adjustments/preview", (GlBook gl, ExchAdjReq r) => Do(gl, () => new
+        api.MapPost("/exch-rate-adjustments/preview", (HttpContext http, ExchAdjReq r) => Do(http, Permissions.SettingsRead, gl => new
         {
-            lines = gl.ExchAdjLines(r).Select(l => new
+            lines = gl.ExchAdjLinesAll(r).Select(l => new
             {
+                valuedIn = l.Slot == 0 ? gl.M.Company.Currency : gl.ParallelOf(l.Slot).Currency,
                 accountType = l.AccountType, group = l.Group, name = l.Name, currency = l.Currency, documentNo = l.DocNo, entryNo = l.EntryNo == 0 ? (int?)null : l.EntryNo,
                 remaining = l.Remaining, remainingLcy = l.RemainingLcy, rate = l.Rate, newLcy = l.NewLcy, difference = l.Diff
             }),
             posting = PreviewOut(gl, gl.PreviewExchAdj(r))
         }));
-        api.MapPost("/exch-rate-adjustments", (GlBook gl, ExchAdjReq r) => W(gl, () => gl.AdjustExchRates(r)));
-        api.MapGet("/exch-rate-adjustment-registers", (GlBook gl) => Do(gl, () => gl.ExchAdjRegisters));
+        api.MapPost("/exch-rate-adjustments", (HttpContext http, ExchAdjReq r) => WExempt(http, Permissions.SettingsManage, "期末汇兑调整", gl => gl.AdjustExchRates(r)));
+        api.MapGet("/exch-rate-adjustment-registers", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => gl.ExchAdjRegisters));
     }
 }

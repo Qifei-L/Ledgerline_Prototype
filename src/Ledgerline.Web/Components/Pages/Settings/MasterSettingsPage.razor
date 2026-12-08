@@ -1,5 +1,5 @@
 @page "/settings/master"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject DialogService Dialog
 @inject NotificationService Notify
 
@@ -40,7 +40,7 @@
 
             <RadzenTabsItem Text="@($"变更日志（{Gl.M.ChangeLog.Count}）")">
                 <RadzenDataGrid Data="@Gl.M.ChangeLog.OrderByDescending(c => c.No)" TItem="ChangeLogEntry"
-                                AllowFiltering="true" FilterMode="FilterMode.Simple" AllowPaging="true" PageSize="25" Density="Density.Compact">
+                                AllowFiltering="true" FilterMode="FilterMode.CheckBoxList" AllowPaging="true" PageSize="25" Density="Density.Compact">
                     <Columns>
                         <RadzenDataGridColumn Property="No" Title="#" Width="70px" />
                         <RadzenDataGridColumn Property="Time" Title="时间" Width="150px" FormatString="{0:yyyy-MM-dd HH:mm}" />
@@ -58,6 +58,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     DateTime? _from, _to;
 
     protected override void OnInitialized()
@@ -68,8 +69,12 @@
 
     void SavePeriod()
     {
-        lock (Gl) { GlOps.SetPeriod(Gl, new(_from, _to)); Gl.Save(); }
-        Notify.Notify(NotificationSeverity.Success, "允许过账期间已更新");
+        try
+        {
+            Session.Write(Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), gl => { GlOps.SetPeriod(gl, new(_from, _to)); return true; });
+            Notify.Notify(NotificationSeverity.Success, "允许过账期间已更新");
+        }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "更新失败", ex.Message); }
     }
 
     async Task RenameLocation(Location l)
@@ -78,7 +83,7 @@
         {
             ["EntityId"] = l.Id,
             ["CurrentCode"] = l.Code,
-            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameLocationCode(Gl.M, l.Id, newCode); Gl.Save(); } })
+            ["OnRename"] = (Action<string>)(newCode => Session.Write(Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), gl => { GlOps.RenameLocationCode(gl.M, l.Id, newCode); return true; }))
         });
         if (ok is true) Notify.Notify(NotificationSeverity.Success, "仓库代码已更新", $"系统主键 #{l.Id} 保持不变");
     }

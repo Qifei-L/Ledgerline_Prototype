@@ -1,0 +1,382 @@
+namespace Ledgerline.Prototypes.GeneralLedger;
+
+// 平行币种 (SAP: the currency types of the ledger; the owner's design of 2026-12-05 for the Rust version).
+// Every G/L line carries its amount in its transaction currency (GlEntry.Currency / AmountFcy), in LCY (Debit / Credit) and in each
+// parallel currency of the book (GlEntry.Parallel, by slot 1–8). Each currency balances on its own in every posting register: a
+// difference no larger than its translated lines' rounding can cause goes to that currency's rounding account (a line in that
+// parallel currency only), anything larger is refused and the posting rolled back.
+// - A parallel amount is translated from the line's transaction amount or from its LCY amount (the currency's source), at the
+//   rate of the posting date or of the document date. A line already in the parallel currency keeps its amount.
+// - A realized gain / loss at an application is worked out in LCY and in each parallel currency on its own: the items' carrying
+//   amounts in that currency against what the payment gave in it. A base-currency item uses the parallel currency's own FX accounts.
+// - The month-end valuation runs per currency type, LCY and each parallel currency (ExchAdjust.cs).
+// - Adding a parallel currency to a book with history gives every posted line its amount in it (AddParallelCurrency).
+
+public enum ParallelSource { TransactionCurrency, BaseCurrency }
+public enum ParallelDate { PostingDate, DocumentDate }
+
+public static class ParallelText
+{
+    public static string Text(this ParallelSource s) => s == ParallelSource.BaseCurrency ? "本位币金额" : "交易币种金额";
+    public static string Text(this ParallelDate d) => d == ParallelDate.DocumentDate ? "单据日期" : "过账日期";
+
+    public static ParallelSource ParseSource(string? s) => s switch
+    {
+        null or "" or "transaction" or "交易币种" or "交易币种金额" => ParallelSource.TransactionCurrency,
+        "base" or "本位币" or "本位币金额" => ParallelSource.BaseCurrency,
+        _ => throw new ArgumentException($"换算来源看不懂：{s}（transaction = 交易币种金额 / base = 本位币金额）")
+    };
+
+    public static ParallelDate ParseDate(string? s) => s switch
+    {
+        null or "" or "posting" or "过账日期" => ParallelDate.PostingDate,
+        "document" or "单据日期" => ParallelDate.DocumentDate,
+        _ => throw new ArgumentException($"换算日期看不懂：{s}（posting = 过账日期 / document = 单据日期）")
+    };
+}
+
+/// 平行币种: one currency type of the ledger besides LCY.
+public class ParallelCurrency
+{
+    /// 位置 (1–8).
+    public int Slot { get; set; }
+    public string Currency { get; set; } = "";
+    /// 金额小数位.
+    public int Decimals { get; set; } = 2;
+    /// 换算来源 (the line's transaction amount or its LCY amount) and 换算日期 (whose date's rate).
+    public ParallelSource Source { get; set; }
+    public ParallelDate Date { get; set; }
+    /// 尾差科目: where a translation rounding difference goes, 收益 when the register needs a credit, 损失 when a debit.
+    public int RoundingGainAccountId { get; set; }
+    public int RoundingLossAccountId { get; set; }
+}
+
+public record ParallelCurrencyReq(int Slot, string Currency, int? Decimals = null, string? Source = null, string? Date = null,
+    string? RoundingGainAccount = null, string? RoundingLossAccount = null);
+
+/// 平行币种试算平衡: one account's opening, movements and closing in a parallel currency.
+public record ParallelBalanceRow(string Code, string Name, decimal Opening, decimal Debit, decimal Credit, decimal Closing);
+
+public partial class BcMaster
+{
+    /// 平行币种 of the book (up to 8 currency types besides LCY).
+    public List<ParallelCurrency> ParallelCurrencies { get; set; } = new();
+}
+
+public partial class GlBook
+{
+    public const int MaxParallel = 8;
+
+    /// Exact parallel amounts for the next Gl() line (a realized gain / loss, a valuation, a discount): taken instead of translating.
+    Dictionary<int, decimal>? _parExact;
+    /// Per slot, how far the open register's translated lines can be off by rounding (the most its rounding line may be).
+    readonly Dictionary<int, decimal> _parBudget = new();
+    /// The document line being posted, in the document's currency (a foreign-currency sales / purchase document).
+    LineTaxResult? _calcF;
+    /// A foreign-currency purchase invoice's inventory lines: their amount in the document's currency, by item ledger entry.
+    readonly Dictionary<int, decimal> _ileFcy = new();
+    /// G/L lines of the open register a customer / vendor ledger entry already took its parallel amounts from.
+    readonly HashSet<int> _cvGlUsed = new();
+
+    public ParallelCurrency ParallelOf(int slot) => M.ParallelCurrencies.FirstOrDefault(p => p.Slot == slot)
+        ?? throw new ArgumentException($"没有平行币种位置 {slot}");
+
+    public ParallelCurrency ParallelOf(string currency) => M.ParallelCurrencies.FirstOrDefault(p => p.Currency == currency)
+        ?? throw new ArgumentException($"{currency} 不是本账簿的平行币种");
+
+    /// The line's net amount (with its non-deductible tax) in the document's currency, signed; blank on a LCY document.
+    decimal? NetF(int sign, bool withNonDeductible = false) =>
+        _calcF is { } c ? sign * (c.NetAmount + (withNonDeductible ? c.IntoLine : 0)) : null;
+
+    /// The line's transaction currency and its amount in it: a bank line in the bank's currency, a foreign-currency document's
+    /// line in the document's currency when its amount is given; otherwise LCY.
+    (string Currency, decimal Amount) TxAmount(GlDoc d, int accId, decimal dmc, decimal? fcy)
+    {
+        if (_bankCtx is { } ctx && BankById(ctx.BankId) is { Currency: not "" } b && b.AccountId == accId) return (b.Currency, ctx.Amount);
+        if (fcy is { } f && d.Currency != "") return (d.Currency, f);
+        return ("", dmc);
+    }
+
+    /// 1 unit of `from` in `to` on a date (blank = LCY), at the exchange rate or at the adjustment rate.
+    decimal CrossRate(string from, string to, DateTime date, bool adjustment = false)
+    {
+        if (from == to) return 1;
+        decimal R(string c) => c == "" ? 1 : adjustment ? AdjRateAt(c, date) : RateAt(c, date);
+        return R(from) / R(to);
+    }
+
+    static decimal Unit(int decimals)
+    {
+        var u = 1m;
+        for (var i = 0; i < decimals; i++) u /= 10;
+        return u;
+    }
+
+    /// A line's amount in one parallel currency, and how far it can be off by rounding: half a unit of the parallel currency plus
+    /// half a unit of the currency it came from at the rate (0 when the line is in the parallel currency already).
+    (decimal Amount, decimal Budget) Translate(ParallelCurrency p, string cur, decimal amountF, decimal lcy, DateTime date)
+    {
+        var (from, value) = p.Source == ParallelSource.BaseCurrency ? ("", lcy) : (cur, amountF);
+        if (from == p.Currency) return (value, 0);
+        var rate = CrossRate(from, p.Currency, date);
+        return (Money.Round(value * rate, p.Decimals), Unit(p.Decimals) / 2 + rate * Unit(DecimalsOf(from)) / 2);
+    }
+
+    DateTime TranslationDate(ParallelCurrency p, GlDoc d, DateTime posting) =>
+        p.Date == ParallelDate.DocumentDate ? (d.DocumentDate ?? posting) : posting;
+
+    /// A new line's parallel amounts: the exact ones given, or each translated (and its rounding counted for the register).
+    Dictionary<int, decimal>? ParallelFor(GlDoc d, DateTime date, string cur, decimal amountF, decimal lcy, Dictionary<int, decimal>? exact)
+    {
+        if (M.ParallelCurrencies.Count == 0) return null;
+        var map = new Dictionary<int, decimal>();
+        foreach (var p in M.ParallelCurrencies)
+        {
+            decimal v;
+            if (exact != null) v = exact.GetValueOrDefault(p.Slot);
+            else
+            {
+                (v, var budget) = Translate(p, cur, amountF, lcy, TranslationDate(p, d, date));
+                _parBudget[p.Slot] = _parBudget.GetValueOrDefault(p.Slot) + budget;
+            }
+            if (v != 0) map[p.Slot] = v;
+        }
+        return map.Count == 0 ? null : map;
+    }
+
+    static Dictionary<int, decimal>? Clean(Dictionary<int, decimal>? m)
+    {
+        if (m == null) return null;
+        var c = m.Where(kv => kv.Value != 0).ToDictionary(kv => kv.Key, kv => kv.Value);
+        return c.Count == 0 ? null : c;
+    }
+
+    static Dictionary<int, decimal>? Neg(Dictionary<int, decimal>? m) => Clean(m?.ToDictionary(kv => kv.Key, kv => -kv.Value));
+
+    /// A line in parallel currencies only (no LCY amount), in the open register.
+    void AddParOnly(GlDoc d, DateTime date, Cell acc, Dictionary<int, decimal> par, string memo, string cur = "", decimal amountF = 0)
+    {
+        if (Clean(par) is not { } p) return;
+        CheckPostable(acc.Id);
+        var (dept, proj) = Dims(d, null, 0, acc.Id);
+        Entries.Add(new GlEntry
+        {
+            No = Entries.Count + 1, Date = date, DocId = DocId.From(d.Id), DocNo = d.No, AccountId = AccountId.From(acc.Id),
+            ContactId = d.ContactId, Memo = memo, Source = acc.Source, RegisterNo = _reg!.No, TransactionNo = _txn, Dept = dept, Project = proj,
+            SourceCode = _reg.SourceCode, ReasonCode = d.ReasonCode, Currency = cur, AmountFcy = amountF, Parallel = p, ParallelOnly = true
+        });
+    }
+
+    void GlPar(GlDoc d, DateTime date, Cell acc, int slot, decimal amount, string memo) =>
+        AddParOnly(d, date, acc, new() { [slot] = amount }, memo);
+
+    int RoundingAccountOf(ParallelCurrency p, decimal missing)
+    {
+        var id = missing > 0 ? p.RoundingLossAccountId : p.RoundingGainAccountId;
+        if (id == 0) throw new ArgumentException($"平行币种 {p.Currency} 没有设尾差{(missing > 0 ? "损失" : "收益")}科目");
+        return id;
+    }
+
+    /// Before a register closes: each parallel currency must balance; a translation rounding difference goes to its rounding account.
+    void BalanceParallel()
+    {
+        var reg = _reg!;
+        if (M.ParallelCurrencies.Count == 0 || Entries.Count < reg.From) { _parBudget.Clear(); return; }
+        var last = Entries[^1];
+        var d = new GlDoc { Id = last.DocId, No = last.DocNo, Date = last.Date, ReasonCode = last.ReasonCode };
+        foreach (var p in M.ParallelCurrencies)
+        {
+            decimal sum = 0;
+            for (var i = reg.From - 1; i < Entries.Count; i++) sum += Entries[i].Par(p.Slot);
+            if (sum == 0) continue;
+            var tolerance = _parBudget.GetValueOrDefault(p.Slot);
+            if (Math.Abs(sum) > tolerance)
+                throw new Ledgerline.Domain.Platform.UnbalancedEntryDomainException(
+                    $"过账批次 #{reg.No}（{reg.What}）平行币种 {p.Currency} 借贷不平：差额 {sum}，超过换算尾差最多可有的 {tolerance:0.######}，已整体撤回",
+                    sum > 0 ? sum : 0, sum < 0 ? -sum : 0);
+            AddParOnly(d, last.Date, new Cell(RoundingAccountOf(p, -sum), $"平行币种 {p.Currency} 尾差科目"), new() { [p.Slot] = -sum },
+                $"平行币种 {p.Currency} 换算尾差");
+        }
+        _parBudget.Clear();
+    }
+
+    // ---------- customer / vendor entries ----------
+    static decimal DtlPar(DtlEntry x, int slot) => x.Parallel?.GetValueOrDefault(slot) ?? 0;
+
+    /// 剩余金额 in a parallel currency (the sum of the detailed entries), all or up to a date.
+    public decimal ParRemaining(CvEntry e, int slot, DateTime? asOf = null) =>
+        DtlOf(e).Where(x => asOf == null || x.Date <= asOf).Sum(x => DtlPar(x, slot));
+
+    decimal ParInitial(CvEntry e, int slot) => DtlOf(e).Where(x => x.Type == DtlType.InitialEntry).Sum(x => DtlPar(x, slot));
+
+    /// A new ledger entry's parallel amounts: those of its receivables / payables line in the open register, so the subledger and
+    /// the control account agree; with no G/L line of its own, translated as such a line would be.
+    Dictionary<int, decimal>? CvInitialParallel(GlDoc d, int controlId, decimal amount, decimal amountLcy)
+    {
+        if (M.ParallelCurrencies.Count == 0) return null;
+        if (_reg != null && amountLcy != 0)
+            for (var i = Entries.Count - 1; i >= _reg.From - 1; i--)
+            {
+                var g = Entries[i];
+                if (g.AccountId == controlId && !g.ParallelOnly && g.Debit - g.Credit == amountLcy && g.DocId == d.Id && _cvGlUsed.Add(g.No))
+                    return Clean(g.Parallel);
+            }
+        var map = new Dictionary<int, decimal>();
+        foreach (var p in M.ParallelCurrencies) map[p.Slot] = Translate(p, d.Currency, amount, amountLcy, TranslationDate(p, d, d.Date)).Amount;
+        return Clean(map);
+    }
+
+    // ---------- adding a parallel currency ----------
+    /// Add a parallel currency and give the whole history its amounts in it (SAP: subsequent implementation of a currency type):
+    /// - every posted line translated as the currency's setup says, at its posting date's rate (a document's date is not kept on
+    ///   older lines); a register left unbalanced by the rounding gets a line in the new currency only on its rounding account;
+    /// - a reversal mirrors its original's amounts (and its rounding line);
+    /// - a year-end closing closes what the year's income statement accounts hold in the new currency into retained earnings;
+    /// - the month-end valuations of the other currency types are 0 in it, and its own past valuations are not made (each was
+    ///   reversed the next day; the next month-end run values it like the others);
+    /// - customer / vendor detailed entries get their amounts at their ledger entry's date, so open items carry their original value.
+    public ParallelCurrency AddParallelCurrency(ParallelCurrencyReq r) => Atomic(() =>
+    {
+        if (r.Slot < 1 || r.Slot > MaxParallel) throw new ArgumentException($"平行币种位置要在 1 ~ {MaxParallel}");
+        var code = (r.Currency ?? "").Trim().ToUpperInvariant();
+        if (code == "") throw new ArgumentException("要填币种");
+        if (code == M.Company.Currency) throw new ArgumentException($"{code} 是本位币，不能再设为平行币种");
+        var card = Cur(code)!;
+        if (M.ParallelCurrencies.Any(p => p.Slot == r.Slot)) throw new ArgumentException($"平行币种位置 {r.Slot} 已经用了（{ParallelOf(r.Slot).Currency}）");
+        if (M.ParallelCurrencies.Any(p => p.Currency == code)) throw new ArgumentException($"{code} 已经是平行币种");
+        var decimals = r.Decimals ?? card.Decimals;
+        if (decimals < 0 || decimals > 6) throw new ArgumentException("金额小数位要在 0 ~ 6");
+        int Account(string? accCode, string what)
+        {
+            if (string.IsNullOrWhiteSpace(accCode)) throw new ArgumentException($"要填平行币种的{what}");
+            var id = M.AccByCode(accCode);
+            CheckPostable(id);
+            CheckDirectPosting(id);
+            return id;
+        }
+        var p = new ParallelCurrency
+        {
+            Slot = r.Slot, Currency = code, Decimals = decimals, Source = ParallelText.ParseSource(r.Source), Date = ParallelText.ParseDate(r.Date),
+            RoundingGainAccountId = Account(r.RoundingGainAccount, "尾差收益科目"), RoundingLossAccountId = Account(r.RoundingLossAccount, "尾差损失科目")
+        };
+        var list = M.ParallelCurrencies;
+        var at = list.Count(x => x.Slot < p.Slot);
+        list.Insert(at, p);
+        OnUndo(() => list.Remove(p));
+        Backfill(p);
+        M.Log("平行币种", code, "新增", null,
+            $"位置 {p.Slot}，{p.Decimals} 位小数，按{p.Source.Text()}、{p.Date.Text()}汇率换算，尾差 {M.Code(p.RoundingGainAccountId)} / {M.Code(p.RoundingLossAccountId)}", "新增");
+        return p;
+    });
+
+    void SetPar(GlEntry e, int slot, decimal v)
+    {
+        if (e.Par(slot) == v) return;
+        Touch(e);
+        var m = e.Parallel == null ? new Dictionary<int, decimal>() : new Dictionary<int, decimal>(e.Parallel);
+        m[slot] = v;
+        e.Parallel = Clean(m);
+    }
+
+    void Backfill(ParallelCurrency p)
+    {
+        var s = p.Slot;
+        var original = Entries.ToList();
+        var regs = Registers.ToDictionary(x => x.No);
+        // 1. Lines: translated, a reversal mirrored, a valuation 0; closings come last.
+        foreach (var e in original)
+        {
+            if (e.Closing) continue;
+            decimal v;
+            if (e.ReversalOfNo != 0) v = -Entries[e.ReversalOfNo - 1].Par(s);
+            else if (e.ParallelOnly || e.SourceCode == "EXCHRATADJ") v = 0;
+            else
+            {
+                var lcy = e.Debit - e.Credit;
+                v = Translate(p, e.Currency, e.Currency == "" ? lcy : e.AmountFcy, lcy, e.Date).Amount;
+            }
+            SetPar(e, s, v);
+        }
+        // 2. Rounding lines, register by register; a reversal register mirrors its originals' rounding lines when they account for it.
+        var rounding = new Dictionary<int, List<GlEntry>>();
+        foreach (var g in original.Where(e => !e.Closing).GroupBy(e => e.RegisterNo).OrderBy(g => g.Key))
+        {
+            var sum = g.Sum(e => e.Par(s));
+            if (sum == 0) continue;
+            var last = g.Last();
+            var made = new List<GlEntry>();
+            var origRegs = g.Where(e => e.ReversalOfNo != 0).Select(e => Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().ToList();
+            var mirror = origRegs.SelectMany(no => rounding.GetValueOrDefault(no) ?? []).ToList();
+            if (mirror.Count > 0 && mirror.Sum(x => x.Par(s)) == sum)
+                foreach (var x in mirror) made.Add(BackfillLine(last, x.AccountId, -x.Par(s), s, "冲销 " + x.Memo));
+            else
+                made.Add(BackfillLine(last, AccountId.From(RoundingAccountOf(p, -sum)), -sum, s, $"平行币种 {p.Currency} 换算尾差（补记）"));
+            rounding[g.Key] = made;
+        }
+        // 3. Year-end closings: what each year's income statement accounts hold in the new currency, into retained earnings.
+        foreach (var g in original.Where(e => e.Closing).GroupBy(e => e.RegisterNo).OrderBy(g => g.First().Date))
+        {
+            var date = g.First().Date;
+            var held = Entries.Where(e => !e.Closing && e.Date.Year == date.Year && e.Date <= date && InfoOf(e.AccountId).IncomeStatement)
+                .GroupBy(e => (int)e.AccountId).ToDictionary(x => x.Key, x => x.Sum(e => e.Par(s)));
+            var total = held.Values.Sum();
+            var retained = g.FirstOrDefault(e => !InfoOf(e.AccountId).IncomeStatement);
+            foreach (var e in g)
+            {
+                if (e == retained) continue;
+                SetPar(e, s, -held.GetValueOrDefault(e.AccountId));
+                held.Remove(e.AccountId);
+            }
+            if (retained != null) SetPar(retained, s, total);
+            foreach (var (acc, v) in held.Where(kv => kv.Value != 0))
+            {
+                var x = BackfillLine(g.Last(), AccountId.From(acc), -v, s, "结转损益（平行币种补记）");
+                x.Closing = true;
+            }
+        }
+        // 4. Customer / vendor detailed entries, at their ledger entry's date.
+        var cv = CvEntries.ToDictionary(e => (e.Side, e.No));
+        foreach (var x in DtlEntries)
+        {
+            var e = cv[(x.Side, x.EntryNo)];
+            var v = Translate(p, e.Currency, x.Amount, x.AmountLcy, e.Date).Amount;
+            if (v == DtlPar(x, s)) continue;
+            Touch(x);
+            var m = x.Parallel == null ? new Dictionary<int, decimal>() : new Dictionary<int, decimal>(x.Parallel);
+            m[s] = v;
+            x.Parallel = Clean(m);
+        }
+    }
+
+    /// A backfilled line in the new parallel currency only, belonging to an earlier register (kept with its transaction).
+    GlEntry BackfillLine(GlEntry like, AccountId acc, decimal amount, int slot, string memo)
+    {
+        CheckPostable(acc);
+        var e = new GlEntry
+        {
+            No = Entries.Count + 1, Date = like.Date, DocId = like.DocId, DocNo = like.DocNo, AccountId = acc, Memo = memo,
+            Source = "平行币种补记", RegisterNo = like.RegisterNo, TransactionNo = like.TransactionNo, SourceCode = like.SourceCode,
+            Parallel = Clean(new() { [slot] = amount }), ParallelOnly = true
+        };
+        Entries.Add(e);
+        return e;
+    }
+
+    // ---------- reports ----------
+    /// 平行币种试算平衡: each posting account's opening balance, debits, credits and closing balance in a parallel currency.
+    public List<ParallelBalanceRow> ParallelTrialBalance(int slot, DateTime from, DateTime to)
+    {
+        ParallelOf(slot);
+        var rows = new List<ParallelBalanceRow>();
+        foreach (var g in Entries.Where(e => e.Date <= to && e.Par(slot) != 0).GroupBy(e => (int)e.AccountId))
+        {
+            var open = g.Where(e => e.Date < from).Sum(e => e.Par(slot));
+            var period = g.Where(e => e.Date >= from).Select(e => e.Par(slot)).ToList();
+            var dr = period.Where(v => v > 0).Sum();
+            var cr = -period.Where(v => v < 0).Sum();
+            if (open == 0 && dr == 0 && cr == 0) continue;
+            rows.Add(new ParallelBalanceRow(M.Code(g.Key), M.Acc(g.Key)?.Name ?? "", open, dr, cr, open + dr - cr));
+        }
+        return rows.OrderBy(r => r.Code, StringComparer.Ordinal).ToList();
+    }
+}

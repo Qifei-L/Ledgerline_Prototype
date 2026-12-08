@@ -16,25 +16,41 @@ public partial class GlBook
     {
         var mark = MarkNow();
         string? error = null;
+        List<GlEntry> entries = [];
+        List<VatEntry> vat = [];
+        List<Ile> iles = [];
+        List<CvEntry> cv = [];
+        List<DtlEntry> dtl = [];
+        List<BankEntry> bank = [];
         _depth++;
-        try { post(); }
-        catch (ArgumentException e) { error = e.Message; }
-        var entries = Entries.Skip(mark.Counts[1]).ToList();
-        var vat = VatEntries.Skip(mark.Counts[5]).Select(v => v.Copy()).ToList();
-        var iles = Iles.Skip(mark.Counts[2]).ToList();
-        var cv = CvEntries.Skip(mark.Counts[6]).ToList();
-        var dtl = DtlEntries.Skip(mark.Counts[7]).ToList();
-        var bank = BankEntries.Skip(mark.Counts[8]).ToList();
-        Rollback(mark, true);
-        _depth--;
-        if (_depth == 0) _undo.Clear();
+        using var _ = Money.Scope(M.Company.AmountDecimals);
+        try
+        {
+            post();
+        }
+        catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.DomainException)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            entries = Entries.Skip(mark.Counts[1]).ToList();
+            vat = VatEntries.Skip(mark.Counts[5]).Select(v => v.Copy()).ToList();
+            iles = Iles.Skip(mark.Counts[2]).ToList();
+            cv = CvEntries.Skip(mark.Counts[6]).ToList();
+            dtl = DtlEntries.Skip(mark.Counts[7]).ToList();
+            bank = BankEntries.Skip(mark.Counts[8]).ToList();
+            Rollback(mark, true);
+            _depth--;
+            if (_depth == 0) _undo.Clear();
+        }
         return new PostingPreview(entries, vat, iles, error, what) { Cv = cv, Dtl = dtl, Bank = bank };
     }
 
-    /// Preview the credit memo / reversal of a posted document, dated on the document date or, outside the allowed period, its first day.
+    /// Preview the credit memo / reversal of a posted document, dated on the document date or, outside the allowed period, the first open day.
     public PostingPreview PreviewCorrection(GlDoc orig)
     {
-        var date = InRange(orig.Date) ? orig.Date : AllowFrom;
+        var date = InRange(orig.Date) ? orig.Date : FirstOpenDate();
         var kind = orig.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销单" };
         return DryRun($"{orig.No} 的{kind}（过账日期 {date:yyyy-MM-dd}）", () => GlOps.Reverse(this, orig.No, new ReverseReq(date)));
     }

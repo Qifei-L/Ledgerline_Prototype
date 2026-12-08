@@ -5,8 +5,8 @@
 <ActionBar />
 <DataTable T="FinancialReport" Items="Gl.M.FinReports" Columns="Cols" PageKey="fin-reports" Style="max-width:1100px"
            RowHref="@(r => $"/gl/financial-reports/{Uri.EscapeDataString(r.Name)}")" />
-<MudText Typo="Typo.caption" Class="d-block mt-2">
-    报表本身不存金额：打开时按行定义 × 列定义从总账分录（或预算分录）现算。定义只能用 API 改：PUT /api/financial-reports/{名称}、/api/row-definitions/{名称}、/api/column-definitions/{名称}；复制报表：POST /api/financial-reports/{名称}/copy。
+<MudText Typo="Typo.caption" Class="d-block mt-2" Style="color:var(--ll-muted)">
+    点击任意报表进入正式报表视图，按行定义与列定义实时核算，点击金额可下钻明细分录。
 </MudText>
 
 @code {

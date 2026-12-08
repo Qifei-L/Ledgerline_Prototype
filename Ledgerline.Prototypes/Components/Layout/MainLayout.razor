@@ -15,84 +15,63 @@
 }
 <MudLayout>
     <MudAppBar Elevation="0" Dense="true" Class="ll-appbar">
-        @if (module != null)
-        {
-            <MudIconButton Icon="@(_open ? Icons.Material.Outlined.MenuOpen : Icons.Material.Outlined.Menu)" Size="Size.Small" Class="mr-2"
-                           OnClick="@(() => { _open = !_open; _overlay = !_overlay; })" aria-label="收起或展开菜单" />
-        }
-        <a href="/" class="ll-brand">Ledgerline 原型</a>
-        <nav class="ll-tabs">
+        <a href="/" class="ll-brand">
+            <span class="ll-brand-mark">L</span>
+            <span class="ll-brand-text">Ledgerline</span>
+        </a>
+        <nav class="ll-tabs" aria-label="主导航">
             @foreach (var m in PageMap.Modules)
             {
-                <a href="@PageMap.ModuleHome(m)" class="ll-tab @(m == module ? "active" : "")">@m</a>
+                var mod = m;
+                var modGroups = PageMap.All.Where(x => x.Module == mod).GroupBy(x => x.Group).ToList();
+                <MudMenu ActivationEvent="MouseEvent.MouseOver" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft"
+                         Dense="true" MaxHeight="480" PopoverClass="ll-nav-popover" ListClass="ll-nav-menu-list">
+                    <ActivatorContent>
+                        <a href="@PageMap.ModuleHome(mod)" class="ll-tab @(mod == module ? "active" : "")">
+                            <span>@mod</span>
+                            <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Class="ll-tab-caret" />
+                        </a>
+                    </ActivatorContent>
+                    <ChildContent>
+                        @for (var gi = 0; gi < modGroups.Count; gi++)
+                        {
+                            var g = modGroups[gi];
+                            if (gi > 0)
+                            {
+                                <MudDivider Class="my-1" />
+                            }
+                            <div class="ll-menu-grp">@g.Key</div>
+                            @foreach (var p in g)
+                            {
+                                <MudMenuItem Href="@p.Path" Icon="@p.Icon"
+                                             Class="@(p == cur ? "ll-menu-item active" : "ll-menu-item")">
+                                    @p.Name
+                                </MudMenuItem>
+                            }
+                        }
+                    </ChildContent>
+                </MudMenu>
             }
         </nav>
         <MudSpacer />
         @* 公司 (BC: one company per country): switching saves this company's book and opens the other one, for every open page. *@
-        <div class="mr-2" style="width:230px">
+        <div class="ll-company-sel mr-2" style="width:236px">
             <MudSelect T="string" Value="@Gl.Company.Code" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
-                       AdornmentIcon="@Icons.Material.Outlined.Business" aria-label="公司">
+                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Business" IconSize="Size.Small" aria-label="公司">
                 @foreach (var c in Ledgerline.Prototypes.Demo.Companies.All)
                 {
                     <MudSelectItem T="string" Value="@c.Code">@c.Name · @c.Currency</MudSelectItem>
                 }
             </MudSelect>
         </div>
-        <div class="ll-search mr-2" style="width:180px">
-            <MudTextField T="string" @bind-Value="_search" Placeholder="单据号，回车查找" Variant="Variant.Outlined" Margin="Margin.Dense"
+        <div class="ll-search" style="width:200px">
+            <MudTextField T="string" @bind-Value="_search" Placeholder="查单据号，回车跳转" Variant="Variant.Outlined" Margin="Margin.Dense"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" IconSize="Size.Small"
                           OnKeyUp="@(e => { if (e.Key == "Enter") Search(); })" Immediate="true" />
         </div>
-        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" OnClick="@(() => Nav.NavigateTo(Nav.Uri, forceLoad: true))" aria-label="刷新" />
     </MudAppBar>
 
-    @if (module != null)
-    {
-        @* Our own fixed side menu (no drawer transitions): 220px, or a 56px icon rail; an overlay on narrow screens. *@
-        <aside class="ll-side @(_open ? "" : "rail") @(_overlay ? "show" : "")">
-            @* Both menus are rendered; CSS shows the full one, or the icon rail when collapsed on a wide screen. *@
-            <nav class="ll-nav nav-full">
-                @foreach (var g in PageMap.All.Where(x => x.Module == module).GroupBy(x => x.Group))
-                {
-                    // Groups fold; the one with the current page opens by default; the choice is remembered per module.
-                    var open = OpenGroups(module).Contains(g.Key);
-                    var grp = g.Key;
-                    <button type="button" class="ll-group" @onclick="@(() => ToggleGroup(module, grp))" aria-expanded="@(open ? "true" : "false")">
-                        <span>@g.Key</span>
-                        <MudIcon Icon="@(open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Class="chev" />
-                    </button>
-                    @if (open)
-                    {
-                        @foreach (var p in g)
-                        {
-                            <a href="@p.Path" class="ll-item @(p == cur ? "active" : "")">
-                                <MudIcon Icon="@p.Icon" />
-                                <span>@p.Name</span>
-                            </a>
-                        }
-                    }
-                }
-            </nav>
-            <nav class="ll-nav nav-rail">
-                @foreach (var g in PageMap.All.Where(x => x.Module == module).GroupBy(x => x.Group))
-                {
-                    // Icon rail: every page, a thin line between groups, the name as a tooltip.
-                    <div class="ll-rail-sep"></div>
-                    @foreach (var p in g)
-                    {
-                        <MudTooltip Text="@p.Name" Placement="Placement.Right" Arrow="true" RootStyle="display:block">
-                            <a href="@p.Path" class="ll-item @(p == cur ? "active" : "")" aria-label="@p.Name">
-                                <MudIcon Icon="@p.Icon" />
-                            </a>
-                        </MudTooltip>
-                    }
-                }
-            </nav>
-        </aside>
-        @if (_overlay) { <div class="ll-side-scrim" @onclick="@(() => _overlay = false)"></div> }
-    }
-
-    <MudMainContent Class="@(module == null ? "" : _open ? "ll-main" : "ll-main rail")">
+    <MudMainContent Class="ll-main-full">
         <div class="ll-content">
             <div class="ll-crumbs">
                 <a href="/">首页</a>
@@ -117,22 +96,43 @@
 </div>
 
 @code {
-    bool _open = true;
     string? _search;
 
     readonly MudTheme _theme = new()
     {
-        PaletteLight = new PaletteLight { Primary = "#594ae2", AppbarBackground = "#ffffff", AppbarText = "#24242f", Background = "#ffffff" },
-        LayoutProperties = new LayoutProperties { AppbarHeight = "52px" }
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#4F46E5",
+            PrimaryDarken = "#4338CA",
+            PrimaryLighten = "#6366F1",
+            Secondary = "#0EA5E9",
+            Success = "#10B981",
+            Warning = "#F59E0B",
+            Error = "#EF4444",
+            AppbarBackground = "#FFFFFF",
+            AppbarText = "#0F172A",
+            Background = "#F4F6FA",
+            Surface = "#FFFFFF",
+            TextPrimary = "#0F172A",
+            TextSecondary = "#64748B",
+            LinesDefault = "#E5E9F2",
+            Divider = "#E5E9F2"
+        },
+        LayoutProperties = new LayoutProperties
+        {
+            AppbarHeight = "48px",
+            DefaultBorderRadius = "8px"
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography
+            {
+                FontFamily = ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", "sans-serif"]
+            }
+        }
     };
 
-    protected override void OnInitialized()
-    {
-        Nav.LocationChanged += Changed;
-        OpenActiveGroup();
-    }
-
-    bool _overlay;
+    protected override void OnInitialized() => Nav.LocationChanged += Changed;
 
     /// Breadcrumb label of a detail page keyed by an internal id: the record's No. and name, as on its card.
     string? CrumbName(string prefix, int id) => prefix switch
@@ -145,29 +145,8 @@
         _ => null,
     };
 
-    void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
-    {
-        _overlay = false;
-        OpenActiveGroup();
+    void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         InvokeAsync(StateHasChanged);
-    }
-
-    /// Open groups per module (stored in the book with the other list preferences). Default: only the current page's group.
-    HashSet<string> OpenGroups(string module)
-    {
-        if (Gl.ColumnPrefs.TryGetValue("nav:" + module, out var g)) return g.ToHashSet();
-        var cur = PageMap.Resolve(PageMap.PathOf(Nav.Uri)).Page;
-        return cur != null && cur.Module == module ? [cur.Group] : [PageMap.All.First(x => x.Module == module).Group];
-    }
-
-    void SaveGroups(string module, HashSet<string> open)
-    {
-        lock (Gl)
-        {
-            Gl.ColumnPrefs["nav:" + module] = PageMap.All.Where(x => x.Module == module).Select(x => x.Group).Distinct().Where(open.Contains).ToList();
-            GlStore.Save(Gl);
-        }
-    }
 
     void SwitchCompany(string code)
     {
@@ -175,22 +154,6 @@
         Nav.NavigateTo(Nav.Uri, forceLoad: true);
     }
 
-    void ToggleGroup(string module, string group)
-    {
-        var open = OpenGroups(module);
-        if (!open.Remove(group)) open.Add(group);
-        SaveGroups(module, open);
-    }
-
-    /// Going to a page opens its group (if it was folded).
-    void OpenActiveGroup()
-    {
-        var cur = PageMap.Resolve(PageMap.PathOf(Nav.Uri)).Page;
-        if (cur == null || !Gl.ColumnPrefs.TryGetValue("nav:" + cur.Module, out var g) || g.Contains(cur.Group)) return;
-        var open = g.ToHashSet();
-        open.Add(cur.Group);
-        SaveGroups(cur.Module, open);
-    }
     public void Dispose() => Nav.LocationChanged -= Changed;
 
     void Search()

@@ -1,5 +1,5 @@
 @page "/tax/fiscal-positions"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject DialogService Dialog
 @inject NotificationService Notify
 
@@ -16,7 +16,7 @@
         <RadzenButton Text="新增映射规则" Icon="add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@OpenAdd" />
     </RadzenStack>
 
-    <RadzenDataGrid Data="@_rows" TItem="FpRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+    <RadzenDataGrid Data="@_rows" TItem="FpRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                     AllowSorting="true" Density="Density.Compact">
         <Columns>
             <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
@@ -35,6 +35,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     record FpRow(int Id, string Code, string Name, string Description, string Maps, int ContactsCount);
     List<FpRow> _rows = [];
 
@@ -60,7 +61,7 @@
         {
             ["EntityId"] = row.Id,
             ["CurrentCode"] = row.Code,
-            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameFiscalPositionCode(Gl.M, row.Id, newCode); Gl.Save(); } })
+            ["OnRename"] = (Action<string>)(newCode => Session.Write(Permissions.TaxManage, ApprovalRequirement.Exempt("主数据维护"), gl => { GlOps.RenameFiscalPositionCode(gl.M, row.Id, newCode); return true; }))
         });
         if (ok is true)
         {
@@ -92,14 +93,14 @@
                 <RadzenButton Text="保存规则" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
                     try
                     {
-                        lock (Gl)
+                        Session.Write(Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), gl =>
                         {
-                            GlOps.PutFiscalPosition(Gl.M, new(code, name == "" ? code : name, desc, [new(SourceCategory: srcCat, DestTax: destTax)]));
-                            Gl.Save();
-                        }
+                            GlOps.PutFiscalPosition(gl.M, new(code, name == "" ? code : name, desc, [new(SourceCategory: srcCat, DestTax: destTax)]));
+                            return true;
+                        });
                         ds.Close(true);
                     }
-                    catch (ArgumentException ex) { err = ex.Message; }
+                    catch (Exception ex) { err = ex.Message; }
                 })" />
             </RadzenStack>
         </RadzenStack>, new DialogOptions { Width = "500px" });

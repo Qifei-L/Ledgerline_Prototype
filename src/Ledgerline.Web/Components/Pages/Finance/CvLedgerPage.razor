@@ -11,7 +11,7 @@
     <RadzenTabs>
         <Tabs>
             <RadzenTabsItem Text="@($"分类账分录（{_entries.Count}）")">
-                <RadzenDataGrid Data="@_entries" TItem="CvRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                <RadzenDataGrid Data="@_entries" TItem="CvRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                                 AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact" ExpandMode="DataGridExpandMode.Single">
                     <Template Context="r">
                         <RadzenDataGrid Data="@Gl.DtlOf(r.Entry)" TItem="DtlEntry" Density="Density.Compact">

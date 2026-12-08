@@ -1,5 +1,5 @@
 @page "/tax/returns"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject NotificationService Notify
 
 <PageTitle>税务申报与报表</PageTitle>
@@ -35,13 +35,13 @@
                                 <RadzenStack Orientation="Orientation.Horizontal" Gap="0.3rem">
                                     @if (r.Status == VatReturnStatus.Open)
                                     {
-                                        <RadzenButton Text="建议行" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Act(() => Gl.SuggestReturnLines(r.No), "已重新计算申报行"))" />
-                                        <RadzenButton Text="发布" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Click="@(() => Act(() => Gl.ReleaseReturn(r.No), "已发布"))" />
+                                        <RadzenButton Text="建议行" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Act(gl => gl.SuggestReturnLines(r.No), "已重新计算申报行"))" />
+                                        <RadzenButton Text="发布" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Click="@(() => Act(gl => gl.ReleaseReturn(r.No), "已发布"))" />
                                     }
                                     @if (r.Status == VatReturnStatus.Released)
                                     {
-                                        <RadzenButton Text="重开" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Act(() => Gl.ReopenReturn(r.No), "已重新打开"))" />
-                                        <RadzenButton Text="提交" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Success" Click="@(() => Act(() => Gl.SubmitReturn(r.No), "已提交申报"))" />
+                                        <RadzenButton Text="重开" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Act(gl => gl.ReopenReturn(r.No), "已重新打开"))" />
+                                        <RadzenButton Text="提交" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Success" Click="@(() => Act(gl => gl.SubmitReturn(r.No), "已提交申报"))" />
                                     }
                                 </RadzenStack>
                             </Template>
@@ -69,6 +69,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     List<VatReturn> _returns = [];
     List<VatReturnPeriod> _periods = [];
 
@@ -80,14 +81,14 @@
         _periods = Gl.VatPeriods.OrderByDescending(p => p.No).ToList();
     }
 
-    void Act(Action fn, string msg)
+    void Act(Action<GlBook> fn, string msg)
     {
         try
         {
-            lock (Gl) { fn(); Gl.Save(); }
+            Session.Write(Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), gl => { fn(gl); return true; });
             Reload();
             Notify.Notify(NotificationSeverity.Success, msg);
         }
-        catch (ArgumentException ex) { Notify.Notify(NotificationSeverity.Error, "操作失败", ex.Message); }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "操作失败", ex.Message); }
     }
 }

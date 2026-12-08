@@ -57,25 +57,26 @@ public partial class GlBook
         // 3. The payment: the receivables / payables line, WHT, the bank gets the rest; the hook writes the payment entry and applies it.
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;
-        d.ContactId = contact.Id;
+        d.ContactId = ContactId.From(contact.Id);
         d.Origin = PayOrigin(inv);
         d.Currency = o.Currency;
         d.Rate = RateAt(o.Currency, r.Date);
         var aLcy = ToLcy(a, d.Rate);
         var kept = wht.Sum(x => x.P.Amount);
         var memo = $"{d.Origin}{(kept == 0 ? "" : "（含预扣税）")}";
-        GlLine J(int acc, decimal dmc, string m) => new() { AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
+        GlLine J(int acc, decimal dmc, string m) => new() { AccountId = AccountId.From(acc), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
         var s = sale ? -1 : 1;   // a vendor payment debits payables; a receipt credits receivables
         var control = sale ? M.Receivables(contact) : M.Payables(contact);
         d.Lines.Add(J(control.Id, s * aLcy, memo));
         (d.Lines[^1].AccType, d.Lines[^1].AccNo) = (sale ? LineAccountType.Customer : LineAccountType.Vendor, contact.Name);
+        d.Lines[^1].AmountFcy = s * a;
         foreach (var (w, p) in wht)
         {
             if (p.Rep.AccountId == 0) throw new ArgumentException($"预扣税种 {w.Code} 的分配行没有科目");
             d.Lines.Add(J(p.Rep.AccountId, -s * p.Amount, $"预扣税 {w.Code}（{w.ReturnForm} {w.RevenueType}）"));
         }
         var bankLine = J(bank.AccountId, -s * (aLcy - kept), memo);
-        bankLine.BankAccountId = bank.Id;
+        bankLine.BankAccountId = BankAccountId.From(bank.Id);
         bankLine.BankCode = bank.Code;
         (bankLine.AccType, bankLine.AccNo) = (LineAccountType.Bank, bank.Code);
         bankLine.BankAmount = bank.Currency == "" ? -s * (aLcy - kept) : -s * (a - kept);
@@ -139,7 +140,7 @@ public partial class GlBook
 
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;
-        d.ContactId = contact.Id;
+        d.ContactId = ContactId.From(contact.Id);
         d.Origin = side == CvSide.Customer ? $"收款单 {contact.Name}" : $"付款单 {contact.Name}";
         d.Currency = cur;
         d.Rate = RateAt(cur, r.Date);
@@ -155,15 +156,15 @@ public partial class GlBook
 
         var partyLine = new GlLine
         {
-            AccountId = control.Id, Debit = s * aLcy > 0 ? s * aLcy : 0, Credit = s * aLcy < 0 ? -s * aLcy : 0,
+            AccountId = AccountId.From(control.Id), Debit = s * aLcy > 0 ? s * aLcy : 0, Credit = s * aLcy < 0 ? -s * aLcy : 0,
             Memo = memo, Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
-            AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = contact.Name
+            AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = contact.Name, AmountFcy = s * a
         };
         var bankLine = new GlLine
         {
-            AccountId = bank.AccountId, Debit = -s * aLcy > 0 ? -s * aLcy : 0, Credit = -s * aLcy < 0 ? s * aLcy : 0,
+            AccountId = AccountId.From(bank.AccountId), Debit = -s * aLcy > 0 ? -s * aLcy : 0, Credit = -s * aLcy < 0 ? s * aLcy : 0,
             Memo = memo, Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
-            BankAccountId = bank.Id, BankCode = bank.Code, BankAmount = bank.Currency == "" ? -s * aLcy : -s * a,
+            BankAccountId = BankAccountId.From(bank.Id), BankCode = bank.Code, BankAmount = bank.Currency == "" ? -s * aLcy : -s * a,
             AccType = LineAccountType.Bank, AccNo = bank.Code
         };
         d.Lines.Add(partyLine);
@@ -192,7 +193,7 @@ public partial class GlBook
 
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;
-        d.ContactId = contact.Id;
+        d.ContactId = ContactId.From(contact.Id);
         d.ExtDocNo = r.ExternalDocNo ?? "";
         d.Origin = side == CvSide.Vendor ? $"费用账单 {contact.Name}" : $"费用发票 {contact.Name}";
         d.Currency = cur;
@@ -222,15 +223,15 @@ public partial class GlBook
 
         d.Lines.Add(new GlLine
         {
-            AccountId = accId, Debit = -s * aLcy > 0 ? -s * aLcy : 0, Credit = -s * aLcy < 0 ? s * aLcy : 0,
+            AccountId = AccountId.From(accId), Debit = -s * aLcy > 0 ? -s * aLcy : 0, Credit = -s * aLcy < 0 ? s * aLcy : 0,
             Memo = memo, Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
-            AccType = LineAccountType.GL, AccNo = M.Code(accId)
+            AccType = LineAccountType.GL, AccNo = M.Code(accId), AmountFcy = -s * a
         });
         d.Lines.Add(new GlLine
         {
-            AccountId = control.Id, Debit = s * aLcy > 0 ? s * aLcy : 0, Credit = s * aLcy < 0 ? -s * aLcy : 0,
+            AccountId = AccountId.From(control.Id), Debit = s * aLcy > 0 ? s * aLcy : 0, Credit = s * aLcy < 0 ? -s * aLcy : 0,
             Memo = memo, Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
-            AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = contact.Name
+            AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = contact.Name, AmountFcy = s * a
         });
 
         _hook = doc => NewCv(side, doc, contact, CvDocType.Invoice, s * a, s * aLcy, control, memo, due, discDate, discPct);
@@ -242,6 +243,6 @@ public partial class GlBook
     public decimal DueOn(CvEntry e, DateTime date) =>
         Math.Abs(e.Remaining) - (e.PmtDiscDate is { } dd && date <= dd ? Math.Abs(e.RemPmtDiscPossible) : 0);
 
-    /// 工作日期 (Work Date): today, kept inside the allowed posting period (the pages' default "as of" date).
-    public DateTime WorkDate => DateTime.Today > AllowTo ? AllowTo : DateTime.Today < AllowFrom ? AllowFrom : DateTime.Today;
+    /// 工作日期 (Work Date): book today, kept inside the allowed posting period (the pages' default "as of" date).
+    public DateTime WorkDate => Today() > AllowTo ? AllowTo : Today() < AllowFrom ? AllowFrom : Today();
 }

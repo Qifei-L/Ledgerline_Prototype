@@ -15,7 +15,7 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // Positive LCY on a gain / loss detailed entry = more receivable or less payable = a gain.
 
 public enum CvSide { Customer, Vendor }
-public enum CvDocType { None, Payment, Invoice, CreditMemo, FinanceChargeMemo, Reminder, Refund }
+public enum CvDocType { None, Payment, Invoice, CreditMemo, FinanceChargeMemo, Reminder, Refund, DebitNote }
 public enum DtlType { InitialEntry, Application, UnrealizedLoss, UnrealizedGain, RealizedLoss, RealizedGain, PaymentDiscount, PaymentTolerance }
 
 public static class CvText
@@ -23,7 +23,7 @@ public static class CvText
     public static string Text(this CvSide s) => s == CvSide.Customer ? "客户" : "供应商";
     public static string Text(this CvDocType t) => t switch
     {
-        CvDocType.Payment => "付款", CvDocType.Invoice => "发票", CvDocType.CreditMemo => "贷项通知单",
+        CvDocType.Payment => "付款", CvDocType.Invoice => "发票", CvDocType.CreditMemo => "贷项通知单", CvDocType.DebitNote => "借项通知单",
         CvDocType.FinanceChargeMemo => "财务费用通知单", CvDocType.Reminder => "催款单", CvDocType.Refund => "退款", _ => ""
     };
     public static string Text(this DtlType t) => t switch
@@ -35,9 +35,9 @@ public static class CvText
     {
         null or "" => CvDocType.None,
         "payment" or "付款" => CvDocType.Payment, "invoice" or "发票" => CvDocType.Invoice,
-        "credit-memo" or "贷项" or "贷项通知单" => CvDocType.CreditMemo, "refund" or "退款" => CvDocType.Refund,
+        "credit-memo" or "贷项" or "贷项通知单" => CvDocType.CreditMemo, "debit-note" or "借项" or "借项通知单" => CvDocType.DebitNote, "refund" or "退款" => CvDocType.Refund,
         "finance-charge-memo" or "财务费用通知单" => CvDocType.FinanceChargeMemo, "reminder" or "催款单" => CvDocType.Reminder,
-        _ => throw new ArgumentException($"凭证类型看不懂：{s}（payment / invoice / credit-memo / refund）")
+        _ => throw new ArgumentException($"凭证类型看不懂：{s}（payment / invoice / credit-memo / debit-note / refund）")
     };
     public static CvSide ParseSide(string? s) => s switch
     {
@@ -122,6 +122,8 @@ public class DtlEntry
     public int OffsetAccountId { get; set; }
     /// On the paid entry's application: the payment discount it still had (restored by an unapplication).
     public decimal? RemPmtDiscBefore { get; set; }
+    /// 平行币种金额 by slot, signed like AmountLcy; missing = 0.
+    public Dictionary<int, decimal>? Parallel { get; set; }
 }
 
 public record ApplyTarget(CvEntry Entry, decimal? Max = null);
@@ -171,16 +173,20 @@ public partial class GlBook
         if (scalars) { _id = m.Id; _seq.Clear(); foreach (var (k, v) in m.Seq) _seq[k] = v; _txn = m.Txn; _lastTxn = m.LastTxn; }
         _dtlIdx = null;
         _version++;
+        Applications.Clear();
+        if (Iles.Count > 0) Replay();
     }
 
-    /// Run a write as one unit: if it throws, nothing it did stays behind.
+    /// Run a write as one unit: if ANY exception is thrown (ArgumentException, DomainException, or unexpected),
+    /// nothing it did stays behind. Also binds per-book Money decimal precision for the duration of the operation.
     public T Atomic<T>(Func<T> f)
     {
         var mark = MarkNow();
         _depth++;
+        using var _ = Money.Scope(M.Company.AmountDecimals);
         try { return f(); }
-        catch (ArgumentException) { Rollback(mark, false); throw; }
-        finally { _depth--; if (_depth == 0) _undo.Clear(); }
+        catch { Rollback(mark, false); throw; }
+        finally { _depth--; if (_depth == 0) { _undo.Clear(); _parExact = null; } }
     }
 
     // ---------- lookups ----------
@@ -260,19 +266,19 @@ public partial class GlBook
             AccountId = control.Id, PostingGroup = group, TransactionNo = _txn, RegisterNo = _reg?.No ?? 0
         };
         if (discPct != 0 && discDate != null) e.OrigPmtDiscPossible = e.RemPmtDiscPossible = RoundIn(e.Currency, amount * discPct / 100);
-        if (type is CvDocType.Invoice or CvDocType.CreditMemo && (M.PaymentTolerancePct > 0 || M.MaxPaymentTolerance > 0))
+        if (type is CvDocType.Invoice or CvDocType.CreditMemo or CvDocType.DebitNote && (M.PaymentTolerancePct > 0 || M.MaxPaymentTolerance > 0))
         {
             var byPct = M.PaymentTolerancePct > 0 ? RoundIn(e.Currency, Math.Abs(amount) * M.PaymentTolerancePct / 100) : decimal.MaxValue;
             var byMax = M.MaxPaymentTolerance > 0 ? RoundIn(e.Currency, M.MaxPaymentTolerance / d.Rate) : decimal.MaxValue;
             e.MaxPaymentTolerance = Math.Min(byPct, byMax);
         }
         CvEntries.Add(e);
-        AddDtl(e, DtlType.InitialEntry, d.Date, amount, amountLcy, d.No, type);
+        AddDtl(e, DtlType.InitialEntry, d.Date, amount, amountLcy, d.No, type, par: CvInitialParallel(d, control.Id, amount, amountLcy));
         return e;
     }
 
     DtlEntry AddDtl(CvEntry e, DtlType t, DateTime date, decimal amount, decimal lcy, string docNo, CvDocType docType,
-        int applied = 0, int app = 0, int offset = 0)
+        int applied = 0, int app = 0, int offset = 0, Dictionary<int, decimal>? par = null)
     {
         Touch(e);
         e.Remaining += amount;
@@ -281,20 +287,34 @@ public partial class GlBook
         {
             No = DtlEntries.Count + 1, Side = e.Side, EntryNo = e.No, Type = t, Date = date, DocType = docType, DocNo = docNo, Currency = e.Currency,
             Amount = amount, AmountLcy = lcy, ContactId = e.ContactId, AppliedEntryNo = applied, ApplicationNo = app, TransactionNo = _txn,
-            RegisterNo = _reg?.No ?? 0, InitialDueDate = e.DueDate, InitialDocType = e.DocType, ControlAccountId = e.AccountId, OffsetAccountId = offset
+            RegisterNo = _reg?.No ?? 0, InitialDueDate = e.DueDate, InitialDocType = e.DocType, ControlAccountId = e.AccountId, OffsetAccountId = offset,
+            Parallel = Clean(par)
         };
         DtlEntries.Add(x);
         return x;
     }
 
-    /// The G/L side of a detailed entry: the receivables / payables account and the account on the other side.
-    void DtlGl(GlDoc d, DateTime date, CvEntry e, decimal lcy, int offset, string memo)
+    /// The G/L side of a detailed entry: the receivables / payables account and the account on the other side, in LCY and in
+    /// the parallel currencies exactly as the detailed entry has them (lines in parallel currencies only when LCY has none).
+    void DtlGl(GlDoc d, DateTime date, CvEntry e, decimal lcy, int offset, string memo, Dictionary<int, decimal>? par = null)
     {
-        if (lcy == 0) return;
+        par = Clean(par);
+        if (lcy == 0 && par == null) return;
         var keep = d.ContactId;
-        d.ContactId = e.ContactId;
-        Gl(d, date, new Cell(e.AccountId, $"{e.Side.Text()}过账组 {e.PostingGroup}"), lcy, memo);
-        Gl(d, date, new Cell(offset, memo), -lcy, memo);
+        d.ContactId = ContactId.From(e.ContactId);
+        var control = new Cell(e.AccountId, $"{e.Side.Text()}过账组 {e.PostingGroup}");
+        if (lcy != 0)
+        {
+            _parExact = par ?? new();
+            Gl(d, date, control, lcy, memo);
+            _parExact = Neg(par) ?? new();
+            Gl(d, date, new Cell(offset, memo), -lcy, memo);
+        }
+        else
+        {
+            AddParOnly(d, date, control, par!, memo);
+            AddParOnly(d, date, new Cell(offset, memo), Neg(par)!, memo);
+        }
         d.ContactId = keep;
     }
 
@@ -379,26 +399,53 @@ public partial class GlBook
         var bookN = closeN ? n.RemainingLcy + revN : sN * Money.Round(a * n.Rate);
         var realized = appLcy - bookN;
 
+        // 3b. The same in each parallel currency, on its own: O leaves at its carrying amount in it (in proportion, all of it when it
+        // closes), the discount / tolerance at N's own rate in it, and N's carrying amount against that gives the realized gain / loss.
+        var appP = new Dictionary<int, decimal>();
+        var extrasP = extras.Select(_ => new Dictionary<int, decimal>()).ToList();
+        var realizedP = new Dictionary<int, decimal>();
+        foreach (var p in M.ParallelCurrencies)
+        {
+            var s = p.Slot;
+            decimal remPO = ParRemaining(o, s), remPN = ParRemaining(n, s);
+            var bookOp = closeO ? remPO : Money.Round(remPO * (a + x) / remO, p.Decimals);
+            var rateN = n.Amount == 0 ? 0 : ParInitial(n, s) / n.Amount;
+            for (var i = 0; i < extras.Count; i++) extrasP[i][s] = -sO * Money.Round(extras[i].F * rateN, p.Decimals);
+            appP[s] = -bookOp - extrasP.Sum(m => m[s]);
+            var bookNp = closeN ? remPN : Money.Round(remPN * a / remN, p.Decimals);
+            realizedP[s] = appP[s] - bookNp;
+        }
+
         // 4. Write the detailed entries (and the G/L for those that have an account on the other side).
         var docNo = d.No; var dt = n.DocType;
         if (revO != 0) Unreal(d, o, n, revO, uO > 0, date, appNo);
         if (revN != 0) Unreal(d, n, o, revN, uN > 0, date, appNo);
         var discBefore = o.RemPmtDiscPossible;
-        AddDtl(o, DtlType.Application, date, -sO * a, appLcy, docNo, dt, n.No, appNo).RemPmtDiscBefore = discBefore;
-        AddDtl(n, DtlType.Application, date, sO * a, -appLcy, docNo, dt, o.No, appNo);
-        foreach (var (t, f, l) in extras)
+        AddDtl(o, DtlType.Application, date, -sO * a, appLcy, docNo, dt, n.No, appNo, par: appP).RemPmtDiscBefore = discBefore;
+        AddDtl(n, DtlType.Application, date, sO * a, -appLcy, docNo, dt, o.No, appNo, par: Neg(appP));
+        for (var i = 0; i < extras.Count; i++)
         {
+            var (t, f, l) = extras[i];
             var acc = t == DtlType.PaymentDiscount
                 ? GroupAcc(o, -l, g => g.PmtDiscDebitAccId, g => g.PmtDiscCreditAccId, "付款折扣")
                 : GroupAcc(o, -l, g => g.PmtTolDebitAccId, g => g.PmtTolCreditAccId, "付款容差");
-            AddDtl(o, t, date, -sO * f, l, docNo, dt, n.No, appNo, acc);
-            DtlGl(d, date, o, l, acc, $"{t.Text()} {o.DocNo}");
+            AddDtl(o, t, date, -sO * f, l, docNo, dt, n.No, appNo, acc, extrasP[i]);
+            DtlGl(d, date, o, l, acc, $"{t.Text()} {o.DocNo}", extrasP[i]);
         }
         if (realized != 0)
         {
             var acc = GainAcc(n.Currency, true, realized > 0);
             AddDtl(n, realized > 0 ? DtlType.RealizedGain : DtlType.RealizedLoss, date, 0, realized, docNo, dt, o.No, appNo, acc);
             DtlGl(d, date, n, realized, acc, $"已实现汇兑{(realized > 0 ? "收益" : "损失")} {n.DocNo}↔{o.DocNo}");
+        }
+        foreach (var (s, v) in realizedP.Where(kv => kv.Value != 0))
+        {
+            // A base-currency item uses the parallel currency's own gain / loss accounts.
+            var p = ParallelOf(s);
+            var acc = GainAcc(n.Currency == "" ? p.Currency : n.Currency, true, v > 0);
+            var par = new Dictionary<int, decimal> { [s] = v };
+            AddDtl(n, v > 0 ? DtlType.RealizedGain : DtlType.RealizedLoss, date, 0, 0, docNo, dt, o.No, appNo, acc, par);
+            DtlGl(d, date, n, 0, acc, $"平行币种 {p.Currency} 已实现汇兑{(v > 0 ? "收益" : "损失")} {n.DocNo}↔{o.DocNo}", par);
         }
 
         // 5. Unrealized VAT of either document is realized in proportion (BC: 未实现增值税 on partial payments).
@@ -443,7 +490,7 @@ public partial class GlBook
             if (Math.Abs(amt) > Math.Abs(u.RemainingUnrealizedAmount)) amt = u.RemainingUnrealizedAmount;
             if (Math.Abs(bas) > Math.Abs(u.RemainingUnrealizedBase)) bas = u.RemainingUnrealizedBase;
             if (amt == 0 && bas == 0) continue;
-            var keep = d.ContactId; d.ContactId = e.ContactId;
+            var keep = d.ContactId; d.ContactId = ContactId.From(e.ContactId);
             Gl(d, date, new Cell(u.RealAccountId, "实现增值税"), amt, $"实现增值税（分录 #{u.No} {u.DocNo}）");
             Gl(d, date, new Cell(u.AccountId, "未实现增值税"), -amt, $"转出未实现增值税（分录 #{u.No} {u.DocNo}）");
             d.ContactId = keep;
@@ -465,9 +512,9 @@ public partial class GlBook
         var targets = r.Entries.Where(x => x.EntryNo != r.EntryNo).Select(x => new ApplyTarget(Cv(side, x.EntryNo), x.Amount)).ToList();
         if (targets.Count == 0) throw new ArgumentException("要选至少一条要核销的分录");
         var date = r.Date ?? targets.Select(t => t.Entry.Date).Append(applying.Date).Max();
-        if (!InRange(date)) throw new ArgumentException($"核销日期 {date:yyyy-MM-dd} 不在允许过账期间");
+        CheckPeriodOpen(date);
         Open($"核销{side.Text()}分录 #{applying.No} {applying.DocNo}", side == CvSide.Customer ? "SALESAPPL" : "PURCHAPPL");
-        var d = new GlDoc { Id = 0, No = applying.DocNo, Date = date, ContactId = applying.ContactId, Kind = GlKind.Journal };
+        var d = new GlDoc { Id = 0, No = applying.DocNo, Date = date, ContactId = ContactId.From(applying.ContactId), Kind = GlKind.Journal };
         var app = NextApplicationNo();
         ApplySet(d, applying, targets, date, app);
         CloseRegister();
@@ -496,16 +543,16 @@ public partial class GlBook
         }
         var date = r?.Date ?? dtl.Max(x => x.Date);
         if (date < dtl.Max(x => x.Date)) throw new ArgumentException("撤销日期不能早于核销日期");
-        if (!InRange(date)) throw new ArgumentException($"撤销日期 {date:yyyy-MM-dd} 不在允许过账期间");
+        CheckPeriodOpen(date);
         Open($"撤销核销 #{app}（{side.Text()}）", side == CvSide.Customer ? "UNAPPSALES" : "UNAPPPURCH");
-        var d = new GlDoc { Id = 0, No = dtl[0].DocNo, Date = date, ContactId = e0.ContactId, Kind = GlKind.Journal };
+        var d = new GlDoc { Id = 0, No = dtl[0].DocNo, Date = date, ContactId = ContactId.From(e0.ContactId), Kind = GlKind.Journal };
         foreach (var x in dtl.AsEnumerable().Reverse())
         {
             var e = entries.First(y => y.No == x.EntryNo);
-            var back = AddDtl(e, x.Type, date, -x.Amount, -x.AmountLcy, d.No, x.DocType, x.AppliedEntryNo, app, x.OffsetAccountId);
+            var back = AddDtl(e, x.Type, date, -x.Amount, -x.AmountLcy, d.No, x.DocType, x.AppliedEntryNo, app, x.OffsetAccountId, Neg(x.Parallel));
             back.Unapplied = true; back.UnappliedByNo = back.No;
             Touch(x); x.Unapplied = true; x.UnappliedByNo = back.No;
-            if (x.OffsetAccountId != 0) DtlGl(d, date, e, -x.AmountLcy, x.OffsetAccountId, $"撤销核销：{x.Type.Text()} {e.DocNo}");
+            if (x.OffsetAccountId != 0) DtlGl(d, date, e, -x.AmountLcy, x.OffsetAccountId, $"撤销核销：{x.Type.Text()} {e.DocNo}", Neg(x.Parallel));
             if (x.RemPmtDiscBefore is { } before) { Touch(e); e.RemPmtDiscPossible = before; }
         }
         foreach (var v in VatEntries.Where(v => v.CvApplicationNo == app && !v.Reversed).ToList())
@@ -532,8 +579,13 @@ public partial class GlBook
     /// Close the open register; a register that appended no G/L entry is not kept (only detailed entries were written).
     void CloseRegister()
     {
+        BalanceParallel();
         _reg!.To = Entries.Count;
-        if (_reg.To >= _reg.From) Registers.Add(_reg);
+        if (_reg.To >= _reg.From)
+        {
+            VerifyRegisterBalanced(_reg);
+            Registers.Add(_reg);
+        }
     }
 
     // ---------- reversal of journal transactions ----------
@@ -561,11 +613,13 @@ public partial class GlBook
                 RegisterNo = _reg!.No, Reversed = true, ReversalOfNo = e.No
             };
             CvEntries.Add(r);
-            AddDtl(r, DtlType.InitialEntry, r.Date, r.Amount, r.AmountLcy, r.DocNo, r.DocType);
+            var initP = M.ParallelCurrencies.ToDictionary(p => p.Slot, p => ParInitial(e, p.Slot));
+            var remP = M.ParallelCurrencies.ToDictionary(p => p.Slot, p => ParRemaining(e, p.Slot));
+            AddDtl(r, DtlType.InitialEntry, r.Date, r.Amount, r.AmountLcy, r.DocNo, r.DocType, par: Neg(initP));
             var app = NextApplicationNo();
             var rem = e.Remaining; var remL = e.RemainingLcy;
-            AddDtl(e, DtlType.Application, r.Date, -rem, -remL, r.DocNo, r.DocType, r.No, app);
-            AddDtl(r, DtlType.Application, r.Date, rem, remL, r.DocNo, r.DocType, e.No, app);
+            AddDtl(e, DtlType.Application, r.Date, -rem, -remL, r.DocNo, r.DocType, r.No, app, par: Neg(remP));
+            AddDtl(r, DtlType.Application, r.Date, rem, remL, r.DocNo, r.DocType, e.No, app, par: remP);
             Touch(e); e.Reversed = true; e.RemPmtDiscPossible = 0;
             CloseIfZero(e, r, r.Date, rem); CloseIfZero(r, e, r.Date, rem);
         }

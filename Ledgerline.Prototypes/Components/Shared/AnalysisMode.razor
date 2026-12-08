@@ -10,7 +10,7 @@
                  OnClick="@(() => Load(name))" OnClose="@(() => DeleteTab(name))">@name</MudChip>
     }
     <MudSpacer />
-    <MudTextField @bind-Value="_saveName" Placeholder="分析名称" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:160px" />
+    <MudTextField @bind-Value="_saveName" Placeholder="分析名称" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:160px" />
     <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SaveTab" Disabled="@string.IsNullOrWhiteSpace(_saveName)">保存为分析标签</MudButton>
 </MudStack>
 @if (_error != null) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_error</MudAlert> }
@@ -194,14 +194,14 @@
     {
         lock (Gl)
         {
-            try { Gl.SaveAnalysis(Page, _saveName!, Layout()); GlStore.Save(Gl); _tab = _saveName!.Trim(); }
+            try { Gl.SaveAnalysis(Page, _saveName!, Layout()); Gl.Save(); _tab = _saveName!.Trim(); }
             catch (ArgumentException e) { _error = e.Message; }
         }
     }
 
     void DeleteTab(string name)
     {
-        lock (Gl) { Gl.Analyses.RemoveAll(a => a.Page == Page && a.Name == name); GlStore.Save(Gl); }
+        lock (Gl) { Gl.Analyses.RemoveAll(a => a.Page == Page && a.Name == name); Gl.Save(); }
         if (_tab == name) Load(null);
     }
 

@@ -16,6 +16,7 @@ public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null
     string? ReminderTermsCode = null, string? FinChargeTermsCode = null, decimal? CreditLimit = null, string? ApplicationMethod = null, string? Code = null);
 public record LocationReq(string Name, string? Code = null);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
+public record AccountSettingsReq(bool? Blocked = null, bool? DirectPosting = null, string? FxValuationAccount = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
 public record TemplateReq(string Code, string? Category = null, string? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null,
@@ -62,7 +63,9 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     List<string>? Taxes = null,
     string? Charge = null, string? AssignMethod = null, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
     string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null,
-    string? Bank = null, string? GenPostingType = null, decimal? CostAmount = null);
+    string? Bank = null, string? GenPostingType = null, decimal? CostAmount = null,
+    string? ShipmentNo = null, int? ShipmentLine = null, List<int>? SourceIleNos = null, string? OffsetAccount = null);
+public record PartialReturnReq(DateTime Date, List<GlBook.ReturnLineReq> Lines, bool? Correction = null, string? ReasonCode = null);
 public record RenameCodeReq(string Code);
 /// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
 public record AssignReq(int Entry, decimal Qty);
@@ -225,7 +228,7 @@ public static class GlOps
         c.IsVendor = r.Vendor ?? c.VendorGroup != null;
         if (c.IsCustomer && c.Cust.No == "") c.Cust.No = PartyCardOps.NextNo(m, true);
         if (c.IsVendor && c.Vend.No == "") c.Vend.No = PartyCardOps.NextNo(m, false);
-        c.LastModified = (m.Clock ?? DateTime.Now).Date;
+        c.LastModified = (m.Clock ?? DateTime.UtcNow).Date;
         var t = isNew ? "新增" : "修改";
         m.Log("往来方", c.Name, "一般业务过账组", isNew ? null : before.GenBus, c.GenBus, t);
         m.Log("往来方", c.Name, "税务映射规则", isNew ? null : before.Fp, m.FiscalPositionById(c.FiscalPositionId)?.Code, t);
@@ -584,18 +587,19 @@ public static class GlOps
         {
             "purchase" => GlKind.PurchaseInvoice, "sale" => GlKind.SalesInvoice, "adjustment" => GlKind.Adjustment,
             "transfer" => GlKind.Transfer, "manual" => GlKind.Journal, "receipt" => GlKind.PurchaseReceipt,
-            _ => throw new ArgumentException($"单据类型看不懂：{r.Type}（purchase / receipt / sale / adjustment / transfer / manual）")
+            "shipment" => GlKind.SalesShipment, "prod-consume" => GlKind.ProductionConsumption, "prod-output" => GlKind.ProductionOutput,
+            _ => throw new ArgumentException($"单据类型看不懂：{r.Type}（purchase / receipt / sale / shipment / adjustment / transfer / prod-consume / prod-output / manual）")
         };
         var d = gl.NewDoc(kind, r.Date);
         d.Dept = r.Dept; d.Project = r.Project; d.VatDate = r.VatDate;
         if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
         d.ReasonCode = r.ReasonCode;
-        if (r.Location != null) d.LocationId = Find(m.Locations, l => l.Name, r.Location, "仓库").Id;
-        if (r.ToLocation != null) d.ToLocationId = Find(m.Locations, l => l.Name, r.ToLocation, "仓库").Id;
-        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt)
-            d.ContactId = Find(m.Contacts, c => c.Name, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id;
+        if (r.Location != null) d.LocationId = m.RequireLocationId(r.Location, $"单据 {r.Type}");
+        if (r.ToLocation != null) d.ToLocationId = m.RequireLocationId(r.ToLocation, "调入仓库");
+        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt or GlKind.SalesShipment)
+            d.ContactId = ContactId.From(Find(m.Contacts, c => c.Name, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id);
         if (kind == GlKind.Transfer && (d.ToLocationId == 0 || d.ToLocationId == d.LocationId)) throw new ArgumentException("调入仓库必填，且不能和调出相同");
-        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt)
+        if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt or GlKind.SalesShipment)
         {
             // Currency and payment terms: the document's, else the customer's / vendor's card (BC copies them onto the document).
             var c = m.ContactById(d.ContactId)!;
@@ -620,8 +624,8 @@ public static class GlOps
                     var dmc = l.Debit - l.Credit;
                     d.Lines.Add(new GlLine
                     {
-                        AccountId = bank.AccountId, Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "",
-                        Dept = l.Dept, Project = l.Project, BankAccountId = bank.Id, BankCode = bank.Code, BankAmount = dmc,
+                        AccountId = AccountId.From(bank.AccountId), Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "",
+                        Dept = l.Dept, Project = l.Project, BankAccountId = BankAccountId.From(bank.Id), BankCode = bank.Code, BankAmount = dmc,
                         AccType = LineAccountType.Bank, AccNo = bank.Code
                     });
                     continue;
@@ -633,17 +637,22 @@ public static class GlOps
                     // Allocation: one line becomes a line per share (account and dimensions from the share).
                     var sign = l.Debit != 0 ? 1 : -1;
                     foreach (var (a, amt) in GlBook.Allocate(l.Debit != 0 ? l.Debit : l.Credit, al.Select(x => new Alloc(x.Account, x.Percent, x.Dept, x.Project)).ToList()))
+                    {
+                        var share = Acc(m, a.Account);
+                        if (gl.InfoOf(share).Type != AccType.Posting) throw new ArgumentException($"分摊科目 {a.Account} 不是过账科目");
                         d.Lines.Add(new GlLine
                         {
-                            AccountId = Acc(m, a.Account), Debit = sign > 0 ? amt : 0, Credit = sign < 0 ? amt : 0,
-                            Memo = $"{l.Memo}（分摊 {a.Percent}%）", Dept = a.Dept, Project = a.Project
+                            AccountId = AccountId.From(share), Debit = sign > 0 ? amt : 0, Credit = sign < 0 ? amt : 0,
+                            Memo = $"{l.Memo}（分摊 {a.Percent}%）", Dept = a.Dept, Project = a.Project,
+                            AccType = LineAccountType.GL, AccNo = m.Code(share)
                         });
+                    }
                     d.Origin = "分摊";
                     continue;
                 }
                 var glLine = new GlLine
                 {
-                    AccountId = acc, Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "", Dept = l.Dept, Project = l.Project,
+                    AccountId = AccountId.From(acc), Debit = l.Debit, Credit = l.Credit, Memo = l.Memo ?? "", Dept = l.Dept, Project = l.Project,
                     AccType = LineAccountType.GL, AccNo = m.Code(acc)
                 };
                 if (l.GenPostingType != null)
@@ -659,45 +668,67 @@ public static class GlOps
             }
             if (l.Charge != null) { d.Lines.Add(InventoryCostOps.ChargeLine(gl, d, l)); continue; }
             if (l.ReceiptNo != null) { d.Lines.Add(InventoryCostOps.ReceiptLine(gl, d, l)); continue; }
+            if (l.ShipmentNo != null) { d.Lines.Add(InventoryCostOps.ShipmentLine(gl, d, l)); continue; }
             var item = FindItem(m, l.Item ?? throw new ArgumentException("行要有商品"));
             if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException("数量要大于 0");
             // Item tracking: one document line per lot / serial.
-            var inbound = kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt || (kind == GlKind.Adjustment && l.Qty > 0);
+            var inbound = kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt or GlKind.ProductionOutput || (kind == GlKind.Adjustment && l.Qty > 0);
             var given = l.Tracking ?? (l.Lot != null || l.Serial != null ? [new TrackReq(l.Lot, l.Serial, l.Expiry, Math.Abs(l.Qty))] : null);
             var parts = item.Type == ItemType.Inventory ? gl.TrackingParts(item, l.Qty, inbound, d.LocationId, given) : [new TrackPart(l.Qty, null, null, null)];
             var contact = m.ContactById(d.ContactId);
-            var use = kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo ? TaxUse.Sale : TaxUse.Purchase;
+            var use = kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesShipment ? TaxUse.Sale : TaxUse.Purchase;
             var lineTaxIds = kind is not (GlKind.PurchaseInvoice or GlKind.SalesInvoice) ? []
                 : ResolveLineTaxes(m, l, use == TaxUse.Sale ? item.SalesTaxIds : item.PurchaseTaxIds, contact, use);
+            int? offsetOverrideId = !string.IsNullOrWhiteSpace(l.OffsetAccount) ? Acc(m, l.OffsetAccount) : null;
             foreach (var part in parts)
                 d.Lines.Add(new GlLine
                 {
-                    ItemId = item.Id, Qty = part.Qty,
+                    ItemId = ItemId.From(item.Id), Qty = part.Qty,
                     Price = l.Price != 0 ? l.Price
-                        : kind == GlKind.SalesInvoice ? gl.PriceFor(OrderSide.Sales, item, d.ContactId, d.Currency, l.Qty, r.Date) ?? gl.EffectivePrice(item)
-                        : kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt ? gl.PriceFor(OrderSide.Purchase, item, d.ContactId, d.Currency, l.Qty, r.Date) ?? 0
+                        : kind is GlKind.SalesInvoice or GlKind.SalesShipment ? gl.PriceFor(OrderSide.Sales, item, d.ContactId, d.Currency, l.Qty, r.Date) ?? gl.EffectivePrice(item)
+                        : kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt ? gl.ResolvePurchasePrice(item, d.ContactId, d.Currency, l.Qty, r.Date)
                         : 0,
                     Dept = l.Dept, Project = l.Project, LotNo = part.Lot, SerialNo = part.Serial, Expiry = part.Expiry,
                     TaxIds = lineTaxIds.ToList(),
                     VatBase = l.VatBaseAmount,
-                    CostAmount = kind == GlKind.Adjustment && l.Qty > 0 && l.CostAmount is decimal ca ? Money.Round(ca * part.Qty / l.Qty) : null
+                    SourceIleNos = l.SourceIleNos,
+                    SourceShare = l.SourceIleNos is { Count: > 0 } && l.Qty != 0 ? Math.Abs(part.Qty) / Math.Abs(l.Qty) : 1m,
+                    OffsetAccountOverrideId = offsetOverrideId,
+                    CostAmount = (kind is GlKind.Adjustment or GlKind.ProductionOutput) && l.Qty > 0 && l.CostAmount is decimal ca ? gl.RoundLcy(ca * part.Qty / l.Qty) : null
                 });
         }
         return Posted(gl, d);
     }
 
-    /// Credit memo for an invoice, reversal for a manual journal, an adjustment or a transfer.
-    public static GlDoc Reverse(GlBook gl, string no, ReverseReq? r)
+    /// Credit memo for an invoice, reversal for a manual journal, an adjustment, a receipt/shipment or a transfer.
+    public static GlDoc Reverse(GlBook gl, string no, ReverseReq? r, List<GlBook.ReturnLineReq>? partialLines = null)
     {
         var orig = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (orig.AppliesToDocId != 0) throw new ArgumentException($"{no} 本身是冲销单");
         if (GlBook.IsBill(orig)) throw new ArgumentException($"{no} 是费用单：用「取消费用单」，它会同时冲掉往来分录");
-        if (gl.CorrectedBy(orig) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 冲过");
+        if (orig.Kind == GlKind.PurchaseReceipt && partialLines == null && gl.M.Orders.Any(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == no))))
+            throw new ArgumentException($"{no} 是从采购订单收的货：用「撤销收货」，它会同时退回订单上的已收货数量");
+        if (orig.Kind == GlKind.SalesShipment && partialLines == null && gl.M.Orders.Any(o => o.Lines.Any(l => l.Shipments.Any(x => x.DocNo == no))))
+            throw new ArgumentException($"{no} 是从销售订单发的货：用「撤销发货」，它会同时退回订单上的已发货数量");
+        if (partialLines == null && orig.Kind is not (GlKind.PurchaseReceipt or GlKind.SalesShipment) && gl.CorrectedBy(orig) is { } by)
+            throw new ArgumentException($"{no} 已经被 {by.No} 冲过");
         if (r?.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
-        var d = gl.Correction(orig, r?.Date ?? orig.Date);
+        var d = gl.Correction(orig, r?.Date ?? orig.Date, partialLines);
         d.Correction = r?.Correction ?? gl.CorrectionDefault;
         d.ReasonCode = r?.ReasonCode;
         return Posted(gl, d);
+    }
+
+    /// Partial sales or purchase return (creates and posts a partial Credit Memo applied to the original invoice).
+    public static GlDoc PartialCreditMemo(GlBook gl, string origNo, PartialReturnReq r)
+    {
+        var orig = gl.Doc(origNo) ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到单据：{origNo}");
+        if (r.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode))
+            throw new Ledgerline.Domain.Platform.ValidationDomainException($"找不到原因代码：{r.ReasonCode}");
+        var cm = gl.PartialCreditMemo(orig, r.Date, r.Lines);
+        cm.Correction = r.Correction ?? gl.CorrectionDefault;
+        cm.ReasonCode = r.ReasonCode;
+        return Posted(gl, cm);
     }
 
     static GlDoc Posted(GlBook gl, GlDoc d)
@@ -721,6 +752,39 @@ public static class GlOps
         i.Dept = r.Dept; i.Project = r.Project;
         gl.M.Log("科目", a.Code, "类型", null, i.Type.Text(), "新增");
         return a;
+    }
+
+    /// 冻结 / 直接过账 on one account (BC G/L Account card). Only what the request names changes; each change is logged.
+    public static AccInfo SetAccountSettings(GlBook gl, string code, AccountSettingsReq r)
+    {
+        var id = Acc(gl.M, code);
+        var i = gl.InfoOf(id);
+        if (i.Type != AccType.Posting && (r.Blocked == true || r.DirectPosting == false))
+            throw new ArgumentException($"{code} 是{i.Type.Text()}科目，不过账：冻结和直接过账只对过账科目有意义");
+        static string Yes(bool v) => v ? "是" : "否";
+        if (r.Blocked is { } b && b != i.Blocked)
+        {
+            gl.M.Log("科目", code, "冻结", Yes(i.Blocked), Yes(b));
+            i.Blocked = b;
+        }
+        if (r.DirectPosting is { } dp && dp != i.DirectPosting)
+        {
+            gl.M.Log("科目", code, "直接过账", Yes(i.DirectPosting), Yes(dp));
+            i.DirectPosting = dp;
+        }
+        if (r.FxValuationAccount != null)
+        {
+            // "" clears it.
+            var fx = r.FxValuationAccount == "" ? 0 : Acc(gl.M, r.FxValuationAccount);
+            if (fx == id) throw new ArgumentException($"{code} 的汇率重估调整科目不能是它自己：重估差额要记在旁边的调整科目上，控制科目只收子账的分录");
+            if (fx != 0 && gl.InfoOf(fx).Type != AccType.Posting) throw new ArgumentException($"{r.FxValuationAccount} 不是过账科目");
+            if (fx != i.FxValuationAccountId)
+            {
+                gl.M.Log("科目", code, "汇率重估调整科目", i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId), fx == 0 ? null : gl.M.Code(fx));
+                i.FxValuationAccountId = fx;
+            }
+        }
+        return i;
     }
 
     public static string SetDefaultDims(GlBook gl, DimDefaultReq r)

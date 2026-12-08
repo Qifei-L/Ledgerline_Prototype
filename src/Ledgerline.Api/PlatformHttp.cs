@@ -1,0 +1,104 @@
+using System.Security.Claims;
+using Ledgerline.Domain.Platform;
+using Microsoft.AspNetCore.Http;
+
+namespace Ledgerline.Api;
+
+/// HTTP helpers for authenticated user extraction, book header resolution, and unified domain error status mapping.
+public static class PlatformHttp
+{
+    public static int RequireUserId(HttpContext http)
+    {
+        if (http.User.Identity?.IsAuthenticated != true)
+            throw new UnauthorizedDomainException("请先登录并在请求头携带 Authorization: Bearer <token>");
+
+        var raw = http.User.FindFirstValue("sub") ?? http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(raw, out var id) || id <= 0)
+            throw new UnauthorizedDomainException("访问令牌缺少有效的用户标识");
+
+        return id;
+    }
+
+    public static int? ReadBookId(HttpContext http)
+    {
+        if (http.Request.Headers.TryGetValue("X-Book-Id", out var hv) && int.TryParse(hv.ToString(), out var hid) && hid > 0)
+            return hid;
+        if (http.Request.Query.TryGetValue("bookId", out var qv) && int.TryParse(qv.ToString(), out var qid) && qid > 0)
+            return qid;
+        return null;
+    }
+
+    public static string? ReadBookCode(HttpContext http)
+    {
+        if (http.Request.Headers.TryGetValue("X-Book-Code", out var hv) && !string.IsNullOrWhiteSpace(hv.ToString()))
+            return hv.ToString().Trim();
+        if (http.Request.Query.TryGetValue("book", out var qv) && !string.IsNullOrWhiteSpace(qv.ToString()))
+            return qv.ToString().Trim();
+        return null;
+    }
+
+    public static string? ClientIp(HttpContext http)
+    {
+        if (http.Request.Headers.TryGetValue("X-Forwarded-For", out var fwd) && !string.IsNullOrWhiteSpace(fwd.ToString()))
+            return fwd.ToString().Split(',')[0].Trim();
+        return http.Connection.RemoteIpAddress?.ToString();
+    }
+
+    public static IResult Run(Func<object?> action, int successStatus = StatusCodes.Status200OK)
+    {
+        try
+        {
+            var data = action();
+            return successStatus switch
+            {
+                StatusCodes.Status201Created => Results.Json(data, statusCode: StatusCodes.Status201Created),
+                StatusCodes.Status204NoContent => Results.NoContent(),
+                _ => Results.Ok(data)
+            };
+        }
+        catch (UnauthorizedDomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode }, statusCode: StatusCodes.Status401Unauthorized);
+        }
+        catch (ForbiddenDomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode, requiredPermission = e.RequiredPermission }, statusCode: StatusCodes.Status403Forbidden);
+        }
+        catch (ApprovalRequiredDomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode, docNo = e.DocNo, pendingApprover = e.PendingApprover, step = e.Step }, statusCode: StatusCodes.Status409Conflict);
+        }
+        catch (PeriodClosedDomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode, closedPeriod = e.ClosedPeriod }, statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (UnbalancedEntryDomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode, totalDebit = e.TotalDebit, totalCredit = e.TotalCredit }, statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (NotFoundDomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode }, statusCode: StatusCodes.Status404NotFound);
+        }
+        catch (ConflictDomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode }, statusCode: StatusCodes.Status409Conflict);
+        }
+        catch (ValidationDomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode }, statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (DomainException e)
+        {
+            return Results.Json(new { error = e.Message, code = e.ErrorCode }, statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (ArgumentException e)
+        {
+            return Results.BadRequest(new { error = e.Message, code = "bad_request" });
+        }
+        catch (FormatException e)
+        {
+            return Results.BadRequest(new { error = e.Message, code = "bad_request" });
+        }
+    }
+}

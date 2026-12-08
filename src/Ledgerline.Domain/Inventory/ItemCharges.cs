@@ -6,6 +6,24 @@ public record RniRow(Ile Ile, GlDoc Doc, decimal Qty, decimal Invoiced, decimal 
     public decimal Open => Qty - Invoiced;
 }
 
+/// 发货未开票 (Shipped Not Invoiced) row: a posted sales shipment line and what is still not invoiced as of a date.
+public record SniRow(Ile Ile, GlDoc Doc, decimal QtyShipped, decimal QtyInvoiced, decimal ExpectedCogsOpen)
+{
+    public decimal Open => QtyShipped - QtyInvoiced;
+}
+
+/// 退货未开贷项 (Returned Not Credited) row: a posted sales return receipt or purchase return shipment still not credited as of a date.
+public record RncRow(string Side, Ile Ile, GlDoc Doc, decimal QtyReturned, decimal QtyCredited, decimal ExpectedOpen)
+{
+    public decimal Open => QtyReturned - QtyCredited;
+}
+
+/// 存货-总账对账行: compares subledger inventory / expected values vs actual G/L balances per account.
+public record InvGlReconRow(string AccountCode, string AccountName, string Bucket, decimal SubledgerValue, decimal GlBalance)
+{
+    public decimal Difference => SubledgerValue - GlBalance;
+}
+
 /// 存货估值 (Inventory Valuation) row: quantity and value as of a date, expected / actual split.
 public record ValuationRow(Item Item, decimal Qty, decimal InvoicedQty, decimal Expected, decimal Actual)
 {
@@ -30,7 +48,7 @@ public partial class GlBook
     {
         var purch = M.Purchase(pseudo, contact);
         var (vat, nd) = PostLineTaxes(d, l, pseudo, calc, purch.Id);
-        Gl(d, d.Date, purch, net + nd, $"{pseudo.Name}（附加费）", 0, 0, l);
+        Gl(d, d.Date, purch, net + nd, $"{pseudo.Name}（附加费）", 0, 0, l, NetF(1, true));
         gross -= net + vat;
         return net + nd;
     }
@@ -51,15 +69,92 @@ public partial class GlBook
             a.Amount = amt;
             var ile = Iles[a.IleNo - 1];
             var item = M.ItemById(ile.ItemId)!;
-            var ve = AddValue(d, ile, d.Date, ile.InvAccountId, dca.Id, amt, false);
-            ve.ChargeNo = ch.No;
             var memo = $"{item.Name} 附加费 {ch.No}（{ile.DocNo}）";
-            Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), amt, memo, ile.LocationId, item.Id, l);
-            Gl(d, d.Date, dca, -amt, memo, ile.LocationId, item.Id, l);
+            if (item.Costing == CostingMethod.Standard)
+            {
+                // Standard Cost items keep inventory strictly at StandardCost; landed charges post to Purchase Variance.
+                var varCell = M.PurchaseVariance(item, contact);
+                var ve = AddValue(d, ile, d.Date, 0, varCell.Id, amt, false);
+                ve.EntryType = ValueEntryType.Variance;
+                ve.ChargeNo = ch.No;
+                Gl(d, d.Date, varCell, amt, $"{memo}（标准成本采购价差）", ile.LocationId, item.Id, l);
+                Gl(d, d.Date, dca, -amt, memo, ile.LocationId, item.Id, l);
+            }
+            else
+            {
+                var ve = AddValue(d, ile, d.Date, ile.InvAccountId, dca.Id, amt, false);
+                ve.ChargeNo = ch.No;
+                Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), amt, memo, ile.LocationId, item.Id, l);
+                Gl(d, d.Date, dca, -amt, memo, ile.LocationId, item.Id, l);
+            }
         }
     }
 
-    /// The receipt: its expected cost as a value entry (预期成本 = 是); with 预期成本过账到总账,
+    (decimal Expected, decimal Gl) UndoneReceiptExpected(int srcIleNo, DateTime? asOf = null)
+    {
+        decimal exp = 0, gl = 0;
+        foreach (var v in Values)
+        {
+            if (asOf is DateTime d && v.Date > d) continue;
+            var e = Iles[v.IleNo - 1];
+            if (e.FromReceipt && e.Qty < 0 && e.ApplyFromIle == srcIleNo)
+            {
+                exp += v.ExpectedAmount;
+                gl += v.ExpectedPostedToGl;
+            }
+        }
+        return (exp, gl);
+    }
+
+    (decimal Expected, decimal Gl) UndoneShipmentExpected(int srcIleNo, DateTime? asOf = null)
+    {
+        decimal exp = 0, gl = 0;
+        foreach (var v in Values)
+        {
+            if (asOf is DateTime d && v.Date > d) continue;
+            var e = Iles[v.IleNo - 1];
+            if (e.FromShipment && e.Qty > 0 && e.ApplyFromIle == srcIleNo)
+            {
+                exp += v.ExpectedAmount;
+                gl += v.ExpectedPostedToGl;
+            }
+        }
+        return (exp, gl);
+    }
+
+    (decimal Expected, decimal Gl) UndoneReturnReceiptExpected(int srcIleNo, DateTime? asOf = null)
+    {
+        decimal exp = 0, gl = 0;
+        foreach (var v in Values)
+        {
+            if (asOf is DateTime d && v.Date > d) continue;
+            var e = Iles[v.IleNo - 1];
+            if (e.FromReturnReceipt && e.Qty < 0 && e.ApplyFromIle == srcIleNo)
+            {
+                exp += v.ExpectedAmount;
+                gl += v.ExpectedPostedToGl;
+            }
+        }
+        return (exp, gl);
+    }
+
+    (decimal Expected, decimal Gl) UndoneReturnShipmentExpected(int srcIleNo, DateTime? asOf = null)
+    {
+        decimal exp = 0, gl = 0;
+        foreach (var v in Values)
+        {
+            if (asOf is DateTime d && v.Date > d) continue;
+            var e = Iles[v.IleNo - 1];
+            if (e.FromReturnShipment && e.Qty > 0 && e.ApplyFromIle == srcIleNo)
+            {
+                exp += v.ExpectedAmount;
+                gl += v.ExpectedPostedToGl;
+            }
+        }
+        return (exp, gl);
+    }
+
+    /// The receipt (or partial/full Undo Receipt): its expected cost as a value entry (预期成本 = 是); with 预期成本过账到总账,
     /// Dr 存货科目（暂估）/ Cr 存货应计科目（暂估）.
     void PostReceiptValue(GlDoc d, Ile ile)
     {
@@ -68,10 +163,119 @@ public partial class GlBook
         var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
         var ve = AddValue(d, ile, d.Date, ile.InvAccountId, ile.AccrualAccountId, amount, false);
         ve.ExpectedAmount = amount; ve.ExpectedCost = true; ve.IleQty = ile.Qty;
-        if (ile.InterimAccountId == 0) return;
-        ve.ExpectedPostedToGl = amount;
-        Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), amount, $"{item.Name} 收货（预期成本）", ile.LocationId, item.Id, line);
-        Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 存货应计科目（暂估）"), -amount, $"{item.Name} 收货未开票（预期成本）", ile.LocationId, item.Id, line);
+        var glAmount = amount;
+        if (ile.Qty < 0)
+        {
+            // Undo Receipt (full or partial): close ONLY the undone quantity on src, and reverse proportional expected GL.
+            var undoQty = -ile.Qty;
+            ve.InvoicedQty = ile.Qty;
+            var src = Iles[ile.ApplyFromIle - 1];
+            var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+            var srcOpen = src.Qty - srcValues.Sum(v => v.InvoicedQty);
+            var undonePrev = UndoneReceiptExpected(src.No);
+            var srcGlOpen = srcValues.Sum(v => v.ExpectedPostedToGl) + undonePrev.Gl;
+            glAmount = undoQty == srcOpen ? -srcGlOpen : -RoundLcy(srcGlOpen * undoQty / srcOpen);
+            var closeVe = AddValue(d, src, d.Date, src.InvAccountId, 0, 0, false);
+            closeVe.InvoicedQty = undoQty;
+        }
+        if (ile.InterimAccountId == 0 || glAmount == 0) return;
+        ve.ExpectedPostedToGl = glAmount;
+        Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), glAmount, $"{item.Name} {(ile.Qty < 0 ? "撤销收货（预期成本）" : "收货（预期成本）")}", ile.LocationId, item.Id, line);
+        Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 存货应计科目（暂估）"), -glAmount, $"{item.Name} {(ile.Qty < 0 ? "撤销收货未开票（预期成本）" : "收货未开票（预期成本）")}", ile.LocationId, item.Id, line);
+    }
+
+    /// Sales Shipment (or partial/full Undo Shipment): expected COGS posted to interim accounts until invoiced.
+    void PostShipmentValue(GlDoc d, Ile ile, Dictionary<(int Ile, int Acc), decimal> exp)
+    {
+        var item = M.ItemById(ile.ItemId)!;
+        var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
+
+        if (ile.Qty > 0)
+        {
+            // Undo Sales Shipment (full or partial)
+            var amount = ile.FixedAmount ?? 0m; // positive value restoring stock
+            var src = Iles[ile.ApplyFromIle - 1];
+            var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+            var srcOpen = Math.Abs(src.Qty) - Math.Abs(srcValues.Sum(v => v.InvoicedQty));
+            var undonePrev = UndoneShipmentExpected(src.No);
+            var srcGlOpen = srcValues.Sum(v => v.ExpectedPostedToGl) + undonePrev.Gl; // negative on outbound
+            var glAmount = ile.Qty == srcOpen ? -srcGlOpen : -RoundLcy(srcGlOpen * ile.Qty / srcOpen); // positive
+
+            var ve = AddValue(d, ile, d.Date, ile.InvAccountId, ile.OffsetAccountId, amount, false);
+            ve.ExpectedAmount = amount; ve.ExpectedCost = true; ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty;
+            var closeVe = AddValue(d, src, d.Date, src.InvAccountId, 0, 0, false);
+            closeVe.InvoicedQty = -ile.Qty;
+
+            if (ile.InterimAccountId != 0 && glAmount != 0)
+            {
+                ve.ExpectedPostedToGl = glAmount;
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), glAmount, $"{item.Name} 撤销发货（预期成本）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 发出商品/待结转成本（暂估）"), -glAmount, $"{item.Name} 撤销发货（发出商品）", ile.LocationId, item.Id, line);
+            }
+            return;
+        }
+
+        // Outbound Sales Shipment: sum replay parts per inventory account
+        var parts = exp.Where(kv => kv.Key.Ile == ile.No).Select(kv => (kv.Key.Acc, kv.Value)).ToList();
+        if (parts.Count == 0) parts = [(ile.InvAccountId, 0m)];
+        var first = true;
+        foreach (var (acc, amount) in parts)
+        {
+            var ve = AddValue(d, ile, d.Date, acc, ile.OffsetAccountId, amount, false);
+            ve.ExpectedAmount = amount; ve.ExpectedCost = true;
+            if (first) { ve.IleQty = ile.Qty; first = false; }
+            if (ile.InterimAccountId != 0 && amount != 0)
+            {
+                ve.ExpectedPostedToGl = amount; // negative on outbound
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), amount, $"{item.Name} 销售发货（预期成本）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 发出商品/待结转成本（暂估）"), -amount, $"{item.Name} 销售发货（发出商品）", ile.LocationId, item.Id, line);
+            }
+        }
+    }
+
+    /// The invoice side of a sales invoice line invoicing a posted sales shipment: Revenue + VAT + AR here; COGS settles in InvoiceShipment.
+    GlLine PostShipmentInvoiceLine(GlDoc d, GlLine l, Item item, Contact contact, LineTaxResult calc, decimal net, ref decimal gross)
+    {
+        var s = M.Sales(item, contact);
+        var c = M.Cogs(item, contact);
+        l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
+        l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
+        Gl(d, d.Date, s, -net, $"{item.Name} 收入（发货开票）", 0, item.Id, l, NetF(-1));
+        var (vat, _) = PostLineTaxes(d, l, item, calc, s.Id);
+        gross += net + vat;
+        return l;
+    }
+
+    /// Invoicing a sales shipment (BC: Get Shipment Lines): reverses proportional expected COGS interim accounts,
+    /// posts actual COGS (Dr COGS / Cr Inventory), and marks the invoiced quantity on the shipment ILE.
+    void InvoiceShipment(GlDoc d, GlLine l)
+    {
+        var ile = Iles[l.ShipmentIleNo - 1];
+        var item = M.ItemById(ile.ItemId)!;
+        var vs = Values.Where(v => v.IleNo == ile.No && v.EntryType != ValueEntryType.Variance).ToList();
+        var open = Math.Abs(ile.Qty) - Math.Abs(vs.Sum(v => v.InvoicedQty));
+        if (l.Qty > open)
+            throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 没开票，不能开 {l.Qty:0.####}");
+
+        var undone = UndoneShipmentExpected(ile.No);
+        decimal expOpen = vs.Sum(v => v.ExpectedAmount) + undone.Expected; // negative
+        decimal glOpen = vs.Sum(v => v.ExpectedPostedToGl) + undone.Gl;    // negative
+        var rev = l.Qty == open ? expOpen : RoundLcy(expOpen * l.Qty / open);
+        var revGl = l.Qty == open ? glOpen : RoundLcy(glOpen * l.Qty / open);
+
+        // Actual COGS cost equals the reversed expected cost (subsequent AdjustCost carries any inbound cost changes automatically)
+        var actual = rev; // negative on inventory side
+        var ve = AddValue(d, ile, d.Date, ile.InvAccountId, l.CogsAccountId != 0 ? l.CogsAccountId : ile.OffsetAccountId, actual - rev, false);
+        ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = -l.Qty;
+
+        if (revGl != 0 && ile.InterimAccountId != 0)
+        {
+            Gl(d, d.Date, new Cell(ile.InterimAccountId, "发货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回发货暂估（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.AccrualAccountId, "发货时的发出商品（暂估）"), revGl, $"{item.Name} 冲回发出商品（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        }
+        var cogsAcc = l.CogsAccountId != 0 ? l.CogsAccountId : ile.OffsetAccountId;
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 存货结转（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        Gl(d, d.Date, new Cell(cogsAcc, l.CogsSource == "" ? "销售成本" : l.CogsSource), -actual, $"{item.Name} 销售成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
     }
 
     /// The invoice side of a line invoicing a receipt: VAT only here; the cost goes on the receipt's entry afterwards.
@@ -93,17 +297,242 @@ public partial class GlBook
         var vs = Values.Where(v => v.IleNo == ile.No).ToList();
         var open = ile.Qty - vs.Sum(v => v.InvoicedQty);
         if (l.Qty > open) throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.###} 没开票，不能开 {l.Qty:0.###}");
-        decimal expOpen = vs.Sum(v => v.ExpectedAmount), glOpen = vs.Sum(v => v.ExpectedPostedToGl);
-        var rev = l.Qty == open ? expOpen : Money.Round(expOpen * l.Qty / open);
-        var revGl = l.Qty == open ? glOpen : Money.Round(glOpen * l.Qty / open);
-        var ve = AddValue(d, ile, d.Date, ile.InvAccountId, 0, actual - rev, false);
-        ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = l.Qty;
+        var undone = UndoneReceiptExpected(ile.No);
+        decimal expOpen = vs.Sum(v => v.ExpectedAmount) + undone.Expected;
+        decimal glOpen = vs.Sum(v => v.ExpectedPostedToGl) + undone.Gl;
+        var rev = l.Qty == open ? expOpen : RoundLcy(expOpen * l.Qty / open);
+        var revGl = l.Qty == open ? glOpen : RoundLcy(glOpen * l.Qty / open);
+        if (item.Costing == CostingMethod.Standard)
+        {
+            var stdVal = RoundLcy(l.Qty * item.StandardCost);
+            var variance = actual - stdVal;
+            var ve = AddValue(d, ile, d.Date, ile.InvAccountId, 0, stdVal - rev, false);
+            ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = l.Qty;
+            if (revGl != 0)
+            {
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "收货时的存货应计科目（暂估）"), revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, "收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            }
+            Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), stdVal, $"{item.Name} 存货（标准成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
+            if (variance != 0)
+            {
+                var varCell = M.PurchaseVariance(item, M.ContactById(d.ContactId));
+                var vve = AddValue(d, ile, d.Date, 0, varCell.Id, variance, false);
+                vve.EntryType = ValueEntryType.Variance;
+                Gl(d, d.Date, varCell, variance, $"{item.Name} 标准成本采购价差（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            }
+            return;
+        }
+        var ve2 = AddValue(d, ile, d.Date, ile.InvAccountId, 0, actual - rev, false);
+        ve2.ExpectedAmount = -rev; ve2.ExpectedPostedToGl = -revGl; ve2.InvoicedQty = l.Qty;
         if (revGl != 0)
         {
             Gl(d, d.Date, new Cell(ile.AccrualAccountId, "收货时的存货应计科目（暂估）"), revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
             Gl(d, d.Date, new Cell(ile.InterimAccountId, "收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
         }
         Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 存货（实际成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
+    }
+
+    /// Sales Return Receipt (or partial/full Undo Sales Return Receipt): expected cost posted to interim accounts (DR 1409 / CR 1406) until credited.
+    void PostReturnReceiptValue(GlDoc d, Ile ile, Dictionary<(int Ile, int Acc), decimal> exp)
+    {
+        var item = M.ItemById(ile.ItemId)!;
+        var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
+
+        if (ile.Qty < 0)
+        {
+            // Undo Sales Return Receipt (full or partial)
+            var amount = ile.FixedAmount ?? 0m; // negative reversing stock value
+            var undoQty = -ile.Qty;
+            var src = Iles[ile.ApplyFromIle - 1];
+            var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+            var srcOpen = src.Qty - srcValues.Sum(v => v.InvoicedQty);
+            var undonePrev = UndoneReturnReceiptExpected(src.No);
+            var srcGlOpen = srcValues.Sum(v => v.ExpectedPostedToGl) + undonePrev.Gl; // positive on inbound return receipt
+            var glAmount = undoQty == srcOpen ? -srcGlOpen : -RoundLcy(srcGlOpen * undoQty / srcOpen); // negative
+
+            var ve = AddValue(d, ile, d.Date, ile.InvAccountId, ile.OffsetAccountId, amount, false);
+            ve.ExpectedAmount = amount; ve.ExpectedCost = true; ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty;
+            var closeVe = AddValue(d, src, d.Date, src.InvAccountId, 0, 0, false);
+            closeVe.InvoicedQty = undoQty;
+
+            if (ile.InterimAccountId != 0 && glAmount != 0)
+            {
+                ve.ExpectedPostedToGl = glAmount;
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), glAmount, $"{item.Name} 撤销销售退货收货（预期成本）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 发出商品/待结转成本（暂估）"), -glAmount, $"{item.Name} 撤销销售退货收货（发出商品）", ile.LocationId, item.Id, line);
+            }
+            return;
+        }
+
+        // Inbound Sales Return Receipt: replay gives exact original outbound cost (when ApplyFromIle != 0) or current unit cost
+        var parts = exp.Where(kv => kv.Key.Ile == ile.No).Select(kv => (kv.Key.Acc, kv.Value)).ToList();
+        if (parts.Count == 0) parts = [(ile.InvAccountId, 0m)];
+        var first = true;
+        foreach (var (acc, amount) in parts)
+        {
+            var ve = AddValue(d, ile, d.Date, acc, ile.OffsetAccountId, amount, false);
+            ve.ExpectedAmount = amount; ve.ExpectedCost = true;
+            if (first) { ve.IleQty = ile.Qty; first = false; }
+            if (ile.InterimAccountId != 0 && amount != 0)
+            {
+                ve.ExpectedPostedToGl = amount; // positive on inbound return receipt
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), amount, $"{item.Name} 销售退货收货（预期成本）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 发出商品/待结转成本（暂估）"), -amount, $"{item.Name} 销售退货收货（发出商品）", ile.LocationId, item.Id, line);
+            }
+        }
+    }
+
+    /// Purchase Return Shipment (or partial/full Undo Purchase Return Shipment): expected cost posted to interim accounts (CR 1409 / DR 220202) until credited.
+    void PostReturnShipmentValue(GlDoc d, Ile ile, Dictionary<(int Ile, int Acc), decimal> exp)
+    {
+        var item = M.ItemById(ile.ItemId)!;
+        var line = d.Lines.FirstOrDefault(x => x.IleNo == ile.No);
+
+        if (ile.Qty > 0)
+        {
+            // Undo Purchase Return Shipment (full or partial)
+            var amount = ile.FixedAmount ?? 0m; // positive restoring stock value
+            var src = Iles[ile.ApplyFromIle - 1];
+            var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+            var srcOpen = Math.Abs(src.Qty) - Math.Abs(srcValues.Sum(v => v.InvoicedQty));
+            var undonePrev = UndoneReturnShipmentExpected(src.No);
+            var srcGlOpen = srcValues.Sum(v => v.ExpectedPostedToGl) + undonePrev.Gl; // negative on outbound return shipment
+            var glAmount = ile.Qty == srcOpen ? -srcGlOpen : -RoundLcy(srcGlOpen * ile.Qty / srcOpen); // positive
+
+            var ve = AddValue(d, ile, d.Date, ile.InvAccountId, ile.AccrualAccountId, amount, false);
+            ve.ExpectedAmount = amount; ve.ExpectedCost = true; ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty;
+            var closeVe = AddValue(d, src, d.Date, src.InvAccountId, 0, 0, false);
+            closeVe.InvoicedQty = -ile.Qty;
+
+            if (ile.InterimAccountId != 0 && glAmount != 0)
+            {
+                ve.ExpectedPostedToGl = glAmount;
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), glAmount, $"{item.Name} 撤销采购退货发货（预期成本）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 存货应计科目（暂估）"), -glAmount, $"{item.Name} 撤销采购退货发货（应付暂估）", ile.LocationId, item.Id, line);
+            }
+            return;
+        }
+
+        // Outbound Purchase Return Shipment: replay gives exact original receipt cost (when ApplyFromIle != 0) or current unit cost
+        var parts = exp.Where(kv => kv.Key.Ile == ile.No).Select(kv => (kv.Key.Acc, kv.Value)).ToList();
+        if (parts.Count == 0) parts = [(ile.InvAccountId, 0m)];
+        var first = true;
+        foreach (var (acc, amount) in parts)
+        {
+            var ve = AddValue(d, ile, d.Date, acc, ile.AccrualAccountId, amount, false);
+            ve.ExpectedAmount = amount; ve.ExpectedCost = true;
+            if (first) { ve.IleQty = ile.Qty; first = false; }
+            if (ile.InterimAccountId != 0 && amount != 0)
+            {
+                ve.ExpectedPostedToGl = amount; // negative on outbound return shipment
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), amount, $"{item.Name} 采购退货发货（预期成本）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 存货应计科目（暂估）"), -amount, $"{item.Name} 采购退货发货（应付暂估）", ile.LocationId, item.Id, line);
+            }
+        }
+    }
+
+    /// Credit-memo side of a sales credit memo line crediting a posted sales return receipt (SRR): revenue + VAT + AR here; inventory/COGS settles in CreditReturnReceipt.
+    GlLine PostReturnReceiptCreditLine(GlDoc d, GlLine l, Item item, Contact contact, GlLine? ol, GlDoc? orig, LineTaxResult calc, decimal net, ref decimal gross)
+    {
+        if (ol != null && ol.SalesAccountId != 0)
+        {
+            l.SalesAccountId = ol.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
+            l.CogsAccountId = ol.CogsAccountId; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
+        }
+        else
+        {
+            var s = M.Sales(item, contact);
+            var c = M.Cogs(item, contact);
+            l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
+            l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
+        }
+        Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入（退货贷项）", 0, item.Id, l, NetF(1));
+        var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
+        gross -= net + vat;
+        return l;
+    }
+
+    /// Crediting a Sales Return Receipt (SRR): reverses expected cost (CR 1409 / DR 1406) and posts actual DR Inventory / CR COGS.
+    void CreditReturnReceipt(GlDoc d, GlLine l)
+    {
+        var ile = Iles[l.ReturnReceiptIleNo - 1];
+        if (!ile.FromReturnReceipt || ile.Qty <= 0)
+            throw new ArgumentException($"分录 #{ile.No}（{ile.DocNo}）不是销售退货收货分录");
+        var item = M.ItemById(ile.ItemId)!;
+        var vs = Values.Where(v => v.IleNo == ile.No && v.EntryType != ValueEntryType.Variance).ToList();
+        var open = ile.Qty - vs.Sum(v => v.InvoicedQty);
+        if (l.Qty <= 0 || l.Qty > open)
+            throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 未开贷项，不能开 {l.Qty:0.####}");
+
+        var undone = UndoneReturnReceiptExpected(ile.No);
+        decimal expOpen = vs.Sum(v => v.ExpectedAmount) + undone.Expected; // positive
+        decimal glOpen = vs.Sum(v => v.ExpectedPostedToGl) + undone.Gl;    // positive
+        var rev = l.Qty == open ? expOpen : RoundLcy(expOpen * l.Qty / open);
+        var revGl = l.Qty == open ? glOpen : RoundLcy(glOpen * l.Qty / open);
+
+        var actual = rev; // positive on inventory side
+        var cogsAcc = l.CogsAccountId != 0 ? l.CogsAccountId : ile.OffsetAccountId;
+        var ve = AddValue(d, ile, d.Date, ile.InvAccountId, cogsAcc, actual - rev, false);
+        ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = l.Qty;
+
+        if (revGl != 0 && ile.InterimAccountId != 0)
+        {
+            Gl(d, d.Date, new Cell(ile.InterimAccountId, "退货收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回退货收货暂估（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.AccrualAccountId, "退货收货时的发出商品（暂估）"), revGl, $"{item.Name} 冲回退货发出商品（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        }
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 退货入库存货（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        Gl(d, d.Date, new Cell(cogsAcc, l.CogsSource == "" ? "冲减销售成本" : l.CogsSource), -actual, $"{item.Name} 冲减销售成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
+    }
+
+    /// Credit-memo side of a purchase credit memo line crediting a posted purchase return shipment (PRS): VAT + AP here; inventory & variance settle in CreditReturnShipment.
+    decimal PostReturnShipmentCreditLine(GlDoc d, GlLine l, Item item, LineTaxResult calc, decimal net, ref decimal gross)
+    {
+        var ile = Iles[l.ReturnShipmentIleNo - 1];
+        var (vat, nd) = PostLineTaxes(d, l, item, calc, ile.InvAccountId);
+        gross += net + vat;
+        return net + nd;
+    }
+
+    /// Crediting a Purchase Return Shipment (PRS): reverses expected cost (DR 1409 / CR 220202), posts actual CR Inventory,
+    /// and posts ONLY a single variance line if return price != stock cost (never a redundant cancelling COGS pair).
+    void CreditReturnShipment(GlDoc d, GlLine l, decimal returnNet)
+    {
+        var ile = Iles[l.ReturnShipmentIleNo - 1];
+        if (!ile.FromReturnShipment || ile.Qty >= 0)
+            throw new ArgumentException($"分录 #{ile.No}（{ile.DocNo}）不是采购退货发货分录");
+        var item = M.ItemById(ile.ItemId)!;
+        var vs = Values.Where(v => v.IleNo == ile.No && v.EntryType != ValueEntryType.Variance).ToList();
+        var open = Math.Abs(ile.Qty) - Math.Abs(vs.Sum(v => v.InvoicedQty));
+        if (l.Qty <= 0 || l.Qty > open)
+            throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 未开贷项，不能开 {l.Qty:0.####}");
+
+        var undone = UndoneReturnShipmentExpected(ile.No);
+        decimal expOpen = vs.Sum(v => v.ExpectedAmount) + undone.Expected; // negative
+        decimal glOpen = vs.Sum(v => v.ExpectedPostedToGl) + undone.Gl;    // negative
+        var rev = l.Qty == open ? expOpen : RoundLcy(expOpen * l.Qty / open);
+        var revGl = l.Qty == open ? glOpen : RoundLcy(glOpen * l.Qty / open);
+
+        var actual = rev; // negative on inventory side
+        var ve = AddValue(d, ile, d.Date, ile.InvAccountId, 0, actual - rev, false);
+        ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = -l.Qty;
+
+        if (revGl != 0 && ile.InterimAccountId != 0)
+        {
+            Gl(d, d.Date, new Cell(ile.InterimAccountId, "退货发货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回退货发货暂估（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.AccrualAccountId, "退货发货时的应付暂估（暂估）"), revGl, $"{item.Name} 冲回退货应付暂估（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        }
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 采购退货出库存货（{ile.DocNo}）", ile.LocationId, item.Id, l);
+
+        // Single variance line ONLY when return credit net != actual stock cost (note: actual is negative).
+        var lineDiff = returnNet + actual;
+        if (lineDiff != 0)
+        {
+            var varCell = item.Costing == CostingMethod.Standard
+                ? M.PurchaseVariance(item, M.ContactById(d.ContactId))
+                : new Cell(ile.OffsetAccountId, "采购退货成本差额");
+            Gl(d, d.Date, varCell, -lineDiff, $"{item.Name} 采购退货成本差额（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        }
     }
 
     // What was posted directly (not by Adjust Cost) to each item ledger entry; kept up to date as value entries are appended.
@@ -115,7 +544,8 @@ public partial class GlBook
         for (; _directCount < Values.Count; _directCount++)
         {
             var v = Values[_directCount];
-            if (!v.IsAdjustment) _direct[v.IleNo] = _direct.GetValueOrDefault(v.IleNo) + v.Amount;
+            if (!v.IsAdjustment && v.EntryType == ValueEntryType.DirectCost)
+                _direct[v.IleNo] = _direct.GetValueOrDefault(v.IleNo) + v.Amount;
         }
         return _direct;
     }
@@ -130,14 +560,88 @@ public partial class GlBook
         return d;
     }
 
-    /// 收货未开票 (Received Not Invoiced) as of a date.
+    /// 收货未开票 (Received Not Invoiced) as of a date (accounts for partial/full undo receipts).
     public List<RniRow> ReceivedNotInvoiced(DateTime asOf)
     {
         var inv = InvoicedQtys(asOf);
         var exp = Values.Where(v => v.Date <= asOf && v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
-        return Iles.Where(e => e.FromReceipt && e.Date <= asOf)
-            .Select(e => new RniRow(e, Doc(e.DocId)!, e.Qty, inv.GetValueOrDefault(e.No), exp.GetValueOrDefault(e.No)))
+        return Iles.Where(e => e.FromReceipt && e.Qty > 0 && e.Date <= asOf)
+            .Select(e =>
+            {
+                var undone = UndoneReceiptExpected(e.No, asOf);
+                return new RniRow(e, Doc(e.DocId)!, e.Qty, inv.GetValueOrDefault(e.No), exp.GetValueOrDefault(IleNo.From(e.No)) + undone.Expected);
+            })
             .Where(r => r.Open != 0).ToList();
+    }
+
+    /// 发货未开票 (Shipped Not Invoiced) as of a date (accounts for partial/full undo shipments).
+    public List<SniRow> ShippedNotInvoiced(DateTime asOf)
+    {
+        var inv = InvoicedQtys(asOf);
+        var exp = Values.Where(v => v.Date <= asOf && v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
+        return Iles.Where(e => e.FromShipment && e.Qty < 0 && e.Date <= asOf)
+            .Select(e =>
+            {
+                var undone = UndoneShipmentExpected(e.No, asOf);
+                var expectedOpen = -(exp.GetValueOrDefault(IleNo.From(e.No)) + undone.Expected);
+                return new SniRow(e, Doc(e.DocId)!, Math.Abs(e.Qty), Math.Abs(inv.GetValueOrDefault(e.No)), expectedOpen);
+            })
+            .Where(r => r.Open != 0).ToList();
+    }
+
+    /// 退货未开贷项 (Returned Not Credited) as of a date: covers both Sales Return Receipts (SRR) and Purchase Return Shipments (PRS).
+    public List<RncRow> ReturnedNotCredited(DateTime asOf)
+    {
+        var inv = InvoicedQtys(asOf);
+        var exp = Values.Where(v => v.Date <= asOf && v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
+        var rows = new List<RncRow>();
+        foreach (var e in Iles.Where(e => e.FromReturnReceipt && e.Qty > 0 && e.Date <= asOf))
+        {
+            var undone = UndoneReturnReceiptExpected(e.No, asOf);
+            var expectedOpen = exp.GetValueOrDefault(IleNo.From(e.No)) + undone.Expected;
+            var r = new RncRow("SalesReturn", e, Doc(e.DocId)!, e.Qty, inv.GetValueOrDefault(e.No), expectedOpen);
+            if (r.Open != 0) rows.Add(r);
+        }
+        foreach (var e in Iles.Where(e => e.FromReturnShipment && e.Qty < 0 && e.Date <= asOf))
+        {
+            var undone = UndoneReturnShipmentExpected(e.No, asOf);
+            var expectedOpen = -(exp.GetValueOrDefault(IleNo.From(e.No)) + undone.Expected);
+            var r = new RncRow("PurchaseReturn", e, Doc(e.DocId)!, Math.Abs(e.Qty), Math.Abs(inv.GetValueOrDefault(e.No)), expectedOpen);
+            if (r.Open != 0) rows.Add(r);
+        }
+        return rows.OrderBy(r => r.Ile.Date).ThenBy(r => r.Ile.No).ToList();
+    }
+
+    /// 存货-总账对账 (Inventory to G/L Reconciliation) as of a date:
+    /// compares subledger actual inventory values & expected interim values against live G/L balances per account.
+    public List<InvGlReconRow> InventoryGlReconciliation(DateTime asOf)
+    {
+        var (invAccs, interimAccs) = InventoryAccounts();
+        var subActualByAcc = Values
+            .Where(v => v.Date <= asOf && v.EntryType != ValueEntryType.Variance && v.InvAccountId != 0)
+            .GroupBy(v => v.InvAccountId)
+            .ToDictionary(g => g.Key, g => g.Sum(v => v.ActualAmount));
+
+        var subInterimByAcc = Values
+            .Where(v => v.Date <= asOf && v.ExpectedPostedToGl != 0)
+            .GroupBy(v => Iles[v.IleNo - 1].InterimAccountId)
+            .Where(g => g.Key != 0)
+            .ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedPostedToGl));
+
+        var rows = new List<InvGlReconRow>();
+        foreach (var accId in invAccs)
+        {
+            var acc = M.Acc(accId);
+            rows.Add(new InvGlReconRow(acc?.Code ?? $"#{accId}", acc?.Name ?? "", "存货（实际）",
+                subActualByAcc.GetValueOrDefault(AccountId.From(accId)), BalanceAt(accId, asOf)));
+        }
+        foreach (var accId in interimAccs)
+        {
+            var acc = M.Acc(accId);
+            rows.Add(new InvGlReconRow(acc?.Code ?? $"#{accId}", acc?.Name ?? "", "存货（暂估）",
+                subInterimByAcc.GetValueOrDefault(AccountId.From(accId)), BalanceAt(accId, asOf)));
+        }
+        return rows;
     }
 
     /// 存货估值 (Inventory Valuation) as of a date: quantity by item ledger entry date, value by value entry posting date.
@@ -149,11 +653,12 @@ public partial class GlBook
         foreach (var e in Iles.Where(e => e.Date <= asOf))
         {
             qty[e.ItemId] = qty.GetValueOrDefault(e.ItemId) + e.Qty;
-            invoiced[e.ItemId] = invoiced.GetValueOrDefault(e.ItemId) + (e.FromReceipt ? inv.GetValueOrDefault(e.No) : e.Qty);
+            invoiced[e.ItemId] = invoiced.GetValueOrDefault(e.ItemId)
+                + (e.FromReceipt || e.FromShipment || e.FromReturnReceipt || e.FromReturnShipment ? inv.GetValueOrDefault(e.No) : e.Qty);
         }
         var exp = new Dictionary<int, decimal>();
         var act = new Dictionary<int, decimal>();
-        foreach (var v in Values.Where(v => v.Date <= asOf))
+        foreach (var v in Values.Where(v => v.Date <= asOf && v.EntryType != ValueEntryType.Variance))
         {
             exp[v.ItemId] = exp.GetValueOrDefault(v.ItemId) + v.ExpectedAmount;
             act[v.ItemId] = act.GetValueOrDefault(v.ItemId) + v.ActualAmount;
@@ -169,8 +674,8 @@ public partial class GlBook
     /// The inventory G/L accounts: the posting setup's inventory accounts (and any an entry used), and the interim accounts.
     public (List<int> Inventory, List<int> Interim) InventoryAccounts()
     {
-        var interim = M.InventorySetups.Select(s => s.InterimAccountId).Concat(Iles.Select(e => e.InterimAccountId)).Where(a => a != 0).Distinct().ToList();
-        var inv = M.InventorySetups.Select(s => s.InventoryAccountId).Concat(Values.Select(v => v.InvAccountId)).Where(a => a != 0 && !interim.Contains(a))
+        var interim = M.InventorySetups.Select(s => s.InterimAccountId).Concat(Iles.Select(e => (int)e.InterimAccountId)).Where(a => a != 0).Distinct().ToList();
+        var inv = M.InventorySetups.Select(s => s.InventoryAccountId).Concat(Values.Select(v => (int)v.InvAccountId)).Where(a => a != 0 && !interim.Contains(a))
             .Distinct().OrderBy(a => M.Acc(a)?.Code).ToList();
         return (inv, interim.OrderBy(a => M.Acc(a)?.Code).ToList());
     }
@@ -187,7 +692,7 @@ public partial class GlBook
         {
             var doc = Doc(e.DocId);
             if (doc == null || doc.Kind is not (GlKind.PurchaseReceipt or GlKind.PurchaseInvoice)) continue;
-            var vs = byIle[e.No].ToList();
+            var vs = byIle[IleNo.From(e.No)].ToList();
             var charges = vs.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
             list.Add(new LandedRow(e, doc, vs.Where(v => v.ChargeNo == null && !v.IsAdjustment).Sum(v => v.Amount),
                 vs.Sum(v => v.ExpectedAmount), charges, vs.Where(v => v.IsAdjustment).Sum(v => v.Amount)));

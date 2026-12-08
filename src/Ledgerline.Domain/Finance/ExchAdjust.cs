@@ -1,11 +1,22 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
-// 汇率调整 (Exch. Rate Adjustment), BC style. At an end date, every open customer / vendor entry in a foreign currency is valued at
-// the adjustment rate of that date: remaining amount × rate − remaining amount (LCY) so far is appended as an 未实现收益 / 未实现损失
-// detailed entry (G/L: receivables / payables against the currency's unrealized gains / losses account, summed per posting group).
-// Foreign-currency bank accounts: balance × rate − balance (LCY) as a bank ledger entry of 0 in the currency, against the currency's
-// realized gains / losses account. Nothing is changed: a later run adds only the further difference, and an application reverses the
-// unrealized part it settles (see CvLedger). Each run writes 汇率调整登记 rows (Exch. Rate Adjmt. Register).
+// 期末外币重估 (month-end FX valuation), SAP style (owner 2026-12-08, the Rust version's design of 2026-12-05): a run values the
+// foreign-currency balances on a key date (the end date), posts the difference on the key date and reverses it on the next day, so
+// every month values from the book amounts again and nothing keeps a "last valuation".
+// - Customer / vendor open items: remaining × adjustment rate − remaining (LCY). The open items are not touched (no detailed entries):
+//   receivables / payables take subledger lines only, so the difference goes to the control account's 汇率重估调整科目 (account
+//   setting, a balance sheet account shown next to receivables / payables), against the currency's unrealized gain / loss account.
+//   An application later realizes the gain / loss against the original LCY.
+// - Foreign-currency bank accounts: balance × rate − balance (LCY) as a bank ledger entry of 0 in the currency (the bank ledger and
+//   its G/L account stay equal), against the currency's unrealized gain / loss account.
+// - Run again on the same key date (a wrong month-end rate corrected): the whole valuation is computed afresh; only the change is
+//   posted, on the key date and on the reversal day, so the key date shows the new valuation and the next day reverses it whole.
+// Each run writes 汇率调整登记 rows: the valuation now in effect per bucket and what this run changed.
+// - Per currency type: the run values in LCY and in each parallel currency of the book (or those asked for), each on its own: in a
+//   parallel currency, an open item's remaining amount at the key date's adjustment rate into it against its carrying amount in it
+//   (base-currency items too; an item in that very currency is already right), a bank account's balance against its G/L account's
+//   amount in it. Its lines are in that parallel currency only; the LCY valuation is 0 in every parallel currency. A base-currency
+//   item or bank uses the parallel currency's own unrealized gain / loss accounts.
 
 public class ExchAdjRegister
 {
@@ -18,26 +29,101 @@ public class ExchAdjRegister
     public string Group { get; set; } = "";
     public string Currency { get; set; } = "";
     public decimal Rate { get; set; }
-    /// 调整基数 / 调整基数（本位币，调整前）/ 调整金额（本位币）.
+    /// 调整基数 / 调整基数（本位币，重估前）/ 重估金额（本位币，本次之后在关键日生效的数）.
     public decimal AdjustedBase { get; set; }
     public decimal AdjustedBaseLcy { get; set; }
     public decimal AdjustedAmount { get; set; }
     public int Entries { get; set; }
     public int RegisterNo { get; set; }
+    /// The control account (customers / vendors) or the bank account's G/L account the bucket belongs to.
+    public int AccountId { get; set; }
+    /// What this run posted for the bucket on the key date (the change against the key date's earlier runs).
+    public decimal Change { get; set; }
+    /// 冲回日期 (the day after the key date) and the register of the reversal.
+    public DateTime ReversalDate { get; set; }
+    public int ReversalRegisterNo { get; set; }
+    /// The currency type valued: 0 = LCY, otherwise the parallel currency's slot (amounts above are then in that currency).
+    public int Slot { get; set; }
+    public string ValuedIn { get; set; } = "";
 }
 
+/// ValuedIn: the currency types to value (the LCY code or "base", and parallel currency codes); blank = all of them.
 public record ExchAdjReq(DateTime EndDate, DateTime? PostingDate = null, string? DocNo = null, List<string>? Currencies = null,
-    bool Customers = true, bool Vendors = true, bool Banks = true);
+    bool Customers = true, bool Vendors = true, bool Banks = true, List<string>? ValuedIn = null);
 
-/// One thing the adjustment would value: a ledger entry or a bank account.
+/// One thing the valuation values: a ledger entry or a bank account. Diff: the valuation of it on the key date. In a parallel
+/// currency's line (Slot ≠ 0) RemainingLcy / NewLcy / Diff are in that currency.
 public record ExchAdjLine(string AccountType, string Group, string Name, string Currency, string DocNo, int EntryNo, DateTime? DueDate,
-    decimal Remaining, decimal RemainingLcy, decimal Rate, decimal NewLcy, decimal Diff, int ControlAccountId);
+    decimal Remaining, decimal RemainingLcy, decimal Rate, decimal NewLcy, decimal Diff, int ControlAccountId, int Slot = 0);
 
 public partial class GlBook
 {
     public List<ExchAdjRegister> ExchAdjRegisters { get; } = new();
 
-    /// What the adjustment would do (every line, including those with no difference).
+    const string BankType = "银行账户";
+
+    /// The valuation in effect for a bucket on a key date: the latest run's (0 if none).
+    decimal ValuationOn(DateTime keyDate, int slot, string type, string group, string currency, int accountId) =>
+        ExchAdjRegisters.LastOrDefault(x => x.EndDate == keyDate && x.Slot == slot && x.AccountType == type && x.Group == group && x.Currency == currency && x.AccountId == accountId)
+            ?.AdjustedAmount ?? 0;
+
+    string ValuedInName(int slot) => slot == 0 ? M.Company.Currency : ParallelOf(slot).Currency;
+
+    /// The currency types a run values: 0 = LCY, then the parallel currencies' slots.
+    List<int> ValuedSlots(ExchAdjReq r)
+    {
+        var all = M.ParallelCurrencies.Select(p => p.Slot).Prepend(0).ToList();
+        if (r.ValuedIn is not { Count: > 0 } asked) return all;
+        var slots = new List<int>();
+        foreach (var a in asked.Select(x => x.Trim().ToUpperInvariant()))
+            slots.Add(a is "" or "BASE" || a == M.Company.Currency ? 0 : ParallelOf(a).Slot);
+        return all.Where(slots.Contains).ToList();
+    }
+
+    /// Everything a run values, per currency type (LCY lines first, then each parallel currency's).
+    public List<ExchAdjLine> ExchAdjLinesAll(ExchAdjReq r)
+    {
+        var slots = ValuedSlots(r);
+        var lines = slots.Contains(0) ? ExchAdjLines(r) : new List<ExchAdjLine>();
+        foreach (var p in M.ParallelCurrencies.Where(p => slots.Contains(p.Slot))) lines.AddRange(ParallelExchAdjLines(p, r));
+        return lines;
+    }
+
+    /// What the valuation in a parallel currency values on the key date.
+    List<ExchAdjLine> ParallelExchAdjLines(ParallelCurrency p, ExchAdjReq r)
+    {
+        var key = r.EndDate;
+        var s = p.Slot;
+        var lines = new List<ExchAdjLine>();
+        foreach (var e in CvEntries.Where(e => e.Date <= key && (e.Side == CvSide.Customer ? r.Customers : r.Vendors)
+                     && (r.Currencies == null || r.Currencies.Contains(e.Currency))).OrderBy(e => e.Side).ThenBy(e => e.No))
+        {
+            var rem = RemainingAt(e, key);
+            if (rem == 0) continue;
+            var carry = ParRemaining(e, s, key);
+            var rate = CrossRate(e.Currency, p.Currency, key, adjustment: true);
+            var newP = e.Currency == p.Currency ? rem : Money.Round(rem * rate, p.Decimals);
+            lines.Add(new ExchAdjLine(e.Side.Text(), e.PostingGroup, M.ContactById(e.ContactId)?.Name ?? "", e.Currency, e.DocNo, e.No, e.DueDate,
+                rem, carry, rate, newP, newP - carry, e.AccountId, s));
+        }
+        if (!r.Banks) return lines;
+        foreach (var b in M.BankAccounts.Where(b => r.Currencies == null || r.Currencies.Contains(b.Currency)))
+        {
+            var bal = BankBalance(b.Id, key);
+            // The bank's G/L account holds the bank's amounts in the parallel currency (and the key date's earlier runs, left out).
+            var carry = Entries.Where(e => e.AccountId == b.AccountId && e.Date <= key).Sum(e => e.Par(s))
+                        - ValuationOn(key, s, BankType, b.Code, b.Currency, b.AccountId);
+            if (bal == 0 && carry == 0) continue;
+            if (M.BankAccounts.Count(x => x.AccountId == b.AccountId) > 1)
+                throw new ArgumentException($"银行账户 {b.Code} 和别的银行账户共用总账科目 {M.Code(b.AccountId)}，平行币种 {p.Currency} 的余额分不开，不能重估");
+            var rate = CrossRate(b.Currency, p.Currency, key, adjustment: true);
+            var newP = b.Currency == p.Currency ? bal : Money.Round(bal * rate, p.Decimals);
+            lines.Add(new ExchAdjLine(BankType, b.Code, b.Name, b.Currency, "", 0, null, bal, carry, rate, newP, newP - carry, b.AccountId, s));
+        }
+        return lines;
+    }
+
+    /// What the valuation on the key date values (every line, including those with no difference).
     public List<ExchAdjLine> ExchAdjLines(ExchAdjReq r)
     {
         var lines = new List<ExchAdjLine>();
@@ -60,61 +146,115 @@ public partial class GlBook
             foreach (var b in M.BankAccounts.Where(b => b.Currency == c.Code))
             {
                 var bal = BankBalance(b.Id, r.EndDate);
-                var balLcy = BankBalanceLcy(b.Id, r.EndDate);
+                // The bank's LCY balance holds the key date's earlier runs (posted on it); the valuation is measured without them.
+                var balLcy = BankBalanceLcy(b.Id, r.EndDate) - ValuationOn(r.EndDate, 0, BankType, b.Code, c.Code, b.AccountId);
                 var newLcy = ToLcy(bal, rate);
-                lines.Add(new ExchAdjLine("银行账户", b.Code, b.Name, c.Code, "", 0, null, bal, balLcy, rate, newLcy, newLcy - balLcy, b.AccountId));
+                lines.Add(new ExchAdjLine(BankType, b.Code, b.Name, c.Code, "", 0, null, bal, balLcy, rate, newLcy, newLcy - balLcy, b.AccountId));
             }
         }
         return lines;
     }
 
-    /// Post the adjustment: detailed entries per ledger entry, bank ledger entries, G/L summed per account pair, register rows.
+    /// The control account's 汇率重估调整科目, which takes the open items' valuation.
+    int ValuationAccountOf(int controlAccountId)
+    {
+        var id = InfoOf(controlAccountId).FxValuationAccountId;
+        if (id == 0) throw new ArgumentException($"控制科目 {M.AccLabel(controlAccountId)} 没有设汇率重估调整科目（科目设置里填），外币未清项的重估差额记不了");
+        return id;
+    }
+
+    /// Run the valuation on the key date: post on the key date, reverse on the next day; a rerun posts only the change.
     public List<ExchAdjRegister> AdjustExchRates(ExchAdjReq r) => Atomic(() =>
     {
-        var date = r.PostingDate ?? r.EndDate;
-        if (!InRange(date)) throw new ArgumentException($"过账日期 {date:yyyy-MM-dd} 不在允许过账期间");
-        var lines = ExchAdjLines(r).Where(l => l.Diff != 0).ToList();
-        if (lines.Count == 0) throw new ArgumentException($"截至 {r.EndDate:yyyy-MM-dd} 没有要调整的外币余额");
-        var docNo = r.DocNo ?? $"EXCH-{r.EndDate:yyyyMMdd}";
-        Open($"汇率调整 {r.EndDate:yyyy-MM-dd}", "EXCHRATADJ");
-        var d = new GlDoc { Id = 0, No = docNo, Date = date, Kind = GlKind.Journal };
-        var gl = new Dictionary<(int Control, int Offset, string Cur), decimal>();
-        foreach (var l in lines.Where(l => l.EntryNo != 0))
+        var key = r.EndDate.Date;
+        if (r.PostingDate is { } pd && pd.Date != key)
+            throw new ArgumentException($"外币重估在关键日 {key:yyyy-MM-dd} 过账、次日冲回，不另设过账日期（收到 {pd:yyyy-MM-dd}）");
+        var back = key.AddDays(1);
+        CheckPeriodOpen(key);
+        CheckPeriodOpen(back);
+        var slots = ValuedSlots(r);
+        var lines = ExchAdjLinesAll(r);
+
+        // Buckets, per currency type: the valuation now (N) against what the key date's earlier runs left in effect (P).
+        var buckets = lines.GroupBy(l => (l.Slot, l.AccountType, l.Group, l.Currency, l.ControlAccountId))
+            .ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var x in ExchAdjRegisters.Where(x => x.EndDate == key && slots.Contains(x.Slot)
+                     && (r.Currencies == null || r.Currencies.Contains(x.Currency))
+                     && (x.AccountType == BankType ? r.Banks : x.AccountType == CvSide.Customer.Text() ? r.Customers : r.Vendors)))
+            buckets.TryAdd((x.Slot, x.AccountType, x.Group, x.Currency, x.AccountId), []);
+        var changes = buckets
+            .Select(b => (Key: b.Key, Lines: b.Value, N: b.Value.Sum(l => l.Diff),
+                P: ValuationOn(key, b.Key.Slot, b.Key.AccountType, b.Key.Group, b.Key.Currency, b.Key.ControlAccountId)))
+            .Where(b => b.N != b.P).ToList();
+        if (changes.Count == 0)
+            throw new ArgumentException(ExchAdjRegisters.Any(x => x.EndDate == key)
+                ? $"{key:yyyy-MM-dd} 已经按当前汇率重估过，没有变化"
+                : $"截至 {key:yyyy-MM-dd} 没有要重估的外币余额");
+
+        var run = ExchAdjRegisters.Where(x => x.EndDate == key).Select(x => x.RegisterNo).Distinct().Count() + 1;
+        var docNo = r.DocNo ?? $"FXV-{key:yyyyMMdd}{(run == 1 ? "" : $"-{run}")}";
+        var d = new GlDoc { Id = 0, No = docNo, Date = key, Kind = GlKind.Journal };
+        var dr = new GlDoc { Id = 0, No = $"{docNo}-R", Date = back, Kind = GlKind.Journal };
+
+        // One valuation amount on the bucket's account against the unrealized gain / loss account its sign picks. In LCY its lines
+        // are 0 in every parallel currency; in a parallel currency its lines are in that currency only (a base-currency item or bank
+        // takes that currency's own gain / loss accounts).
+        void Post(GlDoc doc, DateTime date, (int Slot, string Type, string Group, string Cur, int Acc) b, decimal amount, decimal valuation, string memo)
         {
-            var e = Cv(l.AccountType == CvSide.Customer.Text() ? CvSide.Customer : CvSide.Vendor, l.EntryNo);
-            var acc = GainAcc(e.Currency, false, l.Diff > 0);
-            AddDtl(e, l.Diff > 0 ? DtlType.UnrealizedGain : DtlType.UnrealizedLoss, date, 0, l.Diff, docNo, CvDocType.None, 0, 0, acc);
-            Touch(e); e.AdjustedRate = l.Rate;
-            gl[(e.AccountId, acc, e.Currency)] = gl.GetValueOrDefault((e.AccountId, acc, e.Currency)) + l.Diff;
+            if (amount == 0) return;
+            var what = valuation > 0 ? "收益" : "损失";
+            if (b.Slot == 0)
+            {
+                var offset = GainAcc(b.Cur, false, valuation > 0);
+                _parExact = new();
+                if (b.Type == BankType) BankGl(doc, date, Bank(b.Group), 0, amount, memo);
+                else Gl(doc, date, new Cell(ValuationAccountOf(b.Acc), $"{M.AccLabel(b.Acc)} 汇率重估"), amount, memo);
+                _parExact = new();
+                Gl(doc, date, new Cell(offset, $"币种 {b.Cur} 未实现汇兑{what}"), -amount, memo);
+                return;
+            }
+            var pc = ParallelOf(b.Slot);
+            var cur = b.Cur == "" ? pc.Currency : b.Cur;
+            var acc = b.Type == BankType ? Bank(b.Group).AccountId : ValuationAccountOf(b.Acc);
+            GlPar(doc, date, new Cell(acc, b.Type == BankType ? $"银行账户 {b.Group}" : $"{M.AccLabel(b.Acc)} 汇率重估"), b.Slot, amount, memo);
+            GlPar(doc, date, new Cell(GainAcc(cur, false, valuation > 0), $"币种 {cur} 未实现汇兑{what}"), b.Slot, -amount, memo);
         }
-        foreach (var ((control, offset, cur), amt) in gl)
+        // The key date's postings for one bucket (sign = 1) or their reversal on the next day (sign = −1): a change of the same sign
+        // goes on the same gain / loss account; otherwise the earlier valuation comes off its account and the new one goes on.
+        void PostChange(GlDoc doc, DateTime date, int sign, (int, string, string, string, int) b, decimal n, decimal p, string memo)
         {
-            Gl(d, date, new Cell(control, "应收/应付科目"), amt, $"汇率调整 {cur} {r.EndDate:yyyy-MM-dd}");
-            Gl(d, date, new Cell(offset, $"币种 {cur} 未实现损益科目"), -amt, $"汇率调整 {cur} {r.EndDate:yyyy-MM-dd}");
+            if (p != 0 && n != 0 && Math.Sign(n) == Math.Sign(p)) { Post(doc, date, b, sign * (n - p), n, memo); return; }
+            Post(doc, date, b, sign * -p, p, memo);
+            Post(doc, date, b, sign * n, n, memo);
         }
-        foreach (var l in lines.Where(l => l.EntryNo == 0))
-        {
-            var b = Bank(l.Group);
-            var acc = GainAcc(b.Currency, true, l.Diff > 0);
-            BankGl(d, date, b, 0, l.Diff, $"汇率调整 {b.Currency} {r.EndDate:yyyy-MM-dd}");
-            Gl(d, date, new Cell(acc, $"币种 {b.Currency} 已实现损益科目"), -l.Diff, $"汇率调整 {b.Code} {r.EndDate:yyyy-MM-dd}");
-        }
+        string In(int slot) => slot == 0 ? "" : $"（平行币种 {ValuedInName(slot)}）";
+
+        Open($"外币重估 {key:yyyy-MM-dd}", "EXCHRATADJ");
+        foreach (var (b, _, n, p) in changes) PostChange(d, key, 1, b, n, p, $"外币重估 {Show(b.Currency)} {key:yyyy-MM-dd}{In(b.Slot)}");
+        var regNo = _reg!.No;
+        CloseRegister();
+        Open($"外币重估冲回 {key:yyyy-MM-dd} → {back:yyyy-MM-dd}", "EXCHRATADJ");
+        foreach (var (b, _, n, p) in changes) PostChange(dr, back, -1, b, n, p, $"冲回外币重估 {Show(b.Currency)} {key:yyyy-MM-dd}{In(b.Slot)}");
+        var revNo = _reg!.No;
+        CloseRegister();
+
         var made = new List<ExchAdjRegister>();
-        foreach (var g in lines.GroupBy(l => (l.AccountType, l.Group, l.Currency)))
+        foreach (var (b, ls, n, p) in changes)
         {
             var x = new ExchAdjRegister
             {
-                No = ExchAdjRegisters.Count + 1, PostingDate = date, EndDate = r.EndDate, DocNo = docNo, AccountType = g.Key.AccountType, Group = g.Key.Group,
-                Currency = g.Key.Currency, Rate = g.First().Rate, AdjustedBase = g.Sum(l => l.Remaining), AdjustedBaseLcy = g.Sum(l => l.RemainingLcy),
-                AdjustedAmount = g.Sum(l => l.Diff), Entries = g.Count(), RegisterNo = _reg!.No
+                No = ExchAdjRegisters.Count + 1, PostingDate = key, EndDate = key, DocNo = docNo, AccountType = b.AccountType, Group = b.Group,
+                Currency = b.Currency, Rate = ls.FirstOrDefault()?.Rate ?? CrossRate(b.Currency, b.Slot == 0 ? "" : ValuedInName(b.Slot), key, true),
+                AdjustedBase = ls.Sum(l => l.Remaining),
+                AdjustedBaseLcy = ls.Sum(l => l.RemainingLcy), AdjustedAmount = n, Change = n - p, Entries = ls.Count, RegisterNo = regNo,
+                AccountId = b.ControlAccountId, ReversalDate = back, ReversalRegisterNo = revNo, Slot = b.Slot, ValuedIn = ValuedInName(b.Slot)
             };
             ExchAdjRegisters.Add(x);
             made.Add(x);
         }
-        CloseRegister();
         return made;
     });
 
-    /// 预览过账 of the adjustment.
-    public PostingPreview PreviewExchAdj(ExchAdjReq r) => DryRun($"汇率调整（截至 {r.EndDate:yyyy-MM-dd}）", () => AdjustExchRates(r));
+    /// 预览过账 of the valuation (both the key date and the reversal).
+    public PostingPreview PreviewExchAdj(ExchAdjReq r) => DryRun($"外币重估（关键日 {r.EndDate:yyyy-MM-dd}，次日冲回）", () => AdjustExchRates(r));
 }

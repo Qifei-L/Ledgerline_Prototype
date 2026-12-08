@@ -1,6 +1,6 @@
 @page "/ar/customers"
 @page "/ap/vendors"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject NavigationManager Nav
 @inject DialogService Dialog
 @inject NotificationService Notify
@@ -10,7 +10,7 @@
 <RadzenStack Gap="1rem">
     <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@(IsCustomer ? "客户（Customers）" : "供应商（Vendors）") · @_rows.Count</RadzenText>
 
-    <RadzenDataGrid Data="@_rows" TItem="PartyRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+    <RadzenDataGrid Data="@_rows" TItem="PartyRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                     AllowSorting="true" AllowPaging="true" PageSize="20" Density="Density.Compact">
         <Columns>
             <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
@@ -31,6 +31,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     record PartyRow(int Id, string Code, string Name, string FiscalPosition, string Currency, string PaymentTerms, int OpenInvoices, decimal Balance);
     bool IsCustomer => new Uri(Nav.Uri).AbsolutePath.StartsWith("/ar");
     List<PartyRow> _rows = [];
@@ -56,7 +57,7 @@
         {
             ["EntityId"] = row.Id,
             ["CurrentCode"] = row.Code,
-            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { GlOps.RenameContactCode(Gl.M, row.Id, newCode); Gl.Save(); } })
+            ["OnRename"] = (Action<string>)(newCode => Session.Write(IsCustomer ? Permissions.ArWrite : Permissions.ApWrite, ApprovalRequirement.Exempt("主数据维护"), gl => { GlOps.RenameContactCode(gl.M, row.Id, newCode); return true; }))
         });
         if (ok is true)
         {

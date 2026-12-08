@@ -1,16 +1,17 @@
 @page "/gl/doc/{Id:int}"
+@page "/gl/doc/{DocNo}"
 @inject GlBook Gl
 @using Ledgerline.Prototypes.Components.Pages.Finance
 
 @* A posted document, as BC shows it: the header FastTabs and the lines as entered. What posting wrote is not stacked here:
    the 过账 FactBox counts the entries per table (查找分录 / Navigate) and each count opens the list filtered to this document. *@
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
-@if (Gl.Doc(Id) is { } d)
+@if (ResolvedDoc is { } d)
 {
-    var trade = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo;
+    var trade = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote;
     var receipt = d.Kind == GlKind.PurchaseReceipt;
     var chargeLines = d.Lines.Where(l => l.ChargeNo != null).ToList();
-    var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo;
+    var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote or GlKind.SalesReturnReceipt or GlKind.SalesShipment;
     <PageTitle>@d.No</PageTitle>
     <CardPage Title="@($"{d.Kind.Text()} {d.No}")" En="@En(d.Kind)">
         <ChildContent>
@@ -120,19 +121,28 @@ else
 @code {
     PostingPreview? _preview;
     [Parameter] public int Id { get; set; }
+    [Parameter] public string? DocNo { get; set; }
+
+    GlDoc? ResolvedDoc => !string.IsNullOrWhiteSpace(DocNo) ? Gl.Doc(DocNo) : Gl.Doc(Id);
 
     static string En(GlKind k) => k switch
     {
         GlKind.SalesInvoice => "Posted Sales Invoice", GlKind.SalesCreditMemo => "Posted Sales Credit Memo",
+        GlKind.SalesDebitNote => "Posted Sales Debit Note", GlKind.PurchaseDebitNote => "Posted Purchase Debit Note",
         GlKind.PurchaseInvoice => "Posted Purchase Invoice", GlKind.PurchaseCreditMemo => "Posted Purchase Credit Memo",
-        GlKind.Journal => "Posted General Journal", GlKind.Transfer => "Posted Transfer", GlKind.PurchaseReceipt => "Posted Purchase Receipt", _ => "Posted Item Journal"
+        GlKind.SalesReturnReceipt => "Posted Sales Return Receipt", GlKind.PurchaseReturnShipment => "Posted Purchase Return Shipment",
+        GlKind.SalesShipment => "Posted Sales Shipment",
+        GlKind.Journal => "Posted Voucher", GlKind.Transfer => "Posted Transfer", GlKind.PurchaseReceipt => "Posted Purchase Receipt", _ => "Posted Inventory Adjustment"
     };
 
     Item? ItemOf(int id) => Gl.M.ItemById(id);
     string IName(int id) => ItemOf(id)?.Name ?? "";
     string IUnit(int id) => ItemOf(id)?.Unit ?? "";
-    string LineNo(GlLine l) => l.ChargeNo ?? ItemOf(l.ItemId)?.No ?? "";
-    string LineDesc(GlLine l) => l.ChargeNo != null ? Gl.M.ItemCharges.FirstOrDefault(c => c.No == l.ChargeNo)?.Description ?? "" : IName(l.ItemId);
+    string LineNo(GlLine l) => l.ChargeNo ?? (l.ItemId != 0 ? ItemOf(l.ItemId)?.No : Gl.M.Code(l.AccountId)) ?? "";
+    string LineDesc(GlLine l) => l.ChargeNo != null
+        ? (Gl.M.ItemCharges.FirstOrDefault(c => c.No == l.ChargeNo)?.Description ?? l.Memo)
+        : l.ItemId != 0 ? IName(l.ItemId)
+        : (string.IsNullOrWhiteSpace(l.Memo) ? Gl.M.AccLabel(l.AccountId) : $"{Gl.M.AccLabel(l.AccountId)} · {l.Memo}");
 
     public record AssignRow(GlLine Line, int LineNo, ChargeAssign A, Ile Ile);
     List<AssignRow> AssignRows(List<GlLine> ls) => ls.SelectMany(l => l.Assign.Select(a => new AssignRow(l, ls.IndexOf(l) + 1, a, Gl.Iles[a.IleNo - 1]))).ToList();
@@ -179,7 +189,7 @@ else
         DataCol<EnteredLine>.Money("credit", "贷方", l => l.Credit, BlankZero: true),
         DataCol<EnteredLine>.Text("applies", "核销到", l => l.AppliesTo, MinWidth: 90, Default: ls.Any(l => l.AppliesTo != ""),
             Href: l => l.AppliesTo == "" || l.AppliesTo.Contains('、') ? null : Ui.DocHref(Gl, l.AppliesTo)),
-        DataCol<EnteredLine>.Text("vat", "增值税（过账类型 业务组/产品组）", l => l.Vat, MinWidth: 120, Default: ls.Any(l => l.Vat != "")),
+        DataCol<EnteredLine>.Text("vat", "税种（过账类型 税码）", l => l.Vat, MinWidth: 120, Default: ls.Any(l => l.Vat != "")),
         DataCol<EnteredLine>.Text("dept", "部门", l => l.Dept ?? "", Default: ls.Any(l => l.Dept != null)),
         DataCol<EnteredLine>.Text("project", "项目", l => l.Project ?? "", Default: ls.Any(l => l.Project != null)),
     ];
@@ -187,12 +197,12 @@ else
     /// Item document lines as entered (BC's lines subpage). Revenue / cost accounts come from the posting setup: optional columns only.
     List<DataCol<GlLine>> ItemCols(GlDoc d)
     {
-        var included = d.Lines.Any(l => Gl.M.Tax(l.TaxCodeId)?.PriceIncluded == true);
+        var included = d.Lines.Any(l => l.TaxIds.Any(id => Gl.M.Tax(id)?.PriceIncluded == true));
         var dec = Gl.DecimalsOf(d.Currency);
         return
         [
-            DataCol<GlLine>.Text("type", "类型", l => l.ChargeNo != null ? "附加费（商品）" : "商品", MinWidth: 50),
-            DataCol<GlLine>.Text("no", "编号", l => LineNo(l), MinWidth: 70, Href: l => l.ChargeNo != null ? "/items/charges" : $"/gl/items/{l.ItemId}"),
+            DataCol<GlLine>.Text("type", "类型", l => l.ChargeNo != null ? "附加费（商品）" : l.ItemId != 0 ? "商品" : "总账科目", MinWidth: 50),
+            DataCol<GlLine>.Text("no", "编号", l => LineNo(l), MinWidth: 70, Href: l => l.ChargeNo != null ? "/items/charges" : l.ItemId != 0 ? $"/gl/items/{l.ItemId}" : null),
             DataCol<GlLine>.Text("desc", "描述", l => LineDesc(l), MinWidth: 150),
             DataCol<GlLine>.Text("location", "仓库", l => Gl.M.LocName(d.LocationId)),
             DataCol<GlLine>.Number("qty", "数量", l => l.Qty, Format: "#,0.###"),
@@ -201,8 +211,7 @@ else
                 Href: l => l.ReceiptIleNo == 0 ? null : $"/gl/doc/{Gl.Iles[l.ReceiptIleNo - 1].DocId}", Default: d.Lines.Any(l => l.ReceiptIleNo != 0)),
             DataCol<GlLine>.Number("price", included ? "单价（含税）" : "单价（不含税）", l => l.Price, Format: "N2"),
             DataCol<GlLine>.Number("amount", included ? "行金额（含税）" : "行金额（不含税）", l => Money.Round(l.Qty * l.Price, dec), Format: "N2", Sum: true),
-            DataCol<GlLine>.Text("vatProd", "增值税产品组", l => Gl.M.Tax(l.TaxCodeId) == null ? "" : Gl.M.Tax(l.TaxCodeId)!.VatProd, Default: d.Kind is not (GlKind.Adjustment or GlKind.Transfer or GlKind.PurchaseReceipt)),
-            DataCol<GlLine>.Text("tax", "税码", l => Gl.M.Tax(l.TaxCodeId) == null ? "" : Gl.M.Tax(l.TaxCodeId)!.Code, Default: false),
+            DataCol<GlLine>.Text("tax", "税种", l => Gl.M.TaxLabels(l.TaxIds), Default: d.Kind is not (GlKind.Adjustment or GlKind.Transfer or GlKind.PurchaseReceipt)),
             DataCol<GlLine>.Text("lot", "批号 / 序列号", l => l.LotNo ?? l.SerialNo ?? "", Default: d.Lines.Any(l => l.LotNo != null || l.SerialNo != null)),
             DataCol<GlLine>.Text("dept", "部门", l => l.Dept ?? "", Default: false),
             DataCol<GlLine>.Text("project", "项目", l => l.Project ?? "", Default: false),

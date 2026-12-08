@@ -1,5 +1,5 @@
 @page "/gl/entries"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject NotificationService Notify
 
 <PageTitle>总账分录</PageTitle>
@@ -13,7 +13,7 @@
         </RadzenStack>
     </RadzenStack>
 
-    <RadzenDataGrid Data="@_rows" TItem="EntryRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+    <RadzenDataGrid Data="@_rows" TItem="EntryRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                     AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
         <Columns>
             <RadzenDataGridColumn Property="No" Title="分录号" Width="85px" />
@@ -39,6 +39,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     record EntryRow(int No, DateTime Date, string DocNo, string Account, decimal Debit, decimal Credit, string Memo, string SourceCode, string Dept, string Status, bool Reversed, bool Closing, bool CanReverse);
     List<EntryRow> _rows = [];
     bool _showReversed = true;
@@ -62,10 +63,10 @@
     {
         try
         {
-            lock (Gl) { Gl.ReverseTransaction(entryNo, reason: "CORRECT"); Gl.Save(); }
+            Session.Write(Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), gl => { gl.ReverseTransaction(entryNo, reason: "CORRECT"); return true; });
             Reload();
             Notify.Notify(NotificationSeverity.Success, "冲销成功", $"已冲销分录 #{entryNo} 所属交易");
         }
-        catch (ArgumentException ex) { Notify.Notify(NotificationSeverity.Error, "冲销失败", ex.Message); }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "冲销失败", ex.Message); }
     }
 }

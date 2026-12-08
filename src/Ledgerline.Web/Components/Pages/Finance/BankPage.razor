@@ -1,5 +1,5 @@
 @page "/bank/accounts"
-@inject GlBook Gl
+@inject WebSessionState Session
 @inject DialogService Dialog
 @inject NotificationService Notify
 
@@ -31,7 +31,7 @@
             </RadzenTabsItem>
 
             <RadzenTabsItem Text="@($"银行分类账分录（{Gl.BankEntries.Count}）")">
-                <RadzenDataGrid Data="@_entries" TItem="BankEntryRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                <RadzenDataGrid Data="@_entries" TItem="BankEntryRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                                 AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
                     <Columns>
                         <RadzenDataGridColumn Property="No" Title="#" Width="70px" />
@@ -79,6 +79,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     record BankRow(int Id, string Code, string Name, string BankAccountNo, string Currency, string GlAccount, decimal Balance, decimal BalanceLcy);
     record BankEntryRow(int No, string Bank, DateTime Date, string DocNo, string Description, string Currency, decimal Amount, decimal AmountLcy, string StatementNo);
     List<BankRow> _accounts = [];
@@ -102,7 +103,7 @@
         {
             ["EntityId"] = row.Id,
             ["CurrentCode"] = row.Code,
-            ["OnRename"] = (Action<string>)(newCode => { lock (Gl) { FinanceOps.RenameBankCode(Gl, row.Id, newCode); Gl.Save(); } })
+            ["OnRename"] = (Action<string>)(newCode => Session.Write(Permissions.BankWrite, ApprovalRequirement.Exempt("主数据维护"), gl => { FinanceOps.RenameBankCode(gl, row.Id, newCode); return true; }))
         });
         if (ok is true)
         {

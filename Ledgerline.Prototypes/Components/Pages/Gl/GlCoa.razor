@@ -1,56 +1,446 @@
 @page "/gl/coa"
 @inject GlBook Gl
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
-<PageTitle>科目表</PageTitle>
-<ActionBar Title="科目表" En="Chart of Accounts" Links="ActionBar.Gl">
-    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-    <MudCheckBox @bind-Value="_closing" Label="发生额含结转（C 日期）" Dense="true" />
-</ActionBar>
+<PageTitle>科目表 · @Gl.Company.Name</PageTitle>
+
 @{
     DateTime f = _from ?? DateTime.MinValue, t = _to ?? DateTime.MaxValue;
     var (net, bal) = Gl.Sums(f, t, _closing);
     var (dr, cr) = Gl.Turnover(f, t, _closing);
-    decimal Sum(Dictionary<int, decimal> d, Account a, AccInfo i) => i.Type == AccType.Posting ? d.GetValueOrDefault(a.Id)
-        : i.Type is AccType.EndTotal or AccType.Total ? Gl.M.Accounts.Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, i.Totaling)).Sum(x => d.GetValueOrDefault(x.Id)) : 0;
-}
-@{
-    var rows = Gl.Chart().Select(x =>
+
+    decimal SumRange(Dictionary<int, decimal> d, string totaling) =>
+        Gl.M.Accounts
+          .Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, totaling))
+          .Sum(x => d.GetValueOrDefault(x.Id));
+
+    decimal SumRow(Dictionary<int, decimal> d, Account a, AccInfo i) =>
+        i.Type == AccType.Posting ? d.GetValueOrDefault(a.Id)
+        : i.Type is AccType.EndTotal or AccType.Total ? SumRange(d, i.Totaling)
+        : 0m;
+
+    var allRows = Gl.Chart().Select(x =>
     {
         var (a, info, indent) = x;
         var (n, b) = Gl.Amounts(a, f, t, _closing, net, bal);
-        return new CoaRow(a.Code, a.Name, indent, info.Type != AccType.Posting, info.Type.Text(), info.Totaling, Dims(info),
-            Sum(dr, a, info), Sum(cr, a, info), n, b, info.Type == AccType.Posting ? a.Code : info.Totaling);
+        var section = a.Code.Length > 0 ? a.Code[0] switch
+        {
+            '1' => "asset",
+            '2' => "liab",
+            '4' => "equity",
+            '6' => "pnl",
+            _ => "other"
+        } : "other";
+        return new CoaRow(a.Id, a.Code, a.Name, indent, info.Type, info.Totaling, Dims(info),
+            SumRow(dr, a, info), SumRow(cr, a, info), n, b,
+            info.Type == AccType.Posting ? a.Code : info.Totaling, section);
     }).ToList();
+
+    // Live KPI summaries
+    var assetBal  = SumRange(bal, "1000..1999");
+    var assetNet  = SumRange(net, "1000..1999");
+    var liabBal   = SumRange(bal, "2000..2999");
+    var liabNet   = SumRange(net, "2000..2999");
+    var eqBal     = SumRange(bal, "4000..4999");
+    var eqNet     = SumRange(net, "4000..4999");
+    var pnlBal    = SumRange(bal, "6000..6999");
+    var trialDiff = SumRange(bal, "1000..6999");
+
+    // Apply section filter, search, posting-only, non-zero, and collapsible BeginTotal groups
+    var q = _search.Trim();
+    var visible = new List<CoaRow>(allRows.Count);
+    string? collapsedSection = null;
+    foreach (var r in allRows)
+    {
+        if (_section != "all" && r.Section != _section && r.AccType != AccType.Total) continue;
+        if (_postingOnly && r.AccType != AccType.Posting) continue;
+        if (_nonZeroOnly && r.AccType == AccType.Posting && r.Debit == 0 && r.Credit == 0 && r.Balance == 0) continue;
+
+        if (q != "")
+        {
+            if (!r.Code.Contains(q, StringComparison.OrdinalIgnoreCase) &&
+                !r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) &&
+                !r.Dims.Contains(q, StringComparison.OrdinalIgnoreCase))
+                continue;
+            visible.Add(r);
+            continue;
+        }
+
+        if (r.AccType == AccType.BeginTotal)
+        {
+            visible.Add(r);
+            collapsedSection = _collapsed.Contains(r.Code) ? r.Section : null;
+            continue;
+        }
+        if (r.AccType == AccType.EndTotal)
+        {
+            if (collapsedSection == r.Section) collapsedSection = null;
+            visible.Add(r);
+            continue;
+        }
+        if (collapsedSection != null && r.Section == collapsedSection) continue;
+        visible.Add(r);
+    }
 }
-<DataTable T="CoaRow" Items="rows" Columns="Cols" PageKey="coa" PageSize="200" Totals="false" RowClass="@(r => r.Total ? "b" : null)" />
+
+@* ---------- 1. Compact Page Header ---------- *@
+<div class="ll-page-head" style="align-items:center;margin-bottom:12px">
+    <h1 class="ll-title" style="margin:0">科目表</h1>
+
+    <div class="ll-head-actions">
+        <div class="ll-seg" role="tablist" aria-label="会计期间">
+            <button type="button" class="ll-seg-btn @(_periodKey == "month" ? "active" : "")" @onclick="@(() => SetPeriod("month"))">本月</button>
+            <button type="button" class="ll-seg-btn @(_periodKey == "quarter" ? "active" : "")" @onclick="@(() => SetPeriod("quarter"))">本季</button>
+            <button type="button" class="ll-seg-btn @(_periodKey == "year" ? "active" : "")" @onclick="@(() => SetPeriod("year"))">本年</button>
+            <button type="button" class="ll-seg-btn @(_periodKey == "all" ? "active" : "")" @onclick="@(() => SetPeriod("all"))">全部</button>
+        </div>
+
+        <MudSwitch T="bool" @bind-Value="_closing" Color="Color.Primary" Label="含结转" Class="ma-0" />
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" DropShadow="false"
+                   StartIcon="@Icons.Material.Rounded.Add" OnClick="@OpenAddDialog"
+                   Style="border-radius:8px;font-weight:600;padding:6px 14px;text-transform:none">
+            新增科目
+        </MudButton>
+    </div>
+</div>
+
+@* ---------- 2. Full-Width Unified COA Card (inline slim summary strip, max rows visible!) ---------- *@
+<div class="ll-surface-card">
+    <div class="ll-card-toolbar">
+        <div class="ll-filter-pills">
+            <button type="button" class="ll-pill @(_section == "all" && !_postingOnly ? "active" : "")" @onclick="@(() => { _section = "all"; _postingOnly = false; })">
+                全部 <span class="cnt">@allRows.Count</span>
+            </button>
+            <button type="button" class="ll-pill @(_section == "asset" ? "active" : "")" @onclick="@(() => _section = "asset")">
+                资产 <span class="cnt">@allRows.Count(r => r.Section == "asset")</span>
+            </button>
+            <button type="button" class="ll-pill @(_section == "liab" ? "active" : "")" @onclick="@(() => _section = "liab")">
+                负债 <span class="cnt">@allRows.Count(r => r.Section == "liab")</span>
+            </button>
+            <button type="button" class="ll-pill @(_section == "equity" ? "active" : "")" @onclick="@(() => _section = "equity")">
+                权益 <span class="cnt">@allRows.Count(r => r.Section == "equity")</span>
+            </button>
+            <button type="button" class="ll-pill @(_section == "pnl" ? "active" : "")" @onclick="@(() => _section = "pnl")">
+                损益 <span class="cnt">@allRows.Count(r => r.Section == "pnl")</span>
+            </button>
+            <span style="width:1px;height:18px;background:var(--ll-border);margin:0 4px"></span>
+            <button type="button" class="ll-pill @(_postingOnly ? "active" : "")" @onclick="@(() => _postingOnly = !_postingOnly)">
+                仅过账科目
+            </button>
+            <button type="button" class="ll-pill @(_nonZeroOnly ? "active" : "")" @onclick="@(() => _nonZeroOnly = !_nonZeroOnly)">
+                隐藏零余额
+            </button>
+        </div>
+
+        <div class="d-flex align-center gap-2">
+            <div class="ll-search" style="width:220px">
+                <MudTextField T="string" @bind-Value="_search" Placeholder="搜索编号 / 名称 / 维度..." Variant="Variant.Outlined"
+                              Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search"
+                              IconSize="Size.Small" Clearable="true" Immediate="true" />
+            </div>
+            <MudTooltip Text="全部展开">
+                <MudIconButton Icon="@Icons.Material.Outlined.UnfoldMore" Size="Size.Small" OnClick="@(() => _collapsed.Clear())" />
+            </MudTooltip>
+            <MudTooltip Text="全部折叠">
+                <MudIconButton Icon="@Icons.Material.Outlined.UnfoldLess" Size="Size.Small" OnClick="@CollapseAll" />
+            </MudTooltip>
+        </div>
+    </div>
+
+    <div class="ll-stat-bar">
+        <span class="ll-stat-item"><span class="k">资产</span><span class="v">@assetBal.ToString("N2")</span></span>
+        <span class="ll-stat-sep"></span>
+        <span class="ll-stat-item"><span class="k">负债</span><span class="v">@Math.Abs(liabBal).ToString("N2")</span></span>
+        <span class="ll-stat-sep"></span>
+        <span class="ll-stat-item"><span class="k">权益</span><span class="v">@Math.Abs(eqBal).ToString("N2")</span></span>
+        <span class="ll-stat-sep"></span>
+        <span class="ll-stat-item"><span class="k">损益净额</span><span class="v">@((-pnlBal).ToString("N2"))</span></span>
+        <span style="margin-left:auto">
+            @if (trialDiff == 0)
+            {
+                <span class="ll-delta pos">✓ 借贷平衡 0.00</span>
+            }
+            else
+            {
+                <span class="ll-delta neg">差额 @trialDiff.ToString("N2")</span>
+            }
+        </span>
+    </div>
+
+    <div class="ll-coa-wrap">
+        <table class="ll-coa-table">
+            <thead>
+                <tr>
+                    <th style="width:110px">科目编号</th>
+                    <th style="min-width:250px">科目名称</th>
+                    <th style="width:92px">类型</th>
+                    <th style="width:115px">合计范围</th>
+                    <th style="width:120px">默认维度</th>
+                    <th class="r" style="width:135px">借方发生额</th>
+                    <th class="r" style="width:135px">贷方发生额</th>
+                    <th class="r" style="width:135px">本期净额</th>
+                    <th class="r" style="width:140px">期末余额</th>
+                    <th style="width:96px"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in visible)
+                {
+                    var rowCls = r.AccType switch
+                    {
+                        AccType.BeginTotal => "sec-head",
+                        AccType.EndTotal   => "sec-end",
+                        AccType.Total      => "grand-total",
+                        _                  => ""
+                    };
+                    var isFolded = _collapsed.Contains(r.Code);
+
+                    <tr class="@rowCls">
+                        <td><span class="ll-coa-code">@r.Code</span></td>
+                        <td>
+                            <div class="ll-coa-tree-cell" style="padding-left:@(r.Indent * 20)px">
+                                @if (r.AccType == AccType.BeginTotal)
+                                {
+                                    <button type="button" class="ll-coa-chev" @onclick="@(() => ToggleFold(r.Code))" title="@(isFolded ? "展开分组" : "折叠分组")">
+                                        <MudIcon Icon="@(isFolded ? Icons.Material.Rounded.ChevronRight : Icons.Material.Rounded.ExpandMore)" Size="Size.Small" />
+                                    </button>
+                                }
+                                else if (r.Indent > 0)
+                                {
+                                    <span class="ll-coa-guide"></span>
+                                }
+                                <span>@r.Name</span>
+                            </div>
+                        </td>
+                        <td>
+                            @switch (r.AccType)
+                            {
+                                case AccType.BeginTotal:
+                                    <span class="ll-type-badge begin">合计起</span>
+                                    break;
+                                case AccType.EndTotal:
+                                    <span class="ll-type-badge end">合计止</span>
+                                    break;
+                                case AccType.Total:
+                                    <span class="ll-type-badge total">总计</span>
+                                    break;
+                                default:
+                                    <span class="ll-type-badge post">过账</span>
+                                    break;
+                            }
+                        </td>
+                        <td style="color:var(--ll-muted);font-family:'Roboto Mono',monospace;font-size:0.76rem">@r.Totaling</td>
+                        <td style="color:var(--ll-muted);font-size:0.78rem">@r.Dims</td>
+                        <td class="ll-amt">@AmtPlain(r.Debit)</td>
+                        <td class="ll-amt">@AmtPlain(r.Credit)</td>
+                        <td class="ll-amt">@AmtLink(r.Net, r.Filter, true)</td>
+                        <td class="ll-amt">@AmtLink(r.Balance, r.Filter, false)</td>
+                        <td style="text-align:right">
+                            @if (r.AccType == AccType.Posting)
+                            {
+                                <span class="ll-row-actions">
+                                    <MudTooltip Text="修改科目编号">
+                                        <MudIconButton Icon="@Icons.Material.Outlined.DriveFileRenameOutline" Size="Size.Small"
+                                                       OnClick="@(() => OpenRenameDialog(r))" />
+                                    </MudTooltip>
+                                    <MudTooltip Text="查看科目分录">
+                                        <MudIconButton Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small"
+                                                       OnClick="@(() => Nav.NavigateTo(Drill(r.Filter, false)))" />
+                                    </MudTooltip>
+                                </span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="ll-card-footer">
+        <span>显示 <b>@visible.Count</b> / @allRows.Count 个科目（过账科目 @allRows.Count(r => r.AccType == AccType.Posting) 个）</span>
+        <span>本位币：<b>@Gl.Company.Currency</b> · 允许过账期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+    </div>
+</div>
+
+@* ---------- Inline Add Account Dialog ---------- *@
+<MudDialog @bind-Visible="_addOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Outlined.AddCircleOutline" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Style="font-weight:600">新增过账科目</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-1">
+            <MudTextField T="string" @bind-Value="_newCode" Label="科目编号（如 660299）" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            <MudTextField T="string" @bind-Value="_newName" Label="科目名称" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            <MudCheckBox T="bool" @bind-Value="_newIsIncome" Label="损益类科目（年结自动结转本年利润）" Color="Color.Primary" Dense="true" />
+            @if (_dlgErr != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_dlgErr</MudAlert>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _addOpen = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@SaveNewAccount">保存科目</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* ---------- Inline Safe Rename Code Dialog ---------- *@
+<MudDialog @bind-Visible="_renameOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6" Style="font-weight:600">安全修改科目编号</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                修改科目编号后，所有历史分录将自动同步显示新编号。
+            </MudAlert>
+            <MudTextField T="string" Value="@_renameOldCode" Label="原编号" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="true" />
+            <MudTextField T="string" @bind-Value="_renameNewCode" Label="新编号" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            @if (_renameErr != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_renameErr</MudAlert>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _renameOpen = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@SaveRename">确认改码</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @code {
-    // Default: the current fiscal year.
-    DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1), _to = new DateTime(DateTime.Today.Year, 12, 31);
+    DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1);
+    DateTime? _to   = new DateTime(DateTime.Today.Year, 12, 31);
+    string _periodKey = "year";
     bool _closing;
+    string _section = "all";
+    bool _postingOnly;
+    bool _nonZeroOnly;
+    string _search = "";
+    readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
 
-    record CoaRow(string Code, string Name, int Indent, bool Total, string Type, string Totaling, string Dims,
-        decimal Debit, decimal Credit, decimal Net, decimal Balance, string Filter);
+    // Add dialog state
+    bool _addOpen;
+    string _newCode = "", _newName = "";
+    bool _newIsIncome;
+    string? _dlgErr;
 
-    static RenderFragment Indented(CoaRow r) => __builder => { <span style="padding-left:@(r.Indent * 20)px">@r.Name</span> };
+    // Rename dialog state
+    bool _renameOpen;
+    int _renameId;
+    string _renameOldCode = "", _renameNewCode = "";
+    string? _renameErr;
 
-    List<DataCol<CoaRow>> Cols => _cols ??=
-    [
-        DataCol<CoaRow>.Text("code", "编号", r => r.Code),
-        DataCol<CoaRow>.Text("name", "名称", r => r.Name, MinWidth: 180, Cell: Indented),
-        DataCol<CoaRow>.Text("type", "类型", r => r.Type),
-        DataCol<CoaRow>.Text("totaling", "合计范围", r => r.Totaling),
-        DataCol<CoaRow>.Text("dims", "默认维度", r => r.Dims, CellClass: r => "muted"),
-        DataCol<CoaRow>.Money("debit", "借方发生额", r => r.Debit, BlankZero: true),
-        DataCol<CoaRow>.Money("credit", "贷方发生额", r => r.Credit, BlankZero: true),
-        DataCol<CoaRow>.Money("net", "本期净额", r => r.Net, BlankZero: true, Href: r => r.Filter == "" ? null : Drill(r.Filter, true)),
-        DataCol<CoaRow>.Money("balance", "余额", r => r.Balance, BlankZero: true, Href: r => r.Filter == "" ? null : Drill(r.Filter, false)),
-    ];
-    List<DataCol<CoaRow>>? _cols;
+    record CoaRow(int Id, string Code, string Name, int Indent, AccType AccType, string Totaling, string Dims,
+        decimal Debit, decimal Credit, decimal Net, decimal Balance, string Filter, string Section);
 
-    static string Dims(AccInfo i) => string.Join(" ", new[] { i.Dept, i.Project }.Where(x => x != null));
+    void SetPeriod(string key)
+    {
+        _periodKey = key;
+        var y = Gl.WorkDate.Year;
+        var m = Gl.WorkDate.Month;
+        switch (key)
+        {
+            case "month":
+                _from = new DateTime(y, m, 1);
+                _to = _from.Value.AddMonths(1).AddDays(-1);
+                break;
+            case "quarter":
+                var qStart = ((m - 1) / 3) * 3 + 1;
+                _from = new DateTime(y, qStart, 1);
+                _to = _from.Value.AddMonths(3).AddDays(-1);
+                break;
+            case "year":
+                _from = new DateTime(y, 1, 1);
+                _to = new DateTime(y, 12, 31);
+                break;
+            default:
+                _from = null;
+                _to = null;
+                break;
+        }
+    }
 
-    /// Drill down to the entries behind an amount (net change: the date range; balance: up to "to").
+    void ToggleFold(string code)
+    {
+        if (!_collapsed.Remove(code)) _collapsed.Add(code);
+    }
+
+    void CollapseAll()
+    {
+        foreach (var (a, info, _) in Gl.Chart())
+            if (info.Type == AccType.BeginTotal) _collapsed.Add(a.Code);
+    }
+
+    void OpenAddDialog()
+    {
+        _newCode = ""; _newName = ""; _newIsIncome = false; _dlgErr = null;
+        _addOpen = true;
+    }
+
+    void SaveNewAccount()
+    {
+        try
+        {
+            _dlgErr = null;
+            lock (Gl)
+            {
+                var created = GlOps.AddAccount(Gl.M, new AccountReq(_newCode.Trim(), _newName.Trim()));
+                Gl.InfoOf(created.Id).IncomeStatement = _newIsIncome;
+                Gl.Save();
+            }
+            _addOpen = false;
+            Snackbar.Add($"已新增科目 {_newCode.Trim()} {_newName.Trim()}", Severity.Success);
+        }
+        catch (ArgumentException ex) { _dlgErr = ex.Message; }
+    }
+
+    void OpenRenameDialog(CoaRow row)
+    {
+        _renameId = row.Id;
+        _renameOldCode = row.Code;
+        _renameNewCode = row.Code;
+        _renameErr = null;
+        _renameOpen = true;
+    }
+
+    void SaveRename()
+    {
+        try
+        {
+            _renameErr = null;
+            lock (Gl)
+            {
+                GlOps.RenameAccountCode(Gl.M, _renameId, _renameNewCode.Trim());
+                Gl.Save();
+            }
+            _renameOpen = false;
+            Snackbar.Add($"科目 #{_renameId} 编号已更新为 {_renameNewCode.Trim()}", Severity.Success);
+        }
+        catch (ArgumentException ex) { _renameErr = ex.Message; }
+    }
+
+    static RenderFragment AmtPlain(decimal v) => __builder =>
+    {
+        if (v == 0) { <span class="ll-amt-zero">—</span> }
+        else if (v < 0) { <span class="ll-amt-neg">@v.ToString("N2")</span> }
+        else { <span>@v.ToString("N2")</span> }
+    };
+
+    RenderFragment AmtLink(decimal v, string filter, bool netChange) => __builder =>
+    {
+        if (v == 0) { <span class="ll-amt-zero">—</span> }
+        else if (string.IsNullOrEmpty(filter)) { <span class="@(v < 0 ? "ll-amt-neg" : "")">@v.ToString("N2")</span> }
+        else { <a href="@Drill(filter, netChange)" class="ll-amt-link @(v < 0 ? "neg" : "")">@v.ToString("N2")</a> }
+    };
+
+    static string Dims(AccInfo i) => string.Join(" · ", new[] { i.Dept, i.Project }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
     string Drill(string account, bool netChange)
     {
         var q = $"/gl/entries?account={Uri.EscapeDataString(account)}";

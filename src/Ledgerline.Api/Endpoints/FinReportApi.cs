@@ -1,4 +1,6 @@
 using Ledgerline.Api;
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Prototypes.GeneralLedger;
@@ -17,8 +19,9 @@ public record FrCopyReq(string NewName, bool CopyDefinitions = false);
 /// Local API for financial reports: definitions are edited here only (the pages are read-only).
 public static class FinReportApi
 {
-    static IResult Do(GlBook gl, Func<object> f) => ApiExecutor.Read(gl, f);
-    static IResult W(GlBook gl, Func<object> f) => ApiExecutor.Write(gl, f);
+    static IResult Do(HttpContext http, string perm, Func<GlBook, object?> f) => ApiExecutor.Read(http, perm, f);
+    static IResult WExempt(HttpContext http, string perm, string reason, Func<GlBook, object?> f) =>
+        ApiExecutor.Write(http, perm, ApprovalRequirement.Exempt(reason), f);
 
     static FrRowLine Row(FrRowLineReq l) => new()
     {
@@ -30,7 +33,7 @@ public static class FinReportApi
         Dim1Totaling = l.Dimension1Totaling ?? "", Dim2Totaling = l.Dimension2Totaling ?? ""
     };
 
-    static FrColLine Col(FrColLineReq l)
+    static FrColLine Col(FrColLineReq l, DateTime today)
     {
         var c = new FrColLine
         {
@@ -44,8 +47,8 @@ public static class FinReportApi
         // Check the formulas now rather than on every run.
         try
         {
-            if (c.ComparisonDateFormula != "") FrCalc.DateFormula(c.ComparisonDateFormula, DateTime.Today);
-            if (c.ComparisonPeriodFormula != "") FrCalc.PeriodFormula(c.ComparisonPeriodFormula, DateTime.Today, DateTime.Today);
+            if (c.ComparisonDateFormula != "") FrCalc.DateFormula(c.ComparisonDateFormula, today);
+            if (c.ComparisonPeriodFormula != "") FrCalc.PeriodFormula(c.ComparisonPeriodFormula, today, today);
         }
         catch (FrError e) { throw new ArgumentException($"列 {c.ColumnNo}：{e.Message}"); }
         return c;
@@ -73,9 +76,9 @@ public static class FinReportApi
         dateFilter = r.DateFilter, deptFilter = r.DeptFilter, projectFilter = r.ProjectFilter
     };
 
-    static FrFilters Filters(FinancialReport r, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project)
+    static FrFilters Filters(GlBook gl, FinancialReport r, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project)
     {
-        var (f, t) = FinReports.DateFilter(r.DateFilter, DateTime.Today);
+        var (f, t) = FinReports.DateFilter(r.DateFilter, gl.Today());
         return new(from ?? f, to ?? t, closingDate ?? false, dept ?? (r.DeptFilter == "" ? null : r.DeptFilter), project ?? (r.ProjectFilter == "" ? null : r.ProjectFilter));
     }
 
@@ -100,20 +103,20 @@ public static class FinReportApi
     public static void MapFinReportApi(this WebApplication app)
     {
         var api = app.MapGroup("/api");
-        api.MapGet("/financial-reports", (GlBook gl) => Do(gl, () => gl.M.FinReports.Select(ReportOut).ToList()));
-        api.MapGet("/financial-reports/{name}", (GlBook gl, string name) => Do(gl, () => ReportOut(Report(gl, name))));
-        api.MapPut("/financial-reports/{name}", (GlBook gl, string name, FrReportReq r) => W(gl, () =>
+        api.MapGet("/financial-reports", (HttpContext http) => Do(http, Permissions.ReportsRead, gl => gl.M.FinReports.Select(ReportOut).ToList()));
+        api.MapGet("/financial-reports/{name}", (HttpContext http, string name) => Do(http, Permissions.ReportsRead, gl => ReportOut(Report(gl, name))));
+        api.MapPut("/financial-reports/{name}", (HttpContext http, string name, FrReportReq r) => WExempt(http, Permissions.SettingsManage, "报表定义维护", gl =>
             ReportOut(FinReports.PutReport(gl.M, name, r.Description, r.RowDefinition, r.ColumnDefinition, r.DateFilter, r.DeptFilter, r.ProjectFilter))));
-        api.MapPost("/financial-reports/{name}/copy", (GlBook gl, string name, FrCopyReq r) => W(gl, () => ReportOut(FinReports.CopyReport(gl.M, name, r.NewName, r.CopyDefinitions))));
-        api.MapGet("/financial-reports/{name}/run", (GlBook gl, string name, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project) => Do(gl, () =>
+        api.MapPost("/financial-reports/{name}/copy", (HttpContext http, string name, FrCopyReq r) => WExempt(http, Permissions.SettingsManage, "报表定义维护", gl => ReportOut(FinReports.CopyReport(gl.M, name, r.NewName, r.CopyDefinitions))));
+        api.MapGet("/financial-reports/{name}/run", (HttpContext http, string name, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project) => Do(http, Permissions.ReportsRead, gl =>
         {
             var rep = Report(gl, name);
-            return RunOut(new FrCalc(gl, rep, Filters(rep, from, to, closingDate, dept, project)));
+            return RunOut(new FrCalc(gl, rep, Filters(gl, rep, from, to, closingDate, dept, project)));
         }));
-        api.MapGet("/financial-reports/{name}/drill", (GlBook gl, string name, string row, string column, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project) => Do(gl, () =>
+        api.MapGet("/financial-reports/{name}/drill", (HttpContext http, string name, string row, string column, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project) => Do(http, Permissions.ReportsRead, gl =>
         {
             var rep = Report(gl, name);
-            var calc = new FrCalc(gl, rep, Filters(rep, from, to, closingDate, dept, project));
+            var calc = new FrCalc(gl, rep, Filters(gl, rep, from, to, closingDate, dept, project));
             var r = calc.Rows.Lines.FindIndex(l => l.RowNo == row); var c = calc.Cols.Lines.FindIndex(l => l.ColumnNo == column);
             if (r < 0 || c < 0) throw new ArgumentException($"没有行 {row} 或列 {column}");
             var d = calc.Drill(r, c);
@@ -122,25 +125,26 @@ public static class FinReportApi
                 kind = d.Kind, value = d.Cell.Value, error = d.Cell.Error, formula = d.Formula,
                 filters = d.Filters.Select(f => new { label = f.Label, value = f.Value }),
                 total = d.Lines.Sum(l => l.Amount),
-                refs = d.Refs.Select(x => new { label = x.Label, value = x.Value }),
+                refs = d.Refs.Select(x => new { label = x.Label, value = x.Value, error = x.Error }),
                 lines = d.Lines.Select(l => l.Entry is { } e
                     ? (object)new { entryNo = e.No, date = (e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd"), doc = e.DocNo, account = gl.M.AccLabel(e.AccountId), description = e.Memo, dept = e.Dept, project = e.Project, amount = l.Amount }
                     : new { month = l.Budget!.Month.ToString("yyyy-MM"), account = gl.M.AccLabel(l.Budget.AccountId), dept = l.Budget.Dept, amount = l.Amount })
             };
         }));
-        api.MapGet("/row-definitions", (GlBook gl) => Do(gl, () => gl.M.FinRowDefs.Select(d => new { name = d.Name, description = d.Description, lines = d.Lines.Select(RowLineOut) }).ToList()));
-        api.MapPut("/row-definitions/{name}", (GlBook gl, string name, FrRowDefReq r) => W(gl, () =>
+        api.MapGet("/row-definitions", (HttpContext http) => Do(http, Permissions.ReportsRead, gl => gl.M.FinRowDefs.Select(d => new { name = d.Name, description = d.Description, lines = d.Lines.Select(RowLineOut) }).ToList()));
+        api.MapPut("/row-definitions/{name}", (HttpContext http, string name, FrRowDefReq r) => WExempt(http, Permissions.SettingsManage, "报表定义维护", gl =>
         {
             var d = FinReports.PutRowDef(gl.M, name, r.Description, r.Lines.Select(Row).ToList());
             return new { name = d.Name, description = d.Description, lines = d.Lines.Select(RowLineOut) };
         }));
-        api.MapPost("/row-definitions/{name}/copy", (GlBook gl, string name, FrCopyReq r) => W(gl, () => FinReports.CopyRowDef(gl.M, name, r.NewName).Name));
-        api.MapGet("/column-definitions", (GlBook gl) => Do(gl, () => gl.M.FinColDefs.Select(d => new { name = d.Name, description = d.Description, lines = d.Lines.Select(ColLineOut) }).ToList()));
-        api.MapPut("/column-definitions/{name}", (GlBook gl, string name, FrColDefReq r) => W(gl, () =>
+        api.MapPost("/row-definitions/{name}/copy", (HttpContext http, string name, FrCopyReq r) => WExempt(http, Permissions.SettingsManage, "报表定义维护", gl => FinReports.CopyRowDef(gl.M, name, r.NewName).Name));
+        api.MapGet("/column-definitions", (HttpContext http) => Do(http, Permissions.ReportsRead, gl => gl.M.FinColDefs.Select(d => new { name = d.Name, description = d.Description, lines = d.Lines.Select(ColLineOut) }).ToList()));
+        api.MapPut("/column-definitions/{name}", (HttpContext http, string name, FrColDefReq r) => WExempt(http, Permissions.SettingsManage, "报表定义维护", gl =>
         {
-            var d = FinReports.PutColDef(gl.M, name, r.Description, r.Lines.Select(Col).ToList());
+            var today = gl.Today();
+            var d = FinReports.PutColDef(gl.M, name, r.Description, r.Lines.Select(l => Col(l, today)).ToList());
             return new { name = d.Name, description = d.Description, lines = d.Lines.Select(ColLineOut) };
         }));
-        api.MapPost("/column-definitions/{name}/copy", (GlBook gl, string name, FrCopyReq r) => W(gl, () => FinReports.CopyColDef(gl.M, name, r.NewName).Name));
+        api.MapPost("/column-definitions/{name}/copy", (HttpContext http, string name, FrCopyReq r) => WExempt(http, Permissions.SettingsManage, "报表定义维护", gl => FinReports.CopyColDef(gl.M, name, r.NewName).Name));
     }
 }

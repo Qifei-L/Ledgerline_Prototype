@@ -1,36 +1,62 @@
 @inherits LayoutComponentBase
 @inject GlBook Gl
+@inject WebSessionState Session
+@inject MultiBookManager BookManager
 @inject NavigationManager Nav
 @inject NotificationService Notify
+@implements IDisposable
 
 <RadzenComponents @rendermode="InteractiveServer" />
 
 <RadzenLayout>
     <RadzenHeader>
-        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Gap="0.5rem" class="rz-px-4 rz-py-2">
-            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+        <div class="ll-topbar">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.6rem">
                 <RadzenSidebarToggle Click="@(() => _sidebarExpanded = !_sidebarExpanded)" />
-                <RadzenText TextStyle="TextStyle.H6" class="rz-m-0" Style="font-weight:700">Ledgerline ERP</RadzenText>
-                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{Gl.Company.Country} · {Gl.Company.Currency}")" />
+                <a href="/" class="ll-brand">
+                    <span class="ll-brand-mark">L</span>
+                    <span class="ll-brand-name">Ledgerline</span>
+                </a>
+                <span class="ll-chip">@Gl.Company.Country · @Gl.Company.Currency</span>
             </RadzenStack>
+
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
                 <RadzenDropDown TValue="string" Data="@Gl.Companies" TextProperty="Name" ValueProperty="Code"
-                                Value="@Gl.Company.Code" Change="@OnCompanyChange" Style="width:240px" />
-                <RadzenButton Text="重置演示数据" Icon="restart_alt" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@ResetDemo" />
+                                Value="@Gl.Company.Code" Change="@OnCompanyChange" Style="width:210px;font-size:13px" />
+                <RadzenButton Text="重置演示" Icon="restart_alt" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
+                              Size="ButtonSize.Small" Click="@ResetDemo" />
+                @if (Session.IsAuthenticated && Session.CurrentUser != null)
+                {
+                    <button type="button" class="ll-user-btn" @onclick="@(() => Nav.NavigateTo("/platform/login"))" title="账户与 JWT 会话">
+                        <span class="ll-avatar">@UserInitial</span>
+                        <span>@Session.CurrentUser.DisplayName</span>
+                    </button>
+                }
+                else
+                {
+                    <RadzenButton Text="登录" Icon="login" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                                  Click="@(() => Nav.NavigateTo("/platform/login"))" />
+                }
             </RadzenStack>
-        </RadzenStack>
+        </div>
     </RadzenHeader>
 
     <RadzenSidebar @bind-Expanded="@_sidebarExpanded">
         <RadzenPanelMenu>
             <RadzenPanelMenuItem Text="工作台" Path="/" Icon="dashboard" />
-            <RadzenPanelMenuItem Text="总账" Icon="account_balance">
+            <RadzenPanelMenuItem Text="平台与安全" Icon="admin_panel_settings">
+                <RadzenPanelMenuItem Text="登录与 JWT 令牌" Path="/platform/login" Icon="vpn_key" />
+                <RadzenPanelMenuItem Text="多账套管理" Path="/platform/books" Icon="library_books" />
+                <RadzenPanelMenuItem Text="用户、角色与权限" Path="/platform/access" Icon="security" />
+                <RadzenPanelMenuItem Text="用户偏好设置" Path="/platform/preferences" Icon="tune" />
+            </RadzenPanelMenuItem>
+            <RadzenPanelMenuItem Text="总账" Icon="account_balance" Expanded="true">
                 <RadzenPanelMenuItem Text="科目表" Path="/gl/coa" Icon="account_tree" />
                 <RadzenPanelMenuItem Text="总账分录" Path="/gl/entries" Icon="list_alt" />
                 <RadzenPanelMenuItem Text="已过账单据与凭证" Path="/gl/documents" Icon="description" />
                 <RadzenPanelMenuItem Text="试算平衡与报表" Path="/gl/reports" Icon="balance" />
             </RadzenPanelMenuItem>
-            <RadzenPanelMenuItem Text="税务（纯配置化）" Icon="receipt_long">
+            <RadzenPanelMenuItem Text="税务" Icon="receipt_long">
                 <RadzenPanelMenuItem Text="税种配置" Path="/tax/taxes" Icon="percent" />
                 <RadzenPanelMenuItem Text="税务映射规则" Path="/tax/fiscal-positions" Icon="alt_route" />
                 <RadzenPanelMenuItem Text="多税 / 复合税试算" Path="/tax/calculator" Icon="calculate" />
@@ -59,7 +85,7 @@
     </RadzenSidebar>
 
     <RadzenBody>
-        <div class="rz-p-4">
+        <div class="ll-page-wrap">
             @Body
         </div>
     </RadzenBody>
@@ -68,20 +94,53 @@
 @code {
     bool _sidebarExpanded = true;
 
+    string UserInitial =>
+        string.IsNullOrWhiteSpace(Session.CurrentUser?.DisplayName)
+            ? "U"
+            : Session.CurrentUser.DisplayName.Trim()[..1].ToUpperInvariant();
+
+    protected override void OnInitialized()
+    {
+        _sidebarExpanded = Session.Preferences?.Global.SidebarExpanded ?? true;
+        Session.Changed += OnSessionChanged;
+    }
+
+    void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+
     void OnCompanyChange(object value)
     {
         if (value is string code && code != Gl.Company.Code)
         {
-            lock (Gl) Gl.OpenCompany(code);
-            Notify.Notify(NotificationSeverity.Info, "已切换公司", $"{Gl.Company.Name}（{Gl.Company.Currency}）");
-            Nav.NavigateTo(Nav.Uri, forceLoad: true);
+            try
+            {
+                Session.Write(Permissions.BooksManage, ApprovalRequirement.Exempt("账套切换"), gl => { gl.OpenCompany(code); return true; });
+                if (BookManager.FindRecordByCode(code) is { } rec && Session.IsAuthenticated)
+                {
+                    try { Session.SwitchBook(rec.Id); } catch { }
+                }
+                Notify.Notify(NotificationSeverity.Info, "已切换公司", $"{Gl.Company.Name}（{Gl.Company.Currency}）");
+                Nav.NavigateTo(Nav.Uri, forceLoad: true);
+            }
+            catch (Exception ex)
+            {
+                Notify.Notify(NotificationSeverity.Warning, "切换公司被拒绝", ex.Message);
+            }
         }
     }
 
     void ResetDemo()
     {
-        lock (Gl) { Gl.Reset(false); Gl.Save(); }
-        Notify.Notify(NotificationSeverity.Success, "已重置", $"{Gl.Company.Name} 演示数据已重新生成");
-        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+        try
+        {
+            Session.Write(Permissions.BooksManage, ApprovalRequirement.Exempt("账套重置"), gl => { gl.Reset(false); return true; });
+            Notify.Notify(NotificationSeverity.Success, "已重置", $"{Gl.Company.Name} 演示数据已重新生成");
+            Nav.NavigateTo(Nav.Uri, forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            Notify.Notify(NotificationSeverity.Warning, "重置演示被拒绝", ex.Message);
+        }
     }
 }

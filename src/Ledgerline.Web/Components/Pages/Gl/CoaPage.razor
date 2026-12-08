@@ -2,35 +2,87 @@
 @inject GlBook Gl
 @inject DialogService Dialog
 @inject NotificationService Notify
+@inject TooltipService Tooltip
+@inject ContextMenuService ContextMenu
 
 <PageTitle>科目表</PageTitle>
 
 <RadzenStack Gap="1rem">
-    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem">
         <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">科目表（Chart of Accounts）</RadzenText>
-        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-            <RadzenDatePicker @bind-Value="_asOf" DateFormat="yyyy-MM-dd" Change="@(_ => Reload())" Style="width:150px" />
-            <RadzenButton Text="新增科目" Icon="add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@OpenAdd" />
-        </RadzenStack>
+        <RadzenButton Text="新增科目" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="@OpenAdd" />
     </RadzenStack>
 
-    <RadzenDataGrid Data="@_rows" TItem="CoaRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
-                    AllowSorting="true" AllowPaging="true" PageSize="30" Density="Density.Compact">
+    <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap" Gap="1rem">
+            <RadzenFormField Text="期间起" Variant="Variant.Outlined">
+                <RadzenDatePicker @bind-Value="_from" DateFormat="yyyy-MM-dd" Change="@(_ => Reload())" Style="width:160px" />
+            </RadzenFormField>
+            <RadzenFormField Text="期间止" Variant="Variant.Outlined">
+                <RadzenDatePicker @bind-Value="_to" DateFormat="yyyy-MM-dd" Change="@(_ => Reload())" Style="width:160px" />
+            </RadzenFormField>
+            <RadzenFormField Text="查找代码或名称" Variant="Variant.Outlined" Style="flex:1;min-width:220px">
+                <Start><RadzenIcon Icon="search" /></Start>
+                <ChildContent>
+                    <RadzenTextBox @bind-Value="_search" @oninput="@(e => { _search = e.Value?.ToString() ?? ""; })" Style="width:100%" />
+                </ChildContent>
+            </RadzenFormField>
+            <RadzenSelectBar @bind-Value="_typeFilter" TValue="string" Size="ButtonSize.Small">
+                <Items>
+                    <RadzenSelectBarItem Text="全部" Value="@("")" />
+                    <RadzenSelectBarItem Text="过账科目" Value="@("过账")" />
+                    <RadzenSelectBarItem Text="合计行" Value="@("合计")" />
+                </Items>
+            </RadzenSelectBar>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                <RadzenButton Icon="unfold_more" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
+                              MouseEnter="@(a => Tooltip.Open(a, "全部展开"))" Click="@(() => _collapsed.Clear())" />
+                <RadzenButton Icon="unfold_less" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
+                              MouseEnter="@(a => Tooltip.Open(a, "全部折叠到大类"))" Click="@CollapseAll" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenCard>
+
+    <RadzenDataGrid @ref="_grid" Data="@Visible" TItem="CoaRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
+                    AllowSorting="true" AllowColumnResize="true" AllowColumnPicking="true" ColumnsShowingText="列"
+                    AllowVirtualization="true" Style="height:calc(100vh - 290px)" Density="Density.Compact"
+                    GridLines="DataGridGridLines.Horizontal" RowRender="@RowRender" CellContextMenu="@OnCellMenu"
+                    EmptyText="没有符合条件的科目">
         <Columns>
-            <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="90px" />
-            <RadzenDataGridColumn Property="Code" Title="科目代码" Width="140px" />
-            <RadzenDataGridColumn Property="Name" Title="科目名称">
+            <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="90px" Visible="false" />
+            <RadzenDataGridColumn Property="Code" Title="科目代码" Width="130px" Frozen="true" />
+            <RadzenDataGridColumn Property="Name" Title="科目名称" MinWidth="260px">
                 <Template Context="r">
-                    <span style="@($"padding-left:{r.Indent * 16}px;font-weight:{(r.Type == "过账" ? "400" : "600")}")">@r.Name</span>
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.25rem"
+                                 Style="@($"padding-left:{r.Indent * 20}px")">
+                        @if (r.Kind == AccType.BeginTotal)
+                        {
+                            <RadzenButton Icon="@(_collapsed.Contains(r.Id) ? "chevron_right" : "expand_more")" Variant="Variant.Text"
+                                          ButtonStyle="ButtonStyle.Base" Size="ButtonSize.ExtraSmall" Click="@(() => Toggle(r))" />
+                        }
+                        else
+                        {
+                            <span style="display:inline-block;width:28px"></span>
+                        }
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="@(r.Kind == AccType.Posting ? "" : "font-weight:600")">@r.Name</RadzenText>
+                    </RadzenStack>
                 </Template>
             </RadzenDataGridColumn>
-            <RadzenDataGridColumn Property="Type" Title="类型" Width="100px" />
-            <RadzenDataGridColumn Property="NetChange" Title="期间净变动" Width="150px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
-            <RadzenDataGridColumn Property="Balance" Title="期末余额" Width="150px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
-            <RadzenDataGridColumn Title="操作" Width="120px" Sortable="false" Filterable="false">
+            <RadzenDataGridColumn Property="Type" Title="类型" Width="110px" TextAlign="TextAlign.Center">
                 <Template Context="r">
-                    <RadzenButton Text="改码" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light"
-                                  Click="@(() => RenameCode(r))" />
+                    <RadzenBadge Text="@r.Type" IsPill="true" Variant="Variant.Flat" Shade="Shade.Lighter" BadgeStyle="@BadgeOf(r.Kind)" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn Property="NetChange" Title="期间净变动" Width="160px" TextAlign="TextAlign.Right">
+                <Template Context="r">@Amount(r, r.NetChange)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn Property="Balance" Title="期末余额" Width="160px" TextAlign="TextAlign.Right">
+                <Template Context="r">@Amount(r, r.Balance)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn Title="操作" Width="70px" Sortable="false" Filterable="false" Pickable="false" TextAlign="TextAlign.Center">
+                <Template Context="r">
+                    <RadzenButton Icon="more_vert" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                  Click="@(a => OpenMenu(a, r))" />
                 </Template>
             </RadzenDataGridColumn>
         </Columns>
@@ -38,26 +90,143 @@
 </RadzenStack>
 
 @code {
-    record CoaRow(int Id, string Code, string Name, string Type, int Indent, decimal NetChange, decimal Balance);
+    record CoaRow(int Id, string Code, string Name, string Type, AccType Kind, string Totaling, int Indent, decimal NetChange, decimal Balance);
+    record EntryRow(int No, DateTime Date, string DocNo, string Account, string Memo, decimal Debit, decimal Credit);
+
+    RadzenDataGrid<CoaRow>? _grid;
     List<CoaRow> _rows = [];
-    DateTime? _asOf;
+    DateTime? _from, _to;
+    string _search = "";
+    string _typeFilter = "";
+    readonly HashSet<int> _collapsed = [];
 
     protected override void OnInitialized()
     {
-        _asOf = Gl.AllowTo;
+        _to = Gl.AllowTo;
+        _from = new DateTime(_to.Value.Year, 1, 1);
         Reload();
     }
 
     void Reload()
     {
-        var to = _asOf ?? Gl.AllowTo;
-        var from = new DateTime(to.Year, 1, 1);
+        var to = _to ?? Gl.AllowTo;
+        var from = _from ?? new DateTime(to.Year, 1, 1);
         var (net, bal) = Gl.Sums(from, to, false);
         _rows = Gl.Chart().Select(x =>
         {
             var (n, b) = Gl.Amounts(x.Acc, from, to, false, net, bal);
-            return new CoaRow(x.Acc.Id, x.Acc.Code, x.Acc.Name, x.Info.Type.Text(), x.Indent, n, b);
+            return new CoaRow(x.Acc.Id, x.Acc.Code, x.Acc.Name, x.Info.Type.Text(), x.Info.Type, x.Info.Totaling ?? "", x.Indent, n, b);
         }).ToList();
+    }
+
+    /// Rows after folding, quick search and the type switch (the grid's own column filters apply on top).
+    IEnumerable<CoaRow> Visible
+    {
+        get
+        {
+            var searching = !string.IsNullOrWhiteSpace(_search);
+            var hideUntil = -1;
+            for (var i = 0; i < _rows.Count; i++)
+            {
+                var r = _rows[i];
+                if (!searching && hideUntil >= 0)
+                {
+                    if (r.Indent > hideUntil) continue;
+                    hideUntil = -1;
+                }
+                if (!searching && r.Kind == AccType.BeginTotal && _collapsed.Contains(r.Id)) hideUntil = r.Indent;
+                if (searching && !r.Code.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
+                              && !r.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                if (_typeFilter == "过账" && r.Kind != AccType.Posting) continue;
+                if (_typeFilter == "合计" && r.Kind == AccType.Posting) continue;
+                yield return r;
+            }
+        }
+    }
+
+    void Toggle(CoaRow r)
+    {
+        if (!_collapsed.Remove(r.Id)) _collapsed.Add(r.Id);
+    }
+
+    void CollapseAll()
+    {
+        foreach (var r in _rows.Where(r => r.Kind == AccType.BeginTotal && r.Indent == 0)) _collapsed.Add(r.Id);
+    }
+
+    static BadgeStyle BadgeOf(AccType t) => t switch
+    {
+        AccType.Posting => BadgeStyle.Base,
+        AccType.BeginTotal => BadgeStyle.Info,
+        AccType.EndTotal or AccType.Total => BadgeStyle.Primary,
+        _ => BadgeStyle.Secondary
+    };
+
+    void RowRender(RowRenderEventArgs<CoaRow> args)
+    {
+        if (args.Data.Kind is AccType.EndTotal or AccType.Total)
+            args.Attributes.Add("style", "background:var(--rz-base-100)");
+    }
+
+    RenderFragment Amount(CoaRow r, decimal v) => __builder =>
+    {
+        if (r.Kind is AccType.Posting or AccType.EndTotal or AccType.Total && v != 0)
+        {
+            <RadzenButton Text="@v.ToString("N2")" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                          ButtonStyle="@(v < 0 ? ButtonStyle.Danger : ButtonStyle.Primary)" title="查看明细"
+                          Style="font-variant-numeric:tabular-nums;text-transform:none" Click="@(() => OpenEntries(r))" />
+        }
+        else
+        {
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="color:var(--rz-text-disabled-color)">@v.ToString("N2")</RadzenText>
+        }
+    };
+
+    IEnumerable<ContextMenuItem> MenuFor(CoaRow r)
+    {
+        if (r.Kind != AccType.BeginTotal && r.Kind != AccType.Heading)
+            yield return new ContextMenuItem { Text = "查看明细分录", Value = "entries", Icon = "list_alt" };
+        yield return new ContextMenuItem { Text = "修改科目代码", Value = "rename", Icon = "edit" };
+    }
+
+    void OpenMenu(MouseEventArgs a, CoaRow r) => ContextMenu.Open(a, MenuFor(r).ToList(), e => OnMenu(e, r));
+
+    void OnCellMenu(DataGridCellMouseEventArgs<CoaRow> args) => OpenMenu(args, args.Data);
+
+    async void OnMenu(MenuItemEventArgs e, CoaRow r)
+    {
+        ContextMenu.Close();
+        if (e.Value is "entries") await OpenEntries(r);
+        else if (e.Value is "rename") await RenameCode(r);
+    }
+
+    async Task OpenEntries(CoaRow r)
+    {
+        var to = _to ?? Gl.AllowTo;
+        var from = _from ?? new DateTime(to.Year, 1, 1);
+        var filter = r.Kind == AccType.Posting ? r.Code : r.Totaling;
+        var list = Gl.Entries
+            .Where(e => e.Date >= from && e.Date <= to && !e.Closing && Gl.AccountMatches(e, filter))
+            .OrderBy(e => e.Date).ThenBy(e => e.No)
+            .Select(e => new EntryRow(e.No, e.Date, e.DocNo, Gl.M.AccLabel(e.AccountId), e.Memo, e.Debit, e.Credit))
+            .ToList();
+        await Dialog.OpenAsync($"{r.Code} {r.Name}", ds => @<RadzenStack Gap="0.75rem">
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0">@($"{from:yyyy-MM-dd} 至 {to:yyyy-MM-dd} · {list.Count} 条 · 借方 {list.Sum(x => x.Debit):N2} · 贷方 {list.Sum(x => x.Credit):N2}")</RadzenText>
+            <RadzenDataGrid Data="@list" TItem="EntryRow" Density="Density.Compact" AllowSorting="true" AllowPaging="true" PageSize="20"
+                            GridLines="DataGridGridLines.Horizontal" EmptyText="本期没有分录">
+                <Columns>
+                    <RadzenDataGridColumn Property="Date" Title="日期" Width="105px" FormatString="{0:yyyy-MM-dd}" />
+                    <RadzenDataGridColumn Property="DocNo" Title="单据号" Width="100px" />
+                    @if (r.Kind != AccType.Posting)
+                    {
+                        <RadzenDataGridColumn Property="Account" Title="科目" Width="180px" />
+                    }
+                    <RadzenDataGridColumn Property="Memo" Title="摘要" />
+                    <RadzenDataGridColumn Property="Debit" Title="借方" Width="120px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                    <RadzenDataGridColumn Property="Credit" Title="贷方" Width="120px" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenStack>, new DialogOptions { Width = "860px", Resizable = true, Draggable = true, CloseDialogOnOverlayClick = true });
     }
 
     async Task RenameCode(CoaRow row)
@@ -71,6 +240,7 @@
         if (ok is true)
         {
             Reload();
+            StateHasChanged();
             Notify.Notify(NotificationSeverity.Success, "科目代码已更新", $"系统主键 #{row.Id} 保持不变");
         }
     }

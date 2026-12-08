@@ -16,7 +16,7 @@
                     <RadzenAlert AlertStyle="AlertStyle.Success" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false">
                         借方合计：<b>@_tb.Sum(x => x.Debit).ToString("N2")</b> · 贷方合计：<b>@_tb.Sum(x => x.Credit).ToString("N2")</b>（差额：@((_tb.Sum(x => x.Debit) - _tb.Sum(x => x.Credit)).ToString("N2"))）
                     </RadzenAlert>
-                    <RadzenDataGrid Data="@_tb" TItem="TbRow" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" Density="Density.Compact">
+                    <RadzenDataGrid Data="@_tb" TItem="TbRow" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList" Density="Density.Compact">
                         <Columns>
                             <RadzenDataGridColumn Property="Code" Title="科目代码" Width="130px" />
                             <RadzenDataGridColumn Property="Name" Title="科目名称" />

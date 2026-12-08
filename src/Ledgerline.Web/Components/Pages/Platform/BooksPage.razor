@@ -1,0 +1,195 @@
+@page "/platform/books"
+@inject WebSessionState Session
+@inject MultiBookManager BookManager
+@inject DialogService Dialog
+@inject NotificationService Notify
+
+<PageTitle>多账套管理</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+        <div>
+            <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">多账套管理（Multi-Book · 独立内存实例）</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                每个账套拥有不可变系统主键 #Id 与可安全改码的业务代码 Code，内部持有独立隔离的 GlBook 账簿实例。
+            </RadzenText>
+        </div>
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+            <RadzenCheckBox @bind-Value="_includeArchived" Change="@((bool _) => Reload())" Name="incArch" />
+            <RadzenLabel Text="显示已归档" Component="incArch" />
+            @if (Session.HasPermission(Permissions.BooksManage))
+            {
+                <RadzenButton Text="新建账套" Icon="add_business" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@OpenCreate" />
+            }
+        </RadzenStack>
+    </RadzenStack>
+
+    @if (!Session.IsAuthenticated)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">请先在「登录与 JWT 令牌」页面登录以查看有权限的账套。</RadzenAlert>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_books" TItem="BookSummaryView" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
+                        AllowSorting="true" Density="Density.Compact">
+            <Columns>
+                <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="80px" />
+                <RadzenDataGridColumn Property="Code" Title="账套代码" Width="115px" />
+                <RadzenDataGridColumn Property="Name" Title="账套名称" Width="220px" />
+                <RadzenDataGridColumn Property="Country" Title="国家" Width="75px" />
+                <RadzenDataGridColumn Property="Currency" Title="本位币" Width="80px" />
+                <RadzenDataGridColumn Property="TimeZone" Title="时区" Width="145px" />
+                <RadzenDataGridColumn Property="Status" Title="状态" Width="85px" />
+                <RadzenDataGridColumn Property="CurrentUserRoleName" Title="我的角色" Width="110px" />
+                <RadzenDataGridColumn Property="MemberCount" Title="成员" Width="65px" TextAlign="TextAlign.Right" />
+                <RadzenDataGridColumn Property="PostedDocCount" Title="单据" Width="65px" TextAlign="TextAlign.Right" />
+                <RadzenDataGridColumn Property="GlEntryCount" Title="分录" Width="70px" TextAlign="TextAlign.Right" />
+                <RadzenDataGridColumn Title="操作" Width="290px" Sortable="false" Filterable="false">
+                    <Template Context="b">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Text="@(Session.ActiveBookId == b.Id ? "当前" : "切换")"
+                                          ButtonStyle="@(Session.ActiveBookId == b.Id ? ButtonStyle.Success : ButtonStyle.Primary)"
+                                          Size="ButtonSize.ExtraSmall" Disabled="@(Session.ActiveBookId == b.Id || b.Status != "Active")"
+                                          Click="@(() => SwitchTo(b))" />
+                            @if (Session.HasPermission(Permissions.BooksManage))
+                            {
+                                <RadzenButton Text="改码" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Rename(b))" />
+                                <RadzenButton Text="复制" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Info" Click="@(() => OpenCopy(b))" />
+                                @if (b.Status == "Active")
+                                {
+                                    <RadzenButton Text="归档" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Warning" Click="@(() => ToggleArchive(b, BookStatus.Archived))" />
+                                }
+                                else
+                                {
+                                    <RadzenButton Text="恢复" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Secondary" Click="@(() => ToggleArchive(b, BookStatus.Active))" />
+                                }
+                            }
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenStack>
+
+@code {
+    IReadOnlyList<BookSummaryView> _books = [];
+    bool _includeArchived = true;
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload()
+    {
+        if (Session.CurrentUser == null) { _books = []; return; }
+        _books = BookManager.ListBooks(Session.CurrentUser.Id, _includeArchived);
+    }
+
+    void SwitchTo(BookSummaryView b)
+    {
+        try
+        {
+            Session.SwitchBook(b.Id);
+            Notify.Notify(NotificationSeverity.Success, "已切换活动账套", $"{b.Code} · {b.Name}（#{b.Id}）");
+        }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "切换失败", ex.Message); }
+    }
+
+    async Task Rename(BookSummaryView b)
+    {
+        var ok = await Dialog.OpenAsync<RenameCodeDialog>($"修改账套代码 · {b.Name}", new Dictionary<string, object?>
+        {
+            ["EntityId"] = b.Id,
+            ["CurrentCode"] = b.Code,
+            ["OnRename"] = (Action<string>)(newCode =>
+            {
+                BookManager.RenameBookCode(Session.CurrentUser!.Id, b.Id, newCode);
+                Session.ReloadProfile();
+            })
+        });
+        if (ok is true)
+        {
+            Reload();
+            Notify.Notify(NotificationSeverity.Success, "账套改码成功", $"系统主键 #{b.Id} 保持不变");
+        }
+    }
+
+    async Task OpenCreate()
+    {
+        string code = "", name = "", tpl = "DEMO", notes = "";
+        bool seed = true;
+        string? err = null;
+        var tplList = BookManager.Templates.Select(t => new { t.Code, Label = $"{t.Code} · {t.Name} ({t.Currency})" })
+            .Append(new { Code = "EMPTY", Label = "EMPTY · 空白标准科目表 (CNY)" }).ToList();
+
+        var ok = await Dialog.OpenAsync("新建独立账套", ds => @<RadzenStack Gap="0.75rem">
+            <RadzenFormField Text="账套代码（如 SG-2026）" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="code" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="账套名称" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="name" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="国家 / 会计模板" Variant="Variant.Outlined">
+                <RadzenDropDown TValue="string" Data="@tplList" TextProperty="Label" ValueProperty="Code" @bind-Value="tpl" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenCheckBox @bind-Value="seed" Name="seedData" />
+                <RadzenLabel Text="预置模板演示业务数据（取消勾选则仅建科目与税种框架）" Component="seedData" />
+            </RadzenStack>
+            <RadzenFormField Text="备注" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="notes" Style="width:100%" /></RadzenFormField>
+            @if (err != null) { <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@err</RadzenAlert> }
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="取消" ButtonStyle="ButtonStyle.Light" Click="@(() => ds.Close(false))" />
+                <RadzenButton Text="创建账套" Icon="check" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
+                    try
+                    {
+                        BookManager.CreateBook(Session.CurrentUser!.Id, new CreateBookReq(code, name, tpl, SeedDemoData: seed, Notes: notes));
+                        Session.ReloadProfile();
+                        ds.Close(true);
+                    }
+                    catch (Exception ex) { err = ex.Message; }
+                })" />
+            </RadzenStack>
+        </RadzenStack>, new DialogOptions { Width = "520px" });
+
+        if (ok is true) { Reload(); Notify.Notify(NotificationSeverity.Success, "新账套已创建", $"{code} {name}"); }
+    }
+
+    async Task OpenCopy(BookSummaryView src)
+    {
+        string code = $"{src.Code}-COPY", name = $"{src.Name}（副本）";
+        bool includeTx = true;
+        string? err = null;
+
+        var ok = await Dialog.OpenAsync($"复制账套 · {src.Code}", ds => @<RadzenStack Gap="0.75rem">
+            <RadzenFormField Text="新账套代码" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="code" Style="width:100%" /></RadzenFormField>
+            <RadzenFormField Text="新账套名称" Variant="Variant.Outlined"><RadzenTextBox @bind-Value="name" Style="width:100%" /></RadzenFormField>
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenCheckBox @bind-Value="includeTx" Name="copyTx" />
+                <RadzenLabel Text="连同历史单据与总账分录一并复制（取消勾选仅复制主数据与税务配置）" Component="copyTx" />
+            </RadzenStack>
+            @if (err != null) { <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@err</RadzenAlert> }
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="取消" ButtonStyle="ButtonStyle.Light" Click="@(() => ds.Close(false))" />
+                <RadzenButton Text="确认复制" Icon="content_copy" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
+                    try
+                    {
+                        BookManager.CopyBook(Session.CurrentUser!.Id, src.Id, new CopyBookReq(code, name, includeTx));
+                        Session.ReloadProfile();
+                        ds.Close(true);
+                    }
+                    catch (Exception ex) { err = ex.Message; }
+                })" />
+            </RadzenStack>
+        </RadzenStack>, new DialogOptions { Width = "520px" });
+
+        if (ok is true) { Reload(); Notify.Notify(NotificationSeverity.Success, "账套复制成功", code); }
+    }
+
+    void ToggleArchive(BookSummaryView b, BookStatus status)
+    {
+        try
+        {
+            BookManager.SetStatus(Session.CurrentUser!.Id, b.Id, status);
+            Session.ReloadProfile();
+            Reload();
+            Notify.Notify(NotificationSeverity.Info, status == BookStatus.Archived ? "账套已归档" : "账套已恢复", b.Code);
+        }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "操作失败", ex.Message); }
+    }
+}

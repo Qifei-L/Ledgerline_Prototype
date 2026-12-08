@@ -219,7 +219,9 @@ public sealed class MultiBookManager(
         GlSnapshot snap;
         lock (sourceBook)
         {
-            snap = sourceBook.ToSnapshot();
+            var json = System.Text.Json.JsonSerializer.Serialize(sourceBook.ToSnapshot());
+            snap = System.Text.Json.JsonSerializer.Deserialize<GlSnapshot>(json)
+                ?? throw new InvalidOperationException("无法序列化源账套快照");
         }
 
         BookRecord created;
@@ -261,7 +263,7 @@ public sealed class MultiBookManager(
                     var masterOnly = new GlSnapshot
                     {
                         Format = snap.Format,
-                        Master = snap.Master,
+                        M = snap.M,
                         AllowFrom = snap.AllowFrom,
                         AllowTo = snap.AllowTo,
                         Info = snap.Info,
@@ -270,7 +272,8 @@ public sealed class MultiBookManager(
                         ShowReversed = snap.ShowReversed,
                         CorrectionDefault = snap.CorrectionDefault,
                         Views = snap.Views,
-                        Reports = snap.Reports
+                        Analyses = snap.Analyses,
+                        ColumnPrefs = snap.ColumnPrefs
                     };
                     targetBook.FromSnapshot(masterOnly);
                 }

@@ -1,4 +1,6 @@
 using Ledgerline.Api;
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Prototypes.GeneralLedger;
@@ -6,8 +8,17 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// Local API for item charges, expected cost and the inventory reports.
 public static class InventoryCostApi
 {
-    static IResult Do(GlBook gl, Func<object> f) => ApiExecutor.Read(gl, f);
-    static IResult W(GlBook gl, Func<object> f) => ApiExecutor.Write(gl, f);
+    static IResult Do(HttpContext http, string perm, Func<GlBook, object?> f) => ApiExecutor.Read(http, perm, f);
+    static IResult WExempt(HttpContext http, string perm, string reason, Func<GlBook, object?> f) =>
+        ApiExecutor.Write(http, perm, ApprovalRequirement.Exempt(reason), f);
+
+    static object InvSetupOut(GlBook gl) => new
+    {
+        expectedCostPostingToGl = gl.M.InvSetup.ExpectedCostPostingToGl,
+        defaultLocationId = gl.M.InvSetup.DefaultLocationId,
+        defaultLocation = gl.M.InvSetup.DefaultLocationId == 0 ? null : gl.M.LocName(gl.M.InvSetup.DefaultLocationId),
+        averageCostCalcType = gl.M.InvSetup.AverageCostCalcType.ToString()
+    };
 
     static object ChargeOut(GlBook gl, ItemCharge c) => new { id = c.Id, no = c.No, description = c.Description, genProdPostingGroup = c.GenProd, taxes = c.TaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).ToList() };
 
@@ -17,28 +28,32 @@ public static class InventoryCostApi
         itemLedgerEntryNo = v.IleNo, item = gl.M.ItemById(v.ItemId)?.Name,
         itemLedgerEntryQuantity = v.IleQty, invoicedQuantity = v.InvoicedQty,
         costAmountExpected = v.ExpectedAmount, costAmountActual = v.ActualAmount, expectedCostPostedToGl = v.ExpectedPostedToGl,
-        expectedCost = v.ExpectedCost, itemChargeNo = v.ChargeNo, adjustment = v.IsAdjustment, account = gl.M.AccLabel(v.InvAccountId)
+        expectedCost = v.ExpectedCost, entryType = v.EntryType.ToString(), itemChargeNo = v.ChargeNo, adjustment = v.IsAdjustment, account = gl.M.AccLabel(v.InvAccountId)
     };
 
     public static void MapInventoryCostApi(this WebApplication app)
     {
         var api = app.MapGroup("/api");
-        api.MapGet("/item-charges", (GlBook gl) => Do(gl, () => gl.M.ItemCharges.Select(c => ChargeOut(gl, c)).ToList()));
-        api.MapPut("/item-charges/{no}", (GlBook gl, string no, ItemChargeReq r) => W(gl, () => ChargeOut(gl, InventoryCostOps.PutCharge(gl.M, no, r))));
-        api.MapGet("/setup/inventory-settings", (GlBook gl) => Do(gl, () => gl.M.InvSetup));
-        api.MapPut("/setup/inventory-settings", (GlBook gl, InventorySettingsReq r) => W(gl, () => InventoryCostOps.SetInventorySettings(gl.M, r)));
-        api.MapGet("/value-entries", (GlBook gl, string? item, int? itemLedgerEntry, string? doc) => Do(gl, () =>
+        api.MapGet("/item-charges", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.ItemCharges.Select(c => ChargeOut(gl, c)).ToList()));
+        api.MapPut("/item-charges/{no}", (HttpContext http, string no, ItemChargeReq r) => WExempt(http, Permissions.InventoryCost, "主数据维护", gl => ChargeOut(gl, InventoryCostOps.PutCharge(gl.M, no, r))));
+        api.MapGet("/setup/inventory-settings", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => InvSetupOut(gl)));
+        api.MapPut("/setup/inventory-settings", (HttpContext http, InventorySettingsReq r) => WExempt(http, Permissions.InventoryCost, "设置变更", gl =>
+        {
+            InventoryCostOps.SetInventorySettings(gl.M, r);
+            return InvSetupOut(gl);
+        }));
+        api.MapGet("/value-entries", (HttpContext http, string? item, int? itemLedgerEntry, string? doc) => Do(http, Permissions.InventoryRead, gl =>
         {
             var id = item == null ? (int?)null : GlOps.FindItem(gl.M, item).Id;
             return gl.Values.Where(v => (id == null || v.ItemId == id) && (itemLedgerEntry == null || v.IleNo == itemLedgerEntry)
                     && (doc == null || v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc))
                 .Select(v => ValueOut(gl, v)).ToList();
         }));
-        api.MapGet("/reports/received-not-invoiced", (GlBook gl, DateTime asOf) => Do(gl, () =>
+        api.MapGet("/reports/received-not-invoiced", (HttpContext http, DateTime asOf) => Do(http, Permissions.InventoryRead, gl =>
         {
             var rows = gl.ReceivedNotInvoiced(asOf);
             var (_, interim) = gl.InventoryAccounts();
-            var accruals = gl.Iles.Select(e => e.AccrualAccountId).Where(a => a != 0).Distinct().ToList();
+            var accruals = gl.Iles.Where(e => e.FromReceipt).Select(e => e.AccrualAccountId).Where(a => a != 0).Distinct().ToList();
             return new
             {
                 asOf = asOf.ToString("yyyy-MM-dd"),
@@ -53,7 +68,7 @@ public static class InventoryCostApi
                 glInvtAccrualInterim = accruals.Sum(a => gl.BalanceAt(a, asOf))
             };
         }));
-        api.MapGet("/reports/inventory-valuation", (GlBook gl, DateTime asOf) => Do(gl, () =>
+        api.MapGet("/reports/inventory-valuation", (HttpContext http, DateTime asOf) => Do(http, Permissions.InventoryRead, gl =>
         {
             var rows = gl.InventoryValuation(asOf);
             var (inv, interim) = gl.InventoryAccounts();
@@ -73,11 +88,67 @@ public static class InventoryCostApi
                 difference = rows.Sum(r => r.Actual) + gl.ExpectedPostedToGl(asOf) - glInv - glInterim
             };
         }));
-        api.MapGet("/reports/landed-cost", (GlBook gl, string? doc) => Do(gl, () => gl.LandedCosts(doc).Select(r => new
+        api.MapGet("/reports/landed-cost", (HttpContext http, string? doc) => Do(http, Permissions.InventoryRead, gl => gl.LandedCosts(doc).Select(r => new
         {
             doc = r.Doc.No, date = r.Ile.Date.ToString("yyyy-MM-dd"), itemLedgerEntryNo = r.Ile.No, item = gl.M.ItemById(r.Ile.ItemId)?.Name, quantity = r.Ile.Qty,
             goods = r.Goods, expectedPart = r.ExpectedPart, charges = r.Charges, total = r.Total, unitCost = r.Ile.Qty == 0 ? 0 : Math.Round(r.Total / r.Ile.Qty, 4, MidpointRounding.AwayFromZero),
             laterAdjustments = r.Adjust
         }).ToList()));
+
+        // Shipped Not Invoiced (SNI) report symmetric to RNI
+        api.MapGet("/reports/shipped-not-invoiced", (HttpContext http, DateTime? asOf) => Do(http, Permissions.InventoryRead, gl =>
+        {
+            var date = asOf ?? DateTime.MaxValue;
+            var rows = gl.ShippedNotInvoiced(date);
+            return new
+            {
+                asOf = asOf?.ToString("yyyy-MM-dd"),
+                lines = rows.Select(r => new
+                {
+                    shipment = r.Doc.No, date = r.Ile.Date.ToString("yyyy-MM-dd"), customer = gl.M.ContactById(r.Doc.ContactId)?.Name,
+                    item = gl.M.ItemById(r.Ile.ItemId)?.Name, itemLedgerEntryNo = r.Ile.No,
+                    qtyShipped = r.QtyShipped, qtyInvoiced = r.QtyInvoiced, qtyNotInvoiced = r.Open, expectedCogs = r.ExpectedCogsOpen
+                }),
+                totalExpectedCogs = rows.Sum(r => r.ExpectedCogsOpen)
+            };
+        }));
+
+        // Inventory to G/L Reconciliation report (actual inventory & expected interim accounts)
+        api.MapGet("/reports/inventory-reconciliation", (HttpContext http, DateTime? asOf) => Do(http, Permissions.InventoryRead, gl =>
+        {
+            var date = asOf ?? DateTime.MaxValue;
+            var rows = gl.InventoryGlReconciliation(date);
+            return new
+            {
+                asOf = asOf?.ToString("yyyy-MM-dd"),
+                balanced = rows.All(r => r.Difference == 0m),
+                totalDifference = rows.Sum(r => r.Difference),
+                accounts = rows.Select(r => new
+                {
+                    accountCode = r.AccountCode, accountName = r.AccountName, bucket = r.Bucket,
+                    subledgerValue = r.SubledgerValue, glBalance = r.GlBalance, difference = r.Difference
+                })
+            };
+        }));
+
+        // Item Application Entries (FIFO / Specific cost flow links)
+        api.MapGet("/item-applications", (HttpContext http, string? item, int? ileNo) => Do(http, Permissions.InventoryRead, gl =>
+        {
+            var itemId = item == null ? (int?)null : GlOps.FindItem(gl.M, item).Id;
+            return gl.Applications
+                .Where(a => (itemId == null || gl.Iles[a.InboundIleNo - 1].ItemId == itemId.Value)
+                    && (ileNo == null || a.InboundIleNo == ileNo.Value || a.OutboundIleNo == ileNo.Value))
+                .Select(a => new
+                {
+                    no = a.No, inboundIleNo = a.InboundIleNo, inboundDoc = gl.Iles[a.InboundIleNo - 1].DocNo,
+                    outboundIleNo = a.OutboundIleNo, outboundDoc = gl.Iles[a.OutboundIleNo - 1].DocNo,
+                    item = gl.M.ItemById(gl.Iles[a.InboundIleNo - 1].ItemId)?.Name,
+                    qty = a.Qty, costAllocated = a.CostAllocated, fillsNegative = a.FillsNegative
+                }).ToList();
+        }));
+
+        // Domain-native Inventory Revaluation (writes Revaluation ValueEntry + balanced G/L entries)
+        api.MapPost("/inventory/revaluation/preview", (HttpContext http, InventoryRevalReq r) => Do(http, Permissions.InventoryCost, gl => gl.PreviewRevaluation(r)));
+        api.MapPost("/inventory/revaluation/post", (HttpContext http, InventoryRevalReq r) => WExempt(http, Permissions.InventoryCost, "成本调整", gl => gl.PostRevaluation(r)));
     }
 }

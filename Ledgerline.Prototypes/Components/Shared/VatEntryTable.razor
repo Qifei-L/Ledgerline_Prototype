@@ -25,14 +25,13 @@
         DataCol<VatEntry>.Money("base", "税基", v => v.Base),
         DataCol<VatEntry>.Money("amount", "税额", v => v.Amount),
         DataCol<VatEntry>.Money("nd", "不可抵扣", v => v.NonDeductible, Default: false, BlankZero: true),
-        DataCol<VatEntry>.Text("bus", "业务组", v => v.VatBus),
-        DataCol<VatEntry>.Text("prod", "产品组", v => v.VatProd),
-        DataCol<VatEntry>.Text("ident", "标识", v => v.Identifier, Default: false),
+        DataCol<VatEntry>.Text("tax", "税码", v => Gl.TaxCodeOf(v)),
+        DataCol<VatEntry>.Text("taxName", "税种名称", v => TaxNameOf(v), Default: false),
         DataCol<VatEntry>.Text("tags", "标签", v => string.Join(" ", v.Tags)),
         DataCol<VatEntry>.Int("rep", "分配行", v => v.RepIndex + 1, Default: false),
         DataCol<VatEntry>.Text("unreal", "未实现税额", v => Unrealized(v), Default: false, MinWidth: 110),
         DataCol<VatEntry>.Text("paidWith", "缴税单据", v => v.PaidWith, Default: false),
-        DataCol<VatEntry>.Text("calc", "计算类型", v => v.CalcType.Text(), Default: false),
+        DataCol<VatEntry>.Text("calc", "计税方式", v => v.AmountType.Text(), Default: false),
         DataCol<VatEntry>.Text("contact", "开票客户 / 付款供应商", v => ContactName(v.ContactId), MinWidth: 120),
         DataCol<VatEntry>.Text("regNo", "税号", v => v.VatRegNo, Default: false, MinWidth: 120),
         DataCol<VatEntry>.Text("account", "科目", v => Gl.M.AccLabel(v.AccountId), Default: false, MinWidth: 160),
@@ -41,5 +40,6 @@
             Href: v => $"/tax/entries?no={v.ClosedByNo}"),
         DataCol<VatEntry>.Text("reversal", "冲销", v => v.ReversalOfNo != 0 ? "冲 #" + v.ReversalOfNo : v.ReversedByNo != 0 ? "被 #" + v.ReversedByNo + " 冲" : "", Default: false),
     ];
+    string TaxNameOf(VatEntry v) => Gl.M.Tax(v.TaxId)?.Name ?? v.TaxName;
     List<DataCol<VatEntry>>? _cols;
 }

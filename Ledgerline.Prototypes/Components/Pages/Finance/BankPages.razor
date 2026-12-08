@@ -8,9 +8,9 @@
 {
     <PageTitle>银行账户</PageTitle>
     <ActionBar />
-    <DataTable T="BankAccount" Items="Gl.M.BankAccounts" Columns="AccCols" PageKey="bank-accounts" RowHref="@(b => $"/bank/accounts/{Uri.EscapeDataString(b.Code)}")" Paging="false" />
+    <DataTable T="BankAccount" Items="Gl.M.BankAccounts" Columns="AccCols" PageKey="bank-accounts" RowHref="@(b => $"/bank/accounts/{b.Id}")" Paging="false" />
     <MudText Typo="Typo.caption" Class="d-block mt-1">
-        核对：@string.Join("，", Gl.M.BankAccounts.GroupBy(b => b.AccountId).Select(g => $"{Gl.M.AccLabel(g.Key)} 总账余额 {Ui.Amt(Gl.Entries.Where(e => e.AccountId == g.Key).Sum(e => e.Debit - e.Credit))}，银行分录（本位币）合计 {Ui.Amt(g.Sum(b => Gl.BankBalanceLcy(b.Code)))}"))。
+        核对：@string.Join("，", Gl.M.BankAccounts.GroupBy(b => b.AccountId).Select(g => $"{Gl.M.AccLabel(g.Key)} 总账余额 {Ui.Amt(Gl.Entries.Where(e => e.AccountId == g.Key).Sum(e => e.Debit - e.Credit))}，银行分录（本位币）合计 {Ui.Amt(g.Sum(b => Gl.BankBalanceLcy(b.Id)))}"))。
     </MudText>
 }
 else
@@ -23,7 +23,8 @@ else
         <MudSwitch T="bool" @bind-Value="_openOnly" Label="只看未对账" Color="Color.Primary" />
         <DateRangeFilter @bind-From="_from" @bind-To="_to" />
     </ActionBar>
-    var rows = Gl.BankEntries.Where(e => (Bank == null || e.Bank == Bank) && (!_openOnly || e.Open) && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)
+    var bankFilterId = Bank == null ? (int?)null : Gl.M.BankAccounts.FirstOrDefault(b => b.Code == Bank || b.Id.ToString() == Bank)?.Id;
+    var rows = Gl.BankEntries.Where(e => (bankFilterId == null || e.BankAccountId == bankFilterId) && (!_openOnly || e.Open) && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)
             && (DocNo == null || e.DocNo == DocNo) && (DocDate == null || e.Date == DocDate))
             .OrderByDescending(e => e.No).ToList();
     if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
@@ -39,14 +40,14 @@ else
 
     List<DataCol<BankAccount>> AccCols => _acc ??=
     [
-        DataCol<BankAccount>.Text("code", "编号", b => b.Code, MinWidth: 100, Href: b => $"/bank/accounts/{Uri.EscapeDataString(b.Code)}"),
+        DataCol<BankAccount>.Text("code", "编号", b => b.Code, MinWidth: 100, Href: b => $"/bank/accounts/{b.Id}"),
         DataCol<BankAccount>.Text("name", "名称", b => b.Name, MinWidth: 160),
         DataCol<BankAccount>.Text("no", "银行账号", b => b.BankAccountNo, MinWidth: 120),
         DataCol<BankAccount>.Text("currency", "币种", b => b.Currency, MinWidth: 50),
         DataCol<BankAccount>.Text("group", "过账组", b => b.PostingGroup, MinWidth: 80),
         DataCol<BankAccount>.Text("account", "总账科目", b => Gl.M.AccLabel(b.AccountId), MinWidth: 160),
-        DataCol<BankAccount>.Number("balance", "余额", b => Gl.BankBalance(b.Code), Format: "N2", Href: b => $"/bank/entries?bank={Uri.EscapeDataString(b.Code)}"),
-        DataCol<BankAccount>.Money("balanceLcy", "余额（本位币）", b => Gl.BankBalanceLcy(b.Code)),
+        DataCol<BankAccount>.Number("balance", "余额", b => Gl.BankBalance(b.Id), Format: "N2", Href: b => $"/bank/entries?bank={Uri.EscapeDataString(b.Code)}"),
+        DataCol<BankAccount>.Money("balanceLcy", "余额（本位币）", b => Gl.BankBalanceLcy(b.Id)),
         DataCol<BankAccount>.Text("lastStmt", "上次对账单号", b => b.LastStatementNo, MinWidth: 90),
         DataCol<BankAccount>.Number("lastBal", "上次对账单余额", b => b.BalanceLastStatement, Format: "N2"),
     ];
@@ -68,7 +69,7 @@ else
     List<DataCol<BankEntry>> EntryCols => _ent ??=
     [
         DataCol<BankEntry>.Int("no", "分录号", e => e.No),
-        DataCol<BankEntry>.Text("bank", "银行账户", e => e.Bank, MinWidth: 90, Href: e => $"/bank/accounts/{Uri.EscapeDataString(e.Bank)}"),
+        DataCol<BankEntry>.Text("bank", "银行账户", e => Gl.BankCodeOf(e), MinWidth: 90, Href: e => e.BankAccountId != 0 ? $"/bank/accounts/{e.BankAccountId}" : $"/bank/accounts/{Uri.EscapeDataString(e.Bank)}"),
         DataCol<BankEntry>.Date("date", "过账日期", e => e.Date),
         DataCol<BankEntry>.Text("docType", "凭证类型", e => e.DocType, MinWidth: 60),
         DataCol<BankEntry>.Text("docNo", "单据号", e => e.DocNo, MinWidth: 100, Href: e => Ui.DocHref(Gl, e.DocNo, e.DocId)),

@@ -42,15 +42,16 @@
     DateTime? FirstDate(GlRegister r) => Gl.Entries.ElementAtOrDefault(r.From - 1)?.Date;
 
     string EntriesHref(SettleLine l) => _per == null ? "" :
-        $"/tax/entries?from={_per.Start:yyyy-MM-dd}&to={_per.End:yyyy-MM-dd}&closed=false&bus={Uri.EscapeDataString(l.VatBus)}&prod={Uri.EscapeDataString(l.VatProd)}&type={l.Type.Text()}";
+        $"/tax/entries?from={_per.Start:yyyy-MM-dd}&to={_per.End:yyyy-MM-dd}&closed=false&tax={Uri.EscapeDataString(l.TaxCode)}&type={l.Type.Text()}";
+
+    string TaxLabel(SettleLine l) => Gl.M.Tax(l.TaxId)?.Label ?? l.TaxCode;
 
     List<DataCol<SettleLine>> LineCols => _lineCols ??=
     [
         DataCol<SettleLine>.Text("account", "科目", l => Gl.M.AccLabel(l.AccountId), MinWidth: 160),
-        DataCol<SettleLine>.Text("bus", "业务组", l => l.VatBus),
-        DataCol<SettleLine>.Text("prod", "产品组", l => l.VatProd),
+        DataCol<SettleLine>.Text("tax", "税种", l => TaxLabel(l)),
         DataCol<SettleLine>.Text("type", "类型", l => l.Type.Text()),
-        DataCol<SettleLine>.Text("calc", "计算类型", l => l.Calc.Text()),
+        DataCol<SettleLine>.Text("calc", "计税方式", l => l.AmountType.Text()),
         DataCol<SettleLine>.Int("count", "分录数", l => l.Count, Sum: true, Href: EntriesHref),
         DataCol<SettleLine>.Money("base", "税基", l => l.Base),
         DataCol<SettleLine>.Money("amount", "税额", l => l.Amount),

@@ -127,7 +127,7 @@ public partial class GlBook
     public List<VatReturnPeriod> VatPeriods { get; } = new();
     public List<VatReturn> VatReturns { get; } = new();
 
-    DateTime Now => M.Clock ?? DateTime.Now;
+    DateTime Now => BookNow;
 
     /// Display code of a VAT entry (reads live Tax.Code via TaxId so renaming a Tax Code reflects everywhere).
     public string TaxCodeOf(VatEntry v) => v.TaxId != 0 ? (M.Tax(v.TaxId)?.Code ?? v.TaxCode) : v.TaxCode;
@@ -166,7 +166,7 @@ public partial class GlBook
 
     public static LineTaxResult LineTaxes(GlDoc d, IEnumerable<Tax> taxes, decimal amount, decimal qty = 1, decimal? fullTaxBase = null)
     {
-        var use = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo ? TaxUse.Sale : TaxUse.Purchase;
+        var use = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote ? TaxUse.Sale : TaxUse.Purchase;
         var doc = d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo ? TaxDoc.CreditMemo : TaxDoc.Invoice;
         return TaxEngine.ComputeAll(taxes, use, doc, amount, qty, fullTaxBase: fullTaxBase);
     }
@@ -205,16 +205,31 @@ public partial class GlBook
     }
 
     /// Post all invoice-time taxes on one sales / purchase document line.
-    (decimal Charged, decimal IntoLine) PostLineTaxes(GlDoc d, GlLine l, Item item, LineTaxResult res, int lineAccount)
+    (decimal Charged, decimal IntoLine) PostLineTaxes(GlDoc d, GlLine l, Item item, LineTaxResult res, int lineAccount) =>
+        PostLineTaxesCore(d, l, item.Name, item.Type == ItemType.Inventory, item.Id, res, lineAccount);
+
+    /// Post all invoice-time taxes on a standalone G/L account line (Credit Memo / Debit Note).
+    (decimal Charged, decimal IntoLine) PostAccountLineTaxes(GlDoc d, GlLine l, string label, LineTaxResult res, int lineAccount) =>
+        PostLineTaxesCore(d, l, label, false, 0, res, lineAccount);
+
+    (decimal Charged, decimal IntoLine) PostLineTaxesCore(GlDoc d, GlLine l, string label, bool isInventory, int itemId, LineTaxResult res, int lineAccount)
     {
         if (res.Calcs.Count == 0) return (0, 0);
-        if (res.FullTax && item.Type == ItemType.Inventory)
-            throw new ArgumentException($"{item.Name} 是库存商品，不能用全额税");
-        var g = d.Kind is GlKind.PurchaseInvoice or GlKind.SalesCreditMemo ? 1 : -1;
+        if (res.FullTax && isInventory)
+            throw new ArgumentException($"{label} 是库存商品，不能用全额税");
+        var g = d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote or GlKind.SalesCreditMemo ? 1 : -1;
         var gl = new List<(Cell Acc, decimal Amount, string Memo)>();
         var vat = new List<VatDraft>();
-        foreach (var c in res.Calcs) Distribute(c.Tax, c, g, lineAccount, item.Name, gl, vat);
-        foreach (var (acc, amt, memo) in gl) Gl(d, d.Date, acc, amt, memo, 0, item.Id, l);
+        foreach (var c in res.Calcs) Distribute(c.Tax, c, g, lineAccount, label, gl, vat);
+        // A foreign-currency document: the same distribution in the document's currency gives each tax line its own amount in it.
+        List<(Cell Acc, decimal Amount, string Memo)>? glF = null;
+        if (_calcF is { } calcF)
+        {
+            glF = new();
+            foreach (var c in calcF.Calcs) Distribute(c.Tax, c, g, lineAccount, label, glF, new List<VatDraft>());
+            if (glF.Count != gl.Count || glF.Where((x, i) => x.Acc.Id != gl[i].Acc.Id).Any()) glF = null;
+        }
+        for (var i = 0; i < gl.Count; i++) Gl(d, d.Date, gl[i].Acc, gl[i].Amount, gl[i].Memo, 0, itemId, l, glF?[i].Amount);
         foreach (var v in vat) AddVatEntry(d, d.Kind.Text(), v);
         return (res.Charged, res.IntoLine);
     }
@@ -281,13 +296,13 @@ public partial class GlBook
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;
         d.Origin = $"缴税 {r.Form} {r.From:yyyy-MM}";
-        GlLine J(int acc, decimal dmc, string m) => new() { AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
+        GlLine J(int acc, decimal dmc, string m) => new() { AccountId = AccountId.From(acc), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
         foreach (var g in owed.GroupBy(v => v.AccountId)) d.Lines.Add(J(g.Key, -g.Sum(v => v.Amount), $"缴纳 {r.Form} 增值税"));
         var paid = -owed.Sum(v => v.Amount);
         if (paid != 0)
         {
             var bl = J(bank.AccountId, -paid, $"缴纳 {r.Form} 增值税");
-            bl.BankAccountId = bank.Id; bl.BankCode = bank.Code; bl.BankAmount = -paid;
+            bl.BankAccountId = BankAccountId.From(bank.Id); bl.BankCode = bank.Code; bl.BankAmount = -paid;
             bl.AccType = LineAccountType.Bank; bl.AccNo = bank.Code;
             d.Lines.Add(bl);
         }
@@ -503,29 +518,32 @@ public partial class GlBook
 
         if (open.Count == 0) throw new ArgumentException($"{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd} 没有未结的增值税分录");
         if (M.Vat.SettlementAccountId == 0) throw new ArgumentException("总账设置里没有填增值税结算科目");
-        if (!InRange(postingDate)) throw new ArgumentException($"过账日期 {postingDate:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}");
-        var reg = Open($"计算并过账增值税结算 {from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}", "VATSTMT");
-        var pseudo = new GlDoc { Id = 0, No = no, Date = postingDate };
-        foreach (var g in lines.Where(x => x.Amount != 0))
-            Gl(pseudo, postingDate, new Cell(g.AccountId, $"增值税结算 {g.TaxCode} {g.Type.Text()}"), -g.Amount,
-                $"结转{g.Type.Text()}增值税 {g.TaxCode}（{g.AmountType.Text()}）");
-        Gl(pseudo, postingDate, new Cell(M.Vat.SettlementAccountId, "总账设置 · 增值税结算科目"), lines.Sum(x => x.Amount),
-            net >= 0 ? $"应交增值税 {from:yyyy-MM}" : $"留抵增值税 {from:yyyy-MM}");
-        foreach (var g in open.GroupBy(v => (v.AccountId, v.TaxId, Code: TaxCodeOf(v), v.Type, v.AmountType)))
+        return Atomic(() =>
         {
-            var first = g.First();
-            var s = new VatEntry
+            CheckPeriodOpen(postingDate);
+            var reg = Open($"计算并过账增值税结算 {from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}", "VATSTMT");
+            var pseudo = new GlDoc { Id = 0, No = no, Date = postingDate };
+            foreach (var g in lines.Where(x => x.Amount != 0))
+                Gl(pseudo, postingDate, new Cell(g.AccountId, $"增值税结算 {g.TaxCode} {g.Type.Text()}"), -g.Amount,
+                    $"结转{g.Type.Text()}增值税 {g.TaxCode}（{g.AmountType.Text()}）");
+            Gl(pseudo, postingDate, new Cell(M.Vat.SettlementAccountId, "总账设置 · 增值税结算科目"), lines.Sum(x => x.Amount),
+                net >= 0 ? $"应交增值税 {from:yyyy-MM}" : $"留抵增值税 {from:yyyy-MM}");
+            foreach (var g in open.GroupBy(v => (v.AccountId, v.TaxId, Code: TaxCodeOf(v), v.Type, v.AmountType)))
             {
-                No = VatEntries.Count + 1, PostingDate = postingDate, VatDate = postingDate, DocNo = no, DocType = "结算", Type = VatEntryType.Settlement,
-                Base = -g.Sum(v => v.Base), Amount = -g.Sum(v => v.Amount), TaxId = first.TaxId, TaxCode = g.Key.Code, TaxName = first.TaxName,
-                AmountType = first.AmountType, AccountId = first.AccountId, TransactionNo = _txn, RegisterNo = reg.No, Closed = true
-            };
-            VatEntries.Add(s);
-            foreach (var v in g) { v.Closed = true; v.ClosedByNo = s.No; }
-        }
-        foreach (var p in VatPeriods.Where(p => p.Start >= from && p.End <= to)) p.Status = VatPeriodStatus.Closed;
-        Close();
-        return new(lines, net, reg, no);
+                var first = g.First();
+                var s = new VatEntry
+                {
+                    No = VatEntries.Count + 1, PostingDate = postingDate, VatDate = postingDate, DocNo = no, DocType = "结算", Type = VatEntryType.Settlement,
+                    Base = -g.Sum(v => v.Base), Amount = -g.Sum(v => v.Amount), TaxId = first.TaxId, TaxCode = g.Key.Code, TaxName = first.TaxName,
+                    AmountType = first.AmountType, AccountId = first.AccountId, TransactionNo = _txn, RegisterNo = reg.No, Closed = true
+                };
+                VatEntries.Add(s);
+                foreach (var v in g) { Touch(v); v.Closed = true; v.ClosedByNo = s.No; }
+            }
+            foreach (var p in VatPeriods.Where(p => p.Start >= from && p.End <= to)) { Touch(p); p.Status = VatPeriodStatus.Closed; }
+            Close();
+            return new SettleResult(lines, net, reg, no);
+        });
     }
 }
 

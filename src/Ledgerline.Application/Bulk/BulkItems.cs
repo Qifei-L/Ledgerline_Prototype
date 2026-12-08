@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
@@ -183,7 +184,8 @@ public static class BulkItems
             // 2. Movements for a subset, posted in date order
             sw.Restart();
             var from = r.From ?? gl.AllowFrom;
-            var to = r.To ?? (DateTime.Today < gl.AllowTo && DateTime.Today >= gl.AllowFrom ? DateTime.Today : gl.AllowTo);
+            var today = gl.Today();
+            var to = r.To ?? (today < gl.AllowTo && today >= gl.AllowFrom ? today : gl.AllowTo);
             if (to < from) throw new ArgumentException("to 早于 from");
             var docs = Movements(plans, rnd, from, to, r.Movers);
             var failed = new List<string>();
@@ -191,7 +193,7 @@ public static class BulkItems
             foreach (var d in docs.OrderBy(x => x.Date).ThenBy(x => x.Type == "purchase" ? 0 : 1).ThenBy(x => x.Seq))
             {
                 try { GlOps.Post(gl, d.Req); }
-                catch (ArgumentException e) { nFailed++; if (failed.Count < 5) failed.Add(e.Message); }
+                catch (Exception e) when (e is ArgumentException or DomainException) { nFailed++; if (failed.Count < 5) failed.Add(e.Message); }
             }
             var postMs = sw.ElapsedMilliseconds;
 

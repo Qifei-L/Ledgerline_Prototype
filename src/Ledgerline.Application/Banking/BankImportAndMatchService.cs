@@ -1,0 +1,777 @@
+using System.Globalization;
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Banking;
+using Ledgerline.Domain.Platform;
+using Ledgerline.Prototypes.GeneralLedger;
+
+namespace Ledgerline.Application.Banking;
+
+/// Request payload for importing a multi-format bank statement (CSV / MT940 / OFX / CAMT.053).
+public sealed record ImportBankStatementReq(
+    string BankAccountCode,
+    string Content,
+    string? Format = null,
+    string? FileName = null,
+    string? Currency = null);
+
+/// Summary returned after parsing, SHA-256 deduplicating, and persisting a bank statement batch.
+public sealed record ImportBankStatementResult(
+    int BatchId,
+    int BookId,
+    string BankAccountCode,
+    BankStatementFormat Format,
+    string FileName,
+    DateTime ImportedAtUtc,
+    int ImportedByUserId,
+    int TotalLines,
+    int ImportedLines,
+    int DuplicateSkipped,
+    decimal? OpeningBalance,
+    decimal? ClosingBalance,
+    IReadOnlyList<ImportedStatementLine> Lines);
+
+/// Request payload for creating or updating an automatic payment matching rule.
+public sealed record UpsertMatchRuleReq(
+    int? Id = null,
+    int Priority = 100,
+    string Name = "",
+    string Direction = "Both",
+    string? KeywordContains = null,
+    string? CounterpartyContains = null,
+    decimal? MinAmount = null,
+    decimal? MaxAmount = null,
+    string TargetAccountCode = "",
+    string? TargetTaxCode = null,
+    string? MemoTemplate = null,
+    bool Active = true);
+
+/// Request payload for running the automatic payment matching engine on unmatched statement lines.
+public sealed record RunPaymentMatchReq(
+    string? BankAccountCode = null,
+    List<int>? LineIds = null,
+    int? DateToleranceDays = null);
+
+/// Request payload for applying proposals from a payment matching session into GlBook.
+public sealed record ApplyProposalsReq(
+    List<int>? LineIds = null);
+
+public sealed record AppliedProposalItem(
+    int LineId,
+    string MatchKind,
+    string DocNo,
+    int? CvEntryNo,
+    decimal Amount);
+
+public sealed record ApplyProposalError(
+    int LineId,
+    string Error);
+
+public sealed record ApplyProposalsResult(
+    int SessionId,
+    int AppliedCount,
+    int SkippedCount,
+    IReadOnlyList<AppliedProposalItem> Applied,
+    IReadOnlyList<ApplyProposalError> Errors);
+
+/// Application service orchestrating multi-format bank statement import (with SHA-256 deduplication),
+/// payment matching rules, automated scoring against live GlBook open AR/AP entries, and voucher posting.
+public sealed class BankImportAndMatchService(
+    IBankImportStore importStore,
+    IPaymentMatchStore matchStore,
+    MultiBookManager books,
+    AccessControlService access)
+{
+    public ImportBankStatementResult ImportStatement(int actorUserId, int bookId, ImportBankStatementReq req)
+    {
+        access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
+
+        if (string.IsNullOrWhiteSpace(req.BankAccountCode))
+            throw new ArgumentException("银行账户代码不能为空");
+        if (string.IsNullOrWhiteSpace(req.Content))
+            throw new ArgumentException("对账单内容不能为空");
+
+        var gl = books.GetLiveBook(bookId);
+        string bankCode;
+        string bankCurrency;
+        string companyCurrency;
+        lock (gl)
+        {
+            var bank = gl.Bank(req.BankAccountCode.Trim());
+            bankCode = bank.Code;
+            bankCurrency = bank.Currency;
+            companyCurrency = gl.M.Company.Currency;
+        }
+
+        var format = BankFormatParsers.ParseFormat(req.Format, req.Content, req.FileName);
+        var defaultCcy = !string.IsNullOrWhiteSpace(req.Currency)
+            ? req.Currency.Trim().ToUpperInvariant()
+            : (!string.IsNullOrWhiteSpace(bankCurrency) ? bankCurrency : companyCurrency);
+
+        var parsed = BankFormatParsers.Parse(req.Content, format, defaultCcy);
+
+        // Deduplicate against previously imported lines for this book + bank account
+        var existingFpCounts = importStore.GetFingerprintCounts(bookId, bankCode);
+        var seenExternalIds = importStore.GetExternalIds(bookId, bankCode);
+
+        var uniqueLines = new List<ImportedStatementLine>();
+        var duplicateSkipped = 0;
+
+        foreach (var line in parsed.Lines)
+        {
+            var fp = BankFormatParsers.ComputeFingerprint(
+                bankCode,
+                line.BookingDate,
+                line.Amount,
+                line.Currency,
+                line.ExternalId,
+                line.Reference,
+                line.Description);
+
+            var isDuplicate = false;
+            if (!string.IsNullOrWhiteSpace(line.ExternalId))
+            {
+                if (!seenExternalIds.Add(line.ExternalId.Trim().ToUpperInvariant()))
+                    isDuplicate = true;
+            }
+
+            if (!isDuplicate && existingFpCounts.TryGetValue(fp, out var existingCount) && existingCount > 0)
+            {
+                existingFpCounts[fp] = existingCount - 1;
+                isDuplicate = true;
+            }
+
+            if (isDuplicate)
+            {
+                duplicateSkipped++;
+                continue;
+            }
+
+            uniqueLines.Add(new ImportedStatementLine
+            {
+                BookId = bookId,
+                BankAccountCode = bankCode,
+                BookingDate = line.BookingDate,
+                ValueDate = line.ValueDate,
+                Amount = line.Amount,
+                Currency = line.Currency,
+                Reference = line.Reference,
+                Counterparty = line.Counterparty,
+                Description = line.Description,
+                ExternalId = line.ExternalId,
+                FingerprintSha256 = fp,
+                IsMatched = false
+            });
+        }
+
+        var batch = new StatementImportBatch
+        {
+            BookId = bookId,
+            BankAccountCode = bankCode,
+            Format = format,
+            FileName = string.IsNullOrWhiteSpace(req.FileName)
+                ? $"statement.{format.ToString().ToLowerInvariant()}"
+                : req.FileName.Trim(),
+            ImportedAtUtc = DateTime.UtcNow,
+            ImportedByUserId = actorUserId,
+            TotalLines = parsed.Lines.Count,
+            DuplicateSkipped = duplicateSkipped,
+            OpeningBalance = parsed.OpeningBalance,
+            ClosingBalance = parsed.ClosingBalance,
+            Lines = uniqueLines
+        };
+
+        var saved = importStore.SaveBatch(batch);
+
+        return new ImportBankStatementResult(
+            saved.Id,
+            saved.BookId,
+            saved.BankAccountCode,
+            saved.Format,
+            saved.FileName,
+            saved.ImportedAtUtc,
+            saved.ImportedByUserId,
+            saved.TotalLines,
+            saved.Lines.Count,
+            saved.DuplicateSkipped,
+            saved.OpeningBalance,
+            saved.ClosingBalance,
+            saved.Lines);
+    }
+
+    public IReadOnlyList<StatementImportBatch> ListBatches(int bookId, string? bankCode = null)
+    {
+        // Verify book exists
+        _ = books.GetLiveBook(bookId);
+        return importStore.ListBatches(bookId, bankCode);
+    }
+
+    public IReadOnlyList<ImportedStatementLine> ListLines(int bookId, string? bankCode = null, bool unmatchedOnly = false)
+    {
+        _ = books.GetLiveBook(bookId);
+        return importStore.ListLines(bookId, bankCode, unmatchedOnly);
+    }
+
+    public IReadOnlyList<PaymentMatchRule> ListRules(int bookId)
+    {
+        _ = books.GetLiveBook(bookId);
+        return matchStore.ListRules(bookId);
+    }
+
+    public PaymentMatchRule UpsertRule(int actorUserId, int bookId, UpsertMatchRuleReq req)
+    {
+        access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
+
+        var name = req.Name?.Trim() ?? "";
+        if (name.Length == 0)
+            throw new ArgumentException("规则名称不能为空");
+
+        var targetAcc = req.TargetAccountCode?.Trim() ?? "";
+        if (targetAcc.Length == 0)
+            throw new ArgumentException("目标科目代码（TargetAccountCode）不能为空");
+
+        var keyword = req.KeywordContains?.Trim() ?? "";
+        var counterparty = req.CounterpartyContains?.Trim() ?? "";
+        if (keyword.Length == 0 && counterparty.Length == 0 && req.MinAmount == null && req.MaxAmount == null)
+            throw new ArgumentException("规则至少需要配置关键词、对方户名或金额范围中的一项匹配条件");
+
+        if (req.MinAmount is < 0)
+            throw new ArgumentException("最小金额不能小于 0");
+        if (req.MaxAmount is < 0)
+            throw new ArgumentException("最大金额不能小于 0");
+        if (req.MinAmount != null && req.MaxAmount != null && req.MinAmount > req.MaxAmount)
+            throw new ArgumentException("最小金额不能大于最大金额");
+
+        var direction = ParseDirection(req.Direction);
+        var taxCode = string.IsNullOrWhiteSpace(req.TargetTaxCode) ? null : req.TargetTaxCode.Trim();
+
+        // Validate target G/L account and optional tax code against live GlBook
+        var gl = books.GetLiveBook(bookId);
+        lock (gl)
+        {
+            var accId = gl.M.AccByCode(targetAcc);
+            if (gl.InfoOf(accId).Type != AccType.Posting)
+                throw new ArgumentException($"科目 {targetAcc} 不是过账科目");
+            if (taxCode != null)
+                _ = gl.M.TaxByCode(taxCode);
+        }
+
+        if (req.Id is int existingId && existingId > 0 && matchStore.FindRule(bookId, existingId) == null)
+            throw new NotFoundDomainException($"匹配规则不存在：#{existingId}");
+
+        var rule = new PaymentMatchRule
+        {
+            Id = req.Id ?? 0,
+            BookId = bookId,
+            Priority = req.Priority,
+            Name = name,
+            Direction = direction,
+            KeywordContains = keyword,
+            CounterpartyContains = counterparty,
+            MinAmount = req.MinAmount,
+            MaxAmount = req.MaxAmount,
+            TargetAccountCode = targetAcc,
+            TargetTaxCode = taxCode,
+            MemoTemplate = string.IsNullOrWhiteSpace(req.MemoTemplate) ? null : req.MemoTemplate.Trim(),
+            Active = req.Active
+        };
+
+        return matchStore.UpsertRule(rule);
+    }
+
+    public bool DeleteRule(int bookId, int ruleId)
+    {
+        _ = books.GetLiveBook(bookId);
+        return matchStore.DeleteRule(bookId, ruleId);
+    }
+
+    public PaymentMatchSession RunMatch(int actorUserId, int bookId, RunPaymentMatchReq req)
+    {
+        access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
+
+        var gl = books.GetLiveBook(bookId);
+        string? normalizedBankCode = null;
+        if (!string.IsNullOrWhiteSpace(req.BankAccountCode))
+        {
+            lock (gl)
+            {
+                normalizedBankCode = gl.Bank(req.BankAccountCode.Trim()).Code;
+            }
+        }
+
+        var lines = importStore.ListLines(bookId, normalizedBankCode, unmatchedOnly: true);
+        if (req.LineIds is { Count: > 0 } filterIds)
+        {
+            var filterSet = filterIds.ToHashSet();
+            lines = lines.Where(l => filterSet.Contains(l.Id)).ToList();
+        }
+
+        var activeRules = matchStore.ListRules(bookId)
+            .Where(r => r.Active)
+            .OrderBy(r => r.Priority)
+            .ThenBy(r => r.Id)
+            .ToList();
+
+        var proposals = new List<PaymentMatchProposal>(lines.Count);
+        var usedCvKeys = new HashSet<(CvSide Side, int EntryNo)>();
+
+        lock (gl)
+        {
+            var openCv = gl.CvEntries
+                .Where(e => e.Open && !e.Reversed && e.Remaining != 0m)
+                .ToList();
+            var contacts = gl.M.Contacts.ToDictionary(c => c.Id);
+            var bankByCode = gl.M.BankAccounts.ToDictionary(b => b.Code, StringComparer.OrdinalIgnoreCase);
+            var companyCcy = gl.M.Company.Currency;
+
+            foreach (var line in lines)
+            {
+                var proposal = ScoreLine(gl, line, openCv, contacts, bankByCode, companyCcy, activeRules, usedCvKeys, req.DateToleranceDays);
+                proposals.Add(proposal);
+            }
+        }
+
+        var session = new PaymentMatchSession
+        {
+            BookId = bookId,
+            BankAccountCode = normalizedBankCode ?? lines.FirstOrDefault()?.BankAccountCode ?? "",
+            CreatedAtUtc = DateTime.UtcNow,
+            Proposals = proposals
+        };
+
+        return matchStore.SaveSession(session);
+    }
+
+    public ApplyProposalsResult ApplyProposals(int actorUserId, int bookId, int sessionId, List<int>? lineIds)
+    {
+        access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
+
+        var session = matchStore.FindSession(bookId, sessionId)
+            ?? throw new NotFoundDomainException($"付款匹配会话不存在：#{sessionId}");
+
+        var filterSet = lineIds is { Count: > 0 } ? lineIds.ToHashSet() : null;
+        var rulesById = matchStore.ListRules(bookId).ToDictionary(r => r.Id);
+        var gl = books.GetLiveBook(bookId);
+
+        var applied = new List<AppliedProposalItem>();
+        var errors = new List<ApplyProposalError>();
+        var skippedCount = 0;
+
+        lock (gl)
+        {
+            foreach (var proposal in session.Proposals)
+            {
+                if (filterSet != null && !filterSet.Contains(proposal.LineId))
+                    continue;
+
+                if (proposal.Applied || proposal.Confidence == MatchConfidence.None)
+                {
+                    skippedCount++;
+                    continue;
+                }
+
+                var line = importStore.FindLine(bookId, proposal.LineId);
+                if (line == null)
+                {
+                    errors.Add(new ApplyProposalError(proposal.LineId, $"找不到导入流水行 #{proposal.LineId}"));
+                    continue;
+                }
+
+                if (line.IsMatched)
+                {
+                    proposal.Applied = true;
+                    skippedCount++;
+                    continue;
+                }
+
+                try
+                {
+                    if (proposal.MatchKind is "CustomerCv" or "VendorCv")
+                    {
+                        if (string.IsNullOrWhiteSpace(proposal.SuggestedContactName))
+                            throw new ArgumentException("匹配提案缺少往来方名称");
+
+                        var side = proposal.MatchKind == "CustomerCv" ? CvSide.Customer : CvSide.Vendor;
+                        var bank = gl.Bank(line.BankAccountCode);
+                        var entryCurrency = bank.Currency;
+                        if (proposal.SuggestedCvEntryNo is int cvNo)
+                        {
+                            var cvEntry = gl.Cv(side, cvNo);
+                            entryCurrency = cvEntry.Currency;
+                        }
+
+                        var memo = !string.IsNullOrWhiteSpace(line.Description)
+                            ? line.Description
+                            : $"银行流水自动核销 {line.Reference}".Trim();
+
+                        var doc = gl.PostDirectPayment(new DirectPaymentReq(
+                            Side: side == CvSide.Customer ? "customer" : "vendor",
+                            Contact: proposal.SuggestedContactName,
+                            Date: line.BookingDate,
+                            Amount: Math.Abs(line.Amount),
+                            Bank: bank.Code,
+                            Description: memo,
+                            CurrencyCode: entryCurrency,
+                            AppliesToEntries: proposal.SuggestedCvEntryNo is int targetNo ? [targetNo] : null));
+
+                        importStore.MarkLineMatched(bookId, line.Id, doc.No, proposal.SuggestedCvEntryNo);
+                        proposal.Applied = true;
+                        applied.Add(new AppliedProposalItem(line.Id, proposal.MatchKind, doc.No, proposal.SuggestedCvEntryNo, line.Amount));
+                    }
+                    else if (proposal.MatchKind == "GlRule")
+                    {
+                        if (string.IsNullOrWhiteSpace(proposal.SuggestedAccountCode))
+                            throw new ArgumentException("规则匹配提案缺少目标总账科目代码");
+
+                        var bank = gl.Bank(line.BankAccountCode);
+                        var rule = proposal.RuleId is int rid && rulesById.TryGetValue(rid, out var r) ? r : null;
+                        var memo = FormatRuleMemo(rule, line);
+                        var inflow = line.Amount > 0m;
+                        var amtAbs = Math.Abs(line.Amount);
+
+                        var bankLine = new LineReq(
+                            Item: null, Qty: 0, Price: 0, Tax: null, Account: null,
+                            Debit: inflow ? amtAbs : 0m,
+                            Credit: inflow ? 0m : amtAbs,
+                            Memo: memo,
+                            Bank: bank.Code);
+
+                        var hasTax = !string.IsNullOrWhiteSpace(proposal.SuggestedTaxCode);
+                        var offsetLine = new LineReq(
+                            Item: null, Qty: 0, Price: 0,
+                            Tax: hasTax ? proposal.SuggestedTaxCode : null,
+                            Account: proposal.SuggestedAccountCode,
+                            Debit: inflow ? 0m : amtAbs,
+                            Credit: inflow ? amtAbs : 0m,
+                            Memo: memo,
+                            GenPostingType: hasTax ? (inflow ? "sale" : "purchase") : null);
+
+                        var doc = GlOps.Post(gl, new DocReq(
+                            Type: "manual",
+                            Date: line.BookingDate,
+                            Contact: null,
+                            Location: null,
+                            ToLocation: null,
+                            Lines: [bankLine, offsetLine],
+                            ExternalDocNo: string.IsNullOrWhiteSpace(line.Reference) ? null : line.Reference));
+
+                        importStore.MarkLineMatched(bookId, line.Id, doc.No, null);
+                        proposal.Applied = true;
+                        applied.Add(new AppliedProposalItem(line.Id, proposal.MatchKind, doc.No, null, line.Amount));
+                    }
+                    else
+                    {
+                        skippedCount++;
+                    }
+                }
+                catch (Exception ex) when (ex is ArgumentException or DomainException)
+                {
+                    errors.Add(new ApplyProposalError(proposal.LineId, ex.Message));
+                }
+            }
+
+            if (applied.Count > 0)
+                gl.Save();
+        }
+
+        matchStore.UpdateSession(session);
+
+        return new ApplyProposalsResult(
+            session.Id,
+            applied.Count,
+            skippedCount,
+            applied,
+            errors);
+    }
+
+    // =========================================================================
+    // Scoring Engine Helpers
+    // =========================================================================
+
+    static PaymentMatchProposal ScoreLine(
+        GlBook gl,
+        ImportedStatementLine line,
+        List<CvEntry> openCv,
+        Dictionary<int, Contact> contacts,
+        Dictionary<string, BankAccount> bankByCode,
+        string companyCurrency,
+        List<PaymentMatchRule> activeRules,
+        HashSet<(CvSide Side, int EntryNo)> usedCvKeys,
+        int? dateToleranceDays)
+    {
+        var baseProposal = new PaymentMatchProposal
+        {
+            LineId = line.Id,
+            LineDate = line.BookingDate,
+            Amount = line.Amount,
+            Counterparty = line.Counterparty,
+            Reference = line.Reference,
+            Confidence = MatchConfidence.None,
+            Score = 0,
+            MatchKind = "Unmatched",
+            Reason = "未找到匹配的未结清往来分录或自动规则"
+        };
+
+        if (line.Amount == 0m)
+        {
+            baseProposal.Reason = "交易金额为 0，跳过匹配";
+            return baseProposal;
+        }
+
+        var combinedText = $"{line.Reference} {line.Counterparty} {line.Description} {line.ExternalId}";
+        var absAmt = Math.Abs(line.Amount);
+        var side = line.Amount > 0m ? CvSide.Customer : CvSide.Vendor;
+        var expectedSign = side == CvSide.Customer ? 1 : -1;
+
+        var bankCcy = bankByCode.TryGetValue(line.BankAccountCode, out var bAcc) ? bAcc.Currency : "";
+
+        // Filter open AR/AP entries by side, expected sign, availability, and currency compatibility
+        var candidates = openCv
+            .Where(e => e.Side == side
+                && Math.Sign(e.Remaining) == expectedSign
+                && !usedCvKeys.Contains((e.Side, e.No))
+                && IsCurrencyCompatible(e.Currency, bankCcy, line.Currency, companyCurrency))
+            .ToList();
+
+        bool MatchesAmount(CvEntry e) =>
+            Math.Abs(e.Remaining) == absAmt || gl.DueOn(e, line.BookingDate) == absAmt;
+
+        // Tier 1: Exact doc / external ref match + matching amount -> score 100 (Exact)
+        var exactHit = candidates
+            .Where(e => MatchesDocOrExtRef(e, combinedText) && MatchesAmount(e))
+            .OrderBy(e => Math.Abs((line.BookingDate - e.Date).Days))
+            .ThenBy(e => e.No)
+            .FirstOrDefault();
+
+        if (exactHit != null)
+        {
+            usedCvKeys.Add((exactHit.Side, exactHit.No));
+            var contactName = contacts.TryGetValue(exactHit.ContactId, out var c) ? c.Name : "";
+            baseProposal.Confidence = MatchConfidence.Exact;
+            baseProposal.Score = 100;
+            baseProposal.MatchKind = side == CvSide.Customer ? "CustomerCv" : "VendorCv";
+            baseProposal.SuggestedContactName = contactName;
+            baseProposal.SuggestedDocNo = exactHit.DocNo;
+            baseProposal.SuggestedCvEntryNo = exactHit.No;
+            baseProposal.Reason = $"单据/外部参考号匹配 ({exactHit.DocNo}) 且金额精确一致";
+            return baseProposal;
+        }
+
+        // Tier 2: Exact remaining amount + counterparty match -> score 90 (High)
+        var highHit = candidates
+            .Where(e => MatchesAmount(e)
+                && contacts.TryGetValue(e.ContactId, out var c)
+                && MatchesCounterparty(c, line.Counterparty, combinedText))
+            .OrderBy(e => Math.Abs((line.BookingDate - e.DueDate).Days))
+            .ThenBy(e => e.Date)
+            .ThenBy(e => e.No)
+            .FirstOrDefault();
+
+        if (highHit != null)
+        {
+            usedCvKeys.Add((highHit.Side, highHit.No));
+            var contactName = contacts.TryGetValue(highHit.ContactId, out var c) ? c.Name : "";
+            baseProposal.Confidence = MatchConfidence.High;
+            baseProposal.Score = 90;
+            baseProposal.MatchKind = side == CvSide.Customer ? "CustomerCv" : "VendorCv";
+            baseProposal.SuggestedContactName = contactName;
+            baseProposal.SuggestedDocNo = highHit.DocNo;
+            baseProposal.SuggestedCvEntryNo = highHit.No;
+            baseProposal.Reason = $"对方名称 ({contactName}) 与未结清金额精确一致";
+            return baseProposal;
+        }
+
+        // Tier 3: Active PaymentMatchRule match (keyword / counterparty / amount range) -> score 80 (Rule)
+        var matchedRule = activeRules.FirstOrDefault(r => RuleMatchesLine(r, line, combinedText));
+        if (matchedRule != null)
+        {
+            baseProposal.Confidence = MatchConfidence.Rule;
+            baseProposal.Score = 80;
+            baseProposal.MatchKind = "GlRule";
+            baseProposal.SuggestedAccountCode = matchedRule.TargetAccountCode;
+            baseProposal.SuggestedTaxCode = matchedRule.TargetTaxCode;
+            baseProposal.RuleId = matchedRule.Id;
+            baseProposal.Reason = $"命中自动规则「{matchedRule.Name}」(优先级 {matchedRule.Priority}) → 科目 {matchedRule.TargetAccountCode}";
+            return baseProposal;
+        }
+
+        // Tier 4: Exact remaining amount alone -> score 75 (Medium)
+        var amountHits = candidates
+            .Where(e => MatchesAmount(e)
+                && (dateToleranceDays == null || Math.Abs((line.BookingDate - e.Date).Days) <= dateToleranceDays.Value
+                    || Math.Abs((line.BookingDate - e.DueDate).Days) <= dateToleranceDays.Value))
+            .OrderBy(e => Math.Abs((line.BookingDate - e.DueDate).Days))
+            .ThenBy(e => e.Date)
+            .ThenBy(e => e.No)
+            .ToList();
+
+        if (amountHits.Count > 0)
+        {
+            var mediumHit = amountHits[0];
+            usedCvKeys.Add((mediumHit.Side, mediumHit.No));
+            var contactName = contacts.TryGetValue(mediumHit.ContactId, out var c) ? c.Name : "";
+            baseProposal.Confidence = MatchConfidence.Medium;
+            baseProposal.Score = 75;
+            baseProposal.MatchKind = side == CvSide.Customer ? "CustomerCv" : "VendorCv";
+            baseProposal.SuggestedContactName = contactName;
+            baseProposal.SuggestedDocNo = mediumHit.DocNo;
+            baseProposal.SuggestedCvEntryNo = mediumHit.No;
+            baseProposal.Reason = amountHits.Count == 1
+                ? $"未结清金额唯一匹配 ({mediumHit.DocNo})"
+                : $"未结清金额精确匹配 ({mediumHit.DocNo}，共 {amountHits.Count} 笔候选，按到期日最近推荐)";
+            return baseProposal;
+        }
+
+        return baseProposal;
+    }
+
+    static bool IsCurrencyCompatible(string entryCurrency, string bankCurrency, string lineCurrency, string companyCurrency)
+    {
+        if (!string.IsNullOrEmpty(bankCurrency))
+            return entryCurrency.Equals(bankCurrency, StringComparison.OrdinalIgnoreCase);
+
+        if (string.IsNullOrEmpty(entryCurrency))
+            return string.IsNullOrEmpty(lineCurrency) || lineCurrency.Equals(companyCurrency, StringComparison.OrdinalIgnoreCase);
+
+        return entryCurrency.Equals(lineCurrency, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool MatchesDocOrExtRef(CvEntry e, string text)
+    {
+        if (!string.IsNullOrWhiteSpace(e.DocNo) && ContainsWholeWord(text, e.DocNo))
+            return true;
+        if (!string.IsNullOrWhiteSpace(e.ExtDocNo) && ContainsWholeWord(text, e.ExtDocNo))
+            return true;
+        return false;
+    }
+
+    static bool ContainsWholeWord(string text, string needle)
+    {
+        var n = needle.Trim();
+        if (n.Length == 0) return false;
+        var from = 0;
+        while (from < text.Length)
+        {
+            var idx = text.IndexOf(n, from, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return false;
+            var end = idx + n.Length;
+            var beforeOk = idx == 0 || !char.IsLetterOrDigit(text[idx - 1]);
+            var afterOk = end >= text.Length || !char.IsLetterOrDigit(text[end]);
+            if (beforeOk && afterOk) return true;
+            from = idx + Math.Max(1, n.Length);
+        }
+        return false;
+    }
+
+    static bool MatchesCounterparty(Contact contact, string lineCounterparty, string combinedText)
+    {
+        if (!string.IsNullOrWhiteSpace(contact.Name))
+        {
+            if (combinedText.Contains(contact.Name, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrWhiteSpace(lineCounterparty)
+                && contact.Name.Contains(lineCounterparty.Trim(), StringComparison.OrdinalIgnoreCase)
+                && lineCounterparty.Trim().Length >= 2)
+                return true;
+
+            // Prefix/token match (e.g. "Acme Corp (US)" vs "ACME CORP")
+            var firstPart = contact.Name.Split([' ', '（', '('], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            if (firstPart.Length >= 4 && combinedText.Contains(firstPart, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            var nameTokens = TokenizeWords(contact.Name);
+            if (nameTokens.Count > 0)
+            {
+                var textTokens = TokenizeWords(combinedText);
+                var hits = nameTokens.Count(t => textTokens.Contains(t));
+                if (hits == nameTokens.Count || (nameTokens.Count >= 2 && hits * 2 >= nameTokens.Count))
+                    return true;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(contact.SearchName)
+            && combinedText.Contains(contact.SearchName, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(contact.Code) && contact.Code.Length >= 3
+            && ContainsWholeWord(combinedText, contact.Code))
+            return true;
+
+        return false;
+    }
+
+    static HashSet<string> TokenizeWords(string s)
+    {
+        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var start = -1;
+        for (var i = 0; i <= s.Length; i++)
+        {
+            var isAlnum = i < s.Length && char.IsLetterOrDigit(s[i]);
+            if (isAlnum && start < 0) start = i;
+            else if (!isAlnum && start >= 0)
+            {
+                var tok = s[start..i];
+                if (tok.Length >= 2) tokens.Add(tok);
+                start = -1;
+            }
+        }
+        return tokens;
+    }
+
+    static bool RuleMatchesLine(PaymentMatchRule rule, ImportedStatementLine line, string combinedText)
+    {
+        if (!rule.Active || line.Amount == 0m) return false;
+
+        var dirOk = rule.Direction switch
+        {
+            MatchDirection.Both => true,
+            MatchDirection.Credit => line.Amount > 0m,
+            MatchDirection.Debit => line.Amount < 0m,
+            _ => false
+        };
+        if (!dirOk) return false;
+
+        var absAmt = Math.Abs(line.Amount);
+        if (rule.MinAmount is decimal min && absAmt < min) return false;
+        if (rule.MaxAmount is decimal max && absAmt > max) return false;
+
+        if (!string.IsNullOrWhiteSpace(rule.KeywordContains)
+            && !combinedText.Contains(rule.KeywordContains.Trim(), StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(rule.CounterpartyContains))
+        {
+            var needle = rule.CounterpartyContains.Trim();
+            var matchCp = line.Counterparty.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || combinedText.Contains(needle, StringComparison.OrdinalIgnoreCase);
+            if (!matchCp) return false;
+        }
+
+        return true;
+    }
+
+    static MatchDirection ParseDirection(string? raw) => (raw?.Trim().ToLowerInvariant()) switch
+    {
+        null or "" or "both" or "any" or "双向" => MatchDirection.Both,
+        "credit" or "inflow" or "receipt" or "crdt" or "收款" or "收入" or "贷方" => MatchDirection.Credit,
+        "debit" or "outflow" or "payment" or "dbit" or "付款" or "支出" or "借方" => MatchDirection.Debit,
+        _ => throw new ArgumentException($"无效方向：{raw}（支持 Both / Credit / Debit）")
+    };
+
+    static string FormatRuleMemo(PaymentMatchRule? rule, ImportedStatementLine line)
+    {
+        if (!string.IsNullOrWhiteSpace(rule?.MemoTemplate))
+        {
+            return rule.MemoTemplate
+                .Replace("{description}", line.Description, StringComparison.OrdinalIgnoreCase)
+                .Replace("{counterparty}", line.Counterparty, StringComparison.OrdinalIgnoreCase)
+                .Replace("{reference}", line.Reference, StringComparison.OrdinalIgnoreCase)
+                .Replace("{date}", line.BookingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
+                .Replace("{amount}", Math.Abs(line.Amount).ToString("0.##", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
+                .Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(line.Description)) return line.Description;
+        if (!string.IsNullOrWhiteSpace(rule?.Name)) return $"{rule.Name} {line.Reference}".Trim();
+        return $"银行自动匹配过账 {line.Reference}".Trim();
+    }
+}

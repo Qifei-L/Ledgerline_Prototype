@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "code": "ifrs-en",
+  "name": "International General Starter Pack (IFRS)",
+  "country": "INTL",
+  "language": "en",
+  "standard": "IFRS",
+  "description": "Clean international IFRS starter chart of accounts and posting setup with configurable base currency.",
+  "gl": {
+    "base_currency": {
+      "code": "USD",
+      "scale": 2,
+      "rounding": "half_even",
+      "rounding_gain_account": "7210",
+      "rounding_loss_account": "7210"
+    },
+    "parallel_currencies": [],
+    "foreign_currencies": [],
+    "default_fiscal_start_month": 1,
+    "retained_earnings_account": "3200",
+    "auto_close": true,
+    "categories": [
+      { "key": "cash", "root": "assets", "description": "Cash and Cash Equivalents", "cash_flow": "cash_accounts" },
+      { "key": "receivables", "root": "assets", "description": "Trade and Other Receivables", "cash_flow": "operating_activities" },
+      { "key": "inventory", "root": "assets", "description": "Inventories", "cash_flow": "operating_activities" },
+      { "key": "fixed_assets", "root": "assets", "description": "Property, Plant and Equipment", "cash_flow": "investing_activities" },
+      { "key": "payables", "root": "liabilities", "description": "Trade and Other Payables", "cash_flow": "operating_activities" },
+      { "key": "tax_liab", "root": "liabilities", "description": "Tax Liabilities", "cash_flow": "operating_activities" },
+      { "key": "borrowings", "root": "liabilities", "description": "Borrowings", "cash_flow": "financing_activities" },
+      { "key": "equity", "root": "equity", "description": "Shareholders Equity", "cash_flow": "retained_earnings" },
+      { "key": "revenue", "root": "income", "description": "Revenue" },
+      { "key": "other_income", "root": "income", "description": "Other Income", "other_income_expense": true },
+      { "key": "cogs", "root": "cost_of_goods_sold", "description": "Cost of Sales" },
+      { "key": "operating_expenses", "root": "expense", "description": "Operating Expenses" },
+      { "key": "finance_costs", "root": "expense", "description": "Finance Costs", "other_income_expense": true },
+      { "key": "income_tax", "root": "expense", "description": "Income Tax Expense", "other_income_expense": true }
+    ],
+    "accounts": [
+      { "code": "1010", "name": "Cash on Hand", "class": "asset", "category": "cash", "control": "bank_accounts" },
+      { "code": "1020", "name": "Operating Bank Account", "class": "asset", "category": "cash", "control": "bank_accounts" },
+      { "code": "1100", "name": "Accounts Receivable", "class": "asset", "category": "receivables", "control": "customers" },
+      { "code": "1150", "name": "Prepaid Expenses", "class": "asset", "category": "receivables" },
+      { "code": "1180", "name": "Input Tax Receivable", "class": "asset", "category": "receivables" },
+      { "code": "1200", "name": "Inventory", "class": "asset", "category": "inventory", "control": "inventory" },
+      { "code": "1500", "name": "Fixed Assets - Cost", "class": "asset", "category": "fixed_assets", "control": "fixed_assets" },
+      { "code": "1510", "name": "Accumulated Depreciation", "class": "asset", "category": "fixed_assets" },
+      { "code": "2000", "name": "Accounts Payable", "class": "liability", "category": "payables", "control": "vendors" },
+      { "code": "2100", "name": "Unearned Revenue", "class": "liability", "category": "payables" },
+      { "code": "2200", "name": "Output Tax Payable", "class": "liability", "category": "tax_liab" },
+      { "code": "2250", "name": "Income Tax Payable", "class": "liability", "category": "tax_liab" },
+      { "code": "2500", "name": "Long-Term Debt", "class": "liability", "category": "borrowings" },
+      { "code": "3100", "name": "Share Capital", "class": "equity", "category": "equity" },
+      { "code": "3200", "name": "Retained Earnings", "class": "equity", "category": "equity" },
+      { "code": "4000", "name": "Sales Revenue - Goods", "class": "revenue", "category": "revenue" },
+      { "code": "4100", "name": "Service Revenue", "class": "revenue", "category": "revenue" },
+      { "code": "4900", "name": "Interest Income", "class": "revenue", "category": "other_income" },
+      { "code": "5000", "name": "Cost of Goods Sold", "class": "expense", "category": "cogs" },
+      { "code": "5100", "name": "Direct Cost Applied", "class": "expense", "category": "cogs" },
+      { "code": "5200", "name": "Inventory Adjustments", "class": "expense", "category": "cogs" },
+      { "code": "6100", "name": "Salaries and Wages", "class": "expense", "category": "operating_expenses" },
+      { "code": "6200", "name": "Rent and Facilities", "class": "expense", "category": "operating_expenses" },
+      { "code": "6300", "name": "Office and General Expenses", "class": "expense", "category": "operating_expenses" },
+      { "code": "6400", "name": "Depreciation Expense", "class": "expense", "category": "operating_expenses" },
+      { "code": "7100", "name": "Interest Expense", "class": "expense", "category": "finance_costs" },
+      { "code": "7200", "name": "Foreign Exchange Gain/Loss", "class": "expense", "category": "finance_costs" },
+      { "code": "7210", "name": "Rounding Differences", "class": "expense", "category": "finance_costs" },
+      { "code": "8100", "name": "Income Tax Expense", "class": "expense", "category": "income_tax" }
+    ],
+    "business_groups": [
+      { "code": "DOMESTIC", "description": "Domestic" },
+      { "code": "FOREIGN", "description": "International" }
+    ],
+    "product_groups": [
+      { "code": "GOODS", "description": "Goods" },
+      { "code": "SERVICES", "description": "Services" }
+    ],
+    "posting_setup": [
+      {
+        "business_group": "DOMESTIC",
+        "product_group": "GOODS",
+        "accounts": {
+          "sales": "4000",
+          "purchases": "5100",
+          "cost_of_sales": "5000",
+          "inventory_adjustment": "5200",
+          "direct_cost_applied": "5100",
+          "sales_prepayments": "2100",
+          "purchase_prepayments": "1150"
+        }
+      },
+      {
+        "business_group": "DOMESTIC",
+        "product_group": "SERVICES",
+        "accounts": {
+          "sales": "4100",
+          "purchases": "6300",
+          "sales_prepayments": "2100",
+          "purchase_prepayments": "1150"
+        }
+      }
+    ],
+    "numbering": {
+      "valuation": { "prefix": "FXV-", "digits": 6 },
+      "closing": { "prefix": "CLS-", "digits": 6 },
+      "voucher": { "prefix": "JV-", "digits": 5 }
+    },
+    "reason_codes": [
+      { "code": "CORRECTION", "description": "Correction / Reversal" },
+      { "code": "YEAREND", "description": "Year-End Closing" }
+    ],
+    "dimensions": []
+  },
+  "tax": {
+    "vat_business_groups": [
+      { "code": "DOMESTIC", "description": "Domestic" },
+      { "code": "EXPORT", "description": "Export" }
+    ],
+    "vat_product_groups": [
+      { "code": "STANDARD", "description": "Standard Rate" },
+      { "code": "ZERO", "description": "Zero Rate" }
+    ],
+    "vat_rates": [
+      { "business_group": "DOMESTIC", "product_group": "STANDARD", "identifier": "STD", "rate_pct": "0", "reverse_charge": false, "sales_vat_account": "2200", "purchase_vat_account": "1180" },
+      { "business_group": "EXPORT", "product_group": "ZERO", "identifier": "ZERO", "rate_pct": "0", "reverse_charge": false }
+    ],
+    "wht_rates": []
+  },
+  "ar_ap": {
+    "customer_posting_groups": [
+      { "code": "DOMESTIC", "description": "Domestic Customers", "control_account": "1100" }
+    ],
+    "vendor_posting_groups": [
+      { "code": "DOMESTIC", "description": "Domestic Vendors", "control_account": "2000" }
+    ],
+    "payment_terms": [
+      { "code": "DUE", "description": "Due on Receipt", "due_days": 0 },
+      { "code": "NET30", "description": "Net 30 Days", "due_days": 30 }
+    ],
+    "statutory_vendors": []
+  },
+  "bank": {
+    "posting_groups": [
+      { "code": "CASH", "description": "Cash", "gl_account": "1010" },
+      { "code": "BANK", "description": "Operating Bank", "gl_account": "1020" }
+    ],
+    "payment_methods": [
+      { "code": "CASH", "description": "Cash", "balancing_gl_account": "1010" },
+      { "code": "BANK", "description": "Bank Transfer" }
+    ]
+  },
+  "inventory": {
+    "units_of_measure": [
+      { "code": "PCS", "description": "Piece", "iso_code": "H87" },
+      { "code": "HR", "description": "Hour", "iso_code": "HUR" }
+    ],
+    "posting_groups": [
+      { "code": "DEFAULT", "description": "Default Inventory", "inventory_account": "1200" }
+    ]
+  },
+  "document_series": [
+    { "code": "SI", "description": "Sales Invoice", "prefix": "SI-{YYYY}-", "digits": 4 },
+    { "code": "SC", "description": "Sales Credit Memo", "prefix": "SC-{YYYY}-", "digits": 4 },
+    { "code": "PI", "description": "Purchase Invoice", "prefix": "PI-{YYYY}-", "digits": 4 },
+    { "code": "PO", "description": "Purchase Order", "prefix": "PO-{YYYY}-", "digits": 4 }
+  ],
+  "voucher_templates": [],
+  "default_modules": ["gl", "ar_ap", "bank", "tax", "trade", "inventory"]
+}

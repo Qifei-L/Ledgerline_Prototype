@@ -11,7 +11,7 @@
 <DrillBar Drill="_drill" OnChange="StateHasChanged" />
 @if (_analysis)
 {
-    <AnalysisMode Page="ile" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="@(d => { foreach (var (k, v) in d) _drill[k] = v; _analysis = false; _page = 1; })" />
+    <AnalysisMode Page="ile" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="@(d => { foreach (var (k, v) in d) _drill[k] = v; _analysis = false; })" />
     return;
 }
 @{
@@ -29,7 +29,6 @@
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
     [SupplyParameterFromQuery(Name = "location")] public int? Location { get; set; }
-    int _page = 1;
     bool _analysis;
     Dictionary<int, decimal> _cost = new(), _exp = new(), _inv = new();
     decimal Inv(Ile e) => e.FromReceipt ? _inv.GetValueOrDefault(e.No) : e.Qty;

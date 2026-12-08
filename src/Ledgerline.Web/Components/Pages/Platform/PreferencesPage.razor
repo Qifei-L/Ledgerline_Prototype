@@ -1,0 +1,221 @@
+@page "/platform/preferences"
+@inject WebSessionState Session
+@inject UserPreferenceService PrefService
+@inject AuthService Auth
+@inject NotificationService Notify
+
+<PageTitle>用户偏好设置</PageTitle>
+
+<RadzenStack Gap="1.25rem">
+    <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">用户偏好设置（全局偏好 · 账套级默认维度 · 密码安全）</RadzenText>
+
+    @if (!Session.IsAuthenticated || Session.CurrentUser == null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">请先登录以管理个人偏好设置。</RadzenAlert>
+    }
+    else
+    {
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="12" SizeMD="6">
+                <RadzenCard Variant="Variant.Outlined">
+                    <RadzenStack Gap="0.75rem">
+                        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">全局界面与区域偏好</RadzenText>
+                        <RadzenRow>
+                            <RadzenColumn Size="6">
+                                <RadzenFormField Text="界面语言" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenDropDown TValue="string" Data="@_languages" TextProperty="Label" ValueProperty="Code" @bind-Value="_language" Style="width:100%" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                            <RadzenColumn Size="6">
+                                <RadzenFormField Text="Radzen 主题" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenDropDown TValue="string" Data="@_themes" TextProperty="Label" ValueProperty="Code" @bind-Value="_theme" Style="width:100%" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                        </RadzenRow>
+                        <RadzenRow>
+                            <RadzenColumn Size="6">
+                                <RadzenFormField Text="个人时区" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenDropDown TValue="string" Data="@_timeZones" @bind-Value="_timeZone" Style="width:100%" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                            <RadzenColumn Size="6">
+                                <RadzenFormField Text="默认登录账套" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenDropDown TValue="int?" Data="@Session.AccessibleBooks" TextProperty="BookName" ValueProperty="BookId"
+                                                    AllowClear="true" @bind-Value="_defaultBookId" Style="width:100%" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                        </RadzenRow>
+                        <RadzenRow>
+                            <RadzenColumn Size="4">
+                                <RadzenFormField Text="日期格式" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenTextBox @bind-Value="_dateFormat" Style="width:100%" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                            <RadzenColumn Size="4">
+                                <RadzenFormField Text="数字格式" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenTextBox @bind-Value="_numberFormat" Style="width:100%" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                            <RadzenColumn Size="4">
+                                <RadzenFormField Text="默认每页条数" Variant="Variant.Outlined" Style="width:100%">
+                                    <RadzenNumeric @bind-Value="_pageSize" Min="10" Max="200" Style="width:100%" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                        </RadzenRow>
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="1.5rem">
+                            <label style="display:inline-flex;align-items:center;gap:6px">
+                                <RadzenCheckBox @bind-Value="_sidebarExpanded" /> 默认展开左侧导航栏
+                            </label>
+                            <label style="display:inline-flex;align-items:center;gap:6px">
+                                <RadzenCheckBox @bind-Value="_compactTables" /> 表格使用紧凑密度
+                            </label>
+                        </RadzenStack>
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                            <RadzenButton Text="保存全局偏好" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="@SaveGlobal" />
+                            <RadzenButton Text="恢复默认" Icon="restart_alt" ButtonStyle="ButtonStyle.Light" Click="@ResetGlobal" />
+                        </RadzenStack>
+                    </RadzenStack>
+                </RadzenCard>
+            </RadzenColumn>
+
+            <RadzenColumn Size="12" SizeMD="6">
+                <RadzenStack Gap="1rem">
+                    <RadzenCard Variant="Variant.Outlined">
+                        <RadzenStack Gap="0.75rem">
+                            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">当前账套级默认操作偏好（@Session.ActiveBookCode · #@Session.ActiveBookId）</RadzenText>
+                            <RadzenFormField Text="默认仓库代码" Variant="Variant.Outlined" Style="width:100%">
+                                <RadzenTextBox @bind-Value="_bookLocation" Placeholder="如 MAIN" Style="width:100%" />
+                            </RadzenFormField>
+                            <RadzenRow>
+                                <RadzenColumn Size="6">
+                                    <RadzenFormField Text="默认部门维度" Variant="Variant.Outlined" Style="width:100%">
+                                        <RadzenTextBox @bind-Value="_bookDept" Placeholder="如 销售部" Style="width:100%" />
+                                    </RadzenFormField>
+                                </RadzenColumn>
+                                <RadzenColumn Size="6">
+                                    <RadzenFormField Text="默认项目维度" Variant="Variant.Outlined" Style="width:100%">
+                                        <RadzenTextBox @bind-Value="_bookProject" Placeholder="如 PRJ-01" Style="width:100%" />
+                                    </RadzenFormField>
+                                </RadzenColumn>
+                            </RadzenRow>
+                            <RadzenButton Text="保存账套偏好" Icon="save" ButtonStyle="ButtonStyle.Secondary" Click="@SaveBookPrefs" Disabled="@(Session.ActiveBookId == null)" />
+                        </RadzenStack>
+                    </RadzenCard>
+
+                    <RadzenCard Variant="Variant.Outlined">
+                        <RadzenStack Gap="0.75rem">
+                            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">修改登录密码（自动递增 TokenVersion 吊销旧 JWT）</RadzenText>
+                            <RadzenFormField Text="当前密码" Variant="Variant.Outlined" Style="width:100%"><RadzenPassword @bind-Value="_oldPass" Style="width:100%" /></RadzenFormField>
+                            <RadzenFormField Text="新密码（至少 6 位）" Variant="Variant.Outlined" Style="width:100%"><RadzenPassword @bind-Value="_newPass" Style="width:100%" /></RadzenFormField>
+                            @if (_passErr != null)
+                            {
+                                <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_passErr</RadzenAlert>
+                            }
+                            <RadzenButton Text="修改密码并刷新令牌" Icon="lock_reset" ButtonStyle="ButtonStyle.Warning" Click="@ChangePassword" />
+                        </RadzenStack>
+                    </RadzenCard>
+                </RadzenStack>
+            </RadzenColumn>
+        </RadzenRow>
+    }
+</RadzenStack>
+
+@code {
+    record OptionItem(string Code, string Label);
+    static readonly OptionItem[] _languages =
+    [
+        new("zh-CN", "简体中文 (zh-CN)"),
+        new("en-US", "English (en-US)"),
+        new("km-KH", "ភាសាខ្មែរ (km-KH)"),
+        new("th-TH", "ภาษาไทย (th-TH)"),
+        new("vi-VN", "Tiếng Việt (vi-VN)")
+    ];
+    static readonly OptionItem[] _themes =
+    [
+        new("standard", "Standard（标准）"),
+        new("dark", "Dark（深色）"),
+        new("material", "Material"),
+        new("fluent", "Fluent"),
+        new("software", "Software")
+    ];
+    static readonly string[] _timeZones =
+        ["Asia/Shanghai", "Asia/Bangkok", "Asia/Ho_Chi_Minh", "Asia/Phnom_Penh", "Asia/Singapore", "UTC", "America/New_York"];
+
+    string _language = "zh-CN", _theme = "standard", _timeZone = "Asia/Shanghai", _dateFormat = "yyyy-MM-dd", _numberFormat = "N2";
+    int? _defaultBookId;
+    int _pageSize = 25;
+    bool _sidebarExpanded = true, _compactTables = true;
+
+    string _bookLocation = "", _bookDept = "", _bookProject = "";
+    string _oldPass = "", _newPass = "";
+    string? _passErr;
+
+    protected override void OnInitialized() => LoadFromState();
+
+    void LoadFromState()
+    {
+        if (Session.CurrentUser == null) return;
+        var eff = PrefService.GetEffective(Session.CurrentUser.Id, Session.ActiveBookId);
+        _language = eff.Global.Language;
+        _theme = eff.Global.Theme;
+        _timeZone = eff.Global.TimeZone;
+        _dateFormat = eff.Global.DateFormat;
+        _numberFormat = eff.Global.NumberFormat;
+        _defaultBookId = eff.Global.DefaultBookId;
+        _pageSize = eff.Global.PageSize;
+        _sidebarExpanded = eff.Global.SidebarExpanded;
+        _compactTables = eff.Global.CompactTables;
+
+        _bookLocation = eff.Book?.DefaultLocationCode ?? "";
+        _bookDept = eff.Book?.DefaultDept ?? "";
+        _bookProject = eff.Book?.DefaultProject ?? "";
+    }
+
+    void SaveGlobal()
+    {
+        try
+        {
+            PrefService.UpdateGlobal(Session.CurrentUser!.Id, new UpdatePreferencesReq(
+                Language: _language, Theme: _theme, TimeZone: _timeZone, DateFormat: _dateFormat,
+                NumberFormat: _numberFormat, DefaultBookId: _defaultBookId, ClearDefaultBook: _defaultBookId == null,
+                PageSize: _pageSize, SidebarExpanded: _sidebarExpanded, CompactTables: _compactTables));
+            Session.ReloadProfile();
+            Notify.Notify(NotificationSeverity.Success, "全局偏好已保存", $"{_language} · {_theme} · {_timeZone}");
+        }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "保存失败", ex.Message); }
+    }
+
+    void ResetGlobal()
+    {
+        PrefService.ResetGlobal(Session.CurrentUser!.Id);
+        Session.ReloadProfile();
+        LoadFromState();
+        Notify.Notify(NotificationSeverity.Info, "已恢复默认偏好", "所有个人设置已重置");
+    }
+
+    void SaveBookPrefs()
+    {
+        if (Session.ActiveBookId is not int bid) return;
+        try
+        {
+            PrefService.UpdateBookPreferences(Session.CurrentUser!.Id, bid,
+                new UpdateBookPreferencesReq(_bookLocation, _bookDept, _bookProject));
+            Session.ReloadProfile();
+            Notify.Notify(NotificationSeverity.Success, "账套级偏好已保存", Session.ActiveBookCode);
+        }
+        catch (Exception ex) { Notify.Notify(NotificationSeverity.Error, "保存失败", ex.Message); }
+    }
+
+    void ChangePassword()
+    {
+        try
+        {
+            _passErr = null;
+            Auth.ChangePassword(Session.CurrentUser!.Id, new ChangePasswordReq(_oldPass, _newPass), "Radzen.Blazor Web");
+            Session.ReloadProfile();
+            _oldPass = _newPass = "";
+            Notify.Notify(NotificationSeverity.Success, "密码已修改", $"TokenVersion 已递增至 v{Session.CurrentUser.TokenVersion}，旧令牌全部失效");
+        }
+        catch (Exception ex) { _passErr = ex.Message; }
+    }
+}

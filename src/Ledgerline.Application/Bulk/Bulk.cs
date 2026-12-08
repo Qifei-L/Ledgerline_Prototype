@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Prototypes.GeneralLedger;
 
@@ -79,7 +80,7 @@ public static class Bulk
             var party = g.Type == "purchase" ? Vendors[g.Contact] : g.Type == "sale" ? Customers[g.Contact] : null;
             var req = new DocReq(g.Type, g.Date, party, Locs[g.Loc], g.Type == "transfer" ? Locs[g.ToLoc] : null, [line]);
             try { GlOps.Post(gl, req); }
-            catch (ArgumentException e) { if (failed.Count < 5) failed.Add(e.Message); }
+            catch (Exception e) when (e is ArgumentException or DomainException) { if (failed.Count < 5) failed.Add(e.Message); }
         }
         var postMs = sw.ElapsedMilliseconds;
         sw.Restart();

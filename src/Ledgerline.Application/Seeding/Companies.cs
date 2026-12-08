@@ -33,7 +33,7 @@ static class Kit
     public static LineReq L(string item, decimal qty, decimal price, string? tax = null) =>
         new(item, qty, price, tax, null, 0, 0, null);
     public static GlDoc Bc(GlBook gl, string type, DateTime date, string contact, params LineReq[] lines) =>
-        GlOps.Post(gl, new DocReq(type, date, contact, null, null, lines.ToList()));
+        GlOps.Post(gl, new DocReq(type, date, contact, gl.M.Locations.FirstOrDefault()?.Name, null, lines.ToList()));
     /// A payment applied to the invoice: all that is left, or the amount given (WHT and unrealized VAT in proportion).
     public static GlDoc Pay(GlBook gl, GlDoc invoice, DateTime date, string? bank = null, decimal? amount = null) => gl.PostPayment(new(invoice.No, date, bank, amount));
 

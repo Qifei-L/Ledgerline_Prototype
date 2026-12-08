@@ -1,72 +1,309 @@
 @page "/gl/inventory-cost-spec"
 @inject GlBook Gl
 @inject IJSRuntime JS
-@using Ledgerline.Prototypes.Components.Pages.Finance
 
 @* BC report Invt. Valuation - Cost Spec.: inventory at a valuation date, cost split by value entry type. *@
-<PageTitle>存货估值—成本构成</PageTitle>
+<PageTitle>存货估值—成本构成表 · @Gl.Company.Name</PageTitle>
+
 @{
     var asOf = _asOf ?? Gl.WorkDate;
     var invq = Gl.InvoicedQtys(asOf);
-    var rows = Rows(asOf, invq);
+    var rows = BuildRows(asOf, invq);
     var (inv, _) = Gl.InventoryAccounts();
     var glInv = inv.Sum(a => Gl.BalanceAt(a, asOf));
+
+    var sumQty = rows.Sum(r => r.Qty);
+    var sumInvoiced = rows.Sum(r => r.Invoiced);
+    var sumDirect = rows.Sum(r => r.Direct);
+    var sumIndirect = rows.Sum(r => r.Indirect);
+    var sumReval = rows.Sum(r => r.Revaluation);
+    var sumRounding = rows.Sum(r => r.Rounding);
+    var sumVariance = rows.Sum(r => r.Variance);
+    var sumInvTotal = rows.Sum(r => r.InventoryTotal);
+    var diff = sumInvTotal - glInv;
+    var reconciled = diff == 0m;
 }
-<ActionBar>
-    <DateField Label="估值日期" @bind-Value="_asOf" Required="true" />
-    <MudSelect T="bool" @bind-Value="_byValuation" Label="价值分录按" Dense="true" Margin="Margin.Dense" Style="width:150px">
-        <MudSelectItem T="bool" Value="true">成本日期（估值日期）</MudSelectItem>
-        <MudSelectItem T="bool" Value="false">过账日期</MudSelectItem>
-    </MudSelect>
-    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" OnClick="@(() => JS.InvokeVoidAsync("print"))">打印</MudButton>
-</ActionBar>
-<MudText Typo="Typo.caption" Class="d-block mb-2 ll-desc">按「成本日期」看时，之后才过账的附加费、调整也算进去，可能和同日总账不一样；按「过账日期」看就和总账一致。</MudText>
-<MudPaper Elevation="0" Style="border:1px solid var(--ll-border);overflow-x:auto">
-    <MudSimpleTable Dense="true" Hover="true">
-        <thead><tr><th>编号</th><th>描述</th><th>单位</th><th class="text-right">库存数量</th><th class="text-right">已开票数量</th>
-            <th class="text-right">直接成本</th><th class="text-right">间接成本</th><th class="text-right">重估</th><th class="text-right">尾差</th><th class="text-right">差异</th>
-            <th class="text-right">合计</th><th class="text-right">单位成本</th></tr></thead>
+
+@* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
+<div class="ll-rep-bar">
+    <div class="ll-rep-bar-left">
+        <span style="color:var(--ll-muted);font-size:0.8rem;font-weight:500">估值日期</span>
+        <div class="ll-search" style="width:142px">
+            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="估值日期" />
+        </div>
+
+        <div class="ll-seg" role="tablist" aria-label="价值分录取数日期">
+            <button type="button" class="ll-seg-btn @(_byValuation ? "active" : "")" @onclick="@(() => _byValuation = true)">按成本日期（估值日期）</button>
+            <button type="button" class="ll-seg-btn @(!_byValuation ? "active" : "")" @onclick="@(() => _byValuation = false)">按过账日期</button>
+        </div>
+    </div>
+
+    <div class="ll-rep-bar-right">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, glInv, diff))">
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+        </button>
+        <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+        </button>
+    </div>
+</div>
+
+@* ---------- Formal Financial Report Paper ---------- *@
+<section class="ll-rep-sheet">
+    <header class="ll-rep-header">
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <h1 class="ll-rep-title">存货估值—成本构成表</h1>
+        <div class="ll-rep-subtitle">Inventory Valuation — Cost Specification</div>
+    </header>
+
+    <div class="ll-rep-meta">
+        <span>估值日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（取数口径：<b>@(_byValuation ? "成本日期 / Valuation Date" : "过账日期 / Posting Date")</b>）</span>
+        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>
+            总账存货科目核对：
+            @if (reconciled)
+            {
+                <span class="ll-rep-check-ok">与总账存货科目一致（差额 0.00）</span>
+            }
+            else
+            {
+                <span class="ll-rep-check-err">差额 @diff.ToString("N2")@(_byValuation ? "（按成本日期可能含跨期调整）" : "")</span>
+            }
+        </span>
+    </div>
+
+    <table class="ll-rep-table">
+        <thead>
+            <tr class="tier1">
+                <th class="l" colspan="3">商品信息</th>
+                <th class="c gl-sep" colspan="2">数量</th>
+                <th class="c gl-sep" colspan="5">成本构成（@Gl.Company.Currency）</th>
+                <th class="c gl-sep" colspan="2">估值汇总</th>
+            </tr>
+            <tr>
+                <th class="l" style="width:92px">编号</th>
+                <th class="l">商品描述</th>
+                <th class="l" style="width:56px">单位</th>
+                <th class="r gl-sep" style="width:88px">库存数量</th>
+                <th class="r" style="width:92px">已开票数量</th>
+                <th class="r gl-sep" style="width:112px">直接成本</th>
+                <th class="r" style="width:92px">间接成本</th>
+                <th class="r" style="width:96px">重估</th>
+                <th class="r" style="width:88px">尾差</th>
+                <th class="r" style="width:96px">差异</th>
+                <th class="r gl-sep" style="width:116px">存货合计</th>
+                <th class="r" style="width:96px">单位成本</th>
+            </tr>
+        </thead>
         <tbody>
-            @foreach (var r in rows)
+            @if (rows.Count == 0)
             {
                 <tr>
-                    <td><MudLink Href="@($"/gl/items/{r.Item.Id}")" Typo="Typo.inherit">@r.Item.No</MudLink></td><td>@r.Item.Name</td><td>@r.Item.Unit</td>
-                    <td class="text-right">@r.Qty.ToString("#,0.###")</td><td class="text-right">@r.Invoiced.ToString("#,0.###")</td>
-                    <td class="text-right"><MudLink Href="@($"/gl/values?item={r.Item.Id}")" Typo="Typo.inherit">@Ui.Amt(r.Direct)</MudLink></td>
-                    <td class="text-right">@Ui.Amt(0)</td><td class="text-right">@Ui.Amt(0)</td><td class="text-right">@Ui.Amt(0)</td><td class="text-right">@Ui.Amt(0)</td>
-                    <td class="text-right"><b>@Ui.Amt(r.Direct)</b></td>
-                    <td class="text-right">@(r.Invoiced == 0 ? "" : (r.Direct / r.Invoiced).ToString("N2"))</td>
+                    <td colspan="12" style="text-align:center;padding:36px;color:#94a3b8">
+                        截至 @asOf.ToString("yyyy-MM-dd") 暂无存货成本构成数据
+                    </td>
                 </tr>
             }
-            <tr style="font-weight:700"><td colspan="5">合计</td><td class="text-right">@Ui.Amt(rows.Sum(r => r.Direct))</td><td colspan="4"></td><td class="text-right">@Ui.Amt(rows.Sum(r => r.Direct))</td><td></td></tr>
+            else
+            {
+                @foreach (var r in rows)
+                {
+                    var valHref = $"/gl/values?item={r.Item.Id}";
+                    <tr class="data-row">
+                        <td class="ll-rep-code">
+                            <a href="@($"/gl/items/{r.Item.Id}")" class="ll-rep-drill" title="查看商品卡片">@r.Item.No</a>
+                        </td>
+                        <td>@r.Item.Name</td>
+                        <td style="color:#64748b">@r.Item.Unit</td>
+                        <td class="ll-rep-num gl-sep">@FmtQty(r.Qty)</td>
+                        <td class="ll-rep-num muted">@FmtQty(r.Invoiced)</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(r.Direct, valHref, "查看价值分录")</td>
+                        <td class="ll-rep-num muted">@FmtAmt(r.Indirect)</td>
+                        <td class="ll-rep-num">@FmtDrill(r.Revaluation, valHref, "查看重估价值分录")</td>
+                        <td class="ll-rep-num muted">@FmtAmt(r.Rounding)</td>
+                        <td class="ll-rep-num muted">@FmtAmt(r.Variance)</td>
+                        <td class="ll-rep-num gl-sep" style="font-weight:600">@FmtDrill(r.InventoryTotal, valHref, "查看该商品全部价值分录")</td>
+                        <td class="ll-rep-num muted">
+                            @if (r.Invoiced == 0m)
+                            {
+                                <span class="zero">—</span>
+                            }
+                            else
+                            {
+                                @((r.InventoryTotal / r.Invoiced).ToString("N2"))
+                            }
+                        </td>
+                    </tr>
+                }
+            }
         </tbody>
-    </MudSimpleTable>
-</MudPaper>
-<MudText Typo="Typo.caption" Class="d-block mt-2">
-    核对：@string.Join("，", inv.Select(a => $"{Gl.M.AccLabel(a)} {Ui.Amt(Gl.BalanceAt(a, asOf))}"))；存货科目合计 @Ui.Amt(glInv)，报表合计 @Ui.Amt(rows.Sum(r => r.Direct))，差额 @Ui.Amt(rows.Sum(r => r.Direct) - glInv)（暂估科目不在这里比，它对应预期成本）。
-</MudText>
-<style>@@media print { .ll-appbar, .ll-side, .ll-desc, .mud-button-root { display: none !important; } }</style>
+        @if (rows.Count > 0)
+        {
+            <tfoot>
+                <tr class="grand">
+                    <td colspan="3">合 计（共 @rows.Count 种商品）</td>
+                    <td class="ll-rep-num gl-sep">@sumQty.ToString("#,0.###")</td>
+                    <td class="ll-rep-num">@sumInvoiced.ToString("#,0.###")</td>
+                    <td class="ll-rep-num gl-sep">@sumDirect.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumIndirect.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumReval.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumRounding.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumVariance.ToString("N2")</td>
+                    <td class="ll-rep-num gl-sep">@sumInvTotal.ToString("N2")</td>
+                    <td class="ll-rep-num"><span class="zero">—</span></td>
+                </tr>
+            </tfoot>
+        }
+    </table>
+
+    @* ---------- G/L Inventory Account Reconciliation Strip ---------- *@
+    <div style="margin-top:20px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;font-size:0.79rem;color:#334155">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;margin-bottom:6px">
+            <span style="font-weight:700;color:#0f172a">总账存货科目核对（截至 @asOf.ToString("yyyy-MM-dd")）</span>
+            <span class="@(reconciled ? "ll-rep-check-ok" : "ll-rep-check-err")">
+                总账存货科目合计 @glInv.ToString("N2") · 报表存货合计 @sumInvTotal.ToString("N2") · 差额 @diff.ToString("N2")
+            </span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 18px;color:#475569">
+            @foreach (var a in inv)
+            {
+                var acc = Gl.M.Acc(a);
+                var bal = Gl.BalanceAt(a, asOf);
+                var href = acc == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(acc.Code)}&to={asOf:yyyy-MM-dd}";
+                <span>
+                    <a href="@href" class="ll-rep-drill">@Gl.M.AccLabel(a)</a>：
+                    <b class="ll-num">@bal.ToString("N2")</b>
+                </span>
+            }
+        </div>
+        <div style="margin-top:6px;font-size:0.75rem;color:#64748b">
+            说明：按「成本日期」取数时，后续过账的附加费与成本调整会归入原入库估值日期，可能与同日总账余额存在跨期差异；切换至「过账日期」即可与总账存货科目逐笔勾稽（暂估科目对应预期成本，不纳入本表实际成本核对；标准成本价差记入差异科目，不计入存货科目合计）。
+        </div>
+    </div>
+
+    <footer class="ll-rep-footer">
+        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+    </footer>
+</section>
 
 @code {
     DateTime? _asOf;
     bool _byValuation = true;
 
-    record Row(Item Item, decimal Qty, decimal Invoiced, decimal Direct);
+    protected override void OnInitialized() => _asOf = Gl.WorkDate;
 
-    List<Row> Rows(DateTime asOf, Dictionary<int, decimal> invq)
+    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Gl.WorkDate;
+
+    record CostSpecRow(
+        Item Item,
+        decimal Qty,
+        decimal Invoiced,
+        decimal Direct,
+        decimal Indirect,
+        decimal Revaluation,
+        decimal Rounding,
+        decimal Variance)
+    {
+        public decimal InventoryTotal => Direct + Indirect + Revaluation + Rounding;
+    }
+
+    List<CostSpecRow> BuildRows(DateTime asOf, Dictionary<int, decimal> invq)
     {
         var qty = new Dictionary<int, decimal>();
         var invoiced = new Dictionary<int, decimal>();
         foreach (var e in Gl.Iles.Where(e => e.Date <= asOf))
         {
             qty[e.ItemId] = qty.GetValueOrDefault(e.ItemId) + e.Qty;
-            invoiced[e.ItemId] = invoiced.GetValueOrDefault(e.ItemId) + (e.FromReceipt ? invq.GetValueOrDefault(e.No) : e.Qty);
+            invoiced[e.ItemId] = invoiced.GetValueOrDefault(e.ItemId)
+                + (e.FromReceipt || e.FromShipment || e.FromReturnReceipt || e.FromReturnShipment
+                    ? invq.GetValueOrDefault(e.No)
+                    : e.Qty);
         }
-        var cost = new Dictionary<int, decimal>();
+
+        var direct = new Dictionary<int, decimal>();
+        var reval = new Dictionary<int, decimal>();
+        var rounding = new Dictionary<int, decimal>();
+        var variance = new Dictionary<int, decimal>();
+        var touched = new HashSet<int>(qty.Keys);
+
         foreach (var v in Gl.Values.Where(v => (_byValuation ? v.ValuationDate : v.Date) <= asOf))
-            cost[v.ItemId] = cost.GetValueOrDefault(v.ItemId) + v.ActualAmount;
-        return qty.Keys.Union(cost.Keys).Select(id => Gl.M.ItemById(id)!)
-            .Select(i => new Row(i, qty.GetValueOrDefault(i.Id), invoiced.GetValueOrDefault(i.Id), cost.GetValueOrDefault(i.Id)))
-            .Where(r => r.Qty != 0 || r.Direct != 0).OrderBy(r => r.Item.No).ToList();
+        {
+            touched.Add(v.ItemId);
+            switch (v.EntryType)
+            {
+                case ValueEntryType.Revaluation:
+                    reval[v.ItemId] = reval.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+                    break;
+                case ValueEntryType.Rounding:
+                    rounding[v.ItemId] = rounding.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+                    break;
+                case ValueEntryType.Variance:
+                    variance[v.ItemId] = variance.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+                    break;
+                default:
+                    direct[v.ItemId] = direct.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+                    break;
+            }
+        }
+
+        return touched
+            .Select(id => Gl.M.ItemById(id)!)
+            .Select(i => new CostSpecRow(
+                i,
+                qty.GetValueOrDefault(i.Id),
+                invoiced.GetValueOrDefault(i.Id),
+                direct.GetValueOrDefault(i.Id),
+                0m,
+                reval.GetValueOrDefault(i.Id),
+                rounding.GetValueOrDefault(i.Id),
+                variance.GetValueOrDefault(i.Id)))
+            .Where(r => r.Qty != 0m || r.InventoryTotal != 0m || r.Variance != 0m)
+            .OrderBy(r => r.Item.No, StringComparer.Ordinal)
+            .ToList();
     }
+
+    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+
+    async Task ExportCsv(List<CostSpecRow> rows, DateTime asOf, decimal glInv, decimal diff)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("编号,商品描述,单位,库存数量,已开票数量,直接成本,间接成本,重估,尾差,差异,存货合计,单位成本");
+        foreach (var r in rows)
+        {
+            var unit = r.Invoiced == 0m ? "" : (r.InventoryTotal / r.Invoiced).ToString("0.00");
+            sb.AppendLine($"{Csv(r.Item.No)},{Csv(r.Item.Name)},{Csv(r.Item.Unit)},{r.Qty:0.###},{r.Invoiced:0.###},{r.Direct:0.00},{r.Indirect:0.00},{r.Revaluation:0.00},{r.Rounding:0.00},{r.Variance:0.00},{r.InventoryTotal:0.00},{unit}");
+        }
+        sb.AppendLine($"\"合计\",\"共 {rows.Count} 种商品\",\"\",{rows.Sum(r => r.Qty):0.###},{rows.Sum(r => r.Invoiced):0.###},{rows.Sum(r => r.Direct):0.00},{rows.Sum(r => r.Indirect):0.00},{rows.Sum(r => r.Revaluation):0.00},{rows.Sum(r => r.Rounding):0.00},{rows.Sum(r => r.Variance):0.00},{rows.Sum(r => r.InventoryTotal):0.00},");
+        sb.AppendLine();
+        sb.AppendLine($"\"总账存货科目合计\",{glInv:0.00},\"报表存货合计\",{rows.Sum(r => r.InventoryTotal):0.00},\"差额\",{diff:0.00}");
+
+        var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bomBytes);
+        var mode = _byValuation ? "ValDate" : "PostDate";
+        var fileName = $"InventoryCostSpec_{Gl.Company.Code}_{asOf:yyyyMMdd}_{mode}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
+    }
+
+    static string Csv(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
+
+    static RenderFragment FmtQty(decimal v) => __builder =>
+    {
+        if (v == 0m) { <span class="zero">—</span> }
+        else { @v.ToString("#,0.###") }
+    };
+
+    static RenderFragment FmtAmt(decimal v) => __builder =>
+    {
+        if (v == 0m) { <span class="zero">—</span> }
+        else { @v.ToString("N2") }
+    };
+
+    static RenderFragment FmtDrill(decimal v, string href, string title) => __builder =>
+    {
+        if (v == 0m) { <span class="zero">—</span> }
+        else { <a href="@href" class="ll-rep-drill" title="@title">@v.ToString("N2")</a> }
+    };
 }

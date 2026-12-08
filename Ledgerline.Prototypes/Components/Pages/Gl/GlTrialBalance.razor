@@ -1,24 +1,314 @@
 @page "/gl/tb"
 @inject GlBook Gl
+@inject IJSRuntime JS
 
-<PageTitle>试算平衡</PageTitle>
-<ActionBar Title="总账" Links="ActionBar.Gl">
-    <DateField Label="截至" @bind-Value="_asOf" Required="true" />
-</ActionBar>
-@{ var bal = Gl.Balances(_asOf ?? DateTime.MaxValue).Where(kv => kv.Value != 0).OrderBy(kv => Gl.M.Acc(kv.Key)?.Code).ToList(); }
-<DataTable T="TbRow" Items="@(bal.Select(x => new TbRow(x.Key, x.Value)).ToList())" Columns="Cols" PageKey="tb" PageSize="200" Style="max-width:760px"
-           RowHref="@(r => $"/gl/entries?account={Gl.M.Acc(r.Acc)?.Code}&to={_asOf ?? DateTime.Today:yyyy-MM-dd}")" />
+<PageTitle>试算平衡表 · @Gl.Company.Name</PageTitle>
+
+@{
+    var from = _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
+    var to   = _to   ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+    if (from > to) (from, to) = (to, from);
+
+    var openAsOf = from > DateTime.MinValue ? from.AddDays(-1) : DateTime.MinValue;
+    var openMap  = from > DateTime.MinValue ? Gl.Balances(openAsOf) : new Dictionary<int, decimal>();
+    var (drTurn, crTurn) = Gl.Turnover(from, to, withClosing: _withClosing);
+
+    var rows = Gl.M.Accounts
+        .Where(a => Gl.InfoOf(a.Id).Type == AccType.Posting)
+        .OrderBy(a => a.Code, StringComparer.Ordinal)
+        .Select(a =>
+        {
+            var open  = openMap.GetValueOrDefault(a.Id);
+            var perDr = drTurn.GetValueOrDefault(a.Id);
+            var perCr = crTurn.GetValueOrDefault(a.Id);
+            var close = open + perDr - perCr;
+            var (secOrder, secTitle) = a.Code.Length > 0 ? a.Code[0] switch
+            {
+                '1' => (1, "一、资产类"),
+                '2' => (2, "二、负债类"),
+                '4' => (3, "三、所有者权益类"),
+                '6' => (4, "四、损益类"),
+                _   => (5, "五、其他科目")
+            } : (5, "五、其他科目");
+            return new TbRow(
+                a.Id, a.Code, a.Name, secOrder, secTitle,
+                open  > 0 ? open  : 0m, open  < 0 ? -open  : 0m,
+                perDr, perCr,
+                close > 0 ? close : 0m, close < 0 ? -close : 0m);
+        })
+        .Where(r => _showZero
+            || r.OpeningDebit != 0 || r.OpeningCredit != 0
+            || r.PeriodDebit  != 0 || r.PeriodCredit  != 0
+            || r.ClosingDebit != 0 || r.ClosingCredit != 0)
+        .ToList();
+
+    var groups = rows.GroupBy(r => (r.SecOrder, r.SecTitle)).OrderBy(g => g.Key.SecOrder).ToList();
+
+    var sumOpenDr  = rows.Sum(r => r.OpeningDebit);
+    var sumOpenCr  = rows.Sum(r => r.OpeningCredit);
+    var sumPerDr   = rows.Sum(r => r.PeriodDebit);
+    var sumPerCr   = rows.Sum(r => r.PeriodCredit);
+    var sumCloseDr = rows.Sum(r => r.ClosingDebit);
+    var sumCloseCr = rows.Sum(r => r.ClosingCredit);
+
+    var diffOpen   = sumOpenDr  - sumOpenCr;
+    var diffPeriod = sumPerDr   - sumPerCr;
+    var diffClose  = sumCloseDr - sumCloseCr;
+    var balanced   = diffOpen == 0 && diffPeriod == 0 && diffClose == 0;
+}
+
+@* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
+<div class="ll-rep-bar">
+    <div class="ll-rep-bar-left">
+        <div class="ll-seg" role="tablist" aria-label="会计期间快捷">
+            <button type="button" class="ll-seg-btn @(_preset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
+            <button type="button" class="ll-seg-btn @(_preset == "prevMonth" ? "active" : "")" @onclick="@(() => SetPreset("prevMonth"))">上月</button>
+            <button type="button" class="ll-seg-btn @(_preset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
+            <button type="button" class="ll-seg-btn @(_preset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
+            <button type="button" class="ll-seg-btn @(_preset == "prevYear" ? "active" : "")" @onclick="@(() => SetPreset("prevYear"))">上年</button>
+        </div>
+
+        <div class="ll-search" style="width:136px">
+            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
+        </div>
+        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <div class="ll-search" style="width:136px">
+            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
+        </div>
+
+        <MudCheckBox T="bool" @bind-Value="_groupByClass" Label="按会计要素分组" Color="Color.Primary" Dense="true" Class="ma-0" />
+        <MudCheckBox T="bool" @bind-Value="_withClosing" Label="含结转分录(C日期)" Color="Color.Primary" Dense="true" Class="ma-0" />
+        <MudCheckBox T="bool" @bind-Value="_showZero" Label="含零余额" Color="Color.Primary" Dense="true" Class="ma-0" />
+    </div>
+
+    <div class="ll-rep-bar-right">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, from, to))">
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+        </button>
+        <button type="button" class="ll-rep-btn primary" @onclick="@PrintReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+        </button>
+    </div>
+</div>
+
+@* ---------- Formal Financial Statement Paper ---------- *@
+<section class="ll-rep-sheet">
+    <header class="ll-rep-header">
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <h1 class="ll-rep-title">科目余额及试算平衡表</h1>
+        <div class="ll-rep-subtitle">Period Trial Balance</div>
+    </header>
+
+    <div class="ll-rep-meta">
+        <span>统计期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（@(_withClosing ? "含结转分录 C" : "不含结转分录")）</span>
+        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>
+            三栏校验：
+            @if (balanced)
+            {
+                <span class="ll-rep-check-ok">期初 / 本期 / 期末借贷平衡（差额 0.00）</span>
+            }
+            else
+            {
+                <span class="ll-rep-check-err">试算不平（期初差 @diffOpen.ToString("N2") · 本期差 @diffPeriod.ToString("N2") · 期末差 @diffClose.ToString("N2")）</span>
+            }
+        </span>
+    </div>
+
+    <table class="ll-rep-table">
+        <thead>
+            <tr class="tier1">
+                <th class="l" colspan="2">会计科目</th>
+                <th class="c gl-sep" colspan="2">期初余额</th>
+                <th class="c gl-sep" colspan="2">本期发生额</th>
+                <th class="c gl-sep" colspan="2">期末余额</th>
+            </tr>
+            <tr>
+                <th class="l" style="width:96px">科目代码</th>
+                <th class="l">科目名称</th>
+                <th class="r gl-sep" style="width:128px">借方</th>
+                <th class="r" style="width:128px">贷方</th>
+                <th class="r gl-sep" style="width:128px">借方</th>
+                <th class="r" style="width:128px">贷方</th>
+                <th class="r gl-sep" style="width:128px">借方</th>
+                <th class="r" style="width:128px">贷方</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            @if (rows.Count == 0)
+            {
+                <tr>
+                    <td colspan="8" style="text-align:center;padding:36px;color:#94a3b8">
+                        @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd") 期间暂无科目余额及发生额数据
+                    </td>
+                </tr>
+            }
+            else if (_groupByClass)
+            {
+                @foreach (var g in groups)
+                {
+                    <tr class="sec-title">
+                        <td colspan="8">@g.Key.SecTitle</td>
+                    </tr>
+
+                    @foreach (var r in g)
+                    {
+                        var openHref   = OpenDrillHref(r.Code, openAsOf);
+                        var periodHref = PeriodDrillHref(r.Code, from, to);
+                        var closeHref  = CloseDrillHref(r.Code, to);
+                        <tr class="data-row">
+                            <td class="ll-rep-code">@r.Code</td>
+                            <td class="ll-rep-name">@r.Name</td>
+                            <td class="ll-rep-num muted gl-sep">@FmtDrill(r.OpeningDebit, openHref, $"查看期初余额分录（截至 {openAsOf:yyyy-MM-dd}）")</td>
+                            <td class="ll-rep-num muted">@FmtDrill(r.OpeningCredit, openHref, $"查看期初余额分录（截至 {openAsOf:yyyy-MM-dd}）")</td>
+                            <td class="ll-rep-num gl-sep">@FmtDrill(r.PeriodDebit, periodHref, $"查看本期发生分录（{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}）")</td>
+                            <td class="ll-rep-num">@FmtDrill(r.PeriodCredit, periodHref, $"查看本期发生分录（{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}）")</td>
+                            <td class="ll-rep-num gl-sep">@FmtDrill(r.ClosingDebit, closeHref, $"查看期末余额分录（截至 {to:yyyy-MM-dd}）")</td>
+                            <td class="ll-rep-num">@FmtDrill(r.ClosingCredit, closeHref, $"查看期末余额分录（截至 {to:yyyy-MM-dd}）")</td>
+                        </tr>
+                    }
+
+                    <tr class="sec-sub">
+                        <td></td>
+                        <td>@g.Key.SecTitle[2..]小计（@g.Count() 个科目）</td>
+                        <td class="ll-rep-num gl-sep">@FmtSub(g.Sum(x => x.OpeningDebit))</td>
+                        <td class="ll-rep-num">@FmtSub(g.Sum(x => x.OpeningCredit))</td>
+                        <td class="ll-rep-num gl-sep">@FmtSub(g.Sum(x => x.PeriodDebit))</td>
+                        <td class="ll-rep-num">@FmtSub(g.Sum(x => x.PeriodCredit))</td>
+                        <td class="ll-rep-num gl-sep">@FmtSub(g.Sum(x => x.ClosingDebit))</td>
+                        <td class="ll-rep-num">@FmtSub(g.Sum(x => x.ClosingCredit))</td>
+                    </tr>
+                }
+            }
+            else
+            {
+                @foreach (var r in rows)
+                {
+                    var openHref   = OpenDrillHref(r.Code, openAsOf);
+                    var periodHref = PeriodDrillHref(r.Code, from, to);
+                    var closeHref  = CloseDrillHref(r.Code, to);
+                    <tr class="data-row">
+                        <td class="ll-rep-code">@r.Code</td>
+                        <td>@r.Name</td>
+                        <td class="ll-rep-num muted gl-sep">@FmtDrill(r.OpeningDebit, openHref, $"查看期初余额分录（截至 {openAsOf:yyyy-MM-dd}）")</td>
+                        <td class="ll-rep-num muted">@FmtDrill(r.OpeningCredit, openHref, $"查看期初余额分录（截至 {openAsOf:yyyy-MM-dd}）")</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(r.PeriodDebit, periodHref, $"查看本期发生分录（{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}）")</td>
+                        <td class="ll-rep-num">@FmtDrill(r.PeriodCredit, periodHref, $"查看本期发生分录（{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}）")</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(r.ClosingDebit, closeHref, $"查看期末余额分录（截至 {to:yyyy-MM-dd}）")</td>
+                        <td class="ll-rep-num">@FmtDrill(r.ClosingCredit, closeHref, $"查看期末余额分录（截至 {to:yyyy-MM-dd}）")</td>
+                    </tr>
+                }
+            }
+        </tbody>
+
+        @if (rows.Count > 0)
+        {
+            <tfoot>
+                <tr class="grand">
+                    <td colspan="2">合 计（共 @rows.Count 个科目）</td>
+                    <td class="ll-rep-num gl-sep">@sumOpenDr.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumOpenCr.ToString("N2")</td>
+                    <td class="ll-rep-num gl-sep">@sumPerDr.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumPerCr.ToString("N2")</td>
+                    <td class="ll-rep-num gl-sep">@sumCloseDr.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumCloseCr.ToString("N2")</td>
+                </tr>
+            </tfoot>
+        }
+    </table>
+
+    <footer class="ll-rep-footer">
+        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+    </footer>
+</section>
 
 @code {
-    record TbRow(int Acc, decimal Balance);
+    DateTime? _from;
+    DateTime? _to;
+    string _preset = "thisYear";
+    bool _groupByClass = true;
+    bool _withClosing = true;
+    bool _showZero;
 
-    List<DataCol<TbRow>> Cols => _cols ??=
-    [
-        DataCol<TbRow>.Text("account", "科目", r => Gl.M.AccLabel(r.Acc), MinWidth: 220),
-        DataCol<TbRow>.Money("debit", "借方余额", r => r.Balance > 0 ? r.Balance : 0, BlankZero: true),
-        DataCol<TbRow>.Money("credit", "贷方余额", r => r.Balance < 0 ? -r.Balance : 0, BlankZero: true),
-    ];
-    List<DataCol<TbRow>>? _cols;
+    record TbRow(
+        int AccId, string Code, string Name, int SecOrder, string SecTitle,
+        decimal OpeningDebit, decimal OpeningCredit,
+        decimal PeriodDebit, decimal PeriodCredit,
+        decimal ClosingDebit, decimal ClosingCredit);
 
-    DateTime? _asOf = DateTime.Today;
+    protected override void OnInitialized() => SetPreset("thisYear");
+
+    void SetPreset(string key)
+    {
+        _preset = key;
+        var d = Gl.WorkDate;
+        var monthStart = new DateTime(d.Year, d.Month, 1);
+        var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
+        (_from, _to) = key switch
+        {
+            "thisMonth"   => (monthStart, monthStart.AddMonths(1).AddDays(-1)),
+            "prevMonth"   => (monthStart.AddMonths(-1), monthStart.AddDays(-1)),
+            "thisQuarter" => (qStart, qStart.AddMonths(3).AddDays(-1)),
+            "thisYear"    => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31)),
+            "prevYear"    => (new DateTime(d.Year - 1, 1, 1), new DateTime(d.Year - 1, 12, 31)),
+            _             => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31))
+        };
+    }
+
+    void OnFromChanged(DateTime? d)
+    {
+        _from = d ?? _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
+        _preset = "";
+    }
+
+    void OnToChanged(DateTime? d)
+    {
+        _to = d ?? _to ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+        _preset = "";
+    }
+
+    string OpenDrillHref(string code, DateTime openAsOf) =>
+        openAsOf > DateTime.MinValue
+            ? $"/gl/entries?account={Uri.EscapeDataString(code)}&to={openAsOf:yyyy-MM-dd}"
+            : $"/gl/entries?account={Uri.EscapeDataString(code)}";
+
+    string PeriodDrillHref(string code, DateTime from, DateTime to) =>
+        $"/gl/entries?account={Uri.EscapeDataString(code)}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}"
+        + (_withClosing ? "" : "&closing=false");
+
+    static string CloseDrillHref(string code, DateTime to) =>
+        $"/gl/entries?account={Uri.EscapeDataString(code)}&to={to:yyyy-MM-dd}";
+
+    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+
+    async Task ExportCsv(List<TbRow> rows, DateTime from, DateTime to)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("科目代码,科目名称,会计要素,期初借方余额,期初贷方余额,本期借方发生,本期贷方发生,期末借方余额,期末贷方余额");
+        foreach (var r in rows)
+            sb.AppendLine($"\"{r.Code}\",\"{r.Name.Replace("\"", "\"\"")}\",\"{r.SecTitle}\",{r.OpeningDebit:0.00},{r.OpeningCredit:0.00},{r.PeriodDebit:0.00},{r.PeriodCredit:0.00},{r.ClosingDebit:0.00},{r.ClosingCredit:0.00}");
+        sb.AppendLine($"\"合计\",\"共 {rows.Count} 个科目\",\"\",{rows.Sum(r => r.OpeningDebit):0.00},{rows.Sum(r => r.OpeningCredit):0.00},{rows.Sum(r => r.PeriodDebit):0.00},{rows.Sum(r => r.PeriodCredit):0.00},{rows.Sum(r => r.ClosingDebit):0.00},{rows.Sum(r => r.ClosingCredit):0.00}");
+
+        var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bomBytes);
+        var fileName = $"TrialBalance_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
+    }
+
+    static RenderFragment FmtSub(decimal v) => __builder =>
+    {
+        if (v == 0) { <span class="zero">—</span> }
+        else { @v.ToString("N2") }
+    };
+
+    static RenderFragment FmtDrill(decimal v, string href, string title) => __builder =>
+    {
+        if (v == 0) { <span class="zero">—</span> }
+        else { <a href="@href" class="ll-rep-drill" title="@title">@v.ToString("N2")</a> }
+    };
 }

@@ -1,5 +1,6 @@
 @page "/gl/documents"
-@inject GlBook Gl
+@using Ledgerline.Domain.Approval
+@inject WebSessionState Session
 @inject DialogService Dialog
 @inject NotificationService Notify
 
@@ -14,7 +15,7 @@
         </RadzenStack>
     </RadzenStack>
 
-    <RadzenDataGrid Data="@_rows" TItem="DocRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+    <RadzenDataGrid Data="@_rows" TItem="DocRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                     AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
         <Columns>
             <RadzenDataGridColumn Property="Id" Title="系统 ID" Width="85px" />
@@ -31,6 +32,7 @@
 </RadzenStack>
 
 @code {
+    GlBook Gl => Session.ActiveGlBook;
     record DocRow(int Id, string No, string Kind, DateTime Date, string Contact, string Currency, decimal Amount, string Origin, int RegisterNo);
     List<DocRow> _rows = [];
 
@@ -41,7 +43,7 @@
         var debitByDoc = Gl.Entries.GroupBy(e => e.DocId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit));
         _rows = Gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
             .Select(d => new DocRow(d.Id, d.No, d.Kind.Text(), d.Date, Gl.M.ContactById(d.ContactId)?.Name ?? "",
-                d.Currency == "" ? Gl.Company.Currency : d.Currency, debitByDoc.GetValueOrDefault(d.Id), d.Origin, d.RegisterNo))
+                d.Currency == "" ? Gl.Company.Currency : d.Currency, debitByDoc.GetValueOrDefault(DocId.From(d.Id)), d.Origin, d.RegisterNo))
             .ToList();
     }
 
@@ -75,18 +77,17 @@
                 <RadzenButton Text="过账凭证" Icon="check" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
                     try
                     {
-                        lock (Gl)
-                        {
-                            GlOps.Post(Gl, new("manual", date, null, null, null,
+                        Session.Write(
+                            Permissions.GlPost,
+                            ApprovalRequirement.Check(gl => new PostingApprovalCheck(ApprovalDocType.Voucher, memo, amount, gl.Company.Currency)),
+                            gl => GlOps.Post(gl, new("manual", date, null, null, null,
                             [
                                 new(null, 0, 0, taxCode, drAcc, amount, 0, memo, GenPostingType: taxCode != null ? "purchase" : null),
                                 new(null, 0, 0, null, crAcc, 0, amount, memo)
-                            ]));
-                            Gl.Save();
-                        }
+                            ])));
                         ds.Close(true);
                     }
-                    catch (ArgumentException ex) { err = ex.Message; }
+                    catch (Exception ex) { err = ex.Message; }
                 })" />
             </RadzenStack>
         </RadzenStack>, new DialogOptions { Width = "500px" });
@@ -131,10 +132,13 @@
                 <RadzenButton Text="过账收付款单" Icon="check" ButtonStyle="ButtonStyle.Primary" Click="@(() => {
                     try
                     {
-                        lock (Gl) { Gl.PostDirectPayment(new(side, contact, date, amount, bank, desc)); Gl.Save(); }
+                        Session.Write(
+                            side == "customer" ? Permissions.ArWrite : Permissions.ApWrite,
+                            ApprovalRequirement.Check(gl => new PostingApprovalCheck(ApprovalDocType.DirectPayment, desc, amount, gl.Company.Currency)),
+                            gl => gl.PostDirectPayment(new(side, contact, date, amount, bank, desc)));
                         ds.Close(true);
                     }
-                    catch (ArgumentException ex) { err = ex.Message; }
+                    catch (Exception ex) { err = ex.Message; }
                 })" />
             </RadzenStack>
         </RadzenStack>, new DialogOptions { Width = "500px" });

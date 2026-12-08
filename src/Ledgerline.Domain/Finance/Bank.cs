@@ -150,7 +150,7 @@ public partial class GlBook
     void BankGl(GlDoc d, DateTime date, BankAccount b, decimal amount, decimal lcy, string memo, string docType = "")
     {
         _bankCtx = (b.Id, amount, docType);
-        if (lcy == 0 && amount == 0) { _bankCtx = null; return; }
+        if (lcy == 0 && amount == 0) { _bankCtx = null; _parExact = null; return; }
         if (lcy == 0)
         {
             BankEntries.Add(new BankEntry
@@ -205,7 +205,7 @@ public partial class GlBook
         if (BankRecs.Any(x => x.BankAccountId == b.Id && x.StatementNo == no)) throw new ArgumentException($"对账单号 {no} 已经用过");
         var rec = new BankRec
         {
-            Type = type, BankAccountId = b.Id, Bank = b.Code, StatementNo = no, StatementDate = r.StatementDate ?? DateTime.Today,
+            Type = type, BankAccountId = b.Id, Bank = b.Code, StatementNo = no, StatementDate = r.StatementDate ?? Today(),
             BalanceLastStatement = b.BalanceLastStatement, EndingBalance = r.EndingBalance ?? 0
         };
         BankRecs.Add(rec);
@@ -428,18 +428,20 @@ public partial class GlBook
             if (l.AccountType == "gl")
             {
                 var acc = M.AccByCode(l.AccountNo);
-                d.Lines.Add(new GlLine { AccountId = b.AccountId, Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankAccountId = b.Id, BankCode = b.Code, BankAmount = l.Amount, AccType = LineAccountType.Bank, AccNo = b.Code });
-                d.Lines.Add(new GlLine { AccountId = acc, Debit = lcy < 0 ? -lcy : 0, Credit = lcy > 0 ? lcy : 0, Memo = l.Description, AccType = LineAccountType.GL, AccNo = l.AccountNo });
+                d.Lines.Add(new GlLine { AccountId = AccountId.From(b.AccountId), Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankAccountId = BankAccountId.From(b.Id), BankCode = b.Code, BankAmount = l.Amount, AccType = LineAccountType.Bank, AccNo = b.Code });
+                d.Lines.Add(new GlLine { AccountId = AccountId.From(acc), Debit = lcy < 0 ? -lcy : 0, Credit = lcy > 0 ? lcy : 0, Memo = l.Description, AccType = LineAccountType.GL, AccNo = l.AccountNo,
+                    AmountFcy = b.Currency == "" ? null : -l.Amount });
             }
             else
             {
                 var side = l.AccountType == "customer" ? CvSide.Customer : CvSide.Vendor;
                 var c = M.Contacts.First(x => x.Name == l.AccountNo);
                 var control = side == CvSide.Customer ? M.Receivables(c) : M.Payables(c);
-                d.ContactId = c.Id;
-                d.Lines.Add(new GlLine { AccountId = b.AccountId, Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankAccountId = b.Id, BankCode = b.Code, BankAmount = l.Amount, AccType = LineAccountType.Bank, AccNo = b.Code });
-                d.Lines.Add(new GlLine { AccountId = control.Id, Debit = lcy < 0 ? -lcy : 0, Credit = lcy > 0 ? lcy : 0, Memo = l.Description,
-                    AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = c.Name });
+                d.ContactId = ContactId.From(c.Id);
+                d.Lines.Add(new GlLine { AccountId = AccountId.From(b.AccountId), Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankAccountId = BankAccountId.From(b.Id), BankCode = b.Code, BankAmount = l.Amount, AccType = LineAccountType.Bank, AccNo = b.Code });
+                d.Lines.Add(new GlLine { AccountId = AccountId.From(control.Id), Debit = lcy < 0 ? -lcy : 0, Credit = lcy > 0 ? lcy : 0, Memo = l.Description,
+                    AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = c.Name,
+                    AmountFcy = b.Currency == "" ? null : -l.Amount });
                 var targets = l.AppliesTo.Select(no => new ApplyTarget(Cv(side, no))).ToList();
                 _hook = doc =>
                 {

@@ -5,9 +5,9 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 
 public enum BillDocType { Invoice, CreditMemo }
 
-/// A bill line: G/L account, amount and the taxes the accountant picked (VAT and / or WHT codes).
+/// A bill line: G/L account, amount and the taxes the accountant picked (VAT and / or WHT codes, including Full Tax & Reverse Charge).
 public record BillLineReq(string Account, decimal Amount, List<string>? Taxes = null, string? Description = null,
-    string? Dept = null, string? Project = null);
+    string? Dept = null, string? Project = null, decimal? VatBaseAmount = null);
 /// AmountsIncludeTax: the line amounts include VAT (as on a receipt); otherwise VAT is added on top.
 /// WHT on a vendor bill is withheld when the bill is paid (as on a purchase invoice).
 public record BillReq(string Side, string Contact, DateTime Date, List<BillLineReq> Lines, string? DocType = null,
@@ -47,7 +47,7 @@ public partial class GlBook
         var pt = side == CvSide.Customer ? VatEntryType.Sale : VatEntryType.Purchase;
 
         var d = NewDoc(GlKind.Journal, r.Date);
-        d.ContactId = contact.Id;
+        d.ContactId = ContactId.From(contact.Id);
         d.ExtDocNo = r.ExternalDocNo ?? "";
         d.Origin = (side, type) switch
         {
@@ -73,47 +73,74 @@ public partial class GlBook
             foreach (var t in taxes)
             {
                 if (t.Blocked) throw new ArgumentException($"税种 {t.Code} 已冻结");
-                if (t.AmountType == TaxAmountType.FullTax) throw new ArgumentException($"税种 {t.Code} 是全额税：费用单不过全额税，请用采购发票");
-                if (t.IsReverseCharge) throw new ArgumentException($"税种 {t.Code} 是反向征收：本原型的费用单暂不支持");
                 if (!t.Repartition.Any(x => x.Use == use)) throw new ArgumentException($"税种 {t.Code} 没有{use.Text()}的拆分行");
             }
             var vat = taxes.Where(t => !t.IsWithholding).ToList();
-            if (vat.Count > 0 && cur != "") throw new ArgumentException("外币费用单暂不支持增值税行");
             var amountF = RoundIn(cur, l.Amount);
-            var gross = cur == "" ? amountF : ToLcy(amountF, d.Rate);
-            decimal net;
-            if (vat.Count == 0) net = gross;
-            else if (r.AmountsIncludeTax) net = TaxEngine.ComputeAll(vat, use, TaxDoc.Invoice, gross, 1, amountIncludesTax: true).NetAmount;
+            decimal grossF, netF, gross, net;
+            decimal? vatBaseLcy = l.VatBaseAmount is decimal vb ? (cur == "" ? RoundLcy(vb) : ToLcy(RoundIn(cur, vb), d.Rate)) : null;
+
+            if (vat.Count == 0)
+            {
+                grossF = netF = amountF;
+                gross = net = cur == "" ? amountF : ToLcy(amountF, d.Rate);
+            }
+            else if (vat.Any(t => t.AmountType == TaxAmountType.FullTax))
+            {
+                // Full VAT line: entire amount is VAT; base comes from VatBaseAmount
+                grossF = amountF;
+                netF = 0m;
+                gross = cur == "" ? amountF : ToLcy(amountF, d.Rate);
+                net = 0m;
+            }
+            else if (r.AmountsIncludeTax)
+            {
+                grossF = amountF;
+                using (Money.Scope(DecimalsOf(cur)))
+                    netF = TaxEngine.ComputeAll(vat, use, TaxDoc.Invoice, grossF, 1, amountIncludesTax: true).NetAmount;
+                gross = cur == "" ? grossF : ToLcy(grossF, d.Rate);
+                net = cur == "" ? netF : ToLcy(netF, d.Rate);
+            }
             else
             {
-                // Tax on top of the net amount; the journal posting works back from the gross, so make sure it lands on the same net.
-                net = gross;
-                gross = net + TaxEngine.ComputeAll(vat, use, TaxDoc.Invoice, net, 1).Calcs.Sum(c => c.TaxAmount);
-                var back = TaxEngine.ComputeAll(vat, use, TaxDoc.Invoice, gross, 1, amountIncludesTax: true).NetAmount;
-                if (back != net) throw new ArgumentException($"{l.Account} 这一行的税额算回来差一分（{net:N2} → {back:N2}），请改按含税金额录入");
-                amountF = gross;
+                // Tax on top of net (works for normal VAT, reverse charge where Charged = 0, and foreign currency!)
+                netF = amountF;
+                decimal chargedF;
+                using (Money.Scope(DecimalsOf(cur)))
+                    chargedF = TaxEngine.ComputeAll(vat, use, TaxDoc.Invoice, netF, 1).Charged;
+                grossF = RoundIn(cur, netF + chargedF);
+                gross = cur == "" ? grossF : ToLcy(grossF, d.Rate);
+                net = cur == "" ? netF : ToLcy(netF, d.Rate);
+                if (cur == "" && chargedF != 0m)
+                {
+                    var back = TaxEngine.ComputeAll(vat, use, TaxDoc.Invoice, gross, 1, amountIncludesTax: true).NetAmount;
+                    if (back != net) throw new ArgumentException($"{l.Account} 这一行的税额算回来差一分（{net:N2} → {back:N2}），请改按含税金额录入");
+                }
             }
             var dmc = -s * gross; // the line's side is opposite to receivables / payables
             d.Lines.Add(new GlLine
             {
-                AccountId = accId, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,
+                AccountId = AccountId.From(accId), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,
                 Memo = l.Description ?? r.Description ?? d.Origin, Dept = l.Dept ?? r.Dept, Project = l.Project ?? r.Project, ReasonCode = r.ReasonCode,
                 AccType = LineAccountType.GL, AccNo = M.Code(accId),
                 VatPostingType = vat.Count > 0 ? pt : null,
-                // All the line's taxes stay on it: the journal posting computes VAT only; WHT is read from here at payment.
+                VatBaseOnLine = vatBaseLcy,
+                // All the line's taxes stay on it: the journal posting computes VAT (including full tax & reverse charge); WHT is read from here at payment.
                 TaxIds = taxes.Select(t => t.Id).ToList(),
-                NetAmount = net
+                NetAmount = net,
+                AmountFcy = cur == "" ? null : -s * grossF
             });
             total += gross;
-            totalF += amountF;
+            totalF += grossF;
         }
         var control = side == CvSide.Customer ? M.Receivables(contact) : M.Payables(contact);
         var memo = r.Description ?? d.Origin;
         var c = s * total;
         d.Lines.Add(new GlLine
         {
-            AccountId = control.Id, Debit = c > 0 ? c : 0, Credit = c < 0 ? -c : 0, Memo = memo, Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
-            AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = contact.Name
+            AccountId = AccountId.From(control.Id), Debit = c > 0 ? c : 0, Credit = c < 0 ? -c : 0, Memo = memo, Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode,
+            AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = contact.Name,
+            AmountFcy = cur == "" ? null : s * totalF
         });
 
         DateTime? due = r.DueDate, discDate = null;
@@ -142,12 +169,18 @@ public partial class GlBook
             ?? throw new ArgumentException($"{no} 没有{side.Text()}分类账分录");
         if (Math.Abs(entry.Remaining) != Math.Abs(entry.Amount)) throw new ArgumentException($"{no} 已经核销过（剩余 {entry.Remaining:N2}），先撤销核销再取消");
         var contact = M.ContactById(orig.ContactId)!;
-        var lines = orig.Lines.Where(l => l.AccType == LineAccountType.GL).Select(l => new BillLineReq(
-            M.Code(l.AccountId), Math.Abs(l.Debit - l.Credit), l.TaxIds.Select(id => M.Tax(id)!.Code).ToList(), $"取消 {orig.No}", l.Dept, l.Project)).ToList();
+        var lines = orig.Lines.Where(l => l.AccType == LineAccountType.GL).Select(l =>
+        {
+            var lcyAmt = Math.Abs(l.Debit - l.Credit);
+            var docAmt = orig.Currency == "" ? lcyAmt : RoundIn(orig.Currency, lcyAmt / orig.Rate);
+            return new BillLineReq(
+                M.Code(l.AccountId)!, docAmt, l.TaxIds.Select(id => M.Tax(id)!.Code).ToList(), $"取消 {orig.No}", l.Dept, l.Project,
+                l.VatBaseOnLine is decimal vb ? (orig.Currency == "" ? vb : RoundIn(orig.Currency, vb / orig.Rate)) : null);
+        }).ToList();
         var cm = PostBill(new BillReq(side == CvSide.Customer ? "customer" : "vendor", contact.Name, r?.Date ?? orig.Date, lines, "credit",
             AmountsIncludeTax: true, CurrencyCode: orig.Currency, ExternalDocNo: orig.ExtDocNo == "" ? null : orig.ExtDocNo,
             Description: $"取消 {orig.No}", Dept: orig.Dept, Project: orig.Project, ReasonCode: r?.ReasonCode));
-        cm.AppliesToDocId = orig.Id;
+        cm.AppliesToDocId = DocId.From(orig.Id);
         var e = CvEntries.First(x => x.Side == side && x.DocId == cm.Id && x.DocNo == cm.No);
         ApplySet(cm, e, [new ApplyTarget(entry)], cm.Date, NextApplicationNo());
         return cm;
@@ -182,8 +215,7 @@ public static class BillOps
         var m = gl.M;
         var orig = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (orig.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice)) throw new ArgumentException($"{no} 不是销售或采购发票");
-        if (orig.Lines.Any(l => l.ChargeNo != null || l.ReceiptIleNo != 0))
-            throw new ArgumentException($"{no} 有附加费行或收货行：本原型不更正这种发票");
+        if (orig.Lines.Any(l => l.ChargeNo != null)) throw new ArgumentException($"{no} 有附加费行：本原型不更正这种发票");
         var cm = GlOps.Reverse(gl, no, new ReverseReq(r?.Date, null, r?.ReasonCode));
         var draft = new DocReq(orig.Kind == GlKind.SalesInvoice ? "sale" : "purchase", r?.Date ?? orig.Date,
             m.ContactById(orig.ContactId)?.Name, m.LocName(orig.LocationId), null,

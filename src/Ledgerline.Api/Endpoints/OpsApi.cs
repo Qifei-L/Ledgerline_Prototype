@@ -1,4 +1,7 @@
 using Ledgerline.Api;
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Approval;
+using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Prototypes.GeneralLedger;
@@ -6,8 +9,74 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 /// Warehouse (physical count, assembly, replenishment), orders, price lists, prepayments, bills and Update Document.
 public static class OpsApi
 {
-    static IResult Do(GlBook gl, Func<object> f) => ApiExecutor.Read(gl, f);
-    static IResult W(GlBook gl, Func<object> f) => ApiExecutor.Write(gl, f);
+    static IResult Do(HttpContext http, string perm, Func<GlBook, object?> f) => ApiExecutor.Read(http, perm, f);
+    static IResult W(HttpContext http, string perm, Func<GlBook, PostingApprovalCheck?> approval, Func<GlBook, object?> f) =>
+        ApiExecutor.Write(http, perm, ApprovalRequirement.Check(approval), f);
+    static IResult WExempt(HttpContext http, string perm, string reason, Func<GlBook, object?> f) =>
+        ApiExecutor.Write(http, perm, ApprovalRequirement.Exempt(reason), f);
+
+    static bool IsCustomerSide(string? side) =>
+        string.Equals(side, "customer", StringComparison.OrdinalIgnoreCase) || side == "客户";
+
+    static decimal OrderLinesAmount(TradeOrder o, List<OrderQtyReq>? given, Func<OrderLine, decimal> openQty)
+    {
+        if (given == null)
+            return o.Lines.Sum(l => Math.Max(0m, openQty(l)) * l.Price);
+        decimal total = 0m;
+        foreach (var g in given)
+        {
+            if (g.Qty <= 0) continue;
+            var l = o.Lines.FirstOrDefault(x => x.LineNo == g.LineNo);
+            if (l != null) total += g.Qty * l.Price;
+        }
+        return total;
+    }
+
+    static PostingApprovalCheck OrderShipApproval(GlBook gl, string no, OrderPostReq r)
+    {
+        var o = OrderOps.Order(gl.M, no);
+        var amount = OrderLinesAmount(o, r.Lines, l => l.Qty - l.QtyDelivered);
+        var currency = string.IsNullOrWhiteSpace(o.Currency) ? gl.M.Company.Currency : o.Currency;
+        return new PostingApprovalCheck(ApprovalDocType.SalesOrder, no, amount, currency);
+    }
+
+    static PostingApprovalCheck OrderPrepaymentApproval(GlBook gl, string no, PrepaymentInvoiceReq r)
+    {
+        var o = OrderOps.Order(gl.M, no);
+        var pct = r.Percent ?? o.PrepaymentPct;
+        var amount = o.Lines.Sum(l => l.Qty * l.Price) * pct / 100m;
+        var docType = o.Side == OrderSide.Sales ? ApprovalDocType.SalesInvoice : ApprovalDocType.PurchaseInvoice;
+        var currency = string.IsNullOrWhiteSpace(o.Currency) ? gl.M.Company.Currency : o.Currency;
+        return new PostingApprovalCheck(docType, r.ExternalDocNo ?? no, amount, currency);
+    }
+
+    static PostingApprovalCheck OrderReceiveApproval(GlBook gl, string no, OrderPostReq r)
+    {
+        var o = OrderOps.Order(gl.M, no);
+        var amount = OrderLinesAmount(o, r.Lines, l => l.Qty - l.QtyDelivered);
+        var currency = string.IsNullOrWhiteSpace(o.Currency) ? gl.M.Company.Currency : o.Currency;
+        return new PostingApprovalCheck(ApprovalDocType.PurchaseOrder, no, amount, currency);
+    }
+
+    static PostingApprovalCheck OrderInvoiceApproval(GlBook gl, string no, OrderPostReq r)
+    {
+        var o = OrderOps.Order(gl.M, no);
+        var docType = o.Side == OrderSide.Sales ? ApprovalDocType.SalesInvoice : ApprovalDocType.PurchaseInvoice;
+        var amount = o.Side == OrderSide.Sales
+            ? OrderLinesAmount(o, r.Lines, l => l.Qty - l.QtyInvoiced)
+            : OrderLinesAmount(o, r.Lines, l => l.QtyDelivered - l.QtyInvoiced);
+        var currency = string.IsNullOrWhiteSpace(o.Currency) ? gl.M.Company.Currency : o.Currency;
+        return new PostingApprovalCheck(docType, no, amount, currency);
+    }
+
+    static PostingApprovalCheck BillApproval(GlBook gl, BillReq r)
+    {
+        var side = CvText.ParseSide(r.Side);
+        var docType = side == CvSide.Customer ? ApprovalDocType.SalesInvoice : ApprovalDocType.PurchaseInvoice;
+        var amount = (r.Lines ?? []).Sum(l => l.Amount);
+        var currency = string.IsNullOrWhiteSpace(r.CurrencyCode) ? gl.M.Company.Currency : r.CurrencyCode;
+        return new PostingApprovalCheck(docType, r.ExternalDocNo ?? "", amount, currency);
+    }
 
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
     static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
@@ -63,56 +132,73 @@ public static class OpsApi
         var api = app.MapGroup("/api");
 
         // 实物盘点
-        api.MapGet("/phys-counts", (GlBook gl) => Do(gl, () => gl.M.PhysCounts.Select(c => Out(gl, c)).ToList()));
-        api.MapGet("/phys-counts/{no}", (GlBook gl, string no) => Do(gl, () =>
+        api.MapGet("/phys-counts", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.PhysCounts.Select(c => Out(gl, c)).ToList()));
+        api.MapGet("/phys-counts/{no}", (HttpContext http, string no) => Do(http, Permissions.InventoryRead, gl =>
             Out(gl, gl.M.PhysCounts.FirstOrDefault(c => c.No == no) ?? throw new ArgumentException($"找不到盘点单：{no}"))));
-        api.MapPost("/phys-counts", (GlBook gl, PhysCountReq r) => W(gl, () => Out(gl, WarehouseOps.NewCount(gl, r))));
-        api.MapPut("/phys-counts/{no}/lines", (GlBook gl, string no, List<PhysCountLineReq> r) => W(gl, () => Out(gl, WarehouseOps.SetCounted(gl, no, r))));
-        api.MapPost("/phys-counts/{no}/post", (GlBook gl, string no) => W(gl, () => Out(gl, WarehouseOps.PostCount(gl, no))));
+        api.MapPost("/phys-counts", (HttpContext http, PhysCountReq r) => WExempt(http, Permissions.InventoryWrite, "库存盘点", gl => Out(gl, WarehouseOps.NewCount(gl, r))));
+        api.MapPut("/phys-counts/{no}/lines", (HttpContext http, string no, List<PhysCountLineReq> r) => WExempt(http, Permissions.InventoryWrite, "库存盘点", gl => Out(gl, WarehouseOps.SetCounted(gl, no, r))));
+        api.MapPost("/phys-counts/{no}/post", (HttpContext http, string no) => WExempt(http, Permissions.InventoryWrite, "库存盘点", gl => Out(gl, WarehouseOps.PostCount(gl, no))));
 
         // 组装
-        api.MapGet("/boms", (GlBook gl) => Do(gl, () => gl.M.Boms.Select(b => Out(gl, b)).ToList()));
-        api.MapPut("/boms", (GlBook gl, BomReq r) => W(gl, () => Out(gl, WarehouseOps.PutBom(gl.M, r))));
-        api.MapGet("/assemblies", (GlBook gl) => Do(gl, () => gl.M.Assemblies.Select(a => Out(gl, a)).ToList()));
-        api.MapPost("/assemblies", (GlBook gl, AssemblyReq r) => W(gl, () => Out(gl, WarehouseOps.Assemble(gl, r))));
+        api.MapGet("/boms", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.Boms.Select(b => Out(gl, b)).ToList()));
+        api.MapPut("/boms", (HttpContext http, BomReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl => Out(gl, WarehouseOps.PutBom(gl.M, r))));
+        api.MapGet("/assemblies", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.Assemblies.Select(a => Out(gl, a)).ToList()));
+        api.MapPost("/assemblies", (HttpContext http, AssemblyReq r) => WExempt(http, Permissions.InventoryWrite, "库存组装", gl => Out(gl, WarehouseOps.Assemble(gl, r))));
 
         // 补货
-        api.MapGet("/planning", (GlBook gl) => Do(gl, () => gl.M.Plannings.Select(p => Out(gl, p)).ToList()));
-        api.MapPut("/planning", (GlBook gl, PlanningReq r) => W(gl, () => Out(gl, WarehouseOps.PutPlanning(gl.M, r))));
-        api.MapGet("/planning/suggestions", (GlBook gl) => Do(gl, () => WarehouseOps.Suggest(gl).Select(s => Out(gl, s)).ToList()));
-        api.MapPost("/planning/carry-out", (GlBook gl, DateTime date, string? location) => W(gl, () =>
+        api.MapGet("/planning", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.Plannings.Select(p => Out(gl, p)).ToList()));
+        api.MapPut("/planning", (HttpContext http, PlanningReq r) => WExempt(http, Permissions.InventoryWrite, "设置变更", gl => Out(gl, WarehouseOps.PutPlanning(gl.M, r))));
+        api.MapGet("/planning/suggestions", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => WarehouseOps.Suggest(gl).Select(s => Out(gl, s)).ToList()));
+        api.MapPost("/planning/carry-out", (HttpContext http, DateTime date, string? location) => WExempt(http, Permissions.InventoryWrite, "补货计划", gl =>
             WarehouseOps.CarryOut(gl, date, location).Select(o => Out(gl, o)).ToList()));
 
         // 订单
-        api.MapGet("/orders", (GlBook gl, string? type) => Do(gl, () =>
+        api.MapGet("/orders", (HttpContext http, string? type) => Do(http, Permissions.TradeRead, gl =>
             gl.M.Orders.Where(o => type == null || o.Side == OrderText.ParseSide(type)).Select(o => Out(gl, o)).ToList()));
-        api.MapGet("/orders/{no}", (GlBook gl, string no) => Do(gl, () => Out(gl, OrderOps.Order(gl.M, no))));
-        api.MapPost("/orders", (GlBook gl, OrderReq r) => W(gl, () => Out(gl, OrderOps.NewOrder(gl, r))));
-        api.MapPost("/orders/{no}/receive", (GlBook gl, string no, OrderPostReq r) => W(gl, () => Ref(OrderOps.Receive(gl, no, r))));
-        api.MapPost("/orders/{no}/invoice", (GlBook gl, string no, OrderPostReq r) => W(gl, () =>
-            Ref(OrderOps.Order(gl.M, no).Side == OrderSide.Sales ? OrderOps.ShipAndInvoice(gl, no, r) : OrderOps.InvoicePurchase(gl, no, r))));
-        api.MapPost("/orders/{no}/prepayment-invoice", (GlBook gl, string no, PrepaymentInvoiceReq r) => W(gl, () => Ref(gl.PostPrepaymentInvoice(no, r))));
+        api.MapGet("/orders/{no}", (HttpContext http, string no) => Do(http, Permissions.TradeRead, gl => Out(gl, OrderOps.Order(gl.M, no))));
+        api.MapPost("/orders", (HttpContext http, OrderReq r) => WExempt(http, Permissions.TradeWrite, "订单草稿", gl => Out(gl, OrderOps.NewOrder(gl, r))));
+        api.MapPost("/orders/{no}/receive", (HttpContext http, string no, OrderPostReq r) => W(http, Permissions.TradeWrite,
+            gl => OrderReceiveApproval(gl, no, r),
+            gl => Ref(OrderOps.Receive(gl, no, r))));
+        api.MapPost("/orders/{no}/ship", (HttpContext http, string no, OrderPostReq r) => W(http, Permissions.TradeWrite,
+            gl => OrderShipApproval(gl, no, r),
+            gl => Ref(OrderOps.ShipSales(gl, no, r))));
+        api.MapPost("/orders/{no}/invoice-shipment", (HttpContext http, string no, OrderPostReq r) => W(http, Permissions.TradeWrite,
+            gl => OrderInvoiceApproval(gl, no, r),
+            gl => Ref(OrderOps.InvoiceSales(gl, no, r))));
+        api.MapPost("/receipts/{no}/undo", (HttpContext http, string no, CancelReq? r) => WExempt(http, Permissions.TradeWrite, "凭证冲销", gl => Ref(OrderOps.UndoReceipt(gl, no, r))));
+        api.MapPost("/receipts/{no}/undo-lines", (HttpContext http, string no, UndoLinesReq? r) => WExempt(http, Permissions.TradeWrite, "凭证冲销", gl => Ref(OrderOps.UndoReceiptLines(gl, no, r))));
+        api.MapPost("/shipments/{no}/undo", (HttpContext http, string no, UndoLinesReq? r) => WExempt(http, Permissions.TradeWrite, "凭证冲销", gl => Ref(OrderOps.UndoShipment(gl, no, r))));
+        api.MapPost("/orders/{no}/invoice", (HttpContext http, string no, OrderPostReq r) => W(http, Permissions.TradeWrite,
+            gl => OrderInvoiceApproval(gl, no, r),
+            gl => Ref(OrderOps.Order(gl.M, no).Side == OrderSide.Sales ? OrderOps.ShipAndInvoice(gl, no, r) : OrderOps.InvoicePurchase(gl, no, r))));
+        api.MapPost("/orders/{no}/prepayment-invoice", (HttpContext http, string no, PrepaymentInvoiceReq r) => W(http, Permissions.TradeWrite,
+            gl => OrderPrepaymentApproval(gl, no, r),
+            gl => Ref(gl.PostPrepaymentInvoice(no, r))));
+        api.MapPost("/documents/{no}/partial-return", (HttpContext http, string no, PartialReturnReq r) => WExempt(http, Permissions.GlPost, "凭证冲销", gl => Ref(GlOps.PartialCreditMemo(gl, no, r))));
 
         // 价目表
-        api.MapGet("/price-lines", (GlBook gl, string? type, string? item) => Do(gl, () => gl.M.PriceLines
+        api.MapGet("/price-lines", (HttpContext http, string? type, string? item) => Do(http, Permissions.TradeRead, gl => gl.M.PriceLines
             .Where(p => (type == null || p.Side == OrderText.ParseSide(type)) && (item == null || p.ItemId == GlOps.FindItem(gl.M, item).Id))
             .Select(p => Out(gl, p)).ToList()));
-        api.MapPost("/price-lines", (GlBook gl, PriceLineReq r) => W(gl, () => Out(gl, OrderOps.AddPrice(gl.M, r))));
-        api.MapDelete("/price-lines/{id:int}", (GlBook gl, int id) => W(gl, () => { OrderOps.DeletePrice(gl.M, id); return new { deleted = id }; }));
+        api.MapPost("/price-lines", (HttpContext http, PriceLineReq r) => WExempt(http, Permissions.TradeWrite, "主数据维护", gl => Out(gl, OrderOps.AddPrice(gl.M, r))));
+        api.MapDelete("/price-lines/{id:int}", (HttpContext http, int id) => WExempt(http, Permissions.TradeWrite, "主数据维护", gl => { OrderOps.DeletePrice(gl.M, id); return new { deleted = id }; }));
 
         // 预付款科目
-        api.MapGet("/setup/prepayment-accounts", (GlBook gl) => Do(gl, () => PrepOut(gl)));
-        api.MapPut("/setup/prepayment-accounts", (GlBook gl, PrepaymentSetupReq r) => W(gl, () => { gl.SetPrepaymentAccounts(r); return PrepOut(gl); }));
+        api.MapGet("/setup/prepayment-accounts", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => PrepOut(gl)));
+        api.MapPut("/setup/prepayment-accounts", (HttpContext http, PrepaymentSetupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => { gl.SetPrepaymentAccounts(r); return PrepOut(gl); }));
 
         // 费用单、取消、更正、更新单据
-        api.MapPost("/bills", (GlBook gl, BillReq r) => W(gl, () => Ref(gl.PostBill(r))));
-        api.MapPost("/bills/{no}/cancel", (GlBook gl, string no, CancelReq? r) => W(gl, () => Ref(gl.CancelBill(no, r))));
-        api.MapPost("/documents/{no}/correct", (GlBook gl, string no, CancelReq? r) => W(gl, () =>
+        api.MapPost("/bills", (HttpContext http, BillReq r) => W(http, IsCustomerSide(r.Side) ? Permissions.ArWrite : Permissions.ApWrite,
+            gl => BillApproval(gl, r),
+            gl => Ref(gl.PostBill(r))));
+        api.MapPost("/bills/{no}/cancel", (HttpContext http, string no, CancelReq? r) => WExempt(http, Permissions.GlReverse, "凭证冲销", gl => Ref(gl.CancelBill(no, r))));
+        api.MapPost("/documents/{no}/correct", (HttpContext http, string no, CancelReq? r) => WExempt(http, Permissions.GlReverse, "凭证冲销", gl =>
         {
             var (cm, draft) = BillOps.Correct(gl, no, r);
             return new CorrectOut(Ref(cm), draft);
         }));
-        api.MapPut("/documents/{no}/update", (GlBook gl, string no, UpdateDocReq r) => W(gl, () => Ref(gl.UpdateDocument(no, r))));
+        api.MapPut("/documents/{no}/update", (HttpContext http, string no, UpdateDocReq r) => WExempt(http, Permissions.GlPost, "单据元信息维护", gl => Ref(gl.UpdateDocument(no, r))));
     }
 
     static PrepaymentSetupOut PrepOut(GlBook gl) => new(

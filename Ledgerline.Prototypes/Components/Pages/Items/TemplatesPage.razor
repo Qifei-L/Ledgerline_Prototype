@@ -14,7 +14,8 @@
         DataCol<ItemTemplate>.Text("costing", "计价方法", t => t.Costing.Text()),
         DataCol<ItemTemplate>.Text("genProd", "一般产品过账组", t => t.GenProd),
         DataCol<ItemTemplate>.Text("invGroup", "存货过账组", t => t.InvGroup),
-        DataCol<ItemTemplate>.Text("vatProd", "增值税产品过账组", t => t.VatProd),
+        DataCol<ItemTemplate>.Text("salesTax", "销售税种", t => Gl.M.TaxLabels(t.SalesTaxIds), Href: t => "/setup/vat"),
+        DataCol<ItemTemplate>.Text("purchTax", "采购税种", t => Gl.M.TaxLabels(t.PurchaseTaxIds), Href: t => "/setup/vat"),
     ];
     List<DataCol<ItemTemplate>>? _cols;
 }

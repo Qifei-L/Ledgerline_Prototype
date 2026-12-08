@@ -1,93 +1,237 @@
 @page "/gl/financial-reports/{Name}"
 @inject GlBook Gl
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
-<PageTitle>@Name</PageTitle>
+<PageTitle>@Name · @Gl.Company.Name</PageTitle>
+
 @if (Gl.M.FinReports.FirstOrDefault(r => r.Name == Name) is not { } rep)
 {
     <MudAlert Severity="Severity.Warning" Dense="true">没有财务报表：@Name</MudAlert>
     return;
 }
+
 @{
-    FrCalc? calc = null; string? err = null;
+    var fromDate = _from ?? DateTime.Today;
+    var toDate   = _to   ?? DateTime.Today;
+    if (fromDate > toDate) (fromDate, toDate) = (toDate, fromDate);
+
+    FrCalc? calc = null;
+    string? err = null;
     try { calc = new FrCalc(Gl, rep, Filters()); }
     catch (ArgumentException e) { err = e.Message; }
+
+    var cols = calc?.VisibleCols.ToList() ?? [];
+    var activePreset = MatchPreset(fromDate, toDate);
 }
-<div class="ll-cardhead">
-    <span class="ll-cardtitle">@rep.Name</span>
-    <span class="ll-cardsub">Financial Report · @rep.Description</span>
-</div>
-<div class="ll-filters">
-    <DateRangeFilter From="_from" FromChanged="@(d => Set(() => _from = d))" To="_to" ToChanged="@(d => Set(() => _to = d))" Required="true" Label="日期筛选" />
-    <MudTooltip Text="BC 的结转分录记在 C 日期（年末那天之后、次年第一天之前）。日期筛选写到 C12-31 才含当天的结转分录；不写到就不含，所以已结转的年度仍能看到全年损益。">
-        <MudSwitch T="bool" Value="_toC" ValueChanged="@(v => Set(() => _toC = v))" Label="@($"到 C 日期（C{_to:yyyy-MM-dd}）")" Color="Color.Primary" />
-    </MudTooltip>
-    <MudSelect T="string" Value="_dept" ValueChanged="@(v => Set(() => _dept = v))" Label="部门" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:130px">
-        @foreach (var v in Depts) { <MudSelectItem T="string" Value="v">@v</MudSelectItem> }
-    </MudSelect>
-    <MudSelect T="string" Value="_project" ValueChanged="@(v => Set(() => _project = v))" Label="项目" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:130px">
-        @foreach (var v in Projects) { <MudSelectItem T="string" Value="v">@v</MudSelectItem> }
-    </MudSelect>
-    <MudText Typo="Typo.caption">
-        预算：唯一的总账预算　·　<MudLink Href="@($"/gl/row-definitions?name={Uri.EscapeDataString(rep.RowDefinition)}")" Typo="Typo.inherit">行定义 @rep.RowDefinition</MudLink>
-        · <MudLink Href="@($"/gl/column-definitions?name={Uri.EscapeDataString(rep.ColumnDefinition)}")" Typo="Typo.inherit">列定义 @rep.ColumnDefinition</MudLink>
-    </MudText>
-</div>
-@if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
-@if (calc != null)
-{
-    var cols = calc.VisibleCols.ToList();
-    <div class="ll-finrep-wrap">
-        <table class="ll-finrep">
-            <thead>
-                <tr>
-                    <th class="no">行号</th><th>项目</th>
-                    @foreach (var c in cols) { <th class="num" title="@calc.ColRange(calc.Cols.Lines[c]).Text">@calc.Cols.Lines[c].Header</th> }
-                </tr>
-                <tr class="range">
-                    <th></th><th></th>
-                    @foreach (var c in cols)
-                    {
-                        var cl = calc.Cols.Lines[c];
-                        <th class="num">@(cl.ColumnType == FrColumnType.Formula ? cl.Formula : (cl.LedgerEntryType == FrLedgerType.BudgetEntries ? "预算 " : "") + calc.ColRange(cl).Text)</th>
-                    }
-                </tr>
-            </thead>
-            <tbody>
-                @for (var r = 0; r < calc.Rows.Lines.Count; r++)
+
+@* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
+<div class="ll-rep-bar">
+    <div class="ll-rep-bar-left">
+        <div class="ll-seg" role="tablist" aria-label="会计期间快捷">
+            <button type="button" class="ll-seg-btn @(activePreset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
+            <button type="button" class="ll-seg-btn @(activePreset == "prevMonth" ? "active" : "")" @onclick="@(() => SetPreset("prevMonth"))">上月</button>
+            <button type="button" class="ll-seg-btn @(activePreset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
+            <button type="button" class="ll-seg-btn @(activePreset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
+            <button type="button" class="ll-seg-btn @(activePreset == "prevYear" ? "active" : "")" @onclick="@(() => SetPreset("prevYear"))">上年</button>
+        </div>
+
+        <div class="ll-company-sel" style="width:136px">
+            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
+        </div>
+        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <div class="ll-company-sel" style="width:136px">
+            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
+        </div>
+
+        <div class="ll-company-sel" style="width:130px">
+            <MudSelect T="string" Value="_dept" ValueChanged="@(v => Set(() => _dept = v))" Placeholder="全部部门"
+                       Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="部门">
+                @foreach (var v in Depts)
                 {
-                    var row = calc.Rows.Lines[r];
-                    if (!calc.ShowRow(r)) continue;
-                    var css = string.Join(" ", new[] { row.Bold ? "b" : null, row.Italic ? "i" : null, row.Underline ? "u" : null, row.DoubleUnderline ? "uu" : null, row.NewPage ? "np" : null }.Where(x => x != null));
-                    var ri = r;
-                    <tr class="@css">
-                        <td class="no">@row.RowNo</td>
-                        <td style="@($"padding-left:{8 + row.Indentation * 18}px")">@row.Description</td>
+                    <MudSelectItem T="string" Value="v">@v</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+
+        <div class="ll-company-sel" style="width:130px">
+            <MudSelect T="string" Value="_project" ValueChanged="@(v => Set(() => _project = v))" Placeholder="全部项目"
+                       Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="项目">
+                @foreach (var v in Projects)
+                {
+                    <MudSelectItem T="string" Value="v">@v</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+
+        <MudTooltip Text="BC 的结转分录记在 C 日期（年末那天之后、次年第一天之前）。日期筛选写到 C12-31 才含当天的结转分录；不写到就不含，所以已结转的年度仍能看到全年损益。">
+            <MudCheckBox T="bool" Value="_toC" ValueChanged="@(v => Set(() => _toC = v))"
+                         Label="@($"含结转分录(C{toDate:MM-dd})")" Color="Color.Primary" Dense="true" Class="ma-0" />
+        </MudTooltip>
+    </div>
+
+    <div class="ll-rep-bar-right">
+        <a class="ll-rep-btn" href="@($"/gl/row-definitions?name={Uri.EscapeDataString(rep.RowDefinition)}")" title="查看行定义 @rep.RowDefinition">
+            行定义：@rep.RowDefinition
+        </a>
+        <a class="ll-rep-btn" href="@($"/gl/column-definitions?name={Uri.EscapeDataString(rep.ColumnDefinition)}")" title="查看列定义 @rep.ColumnDefinition">
+            列定义：@rep.ColumnDefinition
+        </a>
+        @if (calc != null)
+        {
+            var activeCalc = calc;
+            <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rep.Name, activeCalc, cols, fromDate, toDate))">
+                <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            </button>
+        }
+        <button type="button" class="ll-rep-btn primary" @onclick="@PrintReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+        </button>
+    </div>
+</div>
+
+@* ---------- Formal Financial Statement Paper ---------- *@
+<section class="ll-rep-sheet">
+    <header class="ll-rep-header">
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <h1 class="ll-rep-title">@rep.Name</h1>
+        <div class="ll-rep-subtitle">Financial Statement@(string.IsNullOrWhiteSpace(rep.Description) ? "" : $" · {rep.Description}")</div>
+    </header>
+
+    <div class="ll-rep-meta">
+        <span>统计期间：<b>@fromDate.ToString("yyyy年MM月dd日") ～ @toDate.ToString("yyyy年MM月dd日")</b>（@(_toC ? $"含结转分录 C{toDate:yyyy-MM-dd}" : "不含结转分录")）</span>
+        <span>筛选维度：<b>@(_dept ?? "全部部门")</b> / <b>@(_project ?? "全部项目")</b></span>
+        <span>金额单位：<b>@Gl.Company.Currency</b> · 模板：<b>@rep.RowDefinition × @rep.ColumnDefinition</b></span>
+    </div>
+
+    @if (err != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@err</MudAlert>
+    }
+
+    @if (calc != null)
+    {
+        <div style="overflow-x:auto;overflow-y:visible">
+            <table class="ll-rep-table">
+                <thead>
+                    <tr class="tier1">
+                        <th class="l" style="width:76px">行号</th>
+                        <th class="l" style="min-width:240px">报表项目</th>
                         @foreach (var c in cols)
                         {
-                            var cell = calc.Cell(ri, c);
-                            var col = calc.Cols.Lines[c];
-                            var formula = col.ColumnType == FrColumnType.Formula || row.TotalingType is FrTotalingType.Formula or FrTotalingType.SetBaseForPercent;
-                            <td class="num amt">
-                                @if (cell.Error == "除以零") { <a class="f muted" href="@DrillHref(ri, c)" title="除以零">—</a> }
-                                else if (cell.Error != null) { <a class="err" href="@DrillHref(ri, c)" title="@cell.Error">@cell.Error</a> }
-                                else if (cell.Value is decimal v && !cell.Hidden)
-                                {
-                                    <a class="@(formula ? "f" : null)" href="@DrillHref(ri, c)" title="@(formula ? "公式：点开看它由哪些格算出" : "点开看组成这个金额的分录")">@FrCalc.Format(v, col.RoundingFactor)</a>
-                                }
-                            </td>
+                            var cl = calc.Cols.Lines[c];
+                            <th class="r gl-sep" style="min-width:128px" title="@calc.ColRange(cl).Text">@cl.Header</th>
                         }
                     </tr>
-                }
-            </tbody>
-        </table>
-    </div>
-    <MudText Typo="Typo.caption" Class="d-block mt-2">
-        每格 = 行定义的一行 × 列定义的一列，打开时按分录现算。点金额看组成它的分录（预算列看预算分录），带虚线下划线的金额是公式，点开看它由哪些格算出。
-        日期筛选没写到 C 日期时，不含 C@(_to?.ToString("yyyy-MM-dd")) 的结转分录（BC 做法），所以已结转年度的净利润仍是全年损益；打开"到 C 日期"后包含结转分录，损益行归零。
-        预算只有一套：没有部门筛选时取全公司预算行；选了部门取该部门的预算行（预算没有项目，选了项目预算为 0）。
-    </MudText>
-}
+                    <tr>
+                        <th class="l" style="font-weight:400;font-size:0.71rem;color:#64748b">Row</th>
+                        <th class="l" style="font-weight:400;font-size:0.71rem;color:#64748b">Line Description</th>
+                        @foreach (var c in cols)
+                        {
+                            var cl = calc.Cols.Lines[c];
+                            var subText = cl.ColumnType == FrColumnType.Formula
+                                ? cl.Formula
+                                : (cl.LedgerEntryType == FrLedgerType.BudgetEntries ? "预算 " : "") + calc.ColRange(cl).Text;
+                            <th class="r gl-sep" style="font-weight:400;font-size:0.71rem;color:#64748b">@subText</th>
+                        }
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @{
+                        var visibleRowCount = 0;
+                    }
+                    @for (var r = 0; r < calc.Rows.Lines.Count; r++)
+                    {
+                        var row = calc.Rows.Lines[r];
+                        if (!calc.ShowRow(r)) continue;
+                        visibleRowCount++;
+                        var ri = r;
+
+                        var rowStyleParts = new List<string>();
+                        if (row.Bold) rowStyleParts.Add("font-weight:700");
+                        if (row.Italic) rowStyleParts.Add("font-style:italic");
+                        if (row.DoubleUnderline) rowStyleParts.Add("background:#f8fafc");
+                        else if (row.Underline) rowStyleParts.Add("background:#fafbfd");
+                        if (row.NewPage) rowStyleParts.Add("border-top:2px dashed #cbd5e1");
+                        var rowStyle = rowStyleParts.Count > 0 ? string.Join(";", rowStyleParts) : null;
+
+                        var numCellStyleParts = new List<string>();
+                        if (row.Bold) numCellStyleParts.Add("font-weight:700");
+                        if (row.Italic) numCellStyleParts.Add("font-style:italic");
+                        if (row.DoubleUnderline)
+                        {
+                            numCellStyleParts.Add("border-top:1px solid #334155");
+                            numCellStyleParts.Add("border-bottom:4px double #0f172a");
+                            numCellStyleParts.Add("padding-top:8px;padding-bottom:8px");
+                        }
+                        else if (row.Underline)
+                        {
+                            numCellStyleParts.Add("border-top:1px solid #cbd5e1");
+                            numCellStyleParts.Add("border-bottom:1.5px solid #0f172a");
+                        }
+                        var numCellStyle = numCellStyleParts.Count > 0 ? string.Join(";", numCellStyleParts) : null;
+
+                        var labelCellStyle = $"padding-left:{10 + row.Indentation * 20}px"
+                            + (row.Bold ? ";font-weight:700;color:#0f172a" : "")
+                            + (row.Italic ? ";font-style:italic" : "")
+                            + (row.DoubleUnderline ? ";border-top:1px solid #334155;border-bottom:4px double #0f172a;padding-top:8px;padding-bottom:8px" : "")
+                            + (!row.DoubleUnderline && row.Underline ? ";border-top:1px solid #cbd5e1;border-bottom:1.5px solid #0f172a" : "");
+
+                        var codeCellStyle = (row.DoubleUnderline ? "border-top:1px solid #334155;border-bottom:4px double #0f172a;padding-top:8px;padding-bottom:8px" : "")
+                            + (!row.DoubleUnderline && row.Underline ? "border-top:1px solid #cbd5e1;border-bottom:1.5px solid #0f172a" : "");
+
+                        <tr class="data-row" style="@rowStyle">
+                            <td class="ll-rep-code" style="@(string.IsNullOrEmpty(codeCellStyle) ? null : codeCellStyle)">@row.RowNo</td>
+                            <td style="@labelCellStyle">@row.Description</td>
+                            @foreach (var c in cols)
+                            {
+                                var cell = calc.Cell(ri, c);
+                                var col = calc.Cols.Lines[c];
+                                var formula = col.ColumnType == FrColumnType.Formula || row.TotalingType is FrTotalingType.Formula or FrTotalingType.SetBaseForPercent;
+                                <td class="ll-rep-num gl-sep" style="@numCellStyle">
+                                    @if (cell.Error != null)
+                                    {
+                                        <a class="ll-fr-err" href="@DrillHref(ri, c)" title="@cell.Error">#错误: @cell.Error</a>
+                                    }
+                                    else if (cell.Value is decimal v && !cell.Hidden)
+                                    {
+                                        var linkStyle = (formula ? "border-bottom:1px dotted #94a3b8;" : "") + (v == 0 ? "color:#94a3b8;" : "");
+                                        <a class="ll-rep-drill" style="@(string.IsNullOrEmpty(linkStyle) ? null : linkStyle)"
+                                           href="@DrillHref(ri, c)"
+                                           title="@(formula ? "公式：点开看它由哪些格算出" : "点开看组成这个金额的分录")">
+                                            @FrCalc.Format(v, col.RoundingFactor)
+                                        </a>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                    @if (visibleRowCount == 0)
+                    {
+                        <tr>
+                            <td colspan="@(2 + cols.Count)" style="text-align:center;padding:36px;color:#94a3b8">
+                                当前筛选条件下无可展示的报表行
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div style="margin-top:14px;font-size:0.75rem;color:#64748b;line-height:1.6">
+            注：每格由「行定义 × 列定义」按分录实时计算；点击金额可穿透查看底稿分录（预算列对应预算分录），带虚线下划线的金额为公式计算值，点击可追溯公式构成。
+            未勾选「含结转分录」时不包含 C@(toDate.ToString("yyyy-MM-dd")) 结转分录，已结转年度仍保留全年损益；勾选后损益行归零。预算仅维护一套，按部门筛选时取对应部门预算（预算不含项目维度，选定项目时预算为 0）。
+        </div>
+    }
+
+    <footer class="ll-rep-footer">
+        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+    </footer>
+</section>
 
 @code {
     [Parameter] public string Name { get; set; } = "";
@@ -109,15 +253,62 @@
         var rep = Gl.M.FinReports.FirstOrDefault(r => r.Name == Name);
         if (rep == null) return;
         var (f, t) = FinReports.DateFilter(rep.DateFilter, DateTime.Today);
-        _from = QFrom ?? f; _to = QTo ?? t; _toC = QToC ?? false;
+        _from = QFrom ?? f;
+        _to = QTo ?? t;
+        _toC = QToC ?? false;
         _dept = QDept ?? (rep.DeptFilter == "" ? null : rep.DeptFilter);
         _project = QProject ?? (rep.ProjectFilter == "" ? null : rep.ProjectFilter);
     }
 
     FrFilters Filters() => new(_from ?? DateTime.Today, _to ?? DateTime.Today, _toC, _dept, _project);
 
+    (DateTime From, DateTime To) PresetRange(string key)
+    {
+        var d = Gl.WorkDate;
+        var monthStart = new DateTime(d.Year, d.Month, 1);
+        var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
+        return key switch
+        {
+            "thisMonth"   => (monthStart, monthStart.AddMonths(1).AddDays(-1)),
+            "prevMonth"   => (monthStart.AddMonths(-1), monthStart.AddDays(-1)),
+            "thisQuarter" => (qStart, qStart.AddMonths(3).AddDays(-1)),
+            "thisYear"    => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31)),
+            "prevYear"    => (new DateTime(d.Year - 1, 1, 1), new DateTime(d.Year - 1, 12, 31)),
+            _             => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31))
+        };
+    }
+
+    string MatchPreset(DateTime from, DateTime to)
+    {
+        foreach (var k in new[] { "thisMonth", "prevMonth", "thisQuarter", "thisYear", "prevYear" })
+        {
+            var r = PresetRange(k);
+            if (r.From == from.Date && r.To == to.Date) return k;
+        }
+        return "";
+    }
+
+    void SetPreset(string key)
+    {
+        var (f, t) = PresetRange(key);
+        Set(() => { _from = f; _to = t; });
+    }
+
+    void OnFromChanged(DateTime? d)
+    {
+        if (d == null) return;
+        Set(() => _from = d);
+    }
+
+    void OnToChanged(DateTime? d)
+    {
+        if (d == null) return;
+        Set(() => _to = d);
+    }
+
     string Query() => $"from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}" + (_toC ? "&c=true" : "") +
-        (_dept != null ? $"&dept={Uri.EscapeDataString(_dept)}" : "") + (_project != null ? $"&project={Uri.EscapeDataString(_project)}" : "");
+        (_dept != null ? $"&dept={Uri.EscapeDataString(_dept)}" : "") +
+        (_project != null ? $"&project={Uri.EscapeDataString(_project)}" : "");
 
     /// Filters live in the address, so the browser's back button from a drill-down returns to the same report.
     void Set(Action change)
@@ -127,4 +318,42 @@
     }
 
     string DrillHref(int r, int c) => $"/gl/fr-drill/{Uri.EscapeDataString(Name)}?row={r}&col={c}&{Query()}";
+
+    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+
+    async Task ExportCsv(string repName, FrCalc calc, List<int> cols, DateTime from, DateTime to)
+    {
+        static string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
+        var sb = new System.Text.StringBuilder();
+        var headers = new List<string> { Esc("行号"), Esc("报表项目") };
+        headers.AddRange(cols.Select(c => Esc(calc.Cols.Lines[c].Header)));
+        sb.AppendLine(string.Join(",", headers));
+
+        for (var r = 0; r < calc.Rows.Lines.Count; r++)
+        {
+            var row = calc.Rows.Lines[r];
+            if (!calc.ShowRow(r)) continue;
+            var fields = new List<string>
+            {
+                Esc(row.RowNo),
+                Esc(new string(' ', row.Indentation * 2) + row.Description)
+            };
+            foreach (var c in cols)
+            {
+                var cell = calc.Cell(r, c);
+                var col = calc.Cols.Lines[c];
+                if (cell.Error != null) fields.Add(Esc($"#错误: {cell.Error}"));
+                else if (cell.Value is decimal v && !cell.Hidden) fields.Add(Esc(FrCalc.Format(v, col.RoundingFactor)));
+                else fields.Add("");
+            }
+            sb.AppendLine(string.Join(",", fields));
+        }
+
+        var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bomBytes);
+        var safeName = string.Concat(repName.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' ? ch : '_'));
+        var fileName = $"FinReport_{safeName}_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
+    }
 }

@@ -8,7 +8,7 @@
     <RadzenTabs>
         <Tabs>
             <RadzenTabsItem Text="@($"增值税分录（{Gl.VatEntries.Count}）")">
-                <RadzenDataGrid Data="@_vat" TItem="VatRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                <RadzenDataGrid Data="@_vat" TItem="VatRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                                 AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
                     <Columns>
                         <RadzenDataGridColumn Property="No" Title="#" Width="70px" />
@@ -26,7 +26,7 @@
                 </RadzenDataGrid>
             </RadzenTabsItem>
             <RadzenTabsItem Text="@($"预扣税分录（{Gl.WhtEntries.Count}）")">
-                <RadzenDataGrid Data="@_wht" TItem="WhtRow" AllowFiltering="true" FilterMode="FilterMode.Simple"
+                <RadzenDataGrid Data="@_wht" TItem="WhtRow" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
                                 AllowSorting="true" AllowPaging="true" PageSize="25" Density="Density.Compact">
                     <Columns>
                         <RadzenDataGridColumn Property="No" Title="#" Width="70px" />

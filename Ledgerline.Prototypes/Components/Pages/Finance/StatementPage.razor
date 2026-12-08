@@ -2,72 +2,412 @@
 @page "/ap/statement"
 @inject GlBook Gl
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 @{
     var side = Ui.SideOf(Nav.Uri);
-    var parties = Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).ToList();
+    var isAr = side == CvSide.Customer;
+    var parties = Gl.M.Contacts
+        .Where(c => isAr ? c.IsCustomer : c.IsVendor)
+        .OrderBy(c => PartyCode(c, side), StringComparer.Ordinal)
+        .ToList();
     var id = _contact ?? Contact ?? parties.FirstOrDefault()?.Id ?? 0;
+    var contact = id != 0 ? Gl.M.ContactById(id) : null;
+
+    var from = _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
+    var to   = _to   ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+    if (from > to) (from, to) = (to, from);
+
+    var statements = contact != null ? Gl.Statements(side, id, from, to) : new List<GlBook.Statement>();
 }
-<PageTitle>@(side == CvSide.Customer ? "客户对账单" : "供应商对账单")</PageTitle>
-<ActionBar>
-    <MudSelect T="int" Value="id" ValueChanged="@(v => _contact = v)" Label="@side.Text()" Dense="true" Margin="Margin.Dense" Style="width:220px">
-        @foreach (var c in parties) { <MudSelectItem T="int" Value="c.Id">@c.Name</MudSelectItem> }
-    </MudSelect>
-    <DateRangeFilter @bind-From="_from" @bind-To="_to" Required="true" />
-</ActionBar>
-@if (id != 0 && _from != null && _to != null)
+
+<PageTitle>@(isAr ? "客户往来对账单" : "供应商往来对账单") · @Gl.Company.Name</PageTitle>
+
+@* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
+<div class="ll-rep-bar">
+    <div class="ll-rep-bar-left">
+        <div class="ll-search" style="width:236px">
+            <MudSelect T="int" Value="id" ValueChanged="@(v => _contact = v)" Variant="Variant.Outlined"
+                       Dense="true" Margin="Margin.Dense" aria-label="@side.Text()">
+                @foreach (var p in parties)
+                {
+                    <MudSelectItem T="int" Value="p.Id">@Ui.PartyLabel(p, side)</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+
+        <div class="ll-seg" role="tablist" aria-label="对账期间快捷">
+            <button type="button" class="ll-seg-btn @(_preset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
+            <button type="button" class="ll-seg-btn @(_preset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
+            <button type="button" class="ll-seg-btn @(_preset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
+        </div>
+
+        <div class="ll-search" style="width:136px">
+            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
+        </div>
+        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <div class="ll-search" style="width:136px">
+            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
+        </div>
+    </div>
+
+    <div class="ll-rep-bar-right">
+        <button type="button" class="ll-rep-btn" disabled="@(statements.Count == 0)"
+                @onclick="@(() => ExportCsv(side, contact, statements, from, to))">
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+        </button>
+        <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+        </button>
+    </div>
+</div>
+
+@* ---------- Formal Statement Paper (one sheet per currency, print-ready) ---------- *@
+@if (contact == null || statements.Count == 0)
 {
-    var list = Gl.Statements(side, id, _from.Value, _to.Value);
-    var c = Gl.M.ContactById(id)!;
-    @if (list.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">这段时间没有往来。</MudText> }
-    @foreach (var s in list)
+    <section class="ll-rep-sheet">
+        <header class="ll-rep-header">
+            <div class="ll-rep-company">@Gl.Company.Name</div>
+            <h1 class="ll-rep-title">@(isAr ? "客户往来对账单" : "供应商往来对账单")</h1>
+            <div class="ll-rep-subtitle">@(isAr ? "Statement of Account — Receivable" : "Statement of Account — Payable")</div>
+        </header>
+
+        <div class="ll-rep-meta">
+            <span>@(isAr ? "客户" : "供应商")：<b>@(contact != null ? Ui.PartyLabel(contact, side) : "（未选择）")</b></span>
+            <span>对账期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b></span>
+            <span>本位币：<b>@Gl.Company.Currency</b></span>
+        </div>
+
+        <div style="text-align:center;padding:44px 16px;color:#94a3b8;font-size:0.85rem;border-top:1px solid #e2e8f0">
+            @if (contact == null)
+            {
+                <span>当前账簿暂无@(side.Text())档案。</span>
+            }
+            else
+            {
+                <span>@from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd") 期间，<b>@contact.Name</b> 暂无往来发生额及未结余额。</span>
+            }
+        </div>
+
+        <footer class="ll-rep-footer">
+            <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency）</span>
+            <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        </footer>
+    </section>
+}
+else
+{
+    var address = FormatAddress(contact);
+    var partyNo = PartyCode(contact, side);
+    var contactInfo = string.Join(" · ", new[] { contact.Phone, contact.Email }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    for (var idx = 0; idx < statements.Count; idx++)
     {
-        <MudPaper Elevation="0" Class="pa-3 mb-3" Style="border:1px solid var(--ll-border);max-width:1100px">
-            <div class="d-flex flex-wrap gap-4 mb-2">
-                <b>@Gl.Company.Name</b><span>@(side == CvSide.Customer ? "客户" : "供应商")：@c.Name</span>
-                <span>期间 @s.From.ToString("yyyy-MM-dd") ~ @s.To.ToString("yyyy-MM-dd")</span>
-                <span>币种 @(s.Currency == "" ? Gl.Company.Currency : s.Currency)</span>
+        var s = statements[idx];
+        var cur = string.IsNullOrEmpty(s.Currency) ? Gl.Company.Currency : s.Currency;
+        var netChange = s.Closing - s.Opening;
+        var overdueTotal = s.Overdue.Sum(o => o.Remaining);
+        var hasPageBreak = idx < statements.Count - 1;
+
+        var ov1_30 = s.Overdue.Where(o => o.DaysOverdue is >= 1 and <= 30).Sum(o => o.Remaining);
+        var ov31_60 = s.Overdue.Where(o => o.DaysOverdue is >= 31 and <= 60).Sum(o => o.Remaining);
+        var ov61_90 = s.Overdue.Where(o => o.DaysOverdue is >= 61 and <= 90).Sum(o => o.Remaining);
+        var ov90Plus = s.Overdue.Where(o => o.DaysOverdue > 90).Sum(o => o.Remaining);
+
+        <section class="ll-rep-sheet" style="@(hasPageBreak ? "break-after:page;page-break-after:always" : null)">
+            <header class="ll-rep-header">
+                <div class="ll-rep-company">@Gl.Company.Name</div>
+                <h1 class="ll-rep-title">@(isAr ? "客户往来对账单" : "供应商往来对账单")</h1>
+                <div class="ll-rep-subtitle">@(isAr ? "Statement of Account — Receivable" : "Statement of Account — Payable")</div>
+            </header>
+
+            @* Official External Statement Counterparty & Statement Metadata Block *@
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px 32px;padding:12px 2px 12px;border-bottom:1px solid #e2e8f0;font-size:0.8rem;color:#475569">
+                <div style="min-width:260px;flex:1 1 320px;display:flex;flex-direction:column;gap:3px">
+                    <div>
+                        <span style="color:#64748b">@(isAr ? "致客户" : "致供应商")：</span>
+                        <a href="@($"{Ui.PartyPath(side)}/{contact.Id}")" class="ll-rep-drill" style="font-weight:700;font-size:0.88rem;color:#0f172a">@contact.Name</a>
+                        @if (!string.IsNullOrWhiteSpace(partyNo))
+                        {
+                            <span class="ll-rep-code" style="margin-left:8px">@partyNo</span>
+                        }
+                    </div>
+                    <div>
+                        <span style="color:#64748b">账单地址：</span>
+                        <span style="color:#334155">@(string.IsNullOrWhiteSpace(address) ? "—" : address)</span>
+                    </div>
+                    <div>
+                        <span style="color:#64748b">税号 / VAT：</span>
+                        <span class="ll-rep-code" style="color:#334155">@(string.IsNullOrWhiteSpace(contact.VatRegNo) ? "—" : contact.VatRegNo)</span>
+                        @if (!string.IsNullOrWhiteSpace(contactInfo))
+                        {
+                            <span style="color:#94a3b8;margin:0 8px">|</span>
+                            <span style="color:#334155">@contactInfo</span>
+                        }
+                    </div>
+                </div>
+
+                <div style="min-width:240px;display:flex;flex-direction:column;gap:3px;text-align:right">
+                    <div>
+                        <span style="color:#64748b">对账期间：</span>
+                        <b style="color:#0f172a">@s.From.ToString("yyyy年MM月dd日") ～ @s.To.ToString("yyyy年MM月dd日")</b>
+                    </div>
+                    <div>
+                        <span style="color:#64748b">结算币种：</span>
+                        <b style="color:#0f172a">@cur</b>（原币）
+                        @if (!string.IsNullOrWhiteSpace(contact.PaymentTerms))
+                        {
+                            <span style="color:#94a3b8;margin:0 6px">|</span>
+                            <span style="color:#64748b">付款条件：</span><b style="color:#0f172a">@contact.PaymentTerms</b>
+                        }
+                    </div>
+                    <div>
+                        <span style="color:#64748b">期末余额：</span>
+                        <span class="ll-rep-num" style="font-weight:700;font-size:0.9rem;color:#0f172a">@cur @Ui.Amt(Gl, s.Currency, s.Closing)</span>
+                    </div>
+                </div>
             </div>
-            <MudSimpleTable Dense="true" Hover="true">
-                <thead><tr><th>日期</th><th>类型</th><th>单据号</th><th>说明</th><th>到期日</th><th style="text-align:right">金额</th><th style="text-align:right">余额</th></tr></thead>
-                <tbody>
-                    <tr style="font-weight:600"><td>@s.From.ToString("yyyy-MM-dd")</td><td colspan="5">期初余额</td><td style="text-align:right">@Ui.Amt(Gl, s.Currency, s.Opening)</td></tr>
-                    @foreach (var l in s.Lines)
+
+            <div class="ll-rep-meta">
+                <span>期初余额：<b>@cur @Ui.Amt(Gl, s.Currency, s.Opening)</b></span>
+                <span>本期净变动：<b>@cur @Ui.Amt(Gl, s.Currency, netChange)</b>（共 @s.Lines.Count 笔往来）</span>
+                <span>期末余额：<b>@cur @Ui.Amt(Gl, s.Currency, s.Closing)</b></span>
+                <span>
+                    逾期状态：
+                    @if (s.Overdue.Count == 0)
                     {
-                        <tr><td>@l.Date.ToString("yyyy-MM-dd")</td><td>@l.DocType</td><td>@Ui.Link(Ui.DocHref(Gl, l.DocNo), l.DocNo)</td><td>@l.Description</td>
-                            <td>@Ui.D(l.Due)</td><td style="text-align:right">@Ui.Amt(Gl, s.Currency, l.Amount)</td><td style="text-align:right">@Ui.Amt(Gl, s.Currency, l.Balance)</td></tr>
+                        <span class="ll-rep-check-ok">无逾期未结单据</span>
                     }
-                    <tr style="font-weight:600"><td>@s.To.ToString("yyyy-MM-dd")</td><td colspan="5">期末余额</td><td style="text-align:right">@Ui.Amt(Gl, s.Currency, s.Closing)</td></tr>
+                    else
+                    {
+                        <span class="ll-rep-check-err">@s.Overdue.Count 笔逾期（合计 @cur @Ui.Amt(Gl, s.Currency, overdueTotal)）</span>
+                    }
+                </span>
+            </div>
+
+            @* Chronological Movements Table *@
+            <table class="ll-rep-table">
+                <thead>
+                    <tr>
+                        <th class="l" style="width:104px">日期</th>
+                        <th class="l" style="width:116px">类型</th>
+                        <th class="l" style="width:138px">单据号</th>
+                        <th class="l">说明</th>
+                        <th class="l" style="width:104px">到期日</th>
+                        <th class="r gl-sep" style="width:136px">金额 (@cur)</th>
+                        <th class="r" style="width:142px">累计余额 (@cur)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="sec-sub">
+                        <td class="ll-rep-code">@s.From.ToString("yyyy-MM-dd")</td>
+                        <td colspan="4">期初余额（Opening Balance）</td>
+                        <td class="ll-rep-num gl-sep"><span class="zero">—</span></td>
+                        <td class="ll-rep-num">@Ui.Amt(Gl, s.Currency, s.Opening)</td>
+                    </tr>
+
+                    @if (s.Lines.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" style="text-align:center;padding:22px;color:#94a3b8">
+                                本期间无新增单据、收付款或折扣变动
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var l in s.Lines)
+                        {
+                            var docHref = Ui.DocHref(Gl, l.DocNo);
+                            <tr class="data-row">
+                                <td class="ll-rep-code">@l.Date.ToString("yyyy-MM-dd")</td>
+                                <td>@l.DocType</td>
+                                <td class="ll-rep-code">
+                                    @if (docHref != null)
+                                    {
+                                        <a href="@docHref" class="ll-rep-drill">@l.DocNo</a>
+                                    }
+                                    else
+                                    {
+                                        @l.DocNo
+                                    }
+                                </td>
+                                <td>@l.Description</td>
+                                <td class="ll-rep-code" style="color:#64748b">@(l.Due.HasValue ? Ui.D(l.Due) : "—")</td>
+                                <td class="ll-rep-num gl-sep">@Ui.Amt(Gl, s.Currency, l.Amount)</td>
+                                <td class="ll-rep-num">@Ui.Amt(Gl, s.Currency, l.Balance)</td>
+                            </tr>
+                        }
+                    }
                 </tbody>
-            </MudSimpleTable>
+                <tfoot>
+                    <tr class="grand">
+                        <td class="ll-rep-code">@s.To.ToString("yyyy-MM-dd")</td>
+                        <td colspan="4">期末余额（Closing Balance · 本期共 @s.Lines.Count 笔变动）</td>
+                        <td class="ll-rep-num gl-sep">@Ui.Amt(Gl, s.Currency, netChange)</td>
+                        <td class="ll-rep-num">@Ui.Amt(Gl, s.Currency, s.Closing)</td>
+                    </tr>
+                </tfoot>
+            </table>
+
+            @* Overdue Invoices Aging Reminder Section *@
             @if (s.Overdue.Count > 0)
             {
-                <MudText Typo="Typo.subtitle2" Class="mt-3 mb-1">截至 @s.To.ToString("yyyy-MM-dd") 逾期未付</MudText>
-                <MudSimpleTable Dense="true" Hover="true">
-                    <thead><tr><th>单据号</th><th>类型</th><th>到期日</th><th style="text-align:right">逾期天数</th><th style="text-align:right">剩余金额</th></tr></thead>
-                    <tbody>
-                        @foreach (var o in s.Overdue)
-                        {
-                            <tr><td><MudLink Href="@Ui.EntryLink(side, o.Entry.No)">@o.Entry.DocNo</MudLink></td><td>@o.Entry.DocType.Text()</td><td>@Ui.D(o.Entry.DueDate)</td>
-                                <td style="text-align:right">@o.DaysOverdue</td><td style="text-align:right">@Ui.Amt(Gl, s.Currency, o.Remaining)</td></tr>
-                        }
-                    </tbody>
-                </MudSimpleTable>
+                <div style="margin-top:24px">
+                    <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-bottom:6px;border-bottom:1px solid #cbd5e1;margin-bottom:8px">
+                        <div style="font-size:0.84rem;font-weight:700;color:#0f172a;letter-spacing:0.02em">
+                            逾期未结单据提醒（截至 @s.To.ToString("yyyy年MM月dd日")）
+                        </div>
+                        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:0.75rem;color:#475569">
+                            <span>1-30天：<b class="ll-rep-num">@Ui.Amt(Gl, s.Currency, ov1_30)</b></span>
+                            <span>31-60天：<b class="ll-rep-num">@Ui.Amt(Gl, s.Currency, ov31_60)</b></span>
+                            <span>61-90天：<b class="ll-rep-num">@Ui.Amt(Gl, s.Currency, ov61_90)</b></span>
+                            <span>90天以上：<b class="ll-rep-num" style="@(ov90Plus != 0 ? "color:#b91c1c" : null)">@Ui.Amt(Gl, s.Currency, ov90Plus)</b></span>
+                        </div>
+                    </div>
+
+                    <table class="ll-rep-table">
+                        <thead>
+                            <tr>
+                                <th class="l" style="width:140px">单据号</th>
+                                <th class="l" style="width:116px">类型</th>
+                                <th class="l" style="width:104px">单据日期</th>
+                                <th class="l" style="width:104px">到期日</th>
+                                <th class="r gl-sep" style="width:96px">逾期天数</th>
+                                <th class="l" style="width:96px">账龄段</th>
+                                <th class="r gl-sep" style="width:142px">剩余未结金额 (@cur)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var o in s.Overdue.OrderByDescending(x => x.DaysOverdue))
+                            {
+                                <tr class="data-row">
+                                    <td class="ll-rep-code">
+                                        <a href="@Ui.EntryLink(side, o.Entry.No)" class="ll-rep-drill" title="@($"查看分类账分录 #{o.Entry.No}")">@o.Entry.DocNo</a>
+                                    </td>
+                                    <td>@o.Entry.DocType.Text()</td>
+                                    <td class="ll-rep-code" style="color:#64748b">@Ui.D(o.Entry.Date)</td>
+                                    <td class="ll-rep-code">@Ui.D(o.Entry.DueDate)</td>
+                                    <td class="ll-rep-num gl-sep" style="color:#b91c1c;font-weight:600">@o.DaysOverdue 天</td>
+                                    <td style="font-size:0.78rem;color:#475569">@OverdueBucketLabel(o.DaysOverdue)</td>
+                                    <td class="ll-rep-num gl-sep">@Ui.Amt(Gl, s.Currency, o.Remaining)</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr class="grand">
+                                <td colspan="6">逾期未结合计（共 @s.Overdue.Count 笔）</td>
+                                <td class="ll-rep-num gl-sep">@Ui.Amt(Gl, s.Currency, overdueTotal)</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
             }
-        </MudPaper>
+
+            <footer class="ll-rep-footer">
+                <span>
+                    对账说明：本对账单按原币（@cur）列示期间内单据、付款、付款折扣与容差（核销不改变余额，不单独列示）。如核对无误请签章确认，若有差异请于 7 个工作日内反馈。
+                </span>
+                <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · @Gl.Company.Name</span>
+            </footer>
+        </section>
     }
-    <MudText Typo="Typo.caption">对账单列出期间内的单据、付款、付款折扣和付款容差（核销本身不改变余额，不列）；金额是原币。</MudText>
 }
 
 @code {
     [SupplyParameterFromQuery(Name = "contact")] public int? Contact { get; set; }
     int? _contact;
-    DateTime? _from, _to;
+    int? _lastQueryContact;
+    DateTime? _from;
+    DateTime? _to;
+    string _preset = "thisYear";
 
-    protected override void OnInitialized()
+    protected override void OnInitialized() => SetPreset("thisYear");
+
+    protected override void OnParametersSet()
     {
-        var w = Gl.WorkDate;
-        _to = w;
-        _from = new DateTime(w.Year, w.Month, 1).AddMonths(-2);
+        if (Contact != _lastQueryContact)
+        {
+            _lastQueryContact = Contact;
+            _contact = Contact;
+        }
     }
+
+    void SetPreset(string key)
+    {
+        _preset = key;
+        var d = Gl.WorkDate;
+        var monthStart = new DateTime(d.Year, d.Month, 1);
+        var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
+        (_from, _to) = key switch
+        {
+            "thisMonth"   => (monthStart, monthStart.AddMonths(1).AddDays(-1)),
+            "thisQuarter" => (qStart, qStart.AddMonths(3).AddDays(-1)),
+            "thisYear"    => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31)),
+            _             => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31))
+        };
+    }
+
+    void OnFromChanged(DateTime? d)
+    {
+        _from = d ?? _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
+        _preset = "";
+    }
+
+    void OnToChanged(DateTime? d)
+    {
+        _to = d ?? _to ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+        _preset = "";
+    }
+
+    static string PartyCode(Contact c, CvSide side)
+    {
+        var no = side == CvSide.Customer ? c.Cust.No : c.Vend.No;
+        return string.IsNullOrWhiteSpace(no) ? c.Code : no;
+    }
+
+    static string FormatAddress(Contact c) =>
+        string.Join(" ", new[] { c.Country, c.County, c.City, c.Address, c.Address2, c.PostCode }
+            .Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    static string OverdueBucketLabel(int days) => days switch
+    {
+        <= 30 => "1-30天",
+        <= 60 => "31-60天",
+        <= 90 => "61-90天",
+        _     => "90天以上"
+    };
+
+    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+
+    async Task ExportCsv(CvSide side, Contact? c, List<GlBook.Statement> list, DateTime from, DateTime to)
+    {
+        if (c == null || list.Count == 0) return;
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("币种,日期,类型,单据号,说明,到期日,金额,累计余额");
+        foreach (var s in list)
+        {
+            var cur = string.IsNullOrEmpty(s.Currency) ? Gl.Company.Currency : s.Currency;
+            sb.AppendLine($"{Csv(cur)},{s.From:yyyy-MM-dd},{Csv("期初余额")},\"\",\"\",\"\",,{s.Opening:0.00}");
+            foreach (var l in s.Lines)
+            {
+                sb.AppendLine($"{Csv(cur)},{l.Date:yyyy-MM-dd},{Csv(l.DocType)},{Csv(l.DocNo)},{Csv(l.Description)},{Ui.D(l.Due)},{l.Amount:0.00},{l.Balance:0.00}");
+            }
+            sb.AppendLine($"{Csv(cur)},{s.To:yyyy-MM-dd},{Csv("期末余额")},\"\",\"\",\"\",{(s.Closing - s.Opening):0.00},{s.Closing:0.00}");
+        }
+
+        var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bomBytes);
+        var prefix = side == CvSide.Customer ? "AR_Statement" : "AP_Statement";
+        var rawCode = PartyCode(c, side);
+        var safeCode = new string(rawCode.Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
+        if (string.IsNullOrWhiteSpace(safeCode)) safeCode = c.Id.ToString();
+        var fileName = $"{prefix}_{Gl.Company.Code}_{safeCode}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
+    }
+
+    static string Csv(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
 }

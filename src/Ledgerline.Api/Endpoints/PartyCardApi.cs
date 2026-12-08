@@ -1,4 +1,6 @@
+using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// The full customer / vendor card and its lookup tables.
@@ -66,9 +68,12 @@ public static partial class FinanceApi
     {
         var api = app.MapGroup("/api");
         Contact Named(GlBook gl, string name) => gl.M.Contacts.FirstOrDefault(x => x.Name == name) ?? throw new ArgumentException($"找不到往来方：{name}");
-        api.MapGet("/contacts/{name}/card", (GlBook gl, string name) => Do(gl, () => CardOut(gl, Named(gl, name))));
-        api.MapPut("/contacts/{name}/card", (GlBook gl, string name, PartyCardReq r) => W(gl, () => CardOut(gl, PartyCardOps.SetCard(gl, Named(gl, name), r))));
-        api.MapGet("/party-setup", (GlBook gl) => Do(gl, () => LookupsOut(gl.M)));
-        api.MapPut("/party-setup/{table}/{code}", (GlBook gl, string table, string code, LookupReq r) => W(gl, () => PartyCardOps.PutLookup(gl.M, table, code, r)));
+        api.MapGet("/contacts/{name}/card", (HttpContext http, string name) => Do(http, Permissions.ArRead, gl => CardOut(gl, Named(gl, name))));
+        api.MapPut("/contacts/{name}/card", (HttpContext http, string name, PartyCardReq r) => WExempt(http,
+            r.Vendor != null && r.Customer == null ? Permissions.ApWrite : Permissions.ArWrite,
+            "主数据维护",
+            gl => CardOut(gl, PartyCardOps.SetCard(gl, Named(gl, name), r))));
+        api.MapGet("/party-setup", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => LookupsOut(gl.M)));
+        api.MapPut("/party-setup/{table}/{code}", (HttpContext http, string table, string code, LookupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => PartyCardOps.PutLookup(gl.M, table, code, r)));
     }
 }

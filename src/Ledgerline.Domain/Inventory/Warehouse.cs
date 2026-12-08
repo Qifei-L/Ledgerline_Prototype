@@ -76,6 +76,10 @@ public class ItemPlanning
     public decimal MaxInventory { get; set; }
     /// 供应商 (Vendor No.) the suggestion is ordered from; 0 = none, the suggestion can't become an order.
     public int VendorId { get; set; }
+    /// 提前期（天）(Lead Time Days), used by MRP to compute order release dates.
+    public int LeadTimeDays { get; set; }
+    /// 安全库存 (Safety Stock Quantity), buffered into MRP net requirements.
+    public decimal SafetyStock { get; set; }
 }
 
 public partial class BcMaster
@@ -90,8 +94,12 @@ public record PhysCountReq(DateTime Date, string Location, List<string>? Items =
 public record PhysCountLineReq(int LineNo, decimal QtyCounted);
 public record BomReq(string Item, List<BomLineReq> Lines);
 public record BomLineReq(string Item, decimal QtyPer);
-public record AssemblyReq(string Item, decimal Qty, DateTime Date, string? Location = null);
-public record PlanningReq(string Item, string Policy, decimal ReorderPoint, decimal ReorderQty = 0, decimal MaxInventory = 0, string? Vendor = null);
+public record AssemblyComponentTrackReq(string Item, string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null);
+public record AssemblyReq(string Item, decimal Qty, DateTime Date, string? Location = null,
+    string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? OutputTracking = null,
+    List<AssemblyComponentTrackReq>? ComponentTracking = null);
+public record PlanningReq(string Item, string Policy, decimal ReorderPoint, decimal ReorderQty = 0, decimal MaxInventory = 0, string? Vendor = null,
+    int LeadTimeDays = 0, decimal SafetyStock = 0);
 /// One line of the planning worksheet (BC: Planning Worksheet / Requisition Worksheet).
 public record PlanningSuggestion(int ItemId, int VendorId, decimal OnHand, decimal OnPurchaseOrder, decimal OnSalesOrder,
     decimal ProjectedAvailable, decimal ReorderPoint, decimal SuggestedQty);
@@ -107,7 +115,7 @@ public static class WarehouseOps
     /// Stock at a location as of a date, per lot / serial (BC: Calculate Inventory).
     static Dictionary<(int Item, string? Lot, string? Serial), decimal> StockAt(GlBook gl, int locationId, DateTime asOf) =>
         gl.Iles.Where(e => e.LocationId == locationId && e.Date <= asOf)
-            .GroupBy(e => (e.ItemId, e.LotNo, e.SerialNo))
+            .GroupBy(e => ((int)e.ItemId, e.LotNo, e.SerialNo))
             .ToDictionary(g => g.Key, g => g.Sum(e => e.Qty));
 
     // ---------- physical inventory ----------
@@ -196,27 +204,38 @@ public static class WarehouseOps
         return bom;
     }
 
-    /// Build: components out, then the parent in at what the components cost (BC: Post Assembly Order). Both documents are
-    /// inventory adjustments on the same date and location; the inventory adjustment account nets to zero.
+    /// Build: components out (supporting Lot / Serial / FEFO tracking), then the parent in linked via SourceIleNos
+    /// so later component cost adjustments (invoices, landed item charges, revaluations) propagate through Adjust Cost
+    /// to the assembled parent and its downstream COGS.
     public static AssemblyRecord Assemble(GlBook gl, AssemblyReq r)
     {
         var m = gl.M;
         var parent = GlOps.FindItem(m, r.Item);
         var bom = m.Boms.FirstOrDefault(b => b.ParentItemId == parent.Id) ?? throw new ArgumentException($"{parent.Name} 没有物料清单");
         if (r.Qty <= 0) throw new ArgumentException("组装数量要大于 0");
-        if (parent.Tracking != TrackingCode.None || bom.Lines.Any(l => m.ItemById(l.ItemId)!.Tracking != TrackingCode.None))
-            throw new ArgumentException("本原型的组装不处理批号 / 序列号商品");
-        var location = r.Location ?? m.LocName(m.Locations.FirstOrDefault()?.Id ?? 0);
+        var locId = m.RequireLocationId(r.Location, $"组装 {parent.Name}");
+        var location = m.LocName(locId.Value);
         var no = $"ASM-{NextNo(m.Assemblies, x => x.No, "ASM"):000}";
+        var compTrackByItemId = (r.ComponentTracking ?? [])
+            .ToDictionary(t => GlOps.FindItem(m, t.Item).Id);
         var (consumed, output, cost) = gl.Atomic(() =>
         {
-            var use = GlOps.Post(gl, new DocReq("adjustment", r.Date, null, location, null,
-                bom.Lines.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, -Money.Round(l.QtyPer * r.Qty), 0, null, null, 0, 0, $"组装 {no} 消耗")).ToList()));
+            var useLines = bom.Lines.Select(l =>
+            {
+                var comp = m.ItemById(l.ItemId)!;
+                compTrackByItemId.TryGetValue(comp.Id, out var ct);
+                return new LineReq(comp.Name, -Money.Round(l.QtyPer * r.Qty, 4), 0, null, null, 0, 0, $"组装 {no} 消耗",
+                    Lot: ct?.Lot, Serial: ct?.Serial, Expiry: ct?.Expiry, Tracking: ct?.Tracking);
+            }).ToList();
+            var use = GlOps.Post(gl, new DocReq("adjustment", r.Date, null, location, null, useLines));
             use.Origin = $"组装消耗 {no}";
+            var consumedIleNos = use.Lines.Select(l => l.IleNo).Where(n => n > 0).Distinct().ToList();
             // What the components cost leaving stock: the value entries the consumption just posted.
-            var total = -gl.Values.Where(v => v.DocNo == use.No && !v.IsAdjustment).Sum(v => v.Amount);
+            var total = -gl.Values.Where(v => v.DocNo == use.No && !v.IsAdjustment && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
             var made = GlOps.Post(gl, new DocReq("adjustment", r.Date, null, location, null,
-                [new LineReq(parent.Name, r.Qty, 0, null, null, 0, 0, $"组装 {no} 产出", CostAmount: total)]));
+                [new LineReq(parent.Name, r.Qty, 0, null, null, 0, 0, $"组装 {no} 产出",
+                    Lot: r.Lot, Serial: r.Serial, Expiry: r.Expiry, Tracking: r.OutputTracking,
+                    CostAmount: total, SourceIleNos: consumedIleNos)]));
             made.Origin = $"组装产出 {no}";
             return (use, made, total);
         });
@@ -242,6 +261,8 @@ public static class WarehouseOps
             _ => throw new ArgumentException($"再订货策略看不懂：{r.Policy}（fixed / max）")
         };
         if (r.ReorderPoint < 0) throw new ArgumentException("再订货点不能小于 0");
+        if (r.LeadTimeDays < 0) throw new ArgumentException("提前期天数不能小于 0");
+        if (r.SafetyStock < 0) throw new ArgumentException("安全库存不能小于 0");
         if (policy == ReorderPolicy.FixedReorderQty && r.ReorderQty <= 0) throw new ArgumentException("固定再订货数量策略要填再订货数量");
         if (policy == ReorderPolicy.MaximumQty && r.MaxInventory <= r.ReorderPoint) throw new ArgumentException("最大库存要大于再订货点");
         var vendor = 0;
@@ -254,6 +275,7 @@ public static class WarehouseOps
         var p = m.Plannings.FirstOrDefault(x => x.ItemId == item.Id);
         if (p == null) m.Plannings.Add(p = new ItemPlanning { ItemId = item.Id });
         p.Policy = policy; p.ReorderPoint = r.ReorderPoint; p.ReorderQty = r.ReorderQty; p.MaxInventory = r.MaxInventory; p.VendorId = vendor;
+        p.LeadTimeDays = r.LeadTimeDays; p.SafetyStock = r.SafetyStock;
         return p;
     }
 
@@ -290,7 +312,8 @@ public static class WarehouseOps
         var s = Suggest(gl);
         if (s.Any(x => x.VendorId == 0))
             throw new ArgumentException($"这些商品没有填供应商，不能下采购订单：{string.Join("、", s.Where(x => x.VendorId == 0).Select(x => m.ItemById(x.ItemId)!.Name))}");
-        return s.GroupBy(x => x.VendorId).Select(g => OrderOps.NewOrder(gl, new OrderReq("purchase", m.ContactById(g.Key)!.Name, date, location,
+        var resolvedLoc = m.LocName(m.RequireLocationId(location, "补货生成采购订单").Value);
+        return s.GroupBy(x => x.VendorId).Select(g => OrderOps.NewOrder(gl, new OrderReq("purchase", m.ContactById(g.Key)!.Name, date, resolvedLoc,
             g.Select(x => new OrderLineReq(m.ItemById(x.ItemId)!.Name, x.SuggestedQty)).ToList()))).ToList();
     }
 }

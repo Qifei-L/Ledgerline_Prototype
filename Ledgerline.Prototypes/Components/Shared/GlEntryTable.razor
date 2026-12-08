@@ -10,7 +10,7 @@
     [Parameter] public bool Wide { get; set; } = true;
     [Parameter] public string PageKey { get; set; } = "gl-entries";
     [Parameter] public RenderFragment? Summary { get; set; }
-    [Parameter] public string MaxHeight { get; set; } = "calc(100vh - 220px)";
+    [Parameter] public string MaxHeight { get; set; } = "none";
 
     IList<GlEntry> _rows = [];
     protected override void OnParametersSet() => _rows = Entries as IList<GlEntry> ?? Entries.ToList();

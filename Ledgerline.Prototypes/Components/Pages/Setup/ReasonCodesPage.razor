@@ -3,7 +3,7 @@
 
 <PageTitle>原因代码</PageTitle>
 <ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">单据或日记账行上写一个原因代码（为什么做这笔），过账时带到它生成的每条分录上。</MudText>
+<MudText Typo="Typo.body2" Class="mb-2">单据或凭证行上写一个原因代码（为什么做这笔），过账时带到它生成的每条分录上。</MudText>
 <DataTable T="GroupCode" Items="Gl.M.ReasonCodes" Columns="Cols" PageKey="reason-codes" Style="max-width:640px" RowHref="@(c => $"/gl/entries?reason={c.Code}")" />
 
 @code {

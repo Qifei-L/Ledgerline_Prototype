@@ -376,7 +376,7 @@ public static class PartyCardOps
                 rule.ValuePosting = PartyCardText.ValuePosting(d.ValuePosting);
             }
         }
-        c.LastModified = (m.Clock ?? DateTime.Now).Date;
+        c.LastModified = (m.Clock ?? DateTime.UtcNow).Date;
         return c;
     }
 

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Abstractions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
@@ -12,13 +13,14 @@ public static class LedgerlineAuthSchemes
     public const string Bearer = "Bearer";
 }
 
-/// Standard ASP.NET Core AuthenticationHandler validating Bearer JWTs and live user TokenVersion/IsActive state.
+/// Standard ASP.NET Core AuthenticationHandler validating Bearer JWTs and Personal API Tokens (ll_pat_*).
 public sealed class BearerJwtAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
     IJwtTokenService jwt,
-    IUserStore users)
+    IUserStore users,
+    OrgAndTokenService orgTokens)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -28,6 +30,31 @@ public sealed class BearerJwtAuthenticationHandler(
             return Task.FromResult(AuthenticateResult.NoResult());
 
         var rawToken = header["Bearer ".Length..].Trim();
+
+        // Support Personal API Tokens (Authorization: Bearer ll_pat_...)
+        if (rawToken.StartsWith(OrgAndTokenService.ApiTokenPrefix, StringComparison.Ordinal))
+        {
+            var patResult = orgTokens.ValidateToken(rawToken);
+            var patUser = patResult?.User;
+            if (patUser == null || !patUser.IsActive)
+                return Task.FromResult(AuthenticateResult.Fail("无效或已吊销的 Personal API Token"));
+
+            var patClaims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, patUser.Id.ToString()),
+                new("sub", patUser.Id.ToString()),
+                new(ClaimTypes.Name, patUser.Username),
+                new("display_name", patUser.DisplayName),
+                new(ClaimTypes.Email, patUser.Email),
+                new("auth_method", "pat"),
+                new("ver", patUser.TokenVersion.ToString()),
+                new("sa", patUser.IsSuperAdmin ? "true" : "false")
+            };
+            if (patUser.IsSuperAdmin) patClaims.Add(new Claim(ClaimTypes.Role, "superadmin"));
+            var patTicket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(patClaims, LedgerlineAuthSchemes.Bearer)), LedgerlineAuthSchemes.Bearer);
+            return Task.FromResult(AuthenticateResult.Success(patTicket));
+        }
+
         var validated = jwt.ValidateAccessToken(rawToken);
         if (validated == null)
             return Task.FromResult(AuthenticateResult.Fail("无效或已过期的访问令牌"));

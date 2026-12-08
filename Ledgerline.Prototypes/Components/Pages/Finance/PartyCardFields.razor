@@ -16,6 +16,7 @@
     var reminder = m.ReminderTermsList.FirstOrDefault(t => t.Code == c.ReminderTerms);
     var finCharge = m.FinChargeTermsList.FirstOrDefault(t => t.Code == c.FinChargeTerms);
     var shipment = m.ShipmentMethods.FirstOrDefault(g => g.Code == s.ShipmentMethod);
+    var fp = m.FiscalPositionById(c.FiscalPositionId);
     const string NotUsed = "目前只记录和显示，过账时不使用";
 }
 <FastTab Title="常规">
@@ -63,7 +64,7 @@
     <Field Label="联系人" Value="@(primary?.Name ?? "")" Importance="Importance.Promoted" />
 </FastTab>
 
-<FastTab Title="开票" Tip="过账时用一般业务、增值税业务过账组和客户 / 供应商过账组；应收应付科目来自客户 / 供应商过账组。">
+<FastTab Title="开票" Tip="过账时用一般业务过账组、税务映射规则和客户 / 供应商过账组；应收应付科目来自客户 / 供应商过账组。">
     <Field Label="@(cust ? "账单客户编号" : "付款供应商编号")" Importance="Importance.Additional" Tip="@NotUsed">
         @if (billTo != null) { <MudLink Href="@($"{Ui.PartyPath(Side)}/{billTo.Id}")" Typo="Typo.inherit">@s.BillPayToNo @billTo.Name</MudLink> }
     </Field>
@@ -75,12 +76,14 @@
         <Field Label="从何处复制销售地址到报价单" Value="@s.CopySellToAddr.Text()" Importance="Importance.Additional" />
     }
     <Field Label="一般业务过账组"><MudLink Href="/setup/general" Typo="Typo.inherit">@c.GenBus</MudLink></Field>
-    <Field Label="增值税业务过账组"><MudLink Href="/setup/vat" Typo="Typo.inherit">@c.VatBus</MudLink></Field>
+    <Field Label="税务映射规则" Summary="@(fp?.Code ?? "")" Tip="空表示使用商品默认税种；设置后按规则自动映射税种">
+        @if (fp != null) { <MudLink Href="/setup/vat" Typo="Typo.inherit">@(string.IsNullOrEmpty(fp.Name) ? fp.Code : $"{fp.Code} {fp.Name}")</MudLink> }
+        else { <span>（默认）</span> }
+    </Field>
     <Field Label="@(cust ? "客户过账组" : "供应商过账组")" Importance="Importance.Promoted" Summary="@groupCode">
         <MudLink Href="@(cust ? "/setup/customer-groups" : "/setup/vendor-groups")" Typo="Typo.inherit">@groupCode</MudLink>
     </Field>
     <Field Label="@(cust ? "应收账款科目" : "应付账款科目")" Value="@(group == null ? "" : m.AccLabel(group.AccountId))" />
-    @if (c.WhtBus != "") { <Field Label="预扣税业务过账组" Value="@c.WhtBus" /> }
     @if (cust)
     {
         <Field Label="客户价格组" Value="@Lk(m.CustomerPriceGroups, s.PriceGroup)" />

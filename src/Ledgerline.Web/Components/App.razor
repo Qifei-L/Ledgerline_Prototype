@@ -4,7 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
-    <RadzenTheme Theme="standard" @rendermode="InteractiveServer" />
+    <link rel="stylesheet" href="_content/Radzen.Blazor/css/fluent-base.css?v=@(typeof(Radzen.Colors).Assembly.GetName().Version)" />
+    <link rel="stylesheet" href="app.css?v=3" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 <body>

@@ -1,39 +1,193 @@
 @page "/"
+@using Ledgerline.Application.BcConfig
+@using Ledgerline.Application.Platform
+@using Ledgerline.Domain.Abstractions
+@using Ledgerline.Domain.BcConfig
 @inject GlBook Gl
+@inject BcConfigService BcConfig
+@inject MultiBookManager Books
+@inject IUserStore UserStore
 
-<PageTitle>首页</PageTitle>
-<MudGrid Spacing="2" Class="mb-4">
-    <Tile Href="/gl" Label="已过账单据" Value="@Gl.Docs.Count(d => d.Posted).ToString()" />
-    <Tile Href="/gl/entries" Label="总账分录" Value="@Gl.Entries.Count.ToString()" />
-    <Tile Href="/gl/adjust" Label="待调整成本" Value="@Gl.PendingAdjustments().Count.ToString()" Warn="Gl.PendingAdjustments().Count > 0" />
-    <Tile Href="/gl/coa" Label="借方合计" Value="@Gl.Entries.Sum(e => e.Debit).ToString("N2")" />
-    <Tile Href="/gl/items" Label="负库存商品" Value="@Gl.M.Items.Count(i => Gl.ItemQty(i.Id) < 0).ToString()" Warn="Gl.M.Items.Any(i => Gl.ItemQty(i.Id) < 0)" />
-    <Tile Href="/settings/period" Label="允许过账" Value="@($"{Gl.AllowFrom:MM-dd} ~ {Gl.AllowTo:MM-dd}")" />
-</MudGrid>
+<PageTitle>@(_workbench?.Profile.Title ?? "工作台") · @Gl.Company.Name</PageTitle>
 
-@if (Gl.Notes.Count > 0)
-{
-    <MudPaper Class="pa-3 mb-4" Elevation="1">
-        <MudText Typo="Typo.subtitle2" Class="mb-1">演示账簿里特意放的情况</MudText>
-        @foreach (var n in Gl.Notes) { <MudText Typo="Typo.body2">· @n</MudText> }
-    </MudPaper>
+@{
+    var quickActions = (_workbench?.Profile.QuickActions ?? [])
+        .Select(qa => (qa.Label, Href: BcUiHelper.MapMudRoute(qa.Route)))
+        .DistinctBy(x => x.Href, StringComparer.OrdinalIgnoreCase)
+        .Take(6)
+        .ToList();
+
+    var cues = (_workbench?.Profile.Cues ?? []).Take(6).ToList();
+
+    var recentDocs = Gl.Docs
+        .Where(d => d.Posted)
+        .OrderByDescending(d => d.Date)
+        .ThenByDescending(d => d.RegisterNo)
+        .Take(12)
+        .ToList();
 }
 
-<MudGrid Spacing="3">
-    @foreach (var m in PageMap.Modules)
+@* ---------- Compact 1-Line Role Center Header ---------- *@
+<div class="ll-page-head" style="align-items:center;margin-bottom:12px">
+    <h1 class="ll-title" style="margin:0">@(_workbench?.Profile.Title ?? "工作台")</h1>
+
+    <div class="ll-head-actions">
+        <div class="ll-seg" role="tablist" aria-label="选择角色">
+            @foreach (var r in RoleTabs)
+            {
+                var code = r.Code;
+                <button type="button" class="ll-seg-btn @(_role == code ? "active" : "")" @onclick="@(() => SelectRole(code))">
+                    @r.Label
+                </button>
+            }
+        </div>
+    </div>
+</div>
+
+@* ---------- Quick Actions + Live Cues (Single Compact Card) ---------- *@
+<div class="ll-surface-card mb-4">
+    @if (quickActions.Count > 0)
     {
-        <MudItem xs="12" md="4">
-            <MudPaper Class="pa-3" Elevation="1">
-                <MudText Typo="Typo.h6" Class="mb-2">@m</MudText>
-                @foreach (var p in PageMap.All.Where(x => x.Module == m))
+        <div class="ll-card-toolbar" style="padding:10px 16px">
+            <div class="d-flex align-center flex-wrap gap-2">
+                <span style="font-size:0.74rem;font-weight:700;color:var(--ll-muted);letter-spacing:0.04em">快捷操作</span>
+                @for (var i = 0; i < quickActions.Count; i++)
                 {
-                    <div class="mb-2">
-                        <MudLink Href="@p.Path"><b>@p.Name</b></MudLink>
-                        <MudText Typo="Typo.caption" Inline="true" Class="mud-text-secondary ml-1">@p.En</MudText>
-                        <MudText Typo="Typo.caption" Class="d-block">@p.What</MudText>
-                    </div>
+                    var qa = quickActions[i];
+                    <a href="@qa.Href" class="ll-rep-btn @(i == 0 ? "primary" : "")" style="height:28px;font-size:0.78rem">@qa.Label</a>
                 }
-            </MudPaper>
-        </MudItem>
+            </div>
+        </div>
     }
-</MudGrid>
+
+    @if (cues.Count > 0)
+    {
+        <div class="ll-stat-bar" style="border-bottom:0">
+            @for (var i = 0; i < cues.Count; i++)
+            {
+                var cue = cues[i];
+                if (i > 0) { <span class="ll-stat-sep"></span> }
+                <a href="@BcUiHelper.MapMudRoute(cue.Route)" class="ll-stat-item" style="text-decoration:none" title="@cue.Description">
+                    <span class="k">@cue.Label</span>
+                    <span class="v" style="@CueColor(cue)">
+                        @if (cue.Amount.HasValue && cue.Unit == "元")
+                        {
+                            @cue.Amount.Value.ToString("N2")
+                        }
+                        else if (cue.Amount.HasValue && cue.Amount.Value != 0m)
+                        {
+                            @($"{cue.Count}{cue.Unit} · {cue.Amount.Value:N2}")
+                        }
+                        else
+                        {
+                            @($"{cue.Count} {cue.Unit}")
+                        }
+                    </span>
+                </a>
+            }
+        </div>
+    }
+</div>
+
+@* ---------- Recent Posted Documents ---------- *@
+<div class="ll-surface-card">
+    <div class="ll-card-toolbar" style="padding:10px 16px">
+        <span style="font-weight:600;font-size:0.86rem;color:var(--ll-text)">最近已过账单据</span>
+        <a href="/gl" class="ll-amt-link" style="font-size:0.78rem">全部单据 →</a>
+    </div>
+
+    <div class="ll-coa-wrap">
+        <table class="ll-coa-table">
+            <thead>
+                <tr>
+                    <th style="width:128px">单据号</th>
+                    <th style="width:128px">类型</th>
+                    <th style="width:108px">日期</th>
+                    <th style="min-width:150px">往来方</th>
+                    <th style="min-width:220px">摘要</th>
+                    <th class="r" style="width:136px">金额</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (recentDocs.Count == 0)
+                {
+                    <tr>
+                        <td colspan="6" style="text-align:center;padding:24px;color:var(--ll-muted)">暂无已过账单据</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var d in recentDocs)
+                    {
+                        var summary = DocSummary(d);
+                        var amt = DocAmount(d);
+                        <tr>
+                            <td><a href="@($"/gl/doc/{d.No}")" class="ll-amt-link"><span class="ll-coa-code">@d.No</span></a></td>
+                            <td>@d.Kind.Text()</td>
+                            <td class="ll-num">@d.Date.ToString("yyyy-MM-dd")</td>
+                            <td>@(d.ContactId != 0 ? Gl.M.ContactById(d.ContactId)?.Name ?? "—" : "—")</td>
+                            <td><div class="ll-cut" title="@summary">@(string.IsNullOrWhiteSpace(summary) ? "—" : summary)</div></td>
+                            <td class="ll-amt">@amt.ToString("N2")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    static readonly (string Code, string Label)[] RoleTabs =
+    [
+        (RoleCenterCodes.CFO, "财务主管"),
+        (RoleCenterCodes.Accountant, "会计"),
+        (RoleCenterCodes.SalesClerk, "销售"),
+        (RoleCenterCodes.PurchasingAgent, "采购"),
+        (RoleCenterCodes.WarehouseManager, "仓管"),
+        (RoleCenterCodes.Admin, "管理员")
+    ];
+
+    string _role = RoleCenterCodes.CFO;
+    RoleCenterWorkbench? _workbench;
+
+    protected override void OnInitialized() => SelectRole(_role);
+
+    void SelectRole(string code)
+    {
+        _role = code;
+        try
+        {
+            var bookId = BcUiHelper.ResolveBookId(Gl, Books);
+            var userId = BcUiHelper.ResolveAdminUserId(UserStore);
+            _workbench = BcConfig.GetRoleCenterForUser(bookId, userId, code);
+        }
+        catch
+        {
+            _workbench = null;
+        }
+    }
+
+    static decimal DocAmount(GlDoc d) => d.Kind == GlKind.Journal
+        ? d.Lines.Sum(l => l.Debit)
+        : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty == 0m ? 1m : l.Qty) * l.Price));
+
+    string DocSummary(GlDoc d) =>
+        string.Join("；", d.Lines
+            .Select(l => !string.IsNullOrWhiteSpace(l.Memo)
+                ? l.Memo
+                : l.ItemId != 0
+                    ? $"{Gl.M.ItemById(l.ItemId)?.Name} × {Math.Abs(l.Qty):0.###}"
+                    : l.AccountId != 0
+                        ? Gl.M.AccLabel(l.AccountId)
+                        : "")
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Take(2));
+
+    static string CueColor(RoleCueDef cue) => cue.Tone switch
+    {
+        "danger" when cue.Count > 0 => "color:var(--ll-danger)",
+        "warning" when cue.Count > 0 => "color:var(--ll-warn)",
+        "success" => "color:var(--ll-success)",
+        _ => ""
+    };
+}

@@ -10,20 +10,20 @@
     var recs = Gl.BankRecs.OrderBy(r => r.Posted).ThenByDescending(r => r.StatementDate).ToList();
     <DataTable T="BankRec" Items="recs" Columns="Cols" PageKey="bank-recs" RowHref="@(r => Href(r))" Paging="false" />
 }
-else if (Gl.BankRecs.FirstOrDefault(r => r.Bank == Bank && r.StatementNo == No) is { } rec)
+else if (Gl.BankRecs.FirstOrDefault(r => (Gl.BankCodeOf(r) == Bank || r.BankAccountId.ToString() == Bank) && r.StatementNo == No) is { } rec)
 {
-    var b = Gl.Bank(rec.Bank);
+    var b = Gl.BankById(rec.BankAccountId);
     var pay = rec.Type == BankRecType.PaymentRec;
     var errors = rec.Posted ? [] : Gl.RecErrors(rec);
     var total = rec.Lines.Sum(l => l.Amount);
     var matched = rec.Lines.Where(l => Gl.LineDifference(rec, l) == 0).ToList();
-    var openEntries = Gl.BankEntries.Where(e => e.Bank == rec.Bank && e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount != 0).ToList();
-    <PageTitle>@rec.Bank @rec.StatementNo</PageTitle>
-    <CardPage Title="@($"{(pay ? "付款对账日记账" : rec.Posted ? "银行账户对账单" : "银行账户对账")} {rec.Bank} {rec.StatementNo}")"
-              En="@(pay ? "Payment Reconciliation Journal" : rec.Posted ? "Bank Account Statement" : "Bank Acc. Reconciliation")">
+    var openEntries = Gl.BankEntries.Where(e => e.BankAccountId == rec.BankAccountId && e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount != 0).ToList();
+    <PageTitle>@b.Code @rec.StatementNo</PageTitle>
+    <CardPage Title="@($"{(pay ? "付款对账" : rec.Posted ? "银行账户对账单" : "银行账户对账")} {b.Code} {rec.StatementNo}")"
+              En="@(pay ? "Payment Reconciliation" : rec.Posted ? "Bank Account Statement" : "Bank Acc. Reconciliation")">
         <ChildContent>
             <FastTab Title="常规">
-                <Field Label="银行账户" Importance="Importance.Promoted" Summary="@rec.Bank"><MudLink Href="@($"/bank/accounts/{Uri.EscapeDataString(rec.Bank)}")" Typo="Typo.inherit">@rec.Bank @b.Name</MudLink></Field>
+                <Field Label="银行账户" Importance="Importance.Promoted" Summary="@b.Code"><MudLink Href="@($"/bank/accounts/{b.Id}")" Typo="Typo.inherit">@b.Code @b.Name</MudLink></Field>
                 <Field Label="对账单号" Value="@rec.StatementNo" Importance="Importance.Promoted" />
                 <Field Label="对账单日期" Value="@Ui.D(rec.StatementDate)" />
                 <Field Label="币种" Value="@(b.Currency == "" ? Gl.Company.Currency : b.Currency)" />
@@ -101,7 +101,7 @@ else if (Gl.BankRecs.FirstOrDefault(r => r.Bank == Bank && r.StatementNo == No) 
             </CardFactBox>
             <CardFactBox Title="匹配">
                 <FactRow Label="已匹配行" Value="@($"{matched.Count} / {rec.Lines.Count}")" />
-                <FactRow Label="账面余额（截至对账单日期）" Value="@Ui.Amt(Gl, b.Currency, Gl.BankBalance(rec.Bank, rec.StatementDate))" />
+                <FactRow Label="账面余额（截至对账单日期）" Value="@Ui.Amt(Gl, b.Currency, Gl.BankBalance(b.Id, rec.StatementDate))" />
             </CardFactBox>
         </FactBoxes>
     </CardPage>
@@ -116,7 +116,7 @@ else
     [Parameter] public string? No { get; set; }
     PostingPreview? _preview;
 
-    static string Href(BankRec r) => $"/bank/reconciliations/{Uri.EscapeDataString(r.Bank)}/{Uri.EscapeDataString(r.StatementNo)}";
+    string Href(BankRec r) => $"/bank/reconciliations/{Uri.EscapeDataString(Gl.BankCodeOf(r))}/{Uri.EscapeDataString(r.StatementNo)}";
 
     string AccountText(BankRecLine l) => l.AccountType switch
     {
@@ -126,9 +126,9 @@ else
 
     List<DataCol<BankRec>> Cols => _cols ??=
     [
-        DataCol<BankRec>.Text("bank", "银行账户", r => r.Bank, MinWidth: 100, Href: r => Href(r)),
+        DataCol<BankRec>.Text("bank", "银行账户", r => Gl.BankCodeOf(r), MinWidth: 100, Href: r => Href(r)),
         DataCol<BankRec>.Text("no", "对账单号", r => r.StatementNo, MinWidth: 90, Href: r => Href(r)),
-        DataCol<BankRec>.Text("type", "类型", r => r.Type == BankRecType.BankRec ? "银行账户对账" : "付款对账日记账", MinWidth: 110),
+        DataCol<BankRec>.Text("type", "类型", r => r.Type == BankRecType.BankRec ? "银行账户对账" : "付款对账", MinWidth: 110),
         DataCol<BankRec>.Date("date", "对账单日期", r => r.StatementDate),
         DataCol<BankRec>.Number("last", "上次对账单余额", r => r.BalanceLastStatement, Format: "N2"),
         DataCol<BankRec>.Number("end", "对账单期末余额", r => r.EndingBalance, Format: "N2"),

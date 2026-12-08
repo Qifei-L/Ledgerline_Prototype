@@ -7,7 +7,7 @@
 @inject NavigationManager Nav
 
 <MudDataGrid @ref="_grid" T="T" Items="@(ServerData == null ? _items : null)" ServerData="@(ServerData == null ? null : LoadServer)"
-             Dense="true" Hover="true" FixedHeader="true" FixedFooter="true" HorizontalScrollbar="true" Elevation="0"
+             Dense="true" Hover="true" FixedHeader="@(MaxHeight != "none")" FixedFooter="@(MaxHeight != "none")" HorizontalScrollbar="true" Elevation="0"
              Filterable="@Filterable" FilterMode="DataGridFilterMode.ColumnFilterMenu" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" SortMode="@(Sortable ? SortMode.Single : SortMode.None)"
              Groupable="@Groupable" GroupExpanded="true" QuickFilter="@(ServerData == null && Search ? QuickFilter : null)"
              RowsPerPage="@_rowsPerPage" RowClick="RowClicked" RowClassFunc="RowCss" ChildRowContent="@(Detail != null || ShowDetail ? DetailRow : null)"
@@ -163,8 +163,8 @@
     [Parameter] public bool Totals { get; set; } = true;
     [Parameter] public bool Paging { get; set; } = true;
     [Parameter] public int PageSize { get; set; } = 50;
-    /// Tallest the table gets before it scrolls inside (header stays put).
-    [Parameter] public string MaxHeight { get; set; } = "calc(100vh - 220px)";
+    /// Tallest the table gets before it scrolls inside ("none" = natural page flow, single scrollbar).
+    [Parameter] public string MaxHeight { get; set; } = "none";
     [Parameter] public string Empty { get; set; } = "无数据";
     [Parameter] public string? Class { get; set; }
     [Parameter] public string? Style { get; set; }
@@ -203,7 +203,7 @@
         lock (Gl)
         {
             Gl.ColumnPrefs["grid:" + PageKey] = Columns.Where(c => keys.Contains(c.Key)).Select(c => c.Key).ToList();
-            GlStore.Save(Gl);
+            Gl.Save();
         }
     }
 
@@ -224,7 +224,7 @@
     {
         _memCols = null;
         if (string.IsNullOrEmpty(PageKey)) return;
-        lock (Gl) { Gl.ColumnPrefs.Remove("grid:" + PageKey); GlStore.Save(Gl); }
+        lock (Gl) { Gl.ColumnPrefs.Remove("grid:" + PageKey); Gl.Save(); }
     }
 
     // ---------- grouping ----------

@@ -28,7 +28,7 @@
                  OnClick="@(() => UseView(vv.Name, vv.Filters))" OnClose="@(() => DeleteView(vv.Name))">@vv.Name</MudChip>
     }
     <MudSpacer />
-    <MudTextField @bind-Value="_viewName" Placeholder="视图名称" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:150px" />
+    <MudTextField @bind-Value="_viewName" Placeholder="视图名称" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:150px" />
     <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SaveView" Disabled="@string.IsNullOrWhiteSpace(_viewName)">把当前筛选存为视图</MudButton>
 </MudStack>
 @if (_msg != null) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_msg</MudAlert> }
@@ -38,7 +38,7 @@
     <MudItem xs="12" md="3" lg="2">
         <MudPaper Elevation="1" Class="pa-2">
             <MudTextField T="string" Value="_f.Search" ValueChanged="@(v => { _f.Search = v; Changed(); })" Placeholder="搜索编号或名称" Immediate="true" DebounceInterval="150"
-                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true" />
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true" />
             <div class="ll-zone-title mt-2">商品类别</div>
             <div class="ll-tree">
                 <div class="@(_f.Category == null ? "on" : "")" @onclick="@(() => { _f.Category = null; Changed(); })">全部类别<span class="n">@Gl.M.Items.Count</span></div>
@@ -62,7 +62,7 @@
             @Pick("计价方法", _f.Costing, v => _f.Costing = v, Enum.GetValues<CostingMethod>().Select(c => c.Text()).ToArray())
             @Pick("一般产品过账组", _f.GenProd, v => _f.GenProd = v, Gl.M.GenProdGroups.Select(g => g.Code).ToArray())
             @Pick("存货过账组", _f.InvGroup, v => _f.InvGroup = v, Gl.M.InvGroups.Select(g => g.Code).ToArray())
-            @Pick("增值税产品过账组", _f.VatProd, v => _f.VatProd = v, Gl.M.VatProdGroups.Select(g => g.Code).ToArray())
+            @Pick("税种", _f.Tax, v => _f.Tax = v, Gl.M.Taxes.Select(t => t.Code).ToArray())
             @if (!_f.IsEmpty) { <MudButton Size="Size.Small" Variant="Variant.Text" Class="mt-2" OnClick="@(() => UseView("全部", new()))">清除筛选</MudButton> }
         </MudPaper>
     </MudItem>
@@ -137,14 +137,14 @@
     {
         lock (Gl)
         {
-            try { _view = Gl.SaveView("items", _viewName!, _f.ToDict()).Name; GlStore.Save(Gl); _viewName = null; }
+            try { _view = Gl.SaveView("items", _viewName!, _f.ToDict()).Name; Gl.Save(); _viewName = null; }
             catch (ArgumentException e) { _msg = e.Message; }
         }
     }
 
     void DeleteView(string name)
     {
-        lock (Gl) { Gl.Views.RemoveAll(v => v.Page == "items" && v.Name == name); GlStore.Save(Gl); }
+        lock (Gl) { Gl.Views.RemoveAll(v => v.Page == "items" && v.Name == name); Gl.Save(); }
         if (_view == name) _view = null;
     }
 
@@ -162,7 +162,8 @@
         DataCol<Item>.Text("costing", "计价方法", i => i.Costing.Text(), Default: false),
         DataCol<Item>.Text("genProd", "一般产品过账组", i => i.GenProd, Default: false),
         DataCol<Item>.Text("invGroup", "存货过账组", i => i.InvGroup, Default: false),
-        DataCol<Item>.Text("vatProd", "增值税产品过账组", i => i.VatProd, Default: false),
+        DataCol<Item>.Text("salesTax", "销售税种", i => Gl.M.TaxLabels(i.SalesTaxIds), Default: false),
+        DataCol<Item>.Text("purchTax", "采购税种", i => Gl.M.TaxLabels(i.PurchaseTaxIds), Default: false),
         DataCol<Item>.Text("tracking", "追踪代码", i => Tracking(i), Default: false),
         DataCol<Item>.Money("price", "单价", i => i.UnitPrice, Sum: false),
         DataCol<Item>.Money("cost", "单位成本", i => Gl.UnitCost(i), Sum: false, Default: false),

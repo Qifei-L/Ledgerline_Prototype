@@ -223,7 +223,7 @@ public static class TaxEngine
             tax = Money.Round(amount * rate);
             bas = amountIncludesTax || t.PriceIncluded ? amount - tax : amount;
         }
-        else if (amountIncludesTax || t.PriceIncluded)
+        else if ((amountIncludesTax || t.PriceIncluded) && !t.IsReverseCharge)
         {
             tax = amount - Money.Round(amount / (1 + rate));
             bas = amount - tax;
@@ -256,7 +256,7 @@ public static class TaxEngine
         }
         // Multi-tax: peel price-included taxes first to find the net base, then evaluate in Sequence order (compound taxes add to running base).
         var baseAmt = amount;
-        var inclPct = ordered.Where(t => (amountIncludesTax || t.PriceIncluded) && t.AmountType == TaxAmountType.Percent).Sum(t => t.Rate);
+        var inclPct = ordered.Where(t => (amountIncludesTax || t.PriceIncluded) && !t.IsReverseCharge && t.AmountType == TaxAmountType.Percent).Sum(t => t.Rate);
         var inclFix = ordered.Where(t => (amountIncludesTax || t.PriceIncluded) && t.AmountType == TaxAmountType.Fixed).Sum(t => Money.Round(Math.Abs(qty) * t.Rate));
         if (inclPct > 0 || inclFix > 0) baseAmt = Money.Round((amount - inclFix) / (1 + inclPct));
 

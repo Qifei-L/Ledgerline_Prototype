@@ -8,17 +8,14 @@
     <MudSelect T="string" @bind-Value="Type" Label="类型" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:110px">
         @foreach (var t in new[] { "销售", "采购", "结算" }) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
     </MudSelect>
-    <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Dense="true" Margin="Margin.Dense" Style="width:130px" Clearable="true" />
+    <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Margin="Margin.Dense" Style="width:130px" Clearable="true" />
     <MudButton Size="Size.Small" Variant="Variant.Text" EndIcon="@(_more ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" OnClick="@(() => _more = !_more)">更多筛选</MudButton>
 </div>
 @if (_more)
 {
     <div class="ll-filters">
-        <MudSelect T="string" @bind-Value="Bus" Label="业务组" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:130px">
-            @foreach (var g in Gl.M.VatBusGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
-        </MudSelect>
-        <MudSelect T="string" @bind-Value="Prod" Label="产品组" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:130px">
-            @foreach (var g in Gl.M.VatProdGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+        <MudSelect T="string" @bind-Value="TaxCode" Label="税种" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:180px">
+            @foreach (var t in Gl.M.Taxes.Where(t => !t.IsWithholding)) { <MudSelectItem T="string" Value="t.Code">@t.Label</MudSelectItem> }
         </MudSelect>
         <MudSelect T="string" @bind-Value="Closed" Label="已结" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:110px">
             <MudSelectItem T="string" Value="@("false")">未结</MudSelectItem><MudSelectItem T="string" Value="@("true")">已结</MudSelectItem>
@@ -45,8 +42,7 @@
     [SupplyParameterFromQuery(Name = "from")] public DateTime? From { get; set; }
     [SupplyParameterFromQuery(Name = "to")] public DateTime? To { get; set; }
     [SupplyParameterFromQuery(Name = "type")] public string? Type { get; set; }
-    [SupplyParameterFromQuery(Name = "bus")] public string? Bus { get; set; }
-    [SupplyParameterFromQuery(Name = "prod")] public string? Prod { get; set; }
+    [SupplyParameterFromQuery(Name = "tax")] public string? TaxCode { get; set; }
     [SupplyParameterFromQuery(Name = "closed")] public string? Closed { get; set; }
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
     [SupplyParameterFromQuery(Name = "no")] public int? No { get; set; }
@@ -65,8 +61,7 @@
         if (To != null) l.Add(($"到 {To:yyyy-MM-dd}", () => To = null));
         if (Type != null) l.Add(($"类型 {Type}", () => Type = null));
         if (!string.IsNullOrWhiteSpace(Doc)) l.Add(($"单据 {Doc}", () => Doc = null));
-        if (Bus != null) l.Add(($"业务组 {Bus}", () => Bus = null));
-        if (Prod != null) l.Add(($"产品组 {Prod}", () => Prod = null));
+        if (TaxCode != null) l.Add(($"税种 {TaxCode}", () => TaxCode = null));
         if (Closed != null) l.Add((Closed == "true" ? "已结" : "未结", () => Closed = null));
         if (No != null) l.Add(($"分录 #{No}", () => No = null));
         if (Line != null) l.Add(("报表行钻取", () => Line = null));
@@ -87,7 +82,8 @@
         }
         return rows.Where(v => (No == null || v.No == No)
                 && (From == null || v.VatDate >= From) && (To == null || v.VatDate <= To)
-                && (Type == null || v.Type.Text() == Type) && (Bus == null || v.VatBus == Bus) && (Prod == null || v.VatProd == Prod)
+                && (Type == null || v.Type.Text() == Type)
+                && (TaxCode == null || Gl.TaxCodeOf(v).Equals(TaxCode, StringComparison.OrdinalIgnoreCase))
                 && (Closed == null || v.Closed == (Closed == "true"))
                 && (string.IsNullOrWhiteSpace(Doc) || v.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)))
             .ToList();

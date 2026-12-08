@@ -20,6 +20,15 @@ public class AccInfo
     public bool IncomeStatement { get; set; }
     public string? Dept { get; set; }
     public string? Project { get; set; }
+    /// 冻结 (BC Blocked): nothing posts to it — no document, voucher, reversal or closing.
+    public bool Blocked { get; set; }
+    /// 直接过账 (BC Direct Posting). Off on a control account (receivables, payables, inventory, bank, fixed assets):
+    /// documents and subledger lines still post to it, but a G/L line a person picks (voucher, allocation, bill line,
+    /// direct bill, bank match, credit memo account line) is refused, so the subledger and its account never part.
+    public bool DirectPosting { get; set; } = true;
+    /// 汇率重估调整科目 of a control account (receivables / payables): the month-end FX valuation of its open items goes there
+    /// (shown next to it on the balance sheet), since the control account takes subledger lines only. 0 = not set.
+    public int FxValuationAccountId { get; set; }
 }
 
 public record Alloc(string Account, decimal Percent, string? Dept, string? Project);
@@ -44,6 +53,22 @@ public partial class GlBook
     {
         IncomeStatement = M.Acc(accId)?.Code.StartsWith('6') ?? false
     };
+
+    /// Every G/L entry passes here: the account exists, is a posting account (合计、标题 take no entries) and is not blocked.
+    void CheckPostable(int accId)
+    {
+        if (M.Acc(accId) == null) throw new ArgumentException($"科目 #{accId} 不存在（相关设置里的科目没有设）");
+        var i = InfoOf(accId);
+        if (i.Type != AccType.Posting) throw new ArgumentException($"科目 {M.AccLabel(accId)} 是{i.Type.Text()}科目，不能记账");
+        if (i.Blocked) throw new ArgumentException($"科目 {M.AccLabel(accId)} 已冻结，不能过账");
+    }
+
+    /// A G/L line a person picked (tagged 总账科目): the account must take direct postings.
+    void CheckDirectPosting(int accId)
+    {
+        if (!InfoOf(accId).DirectPosting)
+            throw new ArgumentException($"科目 {M.AccLabel(accId)} 不允许直接过账：它是控制科目，只能由单据或往来、银行、存货、固定资产等子账过账");
+    }
 
     /// Basic setup: extra accounts and the chart's headings and totals.
     void ResetFeatures()
@@ -111,13 +136,13 @@ public partial class GlBook
     /// Debit and credit turnover in [from, to], per account (red-ink corrections reduce the side they sit on).
     public (Dictionary<int, decimal> Debit, Dictionary<int, decimal> Credit) Turnover(DateTime from, DateTime to, bool withClosing)
     {
-        var es = Entries.Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing)).GroupBy(e => e.AccountId).ToList();
+        var es = Entries.Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing)).GroupBy(e => (int)e.AccountId).ToList();
         return (es.ToDictionary(g => g.Key, g => g.Sum(e => e.Debit)), es.ToDictionary(g => g.Key, g => g.Sum(e => e.Credit)));
     }
 
     public (Dictionary<int, decimal> Net, Dictionary<int, decimal> Bal) Sums(DateTime from, DateTime to, bool withClosing) =>
-        (Entries.Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing)).GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit)),
-         Entries.Where(e => e.Date <= to).GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit)));
+        (Entries.Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing)).GroupBy(e => (int)e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit)),
+         Entries.Where(e => e.Date <= to).GroupBy(e => (int)e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit)));
 
     /// Entries whose account matches a code, a "a..b" range or "a|b".
     public bool AccountMatches(GlEntry e, string filter)
@@ -152,7 +177,9 @@ public partial class GlBook
     public GlRegister ReverseRegister(int regNo, bool? correction = null, string? reason = null)
     {
         var r = Registers.FirstOrDefault(x => x.No == regNo) ?? throw new ArgumentException($"没有过账记录 #{regNo}");
-        return ReverseEntries(Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList(), $"冲销过账记录 #{regNo}", correction ?? CorrectionDefault, reason);
+        // Lines a parallel currency added later gave the register are kept after it (same register no.).
+        var es = Entries.Skip(r.From - 1).Take(r.To - r.From + 1).Concat(Entries.Skip(r.To).Where(e => e.RegisterNo == regNo)).ToList();
+        return ReverseEntries(es, $"冲销过账记录 #{regNo}", correction ?? CorrectionDefault, reason);
     }
 
     GlRegister ReverseEntries(List<GlEntry> es, string what, bool correction, string? reason) => Atomic(() =>
@@ -166,7 +193,8 @@ public partial class GlBook
         if (kinds.Any(k => k != GlKind.Journal))
             throw new ArgumentException("只有普通凭证或收付款单产生的分录能冲销；销售、采购单据要开贷项，成本调整不能冲");
         foreach (var dt in es.Select(x => x.Date).Distinct())
-            if (!InRange(dt)) throw new ArgumentException($"{dt:yyyy-MM-dd} 不在允许过账期间，不能按原日期冲销");
+            CheckPeriodOpen(dt);
+        foreach (var acc in es.Select(x => (int)x.AccountId).Distinct()) CheckPostable(acc);
         var txns = es.Select(x => x.TransactionNo).ToHashSet();
         CheckVatReversible(txns);
         CheckCvReversible(txns);
@@ -181,7 +209,8 @@ public partial class GlBook
                 Debit = debit, Credit = credit, ContactId = x.ContactId, LocationId = x.LocationId,
                 Memo = "冲销 " + x.Memo, Source = $"冲销分录 #{x.No}", RegisterNo = reg.No, TransactionNo = _txn,
                 Dept = x.Dept, Project = x.Project, ReversalOfNo = x.No, Reversed = true,
-                SourceCode = "REVERSAL", ReasonCode = reason ?? x.ReasonCode, Correction = correction
+                SourceCode = "REVERSAL", ReasonCode = reason ?? x.ReasonCode, Correction = correction,
+                Currency = x.Currency, AmountFcy = -x.AmountFcy, Parallel = Neg(x.Parallel), ParallelOnly = x.ParallelOnly
             });
             // Both sides of the pair are marked reversed.
             Touch(x);
@@ -203,7 +232,7 @@ public partial class GlBook
         var fixesOf = Docs.Where(x => x.Posted && x.AppliesToDocId != 0).ToLookup(x => x.AppliesToDocId);
         foreach (var o in Docs.Where(d => d.Posted && d.AppliesToDocId == 0))
         {
-            var fixes = fixesOf[o.Id].ToList();
+            var fixes = fixesOf[DocId.From(o.Id)].ToList();
             if (fixes.Count == 0) continue;
             var full = o.Kind == GlKind.Journal || o.Lines.Select((l, i) =>
                 fixes.SelectMany(f => f.Lines).Where(x => x.OrigLine == i).Sum(x => Math.Abs(x.Qty)) >= Math.Abs(l.Qty)).All(b => b);
@@ -235,26 +264,33 @@ public partial class GlBook
 
     // ---------- year-end close ----------
     /// Close the income statement: zero every P&L account into retained earnings on the closing date.
-    public GlRegister CloseYear(int year, int retainedEarningsId)
+    public GlRegister CloseYear(int year, int retainedEarningsId) => Atomic(() =>
     {
         var date = new DateTime(year, 12, 31);
-        if (!InRange(date)) throw new ArgumentException($"结转日期 C{date:yyyy-MM-dd} 不在允许过账期间");
+        CheckPeriodOpen(date);
         if (Entries.Any(e => e.Closing && e.Date.Year == year)) throw new ArgumentException($"{year} 年已经结转过");
+        // In LCY and in each parallel currency: an account with a balance in either is closed.
+        var slots = M.ParallelCurrencies.Select(p => p.Slot).ToList();
         var bal = Entries.Where(e => e.Date.Year == year && InfoOf(e.AccountId).IncomeStatement)
-            .GroupBy(e => e.AccountId).Select(g => (Acc: g.Key, Bal: g.Sum(e => e.Debit - e.Credit))).Where(x => x.Bal != 0).ToList();
+            .GroupBy(e => e.AccountId)
+            .Select(g => (Acc: g.Key, Bal: g.Sum(e => e.Debit - e.Credit), Par: slots.ToDictionary(s => s, s => g.Sum(e => e.Par(s)))))
+            .Where(x => x.Bal != 0 || x.Par.Values.Any(v => v != 0)).ToList();
         if (bal.Count == 0) throw new ArgumentException("没有损益余额");
+        foreach (var (acc, _, _) in bal) CheckPostable(acc);
+        CheckPostable(retainedEarningsId);
         var reg = Open($"结转损益 C{date:yyyy-MM-dd}", "CLOSEINC");
         var doc = new GlDoc { Id = 0, No = $"结转{year}" };
-        void Add(int acc, decimal dmc, string memo) => Entries.Add(new GlEntry
+        void Add(int acc, decimal dmc, Dictionary<int, decimal> par, string memo) => Entries.Add(new GlEntry
         {
-            No = Entries.Count + 1, Date = date, DocNo = doc.No, AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,
-            Memo = memo, Source = "结转损益", RegisterNo = reg.No, TransactionNo = _txn, Closing = true, SourceCode = "CLOSEINC"
+            No = Entries.Count + 1, Date = date, DocNo = doc.No, AccountId = AccountId.From(acc), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,
+            Memo = memo, Source = "结转损益", RegisterNo = reg.No, TransactionNo = _txn, Closing = true, SourceCode = "CLOSEINC",
+            AmountFcy = dmc, Parallel = Clean(par), ParallelOnly = dmc == 0
         });
-        foreach (var (acc, b) in bal) Add(acc, -b, "结转损益");
-        Add(retainedEarningsId, bal.Sum(x => x.Bal), "本年利润转入未分配利润");
+        foreach (var (acc, b, par) in bal) Add(acc, -b, Neg(par) ?? new(), "结转损益");
+        Add(retainedEarningsId, bal.Sum(x => x.Bal), slots.ToDictionary(s => s, s => bal.Sum(x => x.Par[s])), "本年利润转入未分配利润");
         Close();
         return reg;
-    }
+    });
 
     // ---------- budget ----------
     public void SetBudget(int accountId, DateTime month, decimal amount, string? dept = null)

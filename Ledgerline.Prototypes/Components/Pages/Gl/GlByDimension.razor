@@ -1,85 +1,300 @@
 @page "/gl/by-dimension"
 @inject GlBook Gl
+@inject IJSRuntime JS
 
-<PageTitle>按维度看余额</PageTitle>
-<ActionBar>
-    <MudSelect T="string" @bind-Value="_dim" Label="列" Dense="true" Margin="Margin.Dense" Style="max-width:130px">
-        <MudSelectItem T="string" Value="@("部门")">部门</MudSelectItem>
-        <MudSelectItem T="string" Value="@("项目")">项目</MudSelectItem>
-        <MudSelectItem T="string" Value="@("期间")">按期间（月）</MudSelectItem>
-    </MudSelect>
-    <DateRangeFilter @bind-From="_from" @bind-To="_to" Required="true" />
-    <MudSelect T="bool" @bind-Value="_balance" Label="显示" Dense="true" Margin="Margin.Dense" Style="max-width:110px" ToStringFunc="@(b => b ? "余额" : "发生额")">
-        <MudSelectItem T="bool" Value="false">发生额</MudSelectItem>
-        <MudSelectItem T="bool" Value="true">余额</MudSelectItem>
-    </MudSelect>
-</ActionBar>
+<PageTitle>按维度科目分析表 · @Gl.Company.Name</PageTitle>
+
 @{
-    DateTime from = _from!.Value, to = _to!.Value;
-    var cols = Columns(from, to);
+    var from = _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
+    var to   = _to   ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+    if (from > to) (from, to) = (to, from);
+
+    var cols  = Columns(from, to);
     var cells = Cells(cols, from, to);
-}
-@{
+
     var rows = new List<DimRow>();
     foreach (var (a, info, indent) in Gl.Chart())
     {
         if (info.Type is AccType.Heading or AccType.BeginTotal)
         {
-            rows.Add(new DimRow(a.Code, a.Name, indent, true, "", new decimal[cols.Count]));
+            rows.Add(new DimRow(a.Code, a.Name, indent, IsHeader: true, IsTotal: false, IsPosting: false, "", new decimal[cols.Count]));
             continue;
         }
-        var accs = info.Type == AccType.Posting ? [a.Id] : Gl.M.Accounts.Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, info.Totaling)).Select(x => x.Id).ToList();
-        var row = cols.Select(c => accs.Sum(id => cells.GetValueOrDefault((id, c.Key)))).ToArray();
-        if (info.Type == AccType.Posting && row.All(v => v == 0)) continue;
-        rows.Add(new DimRow(a.Code, a.Name, indent, info.Type != AccType.Posting, info.Type == AccType.Posting ? a.Code : info.Totaling, row));
+        var isPosting = info.Type == AccType.Posting;
+        var accs = isPosting
+            ? [a.Id]
+            : Gl.M.Accounts
+                .Where(x => Gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, info.Totaling))
+                .Select(x => x.Id)
+                .ToList();
+        var vals = cols.Select(c => accs.Sum(id => cells.GetValueOrDefault((id, c.Key)))).ToArray();
+        if (isPosting && vals.All(v => v == 0)) continue;
+        rows.Add(new DimRow(
+            a.Code, a.Name, indent,
+            IsHeader: false,
+            IsTotal: !isPosting,
+            IsPosting: isPosting,
+            Filter: isPosting ? a.Code : info.Totaling,
+            Values: vals));
     }
-    _cols = cols; _range = (from, to);
+
+    var postingRows = rows.Where(r => r.IsPosting).ToList();
+    var grandCols   = Enumerable.Range(0, cols.Count).Select(i => postingRows.Sum(r => r.Values[i])).ToArray();
+    var isPeriodBal = _dim == "期间" && _balance;
+    var grandTotal  = isPeriodBal ? (grandCols.Length > 0 ? grandCols[^1] : 0m) : grandCols.Sum();
 }
-<DataTable T="DimRow" Items="rows" Columns="GridCols(cols)" Sortable="false" Totals="false" PageSize="200" RowClass="@(r => r.Total ? "b" : null)" />
+
+@* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
+<div class="ll-rep-bar" style="max-width:1440px">
+    <div class="ll-rep-bar-left">
+        <div class="ll-seg" role="tablist" aria-label="分析维度">
+            <button type="button" class="ll-seg-btn @(_dim == "部门" ? "active" : "")" @onclick="@(() => _dim = "部门")">按部门</button>
+            <button type="button" class="ll-seg-btn @(_dim == "项目" ? "active" : "")" @onclick="@(() => _dim = "项目")">按项目</button>
+            <button type="button" class="ll-seg-btn @(_dim == "期间" ? "active" : "")" @onclick="@(() => _dim = "期间")">按期间（月）</button>
+        </div>
+
+        <div class="ll-seg" role="tablist" aria-label="统计口径">
+            <button type="button" class="ll-seg-btn @(!_balance ? "active" : "")" @onclick="@(() => _balance = false)">发生额</button>
+            <button type="button" class="ll-seg-btn @(_balance ? "active" : "")" @onclick="@(() => _balance = true)">余额</button>
+        </div>
+
+        <div class="ll-seg" role="tablist" aria-label="会计期间快捷">
+            <button type="button" class="ll-seg-btn @(_preset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
+            <button type="button" class="ll-seg-btn @(_preset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
+            <button type="button" class="ll-seg-btn @(_preset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
+            <button type="button" class="ll-seg-btn @(_preset == "prevYear" ? "active" : "")" @onclick="@(() => SetPreset("prevYear"))">上年</button>
+        </div>
+
+        <div class="ll-company-sel" style="width:136px">
+            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
+        </div>
+        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <div class="ll-company-sel" style="width:136px">
+            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
+        </div>
+    </div>
+
+    <div class="ll-rep-bar-right">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, cols, grandCols, grandTotal, isPeriodBal, from, to))">
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+        </button>
+        <button type="button" class="ll-rep-btn primary" @onclick="@PrintReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+        </button>
+    </div>
+</div>
+
+@* ---------- Formal Financial Statement Paper ---------- *@
+<section class="ll-rep-sheet" style="max-width:1440px">
+    <header class="ll-rep-header">
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <h1 class="ll-rep-title">按维度科目交叉分析表</h1>
+        <div class="ll-rep-subtitle">G/L @(_balance ? "Balance" : "Net Change") Matrix by @(_dim == "部门" ? "Department" : _dim == "项目" ? "Project" : "Period")</div>
+    </header>
+
+    <div class="ll-rep-meta">
+        <span>分析维度：<b>@(_dim == "期间" ? "会计期间（按月）" : _dim)</b> · 口径：<b>@(_balance ? "截至期末余额" : "本期净发生额（不含结转分录）")</b></span>
+        <span>统计期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b></span>
+        <span>金额单位：<b>@Gl.Company.Currency</b> · 明细科目：<b>@postingRows.Count</b> · 列数：<b>@cols.Count</b></span>
+    </div>
+
+    <div style="overflow-x:auto;overflow-y:visible">
+        <table class="ll-rep-table">
+            <thead>
+                <tr>
+                    <th class="l" style="width:92px">科目代码</th>
+                    <th class="l" style="min-width:200px">科目名称</th>
+                    @foreach (var c in cols)
+                    {
+                        <th class="r gl-sep" style="min-width:112px">@c.Label</th>
+                    }
+                    <th class="r gl-sep" style="min-width:120px;background:#f1f5f9">@(isPeriodBal ? "期末" : "合计")</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @if (postingRows.Count == 0)
+                {
+                    <tr>
+                        <td colspan="@(3 + cols.Count)" style="text-align:center;padding:36px;color:#94a3b8">
+                            @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd") 期间暂无发生额或余额数据
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var r in rows)
+                    {
+                        if (r.IsHeader)
+                        {
+                            <tr class="sec-title">
+                                <td class="ll-rep-code" style="font-weight:600">@r.Code</td>
+                                <td colspan="@(2 + cols.Count)" style="padding-left:@(10 + r.Indent * 16)px">@r.Name</td>
+                            </tr>
+                        }
+                        else if (r.IsTotal)
+                        {
+                            var rowTotal = isPeriodBal ? (r.Values.Length > 0 ? r.Values[^1] : 0m) : r.Values.Sum();
+                            <tr class="sec-sub">
+                                <td class="ll-rep-code">@r.Code</td>
+                                <td style="padding-left:@(10 + r.Indent * 16)px;white-space:nowrap">@r.Name</td>
+                                @for (var i = 0; i < cols.Count; i++)
+                                {
+                                    var v = r.Values[i];
+                                    var col = cols[i];
+                                    <td class="ll-rep-num gl-sep">
+                                        @if (v == 0)
+                                        {
+                                            <span class="zero">—</span>
+                                        }
+                                        else if (!string.IsNullOrEmpty(r.Filter))
+                                        {
+                                            <a href="@Drill(r.Filter, col, from, to)" class="ll-rep-drill" title="查看 @r.Name · @col.Label 分录">@v.ToString("N2")</a>
+                                        }
+                                        else
+                                        {
+                                            @v.ToString("N2")
+                                        }
+                                    </td>
+                                }
+                                <td class="ll-rep-num gl-sep" style="background:#f1f5f9">
+                                    @if (rowTotal == 0)
+                                    {
+                                        <span class="zero">—</span>
+                                    }
+                                    else if (!string.IsNullOrEmpty(r.Filter))
+                                    {
+                                        <a href="@DrillRow(r.Filter, from, to)" class="ll-rep-drill" title="查看 @r.Name 汇总分录">@rowTotal.ToString("N2")</a>
+                                    }
+                                    else
+                                    {
+                                        @rowTotal.ToString("N2")
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            var rowTotal = isPeriodBal ? (r.Values.Length > 0 ? r.Values[^1] : 0m) : r.Values.Sum();
+                            <tr class="data-row">
+                                <td class="ll-rep-code">@r.Code</td>
+                                <td style="padding-left:@(10 + r.Indent * 16)px;white-space:nowrap">@r.Name</td>
+                                @for (var i = 0; i < cols.Count; i++)
+                                {
+                                    var v = r.Values[i];
+                                    var col = cols[i];
+                                    <td class="ll-rep-num gl-sep">
+                                        @if (v == 0)
+                                        {
+                                            <span class="zero">—</span>
+                                        }
+                                        else
+                                        {
+                                            <a href="@Drill(r.Filter, col, from, to)" class="ll-rep-drill" title="查看 @r.Code @r.Name · @col.Label 分录">@v.ToString("N2")</a>
+                                        }
+                                    </td>
+                                }
+                                <td class="ll-rep-num gl-sep" style="font-weight:600;background:#fafbfd">
+                                    @if (rowTotal == 0)
+                                    {
+                                        <span class="zero">—</span>
+                                    }
+                                    else
+                                    {
+                                        <a href="@DrillRow(r.Filter, from, to)" class="ll-rep-drill" title="查看 @r.Code @r.Name 全部维度分录">@rowTotal.ToString("N2")</a>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                }
+            </tbody>
+
+            @if (postingRows.Count > 0)
+            {
+                <tfoot>
+                    <tr class="grand">
+                        <td colspan="2">合 计（共 @postingRows.Count 个过账科目）</td>
+                        @for (var i = 0; i < cols.Count; i++)
+                        {
+                            <td class="ll-rep-num gl-sep">@grandCols[i].ToString("N2")</td>
+                        }
+                        <td class="ll-rep-num gl-sep">@grandTotal.ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            }
+        </table>
+    </div>
+
+    <div style="margin-top:14px;font-size:0.75rem;color:#64748b;line-height:1.6">
+        注：金额为借方减贷方净额（借方为正、贷方为负）。点击任意单元格金额可穿透至对应的总账分录明细；底栏合计行仅汇总过账科目以避免重复累计。
+    </div>
+
+    <footer class="ll-rep-footer">
+        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+    </footer>
+</section>
 
 @code {
     string _dim = "部门";
     bool _balance;
-    DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1), _to = new DateTime(DateTime.Today.Year, 12, 31);
+    string _preset = "thisYear";
+    DateTime? _from;
+    DateTime? _to;
 
     record Col(string Key, string Label, string? Value, int Month);
-    record DimRow(string Code, string Name, int Indent, bool Total, string Filter, decimal[] Values);
+    record DimRow(string Code, string Name, int Indent, bool IsHeader, bool IsTotal, bool IsPosting, string Filter, decimal[] Values);
 
-    List<Col> _cols = [];
-    (DateTime From, DateTime To) _range;
-    string _colSig = "";
-    List<DataCol<DimRow>> _gridCols = [];
+    protected override void OnInitialized() => SetPreset("thisYear");
 
-    static RenderFragment Indented(DimRow r) => __builder => { <span style="padding-left:@(r.Indent * 16)px">@r.Name</span> };
-
-    /// One amount column per department, project or month, plus 合计; rebuilt only when those change.
-    List<DataCol<DimRow>> GridCols(List<Col> cols)
+    void SetPreset(string key)
     {
-        var sig = string.Join("|", cols.Select(c => c.Key));
-        if (sig == _colSig) return _gridCols;
-        _colSig = sig;
-        var list = new List<DataCol<DimRow>>
+        _preset = key;
+        var d = Gl.WorkDate;
+        var monthStart = new DateTime(d.Year, d.Month, 1);
+        var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
+        (_from, _to) = key switch
         {
-            DataCol<DimRow>.Text("code", "编号", r => r.Code),
-            DataCol<DimRow>.Text("name", "名称", r => r.Name, MinWidth: 160, Cell: Indented),
+            "thisMonth"   => (monthStart, monthStart.AddMonths(1).AddDays(-1)),
+            "thisQuarter" => (qStart, qStart.AddMonths(3).AddDays(-1)),
+            "thisYear"    => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31)),
+            "prevYear"    => (new DateTime(d.Year - 1, 1, 1), new DateTime(d.Year - 1, 12, 31)),
+            _             => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31))
         };
-        for (var i = 0; i < cols.Count; i++)
-        {
-            var n = i;
-            var c = cols[i];
-            list.Add(DataCol<DimRow>.Money(c.Key, c.Label, r => r.Values[n], Sum: false, BlankZero: true,
-                Href: r => r.Filter == "" ? null : Drill(r.Filter, _cols[n], _range.From, _range.To)));
-        }
-        list.Add(DataCol<DimRow>.Money("total", "合计", r => r.Values.Sum(), Sum: false, BlankZero: true, CellClass: r => "b"));
-        return _gridCols = list;
+    }
+
+    void OnFromChanged(DateTime? d)
+    {
+        _from = d ?? _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
+        _preset = "";
+    }
+
+    void OnToChanged(DateTime? d)
+    {
+        _to = d ?? _to ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+        _preset = "";
     }
 
     List<Col> Columns(DateTime from, DateTime to)
     {
         if (_dim == "期间")
-            return Enumerable.Range(0, 12).Select(i => from.AddMonths(i)).TakeWhile(d => d <= to)
-                .Select(d => new Col($"{d:yyyy-MM}", $"{d:yyyy-MM}", null, d.Month + d.Year * 100)).ToList();
-        var values = Gl.Entries.Select(e => _dim == "部门" ? e.Dept : e.Project).Where(v => v != null).Distinct().OrderBy(v => v).ToList();
+        {
+            var start = new DateTime(from.Year, from.Month, 1);
+            return Enumerable.Range(0, 12)
+                .Select(i => start.AddMonths(i))
+                .TakeWhile(d => d <= to)
+                .Select(d => new Col($"{d:yyyy-MM}", $"{d:yyyy-MM}", null, d.Month + d.Year * 100))
+                .ToList();
+        }
+        var values = Gl.Entries
+            .Select(e => _dim == "部门" ? e.Dept : e.Project)
+            .Where(v => v != null)
+            .Distinct()
+            .OrderBy(v => v)
+            .ToList();
         return values.Select(v => new Col(v!, v!, v, 0)).Append(new Col("（空）", "（空）", "（空）", 0)).ToList();
     }
 
@@ -95,7 +310,6 @@
                 var m = new DateTime(e.Date.Year, e.Date.Month, 1);
                 if (_balance)
                 {
-                    // Balance at each month end: the entry counts in every month from its own on.
                     foreach (var c in cols)
                     {
                         var end = DateTime.ParseExact(c.Key, "yyyy-MM", null).AddMonths(1).AddDays(-1);
@@ -122,9 +336,55 @@
         if (_dim == "期间")
         {
             var m = DateTime.ParseExact(c.Key, "yyyy-MM", null);
-            return q + (_balance ? $"&to={m.AddMonths(1).AddDays(-1):yyyy-MM-dd}" : $"&from={m:yyyy-MM-dd}&to={m.AddMonths(1).AddDays(-1):yyyy-MM-dd}&closing=false");
+            return q + (_balance
+                ? $"&to={m.AddMonths(1).AddDays(-1):yyyy-MM-dd}"
+                : $"&from={m:yyyy-MM-dd}&to={m.AddMonths(1).AddDays(-1):yyyy-MM-dd}&closing=false");
         }
         q += _balance ? $"&to={to:yyyy-MM-dd}" : $"&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&closing=false";
         return q + $"&{(_dim == "部门" ? "dept" : "project")}={Uri.EscapeDataString(c.Value!)}";
+    }
+
+    string DrillRow(string account, DateTime from, DateTime to) =>
+        $"/gl/entries?account={Uri.EscapeDataString(account)}"
+        + (_balance ? $"&to={to:yyyy-MM-dd}" : $"&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&closing=false");
+
+    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+
+    async Task ExportCsv(List<DimRow> rows, List<Col> cols, decimal[] grandCols, decimal grandTotal, bool isPeriodBal, DateTime from, DateTime to)
+    {
+        static string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
+        var sb = new System.Text.StringBuilder();
+        var header = new List<string> { Esc("科目代码"), Esc("科目名称") };
+        header.AddRange(cols.Select(c => Esc(c.Label)));
+        header.Add(Esc(isPeriodBal ? "期末" : "合计"));
+        sb.AppendLine(string.Join(",", header));
+
+        foreach (var r in rows)
+        {
+            var fields = new List<string> { Esc(r.Code), Esc(new string(' ', r.Indent * 2) + r.Name) };
+            if (r.IsHeader)
+            {
+                fields.AddRange(Enumerable.Repeat("", cols.Count + 1));
+            }
+            else
+            {
+                fields.AddRange(r.Values.Select(v => v.ToString("0.00")));
+                var rowTotal = isPeriodBal ? (r.Values.Length > 0 ? r.Values[^1] : 0m) : r.Values.Sum();
+                fields.Add(rowTotal.ToString("0.00"));
+            }
+            sb.AppendLine(string.Join(",", fields));
+        }
+
+        var foot = new List<string> { Esc("合计"), Esc($"共 {rows.Count(r => r.IsPosting)} 个过账科目") };
+        foot.AddRange(grandCols.Select(v => v.ToString("0.00")));
+        foot.Add(grandTotal.ToString("0.00"));
+        sb.AppendLine(string.Join(",", foot));
+
+        var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bomBytes);
+        var dimTag = _dim == "部门" ? "Dept" : _dim == "项目" ? "Project" : "Period";
+        var fileName = $"GlByDimension_{dimTag}_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }
 }

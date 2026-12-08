@@ -71,7 +71,8 @@
                 <Field Label="存货过账组">
                     @if (stock) { <MudLink Href="/setup/inventory" Typo="Typo.inherit">@item.InvGroup</MudLink> } else { <span>（不用）</span> }
                 </Field>
-                <Field Label="增值税产品过账组"><MudLink Href="/setup/vat" Typo="Typo.inherit">@item.VatProd</MudLink></Field>
+                <Field Label="默认销售税种" Summary="@Gl.M.TaxLabels(item.SalesTaxIds)"><MudLink Href="/setup/vat" Typo="Typo.inherit">@Gl.M.TaxLabels(item.SalesTaxIds)</MudLink></Field>
+                <Field Label="默认采购税种" Summary="@Gl.M.TaxLabels(item.PurchaseTaxIds)"><MudLink Href="/setup/vat" Typo="Typo.inherit">@Gl.M.TaxLabels(item.PurchaseTaxIds)</MudLink></Field>
             </FastTab>
 
             <FastTab Title="价格与销售" Tip="@PriceTip">
@@ -140,7 +141,8 @@
                 <FactRow Label="计价方法" Value="@item.Costing.Text()" />
                 <FactRow Label="一般产品"><MudLink Href="/setup/general" Typo="Typo.inherit">@item.GenProd</MudLink></FactRow>
                 <FactRow Label="存货">@if (stock) { <MudLink Href="/setup/inventory" Typo="Typo.inherit">@item.InvGroup</MudLink> } else { <span>（不用）</span> }</FactRow>
-                <FactRow Label="增值税产品"><MudLink Href="/setup/vat" Typo="Typo.inherit">@item.VatProd</MudLink></FactRow>
+                <FactRow Label="销售税种"><MudLink Href="/setup/vat" Typo="Typo.inherit">@Gl.M.TaxLabels(item.SalesTaxIds)</MudLink></FactRow>
+                <FactRow Label="采购税种"><MudLink Href="/setup/vat" Typo="Typo.inherit">@Gl.M.TaxLabels(item.PurchaseTaxIds)</MudLink></FactRow>
             </CardFactBox>
         </FactBoxes>
     </CardPage>

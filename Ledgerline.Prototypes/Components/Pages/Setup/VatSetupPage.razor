@@ -1,51 +1,41 @@
 @page "/setup/vat"
 @inject GlBook Gl
 
-<PageTitle>增值税过账设置</PageTitle>
+<PageTitle>税种配置（纯配置化）</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">
-    开票时，用往来方的「增值税业务过账组」和商品（或单据行）的「增值税产品过账组」精确找一行，得到税率和计算类型；
-    这一行的<b>分配行</b>决定税额去哪儿：每条分配行取税额的百分之几记到一个科目（空 = 本行科目，即计入成本、不可抵扣），带报表标签。
-    销售 / 采购、发票 / 贷项通知单各有自己的分配行（贷项通知单没有就用发票的）。
-    普通：税额加在行金额上；反向征收：采购 +100% 进项、−100% 应交（供应商不收税）；全额税：整笔金额都是税（如海关进口增值税）；
-    价格含税：行金额里已含税（倒算：税 = 金额 × 税率）。未实现增值税：分配行先记未实现科目，收付款时或缴税时（如 PP36）再转到正式科目。
-    <MudLink Href="/tax/calculator">税额试算</MudLink>可以看任何一行算出来的结果。
+    已升级为纯配置化税种引擎：所有增值税、预扣税、反向征收、全额税、税上加税均通过独立 <b>Tax</b> 主数据 + 分配行 + 报表标签定义，
+    境外/出口/免税等特例由 <b>FiscalPosition</b> 映射规则自动替换。<MudLink Href="/tax/calculator">税额试算</MudLink>可实时验算。
 </MudText>
-<DataTable T="VatSetup" Items="Gl.M.VatSetups" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(v => v.Blocked ? "muted" : null)" />
-<GroupLists Lists="@([("增值税业务过账组", Gl.M.VatBusGroups), ("增值税产品过账组", Gl.M.VatProdGroups)])" />
+<DataTable T="Tax" Items="Gl.M.Taxes" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(t => t.Blocked ? "muted" : null)" />
 
 @code {
-    static string Calc(VatSetup v) => v.CalcType.Text() + (v.PriceIncluded ? (v.Division ? "，含税（倒算）" : "，含税") : "");
-    string Unrealized(VatSetup v) => v.Unrealized == UnrealizedType.None ? ""
-        : $"{v.Unrealized.Text()}{(v.TaxPaymentForm == "" ? "" : $"（{v.TaxPaymentForm}）")}，{Gl.M.AccLabel(v.UnrealizedPurchAccountId != 0 ? v.UnrealizedPurchAccountId : v.UnrealizedSalesAccountId)}";
-    string RepText(VatSetup v) => string.Join("；", v.Repartition.Select(x =>
-        $"{x.Use.Text()}{(x.Doc == TaxDoc.CreditMemo ? "贷项" : "")} {x.Percent:0.##}% → {(x.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(x.AccountId))}{(x.IsNonDeductible ? "（不可抵扣）" : "")}{(x.Unrealized ? "（未实现）" : "")}{(x.Tags.Count > 0 ? $" [{string.Join(", ", x.Tags)}]" : "")}"));
+    static string Calc(Tax t) => t.AmountType.Text() + (t.PriceIncluded ? "，含税" : "") + (t.IncludeBaseAmount ? "，税上加税" : "") + (t.IsReverseCharge ? "，反向征收" : "");
+    string RepText(Tax t) => GlOps.RepText(Gl.M, t.Repartition);
 
-    /// One repartition line per row inside the cell, tags in grey.
-    RenderFragment Repartition(VatSetup v) => __builder =>
+    RenderFragment Repartition(Tax t) => __builder =>
     {
         <div style="white-space:normal;min-width:320px">
-            @foreach (var x in v.Repartition)
+            @foreach (var x in t.Repartition)
             {
                 <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? "贷项" : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(x.AccountId))@(x.IsNonDeductible ? "（不可抵扣）" : "")@(x.Unrealized ? "（未实现）" : "")
-                    @if (x.Tags.Count > 0) { <span style="color:#666"> [@string.Join(", ", x.Tags)]</span> }</div>
+                    @if (x.Tags.Count > 0) { <span style="color:#64748b"> [@string.Join(", ", x.Tags)]</span> }</div>
             }
         </div>
     };
 
-    List<DataCol<VatSetup>> Cols => _cols ??=
+    List<DataCol<Tax>> Cols => _cols ??=
     [
-        DataCol<VatSetup>.Text("bus", "增值税业务过账组", v => v.VatBus),
-        DataCol<VatSetup>.Text("prod", "增值税产品过账组", v => v.VatProd),
-        DataCol<VatSetup>.Text("ident", "增值税标识", v => v.Identifier),
-        DataCol<VatSetup>.Number("rate", "增值税 %", v => v.Rate * 100, Format: "0.##"),
-        DataCol<VatSetup>.Text("calc", "计算类型", v => Calc(v)),
-        DataCol<VatSetup>.Text("rep", "分配行（用途 单据 % → 科目 [标签]）", v => RepText(v), Cell: Repartition, MinWidth: 320, MaxWidth: 640),
-        DataCol<VatSetup>.Text("unrealized", "未实现增值税", v => Unrealized(v)),
-        DataCol<VatSetup>.Text("clause", "增值税条款", v => v.Clause),
-        DataCol<VatSetup>.Text("blocked", "冻结", v => v.Blocked ? "是" : ""),
-        DataCol<VatSetup>.Int("entries", "分录", v => Gl.VatEntries.Count(e => e.VatSetupId == v.Id), BlankZero: true,
-            Href: v => $"/tax/entries?bus={Uri.EscapeDataString(v.VatBus)}&prod={Uri.EscapeDataString(v.VatProd)}"),
+        DataCol<Tax>.Int("id", "系统ID", t => t.Id),
+        DataCol<Tax>.Text("code", "税码", t => t.Code),
+        DataCol<Tax>.Text("name", "名称", t => t.Name, MinWidth: 160),
+        DataCol<Tax>.Text("cat", "分类", t => t.Category.Text()),
+        DataCol<Tax>.Number("rate", "税率 %", t => t.Rate * 100, Format: "0.##"),
+        DataCol<Tax>.Text("calc", "计税方式", t => Calc(t)),
+        DataCol<Tax>.Text("rep", "分配行（用途 单据 % → 科目 [标签]）", t => RepText(t), Cell: Repartition, MinWidth: 320, MaxWidth: 640),
+        DataCol<Tax>.Text("trigger", "实现时机", t => t.Trigger.Text()),
+        DataCol<Tax>.Text("blocked", "冻结", t => t.Blocked ? "是" : ""),
+        DataCol<Tax>.Int("entries", "分录", t => Gl.VatEntries.Count(e => e.TaxId == t.Id) + Gl.WhtEntries.Count(e => e.TaxId == t.Id), BlankZero: true),
     ];
-    List<DataCol<VatSetup>>? _cols;
+    List<DataCol<Tax>>? _cols;
 }

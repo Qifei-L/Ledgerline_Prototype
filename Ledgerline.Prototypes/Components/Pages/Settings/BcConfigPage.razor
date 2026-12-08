@@ -1,0 +1,1062 @@
+@page "/settings/bc-config"
+@page "/settings"
+@using Ledgerline.Application.BcConfig
+@using Ledgerline.Application.Platform
+@using Ledgerline.Domain.Abstractions
+@using Ledgerline.Domain.BcConfig
+@using Ledgerline.Domain.Platform
+@inject GlBook Gl
+@inject BcConfigService BcConfig
+@inject MultiBookManager Books
+@inject AccessControlService Access
+@inject IUserStore UserStore
+@inject ISnackbar Snackbar
+
+<PageTitle>BC 系统设置与维度 · @Gl.Company.Name</PageTitle>
+
+@* ---------- Compact Page Header ---------- *@
+<div class="ll-page-head" style="align-items:center;margin-bottom:12px">
+    <h1 class="ll-title" style="margin:0">BC 系统设置与维度</h1>
+</div>
+
+<div class="ll-surface-card">
+    <MudTabs @bind-ActivePanelIndex="_activeTab" Elevation="0" Rounded="false" ApplyEffectsToContainer="true" TabPanelsClass="pa-4" Color="Color.Primary">
+
+        @* ==================== TAB 1: 总账/销/采/存货设置 ==================== *@
+        <MudTabPanel Text="总账/销/采/存货设置" Icon="@Icons.Material.Outlined.Tune">
+            <MudGrid Spacing="3">
+                @* G/L Setup *@
+                <MudItem xs="12" md="6">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div class="d-flex align-center justify-space-between mb-2">
+                            <span style="font-weight:700;font-size:0.9rem">总账设置（General Ledger Setup）</span>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveGlSetup">保存总账设置</MudButton>
+                        </div>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6">
+                                <MudDatePicker @bind-Date="_glFrom" Label="允许过账起始日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudDatePicker @bind-Date="_glTo" Label="允许过账截止日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudTextField T="string" @bind-Value="_glCurrency" Label="本位币代码" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudNumericField T="decimal" @bind-Value="_glRounding" Label="发票舍入精度" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0.0001m" Step="0.01m" />
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudSelect T="VatRoundingType" @bind-Value="_glVatRounding" Label="VAT 舍入方式" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="VatRoundingType" Value="VatRoundingType.Nearest">四舍五入 (Nearest)</MudSelectItem>
+                                    <MudSelectItem T="VatRoundingType" Value="VatRoundingType.Up">向上进位 (Up)</MudSelectItem>
+                                    <MudSelectItem T="VatRoundingType" Value="VatRoundingType.Down">向下截尾 (Down)</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12">
+                                <div class="d-flex flex-wrap gap-3">
+                                    <MudCheckBox T="bool" @bind-Value="_glCheckUsage" Label="校验总账科目使用规则" Color="Color.Primary" Dense="true" Class="ma-0" />
+                                    <MudCheckBox T="bool" @bind-Value="_glUnrealizedVat" Label="启用未实现增值税" Color="Color.Primary" Dense="true" Class="ma-0" />
+                                    <MudCheckBox T="bool" @bind-Value="_glRegisterTime" Label="记录过账操作耗时" Color="Color.Primary" Dense="true" Class="ma-0" />
+                                </div>
+                            </MudItem>
+                        </MudGrid>
+                    </MudPaper>
+                </MudItem>
+
+                @* Inventory Setup *@
+                <MudItem xs="12" md="6">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div class="d-flex align-center justify-space-between mb-2">
+                            <span style="font-weight:700;font-size:0.9rem">存货设置（Inventory Setup）</span>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveInvSetup">保存存货设置</MudButton>
+                        </div>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="6">
+                                <MudSelect T="AverageCostCalcType" @bind-Value="_invAvgType" Label="平均成本计算维度 (AverageCostCalcType)" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="AverageCostCalcType" Value="AverageCostCalcType.ItemLocation">按商品 + 仓库独立核算 (ItemLocation)</MudSelectItem>
+                                    <MudSelectItem T="AverageCostCalcType" Value="AverageCostCalcType.Item">全公司按商品核算 (Item)</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudSelect T="int" @bind-Value="_invDefaultLocId" Label="默认仓库 (DefaultLocationId)" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="int" Value="0">（无默认仓库，单据必须显式指定）</MudSelectItem>
+                                    @foreach (var loc in Gl.M.Locations)
+                                    {
+                                        <MudSelectItem T="int" Value="@loc.Id">@loc.Code · @loc.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudCheckBox T="bool" @bind-Value="_invExpectedCost" Label="预期成本过账到总账 (ExpectedCostPostingToGl：收货/发货/退货未开票先记暂估)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudPaper>
+                </MudItem>
+
+                @* Sales & Receivables Setup *@
+                <MudItem xs="12" md="6">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div class="d-flex align-center justify-space-between mb-2">
+                            <span style="font-weight:700;font-size:0.9rem">销售与应收设置（Sales & Receivables Setup）</span>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveSalesSetup">保存销售设置</MudButton>
+                        </div>
+                        <div class="d-flex flex-column gap-1">
+                            <MudCheckBox T="bool" @bind-Value="_salesExactCost" Label="强制精确成本回冲 (ExactCostReversingMandatory)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesCreditWarn" Label="超信用额度提醒 (CreditLimitWarning)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesBlockCredit" Label="超信用额度禁止过账 (BlockOverCreditLimit)" Color="Color.Error" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesRounding" Label="启用销售发票尾差舍入 (InvoiceRounding)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesShipOnInv" Label="开票时默认自动发货 (DefaultShipmentOnInvoice)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesDirectCm" Label="允许独立销售贷项通知单 (AllowDirectCreditMemo)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesDirectDn" Label="允许独立销售借项通知单 (AllowDirectDebitNote)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                        </div>
+                    </MudPaper>
+                </MudItem>
+
+                @* Purchases & Payables Setup *@
+                <MudItem xs="12" md="6">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div class="d-flex align-center justify-space-between mb-2">
+                            <span style="font-weight:700;font-size:0.9rem">采购与应付设置（Purchases & Payables Setup）</span>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SavePurchaseSetup">保存采购设置</MudButton>
+                        </div>
+                        <div class="d-flex flex-column gap-1">
+                            <MudCheckBox T="bool" @bind-Value="_purchExactCost" Label="强制精确成本回冲 (ExactCostReversingMandatory)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchExtDoc" Label="外部单据号必填 (ExtDocNoMandatory：采购发票/PDN 必须填供应商单号)" Color="Color.Warning" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchStrictPrice" Label="严格采购定价校验 (StrictPurchasePricing)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchRecOnInv" Label="开票时默认自动收货 (ReceiptOnInvoice)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchDirectCm" Label="允许独立采购贷项通知单 (AllowDirectCreditMemo)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchDirectDn" Label="允许独立采购借项通知单 (AllowDirectDebitNote)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                        </div>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        @* ==================== TAB 2: 按用户允许过账日期 ==================== *@
+        <MudTabPanel Text="按用户允许过账日期" Icon="@Icons.Material.Outlined.ManageAccounts">
+            <MudPaper Outlined="true" Class="pa-3 mb-3">
+                <div style="font-weight:600;font-size:0.86rem" class="mb-2">新增 / 更新用户允许过账窗口（BC Table 91 · User Setup）</div>
+                <MudGrid Spacing="2" Class="align-center">
+                    <MudItem xs="12" sm="3">
+                        <MudSelect T="int" @bind-Value="_uUserId" Label="用户" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                            @foreach (var u in _users)
+                            {
+                                <MudSelectItem T="int" Value="@u.Id">@u.Username · @u.DisplayName</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="6" sm="2">
+                        <MudDatePicker @bind-Date="_uFrom" Label="允许起始日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" Clearable="true" />
+                    </MudItem>
+                    <MudItem xs="6" sm="2">
+                        <MudDatePicker @bind-Date="_uTo" Label="允许截止日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" Clearable="true" />
+                    </MudItem>
+                    <MudItem xs="6" sm="2">
+                        <MudTextField T="string" @bind-Value="_uSalesResp" Label="销售责任中心" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="6" sm="2">
+                        <MudTextField T="string" @bind-Value="_uNotes" Label="备注" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="1">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" OnClick="SaveUserSetup">保存</MudButton>
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+
+            <table class="ll-coa-table" style="border:1px solid var(--ll-border)">
+                <thead>
+                    <tr>
+                        <th style="width:150px">用户名</th>
+                        <th style="width:120px">允许过账从</th>
+                        <th style="width:120px">允许过账到</th>
+                        <th style="width:120px">销售责任中心</th>
+                        <th style="width:120px">采购责任中心</th>
+                        <th>备注</th>
+                        <th style="width:120px">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (_userSetups.Count == 0)
+                    {
+                        <tr><td colspan="7" style="text-align:center;padding:24px;color:var(--ll-muted)">暂无按用户独立过账窗口配置，当前全部用户沿用总账设置期间。</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var us in _userSetups)
+                        {
+                            <tr>
+                                <td><b>@us.Username</b></td>
+                                <td class="ll-num">@(us.AllowPostingFrom?.ToString("yyyy-MM-dd") ?? "不限")</td>
+                                <td class="ll-num">@(us.AllowPostingTo?.ToString("yyyy-MM-dd") ?? "不限")</td>
+                                <td>@(string.IsNullOrWhiteSpace(us.SalesRespCenter) ? "—" : us.SalesRespCenter)</td>
+                                <td>@(string.IsNullOrWhiteSpace(us.PurchaseRespCenter) ? "—" : us.PurchaseRespCenter)</td>
+                                <td>@(string.IsNullOrWhiteSpace(us.Notes) ? "—" : us.Notes)</td>
+                                <td>
+                                    <div class="d-flex gap-1">
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Style="min-width:0;padding:2px 6px" OnClick="@(() => EditUserSetup(us))">编辑</MudButton>
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Style="min-width:0;padding:2px 6px" OnClick="@(() => DeleteUserSetup(us.UserId.Value, us.Username))">删除</MudButton>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </MudTabPanel>
+
+        @* ==================== TAB 3: 维度与维度组合 ==================== *@
+        <MudTabPanel Text="维度与维度组合" Icon="@Icons.Material.Outlined.GridOn">
+            <MudGrid Spacing="3">
+                @* Dimensions & Values *@
+                <MudItem xs="12">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">1. 核算维度与维度值（Dimensions & Dimension Values）</div>
+                        <MudGrid Spacing="2" Class="align-center mb-3">
+                            <MudItem xs="6" sm="2">
+                                <MudTextField T="string" @bind-Value="_dimCode" Label="维度代码" Placeholder="CHANNEL" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudTextField T="string" @bind-Value="_dimName" Label="维度名称" Placeholder="销售渠道" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="3" Class="d-flex align-center gap-2">
+                                <MudCheckBox T="bool" @bind-Value="_dimGlobal1" Label="全局1" Dense="true" Class="ma-0" />
+                                <MudCheckBox T="bool" @bind-Value="_dimGlobal2" Label="全局2" Dense="true" Class="ma-0" />
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveDimension">新增/更新维度</MudButton>
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudSelect T="string" @bind-Value="_valDimCode" Label="目标维度" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    @foreach (var d in _dimensions)
+                                    {
+                                        <MudSelectItem T="string" Value="@d.Code">@d.Code · @d.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="4" sm="1">
+                                <MudTextField T="string" @bind-Value="_valCode" Label="值代码" Placeholder="ONLINE" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2" Class="d-flex align-center gap-1">
+                                <MudTextField T="string" @bind-Value="_valName" Label="值名称" Placeholder="线上渠道" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="SaveDimensionValue">加值</MudButton>
+                            </MudItem>
+                        </MudGrid>
+
+                        <table class="ll-coa-table" style="border:1px solid var(--ll-border)">
+                            <thead>
+                                <tr>
+                                    <th style="width:110px">维度代码</th>
+                                    <th style="width:120px">维度名称</th>
+                                    <th style="width:96px">级别</th>
+                                    <th>维度值列表</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var d in _dimensions)
+                                {
+                                    <tr>
+                                        <td><span class="ll-coa-code">@d.Code</span></td>
+                                        <td>@d.Name</td>
+                                        <td>
+                                            @if (d.IsGlobal1) { <span class="ll-type-badge begin">全局维度 1</span> }
+                                            else if (d.IsGlobal2) { <span class="ll-type-badge total">全局维度 2</span> }
+                                            else { <span class="ll-type-badge post">快捷/辅助</span> }
+                                        </td>
+                                        <td style="white-space:normal">
+                                            <div class="d-flex flex-wrap gap-1">
+                                                @foreach (var v in d.Values)
+                                                {
+                                                    <span class="ll-cat-tag @(v.Blocked ? "other" : "asset")">@v.Code · @v.Name</span>
+                                                }
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </MudPaper>
+                </MudItem>
+
+                @* Default Dimension Rules *@
+                <MudItem xs="12" lg="6">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">2. 默认维度过账规则（CodeMandatory / SameCode / NoCode）</div>
+                        <MudGrid Spacing="2" Class="align-center mb-2">
+                            <MudItem xs="6" sm="4">
+                                <MudSelect T="DefaultDimEntityType" @bind-Value="_defEntityType" Label="实体类型" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="DefaultDimEntityType" Value="DefaultDimEntityType.Account">科目 (Account)</MudSelectItem>
+                                    <MudSelectItem T="DefaultDimEntityType" Value="DefaultDimEntityType.Item">商品 (Item)</MudSelectItem>
+                                    <MudSelectItem T="DefaultDimEntityType" Value="DefaultDimEntityType.Customer">客户 (Customer)</MudSelectItem>
+                                    <MudSelectItem T="DefaultDimEntityType" Value="DefaultDimEntityType.Vendor">供应商 (Vendor)</MudSelectItem>
+                                    <MudSelectItem T="DefaultDimEntityType" Value="DefaultDimEntityType.Bank">银行 (Bank)</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudTextField T="string" @bind-Value="_defEntityCode" Label="实体代码" Placeholder="6601 / 10001" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudSelect T="string" @bind-Value="_defDimCode" Label="维度" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    @foreach (var d in _dimensions)
+                                    {
+                                        <MudSelectItem T="string" Value="@d.Code">@d.Code</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudSelect T="DimensionValuePosting" @bind-Value="_defValuePosting" Label="过账约束" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="DimensionValuePosting" Value="DimensionValuePosting.CodeMandatory">CodeMandatory (必填)</MudSelectItem>
+                                    <MudSelectItem T="DimensionValuePosting" Value="DimensionValuePosting.SameCode">SameCode (必须相同)</MudSelectItem>
+                                    <MudSelectItem T="DimensionValuePosting" Value="DimensionValuePosting.NoCode">NoCode (禁止填写)</MudSelectItem>
+                                    <MudSelectItem T="DimensionValuePosting" Value="DimensionValuePosting.Optional">Optional (可选)</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" sm="5">
+                                <MudTextField T="string" @bind-Value="_defDimVal" Label="默认/限定值代码（SameCode必填）" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" sm="3">
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" OnClick="SaveDefaultDim">添加规则</MudButton>
+                            </MudItem>
+                        </MudGrid>
+
+                        <table class="ll-coa-table" style="border:1px solid var(--ll-border)">
+                            <thead>
+                                <tr>
+                                    <th>对象</th>
+                                    <th>维度</th>
+                                    <th>约束</th>
+                                    <th>指定值</th>
+                                    <th style="width:64px"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (_defaultDims.Count == 0)
+                                {
+                                    <tr><td colspan="5" style="text-align:center;padding:18px;color:var(--ll-muted)">暂无默认维度规则</td></tr>
+                                }
+                                else
+                                {
+                                    @foreach (var r in _defaultDims)
+                                    {
+                                        <tr>
+                                            <td><span class="ll-cat-tag other">@r.EntityType</span> <span class="ll-coa-code">@r.EntityCode</span></td>
+                                            <td><span class="ll-coa-code">@r.DimensionCode</span></td>
+                                            <td><span class="ll-type-badge begin">@r.ValuePosting</span></td>
+                                            <td class="ll-coa-code">@(r.DimensionValueCode ?? "—")</td>
+                                            <td>
+                                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteDefaultDim(r.Id))" />
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </MudPaper>
+                </MudItem>
+
+                @* Dimension Combination Rules *@
+                <MudItem xs="12" lg="6">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">3. 维度组合限制（Blocked / Limited）</div>
+                        <MudGrid Spacing="2" Class="align-center mb-2">
+                            <MudItem xs="4">
+                                <MudSelect T="string" @bind-Value="_cmbDim1" Label="维度 1" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    @foreach (var d in _dimensions) { <MudSelectItem T="string" Value="@d.Code">@d.Code</MudSelectItem> }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudSelect T="string" @bind-Value="_cmbDim2" Label="维度 2" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    @foreach (var d in _dimensions) { <MudSelectItem T="string" Value="@d.Code">@d.Code</MudSelectItem> }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudSelect T="DimensionCombinationRuleType" @bind-Value="_cmbRuleType" Label="限制类型" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="DimensionCombinationRuleType" Value="DimensionCombinationRuleType.Blocked">Blocked (完全禁止)</MudSelectItem>
+                                    <MudSelectItem T="DimensionCombinationRuleType" Value="DimensionCombinationRuleType.Limited">Limited (禁特定值对)</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            @if (_cmbRuleType == DimensionCombinationRuleType.Limited)
+                            {
+                                <MudItem xs="4">
+                                    <MudTextField T="string" @bind-Value="_cmbPairVal1" Label="维度1禁止值" Placeholder="ADMIN" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </MudItem>
+                                <MudItem xs="4">
+                                    <MudTextField T="string" @bind-Value="_cmbPairVal2" Label="维度2禁止值" Placeholder="PRJ-EXP" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </MudItem>
+                            }
+                            <MudItem xs="4">
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" OnClick="SaveDimCombo">保存组合规则</MudButton>
+                            </MudItem>
+                        </MudGrid>
+
+                        <table class="ll-coa-table" style="border:1px solid var(--ll-border)">
+                            <thead>
+                                <tr>
+                                    <th>维度组合</th>
+                                    <th>限制类型</th>
+                                    <th>受限值对</th>
+                                    <th style="width:64px"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (_dimCombos.Count == 0)
+                                {
+                                    <tr><td colspan="4" style="text-align:center;padding:18px;color:var(--ll-muted)">暂无维度组合限制规则</td></tr>
+                                }
+                                else
+                                {
+                                    @foreach (var c in _dimCombos)
+                                    {
+                                        <tr>
+                                            <td><span class="ll-coa-code">@c.Dimension1Code × @c.Dimension2Code</span></td>
+                                            <td><span class="ll-cat-tag @(c.RuleType == DimensionCombinationRuleType.Blocked ? "liab" : "equity")">@c.RuleType</span></td>
+                                            <td class="ll-num">
+                                                @(c.BlockedPairs.Count == 0 ? "全部禁止" : string.Join("；", c.BlockedPairs.Select(p => $"{p.Dim1Value}×{p.Dim2Value}")))
+                                            </td>
+                                            <td>
+                                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteDimCombo(c.Id))" />
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        @* ==================== TAB 4: 多计量单位与物料变体 ==================== *@
+        <MudTabPanel Text="多计量单位与物料变体" Icon="@Icons.Material.Outlined.Straighten">
+            <MudGrid Spacing="3">
+                @* Multi-UOM + Live Converter *@
+                <MudItem xs="12" lg="7">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">1. 商品多计量单位（Item Units of Measure · BC Table 5404）</div>
+                        <MudGrid Spacing="2" Class="align-center mb-2">
+                            <MudItem xs="12" sm="4">
+                                <MudSelect T="string" @bind-Value="_uomItemCode" Label="商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    @foreach (var it in Gl.M.Items)
+                                    {
+                                        <MudSelectItem T="string" Value="@it.No">@it.No · @it.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudTextField T="string" @bind-Value="_uomCode" Label="单位代码" Placeholder="BOX" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudNumericField T="decimal" @bind-Value="_uomQtyPer" Label="换算系数" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0.0001m" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudCheckBox T="bool" @bind-Value="_uomIsBase" Label="基本单位" Dense="true" Class="ma-0" />
+                            </MudItem>
+                            <MudItem xs="12" sm="2">
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" OnClick="SaveUom">添加/更新</MudButton>
+                            </MudItem>
+                        </MudGrid>
+
+                        <div style="overflow-x:auto;border:1px solid var(--ll-border);margin-bottom:12px">
+                            <table class="ll-coa-table">
+                                <thead>
+                                    <tr>
+                                        <th>商品编码</th>
+                                        <th>单位代码</th>
+                                        <th class="r">每单位基本量</th>
+                                        <th>基本单位</th>
+                                        <th style="width:60px"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var u in _uoms)
+                                    {
+                                        <tr>
+                                            <td><span class="ll-coa-code">@u.ItemCode</span></td>
+                                            <td><span class="ll-coa-code">@u.Code</span></td>
+                                            <td class="ll-amt">@u.QtyPerUnitOfMeasure.ToString("0.####")</td>
+                                            <td>@(u.IsBase ? "✓ 基本" : "换算")</td>
+                                            <td>
+                                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteUom(u.Id))" />
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        @* Live Unit Converter Test *@
+                        <div style="background:#f8fafc;border:1px solid var(--ll-border);border-radius:8px;padding:10px 12px">
+                            <div style="font-weight:600;font-size:0.8rem;margin-bottom:6px">实时单位换算测试（ConvertToBaseQty）</div>
+                            <MudGrid Spacing="2" Class="align-center">
+                                <MudItem xs="12" sm="4">
+                                    <MudSelect T="string" @bind-Value="_convItemCode" Label="测试商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                        @foreach (var it in Gl.M.Items)
+                                        {
+                                            <MudSelectItem T="string" Value="@it.No">@it.No · @it.Name</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                </MudItem>
+                                <MudItem xs="5" sm="3">
+                                    <MudTextField T="string" @bind-Value="_convUomCode" Label="单位代码" Placeholder="BOX" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </MudItem>
+                                <MudItem xs="4" sm="2">
+                                    <MudNumericField T="decimal" @bind-Value="_convQty" Label="数量" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </MudItem>
+                                <MudItem xs="3" sm="3">
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="TestConvertUom">试算换算</MudButton>
+                                </MudItem>
+                            </MudGrid>
+                            @if (_convResult != null)
+                            {
+                                <div class="mt-2 ll-num" style="font-size:0.82rem;color:var(--ll-success);font-weight:600">
+                                    换算结果：@_convResult.Qty.ToString("0.####") @_convResult.UomCode × @_convResult.QtyPerUnitOfMeasure.ToString("0.####") = @_convResult.BaseQty.ToString("0.####") @_convResult.BaseUomCode
+                                </div>
+                            }
+                            @if (_convErr != null)
+                            {
+                                <div class="mt-2" style="font-size:0.8rem;color:var(--ll-danger)">@_convErr</div>
+                            }
+                        </div>
+                    </MudPaper>
+                </MudItem>
+
+                @* Item Variants *@
+                <MudItem xs="12" lg="5">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">2. 物料变体（Item Variants · BC Table 5401）</div>
+                        <MudGrid Spacing="2" Class="align-center mb-2">
+                            <MudItem xs="12" sm="5">
+                                <MudSelect T="string" @bind-Value="_varItemCode" Label="商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    @foreach (var it in Gl.M.Items)
+                                    {
+                                        <MudSelectItem T="string" Value="@it.No">@it.No · @it.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" sm="3">
+                                <MudTextField T="string" @bind-Value="_varCode" Label="变体代码" Placeholder="RED-L" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudTextField T="string" @bind-Value="_varDesc" Label="变体说明" Placeholder="红色大号" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudCheckBox T="bool" @bind-Value="_varBlocked" Label="冻结（禁止过账）" Color="Color.Error" Dense="true" Class="ma-0" />
+                            </MudItem>
+                            <MudItem xs="6" Class="d-flex justify-end">
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveVariant">保存变体</MudButton>
+                            </MudItem>
+                        </MudGrid>
+
+                        <table class="ll-coa-table" style="border:1px solid var(--ll-border)">
+                            <thead>
+                                <tr>
+                                    <th>商品</th>
+                                    <th>变体代码</th>
+                                    <th>说明</th>
+                                    <th>状态</th>
+                                    <th style="width:60px"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (_variants.Count == 0)
+                                {
+                                    <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--ll-muted)">暂无物料变体，可在上方按商品新增颜色/规格/材质等变体代码。</td></tr>
+                                }
+                                else
+                                {
+                                    @foreach (var v in _variants)
+                                    {
+                                        <tr>
+                                            <td><span class="ll-coa-code">@v.ItemCode</span></td>
+                                            <td><span class="ll-coa-code">@v.Code</span></td>
+                                            <td>@v.Description</td>
+                                            <td><span class="ll-type-badge @(v.Blocked ? "end" : "total")">@(v.Blocked ? "已冻结" : "启用")</span></td>
+                                            <td>
+                                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteVariant(v.Id))" />
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        @* ==================== TAB 5: 按角色首页配置 ==================== *@
+        <MudTabPanel Text="按角色首页配置" Icon="@Icons.Material.Outlined.Badge">
+            <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
+                <div class="ll-seg" role="tablist" aria-label="切换角色中心预览">
+                    @foreach (var rc in RoleCenterCodes.All)
+                    {
+                        var roleKey = rc;
+                        <button type="button" class="ll-seg-btn @(_previewRole == roleKey ? "active" : "")" @onclick="@(() => LoadRolePreview(roleKey))">
+                            @BcUiHelper.RoleLabel(roleKey)
+                        </button>
+                    }
+                </div>
+                <a href="/" class="ll-rep-btn">前往首页工作台</a>
+            </div>
+
+            @if (_roleWorkbench != null)
+            {
+                <div class="ll-surface-card">
+                    <div class="ll-card-toolbar" style="padding:10px 16px">
+                        <div>
+                            <div style="font-weight:700;font-size:0.95rem">@_roleWorkbench.Profile.Title</div>
+                            <div style="font-size:0.78rem;color:var(--ll-muted)">@_roleWorkbench.Profile.Subtitle</div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-1">
+                            @foreach (var qa in _roleWorkbench.Profile.QuickActions)
+                            {
+                                <a href="@BcUiHelper.MapMudRoute(qa.Route)" class="ll-rep-btn" style="height:28px;font-size:0.76rem">@qa.Label</a>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="ll-stat-bar">
+                        @for (var i = 0; i < _roleWorkbench.Profile.Cues.Count; i++)
+                        {
+                            var cue = _roleWorkbench.Profile.Cues[i];
+                            if (i > 0) { <span class="ll-stat-sep"></span> }
+                            <a href="@BcUiHelper.MapMudRoute(cue.Route)" style="text-decoration:none" class="ll-stat-item" title="@cue.Description">
+                                <span class="k">@cue.Label</span>
+                                <span class="v">
+                                    @(cue.Amount.HasValue && cue.Unit == "元"
+                                        ? $"{cue.Amount.Value:N2}"
+                                        : $"{cue.Count} {cue.Unit}")
+                                </span>
+                            </a>
+                        }
+                    </div>
+
+                    <table class="ll-coa-table">
+                        <thead>
+                            <tr>
+                                <th style="width:180px">指标键 (Cue)</th>
+                                <th style="width:160px">显示名称</th>
+                                <th class="r" style="width:100px">实时笔数</th>
+                                <th class="r" style="width:140px">实时金额</th>
+                                <th>业务说明</th>
+                                <th style="width:110px">跳转</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var cue in _roleWorkbench.Profile.Cues)
+                            {
+                                <tr>
+                                    <td><span class="ll-coa-code">@cue.Key</span></td>
+                                    <td><b>@cue.Label</b></td>
+                                    <td class="ll-amt">@cue.Count @cue.Unit</td>
+                                    <td class="ll-amt">@(cue.Amount.HasValue ? cue.Amount.Value.ToString("N2") : "—")</td>
+                                    <td style="color:var(--ll-muted)">@(cue.Description ?? "—")</td>
+                                    <td><a href="@BcUiHelper.MapMudRoute(cue.Route)" class="ll-amt-link">打开页面 →</a></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </MudTabPanel>
+
+    </MudTabs>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+
+    int _activeTab;
+    int _bookId;
+    int _actorUserId;
+
+    // Tab 1: Setups
+    DateTime? _glFrom, _glTo;
+    string _glCurrency = "CNY";
+    decimal _glRounding = 0.01m;
+    VatRoundingType _glVatRounding = VatRoundingType.Nearest;
+    bool _glCheckUsage = true, _glUnrealizedVat, _glRegisterTime;
+
+    bool _salesExactCost = true, _salesCreditWarn = true, _salesBlockCredit, _salesRounding = true, _salesShipOnInv = true, _salesDirectCm = true, _salesDirectDn = true;
+    bool _purchExactCost = true, _purchExtDoc = true, _purchStrictPrice, _purchRecOnInv = true, _purchDirectCm = true, _purchDirectDn = true;
+
+    bool _invExpectedCost;
+    AverageCostCalcType _invAvgType = AverageCostCalcType.ItemLocation;
+    int _invDefaultLocId;
+
+    // Tab 2: User Posting Setups
+    IReadOnlyList<UserView> _users = [];
+    IReadOnlyList<UserPostingSetup> _userSetups = [];
+    int _uUserId;
+    DateTime? _uFrom, _uTo;
+    string _uSalesResp = "", _uPurchResp = "", _uNotes = "";
+
+    // Tab 3: Dimensions
+    IReadOnlyList<DimensionDef> _dimensions = [];
+    IReadOnlyList<DefaultDimensionRule> _defaultDims = [];
+    IReadOnlyList<DimensionCombinationRule> _dimCombos = [];
+    string _dimCode = "", _dimName = "";
+    bool _dimGlobal1, _dimGlobal2;
+    string _valDimCode = "DEPT", _valCode = "", _valName = "";
+    DefaultDimEntityType _defEntityType = DefaultDimEntityType.Account;
+    string _defEntityCode = "", _defDimCode = "DEPT", _defDimVal = "";
+    DimensionValuePosting _defValuePosting = DimensionValuePosting.CodeMandatory;
+    string _cmbDim1 = "DEPT", _cmbDim2 = "PROJECT", _cmbPairVal1 = "", _cmbPairVal2 = "";
+    DimensionCombinationRuleType _cmbRuleType = DimensionCombinationRuleType.Blocked;
+
+    // Tab 4: UOM & Variants
+    IReadOnlyList<ItemUom> _uoms = [];
+    IReadOnlyList<ItemVariant> _variants = [];
+    string _uomItemCode = "", _uomCode = "BOX";
+    decimal _uomQtyPer = 10m;
+    bool _uomIsBase;
+    string _convItemCode = "", _convUomCode = "BOX";
+    decimal _convQty = 2m;
+    UomConversionResult? _convResult;
+    string? _convErr;
+    string _varItemCode = "", _varCode = "", _varDesc = "";
+    bool _varBlocked;
+
+    // Tab 5: Role Center preview
+    string _previewRole = RoleCenterCodes.CFO;
+    RoleCenterWorkbench? _roleWorkbench;
+
+    protected override void OnInitialized()
+    {
+        _bookId = BcUiHelper.ResolveBookId(Gl, Books);
+        _actorUserId = BcUiHelper.ResolveAdminUserId(UserStore);
+        LoadAll();
+    }
+
+    protected override void OnParametersSet()
+    {
+        _activeTab = Tab?.Trim().ToLowerInvariant() switch
+        {
+            "users" => 1,
+            "dimensions" => 2,
+            "uoms" or "variants" => 3,
+            "roles" => 4,
+            _ => _activeTab
+        };
+    }
+
+    void LoadAll()
+    {
+        var glSetup = BcConfig.GetGlSetup(_actorUserId, _bookId);
+        _glFrom = glSetup.AllowPostingFrom;
+        _glTo = glSetup.AllowPostingTo;
+        _glCurrency = glSetup.LocalCurrencyCode;
+        _glRounding = glSetup.InvoiceRoundingPrecision;
+        _glVatRounding = glSetup.VatRoundingType;
+        _glCheckUsage = glSetup.CheckGlAccountUsage;
+        _glUnrealizedVat = glSetup.UnrealizedVatEnabled;
+        _glRegisterTime = glSetup.RegisterTime;
+
+        var sales = BcConfig.GetSalesSetup(_actorUserId, _bookId);
+        _salesExactCost = sales.ExactCostReversingMandatory;
+        _salesCreditWarn = sales.CreditLimitWarning;
+        _salesBlockCredit = sales.BlockOverCreditLimit;
+        _salesRounding = sales.InvoiceRounding;
+        _salesShipOnInv = sales.DefaultShipmentOnInvoice;
+        _salesDirectCm = sales.AllowDirectCreditMemo;
+        _salesDirectDn = sales.AllowDirectDebitNote;
+
+        var purch = BcConfig.GetPurchaseSetup(_actorUserId, _bookId);
+        _purchExactCost = purch.ExactCostReversingMandatory;
+        _purchExtDoc = purch.ExtDocNoMandatory;
+        _purchStrictPrice = purch.StrictPurchasePricing;
+        _purchRecOnInv = purch.ReceiptOnInvoice;
+        _purchDirectCm = purch.AllowDirectCreditMemo;
+        _purchDirectDn = purch.AllowDirectDebitNote;
+
+        _invExpectedCost = Gl.M.InvSetup.ExpectedCostPostingToGl;
+        _invAvgType = Gl.M.InvSetup.AverageCostCalcType;
+        _invDefaultLocId = Gl.M.InvSetup.DefaultLocationId;
+
+        _users = Access.ListUsers(_actorUserId, _bookId);
+        if (_uUserId == 0) _uUserId = _users.FirstOrDefault()?.Id ?? _actorUserId;
+        _userSetups = BcConfig.ListUserSetups(_actorUserId, _bookId);
+
+        _dimensions = BcConfig.ListDimensions(_actorUserId, _bookId);
+        if (_dimensions.Count > 0)
+        {
+            if (!_dimensions.Any(d => d.Code == _valDimCode)) _valDimCode = _dimensions[0].Code;
+            if (!_dimensions.Any(d => d.Code == _defDimCode)) _defDimCode = _dimensions[0].Code;
+            if (!_dimensions.Any(d => d.Code == _cmbDim1)) _cmbDim1 = _dimensions[0].Code;
+            if (!_dimensions.Any(d => d.Code == _cmbDim2)) _cmbDim2 = _dimensions.Count > 1 ? _dimensions[1].Code : _dimensions[0].Code;
+        }
+        _defaultDims = BcConfig.ListDefaultDimensions(_actorUserId, _bookId);
+        _dimCombos = BcConfig.ListDimensionCombinations(_actorUserId, _bookId);
+
+        _uoms = BcConfig.ListItemUoms(_actorUserId, _bookId);
+        _variants = BcConfig.ListItemVariants(_actorUserId, _bookId);
+        var firstItem = Gl.M.Items.FirstOrDefault()?.No ?? "";
+        if (string.IsNullOrWhiteSpace(_uomItemCode)) _uomItemCode = firstItem;
+        if (string.IsNullOrWhiteSpace(_convItemCode)) _convItemCode = firstItem;
+        if (string.IsNullOrWhiteSpace(_varItemCode)) _varItemCode = firstItem;
+
+        LoadRolePreview(_previewRole);
+    }
+
+    void SaveGlSetup()
+    {
+        try
+        {
+            BcConfig.UpdateGlSetup(_actorUserId, _bookId, new UpdateGlSetupReq(
+                AllowPostingFrom: _glFrom,
+                AllowPostingTo: _glTo,
+                RegisterTime: _glRegisterTime,
+                CheckGlAccountUsage: _glCheckUsage,
+                InvoiceRoundingPrecision: _glRounding,
+                LocalCurrencyCode: _glCurrency,
+                UnrealizedVatEnabled: _glUnrealizedVat,
+                VatRoundingType: _glVatRounding));
+            lock (Gl)
+            {
+                if (_glFrom.HasValue || _glTo.HasValue)
+                {
+                    GlOps.SetPeriod(Gl, new PeriodReq(_glFrom?.Date, _glTo?.Date));
+                    Gl.Save();
+                }
+            }
+            Snackbar.Add("总账设置已保存并同步至当前账套", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void SaveSalesSetup()
+    {
+        try
+        {
+            BcConfig.UpdateSalesSetup(_actorUserId, _bookId, new UpdateSalesSetupReq(
+                ExactCostReversingMandatory: _salesExactCost,
+                CreditLimitWarning: _salesCreditWarn,
+                BlockOverCreditLimit: _salesBlockCredit,
+                InvoiceRounding: _salesRounding,
+                DefaultShipmentOnInvoice: _salesShipOnInv,
+                AllowDirectCreditMemo: _salesDirectCm,
+                AllowDirectDebitNote: _salesDirectDn));
+            Snackbar.Add("销售与应收设置已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void SavePurchaseSetup()
+    {
+        try
+        {
+            BcConfig.UpdatePurchaseSetup(_actorUserId, _bookId, new UpdatePurchaseSetupReq(
+                ExactCostReversingMandatory: _purchExactCost,
+                ExtDocNoMandatory: _purchExtDoc,
+                ReceiptOnInvoice: _purchRecOnInv,
+                AllowDirectCreditMemo: _purchDirectCm,
+                AllowDirectDebitNote: _purchDirectDn,
+                StrictPurchasePricing: _purchStrictPrice));
+            Snackbar.Add("采购与应付设置已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void SaveInvSetup()
+    {
+        try
+        {
+            var locName = _invDefaultLocId == 0 ? "" : Gl.M.LocName(_invDefaultLocId);
+            var avgStr = _invAvgType == AverageCostCalcType.Item ? "item" : "item-location";
+            lock (Gl)
+            {
+                InventoryCostOps.SetInventorySettings(Gl.M, new InventorySettingsReq(_invExpectedCost, locName, avgStr));
+                Gl.Save();
+            }
+            Snackbar.Add("存货设置已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void EditUserSetup(UserPostingSetup us)
+    {
+        _uUserId = us.UserId.Value;
+        _uFrom = us.AllowPostingFrom;
+        _uTo = us.AllowPostingTo;
+        _uSalesResp = us.SalesRespCenter;
+        _uPurchResp = us.PurchaseRespCenter;
+        _uNotes = us.Notes;
+    }
+
+    void SaveUserSetup()
+    {
+        try
+        {
+            BcConfig.UpsertUserSetup(_actorUserId, _bookId, new UpsertUserPostingSetupReq(
+                UserId: UserId.From(_uUserId),
+                AllowPostingFrom: _uFrom,
+                AllowPostingTo: _uTo,
+                SalesRespCenter: _uSalesResp,
+                PurchaseRespCenter: _uPurchResp,
+                Notes: _uNotes));
+            _userSetups = BcConfig.ListUserSetups(_actorUserId, _bookId);
+            Snackbar.Add("用户允许过账窗口已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void DeleteUserSetup(int targetUserId, string username)
+    {
+        try
+        {
+            BcConfig.DeleteUserSetup(_actorUserId, _bookId, targetUserId);
+            _userSetups = BcConfig.ListUserSetups(_actorUserId, _bookId);
+            Snackbar.Add($"已移除 {username} 的独立过账窗口", Severity.Info);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void SaveDimension()
+    {
+        try
+        {
+            BcConfig.UpsertDimension(_actorUserId, _bookId, new UpsertDimensionReq(
+                Code: _dimCode, Name: _dimName, IsGlobal1: _dimGlobal1, IsGlobal2: _dimGlobal2));
+            _dimensions = BcConfig.ListDimensions(_actorUserId, _bookId);
+            _dimCode = ""; _dimName = ""; _dimGlobal1 = false; _dimGlobal2 = false;
+            Snackbar.Add("维度已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void SaveDimensionValue()
+    {
+        try
+        {
+            BcConfig.UpsertDimensionValue(_actorUserId, _bookId, _valDimCode, new UpsertDimensionValueReq(_valCode, _valName));
+            _dimensions = BcConfig.ListDimensions(_actorUserId, _bookId);
+            _valCode = ""; _valName = "";
+            Snackbar.Add("维度值已添加", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void SaveDefaultDim()
+    {
+        try
+        {
+            BcConfig.UpsertDefaultDimension(_actorUserId, _bookId, new UpsertDefaultDimensionReq(
+                Id: null,
+                EntityType: _defEntityType,
+                EntityCode: _defEntityCode,
+                DimensionCode: _defDimCode,
+                DimensionValueCode: string.IsNullOrWhiteSpace(_defDimVal) ? null : _defDimVal,
+                ValuePosting: _defValuePosting));
+            _defaultDims = BcConfig.ListDefaultDimensions(_actorUserId, _bookId);
+            _defEntityCode = ""; _defDimVal = "";
+            Snackbar.Add("默认维度规则已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void DeleteDefaultDim(int id)
+    {
+        try
+        {
+            BcConfig.DeleteDefaultDimension(_actorUserId, _bookId, id);
+            _defaultDims = BcConfig.ListDefaultDimensions(_actorUserId, _bookId);
+            Snackbar.Add("默认维度规则已删除", Severity.Info);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void SaveDimCombo()
+    {
+        try
+        {
+            List<DimValuePair>? pairs = null;
+            if (_cmbRuleType == DimensionCombinationRuleType.Limited
+                && !string.IsNullOrWhiteSpace(_cmbPairVal1) && !string.IsNullOrWhiteSpace(_cmbPairVal2))
+            {
+                pairs = [new DimValuePair { Dim1Value = _cmbPairVal1.Trim(), Dim2Value = _cmbPairVal2.Trim() }];
+            }
+            BcConfig.UpsertDimensionCombination(_actorUserId, _bookId, new UpsertDimensionCombinationReq(
+                Id: null, Dimension1Code: _cmbDim1, Dimension2Code: _cmbDim2, RuleType: _cmbRuleType, BlockedPairs: pairs));
+            _dimCombos = BcConfig.ListDimensionCombinations(_actorUserId, _bookId);
+            _cmbPairVal1 = ""; _cmbPairVal2 = "";
+            Snackbar.Add("维度组合限制已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void DeleteDimCombo(int id)
+    {
+        try
+        {
+            BcConfig.DeleteDimensionCombination(_actorUserId, _bookId, id);
+            _dimCombos = BcConfig.ListDimensionCombinations(_actorUserId, _bookId);
+            Snackbar.Add("维度组合限制已删除", Severity.Info);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void SaveUom()
+    {
+        try
+        {
+            BcConfig.UpsertItemUom(_actorUserId, _bookId, new UpsertItemUomReq(
+                Id: null, ItemCode: _uomItemCode, Code: _uomCode, QtyPerUnitOfMeasure: _uomQtyPer, IsBase: _uomIsBase));
+            _uoms = BcConfig.ListItemUoms(_actorUserId, _bookId);
+            Snackbar.Add($"商品 {_uomItemCode} 的计量单位 {_uomCode} 已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void DeleteUom(int id)
+    {
+        try
+        {
+            BcConfig.DeleteItemUom(_actorUserId, _bookId, id);
+            _uoms = BcConfig.ListItemUoms(_actorUserId, _bookId);
+            Snackbar.Add("计量单位已删除", Severity.Info);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void TestConvertUom()
+    {
+        _convErr = null;
+        _convResult = null;
+        try
+        {
+            _convResult = BcConfig.ConvertToBaseQtyDetailed(_actorUserId, _bookId, _convItemCode, _convUomCode, _convQty);
+        }
+        catch (Exception ex) { _convErr = ex.Message; }
+    }
+
+    void SaveVariant()
+    {
+        try
+        {
+            BcConfig.UpsertItemVariant(_actorUserId, _bookId, new UpsertItemVariantReq(
+                Id: null, ItemCode: _varItemCode, Code: _varCode, Description: _varDesc, Blocked: _varBlocked));
+            _variants = BcConfig.ListItemVariants(_actorUserId, _bookId);
+            _varCode = ""; _varDesc = ""; _varBlocked = false;
+            Snackbar.Add("物料变体已保存", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void DeleteVariant(int id)
+    {
+        try
+        {
+            BcConfig.DeleteItemVariant(_actorUserId, _bookId, id);
+            _variants = BcConfig.ListItemVariants(_actorUserId, _bookId);
+            Snackbar.Add("物料变体已删除", Severity.Info);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void LoadRolePreview(string roleCode)
+    {
+        _previewRole = roleCode;
+        try
+        {
+            _roleWorkbench = BcConfig.GetRoleCenterForUser(_bookId, _actorUserId, roleCode);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

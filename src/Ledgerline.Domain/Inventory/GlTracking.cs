@@ -15,8 +15,8 @@ public partial class GlBook
     /// Lots / serials with stock, per location, earliest expiry first.
     public List<(string? Lot, string? Serial, int Location, decimal Qty, DateTime? Expiry)> OnHand(int itemId) =>
         ItemIles(itemId).Where(e => e.LotNo != null || e.SerialNo != null)
-            .GroupBy(e => (e.LotNo, e.SerialNo, e.LocationId))
-            .Select(g => (g.Key.LotNo, g.Key.SerialNo, g.Key.LocationId, g.Sum(e => e.Qty), g.Max(e => e.Expiry)))
+            .GroupBy(e => (e.LotNo, e.SerialNo, Location: (int)e.LocationId))
+            .Select(g => (g.Key.LotNo, g.Key.SerialNo, g.Key.Location, g.Sum(e => e.Qty), g.Max(e => e.Expiry)))
             .Where(x => x.Item4 != 0)
             .OrderBy(x => x.Item5 ?? DateTime.MaxValue).ThenBy(x => x.LotNo).ThenBy(x => x.SerialNo).ToList();
 

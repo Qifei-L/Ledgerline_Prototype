@@ -1,0 +1,317 @@
+{
+  "schema_version": 1,
+  "code": "kh-sme-en",
+  "name": "Cambodia SME Starter Pack (CIFRS for SMEs)",
+  "country": "KH",
+  "language": "en",
+  "time_zone": "+07:00",
+  "standard": "CIFRS-SME",
+  "description": "For VAT-registered Cambodian SMEs keeping USD base books with KHR statutory reporting currency, 10% VAT, WHT, and 1% monthly Prepayment of Tax on Income. Pure setup, no demo master data.",
+  "gl": {
+    "base_currency": {
+      "code": "USD",
+      "scale": 2,
+      "rounding": "half_away_from_zero",
+      "rounding_gain_account": "660308",
+      "rounding_loss_account": "660308"
+    },
+    "parallel_currencies": [
+      {
+        "slot": 1,
+        "code": "KHR",
+        "scale": 0,
+        "rounding": "half_away_from_zero",
+        "source": "base_currency",
+        "date": "document_date",
+        "rounding_gain_account": "660309",
+        "rounding_loss_account": "660309"
+      }
+    ],
+    "foreign_currencies": [
+      {
+        "code": "KHR",
+        "scale": 0,
+        "realized_gain_account": "660305",
+        "realized_loss_account": "660306",
+        "unrealized_gain_account": "660305",
+        "unrealized_loss_account": "660306"
+      }
+    ],
+    "default_fiscal_start_month": 1,
+    "retained_earnings_account": "410401",
+    "auto_close": true,
+    "categories": [
+      { "key": "cash", "root": "assets", "description": "Cash and Bank", "cash_flow": "cash_accounts" },
+      { "key": "receivables", "root": "assets", "description": "Receivables and Prepayments", "cash_flow": "operating_activities" },
+      { "key": "tax_assets", "root": "assets", "parent": "receivables", "description": "Prepaid and Input Taxes", "cash_flow": "operating_activities" },
+      { "key": "inventory", "root": "assets", "description": "Inventory", "cash_flow": "operating_activities" },
+      { "key": "fixed_assets", "root": "assets", "description": "Property, Plant and Equipment", "cash_flow": "investing_activities" },
+      { "key": "payables", "root": "liabilities", "description": "Payables and Customer Advances", "cash_flow": "operating_activities" },
+      { "key": "taxes_payable", "root": "liabilities", "description": "Taxes Payable", "cash_flow": "operating_activities" },
+      { "key": "payroll_liab", "root": "liabilities", "description": "Payroll and Social Security Payable", "cash_flow": "operating_activities" },
+      { "key": "borrowings", "root": "liabilities", "description": "Borrowings and Dividends Payable", "cash_flow": "financing_activities" },
+      { "key": "share_capital", "root": "equity", "description": "Share Capital", "cash_flow": "financing_activities" },
+      { "key": "retained_earnings", "root": "equity", "description": "Retained Earnings and Distributions", "cash_flow": "retained_earnings" },
+      { "key": "operating_revenue", "root": "income", "description": "Operating Revenue" },
+      { "key": "other_income", "root": "income", "description": "Other Income", "other_income_expense": true },
+      { "key": "cogs", "root": "cost_of_goods_sold", "description": "Cost of Goods Sold" },
+      { "key": "selling_expenses", "root": "expense", "description": "Selling Expenses" },
+      { "key": "admin_expenses", "root": "expense", "description": "Administrative Expenses" },
+      { "key": "finance_expenses", "root": "expense", "description": "Finance Costs and FX", "other_income_expense": true },
+      { "key": "other_expenses", "root": "expense", "description": "Other Expenses and Income Tax", "other_income_expense": true }
+    ],
+    "accounts": [
+      { "code": "1001", "name": "Cash on Hand", "class": "asset", "category": "cash", "control": "bank_accounts" },
+      { "code": "1002", "name": "Bank Account - USD", "class": "asset", "category": "cash", "control": "bank_accounts", "only_currency": "USD" },
+      { "code": "1003", "name": "Bank Account - KHR", "class": "asset", "category": "cash", "control": "bank_accounts", "only_currency": "KHR" },
+      { "code": "1122", "name": "Accounts Receivable", "class": "asset", "category": "receivables", "control": "customers" },
+      { "code": "112301", "name": "Vendor Prepayments (Invoices)", "class": "asset", "category": "receivables" },
+      { "code": "112302", "name": "Other Prepayments", "class": "asset", "category": "receivables" },
+      { "code": "1221", "name": "Other Receivables", "class": "asset", "category": "receivables" },
+      { "code": "1126", "name": "Prepayment of Tax on Income (1% PToI)", "class": "asset", "category": "tax_assets" },
+      { "code": "1128", "name": "Input VAT Creditable", "class": "asset", "category": "tax_assets" },
+      { "code": "1129", "name": "Prepaid WHT Withheld by Customers", "class": "asset", "category": "tax_assets" },
+      { "code": "1405", "name": "Merchandise Inventory", "class": "asset", "category": "inventory", "control": "inventory" },
+      { "code": "140601", "name": "Production Work in Process", "class": "asset", "category": "inventory" },
+      { "code": "140602", "name": "Project Work in Process", "class": "asset", "category": "inventory" },
+      { "code": "1409", "name": "Inventory Interim", "class": "asset", "category": "inventory" },
+      { "code": "1601", "name": "Fixed Assets - Cost", "class": "asset", "category": "fixed_assets", "control": "fixed_assets" },
+      { "code": "1602", "name": "Accumulated Depreciation", "class": "asset", "category": "fixed_assets" },
+      { "code": "220201", "name": "Accounts Payable", "class": "liability", "category": "payables", "control": "vendors" },
+      { "code": "220202", "name": "Inventory Accrual (Interim)", "class": "liability", "category": "payables" },
+      { "code": "220301", "name": "Customer Prepayments", "class": "liability", "category": "payables" },
+      { "code": "224101", "name": "Customer Deposits", "class": "liability", "category": "payables" },
+      { "code": "224103", "name": "NSSF Payable", "class": "liability", "category": "payroll_liab" },
+      { "code": "2211", "name": "Salaries and Wages Payable", "class": "liability", "category": "payroll_liab" },
+      { "code": "222101", "name": "Output VAT Payable", "class": "liability", "category": "taxes_payable" },
+      { "code": "222103", "name": "Net VAT Payable", "class": "liability", "category": "taxes_payable" },
+      { "code": "222104", "name": "Reverse-Charge VAT Payable", "class": "liability", "category": "taxes_payable" },
+      { "code": "222105", "name": "Withholding Tax Payable (WHT)", "class": "liability", "category": "taxes_payable" },
+      { "code": "222106", "name": "Prepayment of Profit Tax Payable (PToI)", "class": "liability", "category": "taxes_payable" },
+      { "code": "222107", "name": "Tax on Salary Payable (ToS)", "class": "liability", "category": "taxes_payable" },
+      { "code": "222110", "name": "Annual Tax on Income Payable (ToI)", "class": "liability", "category": "taxes_payable" },
+      { "code": "2001", "name": "Short-Term Borrowings", "class": "liability", "category": "borrowings" },
+      { "code": "2501", "name": "Long-Term Borrowings", "class": "liability", "category": "borrowings" },
+      { "code": "2232", "name": "Dividends Payable", "class": "liability", "category": "borrowings" },
+      { "code": "4001", "name": "Share Capital", "class": "equity", "category": "share_capital" },
+      { "code": "410401", "name": "Retained Earnings", "class": "equity", "category": "retained_earnings" },
+      { "code": "410405", "name": "Dividends Declared", "class": "equity", "category": "retained_earnings" },
+      { "code": "600101", "name": "Sales of Goods", "class": "revenue", "category": "operating_revenue" },
+      { "code": "600102", "name": "Service Revenue", "class": "revenue", "category": "operating_revenue" },
+      { "code": "600105", "name": "Sales Line Discounts", "class": "revenue", "category": "operating_revenue" },
+      { "code": "600106", "name": "Sales Invoice Discounts", "class": "revenue", "category": "operating_revenue" },
+      { "code": "6051", "name": "Other Operating Revenue", "class": "revenue", "category": "operating_revenue" },
+      { "code": "6301", "name": "Non-Operating Income", "class": "revenue", "category": "other_income" },
+      { "code": "660311", "name": "Interest Income", "class": "revenue", "category": "other_income" },
+      { "code": "640101", "name": "Cost of Goods Sold", "class": "expense", "category": "cogs" },
+      { "code": "640102", "name": "Inventory Adjustments", "class": "expense", "category": "cogs" },
+      { "code": "640105", "name": "Purchase Variance", "class": "expense", "category": "cogs" },
+      { "code": "640106", "name": "Direct Cost Applied", "class": "expense", "category": "cogs" },
+      { "code": "640190", "name": "COGS Interim", "class": "expense", "category": "cogs" },
+      { "code": "660101", "name": "Advertising and Marketing", "class": "expense", "category": "selling_expenses" },
+      { "code": "660102", "name": "Freight Out", "class": "expense", "category": "selling_expenses" },
+      { "code": "660103", "name": "Sales Commissions", "class": "expense", "category": "selling_expenses" },
+      { "code": "660201", "name": "Rent and Facilities", "class": "expense", "category": "admin_expenses" },
+      { "code": "660205", "name": "Salaries and Wages", "class": "expense", "category": "admin_expenses" },
+      { "code": "660206", "name": "NSSF Employer Contribution", "class": "expense", "category": "admin_expenses" },
+      { "code": "660207", "name": "Utilities", "class": "expense", "category": "admin_expenses" },
+      { "code": "660208", "name": "Office Supplies", "class": "expense", "category": "admin_expenses" },
+      { "code": "660210", "name": "Depreciation and Amortization", "class": "expense", "category": "admin_expenses" },
+      { "code": "660211", "name": "Travel Expenses", "class": "expense", "category": "admin_expenses" },
+      { "code": "660212", "name": "Telecommunications", "class": "expense", "category": "admin_expenses" },
+      { "code": "660213", "name": "Repairs and Maintenance", "class": "expense", "category": "admin_expenses" },
+      { "code": "660214", "name": "Insurance", "class": "expense", "category": "admin_expenses" },
+      { "code": "660215", "name": "Patent Tax and Licenses", "class": "expense", "category": "admin_expenses" },
+      { "code": "660216", "name": "Bad Debt Expense", "class": "expense", "category": "admin_expenses" },
+      { "code": "660302", "name": "Bank Charges", "class": "expense", "category": "finance_expenses" },
+      { "code": "660305", "name": "Foreign Exchange Gain", "class": "expense", "category": "finance_expenses" },
+      { "code": "660306", "name": "Foreign Exchange Loss", "class": "expense", "category": "finance_expenses" },
+      { "code": "660307", "name": "Invoice Rounding", "class": "expense", "category": "finance_expenses" },
+      { "code": "660308", "name": "Currency Application Rounding", "class": "expense", "category": "finance_expenses" },
+      { "code": "660309", "name": "Reporting Currency (KHR) Residual", "class": "expense", "category": "finance_expenses" },
+      { "code": "660310", "name": "Interest Expense", "class": "expense", "category": "finance_expenses" },
+      { "code": "6711", "name": "Non-Operating Expenses", "class": "expense", "category": "other_expenses" },
+      { "code": "6801", "name": "Income Tax Expense", "class": "expense", "category": "other_expenses" }
+    ],
+    "business_groups": [
+      { "code": "DOMESTIC", "description": "Cambodia Domestic" },
+      { "code": "FOREIGN", "description": "Foreign Counterparty" },
+      { "code": "IMPORT-VAT", "description": "Customs Import VAT" }
+    ],
+    "product_groups": [
+      { "code": "GOODS", "description": "Merchandise and Inventory" },
+      { "code": "SERVICES", "description": "Services and Expenses" }
+    ],
+    "posting_setup": [
+      {
+        "business_group": "DOMESTIC",
+        "product_group": "GOODS",
+        "accounts": {
+          "sales": "600101",
+          "purchases": "640106",
+          "cost_of_sales": "640101",
+          "inventory_adjustment": "640102",
+          "direct_cost_applied": "640106",
+          "sales_line_discount": "600105",
+          "sales_invoice_discount": "600106",
+          "cost_of_sales_interim": "640190",
+          "inventory_accrual_interim": "220202",
+          "purchase_variance": "640105",
+          "sales_prepayments": "220301",
+          "purchase_prepayments": "112301"
+        }
+      },
+      {
+        "business_group": "DOMESTIC",
+        "product_group": "SERVICES",
+        "accounts": {
+          "sales": "600102",
+          "purchases": "660208",
+          "sales_line_discount": "600105",
+          "sales_invoice_discount": "600106",
+          "sales_prepayments": "220301",
+          "purchase_prepayments": "112301"
+        }
+      },
+      {
+        "business_group": "FOREIGN",
+        "product_group": "GOODS",
+        "accounts": {
+          "sales": "600101",
+          "purchases": "640106",
+          "cost_of_sales": "640101",
+          "inventory_adjustment": "640102",
+          "direct_cost_applied": "640106",
+          "cost_of_sales_interim": "640190",
+          "inventory_accrual_interim": "220202",
+          "purchase_variance": "640105",
+          "sales_prepayments": "220301",
+          "purchase_prepayments": "112301"
+        }
+      },
+      {
+        "business_group": "FOREIGN",
+        "product_group": "SERVICES",
+        "accounts": {
+          "sales": "600102",
+          "purchases": "660208",
+          "sales_prepayments": "220301",
+          "purchase_prepayments": "112301"
+        }
+      },
+      {
+        "business_group": null,
+        "product_group": "GOODS",
+        "accounts": {
+          "inventory_adjustment": "640102",
+          "direct_cost_applied": "640106",
+          "cost_of_sales": "640101"
+        }
+      }
+    ],
+    "numbering": {
+      "valuation": { "prefix": "FXV-", "digits": 6 },
+      "closing": { "prefix": "CLS-", "digits": 6 },
+      "voucher": { "prefix": "JV-", "digits": 5 }
+    },
+    "reason_codes": [
+      { "code": "CORRECTION", "description": "Error Correction / Reversal" },
+      { "code": "YEAREND", "description": "Year-End Income Closing" },
+      { "code": "FXVAL", "description": "Month-End FX Valuation" }
+    ],
+    "dimensions": []
+  },
+  "tax": {
+    "vat_business_groups": [
+      { "code": "DOMESTIC", "description": "Domestic Taxable Party" },
+      { "code": "EXPORT", "description": "Export / Foreign Party" },
+      { "code": "CUSTOMS", "description": "General Department of Customs and Excise (GDCE)" }
+    ],
+    "vat_product_groups": [
+      { "code": "VAT10", "description": "Standard VAT 10%" },
+      { "code": "VAT0", "description": "Zero-Rated 0%" },
+      { "code": "EXEMPT", "description": "Exempt / Non-Taxable" }
+    ],
+    "vat_rates": [
+      { "business_group": "DOMESTIC", "product_group": "VAT10", "identifier": "VAT10", "rate_pct": "10", "reverse_charge": false, "sales_vat_account": "222101", "purchase_vat_account": "1128" },
+      { "business_group": "EXPORT", "product_group": "VAT0", "identifier": "VAT0", "rate_pct": "0", "reverse_charge": false, "sales_vat_account": "222101", "purchase_vat_account": "1128" },
+      { "business_group": "EXPORT", "product_group": "VAT10", "identifier": "RC10", "rate_pct": "10", "reverse_charge": true, "sales_vat_account": "222104", "purchase_vat_account": "1128" },
+      { "business_group": "DOMESTIC", "product_group": "EXEMPT", "identifier": "EXEMPT", "rate_pct": "0", "reverse_charge": false },
+      { "business_group": "CUSTOMS", "product_group": "VAT10", "identifier": "IMP10", "rate_pct": "10", "reverse_charge": false, "purchase_vat_account": "1128" }
+    ],
+    "wht_rates": [
+      { "business_group": "RESIDENT", "product_group": "SERVICE", "description": "Resident Services WHT 15%", "rate_pct": "15", "account": "222105" },
+      { "business_group": "RESIDENT", "product_group": "RENT", "description": "Resident Rent WHT 10%", "rate_pct": "10", "account": "222105" },
+      { "business_group": "NONRESIDENT", "product_group": "SERVICE", "description": "Non-Resident Services/Royalties/Interest WHT 14%", "rate_pct": "14", "account": "222105" },
+      { "business_group": "NONRESIDENT", "product_group": "DIVIDEND", "description": "Non-Resident Dividend WHT 14%", "rate_pct": "14", "account": "222105" },
+      { "business_group": "CUST-WHT", "product_group": "SERVICE", "description": "WHT Withheld by Customers (Services 15%)", "rate_pct": "15", "account": "1129" },
+      { "business_group": "CUST-WHT", "product_group": "RENT", "description": "WHT Withheld by Customers (Rent 10%)", "rate_pct": "10", "account": "1129" }
+    ]
+  },
+  "ar_ap": {
+    "customer_posting_groups": [
+      { "code": "DOMESTIC", "description": "Domestic Customers", "control_account": "1122", "fee_account": "6051", "interest_account": "660311" },
+      { "code": "FOREIGN", "description": "Foreign Customers", "control_account": "1122", "fee_account": "6051", "interest_account": "660311" }
+    ],
+    "vendor_posting_groups": [
+      { "code": "DOMESTIC", "description": "Domestic Vendors", "control_account": "220201" },
+      { "code": "FOREIGN", "description": "Foreign Vendors", "control_account": "220201" }
+    ],
+    "payment_terms": [
+      { "code": "COD", "description": "Cash on Delivery", "due_days": 0 },
+      { "code": "NET15", "description": "Net 15 Days", "due_days": 15 },
+      { "code": "NET30", "description": "Net 30 Days", "due_days": 30 },
+      { "code": "NET60", "description": "Net 60 Days", "due_days": 60 }
+    ],
+    "statutory_vendors": [
+      { "code": "GDCE", "name": "General Department of Customs and Excise (GDCE)", "posting_group": "DOMESTIC", "vat_business_group": "CUSTOMS" }
+    ]
+  },
+  "bank": {
+    "posting_groups": [
+      { "code": "CASH", "description": "Cash on Hand", "gl_account": "1001" },
+      { "code": "BANK-USD", "description": "USD Bank Accounts", "gl_account": "1002" },
+      { "code": "BANK-KHR", "description": "KHR Bank Accounts", "gl_account": "1003" }
+    ],
+    "payment_methods": [
+      { "code": "CASH", "description": "Cash", "balancing_gl_account": "1001" },
+      { "code": "BANK", "description": "Bank Transfer" }
+    ]
+  },
+  "inventory": {
+    "units_of_measure": [
+      { "code": "PCS", "description": "Piece", "iso_code": "H87" },
+      { "code": "UNIT", "description": "Unit", "iso_code": "EA" },
+      { "code": "SET", "description": "Set", "iso_code": "SET" },
+      { "code": "HR", "description": "Hour", "iso_code": "HUR" },
+      { "code": "DAY", "description": "Day", "iso_code": "DAY" },
+      { "code": "L", "description": "Liter", "iso_code": "LTR" }
+    ],
+    "posting_groups": [
+      { "code": "DEFAULT", "description": "Default Inventory", "inventory_account": "1405", "interim_account": "1409", "wip_account": "140601" }
+    ]
+  },
+  "document_series": [
+    { "code": "SI", "description": "Sales Invoice", "prefix": "SI-{YYYY}-", "digits": 4 },
+    { "code": "SC", "description": "Sales Credit Memo", "prefix": "SC-{YYYY}-", "digits": 4 },
+    { "code": "SQ", "description": "Sales Quote", "prefix": "SQ-{YYYY}-", "digits": 4 },
+    { "code": "SO", "description": "Sales Order", "prefix": "SO-{YYYY}-", "digits": 4 },
+    { "code": "PI", "description": "Purchase Invoice", "prefix": "PI-{YYYY}-", "digits": 4 },
+    { "code": "PC", "description": "Purchase Credit Memo", "prefix": "PC-{YYYY}-", "digits": 4 },
+    { "code": "PO", "description": "Purchase Order", "prefix": "PO-{YYYY}-", "digits": 4 },
+    { "code": "VR", "description": "Monthly VAT Return", "prefix": "VR-{YYYY}-", "digits": 4 },
+    { "code": "CUST", "description": "Customer No.", "prefix": "C", "digits": 5 },
+    { "code": "VEND", "description": "Vendor No.", "prefix": "V", "digits": 5 },
+    { "code": "ITEM", "description": "Item No.", "prefix": "I", "digits": 5 }
+  ],
+  "voucher_templates": [
+    {
+      "code": "PREPMT-TAX",
+      "description": "Prepayment of Tax on Income (1% Monthly)",
+      "debit_account": "1126",
+      "credit_account": "222106",
+      "line_description": "Prepayment of Tax on Income 1% (Monthly Return P2)"
+    }
+  ],
+  "default_modules": ["gl", "ar_ap", "bank", "tax", "trade", "inventory"]
+}

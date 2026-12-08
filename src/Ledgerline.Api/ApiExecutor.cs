@@ -1,37 +1,58 @@
+using Ledgerline.Application.Platform;
 using Ledgerline.Prototypes.GeneralLedger;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Ledgerline.Api;
 
-/// Unified locking, domain error mapping, and persistence wrapper shared by all Minimal API endpoints.
+/// Unified permission-checked, approval-gated, book-locked execution wrapper for all Minimal API endpoints.
 public static class ApiExecutor
 {
-    public static IResult Read(GlBook gl, Func<object> query)
-    {
-        lock (gl)
+    public static IResult Read(HttpContext http, string requiredPermission, Func<GlBook, object?> query) =>
+        PlatformHttp.Run(() =>
         {
-            try
-            {
-                return Results.Ok(query());
-            }
-            catch (ArgumentException e)
-            {
-                return Results.BadRequest(new { error = e.Message });
-            }
-            catch (FormatException e)
-            {
-                return Results.BadRequest(new { error = e.Message });
-            }
-        }
-    }
+            var exec = http.RequestServices.GetRequiredService<BookCommandExecutor>();
+            var userId = PlatformHttp.RequireUserId(http);
+            var bookId = exec.ResolveBookId(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http));
+            return exec.Read(userId, bookId, requiredPermission, query);
+        });
 
-    public static IResult Write(GlBook gl, Func<object> command)
-    {
-        lock (gl)
+    public static IResult Write(
+        HttpContext http,
+        string requiredPermission,
+        ApprovalRequirement approval,
+        Func<GlBook, object?> command,
+        string? auditAction = null,
+        string? auditTarget = null) =>
+        PlatformHttp.Run(() =>
         {
-            var result = Read(gl, command);
-            gl.Save();
-            return result;
-        }
-    }
+            var exec = http.RequestServices.GetRequiredService<BookCommandExecutor>();
+            var userId = PlatformHttp.RequireUserId(http);
+            var bookId = exec.ResolveBookId(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http));
+            return exec.Write(userId, bookId, requiredPermission, approval, command, auditAction, auditTarget, PlatformHttp.ClientIp(http));
+        });
+
+    /// Legacy fallback for endpoints that still pass GlBook directly — routes through unified error mapping & per-book decimal scope.
+    public static IResult Read(GlBook gl, Func<object> query) =>
+        PlatformHttp.Run(() =>
+        {
+            lock (gl)
+            {
+                using var _ = Money.Scope(gl.M.Company.AmountDecimals);
+                return query();
+            }
+        });
+
+    /// Legacy fallback for endpoints that still pass GlBook directly — routes through unified error mapping & per-book decimal scope.
+    public static IResult Write(GlBook gl, Func<object> command) =>
+        PlatformHttp.Run(() =>
+        {
+            lock (gl)
+            {
+                using var _ = Money.Scope(gl.M.Company.AmountDecimals);
+                var result = command();
+                gl.Save();
+                return result;
+            }
+        });
 }

@@ -153,7 +153,7 @@ public partial class GlBook
         if (doc.Issued) throw new ArgumentException($"{no} 已经发出（{doc.IssuedNo}）");
         var c = M.ContactById(doc.ContactId)!;
         var date = r?.PostingDate ?? doc.PostingDate;
-        if (!InRange(date)) throw new ArgumentException($"{date:yyyy-MM-dd} 不在允许过账期间");
+        CheckPeriodOpen(date);
         var list = doc.FinCharge ? FinChargeMemos : Reminders;
         var issuedNo = $"{(doc.FinCharge ? "IFC" : "IRM")}-{list.Count(x => x.Issued) + 1:0000}";
         var total = doc.Total;
@@ -165,15 +165,17 @@ public partial class GlBook
             if (interest != 0 && group.InterestAccId == 0) throw new ArgumentException($"客户过账组 {group.Code} 没有填利息科目");
             if (fee != 0 && group.AddFeeAccId == 0) throw new ArgumentException($"客户过账组 {group.Code} 没有填附加费科目");
             var d = NewDoc(GlKind.Journal, date);
-            d.No = issuedNo; d.ContactId = c.Id; d.Currency = doc.Currency; d.Rate = RateAt(doc.Currency, date);
+            d.No = issuedNo; d.ContactId = ContactId.From(c.Id); d.Currency = doc.Currency; d.Rate = RateAt(doc.Currency, date);
             d.Origin = doc.FinCharge ? $"财务费用通知单 {doc.No}" : $"催款单 {doc.No}";
             var control = M.Receivables(c);
             var lcy = ToLcy(total, d.Rate);
             var interestLcy = ToLcy(interest, d.Rate);
-            GlLine J(int acc, decimal dmc, string m) => new() { AccountId = acc, Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
+            GlLine J(int acc, decimal dmc, string m) => new() { AccountId = AccountId.From(acc), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
+            var fcy = d.Currency != "";
             d.Lines.Add(J(control.Id, lcy, d.Origin));
-            if (interestLcy != 0) d.Lines.Add(J(group.InterestAccId, -interestLcy, $"{d.Origin} 利息"));
-            if (lcy - interestLcy != 0) d.Lines.Add(J(group.AddFeeAccId, -(lcy - interestLcy), $"{d.Origin} 附加费"));
+            if (fcy) d.Lines[^1].AmountFcy = total;
+            if (interestLcy != 0) { d.Lines.Add(J(group.InterestAccId, -interestLcy, $"{d.Origin} 利息")); if (fcy) d.Lines[^1].AmountFcy = -interest; }
+            if (lcy - interestLcy != 0) { d.Lines.Add(J(group.AddFeeAccId, -(lcy - interestLcy), $"{d.Origin} 附加费")); if (fcy) d.Lines[^1].AmountFcy = -(total - interest); }
             var type = doc.FinCharge ? CvDocType.FinanceChargeMemo : CvDocType.Reminder;
             _hook = x =>
             {

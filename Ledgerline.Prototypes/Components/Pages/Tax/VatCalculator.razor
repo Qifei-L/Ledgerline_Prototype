@@ -4,11 +4,11 @@
 <PageTitle>税额试算</PageTitle>
 <ActionBar />
 <MudText Typo="Typo.body2" Class="mb-2">
-    输入金额和税组，看过账时会算出的税基、税额和记到哪些科目。
+    输入金额并选择税种，实时预览过账时的税基、税额、分配行科目与报表标签。
 </MudText>
 <MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
-    <MudSelect T="int" @bind-Value="_setupId" Label="增值税过账设置" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
-        @foreach (var v in Gl.M.VatSetups) { <MudSelectItem T="int" Value="v.Id">@v.Code @v.CalcType.Text()</MudSelectItem> }
+    <MudSelect T="int" @bind-Value="_taxId" Label="税种（Tax）" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
+        @foreach (var v in Gl.M.Taxes.Where(t => !t.IsWithholding)) { <MudSelectItem T="int" Value="v.Id">@v.Label</MudSelectItem> }
     </MudSelect>
     <MudSelect T="TaxUse" @bind-Value="_use" Label="用途" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
         <MudSelectItem T="TaxUse" Value="TaxUse.Sale">销售</MudSelectItem>
@@ -18,52 +18,52 @@
         <MudSelectItem T="TaxDoc" Value="TaxDoc.Invoice">发票</MudSelectItem>
         <MudSelectItem T="TaxDoc" Value="TaxDoc.CreditMemo">贷项通知单</MudSelectItem>
     </MudSelect>
-    <MudNumericField T="decimal" @bind-Value="_amount" Label="行金额" Dense="true" Margin="Margin.Dense" Style="max-width:160px" />
-    <MudSwitch T="bool" @bind-Value="_incl" Label="金额含税（日记账行）" Color="Color.Primary" />
+    <MudNumericField T="decimal" @bind-Value="_amount" Label="行金额" Margin="Margin.Dense" Style="max-width:160px" />
+    <MudSwitch T="bool" @bind-Value="_incl" Label="金额含税（凭证行）" Color="Color.Primary" />
 </MudStack>
 @{
-    var s = Gl.M.Tax(_setupId) ?? Gl.M.VatSetups.FirstOrDefault();
+    var s = Gl.M.Tax(_taxId) ?? Gl.M.Taxes.FirstOrDefault(t => !t.IsWithholding);
     TaxCalc? c = null; string? err = null;
-    if (s != null) { try { c = TaxEngine.Compute(s, _use, _doc, Money.Round(_amount), _incl); } catch (ArgumentException e) { err = e.Message; } }
+    if (s != null) { try { c = TaxEngine.Compute(s, _use, _doc, Money.Round(_amount), 1m, _incl); } catch (ArgumentException e) { err = e.Message; } }
 }
-@if (s == null) { <MudAlert Severity="Severity.Info" Dense="true">这家公司还没有增值税过账设置。</MudAlert> }
+@if (s == null) { <MudAlert Severity="Severity.Info" Dense="true">这家公司还没有配置税种。</MudAlert> }
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
 @if (s != null && c != null)
 {
-    <MudPaper Class="pa-3 mb-2" Elevation="1">
+    <MudPaper Class="pa-3 mb-2" Elevation="0" Outlined="true">
         <MudSimpleTable Dense="true" Class="ll-kvt">
             <tbody>
-                <tr><td style="width:180px">设置行</td><td>@s.Code（@s.CalcType.Text()@(s.PriceIncluded ? (s.Division ? "，价格含税·倒算" : "，价格含税") : "")）@s.Clause</td></tr>
+                <tr><td style="width:180px">税种</td><td>@s.Label（@s.AmountType.Text()@(s.PriceIncluded ? "，价格含税" : "")）@s.Clause</td></tr>
                 <tr><td>税基</td><td>@c.Base.ToString("N2")</td></tr>
-                <tr><td>税额</td><td>@c.Tax.ToString("N2")</td></tr>
-                <tr><td>对方收 / 付的税</td><td>@c.Charged.ToString("N2")（反向征收的 +100% / −100% 互相抵消）</td></tr>
+                <tr><td>税额</td><td>@c.TaxAmount.ToString("N2")</td></tr>
+                <tr><td>对方收 / 付的税</td><td>@c.Charged.ToString("N2")</td></tr>
                 <tr><td>计入本行成本</td><td>@c.IntoLine.ToString("N2")</td></tr>
-                <tr><td>未实现增值税</td><td>@s.Unrealized.Text()@(s.TaxPaymentForm == "" ? "" : $"（{s.TaxPaymentForm}）")</td></tr>
+                <tr><td>实现时机</td><td>@s.Trigger.Text()@(s.TaxPaymentForm == "" ? "" : $"（{s.TaxPaymentForm}）")</td></tr>
             </tbody>
         </MudSimpleTable>
     </MudPaper>
-    _setup = s;
+    _tax = s;
     <DataTable T="TaxPart" Items="c.Parts" Columns="PartCols" PageKey="vat-calc-parts" Search="false" Paging="false" MaxHeight="none"
-               Empty="@($"这一行没有{_use.Text()}的分配行：只写一条带税基的增值税分录")" />
+               Empty="@($"这一税种没有{_use.Text()}的分配行")" />
 }
 
 @code {
-    int _setupId;
+    int _taxId;
     TaxUse _use = TaxUse.Sale;
     TaxDoc _doc = TaxDoc.Invoice;
     decimal _amount = 10000;
     bool _incl;
-    VatSetup? _setup;
+    Tax? _tax;
 
     string Account(TaxPart p) => (p.Rep.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(p.Rep.AccountId)) + (p.Rep.IsNonDeductible ? "（不可抵扣）" : "");
-    string Unrealized(TaxPart p) => _setup != null && _setup.Unrealized != UnrealizedType.None && p.Rep.Unrealized
-        ? Gl.M.AccLabel(_use == TaxUse.Sale ? _setup.UnrealizedSalesAccountId : _setup.UnrealizedPurchAccountId) : "";
+    string Unrealized(TaxPart p) => _tax != null && _tax.Trigger != TaxTrigger.Invoice && p.Rep.Unrealized
+        ? Gl.M.AccLabel(_use == TaxUse.Sale ? _tax.UnrealizedSalesAccountId : _tax.UnrealizedPurchAccountId) : "";
 
     List<DataCol<TaxPart>> PartCols => _partCols ??=
     [
         DataCol<TaxPart>.Int("index", "分配行", p => p.Index + 1),
         DataCol<TaxPart>.Number("pct", "%", p => p.Rep.Percent, Format: "0.##"),
-        DataCol<TaxPart>.Text("type", "增值税分录类型", p => p.EntryType.Text()),
+        DataCol<TaxPart>.Text("type", "税务分录类型", p => p.EntryType.Text()),
         DataCol<TaxPart>.Money("base", "税基", p => p.Base),
         DataCol<TaxPart>.Money("amount", "税额", p => p.Amount),
         DataCol<TaxPart>.Text("account", "科目", p => Account(p), MinWidth: 160),
@@ -72,5 +72,5 @@
     ];
     List<DataCol<TaxPart>>? _partCols;
 
-    protected override void OnInitialized() => _setupId = Gl.M.VatSetups.FirstOrDefault()?.Id ?? 0;
+    protected override void OnInitialized() => _taxId = Gl.M.Taxes.FirstOrDefault(t => !t.IsWithholding)?.Id ?? 0;
 }

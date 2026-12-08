@@ -15,7 +15,7 @@
         DataCol<ItemCharge>.Text("no", "编号", c => c.No, MinWidth: 90),
         DataCol<ItemCharge>.Text("desc", "描述", c => c.Description, MinWidth: 120),
         DataCol<ItemCharge>.Text("genProd", "一般产品过账组", c => c.GenProd, Href: c => "/setup/general"),
-        DataCol<ItemCharge>.Text("vatProd", "增值税产品过账组", c => c.VatProd, Href: c => "/setup/vat"),
+        DataCol<ItemCharge>.Text("tax", "税种", c => Gl.M.TaxLabels(c.TaxIds), Href: c => "/setup/vat"),
         DataCol<ItemCharge>.Money("posted", "已分配到商品的金额", c => PostedOf(c.No), Href: c => $"/gl/values?charge={Uri.EscapeDataString(c.No)}"),
     ];
     List<DataCol<ItemCharge>>? _cols;

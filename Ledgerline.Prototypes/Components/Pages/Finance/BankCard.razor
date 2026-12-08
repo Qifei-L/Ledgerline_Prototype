@@ -1,14 +1,14 @@
 @page "/bank/accounts/{Code}"
 @inject GlBook Gl
 
-@if (Gl.M.BankAccounts.FirstOrDefault(b => b.Code == Code) is { } b)
+@if (((int.TryParse(Code, out var bid) ? Gl.M.BankById(bid) : null) ?? Gl.M.BankAccounts.FirstOrDefault(x => x.Code == Code)) is { } b)
 {
-    var es = Gl.BankEntries.Where(e => e.Bank == b.Code).ToList();
+    var es = Gl.BankEntries.Where(e => e.BankAccountId == b.Id).ToList();
     var bal = es.Sum(e => e.Amount);
     var balLcy = es.Sum(e => e.AmountLcy);
     var gl = Gl.Entries.Where(e => e.AccountId == b.AccountId).Sum(e => e.Debit - e.Credit);
     var unrec = es.Where(e => e.Open && !e.Reversed && e.StatementStatus != BankStmtStatus.Closed).ToList();
-    var recs = Gl.BankRecs.Where(r => r.Bank == b.Code).OrderByDescending(r => r.StatementDate).ToList();
+    var recs = Gl.BankRecs.Where(r => r.BankAccountId == b.Id).OrderByDescending(r => r.StatementDate).ToList();
     <PageTitle>@b.Code</PageTitle>
     <CardPage Title="@($"{b.Code} {b.Name}")" En="Bank Account Card">
         <ChildContent>
@@ -31,7 +31,7 @@
                 <Field Label="对账单">
                     @foreach (var r in recs)
                     {
-                        <MudLink Href="@($"/bank/reconciliations/{Uri.EscapeDataString(r.Bank)}/{Uri.EscapeDataString(r.StatementNo)}")" Typo="Typo.inherit" Class="mr-2">@r.StatementNo@(r.Posted ? "" : "（未过账）")</MudLink>
+                        <MudLink Href="@($"/bank/reconciliations/{Uri.EscapeDataString(Gl.BankCodeOf(r))}/{Uri.EscapeDataString(r.StatementNo)}")" Typo="Typo.inherit" Class="mr-2">@r.StatementNo@(r.Posted ? "" : "（未过账）")</MudLink>
                     }
                 </Field>
             </FastTab>

@@ -13,7 +13,25 @@ public static class LineAccountTypeText
     };
 }
 
-public enum GlKind { PurchaseInvoice, SalesInvoice, SalesCreditMemo, PurchaseCreditMemo, Journal, Adjustment, Transfer, PurchaseReceipt }
+public enum GlKind
+{
+    PurchaseInvoice,
+    SalesInvoice,
+    SalesCreditMemo,
+    PurchaseCreditMemo,
+    Journal,
+    Adjustment,
+    Transfer,
+    PurchaseReceipt,
+    SalesShipment,
+    Revaluation,
+    ProductionConsumption,
+    ProductionOutput,
+    SalesDebitNote,
+    PurchaseDebitNote,
+    SalesReturnReceipt,
+    PurchaseReturnShipment
+}
 
 public static class GlKindText
 {
@@ -23,32 +41,54 @@ public static class GlKindText
         GlKind.SalesInvoice => "销售发票",
         GlKind.SalesCreditMemo => "销售贷项",
         GlKind.PurchaseCreditMemo => "采购贷项",
+        GlKind.SalesDebitNote => "销售借项",
+        GlKind.PurchaseDebitNote => "采购借项",
+        GlKind.SalesReturnReceipt => "销售退货收货",
+        GlKind.PurchaseReturnShipment => "采购退货发货",
         GlKind.Journal => "普通凭证",
         GlKind.Adjustment => "库存调整",
         GlKind.Transfer => "仓库调拨",
         GlKind.PurchaseReceipt => "采购收货",
+        GlKind.SalesShipment => "销售发货",
+        GlKind.Revaluation => "存货重估",
+        GlKind.ProductionConsumption => "生产领料",
+        GlKind.ProductionOutput => "生产完工",
         _ => "?"
     };
 
     public static string Prefix(this GlKind k) => k switch
     {
-        GlKind.PurchaseInvoice => "PI", GlKind.SalesInvoice => "SI", GlKind.SalesCreditMemo => "SCM",
-        GlKind.PurchaseCreditMemo => "PCM", GlKind.Journal => "JV", GlKind.Transfer => "TR", GlKind.PurchaseReceipt => "RCPT", _ => "ADJ"
+        GlKind.PurchaseInvoice => "PI",
+        GlKind.SalesInvoice => "SI",
+        GlKind.SalesCreditMemo => "SCM",
+        GlKind.PurchaseCreditMemo => "PCM",
+        GlKind.SalesDebitNote => "SDN",
+        GlKind.PurchaseDebitNote => "PDN",
+        GlKind.SalesReturnReceipt => "SRR",
+        GlKind.PurchaseReturnShipment => "PRS",
+        GlKind.Journal => "JV",
+        GlKind.Transfer => "TR",
+        GlKind.PurchaseReceipt => "RCPT",
+        GlKind.SalesShipment => "SHP",
+        GlKind.Revaluation => "REV",
+        GlKind.ProductionConsumption => "PCON",
+        GlKind.ProductionOutput => "POUT",
+        _ => "ADJ"
     };
 
-    public static bool HasItems(this GlKind k) => k != GlKind.Journal;
+    public static bool HasItems(this GlKind k) => k is not (GlKind.Journal or GlKind.Revaluation);
 }
 
 public class GlLine
 {
     // Item lines
-    public int ItemId { get; set; }
+    public ItemId ItemId { get; set; }
     public decimal Qty { get; set; }
     public decimal Price { get; set; }
     /// Taxes applied to this line (immutable Tax.Id list: VAT, WHT, compound taxes, fixed taxes, etc.).
     public List<int> TaxIds { get; set; } = new();
     // Journal lines
-    public int AccountId { get; set; }
+    public AccountId AccountId { get; set; }
     public decimal Debit { get; set; }
     public decimal Credit { get; set; }
     public string Memo { get; set; } = "";
@@ -63,7 +103,7 @@ public class GlLine
     /// Correction documents: index of the line they correct on the original document.
     public int OrigLine { get; set; } = -1;
     /// Voucher lines on a bank account: immutable bank account Id, display code, and the amount in the bank's currency.
-    public int BankAccountId { get; set; }
+    public BankAccountId BankAccountId { get; set; }
     public string? BankCode { get; set; }
     public decimal BankAmount { get; set; }
     /// Voucher lines: the account as entered (科目类型 + 编号: G/L account code, customer / vendor name, bank account code).
@@ -72,13 +112,16 @@ public class GlLine
     /// Voucher lines with direct tax: posting type (Sale/Purchase) and TaxIds.
     public VatEntryType? VatPostingType { get; set; }
     public decimal? VatBaseOnLine { get; set; }
+    /// Voucher lines of a document in a foreign currency (a payment, a bill): the line's amount in the document's currency
+    /// (signed, debit positive). Blank = the line is in LCY only.
+    public decimal? AmountFcy { get; set; }
 
     // Recorded at posting
     /// 不含税金额: the line amount excluding tax, as the tax engine worked it out (WHT is calculated on it).
     public decimal NetAmount { get; set; }
     public int IleNo { get; set; }
-    public int SalesAccountId { get; set; }
-    public int CogsAccountId { get; set; }
+    public AccountId SalesAccountId { get; set; }
+    public AccountId CogsAccountId { get; set; }
     public string SalesSource { get; set; } = "";
     public string CogsSource { get; set; } = "";
 
@@ -90,6 +133,23 @@ public class GlLine
     public List<ChargeAssign> Assign { get; set; } = new();
     /// Invoice line made from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): the receipt's item ledger entry.
     public int ReceiptIleNo { get; set; }
+    /// Sales invoice line made from a posted sales shipment line (BC: 获取发货行 / Get Shipment Lines): the shipment's item ledger entry.
+    public int ShipmentIleNo { get; set; }
+    /// Sales credit memo line crediting a posted sales return receipt line (SRR): the return receipt's item ledger entry.
+    public int ReturnReceiptIleNo { get; set; }
+    /// Purchase credit memo line crediting a posted purchase return shipment line (PRS): the return shipment's item ledger entry.
+    public int ReturnShipmentIleNo { get; set; }
+    /// Optional explicit ILE to take exact cost from (Exact Cost Reversing on return receipts / return shipments / standalone credit memos).
+    public int ApplyFromIleNo { get; set; }
+    /// Optional unit of measure and item variant code on the document line.
+    public string? UnitOfMeasure { get; set; }
+    public string? VariantCode { get; set; }
+    /// Component consumption ILEs that produced this inbound output ILE (assembly / production cost rollup chain).
+    public List<int>? SourceIleNos { get; set; }
+    /// Share of SourceIleNos cost allocated to this output line (1.0 normally; 1/N when split across N serial numbers).
+    public decimal SourceShare { get; set; } = 1m;
+    /// Optional explicit offset account override (e.g. WIP account for production consumption/output).
+    public int? OffsetAccountOverrideId { get; set; }
     /// 增值税基数 (VAT Base) stated on a 全额税 (Full VAT) line: the whole line is VAT, so its base comes from the source document
     /// (e.g. import VAT: customs value + duty from the customs declaration). Written to the VAT entries; nothing posts to G/L from it.
     public decimal? VatBase { get; set; }
@@ -106,13 +166,13 @@ public class GlDoc
     public string No { get; set; } = "";
     public GlKind Kind { get; set; }
     public DateTime Date { get; set; }
-    public int ContactId { get; set; }
-    public int LocationId { get; set; }
-    public int ToLocationId { get; set; }
+    public ContactId ContactId { get; set; }
+    public LocationId LocationId { get; set; }
+    public LocationId ToLocationId { get; set; }
     public List<GlLine> Lines { get; set; } = new();
     public bool Posted { get; set; }
     /// The posted document this one corrects (credit memo, reversal).
-    public int AppliesToDocId { get; set; }
+    public DocId AppliesToDocId { get; set; }
     public int RegisterNo { get; set; }
     /// Dimensions given on the document (override defaults).
     public string? Dept { get; set; }
@@ -125,6 +185,8 @@ public class GlDoc
     public bool Correction { get; set; }
     /// 增值税日期 (VAT Date): which VAT return period the document's VAT belongs to; blank = the posting date.
     public DateTime? VatDate { get; set; }
+    /// 单据日期 (Document Date): a parallel currency translated at the document date takes its rate; blank = the posting date.
+    public DateTime? DocumentDate { get; set; }
     /// 币种 (blank = LCY) and the rate it posted at: 1 unit = Rate LCY. Line prices are in the document's currency.
     public string Currency { get; set; } = "";
     public decimal Rate { get; set; } = 1;
@@ -135,6 +197,8 @@ public class GlDoc
     public decimal PmtDiscPct { get; set; }
     /// 外部单据号 (the vendor's invoice no., the customer's order no.).
     public string ExtDocNo { get; set; } = "";
+    /// Reference to the original posted invoice / document (used by Debit Notes, Credit Memos, and Return Orders).
+    public string OriginalDocNo { get; set; } = "";
 }
 
 /// G/L entry: appended at posting, never changed.
@@ -142,14 +206,14 @@ public class GlEntry
 {
     public int No { get; set; }
     public DateTime Date { get; set; }
-    public int DocId { get; set; }
+    public DocId DocId { get; set; }
     public string DocNo { get; set; } = "";
-    public int AccountId { get; set; }
+    public AccountId AccountId { get; set; }
     public decimal Debit { get; set; }
     public decimal Credit { get; set; }
-    public int ContactId { get; set; }
+    public ContactId ContactId { get; set; }
     /// Dimension: location.
-    public int LocationId { get; set; }
+    public LocationId LocationId { get; set; }
     public string Memo { get; set; } = "";
     /// Bucket and cell the account came from.
     public string Source { get; set; } = "";
@@ -173,6 +237,16 @@ public class GlEntry
     public VatEntryType? GenPostingType { get; set; }
     public string? TaxCode { get; set; }
     public decimal VatAmount { get; set; }
+    /// 交易币种 (blank = LCY) and the line's amount in it, signed (debit positive). A line with no currency of its own (cost,
+    /// rounding, an adjustment) is in LCY.
+    public string Currency { get; set; } = "";
+    public decimal AmountFcy { get; set; }
+    /// 平行币种金额: the line's amount in each parallel currency of the book, by slot, signed (debit positive); missing = 0.
+    public Dictionary<int, decimal>? Parallel { get; set; }
+    /// A line in parallel currencies only (debit and credit 0): a translation rounding, a realized gain / loss or a valuation
+    /// that exists in a parallel currency and not in LCY.
+    public bool ParallelOnly { get; set; }
+    public decimal Par(int slot) => Parallel?.GetValueOrDefault(slot) ?? 0;
 }
 
 /// One posting batch and the entry numbers it appended.
@@ -188,7 +262,7 @@ public class GlRegister
 /// One item charge assignment line: which item ledger entry, 分配数量 (Qty. to Assign) and, once posted, 分配金额 (Amount to Assign, LCY).
 public class ChargeAssign
 {
-    public int IleNo { get; set; }
+    public IleNo IleNo { get; set; }
     public decimal Qty { get; set; }
     public decimal Amount { get; set; }
 }
@@ -198,19 +272,19 @@ public class Ile
 {
     public int No { get; set; }
     public DateTime Date { get; set; }
-    public int DocId { get; set; }
+    public DocId DocId { get; set; }
     public string DocNo { get; set; } = "";
-    public int ItemId { get; set; }
-    public int LocationId { get; set; }
+    public ItemId ItemId { get; set; }
+    public LocationId LocationId { get; set; }
     public decimal Qty { get; set; }
     /// Purchase receipt: its invoiced amount.
     public decimal? FixedAmount { get; set; }
     /// Correction: the entry whose cost this one takes (return of a sale, return to a vendor, reverse adjustment).
     public int ApplyFromIle { get; set; }
     /// Inventory account in force at posting: inbound goes into it; outbound with no stock left uses it.
-    public int InvAccountId { get; set; }
+    public AccountId InvAccountId { get; set; }
     /// Where cost differences go: COGS (sales) or the adjustment account.
-    public int OffsetAccountId { get; set; }
+    public AccountId OffsetAccountId { get; set; }
     public string SourceCode { get; set; } = "";
     /// 追踪: lot / serial (and the lot's expiry) this entry moved.
     public string? LotNo { get; set; }
@@ -218,22 +292,52 @@ public class Ile
     public DateTime? Expiry { get; set; }
     /// Posted purchase receipt (not invoiced yet): the interim accounts its expected cost went to (BC: 存货科目（暂估）, 存货应计科目（暂估）).
     public bool FromReceipt { get; set; }
-    public int InterimAccountId { get; set; }
-    public int AccrualAccountId { get; set; }
+    /// Posted sales shipment (not invoiced yet): expected COGS interim accounts until invoiced.
+    public bool FromShipment { get; set; }
+    /// Posted sales return receipt (not credited yet): expected cost interim accounts until credited by SalesCreditMemo.
+    public bool FromReturnReceipt { get; set; }
+    /// Posted purchase return shipment (not credited yet): expected cost interim accounts until credited by PurchaseCreditMemo.
+    public bool FromReturnShipment { get; set; }
+    public AccountId InterimAccountId { get; set; }
+    public AccountId AccrualAccountId { get; set; }
+    /// Optional item variant code carried onto the item ledger entry.
+    public string? VariantCode { get; set; }
+    /// Assembly / Production output: the component consumption ILEs whose total cost (including later Adjust Cost) rolls up into this output.
+    public List<int>? SourceIleNos { get; set; }
+    /// Share of SourceIleNos cost allocated to this output ILE (1.0 normally; partQty/totalQty when split across serial outputs).
+    public decimal SourceShare { get; set; } = 1m;
+    /// Optional non-inventory cost (capacity + subcontracting) added on top of SourceIleNos for production output.
+    public decimal ExtraOutputCost { get; set; }
+}
+
+public enum ValueEntryType { DirectCost, Rounding, Revaluation, Variance }
+
+/// Cost application link between an inbound ILE and an outbound ILE (BC: Item Application Entry / Rust: ItemApplication).
+public class ItemApplication
+{
+    public int No { get; set; }
+    public IleNo InboundIleNo { get; set; }
+    public IleNo OutboundIleNo { get; set; }
+    public decimal Qty { get; set; }
+    public decimal CostAllocated { get; set; }
+    public bool FillsNegative { get; set; }
 }
 
 /// Value entry: cost amount for an item ledger entry on one inventory account; appended, never changed.
 public class ValueEntry
 {
     public int No { get; set; }
-    public int IleNo { get; set; }
+    public IleNo IleNo { get; set; }
     public DateTime Date { get; set; }
     public string DocNo { get; set; } = "";
-    public int ItemId { get; set; }
+    public ItemId ItemId { get; set; }
     public decimal Amount { get; set; }
-    public int InvAccountId { get; set; }
-    public int OffsetAccountId { get; set; }
+    public AccountId InvAccountId { get; set; }
+    public AccountId OffsetAccountId { get; set; }
     public bool IsAdjustment { get; set; }
+    public ValueEntryType EntryType { get; set; } = ValueEntryType.DirectCost;
+    /// Optional unit cost recorded on Revaluation entries (for Standard Cost history & audit).
+    public decimal? RevalUnitCost { get; set; }
     /// The date the cost belongs to (the item ledger entry's date).
     public DateTime ValuationDate { get; set; }
     public string SourceCode { get; set; } = "";

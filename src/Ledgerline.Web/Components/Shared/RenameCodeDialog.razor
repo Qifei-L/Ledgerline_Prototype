@@ -38,7 +38,7 @@
             OnRename?.Invoke(_newCode);
             Dialog.Close(true);
         }
-        catch (ArgumentException ex)
+        catch (Exception ex)
         {
             _error = ex.Message;
         }

@@ -1,7 +1,7 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 public record ItemChargeReq(string? Description = null, string? GenProdPostingGroup = null, List<string>? Taxes = null);
-public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null);
+public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, string? DefaultLocation = null, string? AverageCostCalcType = null);
 public record AdjustCostReq(List<string>? Items = null);
 
 /// Name-based operations for item charges, receipts and the inventory setup (API and demo seed share them).
@@ -37,6 +37,35 @@ public static class InventoryCostOps
             m.Log("存货设置", "存货设置", "预期成本过账到总账", m.InvSetup.ExpectedCostPostingToGl ? "是" : "否", e ? "是" : "否");
             m.InvSetup.ExpectedCostPostingToGl = e;
         }
+        if (r.DefaultLocation != null)
+        {
+            var oldLoc = m.LocName(m.InvSetup.DefaultLocationId);
+            if (string.IsNullOrWhiteSpace(r.DefaultLocation))
+            {
+                m.InvSetup.DefaultLocationId = 0;
+                m.Log("存货设置", "存货设置", "默认仓库", oldLoc, "");
+            }
+            else
+            {
+                var locId = m.RequireLocationId(r.DefaultLocation, "存货设置默认仓库");
+                m.InvSetup.DefaultLocationId = locId.Value;
+                m.Log("存货设置", "存货设置", "默认仓库", oldLoc, m.LocName(locId.Value));
+            }
+        }
+        if (r.AverageCostCalcType != null)
+        {
+            var next = r.AverageCostCalcType.Trim().ToLowerInvariant() switch
+            {
+                "item" or "company" or "全公司" => AverageCostCalcType.Item,
+                "item-location" or "item_location" or "itemlocation" or "location" or "按仓库" => AverageCostCalcType.ItemLocation,
+                _ => throw new Ledgerline.Domain.Platform.ValidationDomainException($"平均成本计算类型无效：{r.AverageCostCalcType}（可选：item-location / item）")
+            };
+            if (m.InvSetup.AverageCostCalcType != next)
+            {
+                m.Log("存货设置", "存货设置", "平均成本计算类型", m.InvSetup.AverageCostCalcType.ToString(), next.ToString());
+                m.InvSetup.AverageCostCalcType = next;
+            }
+        }
         return m.InvSetup;
     }
 
@@ -60,7 +89,8 @@ public static class InventoryCostOps
     {
         var m = gl.M;
         var ch = m.Charge(l.Charge!);
-        if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("商品附加费行只能开在采购发票上（本原型）");
+        if (d.Kind is not (GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote))
+            throw new ArgumentException("商品附加费行只能开在采购发票或采购借项通知单上");
         if (l.Qty <= 0) throw new ArgumentException("附加费行数量要大于 0");
         var contact = m.ContactById(d.ContactId)!;
         var line = new GlLine
@@ -71,19 +101,23 @@ public static class InventoryCostOps
         if (l.Assignments is { Count: > 0 } given)
         {
             foreach (var a in given) Target(gl, a.Entry);
-            line.Assign = given.Select(a => new ChargeAssign { IleNo = a.Entry, Qty = a.Qty }).ToList();
+            line.Assign = given.Select(a => new ChargeAssign { IleNo = IleNo.From(a.Entry), Qty = a.Qty }).ToList();
             line.AssignMethod = "manual";
             return line;
         }
-        var targets = new List<Ile>();
-        foreach (var t in l.AssignTo ?? throw new ArgumentException($"附加费 {ch.No} 要分配：给 assignTo（收货单/发票号或分录号）或 assignments"))
+        var target = new List<Ile>();
+        foreach (var rawTarget in l.AssignTo ?? throw new ArgumentException($"附加费 {ch.No} 要分配：给 assignTo（收货单/发票号或分录号）或 assignments"))
         {
-            if (int.TryParse(t.TrimStart('#'), out var no)) { targets.Add(Target(gl, no)); continue; }
+            if (string.IsNullOrWhiteSpace(rawTarget))
+                throw new Ledgerline.Domain.Platform.ValidationDomainException($"附加费 {ch.No} 的分配目标（assignTo）不能为空");
+            var t = rawTarget.Trim();
+            if (int.TryParse(t.TrimStart('#'), out var no)) { target.Add(Target(gl, no)); continue; }
             var doc = gl.Doc(t) ?? throw new ArgumentException($"找不到单据：{t}");
             var iles = gl.Iles.Where(e => e.DocId == doc.Id && e.Qty > 0).Select(e => Target(gl, e.No)).ToList();
             if (iles.Count == 0) throw new ArgumentException($"{t} 没有可以分配附加费的入库商品分类账分录");
-            targets.AddRange(iles);
+            target.AddRange(iles);
         }
+        var targets = target;
         var method = l.AssignMethod ?? (targets.Count == 1 ? "equally" : throw new ArgumentException("分配到多行时要给 assignMethod：equally / amount / weight / volume"));
         line.AssignMethod = method;
         line.Assign = Suggest(gl, targets.DistinctBy(e => e.No).ToList(), l.Qty, method);
@@ -123,9 +157,36 @@ public static class InventoryCostOps
         {
             var q = i == targets.Count - 1 ? left : Math.Round(qty * W(targets[i]) / total, 5, MidpointRounding.AwayFromZero);
             left -= q;
-            list.Add(new ChargeAssign { IleNo = targets[i].No, Qty = q });
+            list.Add(new ChargeAssign { IleNo = IleNo.From(targets[i].No), Qty = q });
         }
         return list;
+    }
+
+    /// A line on a sales invoice invoicing a posted sales shipment line (BC: Get Shipment Lines).
+    public static GlLine ShipmentLine(GlBook gl, GlDoc d, LineReq l)
+    {
+        var m = gl.M;
+        if (d.Kind != GlKind.SalesInvoice) throw new ArgumentException("只有销售发票能引用发货行");
+        var shp = gl.Doc(l.ShipmentNo!) ?? throw new ArgumentException($"找不到销售发货单：{l.ShipmentNo}");
+        if (!shp.Posted || shp.Kind != GlKind.SalesShipment) throw new ArgumentException($"{l.ShipmentNo} 不是已过账的销售发货单");
+        var idx = (l.ShipmentLine ?? 1) - 1;
+        if (idx < 0 || idx >= shp.Lines.Count) throw new ArgumentException($"{shp.No} 没有第 {idx + 1} 行");
+        var sl = shp.Lines[idx];
+        var ile = gl.Iles[sl.IleNo - 1];
+        var item = m.ItemById(ile.ItemId)!;
+        var open = Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
+        var qty = l.Qty > 0 ? l.Qty : open;
+        if (qty <= 0 || qty > open) throw new ArgumentException($"{shp.No} 第 {idx + 1} 行剩 {open:0.####} 未开票，不能开 {qty:0.####}");
+        var contact = m.ContactById(d.ContactId)!;
+        var price = l.Price > 0 ? l.Price : sl.Price > 0 ? sl.Price : gl.PriceFor(OrderSide.Sales, item, contact.Id, d.Currency, qty, d.Date) ?? gl.EffectivePrice(item);
+        return new GlLine
+        {
+            ItemId = ItemId.From(item.Id), Qty = qty, Price = price, ShipmentIleNo = ile.No,
+            Dept = l.Dept ?? sl.Dept, Project = l.Project ?? sl.Project,
+            LotNo = ile.LotNo, SerialNo = ile.SerialNo, Expiry = ile.Expiry,
+            TaxIds = GlOps.ResolveLineTaxes(m, l, item.SalesTaxIds, contact, TaxUse.Sale),
+            VatBase = l.VatBaseAmount
+        };
     }
 
     /// An invoice line from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): no new item ledger entry; the invoice's cost
@@ -151,7 +212,7 @@ public static class InventoryCostOps
         var contact = m.ContactById(d.ContactId);
         return new GlLine
         {
-            ItemId = item.Id, Qty = qty, Price = l.Price != 0 ? l.Price : src.Price, ReceiptIleNo = src.IleNo,
+            ItemId = ItemId.From(item.Id), Qty = qty, Price = l.Price != 0 ? l.Price : src.Price, ReceiptIleNo = src.IleNo,
             LotNo = src.LotNo, SerialNo = src.SerialNo, Expiry = src.Expiry, Dept = l.Dept, Project = l.Project,
             TaxIds = GlOps.ResolveLineTaxes(m, l, item.PurchaseTaxIds, contact, TaxUse.Purchase)
         };

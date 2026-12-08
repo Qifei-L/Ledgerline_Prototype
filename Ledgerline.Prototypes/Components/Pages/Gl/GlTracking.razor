@@ -14,13 +14,13 @@
 
     <MudText Typo="Typo.subtitle1" Class="mb-1">在库</MudText>
     var onHand = Gl.OnHand(Id);
-    var costByKey = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => (Gl.Iles[v.IleNo - 1].SerialNo ?? Gl.Iles[v.IleNo - 1].LotNo, Gl.Iles[v.IleNo - 1].LocationId)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+    var costByKey = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => (Gl.Iles[v.IleNo - 1].SerialNo ?? Gl.Iles[v.IleNo - 1].LotNo, Gl.Iles[v.IleNo - 1].LocationId.Value)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
     var lots = onHand.Select(x => new Lot(x.Serial ?? x.Lot ?? "", x.Location, x.Qty, x.Expiry, costByKey.GetValueOrDefault((x.Serial ?? x.Lot, x.Location)))).ToList();
     <DataTable T="Lot" Items="lots" Columns="LotCols(item)" PageKey="tracking-onhand" MaxHeight="50vh" Class="mb-4" Style="max-width:900px" />
 
     <MudText Typo="Typo.subtitle1" Class="mb-1">全部追踪分录</MudText>
     var rows = Gl.ItemIles(Id).Where(e => e.LotNo != null || e.SerialNo != null).ToList();
-    var cost = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+    var cost = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => v.IleNo.Value).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
     _cost = cost;
     <DataTable T="Ile" Items="rows" Columns="Cols" PageKey="tracking-entries" />
 }

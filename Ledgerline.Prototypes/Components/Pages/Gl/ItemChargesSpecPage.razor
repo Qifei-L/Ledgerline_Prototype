@@ -1,81 +1,267 @@
 @page "/gl/item-charges-spec"
 @inject GlBook Gl
 @inject IJSRuntime JS
-@using Ledgerline.Prototypes.Components.Pages.Finance
 
 @* BC report 5806 Item Charges - Specification: posted item charge value entries, by inventory posting group and item;
    each row also shows the receipt it went to, the charge vendor, and the assignment method and base, so the split can be read off. *@
-<PageTitle>附加费明细</PageTitle>
+<PageTitle>商品附加费分配明细表 · @Gl.Company.Name</PageTitle>
+
 @{
-    var rows = Gl.Values.Where(v => v.ChargeNo != null && !v.IsAdjustment && (_from == null || v.Date >= _from) && (_to == null || v.Date <= _to)).ToList();
+    var rows = Gl.Values
+        .Where(v => v.ChargeNo != null && !v.IsAdjustment && (_from == null || v.Date >= _from) && (_to == null || v.Date <= _to))
+        .ToList();
     if (_sales) rows.Clear();   // sales item charges are not posted in this prototype
-    var groups = rows.GroupBy(v => Gl.M.ItemById(v.ItemId)?.InvGroup ?? "").OrderBy(g => g.Key).ToList();
+
+    var groups = rows
+        .GroupBy(v => Gl.M.ItemById(v.ItemId)?.InvGroup ?? "")
+        .OrderBy(g => g.Key, StringComparer.Ordinal)
+        .ToList();
+    var chargeSummary = rows
+        .GroupBy(v => v.ChargeNo ?? "")
+        .OrderBy(g => g.Key, StringComparer.Ordinal)
+        .ToList();
+    var totalAmt = rows.Sum(v => v.Amount);
+
+    var periodText = (_from, _to) switch
+    {
+        (DateTime f, DateTime t) => $"{f:yyyy年MM月dd日} ～ {t:yyyy年MM月dd日}",
+        (DateTime f, null)       => $"{f:yyyy年MM月dd日} 起",
+        (null, DateTime t)       => $"截至 {t:yyyy年MM月dd日}",
+        _                        => "全部期间"
+    };
 }
-<ActionBar>
-    <DateRangeFilter @bind-From="_from" @bind-To="_to" Label="过账日期" />
-    <MudSelect T="bool" @bind-Value="_sales" Label="附加费类型" Dense="true" Margin="Margin.Dense" Style="width:110px">
-        <MudSelectItem T="bool" Value="false">采购</MudSelectItem>
-        <MudSelectItem T="bool" Value="true">销售</MudSelectItem>
-    </MudSelect>
-    <MudSwitch T="bool" @bind-Value="_details" Label="打印明细" Color="Color.Primary" />
-    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" OnClick="@(() => JS.InvokeVoidAsync("print"))">打印</MudButton>
-</ActionBar>
-@if (_sales) { <MudText Typo="Typo.caption" Class="d-block mb-2 ll-note">本原型不过账销售附加费，所以「销售」没有数据。</MudText> }
-<MudPaper Elevation="0" Class="ll-ics" Style="border:1px solid var(--ll-border);overflow-x:auto">
-    <MudSimpleTable Dense="true">
-        <thead><tr><th>存货过账组</th><th>商品编号</th><th>商品名称</th><th>过账日期</th><th>单据号</th><th>供应商</th><th>附加费编号</th><th>附加费描述</th>
-            <th>分到的入库单</th><th>分摊方法</th><th>分摊基数</th><th class="text-right">金额</th></tr></thead>
+
+@* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
+<div class="ll-rep-bar">
+    <div class="ll-rep-bar-left">
+        <span style="color:var(--ll-muted);font-size:0.8rem;font-weight:500">过账日期</span>
+        <div class="ll-search" style="width:138px">
+            <MudDatePicker @bind-Date="_from" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Clearable="true" Placeholder="开始日期" />
+        </div>
+        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <div class="ll-search" style="width:138px">
+            <MudDatePicker @bind-Date="_to" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Clearable="true" Placeholder="结束日期" />
+        </div>
+
+        <div class="ll-seg" role="tablist" aria-label="附加费类型">
+            <button type="button" class="ll-seg-btn @(!_sales ? "active" : "")" @onclick="@(() => _sales = false)">采购附加费</button>
+            <button type="button" class="ll-seg-btn @(_sales ? "active" : "")" @onclick="@(() => _sales = true)">销售附加费</button>
+        </div>
+
+        <MudCheckBox T="bool" @bind-Value="_details" Label="打印分配明细" Color="Color.Primary" Dense="true" Class="ma-0" />
+    </div>
+
+    <div class="ll-rep-bar-right">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, groups))">
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+        </button>
+        <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+        </button>
+    </div>
+</div>
+
+@* ---------- Formal Financial Report Paper ---------- *@
+<section class="ll-rep-sheet">
+    <header class="ll-rep-header">
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <h1 class="ll-rep-title">商品附加费分配明细表</h1>
+        <div class="ll-rep-subtitle">Item Charges — Specification</div>
+    </header>
+
+    <div class="ll-rep-meta">
+        <span>统计期间：<b>@periodText</b>（@(_sales ? "销售附加费" : "采购附加费")@(_details ? " · 明细展开" : " · 按商品汇总")）</span>
+        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>
+            分配总额：<b>@totalAmt.ToString("N2")</b>（@rows.Count 笔分配 · @chargeSummary.Count 项费用类别）
+        </span>
+    </div>
+
+    @if (_sales)
+    {
+        <div style="padding:10px 14px;margin-bottom:14px;background:#fffbeb;border:1px solid #fde68a;border-radius:5px;font-size:0.8rem;color:#92400e">
+            本原型暂不过账销售附加费，因此「销售附加费」口径下无分配记录；请切换至「采购附加费」查看运费、关税、保险费等资本化分配明细。
+        </div>
+    }
+
+    <table class="ll-rep-table">
+        <thead>
+            <tr>
+                <th class="l" style="width:88px">商品编号</th>
+                <th class="l">商品名称</th>
+                <th class="l" style="width:94px">过账日期</th>
+                <th class="l" style="width:108px">费用单据</th>
+                <th class="l">费用供应商</th>
+                <th class="l" style="width:92px">附加费编号</th>
+                <th class="l">附加费描述</th>
+                <th class="l" style="width:108px">分摊至入库单</th>
+                <th class="l" style="width:68px">方法</th>
+                <th class="l">分摊基数及占比</th>
+                <th class="r gl-sep" style="width:118px">分配金额</th>
+            </tr>
+        </thead>
         <tbody>
-            @foreach (var g in groups)
+            @if (rows.Count == 0)
             {
-                <tr style="background:var(--ll-bg-soft, #f5f6fa)"><td colspan="12"><b>存货过账组 @g.Key</b></td></tr>
-                @foreach (var it in g.GroupBy(v => v.ItemId).OrderBy(x => Gl.M.ItemById(x.Key)?.No))
+                <tr>
+                    <td colspan="11" style="text-align:center;padding:36px;color:#94a3b8">
+                        所选期间暂无商品附加费分配记录
+                    </td>
+                </tr>
+            }
+            else
+            {
+                @foreach (var g in groups)
                 {
-                    var item = Gl.M.ItemById(it.Key)!;
-                    @if (_details)
+                    var groupLabel = string.IsNullOrEmpty(g.Key) ? "（未设置存货过账组）" : g.Key;
+                    <tr class="sec-title">
+                        <td colspan="11">存货过账组：@groupLabel</td>
+                    </tr>
+
+                    @foreach (var it in g.GroupBy(v => v.ItemId).OrderBy(x => Gl.M.ItemById(x.Key)?.No, StringComparer.Ordinal))
                     {
-                        @foreach (var v in it.OrderBy(v => v.Date).ThenBy(v => v.No))
+                        var item = Gl.M.ItemById(it.Key)!;
+                        var itemSum = it.Sum(v => v.Amount);
+
+                        @if (_details)
                         {
-                            var inv = Gl.Doc(v.DocNo);
-                            var ile = Gl.Iles[v.IleNo - 1];
-                            var line = inv?.Lines.FirstOrDefault(l => l.ChargeNo == v.ChargeNo && l.Assign.Any(a => a.IleNo == v.IleNo));
-                            <tr>
-                                <td></td><td>@item.No</td><td>@item.Name</td><td>@v.Date.ToString("yyyy-MM-dd")</td>
-                                <td>@if (inv != null) { <MudLink Href="@($"/gl/doc/{inv.Id}")" Typo="Typo.inherit">@v.DocNo</MudLink> } else { @v.DocNo }</td>
-                                <td>@(inv == null ? "" : Gl.M.ContactById(inv.ContactId)?.Name)</td>
-                                <td>@v.ChargeNo</td><td>@Desc(v.ChargeNo!)</td>
-                                <td><MudLink Href="@($"/gl/doc/{ile.DocId}")" Typo="Typo.inherit">@ile.DocNo</MudLink></td>
-                                <td>@(line == null ? "" : Method(line.AssignMethod))</td>
-                                <td>@(line == null ? "" : BaseText(line, ile))</td>
-                                <td class="text-right">@Ui.Amt(v.Amount)</td>
+                            @foreach (var v in it.OrderBy(v => v.Date).ThenBy(v => v.No))
+                            {
+                                var inv = Gl.Doc(v.DocNo);
+                                var ile = Gl.Iles[v.IleNo - 1];
+                                var line = inv?.Lines.FirstOrDefault(l => l.ChargeNo == v.ChargeNo && l.Assign.Any(a => a.IleNo == v.IleNo));
+                                <tr class="data-row">
+                                    <td class="ll-rep-code">
+                                        <a href="@($"/gl/items/{item.Id}")" class="ll-rep-drill" title="查看商品卡片">@item.No</a>
+                                    </td>
+                                    <td>@item.Name</td>
+                                    <td class="ll-rep-code">@v.Date.ToString("yyyy-MM-dd")</td>
+                                    <td class="ll-rep-code">
+                                        @if (inv != null)
+                                        {
+                                            <a href="@($"/gl/doc/{inv.Id}")" class="ll-rep-drill" title="查看附加费单据">@v.DocNo</a>
+                                        }
+                                        else
+                                        {
+                                            @v.DocNo
+                                        }
+                                    </td>
+                                    <td>@(inv == null ? "" : Gl.M.ContactById(inv.ContactId)?.Name)</td>
+                                    <td class="ll-rep-code">@v.ChargeNo</td>
+                                    <td>@Desc(v.ChargeNo!)</td>
+                                    <td class="ll-rep-code">
+                                        <a href="@($"/gl/doc/{ile.DocId}")" class="ll-rep-drill" title="查看目标入库单">@ile.DocNo</a>
+                                    </td>
+                                    <td style="color:#475569">@(line == null ? "" : Method(line.AssignMethod))</td>
+                                    <td style="color:#64748b;font-size:0.78rem">@(line == null ? "" : BaseText(line, ile))</td>
+                                    <td class="ll-rep-num gl-sep">@v.Amount.ToString("N2")</td>
+                                </tr>
+                            }
+                            <tr class="sec-sub">
+                                <td class="ll-rep-code">
+                                    <a href="@($"/gl/items/{item.Id}")" class="ll-rep-drill">@item.No</a>
+                                </td>
+                                <td colspan="9">@item.Name 小计（@it.Count() 笔分配）</td>
+                                <td class="ll-rep-num gl-sep">@itemSum.ToString("N2")</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            <tr class="data-row">
+                                <td class="ll-rep-code">
+                                    <a href="@($"/gl/items/{item.Id}")" class="ll-rep-drill" title="查看商品卡片">@item.No</a>
+                                </td>
+                                <td style="font-weight:500">@item.Name</td>
+                                <td colspan="8" style="color:#64748b">
+                                    汇总 @it.Count() 笔附加费（@string.Join("、", it.Select(v => v.ChargeNo).Where(x => x != null).Distinct())）
+                                </td>
+                                <td class="ll-rep-num gl-sep" style="font-weight:600">@itemSum.ToString("N2")</td>
                             </tr>
                         }
                     }
-                    <tr style="font-weight:600"><td></td><td><MudLink Href="@($"/gl/items/{item.Id}")" Typo="Typo.inherit">@item.No</MudLink></td><td>@item.Name 小计</td><td colspan="8"></td><td class="text-right">@Ui.Amt(it.Sum(v => v.Amount))</td></tr>
+
+                    <tr class="sec-sub">
+                        <td colspan="10">存货过账组 @groupLabel 合计（@g.Count() 笔）</td>
+                        <td class="ll-rep-num gl-sep">@g.Sum(v => v.Amount).ToString("N2")</td>
+                    </tr>
                 }
-                <tr style="font-weight:600"><td colspan="11">存货过账组 @g.Key 合计</td><td class="text-right">@Ui.Amt(g.Sum(v => v.Amount))</td></tr>
             }
-            <tr style="font-weight:700"><td colspan="11">总计</td><td class="text-right">@Ui.Amt(rows.Sum(v => v.Amount))</td></tr>
         </tbody>
-    </MudSimpleTable>
-</MudPaper>
-<style>
-    @@media print {
-        .ll-appbar, .ll-side, .ll-desc, .ll-range, .mud-switch, .mud-button-root, .mud-select { display: none !important; }
-        .ll-ics { overflow: visible !important; border: none !important; }
-        .ll-ics td, .ll-ics th { font-size: 9pt !important; padding: 2px 4px !important; }
-        @@page { size: landscape; }
+        @if (rows.Count > 0)
+        {
+            <tfoot>
+                <tr class="grand">
+                    <td colspan="10">总 计（共 @groups.Count 个存货过账组 · @rows.Count 笔分配）</td>
+                    <td class="ll-rep-num gl-sep">@totalAmt.ToString("N2")</td>
+                </tr>
+            </tfoot>
+        }
+    </table>
+
+    @if (chargeSummary.Count > 0)
+    {
+        <div style="margin-top:24px">
+            <div style="font-size:0.84rem;font-weight:700;color:#0f172a;padding:6px 2px 8px;border-bottom:1.5px solid #cbd5e1;margin-bottom:2px">
+                附表：按附加费类别汇总（运费 / 关税 / 保险等）
+            </div>
+            <table class="ll-rep-table" style="max-width:760px">
+                <thead>
+                    <tr>
+                        <th class="l" style="width:120px">附加费编号</th>
+                        <th class="l">附加费描述</th>
+                        <th class="r gl-sep" style="width:90px">分配笔数</th>
+                        <th class="r" style="width:140px">分配金额</th>
+                        <th class="r" style="width:96px">占比</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in chargeSummary)
+                    {
+                        var cAmt = c.Sum(v => v.Amount);
+                        var pct = totalAmt == 0m ? 0m : cAmt / totalAmt;
+                        <tr class="data-row">
+                            <td class="ll-rep-code">@c.Key</td>
+                            <td>@Desc(c.Key)</td>
+                            <td class="ll-rep-num muted gl-sep">@c.Count()</td>
+                            <td class="ll-rep-num">@cAmt.ToString("N2")</td>
+                            <td class="ll-rep-num muted">@pct.ToString("0.0%")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr class="grand">
+                        <td colspan="2">合 计</td>
+                        <td class="ll-rep-num gl-sep">@rows.Count</td>
+                        <td class="ll-rep-num">@totalAmt.ToString("N2")</td>
+                        <td class="ll-rep-num">@(totalAmt == 0m ? "—" : "100.0%")</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
     }
-</style>
+
+    <footer class="ll-rep-footer">
+        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+    </footer>
+</section>
 
 @code {
     DateTime? _from, _to;
     bool _sales, _details = true;
+
     string Desc(string no) => Gl.M.ItemCharges.FirstOrDefault(c => c.No == no)?.Description ?? "";
 
     static string Method(string m) => m switch
     {
-        "equally" => "平均", "amount" => "按金额", "weight" => "按重量", "volume" => "按体积", "manual" => "手动", _ => m
+        "equally" => "平均",
+        "amount"  => "按金额",
+        "weight"  => "按重量",
+        "volume"  => "按体积",
+        "manual"  => "手动",
+        _         => m
     };
 
     /// What this entry counted for in the split: its quantity × weight / volume, or its goods amount; with its share of the charge line.
@@ -87,19 +273,53 @@
             "amount" => e.FixedAmount ?? 0,
             "weight" => e.Qty * (Gl.M.ItemById(e.ItemId)?.GrossWeight ?? 0),
             "volume" => e.Qty * (Gl.M.ItemById(e.ItemId)?.UnitVolume ?? 0),
-            _ => 1
+            _        => 1
         };
         var own = Weight(ile);
         var text = line.AssignMethod switch
         {
-            "amount" => $"{Ui.Amt(own)}（货款）",
-            "weight" => $"{ile.Qty:#,0.###} {item.Unit} × 毛重 {item.GrossWeight:#,0.###} kg = {own:#,0.###} kg",
-            "volume" => $"{ile.Qty:#,0.###} {item.Unit} × 单位体积 {item.UnitVolume:#,0.#####} m³ = {own:#,0.###} m³",
+            "amount"  => $"{own:N2}（货款）",
+            "weight"  => $"{ile.Qty:#,0.###} {item.Unit} × 毛重 {item.GrossWeight:#,0.###} kg = {own:#,0.###} kg",
+            "volume"  => $"{ile.Qty:#,0.###} {item.Unit} × 单位体积 {item.UnitVolume:#,0.#####} m³ = {own:#,0.###} m³",
             "equally" => $"1 份（共 {line.Assign.Count} 份）",
-            _ => $"分配数量 {line.Assign.First(a => a.IleNo == ile.No).Qty:0.#####}"
+            _         => $"分配数量 {line.Assign.First(a => a.IleNo == ile.No).Qty:0.#####}"
         };
         if (line.AssignMethod is "manual" or "equally") return text;
         var total = line.Assign.Sum(a => Weight(Gl.Iles[a.IleNo - 1]));
         return total == 0 ? text : $"{text}，占 {own / total:0.##%}";
     }
+
+    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+
+    async Task ExportCsv(List<ValueEntry> rows, List<IGrouping<string, ValueEntry>> groups)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("存货过账组,商品编号,商品名称,过账日期,费用单据号,供应商,附加费编号,附加费描述,分摊至入库单,分摊方法,分摊基数,分配金额");
+        foreach (var g in groups)
+        {
+            foreach (var it in g.GroupBy(v => v.ItemId).OrderBy(x => Gl.M.ItemById(x.Key)?.No, StringComparer.Ordinal))
+            {
+                var item = Gl.M.ItemById(it.Key)!;
+                foreach (var v in it.OrderBy(v => v.Date).ThenBy(v => v.No))
+                {
+                    var inv = Gl.Doc(v.DocNo);
+                    var ile = Gl.Iles[v.IleNo - 1];
+                    var line = inv?.Lines.FirstOrDefault(l => l.ChargeNo == v.ChargeNo && l.Assign.Any(a => a.IleNo == v.IleNo));
+                    var vendor = inv == null ? "" : Gl.M.ContactById(inv.ContactId)?.Name ?? "";
+                    var method = line == null ? "" : Method(line.AssignMethod);
+                    var basis = line == null ? "" : BaseText(line, ile);
+                    sb.AppendLine($"{Csv(g.Key)},{Csv(item.No)},{Csv(item.Name)},{v.Date:yyyy-MM-dd},{Csv(v.DocNo)},{Csv(vendor)},{Csv(v.ChargeNo)},{Csv(Desc(v.ChargeNo!))},{Csv(ile.DocNo)},{Csv(method)},{Csv(basis)},{v.Amount:0.00}");
+                }
+            }
+        }
+        sb.AppendLine($"\"总计\",\"\",\"共 {rows.Count} 笔\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",{rows.Sum(v => v.Amount):0.00}");
+
+        var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bomBytes);
+        var fileName = $"ItemChargesSpec_{Gl.Company.Code}_{DateTime.Today:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
+    }
+
+    static string Csv(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
 }

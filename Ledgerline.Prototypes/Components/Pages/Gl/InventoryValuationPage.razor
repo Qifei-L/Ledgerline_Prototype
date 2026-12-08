@@ -1,59 +1,325 @@
 @page "/gl/inventory-valuation"
 @inject GlBook Gl
-@using Ledgerline.Prototypes.Components.Pages.Finance
+@inject IJSRuntime JS
 
-<PageTitle>存货估值</PageTitle>
+<PageTitle>存货估值报表 · @Gl.Company.Name</PageTitle>
+
 @{
     var asOf = _asOf ?? Gl.WorkDate;
-    var rows = Gl.InventoryValuation(asOf);
+    var baseRows = Gl.InventoryValuation(asOf);
+    List<ValuationRow> rows;
+    if (_includeZero)
+    {
+        var byId = baseRows.ToDictionary(r => r.Item.Id);
+        rows = Gl.M.Items
+            .Where(i => i.Type == ItemType.Inventory || byId.ContainsKey(i.Id))
+            .Select(i => byId.TryGetValue(i.Id, out var r) ? r : new ValuationRow(i, 0m, 0m, 0m, 0m))
+            .OrderBy(r => r.Item.No, StringComparer.Ordinal)
+            .ToList();
+    }
+    else
+    {
+        rows = baseRows;
+    }
+
     var (inv, interim) = Gl.InventoryAccounts();
     var expGl = Gl.ExpectedPostedToGl(asOf);
-    decimal glInv = inv.Sum(a => Gl.BalanceAt(a, asOf)), glInterim = interim.Sum(a => Gl.BalanceAt(a, asOf));
-    decimal actual = rows.Sum(r => r.Actual), expected = rows.Sum(r => r.Expected);
+    var glInv = inv.Sum(a => Gl.BalanceAt(a, asOf));
+    var glInterim = interim.Sum(a => Gl.BalanceAt(a, asOf));
+    var sumQty = rows.Sum(r => r.Qty);
+    var sumInvQty = rows.Sum(r => r.InvoicedQty);
+    var sumExpected = rows.Sum(r => r.Expected);
+    var sumActual = rows.Sum(r => r.Actual);
+    var sumTotal = rows.Sum(r => r.Total);
+    var glTotal = glInv + glInterim;
+    var repPosted = sumActual + expGl;
+    var diff = repPosted - glTotal;
+    var reconciled = diff == 0m;
 }
-<ActionBar>
-    <DateField Label="截至日期" @bind-Value="_asOf" Required="true" />
-</ActionBar>
-<DataTable T="ValuationRow" Items="rows" Columns="Cols" PageKey="inv-valuation" PageSize="100" />
 
-<MudPaper Elevation="0" Class="pa-3 mt-3" Style="border:1px solid var(--ll-border);max-width:760px">
-    <MudText Typo="Typo.subtitle2" Class="mb-1">和总账核对（截至 @asOf.ToString("yyyy-MM-dd")）</MudText>
-    <MudSimpleTable Dense="true" Elevation="0">
+@* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
+<div class="ll-rep-bar">
+    <div class="ll-rep-bar-left">
+        <span style="color:var(--ll-muted);font-size:0.8rem;font-weight:500">截至日期</span>
+        <div class="ll-search" style="width:142px">
+            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
+        </div>
+        <MudCheckBox T="bool" @bind-Value="_includeZero" Label="含零余额库存商品" Color="Color.Primary" Dense="true" Class="ma-0" />
+    </div>
+
+    <div class="ll-rep-bar-right">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, inv, interim, glInv, glInterim, expGl, diff))">
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+        </button>
+        <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+        </button>
+    </div>
+</div>
+
+@* ---------- Formal Financial Report Paper ---------- *@
+<section class="ll-rep-sheet">
+    <header class="ll-rep-header">
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <h1 class="ll-rep-title">存货估值报表</h1>
+        <div class="ll-rep-subtitle">Inventory Valuation Report</div>
+    </header>
+
+    <div class="ll-rep-meta">
+        <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（@rows.Count 种商品@(_includeZero ? " · 含零余额" : "")）</span>
+        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>
+            存货与总账核对：
+            @if (reconciled)
+            {
+                <span class="ll-rep-check-ok">账实相符（差额 0.00）</span>
+            }
+            else
+            {
+                <span class="ll-rep-check-err">核对不平（差额 @diff.ToString("N2")）</span>
+            }
+        </span>
+    </div>
+
+    <table class="ll-rep-table">
+        <thead>
+            <tr class="tier1">
+                <th class="l" colspan="4">商品信息</th>
+                <th class="c gl-sep" colspan="2">库存数量</th>
+                <th class="c gl-sep" colspan="4">存货价值（@Gl.Company.Currency）</th>
+            </tr>
+            <tr>
+                <th class="l" style="width:96px">商品编号</th>
+                <th class="l">商品名称</th>
+                <th class="l" style="width:64px">单位</th>
+                <th class="l" style="width:104px">存货过账组</th>
+                <th class="r gl-sep" style="width:98px">数量</th>
+                <th class="r" style="width:104px">已开票数量</th>
+                <th class="r gl-sep" style="width:124px">预期成本</th>
+                <th class="r" style="width:124px">实际成本</th>
+                <th class="r" style="width:128px">存货价值</th>
+                <th class="r" style="width:104px">单位成本</th>
+            </tr>
+        </thead>
         <tbody>
-            @foreach (var a in inv)
+            @if (rows.Count == 0)
             {
-                <tr><td>@Gl.M.AccLabel(a)</td><td class="text-right">@Ui.Amt(Gl.BalanceAt(a, asOf))</td></tr>
+                <tr>
+                    <td colspan="10" style="text-align:center;padding:36px;color:#94a3b8">
+                        截至 @asOf.ToString("yyyy-MM-dd") 暂无存货余额记录
+                    </td>
+                </tr>
             }
-            <tr style="font-weight:600"><td>存货科目合计</td><td class="text-right">@Ui.Amt(glInv)</td></tr>
-            <tr><td>报表：成本金额（实际）合计</td><td class="text-right">@Ui.Amt(actual)</td></tr>
-            @foreach (var a in interim)
+            else
             {
-                <tr><td>@Gl.M.AccLabel(a)（暂估）</td><td class="text-right">@Ui.Amt(Gl.BalanceAt(a, asOf))</td></tr>
+                @foreach (var r in rows)
+                {
+                    var unitCost = r.Qty == 0m ? 0m : r.Total / r.Qty;
+                    <tr class="data-row">
+                        <td class="ll-rep-code">
+                            <a href="@($"/gl/items/{r.Item.Id}")" class="ll-rep-drill" title="查看商品卡片">@r.Item.No</a>
+                        </td>
+                        <td>@r.Item.Name</td>
+                        <td style="color:#64748b">@r.Item.Unit</td>
+                        <td style="color:#64748b">@(string.IsNullOrEmpty(r.Item.InvGroup) ? "—" : r.Item.InvGroup)</td>
+                        <td class="ll-rep-num gl-sep">@FmtQty(r.Qty)</td>
+                        <td class="ll-rep-num muted">@FmtQty(r.InvoicedQty)</td>
+                        <td class="ll-rep-num muted gl-sep">@FmtAmt(r.Expected)</td>
+                        <td class="ll-rep-num">@FmtAmt(r.Actual)</td>
+                        <td class="ll-rep-num" style="font-weight:600">
+                            @if (r.Total == 0m)
+                            {
+                                <span class="zero">—</span>
+                            }
+                            else
+                            {
+                                <a href="@($"/gl/values?item={r.Item.Id}")" class="ll-rep-drill" title="查看该商品价值分录">@r.Total.ToString("N2")</a>
+                            }
+                        </td>
+                        <td class="ll-rep-num muted">@(r.Qty == 0m ? FmtZero() : FmtText(unitCost.ToString("N2")))</td>
+                    </tr>
+                }
             }
-            <tr><td>报表：成本金额（预期）合计</td><td class="text-right">@Ui.Amt(expected)</td></tr>
-            <tr><td>其中已过账到总账的预期成本</td><td class="text-right">@Ui.Amt(expGl)</td></tr>
-            <tr style="font-weight:600"><td>总账合计（含暂估）</td><td class="text-right">@Ui.Amt(glInv + glInterim)</td></tr>
-            <tr style="font-weight:600"><td>报表合计（实际 + 已过账的预期）</td><td class="text-right">@Ui.Amt(actual + expGl)</td></tr>
-            <tr style="font-weight:600"><td>差额</td><td class="text-right">@Ui.Amt(actual + expGl - glInv - glInterim)</td></tr>
         </tbody>
-    </MudSimpleTable>
-</MudPaper>
+        @if (rows.Count > 0)
+        {
+            <tfoot>
+                <tr class="grand">
+                    <td colspan="4">合 计（共 @rows.Count 种商品）</td>
+                    <td class="ll-rep-num gl-sep">@sumQty.ToString("#,0.###")</td>
+                    <td class="ll-rep-num">@sumInvQty.ToString("#,0.###")</td>
+                    <td class="ll-rep-num gl-sep">@sumExpected.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumActual.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumTotal.ToString("N2")</td>
+                    <td class="ll-rep-num"><span class="zero">—</span></td>
+                </tr>
+            </tfoot>
+        }
+    </table>
+
+    @* ---------- G/L Inventory Accounts Reconciliation Breakdown ---------- *@
+    <div style="margin-top:24px">
+        <div style="font-size:0.84rem;font-weight:700;color:#0f172a;padding:6px 2px 8px;border-bottom:1.5px solid #cbd5e1;margin-bottom:2px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+            <span>附表：存货明细账与总账科目核对明细</span>
+            <span style="font-size:0.76rem;font-weight:500;color:#64748b">截至 @asOf.ToString("yyyy-MM-dd") · 点击科目可穿透总账分录</span>
+        </div>
+        <table class="ll-rep-table">
+            <thead>
+                <tr>
+                    <th class="l" style="width:110px">科目代码</th>
+                    <th class="l">核对项目 / 总账科目</th>
+                    <th class="l" style="width:150px">科目分类</th>
+                    <th class="r gl-sep" style="width:150px">总账余额</th>
+                    <th class="r" style="width:150px">明细报表金额</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr class="sec-title">
+                    <td colspan="5">一、存货总账科目（实际成本）</td>
+                </tr>
+                @foreach (var a in inv)
+                {
+                    var acc = Gl.M.Acc(a);
+                    var bal = Gl.BalanceAt(a, asOf);
+                    var href = GlDrillHref(acc?.Code, asOf);
+                    <tr class="data-row">
+                        <td class="ll-rep-code">@(acc?.Code ?? $"#{a}")</td>
+                        <td class="ll-rep-name">@(acc?.Name ?? Gl.M.AccLabel(a))</td>
+                        <td style="color:#64748b">存货科目（实际）</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(bal, href, "查看该存货科目总账分录")</td>
+                        <td class="ll-rep-num muted"><span class="zero">—</span></td>
+                    </tr>
+                }
+                <tr class="sec-sub">
+                    <td></td>
+                    <td colspan="2">存货科目小计 vs 报表「成本金额（实际）」</td>
+                    <td class="ll-rep-num gl-sep">@glInv.ToString("N2")</td>
+                    <td class="ll-rep-num">@sumActual.ToString("N2")</td>
+                </tr>
+
+                <tr class="sec-title">
+                    <td colspan="5">二、存货暂估科目（预期成本）</td>
+                </tr>
+                @foreach (var a in interim)
+                {
+                    var acc = Gl.M.Acc(a);
+                    var bal = Gl.BalanceAt(a, asOf);
+                    var href = GlDrillHref(acc?.Code, asOf);
+                    <tr class="data-row">
+                        <td class="ll-rep-code">@(acc?.Code ?? $"#{a}")</td>
+                        <td class="ll-rep-name">@(acc?.Name ?? Gl.M.AccLabel(a))（暂估）</td>
+                        <td style="color:#64748b">存货科目（暂估）</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(bal, href, "查看该暂估科目总账分录")</td>
+                        <td class="ll-rep-num muted"><span class="zero">—</span></td>
+                    </tr>
+                }
+                <tr class="data-row">
+                    <td></td>
+                    <td class="ll-rep-name" style="color:#475569">报表：成本金额（预期）合计（含未过账总账部分）</td>
+                    <td style="color:#64748b">明细汇总</td>
+                    <td class="ll-rep-num muted gl-sep"><span class="zero">—</span></td>
+                    <td class="ll-rep-num muted">@sumExpected.ToString("N2")</td>
+                </tr>
+                <tr class="sec-sub">
+                    <td></td>
+                    <td colspan="2">暂估科目小计 vs 报表「已过账到总账的预期成本」</td>
+                    <td class="ll-rep-num gl-sep">@glInterim.ToString("N2")</td>
+                    <td class="ll-rep-num">@expGl.ToString("N2")</td>
+                </tr>
+            </tbody>
+            <tfoot>
+                <tr class="sec-sub">
+                    <td colspan="3" style="font-weight:700">总账存货合计（含暂估） vs 报表合计（实际 + 已过账预期）</td>
+                    <td class="ll-rep-num gl-sep" style="font-weight:700">@glTotal.ToString("N2")</td>
+                    <td class="ll-rep-num" style="font-weight:700">@repPosted.ToString("N2")</td>
+                </tr>
+                <tr class="grand">
+                    <td colspan="3">核对差额（报表合计 − 总账合计）</td>
+                    <td class="ll-rep-num gl-sep" colspan="2">
+                        <span class="@(reconciled ? "ll-rep-check-ok" : "ll-rep-check-err")">@diff.ToString("N2")</span>
+                    </td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <footer class="ll-rep-footer">
+        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+    </footer>
+</section>
 
 @code {
     DateTime? _asOf;
+    bool _includeZero;
 
-    List<DataCol<ValuationRow>> Cols => _cols ??=
-    [
-        DataCol<ValuationRow>.Text("no", "编号", r => r.Item.No, MinWidth: 70, Href: r => $"/gl/items/{r.Item.Id}"),
-        DataCol<ValuationRow>.Text("item", "商品", r => r.Item.Name, MinWidth: 140),
-        DataCol<ValuationRow>.Text("unit", "单位", r => r.Item.Unit),
-        DataCol<ValuationRow>.Text("group", "存货过账组", r => r.Item.InvGroup, Default: false),
-        DataCol<ValuationRow>.Number("qty", "数量", r => r.Qty, Format: "#,0.###"),
-        DataCol<ValuationRow>.Number("invQty", "已开票数量", r => r.InvoicedQty, Format: "#,0.###"),
-        DataCol<ValuationRow>.Money("exp", "成本金额（预期）", r => r.Expected, BlankZero: true),
-        DataCol<ValuationRow>.Money("act", "成本金额（实际）", r => r.Actual),
-        DataCol<ValuationRow>.Money("total", "价值", r => r.Total, Href: r => $"/gl/values?item={r.Item.Id}"),
-        DataCol<ValuationRow>.Number("unitCost", "单位成本", r => r.Qty == 0 ? 0 : r.Total / r.Qty, Format: "N2", BlankZero: true),
-    ];
-    List<DataCol<ValuationRow>>? _cols;
+    protected override void OnInitialized() => _asOf = Gl.WorkDate;
+
+    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Gl.WorkDate;
+
+    static string GlDrillHref(string? code, DateTime asOf) =>
+        string.IsNullOrEmpty(code)
+            ? "/gl/entries"
+            : $"/gl/entries?account={Uri.EscapeDataString(code)}&to={asOf:yyyy-MM-dd}";
+
+    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+
+    async Task ExportCsv(
+        List<ValuationRow> rows,
+        DateTime asOf,
+        List<int> inv,
+        List<int> interim,
+        decimal glInv,
+        decimal glInterim,
+        decimal expGl,
+        decimal diff)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("商品编号,商品名称,单位,存货过账组,数量,已开票数量,预期成本,实际成本,存货价值,单位成本");
+        foreach (var r in rows)
+        {
+            var unitCost = r.Qty == 0m ? 0m : r.Total / r.Qty;
+            sb.AppendLine($"{Csv(r.Item.No)},{Csv(r.Item.Name)},{Csv(r.Item.Unit)},{Csv(r.Item.InvGroup)},{r.Qty:0.###},{r.InvoicedQty:0.###},{r.Expected:0.00},{r.Actual:0.00},{r.Total:0.00},{(r.Qty == 0m ? "" : unitCost.ToString("0.00"))}");
+        }
+        sb.AppendLine($"\"合计\",\"共 {rows.Count} 种商品\",\"\",\"\",{rows.Sum(r => r.Qty):0.###},{rows.Sum(r => r.InvoicedQty):0.###},{rows.Sum(r => r.Expected):0.00},{rows.Sum(r => r.Actual):0.00},{rows.Sum(r => r.Total):0.00},");
+        sb.AppendLine();
+        sb.AppendLine("总账核对项目,总账余额,明细报表金额");
+        foreach (var a in inv)
+            sb.AppendLine($"{Csv(Gl.M.AccLabel(a))},{Gl.BalanceAt(a, asOf):0.00},");
+        sb.AppendLine($"\"存货科目合计 / 实际成本合计\",{glInv:0.00},{rows.Sum(r => r.Actual):0.00}");
+        foreach (var a in interim)
+            sb.AppendLine($"{Csv(Gl.M.AccLabel(a) + "（暂估）")},{Gl.BalanceAt(a, asOf):0.00},");
+        sb.AppendLine($"\"暂估科目合计 / 已过账预期成本\",{glInterim:0.00},{expGl:0.00}");
+        sb.AppendLine($"\"核对差额\",,{diff:0.00}");
+
+        var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bomBytes);
+        var fileName = $"InventoryValuation_{Gl.Company.Code}_{asOf:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
+    }
+
+    static string Csv(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
+
+    static RenderFragment FmtQty(decimal v) => __builder =>
+    {
+        if (v == 0m) { <span class="zero">—</span> }
+        else { @v.ToString("#,0.###") }
+    };
+
+    static RenderFragment FmtAmt(decimal v) => __builder =>
+    {
+        if (v == 0m) { <span class="zero">—</span> }
+        else { @v.ToString("N2") }
+    };
+
+    static RenderFragment FmtZero() => __builder => { <span class="zero">—</span> };
+    static RenderFragment FmtText(string s) => __builder => { @s };
+
+    static RenderFragment FmtDrill(decimal v, string href, string title) => __builder =>
+    {
+        if (v == 0m) { <span class="zero">—</span> }
+        else { <a href="@href" class="ll-rep-drill" title="@title">@v.ToString("N2")</a> }
+    };
 }

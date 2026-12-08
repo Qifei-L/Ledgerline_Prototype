@@ -6,7 +6,7 @@
     <MudSelect T="string" @bind-Value="_table" Label="表" Dense="true" Margin="Margin.Dense" Clearable="true" Style="max-width:170px">
         @foreach (var t in Gl.M.ChangeLog.Select(c => c.Table).Distinct()) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
     </MudSelect>
-    <MudTextField @bind-Value="_record" Label="记录" Immediate="true" Dense="true" Margin="Margin.Dense" Clearable="true" Style="max-width:160px" />
+    <MudTextField @bind-Value="_record" Label="记录" Immediate="true" Margin="Margin.Dense" Clearable="true" Style="max-width:160px" />
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
 </ActionBar>
 @{
