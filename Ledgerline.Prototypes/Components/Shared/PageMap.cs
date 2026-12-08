@@ -8,9 +8,38 @@ public record PageInfo(string Module, string Group, string Path, string Name, st
 /// Every page, in menu order. Titles, breadcrumbs, the side menu and the home index all read this.
 public static class PageMap
 {
-    public static readonly string[] Modules = ["总账", "销售", "采购", "银行", "存货", "仓库", "制造", "项目", "服务", "固定资产", "人力资源", "文档", "审批", "税务", "设置"];
+    static readonly string[] AllModules = ["总账", "销售", "采购", "银行", "存货", "仓库", "制造", "项目", "服务", "固定资产", "人力资源", "文档", "审批", "税务", "设置"];
 
-    public static readonly List<PageInfo> All =
+    /// 开发者模式（设置 › 公司与系统 › 开发者模式）：开着才显示还没做的占位页面；关着时只剩占位的模块和设置区也一起藏起来。
+    /// Whole-app switch: the prototype has one user.
+    public static bool DevMode
+    {
+        get => _dev;
+        set { _dev = value; _visible = null; _modules = null; }
+    }
+    static bool _dev;
+    static List<PageInfo>? _visible;
+    static string[]? _modules;
+
+    /// Modules shown in the top menu.
+    public static string[] Modules => _modules ??= AllModules.Where(m => All.Any(p => p.Module == m)).ToArray();
+
+    /// Pages shown in menus, search and settings areas.
+    public static List<PageInfo> All => _visible ??= Visible();
+
+    static List<PageInfo> Visible()
+    {
+        if (DevMode) return Everything;
+        var real = Everything.Where(p => !IsTodo(p)).ToList();
+        // A settings area with nothing real in it goes too.
+        return real.Where(p => !p.Path.StartsWith("/settings/area/") || real.Any(x => x.Module == p.Name)).ToList();
+    }
+
+    /// How many placeholder pages 开发者模式 hides.
+    public static int TodoCount => Everything.Count(IsTodo);
+
+    /// Every page, placeholders included: titles and breadcrumbs resolve from this.
+    static readonly List<PageInfo> Everything =
     [
         // 总账
         new("总账", "账簿", "/gl/coa", "科目表", "Chart of Accounts", "科目层级、发生额与余额钻取", Icons.Material.Outlined.AccountTree),
@@ -282,6 +311,7 @@ public static class PageMap
         new("公司与系统", "系统", "/todo/languages", "多语言", "Languages / Translations", "界面和单据打印的语言、翻译", Icons.Material.Outlined.Language),
         new("公司与系统", "系统", "/todo/job-queue", "作业队列", "Job Queue", "定时跑的任务：自动过账、发送、汇率更新", Icons.Material.Outlined.WorkHistory),
         new("公司与系统", "系统", "/todo/extensions", "扩展管理", "Extension Management", "安装、卸载插件和应用", Icons.Material.Outlined.Extension),
+        new("公司与系统", "系统", "/settings/developer", "开发者模式", "Developer Mode", "显示还没做的功能占位，看全貌用", Icons.Material.Outlined.Code),
         new("用户与权限", "用户", "/todo/users", "用户", "Users", "用户账号、所属公司和状态", Icons.Material.Outlined.Person),
         new("用户与权限", "用户", "/todo/permission-sets", "角色与权限", "Permission Sets", "角色能看、能改哪些模块和数据", Icons.Material.Outlined.AdminPanelSettings),
         new("用户与权限", "用户", "/todo/my-settings", "我的设置", "My Settings", "个人的角色、语言、工作日期和通知偏好", Icons.Material.Outlined.ManageAccounts),
@@ -341,14 +371,14 @@ public static class PageMap
     /// A page by its path, or by path + "?side=" (one list page that 销售 and 采购 each open for their side);
     /// a bare path of such a page resolves to its first entry.
     public static PageInfo? Page(string path) =>
-        All.FirstOrDefault(x => x.Path == path) ?? All.FirstOrDefault(x => x.Path.StartsWith(path + "?"))
-        ?? (path == "/settings" ? Areas[0] : null);
+        Everything.FirstOrDefault(x => x.Path == path) ?? Everything.FirstOrDefault(x => x.Path.StartsWith(path + "?"))
+        ?? (path == "/settings" ? AreaOf("公司与系统") : null);
 
     /// 设置的 6 个区：每区一页（/settings/area/…），区里的设置项以区名为 Module，不在顶部菜单里单列。
     public static IReadOnlyList<PageInfo> Areas => All.Where(x => x.Path.StartsWith("/settings/area/")).ToList();
 
     /// The settings area page of a 设置 item's module (its area name), or null.
-    public static PageInfo? AreaOf(string module) => Areas.FirstOrDefault(a => a.Name == module);
+    public static PageInfo? AreaOf(string module) => Everything.FirstOrDefault(a => a.Path.StartsWith("/settings/area/") && a.Name == module);
 
     /// The menu key of an address: its path, plus ?side= when the menu has an entry for that side.
     public static string KeyOf(string uri)
@@ -356,7 +386,7 @@ public static class PageMap
         var path = PathOf(uri);
         var query = new Uri(uri).Query;
         var side = System.Web.HttpUtility.ParseQueryString(query)["side"];
-        return side != null && All.Any(x => x.Path == $"{path}?side={side}") ? $"{path}?side={side}" : path;
+        return side != null && Everything.Any(x => x.Path == $"{path}?side={side}") ? $"{path}?side={side}" : path;
     }
 
     /// The page itself, or the list page a detail page belongs to, plus the detail label.
@@ -391,7 +421,7 @@ public static class PageMap
 
     public static string ModuleHome(string module) =>
         AreaOf(module)?.Path
-        ?? (All.FirstOrDefault(x => x.Module == module && !IsTodo(x)) ?? All.First(x => x.Module == module)).Path;
+        ?? (Everything.FirstOrDefault(x => x.Module == module && !IsTodo(x)) ?? Everything.First(x => x.Module == module)).Path;
 
     /// A menu entry whose page isn't built yet: it opens the placeholder page.
     public static bool IsTodo(PageInfo p) => p.Path.StartsWith("/todo/");

@@ -1489,3 +1489,7 @@ h1:focus { outline: none; }
 .ll-setup-what { color: var(--ll-gray-600); font-size: var(--ll-fs-sm); }
 .ll-setup-item.todo .ll-setup-name { color: var(--ll-gray-600); }
 .ll-setup-tag { margin-left: 6px; font-size: var(--ll-fs-xs); font-weight: 400; border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; }
+
+/* 开发者模式页 */
+.ll-dev { max-width: 640px; }
+.ll-dev-note { color: var(--ll-gray-600); margin: 4px 0 0 12px; line-height: 1.7; }

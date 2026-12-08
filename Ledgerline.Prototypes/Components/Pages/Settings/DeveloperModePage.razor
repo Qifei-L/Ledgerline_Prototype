@@ -1,0 +1,15 @@
+@page "/settings/developer"
+
+@* 开发者模式：勾上后菜单、搜索和设置区里显示还没做的占位页面（标“未做”）；不勾就全部收起来。 *@
+<PageTitle>开发者模式</PageTitle>
+<div class="ll-dev">
+    <MudCheckBox T="bool" Value="PageMap.DevMode" ValueChanged="Set" Color="Color.Primary" Label="显示还没做的功能" />
+    <div class="ll-dev-note">
+        勾上后，菜单、搜索和设置里会出现 @PageMap.TodoCount 个还没做的页面（标“未做”），以及只有占位页面的模块（仓库、制造、项目、服务、固定资产、人力资源、文档、审批）。
+        不勾就全部收起来，只显示做好的页面。
+    </div>
+</div>
+
+@code {
+    void Set(bool on) => PageMap.DevMode = on;
+}
