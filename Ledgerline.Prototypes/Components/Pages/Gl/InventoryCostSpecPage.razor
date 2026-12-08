@@ -37,7 +37,7 @@
             <button type="button" class="ll-seg-btn @(!_byValuation ? "active" : "")" @onclick="@(() => _byValuation = false)">按过账日期</button>
         </div>
         <div class="ll-seg">
-            @foreach (var (k, label) in new[] { ("", "不分组"), ("cat", "按类别"), ("loc", "按仓库") })
+            @foreach (var (k, label) in new[] { (InvGroupBy.None, "不分组"), (InvGroupBy.Category, "按类别"), (InvGroupBy.Location, "按仓库") })
             {
                 <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
             }
@@ -211,13 +211,13 @@
 @code {
     DateTime? _asOf;
     bool _byValuation = true;
-    string _group = "";
+    InvGroupBy _group = InvGroupBy.None;
 
     // 分组：按类别归到商品类别下；按仓库时每个商品按仓库拆成多行（金额跟随价值分录所属分类账分录的仓库）。
     IEnumerable<IGrouping<string?, CostSpecRow>> Groups(List<CostSpecRow> rows) => _group switch
     {
-        "cat" => rows.GroupBy(r => (string?)(string.IsNullOrEmpty(r.Category) ? "（无类别）" : r.Category)).OrderBy(g => g.Key, StringComparer.Ordinal),
-        "loc" => rows.GroupBy(r => (string?)(r.LocName is { Length: > 0 } n ? n : "（无仓库）")).OrderBy(g => g.Key, StringComparer.Ordinal),
+        InvGroupBy.Category => rows.GroupBy(r => (string?)(string.IsNullOrEmpty(r.Category) ? "（无类别）" : r.Category)).OrderBy(g => g.Key, StringComparer.Ordinal),
+        InvGroupBy.Location => rows.GroupBy(r => (string?)(r.LocName is { Length: > 0 } n ? n : "（无仓库）")).OrderBy(g => g.Key, StringComparer.Ordinal),
         _ => rows.GroupBy(r => (string?)null),
     };
 
@@ -265,7 +265,7 @@
     {
         var qty = new Dictionary<(int, int), decimal>();
         var invoiced = new Dictionary<(int, int), decimal>();
-        var byLoc = _group == "loc";
+        var byLoc = _group == InvGroupBy.Location;
         var locOf = gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
         (int, int) K(int item, int loc) => (item, byLoc ? loc : 0);
         foreach (var e in gl.Iles.Where(e => e.Date <= asOf))

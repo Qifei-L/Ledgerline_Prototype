@@ -32,7 +32,7 @@
         </div>
         <MudCheckBox T="bool" @bind-Value="_includeZero" Label="含零余额库存商品" Color="Color.Primary" Dense="true" Class="ma-0" />
         <div class="ll-seg">
-            @foreach (var (k, label) in new[] { ("", "不分组"), ("cat", "按类别"), ("loc", "按仓库") })
+            @foreach (var (k, label) in new[] { (InvGroupBy.None, "不分组"), (InvGroupBy.Category, "按类别"), (InvGroupBy.Location, "按仓库") })
             {
                 <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
             }
@@ -256,7 +256,7 @@
 @code {
     DateTime? _asOf;
     bool _includeZero;
-    string _group = "";
+    InvGroupBy _group = InvGroupBy.None;
 
     record VGroup(string? Key, List<(ValuationRow R, string? Loc)> Rows);
     record AccRow(string Code, string Name, string Label, decimal Balance, string Href);
@@ -295,11 +295,11 @@
     // 分组：按类别把商品行归到类别下；按仓库把每个商品按仓库拆开（数量看商品分类账的仓库，金额看价值分录所属分类账分录的仓库）。
     List<VGroup> Groups(GlBook gl, List<ValuationRow> rows, DateTime asOf)
     {
-        if (_group == "cat")
+        if (_group == InvGroupBy.Category)
             return rows.GroupBy(r => string.IsNullOrEmpty(r.Item.Category) ? "（无类别）" : r.Item.Category!)
                 .OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new VGroup(g.Key, g.Select(r => (r, (string?)null)).ToList())).ToList();
-        if (_group != "loc")
+        if (_group != InvGroupBy.Location)
             return [new VGroup(null, rows.Select(r => (r, (string?)null)).ToList())];
 
         var inv = gl.InvoicedQtys(asOf);
