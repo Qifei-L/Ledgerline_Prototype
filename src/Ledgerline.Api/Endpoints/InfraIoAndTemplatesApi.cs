@@ -180,8 +180,7 @@ public static class InfraIoAndTemplatesApi
                 if (!string.IsNullOrWhiteSpace(req.ReportCode))
                 {
                     var report = reports.Run(
-                        uid,
-                        bookId,
+                        new Caller(uid, bookId, PlatformHttp.ClientIp(http)),
                         req.ReportCode.Trim(),
                         req.From,
                         req.To,

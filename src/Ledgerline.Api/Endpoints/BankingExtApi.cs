@@ -1,6 +1,4 @@
 using Ledgerline.Application.Banking;
-using Ledgerline.Application.Platform;
-using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -8,72 +6,39 @@ namespace Ledgerline.Api.Endpoints;
 
 /// Book-scoped Minimal APIs for multi-format bank statement import (MT940 / OFX / CAMT.053 / CSV + SHA-256 dedup)
 /// and automatic payment matching rules, scoring sessions, and G/L + AR/AP voucher application.
+/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
 public static class BankingExtApi
 {
     public static void MapBankingExtApi(this WebApplication app)
     {
         var bank = app.MapGroup("/api/books/{bookId:int}/bank");
 
-        bank.MapPost("/import", (HttpContext http, BankImportAndMatchService svc, int bookId, ImportBankStatementReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ImportStatement(uid, bookId, req);
-            }, StatusCodes.Status201Created));
+        bank.MapPost("/import", (HttpContext http, BankImportAndMatchService svc, ImportBankStatementReq req) =>
+            ApiExecutor.App(http, c => svc.ImportStatement(c, req), StatusCodes.Status201Created));
 
-        bank.MapGet("/imports", (HttpContext http, BankImportAndMatchService svc, AccessControlService access, int bookId, string? bankCode, string? bankAccountCode) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BankRead);
-                return svc.ListBatches(bookId, bankCode ?? bankAccountCode);
-            }));
+        bank.MapGet("/imports", (HttpContext http, BankImportAndMatchService svc, string? bankCode, string? bankAccountCode) =>
+            ApiExecutor.App(http, c => svc.ListBatches(c, bankCode ?? bankAccountCode)));
 
-        bank.MapGet("/imported-lines", (HttpContext http, BankImportAndMatchService svc, AccessControlService access, int bookId, string? bankCode, string? bankAccountCode, bool? unmatchedOnly) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BankRead);
-                return svc.ListLines(bookId, bankCode ?? bankAccountCode, unmatchedOnly ?? false);
-            }));
+        bank.MapGet("/imported-lines", (HttpContext http, BankImportAndMatchService svc, string? bankCode, string? bankAccountCode, bool? unmatchedOnly) =>
+            ApiExecutor.App(http, c => svc.ListLines(c, bankCode ?? bankAccountCode, unmatchedOnly ?? false)));
 
-        bank.MapGet("/match-rules", (HttpContext http, BankImportAndMatchService svc, AccessControlService access, int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BankRead);
-                return svc.ListRules(bookId);
-            }));
+        bank.MapGet("/match-rules", (HttpContext http, BankImportAndMatchService svc) =>
+            ApiExecutor.App(http, c => svc.ListRules(c)));
 
-        bank.MapPost("/match-rules", (HttpContext http, BankImportAndMatchService svc, int bookId, UpsertMatchRuleReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.UpsertRule(uid, bookId, req);
-            }));
+        bank.MapPost("/match-rules", (HttpContext http, BankImportAndMatchService svc, UpsertMatchRuleReq req) =>
+            ApiExecutor.App(http, c => svc.UpsertRule(c, req)));
 
-        bank.MapDelete("/match-rules/{ruleId:int}", (HttpContext http, BankImportAndMatchService svc, AccessControlService access, int bookId, int ruleId) =>
-            PlatformHttp.Run(() =>
+        bank.MapDelete("/match-rules/{ruleId:int}", (HttpContext http, BankImportAndMatchService svc, int ruleId) =>
+            ApiExecutor.App(http, c =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.BankReconcile);
-                if (!svc.DeleteRule(bookId, ruleId))
-                    throw new NotFoundDomainException($"匹配规则不存在：#{ruleId}");
+                svc.DeleteRule(c, ruleId);
                 return new { ok = true, ruleId };
             }));
 
-        bank.MapPost("/match/run", (HttpContext http, BankImportAndMatchService svc, int bookId, RunPaymentMatchReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.RunMatch(uid, bookId, req ?? new RunPaymentMatchReq());
-            }));
+        bank.MapPost("/match/run", (HttpContext http, BankImportAndMatchService svc, RunPaymentMatchReq? req) =>
+            ApiExecutor.App(http, c => svc.RunMatch(c, req ?? new RunPaymentMatchReq())));
 
-        bank.MapPost("/match/{sessionId:int}/apply", (HttpContext http, BankImportAndMatchService svc, int bookId, int sessionId, ApplyProposalsReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ApplyProposals(uid, bookId, sessionId, req?.LineIds);
-            }));
+        bank.MapPost("/match/{sessionId:int}/apply", (HttpContext http, BankImportAndMatchService svc, int sessionId, ApplyProposalsReq? req) =>
+            ApiExecutor.App(http, c => svc.ApplyProposals(c, sessionId, req?.LineIds)));
     }
 }

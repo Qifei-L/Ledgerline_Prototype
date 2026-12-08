@@ -141,14 +141,13 @@ public static class PlatformApi
                 return mgr.ResetBook(uid, id, req?.Empty ?? false, PlatformHttp.ClientIp(http));
             }));
 
-        books.MapGet("/{id:int}/gl/summary", (HttpContext http, MultiBookManager mgr, AccessControlService access, int id) =>
+        books.MapGet("/{id:int}/gl/summary", (HttpContext http, MultiBookManager mgr, BookCommandExecutor exec, int id) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, id, Permissions.GlRead);
-                var (rec, gl) = mgr.ResolveBook(id, null);
-                lock (gl)
+                return exec.Read(new Caller(uid, id, PlatformHttp.ClientIp(http)), Permissions.GlRead, gl =>
                 {
+                    var rec = mgr.ResolveBook(id, null).Record;
                     return new
                     {
                         bookId = rec.Id,
@@ -168,7 +167,7 @@ public static class PlatformApi
                         items = gl.M.Items.Count,
                         bankAccounts = gl.M.BankAccounts.Count
                     };
-                }
+                });
             }));
 
         // Book-scoped RBAC members

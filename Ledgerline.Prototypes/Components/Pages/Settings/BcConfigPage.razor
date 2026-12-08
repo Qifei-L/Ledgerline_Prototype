@@ -666,6 +666,8 @@
     int _activeTab;
     int _bookId;
     int _actorUserId;
+    /// 这页按谁的权限读写 BC 设置（经统一入口）。
+    Caller Me => new(_actorUserId, _bookId);
 
     // Tab 1: Setups
     DateTime? _glFrom, _glTo;
@@ -739,7 +741,7 @@
 
     void LoadAll()
     {
-        var glSetup = BcConfig.GetGlSetup(_actorUserId, _bookId);
+        var glSetup = BcConfig.GetGlSetup(Me);
         _glFrom = glSetup.AllowPostingFrom;
         _glTo = glSetup.AllowPostingTo;
         _glCurrency = glSetup.LocalCurrencyCode;
@@ -749,7 +751,7 @@
         _glUnrealizedVat = glSetup.UnrealizedVatEnabled;
         _glRegisterTime = glSetup.RegisterTime;
 
-        var sales = BcConfig.GetSalesSetup(_actorUserId, _bookId);
+        var sales = BcConfig.GetSalesSetup(Me);
         _salesExactCost = sales.ExactCostReversingMandatory;
         _salesCreditWarn = sales.CreditLimitWarning;
         _salesBlockCredit = sales.BlockOverCreditLimit;
@@ -758,7 +760,7 @@
         _salesDirectCm = sales.AllowDirectCreditMemo;
         _salesDirectDn = sales.AllowDirectDebitNote;
 
-        var purch = BcConfig.GetPurchaseSetup(_actorUserId, _bookId);
+        var purch = BcConfig.GetPurchaseSetup(Me);
         _purchExactCost = purch.ExactCostReversingMandatory;
         _purchExtDoc = purch.ExtDocNoMandatory;
         _purchStrictPrice = purch.StrictPurchasePricing;
@@ -772,9 +774,9 @@
 
         _users = Access.ListUsers(_actorUserId, _bookId);
         if (_uUserId == 0) _uUserId = _users.FirstOrDefault()?.Id ?? _actorUserId;
-        _userSetups = BcConfig.ListUserSetups(_actorUserId, _bookId);
+        _userSetups = BcConfig.ListUserSetups(Me);
 
-        _dimensions = BcConfig.ListDimensions(_actorUserId, _bookId);
+        _dimensions = BcConfig.ListDimensions(Me);
         if (_dimensions.Count > 0)
         {
             if (!_dimensions.Any(d => d.Code == _valDimCode)) _valDimCode = _dimensions[0].Code;
@@ -782,11 +784,11 @@
             if (!_dimensions.Any(d => d.Code == _cmbDim1)) _cmbDim1 = _dimensions[0].Code;
             if (!_dimensions.Any(d => d.Code == _cmbDim2)) _cmbDim2 = _dimensions.Count > 1 ? _dimensions[1].Code : _dimensions[0].Code;
         }
-        _defaultDims = BcConfig.ListDefaultDimensions(_actorUserId, _bookId);
-        _dimCombos = BcConfig.ListDimensionCombinations(_actorUserId, _bookId);
+        _defaultDims = BcConfig.ListDefaultDimensions(Me);
+        _dimCombos = BcConfig.ListDimensionCombinations(Me);
 
-        _uoms = BcConfig.ListItemUoms(_actorUserId, _bookId);
-        _variants = BcConfig.ListItemVariants(_actorUserId, _bookId);
+        _uoms = BcConfig.ListItemUoms(Me);
+        _variants = BcConfig.ListItemVariants(Me);
         var firstItem = Gl.M.Items.FirstOrDefault()?.No ?? "";
         if (string.IsNullOrWhiteSpace(_uomItemCode)) _uomItemCode = firstItem;
         if (string.IsNullOrWhiteSpace(_convItemCode)) _convItemCode = firstItem;
@@ -799,7 +801,7 @@
     {
         try
         {
-            BcConfig.UpdateGlSetup(_actorUserId, _bookId, new UpdateGlSetupReq(
+            BcConfig.UpdateGlSetup(Me,new UpdateGlSetupReq(
                 AllowPostingFrom: _glFrom,
                 AllowPostingTo: _glTo,
                 RegisterTime: _glRegisterTime,
@@ -825,7 +827,7 @@
     {
         try
         {
-            BcConfig.UpdateSalesSetup(_actorUserId, _bookId, new UpdateSalesSetupReq(
+            BcConfig.UpdateSalesSetup(Me,new UpdateSalesSetupReq(
                 ExactCostReversingMandatory: _salesExactCost,
                 CreditLimitWarning: _salesCreditWarn,
                 BlockOverCreditLimit: _salesBlockCredit,
@@ -842,7 +844,7 @@
     {
         try
         {
-            BcConfig.UpdatePurchaseSetup(_actorUserId, _bookId, new UpdatePurchaseSetupReq(
+            BcConfig.UpdatePurchaseSetup(Me,new UpdatePurchaseSetupReq(
                 ExactCostReversingMandatory: _purchExactCost,
                 ExtDocNoMandatory: _purchExtDoc,
                 ReceiptOnInvoice: _purchRecOnInv,
@@ -884,14 +886,14 @@
     {
         try
         {
-            BcConfig.UpsertUserSetup(_actorUserId, _bookId, new UpsertUserPostingSetupReq(
+            BcConfig.UpsertUserSetup(Me,new UpsertUserPostingSetupReq(
                 UserId: UserId.From(_uUserId),
                 AllowPostingFrom: _uFrom,
                 AllowPostingTo: _uTo,
                 SalesRespCenter: _uSalesResp,
                 PurchaseRespCenter: _uPurchResp,
                 Notes: _uNotes));
-            _userSetups = BcConfig.ListUserSetups(_actorUserId, _bookId);
+            _userSetups = BcConfig.ListUserSetups(Me);
             Snackbar.Add("用户允许过账窗口已保存", Severity.Success);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -901,8 +903,8 @@
     {
         try
         {
-            BcConfig.DeleteUserSetup(_actorUserId, _bookId, targetUserId);
-            _userSetups = BcConfig.ListUserSetups(_actorUserId, _bookId);
+            BcConfig.DeleteUserSetup(Me,targetUserId);
+            _userSetups = BcConfig.ListUserSetups(Me);
             Snackbar.Add($"已移除 {username} 的独立过账窗口", Severity.Info);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -912,9 +914,9 @@
     {
         try
         {
-            BcConfig.UpsertDimension(_actorUserId, _bookId, new UpsertDimensionReq(
+            BcConfig.UpsertDimension(Me,new UpsertDimensionReq(
                 Code: _dimCode, Name: _dimName, IsGlobal1: _dimGlobal1, IsGlobal2: _dimGlobal2));
-            _dimensions = BcConfig.ListDimensions(_actorUserId, _bookId);
+            _dimensions = BcConfig.ListDimensions(Me);
             _dimCode = ""; _dimName = ""; _dimGlobal1 = false; _dimGlobal2 = false;
             Snackbar.Add("维度已保存", Severity.Success);
         }
@@ -925,8 +927,8 @@
     {
         try
         {
-            BcConfig.UpsertDimensionValue(_actorUserId, _bookId, _valDimCode, new UpsertDimensionValueReq(_valCode, _valName));
-            _dimensions = BcConfig.ListDimensions(_actorUserId, _bookId);
+            BcConfig.UpsertDimensionValue(Me,_valDimCode, new UpsertDimensionValueReq(_valCode, _valName));
+            _dimensions = BcConfig.ListDimensions(Me);
             _valCode = ""; _valName = "";
             Snackbar.Add("维度值已添加", Severity.Success);
         }
@@ -937,14 +939,14 @@
     {
         try
         {
-            BcConfig.UpsertDefaultDimension(_actorUserId, _bookId, new UpsertDefaultDimensionReq(
+            BcConfig.UpsertDefaultDimension(Me,new UpsertDefaultDimensionReq(
                 Id: null,
                 EntityType: _defEntityType,
                 EntityCode: _defEntityCode,
                 DimensionCode: _defDimCode,
                 DimensionValueCode: string.IsNullOrWhiteSpace(_defDimVal) ? null : _defDimVal,
                 ValuePosting: _defValuePosting));
-            _defaultDims = BcConfig.ListDefaultDimensions(_actorUserId, _bookId);
+            _defaultDims = BcConfig.ListDefaultDimensions(Me);
             _defEntityCode = ""; _defDimVal = "";
             Snackbar.Add("默认维度规则已保存", Severity.Success);
         }
@@ -955,8 +957,8 @@
     {
         try
         {
-            BcConfig.DeleteDefaultDimension(_actorUserId, _bookId, id);
-            _defaultDims = BcConfig.ListDefaultDimensions(_actorUserId, _bookId);
+            BcConfig.DeleteDefaultDimension(Me,id);
+            _defaultDims = BcConfig.ListDefaultDimensions(Me);
             Snackbar.Add("默认维度规则已删除", Severity.Info);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -972,9 +974,9 @@
             {
                 pairs = [new DimValuePair { Dim1Value = _cmbPairVal1.Trim(), Dim2Value = _cmbPairVal2.Trim() }];
             }
-            BcConfig.UpsertDimensionCombination(_actorUserId, _bookId, new UpsertDimensionCombinationReq(
+            BcConfig.UpsertDimensionCombination(Me,new UpsertDimensionCombinationReq(
                 Id: null, Dimension1Code: _cmbDim1, Dimension2Code: _cmbDim2, RuleType: _cmbRuleType, BlockedPairs: pairs));
-            _dimCombos = BcConfig.ListDimensionCombinations(_actorUserId, _bookId);
+            _dimCombos = BcConfig.ListDimensionCombinations(Me);
             _cmbPairVal1 = ""; _cmbPairVal2 = "";
             Snackbar.Add("维度组合限制已保存", Severity.Success);
         }
@@ -985,8 +987,8 @@
     {
         try
         {
-            BcConfig.DeleteDimensionCombination(_actorUserId, _bookId, id);
-            _dimCombos = BcConfig.ListDimensionCombinations(_actorUserId, _bookId);
+            BcConfig.DeleteDimensionCombination(Me,id);
+            _dimCombos = BcConfig.ListDimensionCombinations(Me);
             Snackbar.Add("维度组合限制已删除", Severity.Info);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -996,9 +998,9 @@
     {
         try
         {
-            BcConfig.UpsertItemUom(_actorUserId, _bookId, new UpsertItemUomReq(
+            BcConfig.UpsertItemUom(Me,new UpsertItemUomReq(
                 Id: null, ItemCode: _uomItemCode, Code: _uomCode, QtyPerUnitOfMeasure: _uomQtyPer, IsBase: _uomIsBase));
-            _uoms = BcConfig.ListItemUoms(_actorUserId, _bookId);
+            _uoms = BcConfig.ListItemUoms(Me);
             Snackbar.Add($"商品 {_uomItemCode} 的计量单位 {_uomCode} 已保存", Severity.Success);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -1008,8 +1010,8 @@
     {
         try
         {
-            BcConfig.DeleteItemUom(_actorUserId, _bookId, id);
-            _uoms = BcConfig.ListItemUoms(_actorUserId, _bookId);
+            BcConfig.DeleteItemUom(Me,id);
+            _uoms = BcConfig.ListItemUoms(Me);
             Snackbar.Add("计量单位已删除", Severity.Info);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -1021,7 +1023,7 @@
         _convResult = null;
         try
         {
-            _convResult = BcConfig.ConvertToBaseQtyDetailed(_actorUserId, _bookId, _convItemCode, _convUomCode, _convQty);
+            _convResult = BcConfig.ConvertToBaseQtyDetailed(Me,_convItemCode, _convUomCode, _convQty);
         }
         catch (Exception ex) { _convErr = ex.Message; }
     }
@@ -1030,9 +1032,9 @@
     {
         try
         {
-            BcConfig.UpsertItemVariant(_actorUserId, _bookId, new UpsertItemVariantReq(
+            BcConfig.UpsertItemVariant(Me,new UpsertItemVariantReq(
                 Id: null, ItemCode: _varItemCode, Code: _varCode, Description: _varDesc, Blocked: _varBlocked));
-            _variants = BcConfig.ListItemVariants(_actorUserId, _bookId);
+            _variants = BcConfig.ListItemVariants(Me);
             _varCode = ""; _varDesc = ""; _varBlocked = false;
             Snackbar.Add("物料变体已保存", Severity.Success);
         }
@@ -1043,8 +1045,8 @@
     {
         try
         {
-            BcConfig.DeleteItemVariant(_actorUserId, _bookId, id);
-            _variants = BcConfig.ListItemVariants(_actorUserId, _bookId);
+            BcConfig.DeleteItemVariant(Me,id);
+            _variants = BcConfig.ListItemVariants(Me);
             Snackbar.Add("物料变体已删除", Severity.Info);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -1055,7 +1057,7 @@
         _previewRole = roleCode;
         try
         {
-            _roleWorkbench = BcConfig.GetRoleCenterForUser(_bookId, _actorUserId, roleCode);
+            _roleWorkbench = BcConfig.GetRoleCenterForUser(Me, roleCode);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }

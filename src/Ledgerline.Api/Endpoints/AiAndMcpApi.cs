@@ -67,7 +67,7 @@ public static class AiAndMcpApi
             ILlmClient llm,
             AccountingSkillsService skills,
             MultiBookManager books,
-            AccessControlService access,
+            BookCommandExecutor exec,
             AiChatReq req,
             CancellationToken ct) =>
             RunAsync(async () =>
@@ -96,16 +96,15 @@ public static class AiAndMcpApi
                 {
                     var rec = books.FindRecord(bid)
                         ?? throw new NotFoundDomainException($"账套不存在：#{bid}");
-                    access.RequirePermission(uid, bid, Permissions.BooksRead);
-                    var gl = books.GetLiveBook(bid);
-                    lock (gl)
+                    exec.Read(new Caller(uid, bid, PlatformHttp.ClientIp(http)), Permissions.BooksRead, gl =>
                     {
                         systemBuilder.AppendLine();
                         systemBuilder.AppendLine($"--- Active Book Context (#{rec.Id} {rec.Code}) ---");
                         systemBuilder.AppendLine($"Company: {rec.Name} | Country: {rec.Country} | Base Currency: {rec.Currency}");
                         systemBuilder.AppendLine($"Allowed Posting Period: {gl.AllowFrom:yyyy-MM-dd} .. {gl.AllowTo:yyyy-MM-dd} | Work Date: {gl.WorkDate:yyyy-MM-dd}");
                         systemBuilder.AppendLine($"Accounts: {gl.M.Accounts.Count}, Posted Docs: {gl.Docs.Count(d => d.Posted)}, G/L Entries: {gl.Entries.Count}, Taxes: {string.Join(", ", gl.M.Taxes.Select(t => t.Code))}");
-                    }
+                        return 0;
+                    });
                 }
 
                 var llmReq = new LlmRequest(
@@ -150,7 +149,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mcp.Invoke(uid, bookId, req.Tool, req.Args, PlatformHttp.ClientIp(http));
+                return mcp.Invoke(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), req.Tool, req.Args);
             }));
 
         app.MapPost("/api/books/{bookId:int}/mcp/confirm/{token}", (
@@ -161,7 +160,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mcp.ConfirmAndExecute(uid, bookId, token, PlatformHttp.ClientIp(http));
+                return mcp.ConfirmAndExecute(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), token);
             }));
 
         // ============================================================
@@ -176,7 +175,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                var (meta, bytes) = files.Download(uid, bookId, fileId);
+                var (meta, bytes) = files.Download(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), fileId);
                 return extractor.Extract(meta.FileName, meta.ContentType, bytes);
             }));
     }

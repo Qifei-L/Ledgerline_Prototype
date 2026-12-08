@@ -1,6 +1,4 @@
 using Ledgerline.Application.FixedAssets;
-using Ledgerline.Application.Platform;
-using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -8,151 +6,70 @@ namespace Ledgerline.Api.Endpoints;
 
 /// Minimal APIs for multi-book Fixed Assets (cards, depreciation books, acquisition, depreciation,
 /// write-down/appreciation, reclassification, disposal, schedule, ledger, register, and insurance).
+/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
 public static class FixedAssetsApi
 {
     public static void MapFixedAssetsApi(this WebApplication app)
     {
         var fa = app.MapGroup("/api/books/{bookId:int}/fixed-assets");
 
-        // ---------- Fixed Asset Master Cards ----------
+        // ---------- Asset Cards ----------
 
-        fa.MapGet("", (HttpContext http, FixedAssetService svc, AccessControlService access, int bookId,
-            string? status, string? classCode, string? locationCode) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListAssets(bookId, status, classCode, locationCode);
-            }));
+        fa.MapGet("", (HttpContext http, FixedAssetService svc, string? status, string? classCode, string? locationCode) =>
+            ApiExecutor.App(http, c => svc.ListAssets(c, status, classCode, locationCode)));
 
-        fa.MapPost("", (HttpContext http, FixedAssetService svc, int bookId, CreateFixedAssetReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateAsset(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        fa.MapPost("", (HttpContext http, FixedAssetService svc, CreateFixedAssetReq req) =>
+            ApiExecutor.App(http, c => svc.CreateAsset(c, req), StatusCodes.Status201Created));
 
-        fa.MapGet("/{id:int}", (HttpContext http, FixedAssetService svc, AccessControlService access, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.GetAssetDetail(bookId, id);
-            }));
+        fa.MapGet("/{id:int}", (HttpContext http, FixedAssetService svc, int id) =>
+            ApiExecutor.App(http, c => svc.GetAssetDetail(c, id)));
 
-        fa.MapPut("/{id:int}", (HttpContext http, FixedAssetService svc, int bookId, int id, UpdateFixedAssetReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.UpdateAsset(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        fa.MapPut("/{id:int}", (HttpContext http, FixedAssetService svc, int id, UpdateFixedAssetReq req) =>
+            ApiExecutor.App(http, c => svc.UpdateAsset(c, id, req)));
 
-        fa.MapPut("/{id:int}/code", (HttpContext http, FixedAssetService svc, int bookId, int id, RenameAssetCodeReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.RenameAssetCode(uid, bookId, id, req.Code, PlatformHttp.ClientIp(http));
-            }));
+        fa.MapPut("/{id:int}/code", (HttpContext http, FixedAssetService svc, int id, RenameAssetCodeReq req) =>
+            ApiExecutor.App(http, c => svc.RenameAssetCode(c, id, req.Code)));
 
-        fa.MapPut("/{id:int}/books/{depBookCode}", (HttpContext http, FixedAssetService svc, int bookId, int id,
-            string depBookCode, AssignAssetBookReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.AssignDepreciationBook(uid, bookId, id, depBookCode, req, PlatformHttp.ClientIp(http));
-            }));
+        fa.MapPut("/{id:int}/books/{depBookCode}", (HttpContext http, FixedAssetService svc, int id, string depBookCode, AssignAssetBookReq req) =>
+            ApiExecutor.App(http, c => svc.AssignDepreciationBook(c, id, depBookCode, req)));
 
-        // ---------- Acquisition, Depreciation, Adjustment, Reclassification, Disposal ----------
+        // ---------- Acquisition, Depreciation, Adjustments, Reclassification, Disposal ----------
 
-        fa.MapPost("/{id:int}/acquire", (HttpContext http, FixedAssetService svc, int bookId, int id, FaAcquireReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.PostAcquisition(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        fa.MapPost("/{id:int}/acquire", (HttpContext http, FixedAssetService svc, int id, FaAcquireReq req) =>
+            ApiExecutor.App(http, c => svc.PostAcquisition(c, id, req)));
 
-        fa.MapPost("/depreciation/preview", (HttpContext http, FixedAssetService svc, AccessControlService access,
-            int bookId, FaDepCalcReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.CalculateDepreciation(bookId, req);
-            }));
+        fa.MapPost("/depreciation/preview", (HttpContext http, FixedAssetService svc, FaDepCalcReq req) =>
+            ApiExecutor.App(http, c => svc.CalculateDepreciation(c, req)));
 
-        fa.MapPost("/depreciation/post", (HttpContext http, FixedAssetService svc, int bookId, FaDepCalcReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.PostDepreciation(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }));
+        fa.MapPost("/depreciation/post", (HttpContext http, FixedAssetService svc, FaDepCalcReq req) =>
+            ApiExecutor.App(http, c => svc.PostDepreciation(c, req)));
 
-        fa.MapPost("/{id:int}/adjust", (HttpContext http, FixedAssetService svc, int bookId, int id, FaAdjustReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.PostWriteDownOrAppreciation(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        fa.MapPost("/{id:int}/adjust", (HttpContext http, FixedAssetService svc, int id, FaAdjustReq req) =>
+            ApiExecutor.App(http, c => svc.PostWriteDownOrAppreciation(c, id, req)));
 
-        fa.MapPost("/reclassify", (HttpContext http, FixedAssetService svc, int bookId, FaReclassifyReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ReclassifyAsset(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }));
+        fa.MapPost("/reclassify", (HttpContext http, FixedAssetService svc, FaReclassifyReq req) =>
+            ApiExecutor.App(http, c => svc.ReclassifyAsset(c, req)));
 
-        fa.MapPost("/{id:int}/dispose", (HttpContext http, FixedAssetService svc, int bookId, int id, FaDisposeReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.DisposeAsset(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        fa.MapPost("/{id:int}/dispose", (HttpContext http, FixedAssetService svc, int id, FaDisposeReq req) =>
+            ApiExecutor.App(http, c => svc.DisposeAsset(c, id, req)));
 
-        // ---------- Schedule, Ledger & Asset Register Report ----------
+        // ---------- Schedule, Ledger, Register ----------
 
-        fa.MapGet("/{id:int}/schedule", (HttpContext http, FixedAssetService svc, AccessControlService access,
-            int bookId, int id, string? bookCode) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.GetDepreciationSchedule(bookId, id, bookCode);
-            }));
+        fa.MapGet("/{id:int}/schedule", (HttpContext http, FixedAssetService svc, int id, string? bookCode) =>
+            ApiExecutor.App(http, c => svc.GetDepreciationSchedule(c, id, bookCode)));
 
-        fa.MapGet("/ledger", (HttpContext http, FixedAssetService svc, AccessControlService access,
-            int bookId, int? assetId, string? bookCode) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListLedgerEntries(bookId, assetId, bookCode);
-            }));
+        fa.MapGet("/ledger", (HttpContext http, FixedAssetService svc, int? assetId, string? bookCode) =>
+            ApiExecutor.App(http, c => svc.ListLedgerEntries(c, assetId, bookCode)));
 
-        fa.MapGet("/register", (HttpContext http, FixedAssetService svc, AccessControlService access,
-            int bookId, string? bookCode, DateTime? asOfDate, bool? includeDisposed) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.GetRegisterReport(bookId, bookCode, asOfDate, includeDisposed ?? true);
-            }));
+        fa.MapGet("/register", (HttpContext http, FixedAssetService svc, string? bookCode, DateTime? asOfDate, bool? includeDisposed) =>
+            ApiExecutor.App(http, c => svc.GetRegisterReport(c, bookCode, asOfDate, includeDisposed ?? true)));
 
         // ---------- Insurance Policies ----------
 
-        fa.MapGet("/insurance", (HttpContext http, FixedAssetService svc, AccessControlService access,
-            int bookId, DateTime? asOfDate) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListInsurance(bookId, asOfDate);
-            }));
+        fa.MapGet("/insurance", (HttpContext http, FixedAssetService svc, DateTime? asOfDate) =>
+            ApiExecutor.App(http, c => svc.ListInsurance(c, asOfDate)));
 
-        fa.MapPost("/insurance", (HttpContext http, FixedAssetService svc, int bookId, CreateInsuranceReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateInsurance(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        fa.MapPost("/insurance", (HttpContext http, FixedAssetService svc, CreateInsuranceReq req) =>
+            ApiExecutor.App(http, c => svc.CreateInsurance(c, req), StatusCodes.Status201Created));
     }
 }

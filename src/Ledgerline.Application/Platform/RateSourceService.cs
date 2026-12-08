@@ -8,16 +8,18 @@ public sealed class RateSourceService
 {
     readonly IReadOnlyDictionary<string, IRateSourceProvider> _providers;
     readonly MultiBookManager _books;
-    readonly AccessControlService _access;
+    readonly BookCommandExecutor _exec;
+
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只写汇率，不过账");
 
     public RateSourceService(
         IEnumerable<IRateSourceProvider> providers,
         MultiBookManager books,
-        AccessControlService access)
+        BookCommandExecutor exec)
     {
         _providers = providers.ToDictionary(p => p.Info.Code.Trim().ToUpperInvariant(), p => p, StringComparer.OrdinalIgnoreCase);
         _books = books;
-        _access = access;
+        _exec = exec;
     }
 
     public IReadOnlyList<RateSourceInfo> ListSources() =>
@@ -38,17 +40,16 @@ public sealed class RateSourceService
     }
 
     public async Task<RateSyncResult> SyncIntoBookAsync(
-        int actorUserId,
-        int bookId,
+        Caller c,
         string sourceCode,
         DateTime date,
         CancellationToken ct = default)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        _access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
+        // 先过权限再去外部拉汇率：没权限的人不会触发外部请求（写入时入口还会再查一次）。
+        _exec.Read(c, Permissions.SettingsManage, _ => 0);
 
-        var rec = _books.FindRecord(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var rec = _books.FindRecord(c.BookId)
+            ?? throw new NotFoundDomainException($"账套不存在：#{c.BookId}");
 
         var provider = ResolveProvider(sourceCode);
         var effectiveDate = date == default ? DateTime.UtcNow.Date : date.Date;
@@ -57,14 +58,32 @@ public sealed class RateSourceService
         if (fetched.Count == 0)
             throw new ArgumentException($"汇率源 {provider.Info.Code} 在 {effectiveDate:yyyy-MM-dd} 未返回任何汇率数据");
 
-        var gl = _books.GetLiveBook(bookId);
+        var (bookCurrency, rateDate, currenciesAdded, ratesRecorded, syncedCurrencies) = _exec.Write(
+            c, Permissions.SettingsManage, NoPosting, "rates.synced",
+            gl => WriteRates(gl, provider, fetched),
+            _ => provider.Info.Code);
+
+        return new RateSyncResult(
+            rec.Id,
+            rec.Code,
+            bookCurrency,
+            provider.Info.Code,
+            rateDate,
+            currenciesAdded,
+            ratesRecorded,
+            syncedCurrencies,
+            DateTime.UtcNow);
+    }
+
+    static (string BookCurrency, DateTime RateDate, int CurrenciesAdded, int RatesRecorded, List<string> Synced) WriteRates(
+        GlBook gl, IRateSourceProvider provider, IReadOnlyList<FetchedExchangeRate> fetched)
+    {
         var syncedCurrencies = new List<string>();
         int currenciesAdded = 0;
         int ratesRecorded = 0;
         string bookCurrency;
         DateTime rateDate;
 
-        lock (gl)
         {
             bookCurrency = gl.M.Company.Currency.Trim().ToUpperInvariant();
             rateDate = fetched.Max(r => r.Date).Date;
@@ -114,29 +133,9 @@ public sealed class RateSourceService
                 ratesRecorded++;
                 syncedCurrencies.Add(targetCode);
             }
-
-            gl.Save();
         }
 
-        _access.Log(
-            actor,
-            bookId,
-            "rates.synced",
-            provider.Info.Code,
-            $"从 {provider.Info.Code} 同步 {rateDate:yyyy-MM-dd} 汇率至账套 {rec.Code}（新增币种 {currenciesAdded}，写入汇率 {ratesRecorded}）",
-            true,
-            null);
-
-        return new RateSyncResult(
-            rec.Id,
-            rec.Code,
-            bookCurrency,
-            provider.Info.Code,
-            rateDate,
-            currenciesAdded,
-            ratesRecorded,
-            syncedCurrencies,
-            DateTime.UtcNow);
+        return (bookCurrency, rateDate, currenciesAdded, ratesRecorded, syncedCurrencies);
     }
 
     IRateSourceProvider ResolveProvider(string sourceCode)

@@ -193,25 +193,26 @@ public sealed record SettleSubcontractResult(
 /// Manufacturing application service porting multi-version Production BOMs, Work Centers, Routings,
 /// bottom-up Standard Cost Roll-Up, multi-level net MRP planning, Shopfloor output/scrap/variance,
 /// Subcontracting, and G/L finish/settlement posting via GlOps.Post.
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
 public sealed class ManufacturingService(
     IManufacturingStore store,
-    MultiBookManager books,
-    AccessControlService access,
-    IBookClock clock)
+    BookCommandExecutor exec)
 {
     const int MaxBomDepth = 50;
     readonly object _opLock = new();
 
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改生产记录，不过账");
+    static readonly ApprovalRequirement MfgPosting = ApprovalRequirement.Exempt("生产领料、工费、完工、委外结算凭证，沿用原来不走审批");
+
     // ---------- Production BOM CRUD & Certification ----------
 
-    public IReadOnlyList<ProductionBom> ListBoms(int bookId, string? code = null, string? parentItemCode = null) =>
-        store.ListBoms(bookId, code, parentItemCode);
+    public IReadOnlyList<ProductionBom> ListBoms(Caller caller, string? code = null, string? parentItemCode = null) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListBoms(caller.BookId, code, parentItemCode)));
 
-    public ProductionBom CreateBom(int actorUserId, int bookId, CreateBomReq req, string? ip = null)
+    public ProductionBom CreateBom(Caller caller, CreateBomReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.bom_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
+        var bookId = caller.BookId;
         var code = NormalizeCode(req.Code, "BOM 编号");
         var version = string.IsNullOrWhiteSpace(req.Version) ? "V1" : NormalizeCode(req.Version, "BOM 版本");
         var parentItem = NormalizeItemKey(req.ParentItemCode, "父项物料编码");
@@ -231,7 +232,7 @@ public sealed class ManufacturingService(
                 Version = version,
                 ParentItemCode = parentItem,
                 Status = status,
-                EffectiveFrom = (req.EffectiveFrom ?? clock.TodayInBook(bookId)).Date,
+                EffectiveFrom = (req.EffectiveFrom ?? exec.TodayInBook(bookId)).Date,
                 Lines = lines
             };
 
@@ -241,16 +242,13 @@ public sealed class ManufacturingService(
             created = store.AddBom(candidate);
         }
 
-        access.Log(actor, bookId, "mfg.bom_created", $"{created.Code}:{created.Version}",
-            $"创建生产 BOM {created.Code} ({created.Version})，父项 {created.ParentItemCode}，共 {created.Lines.Count} 行", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => $"{r.Code}:{r.Version}");
 
-    public ProductionBom UpdateBom(int actorUserId, int bookId, int bomId, UpdateBomReq req, string? ip = null)
+    public ProductionBom UpdateBom(Caller caller, int bomId, UpdateBomReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.bom_updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
+        var bookId = caller.BookId;
         ProductionBom saved;
         lock (_opLock)
         {
@@ -277,16 +275,13 @@ public sealed class ManufacturingService(
             saved = store.UpdateBom(existing);
         }
 
-        access.Log(actor, bookId, "mfg.bom_updated", $"{saved.Code}:{saved.Version}",
-            $"更新生产 BOM #{saved.Id} {saved.Code} ({saved.Version})，状态 {saved.Status}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => $"{r.Code}:{r.Version}");
 
-    public ProductionBom CertifyBom(int actorUserId, int bookId, int bomId, string? ip = null)
+    public ProductionBom CertifyBom(Caller caller, int bomId) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.bom_certified", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
+        var bookId = caller.BookId;
         ProductionBom saved;
         lock (_opLock)
         {
@@ -302,41 +297,35 @@ public sealed class ManufacturingService(
             saved = store.UpdateBom(bom);
         }
 
-        access.Log(actor, bookId, "mfg.bom_certified", $"{saved.Code}:{saved.Version}",
-            $"认证生产 BOM #{saved.Id} {saved.Code} ({saved.Version})", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => $"{r.Code}:{r.Version}");
 
-    public ProductionBom CloseBom(int actorUserId, int bookId, int bomId, string? ip = null)
+    public ProductionBom CloseBom(Caller caller, int bomId) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.bom_closed", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
         ProductionBom saved;
         lock (_opLock)
         {
-            var bom = store.FindBomById(bookId, bomId)
+            var bom = store.FindBomById(caller.BookId, bomId)
                 ?? throw new NotFoundDomainException($"生产 BOM 不存在：#{bomId}");
 
             bom.Status = BomStatus.Closed;
             saved = store.UpdateBom(bom);
         }
 
-        access.Log(actor, bookId, "mfg.bom_closed", $"{saved.Code}:{saved.Version}",
-            $"关闭生产 BOM #{saved.Id} {saved.Code} ({saved.Version})", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => $"{r.Code}:{r.Version}");
 
     // ---------- Work Center CRUD ----------
 
-    public IReadOnlyList<WorkCenter> ListWorkCenters(int bookId) =>
-        store.ListWorkCenters(bookId);
+    public IReadOnlyList<WorkCenter> ListWorkCenters(Caller caller) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListWorkCenters(caller.BookId)));
 
-    public WorkCenter CreateWorkCenter(int actorUserId, int bookId, CreateWorkCenterReq req, string? ip = null)
+    public WorkCenter CreateWorkCenter(Caller caller, CreateWorkCenterReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.work_center_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
+        gl.M.RequireModuleFeature(ModuleFeature.Routings);
+        var bookId = caller.BookId;
 
         var code = NormalizeCode(req.Code, "工作中心编号");
         var name = AccessControlService.NormalizeRequired(req.Name, "工作中心名称");
@@ -360,21 +349,18 @@ public sealed class ManufacturingService(
             });
         }
 
-        access.Log(actor, bookId, "mfg.work_center_created", created.Code,
-            $"创建工作中心 {created.Code} {created.Name}", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.Code);
 
-    public WorkCenter UpdateWorkCenter(int actorUserId, int bookId, int workCenterId, UpdateWorkCenterReq req, string? ip = null)
+    public WorkCenter UpdateWorkCenter(Caller caller, int workCenterId, UpdateWorkCenterReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.work_center_updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
+        gl.M.RequireModuleFeature(ModuleFeature.Routings);
 
         WorkCenter saved;
         lock (_opLock)
         {
-            var wc = store.FindWorkCenterById(bookId, workCenterId)
+            var wc = store.FindWorkCenterById(caller.BookId, workCenterId)
                 ?? throw new NotFoundDomainException($"工作中心不存在：#{workCenterId}");
 
             if (req.Name != null) wc.Name = AccessControlService.NormalizeRequired(req.Name, "工作中心名称");
@@ -387,21 +373,19 @@ public sealed class ManufacturingService(
             saved = store.UpdateWorkCenter(wc);
         }
 
-        access.Log(actor, bookId, "mfg.work_center_updated", saved.Code,
-            $"更新工作中心 #{saved.Id} {saved.Code} {saved.Name}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.Code);
 
     // ---------- Routing CRUD & Certification ----------
 
-    public IReadOnlyList<Routing> ListRoutings(int bookId, string? code = null) =>
-        store.ListRoutings(bookId, code);
+    public IReadOnlyList<Routing> ListRoutings(Caller caller, string? code = null) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListRoutings(caller.BookId, code)));
 
-    public Routing CreateRouting(int actorUserId, int bookId, CreateRoutingReq req, string? ip = null)
+    public Routing CreateRouting(Caller caller, CreateRoutingReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.routing_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
+        gl.M.RequireModuleFeature(ModuleFeature.Routings);
+        var bookId = caller.BookId;
 
         var code = NormalizeCode(req.Code, "工艺路线编号");
         var version = string.IsNullOrWhiteSpace(req.Version) ? "V1" : NormalizeCode(req.Version, "工艺路线版本");
@@ -425,16 +409,14 @@ public sealed class ManufacturingService(
             });
         }
 
-        access.Log(actor, bookId, "mfg.routing_created", $"{created.Code}:{created.Version}",
-            $"创建工艺路线 {created.Code} ({created.Version})，共 {created.Operations.Count} 道工序", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => $"{r.Code}:{r.Version}");
 
-    public Routing UpdateRouting(int actorUserId, int bookId, int routingId, UpdateRoutingReq req, string? ip = null)
+    public Routing UpdateRouting(Caller caller, int routingId, UpdateRoutingReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.routing_updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
+        gl.M.RequireModuleFeature(ModuleFeature.Routings);
+        var bookId = caller.BookId;
 
         Routing saved;
         lock (_opLock)
@@ -455,16 +437,14 @@ public sealed class ManufacturingService(
             saved = store.UpdateRouting(rtg);
         }
 
-        access.Log(actor, bookId, "mfg.routing_updated", $"{saved.Code}:{saved.Version}",
-            $"更新工艺路线 #{saved.Id} {saved.Code} ({saved.Version})，状态 {saved.Status}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => $"{r.Code}:{r.Version}");
 
-    public Routing CertifyRouting(int actorUserId, int bookId, int routingId, string? ip = null)
+    public Routing CertifyRouting(Caller caller, int routingId) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.routing_certified", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Routings);
+        gl.M.RequireModuleFeature(ModuleFeature.Routings);
+        var bookId = caller.BookId;
 
         Routing saved;
         lock (_opLock)
@@ -480,34 +460,39 @@ public sealed class ManufacturingService(
             saved = store.UpdateRouting(rtg);
         }
 
-        access.Log(actor, bookId, "mfg.routing_certified", $"{saved.Code}:{saved.Version}",
-            $"认证工艺路线 #{saved.Id} {saved.Code} ({saved.Version})", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => $"{r.Code}:{r.Version}");
 
     // ---------- Standard Cost Rollup ----------
 
     /// Bottom-up standard cost roll-up: component unit cost × (1 + scrapPct/100) + work center setup/run minutes × direct/overhead + subcontract fees.
     public StandardCostRollupResult CalculateStandardCost(
-        int bookId,
+        Caller caller,
         string bomCode,
         string? routingCode = null,
         decimal lotSize = 1m,
-        DateTime? asOfDate = null)
+        DateTime? asOfDate = null) =>
+        exec.Read(caller, Permissions.GlRead, gl => StandardCost(gl, caller.BookId, bomCode, routingCode, lotSize, asOfDate));
+
+    StandardCostRollupResult StandardCost(
+        GlBook gl,
+        int bookId,
+        string bomCode,
+        string? routingCode,
+        decimal lotSize,
+        DateTime? asOfDate)
     {
-        if (!string.IsNullOrWhiteSpace(routingCode)) books.RequireModuleFeature(bookId, ModuleFeature.Routings, "不能按工艺路线算成本");
+        if (!string.IsNullOrWhiteSpace(routingCode)) gl.M.RequireModuleFeature(ModuleFeature.Routings, "不能按工艺路线算成本");
         if (string.IsNullOrWhiteSpace(bomCode))
             throw new ArgumentException("BOM 编号（bomCode）不能为空");
         if (lotSize <= 0m)
             throw new ArgumentException("批量大小（lotSize）必须大于 0");
 
-        var asOf = (asOfDate ?? clock.TodayInBook(bookId)).Date;
+        var asOf = (asOfDate ?? exec.TodayInBook(bookId)).Date;
         var normBomCode = NormalizeCode(bomCode, "BOM 编号");
-        var gl = books.GetLiveBook(bookId);
 
         int decimals;
         Dictionary<string, decimal> itemCostMap;
-        lock (gl)
         {
             decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
             itemCostMap = BuildLiveItemUnitCostMap(gl, decimals);
@@ -622,11 +607,18 @@ public sealed class ManufacturingService(
     /// SafetyStock and LeadTimeDays from ItemPlanning, exploding certified BOMs only for positive net shortages
     /// and recommending Produce vs Purchase with lead-time offset ReleaseDate.
     public IReadOnlyList<MrpSuggestion> RunMrp(
-        int bookId,
+        Caller caller,
         List<MrpDemandInput>? demands = null,
-        bool includeSystemOrders = true)
+        bool includeSystemOrders = true) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(Mrp(gl, caller.BookId, demands, includeSystemOrders)));
+
+    IReadOnlyList<MrpSuggestion> Mrp(
+        GlBook gl,
+        int bookId,
+        List<MrpDemandInput>? demands,
+        bool includeSystemOrders)
     {
-        books.RequireModuleFeature(bookId, ModuleFeature.Mrp);
+        gl.M.RequireModuleFeature(ModuleFeature.Mrp);
         var manualDemands = demands ?? [];
         if (!includeSystemOrders && manualDemands.Count == 0)
             return [];
@@ -637,7 +629,6 @@ public sealed class ManufacturingService(
                 throw new ArgumentException($"MRP 需求数量必须大于 0（物料：{d.ItemCode}）");
         }
 
-        var gl = books.GetLiveBook(bookId);
         var allBoms = store.ListBoms(bookId);
         var allProdOrders = store.ListProductionOrders(bookId);
 
@@ -664,7 +655,6 @@ public sealed class ManufacturingService(
         var itemIdToCanonical = new Dictionary<int, string>();
         var systemDemands = new List<(string ItemCode, decimal Qty, DateTime DueDate)>();
 
-        lock (gl)
         {
             foreach (var item in gl.M.Items)
             {
@@ -766,7 +756,7 @@ public sealed class ManufacturingService(
         var earliestDue = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         var queue = new Queue<(string ItemCode, decimal Qty, DateTime DueDate, int Depth)>();
-        var today = clock.TodayInBook(bookId);
+        var today = exec.TodayInBook(bookId);
 
         foreach (var d in manualDemands)
         {
@@ -872,28 +862,28 @@ public sealed class ManufacturingService(
 
     // ---------- Production Order Lifecycle ----------
 
-    public IReadOnlyList<ProductionOrder> ListOrders(int bookId, string? status = null)
+    public IReadOnlyList<ProductionOrder> ListOrders(Caller caller, string? status = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
         ProductionOrderStatus? parsed = string.IsNullOrWhiteSpace(status) ? null : ParseOrderStatus(status);
-        return store.ListProductionOrders(bookId, parsed);
-    }
+        return Snapshot.CopyAll(store.ListProductionOrders(caller.BookId, parsed));
+    });
 
-    public ProductionOrder GetOrder(int bookId, int orderId) =>
-        store.FindProductionOrderById(bookId, orderId)
-        ?? throw new NotFoundDomainException($"生产订单不存在：#{orderId}");
+    public ProductionOrder GetOrder(Caller caller, int orderId) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindProductionOrderById(caller.BookId, orderId)
+            ?? throw new NotFoundDomainException($"生产订单不存在：#{orderId}")));
 
-    public ProductionOrder CreateOrder(int actorUserId, int bookId, CreateProductionOrderReq req, string? ip = null)
+    public ProductionOrder CreateOrder(Caller caller, CreateProductionOrderReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.order_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
+        var bookId = caller.BookId;
         if (req.Quantity <= 0m)
             throw new ArgumentException("生产订单数量（Quantity）必须大于 0");
 
         var itemCode = NormalizeItemKey(req.ItemCode, "产成品物料编码");
         var bomCode = NormalizeCode(req.BomCode, "BOM 编号");
         var routingCode = string.IsNullOrWhiteSpace(req.RoutingCode) ? null : NormalizeCode(req.RoutingCode, "工艺路线编号");
-        if (routingCode != null) books.RequireModuleFeature(bookId, ModuleFeature.Routings, "生产订单不能带工艺路线");
+        if (routingCode != null) gl.M.RequireModuleFeature(ModuleFeature.Routings, "生产订单不能带工艺路线");
         var initialStatus = string.IsNullOrWhiteSpace(req.Status)
             ? ProductionOrderStatus.Planned
             : ParseOrderStatus(req.Status);
@@ -920,13 +910,9 @@ public sealed class ManufacturingService(
             var locationCode = "";
             if (!string.IsNullOrWhiteSpace(req.LocationCode))
             {
-                var gl = books.GetLiveBook(bookId);
-                lock (gl)
-                {
-                    var locId = gl.M.RequireLocationId(req.LocationCode, $"创建生产订单 {no}");
-                    var loc = gl.M.LocationById(locId.Value);
-                    locationCode = !string.IsNullOrWhiteSpace(loc?.Code) ? loc.Code : (loc?.Name ?? req.LocationCode.Trim());
-                }
+                var locId = gl.M.RequireLocationId(req.LocationCode, $"创建生产订单 {no}");
+                var loc = gl.M.LocationById(locId.Value);
+                locationCode = !string.IsNullOrWhiteSpace(loc?.Code) ? loc.Code : (loc?.Name ?? req.LocationCode.Trim());
             }
 
             decimal stdUnitCost;
@@ -937,7 +923,7 @@ public sealed class ManufacturingService(
             }
             else
             {
-                var rollup = CalculateStandardCost(bookId, bom.Code, routingCode, req.Quantity, req.DueDate.Date);
+                var rollup = StandardCost(gl, bookId, bom.Code, routingCode, req.Quantity, req.DueDate.Date);
                 stdUnitCost = rollup.TotalUnitCost;
             }
 
@@ -964,16 +950,13 @@ public sealed class ManufacturingService(
             });
         }
 
-        access.Log(actor, bookId, "mfg.order_created", created.No,
-            $"创建生产订单 {created.No}，物料 {created.ItemCode} × {created.Quantity}，标准单位成本 {created.StandardUnitCost:N2}", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.No);
 
-    public ProductionOrder ReleaseOrder(int actorUserId, int bookId, int orderId, string? ip = null)
+    public ProductionOrder ReleaseOrder(Caller caller, int orderId) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.order_released", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
+        var bookId = caller.BookId;
         ProductionOrder saved;
         lock (_opLock)
         {
@@ -997,7 +980,7 @@ public sealed class ManufacturingService(
             // Refresh standard unit cost from certified BOM/Routing if not yet set
             if (order.StandardUnitCost <= 0m)
             {
-                var rollup = CalculateStandardCost(bookId, bom.Code, order.RoutingCode, order.Quantity, order.DueDate);
+                var rollup = StandardCost(gl, bookId, bom.Code, order.RoutingCode, order.Quantity, order.DueDate);
                 order.StandardUnitCost = rollup.TotalUnitCost;
             }
 
@@ -1005,16 +988,13 @@ public sealed class ManufacturingService(
             saved = store.UpdateProductionOrder(order);
         }
 
-        access.Log(actor, bookId, "mfg.order_released", saved.No,
-            $"下达生产订单 {saved.No}（BOM {saved.BomCode}）", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.No);
 
-    public ProductionOrder ReportShopfloor(int actorUserId, int bookId, int orderId, ReportShopfloorReq req, string? ip = null)
+    public ProductionOrder ReportShopfloor(Caller caller, int orderId, ReportShopfloorReq req) =>
+        exec.Write(caller, Permissions.GlPost, MfgPosting, "mfg.shopfloor_reported", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
+        var bookId = caller.BookId;
         if (req.GoodQty < 0m || req.ScrapQty < 0m || req.MaterialCost < 0m || req.SetupMinutes < 0m || req.RunMinutes < 0m)
             throw new ArgumentException("报工数量、报废数量、材料成本与工时均不能为负数");
         if (req.CapacityCostOverride is < 0m)
@@ -1035,8 +1015,6 @@ public sealed class ManufacturingService(
         if (req.GoodQty == 0m && req.ScrapQty == 0m && req.MaterialCost == 0m && req.SetupMinutes == 0m && req.RunMinutes == 0m
             && (req.CapacityCostOverride ?? 0m) == 0m && !hasConsumptions)
             throw new ArgumentException("车间报工至少需提供一项正数产出、报废、领料、材料成本或工时");
-
-        var gl = books.GetLiveBook(bookId);
 
         ProductionOrder saved;
         decimal addedMaterial;
@@ -1086,7 +1064,6 @@ public sealed class ManufacturingService(
                 }
             }
 
-            lock (gl)
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
                 addedCapacity = Round(rawCapacity, decimals);
@@ -1184,8 +1161,6 @@ public sealed class ManufacturingService(
 
                         return 0;
                     });
-
-                    gl.Save();
                 }
 
                 if (consumeEntries.Count > 0)
@@ -1207,25 +1182,15 @@ public sealed class ManufacturingService(
             }
         }
 
-        access.Log(actor, bookId, "mfg.shopfloor_reported", saved.No,
-            $"生产订单 {saved.No} 报工：良品 +{req.GoodQty}，报废 +{req.ScrapQty}，材料 +{addedMaterial:N2}，产能 +{addedCapacity:N2}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.No);
 
     /// Finishes a Released production order, posts real inventory production output (when finished item is an inventory item
     /// with positive completed qty) or falls back to a balanced G/L variance voucher for 100% scrapped / non-inventory orders.
-    public FinishProductionOrderResult FinishOrder(
-        int actorUserId,
-        int bookId,
-        int orderId,
-        FinishProductionOrderReq? req = null,
-        string? ip = null)
+    public FinishProductionOrderResult FinishOrder(Caller caller, int orderId, FinishProductionOrderReq? req = null) =>
+        exec.Write(caller, Permissions.GlPost, MfgPosting, "mfg.order_finished", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
-        var gl = books.GetLiveBook(bookId);
-
+        var bookId = caller.BookId;
         lock (_opLock)
         {
             var order = store.FindProductionOrderById(bookId, orderId)
@@ -1234,7 +1199,6 @@ public sealed class ManufacturingService(
             if (order.Status != ProductionOrderStatus.Released)
                 throw new ArgumentException($"生产订单 {order.No} 当前状态为 {order.Status}，只有 Released 状态才能完工结转");
 
-            lock (gl)
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
                 var totalActual = Round(order.ActualMaterialCost + order.ActualCapacityCost + order.SubcontractCost, decimals);
@@ -1292,7 +1256,6 @@ public sealed class ManufacturingService(
                         }
                     }
 
-                    gl.Save();
                     outputDocNo = outDoc.No;
                     glDocNo = outDoc.No;
                 }
@@ -1329,24 +1292,21 @@ public sealed class ManufacturingService(
                 order.Status = ProductionOrderStatus.Finished;
                 var saved = store.UpdateProductionOrder(order);
 
-                access.Log(actor, bookId, "mfg.order_finished", saved.No,
-                    $"生产订单 {saved.No} 完工结转：标准 {stdOutputValue:N2}，实际 {totalActual:N2}，差异 {variance:N2}，凭证 {glDocNo ?? "无"}", true, ip);
-
-                return new FinishProductionOrderResult(saved, stdOutputValue, totalActual, variance, glDocNo);
+                return Snapshot.Copy(new FinishProductionOrderResult(saved, stdOutputValue, totalActual, variance, glDocNo));
             }
         }
-    }
+    }, r => $"{r.Order.No} → {r.FinishedGlDocNo ?? "无凭证"}");
 
     // ---------- Subcontracting ----------
 
-    public IReadOnlyList<SubcontractOrder> ListSubcontracts(int bookId, int? productionOrderId = null) =>
-        store.ListSubcontractOrders(bookId, productionOrderId);
+    public IReadOnlyList<SubcontractOrder> ListSubcontracts(Caller caller, int? productionOrderId = null) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListSubcontractOrders(caller.BookId, productionOrderId)));
 
-    public SubcontractOrder CreateSubcontract(int actorUserId, int bookId, CreateSubcontractReq req, string? ip = null)
+    public SubcontractOrder CreateSubcontract(Caller caller, CreateSubcontractReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.subcontract_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Subcontracting);
+        gl.M.RequireModuleFeature(ModuleFeature.Subcontracting);
+        var bookId = caller.BookId;
 
         var vendorCode = AccessControlService.NormalizeRequired(req.VendorCode, "委外供应商编码");
         if (req.OperationNo <= 0)
@@ -1356,12 +1316,7 @@ public sealed class ManufacturingService(
         if (req.UnitFee < 0m)
             throw new ArgumentException("委外加工单价（UnitFee）不能为负数");
 
-        var gl = books.GetLiveBook(bookId);
-        int decimals;
-        lock (gl)
-        {
-            decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
-        }
+        var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
 
         SubcontractOrder created;
         lock (_opLock)
@@ -1404,23 +1359,14 @@ public sealed class ManufacturingService(
             });
         }
 
-        access.Log(actor, bookId, "mfg.subcontract_created", created.No,
-            $"创建委外加工单 {created.No}（生产订单 #{created.ProductionOrderId}，供应商 {created.VendorCode}，工序 {created.OperationNo}，数量 {created.QtySent}）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.No);
 
-    public SettleSubcontractResult ReceiveAndSettleSubcontract(
-        int actorUserId,
-        int bookId,
-        int subcontractId,
-        SettleSubcontractReq? req = null,
-        string? ip = null)
+    public SettleSubcontractResult ReceiveAndSettleSubcontract(Caller caller, int subcontractId, SettleSubcontractReq? req = null) =>
+        exec.Write(caller, Permissions.GlPost, MfgPosting, "mfg.subcontract_settled", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Subcontracting);
-
-        var gl = books.GetLiveBook(bookId);
+        gl.M.RequireModuleFeature(ModuleFeature.Subcontracting);
+        var bookId = caller.BookId;
 
         lock (_opLock)
         {
@@ -1447,7 +1393,6 @@ public sealed class ManufacturingService(
             if (unitFee < 0m)
                 throw new ArgumentException("委外加工单价不能为负数");
 
-            lock (gl)
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
                 var fee = Round(qtyReceived * unitFee, decimals);
@@ -1485,13 +1430,10 @@ public sealed class ManufacturingService(
                 var savedSub = store.UpdateSubcontractOrder(sub);
                 var savedOrder = store.UpdateProductionOrder(prodOrder);
 
-                access.Log(actor, bookId, "mfg.subcontract_settled", savedSub.No,
-                    $"委外单 {savedSub.No} 收货结算 {qtyReceived} 件，费用 {fee:N2}，凭证 {glDocNo ?? "无"}", true, ip);
-
-                return new SettleSubcontractResult(savedSub, savedOrder, fee, glDocNo);
+                return Snapshot.Copy(new SettleSubcontractResult(savedSub, savedOrder, fee, glDocNo));
             }
         }
-    }
+    }, r => $"{r.Subcontract.No} → {r.SettledGlDocNo ?? "无凭证"}");
 
     // ---------- Internal Rollup, Graph Validation & G/L Helpers ----------
 
@@ -1760,15 +1702,13 @@ public sealed class ManufacturingService(
 
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
-        var doc = GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
-        gl.Save();
-        return doc;
+        return GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
     }
 
     DateTime ResolvePostingDate(GlBook gl, int bookId, DateTime? requested)
     {
         if (requested is DateTime d) return d.Date;
-        var today = clock.TodayInBook(bookId);
+        var today = exec.TodayInBook(bookId);
         if (gl.InRange(today)) return today;
         return today < gl.AllowFrom ? gl.AllowFrom.Date : gl.AllowTo.Date;
     }

@@ -236,7 +236,181 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             gl => WarehouseOps.CarryOut(gl, date, location).Select(o => TradeViews.Order(gl, o)).ToList(),
             v => string.Join(",", v.Select(o => o.No)));
 
+    // ---------- 仓库 ----------
+
+    public LocationView AddLocation(Caller c, LocationReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "inventory.location.created",
+            gl => Location(GlOps.AddLocation(gl.M, r)), v => v.Code);
+
+    public LocationView SetLocation(Caller c, int id, LocationReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "inventory.location.saved",
+            gl => Location(GlOps.SetLocation(gl.M, id, r)), v => v.Code);
+
+    public LocationCodeView RenameLocationCode(Caller c, int id, RenameCodeReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "inventory.location.code_renamed", gl =>
+        {
+            var l = GlOps.RenameLocationCode(gl.M, id, r.Code);
+            return new LocationCodeView(l.Id, l.Code, l.Name);
+        }, v => v.Code);
+
+    // ---------- 商品类别、商品模板 ----------
+
+    public IReadOnlyList<CategoryView> Categories(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var (direct, total) = gl.M.CategoryCounts();
+            return gl.M.CategoryTree().Select(x => new CategoryView(x.Cat.Id, x.Cat.Code, x.Cat.Description, x.Cat.ParentId, x.Cat.Parent, x.Depth,
+                direct.GetValueOrDefault(x.Cat.Code), total.GetValueOrDefault(x.Cat.Code))).ToList();
+        });
+
+    public string AddCategory(Caller c, CategoryReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "inventory.category.created",
+            gl => GlOps.AddCategory(gl.M, r).Code, v => v);
+
+    public string SetCategory(Caller c, int id, CategoryReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "inventory.category.saved",
+            gl => GlOps.SetCategory(gl.M, id, r).Code, v => v);
+
+    public DeletedView<string> DeleteCategory(Caller c, int id) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "inventory.category.deleted",
+            gl => new DeletedView<string>(GlOps.DeleteCategory(gl.M, id).Code), v => v.Deleted);
+
+    public string PutTemplate(Caller c, TemplateReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "inventory.template.saved",
+            gl => GlOps.PutTemplate(gl.M, r).Code, v => v);
+
+    public DeletedView<string> DeleteTemplate(Caller c, int id) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "inventory.template.deleted",
+            gl => new DeletedView<string>(GlOps.DeleteTemplate(gl.M, id).Code), v => v.Deleted);
+
+    // ---------- 商品 ----------
+
+    public ItemListView Items(Caller c, ItemFilter filter, string? view, string? sort, bool? desc, int? page, int? pageSize) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var f = view != null ? ItemFilter.From(ViewFilters(gl, "items", view)) : filter;
+            var rows = f.Apply(gl);
+            var values = gl.ItemValues();
+            IEnumerable<Item> sorted = sort switch
+            {
+                null or "no" => rows.OrderBy(i => i.No),
+                "name" => rows.OrderBy(i => i.Name, StringComparer.Ordinal),
+                "price" => rows.OrderBy(i => i.UnitPrice),
+                "inventory" => rows.OrderBy(i => gl.ItemQty(i.Id)),
+                "value" => rows.OrderBy(i => values.GetValueOrDefault(i.Id)),
+                "category" => rows.OrderBy(i => i.Category),
+                _ => throw new ArgumentException($"排序字段看不懂：{sort}（no / name / price / inventory / value / category）")
+            };
+            if (desc == true) sorted = sorted.Reverse();
+            var size = Math.Clamp(pageSize ?? 100, 1, 1000);
+            var p = Math.Max(1, page ?? 1);
+            return new ItemListView(rows.Count, p, size, f.ToDict(), sw.ElapsedMilliseconds,
+                sorted.Skip((p - 1) * size).Take(size).Select(i => new ItemListRow(i.No, i.Name, i.Type.Text(), i.Category, i.Unit, i.Costing.Text(),
+                    i.GenProd, i.InvGroup, Taxes(gl, i.SalesTaxIds), Taxes(gl, i.PurchaseTaxIds),
+                    i.UnitPrice, ItemFilter.BlockText(i), i.Tracking.Text(), gl.ItemQty(i.Id), values.GetValueOrDefault(i.Id))).ToList());
+        });
+
+    public ItemView Item(Caller c, string name) => exec.Read(c, Permissions.InventoryRead, gl => ItemOf(gl, GlOps.FindItem(gl.M, name)));
+
+    public ItemView AddItem(Caller c, ItemReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), "inventory.item.created", gl =>
+        {
+            var i = GlOps.AddItem(gl.M, r);
+            if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
+            return ItemOf(gl, i);
+        }, v => v.No);
+
+    public ItemSavedView SetItem(Caller c, string name, ItemReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), "inventory.item.saved", gl =>
+        {
+            var i = GlOps.FindItem(gl.M, name);
+            GlOps.SetItem(gl.M, i, r);
+            return new ItemSavedView(ItemOf(gl, i), "只影响以后过账");
+        }, v => v.Item.No);
+
+    public ItemView RenameItemCode(Caller c, int id, RenameCodeReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), "inventory.item.code_renamed",
+            gl => ItemOf(gl, GlOps.RenameItemCode(gl.M, id, r.Code)), v => v.No);
+
+    public DeletedView<string> DeleteItem(Caller c, int id) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), "inventory.item.deleted", gl =>
+        {
+            var i = GlOps.DeleteItem(gl, id);
+            return new DeletedView<string>($"{i.No} {i.Name}");
+        }, v => v.Deleted);
+
+    /// 批量生成示例商品和进出（演示、压测用）。
+    public object BulkItems(Caller c, BulkItemsReq? r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("批量导入"), "inventory.items.bulk_generated",
+            gl => Ledgerline.Prototypes.GeneralLedger.BulkItems.Run(gl, r ?? new BulkItemsReq()), _ => $"{(r ?? new BulkItemsReq()).Count}");
+
+    /// 商品台账：一个商品的数量、价值和每条商品分录（含价值分录）。
+    public ItemLedgerView ItemLedger(Caller c, string item) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var i = GlOps.FindItem(gl.M, item);
+            return new ItemLedgerView(i.Name, gl.ItemQty(i.Id), gl.ItemValue(i.Id),
+                gl.ItemValueByAccount(i.Id).Where(kv => kv.Value != 0).ToDictionary(kv => gl.M.AccLabel(kv.Key), kv => kv.Value),
+                gl.Iles.Where(e => e.ItemId == i.Id).Select(e =>
+                {
+                    var vs = gl.Values.Where(v => v.IleNo == e.No).ToList();
+                    return new ItemLedgerEntryView(e.No, D(e.Date), e.DocNo, gl.M.LocName(e.LocationId), e.Qty, e.LotNo, e.SerialNo, e.Expiry?.ToString("yyyy-MM-dd"),
+                        gl.M.AccLabel(e.InvAccountId), (e.FromReceipt || e.FromShipment) ? vs.Sum(v => v.InvoicedQty) : e.Qty,
+                        vs.Sum(v => v.ExpectedAmount), vs.Sum(v => v.ActualAmount), vs.Select(v => Value(gl, v)).ToList());
+                }).ToList());
+        });
+
+    /// 缺货检查：一个商品在一个仓库的库存，和要卖的数量比。
+    public StockCheckView StockCheck(Caller c, string name, decimal? qty, string? location) =>
+        exec.Read(c, Permissions.ArRead, gl =>
+        {
+            var item = GlOps.FindItem(gl.M, name);
+            var loc = gl.M.RequireLocationId(location, "缺货检查");
+            var onHand = gl.OnHand(item.Id, loc.Value);
+            var isShort = item.Type == ItemType.Inventory && onHand < (qty ?? 0m);
+            return new StockCheckView(item.Name, gl.M.LocName(loc.Value), onHand, qty ?? 0m, isShort ? (qty ?? 0m) - onHand : 0m,
+                isShort && gl.M.SalesSetup.StockoutWarning, isShort && gl.M.InvSetup.PreventNegativeInventory);
+        });
+
+    // ---------- 存货过账设置、调整成本 ----------
+
+    public int PutInventorySetup(Caller c, InventorySetupReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "inventory.posting_setup.saved", gl =>
+        {
+            GlOps.PutInventorySetup(gl.M, r);
+            return gl.M.InventorySetups.Count;
+        });
+
+    public AdjustCostView AdjustCost(Caller c, AdjustCostReq? r) =>
+        exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), "inventory.cost.adjusted", gl =>
+        {
+            var e0 = gl.Entries.Count;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var n = gl.AdjustCost(r?.Items is { Count: > 0 } its ? its.Select(x => GlOps.FindItem(gl.M, x).Id).ToHashSet() : null);
+            return new AdjustCostView(sw.ElapsedMilliseconds, n, gl.Entries.Count - e0, n == 0 ? null : gl.Registers.Last().No);
+        }, v => v.Register?.ToString() ?? "");
+
     // ---------- 抄数据（只在锁里调用） ----------
+
+    static Dictionary<string, string> ViewFilters(GlBook gl, string page, string name) =>
+        ItemFilter.Predefined.FirstOrDefault(p => p.Name == name).Filters
+        ?? gl.Views.FirstOrDefault(v => v.Page == page && v.Name == name)?.Filters
+        ?? throw new ArgumentException($"没有视图：{name}");
+
+    static List<string> Taxes(GlBook gl, IEnumerable<int> ids) =>
+        ids.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList();
+
+    static LocationView Location(Location l) => new(l.Id, l.Code, l.Name, l.Name2, l.Address, l.Address2, l.City, l.PostCode, l.County,
+        l.Country, l.Contact, l.Phone, l.Fax, l.Email, l.HomePage);
+
+    static ItemView ItemOf(GlBook gl, Item i) => new(i.Id, i.No, i.Name, i.Type.Text(), i.Unit, i.CategoryId, i.Category, i.Costing.Text(),
+        i.GenProd, i.InvGroup, Taxes(gl, i.SalesTaxIds), Taxes(gl, i.PurchaseTaxIds),
+        gl.UnitCost(i), gl.LastDirectCost(i), i.StandardCost, i.IndirectCostPercent, gl.CostAdjusted(i),
+        i.UnitPrice, gl.ShownProfitPercent(i), i.PriceCalc.Text(), gl.EffectivePrice(i),
+        i.Blocked, i.SalesBlocked, i.PurchaseBlocked, i.Tracking.Text(),
+        gl.OnHand(i.Id).Select(x => new TrackingView(x.Lot, x.Serial, gl.M.LocName(x.Location), x.Qty, x.Expiry?.ToString("yyyy-MM-dd"))).ToList(),
+        gl.ItemQty(i.Id), gl.ItemValue(i.Id), i.GrossWeight, i.NetWeight, i.UnitVolume, i.Barcode);
 
     static ItemChargeView Charge(GlBook gl, ItemCharge x) =>
         new(x.Id, x.No, x.Description, x.GenProd, x.TaxIds.Select(id => gl.M.Tax(id)?.Code).OfType<string>().ToList());

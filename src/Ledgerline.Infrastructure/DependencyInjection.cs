@@ -110,10 +110,22 @@ public static class DependencyInjection
         services.AddSingleton<IUserPostingWindowProvider>(sp => sp.GetRequiredService<BcConfigService>());
         services.AddSingleton<IBookPrePostValidator>(sp => sp.GetRequiredService<BcConfigService>());
         services.AddSingleton<BookCommandExecutor>();
+        // BC 设置服务给统一入口提供过账前校验，自己又经统一入口读写：延迟取入口，免得构造时互相等。
+        services.AddSingleton(sp => new Lazy<BookCommandExecutor>(sp.GetRequiredService<BookCommandExecutor>));
         // 界面的登录会话（每个 Blazor 连接一份）
         services.AddScoped<UserSession>();
         // 各模块的应用层：界面和 API 都从这里读写
         services.AddSingleton<InventoryApp>();
+        services.AddSingleton<Ledgerline.Application.Trade.TradeApp>();
+        services.AddSingleton<Ledgerline.Application.Trade.NotesApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.LedgerApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.SetupApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.AnalysisApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.TaxApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.FinanceApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.PartyCardApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.FinReportApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.FeatureSwitchApp>();
 
         // P0 Governance (No. Series + Approval Workflow)
         services.AddSingleton<INoSeriesStore, InMemoryNoSeriesStore>();

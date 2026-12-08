@@ -211,20 +211,22 @@ public sealed record ProjectSummaryView(
 
 /// Multi-book Projects (WBS tasks, project usage/sales ledger, 4 BC/Rust WIP recognition methods + G/L bridge)
 /// and Resources (Person/Machine masters, cost/price rates, timesheet/usage ledger & utilization reporting) service.
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
 public sealed class ProjectAndResourceService(
     IProjectAndResourceStore store,
-    MultiBookManager books,
-    AccessControlService access,
-    IBookClock clock)
+    BookCommandExecutor exec)
 {
     readonly object _opLock = new();
 
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改资源、项目或任务记录，不过账");
+    static readonly ApprovalRequirement ProjectPosting = ApprovalRequirement.Exempt("资源、项目消耗与开票、WIP 凭证，沿用原来不走审批");
+
     // ---------- Resource Master CRUD ----------
 
-    public IReadOnlyList<ResourceMaster> ListResources(int bookId, string? type = null, bool? blocked = null)
+    public IReadOnlyList<ResourceMaster> ListResources(Caller caller, string? type = null, bool? blocked = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        EnsureBookExists(bookId);
-        IEnumerable<ResourceMaster> q = store.ListResources(bookId);
+        IEnumerable<ResourceMaster> q = store.ListResources(caller.BookId);
         if (!string.IsNullOrWhiteSpace(type))
         {
             var parsed = ParseResourceType(type);
@@ -233,22 +235,18 @@ public sealed class ProjectAndResourceService(
         if (blocked is bool b)
             q = q.Where(r => r.Blocked == b);
 
-        return q.ToList();
-    }
+        return Snapshot.CopyAll(q);
+    });
 
-    public ResourceMaster GetResource(int bookId, int resourceId)
-    {
-        EnsureBookExists(bookId);
-        return store.FindResourceById(bookId, resourceId)
-            ?? throw new NotFoundDomainException($"资源不存在：#{resourceId}");
-    }
+    public ResourceMaster GetResource(Caller caller, int resourceId) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindResourceById(caller.BookId, resourceId)
+            ?? throw new NotFoundDomainException($"资源不存在：#{resourceId}")));
 
-    public ResourceMaster CreateResource(int actorUserId, int bookId, CreateResourceReq req, string? ip = null)
+    public ResourceMaster CreateResource(Caller caller, CreateResourceReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "resource.created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        EnsureBookExists(bookId);
-        books.RequireModuleFeature(bookId, ModuleFeature.Resources);
+        gl.M.RequireModuleFeature(ModuleFeature.Resources);
+        var bookId = caller.BookId;
 
         var name = AccessControlService.NormalizeRequired(req.Name, "资源名称");
         var resType = string.IsNullOrWhiteSpace(req.Type) ? ResourceType.Person : ParseResourceType(req.Type);
@@ -290,16 +288,13 @@ public sealed class ProjectAndResourceService(
             });
         }
 
-        access.Log(actor, bookId, "resource.created", created.Code, $"创建资源 #{created.Id} {created.Name}", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.Code);
 
-    public ResourceMaster UpdateResource(int actorUserId, int bookId, int resourceId, UpdateResourceReq req, string? ip = null)
+    public ResourceMaster UpdateResource(Caller caller, int resourceId, UpdateResourceReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "resource.updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        EnsureBookExists(bookId);
-
+        var bookId = caller.BookId;
         ResourceMaster saved;
         lock (_opLock)
         {
@@ -330,17 +325,14 @@ public sealed class ProjectAndResourceService(
             saved = store.UpdateResource(res);
         }
 
-        access.Log(actor, bookId, "resource.updated", saved.Code, $"更新资源 #{saved.Id} {saved.Name}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.Code);
 
     /// Safely renames the user-facing resource Code while preserving its immutable Id and all ledger references.
-    public ResourceMaster RenameResourceCode(int actorUserId, int bookId, int resourceId, string newCode, string? ip = null)
+    public ResourceMaster RenameResourceCode(Caller caller, int resourceId, string newCode) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "resource.renamed", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        EnsureBookExists(bookId);
-
+        var bookId = caller.BookId;
         var normalized = NormalizeCode(newCode, "资源编号");
         string oldCode;
         ResourceMaster renamed;
@@ -352,24 +344,17 @@ public sealed class ProjectAndResourceService(
             renamed = store.RenameResourceCode(bookId, resourceId, normalized);
         }
 
-        access.Log(actor, bookId, "resource.renamed", renamed.Code, $"重命名资源 #{renamed.Id} 代码：{oldCode} -> {renamed.Code}", true, ip);
-        return renamed;
-    }
+        return (Resource: Snapshot.Copy(renamed), OldCode: oldCode);
+    }, r => $"{r.OldCode} → {r.Resource.Code}").Resource;
 
     // ---------- Resource Usage / Timesheet Ledger ----------
 
     /// Posts a resource Usage or Sale entry (BC Codeunit 212) with optional Project/Task link and G/L voucher.
-    public PostResourceUsageResult PostResourceUsage(
-        int actorUserId,
-        int bookId,
-        int resourceId,
-        PostResourceUsageReq req,
-        string? ip = null)
+    public PostResourceUsageResult PostResourceUsage(Caller caller, int resourceId, PostResourceUsageReq req) =>
+        exec.Write(caller, Permissions.GlPost, ProjectPosting, "resource.usage.posted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Resources);
-        var gl = books.GetLiveBook(bookId);
+        gl.M.RequireModuleFeature(ModuleFeature.Resources);
+        var bookId = caller.BookId;
 
         if (req.Quantity == 0m)
             throw new ArgumentException("资源数量不能为 0");
@@ -433,7 +418,6 @@ public sealed class ProjectAndResourceService(
 
             if (req.PostToGl && totalCost != 0m)
             {
-                lock (gl)
                 {
                     var absCost = Math.Abs(totalCost);
                     var costAcc = ResolveCostAccount(gl, FirstNonEmpty(req.CostAccountCode, project?.WipCostAccountCode));
@@ -496,34 +480,26 @@ public sealed class ProjectAndResourceService(
             }
         }
 
-        access.Log(
-            actor,
-            bookId,
-            "resource.usage.posted",
-            resourceCode,
-            $"资源过账 {entryType} 数量 {req.Quantity}（分录 #{resEntry.Id}）",
-            true,
-            ip);
-
-        return new PostResourceUsageResult(resEntry, projEntry, glDocNo);
-    }
+        return (Result: Snapshot.Copy(new PostResourceUsageResult(resEntry, projEntry, glDocNo)), ResourceCode: resourceCode);
+    }, r => $"{r.ResourceCode} {r.Result.ResourceEntry.EntryType} {req.Quantity} → {r.Result.GlDocNo ?? "无凭证"}").Result;
 
     public IReadOnlyList<ResourceLedgerEntry> ListResourceLedger(
-        int bookId,
+        Caller caller,
         int? resourceId = null,
         int? projectId = null,
         DateTime? from = null,
-        DateTime? to = null)
+        DateTime? to = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        EnsureBookExists(bookId);
         if (from.HasValue && to.HasValue && from.Value.Date > to.Value.Date)
             throw new ArgumentException("起始日期不能晚于结束日期");
-        return store.ListResourceLedgerEntries(bookId, resourceId, projectId, from, to);
-    }
+        return Snapshot.CopyAll(store.ListResourceLedgerEntries(caller.BookId, resourceId, projectId, from, to));
+    });
 
-    public ResourceUtilizationReport GetResourceUtilization(int bookId, DateTime? from = null, DateTime? to = null)
+    public ResourceUtilizationReport GetResourceUtilization(Caller caller, DateTime? from = null, DateTime? to = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        var gl = books.GetLiveBook(bookId);
+        var bookId = caller.BookId;
         var precision = GetAmountDecimals(gl);
         if (from.HasValue && to.HasValue && from.Value.Date > to.Value.Date)
             throw new ArgumentException("起始日期不能晚于结束日期");
@@ -610,14 +586,14 @@ public sealed class ProjectAndResourceService(
             Round(rows.Sum(r => r.TotalPrice), precision),
             Round(rows.Sum(r => r.InvoicedPrice), precision),
             rows);
-    }
+    });
 
     // ---------- Project Master & WBS Tasks ----------
 
-    public IReadOnlyList<ProjectMaster> ListProjects(int bookId, string? status = null, string? customerCode = null)
+    public IReadOnlyList<ProjectMaster> ListProjects(Caller caller, string? status = null, string? customerCode = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        EnsureBookExists(bookId);
-        IEnumerable<ProjectMaster> q = store.ListProjects(bookId);
+        IEnumerable<ProjectMaster> q = store.ListProjects(caller.BookId);
         if (!string.IsNullOrWhiteSpace(status))
         {
             var parsed = ParseProjectStatus(status);
@@ -628,22 +604,17 @@ public sealed class ProjectAndResourceService(
             var cust = customerCode.Trim();
             q = q.Where(p => p.CustomerCode.Equals(cust, StringComparison.OrdinalIgnoreCase));
         }
-        return q.ToList();
-    }
+        return Snapshot.CopyAll(q);
+    });
 
-    public ProjectMaster GetProject(int bookId, int projectId)
+    public ProjectMaster GetProject(Caller caller, int projectId) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindProjectById(caller.BookId, projectId)
+            ?? throw new NotFoundDomainException($"项目不存在：#{projectId}")));
+
+    public ProjectMaster CreateProject(Caller caller, CreateProjectReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "project.created", gl =>
     {
-        EnsureBookExists(bookId);
-        return store.FindProjectById(bookId, projectId)
-            ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
-    }
-
-    public ProjectMaster CreateProject(int actorUserId, int bookId, CreateProjectReq req, string? ip = null)
-    {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        var gl = books.GetLiveBook(bookId);
-
+        var bookId = caller.BookId;
         var name = AccessControlService.NormalizeRequired(req.Name, "项目名称");
         var status = string.IsNullOrWhiteSpace(req.Status) ? ProjectStatus.Open : ParseProjectStatus(req.Status);
         var wipMethod = string.IsNullOrWhiteSpace(req.WipMethod) ? WipMethod.PercentageOfCompletion : ParseWipMethod(req.WipMethod);
@@ -662,7 +633,6 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             string assetAcc, costAcc, salesAcc;
-            lock (gl)
             {
                 assetAcc = string.IsNullOrWhiteSpace(req.WipAssetAccountCode)
                     ? ""
@@ -700,16 +670,13 @@ public sealed class ProjectAndResourceService(
             });
         }
 
-        access.Log(actor, bookId, "project.created", created.Code, $"创建项目 #{created.Id} {created.Name}（WIP：{created.WipMethod}）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.Code);
 
-    public ProjectMaster UpdateProject(int actorUserId, int bookId, int projectId, UpdateProjectReq req, string? ip = null)
+    public ProjectMaster UpdateProject(Caller caller, int projectId, UpdateProjectReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "project.updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        var gl = books.GetLiveBook(bookId);
-
+        var bookId = caller.BookId;
         ProjectMaster saved;
         lock (_opLock)
         {
@@ -726,7 +693,6 @@ public sealed class ProjectAndResourceService(
             if (project.StartingDate.HasValue && project.EndingDate.HasValue && project.StartingDate.Value > project.EndingDate.Value)
                 throw new ArgumentException("项目开始日期不能晚于结束日期");
 
-            lock (gl)
             {
                 if (req.WipAssetAccountCode != null)
                     project.WipAssetAccountCode = req.WipAssetAccountCode.Trim() == ""
@@ -745,17 +711,14 @@ public sealed class ProjectAndResourceService(
             saved = store.UpdateProject(project);
         }
 
-        access.Log(actor, bookId, "project.updated", saved.Code, $"更新项目 #{saved.Id} {saved.Name}（状态：{saved.Status}）", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.Code);
 
     /// Safely renames the user-facing project Code while preserving its immutable Id and all ledger/WIP history.
-    public ProjectMaster RenameProjectCode(int actorUserId, int bookId, int projectId, string newCode, string? ip = null)
+    public ProjectMaster RenameProjectCode(Caller caller, int projectId, string newCode) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "project.renamed", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        EnsureBookExists(bookId);
-
+        var bookId = caller.BookId;
         var normalized = NormalizeCode(newCode, "项目编号");
         string oldCode;
         ProjectMaster renamed;
@@ -767,17 +730,14 @@ public sealed class ProjectAndResourceService(
             renamed = store.RenameProjectCode(bookId, projectId, normalized);
         }
 
-        access.Log(actor, bookId, "project.renamed", renamed.Code, $"重命名项目 #{renamed.Id} 代码：{oldCode} -> {renamed.Code}", true, ip);
-        return renamed;
-    }
+        return (Project: Snapshot.Copy(renamed), OldCode: oldCode);
+    }, r => $"{r.OldCode} → {r.Project.Code}").Project;
 
     /// Creates or updates a WBS task inside a project, validating parent hierarchy and non-negative budgets.
-    public ProjectMaster UpsertProjectTask(int actorUserId, int bookId, int projectId, UpsertProjectTaskReq req, string? ip = null)
+    public ProjectMaster UpsertProjectTask(Caller caller, int projectId, UpsertProjectTaskReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "project.task.upserted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        EnsureBookExists(bookId);
-
+        var bookId = caller.BookId;
         ProjectMaster saved;
         string taskCode;
         lock (_opLock)
@@ -789,29 +749,21 @@ public sealed class ProjectAndResourceService(
             saved = store.UpdateProject(project);
         }
 
-        access.Log(actor, bookId, "project.task.upserted", $"{saved.Code}/{taskCode}", $"维护项目 WBS 任务 {taskCode}", true, ip);
-        return saved;
-    }
+        return (Project: Snapshot.Copy(saved), TaskCode: taskCode);
+    }, r => $"{r.Project.Code}/{r.TaskCode}").Project;
 
     // ---------- Project Usage & Invoicing ----------
 
     /// Posts Resource, Item, or G/L Expense usage onto an Open project task and bridges cost to G/L via GlOps.Post.
-    public PostProjectUsageResult PostProjectUsage(
-        int actorUserId,
-        int bookId,
-        int projectId,
-        PostProjectUsageReq req,
-        string? ip = null)
+    public PostProjectUsageResult PostProjectUsage(Caller caller, int projectId, PostProjectUsageReq req) =>
+        exec.Write(caller, Permissions.GlPost, ProjectPosting, "project.usage.posted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        var gl = books.GetLiveBook(bookId);
-
+        var bookId = caller.BookId;
         if (req.Quantity <= 0m)
             throw new ArgumentException("项目消耗数量必须大于 0");
 
         var sourceKind = NormalizeSourceKind(req.SourceKind);
-        if (sourceKind == "Resource") books.RequireModuleFeature(bookId, ModuleFeature.Resources, "项目消耗不能用资源");
+        if (sourceKind == "Resource") gl.M.RequireModuleFeature(ModuleFeature.Resources, "项目消耗不能用资源");
         var sourceCodeRaw = AccessControlService.NormalizeRequired(req.SourceCode, "来源代码");
 
         ProjectLedgerEntry projEntry;
@@ -848,13 +800,9 @@ public sealed class ProjectAndResourceService(
             }
             else if (sourceKind == "Item")
             {
-                Item? item;
-                lock (gl)
-                {
-                    item = gl.M.Items.FirstOrDefault(i =>
-                        i.No.Equals(sourceCodeRaw, StringComparison.OrdinalIgnoreCase) ||
-                        i.Name.Equals(sourceCodeRaw, StringComparison.OrdinalIgnoreCase));
-                }
+                var item = gl.M.Items.FirstOrDefault(i =>
+                    i.No.Equals(sourceCodeRaw, StringComparison.OrdinalIgnoreCase) ||
+                    i.Name.Equals(sourceCodeRaw, StringComparison.OrdinalIgnoreCase));
                 sourceCode = item != null ? item.No : sourceCodeRaw.Trim().ToUpperInvariant();
                 unitCost = req.UnitCost ?? item?.StandardCost ?? 0m;
                 unitPrice = req.UnitPrice ?? item?.UnitPrice ?? 0m;
@@ -877,7 +825,6 @@ public sealed class ProjectAndResourceService(
 
             if (req.PostToGl && totalCost > 0m)
             {
-                lock (gl)
                 {
                     var requestedCostAcc = !string.IsNullOrWhiteSpace(req.CostAccountCode)
                         ? req.CostAccountCode
@@ -943,31 +890,15 @@ public sealed class ProjectAndResourceService(
             });
         }
 
-        access.Log(
-            actor,
-            bookId,
-            "project.usage.posted",
-            projectCode,
-            $"项目消耗过账 {sourceKind} {projEntry.SourceCode} 成本 {projEntry.TotalCost:N2}（分录 #{projEntry.Id}）",
-            true,
-            ip);
-
-        return new PostProjectUsageResult(projEntry, resEntry, glDocNo);
-    }
+        return (Result: Snapshot.Copy(new PostProjectUsageResult(projEntry, resEntry, glDocNo)), ProjectCode: projectCode);
+    }, r => $"{r.ProjectCode} {r.Result.ProjectEntry.SourceKind} {r.Result.ProjectEntry.SourceCode} → {r.Result.GlDocNo ?? "无凭证"}").Result;
 
     /// Marks billable project usage entries as invoiced, records Project Sale ledger entries,
     /// and posts a balanced revenue voucher (Dr Receivable / Cr Project Revenue) via GlOps.Post.
-    public PostProjectInvoiceResult PostProjectInvoice(
-        int actorUserId,
-        int bookId,
-        int projectId,
-        PostProjectInvoiceReq req,
-        string? ip = null)
+    public PostProjectInvoiceResult PostProjectInvoice(Caller caller, int projectId, PostProjectInvoiceReq req) =>
+        exec.Write(caller, Permissions.GlPost, ProjectPosting, "project.invoice.posted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        var gl = books.GetLiveBook(bookId);
-
+        var bookId = caller.BookId;
         if (req.DirectAmount is decimal da && da < 0m)
             throw new ArgumentException("直接开票金额不能为负数");
 
@@ -1026,7 +957,6 @@ public sealed class ProjectAndResourceService(
                 ? $"项目 {project.Code} 结算开票（{project.Name}）"
                 : req.Description.Trim();
 
-            lock (gl)
             {
                 var recvAcc = ResolveReceivableAccount(gl, req.ReceivableAccountCode, project.CustomerCode);
                 var revAcc = ResolveSalesAccount(gl, FirstNonEmpty(req.RevenueAccountCode, project.WipSalesAccountCode));
@@ -1123,16 +1053,7 @@ public sealed class ProjectAndResourceService(
             }
         }
 
-        access.Log(
-            actor,
-            bookId,
-            "project.invoice.posted",
-            project.Code,
-            $"项目开票金额 {totalAmount:N2}（凭证 {glDocNo}，结算消耗 {invoicedUsageCount} 笔）",
-            true,
-            ip);
-
-        return new PostProjectInvoiceResult(
+        return Snapshot.Copy(new PostProjectInvoiceResult(
             project.Id,
             project.Code,
             req.PostingDate.Date,
@@ -1141,21 +1062,23 @@ public sealed class ProjectAndResourceService(
             totalCost,
             invoicedUsageCount,
             saleEntries,
-            resSaleEntries);
-    }
+            resSaleEntries));
+    }, r => $"{r.ProjectCode} → {r.GlDocNo}");
 
     // ---------- 4 WIP Recognition Methods + G/L Bridge ----------
 
     /// Calculates WIP as of <paramref name="asOfDate"/> using one of the 4 BC/Rust WIP methods
     /// (CostValue, SalesValue, PercentageOfCompletion, CompletedContract) and stages the unposted snapshot.
+    /// 和原来一样按「读」的权限：只暂存未过账的 WIP 快照，不过账。
     public ProjectWipEntry CalculateWip(
-        int bookId,
+        Caller caller,
         int projectId,
         DateTime asOfDate,
-        WipMethod? methodOverride = null)
+        WipMethod? methodOverride = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        books.RequireModuleFeature(bookId, ModuleFeature.Wip);
-        var gl = books.GetLiveBook(bookId);
+        gl.M.RequireModuleFeature(ModuleFeature.Wip);
+        var bookId = caller.BookId;
         var precision = GetAmountDecimals(gl);
 
         lock (_opLock)
@@ -1165,24 +1088,17 @@ public sealed class ProjectAndResourceService(
 
             var calc = ComputeWipSnapshot(bookId, project, asOfDate.Date, methodOverride ?? project.WipMethod, precision);
             store.RemoveUnpostedWipEntries(bookId, projectId);
-            return store.AddProjectWipEntry(calc.Entry);
+            return Snapshot.Copy(store.AddProjectWipEntry(calc.Entry));
         }
-    }
+    });
 
     /// Calculates WIP and atomically posts balanced WIP adjustment voucher to G/L via GlOps.Post
     /// (reversing any previously open posted WIP snapshot in the same G/L transaction).
-    public ProjectWipEntry PostWipToGl(
-        int actorUserId,
-        int bookId,
-        int projectId,
-        DateTime asOfDate,
-        PostWipReq? req = null,
-        string? ip = null)
+    public ProjectWipEntry PostWipToGl(Caller caller, int projectId, DateTime asOfDate, PostWipReq? req = null) =>
+        exec.Write(caller, Permissions.GlPost, ProjectPosting, "project.wip.posted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Wip);
-        var gl = books.GetLiveBook(bookId);
+        gl.M.RequireModuleFeature(ModuleFeature.Wip);
+        var bookId = caller.BookId;
 
         WipMethod? methodOverride = !string.IsNullOrWhiteSpace(req?.Method)
             ? ParseWipMethod(req.Method)
@@ -1218,7 +1134,6 @@ public sealed class ProjectAndResourceService(
                 throw new ArgumentException($"项目 {project.Code} 当前 WIP 余额与上次过账一致（无净变动），无需重复过账");
 
             string glDocNo;
-            lock (gl)
             {
                 var wipAssetAcc = ResolveWipAssetAccount(gl, FirstNonEmpty(req?.WipAssetAccountCode, project.WipAssetAccountCode));
                 var wipCostAcc = ResolveCostAccount(gl, FirstNonEmpty(req?.WipCostAccountCode, project.WipCostAccountCode));
@@ -1255,41 +1170,29 @@ public sealed class ProjectAndResourceService(
             saved = store.AddProjectWipEntry(calc.Entry);
         }
 
-        access.Log(
-            actor,
-            bookId,
-            "project.wip.posted",
-            projectCode,
-            $"项目 WIP 过账 ({saved.Method}) 余额 {saved.WipBalance:N2}，确认成本 {saved.RecognizedCost:N2}，确认收入 {saved.RecognizedSales:N2}（凭证 {saved.GlDocNo}）",
-            true,
-            ip);
-
-        return saved;
-    }
+        return (Entry: Snapshot.Copy(saved), ProjectCode: projectCode);
+    }, r => $"{r.ProjectCode} → {r.Entry.GlDocNo}").Entry;
 
     // ---------- Queries & Reporting ----------
 
     public IReadOnlyList<ProjectLedgerEntry> ListProjectLedger(
-        int bookId,
+        Caller caller,
         int? projectId = null,
         string? taskCode = null,
-        DateTime? asOfDate = null)
-    {
-        EnsureBookExists(bookId);
-        return store.ListProjectLedgerEntries(bookId, projectId, taskCode, asOfDate);
-    }
+        DateTime? asOfDate = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
+            Snapshot.CopyAll(store.ListProjectLedgerEntries(caller.BookId, projectId, taskCode, asOfDate)));
 
-    public IReadOnlyList<ProjectWipEntry> ListProjectWipEntries(int bookId, int? projectId = null)
-    {
-        EnsureBookExists(bookId);
-        return store.ListProjectWipEntries(bookId, projectId);
-    }
+    public IReadOnlyList<ProjectWipEntry> ListProjectWipEntries(Caller caller, int? projectId = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
+            Snapshot.CopyAll(store.ListProjectWipEntries(caller.BookId, projectId)));
 
-    public ProjectSummaryView GetProjectSummary(int bookId, int projectId, DateTime? asOfDate = null)
+    public ProjectSummaryView GetProjectSummary(Caller caller, int projectId, DateTime? asOfDate = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        var gl = books.GetLiveBook(bookId);
+        var bookId = caller.BookId;
         var precision = GetAmountDecimals(gl);
-        var effectiveAsOf = (asOfDate ?? clock.TodayInBook(bookId)).Date;
+        var effectiveAsOf = (asOfDate ?? exec.TodayInBook(bookId)).Date;
 
         var project = store.FindProjectById(bookId, projectId)
             ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
@@ -1342,7 +1245,7 @@ public sealed class ProjectAndResourceService(
             })
             .ToList();
 
-        return new ProjectSummaryView(
+        return Snapshot.Copy(new ProjectSummaryView(
             project,
             effectiveAsOf,
             budgetCost,
@@ -1361,8 +1264,8 @@ public sealed class ProjectAndResourceService(
             wipCalc.Entry.WipBalance,
             latestPostedWip?.WipBalance ?? 0m,
             latestPostedWip,
-            taskSummaries);
-    }
+            taskSummaries));
+    });
 
     // ---------- WIP Core Engine (Ported from Rust projects/src/project_full/wip.rs) ----------
 
@@ -1544,9 +1447,7 @@ public sealed class ProjectAndResourceService(
 
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
-        var doc = GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
-        gl.Save();
-        return doc;
+        return GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
     }
 
     static string ValidatePostingAccount(GlBook gl, string code, string roleLabel)
@@ -1658,15 +1559,7 @@ public sealed class ProjectAndResourceService(
 
     // ---------- Validation, Task Hierarchy & Helper Methods ----------
 
-    void EnsureBookExists(int bookId) => _ = books.GetLiveBook(bookId);
-
-    static int GetAmountDecimals(GlBook gl)
-    {
-        lock (gl)
-        {
-            return Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
-        }
-    }
+    static int GetAmountDecimals(GlBook gl) => Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
 
     static (decimal DirectCost, decimal IndirectPct, decimal UnitCost) ComputeResourceCosts(
         decimal? directCost,

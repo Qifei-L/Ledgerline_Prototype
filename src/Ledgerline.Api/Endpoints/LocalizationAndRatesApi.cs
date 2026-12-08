@@ -70,11 +70,7 @@ public static class LocalizationAndRatesApi
             SyncBookRatesReq req,
             CancellationToken ct) =>
             RunAsync(async () =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                var effectiveDate = req.Date?.Date ?? DateTime.UtcNow.Date;
-                return await svc.SyncIntoBookAsync(uid, bookId, req.SourceCode, effectiveDate, ct);
-            }));
+                await svc.SyncIntoBookAsync(PlatformHttp.CallerOf(http), req.SourceCode, req.Date?.Date ?? DateTime.UtcNow.Date, ct)));
 
         // ============================================================
         // 3. JSON Accounting Starter Packs (/api/starter-packs & apply)
@@ -92,11 +88,7 @@ public static class LocalizationAndRatesApi
             StarterPackService svc,
             int bookId,
             string code) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ApplyToBook(uid, bookId, code);
-            }));
+            ApiExecutor.App(http, c => svc.ApplyToBook(c, code)));
     }
 
     static IReadOnlyDictionary<string, string> FilterPrefix(IReadOnlyDictionary<string, string> bundle, string? prefix)

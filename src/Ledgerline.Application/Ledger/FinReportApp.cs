@@ -1,0 +1,180 @@
+using System.Text.Json.Serialization;
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Platform;
+using Ledgerline.Prototypes.GeneralLedger;
+
+namespace Ledgerline.Application.Ledger;
+
+public record FrRowLineReq(string? RowNo, string? Description, string? TotalingType, string? Totaling, string? RowType, string? AmountType, string? Show,
+    bool ShowOppositeSign = false, bool Bold = false, bool Italic = false, bool Underline = false, bool DoubleUnderline = false, bool NewPage = false,
+    int Indentation = 0, string? Dimension1Totaling = null, string? Dimension2Totaling = null);
+public record FrRowDefReq(string? Description, List<FrRowLineReq> Lines);
+public record FrColLineReq(string? ColumnNo, string? Header, string? ColumnType, string? LedgerEntryType, string? AmountType, string? Formula,
+    bool ShowOppositeSign = false, string? ComparisonDateFormula = null, string? ComparisonPeriodFormula = null, string? Show = null,
+    string? RoundingFactor = null, string? Dimension1Totaling = null, string? Dimension2Totaling = null);
+public record FrColDefReq(string? Description, List<FrColLineReq> Lines);
+public record FrReportReq(string? Description, string RowDefinition, string ColumnDefinition, string? DateFilter, string? DeptFilter, string? ProjectFilter);
+public record FrCopyReq(string NewName, bool CopyDefinitions = false);
+
+public sealed record FinReportView(string Name, string Description, string RowDefinition, string ColumnDefinition, string DateFilter, string DeptFilter,
+    string ProjectFilter);
+public sealed record FrRowLineView(string RowNo, string Description, string TotalingType, string Totaling, string RowType, string AmountType, string Show,
+    bool ShowOppositeSign, bool Bold, bool Italic, bool Underline, bool DoubleUnderline, bool NewPage, int Indentation, string Dimension1Totaling,
+    string Dimension2Totaling);
+public sealed record FrColLineView(string ColumnNo, string Header, string ColumnType, string LedgerEntryType, string AmountType, string Formula,
+    bool ShowOppositeSign, string ComparisonDateFormula, string ComparisonPeriodFormula, string Show, string RoundingFactor, string Dimension1Totaling,
+    string Dimension2Totaling);
+public sealed record FrRowDefView(string Name, string Description, IReadOnlyList<FrRowLineView> Lines);
+public sealed record FrColDefView(string Name, string Description, IReadOnlyList<FrColLineView> Lines);
+public sealed record FrRunView(string Report, string From, string To, bool ToClosingDate, string? Dept, string? Project,
+    IReadOnlyList<FrRunColumnView> Columns, IReadOnlyList<FrRunRowView> Rows);
+public sealed record FrRunColumnView(string ColumnNo, string Header, string Range);
+public sealed record FrRunRowView(string RowNo, string Description, IReadOnlyList<FrRunCellView> Cells);
+public sealed record FrRunCellView(string ColumnNo, decimal? Value, string? Error);
+public sealed record FrDrillView(string Kind, decimal? Value, string? Error, string? Formula, IReadOnlyList<FrLabelValueView> Filters, decimal Total,
+    IReadOnlyList<FrRefView> Refs, IReadOnlyList<FrDrillLineView> Lines);
+public sealed record FrLabelValueView(string Label, string Value);
+public sealed record FrRefView(string Label, decimal? Value, string? Error);
+
+/// 下钻的一行：总账分录，或预算行。
+[JsonDerivedType(typeof(FrDrillEntryView))]
+[JsonDerivedType(typeof(FrDrillBudgetView))]
+public abstract record FrDrillLineView;
+public sealed record FrDrillEntryView(int EntryNo, string Date, string Doc, string Account, string Description, string? Dept, string? Project,
+    decimal Amount) : FrDrillLineView;
+public sealed record FrDrillBudgetView(string Month, string Account, string? Dept, decimal Amount) : FrDrillLineView;
+
+/// 财务报表应用层：报表、行定义、列定义（定义只在这里改，页面只读），运行和下钻。
+public sealed class FinReportApp(BookCommandExecutor exec)
+{
+    static string D(DateTime d) => d.ToString("yyyy-MM-dd");
+
+    public IReadOnlyList<FinReportView> Reports(Caller c) =>
+        exec.Read(c, Permissions.ReportsRead, gl => gl.M.FinReports.Select(ReportOf).ToList());
+
+    public FinReportView Report(Caller c, string name) =>
+        exec.Read(c, Permissions.ReportsRead, gl => ReportOf(Find(gl, name)));
+
+    public FinReportView PutReport(Caller c, string name, FrReportReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.financial_report.saved",
+            gl => ReportOf(FinReports.PutReport(gl.M, name, r.Description, r.RowDefinition, r.ColumnDefinition, r.DateFilter, r.DeptFilter, r.ProjectFilter)),
+            v => v.Name);
+
+    public FinReportView CopyReport(Caller c, string name, FrCopyReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.financial_report.copied",
+            gl => ReportOf(FinReports.CopyReport(gl.M, name, r.NewName, r.CopyDefinitions)), v => $"{name} → {v.Name}");
+
+    public FrRunView Run(Caller c, string name, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project) =>
+        exec.Read(c, Permissions.ReportsRead, gl =>
+        {
+            var rep = Find(gl, name);
+            var calc = new FrCalc(gl, rep, Filters(gl, rep, from, to, closingDate, dept, project));
+            var cols = calc.VisibleCols.ToList();
+            return new FrRunView(calc.Report.Name, D(calc.Filters.From), D(calc.Filters.To), calc.Filters.ToClosingDate, calc.Filters.Dept, calc.Filters.Project,
+                cols.Select(k => new FrRunColumnView(calc.Cols.Lines[k].ColumnNo, calc.Cols.Lines[k].Header, calc.ColRange(calc.Cols.Lines[k]).Text)).ToList(),
+                Enumerable.Range(0, calc.Rows.Lines.Count).Where(calc.ShowRow).Select(r => new FrRunRowView(
+                    calc.Rows.Lines[r].RowNo, calc.Rows.Lines[r].Description,
+                    cols.Select(k => { var x = calc.Cell(r, k); return new FrRunCellView(calc.Cols.Lines[k].ColumnNo, x.Hidden ? null : x.Value, x.Error); }).ToList()))
+                    .ToList());
+        });
+
+    public FrDrillView Drill(Caller c, string name, string row, string column, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project) =>
+        exec.Read(c, Permissions.ReportsRead, gl =>
+        {
+            var rep = Find(gl, name);
+            var calc = new FrCalc(gl, rep, Filters(gl, rep, from, to, closingDate, dept, project));
+            var r = calc.Rows.Lines.FindIndex(l => l.RowNo == row); var k = calc.Cols.Lines.FindIndex(l => l.ColumnNo == column);
+            if (r < 0 || k < 0) throw new ArgumentException($"没有行 {row} 或列 {column}");
+            var d = calc.Drill(r, k);
+            return new FrDrillView(d.Kind, d.Cell.Value, d.Cell.Error, d.Formula,
+                d.Filters.Select(f => new FrLabelValueView(f.Label, f.Value)).ToList(),
+                d.Lines.Sum(l => l.Amount),
+                d.Refs.Select(x => new FrRefView(x.Label, x.Value, x.Error)).ToList(),
+                d.Lines.Select(l => l.Entry is { } e
+                    ? (FrDrillLineView)new FrDrillEntryView(e.No, (e.Closing ? "C" : "") + D(e.Date), e.DocNo, gl.M.AccLabel(e.AccountId), e.Memo, e.Dept, e.Project, l.Amount)
+                    : new FrDrillBudgetView(l.Budget!.Month.ToString("yyyy-MM"), gl.M.AccLabel(l.Budget.AccountId), l.Budget.Dept, l.Amount)).ToList());
+        });
+
+    // ---------- 行定义、列定义 ----------
+
+    public IReadOnlyList<FrRowDefView> RowDefinitions(Caller c) =>
+        exec.Read(c, Permissions.ReportsRead, gl => gl.M.FinRowDefs.Select(RowDefOf).ToList());
+
+    public FrRowDefView PutRowDefinition(Caller c, string name, FrRowDefReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.row_definition.saved",
+            gl => RowDefOf(FinReports.PutRowDef(gl.M, name, r.Description, r.Lines.Select(Row).ToList())), v => v.Name);
+
+    public string CopyRowDefinition(Caller c, string name, FrCopyReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.row_definition.copied",
+            gl => FinReports.CopyRowDef(gl.M, name, r.NewName).Name, v => $"{name} → {v}");
+
+    public IReadOnlyList<FrColDefView> ColumnDefinitions(Caller c) =>
+        exec.Read(c, Permissions.ReportsRead, gl => gl.M.FinColDefs.Select(ColDefOf).ToList());
+
+    public FrColDefView PutColumnDefinition(Caller c, string name, FrColDefReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.column_definition.saved", gl =>
+        {
+            var today = gl.Today();
+            return ColDefOf(FinReports.PutColDef(gl.M, name, r.Description, r.Lines.Select(l => Col(l, today)).ToList()));
+        }, v => v.Name);
+
+    public string CopyColumnDefinition(Caller c, string name, FrCopyReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.column_definition.copied",
+            gl => FinReports.CopyColDef(gl.M, name, r.NewName).Name, v => $"{name} → {v}");
+
+    // ---------- 读请求、抄出只读数据 ----------
+
+    static FinancialReport Find(GlBook gl, string name) =>
+        gl.M.FinReports.FirstOrDefault(r => r.Name == name) ?? throw new ArgumentException($"没有财务报表：{name}");
+
+    static FrFilters Filters(GlBook gl, FinancialReport r, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project)
+    {
+        var (f, t) = FinReports.DateFilter(r.DateFilter, gl.Today());
+        return new(from ?? f, to ?? t, closingDate ?? false, dept ?? (r.DeptFilter == "" ? null : r.DeptFilter), project ?? (r.ProjectFilter == "" ? null : r.ProjectFilter));
+    }
+
+    static FrRowLine Row(FrRowLineReq l) => new()
+    {
+        RowNo = l.RowNo ?? "", Description = l.Description ?? "",
+        TotalingType = FrText.Parse(l.TotalingType, FrTotalingType.PostingAccounts, FrText.Text), Totaling = l.Totaling ?? "",
+        RowType = FrText.Parse(l.RowType, FrRowType.NetChange, FrText.Text), AmountType = FrText.Parse(l.AmountType, FrAmountType.Net, FrText.Text),
+        Show = FrText.Parse(l.Show, FrRowShow.Yes, FrText.Text), ShowOppositeSign = l.ShowOppositeSign, Bold = l.Bold, Italic = l.Italic,
+        Underline = l.Underline, DoubleUnderline = l.DoubleUnderline, NewPage = l.NewPage, Indentation = Math.Max(0, l.Indentation),
+        Dim1Totaling = l.Dimension1Totaling ?? "", Dim2Totaling = l.Dimension2Totaling ?? ""
+    };
+
+    static FrColLine Col(FrColLineReq l, DateTime today)
+    {
+        var c = new FrColLine
+        {
+            ColumnNo = l.ColumnNo ?? "", Header = l.Header ?? "",
+            ColumnType = FrText.Parse(l.ColumnType, FrColumnType.NetChange, FrText.Text),
+            LedgerEntryType = FrText.Parse(l.LedgerEntryType, FrLedgerType.Entries, FrText.Text), AmountType = FrText.Parse(l.AmountType, FrAmountType.Net, FrText.Text),
+            Formula = l.Formula ?? "", ShowOppositeSign = l.ShowOppositeSign, ComparisonDateFormula = l.ComparisonDateFormula ?? "",
+            ComparisonPeriodFormula = l.ComparisonPeriodFormula ?? "", Show = FrText.Parse(l.Show, FrColShow.Always, FrText.Text),
+            RoundingFactor = FrText.Parse(l.RoundingFactor, FrRounding.None, FrText.Text), Dim1Totaling = l.Dimension1Totaling ?? "", Dim2Totaling = l.Dimension2Totaling ?? ""
+        };
+        // Check the formulas now rather than on every run.
+        try
+        {
+            if (c.ComparisonDateFormula != "") FrCalc.DateFormula(c.ComparisonDateFormula, today);
+            if (c.ComparisonPeriodFormula != "") FrCalc.PeriodFormula(c.ComparisonPeriodFormula, today, today);
+        }
+        catch (FrError e) { throw new ArgumentException($"列 {c.ColumnNo}：{e.Message}"); }
+        return c;
+    }
+
+    static FinReportView ReportOf(FinancialReport r) =>
+        new(r.Name, r.Description, r.RowDefinition, r.ColumnDefinition, r.DateFilter, r.DeptFilter, r.ProjectFilter);
+
+    static FrRowLineView RowLine(FrRowLine l) => new(
+        l.RowNo, l.Description, l.TotalingType.ToString(), l.Totaling, l.RowType.ToString(), l.AmountType.ToString(), l.Show.ToString(),
+        l.ShowOppositeSign, l.Bold, l.Italic, l.Underline, l.DoubleUnderline, l.NewPage, l.Indentation, l.Dim1Totaling, l.Dim2Totaling);
+
+    static FrColLineView ColLine(FrColLine l) => new(
+        l.ColumnNo, l.Header, l.ColumnType.ToString(), l.LedgerEntryType.ToString(), l.AmountType.ToString(), l.Formula, l.ShowOppositeSign,
+        l.ComparisonDateFormula, l.ComparisonPeriodFormula, l.Show.ToString(), l.RoundingFactor.Text(), l.Dim1Totaling, l.Dim2Totaling);
+
+    static FrRowDefView RowDefOf(FrRowDef d) => new(d.Name, d.Description, d.Lines.Select(RowLine).ToList());
+    static FrColDefView ColDefOf(FrColDef d) => new(d.Name, d.Description, d.Lines.Select(ColLine).ToList());
+}

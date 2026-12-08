@@ -272,27 +272,24 @@ public sealed record FaInsurancePolicyView(
 /// Multi-book Fixed Assets application service: cards, depreciation books (COMPANY/TAX),
 /// 30/360 & pure-Decimal depreciation engine (StraightLine, DB1, DB2), write-down/appreciation,
 /// reclassification, disposal, insurance coverage, register & schedule reports, and G/L posting bridge.
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
 public sealed class FixedAssetService(
     IFixedAssetStore store,
-    MultiBookManager books,
-    AccessControlService access,
-    IBookClock clock)
+    BookCommandExecutor exec)
 {
     public const string DefaultCompanyBookCode = "COMPANY";
     public const string DefaultTaxBookCode = "TAX";
 
     readonly object _opLock = new();
 
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改固定资产卡片、折旧账簿设置或保险单，不过账");
+    static readonly ApprovalRequirement FaPosting = ApprovalRequirement.Exempt("固定资产购置、折旧、调整、重分类、处置凭证，沿用原来不走审批");
+
     // ---------- Book Definitions (Lazy Defaults) ----------
 
-    public IReadOnlyList<FaBookDefinition> EnsureDefaultBooks(int bookId)
+    void EnsureDefaultBooks(GlBook gl, int bookId)
     {
-        var gl = books.GetLiveBook(bookId);
-        int precision;
-        lock (gl)
-        {
-            precision = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
-        }
+        var precision = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
 
         if (store.FindBookDefinition(bookId, DefaultCompanyBookCode) == null)
         {
@@ -319,13 +316,11 @@ public sealed class FixedAssetService(
                 RoundingPrecision = precision
             });
         }
-
-        return store.ListBookDefinitions(bookId);
     }
 
-    FaBookDefinition ResolveBookDefinition(int bookId, string? bookCode)
+    FaBookDefinition ResolveBookDefinition(GlBook gl, int bookId, string? bookCode)
     {
-        EnsureDefaultBooks(bookId);
+        EnsureDefaultBooks(gl, bookId);
         var code = NormalizeBookCode(bookCode);
         return store.FindBookDefinition(bookId, code)
             ?? throw new NotFoundDomainException($"折旧账簿不存在：{code}（默认账簿：COMPANY / TAX）");
@@ -334,12 +329,14 @@ public sealed class FixedAssetService(
     // ---------- Asset Master CRUD ----------
 
     public IReadOnlyList<FixedAsset> ListAssets(
-        int bookId,
+        Caller caller,
         string? status = null,
         string? classCode = null,
-        string? locationCode = null)
+        string? locationCode = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        EnsureDefaultBooks(bookId);
+        var bookId = caller.BookId;
+        EnsureDefaultBooks(gl, bookId);
         IEnumerable<FixedAsset> q = store.ListAssets(bookId);
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -356,12 +353,14 @@ public sealed class FixedAssetService(
             var loc = locationCode.Trim();
             q = q.Where(a => a.LocationCode.Equals(loc, StringComparison.OrdinalIgnoreCase));
         }
-        return q.ToList();
-    }
+        return Snapshot.CopyAll(q);
+    });
 
-    public FaAssetDetailView GetAssetDetail(int bookId, int assetId)
+    public FaAssetDetailView GetAssetDetail(Caller caller, int assetId) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        EnsureDefaultBooks(bookId);
+        var bookId = caller.BookId;
+        EnsureDefaultBooks(gl, bookId);
         var asset = store.FindAssetById(bookId, assetId)
             ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
         var defs = store.ListBookDefinitions(bookId).ToDictionary(d => d.Code, StringComparer.OrdinalIgnoreCase);
@@ -382,14 +381,14 @@ public sealed class FixedAssetService(
                 bal.NetBookValue);
         }).ToList();
 
-        return new FaAssetDetailView(asset, views);
-    }
+        return Snapshot.Copy(new FaAssetDetailView(asset, views));
+    });
 
-    public FixedAsset CreateAsset(int actorUserId, int bookId, CreateFixedAssetReq req, string? ip = null)
+    public FixedAsset CreateAsset(Caller caller, CreateFixedAssetReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        EnsureDefaultBooks(bookId);
+        var bookId = caller.BookId;
+        EnsureDefaultBooks(gl, bookId);
 
         var name = AccessControlService.NormalizeRequired(req.Name, "固定资产名称");
         FixedAsset created;
@@ -419,15 +418,14 @@ public sealed class FixedAssetService(
             });
         }
 
-        access.Log(actor, bookId, "fa.created", created.Code, $"创建固定资产 #{created.Id} {created.Name}", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.Code);
 
-    public FixedAsset UpdateAsset(int actorUserId, int bookId, int assetId, UpdateFixedAssetReq req, string? ip = null)
+    public FixedAsset UpdateAsset(Caller caller, int assetId, UpdateFixedAssetReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        EnsureDefaultBooks(bookId);
+        var bookId = caller.BookId;
+        EnsureDefaultBooks(gl, bookId);
 
         FixedAsset saved;
         lock (_opLock)
@@ -456,16 +454,15 @@ public sealed class FixedAssetService(
             saved = store.UpdateAsset(asset);
         }
 
-        access.Log(actor, bookId, "fa.updated", saved.Code, $"更新固定资产 #{saved.Id} {saved.Name}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.Code);
 
     /// Safely renames the user-facing business Code while preserving the immutable system Id and all ledger history.
-    public FixedAsset RenameAssetCode(int actorUserId, int bookId, int assetId, string newCode, string? ip = null)
+    public FixedAsset RenameAssetCode(Caller caller, int assetId, string newCode) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.renamed", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        EnsureDefaultBooks(bookId);
+        var bookId = caller.BookId;
+        EnsureDefaultBooks(gl, bookId);
 
         var code = NormalizeCode(newCode, "固定资产编号");
         FixedAsset renamed;
@@ -478,26 +475,17 @@ public sealed class FixedAssetService(
             renamed = store.RenameAssetCode(bookId, assetId, code);
         }
 
-        access.Log(actor, bookId, "fa.renamed", renamed.Code, $"固定资产 #{renamed.Id} 改码：{oldCode} → {renamed.Code}", true, ip);
-        return renamed;
-    }
+        return (Asset: Snapshot.Copy(renamed), OldCode: oldCode);
+    }, r => $"{r.OldCode} → {r.Asset.Code}").Asset;
 
-    public FaAssetBook AssignDepreciationBook(
-        int actorUserId,
-        int bookId,
-        int assetId,
-        string depBookCode,
-        AssignAssetBookReq req,
-        string? ip = null)
+    public FaAssetBook AssignDepreciationBook(Caller caller, int assetId, string depBookCode, AssignAssetBookReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.book_assigned", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
-        var bookDef = ResolveBookDefinition(bookId, depBookCode);
+        var bookId = caller.BookId;
+        var bookDef = ResolveBookDefinition(gl, bookId, depBookCode);
         // 多折旧账簿 off: only the company book.
         if (!bookDef.Code.Equals(DefaultCompanyBookCode, StringComparison.OrdinalIgnoreCase))
-            books.RequireModuleFeature(bookId, ModuleFeature.MultiDepBooks, $"只能用公司折旧账簿 {DefaultCompanyBookCode}，不能用 {bookDef.Code}");
-        var gl = books.GetLiveBook(bookId);
+            gl.M.RequireModuleFeature(ModuleFeature.MultiDepBooks, $"只能用公司折旧账簿 {DefaultCompanyBookCode}，不能用 {bookDef.Code}");
 
         FaAssetBook saved;
         string assetCode;
@@ -528,16 +516,12 @@ public sealed class FixedAssetService(
                     throw new ArgumentException("余额递减法年折旧率（AnnualDecliningPct）必须在 (0, 100] 范围内");
             }
 
-            string costAcc, accumAcc, depExpAcc, gainLossAcc;
-            lock (gl)
-            {
-                costAcc = ResolveCostAccount(gl, req.CostAccountCode ?? existing?.CostAccountCode, bookDef.GlIntegrated);
-                accumAcc = ResolveAccumDepAccount(gl, req.AccumDepAccountCode ?? existing?.AccumDepAccountCode, bookDef.GlIntegrated);
-                depExpAcc = ResolveDepExpenseAccount(gl, req.DepExpenseAccountCode ?? existing?.DepExpenseAccountCode, bookDef.GlIntegrated);
-                gainLossAcc = ResolveGainLossAccount(gl, req.GainLossAccountCode ?? existing?.GainLossAccountCode, bookDef.GlIntegrated);
-            }
+            var costAcc = ResolveCostAccount(gl, req.CostAccountCode ?? existing?.CostAccountCode, bookDef.GlIntegrated);
+            var accumAcc = ResolveAccumDepAccount(gl, req.AccumDepAccountCode ?? existing?.AccumDepAccountCode, bookDef.GlIntegrated);
+            var depExpAcc = ResolveDepExpenseAccount(gl, req.DepExpenseAccountCode ?? existing?.DepExpenseAccountCode, bookDef.GlIntegrated);
+            var gainLossAcc = ResolveGainLossAccount(gl, req.GainLossAccountCode ?? existing?.GainLossAccountCode, bookDef.GlIntegrated);
 
-            var startDate = (req.DepreciationStartDate ?? req.AcquisitionDate ?? existing?.DepreciationStartDate ?? clock.TodayInBook(bookId)).Date;
+            var startDate = (req.DepreciationStartDate ?? req.AcquisitionDate ?? existing?.DepreciationStartDate ?? exec.TodayInBook(bookId)).Date;
             var ab = new FaAssetBook
             {
                 AssetId = assetId,
@@ -559,24 +543,16 @@ public sealed class FixedAssetService(
             saved = store.UpsertAssetBook(ab);
         }
 
-        access.Log(actor, bookId, "fa.book_assigned", $"{assetCode}:{saved.BookCode}",
-            $"配置折旧账簿 {saved.BookCode}（方法 {saved.Method}，年限 {saved.UsefulLifeMonths} 月）", true, ip);
-        return saved;
-    }
+        return (Book: Snapshot.Copy(saved), AssetCode: assetCode);
+    }, r => $"{r.AssetCode}:{r.Book.BookCode}").Book;
 
     // ---------- Acquisition ----------
 
-    public FaAcquireResult PostAcquisition(
-        int actorUserId,
-        int bookId,
-        int assetId,
-        FaAcquireReq req,
-        string? ip = null)
+    public FaAcquireResult PostAcquisition(Caller caller, int assetId, FaAcquireReq req) =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.acquired", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
-        var bookDef = ResolveBookDefinition(bookId, req.BookCode);
+        var bookId = caller.BookId;
+        var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         if (req.Amount <= 0m)
             throw new ArgumentException("购置原值金额（Amount）必须大于 0");
 
@@ -585,7 +561,6 @@ public sealed class FixedAssetService(
             throw new ArgumentException("舍入后的购置原值金额必须大于 0");
 
         var postingDate = req.PostingDate.Date;
-        var gl = books.GetLiveBook(bookId);
 
         lock (_opLock)
         {
@@ -595,7 +570,6 @@ public sealed class FixedAssetService(
 
             var assetBook = store.FindAssetBook(assetId, bookDef.Code);
 
-            lock (gl)
             {
                 string costAcc;
                 if (assetBook == null)
@@ -687,7 +661,6 @@ public sealed class FixedAssetService(
                                 throw new ArgumentException($"残值 {assetBook.SalvageValue} 不能超过资产原值 {existingBal.AcquisitionCost + postedCost}");
                             return (postedCost, billDoc.No);
                         });
-                        gl.Save();
                     }
                     else
                     {
@@ -728,19 +701,23 @@ public sealed class FixedAssetService(
                     Reversed = false
                 });
 
-                access.Log(actor, bookId, "fa.acquired", $"{asset.Code}:{bookDef.Code}",
-                    $"购置入账 {capitalizedAmount:N2}（G/L 凭证：{glDocNo ?? "无"}）", true, ip);
-
-                return new FaAcquireResult(asset, savedBook, entry, glDocNo);
+                return Snapshot.Copy(new FaAcquireResult(asset, savedBook, entry, glDocNo));
             }
         }
-    }
+    }, r => $"{r.Asset.Code}:{r.AssetBook.BookCode} → {r.GlDocNo ?? "无凭证"}");
 
     // ---------- Depreciation Preview & Posting ----------
 
-    public FaDepCalcResult CalculateDepreciation(int bookId, FaDepCalcReq req)
+    public FaDepCalcResult CalculateDepreciation(Caller caller, FaDepCalcReq req) =>
+        exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(CalculateDepreciation(gl, caller.BookId, req)));
+
+    /// 后台任务「折旧预览」用：沿用排队时的权限（读账套），只读不写。
+    public FaDepCalcResult CalculateDepreciationForJob(int actorUserId, int bookId, FaDepCalcReq req) =>
+        exec.Read(actorUserId, bookId, Permissions.BooksRead, gl => Snapshot.Copy(CalculateDepreciation(gl, bookId, req)));
+
+    FaDepCalcResult CalculateDepreciation(GlBook gl, int bookId, FaDepCalcReq req)
     {
-        var bookDef = ResolveBookDefinition(bookId, req.BookCode);
+        var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         var plan = BuildDepreciationPlan(bookId, bookDef, req);
         return new FaDepCalcResult(
             bookDef.Code,
@@ -752,14 +729,12 @@ public sealed class FixedAssetService(
             plan.Skipped);
     }
 
-    public FaDepCalcResult PostDepreciation(int actorUserId, int bookId, FaDepCalcReq req, string? ip = null)
+    public FaDepCalcResult PostDepreciation(Caller caller, FaDepCalcReq req) =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.depreciation_posted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
-        var bookDef = ResolveBookDefinition(bookId, req.BookCode);
+        var bookId = caller.BookId;
+        var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         var postingDate = req.PostingDate.Date;
-        var gl = books.GetLiveBook(bookId);
 
         lock (_opLock)
         {
@@ -779,7 +754,6 @@ public sealed class FixedAssetService(
             string? glDocNo = null;
             if (bookDef.GlIntegrated)
             {
-                lock (gl)
                 {
                     var glLines = new List<LineReq>(plan.Lines.Count * 2);
                     foreach (var item in plan.Lines)
@@ -830,34 +804,27 @@ public sealed class FixedAssetService(
             }
 
             var total = postedLines.Sum(l => l.Amount);
-            access.Log(actor, bookId, "fa.depreciation_posted", bookDef.Code,
-                $"计提折旧 {postedLines.Count} 项资产，合计 {total:N2}（G/L 凭证：{glDocNo ?? "无"}）", true, ip);
 
-            return new FaDepCalcResult(
+            return Snapshot.Copy(new FaDepCalcResult(
                 bookDef.Code,
                 bookDef.GlIntegrated,
                 postingDate,
                 total,
                 glDocNo,
                 postedLines,
-                plan.Skipped);
+                plan.Skipped));
         }
-    }
+    }, r => $"{r.BookCode} {r.Lines.Count} 项 → {r.GlDocNo ?? "无凭证"}");
 
     // ---------- Write-Down / Appreciation / Maintenance Adjustment ----------
 
-    public FaAdjustResult PostWriteDownOrAppreciation(
-        int actorUserId,
-        int bookId,
-        int assetId,
-        FaAdjustReq req,
-        string? ip = null)
+    public FaAdjustResult PostWriteDownOrAppreciation(Caller caller, int assetId, FaAdjustReq req) =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.adjusted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.WriteDown);
+        gl.M.RequireModuleFeature(ModuleFeature.WriteDown);
+        var bookId = caller.BookId;
 
-        var bookDef = ResolveBookDefinition(bookId, req.BookCode);
+        var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         var entryType = ParseAdjustmentType(req.EntryType);
         if (req.Amount <= 0m)
             throw new ArgumentException("调整金额（Amount）必须大于 0");
@@ -867,7 +834,6 @@ public sealed class FixedAssetService(
             throw new ArgumentException("舍入后的调整金额必须大于 0");
 
         var postingDate = req.PostingDate.Date;
-        var gl = books.GetLiveBook(bookId);
 
         lock (_opLock)
         {
@@ -906,7 +872,6 @@ public sealed class FixedAssetService(
             string? glDocNo = null;
             if (bookDef.GlIntegrated)
             {
-                lock (gl)
                 {
                     List<LineReq> glLines;
                     if (entryType == FaEntryType.WriteDown)
@@ -958,30 +923,21 @@ public sealed class FixedAssetService(
                 Reversed = false
             });
 
-            access.Log(actor, bookId, "fa.adjusted", $"{asset.Code}:{bookDef.Code}",
-                $"{AdjustmentLabel(entryType)} {amount:N2}，调整后净值 {nextNbv:N2}（G/L 凭证：{glDocNo ?? "无"}）", true, ip);
-
-            return new FaAdjustResult(asset, entry, nextNbv, glDocNo);
+            return (Result: Snapshot.Copy(new FaAdjustResult(asset, entry, nextNbv, glDocNo)), BookCode: bookDef.Code);
         }
-    }
+    }, r => $"{r.Result.Asset.Code}:{r.BookCode} → {r.Result.GlDocNo ?? "无凭证"}").Result;
 
     // ---------- Reclassification / Split ----------
 
-    public FaReclassifyResult ReclassifyAsset(
-        int actorUserId,
-        int bookId,
-        FaReclassifyReq req,
-        string? ip = null)
+    public FaReclassifyResult ReclassifyAsset(Caller caller, FaReclassifyReq req) =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.reclassified", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
+        var bookId = caller.BookId;
         if (req.SourceAssetId == req.TargetAssetId)
             throw new ArgumentException("转出资产与转入资产不能是同一项资产");
 
-        var bookDef = ResolveBookDefinition(bookId, req.BookCode);
+        var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         var postingDate = req.PostingDate.Date;
-        var gl = books.GetLiveBook(bookId);
 
         lock (_opLock)
         {
@@ -1088,7 +1044,6 @@ public sealed class FixedAssetService(
             string? glDocNo = null;
             if (bookDef.GlIntegrated)
             {
-                lock (gl)
                 {
                     var srcCostAcc = ResolveCostAccount(gl, sourceBook.CostAccountCode, glRequired: true);
                     var dstCostAcc = ResolveCostAccount(gl, targetBook.CostAccountCode, glRequired: true);
@@ -1256,10 +1211,7 @@ public sealed class FixedAssetService(
                 store.UpdateAsset(target);
             }
 
-            access.Log(actor, bookId, "fa.reclassified", $"{source.Code}->{target.Code}",
-                $"重分类原值 {costMoved:N2}、累计折旧 {accumMoved:N2}（G/L 凭证：{glDocNo ?? "无"}）", true, ip);
-
-            return new FaReclassifyResult(
+            return (Result: Snapshot.Copy(new FaReclassifyResult(
                 source.Id,
                 target.Id,
                 bookDef.Code,
@@ -1269,23 +1221,17 @@ public sealed class FixedAssetService(
                 appMoved,
                 isFull,
                 glDocNo,
-                addedEntries);
+                addedEntries)), Codes: $"{source.Code}->{target.Code}");
         }
-    }
+    }, r => $"{r.Codes} → {r.Result.GlDocNo ?? "无凭证"}").Result;
 
     // ---------- Disposal ----------
 
-    public FaDisposeResult DisposeAsset(
-        int actorUserId,
-        int bookId,
-        int assetId,
-        FaDisposeReq req,
-        string? ip = null)
+    public FaDisposeResult DisposeAsset(Caller caller, int assetId, FaDisposeReq req) =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.disposed", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-
-        var bookDef = ResolveBookDefinition(bookId, req.BookCode);
+        var bookId = caller.BookId;
+        var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         if (req.Proceeds < 0m)
             throw new ArgumentException("处置收入（Proceeds）不能为负数");
         if (req.DisposalPercent <= 0m || req.DisposalPercent > 100m)
@@ -1295,7 +1241,6 @@ public sealed class FixedAssetService(
         var proceeds = Round(req.Proceeds, precision);
         var disposalPct = req.DisposalPercent;
         var disposalDate = req.DisposalDate.Date;
-        var gl = books.GetLiveBook(bookId);
 
         lock (_opLock)
         {
@@ -1339,7 +1284,6 @@ public sealed class FixedAssetService(
             string? glDocNo = null;
             string? salesInvoiceDocNo = null;
 
-            lock (gl)
             {
                 var hasCustomer = !string.IsNullOrWhiteSpace(req.CustomerCode);
                 Contact? customer = hasCustomer ? ResolveContact(gl, req.CustomerCode!, requireVendor: false) : null;
@@ -1404,7 +1348,6 @@ public sealed class FixedAssetService(
 
                             return (salesDoc.No, netProceedsLcy, netGainOrLoss, retireDocNo);
                         });
-                        gl.Save();
                     }
                     else
                     {
@@ -1540,10 +1483,7 @@ public sealed class FixedAssetService(
                 Reversed = false
             });
 
-            access.Log(actor, bookId, "fa.disposed", $"{savedAsset.Code}:{bookDef.Code}",
-                $"资产处置 {disposalPct:0.##}%：净值 {disposedNbv:N2}，收入 {effectiveProceeds:N2}，损益 {gainOrLoss:N2}（G/L 凭证：{glDocNo ?? "无"}{(salesInvoiceDocNo != null ? $"，销售发票：{salesInvoiceDocNo}" : "")}）", true, ip);
-
-            return new FaDisposeResult(
+            return Snapshot.Copy(new FaDisposeResult(
                 savedAsset,
                 bookDef.Code,
                 disposalDate,
@@ -1557,18 +1497,18 @@ public sealed class FixedAssetService(
                 glDocNo,
                 entry,
                 salesInvoiceDocNo,
-                disposalPct);
+                disposalPct));
         }
-    }
+    }, r => $"{r.Asset.Code}:{r.BookCode} → {r.SalesInvoiceDocNo ?? r.GlDocNo ?? "无凭证"}");
 
     // ---------- Insurance Policies ----------
 
-    public FaInsurancePolicy CreateInsurance(int actorUserId, int bookId, CreateInsuranceReq req, string? ip = null)
+    public FaInsurancePolicy CreateInsurance(Caller caller, CreateInsuranceReq req) =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.insurance_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.GlPost);
-        books.RequireModuleFeature(bookId, ModuleFeature.Insurance);
-        EnsureDefaultBooks(bookId);
+        gl.M.RequireModuleFeature(ModuleFeature.Insurance);
+        var bookId = caller.BookId;
+        EnsureDefaultBooks(gl, bookId);
 
         var policyNo = NormalizeCode(req.PolicyNo, "保险单号");
         var insurer = AccessControlService.NormalizeRequired(req.Insurer, "保险公司");
@@ -1604,15 +1544,15 @@ public sealed class FixedAssetService(
             });
         }
 
-        access.Log(actor, bookId, "fa.insurance_created", created.PolicyNo,
-            $"新增资产保险单 {created.PolicyNo}（承保 {created.Insurer}，保额 {created.CoverageAmount:N2}）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.PolicyNo);
 
-    public IReadOnlyList<FaInsurancePolicyView> ListInsurance(int bookId, DateTime? asOfDate = null)
+    public IReadOnlyList<FaInsurancePolicyView> ListInsurance(Caller caller, DateTime? asOfDate = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        EnsureDefaultBooks(bookId);
-        var checkDate = (asOfDate ?? clock.TodayInBook(bookId)).Date;
+        var bookId = caller.BookId;
+        EnsureDefaultBooks(gl, bookId);
+        var checkDate = (asOfDate ?? exec.TodayInBook(bookId)).Date;
         var policies = store.ListInsurancePolicies(bookId);
         var assetsById = store.ListAssets(bookId).ToDictionary(a => a.Id);
         var allEntries = store.ListLedgerEntries(bookId, bookCode: DefaultCompanyBookCode);
@@ -1634,25 +1574,28 @@ public sealed class FixedAssetService(
             var isUnderinsured = coveredNbv > 0m && pol.CoverageAmount < coveredNbv;
             result.Add(new FaInsurancePolicyView(pol, coveredNbv, variance, isUnderinsured, isCurrentlyActive));
         }
-        return result;
-    }
+        return Snapshot.Copy(result);
+    });
 
     // ---------- Ledger, Register Report & Projected Depreciation Schedule ----------
 
-    public IReadOnlyList<FaLedgerEntry> ListLedgerEntries(int bookId, int? assetId = null, string? bookCode = null)
+    public IReadOnlyList<FaLedgerEntry> ListLedgerEntries(Caller caller, int? assetId = null, string? bookCode = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        EnsureDefaultBooks(bookId);
+        EnsureDefaultBooks(gl, caller.BookId);
         var code = string.IsNullOrWhiteSpace(bookCode) ? null : NormalizeBookCode(bookCode);
-        return store.ListLedgerEntries(bookId, assetId, code);
-    }
+        return Snapshot.CopyAll(store.ListLedgerEntries(caller.BookId, assetId, code));
+    });
 
     public FaRegisterReport GetRegisterReport(
-        int bookId,
+        Caller caller,
         string? bookCode = null,
         DateTime? asOfDate = null,
-        bool includeDisposed = true)
+        bool includeDisposed = true) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        var bookDef = ResolveBookDefinition(bookId, bookCode);
+        var bookId = caller.BookId;
+        var bookDef = ResolveBookDefinition(gl, bookId, bookCode);
         var cutoff = (asOfDate ?? DateTime.MaxValue).Date;
         var assets = store.ListAssets(bookId);
         var assetBooks = store.ListAssetBooks(bookId, bookCode: bookDef.Code).ToDictionary(ab => ab.AssetId);
@@ -1694,18 +1637,20 @@ public sealed class FixedAssetService(
             rows.Sum(r => r.Appreciation),
             rows.Sum(r => r.NetBookValue));
 
-        return new FaRegisterReport(
+        return Snapshot.Copy(new FaRegisterReport(
             bookId,
             bookDef.Code,
-            asOfDate?.Date ?? clock.TodayInBook(bookId),
+            asOfDate?.Date ?? exec.TodayInBook(bookId),
             rows.Count,
             rows,
-            totals);
-    }
+            totals));
+    });
 
-    public FaDepreciationSchedule GetDepreciationSchedule(int bookId, int assetId, string? bookCode = null)
+    public FaDepreciationSchedule GetDepreciationSchedule(Caller caller, int assetId, string? bookCode = null) =>
+        exec.Read(caller, Permissions.GlRead, gl =>
     {
-        var bookDef = ResolveBookDefinition(bookId, bookCode);
+        var bookId = caller.BookId;
+        var bookDef = ResolveBookDefinition(gl, bookId, bookCode);
         var asset = store.FindAssetById(bookId, assetId)
             ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
         var ab = store.FindAssetBook(assetId, bookDef.Code)
@@ -1779,7 +1724,7 @@ public sealed class FixedAssetService(
             }
         }
 
-        return new FaDepreciationSchedule(
+        return Snapshot.Copy(new FaDepreciationSchedule(
             asset.Id,
             asset.Code,
             asset.Name,
@@ -1789,8 +1734,8 @@ public sealed class FixedAssetService(
             ab.SalvageValue,
             bal.AccumulatedDepreciation,
             bal.NetBookValue,
-            periods);
-    }
+            periods));
+    });
 
     // ---------- Internal Depreciation Engine (Ported from Rust calendar.rs & depreciation.rs) ----------
 
@@ -2134,9 +2079,7 @@ public sealed class FixedAssetService(
 
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
-        var doc = GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
-        gl.Save();
-        return doc;
+        return GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
     }
 
     static string ValidatePostingAccount(GlBook gl, string code, string roleLabel)

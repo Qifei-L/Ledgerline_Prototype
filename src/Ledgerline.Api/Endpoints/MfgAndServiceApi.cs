@@ -1,8 +1,5 @@
 using Ledgerline.Application.Manufacturing;
-using Ledgerline.Application.Platform;
 using Ledgerline.Application.Service;
-using Ledgerline.Domain.Abstractions;
-using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -11,6 +8,7 @@ namespace Ledgerline.Api.Endpoints;
 /// Minimal APIs for Manufacturing (BOMs, Work Centers, Routings, Standard Cost Rollup, MRP,
 /// Production Orders, Shopfloor Reporting, Subcontracting) and After-Sales Service Management
 /// (Service Items & Warranty, Loaners, Service Contracts & Deferrals, Service Orders & SLA).
+/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
 public static class MfgAndServiceApi
 {
     public static void MapMfgAndServiceApi(this WebApplication app)
@@ -22,197 +20,88 @@ public static class MfgAndServiceApi
 
         // ---------- Production BOMs ----------
 
-        mfg.MapGet("/boms", (HttpContext http, ManufacturingService svc, AccessControlService access,
-            int bookId, string? code, string? parentItemCode) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListBoms(bookId, code, parentItemCode);
-            }));
+        mfg.MapGet("/boms", (HttpContext http, ManufacturingService svc, string? code, string? parentItemCode) =>
+            ApiExecutor.App(http, c => svc.ListBoms(c, code, parentItemCode)));
 
-        mfg.MapPost("/boms", (HttpContext http, ManufacturingService svc, int bookId, CreateBomReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateBom(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        mfg.MapPost("/boms", (HttpContext http, ManufacturingService svc, CreateBomReq req) =>
+            ApiExecutor.App(http, c => svc.CreateBom(c, req), StatusCodes.Status201Created));
 
-        mfg.MapPut("/boms/{id:int}", (HttpContext http, ManufacturingService svc, int bookId, int id, UpdateBomReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.UpdateBom(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPut("/boms/{id:int}", (HttpContext http, ManufacturingService svc, int id, UpdateBomReq req) =>
+            ApiExecutor.App(http, c => svc.UpdateBom(c, id, req)));
 
-        mfg.MapPost("/boms/{id:int}/certify", (HttpContext http, ManufacturingService svc, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CertifyBom(uid, bookId, id, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPost("/boms/{id:int}/certify", (HttpContext http, ManufacturingService svc, int id) =>
+            ApiExecutor.App(http, c => svc.CertifyBom(c, id)));
 
-        mfg.MapPost("/boms/{id:int}/close", (HttpContext http, ManufacturingService svc, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CloseBom(uid, bookId, id, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPost("/boms/{id:int}/close", (HttpContext http, ManufacturingService svc, int id) =>
+            ApiExecutor.App(http, c => svc.CloseBom(c, id)));
 
         // ---------- Work Centers ----------
 
-        mfg.MapGet("/work-centers", (HttpContext http, ManufacturingService svc, AccessControlService access, int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListWorkCenters(bookId);
-            }));
+        mfg.MapGet("/work-centers", (HttpContext http, ManufacturingService svc) =>
+            ApiExecutor.App(http, c => svc.ListWorkCenters(c)));
 
-        mfg.MapPost("/work-centers", (HttpContext http, ManufacturingService svc, int bookId, CreateWorkCenterReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateWorkCenter(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        mfg.MapPost("/work-centers", (HttpContext http, ManufacturingService svc, CreateWorkCenterReq req) =>
+            ApiExecutor.App(http, c => svc.CreateWorkCenter(c, req), StatusCodes.Status201Created));
 
-        mfg.MapPut("/work-centers/{id:int}", (HttpContext http, ManufacturingService svc, int bookId, int id, UpdateWorkCenterReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.UpdateWorkCenter(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPut("/work-centers/{id:int}", (HttpContext http, ManufacturingService svc, int id, UpdateWorkCenterReq req) =>
+            ApiExecutor.App(http, c => svc.UpdateWorkCenter(c, id, req)));
 
         // ---------- Routings ----------
 
-        mfg.MapGet("/routings", (HttpContext http, ManufacturingService svc, AccessControlService access, int bookId, string? code) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListRoutings(bookId, code);
-            }));
+        mfg.MapGet("/routings", (HttpContext http, ManufacturingService svc, string? code) =>
+            ApiExecutor.App(http, c => svc.ListRoutings(c, code)));
 
-        mfg.MapPost("/routings", (HttpContext http, ManufacturingService svc, int bookId, CreateRoutingReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateRouting(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        mfg.MapPost("/routings", (HttpContext http, ManufacturingService svc, CreateRoutingReq req) =>
+            ApiExecutor.App(http, c => svc.CreateRouting(c, req), StatusCodes.Status201Created));
 
-        mfg.MapPut("/routings/{id:int}", (HttpContext http, ManufacturingService svc, int bookId, int id, UpdateRoutingReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.UpdateRouting(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPut("/routings/{id:int}", (HttpContext http, ManufacturingService svc, int id, UpdateRoutingReq req) =>
+            ApiExecutor.App(http, c => svc.UpdateRouting(c, id, req)));
 
-        mfg.MapPost("/routings/{id:int}/certify", (HttpContext http, ManufacturingService svc, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CertifyRouting(uid, bookId, id, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPost("/routings/{id:int}/certify", (HttpContext http, ManufacturingService svc, int id) =>
+            ApiExecutor.App(http, c => svc.CertifyRouting(c, id)));
 
         // ---------- Standard Cost Rollup & MRP ----------
 
-        mfg.MapGet("/std-cost", (HttpContext http, ManufacturingService svc, AccessControlService access,
-            int bookId, string bomCode, string? routingCode, decimal? lotSize, DateTime? asOfDate) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.CalculateStandardCost(bookId, bomCode, routingCode, lotSize ?? 1m, asOfDate);
-            }));
+        mfg.MapGet("/std-cost", (HttpContext http, ManufacturingService svc,
+            string bomCode, string? routingCode, decimal? lotSize, DateTime? asOfDate) =>
+            ApiExecutor.App(http, c => svc.CalculateStandardCost(c, bomCode, routingCode, lotSize ?? 1m, asOfDate)));
 
-        mfg.MapPost("/std-cost", (HttpContext http, ManufacturingService svc, AccessControlService access,
-            int bookId, CalculateStdCostReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.CalculateStandardCost(bookId, req.BomCode, req.RoutingCode, req.LotSize, req.AsOfDate);
-            }));
+        mfg.MapPost("/std-cost", (HttpContext http, ManufacturingService svc, CalculateStdCostReq req) =>
+            ApiExecutor.App(http, c => svc.CalculateStandardCost(c, req.BomCode, req.RoutingCode, req.LotSize, req.AsOfDate)));
 
-        mfg.MapPost("/mrp/run", (HttpContext http, ManufacturingService svc, AccessControlService access,
-            int bookId, RunMrpReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.RunMrp(bookId, req?.Demands, req?.IncludeSystemOrders ?? true);
-            }));
+        mfg.MapPost("/mrp/run", (HttpContext http, ManufacturingService svc, RunMrpReq? req) =>
+            ApiExecutor.App(http, c => svc.RunMrp(c, req?.Demands, req?.IncludeSystemOrders ?? true)));
 
         // ---------- Production Orders & Shopfloor ----------
 
-        mfg.MapGet("/orders", (HttpContext http, ManufacturingService svc, AccessControlService access, int bookId, string? status) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListOrders(bookId, status);
-            }));
+        mfg.MapGet("/orders", (HttpContext http, ManufacturingService svc, string? status) =>
+            ApiExecutor.App(http, c => svc.ListOrders(c, status)));
 
-        mfg.MapGet("/orders/{id:int}", (HttpContext http, ManufacturingService svc, AccessControlService access, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.GetOrder(bookId, id);
-            }));
+        mfg.MapGet("/orders/{id:int}", (HttpContext http, ManufacturingService svc, int id) =>
+            ApiExecutor.App(http, c => svc.GetOrder(c, id)));
 
-        mfg.MapPost("/orders", (HttpContext http, ManufacturingService svc, int bookId, CreateProductionOrderReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateOrder(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        mfg.MapPost("/orders", (HttpContext http, ManufacturingService svc, CreateProductionOrderReq req) =>
+            ApiExecutor.App(http, c => svc.CreateOrder(c, req), StatusCodes.Status201Created));
 
-        mfg.MapPost("/orders/{id:int}/release", (HttpContext http, ManufacturingService svc, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ReleaseOrder(uid, bookId, id, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPost("/orders/{id:int}/release", (HttpContext http, ManufacturingService svc, int id) =>
+            ApiExecutor.App(http, c => svc.ReleaseOrder(c, id)));
 
-        mfg.MapPost("/orders/{id:int}/report", (HttpContext http, ManufacturingService svc, int bookId, int id, ReportShopfloorReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ReportShopfloor(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPost("/orders/{id:int}/report", (HttpContext http, ManufacturingService svc, int id, ReportShopfloorReq req) =>
+            ApiExecutor.App(http, c => svc.ReportShopfloor(c, id, req)));
 
-        mfg.MapPost("/orders/{id:int}/finish", (HttpContext http, ManufacturingService svc, int bookId, int id, FinishProductionOrderReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.FinishOrder(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPost("/orders/{id:int}/finish", (HttpContext http, ManufacturingService svc, int id, FinishProductionOrderReq? req) =>
+            ApiExecutor.App(http, c => svc.FinishOrder(c, id, req)));
 
         // ---------- Subcontracting ----------
 
-        mfg.MapGet("/subcontracts", (HttpContext http, ManufacturingService svc, AccessControlService access,
-            int bookId, int? productionOrderId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListSubcontracts(bookId, productionOrderId);
-            }));
+        mfg.MapGet("/subcontracts", (HttpContext http, ManufacturingService svc, int? productionOrderId) =>
+            ApiExecutor.App(http, c => svc.ListSubcontracts(c, productionOrderId)));
 
-        mfg.MapPost("/subcontracts", (HttpContext http, ManufacturingService svc, int bookId, CreateSubcontractReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateSubcontract(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        mfg.MapPost("/subcontracts", (HttpContext http, ManufacturingService svc, CreateSubcontractReq req) =>
+            ApiExecutor.App(http, c => svc.CreateSubcontract(c, req), StatusCodes.Status201Created));
 
-        mfg.MapPost("/subcontracts/{id:int}/settle", (HttpContext http, ManufacturingService svc, int bookId, int id, SettleSubcontractReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ReceiveAndSettleSubcontract(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        mfg.MapPost("/subcontracts/{id:int}/settle", (HttpContext http, ManufacturingService svc, int id, SettleSubcontractReq? req) =>
+            ApiExecutor.App(http, c => svc.ReceiveAndSettleSubcontract(c, id, req)));
 
         // ============================================================
         // 2. After-Sales Service (/api/books/{bookId:int}/service)
@@ -221,171 +110,74 @@ public static class MfgAndServiceApi
 
         // ---------- Service Items & Warranty ----------
 
-        svcGroup.MapGet("/items", (HttpContext http, ServiceManagementService svc, AccessControlService access,
-            int bookId, string? customerCode) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListServiceItems(bookId, customerCode);
-            }));
+        svcGroup.MapGet("/items", (HttpContext http, ServiceManagementService svc, string? customerCode) =>
+            ApiExecutor.App(http, c => svc.ListServiceItems(c, customerCode)));
 
-        svcGroup.MapGet("/items/{id:int}", (HttpContext http, ServiceManagementService svc, AccessControlService access, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.GetServiceItem(bookId, id);
-            }));
+        svcGroup.MapGet("/items/{id:int}", (HttpContext http, ServiceManagementService svc, int id) =>
+            ApiExecutor.App(http, c => svc.GetServiceItem(c, id)));
 
-        svcGroup.MapPost("/items", (HttpContext http, ServiceManagementService svc, int bookId, CreateServiceItemReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateServiceItem(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        svcGroup.MapPost("/items", (HttpContext http, ServiceManagementService svc, CreateServiceItemReq req) =>
+            ApiExecutor.App(http, c => svc.CreateServiceItem(c, req), StatusCodes.Status201Created));
 
-        svcGroup.MapPut("/items/{id:int}", (HttpContext http, ServiceManagementService svc, int bookId, int id, UpdateServiceItemReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.UpdateServiceItem(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        svcGroup.MapPut("/items/{id:int}", (HttpContext http, ServiceManagementService svc, int id, UpdateServiceItemReq req) =>
+            ApiExecutor.App(http, c => svc.UpdateServiceItem(c, id, req)));
 
-        svcGroup.MapGet("/items/{id:int}/warranty", (HttpContext http, ServiceManagementService svc, AccessControlService access,
-            int bookId, int id, DateTime? asOfDate) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.CheckWarranty(bookId, id, asOfDate);
-            }));
+        svcGroup.MapGet("/items/{id:int}/warranty", (HttpContext http, ServiceManagementService svc, int id, DateTime? asOfDate) =>
+            ApiExecutor.App(http, c => svc.CheckWarranty(c, id, asOfDate)));
 
         // ---------- Loaners ----------
 
-        svcGroup.MapGet("/loaners", (HttpContext http, ServiceManagementService svc, AccessControlService access, int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListLoaners(bookId);
-            }));
+        svcGroup.MapGet("/loaners", (HttpContext http, ServiceManagementService svc) =>
+            ApiExecutor.App(http, c => svc.ListLoaners(c)));
 
-        svcGroup.MapPost("/loaners", (HttpContext http, ServiceManagementService svc, int bookId, CreateLoanerReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateLoaner(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        svcGroup.MapPost("/loaners", (HttpContext http, ServiceManagementService svc, CreateLoanerReq req) =>
+            ApiExecutor.App(http, c => svc.CreateLoaner(c, req), StatusCodes.Status201Created));
 
-        svcGroup.MapPut("/loaners/{id:int}", (HttpContext http, ServiceManagementService svc, int bookId, int id, UpdateLoanerReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.UpdateLoaner(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        svcGroup.MapPut("/loaners/{id:int}", (HttpContext http, ServiceManagementService svc, int id, UpdateLoanerReq req) =>
+            ApiExecutor.App(http, c => svc.UpdateLoaner(c, id, req)));
 
-        svcGroup.MapPost("/loaners/{id:int}/lend", (HttpContext http, ServiceManagementService svc, int bookId, int id, LendLoanerReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.LendLoaner(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        svcGroup.MapPost("/loaners/{id:int}/lend", (HttpContext http, ServiceManagementService svc, int id, LendLoanerReq req) =>
+            ApiExecutor.App(http, c => svc.LendLoaner(c, id, req)));
 
-        svcGroup.MapPost("/loaners/{id:int}/return", (HttpContext http, ServiceManagementService svc, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ReturnLoaner(uid, bookId, id, PlatformHttp.ClientIp(http));
-            }));
+        svcGroup.MapPost("/loaners/{id:int}/return", (HttpContext http, ServiceManagementService svc, int id) =>
+            ApiExecutor.App(http, c => svc.ReturnLoaner(c, id)));
 
-        // ---------- Service Contracts & Revenue Deferral ----------
+        // ---------- Service Contracts & Revenue Deferrals ----------
 
-        svcGroup.MapGet("/contracts", (HttpContext http, ServiceManagementService svc, AccessControlService access,
-            int bookId, string? customerCode, string? status) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListContracts(bookId, customerCode, status);
-            }));
+        svcGroup.MapGet("/contracts", (HttpContext http, ServiceManagementService svc, string? customerCode, string? status) =>
+            ApiExecutor.App(http, c => svc.ListContracts(c, customerCode, status)));
 
-        svcGroup.MapGet("/contracts/{id:int}", (HttpContext http, ServiceManagementService svc, AccessControlService access, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.GetContract(bookId, id);
-            }));
+        svcGroup.MapGet("/contracts/{id:int}", (HttpContext http, ServiceManagementService svc, int id) =>
+            ApiExecutor.App(http, c => svc.GetContract(c, id)));
 
-        svcGroup.MapPost("/contracts", (HttpContext http, ServiceManagementService svc, int bookId, CreateServiceContractReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateContract(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        svcGroup.MapPost("/contracts", (HttpContext http, ServiceManagementService svc, CreateServiceContractReq req) =>
+            ApiExecutor.App(http, c => svc.CreateContract(c, req), StatusCodes.Status201Created));
 
-        svcGroup.MapPost("/contracts/{id:int}/sign", (HttpContext http, ServiceManagementService svc, int bookId, int id, SignServiceContractReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.SignContract(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        svcGroup.MapPost("/contracts/{id:int}/sign", (HttpContext http, ServiceManagementService svc, int id, SignServiceContractReq? req) =>
+            ApiExecutor.App(http, c => svc.SignContract(c, id, req)));
 
-        svcGroup.MapPost("/contracts/{id:int}/recognize-deferral", (HttpContext http, ServiceManagementService svc, IBookClock clock, int bookId, int id,
+        svcGroup.MapPost("/contracts/{id:int}/recognize-deferral", (HttpContext http, ServiceManagementService svc, int id,
             DateTime? upToDate, RecognizeDeferralReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                var cutoff = req?.UpToDate ?? upToDate ?? clock.TodayInBook(bookId);
-                return svc.RecognizeDeferral(uid, bookId, id, cutoff, req, PlatformHttp.ClientIp(http));
-            }));
+            ApiExecutor.App(http, c => svc.RecognizeDeferral(c, id, req?.UpToDate ?? upToDate, req)));
 
         // ---------- Service Orders, Dispatch, SLA & Invoicing ----------
 
-        svcGroup.MapGet("/orders", (HttpContext http, ServiceManagementService svc, AccessControlService access,
-            int bookId, string? customerCode, string? status) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.ListOrders(bookId, customerCode, status);
-            }));
+        svcGroup.MapGet("/orders", (HttpContext http, ServiceManagementService svc, string? customerCode, string? status) =>
+            ApiExecutor.App(http, c => svc.ListOrders(c, customerCode, status)));
 
-        svcGroup.MapGet("/orders/{id:int}", (HttpContext http, ServiceManagementService svc, AccessControlService access, int bookId, int id) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                access.RequirePermission(uid, bookId, Permissions.GlRead);
-                return svc.GetOrder(bookId, id);
-            }));
+        svcGroup.MapGet("/orders/{id:int}", (HttpContext http, ServiceManagementService svc, int id) =>
+            ApiExecutor.App(http, c => svc.GetOrder(c, id)));
 
-        svcGroup.MapPost("/orders", (HttpContext http, ServiceManagementService svc, int bookId, CreateServiceOrderReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.CreateOrder(uid, bookId, req, PlatformHttp.ClientIp(http));
-            }, StatusCodes.Status201Created));
+        svcGroup.MapPost("/orders", (HttpContext http, ServiceManagementService svc, CreateServiceOrderReq req) =>
+            ApiExecutor.App(http, c => svc.CreateOrder(c, req), StatusCodes.Status201Created));
 
-        svcGroup.MapPost("/orders/{id:int}/dispatch", (HttpContext http, ServiceManagementService svc, int bookId, int id, DispatchServiceOrderReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.DispatchOrder(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        svcGroup.MapPost("/orders/{id:int}/dispatch", (HttpContext http, ServiceManagementService svc, int id, DispatchServiceOrderReq req) =>
+            ApiExecutor.App(http, c => svc.DispatchOrder(c, id, req)));
 
-        svcGroup.MapPost("/orders/{id:int}/resolve", (HttpContext http, ServiceManagementService svc, int bookId, int id, ResolveServiceOrderReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.ResolveOrder(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        svcGroup.MapPost("/orders/{id:int}/resolve", (HttpContext http, ServiceManagementService svc, int id, ResolveServiceOrderReq? req) =>
+            ApiExecutor.App(http, c => svc.ResolveOrder(c, id, req)));
 
-        svcGroup.MapPost("/orders/{id:int}/invoice", (HttpContext http, ServiceManagementService svc, int bookId, int id, InvoiceServiceOrderReq? req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return svc.InvoiceOrder(uid, bookId, id, req, PlatformHttp.ClientIp(http));
-            }));
+        svcGroup.MapPost("/orders/{id:int}/invoice", (HttpContext http, ServiceManagementService svc, int id, InvoiceServiceOrderReq? req) =>
+            ApiExecutor.App(http, c => svc.InvoiceOrder(c, id, req)));
     }
 }

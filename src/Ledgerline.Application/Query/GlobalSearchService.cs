@@ -14,7 +14,8 @@ public sealed class GlobalSearchService(
     MultiBookManager books,
     FixedAssetService fixedAssets,
     FileCenterService files,
-    AccessControlService access)
+    AccessControlService access,
+    BookCommandExecutor exec)
 {
     public const double ScoreExactCode = 100.0;
     public const double ScorePrefix = 85.0;
@@ -36,21 +37,16 @@ public sealed class GlobalSearchService(
 
     /// Executes weighted search across a book's entities, respecting RBAC permissions and optional kind filters.
     public GlobalSearchResponse Search(
-        int actorUserId,
-        int bookId,
+        Caller caller,
         string? query,
         IEnumerable<string>? kinds = null,
         int limit = DefaultLimit)
     {
+        var (actorUserId, bookId) = (caller.UserId, caller.BookId);
         if (books.FindRecord(bookId) == null)
             throw new NotFoundDomainException($"账套不存在：#{bookId}");
 
-        access.RequirePermission(actorUserId, bookId, Permissions.BooksRead);
-
         var term = query?.Trim() ?? "";
-        if (term.Length == 0)
-            return new GlobalSearchResponse("", 0, []);
-
         var tokens = term.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var kindFilter = ParseKindFilter(kinds);
         var clampedLimit = Math.Clamp(limit, 1, MaxLimit);
@@ -66,10 +62,10 @@ public sealed class GlobalSearchService(
 
         var hits = new List<GlobalSearchHit>();
 
-        // 1. Live GlBook entities (single lock acquisition for consistent snapshot)
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+        // 1. Live GlBook entities（统一入口的读：查账套读权限，一次加锁取一致快照）；搜索词为空时只查权限
+        var emptyTerm = exec.Read(caller, Permissions.BooksRead, gl =>
         {
+            if (term.Length == 0) return true;
             var lcy = gl.M.Company.Currency;
             var contactsById = new Dictionary<int, Contact>();
             foreach (var c in gl.M.Contacts)
@@ -293,12 +289,15 @@ public sealed class GlobalSearchService(
                         score));
                 }
             }
-        }
+            return false;
+        });
+        if (emptyTerm)
+            return new GlobalSearchResponse("", 0, []);
 
         // 2. Fixed Assets
         if (canGl && Wants(KindFixedAsset))
         {
-            foreach (var asset in fixedAssets.ListAssets(bookId))
+            foreach (var asset in fixedAssets.ListAssets(caller))
             {
                 var score = ComputeScore(
                     term,
@@ -332,7 +331,7 @@ public sealed class GlobalSearchService(
         // 3. File Attachments
         if (Wants(KindFile))
         {
-            foreach (var att in files.ListByBook(actorUserId, bookId))
+            foreach (var att in files.ListByBook(caller))
             {
                 var code = string.IsNullOrWhiteSpace(att.EntityCode) ? $"FILE-{att.Id}" : att.EntityCode;
                 var tagsJoined = att.Tags.Count > 0 ? string.Join(" ", att.Tags) : null;

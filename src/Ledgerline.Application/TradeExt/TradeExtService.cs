@@ -155,27 +155,29 @@ public sealed record UndoFulfillmentResult(
 /// Purchase Requisitions with approval & PO conversion, Drop Shipment SO<->PO back-to-back fulfillment,
 /// Quantity-Tiered Pricing resolution, Posted Document Copy (including credit memo sign reversal),
 /// and Uninvoiced Fulfillment Undo.
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本，改它不会动到账套。
 public sealed class TradeExtService(
     ITradeExtStore store,
-    MultiBookManager books,
-    AccessControlService access,
-    IBookClock clock)
+    BookCommandExecutor exec,
+    AccessControlService access)
 {
     readonly object _opLock = new();
     readonly Dictionary<(int BookId, int RuleId), int> _rulePriceLineIds = [];
+
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改购销扩展记录，不过账");
 
     // ============================================================
     // 1. Blanket Orders & Call-Off Release
     // ============================================================
 
     public IReadOnlyList<BlanketOrder> ListBlanketOrders(
-        int bookId,
+        Caller c,
         string? side = null,
         string? status = null,
-        string? contactCode = null)
+        string? contactCode = null) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
     {
-        books.GetLiveBook(bookId);
-        IEnumerable<BlanketOrder> q = store.ListBlanketOrders(bookId);
+        IEnumerable<BlanketOrder> q = store.ListBlanketOrders(c.BookId);
         if (!string.IsNullOrWhiteSpace(side))
         {
             var s = ParseSide(side);
@@ -191,20 +193,18 @@ public sealed class TradeExtService(
             var cc = contactCode.Trim();
             q = q.Where(b => b.ContactCode.Equals(cc, StringComparison.OrdinalIgnoreCase));
         }
-        return q.ToList();
-    }
+        return Snapshot.CopyAll(q);
+    });
 
-    public BlanketOrder GetBlanketOrder(int bookId, int blanketId)
-    {
-        books.GetLiveBook(bookId);
-        return store.FindBlanketOrder(bookId, blanketId)
-            ?? throw new NotFoundDomainException($"一揽子订单不存在：#{blanketId}");
-    }
+    public BlanketOrder GetBlanketOrder(Caller c, int blanketId) =>
+        exec.Read(c, Permissions.TradeRead, gl => Snapshot.Copy(store.FindBlanketOrder(c.BookId, blanketId)
+            ?? throw new NotFoundDomainException($"一揽子订单不存在：#{blanketId}")));
 
-    public BlanketOrder CreateBlanketOrder(int actorUserId, int bookId, CreateBlanketOrderReq req, string? ip = null)
+    public BlanketOrder CreateBlanketOrder(Caller c, CreateBlanketOrderReq req) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.blanket_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.BlanketOrders);
+        gl.M.RequireTradeFeature(TradeFeature.BlanketOrders);
+        var bookId = c.BookId;
 
         var side = ParseSide(req.Side);
         if (req.Lines == null || req.Lines.Count == 0)
@@ -214,7 +214,6 @@ public sealed class TradeExtService(
         if (validTo is DateTime vt && vt < validFrom)
             throw new ArgumentException($"有效截止日期 {vt:yyyy-MM-dd} 不能早于生效日期 {validFrom:yyyy-MM-dd}");
 
-        var gl = books.GetLiveBook(bookId);
         BlanketOrder created;
         lock (_opLock)
         {
@@ -222,7 +221,6 @@ public sealed class TradeExtService(
             string currency;
             var lines = new List<BlanketOrderLine>(req.Lines.Count);
 
-            lock (gl)
             {
                 var contact = ResolveContact(gl.M, req.ContactCode, side);
                 canonicalContact = string.IsNullOrWhiteSpace(contact.Code) ? contact.Name : contact.Code;
@@ -274,26 +272,21 @@ public sealed class TradeExtService(
                 Description = req.Description?.Trim() ?? "",
                 Lines = lines,
                 ReleasedOrderNos = [],
-                CreatedByUserId = actorUserId,
+                CreatedByUserId = c.UserId,
                 CreatedAtUtc = DateTime.UtcNow
             });
         }
 
-        access.Log(actor, bookId, "trade.blanket_created", created.No,
-            $"创建{SideLabel(created.Side)}一揽子订单 {created.No}（{created.ContactCode}，{created.Lines.Count} 行）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.No);
 
-    public BlanketOrder CloseBlanketOrder(int actorUserId, int bookId, int blanketId, string? ip = null)
+    public BlanketOrder CloseBlanketOrder(Caller c, int blanketId) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.blanket_closed", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
-        books.GetLiveBook(bookId);
-
         BlanketOrder updated;
         lock (_opLock)
         {
-            var bo = store.FindBlanketOrder(bookId, blanketId)
+            var bo = store.FindBlanketOrder(c.BookId, blanketId)
                 ?? throw new NotFoundDomainException($"一揽子订单不存在：#{blanketId}");
             if (bo.Status == BlanketOrderStatus.Closed)
                 throw new ConflictDomainException($"一揽子订单 {bo.No} 已经关闭");
@@ -301,22 +294,15 @@ public sealed class TradeExtService(
             updated = store.UpdateBlanketOrder(bo);
         }
 
-        access.Log(actor, bookId, "trade.blanket_closed", updated.No, $"关闭一揽子订单 {updated.No}", true, ip);
-        return updated;
-    }
+        return Snapshot.Copy(updated);
+    }, r => r.No);
 
-    public ReleaseBlanketResult ReleaseToOrder(
-        int actorUserId,
-        int bookId,
-        int blanketId,
-        ReleaseBlanketReq? req = null,
-        string? ip = null)
+    public ReleaseBlanketResult ReleaseToOrder(Caller c, int blanketId, ReleaseBlanketReq? req = null) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.blanket_released", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.BlanketOrders);
-
-        var gl = books.GetLiveBook(bookId);
-        var orderDate = (req?.OrderDate ?? clock.TodayInBook(bookId)).Date;
+        gl.M.RequireTradeFeature(TradeFeature.BlanketOrders);
+        var bookId = c.BookId;
+        var orderDate = (req?.OrderDate ?? exec.TodayInBook(bookId)).Date;
 
         BlanketOrder savedBlanket;
         TradeOrder createdOrder;
@@ -362,7 +348,6 @@ public sealed class TradeExtService(
             if (picks.Count == 0)
                 throw new ArgumentException($"一揽子订单 {bo.No} 没有可下达的剩余数量");
 
-            lock (gl)
             {
                 var contact = ResolveContact(gl.M, bo.ContactCode, bo.Side);
                 var locName = ResolveLocationName(gl.M, req?.LocationCode);
@@ -387,8 +372,6 @@ public sealed class TradeExtService(
                     orderLines,
                     CurrencyCode: currencyCode,
                     ExternalDocNo: string.IsNullOrWhiteSpace(req?.ExternalDocNo) ? bo.No : req!.ExternalDocNo!.Trim()));
-
-                gl.Save();
             }
 
             foreach (var (line, qty) in picks)
@@ -405,23 +388,20 @@ public sealed class TradeExtService(
             savedBlanket = store.UpdateBlanketOrder(bo);
         }
 
-        access.Log(actor, bookId, "trade.blanket_released", savedBlanket.No,
-            $"一揽子订单 {savedBlanket.No} 下达生成 {createdOrder.No}（状态：{savedBlanket.Status}）", true, ip);
-
-        return new ReleaseBlanketResult(savedBlanket, createdOrder);
-    }
+        return Snapshot.Copy(new ReleaseBlanketResult(savedBlanket, createdOrder));
+    }, r => $"{r.BlanketOrder.No} → {r.ReleasedOrder.No}");
 
     // ============================================================
     // 2. Purchase Requisitions & Approval / Carry-Out to PO
     // ============================================================
 
     public IReadOnlyList<PurchaseRequisition> ListRequisitions(
-        int bookId,
+        Caller c,
         string? status = null,
-        string? department = null)
+        string? department = null) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
     {
-        books.GetLiveBook(bookId);
-        IEnumerable<PurchaseRequisition> q = store.ListRequisitions(bookId);
+        IEnumerable<PurchaseRequisition> q = store.ListRequisitions(c.BookId);
         if (!string.IsNullOrWhiteSpace(status))
         {
             var st = ParseRequisitionStatus(status);
@@ -432,31 +412,27 @@ public sealed class TradeExtService(
             var dept = department.Trim();
             q = q.Where(r => r.Department.Equals(dept, StringComparison.OrdinalIgnoreCase));
         }
-        return q.ToList();
-    }
+        return Snapshot.CopyAll(q);
+    });
 
-    public PurchaseRequisition GetRequisition(int bookId, int requisitionId)
-    {
-        books.GetLiveBook(bookId);
-        return store.FindRequisition(bookId, requisitionId)
-            ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}");
-    }
+    public PurchaseRequisition GetRequisition(Caller c, int requisitionId) =>
+        exec.Read(c, Permissions.TradeRead, gl => Snapshot.Copy(store.FindRequisition(c.BookId, requisitionId)
+            ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}")));
 
-    public PurchaseRequisition CreateRequisition(int actorUserId, int bookId, CreateRequisitionReq req, string? ip = null)
+    public PurchaseRequisition CreateRequisition(Caller c, CreateRequisitionReq req) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.Requisitions);
+        gl.M.RequireTradeFeature(TradeFeature.Requisitions);
+        var bookId = c.BookId;
 
         if (req.Lines == null || req.Lines.Count == 0)
             throw new ArgumentException("采购申请单至少需要一行商品");
 
-        var gl = books.GetLiveBook(bookId);
         PurchaseRequisition created;
 
         lock (_opLock)
         {
             var lines = new List<RequisitionLine>(req.Lines.Count);
-            lock (gl)
             {
                 for (var i = 0; i < req.Lines.Count; i++)
                 {
@@ -504,7 +480,7 @@ public sealed class TradeExtService(
             {
                 BookId = bookId,
                 No = no,
-                RequesterUserId = req.RequesterUserId ?? actorUserId,
+                RequesterUserId = req.RequesterUserId ?? c.UserId,
                 NeededByDate = req.NeededByDate.Date,
                 Department = req.Department?.Trim() ?? "",
                 Status = req.AutoSubmit ? RequisitionStatus.Submitted : RequisitionStatus.Draft,
@@ -515,21 +491,18 @@ public sealed class TradeExtService(
             });
         }
 
-        access.Log(actor, bookId, "trade.requisition_created", created.No,
-            $"创建采购申请单 {created.No}（部门：{created.Department}，{created.Lines.Count} 行）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => r.No);
 
-    public PurchaseRequisition SubmitRequisition(int actorUserId, int bookId, int requisitionId, string? ip = null)
+    public PurchaseRequisition SubmitRequisition(Caller c, int requisitionId) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_submitted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.Requisitions);
-        books.GetLiveBook(bookId);
+        gl.M.RequireTradeFeature(TradeFeature.Requisitions);
 
         PurchaseRequisition saved;
         lock (_opLock)
         {
-            var pr = store.FindRequisition(bookId, requisitionId)
+            var pr = store.FindRequisition(c.BookId, requisitionId)
                 ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}");
             if (pr.Status != RequisitionStatus.Draft)
                 throw new ConflictDomainException($"采购申请单 {pr.No} 当前状态为 {pr.Status}，只有草稿状态可提交");
@@ -537,31 +510,24 @@ public sealed class TradeExtService(
             saved = store.UpdateRequisition(pr);
         }
 
-        access.Log(actor, bookId, "trade.requisition_submitted", saved.No, $"提交采购申请单 {saved.No}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.No);
 
-    public PurchaseRequisition ApproveRequisition(
-        int actorUserId,
-        int bookId,
-        int requisitionId,
-        ApproveRequisitionReq? req = null,
-        string? ip = null)
+    public PurchaseRequisition ApproveRequisition(Caller c, int requisitionId, ApproveRequisitionReq? req = null) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_approved", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.Requisitions);
-        books.GetLiveBook(bookId);
+        gl.M.RequireTradeFeature(TradeFeature.Requisitions);
 
         PurchaseRequisition saved;
         lock (_opLock)
         {
-            var pr = store.FindRequisition(bookId, requisitionId)
+            var pr = store.FindRequisition(c.BookId, requisitionId)
                 ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}");
             if (pr.Status is not (RequisitionStatus.Draft or RequisitionStatus.Submitted))
                 throw new ConflictDomainException($"采购申请单 {pr.No} 当前状态为 {pr.Status}，不能审批");
 
             pr.Status = RequisitionStatus.Approved;
-            pr.ApproverUserId = actorUserId;
+            pr.ApproverUserId = c.UserId;
             pr.ApprovedAtUtc = DateTime.UtcNow;
             pr.RejectionReason = null;
             if (!string.IsNullOrWhiteSpace(req?.Comment))
@@ -570,25 +536,16 @@ public sealed class TradeExtService(
             saved = store.UpdateRequisition(pr);
         }
 
-        access.Log(actor, bookId, "trade.requisition_approved", saved.No, $"审批通过采购申请单 {saved.No}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.No);
 
-    public PurchaseRequisition RejectRequisition(
-        int actorUserId,
-        int bookId,
-        int requisitionId,
-        RejectRequisitionReq? req = null,
-        string? ip = null)
+    public PurchaseRequisition RejectRequisition(Caller c, int requisitionId, RejectRequisitionReq? req = null) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_rejected", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
-        books.GetLiveBook(bookId);
-
         PurchaseRequisition saved;
         lock (_opLock)
         {
-            var pr = store.FindRequisition(bookId, requisitionId)
+            var pr = store.FindRequisition(c.BookId, requisitionId)
                 ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}");
             if (pr.Status == RequisitionStatus.Converted)
                 throw new ConflictDomainException($"采购申请单 {pr.No} 已转采购订单，不能驳回");
@@ -596,28 +553,20 @@ public sealed class TradeExtService(
                 throw new ConflictDomainException($"采购申请单 {pr.No} 已被驳回");
 
             pr.Status = RequisitionStatus.Rejected;
-            pr.ApproverUserId = actorUserId;
+            pr.ApproverUserId = c.UserId;
             pr.RejectionReason = string.IsNullOrWhiteSpace(req?.Reason) ? "已驳回" : req.Reason.Trim();
             saved = store.UpdateRequisition(pr);
         }
 
-        access.Log(actor, bookId, "trade.requisition_rejected", saved.No,
-            $"驳回采购申请单 {saved.No}：{saved.RejectionReason}", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => r.No);
 
-    public ConvertRequisitionResult ConvertToPurchaseOrder(
-        int actorUserId,
-        int bookId,
-        int requisitionId,
-        ConvertRequisitionReq? req = null,
-        string? ip = null)
+    public ConvertRequisitionResult ConvertToPurchaseOrder(Caller c, int requisitionId, ConvertRequisitionReq? req = null) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_converted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.Requisitions);
-
-        var gl = books.GetLiveBook(bookId);
-        var orderDate = (req?.OrderDate ?? clock.TodayInBook(bookId)).Date;
+        gl.M.RequireTradeFeature(TradeFeature.Requisitions);
+        var bookId = c.BookId;
+        var orderDate = (req?.OrderDate ?? exec.TodayInBook(bookId)).Date;
 
         PurchaseRequisition savedPr;
         var createdOrders = new List<TradeOrder>();
@@ -651,7 +600,6 @@ public sealed class TradeExtService(
             if (selectedLines.Count == 0)
                 throw new ArgumentException($"采购申请单 {pr.No} 没有待转换的申请行");
 
-            lock (gl)
             {
                 var locName = ResolveLocationName(gl.M, req?.LocationCode);
 
@@ -700,8 +648,6 @@ public sealed class TradeExtService(
                             ExternalDocNo: pr.No));
                         createdPairs.Add((po, lines));
                     }
-
-                    gl.Save();
                 }
                 catch
                 {
@@ -726,39 +672,34 @@ public sealed class TradeExtService(
             savedPr = store.UpdateRequisition(pr);
         }
 
-        access.Log(actor, bookId, "trade.requisition_converted", savedPr.No,
-            $"采购申请单 {savedPr.No} 转为采购订单：{string.Join(", ", createdOrders.Select(o => o.No))}", true, ip);
-
-        return new ConvertRequisitionResult(savedPr, createdOrders);
-    }
+        return Snapshot.Copy(new ConvertRequisitionResult(savedPr, createdOrders));
+    }, r => $"{r.Requisition.No} → {string.Join(", ", r.CreatedOrders.Select(o => o.No))}");
 
     // ============================================================
     // 3. Drop Shipments & Back-to-Back Fulfillment Posting
     // ============================================================
 
-    public IReadOnlyList<DropShipmentLink> ListDropShipments(int bookId, string? status = null)
+    public IReadOnlyList<DropShipmentLink> ListDropShipments(Caller c, string? status = null) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
     {
-        books.GetLiveBook(bookId);
-        IEnumerable<DropShipmentLink> q = store.ListDropShipments(bookId);
+        IEnumerable<DropShipmentLink> q = store.ListDropShipments(c.BookId);
         if (!string.IsNullOrWhiteSpace(status))
         {
             var st = ParseDropShipmentStatus(status);
             q = q.Where(d => d.Status == st);
         }
-        return q.ToList();
-    }
+        return Snapshot.CopyAll(q);
+    });
 
-    public DropShipmentLink GetDropShipment(int bookId, int linkId)
-    {
-        books.GetLiveBook(bookId);
-        return store.FindDropShipment(bookId, linkId)
-            ?? throw new NotFoundDomainException($"直发关联记录不存在：#{linkId}");
-    }
+    public DropShipmentLink GetDropShipment(Caller c, int linkId) =>
+        exec.Read(c, Permissions.TradeRead, gl => Snapshot.Copy(store.FindDropShipment(c.BookId, linkId)
+            ?? throw new NotFoundDomainException($"直发关联记录不存在：#{linkId}")));
 
-    public DropShipmentLink CreateDropShipment(int actorUserId, int bookId, CreateDropShipmentReq req, string? ip = null)
+    public DropShipmentLink CreateDropShipment(Caller c, CreateDropShipmentReq req) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.dropship_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.DropShipment);
+        gl.M.RequireTradeFeature(TradeFeature.DropShipment);
+        var bookId = c.BookId;
 
         if (req.Qty <= 0m)
             throw new ArgumentException("直发数量必须大于 0");
@@ -767,8 +708,7 @@ public sealed class TradeExtService(
         if (req.UnitPrice is decimal up && up < 0m)
             throw new ArgumentException("销售单价不能为负数");
 
-        var gl = books.GetLiveBook(bookId);
-        var orderDate = (req.OrderDate ?? clock.TodayInBook(bookId)).Date;
+        var orderDate = (req.OrderDate ?? exec.TodayInBook(bookId)).Date;
 
         DropShipmentLink created;
         lock (_opLock)
@@ -776,7 +716,6 @@ public sealed class TradeExtService(
             string soNo, poNo, custCode, vendCode, itemCode, currency;
             decimal resolvedCost, resolvedPrice;
 
-            lock (gl)
             {
                 var customer = ResolveContact(gl.M, req.CustomerCode, TradeSide.Sales);
                 var vendor = ResolveContact(gl.M, req.VendorCode, TradeSide.Purchase);
@@ -829,9 +768,6 @@ public sealed class TradeExtService(
                             ExternalDocNo: soNo));
                         poNo = po.No;
                     }
-
-                    if (gl.M.Orders.Count > ordersBefore)
-                        gl.Save();
                 }
                 catch
                 {
@@ -855,28 +791,20 @@ public sealed class TradeExtService(
                 Currency = currency,
                 LocationCode = req.LocationCode?.Trim(),
                 Status = DropShipmentStatus.Linked,
-                CreatedByUserId = actorUserId,
+                CreatedByUserId = c.UserId,
                 CreatedAtUtc = DateTime.UtcNow
             });
         }
 
-        access.Log(actor, bookId, "trade.dropship_created", $"DS-{created.Id:0000}",
-            $"建立直发关联 {created.SalesOrderNo} <-> {created.PurchaseOrderNo}（商品 {created.ItemCode} × {created.Qty:0.####}）", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => $"DS-{r.Id:0000}");
 
-    public FulfillDropShipmentResult FulfillDropShipment(
-        int actorUserId,
-        int bookId,
-        int linkId,
-        FulfillDropShipmentReq? req = null,
-        string? ip = null)
+    public FulfillDropShipmentResult FulfillDropShipment(Caller c, int linkId, FulfillDropShipmentReq? req = null) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("直发背靠背过账，沿用原来不走审批"), "trade.dropship_fulfilled", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.DropShipment);
-
-        var gl = books.GetLiveBook(bookId);
-        var postingDate = (req?.PostingDate ?? clock.TodayInBook(bookId)).Date;
+        gl.M.RequireTradeFeature(TradeFeature.DropShipment);
+        var bookId = c.BookId;
+        var postingDate = (req?.PostingDate ?? exec.TodayInBook(bookId)).Date;
 
         DropShipmentLink savedLink;
         GlDoc purchaseDoc;
@@ -890,7 +818,6 @@ public sealed class TradeExtService(
             if (link.Status == DropShipmentStatus.Fulfilled)
                 throw new ConflictDomainException($"直发关联 DS-{link.Id:0000} 已完成履约过账（采购单 {link.PostedPurchaseDocNo} / 销售单 {link.PostedSalesDocNo}）");
 
-            lock (gl)
             {
                 var customer = ResolveContact(gl.M, link.CustomerCode, TradeSide.Sales);
                 var vendor = ResolveContact(gl.M, link.VendorCode, TradeSide.Purchase);
@@ -938,8 +865,6 @@ public sealed class TradeExtService(
 
                         return (pDoc, sDoc);
                     });
-
-                    gl.Save();
                 }
                 catch
                 {
@@ -956,25 +881,22 @@ public sealed class TradeExtService(
             savedLink = store.UpdateDropShipment(link);
         }
 
-        access.Log(actor, bookId, "trade.dropship_fulfilled", $"DS-{savedLink.Id:0000}",
-            $"直发背靠背过账完成：采购 {purchaseDoc.No} / 销售 {salesDoc.No}", true, ip);
-
-        return new FulfillDropShipmentResult(savedLink, purchaseDoc, salesDoc);
-    }
+        return Snapshot.Copy(new FulfillDropShipmentResult(savedLink, purchaseDoc, salesDoc));
+    }, r => $"DS-{r.Link.Id:0000} → {r.PurchaseDoc.No} / {r.SalesDoc.No}");
 
     // ============================================================
     // 4. Tiered Pricing Rules & Best-Price Resolution
     // ============================================================
 
     public IReadOnlyList<TieredPriceRule> ListPriceRules(
-        int bookId,
+        Caller c,
         string? side = null,
         string? itemCode = null,
         string? contactCode = null,
-        bool activeOnly = false)
+        bool activeOnly = false) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
     {
-        books.GetLiveBook(bookId);
-        IEnumerable<TieredPriceRule> q = store.ListPriceRules(bookId);
+        IEnumerable<TieredPriceRule> q = store.ListPriceRules(c.BookId);
         if (!string.IsNullOrWhiteSpace(side))
         {
             var s = ParseSide(side);
@@ -993,14 +915,14 @@ public sealed class TradeExtService(
         if (activeOnly)
             q = q.Where(r => r.Active);
 
-        return q.ToList();
-    }
+        return Snapshot.CopyAll(q);
+    });
 
-    public TieredPriceRule CreatePriceRule(int actorUserId, int bookId, CreatePriceRuleReq req, string? ip = null)
+    public TieredPriceRule CreatePriceRule(Caller c, CreatePriceRuleReq req) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.price_rule_created", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.PriceLists);
-        var gl = books.GetLiveBook(bookId);
+        gl.M.RequireTradeFeature(TradeFeature.PriceLists);
+        var bookId = c.BookId;
 
         var side = ParseSide(req.Side);
         var itemCode = AccessControlService.NormalizeRequired(req.ItemCode, "商品代码");
@@ -1031,22 +953,17 @@ public sealed class TradeExtService(
                 CreatedAtUtc = DateTime.UtcNow
             });
 
-            lock (gl)
-            {
-                SyncPriceLineUpsertLocked(gl, bookId, before: null, after: created);
-            }
+            SyncPriceLineUpsertLocked(gl, bookId, before: null, after: created);
         }
 
-        access.Log(actor, bookId, "trade.price_rule_created", $"PR-{created.Id}",
-            $"新增阶梯价规则：{created.Side} {created.ItemCode} >= {created.MinQty:0.####} 单价 {created.UnitPrice:0.####} 折扣 {created.LineDiscountPct:0.##}%", true, ip);
-        return created;
-    }
+        return Snapshot.Copy(created);
+    }, r => $"PR-{r.Id}");
 
-    public TieredPriceRule UpdatePriceRule(int actorUserId, int bookId, int ruleId, UpdatePriceRuleReq req, string? ip = null)
+    public TieredPriceRule UpdatePriceRule(Caller c, int ruleId, UpdatePriceRuleReq req) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.price_rule_updated", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId, TradeFeature.PriceLists);
-        var gl = books.GetLiveBook(bookId);
+        gl.M.RequireTradeFeature(TradeFeature.PriceLists);
+        var bookId = c.BookId;
 
         TieredPriceRule saved;
         lock (_opLock)
@@ -1083,23 +1000,16 @@ public sealed class TradeExtService(
 
             saved = store.UpdatePriceRule(rule);
 
-            lock (gl)
-            {
-                SyncPriceLineUpsertLocked(gl, bookId, before, saved);
-            }
+            SyncPriceLineUpsertLocked(gl, bookId, before, saved);
         }
 
-        access.Log(actor, bookId, "trade.price_rule_updated", $"PR-{saved.Id}",
-            $"更新阶梯价规则 #{saved.Id}（单价 {saved.UnitPrice:0.####}，折扣 {saved.LineDiscountPct:0.##}%，启用={saved.Active}）", true, ip);
-        return saved;
-    }
+        return Snapshot.Copy(saved);
+    }, r => $"PR-{r.Id}");
 
-    public void DeletePriceRule(int actorUserId, int bookId, int ruleId, string? ip = null)
+    public void DeletePriceRule(Caller c, int ruleId) =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.price_rule_deleted", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
-        var gl = books.GetLiveBook(bookId);
-
+        var bookId = c.BookId;
         lock (_opLock)
         {
             var existing = store.FindPriceRule(bookId, ruleId)
@@ -1107,32 +1017,25 @@ public sealed class TradeExtService(
             if (!store.DeletePriceRule(bookId, ruleId))
                 throw new NotFoundDomainException($"阶梯价规则不存在：#{ruleId}");
 
-            lock (gl)
-            {
-                SyncPriceLineDeleteLocked(gl, bookId, existing);
-            }
+            SyncPriceLineDeleteLocked(gl, bookId, existing);
         }
-
-        access.Log(actor, bookId, "trade.price_rule_deleted", $"PR-{ruleId}", $"删除阶梯价规则 #{ruleId}", true, ip);
-    }
+        return ruleId;
+    }, id => $"PR-{id}");
 
     /// Resolves the lowest effective net unit price across all eligible active <see cref="TieredPriceRule"/> entries
     /// (BC lowest-price principle), with fallback to the book's price list and item card when no tiered rule applies.
+    /// 日期不填就用账套今天。
     public PriceQuoteResult ResolveBestPrice(
-        int bookId,
-        TradeSide side,
+        Caller c,
+        string side,
         string itemCode,
         string? contactCode,
         decimal qty,
-        DateTime date,
-        string? currency = null)
-    {
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
-        {
-            return ResolveBestPriceCore(gl, bookId, side, itemCode, contactCode, qty, date.Date, currency);
-        }
-    }
+        DateTime? date,
+        string? currency = null) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+            ResolveBestPriceCore(gl, c.BookId, ParseSide(side), itemCode, contactCode, qty,
+                (date ?? exec.TodayInBook(c.BookId)).Date, currency));
 
     PriceQuoteResult ResolveBestPriceCore(
         GlBook gl,
@@ -1312,21 +1215,18 @@ public sealed class TradeExtService(
     // 5. Copy Posted Document (with optional Credit Memo sign flip)
     // ============================================================
 
-    public CopyDocResult CopyPostedDocument(int actorUserId, int bookId, CopyDocReq req, string? ip = null)
+    public CopyDocResult CopyPostedDocument(Caller c, CopyDocReq req) =>
+        exec.Write(c, TradeOrGlWrite(c), ApprovalRequirement.Exempt("复制已过账单据，沿用原来不走审批"), "trade.document_copied", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeOrGlWrite(actorUserId, bookId);
-
+        var bookId = c.BookId;
         var sourceNo = AccessControlService.NormalizeRequired(req.SourceDocNo, "源单据号");
         var targetDate = req.TargetDate.Date;
-        var gl = books.GetLiveBook(bookId);
 
         GlDoc newDoc;
         GlKind srcKind;
 
         lock (_opLock)
         {
-            lock (gl)
             {
                 var src = gl.Doc(sourceNo)
                     ?? throw new NotFoundDomainException($"找不到单据：{sourceNo}");
@@ -1360,16 +1260,11 @@ public sealed class TradeExtService(
                 {
                     newDoc = CopyViaDocReq(gl, bookId, src, targetDate, req, reasonCode);
                 }
-
-                gl.Save();
             }
         }
 
-        access.Log(actor, bookId, "trade.document_copied", newDoc.No,
-            $"复制已过账单据 {sourceNo}（{srcKind}）→ {newDoc.No}（贷项反转={req.ReverseSignForCreditMemo}）", true, ip);
-
-        return new CopyDocResult(sourceNo, srcKind, req.ReverseSignForCreditMemo, newDoc);
-    }
+        return Snapshot.Copy(new CopyDocResult(sourceNo, srcKind, req.ReverseSignForCreditMemo, newDoc));
+    }, r => $"{r.SourceDocNo} → {r.NewDocument.No}");
 
     GlDoc CopyViaDocReq(GlBook gl, int bookId, GlDoc src, DateTime targetDate, CopyDocReq req, string? reasonCode)
     {
@@ -1526,27 +1421,18 @@ public sealed class TradeExtService(
     // 6. Undo Uninvoiced Fulfillment
     // ============================================================
 
-    public IReadOnlyList<FulfillmentUndoRecord> ListFulfillmentUndos(int bookId, string? orderNo = null)
-    {
-        books.GetLiveBook(bookId);
-        return store.ListFulfillmentUndos(bookId, orderNo);
-    }
+    public IReadOnlyList<FulfillmentUndoRecord> ListFulfillmentUndos(Caller c, string? orderNo = null) =>
+        exec.Read(c, Permissions.TradeRead, gl => Snapshot.CopyAll(store.ListFulfillmentUndos(c.BookId, orderNo)));
 
-    public UndoFulfillmentResult UndoFulfillment(
-        int actorUserId,
-        int bookId,
-        UndoFulfillmentReq req,
-        string? ip = null)
+    public UndoFulfillmentResult UndoFulfillment(Caller c, UndoFulfillmentReq req) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), "trade.fulfillment_undone", gl =>
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireTradeWrite(actorUserId, bookId);
-
+        var bookId = c.BookId;
         var orderNo = AccessControlService.NormalizeRequired(req.OrderNo, "订单号");
         if (req.LineNo <= 0)
             throw new ArgumentException("订单行号（LineNo）必须大于 0");
 
-        var gl = books.GetLiveBook(bookId);
-        var postingDate = (req.PostingDate ?? clock.TodayInBook(bookId)).Date;
+        var postingDate = (req.PostingDate ?? exec.TodayInBook(bookId)).Date;
 
         FulfillmentUndoRecord record;
         TradeOrder order;
@@ -1554,7 +1440,6 @@ public sealed class TradeExtService(
 
         lock (_opLock)
         {
-            lock (gl)
             {
                 order = gl.M.Orders.FirstOrDefault(o => o.No.Equals(orderNo, StringComparison.OrdinalIgnoreCase))
                     ?? throw new NotFoundDomainException($"找不到订单：{orderNo}");
@@ -1664,8 +1549,6 @@ public sealed class TradeExtService(
                     throw;
                 }
 
-                gl.Save();
-
                 record = store.AddFulfillmentUndo(new FulfillmentUndoRecord
                 {
                     BookId = bookId,
@@ -1677,16 +1560,13 @@ public sealed class TradeExtService(
                     CompensatingDocNo = compensatingDoc?.No,
                     Reason = reasonText,
                     UndoneAtUtc = DateTime.UtcNow,
-                    ActorUserId = actorUserId
+                    ActorUserId = c.UserId
                 });
             }
         }
 
-        access.Log(actor, bookId, "trade.fulfillment_undone", $"{record.OrderNo}#L{record.LineNo}",
-            $"撤销订单 {record.OrderNo} 第 {record.LineNo} 行履约数量 {record.QtyUndone:0.####}（冲销单据：{record.CompensatingDocNo ?? "无"}）", true, ip);
-
-        return new UndoFulfillmentResult(record, order, compensatingDoc);
-    }
+        return Snapshot.Copy(new UndoFulfillmentResult(record, order, compensatingDoc));
+    }, r => $"{r.Record.OrderNo}#L{r.Record.LineNo}");
 
     // ============================================================
     // Shared Parsing, Resolution & Synchronization Helpers
@@ -1726,17 +1606,6 @@ public sealed class TradeExtService(
 
     static string SideLabel(TradeSide side) => side == TradeSide.Sales ? "销售" : "采购";
 
-    void RequireTradeWrite(int actorUserId, int bookId) =>
-        access.RequirePermission(actorUserId, bookId, Permissions.TradeWrite);
-
-    /// Write permission, and the book's 往来与购销 switch for this feature must be on.
-    void RequireTradeWrite(int actorUserId, int bookId, TradeFeature f)
-    {
-        RequireTradeWrite(actorUserId, bookId);
-        var gl = books.GetLiveBook(bookId);
-        lock (gl) gl.M.RequireTradeFeature(f);
-    }
-
     /// What this service still holds that uses a feature: unclosed blanket orders, requisitions not yet converted or
     /// rejected, drop shipments not yet fulfilled. Price rules show up in the book's own price lines.
     public List<string> TradeFeatureUse(int bookId, TradeFeature f) => f switch
@@ -1751,14 +1620,12 @@ public sealed class TradeExtService(
         _ => []
     };
 
-    void RequireTradeOrGlWrite(int actorUserId, int bookId)
-    {
-        if (!access.HasPermission(actorUserId, bookId, Permissions.TradeWrite) &&
-            !access.HasPermission(actorUserId, bookId, Permissions.GlPost))
-        {
-            access.RequirePermission(actorUserId, bookId, Permissions.TradeWrite);
-        }
-    }
+    /// 复制单据：有购销写权限或总账过账权限之一即可；两个都没有时按购销写权限报错。
+    string TradeOrGlWrite(Caller c) =>
+        !access.HasPermission(c.UserId, c.BookId, Permissions.TradeWrite) &&
+        access.HasPermission(c.UserId, c.BookId, Permissions.GlPost)
+            ? Permissions.GlPost
+            : Permissions.TradeWrite;
 
     string GenerateNextBlanketNo(int bookId)
     {
@@ -1846,29 +1713,20 @@ public sealed class TradeExtService(
     void SyncPriceLineUpsertLocked(GlBook gl, int bookId, TieredPriceRule? before, TieredPriceRule after)
     {
         var existing = TryFindSyncedPriceLineLocked(gl, bookId, before ?? after);
-        var dirty = false;
 
         if (!after.Active)
         {
             if (existing != null)
-            {
                 gl.M.PriceLines.Remove(existing);
-                dirty = true;
-            }
             _rulePriceLineIds.Remove((bookId, after.Id));
-            if (dirty) gl.Save();
             return;
         }
 
         if (!TryBuildPriceLineFields(gl, after, out var side, out var itemId, out var contactId, out var currency, out var netUnitPrice))
         {
             if (existing != null)
-            {
                 gl.M.PriceLines.Remove(existing);
-                dirty = true;
-            }
             _rulePriceLineIds.Remove((bookId, after.Id));
-            if (dirty) gl.Save();
             return;
         }
 
@@ -1901,8 +1759,6 @@ public sealed class TradeExtService(
             gl.M.PriceLines.Add(created);
             _rulePriceLineIds[(bookId, after.Id)] = created.Id;
         }
-
-        gl.Save();
     }
 
     void SyncPriceLineDeleteLocked(GlBook gl, int bookId, TieredPriceRule rule)
@@ -1910,10 +1766,7 @@ public sealed class TradeExtService(
         var existing = TryFindSyncedPriceLineLocked(gl, bookId, rule);
         _rulePriceLineIds.Remove((bookId, rule.Id));
         if (existing != null)
-        {
             gl.M.PriceLines.Remove(existing);
-            gl.Save();
-        }
     }
 
     PriceLine? TryFindSyncedPriceLineLocked(GlBook gl, int bookId, TieredPriceRule rule)

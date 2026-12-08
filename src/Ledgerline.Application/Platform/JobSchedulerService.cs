@@ -438,7 +438,9 @@ public sealed class JobSchedulerService(
         var depBookCode = ReadString(payload, "bookCode") ?? FixedAssetService.DefaultCompanyBookCode;
         var assetId = ReadInt(payload, "assetId");
 
-        var calc = fixedAssets.CalculateDepreciation(rec.Id, new FaDepCalcReq(
+        var actorUserId = job.CreatedByUserId
+            ?? throw new InvalidOperationException("折旧预览任务没有排队人，无法按排队人的权限读取固定资产");
+        var calc = fixedAssets.CalculateDepreciationForJob(actorUserId, rec.Id, new FaDepCalcReq(
             PostingDate: postingDate,
             BookCode: depBookCode,
             AssetId: assetId));
