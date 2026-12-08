@@ -298,7 +298,7 @@ public sealed class GlobalSearchService(
         // 2. Fixed Assets
         if (canGl && Wants(KindFixedAsset))
         {
-            foreach (var asset in fixedAssets.ListAssets(bookId))
+            foreach (var asset in fixedAssets.ListAssets(new Caller(actorUserId, bookId)))
             {
                 var score = ComputeScore(
                     term,

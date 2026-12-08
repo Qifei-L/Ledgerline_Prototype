@@ -694,7 +694,7 @@ public sealed class DatasetQueryService(
     {
         if (dataset == "fixed-assets")
         {
-            return fixedAssets.ListAssets(bookId)
+            return fixedAssets.ListAssets(new Caller(actorUserId, bookId))
                 .Select(a => Row(
                     ("id", a.Id),
                     ("code", a.Code),

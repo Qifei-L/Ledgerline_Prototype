@@ -606,7 +606,7 @@ public sealed class McpDispatcherService(
         var status = GetString(args, "status");
         var classCode = GetString(args, "classCode");
         var locationCode = GetString(args, "locationCode");
-        var list = fixedAssets.ListAssets(bookId, status, classCode, locationCode);
+        var list = fixedAssets.ListAssets(new Caller(userId, bookId), status, classCode, locationCode);
         return Ok(new { count = list.Count, assets = list });
     }
 
