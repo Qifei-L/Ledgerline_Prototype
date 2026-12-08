@@ -24,7 +24,7 @@
 
     List<DataCol<Tax>> Cols => _cols ??=
     [
-        DataCol<Tax>.Int("id", "系统ID", t => t.Id),
+        DataCol<Tax>.Int("id", "系统ID", t => t.Id, Id: true),
         DataCol<Tax>.Text("code", "税码", t => t.Code),
         DataCol<Tax>.Text("name", "名称", t => t.Name, MinWidth: 160),
         DataCol<Tax>.Text("cat", "分类", t => t.Category.Text()),

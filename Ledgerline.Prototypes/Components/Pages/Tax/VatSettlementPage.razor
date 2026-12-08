@@ -58,7 +58,7 @@
 
     List<DataCol<GlRegister>> RegCols => _regCols ??=
     [
-        DataCol<GlRegister>.Int("no", "过账记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}"),
+        DataCol<GlRegister>.Int("no", "过账记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}", Id: true),
         DataCol<GlRegister>.Text("what", "说明", r => r.What, MinWidth: 200),
         DataCol<GlRegister>.Text("doc", "单据号", r => FirstDoc(r)),
         DataCol<GlRegister>.Date("date", "过账日期", r => FirstDate(r)),

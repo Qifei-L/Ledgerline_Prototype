@@ -18,7 +18,7 @@
 
     List<DataCol<VatEntry>> Cols => _cols ??=
     [
-        DataCol<VatEntry>.Int("no", "序号", v => v.No),
+        DataCol<VatEntry>.Int("no", "序号", v => v.No, Id: true),
         DataCol<VatEntry>.Date("vatDate", "增值税日期", v => v.VatDate),
         DataCol<VatEntry>.Date("postingDate", "过账日期", v => v.PostingDate, Default: false),
         DataCol<VatEntry>.Text("docType", "单据类型", v => v.DocType, Default: false),
@@ -30,7 +30,7 @@
         DataCol<VatEntry>.Text("tax", "税码", v => Gl.TaxCodeOf(v)),
         DataCol<VatEntry>.Text("taxName", "税种名称", v => TaxNameOf(v), Default: false),
         DataCol<VatEntry>.Text("tags", "标签", v => string.Join(" ", v.Tags)),
-        DataCol<VatEntry>.Int("rep", "分配行", v => v.RepIndex + 1, Default: false),
+        DataCol<VatEntry>.Int("rep", "分配行", v => v.RepIndex + 1, Default: false, Id: true),
         DataCol<VatEntry>.Text("unreal", "未实现税额", v => Unrealized(v), Default: false, MinWidth: 110),
         DataCol<VatEntry>.Text("paidWith", "缴税单据", v => v.PaidWith, Default: false),
         DataCol<VatEntry>.Text("calc", "计税方式", v => v.AmountType.Text(), Default: false),

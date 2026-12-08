@@ -43,7 +43,7 @@
 
     List<DataCol<WhtEntry>> EntryCols => _entryCols ??=
     [
-        DataCol<WhtEntry>.Int("no", "#", w => w.No),
+        DataCol<WhtEntry>.Int("no", "#", w => w.No, Id: true),
         DataCol<WhtEntry>.Date("date", "日期", w => w.Date),
         DataCol<WhtEntry>.Text("type", "类型", w => w.Type.Text()),
         DataCol<WhtEntry>.Text("doc", "付款单", w => w.DocNo, Href: w => DocHref(w.DocNo)),

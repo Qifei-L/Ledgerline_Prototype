@@ -25,7 +25,7 @@
 
     List<DataCol<ValueEntry>> AllCols() =>
     [
-        DataCol<ValueEntry>.Int("no", "序号", v => v.No),
+        DataCol<ValueEntry>.Int("no", "序号", v => v.No, Id: true),
         DataCol<ValueEntry>.Date("date", "过账日期", v => v.Date),
         DataCol<ValueEntry>.Date("valuation", "成本日期", v => v.ValuationDate, Default: false),
         DataCol<ValueEntry>.Text("doc", "单据", v => v.DocNo, MinWidth: 100, Href: DocHref),
@@ -41,7 +41,7 @@
         DataCol<ValueEntry>.Text("charge", "商品附加费编号", v => v.ChargeNo ?? "", Default: !Off.Contains("charge")),
         DataCol<ValueEntry>.Text("inv", "存货科目", v => Gl.M.AccLabel(v.InvAccountId), MinWidth: 140),
         DataCol<ValueEntry>.Text("offset", "对方科目", v => v.OffsetAccountId == 0 ? "（单据上）" : Gl.M.AccLabel(v.OffsetAccountId), MinWidth: 140, Default: false),
-        DataCol<ValueEntry>.Int("ile", "商品分类账分录", v => v.IleNo, Href: v => $"/gl/values?ile={v.IleNo}"),
+        DataCol<ValueEntry>.Int("ile", "商品分类账分录", v => v.IleNo, Href: v => $"/gl/values?ile={v.IleNo}", Id: true),
         DataCol<ValueEntry>.Text("sourceCode", "来源代码", v => v.SourceCode, Default: false),
         DataCol<ValueEntry>.Text("adj", "调整", v => v.IsAdjustment ? "调整" : ""),
     ];

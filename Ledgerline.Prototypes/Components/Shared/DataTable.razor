@@ -83,7 +83,7 @@
             var col = c;
             var hidden = !Visible.Contains(col.Key);
             var cellStyle = $"min-width:{col.MinWidth}px";
-            var headClass = col.IsNumeric ? "ll-dt-num" : "";
+            var headClass = col.AlignRight ? "ll-dt-num" : "";
             var agg = col.Sum && Totals && ServerData == null;
             switch (col.Kind)
             {
@@ -355,8 +355,8 @@
 
     string CellCss(DataCol<T> c, T row)
     {
-        var css = c.IsNumeric ? "ll-dt-num" : "";
-        if (c.IsNumeric && c.Text(row).StartsWith('-')) css += " ll-dt-neg";
+        var css = c.AlignRight ? "ll-dt-num" : "";
+        if (c.AlignRight && c.Text(row).StartsWith('-')) css += " ll-dt-neg";
         if (c.CellClass?.Invoke(row) is { } x) css += " " + x;
         return css;
     }

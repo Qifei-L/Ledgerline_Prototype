@@ -92,7 +92,7 @@
         DataCol<AdjRow>.Money("amount", "调整金额", r => r.Amount),
         DataCol<AdjRow>.Text("inv", "存货科目", r => Gl.M.AccLabel(r.InvAcc), MinWidth: 130),
         DataCol<AdjRow>.Text("offset", "对方科目", r => r.OffsetAcc == 0 ? "（单据上）" : Gl.M.AccLabel(r.OffsetAcc), MinWidth: 130, Default: false),
-        DataCol<AdjRow>.Int("ile", "商品分类账分录", r => r.IleNo, Href: r => $"/gl/values?ile={r.IleNo}", Default: false),
+        DataCol<AdjRow>.Int("ile", "商品分类账分录", r => r.IleNo, Href: r => $"/gl/values?ile={r.IleNo}", Default: false, Id: true),
     ];
     List<DataCol<AdjRow>>? _cols;
 }

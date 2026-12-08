@@ -58,7 +58,7 @@
 
     List<DataCol<TaxPart>> PartCols => _partCols ??=
     [
-        DataCol<TaxPart>.Int("index", "分配行", p => p.Index + 1),
+        DataCol<TaxPart>.Int("index", "分配行", p => p.Index + 1, Id: true),
         DataCol<TaxPart>.Number("pct", "%", p => p.Rep.Percent, Format: "0.##"),
         DataCol<TaxPart>.Text("type", "税务分录类型", p => p.EntryType.Text()),
         DataCol<TaxPart>.Money("base", "税基", p => p.Base),

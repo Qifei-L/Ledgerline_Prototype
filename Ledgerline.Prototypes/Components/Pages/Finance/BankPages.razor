@@ -135,7 +135,7 @@ else
 
     List<DataCol<BankEntry>> EntryCols => _ent ??=
     [
-        DataCol<BankEntry>.Int("no", "分录号", e => e.No),
+        DataCol<BankEntry>.Int("no", "分录号", e => e.No, Id: true),
         DataCol<BankEntry>.Text("bank", "银行账户", e => Gl.BankCodeOf(e), MinWidth: 90, Href: e => e.BankAccountId != 0 ? $"/bank/accounts/{e.BankAccountId}" : $"/bank/accounts/{Uri.EscapeDataString(e.Bank)}"),
         DataCol<BankEntry>.Date("date", "过账日期", e => e.Date),
         DataCol<BankEntry>.Text("docType", "凭证类型", e => e.DocType, MinWidth: 60),
@@ -146,10 +146,10 @@ else
         DataCol<BankEntry>.Money("lcy", "金额（本位币）", e => e.AmountLcy),
         DataCol<BankEntry>.Text("status", "对账单状态", e => Status(e), MinWidth: 70),
         DataCol<BankEntry>.Text("stmt", "对账单号", e => e.StatementNo, MinWidth: 80, Href: e => e.StatementNo == "" ? null : $"/bank/reconciliations/{Uri.EscapeDataString(e.Bank)}/{Uri.EscapeDataString(e.StatementNo)}"),
-        DataCol<BankEntry>.Int("stmtLine", "对账单行号", e => e.StatementLineNo, BlankZero: true, Default: false),
+        DataCol<BankEntry>.Int("stmtLine", "对账单行号", e => e.StatementLineNo, BlankZero: true, Default: false, Id: true),
         DataCol<BankEntry>.Text("contact", "往来方", e => PartyName(e), MinWidth: 120, Href: PartyHref),
         DataCol<BankEntry>.Text("applied", "核销到", e => AppliedText(e), MinWidth: 180, MaxWidth: 360, Cell: e => AppliedUi.Cell(Gl, Gl.CvOfBank(e))),
-        DataCol<BankEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false),
+        DataCol<BankEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false, Id: true),
     ];
     List<DataCol<BankEntry>>? _ent;
 }

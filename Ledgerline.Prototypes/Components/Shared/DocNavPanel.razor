@@ -210,7 +210,7 @@ else
     readonly Dictionary<CvSide, List<DataCol<CvEntry>>> _cv = new();
     List<DataCol<CvEntry>> CvCols(CvSide side) => _cv.TryGetValue(side, out var c) ? c : _cv[side] =
     [
-        DataCol<CvEntry>.Int("no", "分录号", e => e.No, Href: e => Ui.EntryLink(side, e.No)),
+        DataCol<CvEntry>.Int("no", "分录号", e => e.No, Href: e => Ui.EntryLink(side, e.No), Id: true),
         DataCol<CvEntry>.Date("date", "过账日期", e => e.Date),
         DataCol<CvEntry>.Text("docType", "凭证类型", e => e.DocType.Text(), MinWidth: 70),
         DataCol<CvEntry>.Text("name", side.Text(), e => Party(e.ContactId), MinWidth: 140, Href: e => $"{Ui.PartyPath(side)}/{e.ContactId}"),
@@ -225,8 +225,8 @@ else
     readonly Dictionary<CvSide, List<DataCol<DtlEntry>>> _dtl = new();
     List<DataCol<DtlEntry>> DtlCols(CvSide side) => _dtl.TryGetValue(side, out var c) ? c : _dtl[side] =
     [
-        DataCol<DtlEntry>.Int("no", "序号", x => x.No),
-        DataCol<DtlEntry>.Int("entry", "分类账分录号", x => x.EntryNo, Href: x => Ui.EntryLink(side, x.EntryNo), MinWidth: 70),
+        DataCol<DtlEntry>.Int("no", "序号", x => x.No, Id: true),
+        DataCol<DtlEntry>.Int("entry", "分类账分录号", x => x.EntryNo, Href: x => Ui.EntryLink(side, x.EntryNo), MinWidth: 70, Id: true),
         DataCol<DtlEntry>.Date("date", "过账日期", x => x.Date),
         DataCol<DtlEntry>.Text("type", "分录类型", x => x.Type.Text(), MinWidth: 80),
         DataCol<DtlEntry>.Text("name", side.Text(), x => Party(x.ContactId), MinWidth: 130),
@@ -237,7 +237,7 @@ else
 
     List<DataCol<BankEntry>> BankCols => _bank ??=
     [
-        DataCol<BankEntry>.Int("no", "分录号", e => e.No),
+        DataCol<BankEntry>.Int("no", "分录号", e => e.No, Id: true),
         DataCol<BankEntry>.Text("bank", "银行账户", e => Gl.BankCodeOf(e), MinWidth: 90),
         DataCol<BankEntry>.Date("date", "过账日期", e => e.Date),
         DataCol<BankEntry>.Text("desc", "描述", e => e.Description, MinWidth: 180, MaxWidth: 320),
@@ -249,7 +249,7 @@ else
 
     List<DataCol<WhtEntry>> WhtCols => _wht ??=
     [
-        DataCol<WhtEntry>.Int("no", "#", w => w.No),
+        DataCol<WhtEntry>.Int("no", "#", w => w.No, Id: true),
         DataCol<WhtEntry>.Date("date", "日期", w => w.Date),
         DataCol<WhtEntry>.Text("type", "类型", w => w.Type.Text()),
         DataCol<WhtEntry>.Text("contact", "往来方", w => Party(w.ContactId), MinWidth: 120),
@@ -262,7 +262,7 @@ else
 
     List<DataCol<Ile>> IleCols => _ile ??=
     [
-        DataCol<Ile>.Int("no", "序号", e => e.No),
+        DataCol<Ile>.Int("no", "序号", e => e.No, Id: true),
         DataCol<Ile>.Date("date", "过账日期", e => e.Date),
         DataCol<Ile>.Text("item", "商品", e => ItemName(e.ItemId), MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
         DataCol<Ile>.Text("location", "仓库", e => Gl.M.LocName(e.LocationId)),

@@ -85,7 +85,7 @@
 
     List<DataCol<CvEntry>> Cols(CvSide side) =>
     [
-        DataCol<CvEntry>.Int("no", "分录号", e => e.No, Href: e => Ui.EntryLink(side, e.No)),
+        DataCol<CvEntry>.Int("no", "分录号", e => e.No, Href: e => Ui.EntryLink(side, e.No), Id: true),
         DataCol<CvEntry>.Date("date", "过账日期", e => e.Date),
         DataCol<CvEntry>.Text("docType", "凭证类型", e => e.DocType.Text(), MinWidth: 70),
         DataCol<CvEntry>.Text("docNo", "单据号", e => e.DocNo, MinWidth: 90, Href: e => Ui.DocHref(Gl, e.DocNo, e.DocId)),
@@ -103,7 +103,7 @@
         DataCol<CvEntry>.Number("origDisc", "原始可享付款折扣", e => e.OrigPmtDiscPossible, Format: "N2", BlankZero: true, Default: false),
         DataCol<CvEntry>.Number("tolerance", "最大付款容差", e => e.MaxPaymentTolerance, Format: "N2", BlankZero: true, Default: false),
         DataCol<CvEntry>.Text("open", "未结清", e => e.Open ? "是" : "", MinWidth: 50),
-        DataCol<CvEntry>.Int("closedBy", "结清分录号", e => e.ClosedByNo, BlankZero: true, Href: e => e.ClosedByNo == 0 ? null : Ui.EntryLink(side, e.ClosedByNo)),
+        DataCol<CvEntry>.Int("closedBy", "结清分录号", e => e.ClosedByNo, BlankZero: true, Href: e => e.ClosedByNo == 0 ? null : Ui.EntryLink(side, e.ClosedByNo), Id: true),
         DataCol<CvEntry>.Date("closedAt", "结清日期", e => e.ClosedAt, Default: false),
         DataCol<CvEntry>.Number("closedAmount", "结清金额", e => e.ClosedByAmount, Format: "N2", BlankZero: true, Default: false),
         DataCol<CvEntry>.Number("rate", "原始汇率", e => e.Rate, Format: "0.######", Default: false),
@@ -112,7 +112,7 @@
         DataCol<CvEntry>.Text("terms", "付款条件", e => e.PaymentTerms, Default: false),
         DataCol<CvEntry>.Int("reminder", "上次催款级别", e => e.LastReminderLevel, BlankZero: true, Default: side == CvSide.Customer),
         DataCol<CvEntry>.Text("group", "过账组", e => e.PostingGroup, Default: false),
-        DataCol<CvEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false),
+        DataCol<CvEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false, Id: true),
         DataCol<CvEntry>.Text("reversed", "已冲销", e => e.Reversed ? "是" : "", Default: false),
     ];
 }

@@ -24,14 +24,14 @@
 
     List<DataCol<GlRegister>> Cols => _cols ??=
     [
-        DataCol<GlRegister>.Int("no", "记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}"),
+        DataCol<GlRegister>.Int("no", "记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}", Id: true),
         DataCol<GlRegister>.Text("source", "来源代码", r => r.SourceCode, MinWidth: 80),
         DataCol<GlRegister>.Text("what", "内容", r => r.What, MinWidth: 200, MaxWidth: 360),
         DataCol<GlRegister>.Int("count", "条数", r => Math.Max(0, r.To - r.From + 1), Sum: true),
         DataCol<GlRegister>.Money("debit", "借方合计", r => Es(r).Sum(e => e.Debit), MinWidth: 110),
         DataCol<GlRegister>.Text("reversal", "冲销", r => Reversal(r), MinWidth: 90),
-        DataCol<GlRegister>.Int("from", "分录起", r => r.From, Default: false),
-        DataCol<GlRegister>.Int("to", "分录止", r => r.To, Default: false),
+        DataCol<GlRegister>.Int("from", "分录起", r => r.From, Default: false, Id: true),
+        DataCol<GlRegister>.Int("to", "分录止", r => r.To, Default: false, Id: true),
     ];
     List<DataCol<GlRegister>>? _cols;
 }

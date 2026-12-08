@@ -97,7 +97,7 @@ else
 
     List<DataCol<ExchAdjRegister>> RegCols => _reg ??=
     [
-        DataCol<ExchAdjRegister>.Int("no", "序号", r => r.No),
+        DataCol<ExchAdjRegister>.Int("no", "序号", r => r.No, Id: true),
         DataCol<ExchAdjRegister>.Date("posting", "过账日期", r => r.PostingDate),
         DataCol<ExchAdjRegister>.Date("end", "截止日期", r => r.EndDate, Default: false),
         DataCol<ExchAdjRegister>.Text("doc", "单据号", r => r.DocNo, MinWidth: 110),
@@ -109,7 +109,7 @@ else
         DataCol<ExchAdjRegister>.Money("baseLcy", "调整基数（本位币，调整前）", r => r.AdjustedBaseLcy, MinWidth: 130),
         DataCol<ExchAdjRegister>.Money("amount", "调整金额（本位币）", r => r.AdjustedAmount),
         DataCol<ExchAdjRegister>.Int("entries", "分录数", r => r.Entries),
-        DataCol<ExchAdjRegister>.Int("register", "过账记录", r => r.RegisterNo, Href: r => $"/gl/entries?register={r.RegisterNo}"),
+        DataCol<ExchAdjRegister>.Int("register", "过账记录", r => r.RegisterNo, Href: r => $"/gl/entries?register={r.RegisterNo}", Id: true),
     ];
     List<DataCol<ExchAdjRegister>>? _reg;
 }

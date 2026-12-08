@@ -206,7 +206,7 @@ else
 
     List<DataCol<PhysCountLine>> MakeLineCols(bool open) =>
     [
-        DataCol<PhysCountLine>.Int("line", "行", l => l.LineNo, MinWidth: 44),
+        DataCol<PhysCountLine>.Int("line", "行", l => l.LineNo, MinWidth: 44, Id: true),
         DataCol<PhysCountLine>.Text("item", "商品", l => ItemText(l.ItemId), Href: l => $"/gl/items/{l.ItemId}", MinWidth: 160, MaxWidth: 320),
         DataCol<PhysCountLine>.Text("lot", "批号", l => l.LotNo, Default: Gl.M.PhysCounts.Any(c => c.Lines.Any(x => x.LotNo != null))),
         DataCol<PhysCountLine>.Text("serial", "序列号", l => l.SerialNo, Default: Gl.M.PhysCounts.Any(c => c.Lines.Any(x => x.SerialNo != null))),

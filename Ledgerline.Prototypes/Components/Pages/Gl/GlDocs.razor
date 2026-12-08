@@ -79,7 +79,7 @@
         DataCol<GlDoc>.Text("contact", "往来方", d => ContactName(d.ContactId), MinWidth: 120),
         DataCol<GlDoc>.Money("amount", "金额", d => Amount(d), Sum: false),
         DataCol<GlDoc>.Text("status", "状态", d => Status(d)),
-        DataCol<GlDoc>.Int("register", "记录", d => d.RegisterNo, Format: "'#'0", Href: d => $"/gl/entries?register={d.RegisterNo}"),
+        DataCol<GlDoc>.Int("register", "记录", d => d.RegisterNo, Format: "'#'0", Href: d => $"/gl/entries?register={d.RegisterNo}", Id: true),
     ];
     List<DataCol<GlDoc>>? _cols;
 

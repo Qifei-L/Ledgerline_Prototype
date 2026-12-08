@@ -22,7 +22,7 @@
 
     List<DataCol<GlEntry>> Cols => _cols ??=
     [
-        DataCol<GlEntry>.Int("no", "序号", e => e.No),
+        DataCol<GlEntry>.Int("no", "序号", e => e.No, Id: true),
         DataCol<GlEntry>.Date("date", "过账日期", e => e.Date, Cell: e => Text((e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd"))),
         DataCol<GlEntry>.Text("doc", "单据", e => e.DocNo, MinWidth: 90, Href: DocHref),
         DataCol<GlEntry>.Text("account", "科目", e => Gl.M.AccLabel(e.AccountId), MinWidth: 170, MaxWidth: 260),

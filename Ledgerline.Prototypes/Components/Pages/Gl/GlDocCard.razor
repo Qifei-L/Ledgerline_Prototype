@@ -151,7 +151,7 @@ else
         DataCol<AssignRow>.Text("charge", "附加费", r => $"{r.Line.ChargeNo}（第 {r.LineNo} 个附加费行）", MinWidth: 120),
         DataCol<AssignRow>.Text("method", "分配方法", r => InventoryCostOps.MethodText(r.Line.AssignMethod)),
         DataCol<AssignRow>.Text("doc", "应用于单据", r => r.Ile.DocNo, MinWidth: 80, Href: r => $"/gl/doc/{r.Ile.DocId}"),
-        DataCol<AssignRow>.Int("ile", "商品分类账分录", r => r.Ile.No),
+        DataCol<AssignRow>.Int("ile", "商品分类账分录", r => r.Ile.No, Id: true),
         DataCol<AssignRow>.Text("item", "商品", r => IName(r.Ile.ItemId), MinWidth: 120, Href: r => $"/gl/items/{r.Ile.ItemId}"),
         DataCol<AssignRow>.Number("qty", "收货数量", r => r.Ile.Qty, Format: "#,0.###"),
         DataCol<AssignRow>.Number("base", "分配基数（金额 / 毛重 kg / 体积 m³）", r => Base(r), Format: "#,0.###"),
@@ -171,7 +171,7 @@ else
         DataCol<GlLine>.Number("qty", "数量", l => l.Qty, Format: "#,0.###"),
         DataCol<GlLine>.Number("inv", "已开票数量", l => invq.GetValueOrDefault(l.IleNo), Format: "#,0.###"),
         DataCol<GlLine>.Number("open", "未开票数量", l => l.Qty - invq.GetValueOrDefault(l.IleNo), Format: "#,0.###"),
-        DataCol<GlLine>.Int("ile", "商品分类账分录", l => l.IleNo),
+        DataCol<GlLine>.Int("ile", "商品分类账分录", l => l.IleNo, Id: true),
         DataCol<GlLine>.Text("values", "价值分录", l => "查看", Href: l => $"/gl/values?ile={l.IleNo}"),
         DataCol<GlLine>.Text("invoices", "开票的发票", l => string.Join("、", Gl.Docs.Where(x => x.Posted && x.Lines.Any(y => y.ReceiptIleNo == l.IleNo)).Select(x => x.No)), MinWidth: 90),
     ];

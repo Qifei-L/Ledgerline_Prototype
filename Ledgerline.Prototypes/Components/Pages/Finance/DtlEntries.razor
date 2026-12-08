@@ -88,8 +88,8 @@
 
     List<DataCol<DtlEntry>> Cols(CvSide side) =>
     [
-        DataCol<DtlEntry>.Int("no", "序号", x => x.No),
-        DataCol<DtlEntry>.Int("entry", "分类账分录号", x => x.EntryNo, Href: x => Ui.EntryLink(side, x.EntryNo), MinWidth: 70),
+        DataCol<DtlEntry>.Int("no", "序号", x => x.No, Id: true),
+        DataCol<DtlEntry>.Int("entry", "分类账分录号", x => x.EntryNo, Href: x => Ui.EntryLink(side, x.EntryNo), MinWidth: 70, Id: true),
         DataCol<DtlEntry>.Date("date", "过账日期", x => x.Date),
         DataCol<DtlEntry>.Text("type", "分录类型", x => x.Type.Text(), MinWidth: 80),
         DataCol<DtlEntry>.Text("docType", "凭证类型", x => x.DocType.Text(), MinWidth: 60),
@@ -98,14 +98,14 @@
         DataCol<DtlEntry>.Text("currency", "币种", x => x.Currency, MinWidth: 46),
         DataCol<DtlEntry>.Number("amount", "金额", x => x.Amount, Format: "N2"),
         DataCol<DtlEntry>.Money("lcy", "金额（本位币）", x => x.AmountLcy),
-        DataCol<DtlEntry>.Int("applied", "对方分录", x => x.AppliedEntryNo, BlankZero: true, Href: x => x.AppliedEntryNo == 0 ? null : Ui.EntryLink(side, x.AppliedEntryNo)),
+        DataCol<DtlEntry>.Int("applied", "对方分录", x => x.AppliedEntryNo, BlankZero: true, Href: x => x.AppliedEntryNo == 0 ? null : Ui.EntryLink(side, x.AppliedEntryNo), Id: true),
         DataCol<DtlEntry>.Text("appliedDoc", "对方单据", x => OtherDoc(side, x), MinWidth: 120, Href: x => OtherHref(side, x)),
-        DataCol<DtlEntry>.Int("app", "核销号", x => x.ApplicationNo, BlankZero: true),
+        DataCol<DtlEntry>.Int("app", "核销号", x => x.ApplicationNo, BlankZero: true, Id: true),
         DataCol<DtlEntry>.Text("unapplied", "已撤销", x => x.Unapplied ? "是" : "", MinWidth: 50),
-        DataCol<DtlEntry>.Int("unappliedBy", "撤销分录号", x => x.UnappliedByNo, BlankZero: true, Default: false),
+        DataCol<DtlEntry>.Int("unappliedBy", "撤销分录号", x => x.UnappliedByNo, BlankZero: true, Default: false, Id: true),
         DataCol<DtlEntry>.Text("account", "对方科目", x => x.OffsetAccountId == 0 ? "" : Gl.M.AccLabel(x.OffsetAccountId), MinWidth: 160),
         DataCol<DtlEntry>.Date("initialDue", "初始到期日", x => x.InitialDueDate, Default: false),
         DataCol<DtlEntry>.Text("initialType", "初始凭证类型", x => x.InitialDocType.Text(), Default: false),
-        DataCol<DtlEntry>.Int("txn", "交易号", x => x.TransactionNo, Default: false),
+        DataCol<DtlEntry>.Int("txn", "交易号", x => x.TransactionNo, Default: false, Id: true),
     ];
 }

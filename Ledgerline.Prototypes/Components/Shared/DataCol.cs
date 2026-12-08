@@ -45,7 +45,13 @@ public class DataCol<T>
 
     Func<T, string?>? _text; Func<T, decimal>? _num; Func<T, int>? _int; Func<T, DateTime?>? _date;
 
+    /// Int: an entry or line number (序号, 分录号), not a quantity: left-aligned like other labels.
+    public bool Id { get; init; }
+
     public bool IsNumeric => Kind is ColKind.Money or ColKind.Number or ColKind.Int;
+
+    /// Amounts and quantities sit on the right; numbers that are ids sit on the left.
+    public bool AlignRight => IsNumeric && !Id;
 
     public string NumberFormat => Kind switch
     {
@@ -101,9 +107,10 @@ public class DataCol<T>
 
     /// An entry or line number, a count.
     public static DataCol<T> Int(string key, string title, Expression<Func<T, int>> value, bool Default = true, bool Sum = false, bool BlankZero = false,
-        Func<T, string?>? Href = null, Func<T, RenderFragment>? Cell = null, int MinWidth = 52, bool Sortable = true, bool Filterable = true, string? Format = null) =>
+        Func<T, string?>? Href = null, Func<T, RenderFragment>? Cell = null, int MinWidth = 52, bool Sortable = true, bool Filterable = true, string? Format = null,
+        bool Id = false) =>
         new() { Key = key, Title = title, Kind = ColKind.Int, IntExpr = value, Default = Default, Sum = Sum, BlankZero = BlankZero, Href = Href, Cell = Cell,
-            MinWidth = MinWidth, Sortable = Sortable, Filterable = Filterable, Format = Format };
+            MinWidth = MinWidth, Sortable = Sortable, Filterable = Filterable, Format = Format, Id = Id };
 
     /// A date, shown as yyyy-MM-dd.
     public static DataCol<T> Date(string key, string title, Expression<Func<T, DateTime?>> value, bool Default = true, Func<T, string?>? Href = null,

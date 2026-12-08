@@ -113,7 +113,7 @@
         DataCol<FrDrillLine>.Text("dept", "部门", l => l.Entry!.Dept ?? ""),
         DataCol<FrDrillLine>.Text("project", "项目", l => l.Entry!.Project ?? ""),
         DataCol<FrDrillLine>.Money("amount", "金额", l => l.Amount, Sum: true),
-        DataCol<FrDrillLine>.Int("no", "分录号", l => l.Entry!.No, Default: false),
+        DataCol<FrDrillLine>.Int("no", "分录号", l => l.Entry!.No, Default: false, Id: true),
         DataCol<FrDrillLine>.Text("source", "来源代码", l => l.Entry!.SourceCode, Default: false),
     ];
     List<DataCol<FrDrillLine>>? _entryCols;

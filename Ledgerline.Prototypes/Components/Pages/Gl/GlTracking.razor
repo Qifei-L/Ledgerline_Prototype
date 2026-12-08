@@ -41,7 +41,7 @@
 
     List<DataCol<Ile>> Cols => _cols ??=
     [
-        DataCol<Ile>.Int("no", "序号", e => e.No),
+        DataCol<Ile>.Int("no", "序号", e => e.No, Id: true),
         DataCol<Ile>.Date("date", "过账日期", e => e.Date),
         DataCol<Ile>.Text("doc", "单据", e => e.DocNo, Href: e => $"/gl/doc/{e.DocId}"),
         DataCol<Ile>.Text("location", "仓库", e => Gl.M.LocName(e.LocationId)),
