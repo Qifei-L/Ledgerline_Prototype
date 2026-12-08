@@ -676,11 +676,13 @@ public partial class BcMaster
             throw new Ledgerline.Domain.Platform.ValidationDomainException($"存货设置开了「必须指定仓库」，要写明仓库（{context}）");
         if (InvSetup.DefaultLocationId != 0 && LocationById(InvSetup.DefaultLocationId) != null)
             return LocationId.From(InvSetup.DefaultLocationId);
+        if (SingleLocationId != 0) return LocationId.From(SingleLocationId);
         throw new Ledgerline.Domain.Platform.ValidationDomainException($"未指定仓库，且账套存货设置未配置默认仓库（{context}）");
     }
 
-    /// The warehouse a new document starts with: the default one, unless 存货设置 says 必须指定仓库 (then none).
-    public int DefaultLocationForNew => InvSetup.LocationMandatory ? 0 : InvSetup.DefaultLocationId;
+    /// The warehouse a new document starts with: the default one (or the only one, when 多仓库 is off),
+    /// unless 存货设置 says 必须指定仓库 (then none).
+    public int DefaultLocationForNew => InvSetup.LocationMandatory ? 0 : InvSetup.DefaultLocationId != 0 ? InvSetup.DefaultLocationId : SingleLocationId;
     public Tax? Tax(int id) => Taxes.FirstOrDefault(t => t.Id == id);
     public Tax TaxByCode(string code) => Taxes.FirstOrDefault(t => t.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"找不到税种：{code}");

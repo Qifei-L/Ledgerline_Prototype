@@ -28,6 +28,20 @@ public partial class GlBook
             M.RequireModule(BookModule.Trade);
         if (d.Lines.Any(l => StockItem(l) != null)) M.RequireModule(BookModule.Inventory);
 
+        // 存货功能开关: 调拨, 重估, 附加费, 变体, and items whose tracking / costing method the book has left off.
+        if (d.Kind == GlKind.Transfer) M.RequireInvFeature(InvFeature.MultiLocation);
+        if (d.Kind == GlKind.Revaluation) M.RequireInvFeature(InvFeature.Revaluation);
+        foreach (var l in d.Lines)
+        {
+            if (l.ChargeNo != null) M.RequireInvFeature(InvFeature.ItemCharges);
+            if (!string.IsNullOrEmpty(l.VariantCode)) M.RequireInvFeature(InvFeature.Variants);
+            if (StockItem(l) is { } it)
+            {
+                M.CheckTracking(it.Tracking, $"商品 {it.Name} ");
+                M.CheckCosting(it.Costing, $"商品 {it.Name} ");
+            }
+        }
+
         // 外部单据号必填.
         if (string.IsNullOrWhiteSpace(d.ExtDocNo))
         {

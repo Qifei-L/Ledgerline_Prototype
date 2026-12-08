@@ -125,6 +125,7 @@ public static class WarehouseOps
     public static PhysCount NewCount(GlBook gl, PhysCountReq r)
     {
         var m = gl.M;
+        m.RequireInvFeature(InvFeature.PhysCount);
         var loc = Loc(m, r.Location);
         var only = r.Items?.Select(i => GlOps.FindItem(m, i).Id).ToHashSet();
         var stock = StockAt(gl, loc.Id, r.Date);
@@ -252,6 +253,7 @@ public static class WarehouseOps
 
     public static ItemPlanning PutPlanning(BcMaster m, PlanningReq r)
     {
+        m.RequireInvFeature(InvFeature.Planning);
         var item = GlOps.FindItem(m, r.Item);
         if (item.Type != ItemType.Inventory) throw new ArgumentException($"{item.Name} 不是库存商品");
         var policy = r.Policy switch
@@ -284,6 +286,7 @@ public static class WarehouseOps
     public static List<PlanningSuggestion> Suggest(GlBook gl)
     {
         var m = gl.M;
+        m.RequireInvFeature(InvFeature.Planning);
         var list = new List<PlanningSuggestion>();
         foreach (var p in m.Plannings)
         {

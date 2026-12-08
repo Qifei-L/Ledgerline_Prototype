@@ -51,6 +51,7 @@ public partial class GlBook
     /// Previews inventory revaluation as of a date (per open inbound layer or per location pool), reading live subledger values.
     public InventoryRevalPreview PreviewRevaluation(InventoryRevalReq r)
     {
+        M.RequireInvFeature(InvFeature.Revaluation);
         if (r.NewUnitCost < 0m)
             throw new ValidationDomainException("重估新单位成本不能为负数");
 

@@ -24,6 +24,19 @@ public static class InventoryCostApi
         variantMandatoryIfExists = gl.M.InvSetup.VariantMandatoryIfExists
     };
 
+    public record InvFeaturesReq(string? Level = null, string? Feature = null, bool? On = null);
+
+    static object InvFeaturesOut(GlBook gl, Func<InvFeature, List<string>> other) => new
+    {
+        level = gl.M.CurrentInvLevel.ToString(),
+        levelName = gl.M.CurrentInvLevel.Text(),
+        features = Enum.GetValues<InvFeature>().Select(f => new
+        {
+            feature = f.ToString(), name = f.Text(), on = gl.M.InvFeatureOn(f),
+            inUse = gl.InvFeatureUse(f).Concat(other(f)).ToList()
+        }).ToList()
+    };
+
     static object ChargeOut(GlBook gl, ItemCharge c) => new { id = c.Id, no = c.No, description = c.Description, genProdPostingGroup = c.GenProd, taxes = c.TaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).ToList() };
 
     public static object ValueOut(GlBook gl, ValueEntry v) => new
@@ -46,6 +59,29 @@ public static class InventoryCostApi
             InventoryCostOps.SetInventorySettings(gl.M, r);
             return InvSetupOut(gl);
         }));
+        // 存货功能开关: one feature, or a level (简单 / 标准 / 完整) for all of them.
+        api.MapGet("/setup/inventory-features", (HttpContext http, MultiBookManager books, Ledgerline.Application.BcConfig.BcConfigService cfg) =>
+        {
+            var bookId = books.ResolveBook(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http)).Record.Id;
+            return Do(http, Permissions.InventoryRead, gl => InvFeaturesOut(gl, f => cfg.InvFeatureUse(bookId, f)));
+        });
+        api.MapPut("/setup/inventory-features", (HttpContext http, InvFeaturesReq r, MultiBookManager books, Ledgerline.Application.BcConfig.BcConfigService cfg) =>
+        {
+            var bookId = books.ResolveBook(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http)).Record.Id;
+            return WExempt(http, Permissions.InventoryCost, "设置变更", gl =>
+            {
+                Dictionary<InvFeature, bool> want;
+                if (r.Level != null)
+                {
+                    var on = InvFeatureText.ParseLevel(r.Level).On();
+                    want = Enum.GetValues<InvFeature>().ToDictionary(f => f, on.Contains);
+                }
+                else if (r.Feature != null && r.On is { } o) want = new() { [InvFeatureText.ParseFeature(r.Feature)] = o };
+                else throw new ArgumentException("要给 level（简单 / 标准 / 完整），或 feature + on");
+                gl.SetInvFeatures(want, f => cfg.InvFeatureUse(bookId, f));
+                return InvFeaturesOut(gl, f => cfg.InvFeatureUse(bookId, f));
+            });
+        });
         api.MapGet("/value-entries", (HttpContext http, string? item, int? itemLedgerEntry, string? doc) => Do(http, Permissions.InventoryRead, gl =>
         {
             var id = item == null ? (int?)null : GlOps.FindItem(gl.M, item).Id;

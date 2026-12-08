@@ -235,6 +235,8 @@ public static class GlOps
     {
         var code = string.IsNullOrWhiteSpace(r.Code) ? r.Name : r.Code.Trim();
         if (m.Locations.Any(l => l.Name == r.Name || l.Code == code)) throw new ArgumentException($"仓库 {r.Name} 已有");
+        if (m.Locations.Count > 0 && !m.InvFeatureOn(InvFeature.MultiLocation))
+            throw new Ledgerline.Domain.Platform.ValidationDomainException($"存货设置没有开「{InvFeature.MultiLocation.Text()}」：只能有一个仓库");
         var l = new Location { Id = m.NextId(), Code = code, Name = r.Name };
         m.Locations.Add(l);
         m.Log("仓库", l.Code, "名称", null, l.Name, "新增");
@@ -301,7 +303,7 @@ public static class GlOps
         var t = m.Templates.FirstOrDefault(x => x.Code == r.Code);
         if (t == null) { m.Templates.Add(t = new ItemTemplate { Id = m.NextId(), Code = r.Code }); m.Log("商品模板", t.Code, "代码", null, t.Code, "新增"); }
         if (r.Category != null) { t.Category = r.Category; t.CategoryId = m.Categories.FirstOrDefault(c => c.Code == r.Category)?.Id; }
-        if (r.CostingMethod != null) t.Costing = Costing(r.CostingMethod);
+        if (r.CostingMethod != null) { t.Costing = Costing(r.CostingMethod); m.CheckCosting(t.Costing, $"商品模板 {t.Code} "); }
         if (r.GenProdPostingGroup != null) t.GenProd = Group(m, m.GenProdGroups, r.GenProdPostingGroup);
         if (r.InventoryPostingGroup != null) t.InvGroup = Group(m, m.InvGroups, r.InventoryPostingGroup);
         if ((r.SalesTaxes ?? r.Taxes) is { } st) t.SalesTaxIds = ResolveTaxCodes(m, st);
@@ -330,7 +332,7 @@ public static class GlOps
         var before = (item.Category, item.Costing, item.GenProd, item.InvGroup, SalesTaxes: m.TaxLabels(item.SalesTaxIds), PurchaseTaxes: m.TaxLabels(item.PurchaseTaxIds));
         var before2 = (item.Type, item.UnitPrice, item.ProfitPercent, item.PriceCalc, item.StandardCost, item.IndirectCostPercent, item.Blocked, item.SalesBlocked, item.PurchaseBlocked, item.Unit);
         var beforeTracking = item.Tracking;
-        if (r.TrackingCode != null) item.Tracking = ParseTracking(r.TrackingCode);
+        if (r.TrackingCode != null) { item.Tracking = ParseTracking(r.TrackingCode); m.CheckTracking(item.Tracking, $"商品 {item.Name} "); }
         if (r.Type != null) item.Type = ParseType(r.Type);
         if (r.UnitPrice is { } up) item.UnitPrice = up;
         if (r.ProfitPercent is { } pp) item.ProfitPercent = pp;
@@ -353,6 +355,7 @@ public static class GlOps
         }
         if (r.Unit != null) item.Unit = r.Unit;
         if (r.CostingMethod != null) item.Costing = Costing(r.CostingMethod);
+        if (r.CostingMethod != null || isNew) m.CheckCosting(item.Costing, $"商品 {item.Name} ");
         if (r.GenProdPostingGroup != null) item.GenProd = Group(m, m.GenProdGroups, r.GenProdPostingGroup);
         if (r.InventoryPostingGroup != null) item.InvGroup = Group(m, m.InvGroups, r.InventoryPostingGroup);
         if ((r.SalesTaxes ?? r.Taxes) is { } st) item.SalesTaxIds = ResolveTaxCodes(m, st);

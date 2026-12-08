@@ -19,6 +19,7 @@ public static class InventoryCostOps
     {
         var c = m.ItemCharges.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase));
         var isNew = c == null;
+        if (isNew) m.RequireInvFeature(InvFeature.ItemCharges);
         if (c == null) m.ItemCharges.Add(c = new ItemCharge { Id = m.NextId(), No = no.ToUpperInvariant() });
         var before = (c.Description, c.GenProd, Taxes: m.TaxLabels(c.TaxIds));
         if (r.Description != null) c.Description = r.Description;
@@ -80,6 +81,7 @@ public static class InventoryCostOps
         if (r.DefaultCostingMethod != null)
         {
             var c = GlOps.Costing(r.DefaultCostingMethod.Trim().ToLowerInvariant());
+            m.CheckCosting(c, "存货设置的默认成本核算方法");
             if (c != s.DefaultCostingMethod)
             {
                 m.Log("存货设置", "存货设置", "默认成本核算方法", s.DefaultCostingMethod.Text(), c.Text());

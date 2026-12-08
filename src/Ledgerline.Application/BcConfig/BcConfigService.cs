@@ -1160,6 +1160,29 @@ public sealed class BcConfigService(
     // 4. Item Units of Measure (BC Table 5404)
     // ============================================================
 
+    /// 存货功能开关 kept in the book.
+    void RequireInvFeature(int bookId, InvFeature f)
+    {
+        var gl = books.GetLiveBook(bookId);
+        lock (gl) gl.M.RequireInvFeature(f);
+    }
+
+    /// What this service holds that still uses a 存货功能 (变体, 多计量单位), for turning it off.
+    public List<string> InvFeatureUse(int bookId, InvFeature f)
+    {
+        var state = GetOrSeedState(bookId);
+        lock (state.Sync)
+        {
+            var rows = f switch
+            {
+                InvFeature.Variants => state.ItemVariants.Select(v => $"商品 {v.ItemCode} 的变体 {v.Code}").ToList(),
+                InvFeature.MultiUom => state.ItemUoms.Where(u => !u.IsBase).Select(u => $"商品 {u.ItemCode} 的计量单位 {u.Code}").ToList(),
+                _ => []
+            };
+            return rows.Count > 5 ? [.. rows.Take(5), $"等 {rows.Count} 个"] : rows;
+        }
+    }
+
     public IReadOnlyList<ItemUom> ListItemUoms(int actorUserId, int bookId, string? itemCode = null)
     {
         RequireSettingsOrInventoryRead(actorUserId, bookId);
@@ -1194,6 +1217,8 @@ public sealed class BcConfigService(
         if (req.Length < 0m || req.Width < 0m || req.Height < 0m || req.Weight < 0m)
             throw new ValidationDomainException("计量单位的长、宽、高和重量不能为负数");
 
+        // 多计量单位 off: only the item's base unit.
+        if (!req.IsBase) RequireInvFeature(bookId, InvFeature.MultiUom);
         var (itemId, canonicalItemCode) = ResolveItemIdentity(bookId, rawItemCode);
         var state = GetOrSeedState(bookId);
 
@@ -1383,6 +1408,7 @@ public sealed class BcConfigService(
     {
         var actor = access.RequireActiveUser(actorUserId);
         RequireSettingsOrInventoryWrite(actorUserId, bookId);
+        RequireInvFeature(bookId, InvFeature.Variants);
 
         var rawItemCode = NormalizeRequired(req.ItemCode, "商品编码");
         var variantCode = NormalizeCode(req.Code, "变体代码");

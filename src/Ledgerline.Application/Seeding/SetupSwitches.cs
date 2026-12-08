@@ -8,8 +8,8 @@ namespace Ledgerline.Prototypes.Demo;
 public static class SetupSwitches
 {
     /// 中小企业 (SME) values. unrealizedVat: the country's VAT has codes recognised on payment / tax payment.
-    /// bankRec: the 银行对账 module is on (off by default).
-    public static Action<BcMaster> Sme(bool unrealizedVat = false, bool bankRec = false) => m =>
+    /// bankRec: the 银行对账 module is on (off by default). invLevel: 存货功能档位 (标准 by default).
+    public static Action<BcMaster> Sme(bool unrealizedVat = false, bool bankRec = false, InvLevel invLevel = InvLevel.Standard) => m =>
     {
         var g = m.GlSetup;
         g.RegisterTime = false;
@@ -53,6 +53,7 @@ public static class SetupSwitches
         i.PreventNegativeInventory = false;
         i.DefaultCostingMethod = CostingMethod.Average;
         i.VariantMandatoryIfExists = false;
+        m.WriteInvLevel(invLevel);
 
         // 模块开关: 银行对账 off unless the template asks for it.
         m.ModulesOff.Remove(BookModule.BankRec);
