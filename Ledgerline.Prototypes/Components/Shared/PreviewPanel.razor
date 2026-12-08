@@ -6,8 +6,8 @@
     <aside class="ll-panel" role="dialog" aria-label="预览过账">
         <div class="ll-panel-head">
             <div>
-                <div class="ll-title" style="font-size:1.15rem">预览过账 <span class="ll-title-en">Preview Posting</span></div>
-                <div class="ll-desc" style="margin:0">@Preview.What：只是看看，不会过账。</div>
+                <div class="ll-title" style="font-size:var(--ll-fs-md)">预览过账</div>
+                @if (!string.IsNullOrWhiteSpace(Preview.What)) { <div style="font-size:var(--ll-fs-sm);color:var(--ll-muted)">@Preview.What</div> }
             </div>
             <MudSpacer />
             <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="Close" aria-label="关闭" />

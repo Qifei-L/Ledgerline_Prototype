@@ -14,7 +14,6 @@
 }
 <div class="ll-cardhead">
     <span class="ll-cardtitle">@Name · 钻取</span>
-    <span class="ll-cardsub">@(d?.Kind switch { "budget" => "G/L Budget Entries", "formula" => "Formula", "entries" => "General Ledger Entries", _ => "" })</span>
     <MudLink Href="@ReportHref" Typo="Typo.body2" Class="ml-3">← 回到报表</MudLink>
 </div>
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
@@ -51,7 +50,7 @@
     </MudText>
     @if (d.Kind == "formula")
     {
-        <MudText Typo="Typo.body2" Class="mb-2">@d.Formula。公式不对应分录；它由下面这些格算出（点金额继续钻取）：</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">@d.Formula</MudText>
         <MudSimpleTable Dense="true" Style="max-width:640px">
             <thead><tr><th>格</th><th style="text-align:right">金额</th></tr></thead>
             <tbody>
@@ -85,7 +84,6 @@
     else if (d.Kind == "budget")
     {
         <DataTable T="FrDrillLine" Items="d.Lines" Columns="BudgetCols" PageKey="fr-drill-budget" PageSize="100" Style="max-width:820px" />
-        <MudText Typo="Typo.caption" Class="d-block mt-2">预算金额按总账方向（借方为正）：原型的预算把 60 开头的收入科目记成正数，这里换成贷方（负数），再按行 / 列的"显示相反符号"取反。</MudText>
     }
 }
 

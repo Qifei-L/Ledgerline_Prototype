@@ -38,13 +38,13 @@
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
-        <span style="color:var(--ll-muted);font-size:0.79rem;font-weight:500">截至日期</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
         <div class="ll-search" style="width:142px">
             <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
         </div>
 
-        <span style="color:var(--ll-muted);font-size:0.79rem;font-weight:500;margin-left:4px">账龄跨度</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500;margin-left:4px">账龄跨度</span>
         <div class="ll-seg" role="tablist" aria-label="账龄期间天数">
             @foreach (var d in new[] { 30, 60, 90 })
             {
@@ -136,9 +136,9 @@
                         <td>
                             <a href="@($"{Ui.PartyPath(side)}/{r.Contact.Id}")" class="ll-rep-drill" style="font-weight:500"
                                @onclick:stopPropagation="true" title="@($"打开{side.Text()}卡片")">@r.Contact.Name</a>
-                            <span style="color:#94a3b8;font-size:0.74rem;margin-left:6px">(@r.Items.Count 笔)</span>
+                            <span style="color:#94a3b8;font-size:var(--ll-fs-xs);margin-left:6px">(@r.Items.Count 笔)</span>
                             <a href="@($"{Ui.Root(side)}/statement?contact={r.Contact.Id}")" class="ll-rep-drill"
-                               style="color:#64748b;font-size:0.73rem;margin-left:8px"
+                               style="color:#64748b;font-size:var(--ll-fs-xs);margin-left:8px"
                                @onclick:stopPropagation="true" title="@($"查看{side.Text()}对账单")">对账单</a>
                         </td>
                         @for (var k = 0; k < heads.Length; k++)
@@ -159,7 +159,7 @@
                                 }
                                 else if (r.Currency == "*")
                                 {
-                                    <span style="font-family:inherit;font-size:0.75rem;color:#64748b">多币种</span>
+                                    <span style="font-family:var(--ll-font-sans);font-size:var(--ll-fs-xs);color:#64748b">多币种</span>
                                 }
                                 else
                                 {
@@ -178,7 +178,7 @@
                                 <td class="ll-rep-code" style="padding-left:26px;color:#64748b">
                                     <a href="@Ui.EntryLink(side, item.Entry.No)" class="ll-rep-drill" title="查看分类账分录">#@item.Entry.No</a>
                                 </td>
-                                <td style="padding-left:14px;font-size:0.79rem;color:#334155">
+                                <td style="padding-left:14px;font-size:var(--ll-fs-sm);color:#334155">
                                     <span style="color:#64748b">@item.Entry.DocType.Text()</span>
                                     @if (docHref != null)
                                     {
@@ -188,14 +188,14 @@
                                     {
                                         <span style="margin-left:4px">@item.Entry.DocNo</span>
                                     }
-                                    <span style="color:#64748b;margin-left:10px;font-size:0.74rem">到期 @Ui.D(item.Entry.DueDate)</span>
+                                    <span style="color:#64748b;margin-left:10px;font-size:var(--ll-fs-xs)">到期 @Ui.D(item.Entry.DueDate)</span>
                                     @if (item.DaysOverdue > 0)
                                     {
-                                        <span style="color:#b91c1c;margin-left:6px;font-size:0.74rem;font-weight:500">逾期 @item.DaysOverdue 天</span>
+                                        <span style="color:#b91c1c;margin-left:6px;font-size:var(--ll-fs-xs);font-weight:500">逾期 @item.DaysOverdue 天</span>
                                     }
                                     else
                                     {
-                                        <span style="color:#047857;margin-left:6px;font-size:0.74rem">未到期</span>
+                                        <span style="color:#047857;margin-left:6px;font-size:var(--ll-fs-xs)">未到期</span>
                                     }
                                 </td>
                                 @for (var k = 0; k < heads.Length; k++)
@@ -264,10 +264,6 @@
             else
             {
                 <span class="ll-rep-check-err">差异 @Ui.Amt(diff)</span>
-            }
-            @if (!isAr)
-            {
-                <span> · 注：应付余额按会计借贷符号以负数表示</span>
             }
         </span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>

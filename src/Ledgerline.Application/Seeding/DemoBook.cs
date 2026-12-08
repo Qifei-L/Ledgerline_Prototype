@@ -110,6 +110,17 @@ public static class DemoBook
         gl.Notes.Add("增值税：2024-01 到 2026-10 每月都已申报（已提交）并过账增值税结算，期间已关；2026-11 是开着的期间，申报已建议行、还没发布。");
         gl.Notes.Add("2026-11 的增值税特例：11-07 境外软件服务（反向征收，同时记销项和进项）、11-09 员工福利品（进项税 100% 不可抵扣，计入管理费用）、11-15 直接凭证里的设备维护费（含 6% 税，过账时拆出进项税）、11-16 海关进口增值税（全额税）。");
 
+        // Warehouse setup for 组装 and 补货计划: galvanized pipe is made from hot-rolled plate; two items have reorder rules,
+        // and 精密轴承 (274 in stock, reorder point 300) already shows a suggestion.
+        gl.M.Clock = D(2026, 11, 25).AddHours(10);
+        try
+        {
+            WarehouseOps.PutBom(gl.M, new("镀锌钢管", [new("热轧钢板", 1.05m)]));
+            WarehouseOps.PutPlanning(gl.M, new("精密轴承", "fixed", 300, ReorderQty: 200, Vendor: "上海钢材供应", LeadTimeDays: 7, SafetyStock: 50));
+            WarehouseOps.PutPlanning(gl.M, new("热轧钢板", "max", 30, MaxInventory: 80, Vendor: "上海钢材供应", LeadTimeDays: 10));
+        }
+        catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.DomainException) { gl.Notes.Add($"组装 / 补货示例没有建：{e.Message}"); }
+
         gl.M.Clock = null;
         gl.Notes.Add("2024、2025 年已结转损益（C 日期 12-31），2026 年还没结。允许过账期间 2026-11-01 ~ 2026-12-31。");
         gl.Notes.Add("2026-11-12 的重复快递费按反方向冲销；2026-11-13 的错误批次按红字（更正）冲销。在科目表里比较 6602 的借方、贷方发生额。");
@@ -136,6 +147,11 @@ public static class DemoBook
             GlOps.PutGeneralSetup(m, new(bus, "贵金属", sales ?? (bus == "" ? null : "600101"), "640101", "1401", "1901"));
             GlOps.PutGeneralSetup(m, new(bus, "成品", sales ?? (bus == "" ? null : "600101"), "640101", "1401", "1901"));
         }
+        // 已分摊间接费用 (Overhead Applied): the credit side of 热轧钢板's 2% 间接成本 put into inventory on each purchase;
+        // kept with the cost of sales accounts (as BC's CRONUS does) and set against the real overheads at period end.
+        GlOps.AddAccount(m, new("640190", "已分摊间接费用"));
+        foreach (var bus in new[] { "国内", "出口", "" })
+            GlOps.PutGeneralSetup(m, new(bus, "钢材", OverheadApplied: "640190"));
 
         // Inventory posting setup: location × inventory posting group (blank location is its own row)
         foreach (var loc in new[] { "", "主仓库" })

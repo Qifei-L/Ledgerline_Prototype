@@ -3,9 +3,6 @@
 
 <PageTitle>存货过账设置</PageTitle>
 <ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">
-    过账时，用单据的仓库和商品的「存货过账组」精确找一行，得到存货科目。仓库为空也是一行。同一种商品放在寄售仓，就可以记到另一个存货科目。
-</MudText>
 <DataTable T="InventorySetup" Items="@(Gl.M.InventorySetups.OrderBy(x => x.Location).ThenBy(x => x.InvGroup).ToList())" Columns="Cols" PageKey="inventory-setup" Style="max-width:800px" />
 <GroupLists Lists="@([("存货过账组", Gl.M.InvGroups)])" />
 

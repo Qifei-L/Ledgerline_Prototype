@@ -1,0 +1,162 @@
+@page "/gl/inventory-aging"
+@inject GlBook Gl
+@inject IJSRuntime JS
+
+@* 库龄分析: stock on hand as of a date split by how long it has been in (GlBook.InventoryAging). Ages are worked out
+   first-in-first-out from the receipts; values are at the item's unit cost on that date, so the total equals 存货估值. *@
+<PageTitle>库龄分析表 · @Gl.Company.Name</PageTitle>
+
+@{
+    var asOf = _asOf ?? Gl.WorkDate;
+    var rows = Gl.InventoryAging(asOf);
+    var labels = BucketLabels();
+    var n = labels.Count;
+    var totalValue = rows.Sum(r => r.Value);
+    var bucketTotals = Enumerable.Range(0, n).Select(i => rows.Sum(r => r.BucketValue[i])).ToList();
+}
+
+<div class="ll-rep-bar">
+    <div class="ll-rep-bar-left">
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
+        <div class="ll-search" style="width:142px">
+            <MudDatePicker Date="asOf" DateChanged="@(d => _asOf = d)" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
+        </div>
+        <div class="ll-seg">
+            <button type="button" class="ll-seg-btn @(!_byQty ? "active" : "")" @onclick="@(() => _byQty = false)">看金额</button>
+            <button type="button" class="ll-seg-btn @(_byQty ? "active" : "")" @onclick="@(() => _byQty = true)">看数量</button>
+        </div>
+    </div>
+    <div class="ll-rep-bar-right">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, labels, asOf))">
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+        </button>
+        <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+        </button>
+    </div>
+</div>
+
+<section class="ll-rep-sheet">
+    <header class="ll-rep-header">
+        <div class="ll-rep-company">@Gl.Company.Name</div>
+        <h1 class="ll-rep-title">库龄分析表</h1>
+        <div class="ll-rep-subtitle">Inventory Aging</div>
+    </header>
+
+    <div class="ll-rep-meta">
+        <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（@rows.Count 种在库商品 · @(_byQty ? "按数量" : "按金额")）</span>
+        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>库龄按先进先出推算入库日期；金额合计与同日「存货估值」一致</span>
+    </div>
+
+    <table class="ll-rep-table">
+        <thead>
+            <tr class="tier1">
+                <th class="l" colspan="3">商品</th>
+                <th class="c gl-sep" colspan="2">在库</th>
+                <th class="c gl-sep" colspan="@n">库龄（天）· @(_byQty ? "数量" : "金额")</th>
+            </tr>
+            <tr>
+                <th class="l" style="width:88px">商品编号</th>
+                <th class="l">商品名称</th>
+                <th class="l" style="width:52px">单位</th>
+                <th class="r gl-sep" style="width:84px">数量</th>
+                <th class="r" style="width:118px">金额</th>
+                @for (var i = 0; i < n; i++)
+                {
+                    <th class="r @(i == 0 ? "gl-sep" : "")" style="width:104px">@labels[i]</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @if (rows.Count == 0)
+            {
+                <tr><td colspan="@(5 + n)" style="text-align:center;padding:36px;color:#94a3b8">截至 @asOf.ToString("yyyy-MM-dd") 没有在库存货</td></tr>
+            }
+            @foreach (var r in rows)
+            {
+                <tr class="data-row">
+                    <td class="ll-rep-code"><a href="@($"/gl/stock-card?item={r.Item.Id}&to={asOf:yyyy-MM-dd}")" class="ll-rep-drill" title="查看存货明细账">@r.Item.No</a></td>
+                    <td>@r.Item.Name</td>
+                    <td style="color:#64748b">@r.Item.Unit</td>
+                    <td class="ll-rep-num gl-sep">@r.Qty.ToString("#,0.###")</td>
+                    <td class="ll-rep-num" style="font-weight:600">@r.Value.ToString("N2")</td>
+                    @for (var i = 0; i < n; i++)
+                    {
+                        var v = _byQty ? r.BucketQty[i] : r.BucketValue[i];
+                        <td class="ll-rep-num @(i == 0 ? "gl-sep" : "")">
+                            @if (v == 0m) { <span class="zero">—</span> }
+                            else { @(_byQty ? v.ToString("#,0.###") : v.ToString("N2")) }
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+        @if (rows.Count > 0)
+        {
+            @* Quantities of different units do not add up: totals are amounts, and their share of the whole. *@
+            <tfoot>
+                <tr class="grand">
+                    <td colspan="3">合 计（金额）</td>
+                    <td class="ll-rep-num gl-sep"></td>
+                    <td class="ll-rep-num">@totalValue.ToString("N2")</td>
+                    @for (var i = 0; i < n; i++)
+                    {
+                        <td class="ll-rep-num @(i == 0 ? "gl-sep" : "")">@bucketTotals[i].ToString("N2")</td>
+                    }
+                </tr>
+                <tr class="sec-sub">
+                    <td colspan="3">占比</td>
+                    <td class="ll-rep-num gl-sep"></td>
+                    <td class="ll-rep-num">@(totalValue == 0m ? "—" : "100.0%")</td>
+                    @for (var i = 0; i < n; i++)
+                    {
+                        <td class="ll-rep-num muted @(i == 0 ? "gl-sep" : "")">@(totalValue == 0m ? "—" : (bucketTotals[i] / totalValue).ToString("0.0%"))</td>
+                    }
+                </tr>
+            </tfoot>
+        }
+    </table>
+
+    <footer class="ll-rep-footer">
+        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 在库数量看作最近几次入库剩下的；仓库之间调拨不算入库，货物保持第一次入库的库龄</span>
+        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+    </footer>
+</section>
+
+@code {
+    DateTime? _asOf;
+    bool _byQty;
+
+    /// 0–30、31–60 … and the last one "365 以上", from GlBook.InventoryAgingBuckets.
+    static List<string> BucketLabels()
+    {
+        var b = GlBook.InventoryAgingBuckets;
+        var list = new List<string>();
+        var lo = 0;
+        foreach (var hi in b) { list.Add($"{lo}–{hi}"); lo = hi + 1; }
+        list.Add($"{b[^1]} 以上");
+        return list;
+    }
+
+    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+
+    async Task ExportCsv(List<StockAgingRow> rows, List<string> labels, DateTime asOf)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("商品编号,商品名称,单位,在库数量,在库金额," + string.Join(",", labels.Select(l => Csv(l + " 天数量"))) + "," + string.Join(",", labels.Select(l => Csv(l + " 天金额"))));
+        foreach (var r in rows)
+            sb.AppendLine($"{Csv(r.Item.No)},{Csv(r.Item.Name)},{Csv(r.Item.Unit)},{r.Qty:0.###},{r.Value:0.00},"
+                + string.Join(",", r.BucketQty.Select(q => q.ToString("0.###"))) + ","
+                + string.Join(",", r.BucketValue.Select(v => v.ToString("0.00"))));
+
+        var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bytes);
+        var fileName = $"InventoryAging_{Gl.Company.Code}_{asOf:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
+    }
+
+    static string Csv(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
+}

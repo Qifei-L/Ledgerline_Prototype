@@ -1,0 +1,247 @@
+@page "/items/revaluation/new"
+@inject GlBook Gl
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+@* 新建重估 (BC: Revaluation Journal), laid out like 新建库存调整单: one date, location and reason code for the batch,
+   one line per item. 计算库存价值 fills the lines with every item in stock (optionally one category); the accountant types
+   the new unit cost, the difference shows at once, and 过账 posts every line with a difference as one unit (any error
+   posts nothing). Only the line differs from the adjustment: a new unit cost instead of a quantity, and a variance account. *@
+<PageTitle>新建重估</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="LeaveCheck" />
+<CardPage Title="新建重估" En="Revaluation Journal">
+    <Actions>
+        <MudButton Variant="Variant.Text" Size="Size.Small" Href="/items/revaluation">取消</MudButton>
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Calculate" OnClick="@(() => _calc = true)">计算库存价值</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
+                   Disabled="@(!ToPost().Any() || _date == null)">过账</MudButton>
+    </Actions>
+    <ChildContent>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
+        <FastTab Title="常规" Wide="true">
+            <div class="ll-form-grid">
+                <DateField Value="_date" ValueChanged="@((DateTime? d) => { _date = d; RefreshAll(); })" Label="过账日期" Required="true" Width="100%" />
+                <MudSelect T="string" Value="_location" ValueChanged="@((string? v) => { _location = v; RefreshAll(); })" Label="仓库（空 = 全部）" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var l in Gl.M.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
+                </MudSelect>
+                <MudSelect T="string" @bind-Value="_reason" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var r in Gl.M.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
+                </MudSelect>
+                <MudSelect T="string" Value="_variance" ValueChanged="@((string? v) => { _variance = v; RefreshAll(); })" Label="重估差异科目" Clearable="true"
+                           HelperText="@(_variance == null ? "不选就用各商品过账设置里的科目" : null)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var a in Gl.M.Accounts.OrderBy(a => a.Code)) { <MudSelectItem T="string" Value="a.Code">@a.Label</MudSelectItem> }
+                </MudSelect>
+            </div>
+        </FastTab>
+    </ChildContent>
+</CardPage>
+
+<div class="ll-count-head">
+    <div class="ll-form-sec" style="margin:0">重估行（@_lines.Count(l => l.Item != null)）</div>
+    <span class="ll-count-sum">
+        减少 @Totals().OutN 行 <b class="ll-neg">@Totals().Out.ToString("N2")</b>　增加 @Totals().InN 行 <b class="ll-pos">@Totals().In.ToString("N2")</b>
+    </span>
+</div>
+<div class="ll-adj-wrap">
+    <table class="ll-adj-table">
+        <thead>
+            <tr>
+                <th style="width:36px">行</th>
+                <th style="min-width:280px">商品</th>
+                <th class="num" style="width:110px">现有库存</th>
+                <th class="num" style="width:120px">原单位成本</th>
+                <th class="num" style="width:130px">原价值</th>
+                <th class="num" style="width:130px">新单位成本</th>
+                <th class="num" style="width:130px">新价值</th>
+                <th class="num" style="width:130px">重估金额</th>
+                <th style="width:170px">差异科目</th>
+                <th style="width:40px"></th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (var n = 0; n < _lines.Count; n++)
+            {
+                var line = _lines[n];
+                var p = line.Preview;
+                <tr>
+                    <td class="muted">@(n + 1)</td>
+                    <td><ItemPicker Value="line.Item" ValueChanged="@(i => Pick(line, i))" Label="" Class="ll-adj-item"
+                                    Where="@(i => i.Type == ItemType.Inventory && _lines.All(o => o == line || o.Item?.Id != i.Id))" /></td>
+                    @if (line.Item == null)
+                    {
+                        <td colspan="7"></td>
+                    }
+                    else if (p == null)
+                    {
+                        <td colspan="7" class="ll-neg">@line.Error</td>
+                    }
+                    else
+                    {
+                        <td class="num muted">@p.QtyOnHand.ToString("#,0.###") @line.Item.Unit</td>
+                        <td class="num muted">@p.OldUnitCost.ToString("N4")</td>
+                        <td class="num muted">@p.OldValue.ToString("N2")</td>
+                        <td class="num">
+                            <input class="ll-adj-in num" type="number" step="any" min="0" value="@line.NewCost.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)"
+                                   @onchange="@(e => SetCost(line, e.Value?.ToString()))" />
+                        </td>
+                        <td class="num">@p.NewValue.ToString("N2")</td>
+                        <td class="num">
+                            @if (p.RevalAmount != 0) { <span class="@(p.RevalAmount < 0 ? "ll-neg" : "ll-pos")">@p.RevalAmount.ToString("N2")</span> }
+                        </td>
+                        <td>@AccLabel(p.VarianceAccountCode)</td>
+                    }
+                    <td><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => _lines.Remove(line))" /></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _lines.Add(new()))" Class="mt-1">加一行</MudButton>
+</div>
+<MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
+    点「计算库存价值」把在库商品都列出来，或一行行加商品；新单位成本先等于现在的单位成本，改了就算出重估金额。没有差额的行不过账，每个商品生成一张重估单据。
+</MudText>
+
+<MudDialog @bind-Visible="_calc" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">计算库存价值</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">把 @_date?.ToString("yyyy-MM-dd") 在库的商品都加成行，新单位成本先等于现在的单位成本。已在行里的商品不重复加。</MudText>
+        <MudSelect T="string" @bind-Value="_category" Label="商品类别（空 = 全部）" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            @foreach (var c in Gl.M.Items.Select(i => i.Category).Where(c => !string.IsNullOrEmpty(c)).Distinct().OrderBy(c => c))
+            {
+                <MudSelectItem T="string" Value="c">@c</MudSelectItem>
+            }
+        </MudSelect>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _calc = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Calculate">计算</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账存货重估</MudText></TitleContent>
+    <DialogContent>
+        <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 在 @(_location ?? "全部仓库") 过账：</MudText>
+        <MudText>减少 @Totals().OutN 行，<b class="ll-neg">@Totals().Out.ToString("N2")</b></MudText>
+        <MudText>增加 @Totals().InN 行，<b class="ll-pos">@Totals().In.ToString("N2")</b></MudText>
+        @{ var none = _lines.Count(l => l.Item != null) - ToPost().Count(); }
+        @if (none > 0) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">没有差额的 @none 行不过账。</MudText> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">过账</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    DateTime? _date = DateTime.Today;
+    string? _location, _variance, _reason, _err, _category;
+    bool _calc, _confirm, _posted;
+
+    class Line
+    {
+        public Item? Item { get; set; }
+        public decimal NewCost { get; set; }
+        public InventoryRevalPreview? Preview { get; set; }
+        public string? Error { get; set; }
+    }
+    readonly List<Line> _lines = [new()];
+
+    InventoryRevalReq Req(Line l) => new(l.Item!.Name, l.NewCost, _date!.Value, _location, null, null, _variance, ReasonCode: _reason);
+
+    /// Recompute one line: its stock and value on the date, and the difference at its new unit cost.
+    void Refresh(Line l)
+    {
+        l.Error = null;
+        if (l.Item == null) { l.Preview = null; return; }
+        if (_date == null) { l.Preview = null; l.Error = "先填过账日期"; return; }
+        try { lock (Gl) { l.Preview = Gl.PreviewRevaluation(Req(l)); } }
+        catch (Exception ex) { l.Preview = null; l.Error = ex.Message; }
+    }
+
+    void RefreshAll() { foreach (var l in _lines) Refresh(l); }
+
+    /// A line starts at the item's current unit cost on the date (a difference of 0).
+    void Pick(Line l, Item? i)
+    {
+        l.Item = i;
+        l.NewCost = 0;
+        Refresh(l);
+        if (l.Preview != null) { l.NewCost = l.Preview.OldUnitCost; Refresh(l); }
+    }
+
+    /// 计算库存价值 (BC: Calculate Inventory Value): every inventory item with stock on the date, in the chosen category.
+    void Calculate()
+    {
+        _calc = false;
+        _err = null;
+        if (_date == null) { _err = "先填过账日期"; return; }
+        _lines.RemoveAll(l => l.Item == null);
+        var n = 0;
+        foreach (var i in Gl.M.Items.Where(i => i.Type == ItemType.Inventory && (_category == null || i.Category == _category)).OrderBy(i => i.No, StringComparer.Ordinal))
+        {
+            if (_lines.Any(l => l.Item?.Id == i.Id)) continue;
+            var l = new Line();
+            Pick(l, i);
+            if (l.Preview is { QtyOnHand: > 0 }) { _lines.Add(l); n++; }
+        }
+        if (_lines.Count == 0) _lines.Add(new());
+        Snackbar.Add(n == 0 ? "没有可加的在库商品" : $"已加 {n} 个在库商品", n == 0 ? Severity.Info : Severity.Success);
+    }
+
+    void SetCost(Line l, string? text)
+    {
+        if (!decimal.TryParse(text, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var v) || v < 0) return;
+        l.NewCost = v;
+        Refresh(l);
+    }
+
+    IEnumerable<Line> ToPost() => _lines.Where(l => l.Item != null && l.Preview is { RevalAmount: not 0 });
+
+    (int OutN, decimal Out, int InN, decimal In) Totals()
+    {
+        var ls = ToPost().ToList();
+        return (ls.Count(l => l.Preview!.RevalAmount < 0), ls.Where(l => l.Preview!.RevalAmount < 0).Sum(l => l.Preview!.RevalAmount),
+            ls.Count(l => l.Preview!.RevalAmount > 0), ls.Where(l => l.Preview!.RevalAmount > 0).Sum(l => l.Preview!.RevalAmount));
+    }
+
+    string AccLabel(string code) => Gl.M.Accounts.FirstOrDefault(a => a.Code == code)?.Label ?? code;
+
+    bool Dirty => !_posted && _lines.Any(l => l.Item != null);
+
+    void AskPost()
+    {
+        _err = null;
+        foreach (var (l, n) in _lines.Select((l, n) => (l, n + 1)))
+            if (l.Item != null && l.Error != null) { _err = $"第 {n} 行 {l.Item.Name}：{l.Error}"; return; }
+        _confirm = true;
+    }
+
+    /// Posts every line with a difference as one unit: any error and nothing is posted.
+    void Post()
+    {
+        _confirm = false;
+        _err = null;
+        var lines = ToPost().ToList();
+        List<InventoryRevalResult> done;
+        try
+        {
+            lock (Gl)
+            {
+                done = Gl.Atomic(() => lines.Select(l => Gl.PostRevaluation(Req(l))).ToList());
+                Gl.Save();
+            }
+        }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _posted = true;
+        Snackbar.Add($"已过账 {done.Count} 张重估单据：{string.Join("、", done.Select(d => d.DocNo))}", Severity.Success);
+        Nav.NavigateTo(done.Count == 1 ? $"/gl/doc/{done[0].DocNo}" : "/items/revaluation");
+    }
+
+    async Task LeaveCheck(LocationChangingContext ctx)
+    {
+        if (!Dirty) return;
+        if (!await JS.InvokeAsync<bool>("confirm", "重估还没过账，确定离开？")) ctx.PreventNavigation();
+    }
+}

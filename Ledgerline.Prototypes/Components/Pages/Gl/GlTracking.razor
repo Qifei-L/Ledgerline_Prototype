@@ -4,13 +4,11 @@
 @if (Gl.M.ItemById(Id) is { } item)
 {
     <PageTitle>批号/序列号 · @item.Name</PageTitle>
-    <MudStack Row="true" AlignItems="AlignItems.End" Spacing="2" Class="mb-1">
-        <span class="ll-title">批号/序列号</span><span class="ll-title-en">Item Tracking Entries</span>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+        <span class="ll-title">批号/序列号</span>
+        <MudLink Href="@($"/gl/items/{Id}")" Typo="Typo.body2">@item.Name</MudLink>
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@item.Tracking.Text()</MudChip>
     </MudStack>
-    <div class="ll-desc">
-        <MudLink Href="@($"/gl/items/{Id}")">@item.Name</MudLink> 的追踪代码是"@item.Tracking.Text()"：每条商品分类账都带批号或序列号；采购要写明，出库时序列号要指定、批号不写就按到期日最早的出（FEFO）。
-        @if (item.Costing == CostingMethod.Specific) { <span>计价方法是个别计价：成本跟着批号或序列号走。</span> }
-    </div>
 
     <MudText Typo="Typo.subtitle1" Class="mb-1">在库</MudText>
     var onHand = Gl.OnHand(Id);

@@ -3,7 +3,6 @@
 
 <PageTitle>增值税申报期间</PageTitle>
 <ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">状态：开 → 已提交（申报提交后）→ 已关（过账增值税结算后）。已关期间里的增值税日期不能再过账。</MudText>
 <DataTable T="VatReturnPeriod" Items="@(Gl.VatPeriods.OrderByDescending(p => p.Start).ToList())" Columns="Cols" PageKey="vat-periods" Style="max-width:900px" />
 
 @code {

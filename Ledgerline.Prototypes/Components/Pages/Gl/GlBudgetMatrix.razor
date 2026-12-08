@@ -108,7 +108,7 @@
     </div>
 
     <div style="overflow-x:auto;overflow-y:visible">
-        <table class="ll-rep-table" style="font-size:0.78rem">
+        <table class="ll-rep-table" style="font-size:var(--ll-fs-sm)">
             <thead>
                 <tr class="tier1">
                     <th rowspan="2" class="l" style="position:sticky;left:0;z-index:2;background:#f8fafc;border-right:1px solid #cbd5e1;min-width:190px">会计科目</th>
@@ -177,7 +177,7 @@
                                 <td class="ll-rep-num muted">
                                     @if (r.NoDimBudget)
                                     {
-                                        <span style="color:#94a3b8;font-size:0.71rem">未分维度</span>
+                                        <span style="color:#94a3b8;font-size:var(--ll-fs-xs)">未分维度</span>
                                     }
                                     else if (bud == 0)
                                     {
@@ -226,7 +226,7 @@
                             <td class="ll-rep-num muted" style="font-weight:600;background:#fafbfd">
                                 @if (r.NoDimBudget)
                                 {
-                                    <span style="color:#94a3b8;font-size:0.71rem;font-weight:500">预算未分维度</span>
+                                    <span style="color:#94a3b8;font-size:var(--ll-fs-xs);font-weight:500">预算未分维度</span>
                                 }
                                 else if (r.YearBudget == 0)
                                 {
@@ -295,10 +295,6 @@
                 </tfoot>
             }
         </table>
-    </div>
-
-    <div style="margin-top:14px;font-size:0.75rem;color:#64748b;line-height:1.6">
-        注：收入科目（60xx）按贷方为正显示，与预算口径保持一致；点击任意月份或全年实际金额可穿透查看总账分录明细。选定部门时，仅展示该部门维度的预算；预算未按部门维护的科目将标注「未分维度」。
     </div>
 
     <footer class="ll-rep-footer">

@@ -56,6 +56,17 @@ public static class GlKindText
         _ => "?"
     };
 
+    /// 分录类型 of a value entry (BC: Entry Type).
+    public static string Text(this ValueEntryType t) => t switch
+    {
+        ValueEntryType.DirectCost => "直接成本",
+        ValueEntryType.IndirectCost => "间接成本",
+        ValueEntryType.Revaluation => "重估",
+        ValueEntryType.Rounding => "尾差",
+        ValueEntryType.Variance => "差异",
+        _ => "?"
+    };
+
     public static string Prefix(this GlKind k) => k switch
     {
         GlKind.PurchaseInvoice => "PI",
@@ -312,7 +323,8 @@ public class Ile
     public decimal ExtraOutputCost { get; set; }
 }
 
-public enum ValueEntryType { DirectCost, Rounding, Revaluation, Variance }
+/// IndirectCost (间接成本): the item's 间接成本 % of a purchase's direct cost, put into inventory against 已分摊间接费用.
+public enum ValueEntryType { DirectCost, Rounding, Revaluation, Variance, IndirectCost }
 
 /// Cost application link between an inbound ILE and an outbound ILE (BC: Item Application Entry / Rust: ItemApplication).
 public class ItemApplication

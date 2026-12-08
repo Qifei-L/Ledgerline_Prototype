@@ -197,7 +197,7 @@
                             <td class="ll-amt">
                                 @if (!string.IsNullOrWhiteSpace(r.Currency))
                                 {
-                                    <span style="color:var(--ll-muted);font-size:0.72rem;margin-right:3px">@r.Currency</span>
+                                    <span style="color:var(--ll-muted);font-size:var(--ll-fs-xs);margin-right:3px">@r.Currency</span>
                                 }
                                 @r.Amount.ToString("N2")
                             </td>
@@ -206,15 +206,15 @@
                                     @if (r.IsDraft)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
-                                                   Style="min-width:0;padding:2px 10px;font-size:0.75rem"
+                                                   Style="min-width:0;padding:2px 10px;font-size:var(--ll-fs-xs)"
                                                    OnClick="@(() => PostDraft(r.No))">过账</MudButton>
                                         <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
-                                                   Style="min-width:0;padding:2px 8px;font-size:0.75rem"
+                                                   Style="min-width:0;padding:2px 8px;font-size:var(--ll-fs-xs)"
                                                    OnClick="@(() => DeleteDraft(r.No))">删除</MudButton>
                                     }
                                     else
                                     {
-                                        <a href="@($"/gl/doc/{r.No}")" class="ll-rep-btn" style="height:26px;padding:0 8px;font-size:0.75rem">查看分录</a>
+                                        <a href="@($"/gl/doc/{r.No}")" class="ll-rep-btn" style="height:26px;padding:0 8px;font-size:var(--ll-fs-xs)">查看分录</a>
                                     }
                                 </div>
                             </td>
@@ -252,7 +252,7 @@
                     <MudDatePicker @bind-Date="_newDate" Label="过账日期" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
                 </MudItem>
                 <MudItem xs="12" sm="4">
-                    <MudSelect T="string" @bind-Value="_newAppliesTo" Label="参考原发票 (AppliesToDocNo)" Clearable="true" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                    <MudSelect T="string" @bind-Value="_newAppliesTo" Label="参考原发票" Clearable="true" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                         @foreach (var inv in InvoicesForSide(_newSide, _newContact))
                         {
                             <MudSelectItem T="string" Value="@inv.No">@inv.No · @inv.Date.ToString("yyyy-MM-dd")</MudSelectItem>
@@ -263,12 +263,12 @@
                     <MudTextField T="string" @bind-Value="_newReason" Label="原因代码" Placeholder="PRICE-ADJ / FREIGHT" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 <MudItem xs="12" sm="4">
-                    <MudTextField T="string" @bind-Value="_newExtDocNo" Label="外部单据号（采购必填如已开启）" Placeholder="DN-2026-001" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField T="string" @bind-Value="_newExtDocNo" Label="外部单据号" Placeholder="DN-2026-001" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
             </MudGrid>
 
             <div class="d-flex align-center justify-space-between">
-                <MudText Typo="Typo.subtitle2" Style="font-weight:600">借项明细行（支持总账科目补差 / 商品附加费成本滚入）</MudText>
+                <MudText Typo="Typo.subtitle2" Style="font-weight:600">借项明细行</MudText>
                 <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Rounded.Add" OnClick="AddNewLine">加一行</MudButton>
             </div>
 
@@ -296,7 +296,7 @@
                         else
                         {
                             <MudItem xs="12" sm="4">
-                                <MudSelect T="string" @bind-Value="line.ChargeNo" Label="商品附加费 (ItemCharge)" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                <MudSelect T="string" @bind-Value="line.ChargeNo" Label="商品附加费" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                                     @foreach (var ch in Gl.M.ItemCharges)
                                     {
                                         <MudSelectItem T="string" Value="@ch.No">@ch.No · @ch.Description</MudSelectItem>
@@ -323,7 +323,7 @@
                         @if (line.LineType == "Charge" && _newSide == "purchase")
                         {
                             <MudItem xs="12" sm="6">
-                                <MudSelect T="string" @bind-Value="line.AssignToDoc" Label="分配至原采购入库单/发票 (AssignTo 成本滚入)" Clearable="true" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                <MudSelect T="string" @bind-Value="line.AssignToDoc" Label="分配至原采购入库单/发票" Clearable="true" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                                     @foreach (var pd in PurchaseInboundDocs())
                                     {
                                         <MudSelectItem T="string" Value="@pd.No">@pd.No · @pd.Kind.Text() · @Gl.M.ContactById(pd.ContactId)?.Name · @pd.Date.ToString("yyyy-MM-dd")</MudSelectItem>
@@ -399,6 +399,15 @@
 
 @code {
     string _sideFilter = "all";
+    /// ?side=sales / ?side=purchase: opened from the 销售 or 采购 menu, the list shows that side only.
+    [SupplyParameterFromQuery(Name = "side")] public string? Side { get; set; }
+    string? _appliedSide;
+    protected override void OnParametersSet()
+    {
+        if (Side == _appliedSide) return;
+        _appliedSide = Side;
+        _sideFilter = Side is "sales" or "purchase" ? Side : "all";
+    }
     string _statusFilter = "all";
     string _search = "";
 

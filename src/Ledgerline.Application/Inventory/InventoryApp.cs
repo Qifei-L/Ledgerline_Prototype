@@ -1,0 +1,276 @@
+using Ledgerline.Application.BcConfig;
+using Ledgerline.Application.Platform;
+using Ledgerline.Application.Trade;
+using Ledgerline.Domain.Platform;
+using Ledgerline.Prototypes.GeneralLedger;
+
+namespace Ledgerline.Application.Inventory;
+
+/// 存货功能开关的请求：一个开关，或者一个档位（简单 / 标准 / 完整）。
+public sealed record InvFeaturesReq(string? Level = null, string? Feature = null, bool? On = null);
+
+/// 存货应用层：界面和 API 都从这里读写存货。每个方法先经过 BookCommandExecutor 授权（写还记审计），
+/// 返回的是只读数据，不交出账本里的原对象。
+public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
+{
+    static string D(DateTime d) => d.ToString("yyyy-MM-dd");
+
+    // ---------- 商品附加费 ----------
+
+    public IReadOnlyList<ItemChargeView> ItemCharges(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.ItemCharges.Select(x => Charge(gl, x)).ToList(); });
+
+    public ItemChargeView PutItemCharge(Caller c, string no, ItemChargeReq r) =>
+        exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("主数据维护"), "inventory.item_charge.saved", gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Charge(gl, InventoryCostOps.PutCharge(gl.M, no, r));
+        }, v => v.No);
+
+    public DeletedView<string> DeleteItemCharge(Caller c, int id) =>
+        exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("主数据维护"), "inventory.item_charge.deleted", gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return new DeletedView<string>(InventoryCostOps.DeleteCharge(gl, id).No);
+        }, v => v.Deleted);
+
+    // ---------- 存货设置、存货功能开关 ----------
+
+    public InventorySettingsView InventorySettings(Caller c) => exec.Read(c, Permissions.InventoryRead, Settings);
+
+    public InventorySettingsView SetInventorySettings(Caller c, InventorySettingsReq r) =>
+        exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("设置变更"), "inventory.settings.changed", gl =>
+        {
+            InventoryCostOps.SetInventorySettings(gl.M, r);
+            return Settings(gl);
+        });
+
+    public InvFeaturesView InvFeatures(Caller c) => exec.Read(c, Permissions.InventoryRead, gl => Features(gl, c.BookId));
+
+    public InvFeaturesView SetInvFeatures(Caller c, InvFeaturesReq r) =>
+        exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("设置变更"), "inventory.features.changed", gl =>
+        {
+            var want = FeatureSwitches.Want<InvFeature>(r.Level, r.Feature, r.On, InvFeatureText.On, InvFeatureText.Text, "存货");
+            gl.SetInvFeatures(want, f => cfg.InvFeatureUse(c.BookId, f));
+            return Features(gl, c.BookId);
+        }, v => v.LevelName);
+
+    // ---------- 价值分录、商品应用 ----------
+
+    public IReadOnlyList<ValueEntryView> ValueEntries(Caller c, string? item, int? itemLedgerEntry, string? doc) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var id = item == null ? (int?)null : GlOps.FindItem(gl.M, item).Id;
+            return gl.Values.Where(v => (id == null || v.ItemId == id) && (itemLedgerEntry == null || v.IleNo == itemLedgerEntry)
+                    && (doc == null || v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc))
+                .Select(v => Value(gl, v)).ToList();
+        });
+
+    public IReadOnlyList<ItemApplicationView> ItemApplications(Caller c, string? item, int? ileNo) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var itemId = item == null ? (int?)null : GlOps.FindItem(gl.M, item).Id;
+            return gl.Applications
+                .Where(a => (itemId == null || gl.Iles[a.InboundIleNo - 1].ItemId == itemId.Value)
+                    && (ileNo == null || a.InboundIleNo == ileNo.Value || a.OutboundIleNo == ileNo.Value))
+                .Select(a => new ItemApplicationView(a.No, a.InboundIleNo, gl.Iles[a.InboundIleNo - 1].DocNo,
+                    a.OutboundIleNo, gl.Iles[a.OutboundIleNo - 1].DocNo, gl.M.ItemById(gl.Iles[a.InboundIleNo - 1].ItemId)?.Name,
+                    a.Qty, a.CostAllocated, a.FillsNegative))
+                .ToList();
+        });
+
+    // ---------- 存货报表 ----------
+
+    public ReceivedNotInvoicedView ReceivedNotInvoiced(Caller c, DateTime asOf) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var rows = gl.ReceivedNotInvoiced(asOf);
+            var (_, interim) = gl.InventoryAccounts();
+            var accruals = gl.Iles.Where(e => e.FromReceipt).Select(e => e.AccrualAccountId).Where(a => a != 0).Distinct().ToList();
+            return new ReceivedNotInvoicedView(D(asOf),
+                rows.Select(r => new ReceivedNotInvoicedLine(r.Doc.No, D(r.Ile.Date), gl.M.ContactById(r.Doc.ContactId)?.Name,
+                    gl.M.ItemById(r.Ile.ItemId)?.Name, IleNo.From(r.Ile.No), r.Qty, r.Invoiced, r.Open, r.ExpectedOpen)).ToList(),
+                rows.Sum(r => r.ExpectedOpen),
+                interim.Sum(a => gl.BalanceAt(a, asOf)),
+                accruals.Sum(a => gl.BalanceAt(a, asOf)));
+        });
+
+    public InventoryValuationView InventoryValuation(Caller c, DateTime asOf) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var rows = gl.InventoryValuation(asOf);
+            var (inv, interim) = gl.InventoryAccounts();
+            decimal glInv = inv.Sum(a => gl.BalanceAt(a, asOf)), glInterim = interim.Sum(a => gl.BalanceAt(a, asOf));
+            var expectedPosted = gl.ExpectedPostedToGl(asOf);
+            return new InventoryValuationView(D(asOf),
+                rows.Select(r => new InventoryValuationLine(r.Item.Name, r.Item.No, r.Qty, r.InvoicedQty, r.Expected, r.Actual, r.Total)).ToList(),
+                rows.Sum(r => r.Expected), rows.Sum(r => r.Actual), rows.Sum(r => r.Total), expectedPosted,
+                inv.Concat(interim).Select(a => new AccountBalanceView(gl.M.AccLabel(a), gl.BalanceAt(a, asOf))).ToList(),
+                glInv, glInterim, glInv + glInterim,
+                rows.Sum(r => r.Actual) + expectedPosted - glInv - glInterim);
+        });
+
+    public IReadOnlyList<LandedCostLine> LandedCosts(Caller c, string? doc) =>
+        exec.Read(c, Permissions.InventoryRead, gl => gl.LandedCosts(doc).Select(r => new LandedCostLine(
+            r.Doc.No, D(r.Ile.Date), IleNo.From(r.Ile.No), gl.M.ItemById(r.Ile.ItemId)?.Name, r.Ile.Qty,
+            r.Goods, r.ExpectedPart, new Dictionary<string, decimal>(r.Charges), r.Total,
+            r.Ile.Qty == 0 ? 0 : Math.Round(r.Total / r.Ile.Qty, 4, MidpointRounding.AwayFromZero), r.Adjust)).ToList());
+
+    public ShippedNotInvoicedView ShippedNotInvoiced(Caller c, DateTime? asOf) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var rows = gl.ShippedNotInvoiced(asOf ?? DateTime.MaxValue);
+            return new ShippedNotInvoicedView(asOf?.ToString("yyyy-MM-dd"),
+                rows.Select(r => new ShippedNotInvoicedLine(r.Doc.No, D(r.Ile.Date), gl.M.ContactById(r.Doc.ContactId)?.Name,
+                    gl.M.ItemById(r.Ile.ItemId)?.Name, IleNo.From(r.Ile.No), r.QtyShipped, r.QtyInvoiced, r.Open, r.ExpectedCogsOpen)).ToList(),
+                rows.Sum(r => r.ExpectedCogsOpen));
+        });
+
+    public InventoryReconciliationView InventoryReconciliation(Caller c, DateTime? asOf) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var rows = gl.InventoryGlReconciliation(asOf ?? DateTime.MaxValue);
+            return new InventoryReconciliationView(asOf?.ToString("yyyy-MM-dd"), rows.All(r => r.Difference == 0m), rows.Sum(r => r.Difference),
+                rows.Select(r => new InventoryReconciliationLine(r.AccountCode, r.AccountName, r.Bucket, r.SubledgerValue, r.GlBalance, r.Difference)).ToList());
+        });
+
+    // ---------- 重估 ----------
+
+    public InventoryRevalPreview PreviewRevaluation(Caller c, InventoryRevalReq r) =>
+        exec.Read(c, Permissions.InventoryCost, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.PreviewRevaluation(r); });
+
+    public InventoryRevalResult PostRevaluation(Caller c, InventoryRevalReq r) =>
+        exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), "inventory.revaluation.posted", gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return gl.PostRevaluation(r);
+        }, v => v.DocNo);
+
+    // ---------- 实物盘点 ----------
+
+    public IReadOnlyList<PhysCountView> PhysCounts(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.PhysCounts.Select(x => Count(gl, x)).ToList(); });
+
+    public PhysCountView PhysCount(Caller c, string no) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Count(gl, gl.M.PhysCounts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到盘点单：{no}"));
+        });
+
+    public PhysCountView NewPhysCount(Caller c, PhysCountReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存盘点"), "inventory.phys_count.created", gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Count(gl, WarehouseOps.NewCount(gl, r));
+        }, v => v.No);
+
+    public PhysCountView SetPhysCountLines(Caller c, string no, List<PhysCountLineReq> r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存盘点"), "inventory.phys_count.counted", gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Count(gl, WarehouseOps.SetCounted(gl, no, r));
+        }, v => v.No);
+
+    public DeletedView<string> DeletePhysCount(Caller c, string no) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存盘点"), "inventory.phys_count.deleted", gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return new DeletedView<string>(WarehouseOps.DeleteCount(gl.M, no).No);
+        }, v => v.Deleted);
+
+    public PhysCountView PostPhysCount(Caller c, string no) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存盘点"), "inventory.phys_count.posted", gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Count(gl, WarehouseOps.PostCount(gl, no));
+        }, v => v.No);
+
+    // ---------- 组装 ----------
+
+    public IReadOnlyList<BomView> Boms(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Manufacturing); return gl.M.Boms.Select(b => Bom(gl, b)).ToList(); });
+
+    public BomView PutBom(Caller c, BomReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), "inventory.bom.saved", gl =>
+        {
+            gl.M.RequireModule(BookModule.Manufacturing);
+            return Bom(gl, WarehouseOps.PutBom(gl.M, r));
+        }, v => v.Item);
+
+    public DeletedView<int> DeleteBom(Caller c, int id) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), "inventory.bom.deleted", gl =>
+        {
+            gl.M.RequireModule(BookModule.Manufacturing);
+            return new DeletedView<int>(WarehouseOps.DeleteBom(gl.M, id).Id);
+        }, v => v.Deleted.ToString());
+
+    public IReadOnlyList<AssemblyView> Assemblies(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Manufacturing); return gl.M.Assemblies.Select(a => Assembly(gl, a)).ToList(); });
+
+    public AssemblyView Assemble(Caller c, AssemblyReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存组装"), "inventory.assembly.posted", gl =>
+        {
+            gl.M.RequireModule(BookModule.Manufacturing);
+            return Assembly(gl, WarehouseOps.Assemble(gl, r));
+        }, v => v.No);
+
+    // ---------- 补货 ----------
+
+    public IReadOnlyList<PlanningView> Plannings(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Plannings.Select(p => Planning(gl, p)).ToList());
+
+    public PlanningView PutPlanning(Caller c, PlanningReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("设置变更"), "inventory.planning.saved",
+            gl => Planning(gl, WarehouseOps.PutPlanning(gl.M, r)), v => v.Item);
+
+    public DeletedView<int> DeletePlanning(Caller c, string item) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("设置变更"), "inventory.planning.deleted",
+            gl => new DeletedView<int>(WarehouseOps.DeletePlanning(gl.M, item).ItemId), _ => item);
+
+    public IReadOnlyList<PlanningSuggestionView> PlanningSuggestions(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => WarehouseOps.Suggest(gl).Select(s => Suggestion(gl, s)).ToList());
+
+    public IReadOnlyList<OrderView> CarryOutPlanning(Caller c, DateTime date, string? location) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("补货计划"), "inventory.planning.carried_out",
+            gl => WarehouseOps.CarryOut(gl, date, location).Select(o => TradeViews.Order(gl, o)).ToList(),
+            v => string.Join(",", v.Select(o => o.No)));
+
+    // ---------- 抄数据（只在锁里调用） ----------
+
+    static ItemChargeView Charge(GlBook gl, ItemCharge x) =>
+        new(x.Id, x.No, x.Description, x.GenProd, x.TaxIds.Select(id => gl.M.Tax(id)?.Code).OfType<string>().ToList());
+
+    static InventorySettingsView Settings(GlBook gl)
+    {
+        var s = gl.M.InvSetup;
+        return new(s.ExpectedCostPostingToGl, s.DefaultLocationId, s.DefaultLocationId == 0 ? null : gl.M.LocName(s.DefaultLocationId),
+            s.AverageCostCalcType.ToString(), s.LocationMandatory, s.PreventNegativeInventory, s.DefaultCostingMethod.Text(), s.VariantMandatoryIfExists);
+    }
+
+    InvFeaturesView Features(GlBook gl, int bookId) => new(gl.M.CurrentInvLevel.ToString(), gl.M.CurrentInvLevel.Text(),
+        Enum.GetValues<InvFeature>().Select(f => new InvFeatureView(f.ToString(), f.Text(), gl.M.InvFeatureOn(f),
+            gl.InvFeatureUse(f).Concat(cfg.InvFeatureUse(bookId, f)).ToList())).ToList());
+
+    internal static ValueEntryView Value(GlBook gl, ValueEntry v) => new(v.No, D(v.Date), D(v.ValuationDate), v.DocNo, v.IleNo,
+        gl.M.ItemById(v.ItemId)?.Name, v.IleQty, v.InvoicedQty, v.ExpectedAmount, v.ActualAmount, v.ExpectedPostedToGl, v.ExpectedCost,
+        v.EntryType.ToString(), v.ChargeNo, v.IsAdjustment, gl.M.AccLabel(v.InvAccountId));
+
+    static PhysCountView Count(GlBook gl, PhysCount x) => new(x.Id, x.No, D(x.Date), gl.M.LocName(x.LocationId),
+        x.Status == PhysCountStatus.Open ? "未过账" : "已过账", x.PostedDocNo == "" ? null : x.PostedDocNo,
+        x.Lines.Select(l => new PhysCountLineView(l.LineNo, gl.M.ItemById(l.ItemId)!.Name, l.LotNo, l.SerialNo, l.QtyCalculated, l.QtyCounted, l.Difference)).ToList());
+
+    static BomView Bom(GlBook gl, Bom b) => new(b.Id, gl.M.ItemById(b.ParentItemId)!.Name,
+        b.Lines.Select(l => new BomLineView(gl.M.ItemById(l.ItemId)!.Name, l.QtyPer)).ToList());
+
+    static AssemblyView Assembly(GlBook gl, AssemblyRecord a) => new(a.Id, a.No, D(a.Date), gl.M.ItemById(a.ItemId)!.Name, a.Qty,
+        gl.M.LocName(a.LocationId), a.ConsumptionDocNo, a.OutputDocNo, a.Cost);
+
+    static PlanningView Planning(GlBook gl, ItemPlanning p) => new(gl.M.ItemById(p.ItemId)!.Name,
+        p.Policy == ReorderPolicy.FixedReorderQty ? "固定再订货数量" : "最大数量", p.ReorderPoint, p.ReorderQty,
+        p.MaxInventory, p.VendorId == 0 ? null : gl.M.ContactById(p.VendorId)?.Name);
+
+    static PlanningSuggestionView Suggestion(GlBook gl, PlanningSuggestion s) => new(gl.M.ItemById(s.ItemId)!.Name,
+        s.VendorId == 0 ? null : gl.M.ContactById(s.VendorId)?.Name,
+        s.OnHand, s.OnPurchaseOrder, s.OnSalesOrder, s.ProjectedAvailable, s.ReorderPoint, s.SuggestedQty);
+}

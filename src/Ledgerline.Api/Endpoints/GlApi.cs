@@ -250,7 +250,7 @@ public static class GlApi
         unitPrice = i.UnitPrice, profitPercent = gl.ShownProfitPercent(i), priceProfitCalc = i.PriceCalc.Text(), priceForSales = gl.EffectivePrice(i),
         blocked = i.Blocked, salesBlocked = i.SalesBlocked, purchaseBlocked = i.PurchaseBlocked, trackingCode = i.Tracking.Text(),
         tracking = gl.OnHand(i.Id).Select(x => new { lot = x.Lot, serial = x.Serial, location = gl.M.LocName(x.Location), qty = x.Qty, expiry = x.Expiry?.ToString("yyyy-MM-dd") }),
-        inventory = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id), grossWeight = i.GrossWeight, netWeight = i.NetWeight, unitVolume = i.UnitVolume
+        inventory = gl.ItemQty(i.Id), value = gl.ItemValue(i.Id), grossWeight = i.GrossWeight, netWeight = i.NetWeight, unitVolume = i.UnitVolume, barcode = i.Barcode
     };
 
     static object ContactOut(GlBook gl, Contact c) => new
@@ -352,7 +352,8 @@ public static class GlApi
             gl.M.TimeRegister.Where(e => user == null || e.User == user).OrderBy(e => e.Date).ThenBy(e => e.User)
                 .Select(e => new { user = e.User, date = e.Date.ToString("yyyy-MM-dd"), firstAt = e.FirstAt.ToString("HH:mm:ss"), lastAt = e.LastAt.ToString("HH:mm:ss"), minutes = e.Minutes, postings = e.Postings })
                 .ToList()));
-        api.MapPost("/locations", (HttpContext http, LocationReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => { var l = GlOps.AddLocation(gl.M, r); return new { id = l.Id, code = l.Code, name = l.Name }; }));
+        api.MapPost("/locations", (HttpContext http, LocationReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.AddLocation(gl.M, r)));
+        api.MapPut("/locations/{id:int}", (HttpContext http, int id, LocationReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.SetLocation(gl.M, id, r)));
         api.MapPut("/locations/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => { var l = GlOps.RenameLocationCode(gl.M, id, r.Code); return new { id = l.Id, code = l.Code, name = l.Name }; }));
         api.MapPost("/contacts", (HttpContext http, ContactReq r) => WExempt(http, ContactWritePermission(r), "主数据维护", gl =>
         {
@@ -368,6 +369,8 @@ public static class GlApi
             return ContactOut(gl, c);
         }));
         api.MapPost("/item-categories", (HttpContext http, CategoryReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.AddCategory(gl.M, r).Code));
+        api.MapPut("/item-categories/{id:int}", (HttpContext http, int id, CategoryReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.SetCategory(gl.M, id, r).Code));
+        api.MapDelete("/item-categories/{id:int}", (HttpContext http, int id) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => new { deleted = GlOps.DeleteCategory(gl.M, id).Code }));
         api.MapGet("/item-categories", (HttpContext http) => Do(http, Permissions.InventoryRead, gl =>
         {
             var (direct, total) = gl.M.CategoryCounts();
@@ -378,6 +381,7 @@ public static class GlApi
             }).ToList();
         }));
         api.MapPost("/item-templates", (HttpContext http, TemplateReq r) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => GlOps.PutTemplate(gl.M, r).Code));
+        api.MapDelete("/item-templates/{id:int}", (HttpContext http, int id) => WExempt(http, Permissions.SettingsManage, "主数据维护", gl => new { deleted = GlOps.DeleteTemplate(gl.M, id).Code }));
         api.MapPost("/items", (HttpContext http, ItemReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl =>
         {
             var i = GlOps.AddItem(gl.M, r);
@@ -385,6 +389,11 @@ public static class GlApi
             return ItemOut(gl, i);
         }));
         api.MapPut("/items/{id:int}/code", (HttpContext http, int id, RenameCodeReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl => ItemOut(gl, GlOps.RenameItemCode(gl.M, id, r.Code))));
+        api.MapDelete("/items/{id:int}", (HttpContext http, int id) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl =>
+        {
+            var i = GlOps.DeleteItem(gl, id);
+            return new { deleted = $"{i.No} {i.Name}" };
+        }));
         api.MapGet("/items/{name}", (HttpContext http, string name) => Do(http, Permissions.InventoryRead, gl => ItemOut(gl, GlOps.FindItem(gl.M, name))));
         api.MapPut("/items/{name}", (HttpContext http, string name, ItemReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl =>
         {
@@ -393,6 +402,17 @@ public static class GlApi
             return new { item = ItemOut(gl, i), note = "只影响以后过账" };
         }));
         // Posting setup tables (one row per exact combination; PUT creates or replaces the row)
+        api.MapGet("/setup/general", (HttpContext http) => Do(http, Permissions.SettingsRead, gl => gl.M.GeneralSetups
+            .OrderBy(g => g.GenBus, StringComparer.Ordinal).ThenBy(g => g.GenProd, StringComparer.Ordinal)
+            .Select(g => new
+            {
+                genBusPostingGroup = g.GenBus, genProdPostingGroup = g.GenProd,
+                sales = gl.M.Code(g.SalesAccountId), cogs = gl.M.Code(g.CogsAccountId), purchase = gl.M.Code(g.PurchaseAccountId),
+                inventoryAdjustment = gl.M.Code(g.InvAdjAccountId), directCostApplied = gl.M.Code(g.DirectCostAppliedAccountId),
+                overheadApplied = gl.M.Code(g.OverheadAppliedAccountId), invtAccrualInterim = gl.M.Code(g.InvtAccrualInterimAccountId),
+                cogsInterim = gl.M.Code(g.CogsInterimAccountId), purchaseVariance = gl.M.Code(g.PurchaseVarianceAccountId),
+                inventoryVariance = gl.M.Code(g.InventoryVarianceAccountId), mfgVariance = gl.M.Code(g.MfgVarianceAccountId)
+            }).ToList()));
         api.MapPut("/setup/general", (HttpContext http, GeneralSetupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => { GlOps.PutGeneralSetup(gl.M, r); return gl.M.GeneralSetups.Count; }));
         api.MapPut("/setup/inventory", (HttpContext http, InventorySetupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => { GlOps.PutInventorySetup(gl.M, r); return gl.M.InventorySetups.Count; }));
         api.MapPut("/posting-groups", (HttpContext http, GroupReq r) => WExempt(http, Permissions.SettingsManage, "设置变更", gl => GlOps.PutGroup(gl.M, r)));

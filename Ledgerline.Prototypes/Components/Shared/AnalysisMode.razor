@@ -1,7 +1,7 @@
 @* 分析模式 (BC's data analysis mode): drag fields into 行 / 列 / 值 / 筛选; the server groups and totals; click a cell to see its rows. *@
 @inject GlBook Gl
 
-<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2">
+<div class="ll-ana-bar">
     <MudChip T="string" Size="Size.Small" Variant="@(_tab == null ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" OnClick="@(() => Load(null))">新分析</MudChip>
     @foreach (var a in Gl.Analyses.Where(a => a.Page == Page))
     {
@@ -9,10 +9,11 @@
         <MudChip T="string" Size="Size.Small" Variant="@(_tab == name ? Variant.Filled : Variant.Outlined)" Color="Color.Primary"
                  OnClick="@(() => Load(name))" OnClose="@(() => DeleteTab(name))">@name</MudChip>
     }
-    <MudSpacer />
-    <MudTextField @bind-Value="_saveName" Placeholder="分析名称" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:160px" />
-    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SaveTab" Disabled="@string.IsNullOrWhiteSpace(_saveName)">保存为分析标签</MudButton>
-</MudStack>
+    <span class="ll-ana-save">
+        <input class="ll-ana-name" @bind="_saveName" @bind:event="oninput" placeholder="给这个分析起个名字" />
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SaveTab" Disabled="@string.IsNullOrWhiteSpace(_saveName)">保存为分析标签</MudButton>
+    </span>
+</div>
 @if (_error != null) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_error</MudAlert> }
 
 <MudDropContainer T="Chip" @ref="_dc" Items="_chips" ItemsSelector="@((c, zone) => c.Zone == zone)" ItemDropped="Dropped" Class="d-flex flex-wrap gap-3">
@@ -20,8 +21,8 @@
         <div style="flex:1 1 600px;min-width:0">
             @Result()
         </div>
-        <MudPaper Elevation="1" Class="pa-2" Style="flex:0 0 280px;font-size:0.8rem">
-            <div class="ll-zone-title">字段 <span class="mud-text-secondary">（拖到下面；点一下也能加）</span></div>
+        <div class="ll-ana-panel">
+            <div class="ll-zone-title">字段</div>
             <MudDropZone T="Chip" Identifier="fields" Class="ll-zone ll-zone-fields" />
             <div class="ll-zone-title">筛选</div>
             <MudDropZone T="Chip" Identifier="filters" AllowReorder="true" Class="ll-zone" />
@@ -34,7 +35,7 @@
             @foreach (var c in _chips.Where(c => c.Zone == "values"))
             {
                 var chip = c;
-                <MudSelect T="string" Value="chip.Agg" ValueChanged="@(v => { chip.Agg = v; Recompute(); })" Label="@chip.Name" Dense="true" Margin="Margin.Dense" Class="mt-1">
+                <MudSelect T="string" Value="chip.Agg" ValueChanged="@(v => { chip.Agg = v; Recompute(); })" Label="@chip.Name" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
                     @foreach (var (code, text) in Analysis.Aggs.Where(x => chip.Numeric || x.Code == "count"))
                     {
                         <MudSelectItem T="string" Value="code">@text</MudSelectItem>
@@ -45,14 +46,14 @@
             {
                 var chip = c;
                 <MudSelect T="string" MultiSelection="true" SelectedValues="chip.FilterValues" SelectedValuesChanged="@(v => { chip.FilterValues = v.ToList(); Recompute(); })"
-                           Label="@($"{chip.Name}（不选 = 全部）")" Dense="true" Margin="Margin.Dense" Class="mt-1" MaxHeight="300">
+                           Label="@chip.Name" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" MaxHeight="300">
                     @foreach (var v in Distinct(chip.Name))
                     {
                         <MudSelectItem T="string" Value="v">@v</MudSelectItem>
                     }
                 </MudSelect>
             }
-        </MudPaper>
+        </div>
     </ChildContent>
     <ItemRenderer>
         <div class="ll-chip @(context.Numeric ? "num" : "")" @onclick="@(() => Quick(context))">
@@ -217,15 +218,48 @@
 
     Task Drill(PivotNode n, string? col) => OnDrill.InvokeAsync(Analysis.CellFilters(_layout, n, col));
 
-    static string Fmt(decimal? v, string agg) => v is not decimal d ? "" : agg == "count" ? d.ToString("N0") : d.ToString("#,0.##");
+    static string Fmt(decimal? v, string format) => v is not decimal d ? "" : d.ToString(format);
+
+    /// One number format per value column: whole numbers stay whole; any fraction in the column → two decimals on every row,
+    /// so amounts line up (30,420.00 under 436,450.34).
+    string Decimals(List<string> cols, int k, string agg)
+    {
+        if (agg == "count" || _res == null) return "N0";
+        foreach (var n in _res.Nodes)
+            foreach (var c in cols.Append(""))
+                if (n.Cells.GetValueOrDefault(c)?[k].Get(agg) is decimal d && d != decimal.Truncate(d)) return "N2";
+        return "N0";
+    }
+
+    /// A group whose only sub-group is "（无）" (e.g. a top category with no sub-category): the sub-group repeats the
+    /// group's numbers, so it is not shown and the group reads as a plain row. Returns the hidden children's keys, plus
+    /// "{parent key}child" markers for their parents.
+    static HashSet<string> LoneBlanks(List<PivotNode> nodes)
+    {
+        var hide = new HashSet<string>();
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            if (!n.HasChildren || n.Depth == 0) continue;
+            var kids = new List<PivotNode>();
+            for (var j = i + 1; j < nodes.Count && nodes[j].Depth > n.Depth; j++)
+                if (nodes[j].Depth == n.Depth + 1) kids.Add(nodes[j]);
+            if (kids.Count != 1 || kids[0].Label != "（无）" || kids[0].HasChildren) continue;
+            hide.Add(kids[0].Key);
+            hide.Add(n.Key + "child");
+        }
+        return hide;
+    }
 
     RenderFragment Result() => __builder =>
     {
         if (_res == null) return;
         var vals = _layout.Values.Count > 0 ? _layout.Values : [new AnaValue { Field = Set.Fields[0].Name, Agg = "count" }];
         var cols = _res.ColumnKeys;
+        var lone = LoneBlanks(_res.Nodes);
+        var fmt = vals.Select((v, k) => Decimals(cols, k, v.Agg)).ToArray();
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
-            <MudText Typo="Typo.caption">@_res.RowCount.ToString("N0") 行参与计算 · @_res.Nodes.Count.ToString("N0") 组 · 服务器用时 @_res.Ms ms</MudText>
+            <span class="ll-ana-cap">@_res.RowCount.ToString("N0") 行 · @(_res.Nodes.Count(n => n.Depth > 0 && !lone.Contains(n.Key)).ToString("N0")) 组</span>
             @if (_layout.Rows.Count > 1)
             {
                 <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ExpandAll">全部展开</MudButton>
@@ -233,7 +267,7 @@
             }
             @if (_res.ColumnsCut) { <MudText Typo="Typo.caption" Color="Color.Warning">列太多，只显示最多的 @Analysis.MaxColumns 个，其余并入"（其他）"</MudText> }
         </MudStack>
-        <div style="overflow:auto;max-height:70vh;border:1px solid var(--ll-border);border-radius:4px">
+        <div class="ll-pivot-wrap">
             <table class="ll-pivot">
                 <thead>
                     @if (cols.Count > 0)
@@ -265,14 +299,16 @@
                     }
                     @foreach (var n in _res.Nodes.Skip(1).Append(_res.Nodes[0]))
                     {
+                        if (lone.Contains(n.Key)) continue;
                         if (n.Depth > hideBelow) continue;
                         hideBelow = int.MaxValue;
                         if (_collapsed.Contains(n.Key)) hideBelow = n.Depth;
                         if (n.Depth > 0 && ++shown > MaxRows) continue;
                         var node = n;
-                        <tr class="@(n.Depth == 0 ? "total" : n.HasChildren ? "group" : "")">
-                            <td style="padding-left:@(Math.Max(0, n.Depth - 1) * 18 + 6)px">
-                                @if (n.HasChildren && n.Depth > 0)
+                        var kids = n.HasChildren && !lone.Contains(n.Key + "child");
+                        <tr class="@(n.Depth == 0 ? "total" : kids ? "group" : "")">
+                            <td style="padding-left:@(Math.Max(0, n.Depth - 1) * 20 + (kids || n.Depth == 0 ? 10 : 26))px">
+                                @if (kids && n.Depth > 0)
                                 {
                                     <span class="tg" @onclick="@(() => Toggle(node))">@(_collapsed.Contains(n.Key) ? "▸" : "▾")</span>
                                 }
@@ -284,7 +320,7 @@
                                 var col = c;
                                 for (var k = 0; k < vals.Count; k++)
                                 {
-                                    var txt = Fmt(cell?[k].Get(vals[k].Agg), vals[k].Agg);
+                                    var txt = Fmt(cell?[k].Get(vals[k].Agg), fmt[k]);
                                     <td class="r">@if (txt != "") { <a class="cell" @onclick="@(() => Drill(node, col == "" ? null : col))">@txt</a> }</td>
                                 }
                             }

@@ -13,7 +13,8 @@ public sealed record InventoryRevalReq(
     string? VarianceAccountCode = null,
     string? Dept = null,
     string? Project = null,
-    bool UpdateStandardCost = false);
+    bool UpdateStandardCost = false,
+    string? ReasonCode = null);
 
 public sealed record InventoryRevalLayerPreview(
     int IleNo,
@@ -129,6 +130,9 @@ public partial class GlBook
         var doc = NewDoc(GlKind.Revaluation, r.Date.Date);
         doc.Dept = r.Dept;
         doc.Project = r.Project;
+        if (!string.IsNullOrWhiteSpace(r.ReasonCode))
+            doc.ReasonCode = M.ReasonCodes.FirstOrDefault(c => c.Code == r.ReasonCode.Trim())?.Code
+                ?? throw new ValidationDomainException($"找不到原因代码 {r.ReasonCode}");
         doc.Origin = string.IsNullOrWhiteSpace(r.Reason)
             ? $"存货重估 {item.Name}（{preview.OldUnitCost:0.####} → {preview.NewUnitCost:0.####}）"
             : $"存货重估 {item.Name}：{r.Reason.Trim()}";

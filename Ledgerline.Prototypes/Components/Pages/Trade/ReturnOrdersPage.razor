@@ -160,7 +160,7 @@
                             </td>
                             <td class="ll-num">
                                 <span>@retQty.ToString("0.###") / @credQty.ToString("0.###") / <b>@totalQty.ToString("0.###")</b></span>
-                                <span style="color:var(--ll-muted);font-size:0.74rem;margin-left:6px">(@o.Lines.Count 行)</span>
+                                <span style="color:var(--ll-muted);font-size:var(--ll-fs-xs);margin-left:6px">(@o.Lines.Count 行)</span>
                             </td>
                             <td>
                                 @if (o.PostedDocs.Count == 0)
@@ -172,7 +172,7 @@
                                     <div class="d-flex flex-wrap gap-1">
                                         @foreach (var docNo in o.PostedDocs)
                                         {
-                                            <a href="@($"/gl/doc/{docNo}")" class="ll-amt-link" style="font-size:0.74rem"><span class="ll-coa-code">@docNo</span></a>
+                                            <a href="@($"/gl/doc/{docNo}")" class="ll-amt-link" style="font-size:var(--ll-fs-xs)"><span class="ll-coa-code">@docNo</span></a>
                                         }
                                     </div>
                                 }
@@ -182,7 +182,7 @@
                                     @if (canFulfill)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
-                                                   Style="min-width:0;padding:2px 8px;font-size:0.74rem"
+                                                   Style="min-width:0;padding:2px 8px;font-size:var(--ll-fs-xs)"
                                                    OnClick="@(() => RunFulfill(o))">
                                             @(isSales ? "退货收货 (SRR)" : "退货发货 (PRS)")
                                         </MudButton>
@@ -190,7 +190,7 @@
                                     @foreach (var uDoc in undoableDocs)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
-                                                   Style="min-width:0;padding:2px 7px;font-size:0.74rem"
+                                                   Style="min-width:0;padding:2px 7px;font-size:var(--ll-fs-xs)"
                                                    OnClick="@(() => RunUndo(isSales, uDoc))">
                                             @(isSales ? $"撤销收货 {uDoc}" : $"撤销发货 {uDoc}")
                                         </MudButton>
@@ -198,7 +198,7 @@
                                     @if (canCredit)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
-                                                   Style="min-width:0;padding:2px 8px;font-size:0.74rem"
+                                                   Style="min-width:0;padding:2px 8px;font-size:var(--ll-fs-xs)"
                                                    OnClick="@(() => RunCredit(o))">
                                             @(isSales ? "开立销售贷项 (SCM)" : "开立采购贷项 (PCM)")
                                         </MudButton>
@@ -210,7 +210,7 @@
                         {
                             <tr class="sec-head">
                                 <td colspan="10" style="padding:8px 18px 10px 36px;background:#fafbfd">
-                                    <table class="ll-coa-table" style="font-size:0.78rem;background:#fff;border:1px solid var(--ll-border)">
+                                    <table class="ll-coa-table" style="font-size:var(--ll-fs-sm);background:#fff;border:1px solid var(--ll-border)">
                                         <thead>
                                             <tr>
                                                 <th style="width:56px">行号</th>
@@ -264,8 +264,8 @@
 <div class="ll-surface-card">
     <div class="ll-card-toolbar" style="padding:9px 16px">
         <div class="d-flex align-center gap-2">
-            <span style="font-weight:600;font-size:0.86rem;color:var(--ll-text)">已退货未开贷项对账</span>
-            <span style="font-size:0.76rem;color:var(--ll-muted)">截至 @rncAsOf.ToString("yyyy-MM-dd")</span>
+            <span style="font-weight:600;font-size:var(--ll-fs-base);color:var(--ll-text)">已退货未开贷项对账</span>
+            <span style="font-size:var(--ll-fs-xs);color:var(--ll-muted)">截至 @rncAsOf.ToString("yyyy-MM-dd")</span>
         </div>
         <div class="d-flex align-center gap-2">
             <div class="ll-search" style="width:148px">
@@ -384,7 +384,7 @@
             </MudGrid>
 
             <div class="d-flex align-center justify-space-between">
-                <MudCheckBox T="bool" @bind-Value="_newExactCost" Label="精确成本回冲 (ExactCostReversing，自动绑定原 ILE 成本)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                <MudCheckBox T="bool" @bind-Value="_newExactCost" Label="精确成本回冲" Color="Color.Primary" Dense="true" Class="ma-0" />
                 @if (!string.IsNullOrWhiteSpace(_newOrigInvoice))
                 {
                     <MudCheckBox T="bool" @bind-Value="_autoPullFromInvoice" Label="自动带出原发票全部可退库存行" Color="Color.Primary" Dense="true" Class="ma-0" />
@@ -447,6 +447,15 @@
 
 @code {
     string _sideFilter = "all";
+    /// ?side=sales / ?side=purchase: opened from the 销售 or 采购 menu, the list shows that side only.
+    [SupplyParameterFromQuery(Name = "side")] public string? Side { get; set; }
+    string? _appliedSide;
+    protected override void OnParametersSet()
+    {
+        if (Side == _appliedSide) return;
+        _appliedSide = Side;
+        _sideFilter = Side is "sales" or "purchase" ? Side : "all";
+    }
     string _statusFilter = "all";
     string _search = "";
     DateTime? _rncAsOf;

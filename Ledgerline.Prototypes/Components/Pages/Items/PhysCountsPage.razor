@@ -1,0 +1,314 @@
+@page "/items/counts"
+@page "/items/counts/{No}"
+@inject GlBook Gl
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+@inject IJSRuntime JS
+
+@if (No == null)
+{
+    <PageTitle>实物盘点</PageTitle>
+    <ActionBar>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenNew">新建盘点</MudButton>
+    </ActionBar>
+    <div class="ll-seg mb-2" role="tablist" aria-label="状态">
+        @foreach (var (key, label) in Filters)
+        {
+            var k = key;
+            <button type="button" class="ll-seg-btn @(_filter == k ? "active" : "")" @onclick="@(() => _filter = k)">@label</button>
+        }
+    </div>
+    <DataTable T="PhysCount" Items="@ListRows()" Columns="ListCols" PageKey="phys-counts"
+               RowHref="@(c => $"/items/counts/{c.No}")" Empty="还没有盘点单" />
+}
+else if (Gl.M.PhysCounts.FirstOrDefault(c => c.No == No) is { } count)
+{
+    var open = count.Status == PhysCountStatus.Open;
+    var dirty = Dirty(count);
+    var (lossN, loss, gainN, gain) = Totals(count);
+    <PageTitle>盘点 @count.No</PageTitle>
+    <NavigationLock ConfirmExternalNavigation="@(dirty > 0)" OnBeforeInternalNavigation="LeaveCheck" />
+    <CardPage Title="@($"盘点 {count.No}")" En="Phys. Inventory">
+        <Actions>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" Href="@($"/items/counts/{count.No}/print")">打印盘点表</MudButton>
+            @if (open)
+            {
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="@(() => Delete(count))">删除</MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SaveCounted(count))" Disabled="@(dirty == 0)">保存实盘数</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => _confirm = true)">过账</MudButton>
+            }
+        </Actions>
+        <ChildContent>
+            <FastTab Title="常规">
+                <Field Label="盘点日期" Value="@count.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
+                <Field Label="仓库" Value="@Gl.M.LocName(count.LocationId)" Importance="Importance.Promoted" />
+                <Field Label="状态" Value="@(open ? "未过账" : "已过账")" />
+                <Field Label="调整单据" Summary="@count.PostedDocNo">
+                    @if (count.PostedDocNo != "") { <MudLink Href="@($"/gl/doc/{count.PostedDocNo}")" Typo="Typo.inherit">@count.PostedDocNo</MudLink> }
+                    else if (!open) { <span>没有差异，未生成单据</span> }
+                </Field>
+            </FastTab>
+        </ChildContent>
+    </CardPage>
+
+    <div class="ll-count-head">
+        <div class="ll-form-sec" style="margin:0">盘点行（@count.Lines.Count）</div>
+        <span class="ll-count-sum">
+            盘亏 @lossN 行 <b class="ll-neg">@loss.ToString("N2")</b>　盘盈 @gainN 行 <b class="ll-pos">@gain.ToString("N2")</b>
+        </span>
+        <MudSpacer />
+        <MudSwitch T="bool" @bind-Value="_onlyDiff" Label="只看有差异的行" Color="Color.Primary" Dense="true" />
+    </div>
+    @if (dirty > 0) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">有 @dirty 行改了还没保存</MudAlert> }
+    @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@_err</MudAlert> }
+    <DataTable T="PhysCountLine" Items="@(count.Lines.Where(l => !_onlyDiff || Counted(l) != l.QtyCalculated).ToList())" Columns="LineCols(open)"
+               PageKey="phys-count-lines" Paging="false" Class="ll-count-table" Empty="@(_onlyDiff ? "没有差异的行" : "这张盘点单没有行")" />
+
+    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账 @count.No</MudText></TitleContent>
+        <DialogContent>
+            @if (lossN + gainN == 0)
+            {
+                <MudText>实盘数和账面数全部一致，过账后不生成调整单据，盘点单标记为已过账。</MudText>
+            }
+            else
+            {
+                <MudText Class="mb-2">将按 @count.Date.ToString("yyyy-MM-dd") 生成一张库存调整单：</MudText>
+                <MudText>盘亏 @lossN 行，约 <b class="ll-neg">@loss.ToString("N2")</b></MudText>
+                <MudText>盘盈 @gainN 行，约 <b class="ll-pos">@gain.ToString("N2")</b></MudText>
+                <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">金额按当前单位成本估算，实际以过账后的成本为准。</MudText>
+            }
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(count))">过账</MudButton>
+        </DialogActions>
+    </MudDialog>
+}
+else
+{
+    <MudAlert Severity="Severity.Warning">找不到盘点单 @No</MudAlert>
+}
+
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">新建盘点</MudText></TitleContent>
+    <DialogContent>
+        <DateField @bind-Value="_date" Label="盘点日期" Required="true" Width="100%" />
+        <MudSelect T="string" @bind-Value="_location" Label="仓库" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+            @foreach (var l in Gl.M.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
+        </MudSelect>
+        <MudSelect T="string" @bind-Value="_category" Label="只盘这个类别（空 = 全部库存商品）" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+            @foreach (var (c, depth) in Gl.M.CategoryTree())
+            {
+                <MudSelectItem T="string" Value="c.Code" Style="@($"padding-left:{16 + depth * 16}px")">@c.Code</MudSelectItem>
+            }
+        </MudSelect>
+        <MudCheckBox T="bool" @bind-Value="_includeZero" Label="账面为 0 的商品也列出" Color="Color.Primary" Dense="true" Class="mt-2" />
+        <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">按盘点日期算出每个商品（批号/序列号）的账面数量，实盘数量先等于账面数量，再按实际盘到的改。</MudText>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Create" Disabled="@(_date == null || _location == null)">生成盘点单</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string? No { get; set; }
+
+    bool _dlg, _includeZero, _onlyDiff, _confirm;
+    DateTime? _date = DateTime.Today;
+    string? _location, _category, _err;
+    string _filter = "all";
+    /// Counted quantities typed but not saved yet, by line no.
+    readonly Dictionary<int, decimal> _counted = new();
+    readonly Dictionary<int, ElementReference> _inputs = new();
+    string? _shown;
+
+    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账")];
+
+    protected override void OnParametersSet()
+    {
+        if (_shown != No) { _counted.Clear(); _err = null; _onlyDiff = false; _shown = No; }
+    }
+
+    List<PhysCount> ListRows() => Gl.M.PhysCounts
+        .Where(c => _filter == "all" || (c.Status == PhysCountStatus.Open) == (_filter == "open"))
+        .OrderByDescending(c => c.Date).ThenByDescending(c => c.No).ToList();
+
+    List<DataCol<PhysCount>> ListCols => _listCols ??=
+    [
+        DataCol<PhysCount>.Text("no", "编号", c => c.No, MinWidth: 90, Href: c => $"/items/counts/{c.No}"),
+        DataCol<PhysCount>.Text("date", "盘点日期", c => c.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
+        DataCol<PhysCount>.Text("loc", "仓库", c => Gl.M.LocName(c.LocationId)),
+        DataCol<PhysCount>.Text("status", "状态", c => c.Status == PhysCountStatus.Open ? "未过账" : "已过账", MinWidth: 70, Cell: StatusCell),
+        DataCol<PhysCount>.Int("lines", "行数", c => c.Lines.Count),
+        DataCol<PhysCount>.Int("diffs", "有差异的行", c => c.Lines.Count(l => l.Difference != 0), BlankZero: true),
+        DataCol<PhysCount>.Money("diffAmt", "差异金额", c => c.Lines.Sum(l => LineAmount(c, l, l.Difference)), BlankZero: true),
+        DataCol<PhysCount>.Text("doc", "调整单据", c => c.PostedDocNo, Href: c => c.PostedDocNo == "" ? null : $"/gl/doc/{c.PostedDocNo}"),
+    ];
+    List<DataCol<PhysCount>>? _listCols;
+
+    RenderFragment StatusCell(PhysCount c) => __builder =>
+    {
+        var open = c.Status == PhysCountStatus.Open;
+        <span class="ll-count-tag @(open ? "open" : "")">@(open ? "未过账" : "已过账")</span>
+    };
+
+    List<DataCol<PhysCountLine>> LineCols(bool open) => open ? _openCols ??= MakeLineCols(true) : _postedCols ??= MakeLineCols(false);
+
+    List<DataCol<PhysCountLine>> MakeLineCols(bool open) =>
+    [
+        DataCol<PhysCountLine>.Int("line", "行", l => l.LineNo, MinWidth: 44),
+        DataCol<PhysCountLine>.Text("item", "商品", l => ItemText(l.ItemId), Href: l => $"/gl/items/{l.ItemId}", MinWidth: 160, MaxWidth: 320),
+        DataCol<PhysCountLine>.Text("lot", "批号", l => l.LotNo, Default: Gl.M.PhysCounts.Any(c => c.Lines.Any(x => x.LotNo != null))),
+        DataCol<PhysCountLine>.Text("serial", "序列号", l => l.SerialNo, Default: Gl.M.PhysCounts.Any(c => c.Lines.Any(x => x.SerialNo != null))),
+        DataCol<PhysCountLine>.Text("unit", "单位", l => Gl.M.ItemById(l.ItemId) == null ? "" : Gl.M.ItemById(l.ItemId)!.Unit, MinWidth: 44),
+        DataCol<PhysCountLine>.Number("calc", "账面数量", l => l.QtyCalculated, Format: "0.###"),
+        DataCol<PhysCountLine>.Number("counted", "实盘数量", l => Counted(l), Format: "0.###", Cell: open ? CountCell : null, MinWidth: 110),
+        DataCol<PhysCountLine>.Number("diff", "差异", l => Counted(l) - l.QtyCalculated, Format: "0.###", BlankZero: true, Cell: DiffCell),
+        DataCol<PhysCountLine>.Number("cost", "单位成本", l => UnitCost(l), Format: "N2"),
+        DataCol<PhysCountLine>.Money("amount", "差异金额", l => LineAmount(l), BlankZero: true, Cell: AmountCell),
+    ];
+    List<DataCol<PhysCountLine>>? _openCols, _postedCols;
+
+    decimal Counted(PhysCountLine l) => _counted.TryGetValue(l.LineNo, out var q) ? q : l.QtyCounted;
+    string ItemText(int id) => Gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}";
+
+    PhysCount? Current => Gl.M.PhysCounts.FirstOrDefault(c => c.No == No);
+
+    /// Open count: today's unit cost. Posted count: the cost the adjustment document actually posted at.
+    decimal UnitCost(PhysCount c, PhysCountLine l)
+    {
+        if (c.Status == PhysCountStatus.Posted && c.PostedDocNo != "")
+        {
+            var qty = c.Lines.Where(x => x.ItemId == l.ItemId).Sum(x => x.Difference);
+            var amt = Gl.Values.Where(v => v.DocNo == c.PostedDocNo && v.ItemId == l.ItemId).Sum(v => v.Amount);
+            if (qty != 0) return Math.Round(amt / qty, 4);
+        }
+        return Gl.M.ItemById(l.ItemId) is { } i ? Gl.UnitCost(i) : 0;
+    }
+    decimal UnitCost(PhysCountLine l) => Current is { } c ? UnitCost(c, l) : 0;
+    decimal LineAmount(PhysCount c, PhysCountLine l, decimal diff) => Money.Round(diff * UnitCost(c, l));
+    decimal LineAmount(PhysCountLine l) => Current is { } c ? LineAmount(c, l, Counted(l) - l.QtyCalculated) : 0;
+
+    (int LossN, decimal Loss, int GainN, decimal Gain) Totals(PhysCount c)
+    {
+        int ln = 0, gn = 0; decimal loss = 0, gain = 0;
+        foreach (var l in c.Lines)
+        {
+            var d = Counted(l) - l.QtyCalculated;
+            if (d < 0) { ln++; loss += LineAmount(c, l, d); }
+            else if (d > 0) { gn++; gain += LineAmount(c, l, d); }
+        }
+        return (ln, loss, gn, gain);
+    }
+
+    int Dirty(PhysCount c) => _counted.Count(kv => c.Lines.FirstOrDefault(l => l.LineNo == kv.Key)?.QtyCounted != kv.Value);
+
+    RenderFragment DiffCell(PhysCountLine l) => __builder =>
+    {
+        var d = Counted(l) - l.QtyCalculated;
+        if (d != 0) { <span class="@(d < 0 ? "ll-neg" : "ll-pos")">@(d > 0 ? "+" : "")@d.ToString("0.###")</span> }
+    };
+
+    RenderFragment AmountCell(PhysCountLine l) => __builder =>
+    {
+        var a = LineAmount(l);
+        if (a != 0) { <span class="@(a < 0 ? "ll-neg" : "ll-pos")">@a.ToString("N2")</span> }
+    };
+
+    /// A plain input: compact, and Enter moves to the next line's box so counts can be typed without the mouse.
+    RenderFragment CountCell(PhysCountLine l) => __builder =>
+    {
+        <input type="number" min="0" step="any" class="ll-count-in" value="@Counted(l).ToString("0.###")"
+               @ref="_inputs[l.LineNo]" @oninput="@(e => Typed(l, e.Value?.ToString()))" @onkeydown="@(e => NextOnEnter(l, e))" />
+    };
+
+    void Typed(PhysCountLine l, string? text)
+    {
+        if (decimal.TryParse(text, out var v) && v >= 0) _counted[l.LineNo] = v;
+    }
+
+    async Task NextOnEnter(PhysCountLine l, KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter" || Current is not { } c) return;
+        var shown = c.Lines.Where(x => !_onlyDiff || Counted(x) != x.QtyCalculated).Select(x => x.LineNo).ToList();
+        var i = shown.IndexOf(l.LineNo);
+        if (i >= 0 && i + 1 < shown.Count && _inputs.TryGetValue(shown[i + 1], out var next))
+            await next.FocusAsync();
+    }
+
+    async Task LeaveCheck(LocationChangingContext ctx)
+    {
+        if (Current is not { } c || Dirty(c) == 0) return;
+        if (!await JS.InvokeAsync<bool>("confirm", $"有 {Dirty(c)} 行改了还没保存，确定离开？")) ctx.PreventNavigation();
+    }
+
+    void OpenNew()
+    {
+        _err = null; _date = DateTime.Today; _category = null; _includeZero = false;
+        _location = Gl.M.LocationById(Gl.M.InvSetup.DefaultLocationId)?.Name ?? Gl.M.Locations.FirstOrDefault()?.Name;
+        _dlg = true;
+    }
+
+    void Create()
+    {
+        _err = null;
+        List<string>? items = null;
+        if (_category != null)
+        {
+            var cats = Gl.M.CategoryTree().Select(x => x.Cat.Code).Where(c => Gl.M.CategoryPath(c).Contains(_category)).ToHashSet();
+            items = Gl.M.Items.Where(i => i.Type == ItemType.Inventory && i.Category != null && cats.Contains(i.Category)).Select(i => i.Name).ToList();
+            if (items.Count == 0) { _err = $"类别 {_category} 下没有库存商品"; return; }
+        }
+        PhysCount c;
+        try { lock (Gl) { c = Gl.Atomic(() => WarehouseOps.NewCount(Gl, new PhysCountReq(_date!.Value, _location!, items, _includeZero))); Gl.Save(); } }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _dlg = false;
+        Snackbar.Add($"已生成盘点单 {c.No}，共 {c.Lines.Count} 行", Severity.Success);
+        Nav.NavigateTo($"/items/counts/{c.No}");
+    }
+
+    List<PhysCountLineReq> Changes(PhysCount c) =>
+        _counted.Where(kv => c.Lines.First(l => l.LineNo == kv.Key).QtyCounted != kv.Value).Select(kv => new PhysCountLineReq(kv.Key, kv.Value)).ToList();
+
+    void SaveCounted(PhysCount c)
+    {
+        _err = null;
+        try { lock (Gl) { Gl.Atomic(() => WarehouseOps.SetCounted(Gl, c.No, Changes(c))); Gl.Save(); } }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _counted.Clear();
+        Snackbar.Add("实盘数量已保存", Severity.Success);
+    }
+
+    void Post(PhysCount c)
+    {
+        _err = null;
+        _confirm = false;
+        try
+        {
+            lock (Gl)
+            {
+                Gl.Atomic(() => { WarehouseOps.SetCounted(Gl, c.No, Changes(c)); return WarehouseOps.PostCount(Gl, c.No); });
+                Gl.Save();
+            }
+        }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _counted.Clear();
+        Snackbar.Add(c.PostedDocNo == "" ? $"{c.No} 已过账，没有差异" : $"{c.No} 已过账，调整单据 {c.PostedDocNo}", Severity.Success);
+    }
+
+    async Task Delete(PhysCount c)
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("删除盘点单", $"删除 {c.No}（{c.Lines.Count} 行）？录入的实盘数也一起删除。", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        _err = null;
+        try { lock (Gl) { WarehouseOps.DeleteCount(Gl.M, c.No); Gl.Save(); } }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _counted.Clear();
+        Snackbar.Add($"已删除 {c.No}", Severity.Success);
+        Nav.NavigateTo("/items/counts");
+    }
+}

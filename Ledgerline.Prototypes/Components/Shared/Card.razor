@@ -1,7 +1,6 @@
 @* BC-like card: title, FastTabs on the left, FactBox on the right. Read only. *@
 <MudStack Row="true" AlignItems="AlignItems.End" Spacing="2" Class="mb-3">
     <MudText Typo="Typo.h5">@Title</MudText>
-    @if (En != null) { <MudText Typo="Typo.body2" Class="mud-text-secondary">@En</MudText> }
 </MudStack>
 <MudGrid Spacing="3">
     <MudItem xs="12" md="9">
@@ -14,7 +13,7 @@
         {
             <MudPaper Class="pa-3" Elevation="1">@FactBox</MudPaper>
         }
-        @* Several FactBoxes, each bringing its own box (see FactBoxPart). *@
+        @* Several FactBoxes, each bringing its own box. *@
         @FactBoxes
     </MudItem>
 </MudGrid>

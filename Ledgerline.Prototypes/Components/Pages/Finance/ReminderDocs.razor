@@ -14,7 +14,7 @@
 @if (_suggested != null)
 {
     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
-        预览：截至 @_asOf?.ToString("yyyy-MM-dd") 会创建 @_suggested.Count 张@(what)（只是预览，不保存）。
+        预览：截至 @_asOf?.ToString("yyyy-MM-dd") 将创建 @_suggested.Count 张@(what)
     </MudAlert>
     @foreach (var r in _suggested) { @DocBlock(r, true) }
 }

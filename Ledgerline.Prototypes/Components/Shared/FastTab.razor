@@ -5,7 +5,7 @@
 <section class="@Css">
     <div class="ll-ft-head" @onclick="Toggle">
         <MudIcon Icon="@(_open ? Icons.Material.Filled.ExpandMore : Icons.Material.Filled.ChevronRight)" Class="ll-ft-chev" />
-        <span class="ll-ft-title" title="@Tip">@Title</span>
+        <span class="ll-ft-title">@Title</span>
         @if (!_open && _promoted.Count > 0)
         {
             <span class="ll-ft-promo">

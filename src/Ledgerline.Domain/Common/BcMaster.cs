@@ -139,6 +139,23 @@ public class Location : IMasterEntity
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
+    // ---------- 常规 (General), as on the BC location card ----------
+    public string Name2 { get; set; } = "";
+    public string Address { get; set; } = "";
+    public string Address2 { get; set; } = "";
+    public string City { get; set; } = "";
+    public string PostCode { get; set; } = "";
+    /// 省/州 (County / State).
+    public string County { get; set; } = "";
+    /// 国家/地区 (Country/Region Code): one of BcMaster.Countries.
+    public string Country { get; set; } = "";
+    /// 联系人 (Contact): a name, free text.
+    public string Contact { get; set; } = "";
+    // ---------- 通信 (Communication) ----------
+    public string Phone { get; set; } = "";
+    public string Fax { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string HomePage { get; set; } = "";
 }
 
 /// 商品卡片 (Item Card): immutable system Id primary key; No is the user-facing business code.
@@ -162,7 +179,8 @@ public class Item : IMasterEntity
     public ItemType Type { get; set; }
     // 成本
     public decimal StandardCost { get; set; }
-    /// 间接成本 %: shown on the card only (not added to inventory value in this prototype).
+    /// 间接成本 %: a purchase puts this % of its direct cost into inventory as an 间接成本 value entry, against
+    /// 一般过账设置 · 已分摊间接费用 (Standard items: into the purchase variance instead).
     public decimal IndirectCostPercent { get; set; }
     // 价格
     public decimal UnitPrice { get; set; }
@@ -177,6 +195,8 @@ public class Item : IMasterEntity
     public decimal GrossWeight { get; set; }
     public decimal NetWeight { get; set; }
     public decimal UnitVolume { get; set; }
+    /// 条码 (BC: GTIN): EAN / UPC printed on the goods; blank = none. Unique across items, so a scan finds one item.
+    public string Barcode { get; set; } = "";
 }
 
 /// 商品附加费 (Item Charge): freight, insurance, customs duty ... added to the cost of items already received.
@@ -303,6 +323,9 @@ public class GeneralSetup
     public int InvAdjAccountId { get; set; }
     /// 直接成本应用科目 (Direct Cost Applied Account): the other side of the inventory debit for item charges.
     public int DirectCostAppliedAccountId { get; set; }
+    /// 已分摊间接费用科目 (Overhead Applied Account): the credit side of the indirect cost (商品「间接成本 %」) put into
+    /// inventory on a purchase; set against the real overhead expenses at period end by the accountant.
+    public int OverheadAppliedAccountId { get; set; }
     /// 存货应计科目（暂估）(Invt. Accrual Acc. (Interim)): the credit side of a receipt's expected cost.
     public int InvtAccrualInterimAccountId { get; set; }
     /// 销售成本科目（暂估）(COGS Account (Interim)): expected cost side for uninvoiced sales shipments.
@@ -591,7 +614,7 @@ public partial class BcMaster
     public Account? Acc(int id) => Accounts.FirstOrDefault(a => a.Id == id);
     public string AccLabel(int id) => Acc(id)?.Label ?? "（未设）";
     public int AccByCode(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
-    // Item lookups by id and exact name; rebuilt when the item list grows (items are only ever added).
+    // Item lookups by id and exact name; grown when items are added, rebuilt after a delete or rename (ItemsChanged).
     Dictionary<int, Item>? _itemById;
     Dictionary<string, Item>? _itemByName;
     int _itemIdxCount = -1;
@@ -605,7 +628,11 @@ public partial class BcMaster
     }
     public Item? ItemById(int id) { ItemIndex(); return _itemById!.GetValueOrDefault(id); }
     public Item? ItemByName(string name) { ItemIndex(); return _itemByName!.GetValueOrDefault(name); }
-    public string NextItemNo() => (10001 + Items.Count).ToString();
+    /// After an item is removed or renamed: the lookups start over.
+    public void ItemsChanged() { _itemById = null; _itemByName = null; _itemIdxCount = -1; }
+    /// Next free item no.: one past the highest numeric no. (10001 for the first), so a deleted item's no. is never reused.
+    public string NextItemNo() =>
+        (Math.Max(10000, Items.Select(i => long.TryParse(i.No, out var n) ? n : 0).DefaultIfEmpty(0).Max()) + 1).ToString();
 
     /// Items directly in each category, and including everything below it.
     public (Dictionary<string, int> Direct, Dictionary<string, int> Total) CategoryCounts()
@@ -763,6 +790,7 @@ public partial class BcMaster
     public Cell Purchase(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.PurchaseAccountId, "采购");
     public Cell InvAdj(Item i) => GenCell("", i.GenProd, g => g.InvAdjAccountId, "存货调整");
     public Cell DirectCostApplied(string genBus, string genProd) => GenCell(genBus, genProd, g => g.DirectCostAppliedAccountId, "直接成本应用");
+    public Cell OverheadApplied(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.OverheadAppliedAccountId, "已分摊间接费用");
     public Cell InvtAccrualInterim(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.InvtAccrualInterimAccountId, "存货应计（暂估）");
 
     /// Expected COGS interim account for uninvoiced sales shipments (uses CogsInterimAccountId, else falls back to 1406 / CogsAccountId).

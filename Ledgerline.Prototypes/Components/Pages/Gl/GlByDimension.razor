@@ -69,7 +69,7 @@
             <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
         </div>
-        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
         <div class="ll-company-sel" style="width:136px">
             <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
@@ -226,10 +226,6 @@
                 </tfoot>
             }
         </table>
-    </div>
-
-    <div style="margin-top:14px;font-size:0.75rem;color:#64748b;line-height:1.6">
-        注：金额为借方减贷方净额（借方为正、贷方为负）。点击任意单元格金额可穿透至对应的总账分录明细；底栏合计行仅汇总过账科目以避免重复累计。
     </div>
 
     <footer class="ll-rep-footer">

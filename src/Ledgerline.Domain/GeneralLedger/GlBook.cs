@@ -662,7 +662,9 @@ public partial class GlBook
                     break;
                 }
                 case GlKind.PurchaseReceipt:
-                    // 预期成本 (expected cost): the receipt's amount (or standard cost for Standard items) until the invoice comes.
+                    // 预期成本 (expected cost): the receipt's amount, or standard cost for Standard items, until the invoice comes.
+                    // The 间接成本 is not part of it: the accrual is what the vendor will bill; BC posts the indirect cost value
+                    // entry only with the invoiced quantity, and Adjust Cost carries it to what was sold in between.
                     ile.Qty = l.Qty;
                     ile.FixedAmount = item.Costing == CostingMethod.Standard ? RoundLcy(l.Qty * item.StandardCost) : net;
                     ile.FromReceipt = true;
@@ -823,7 +825,9 @@ public partial class GlBook
                 && d.Kind is GlKind.PurchaseInvoice or GlKind.Adjustment or GlKind.ProductionOutput)
             {
                 var stdVal = RoundLcy(ile.Qty * item.StandardCost);
-                var variance = actualInb - stdVal;
+                // A purchase's / an output's indirect cost: inventory stays at standard, so it goes into the variance against 已分摊间接费用.
+                var indStd = d.Kind == GlKind.PurchaseInvoice || IsOutput(d, ile) ? IndirectOf(item, actualInb) : 0;
+                var variance = actualInb + indStd - stdVal;
                 var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.Transfer ? 0 : ile.OffsetAccountId;
                 var ve = AddValue(d, ile, d.Date, ile.InvAccountId, offset, stdVal, false);
                 ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty;
@@ -839,6 +843,7 @@ public partial class GlBook
                     vve.EntryType = ValueEntryType.Variance;
                     Gl(d, d.Date, varCell, variance, $"{item.Name} 标准成本差异", ile.LocationId, item.Id, line);
                 }
+                if (indStd != 0) Gl(d, d.Date, M.OverheadApplied(item, d.Kind == GlKind.PurchaseInvoice ? contact : null), -indStd, $"{item.Name} 已分摊间接费用（{item.IndirectCostPercent:0.##}%）", ile.LocationId, item.Id, line);
                 continue;
             }
 
@@ -858,6 +863,12 @@ public partial class GlBook
                     ile.FixedAmount != null && _ileFcy.TryGetValue(ile.No, out var invF) ? invF : null);
                 if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
             }
+            // 间接成本 (Indirect Cost): a purchase also puts the item's 间接成本 % of its direct cost into inventory, against 已分摊间接费用;
+            // so does an assembly / production output, on the cost of what it was made from (blank gen. bus: no vendor).
+            if (d.Kind == GlKind.PurchaseInvoice && ile.FixedAmount is decimal direct && item.Costing != CostingMethod.Standard)
+                PostIndirect(d, ile, item, contact, line, direct, "");
+            else if (IsOutput(d, ile) && item.Costing != CostingMethod.Standard)
+                PostIndirect(d, ile, item, null, line, parts.Sum(p => p.Item2), "");
         }
         foreach (var (l, actual) in invoiced) InvoiceReceipt(d, l, actual);
         foreach (var l in invoicedShipments) InvoiceShipment(d, l);
@@ -867,6 +878,16 @@ public partial class GlBook
         // A vendor return at a cost different from its price: ONLY the actual difference goes to variance/COGS so the entry balances.
         if (d.Kind == GlKind.PurchaseCreditMemo && newIles.Count > 0)
         {
+            // The returned goods' share of the indirect cost their purchase put into inventory goes back to 已分摊间接费用.
+            foreach (var e in newIles.Where(e => e.ApplyFromIle != 0 && e.Qty < 0))
+            {
+                var src = Iles[e.ApplyFromIle - 1];
+                var srcInd = Values.Where(v => v.IleNo == src.No && v.EntryType == ValueEntryType.IndirectCost).Sum(v => v.Amount);
+                if (srcInd == 0 || src.Qty == 0) continue;
+                var item = M.ItemById(e.ItemId)!;
+                var share = RoundLcy(srcInd * -e.Qty / src.Qty);
+                Gl(d, d.Date, M.OverheadApplied(item, contact), share, $"{item.Name} 退货冲回已分摊间接费用（{src.DocNo}）", e.LocationId, item.Id, d.Lines.FirstOrDefault(x => x.IleNo == e.No));
+            }
             var diff = Entries.Where(e => e.RegisterNo == reg.No).Sum(e => e.Debit - e.Credit);
             if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, "采购退货成本差额"), -diff, "采购退货成本差额");
         }
@@ -999,12 +1020,31 @@ public partial class GlBook
     {
         var v = new ValueEntry
         {
-            No = Values.Count + 1, IleNo = IleNo.From(ile.No), Date = date, DocNo = adj ? $"调整成本#{_reg!.No}" : d.No, ItemId = ile.ItemId,
+            No = Values.Count + 1, IleNo = IleNo.From(ile.No), Date = date, DocNo = d.No, ItemId = ile.ItemId,
             Amount = amount, InvAccountId = AccountId.From(acc), OffsetAccountId = AccountId.From(offset), IsAdjustment = adj, ValuationDate = ile.Date,
             SourceCode = _reg!.SourceCode
         };
         Values.Add(v);
         return v;
+    }
+
+    /// An item made here: a production output, or an assembly's output (an adjustment in, built from consumed entries).
+    static bool IsOutput(GlDoc d, Ile ile) => ile.Qty > 0
+        && (d.Kind == GlKind.ProductionOutput || d.Kind == GlKind.Adjustment && ile.SourceIleNos is { Count: > 0 });
+
+    /// 间接成本 (Indirect Cost) of a purchase: the item's 间接成本 % of its direct cost.
+    decimal IndirectOf(Item item, decimal direct) => item.IndirectCostPercent == 0 ? 0 : RoundLcy(direct * item.IndirectCostPercent / 100);
+
+    /// A purchase's indirect cost: a value entry of type 间接成本 on the inbound entry, Dr 存货 / Cr 已分摊间接费用.
+    void PostIndirect(GlDoc d, Ile ile, Item item, Contact? contact, GlLine? line, decimal direct, string from)
+    {
+        var amount = IndirectOf(item, direct);
+        if (amount == 0) return;
+        var oh = M.OverheadApplied(item, contact);
+        var ve = AddValue(d, ile, d.Date, ile.InvAccountId, oh.Id, amount, false);
+        ve.EntryType = ValueEntryType.IndirectCost;
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), amount, $"{item.Name} 存货（间接成本 {item.IndirectCostPercent:0.##}%{from}）", ile.LocationId, item.Id, line);
+        Gl(d, d.Date, oh, -amount, $"{item.Name} 已分摊间接费用（{item.IndirectCostPercent:0.##}%{from}）", ile.LocationId, item.Id, line);
     }
 
     string InvSource(Item item, Ile ile, int acc)
@@ -1107,6 +1147,7 @@ public partial class GlBook
         GetIle getIle = Get;
 
         var direct = DirectCosts();
+        var indirect = IndirectCosts();
         decimal Fixed(Ile e, decimal f) => direct.TryGetValue(e.No, out var posted) ? posted : f;
 
         // Index revaluation ValueEntries per item for chronological interleaving
@@ -1135,7 +1176,7 @@ public partial class GlBook
                 foreach (var srcNo in e.SourceIleNos)
                     sum += -Total(srcNo); // consumed ILEs have negative cost total
                 var share = e.SourceShare > 0m ? e.SourceShare : 1m;
-                return RoundLcy(sum * share);
+                return RoundLcy(sum * share) + indirect.GetValueOrDefault(e.No);
             }
             if (e.FixedAmount is decimal f) return Fixed(e, f);
             if (e.ApplyFromIle != 0 && Get(e.ApplyFromIle, out var from) && from.Qty != 0)
@@ -1570,9 +1611,10 @@ public partial class GlBook
         if (pending.Count == 0) return 0;
         foreach (var dt in pending.Select(p => p.Date).Distinct()) CheckPeriodOpen(dt);
         var reg = Open("调整成本", "ADJCOST");
-        var pseudo = new GlDoc { Id = 0, No = $"调整成本#{reg.No}" };
         foreach (var p in pending)
         {
+            // Shown as "调整成本 SI-033": the document whose cost this corrects (the run itself is the register).
+            var pseudo = new GlDoc { Id = 0, No = $"调整成本 {p.Ile.DocNo}" };
             var item = M.ItemById(p.Ile.ItemId)!;
             AddValue(pseudo, p.Ile, p.Date, p.Acc, p.Ile.OffsetAccountId, p.Diff, true);
             var memo = $"{item.Name} 调整成本（{p.Ile.DocNo} {p.Ile.Date:MM-dd}）";

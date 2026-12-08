@@ -1,0 +1,33 @@
+@page "/gl/tracking"
+@inject GlBook Gl
+
+@* 批号/序列号: the items that track lots or serial numbers, with what is in stock; a row opens that item's lots. *@
+<PageTitle>批号/序列号</PageTitle>
+<ActionBar />
+<DataTable T="Row" Items="Rows()" Columns="Cols" PageKey="tracking-items" RowHref="@(r => $"/gl/tracking/{r.Item.Id}")"
+           Empty="没有按批号或序列号追踪的商品（在商品卡片上设置追踪代码）" />
+
+@code {
+    record Row(Item Item, int Keys, decimal Qty, DateTime? NextExpiry);
+
+    List<Row> Rows() => Gl.M.Items
+        .Where(i => i.Tracking != TrackingCode.None)
+        .Select(i =>
+        {
+            var on = Gl.OnHand(i.Id).Where(x => x.Qty > 0).ToList();
+            return new Row(i, on.Select(x => x.Serial ?? x.Lot).Distinct().Count(), on.Sum(x => x.Qty), on.Where(x => x.Expiry != null).Min(x => x.Expiry));
+        })
+        .OrderBy(r => r.Item.No).ToList();
+
+    List<DataCol<Row>> Cols => _cols ??=
+    [
+        DataCol<Row>.Text("no", "编号", r => r.Item.No, Href: r => $"/gl/tracking/{r.Item.Id}"),
+        DataCol<Row>.Text("name", "商品", r => r.Item.Name, MinWidth: 160, Href: r => $"/gl/items/{r.Item.Id}"),
+        DataCol<Row>.Text("tracking", "追踪代码", r => r.Item.Tracking.Text()),
+        DataCol<Row>.Int("keys", "在库批号/序列号", r => r.Keys, BlankZero: true),
+        DataCol<Row>.Number("qty", "在库数量", r => r.Qty, Format: "#,0.###", BlankZero: true),
+        DataCol<Row>.Text("unit", "单位", r => r.Item.Unit),
+        DataCol<Row>.Date("expiry", "最近到期日", r => r.NextExpiry),
+    ];
+    List<DataCol<Row>>? _cols;
+}

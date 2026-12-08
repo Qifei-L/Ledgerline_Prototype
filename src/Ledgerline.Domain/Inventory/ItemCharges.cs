@@ -305,7 +305,9 @@ public partial class GlBook
         if (item.Costing == CostingMethod.Standard)
         {
             var stdVal = RoundLcy(l.Qty * item.StandardCost);
-            var variance = actual - stdVal;
+            // The indirect cost goes into the variance (inventory stays at standard), against 已分摊间接费用.
+            var ind = IndirectOf(item, actual);
+            var variance = actual + ind - stdVal;
             var ve = AddValue(d, ile, d.Date, ile.InvAccountId, 0, stdVal - rev, false);
             ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = l.Qty;
             if (revGl != 0)
@@ -321,6 +323,7 @@ public partial class GlBook
                 vve.EntryType = ValueEntryType.Variance;
                 Gl(d, d.Date, varCell, variance, $"{item.Name} 标准成本采购价差（{ile.DocNo}）", ile.LocationId, item.Id, l);
             }
+            if (ind != 0) Gl(d, d.Date, M.OverheadApplied(item, M.ContactById(d.ContactId)), -ind, $"{item.Name} 已分摊间接费用（{item.IndirectCostPercent:0.##}%，{ile.DocNo}）", ile.LocationId, item.Id, l);
             return;
         }
         var ve2 = AddValue(d, ile, d.Date, ile.InvAccountId, 0, actual - rev, false);
@@ -331,6 +334,7 @@ public partial class GlBook
             Gl(d, d.Date, new Cell(ile.InterimAccountId, "收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
         }
         Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 存货（实际成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
+        PostIndirect(d, ile, item, M.ContactById(d.ContactId), l, actual, $"，{ile.DocNo}");
     }
 
     /// Sales Return Receipt (or partial/full Undo Sales Return Receipt): expected cost posted to interim accounts (DR 1409 / CR 1406) until credited.
@@ -524,8 +528,20 @@ public partial class GlBook
         }
         Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 采购退货出库存货（{ile.DocNo}）", ile.LocationId, item.Id, l);
 
+        // The returned goods' share of the indirect cost their purchase put into inventory goes back to 已分摊间接费用.
+        var indShare = 0m;
+        if (ile.ApplyFromIle != 0 && Iles[ile.ApplyFromIle - 1] is { Qty: > 0 } src)
+        {
+            var srcInd = Values.Where(v => v.IleNo == src.No && v.EntryType == ValueEntryType.IndirectCost).Sum(v => v.Amount);
+            if (srcInd != 0)
+            {
+                indShare = RoundLcy(srcInd * l.Qty / src.Qty);
+                Gl(d, d.Date, M.OverheadApplied(item, M.ContactById(d.ContactId)), indShare, $"{item.Name} 退货冲回已分摊间接费用（{src.DocNo}）", ile.LocationId, item.Id, l);
+            }
+        }
+
         // Single variance line ONLY when return credit net != actual stock cost (note: actual is negative).
-        var lineDiff = returnNet + actual;
+        var lineDiff = returnNet + actual + indShare;
         if (lineDiff != 0)
         {
             var varCell = item.Costing == CostingMethod.Standard
@@ -536,19 +552,24 @@ public partial class GlBook
     }
 
     // What was posted directly (not by Adjust Cost) to each item ledger entry; kept up to date as value entries are appended.
-    Dictionary<int, decimal> _direct = new();
+    // The indirect cost (间接成本) posted with a purchase is part of the inbound entry's cost, like its direct cost.
+    Dictionary<int, decimal> _direct = new(), _indirect = new();
     int _directCount, _directVersion = -1;
     Dictionary<int, decimal> DirectCosts()
     {
-        if (_directVersion != _version || _directCount > Values.Count) { _direct = new(); _directCount = 0; _directVersion = _version; }
+        if (_directVersion != _version || _directCount > Values.Count) { _direct = new(); _indirect = new(); _directCount = 0; _directVersion = _version; }
         for (; _directCount < Values.Count; _directCount++)
         {
             var v = Values[_directCount];
-            if (!v.IsAdjustment && v.EntryType == ValueEntryType.DirectCost)
-                _direct[v.IleNo] = _direct.GetValueOrDefault(v.IleNo) + v.Amount;
+            if (v.IsAdjustment || v.EntryType is not (ValueEntryType.DirectCost or ValueEntryType.IndirectCost)) continue;
+            _direct[v.IleNo] = _direct.GetValueOrDefault(v.IleNo) + v.Amount;
+            if (v.EntryType == ValueEntryType.IndirectCost) _indirect[v.IleNo] = _indirect.GetValueOrDefault(v.IleNo) + v.Amount;
         }
         return _direct;
     }
+
+    /// The indirect cost posted on each item ledger entry (an output's cost is its components' plus this).
+    Dictionary<int, decimal> IndirectCosts() { DirectCosts(); return _indirect; }
 
     // ---------- views ----------
     /// 已开票数量 per item ledger entry: a receipt's from its value entries; everything else is invoiced when posted.

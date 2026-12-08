@@ -163,6 +163,15 @@ public static class WarehouseOps
         return c;
     }
 
+    /// 删除盘点单: only one not posted yet (a posted count keeps its adjustment document).
+    public static PhysCount DeleteCount(BcMaster m, string no)
+    {
+        var c = OpenCount(m, no);
+        m.PhysCounts.Remove(c);
+        m.Log("盘点单", c.No, "盘点单", $"{c.Lines.Count} 行", null, "删除");
+        return c;
+    }
+
     /// Post the differences as one inventory adjustment on the count date (BC: Post on the Phys. Inventory Journal).
     public static PhysCount PostCount(GlBook gl, string no)
     {
@@ -203,6 +212,15 @@ public static class WarehouseOps
         var bom = m.Boms.FirstOrDefault(b => b.ParentItemId == parent.Id);
         if (bom == null) m.Boms.Add(bom = new Bom { Id = m.NextId(), ParentItemId = parent.Id });
         bom.Lines = lines;
+        return bom;
+    }
+
+    /// 删除物料清单: assemblies already posted keep their records and documents.
+    public static Bom DeleteBom(BcMaster m, int id)
+    {
+        var bom = m.Boms.FirstOrDefault(b => b.Id == id) ?? throw new ArgumentException($"找不到物料清单 #{id}");
+        m.Boms.Remove(bom);
+        m.Log("物料清单", m.ItemById(bom.ParentItemId)?.Name ?? $"#{bom.ParentItemId}", "物料清单", $"{bom.Lines.Count} 个组件", null, "删除");
         return bom;
     }
 
@@ -280,6 +298,16 @@ public static class WarehouseOps
         if (p == null) m.Plannings.Add(p = new ItemPlanning { ItemId = item.Id });
         p.Policy = policy; p.ReorderPoint = r.ReorderPoint; p.ReorderQty = r.ReorderQty; p.MaxInventory = r.MaxInventory; p.VendorId = vendor;
         p.LeadTimeDays = r.LeadTimeDays; p.SafetyStock = r.SafetyStock;
+        return p;
+    }
+
+    /// 删除商品补货参数: the item drops out of the planning worksheet; orders already made stay.
+    public static ItemPlanning DeletePlanning(BcMaster m, string item)
+    {
+        var it = GlOps.FindItem(m, item);
+        var p = m.Plannings.FirstOrDefault(x => x.ItemId == it.Id) ?? throw new ArgumentException($"{it.Name} 没有补货参数");
+        m.Plannings.Remove(p);
+        m.Log("补货参数", it.Name, "补货参数", p.Policy == ReorderPolicy.MaximumQty ? "补到最大库存" : "固定再订货数量", null, "删除");
         return p;
     }
 

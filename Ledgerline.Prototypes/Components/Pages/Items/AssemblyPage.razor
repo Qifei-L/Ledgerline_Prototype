@@ -1,0 +1,186 @@
+@page "/items/assembly"
+@inject GlBook Gl
+@inject ISnackbar Snackbar
+
+<PageTitle>物料清单与组装</PageTitle>
+<ActionBar>
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => OpenBom(null))">新建物料清单</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Build" OnClick="OpenAssemble" Disabled="@(Gl.M.Boms.Count == 0)">组装</MudButton>
+</ActionBar>
+
+<MudTabs Elevation="0" PanelClass="pt-3" @bind-ActivePanelIndex="_tab">
+    <MudTabPanel Text="@($"物料清单（{Gl.M.Boms.Count}）")">
+        <DataTable T="Bom" Items="Gl.M.Boms" Columns="BomCols" PageKey="boms" Empty="还没有物料清单" />
+    </MudTabPanel>
+    <MudTabPanel Text="@($"组装记录（{Gl.M.Assemblies.Count}）")">
+        <DataTable T="AssemblyRecord" Items="@(Gl.M.Assemblies.OrderByDescending(a => a.Date).ThenByDescending(a => a.No).ToList())" Columns="AsmCols" PageKey="assemblies" Empty="还没有组装过" />
+    </MudTabPanel>
+</MudTabs>
+
+@* 物料清单: the finished item and the components one unit of it uses. *@
+<MudDialog @bind-Visible="_bomDlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_bomEdit == null ? "新建物料清单" : "编辑物料清单")</MudText></TitleContent>
+    <DialogContent>
+        <ItemPicker @bind-Value="_parent" Label="成品" Required="true" Disabled="@(_bomEdit != null)" Where="@(i => i.Type == ItemType.Inventory)" />
+        <div class="ll-form-sec">组件（每生产 1 个成品用多少）</div>
+        @foreach (var line in _lines)
+        {
+            <div class="ll-bom-line">
+                <ItemPicker @bind-Value="line.Item" Label="组件" Where="@(i => i.Type == ItemType.Inventory)" Class="ll-bom-item" />
+                <MudNumericField T="decimal" @bind-Value="line.QtyPer" Label="单位用量" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" Class="ll-bom-qty" />
+                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => _lines.Remove(line))" />
+            </div>
+        }
+        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _lines.Add(new()))" Class="mt-1">加一个组件</MudButton>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        @if (_bomEdit != null) { <MudButton Color="Color.Error" OnClick="DeleteBom">删除</MudButton> }
+        <MudSpacer />
+        <MudButton OnClick="@(() => _bomDlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveBom" Disabled="@(_parent == null)">保存</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* 组装: components out at their cost, the finished item in at the same cost. *@
+<MudDialog @bind-Visible="_asmDlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">组装</MudText></TitleContent>
+    <DialogContent>
+        <div class="ll-form-grid two">
+            <MudSelect T="int" @bind-Value="_asmItem" Label="成品" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var b in Gl.M.Boms) { <MudSelectItem T="int" Value="b.ParentItemId">@ItemText(b.ParentItemId)</MudSelectItem> }
+            </MudSelect>
+            <MudNumericField T="decimal" @bind-Value="_asmQty" Label="组装数量" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+            <DateField @bind-Value="_asmDate" Label="日期" Required="true" Width="100%" />
+            <MudSelect T="string" @bind-Value="_asmLoc" Label="仓库" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var l in Gl.M.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
+            </MudSelect>
+        </div>
+        @if (Gl.M.Boms.FirstOrDefault(b => b.ParentItemId == _asmItem) is { } bom)
+        {
+            <div class="ll-form-sec">要用掉的组件</div>
+            <table class="ll-mini-table">
+                <thead><tr><th>组件</th><th class="num">单位用量</th><th class="num">共需</th><th class="num">@(_asmLoc ?? "")库存</th></tr></thead>
+                <tbody>
+                    @foreach (var l in bom.Lines)
+                    {
+                        var need = l.QtyPer * _asmQty;
+                        var have = StockAt(l.ItemId);
+                        <tr>
+                            <td>@ItemText(l.ItemId)</td>
+                            <td class="num">@l.QtyPer.ToString("0.####")</td>
+                            <td class="num">@need.ToString("0.####")</td>
+                            <td class="@(have < need ? "num ll-short" : "num")">@have.ToString("0.###")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _asmDlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Assemble" Disabled="@(_asmItem == 0 || _asmQty <= 0 || _asmDate == null)">组装并过账</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    int _tab;
+    string? _err;
+
+    class LineEdit { public Item? Item { get; set; } public decimal QtyPer { get; set; } = 1; }
+
+    bool _bomDlg;
+    Bom? _bomEdit;
+    Item? _parent;
+    List<LineEdit> _lines = new();
+
+    bool _asmDlg;
+    int _asmItem;
+    decimal _asmQty = 1;
+    DateTime? _asmDate = DateTime.Today;
+    string? _asmLoc;
+
+    /// On hand at the warehouse chosen for the assembly (components leave from there).
+    decimal StockAt(int itemId)
+    {
+        var loc = Gl.M.Locations.FirstOrDefault(l => l.Name == _asmLoc)?.Id;
+        return Gl.Iles.Where(e => e.ItemId.Value == itemId && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty);
+    }
+
+    string ItemText(int id) => Gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}";
+
+    List<DataCol<Bom>> BomCols => _bomCols ??=
+    [
+        DataCol<Bom>.Text("item", "成品", b => ItemText(b.ParentItemId), Href: b => $"/gl/items/{b.ParentItemId}", MinWidth: 160, MaxWidth: 320),
+        DataCol<Bom>.Int("n", "组件数", b => b.Lines.Count),
+        DataCol<Bom>.Text("lines", "组件 × 单位用量", b => string.Join("；", b.Lines.Select(l => ItemText(l.ItemId) + " × " + l.QtyPer.ToString("0.####"))), MinWidth: 240, MaxWidth: 600),
+        DataCol<Bom>.Text("edit", "", b => "", Cell: BomEditCell, MinWidth: 40, Sortable: false, Filterable: false),
+    ];
+    List<DataCol<Bom>>? _bomCols;
+
+    List<DataCol<AssemblyRecord>> AsmCols => _asmCols ??=
+    [
+        DataCol<AssemblyRecord>.Text("no", "编号", a => a.No, MinWidth: 90),
+        DataCol<AssemblyRecord>.Text("date", "日期", a => a.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
+        DataCol<AssemblyRecord>.Text("item", "成品", a => ItemText(a.ItemId), Href: a => $"/gl/items/{a.ItemId}", MinWidth: 160, MaxWidth: 320),
+        DataCol<AssemblyRecord>.Number("qty", "数量", a => a.Qty, Format: "0.###"),
+        DataCol<AssemblyRecord>.Text("loc", "仓库", a => Gl.M.LocName(a.LocationId)),
+        DataCol<AssemblyRecord>.Money("cost", "成本", a => a.Cost),
+        DataCol<AssemblyRecord>.Text("use", "消耗单据", a => a.ConsumptionDocNo, Href: a => $"/gl/doc/{a.ConsumptionDocNo}"),
+        DataCol<AssemblyRecord>.Text("out", "产出单据", a => a.OutputDocNo, Href: a => $"/gl/doc/{a.OutputDocNo}"),
+    ];
+    List<DataCol<AssemblyRecord>>? _asmCols;
+
+    RenderFragment BomEditCell(Bom b) => __builder =>
+    {
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => OpenBom(b))" />
+    };
+
+    void OpenBom(Bom? b)
+    {
+        _err = null; _bomEdit = b;
+        _parent = b == null ? null : Gl.M.ItemById(b.ParentItemId);
+        _lines = b == null ? [new()] : b.Lines.Select(l => new LineEdit { Item = Gl.M.ItemById(l.ItemId), QtyPer = l.QtyPer }).ToList();
+        _bomDlg = true;
+    }
+
+    void SaveBom()
+    {
+        _err = null;
+        var lines = _lines.Where(l => l.Item != null).Select(l => new BomLineReq(l.Item!.Name, l.QtyPer)).ToList();
+        try { lock (Gl) { WarehouseOps.PutBom(Gl.M, new BomReq(_parent!.Name, lines)); Gl.Save(); } }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _bomDlg = false; _tab = 0;
+        Snackbar.Add($"已保存 {_parent.No} {_parent.Name} 的物料清单", Severity.Success);
+    }
+
+    void OpenAssemble()
+    {
+        _err = null;
+        _asmItem = Gl.M.Boms.FirstOrDefault()?.ParentItemId ?? 0;
+        _asmQty = 1; _asmDate = DateTime.Today;
+        _asmLoc = Gl.M.LocationById(Gl.M.InvSetup.DefaultLocationId)?.Name ?? Gl.M.Locations.FirstOrDefault()?.Name;
+        _asmDlg = true;
+    }
+
+    void Assemble()
+    {
+        _err = null;
+        AssemblyRecord rec;
+        var item = Gl.M.ItemById(_asmItem)!;
+        try { lock (Gl) { rec = Gl.Atomic(() => WarehouseOps.Assemble(Gl, new AssemblyReq(item.Name, _asmQty, _asmDate!.Value, _asmLoc))); Gl.Save(); } }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _asmDlg = false; _tab = 1;
+        Snackbar.Add($"已组装 {rec.No}：{item.Name} × {rec.Qty:0.###}，成本 {rec.Cost:N2}", Severity.Success);
+    }
+
+    void DeleteBom()
+    {
+        _err = null;
+        try { lock (Gl) { WarehouseOps.DeleteBom(Gl.M, _bomEdit!.Id); Gl.Save(); } }
+        catch (ArgumentException ex) { _err = ex.Message; return; }
+        _bomDlg = false;
+        Snackbar.Add($"已删除 {ItemText(_bomEdit.ParentItemId)} 的物料清单", Severity.Success);
+    }
+}

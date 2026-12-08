@@ -12,8 +12,8 @@
 }
 
 @{
-    var fromDate = _from ?? DateTime.Today;
-    var toDate   = _to   ?? DateTime.Today;
+    var fromDate = _from ?? Gl.Today();
+    var toDate   = _to   ?? Gl.Today();
     if (fromDate > toDate) (fromDate, toDate) = (toDate, fromDate);
 
     FrCalc? calc = null;
@@ -28,6 +28,18 @@
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
+        @if (Gl.M.FinReports.Count > 1)
+        {
+            <div class="ll-company-sel" style="width:168px">
+                <MudSelect T="string" Value="@rep.Name" ValueChanged="@(v => Nav.NavigateTo($"/gl/financial-reports/{Uri.EscapeDataString(v)}"))"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="切换报表">
+                    @foreach (var r in Gl.M.FinReports)
+                    {
+                        <MudSelectItem T="string" Value="@r.Name">@r.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+        }
         <div class="ll-seg" role="tablist" aria-label="会计期间快捷">
             <button type="button" class="ll-seg-btn @(activePreset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
             <button type="button" class="ll-seg-btn @(activePreset == "prevMonth" ? "active" : "")" @onclick="@(() => SetPreset("prevMonth"))">上月</button>
@@ -40,7 +52,7 @@
             <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
         </div>
-        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
         <div class="ll-company-sel" style="width:136px">
             <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
@@ -66,19 +78,11 @@
             </MudSelect>
         </div>
 
-        <MudTooltip Text="BC 的结转分录记在 C 日期（年末那天之后、次年第一天之前）。日期筛选写到 C12-31 才含当天的结转分录；不写到就不含，所以已结转的年度仍能看到全年损益。">
-            <MudCheckBox T="bool" Value="_toC" ValueChanged="@(v => Set(() => _toC = v))"
-                         Label="@($"含结转分录(C{toDate:MM-dd})")" Color="Color.Primary" Dense="true" Class="ma-0" />
-        </MudTooltip>
+        <MudCheckBox T="bool" Value="_toC" ValueChanged="@(v => Set(() => _toC = v))"
+                     Label="@($"含结转分录(C{toDate:MM-dd})")" Color="Color.Primary" Dense="true" Class="ma-0" />
     </div>
 
     <div class="ll-rep-bar-right">
-        <a class="ll-rep-btn" href="@($"/gl/row-definitions?name={Uri.EscapeDataString(rep.RowDefinition)}")" title="查看行定义 @rep.RowDefinition">
-            行定义：@rep.RowDefinition
-        </a>
-        <a class="ll-rep-btn" href="@($"/gl/column-definitions?name={Uri.EscapeDataString(rep.ColumnDefinition)}")" title="查看列定义 @rep.ColumnDefinition">
-            列定义：@rep.ColumnDefinition
-        </a>
         @if (calc != null)
         {
             var activeCalc = calc;
@@ -103,7 +107,7 @@
     <div class="ll-rep-meta">
         <span>统计期间：<b>@fromDate.ToString("yyyy年MM月dd日") ～ @toDate.ToString("yyyy年MM月dd日")</b>（@(_toC ? $"含结转分录 C{toDate:yyyy-MM-dd}" : "不含结转分录")）</span>
         <span>筛选维度：<b>@(_dept ?? "全部部门")</b> / <b>@(_project ?? "全部项目")</b></span>
-        <span>金额单位：<b>@Gl.Company.Currency</b> · 模板：<b>@rep.RowDefinition × @rep.ColumnDefinition</b></span>
+        <span>金额单位：<b>@Gl.Company.Currency</b></span>
     </div>
 
     @if (err != null)
@@ -126,15 +130,15 @@
                         }
                     </tr>
                     <tr>
-                        <th class="l" style="font-weight:400;font-size:0.71rem;color:#64748b">Row</th>
-                        <th class="l" style="font-weight:400;font-size:0.71rem;color:#64748b">Line Description</th>
+                        <th class="l" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">Row</th>
+                        <th class="l" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">Line Description</th>
                         @foreach (var c in cols)
                         {
                             var cl = calc.Cols.Lines[c];
                             var subText = cl.ColumnType == FrColumnType.Formula
                                 ? cl.Formula
                                 : (cl.LedgerEntryType == FrLedgerType.BudgetEntries ? "预算 " : "") + calc.ColRange(cl).Text;
-                            <th class="r gl-sep" style="font-weight:400;font-size:0.71rem;color:#64748b">@subText</th>
+                            <th class="r gl-sep" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">@subText</th>
                         }
                     </tr>
                 </thead>
@@ -219,11 +223,6 @@
                     }
                 </tbody>
             </table>
-        </div>
-
-        <div style="margin-top:14px;font-size:0.75rem;color:#64748b;line-height:1.6">
-            注：每格由「行定义 × 列定义」按分录实时计算；点击金额可穿透查看底稿分录（预算列对应预算分录），带虚线下划线的金额为公式计算值，点击可追溯公式构成。
-            未勾选「含结转分录」时不包含 C@(toDate.ToString("yyyy-MM-dd")) 结转分录，已结转年度仍保留全年损益；勾选后损益行归零。预算仅维护一套，按部门筛选时取对应部门预算（预算不含项目维度，选定项目时预算为 0）。
         </div>
     }
 

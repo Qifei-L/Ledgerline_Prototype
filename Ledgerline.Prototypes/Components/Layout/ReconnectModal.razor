@@ -1,4 +1,4 @@
-﻿<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
+<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
 
 <dialog id="components-reconnect-modal" data-nosnippet>
     <div class="components-reconnect-container">
@@ -6,26 +6,15 @@
             <div></div>
             <div></div>
         </div>
-        <p class="components-reconnect-first-attempt-visible">
-            Rejoining the server...
-        </p>
-        <p class="components-reconnect-repeated-attempt-visible">
-            Rejoin failed... trying again in <span id="components-seconds-to-next-attempt"></span> seconds.
-        </p>
-        <p class="components-reconnect-failed-visible">
-            Failed to rejoin.<br />Please retry or reload the page.
-        </p>
-        <button id="components-reconnect-button" class="components-reconnect-failed-visible">
-            Retry
-        </button>
-        <p class="components-pause-visible">
-            The session has been paused by the server.
-        </p>
-        <p class="components-resume-failed-visible">
-            Failed to resume the session.<br />Please retry or reload the page.
-        </p>
-        <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">
-            Resume
-        </button>
+        <p class="rc-title components-reconnect-first-attempt-visible">正在重新连接…</p>
+        <p class="rc-title components-reconnect-repeated-attempt-visible">连接没成功</p>
+        <p class="rc-note components-reconnect-repeated-attempt-visible"><span id="components-seconds-to-next-attempt"></span> 秒后再试</p>
+        <p class="rc-title components-reconnect-failed-visible">连不上服务器</p>
+        <p class="rc-note components-reconnect-failed-visible">请重试，或刷新页面。</p>
+        <button id="components-reconnect-button" class="components-reconnect-failed-visible">重试</button>
+        <p class="rc-title components-pause-visible">会话已暂停</p>
+        <p class="rc-title components-resume-failed-visible">恢复失败</p>
+        <p class="rc-note components-resume-failed-visible">请重试，或刷新页面。</p>
+        <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">继续</button>
     </div>
 </dialog>

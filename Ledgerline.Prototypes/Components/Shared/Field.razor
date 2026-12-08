@@ -4,8 +4,8 @@
    value box right next to the label, so they line up the same way in the left and the right column.
    ValueTip: the full description of a code (付款条件 2%10天净30 → its formula and discount) as a tooltip on the value. *@
 <div class="@Css">
-    <span class="ll-f-l" title="@(Tip ?? Label)">@Label</span>
-    <span class="@(ValueTip == null ? "ll-f-v" : "ll-f-v tip")" title="@ValueTip">@if (ChildContent != null) { @ChildContent } else { @Value }</span>
+    <span class="ll-f-l">@Label</span>
+    <span class="ll-f-v">@if (ChildContent != null) { @ChildContent } else { @Value }</span>
 </div>
 
 @code {

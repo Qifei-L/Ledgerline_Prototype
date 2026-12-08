@@ -1,0 +1,260 @@
+@page "/items/adjustments"
+@page "/items/adjustments/new"
+@inject GlBook Gl
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+@* 库存调整单: a document of item lines, plus = 盘盈 / 入库, minus = 盘亏 / 出库. Posting goes through GlOps.Post
+   ("adjustment"), the same document kind 实物盘点 and 组装 post; the list shows all of them with where each came from. *@
+@if (!IsNew)
+{
+    <PageTitle>库存调整单</PageTitle>
+    <ActionBar>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/adjustments/new">新建库存调整单</MudButton>
+    </ActionBar>
+    <DataTable T="GlDoc" Items="@ListRows()" Columns="ListCols" PageKey="item-adjustments"
+               RowHref="@(d => $"/gl/doc/{d.No}")" Empty="还没有库存调整单" />
+}
+else
+{
+    <PageTitle>新建库存调整单</PageTitle>
+    <NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="LeaveCheck" />
+    <CardPage Title="新建库存调整单" En="Item Journal · Positive / Negative Adjmt.">
+        <Actions>
+            <MudButton Variant="Variant.Text" Size="Size.Small" Href="/items/adjustments">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
+                       Disabled="@(!Lines().Any() || _date == null || _location == null)">过账</MudButton>
+        </Actions>
+        <ChildContent>
+            @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
+            <FastTab Title="常规" Wide="true">
+                <div class="ll-form-grid">
+                    <DateField @bind-Value="_date" Label="过账日期" Required="true" Width="100%" />
+                    <MudSelect T="string" @bind-Value="_location" Label="仓库" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var l in Gl.M.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
+                    </MudSelect>
+                    <MudSelect T="string" @bind-Value="_reason" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var r in Gl.M.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
+                    </MudSelect>
+                </div>
+            </FastTab>
+        </ChildContent>
+    </CardPage>
+
+    <div class="ll-count-head">
+        <div class="ll-form-sec" style="margin:0">调整行（@_lines.Count）</div>
+        <span class="ll-count-sum">
+            减少 @Totals().OutN 行 <b class="ll-neg">@Totals().Out.ToString("N2")</b>　增加 @Totals().InN 行 <b class="ll-pos">@Totals().In.ToString("N2")</b>
+        </span>
+    </div>
+    <div class="ll-adj-wrap">
+        <table class="ll-adj-table">
+            <thead>
+                <tr>
+                    <th style="width:36px">行</th>
+                    <th style="min-width:280px">商品</th>
+                    <th style="width:150px">批号 / 序列号</th>
+                    <th style="width:150px">到期日</th>
+                    <th class="num" style="width:110px">现有库存</th>
+                    <th class="num" style="width:130px">调整数量</th>
+                    <th class="num" style="width:130px">单位成本</th>
+                    <th class="num" style="width:130px">金额（估算）</th>
+                    <th style="width:40px"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var n = 0; n < _lines.Count; n++)
+                {
+                    var line = _lines[n];
+                    var t = line.Item?.Tracking ?? TrackingCode.None;
+                    <tr>
+                        <td class="muted">@(n + 1)</td>
+                        <td><ItemPicker Value="line.Item" ValueChanged="@(i => Pick(line, i))" Label="" Class="ll-adj-item" Where="@(i => i.Type == ItemType.Inventory)" /></td>
+                        <td>
+                            @if (t != TrackingCode.None)
+                            {
+                                <input class="ll-adj-in" placeholder="@(t == TrackingCode.Serial ? "序列号" : "批号")" value="@line.Track" @oninput="@(e => line.Track = e.Value?.ToString() ?? "")" />
+                            }
+                        </td>
+                        <td>
+                            @if (t == TrackingCode.LotExpiry && line.Qty > 0)
+                            {
+                                <input class="ll-adj-in" type="date" value="@(line.Expiry?.ToString("yyyy-MM-dd"))" @onchange="@(e => line.Expiry = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                            }
+                        </td>
+                        <td class="num muted">@(line.Item == null ? "" : $"{OnHand(line.Item):0.###} {line.Item.Unit}")</td>
+                        <td class="num">
+                            <input class="ll-adj-in num @(line.Qty < 0 ? "ll-neg" : line.Qty > 0 ? "ll-pos" : "")" type="number" step="any" placeholder="+ 增加 / − 减少"
+                                   value="@(line.Qty == 0 ? "" : line.Qty.ToString("0.###"))" @oninput="@(e => line.Qty = decimal.TryParse(e.Value?.ToString(), out var q) ? q : 0)" />
+                        </td>
+                        <td class="num">
+                            @if (line.Qty > 0)
+                            {
+                                <input class="ll-adj-in num" type="number" step="any" min="0" placeholder="@(line.Item == null ? "" : Gl.UnitCost(line.Item).ToString("0.####"))"
+                                       value="@(line.Cost?.ToString("0.####"))" @oninput="@(e => line.Cost = decimal.TryParse(e.Value?.ToString(), out var c) ? c : null)" />
+                            }
+                            else if (line.Item != null && line.Qty < 0)
+                            {
+                                <span class="muted">@Gl.UnitCost(line.Item).ToString("N4")</span>
+                            }
+                        </td>
+                        <td class="num">
+                            @{ var a = Amount(line); }
+                            @if (a != 0) { <span class="@(a < 0 ? "ll-neg" : "ll-pos")">@a.ToString("N2")</span> }
+                        </td>
+                        <td><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => _lines.Remove(line))" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _lines.Add(new()))" Class="mt-1">加一行</MudButton>
+    </div>
+    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
+        数量填正数是增加（盘盈、入库），负数是减少（盘亏、出库）。增加的行可以填单位成本，不填按商品当前单位成本；减少的行按库存成本出库。
+    </MudText>
+
+    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账库存调整单</MudText></TitleContent>
+        <DialogContent>
+            <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 在 @_location 过账：</MudText>
+            <MudText>减少 @Totals().OutN 行，约 <b class="ll-neg">@Totals().Out.ToString("N2")</b></MudText>
+            <MudText>增加 @Totals().InN 行，约 <b class="ll-pos">@Totals().In.ToString("N2")</b></MudText>
+            <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">金额按当前单位成本估算，实际以过账后的成本为准。</MudText>
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">过账</MudButton>
+        </DialogActions>
+    </MudDialog>
+}
+
+@code {
+    bool IsNew => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').EndsWith("/new");
+
+    class LineEdit
+    {
+        public Item? Item { get; set; }
+        public string Track { get; set; } = "";
+        public DateTime? Expiry { get; set; }
+        public decimal Qty { get; set; }
+        public decimal? Cost { get; set; }
+    }
+
+    List<LineEdit> _lines = [new()];
+    DateTime? _date = DateTime.Today;
+    string? _location, _reason, _err;
+    bool _confirm, _posted;
+
+    protected override void OnInitialized()
+    {
+        _location = Gl.M.LocationById(Gl.M.InvSetup.DefaultLocationId)?.Name ?? Gl.M.Locations.FirstOrDefault()?.Name;
+    }
+
+    // ---------- list ----------
+    List<GlDoc> ListRows() => Gl.Docs.Where(d => d.Kind == GlKind.Adjustment && d.Posted)
+        .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
+
+    List<DataCol<GlDoc>> ListCols => _listCols ??=
+    [
+        DataCol<GlDoc>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"/gl/doc/{d.No}"),
+        DataCol<GlDoc>.Text("date", "过账日期", d => d.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
+        DataCol<GlDoc>.Text("loc", "仓库", d => Gl.M.LocName(d.LocationId)),
+        DataCol<GlDoc>.Text("source", "来源", d => Source(d), Href: SourceHref),
+        DataCol<GlDoc>.Text("reason", "原因代码", d => d.ReasonCode ?? ""),
+        DataCol<GlDoc>.Int("lines", "行数", d => d.Lines.Count),
+        DataCol<GlDoc>.Money("in", "增加金额", d => Gl.Values.Where(v => v.DocNo == d.No && v.Amount > 0).Sum(v => v.Amount), BlankZero: true),
+        DataCol<GlDoc>.Money("out", "减少金额", d => Gl.Values.Where(v => v.DocNo == d.No && v.Amount < 0).Sum(v => v.Amount), BlankZero: true),
+        DataCol<GlDoc>.Text("corr", "冲销", d => CorrText(d), Default: false),
+    ];
+    List<DataCol<GlDoc>>? _listCols;
+
+    string CorrText(GlDoc d) => d.AppliesToDocId != 0 ? "冲销单" : Gl.CorrectedBy(d) is { } by ? $"已被 {by.No} 冲销" : "";
+
+    string Source(GlDoc d) =>
+        Gl.M.PhysCounts.FirstOrDefault(c => c.PostedDocNo == d.No) is { } c ? $"盘点 {c.No}"
+        : Gl.M.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) is { } a ? $"组装 {a.No}"
+        : d.AppliesToDocId != 0 ? "冲销" : "手工";
+
+    string? SourceHref(GlDoc d) =>
+        Gl.M.PhysCounts.FirstOrDefault(c => c.PostedDocNo == d.No) is { } c ? $"/items/counts/{c.No}"
+        : Gl.M.Assemblies.Any(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) ? "/items/assembly" : null;
+
+    // ---------- new ----------
+    IEnumerable<LineEdit> Lines() => _lines.Where(l => l.Item != null && l.Qty != 0);
+
+    void Pick(LineEdit line, Item? i)
+    {
+        line.Item = i;
+        line.Track = ""; line.Expiry = null; line.Cost = null;
+    }
+
+    decimal OnHand(Item i)
+    {
+        var loc = Gl.M.Locations.FirstOrDefault(l => l.Name == _location)?.Id;
+        return Gl.Iles.Where(e => e.ItemId.Value == i.Id && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty);
+    }
+
+    decimal Amount(LineEdit l) => l.Item == null || l.Qty == 0 ? 0
+        : Money.Round(l.Qty * (l.Qty > 0 && l.Cost is decimal c ? c : Gl.UnitCost(l.Item)));
+
+    (int OutN, decimal Out, int InN, decimal In) Totals()
+    {
+        var ls = Lines().ToList();
+        return (ls.Count(l => l.Qty < 0), ls.Where(l => l.Qty < 0).Sum(Amount), ls.Count(l => l.Qty > 0), ls.Where(l => l.Qty > 0).Sum(Amount));
+    }
+
+    bool Dirty => !_posted && _lines.Any(l => l.Item != null || l.Qty != 0);
+
+    async Task LeaveCheck(LocationChangingContext ctx)
+    {
+        if (!Dirty) return;
+        if (!await JS.InvokeAsync<bool>("confirm", "调整单还没过账，确定离开？")) ctx.PreventNavigation();
+    }
+
+    void AskPost()
+    {
+        _err = null;
+        foreach (var (l, n) in _lines.Select((l, n) => (l, n + 1)))
+        {
+            if (l.Item == null && l.Qty == 0) continue;
+            if (l.Item == null) { _err = $"第 {n} 行没选商品"; return; }
+            if (l.Qty == 0) { _err = $"第 {n} 行数量是 0"; return; }
+            if (l.Item.Tracking != TrackingCode.None && l.Track.Trim() == "" && (l.Item.Tracking == TrackingCode.Serial || l.Qty > 0))
+            { _err = $"第 {n} 行 {l.Item.Name} 要填{(l.Item.Tracking == TrackingCode.Serial ? "序列号" : "批号")}"; return; }
+            if (l.Item.Tracking == TrackingCode.Serial && Math.Abs(l.Qty) != 1) { _err = $"第 {n} 行 {l.Item.Name} 按序列号管理，每行数量只能是 1 或 -1"; return; }
+            if (l.Item.Tracking == TrackingCode.LotExpiry && l.Qty > 0 && l.Expiry == null) { _err = $"第 {n} 行 {l.Item.Name} 要填到期日"; return; }
+            if (l.Cost < 0) { _err = $"第 {n} 行单位成本不能是负数"; return; }
+        }
+        _confirm = true;
+    }
+
+    void Post()
+    {
+        _err = null;
+        _confirm = false;
+        var lines = Lines().Select(l =>
+        {
+            var t = l.Item!.Tracking;
+            var track = l.Track.Trim();
+            return new LineReq(l.Item.Name, l.Qty, 0, null, null, 0, 0, null,
+                Lot: t.UsesLot() && track != "" ? track : null,
+                Serial: t == TrackingCode.Serial && track != "" ? track : null,
+                Expiry: t == TrackingCode.LotExpiry && l.Qty > 0 ? l.Expiry : null,
+                CostAmount: l.Qty > 0 && l.Cost is decimal c ? c * l.Qty : null);
+        }).ToList();
+        GlDoc d;
+        try
+        {
+            lock (Gl)
+            {
+                d = Gl.Atomic(() => GlOps.Post(Gl, new DocReq("adjustment", _date!.Value, null, _location, null, lines, ReasonCode: _reason)));
+                Gl.Save();
+            }
+        }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _posted = true;
+        Snackbar.Add($"已过账库存调整单 {d.No}", Severity.Success);
+        Nav.NavigateTo($"/gl/doc/{d.No}");
+    }
+}

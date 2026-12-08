@@ -1,11 +1,11 @@
 @page "/items/categories"
 @inject GlBook Gl
+@inject ISnackbar Snackbar
 
 <PageTitle>商品类别</PageTitle>
-<ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">
-    商品类别是一棵树，只用来分类、筛选和统计；过账科目由商品上的过账组决定，不看类别。点类别代码打开商品列表，只看这个类别和它下面的商品。
-</MudText>
+<ActionBar>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建类别</MudButton>
+</ActionBar>
 @{
     var (direct, total) = Gl.M.CategoryCounts();
     var tree = Gl.M.CategoryTree();
@@ -20,13 +20,6 @@
             foreach (var p in Gl.M.CategoryPath(c.Code)) show.Add(p);
     }
 }
-<MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="mb-2">
-    <MudTextField @bind-Value="_search" Placeholder="搜索类别代码或说明" Immediate="true" DebounceInterval="150" Clearable="true"
-                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:260px" />
-    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { foreach (var k in kids) _open.Add(k); })">全部展开</MudButton>
-    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _open.Clear())">全部折叠</MudButton>
-    <MudText Typo="Typo.caption">共 @Gl.M.Categories.Count 个类别，@Gl.M.Items.Count.ToString("N0") 个商品，其中 @Gl.M.Items.Count(i => i.Category == null).ToString("N0") 个没有类别</MudText>
-</MudStack>
 @{
     // The rows the tree shows right now (collapsed branches and search misses left out).
     var rows = new List<CatRow>();
@@ -39,17 +32,61 @@
         var hasKids = kids.Contains(c.Code);
         var open = show != null || _open.Contains(c.Code);
         if (hasKids && !open) hideBelow = depth;
-        rows.Add(new CatRow(c.Code, c.Description, c.Parent ?? "", depth, hasKids, open, direct.GetValueOrDefault(c.Code), total.GetValueOrDefault(c.Code)));
+        rows.Add(new CatRow(c.Id, c.Code, c.Description, c.Parent ?? "", depth, hasKids, open, direct.GetValueOrDefault(c.Code), total.GetValueOrDefault(c.Code)));
     }
 }
 <DataTable T="CatRow" Items="rows" Columns="Cols" PageKey="categories" Search="false" Sortable="false" Paging="false" Totals="false"
-           Empty="没有匹配的类别" Style="max-width:1100px" />
+           Empty="没有匹配的类别" Toolbar="@Bar(kids)" />
+
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_editId == null ? "新建商品类别" : "编辑商品类别")</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField T="string" @bind-Value="_code" Label="代码" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" />
+        <MudTextField T="string" @bind-Value="_desc" Label="说明" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        <MudSelect T="string" @bind-Value="_parent" Label="上级类别" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+            @foreach (var (c, depth) in Gl.M.CategoryTree().Where(x => x.Cat.Id != _editId))
+            {
+                <MudSelectItem T="string" Value="c.Code" Style="@($"padding-left:{16 + depth * 16}px")">@c.Code</MudSelectItem>
+            }
+        </MudSelect>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        @if (_editId != null) { <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton> }
+        <MudSpacer />
+        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_code)">保存</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @code {
     string? _search;
     readonly HashSet<string> _open = new();
 
-    record CatRow(string Code, string Description, string Parent, int Depth, bool HasKids, bool Open, int Direct, int Total);
+    bool _dlg;
+    int? _editId;
+    string _code = "", _desc = "";
+    string? _parent, _err;
+
+    record CatRow(int Id, string Code, string Description, string Parent, int Depth, bool HasKids, bool Open, int Direct, int Total);
+
+    /// Table toolbar: search (matches plus their parents, all open), expand / collapse, and the counts;
+    /// "没有类别" opens the item list filtered to items without a category.
+    RenderFragment Bar(HashSet<string> kids) => __builder =>
+    {
+        var none = Gl.M.Items.Count(i => i.Category == null);
+        <MudTextField @bind-Value="_search" Placeholder="搜索类别代码或说明" Immediate="true" DebounceInterval="150" Clearable="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Margin="Margin.Dense" Variant="Variant.Outlined" Class="ll-dt-search" />
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { foreach (var k in kids) _open.Add(k); })">全部展开</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _open.Clear())">全部折叠</MudButton>
+        <span class="ll-dt-cnt">
+            共 @Gl.M.Categories.Count 个类别，@Gl.M.Items.Count.ToString("N0") 个商品@(none > 0 ? "，其中 " : "")
+            @if (none > 0)
+            {
+                <a class="ll-dt-link" href="@($"/gl/items?category={Uri.EscapeDataString(ItemFilter.NoCategory)}")">@none.ToString("N0") 个没有类别</a>
+            }
+        </span>
+    };
 
     RenderFragment TreeCell(CatRow c) => __builder =>
     {
@@ -63,11 +100,52 @@
     [
         DataCol<CatRow>.Text("code", "代码", c => c.Code, Cell: TreeCell, MinWidth: 160),
         DataCol<CatRow>.Text("desc", "说明", c => c.Description, MinWidth: 160),
-        DataCol<CatRow>.Text("parent", "上级类别", c => c.Parent),
+        DataCol<CatRow>.Text("parent", "上级类别", c => c.Parent, Default: false),
         DataCol<CatRow>.Int("direct", "商品数（本级）", c => c.Direct, Format: "N0"),
         DataCol<CatRow>.Int("total", "商品数（含下级）", c => c.Total, Format: "N0"),
+        DataCol<CatRow>.Text("edit", "", c => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<CatRow>>? _cols;
+
+    RenderFragment EditCell(CatRow c) => __builder =>
+    {
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(c.Id))" />
+    };
+
+    void Open(int? id)
+    {
+        _editId = id; _err = null;
+        var c = id is { } i ? Gl.M.Categories.First(x => x.Id == i) : null;
+        _code = c?.Code ?? ""; _desc = c?.Description ?? ""; _parent = c?.Parent;
+        _dlg = true;
+    }
+
+    void Save()
+    {
+        _err = null;
+        var r = new CategoryReq(_code.Trim(), _parent, _desc.Trim());
+        try
+        {
+            lock (Gl)
+            {
+                if (_editId is { } id) GlOps.SetCategory(Gl.M, id, r); else GlOps.AddCategory(Gl.M, r);
+                Gl.Save();
+            }
+        }
+        catch (ArgumentException ex) { _err = ex.Message; return; }
+        if (_parent != null) _open.Add(_parent);
+        _dlg = false;
+        Snackbar.Add($"已保存商品类别 {r.Code}", Severity.Success);
+    }
+
+    void Delete()
+    {
+        _err = null;
+        try { lock (Gl) { GlOps.DeleteCategory(Gl.M, _editId!.Value); Gl.Save(); } }
+        catch (ArgumentException ex) { _err = ex.Message; return; }
+        _dlg = false;
+        Snackbar.Add($"已删除商品类别 {_code}", Severity.Success);
+    }
 
     void Toggle(string code) { if (!_open.Remove(code)) _open.Add(code); }
 }

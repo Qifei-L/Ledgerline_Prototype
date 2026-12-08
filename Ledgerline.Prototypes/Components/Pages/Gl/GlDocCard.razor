@@ -1,5 +1,6 @@
 @page "/gl/doc/{Id:int}"
 @page "/gl/doc/{DocNo}"
+@inject DocNavPopup DocNavPopup
 @inject GlBook Gl
 @using Ledgerline.Prototypes.Components.Pages.Finance
 
@@ -52,7 +53,7 @@
             </FastTab>
             @if (chargeLines.Count > 0)
             {
-                <FastTab Title="附加费分配（Item Charge Assignment）" Wide="true" Tip="每笔附加费分到了哪些收货的商品、各多少（本位币），计入这些商品的成本">
+                <FastTab Title="附加费分配" Wide="true">
                     <DataTable T="AssignRow" Items="AssignRows(chargeLines)" Columns="AssignCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
                 </FastTab>
             }
@@ -82,7 +83,7 @@
                     </Field>
                 }
                 <Field Label="查找分录" Summary="">
-                    <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(d.No)}&date={d.Date:yyyy-MM-dd}")" Typo="Typo.inherit">在查找分录页打开</MudLink>
+                    <MudLink OnClick="@(() => DocNavPopup.Open(d.No, d.Date))" Typo="Typo.inherit">查找分录</MudLink>
                 </Field>
             </FastTab>
         </ChildContent>
@@ -92,13 +93,13 @@
                 <FactRow Label="过账记录"><MudLink Href="@($"/gl/entries?register={d.RegisterNo}")" Typo="Typo.inherit">#@d.RegisterNo</MudLink></FactRow>
                 <FactRow Label="分录" Value="@($"{es.FirstOrDefault()?.No} – {es.LastOrDefault()?.No}")" />
                 <FactRow Label="借贷合计" Value="@es.Sum(e => e.Debit).ToString("N2")" />
-                <div class="ll-fb-note mt-2">查找分录（本单据在各表的分录）</div>
+                <div class="ll-fb-note mt-2">查找分录</div>
                 @foreach (var r in DocNav.Rows(Gl, d.No, d.Date))
                 {
                     <FactRow Label="@r.Table"><MudLink Href="@r.Href" Typo="Typo.inherit">@r.Count</MudLink></FactRow>
                 }
                 <div class="ll-fb-links">
-                    <MudLink Href="@($"/gl/navigate?doc={Uri.EscapeDataString(d.No)}&date={d.Date:yyyy-MM-dd}")" Typo="Typo.inherit">查找分录</MudLink>
+                    <MudLink OnClick="@(() => DocNavPopup.Open(d.No, d.Date))" Typo="Typo.inherit">查找分录</MudLink>
                 </div>
                 @if (d.AppliesToDocId == 0 && Gl.CorrectedBy(d) == null && d.Origin == "" && !receipt && d.Lines.All(l => l.ChargeNo == null && l.ReceiptIleNo == 0))
                 {
@@ -108,7 +109,6 @@
                         </MudButton>
                     </div>
                 }
-                <div class="ll-fb-note">已过账，不能修改或删除；更正要开贷项或冲销。</div>
             </CardFactBox>
         </FactBoxes>
     </CardPage>

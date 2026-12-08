@@ -132,6 +132,12 @@ public static class BulkItems
             foreach (var bus in new[] { "国内", "出口", "" })
                 if (!m.GeneralSetups.Any(g => g.GenBus == bus && g.GenProd == gp))
                     GlOps.PutGeneralSetup(m, new(bus, gp, bus == "" ? null : bus == "出口" ? "600102" : "600101", "640101", "1401", "1901"));
+        // Some generated items carry an 间接成本 %: their purchases need 已分摊间接费用.
+        if (m.Accounts.All(a => a.Code != "640190")) GlOps.AddAccount(m, new("640190", "已分摊间接费用"));
+        foreach (var gp in new[] { "钢材", "贵金属", "成品", "有色金属", "化工", "电子", "包材" })
+            foreach (var bus in new[] { "国内", "出口", "境外", "" })
+                if (m.GeneralSetups.FirstOrDefault(g => g.GenBus == bus && g.GenProd == gp) is { OverheadAppliedAccountId: 0 })
+                    GlOps.PutGeneralSetup(m, new(bus, gp, OverheadApplied: "640190"));
         foreach (var (gp, purchase) in new[] { ("办公", "6602"), ("辅料", "6601") })
             foreach (var bus in new[] { "国内", "出口", "" })
                 if (!m.GeneralSetups.Any(g => g.GenBus == bus && g.GenProd == gp))

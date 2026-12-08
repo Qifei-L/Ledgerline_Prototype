@@ -2,7 +2,7 @@
    Children: <FastTab> sections in ChildContent, <CardFactBox> sections in FactBoxes. *@
 <div class="ll-cardhead">
     <span class="ll-cardtitle">@Title</span>
-    @if (En != null) { <span class="ll-cardsub">@En</span> }
+    @if (Actions != null) { <MudSpacer /><div class="ll-card-actions">@Actions</div> }
 </div>
 <div class="@(FactBoxes == null ? "ll-cardpage nofb" : "ll-cardpage")">
     <div class="ll-cardmain">@ChildContent</div>
@@ -17,4 +17,6 @@
     [Parameter] public string? En { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? FactBoxes { get; set; }
+    /// Buttons on the right of the title (编辑, 删除 ...).
+    [Parameter] public RenderFragment? Actions { get; set; }
 }

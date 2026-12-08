@@ -1,9 +1,14 @@
 @page "/gl/items"
 @inject GlBook Gl
+@using Ledgerline.Prototypes.Components.Pages.Items
+@inject NavigationManager Nav
 
 <PageTitle>商品</PageTitle>
 <ActionBar>
-    <MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" />
+    <MudTooltip Text="按类别分组，汇总商品个数、库存数量和库存价值；行、列可以拖动调整" Placement="Placement.Bottom">
+        <MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" />
+    </MudTooltip>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/gl/items/new">新建商品</MudButton>
 </ActionBar>
 
 @{
@@ -14,8 +19,8 @@
 }
 
 @* Views: built-in and saved *@
-<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2">
-    <MudText Typo="Typo.caption">视图：</MudText>
+<div class="ll-views">
+    <span class="ll-views-label">视图</span>
     @foreach (var (name, filters) in ItemFilter.Predefined)
     {
         var fl = filters; var n = name;
@@ -27,68 +32,40 @@
         <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="@(_view == vv.Name ? Variant.Filled : Variant.Outlined)"
                  OnClick="@(() => UseView(vv.Name, vv.Filters))" OnClose="@(() => DeleteView(vv.Name))">@vv.Name</MudChip>
     }
-    <MudSpacer />
-    <MudTextField @bind-Value="_viewName" Placeholder="视图名称" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:150px" />
-    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SaveView" Disabled="@string.IsNullOrWhiteSpace(_viewName)">把当前筛选存为视图</MudButton>
-</MudStack>
+    @if (_saving)
+    {
+        <MudTextField @bind-Value="_viewName" Placeholder="视图名称" Margin="Margin.Dense" Variant="Variant.Outlined" AutoFocus="true" Immediate="true"
+                      OnKeyDown="@(e => { if (e.Key == "Enter") SaveView(); else if (e.Key == "Escape") _saving = false; })" Class="ll-views-name" />
+        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveView" Disabled="@string.IsNullOrWhiteSpace(_viewName)">保存</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { _saving = false; _viewName = null; })">取消</MudButton>
+    }
+    else
+    {
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _saving = true)">存为视图</MudButton>
+    }
+</div>
 @if (_msg != null) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_msg</MudAlert> }
 
-<MudGrid Spacing="2">
-    @* Filter pane *@
-    <MudItem xs="12" md="3" lg="2">
-        <MudPaper Elevation="1" Class="pa-2">
-            <MudTextField T="string" Value="_f.Search" ValueChanged="@(v => { _f.Search = v; Changed(); })" Placeholder="搜索编号或名称" Immediate="true" DebounceInterval="150"
-                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true" />
-            <div class="ll-zone-title mt-2">商品类别</div>
-            <div class="ll-tree">
-                <div class="@(_f.Category == null ? "on" : "")" @onclick="@(() => { _f.Category = null; Changed(); })">全部类别<span class="n">@Gl.M.Items.Count</span></div>
-                @{ var counts = CategoryCounts(); var hideBelow = int.MaxValue; }
-                @foreach (var (c, depth) in Gl.M.CategoryTree())
-                {
-                    if (depth > hideBelow) continue;
-                    hideBelow = int.MaxValue;
-                    var hasKids = Gl.M.Categories.Any(x => x.Parent == c.Code);
-                    var open = _open.Contains(c.Code);
-                    if (hasKids && !open) hideBelow = depth;
-                    var cat = c.Code;
-                    <div class="@(_f.Category == cat ? "on" : "")" style="padding-left:@(depth * 14 + 4)px" @onclick="@(() => { _f.Category = cat; Changed(); })">
-                        <span class="tg" @onclick="@(() => ToggleCat(cat))" @onclick:stopPropagation="true">@(hasKids ? (open ? "▾" : "▸") : "")</span>@cat<span class="n">@counts.GetValueOrDefault(cat)</span>
-                    </div>
-                }
-            </div>
-            @Pick("类型", _f.Type, v => _f.Type = v, ["库存", "服务", "非库存"])
-            @Pick("冻结", _f.Blocked, v => _f.Blocked = v, ["any", "none", "blocked", "sales", "purchase"], BlockedText)
-            @Pick("有库存", _f.HasStock?.ToString().ToLowerInvariant(), v => _f.HasStock = v == null ? null : v == "true", ["true", "false"], v => v == "true" ? "有" : "没有")
-            @Pick("计价方法", _f.Costing, v => _f.Costing = v, Enum.GetValues<CostingMethod>().Select(c => c.Text()).ToArray())
-            @Pick("一般产品过账组", _f.GenProd, v => _f.GenProd = v, Gl.M.GenProdGroups.Select(g => g.Code).ToArray())
-            @Pick("存货过账组", _f.InvGroup, v => _f.InvGroup = v, Gl.M.InvGroups.Select(g => g.Code).ToArray())
-            @Pick("税种", _f.Tax, v => _f.Tax = v, Gl.M.Taxes.Select(t => t.Code).ToArray())
-            @if (!_f.IsEmpty) { <MudButton Size="Size.Small" Variant="Variant.Text" Class="mt-2" OnClick="@(() => UseView("全部", new()))">清除筛选</MudButton> }
-        </MudPaper>
-    </MudItem>
-
-    <MudItem xs="12" md="9" lg="10">
-        <DrillBar Drill="_drill" OnChange="StateHasChanged" />
-        @if (_analysis)
-        {
-            <AnalysisMode Page="items" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="DrillTo" />
-        }
-        else
-        {
-            _rows = rows;
-            _values = values;
-            _sig = Signature();
-            <DataTable @ref="_table" T="Item" ServerData="LoadItems" Columns="Cols" PageKey="items" PageSize="100" RowHref="@(i => $"/gl/items/{i.Id}")" />
-        }
-    </MudItem>
-</MudGrid>
+<DrillBar Drill="_drill" OnChange="StateHasChanged" />
+@if (_analysis)
+{
+    <AnalysisMode Page="items" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="DrillTo" />
+}
+else
+{
+    _rows = rows;
+    _values = values;
+    Stock();
+    _sig = Signature();
+    <DataTable @ref="_table" T="Item" ServerData="LoadItems" Columns="Cols" PageKey="items" PageSize="100" RowHref="@(i => $"/gl/items/{i.Id}")" Toolbar="FilterBar" />
+}
 
 @code {
     ItemFilter _f = new();
     Dictionary<string, List<string>> _drill = new();
-    bool _analysis;
+    bool _analysis, _saving, _filtersOpen;
     string? _view = "全部", _viewName, _msg;
-    readonly HashSet<string> _open = new();
+    const string GenProdTitle = "产品科目组", InvGroupTitle = "存货科目组";
     DataTable<Item>? _table;
     List<Item> _rows = [];
     Dictionary<int, decimal> _values = new();
@@ -103,9 +80,7 @@
         {
             _f.Category = CategoryParam;
             _view = null;
-            foreach (var c in Gl.M.CategoryPath(CategoryParam)) _open.Add(c);
         }
-        foreach (var c in Gl.M.Categories.Where(c => c.Parent == null)) _open.Add(c.Code);
     }
 
     static readonly AnaLayout DefaultLayout = new()
@@ -115,12 +90,94 @@
     };
 
     static string BlockedText(string v) => v switch { "any" => "任一冻结", "none" => "未冻结", "blocked" => "冻结", "sales" => "销售冻结", _ => "采购冻结" };
+    static string HasStockText(string v) => v == "true" ? "有" : "没有";
 
     RenderFragment Pick(string label, string? value, Action<string?> set, string[] options, Func<string, string>? text = null) => __builder =>
     {
-        <MudSelect T="string" Value="value" ValueChanged="@(v => { set(v); Changed(); })" Label="@label" Clearable="true" Dense="true" Margin="Margin.Dense" Class="mt-1">
+        <MudSelect T="string" Value="value" ValueChanged="@(v => { set(v); Changed(); })" Label="@label" Clearable="true" Dense="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3">
             @foreach (var o in options) { <MudSelectItem T="string" Value="o">@(text?.Invoke(o) ?? o)</MudSelectItem> }
         </MudSelect>
+    };
+
+    /// The panel's filters that are set, each with how to clear it.
+    List<(string Text, Action Clear)> ActiveFilters()
+    {
+        var a = new List<(string, Action)>();
+        if (_f.Category != null) a.Add(($"类别：{(_f.Category == ItemFilter.NoCategory ? "没有类别" : _f.Category)}", () => _f.Category = null));
+        if (_f.Search != null) a.Add(($"搜索：{_f.Search}", () => _f.Search = null));
+        if (_f.Type != null) a.Add(($"类型：{_f.Type}", () => _f.Type = null));
+        if (_f.Blocked != null) a.Add(($"冻结：{BlockedText(_f.Blocked)}", () => _f.Blocked = null));
+        if (_f.HasStock != null) a.Add(($"有库存：{(_f.HasStock == true ? "有" : "没有")}", () => _f.HasStock = null));
+        if (_f.Costing != null) a.Add(($"计价方法：{_f.Costing}", () => _f.Costing = null));
+        if (_f.GenProd != null) a.Add(($"{GenProdTitle}：{_f.GenProd}", () => _f.GenProd = null));
+        if (_f.InvGroup != null) a.Add(($"{InvGroupTitle}：{_f.InvGroup}", () => _f.InvGroup = null));
+        if (_f.Tax != null) a.Add(($"税种：{_f.Tax}", () => _f.Tax = null));
+        return a;
+    }
+
+    /// 商品类别: the tree as an indented list, with the item count (sub-categories included).
+    RenderFragment CategoryPick() => __builder =>
+    {
+        var counts = CategoryCounts();
+        <MudSelect T="string" Value="_f.Category" ValueChanged="@(v => { _f.Category = v; Changed(); })" Label="商品类别" Clearable="true" Dense="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3">
+            @foreach (var (c, depth) in Gl.M.CategoryTree())
+            {
+                <MudSelectItem T="string" Value="c.Code" Style="@($"padding-left:{16 + depth * 16}px")">
+                    <span>@c.Code</span><span class="ll-select-count">@counts.GetValueOrDefault(c.Code)</span>
+                </MudSelectItem>
+            }
+            @{ var none = Gl.M.Items.Count(i => i.Category == null); }
+            @if (none > 0)
+            {
+                <MudSelectItem T="string" Value="ItemFilter.NoCategory">没有类别<span class="ll-select-count">@none</span></MudSelectItem>
+            }
+        </MudSelect>
+    };
+
+    void ClearPanelFilters()
+    {
+        foreach (var (_, clear) in ActiveFilters()) clear();
+        Changed();
+    }
+
+    /// Left of the table toolbar: the 筛选 button with its box (opens under the button, applies at once,
+    /// closes on a click outside or Esc) and a chip per chosen filter.
+    RenderFragment FilterBar => __builder =>
+    {
+        var active = ActiveFilters();
+        <div class="ll-filter-anchor">
+            <MudButton Size="Size.Small" Variant="@(active.Count > 0 ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" DropShadow="false"
+                       StartIcon="@Icons.Material.Outlined.FilterList" OnClick="@(() => _filtersOpen = !_filtersOpen)">筛选@(active.Count > 0 ? $" {active.Count}" : "")</MudButton>
+            <MudPopover Open="_filtersOpen" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Elevation="3" Class="ll-filter-pop">
+                <div class="ll-filter-box" tabindex="-1" @onkeydown="@(e => { if (e.Key == "Escape") _filtersOpen = false; })">
+                    <div class="ll-filter-grid">
+                        <div>
+                            @CategoryPick()
+                            @Pick("类型", _f.Type, v => _f.Type = v, ["库存", "服务", "非库存"])
+                            @Pick("冻结", _f.Blocked, v => _f.Blocked = v, ["any", "none", "blocked", "sales", "purchase"], BlockedText)
+                            @Pick("有库存", _f.HasStock?.ToString().ToLowerInvariant(), v => _f.HasStock = v == null ? null : v == "true", ["true", "false"], HasStockText)
+                        </div>
+                        <div>
+                            @Pick("计价方法", _f.Costing, v => _f.Costing = v, Enum.GetValues<CostingMethod>().Select(c => c.Text()).ToArray())
+                            @Pick(GenProdTitle, _f.GenProd, v => _f.GenProd = v, Gl.M.GenProdGroups.Select(g => g.Code).ToArray())
+                            @Pick(InvGroupTitle, _f.InvGroup, v => _f.InvGroup = v, Gl.M.InvGroups.Select(g => g.Code).ToArray())
+                            @Pick("税种", _f.Tax, v => _f.Tax = v, Gl.M.Taxes.Select(t => t.Code).ToArray())
+                        </div>
+                    </div>
+                    <div class="ll-filter-foot">
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(active.Count == 0)" OnClick="ClearPanelFilters">清除</MudButton>
+                    </div>
+                </div>
+            </MudPopover>
+        </div>
+        @if (_filtersOpen) { <div class="ll-filter-backdrop" @onclick="@(() => _filtersOpen = false)"></div> }
+        @foreach (var (text, clear) in active)
+        {
+            var c = clear;
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClose="@(() => { c(); Changed(); })">@text</MudChip>
+        }
     };
 
     void Changed() { _view = null; _msg = null; }
@@ -135,9 +192,10 @@
 
     void SaveView()
     {
+        if (string.IsNullOrWhiteSpace(_viewName)) return;
         lock (Gl)
         {
-            try { _view = Gl.SaveView("items", _viewName!, _f.ToDict()).Name; Gl.Save(); _viewName = null; }
+            try { _view = Gl.SaveView("items", _viewName!, _f.ToDict()).Name; Gl.Save(); _viewName = null; _saving = false; }
             catch (ArgumentException e) { _msg = e.Message; }
         }
     }
@@ -148,30 +206,79 @@
         if (_view == name) _view = null;
     }
 
-    void ToggleCat(string code) { if (!_open.Remove(code)) _open.Add(code); }
     static string Blocked(Item i) => ItemFilter.BlockText(i) == "否" ? "" : ItemFilter.BlockText(i);
     static string Tracking(Item i) => i.Tracking == TrackingCode.None ? "" : i.Tracking.Text();
 
     List<DataCol<Item>> Cols => _cols ??=
     [
         DataCol<Item>.Text("no", "编号", i => i.No),
-        DataCol<Item>.Text("name", "名称", i => i.Name, MinWidth: 160, Href: i => $"/gl/items/{i.Id}"),
+        DataCol<Item>.Text("name", "名称", i => i.Name, MinWidth: 160, Href: i => $"/gl/items/{i.Id}", Cell: NameCell),
+        DataCol<Item>.Text("barcode", "条码", i => i.Barcode, Default: false),
         DataCol<Item>.Text("type", "类型", i => i.Type.Text()),
         DataCol<Item>.Text("category", "商品类别", i => i.Category ?? ""),
         DataCol<Item>.Text("unit", "基本计量单位", i => i.Unit),
         DataCol<Item>.Text("costing", "计价方法", i => i.Costing.Text(), Default: false),
-        DataCol<Item>.Text("genProd", "一般产品过账组", i => i.GenProd, Default: false),
-        DataCol<Item>.Text("invGroup", "存货过账组", i => i.InvGroup, Default: false),
+        DataCol<Item>.Text("genProd", GenProdTitle, i => i.GenProd, Default: false),
+        DataCol<Item>.Text("invGroup", InvGroupTitle, i => i.InvGroup, Default: false),
         DataCol<Item>.Text("salesTax", "销售税种", i => Gl.M.TaxLabels(i.SalesTaxIds), Default: false),
         DataCol<Item>.Text("purchTax", "采购税种", i => Gl.M.TaxLabels(i.PurchaseTaxIds), Default: false),
         DataCol<Item>.Text("tracking", "追踪代码", i => Tracking(i), Default: false),
-        DataCol<Item>.Money("price", "单价", i => i.UnitPrice, Sum: false),
+        DataCol<Item>.Money("price", "单价", i => i.UnitPrice, Sum: false, BlankZero: true),
         DataCol<Item>.Money("cost", "单位成本", i => Gl.UnitCost(i), Sum: false, Default: false),
         DataCol<Item>.Number("qty", "库存数量", i => Gl.ItemQty(i.Id), Format: "#,0.###", BlankZero: true),
+        DataCol<Item>.Number("onPo", "采购在途", i => _onPo.GetValueOrDefault(i.Id), Format: "#,0.###", BlankZero: true, Default: false),
+        DataCol<Item>.Number("onSo", "销售待发", i => _onSo.GetValueOrDefault(i.Id), Format: "#,0.###", BlankZero: true, Default: false),
+        DataCol<Item>.Number("avail", "可用量", i => Available(i), Format: "#,0.###", BlankZero: true, Cell: AvailCell),
         DataCol<Item>.Money("value", "库存价值", i => _values.GetValueOrDefault(i.Id), Sum: false, BlankZero: true),
-        DataCol<Item>.Text("blocked", "冻结", i => Blocked(i)),
+        DataCol<Item>.Text("blocked", "冻结", i => Blocked(i), Default: false),
+        .. LocationCols(),
     ];
+
+    // ---- 可用量 and stock per location ----
+
+    Dictionary<int, decimal> _onPo = new(), _onSo = new();
+    Dictionary<(int Item, int Loc), decimal> _locQty = new();
+
+    /// Open order quantities and stock per location, once per render (not per cell).
+    void Stock()
+    {
+        _onPo = new(); _onSo = new();
+        foreach (var o in Gl.M.Orders.Where(o => o.Status == OrderStatus.Open))
+            foreach (var l in o.Lines.Where(l => l.ItemId != 0 && l.OutstandingQty != 0))
+            {
+                var d = o.Side == OrderSide.Purchase ? _onPo : _onSo;
+                d[l.ItemId] = d.GetValueOrDefault(l.ItemId) + l.OutstandingQty;
+            }
+        _locQty = Gl.Iles.GroupBy(e => ((int)e.ItemId, (int)e.LocationId)).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty));
+    }
+
+    /// 可用量 = 库存 + 采购在途 − 销售待发 (the same figure 补货计划 compares with the reorder point).
+    decimal Available(Item i) => i.Type != ItemType.Inventory ? 0 : Gl.ItemQty(i.Id) + _onPo.GetValueOrDefault(i.Id) - _onSo.GetValueOrDefault(i.Id);
+
+    RenderFragment AvailCell(Item i) => __builder =>
+    {
+        if (i.Type != ItemType.Inventory) return;
+        var a = Available(i);
+        var p = Gl.M.Plannings.FirstOrDefault(x => x.ItemId == i.Id);
+        var low = p != null && a <= p.ReorderPoint;
+        <span class="@(low ? "ll-neg" : null)" title="@(low ? $"不高于再订货点 {p!.ReorderPoint:0.###}" : null)">@(a == 0 ? "" : a.ToString("#,0.###"))</span>
+    };
+
+    decimal LocQty(int item, int loc) => _locQty.GetValueOrDefault((item, loc));
+
+    /// One stock column per location; shown by default when there are only a few locations.
+    List<DataCol<Item>> LocationCols() => Gl.M.Locations
+        .Select(l => DataCol<Item>.Number($"loc{l.Id}", $"库存·{l.Name}", i => LocQty(i.Id, l.Id), Format: "#,0.###", BlankZero: true,
+            Default: Gl.M.Locations.Count <= 3))
+        .ToList();
     List<DataCol<Item>>? _cols;
+
+    /// The name links to the card; a blocked item gets a small tag after it (the 冻结 column stays for export and search).
+    static RenderFragment NameCell(Item i) => __builder =>
+    {
+        <a class="ll-dt-link" href="@($"/gl/items/{i.Id}")" title="@i.Name">@i.Name</a>
+        @if (Blocked(i) is { Length: > 0 } b) { <span class="ll-tag-warn">@b</span> }
+    };
 
     /// One page from the filtered items (the same filter as GET /api/items), with the grid's column filters, search and sort.
     Task<GridData<Item>> LoadItems(GridState<Item> state, string? search)

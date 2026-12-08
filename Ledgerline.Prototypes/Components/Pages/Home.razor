@@ -1,193 +1,138 @@
 @page "/"
-@using Ledgerline.Application.BcConfig
-@using Ledgerline.Application.Platform
-@using Ledgerline.Domain.Abstractions
-@using Ledgerline.Domain.BcConfig
+@using Ledgerline.Application.Ai
+@using Ledgerline.Domain.Ai
 @inject GlBook Gl
-@inject BcConfigService BcConfig
-@inject MultiBookManager Books
-@inject IUserStore UserStore
+@inject ILlmClient Llm
+@inject AccountingSkillsService Skills
 
-<PageTitle>@(_workbench?.Profile.Title ?? "工作台") · @Gl.Company.Name</PageTitle>
+<PageTitle>首页 · @Gl.Company.Name</PageTitle>
 
-@{
-    var quickActions = (_workbench?.Profile.QuickActions ?? [])
-        .Select(qa => (qa.Label, Href: BcUiHelper.MapMudRoute(qa.Route)))
-        .DistinctBy(x => x.Href, StringComparer.OrdinalIgnoreCase)
-        .Take(6)
-        .ToList();
-
-    var cues = (_workbench?.Profile.Cues ?? []).Take(6).ToList();
-
-    var recentDocs = Gl.Docs
-        .Where(d => d.Posted)
-        .OrderByDescending(d => d.Date)
-        .ThenByDescending(d => d.RegisterNo)
-        .Take(12)
-        .ToList();
-}
-
-@* ---------- Compact 1-Line Role Center Header ---------- *@
-<div class="ll-page-head" style="align-items:center;margin-bottom:12px">
-    <h1 class="ll-title" style="margin:0">@(_workbench?.Profile.Title ?? "工作台")</h1>
-
-    <div class="ll-head-actions">
-        <div class="ll-seg" role="tablist" aria-label="选择角色">
-            @foreach (var r in RoleTabs)
-            {
-                var code = r.Code;
-                <button type="button" class="ll-seg-btn @(_role == code ? "active" : "")" @onclick="@(() => SelectRole(code))">
-                    @r.Label
-                </button>
-            }
-        </div>
-    </div>
-</div>
-
-@* ---------- Quick Actions + Live Cues (Single Compact Card) ---------- *@
-<div class="ll-surface-card mb-4">
-    @if (quickActions.Count > 0)
-    {
-        <div class="ll-card-toolbar" style="padding:10px 16px">
-            <div class="d-flex align-center flex-wrap gap-2">
-                <span style="font-size:0.74rem;font-weight:700;color:var(--ll-muted);letter-spacing:0.04em">快捷操作</span>
-                @for (var i = 0; i < quickActions.Count; i++)
-                {
-                    var qa = quickActions[i];
-                    <a href="@qa.Href" class="ll-rep-btn @(i == 0 ? "primary" : "")" style="height:28px;font-size:0.78rem">@qa.Label</a>
-                }
+<div class="ll-ai">
+    <aside class="ll-ai-side">
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" FullWidth="true" OnClick="NewChat">新对话</MudButton>
+        <div class="ll-ai-side-title">历史记录</div>
+        @{ var chats = AiChatStore.List(Book); }
+        @if (chats.Count == 0)
+        {
+            <div class="ll-ai-empty">还没有对话</div>
+        }
+        @foreach (var c in chats)
+        {
+            var id = c.Id;
+            <div class="ll-ai-hist @(_chat?.Id == id ? "active" : "")" @onclick="@(() => Open(id))" title="@c.Title">
+                <div class="ll-ai-hist-text">
+                    <div class="ll-ai-hist-title">@c.Title</div>
+                    <div class="ll-ai-hist-date">@When(c.Updated)</div>
+                </div>
+                <span @onclick:stopPropagation="true">
+                    <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Class="ll-ai-hist-del" OnClick="@(() => Delete(id))" aria-label="删除" />
+                </span>
             </div>
-        </div>
-    }
+        }
+    </aside>
 
-    @if (cues.Count > 0)
-    {
-        <div class="ll-stat-bar" style="border-bottom:0">
-            @for (var i = 0; i < cues.Count; i++)
-            {
-                var cue = cues[i];
-                if (i > 0) { <span class="ll-stat-sep"></span> }
-                <a href="@BcUiHelper.MapMudRoute(cue.Route)" class="ll-stat-item" style="text-decoration:none" title="@cue.Description">
-                    <span class="k">@cue.Label</span>
-                    <span class="v" style="@CueColor(cue)">
-                        @if (cue.Amount.HasValue && cue.Unit == "元")
-                        {
-                            @cue.Amount.Value.ToString("N2")
-                        }
-                        else if (cue.Amount.HasValue && cue.Amount.Value != 0m)
-                        {
-                            @($"{cue.Count}{cue.Unit} · {cue.Amount.Value:N2}")
-                        }
-                        else
-                        {
-                            @($"{cue.Count} {cue.Unit}")
-                        }
-                    </span>
-                </a>
-            }
-        </div>
-    }
-</div>
-
-@* ---------- Recent Posted Documents ---------- *@
-<div class="ll-surface-card">
-    <div class="ll-card-toolbar" style="padding:10px 16px">
-        <span style="font-weight:600;font-size:0.86rem;color:var(--ll-text)">最近已过账单据</span>
-        <a href="/gl" class="ll-amt-link" style="font-size:0.78rem">全部单据 →</a>
-    </div>
-
-    <div class="ll-coa-wrap">
-        <table class="ll-coa-table">
-            <thead>
-                <tr>
-                    <th style="width:128px">单据号</th>
-                    <th style="width:128px">类型</th>
-                    <th style="width:108px">日期</th>
-                    <th style="min-width:150px">往来方</th>
-                    <th style="min-width:220px">摘要</th>
-                    <th class="r" style="width:136px">金额</th>
-                </tr>
-            </thead>
-            <tbody>
-                @if (recentDocs.Count == 0)
-                {
-                    <tr>
-                        <td colspan="6" style="text-align:center;padding:24px;color:var(--ll-muted)">暂无已过账单据</td>
-                    </tr>
-                }
-                else
-                {
-                    @foreach (var d in recentDocs)
+    <section class="ll-ai-main">
+        @if (_chat == null || _chat.Messages.Count == 0)
+        {
+            <div class="ll-ai-welcome">
+                <div class="ll-ai-hello">有什么可以帮你？</div>
+                <div class="ll-ai-sub">@Gl.Company.Name</div>
+                @Input()
+            </div>
+        }
+        else
+        {
+            <div class="ll-ai-scroll">
+                <div class="ll-ai-msgs">
+                    @foreach (var m in _chat.Messages)
                     {
-                        var summary = DocSummary(d);
-                        var amt = DocAmount(d);
-                        <tr>
-                            <td><a href="@($"/gl/doc/{d.No}")" class="ll-amt-link"><span class="ll-coa-code">@d.No</span></a></td>
-                            <td>@d.Kind.Text()</td>
-                            <td class="ll-num">@d.Date.ToString("yyyy-MM-dd")</td>
-                            <td>@(d.ContactId != 0 ? Gl.M.ContactById(d.ContactId)?.Name ?? "—" : "—")</td>
-                            <td><div class="ll-cut" title="@summary">@(string.IsNullOrWhiteSpace(summary) ? "—" : summary)</div></td>
-                            <td class="ll-amt">@amt.ToString("N2")</td>
-                        </tr>
+                        <div class="ll-ai-msg @(m.Role == "user" ? "user" : "bot")">
+                            <div class="ll-ai-bubble">@m.Text</div>
+                        </div>
                     }
-                }
-            </tbody>
-        </table>
-    </div>
+                    @if (_busy)
+                    {
+                        <div class="ll-ai-msg bot"><div class="ll-ai-bubble ll-ai-wait">正在思考…</div></div>
+                    }
+                </div>
+            </div>
+            <div class="ll-ai-bottom">@Input()</div>
+        }
+    </section>
 </div>
 
 @code {
-    static readonly (string Code, string Label)[] RoleTabs =
-    [
-        (RoleCenterCodes.CFO, "财务主管"),
-        (RoleCenterCodes.Accountant, "会计"),
-        (RoleCenterCodes.SalesClerk, "销售"),
-        (RoleCenterCodes.PurchasingAgent, "采购"),
-        (RoleCenterCodes.WarehouseManager, "仓管"),
-        (RoleCenterCodes.Admin, "管理员")
-    ];
+    AiChat? _chat;
+    string _text = "";
+    bool _busy;
 
-    string _role = RoleCenterCodes.CFO;
-    RoleCenterWorkbench? _workbench;
+    string Book => Gl.Company.Code;
 
-    protected override void OnInitialized() => SelectRole(_role);
+    RenderFragment Input() =>
+        @<div class="ll-ai-input">
+            <textarea rows="3" placeholder="输入问题，Enter 发送，Shift+Enter 换行" @bind="_text" @bind:event="oninput" @onkeyup="KeyUp" disabled="@_busy"></textarea>
+            <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_text))" OnClick="Send" aria-label="发送" />
+        </div>;
 
-    void SelectRole(string code)
+    static string When(DateTime d) => d.Date == DateTime.Today ? d.ToString("HH:mm") : d.Year == DateTime.Today.Year ? d.ToString("M月d日") : d.ToString("yyyy-MM-dd");
+
+    void NewChat() { _chat = null; _text = ""; }
+
+    void Open(string id) { _chat = AiChatStore.Get(id); _text = ""; }
+
+    void Delete(string id)
     {
-        _role = code;
+        AiChatStore.Delete(id);
+        if (_chat?.Id == id) _chat = null;
+    }
+
+    async Task KeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey) await Send();
+    }
+
+    async Task Send()
+    {
+        var text = _text.Trim();
+        if (text == "" || _busy) return;
+        _text = "";
+        _chat ??= new AiChat { Book = Book, Title = text.Length > 30 ? text[..30] + "…" : text };
+        _chat.Messages.Add(new("user", text, DateTime.Now));
+        AiChatStore.Save(_chat);
+        _busy = true;
+        StateHasChanged();
+
         try
         {
-            var bookId = BcUiHelper.ResolveBookId(Gl, Books);
-            var userId = BcUiHelper.ResolveAdminUserId(UserStore);
-            _workbench = BcConfig.GetRoleCenterForUser(bookId, userId, code);
+            var msgs = new List<LlmMessage> { new("system", SystemPrompt()) };
+            msgs.AddRange(_chat.Messages.Select(m => new LlmMessage(m.Role, m.Text)));
+            var resp = await Llm.CompleteAsync(new LlmRequest(msgs));
+            _chat.Messages.Add(new("assistant", resp.Content, DateTime.Now));
         }
-        catch
+        catch (Exception ex)
         {
-            _workbench = null;
+            _chat.Messages.Add(new("assistant", $"出错了：{ex.Message}", DateTime.Now));
+        }
+        finally
+        {
+            _busy = false;
+            AiChatStore.Save(_chat);
         }
     }
 
-    static decimal DocAmount(GlDoc d) => d.Kind == GlKind.Journal
-        ? d.Lines.Sum(l => l.Debit)
-        : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty == 0m ? 1m : l.Qty) * l.Price));
-
-    string DocSummary(GlDoc d) =>
-        string.Join("；", d.Lines
-            .Select(l => !string.IsNullOrWhiteSpace(l.Memo)
-                ? l.Memo
-                : l.ItemId != 0
-                    ? $"{Gl.M.ItemById(l.ItemId)?.Name} × {Math.Abs(l.Qty):0.###}"
-                    : l.AccountId != 0
-                        ? Gl.M.AccLabel(l.AccountId)
-                        : "")
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .Take(2));
-
-    static string CueColor(RoleCueDef cue) => cue.Tone switch
+    string SystemPrompt()
     {
-        "danger" when cue.Count > 0 => "color:var(--ll-danger)",
-        "warning" when cue.Count > 0 => "color:var(--ll-warn)",
-        "success" => "color:var(--ll-success)",
-        _ => ""
-    };
+        var baseSystem = Skills.GetSystemPrompt();
+        var sb = new System.Text.StringBuilder(string.IsNullOrWhiteSpace(baseSystem)
+            ? "You are the Ledgerline AI accounting assistant. Answer concisely, in the user's language."
+            : baseSystem);
+        lock (Gl)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"Company: {Gl.Company.Name} | Work date: {Gl.WorkDate:yyyy-MM-dd}");
+            sb.AppendLine($"Accounts: {Gl.M.Accounts.Count}, posted documents: {Gl.Docs.Count(d => d.Posted)}, G/L entries: {Gl.Entries.Count}");
+        }
+        return sb.ToString();
+    }
 }

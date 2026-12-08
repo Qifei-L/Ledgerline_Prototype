@@ -1,5 +1,6 @@
 @inherits LayoutComponentBase
 @implements IDisposable
+@inject DocNavPopup DocNavPopup
 @inject NavigationManager Nav
 @inject GlBook Gl
 
@@ -10,7 +11,7 @@
 
 @{
     var path = PageMap.PathOf(Nav.Uri);
-    var (cur, detail) = PageMap.Resolve(path, CrumbName);
+    var (cur, detail) = PageMap.Resolve(PageMap.KeyOf(Nav.Uri), CrumbName);
     var module = cur?.Module;
 }
 <MudLayout>
@@ -19,41 +20,7 @@
             <span class="ll-brand-mark">L</span>
             <span class="ll-brand-text">Ledgerline</span>
         </a>
-        <nav class="ll-tabs" aria-label="主导航">
-            @foreach (var m in PageMap.Modules)
-            {
-                var mod = m;
-                var modGroups = PageMap.All.Where(x => x.Module == mod).GroupBy(x => x.Group).ToList();
-                <MudMenu ActivationEvent="MouseEvent.MouseOver" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft"
-                         Dense="true" MaxHeight="480" PopoverClass="ll-nav-popover" ListClass="ll-nav-menu-list">
-                    <ActivatorContent>
-                        <a href="@PageMap.ModuleHome(mod)" class="ll-tab @(mod == module ? "active" : "")">
-                            <span>@mod</span>
-                            <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Class="ll-tab-caret" />
-                        </a>
-                    </ActivatorContent>
-                    <ChildContent>
-                        @for (var gi = 0; gi < modGroups.Count; gi++)
-                        {
-                            var g = modGroups[gi];
-                            if (gi > 0)
-                            {
-                                <MudDivider Class="my-1" />
-                            }
-                            <div class="ll-menu-grp">@g.Key</div>
-                            @foreach (var p in g)
-                            {
-                                <MudMenuItem Href="@p.Path" Icon="@p.Icon"
-                                             Class="@(p == cur ? "ll-menu-item active" : "ll-menu-item")">
-                                    @p.Name
-                                </MudMenuItem>
-                            }
-                        }
-                    </ChildContent>
-                </MudMenu>
-            }
-        </nav>
-        <MudSpacer />
+        <TopNav Current="cur">
         @* 公司 (BC: one company per country): switching saves this company's book and opens the other one, for every open page. *@
         <div class="ll-company-sel mr-2" style="width:236px">
             <MudSelect T="string" Value="@Gl.Company.Code" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
@@ -64,11 +31,7 @@
                 }
             </MudSelect>
         </div>
-        <div class="ll-search" style="width:200px">
-            <MudTextField T="string" @bind-Value="_search" Placeholder="查单据号，回车跳转" Variant="Variant.Outlined" Margin="Margin.Dense"
-                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" IconSize="Size.Small"
-                          OnKeyUp="@(e => { if (e.Key == "Enter") Search(); })" Immediate="true" />
-        </div>
+        </TopNav>
     </MudAppBar>
 
     <MudMainContent Class="ll-main-full">
@@ -90,14 +53,14 @@
     </MudMainContent>
 </MudLayout>
 
+<DocNavDialog />
+
 <div id="blazor-error-ui" data-nosnippet>
     出错了。<a href="." class="reload">重新加载</a>
     <span class="dismiss">🗙</span>
 </div>
 
 @code {
-    string? _search;
-
     readonly MudTheme _theme = new()
     {
         PaletteLight = new PaletteLight
@@ -127,8 +90,17 @@
         {
             Default = new DefaultTypography
             {
-                FontFamily = ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", "sans-serif"]
-            }
+                FontFamily = ["system-ui", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", "sans-serif"],
+                FontSize = "14px"
+            },
+            Body1 = new Body1Typography { FontSize = "14px" },
+            Body2 = new Body2Typography { FontSize = "13px" },
+            Caption = new CaptionTypography { FontSize = "12px" },
+            Button = new ButtonTypography { FontSize = "13px", TextTransform = "none" },
+            Subtitle1 = new Subtitle1Typography { FontSize = "15px" },
+            Subtitle2 = new Subtitle2Typography { FontSize = "14px" },
+            H6 = new H6Typography { FontSize = "16px" },
+            H5 = new H5Typography { FontSize = "20px" }
         }
     };
 
@@ -140,7 +112,7 @@
         "/ar/customers/" => Gl.M.ContactById(id) is { } c ? $"{c.Cust.No} {c.Name}".Trim() : null,
         "/ap/vendors/" => Gl.M.ContactById(id) is { } v ? $"{v.Vend.No} {v.Name}".Trim() : null,
         "/gl/items/" => Gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}".Trim() : null,
-        "/gl/tracking/" => Gl.M.ItemById(id) is { } t ? $"批号/序列号 · {t.No} {t.Name}".Trim() : null,
+        "/gl/tracking/" => Gl.M.ItemById(id) is { } t ? $"{t.No} {t.Name}".Trim() : null,
         "/gl/doc/" => Gl.Doc(id) is { } d ? $"{d.Kind.Text()} {d.No}" : null,
         _ => null,
     };
@@ -155,11 +127,4 @@
     }
 
     public void Dispose() => Nav.LocationChanged -= Changed;
-
-    void Search()
-    {
-        if (string.IsNullOrWhiteSpace(_search)) return;
-        Nav.NavigateTo($"/gl/navigate?doc={Uri.EscapeDataString(_search.Trim())}");
-        _search = "";
-    }
 }

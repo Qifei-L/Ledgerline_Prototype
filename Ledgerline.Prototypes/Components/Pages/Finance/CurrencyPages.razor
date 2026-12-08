@@ -10,14 +10,14 @@
 {
     <PageTitle>币种</PageTitle>
     <ActionBar />
-    <MudText Typo="Typo.caption" Class="d-block mb-2">本位币是 @Gl.Company.Currency（不用建）。汇率：1 外币 = 汇率 本位币，从起始日期起有效；调整汇率是汇率调整用的。</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mb-2">本位币：@Gl.Company.Currency</MudText>
     @if (Gl.M.Currencies.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">这家公司没有外币。</MudText> }
     @foreach (var c in Gl.M.Currencies)
     {
         var rates = Gl.M.ExchRates.Where(r => r.Currency == c.Code).OrderByDescending(r => r.StartingDate).ToList();
         <MudPaper Elevation="0" Class="pa-3 mb-3" Style="border:1px solid var(--ll-border);max-width:1000px">
             <div class="d-flex flex-wrap gap-6 mb-2">
-                <span class="ll-title" style="font-size:1.1rem">@c.Code</span><span>@c.Description</span><span>金额小数位 @c.Decimals</span>
+                <span class="ll-title" style="font-size:var(--ll-fs-md)">@c.Code</span><span>@c.Description</span><span>金额小数位 @c.Decimals</span>
                 <span>未结清客户分录 @Gl.CvEntries.Count(e => e.Currency == c.Code && e.Open && e.Side == CvSide.Customer)，供应商分录 @Gl.CvEntries.Count(e => e.Currency == c.Code && e.Open && e.Side == CvSide.Vendor)，银行账户 @Gl.M.BankAccounts.Count(b => b.Currency == c.Code)</span>
             </div>
             <div class="d-flex flex-wrap gap-6">
@@ -31,12 +31,9 @@
                             <tr><td>已实现损失科目</td><td>@Gl.M.AccLabel(c.RealizedLossesAccId)</td></tr>
                         </tbody>
                     </MudSimpleTable>
-                    <MudText Typo="Typo.caption" Class="d-block mt-1" Style="max-width:380px">
-                        核销时的汇兑差额记已实现；汇率调整对未结清的客户 / 供应商分录记未实现（核销时按比例冲回）；外币银行账户的调整记已实现。
-                    </MudText>
                 </div>
                 <div>
-                    <MudText Typo="Typo.subtitle2">货币汇率（Currency Exchange Rates）</MudText>
+                    <MudText Typo="Typo.subtitle2">货币汇率</MudText>
                     <MudSimpleTable Dense="true" Hover="true">
                         <thead><tr><th>起始日期</th><th style="text-align:right">汇率</th><th style="text-align:right">调整汇率</th></tr></thead>
                         <tbody>

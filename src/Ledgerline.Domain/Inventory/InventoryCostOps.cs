@@ -32,6 +32,22 @@ public static class InventoryCostOps
         return c;
     }
 
+    /// 删除商品附加费: not once a document, value entry or note draft carries it (each one named in the error).
+    public static ItemCharge DeleteCharge(GlBook gl, int id)
+    {
+        var m = gl.M;
+        var c = m.ItemCharges.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到商品附加费 #{id}");
+        var used = new List<string>();
+        used.AddRange(gl.Docs.Where(d => d.Lines.Any(l => l.ChargeId == id || l.ChargeNo == c.No)).Select(d => $"单据 {d.No}"));
+        if (gl.Values.Any(v => v.ChargeNo == c.No)) used.Add("价值分录");
+        used.AddRange(m.NoteDrafts.Where(d => d.Lines.Any(l => l.ChargeNo == c.No)).Select(d => $"通知单草稿 {d.No}"));
+        if (used.Count > 0)
+            throw new ArgumentException($"商品附加费 {c.No} 已经用过，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
+        m.ItemCharges.Remove(c);
+        m.Log("商品附加费", c.No, "附加费", $"{c.No} {c.Description}", null, "删除");
+        return c;
+    }
+
     public static InventorySettings SetInventorySettings(BcMaster m, InventorySettingsReq r)
     {
         // 存货功能开关 first, before anything changes.

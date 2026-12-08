@@ -3,11 +3,8 @@
 
 <PageTitle>税额试算</PageTitle>
 <ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">
-    输入金额并选择税种，实时预览过账时的税基、税额、分配行科目与报表标签。
-</MudText>
 <MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
-    <MudSelect T="int" @bind-Value="_taxId" Label="税种（Tax）" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
+    <MudSelect T="int" @bind-Value="_taxId" Label="税种" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
         @foreach (var v in Gl.M.Taxes.Where(t => !t.IsWithholding)) { <MudSelectItem T="int" Value="v.Id">@v.Label</MudSelectItem> }
     </MudSelect>
     <MudSelect T="TaxUse" @bind-Value="_use" Label="用途" Dense="true" Margin="Margin.Dense" Style="max-width:110px">

@@ -40,12 +40,18 @@
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
-        <span style="color:var(--ll-muted);font-size:0.8rem;font-weight:500">截至日期</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
         <div class="ll-search" style="width:142px">
             <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
         </div>
         <MudCheckBox T="bool" @bind-Value="_includeZero" Label="含零余额库存商品" Color="Color.Primary" Dense="true" Class="ma-0" />
+        <div class="ll-seg">
+            @foreach (var (k, label) in new[] { ("", "不分组"), ("cat", "按类别"), ("loc", "按仓库") })
+            {
+                <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
+            }
+        </div>
     </div>
 
     <div class="ll-rep-bar-right">
@@ -113,20 +119,26 @@
             }
             else
             {
-                @foreach (var r in rows)
+                @foreach (var g in Groups(rows, asOf))
+                {
+                @if (g.Key != null)
+                {
+                    <tr class="sec-title"><td colspan="10">@g.Key</td></tr>
+                }
+                @foreach (var (r, loc) in g.Rows)
                 {
                     var unitCost = r.Qty == 0m ? 0m : r.Total / r.Qty;
                     <tr class="data-row">
                         <td class="ll-rep-code">
                             <a href="@($"/gl/items/{r.Item.Id}")" class="ll-rep-drill" title="查看商品卡片">@r.Item.No</a>
                         </td>
-                        <td>@r.Item.Name</td>
+                        <td>@r.Item.Name@(loc is int l ? $"（{Gl.M.LocName(l)}）" : "")</td>
                         <td style="color:#64748b">@r.Item.Unit</td>
                         <td style="color:#64748b">@(string.IsNullOrEmpty(r.Item.InvGroup) ? "—" : r.Item.InvGroup)</td>
                         <td class="ll-rep-num gl-sep">@FmtQty(r.Qty)</td>
                         <td class="ll-rep-num muted">@FmtQty(r.InvoicedQty)</td>
-                        <td class="ll-rep-num muted gl-sep">@FmtAmt(r.Expected)</td>
-                        <td class="ll-rep-num">@FmtAmt(r.Actual)</td>
+                        <td class="ll-rep-num muted gl-sep">@FmtDrill(r.Expected, $"/gl/values?item={r.Item.Id}", "查看该商品价值分录")</td>
+                        <td class="ll-rep-num">@FmtDrill(r.Actual, $"/gl/values?item={r.Item.Id}", "查看该商品价值分录")</td>
                         <td class="ll-rep-num" style="font-weight:600">
                             @if (r.Total == 0m)
                             {
@@ -139,6 +151,19 @@
                         </td>
                         <td class="ll-rep-num muted">@(r.Qty == 0m ? FmtZero() : FmtText(unitCost.ToString("N2")))</td>
                     </tr>
+                }
+                @if (g.Key != null)
+                {
+                    <tr class="sec-sub">
+                        <td colspan="4">小计：@g.Key</td>
+                        <td class="ll-rep-num gl-sep">@g.Rows.Sum(x => x.R.Qty).ToString("#,0.###")</td>
+                        <td class="ll-rep-num">@g.Rows.Sum(x => x.R.InvoicedQty).ToString("#,0.###")</td>
+                        <td class="ll-rep-num gl-sep">@g.Rows.Sum(x => x.R.Expected).ToString("N2")</td>
+                        <td class="ll-rep-num">@g.Rows.Sum(x => x.R.Actual).ToString("N2")</td>
+                        <td class="ll-rep-num">@g.Rows.Sum(x => x.R.Total).ToString("N2")</td>
+                        <td></td>
+                    </tr>
+                }
                 }
             }
         </tbody>
@@ -160,9 +185,9 @@
 
     @* ---------- G/L Inventory Accounts Reconciliation Breakdown ---------- *@
     <div style="margin-top:24px">
-        <div style="font-size:0.84rem;font-weight:700;color:#0f172a;padding:6px 2px 8px;border-bottom:1.5px solid #cbd5e1;margin-bottom:2px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+        <div style="font-size:var(--ll-fs-base);font-weight:700;color:#0f172a;padding:6px 2px 8px;border-bottom:1.5px solid #cbd5e1;margin-bottom:2px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
             <span>附表：存货明细账与总账科目核对明细</span>
-            <span style="font-size:0.76rem;font-weight:500;color:#64748b">截至 @asOf.ToString("yyyy-MM-dd") · 点击科目可穿透总账分录</span>
+            <span style="font-size:var(--ll-fs-xs);font-weight:500;color:#64748b">截至 @asOf.ToString("yyyy-MM-dd")</span>
         </div>
         <table class="ll-rep-table">
             <thead>
@@ -253,6 +278,47 @@
 @code {
     DateTime? _asOf;
     bool _includeZero;
+    string _group = "";
+
+    record VGroup(string? Key, List<(ValuationRow R, int? Loc)> Rows);
+
+    // 分组：按类别把商品行归到类别下；按仓库把每个商品按仓库拆开（数量看商品分类账的仓库，金额看价值分录所属分类账分录的仓库）。
+    List<VGroup> Groups(List<ValuationRow> rows, DateTime asOf)
+    {
+        if (_group == "cat")
+            return rows.GroupBy(r => string.IsNullOrEmpty(r.Item.Category) ? "（无类别）" : r.Item.Category!)
+                .OrderBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => new VGroup(g.Key, g.Select(r => (r, (int?)null)).ToList())).ToList();
+        if (_group != "loc")
+            return [new VGroup(null, rows.Select(r => (r, (int?)null)).ToList())];
+
+        var inv = Gl.InvoicedQtys(asOf);
+        var itemIds = rows.Select(r => (int)r.Item.Id).ToHashSet();
+        var iles = Gl.Iles.Where(e => e.Date <= asOf && itemIds.Contains(e.ItemId)).ToList();
+        var locOf = Gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
+        var cells = new Dictionary<(int Loc, int Item), (decimal Qty, decimal Inv, decimal Exp, decimal Act)>();
+        foreach (var e in iles)
+        {
+            var k = ((int)e.LocationId, (int)e.ItemId);
+            var c = cells.GetValueOrDefault(k);
+            var invQ = e.FromReceipt || e.FromShipment || e.FromReturnReceipt || e.FromReturnShipment ? inv.GetValueOrDefault(e.No) : e.Qty;
+            cells[k] = (c.Qty + e.Qty, c.Inv + invQ, c.Exp, c.Act);
+        }
+        foreach (var v in Gl.Values.Where(v => v.Date <= asOf && v.EntryType != ValueEntryType.Variance && itemIds.Contains(v.ItemId)))
+        {
+            var k = (locOf.GetValueOrDefault(v.IleNo.Value), (int)v.ItemId);
+            var c = cells.GetValueOrDefault(k);
+            cells[k] = (c.Qty, c.Inv, c.Exp + v.ExpectedAmount, c.Act + v.ActualAmount);
+        }
+        var byItem = rows.ToDictionary(r => (int)r.Item.Id, r => r.Item);
+        return cells.Where(c => c.Value.Qty != 0 || c.Value.Exp + c.Value.Act != 0)
+            .GroupBy(c => c.Key.Loc)
+            .OrderBy(g => Gl.M.LocName(g.Key), StringComparer.Ordinal)
+            .Select(g => new VGroup(Gl.M.LocName(g.Key) is { Length: > 0 } n ? n : "（无仓库）",
+                g.OrderBy(c => byItem[c.Key.Item].No, StringComparer.Ordinal)
+                 .Select(c => (new ValuationRow(byItem[c.Key.Item], c.Value.Qty, c.Value.Inv, c.Value.Exp, c.Value.Act), (int?)null)).ToList()))
+            .ToList();
+    }
 
     protected override void OnInitialized() => _asOf = Gl.WorkDate;
 

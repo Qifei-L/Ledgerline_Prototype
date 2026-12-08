@@ -1,0 +1,181 @@
+@implements IDisposable
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject DocNavPopup DocNavPopup
+@inject GlBook Gl
+
+@* Top navigation: module tabs whose menus open on hover by CSS alone (no server round trip), each menu laid out in columns,
+   with the module's recently visited pages on top. A tab click opens the module's first page. AI 对话 (the home page) comes first. *@
+<nav class="ll-tabs @(_hold ? "ll-nav-hold" : "")" aria-label="主导航" @onclick="@(() => _hold = true)" @onmouseleave="@(() => _hold = false)">
+    <div class="ll-navitem">
+        <a href="/" class="ll-tab @(IsHome ? "active" : "")">
+            <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Class="ll-tab-ai" /><span>AI 对话</span>
+        </a>
+    </div>
+    @for (var i = 0; i < PageMap.Modules.Length; i++)
+    {
+        var mod = PageMap.Modules[i];
+        <div class="ll-navitem">
+            <a href="@PageMap.ModuleHome(mod)" class="ll-tab @(mod == Current?.Module ? "active" : "")">
+                <span>@mod</span>
+                <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Class="ll-tab-caret" />
+            </a>
+            <div class="ll-mega">@ModuleMenu(mod)</div>
+        </div>
+    }
+</nav>
+
+<MudSpacer />
+@ChildContent
+
+@* Search: page names as you type, and document numbers (Enter on a number opens 查找分录). *@
+<div class="ll-search ll-qsearch">
+    <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" Class="ll-qsearch-icon" />
+    <input class="ll-qsearch-in" placeholder="搜页面或单据号" value="@_q" autocomplete="off"
+           @oninput="@(e => { _q = e.Value?.ToString() ?? ""; _sel = 0; })"
+           @onkeydown="Key" @onfocus="@(() => _focus = true)" @onblur="@(() => _focus = false)" />
+    @if (_focus && Hits() is { Count: > 0 } hits)
+    {
+        <div class="ll-qsearch-list">
+            @for (var i = 0; i < hits.Count; i++)
+            {
+                var h = hits[i];
+                var idx = i;
+                <div class="ll-qsearch-item @(idx == _sel ? "sel" : "")" @onmousedown="@(() => Go(h))" @onmousedown:preventDefault
+                     @onmouseover="@(() => _sel = idx)">
+                    @if (h.Page is { } p)
+                    {
+                        <MudIcon Icon="@p.Icon" Size="Size.Small" />
+                        <span class="ll-qsearch-name">@p.Name</span>
+                        <span class="ll-qsearch-mod">@p.Module · @p.Group</span>
+                    }
+                    else if (h.Item is { } it)
+                    {
+                        <MudIcon Icon="@Icons.Material.Outlined.QrCodeScanner" Size="Size.Small" />
+                        <span class="ll-qsearch-name">@it.No @it.Name</span>
+                        <span class="ll-qsearch-mod">条码 @it.Barcode</span>
+                    }
+                    else
+                    {
+                        <MudIcon Icon="@Icons.Material.Outlined.ManageSearch" Size="Size.Small" />
+                        <span class="ll-qsearch-name">查单据号「@h.Doc」</span>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public PageInfo? Current { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    bool IsHome => PageMap.PathOf(Nav.Uri) == "/";
+
+    const string RecentKey = "ll-recent-pages";
+    List<string> _recent = [];
+    bool _hold, _focus, _loaded;
+    string _q = "";
+    int _sel;
+
+    RenderFragment ModuleMenu(string mod) => __builder =>
+    {
+        var groups = PageMap.All.Where(x => x.Module == mod).GroupBy(x => x.Group).ToList();
+        var recent = _recent.Select(PageMap.Page).Where(p => p != null && p.Module == mod).Take(3).ToList();
+        if (recent.Count > 0)
+        {
+            <div class="ll-mega-recent">
+                <span class="ll-mega-recent-label">最近</span>
+                @foreach (var p in recent)
+                {
+                    <a href="@p!.Path" class="ll-mega-chip">@p.Name</a>
+                }
+            </div>
+        }
+        <div class="ll-mega-cols" style="--cols:@Math.Min(groups.Count, 4)">
+            @foreach (var g in groups)
+            {
+                <div class="ll-mega-col">
+                    <div class="ll-menu-grp">@g.Key</div>
+                    @foreach (var p in g)
+                    {
+                        <a href="@p.Path" class="ll-mega-link @(p == Current ? "active" : "")" title="@p.What">
+                            <MudIcon Icon="@p.Icon" Class="ll-mega-icon" />@p.Name
+                        </a>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    record Hit(PageInfo? Page, string? Doc, Item? Item = null);
+
+    /// Pages whose name (then group, English name or description) contains the text; a text with a digit is first a document number.
+    List<Hit> Hits()
+    {
+        var q = _q.Trim();
+        if (q.Length == 0) return [];
+        bool Has(string s) => s.Contains(q, StringComparison.OrdinalIgnoreCase);
+        var pages = PageMap.All.DistinctBy(p => p.Path)
+            .Select(p => (p, rank: p.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 0 : Has(p.Name) ? 1 : Has(p.Module) || Has(p.Group) ? 2 : Has(p.En) || Has(p.What) ? 3 : 9))
+            .Where(x => x.rank < 9).OrderBy(x => x.rank).Take(7).Select(x => new Hit(x.p, null)).ToList();
+        var doc = new Hit(null, q);
+        if (q.Any(char.IsDigit)) pages.Insert(0, doc); else pages.Add(doc);
+        // A scanned barcode opens its item: first, before any page or document number.
+        if (Gl.M.Items.FirstOrDefault(i => i.Barcode != "" && i.Barcode == q) is { } item) pages.Insert(0, new Hit(null, null, item));
+        return pages;
+    }
+
+    void Key(KeyboardEventArgs e)
+    {
+        var hits = Hits();
+        switch (e.Key)
+        {
+            case "ArrowDown": if (hits.Count > 0) _sel = (_sel + 1) % hits.Count; break;
+            case "ArrowUp": if (hits.Count > 0) _sel = (_sel - 1 + hits.Count) % hits.Count; break;
+            case "Escape": _q = ""; break;
+            case "Enter": if (hits.Count > 0) Go(hits[Math.Clamp(_sel, 0, hits.Count - 1)]); break;
+        }
+    }
+
+    void Go(Hit h)
+    {
+        _q = ""; _sel = 0;
+        if (h.Item != null) Nav.NavigateTo($"/gl/items/{h.Item.Id}");
+        else if (h.Page != null) Nav.NavigateTo(h.Page.Path);
+        else if (h.Doc != null) DocNavPopup.Open(h.Doc);
+    }
+
+    protected override void OnInitialized() => Nav.LocationChanged += Changed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", RecentKey);
+            if (!string.IsNullOrEmpty(json)) _recent = System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (Exception) { _recent = []; }
+        _loaded = true;
+        await Remember(Nav.Uri);
+        StateHasChanged();
+    }
+
+    void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        InvokeAsync(async () => { await Remember(e.Location); StateHasChanged(); });
+
+    /// The list page behind the address (a card counts as its list) goes to the front of the recent list.
+    async Task Remember(string uri)
+    {
+        if (!_loaded) return;
+        var (page, _) = PageMap.Resolve(PageMap.KeyOf(uri));
+        if (page == null) return;
+        _recent.Remove(page.Path);
+        _recent.Insert(0, page.Path);
+        if (_recent.Count > 30) _recent.RemoveRange(30, _recent.Count - 30);
+        try { await JS.InvokeVoidAsync("localStorage.setItem", RecentKey, System.Text.Json.JsonSerializer.Serialize(_recent)); }
+        catch (Exception) { }
+    }
+
+    public void Dispose() => Nav.LocationChanged -= Changed;
+}

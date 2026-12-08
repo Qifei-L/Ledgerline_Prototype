@@ -8,30 +8,37 @@
     [Parameter] public IEnumerable<ValueEntry> Values { get; set; } = [];
     [Parameter] public string PageKey { get; set; } = "values";
     [Parameter] public RenderFragment? Summary { get; set; }
+    /// Column keys this page leaves out (e.g. columns that are always blank for adjustments).
+    [Parameter] public string[] Hide { get; set; } = [];
+    /// Column keys shown only when the user picks them (off by default, still in the column chooser).
+    [Parameter] public string[] Off { get; set; } = [];
 
     IList<ValueEntry> _rows = [];
     protected override void OnParametersSet() => _rows = Values as IList<ValueEntry> ?? Values.ToList();
 
     Ile? Src(ValueEntry v) => Gl.Iles.ElementAtOrDefault(v.IleNo - 1);
-    string? DocHref(ValueEntry v) => Src(v) is { } s && v.DocNo == s.DocNo ? $"/gl/doc/{s.DocId}" : !v.IsAdjustment && Gl.Doc(v.DocNo) is { } d ? $"/gl/doc/{d.Id}" : null;
+    /// An adjustment ("调整成本 SI-033") opens the document it corrects: the one that made its item ledger entry.
+    string? DocHref(ValueEntry v) => Src(v) is { } s && (v.DocNo == s.DocNo || v.IsAdjustment) ? $"/gl/doc/{s.DocId}" : !v.IsAdjustment && Gl.Doc(v.DocNo) is { } d ? $"/gl/doc/{d.Id}" : null;
     string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
 
-    List<DataCol<ValueEntry>> Cols => _cols ??=
+    List<DataCol<ValueEntry>> Cols => _cols ??= AllCols().Where(c => !Hide.Contains(c.Key)).ToList();
+
+    List<DataCol<ValueEntry>> AllCols() =>
     [
         DataCol<ValueEntry>.Int("no", "序号", v => v.No),
         DataCol<ValueEntry>.Date("date", "过账日期", v => v.Date),
         DataCol<ValueEntry>.Date("valuation", "成本日期", v => v.ValuationDate, Default: false),
         DataCol<ValueEntry>.Text("doc", "单据", v => v.DocNo, MinWidth: 100, Href: DocHref),
         DataCol<ValueEntry>.Text("item", "商品", v => ItemName(v.ItemId), MinWidth: 150, Href: v => $"/gl/items/{v.ItemId}"),
-        DataCol<ValueEntry>.Text("type", "分录类型", v => "直接成本", Default: false),
+        DataCol<ValueEntry>.Text("type", "分录类型", v => v.EntryType.Text(), Default: false),
         DataCol<ValueEntry>.Number("ileQty", "商品分类账分录数量", v => v.IleQty, Format: "#,0.###", BlankZero: true, Default: false),
-        DataCol<ValueEntry>.Number("invQty", "已开票数量", v => v.InvoicedQty, Format: "#,0.###", BlankZero: true),
-        DataCol<ValueEntry>.Money("costExp", "成本金额（预期）", v => v.ExpectedAmount, BlankZero: true),
+        DataCol<ValueEntry>.Number("invQty", "已开票数量", v => v.InvoicedQty, Format: "#,0.###", BlankZero: true, Default: !Off.Contains("invQty")),
+        DataCol<ValueEntry>.Money("costExp", "成本金额（预期）", v => v.ExpectedAmount, BlankZero: true, Default: !Off.Contains("costExp")),
         DataCol<ValueEntry>.Money("costAct", "成本金额（实际）", v => v.Amount - v.ExpectedAmount, BlankZero: true),
         DataCol<ValueEntry>.Money("amount", "金额（合计）", v => v.Amount, Default: false),
-        DataCol<ValueEntry>.Text("expected", "预期成本", v => v.ExpectedCost ? "是" : ""),
+        DataCol<ValueEntry>.Text("expected", "预期成本", v => v.ExpectedCost ? "是" : "", Default: !Off.Contains("expected")),
         DataCol<ValueEntry>.Money("expGl", "已过账到总账的预期成本", v => v.ExpectedPostedToGl, BlankZero: true, Default: false),
-        DataCol<ValueEntry>.Text("charge", "商品附加费编号", v => v.ChargeNo ?? ""),
+        DataCol<ValueEntry>.Text("charge", "商品附加费编号", v => v.ChargeNo ?? "", Default: !Off.Contains("charge")),
         DataCol<ValueEntry>.Text("inv", "存货科目", v => Gl.M.AccLabel(v.InvAccountId), MinWidth: 140),
         DataCol<ValueEntry>.Text("offset", "对方科目", v => v.OffsetAccountId == 0 ? "（单据上）" : Gl.M.AccLabel(v.OffsetAccountId), MinWidth: 140, Default: false),
         DataCol<ValueEntry>.Int("ile", "商品分类账分录", v => v.IleNo, Href: v => $"/gl/values?ile={v.IleNo}"),

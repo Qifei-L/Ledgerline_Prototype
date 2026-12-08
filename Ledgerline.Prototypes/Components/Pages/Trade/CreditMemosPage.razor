@@ -204,7 +204,7 @@
                             <td class="ll-amt">
                                 @if (!string.IsNullOrWhiteSpace(r.Currency))
                                 {
-                                    <span style="color:var(--ll-muted);font-size:0.72rem;margin-right:3px">@r.Currency</span>
+                                    <span style="color:var(--ll-muted);font-size:var(--ll-fs-xs);margin-right:3px">@r.Currency</span>
                                 }
                                 @r.Amount.ToString("N2")
                             </td>
@@ -227,10 +227,10 @@
                                     @if (r.IsDraft)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
-                                                   Style="min-width:0;padding:2px 10px;font-size:0.75rem"
+                                                   Style="min-width:0;padding:2px 10px;font-size:var(--ll-fs-xs)"
                                                    OnClick="@(() => PostDraft(r.No))">过账</MudButton>
                                         <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
-                                                   Style="min-width:0;padding:2px 8px;font-size:0.75rem"
+                                                   Style="min-width:0;padding:2px 8px;font-size:var(--ll-fs-xs)"
                                                    OnClick="@(() => DeleteDraft(r.No))">删除</MudButton>
                                     }
                                     else
@@ -238,10 +238,10 @@
                                         @if (r.IsOpen)
                                         {
                                             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                                                       Style="min-width:0;padding:2px 8px;font-size:0.75rem"
+                                                       Style="min-width:0;padding:2px 8px;font-size:var(--ll-fs-xs)"
                                                        OnClick="@(() => OpenApplyDialog(r))">核销到原发票</MudButton>
                                         }
-                                        <a href="@($"/gl/doc/{r.No}")" class="ll-rep-btn" style="height:26px;padding:0 8px;font-size:0.75rem">查看分录</a>
+                                        <a href="@($"/gl/doc/{r.No}")" class="ll-rep-btn" style="height:26px;padding:0 8px;font-size:var(--ll-fs-xs)">查看分录</a>
                                     }
                                 </div>
                             </td>
@@ -302,7 +302,7 @@
             <div class="d-flex align-center justify-space-between">
                 <MudText Typo="Typo.subtitle2" Style="font-weight:600">贷项明细行</MudText>
                 <div class="d-flex align-center gap-2">
-                    <MudCheckBox T="bool" @bind-Value="_newExactCost" Label="精确成本回冲 (Exact Cost Reversing)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                    <MudCheckBox T="bool" @bind-Value="_newExactCost" Label="精确成本回冲" Color="Color.Primary" Dense="true" Class="ma-0" />
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Rounded.Add" OnClick="AddNewLine">加一行</MudButton>
                 </div>
             </div>
@@ -398,7 +398,7 @@
             </MudSelect>
             <MudDatePicker @bind-Date="_copyDate" Label="贷项日期" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
             <MudTextField T="string" @bind-Value="_copyReason" Label="原因代码" Placeholder="RETURN" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudCheckBox T="bool" @bind-Value="_copyExactCost" Label="精确成本回冲 (Exact Cost Reversing)" Color="Color.Primary" Dense="true" Class="ma-0" />
+            <MudCheckBox T="bool" @bind-Value="_copyExactCost" Label="精确成本回冲" Color="Color.Primary" Dense="true" Class="ma-0" />
             <MudCheckBox T="bool" @bind-Value="_copyPostNow" Label="复制后直接过账（不勾选则保存为草稿）" Color="Color.Primary" Dense="true" Class="ma-0" />
             @if (_copyErr != null)
             {
@@ -448,6 +448,15 @@
 
 @code {
     string _sideFilter = "all";
+    /// ?side=sales / ?side=purchase: opened from the 销售 or 采购 menu, the list shows that side only.
+    [SupplyParameterFromQuery(Name = "side")] public string? Side { get; set; }
+    string? _appliedSide;
+    protected override void OnParametersSet()
+    {
+        if (Side == _appliedSide) return;
+        _appliedSide = Side;
+        _sideFilter = Side is "sales" or "purchase" ? Side : "all";
+    }
     string _statusFilter = "all";
     string _search = "";
 

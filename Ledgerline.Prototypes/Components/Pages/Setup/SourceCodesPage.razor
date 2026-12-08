@@ -3,7 +3,6 @@
 
 <PageTitle>来源代码</PageTitle>
 <ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">过账流程自动在每条总账分录、商品分类账、价值分录和过账记录上写来源代码，事后能按"是怎么来的"筛选。</MudText>
 <DataTable T="GroupCode" Items="Gl.M.SourceCodes" Columns="Cols" PageKey="source-codes" Style="max-width:640px" RowHref="@(c => $"/gl/entries?source={c.Code}")" />
 
 @code {

@@ -1,0 +1,83 @@
+@page "/items/counts/{No}/print"
+@inject GlBook Gl
+@inject IJSRuntime JS
+
+@* 盘点表 for the warehouse: one sheet to write counted quantities on by hand. 盲盘 leaves the book quantity off. *@
+@if (Gl.M.PhysCounts.FirstOrDefault(c => c.No == No) is { } count)
+{
+    <PageTitle>盘点表 @count.No</PageTitle>
+    <div class="ll-rep-bar">
+        <div class="ll-rep-bar-left">
+            <MudLink Href="@($"/items/counts/{count.No}")">← 返回 @count.No</MudLink>
+            <MudCheckBox T="bool" @bind-Value="_showBook" Label="显示账面数量" Color="Color.Primary" Dense="true" />
+        </div>
+        <div class="ll-rep-bar-right">
+            <button type="button" class="ll-rep-btn primary" @onclick="Print">
+                <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            </button>
+        </div>
+    </div>
+
+    <section class="ll-rep-sheet">
+        <header class="ll-rep-header">
+            <div class="ll-rep-company">@Gl.Company.Name</div>
+            <h1 class="ll-rep-title">实物盘点表</h1>
+        </header>
+        <div class="ll-rep-meta">
+            <span>盘点单：<b>@count.No</b></span>
+            <span>仓库：<b>@Gl.M.LocName(count.LocationId)</b></span>
+            <span>盘点日期：<b>@count.Date.ToString("yyyy-MM-dd")</b></span>
+        </div>
+        @{ var lots = count.Lines.Any(l => l.LotNo != null); var serials = count.Lines.Any(l => l.SerialNo != null); }
+        <table class="ll-rep-table ll-count-sheet">
+            <thead>
+                <tr>
+                    <th>行</th><th>商品编号</th><th>商品名称</th>
+                    @if (lots) { <th>批号</th> }
+                    @if (serials) { <th>序列号</th> }
+                    <th>单位</th>
+                    @if (_showBook) { <th class="r">账面数量</th> }
+                    <th class="r" style="width:120px">实盘数量</th>
+                    <th style="width:160px">备注</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var l in count.Lines)
+                {
+                    var item = Gl.M.ItemById(l.ItemId);
+                    <tr>
+                        <td>@l.LineNo</td>
+                        <td>@item?.No</td>
+                        <td>@item?.Name</td>
+                        @if (lots) { <td>@l.LotNo</td> }
+                        @if (serials) { <td>@l.SerialNo</td> }
+                        <td>@item?.Unit</td>
+                        @if (_showBook) { <td class="r">@l.QtyCalculated.ToString("0.###")</td> }
+                        <td class="r">@(count.Status == PhysCountStatus.Posted ? l.QtyCounted.ToString("0.###") : "")</td>
+                        <td></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <div class="ll-count-sign">
+            <span>盘点人：________________</span>
+            <span>复核人：________________</span>
+            <span>日期：________________</span>
+        </div>
+        <footer class="ll-rep-footer">
+            <span>@Gl.Company.Name · @Gl.M.LocName(count.LocationId) · 共 @count.Lines.Count 行</span>
+            <span>打印时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm")</span>
+        </footer>
+    </section>
+}
+else
+{
+    <MudAlert Severity="Severity.Warning">找不到盘点单 @No</MudAlert>
+}
+
+@code {
+    [Parameter] public string No { get; set; } = "";
+    bool _showBook;
+
+    async Task Print() => await JS.InvokeVoidAsync("window.print");
+}

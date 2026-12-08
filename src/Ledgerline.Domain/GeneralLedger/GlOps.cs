@@ -9,12 +9,16 @@ public record ItemReq(string Name, string? Unit = null, string? Template = null,
     decimal? StandardCost = null, decimal? IndirectCostPercent = null,
     bool? Blocked = null, bool? SalesBlocked = null, bool? PurchaseBlocked = null, string? BaseUnit = null, string? TrackingCode = null,
     decimal? GrossWeight = null, decimal? NetWeight = null, decimal? UnitVolume = null,
-    List<string>? Taxes = null, List<string>? SalesTaxes = null, List<string>? PurchaseTaxes = null);
+    List<string>? Taxes = null, List<string>? SalesTaxes = null, List<string>? PurchaseTaxes = null, string? Barcode = null);
 public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null, string? GenBusPostingGroup = null,
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null,
     string? Country = null, string? FiscalPosition = null, string? CurrencyCode = null, string? PaymentTermsCode = null,
     string? ReminderTermsCode = null, string? FinChargeTermsCode = null, decimal? CreditLimit = null, string? ApplicationMethod = null, string? Code = null);
-public record LocationReq(string Name, string? Code = null);
+/// 仓库: name and code, then the BC card's 常规 / 通信 fields. A null field is left as it is (on add: blank).
+public record LocationReq(string Name, string? Code = null,
+    string? Name2 = null, string? Address = null, string? Address2 = null, string? City = null, string? PostCode = null,
+    string? County = null, string? Country = null, string? Contact = null,
+    string? Phone = null, string? Fax = null, string? Email = null, string? HomePage = null);
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
 public record AccountSettingsReq(bool? Blocked = null, bool? DirectPosting = null, string? FxValuationAccount = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
@@ -22,7 +26,7 @@ public record TemplateReq(string Code, string? Category = null, string? CostingM
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null,
     List<string>? Taxes = null, List<string>? SalesTaxes = null, List<string>? PurchaseTaxes = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null,
-    string? DirectCostApplied = null, string? InvtAccrualInterim = null);
+    string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? OverheadApplied = null);
 public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null);
 /// Purely configurable Tax definition (handles VAT, WHT, Reverse Charge, Full Tax, Fixed Tax, Compound Tax).
 public record TaxReq(string Code, string? Name = null, decimal Percent = 0, string? Category = null, string? Scope = null, string? AmountType = null,
@@ -238,9 +242,55 @@ public static class GlOps
         if (m.Locations.Count > 0 && !m.InvFeatureOn(InvFeature.MultiLocation))
             throw new Ledgerline.Domain.Platform.ValidationDomainException($"存货设置没有开「{InvFeature.MultiLocation.Text()}」：只能有一个仓库");
         var l = new Location { Id = m.NextId(), Code = code, Name = r.Name };
+        SetLocationDetails(m, l, r, log: false);
         m.Locations.Add(l);
         m.Log("仓库", l.Code, "名称", null, l.Name, "新增");
         return l;
+    }
+
+    /// Edit a warehouse: name and code. The system Id stays, so stock and ledger entries keep pointing at it.
+    public static Location SetLocation(BcMaster m, int id, LocationReq r)
+    {
+        var l = m.Locations.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到仓库 #{id}");
+        var name = r.Name?.Trim() ?? "";
+        if (name.Length == 0) throw new ArgumentException("仓库名称不能为空");
+        if (m.Locations.Any(x => x.Id != id && x.Name == name)) throw new ArgumentException($"仓库 {name} 已有");
+        if (!string.IsNullOrWhiteSpace(r.Code)) RenameCode(m, m.Locations, id, r.Code, "仓库");
+        if (l.Name != name)
+        {
+            m.Log("仓库", l.Code, "名称", l.Name, name);
+            l.Name = name;
+        }
+        SetLocationDetails(m, l, r, log: true);
+        return l;
+    }
+
+    /// The 常规 / 通信 fields: trimmed; the country must be one of the book's countries / regions.
+    static void SetLocationDetails(BcMaster m, Location l, LocationReq r, bool log)
+    {
+        if (!string.IsNullOrWhiteSpace(r.Country) && m.Countries.Count > 0 && !m.Countries.Any(c => c.Code == r.Country.Trim()))
+            throw new ArgumentException($"找不到国家/地区：{r.Country}");
+        void F(string label, string? v, Func<string> get, Action<string> set)
+        {
+            if (v == null) return;
+            var nv = v.Trim();
+            var old = get();
+            if (old == nv) return;
+            set(nv);
+            if (log) m.Log("仓库", l.Code, label, old, nv);
+        }
+        F("名称 2", r.Name2, () => l.Name2, v => l.Name2 = v);
+        F("地址", r.Address, () => l.Address, v => l.Address = v);
+        F("地址 2", r.Address2, () => l.Address2, v => l.Address2 = v);
+        F("城市", r.City, () => l.City, v => l.City = v);
+        F("邮政编码", r.PostCode, () => l.PostCode, v => l.PostCode = v);
+        F("省/州", r.County, () => l.County, v => l.County = v);
+        F("国家/地区", r.Country, () => l.Country, v => l.Country = v);
+        F("联系人", r.Contact, () => l.Contact, v => l.Contact = v);
+        F("电话", r.Phone, () => l.Phone, v => l.Phone = v);
+        F("传真", r.Fax, () => l.Fax, v => l.Fax = v);
+        F("电子邮件", r.Email, () => l.Email, v => l.Email = v);
+        F("主页", r.HomePage, () => l.HomePage, v => l.HomePage = v);
     }
 
     public static ItemCategory AddCategory(BcMaster m, CategoryReq r)
@@ -253,6 +303,106 @@ public static class GlOps
         m.Categories.Add(c);
         m.Log("商品类别", c.Code, "上级", null, c.Parent ?? "（无）", "新增");
         return c;
+    }
+
+    public static ItemCategory CategoryById(BcMaster m, int id) =>
+        m.Categories.FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException($"找不到商品类别 #{id}");
+
+    /// 修改商品类别: code, description and parent. The parent may not be the category itself or one below it.
+    /// Items, templates and child categories keep their copy of the code in step with the new one.
+    public static ItemCategory SetCategory(BcMaster m, int id, CategoryReq r)
+    {
+        var c = CategoryById(m, id);
+        var code = r.Code?.Trim() ?? "";
+        if (code == "") throw new ArgumentException("商品类别代码不能为空");
+        if (code != c.Code)
+        {
+            if (m.Categories.Any(x => x.Id != id && x.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"商品类别 {code} 已有");
+            var old = c.Code;
+            c.Code = code;
+            foreach (var i in m.Items.Where(i => i.CategoryId == id)) i.Category = code;
+            foreach (var t in m.Templates.Where(t => t.CategoryId == id)) t.Category = code;
+            foreach (var k in m.Categories.Where(k => k.ParentId == id)) k.Parent = code;
+            m.Log("商品类别", code, "代码", old, code);
+        }
+        ItemCategory? parent = null;
+        if (!string.IsNullOrWhiteSpace(r.Parent))
+        {
+            parent = m.Categories.FirstOrDefault(x => x.Code == r.Parent) ?? throw new ArgumentException($"找不到上级类别：{r.Parent}");
+            for (var p = parent; p != null; p = p.ParentId is { } pid ? m.Categories.FirstOrDefault(x => x.Id == pid) : null)
+                if (p.Id == id) throw new ArgumentException($"上级类别不能是 {c.Code} 自己或它下面的类别");
+        }
+        if (parent?.Id != c.ParentId)
+        {
+            m.Log("商品类别", c.Code, "上级", c.Parent ?? "（无）", parent?.Code ?? "（无）");
+            c.ParentId = parent?.Id;
+            c.Parent = parent?.Code;
+        }
+        var desc = r.Description ?? c.Description;
+        if (desc != c.Description) { m.Log("商品类别", c.Code, "说明", c.Description, desc); c.Description = desc; }
+        return c;
+    }
+
+    /// 删除商品类别: not while items, templates or child categories still use it (each one named in the error).
+    public static ItemCategory DeleteCategory(BcMaster m, int id)
+    {
+        var c = CategoryById(m, id);
+        var used = new List<string>();
+        used.AddRange(m.Categories.Where(k => k.ParentId == id).Select(k => $"下级类别 {k.Code}"));
+        used.AddRange(m.Items.Where(i => i.CategoryId == id).Select(i => $"商品 {i.No} {i.Name}"));
+        used.AddRange(m.Templates.Where(t => t.CategoryId == id).Select(t => $"商品模板 {t.Code}"));
+        if (used.Count > 0)
+            throw new ArgumentException($"商品类别 {c.Code} 还被用到，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
+        m.Categories.Remove(c);
+        m.Log("商品类别", c.Code, "类别", c.Code, null, "删除");
+        return c;
+    }
+
+    /// Where an item is used: posted documents, item ledger entries, and every setup or document table of the book
+    /// whose rows (or their lines) carry the item id. Each hit reads "表 编号" in the accountant's words.
+    public static List<string> ItemUsage(GlBook gl, int itemId)
+    {
+        var hits = new List<string>();
+        if (gl.Iles.Any(e => e.ItemId.Value == itemId)) hits.Add("商品分类账分录");
+        hits.AddRange(gl.Docs.Where(d => d.Lines.Any(l => l.ItemId.Value == itemId)).Select(d => $"单据 {d.No}"));
+        static bool Has(object row, int id) => row.GetType().GetProperty("ItemId") is { } p && p.GetIndexParameters().Length == 0
+            && (p.GetValue(row) switch { int i => i, ItemId x => x.Value, _ => 0 }) == id;
+        static string Key(object row) => (row.GetType().GetProperty("No") ?? row.GetType().GetProperty("Code"))?.GetValue(row)?.ToString() ?? "";
+        foreach (var p in typeof(BcMaster).GetProperties())
+        {
+            if (p.Name is nameof(BcMaster.Items) or nameof(BcMaster.ChangeLog) || p.GetIndexParameters().Length > 0) continue;
+            if (p.GetValue(gl.M) is not System.Collections.IEnumerable list || list is string) continue;
+            foreach (var row in list)
+            {
+                if (row == null || row.GetType().IsPrimitive || row is string) continue;
+                var lines = row.GetType().GetProperty("Lines")?.GetValue(row) as System.Collections.IEnumerable;
+                if (Has(row, itemId) || lines != null && lines.Cast<object?>().Any(l => l != null && Has(l, itemId)))
+                    hits.Add($"{ItemUsageTables.GetValueOrDefault(p.Name, p.Name)} {Key(row)}".Trim());
+            }
+        }
+        return hits.Distinct().ToList();
+    }
+
+    static readonly Dictionary<string, string> ItemUsageTables = new()
+    {
+        ["PriceLines"] = "价格表", ["Boms"] = "物料清单", ["Assemblies"] = "组装记录", ["PhysCounts"] = "盘点单",
+        ["Plannings"] = "补货计划", ["Orders"] = "订单", ["ReturnOrders"] = "退货单", ["NoteDrafts"] = "通知单草稿",
+        [nameof(BcMaster.ItemCharges)] = "商品附加费",
+    };
+
+    /// 删除商品: only one nothing uses yet — no posted document, ledger entry, order, price, BOM, count or plan line.
+    public static Item DeleteItem(GlBook gl, int id)
+    {
+        var m = gl.M;
+        var item = m.ItemById(id) ?? throw new ArgumentException($"找不到商品 #{id}");
+        if (ItemUsage(gl, id) is { Count: > 0 } used)
+            throw new ArgumentException($"商品 {item.No} {item.Name} 已经用过，不能删除（可以改成冻结）：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
+        m.Items.Remove(item);
+        m.ItemsChanged();
+        gl.ItemDims.Remove(id);
+        m.Log("商品", item.Name, "商品", $"{item.No} {item.Name}", null, "删除");
+        return item;
     }
 
     public static Contact AddContact(BcMaster m, ContactReq r)
@@ -305,12 +455,27 @@ public static class GlOps
         if (r.CostingMethod != null) m.CheckCosting(Costing(r.CostingMethod), $"商品模板 {r.Code} ");
         var t = m.Templates.FirstOrDefault(x => x.Code == r.Code);
         if (t == null) { m.Templates.Add(t = new ItemTemplate { Id = m.NextId(), Code = r.Code }); m.Log("商品模板", t.Code, "代码", null, t.Code, "新增"); }
-        if (r.Category != null) { t.Category = r.Category; t.CategoryId = m.Categories.FirstOrDefault(c => c.Code == r.Category)?.Id; }
+        // 类别: "" clears it; an unknown code is an error, like on the item.
+        if (r.Category == "") { t.Category = null; t.CategoryId = null; }
+        else if (r.Category != null)
+        {
+            var cat = m.Categories.FirstOrDefault(c => c.Code == r.Category) ?? throw new ArgumentException($"找不到商品类别：{r.Category}");
+            t.Category = cat.Code; t.CategoryId = cat.Id;
+        }
         if (r.CostingMethod != null) t.Costing = Costing(r.CostingMethod);
         if (r.GenProdPostingGroup != null) t.GenProd = Group(m, m.GenProdGroups, r.GenProdPostingGroup);
         if (r.InventoryPostingGroup != null) t.InvGroup = Group(m, m.InvGroups, r.InventoryPostingGroup);
         if ((r.SalesTaxes ?? r.Taxes) is { } st) t.SalesTaxIds = ResolveTaxCodes(m, st);
         if ((r.PurchaseTaxes ?? r.Taxes) is { } pt) t.PurchaseTaxIds = ResolveTaxCodes(m, pt);
+        return t;
+    }
+
+    /// 删除商品模板: items keep the values they copied from it, so nothing else changes.
+    public static ItemTemplate DeleteTemplate(BcMaster m, int id)
+    {
+        var t = m.Templates.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到商品模板 #{id}");
+        m.Templates.Remove(t);
+        m.Log("商品模板", t.Code, "模板", t.Code, null, "删除");
         return t;
     }
 
@@ -338,6 +503,15 @@ public static class GlOps
         // 存货功能开关 first, before anything changes.
         if (r.TrackingCode != null) m.CheckTracking(ParseTracking(r.TrackingCode), $"商品 {item.Name} ");
         if (r.CostingMethod != null || isNew) m.CheckCosting(r.CostingMethod != null ? Costing(r.CostingMethod) : item.Costing, $"商品 {item.Name} ");
+        // 名称: a different name renames the item (names are unique, documents keep the item id).
+        if (!isNew && !string.IsNullOrWhiteSpace(r.Name) && r.Name.Trim() != item.Name)
+        {
+            var name = r.Name.Trim();
+            if (m.ItemByName(name) is { } other && other.Id != item.Id) throw new ArgumentException($"商品 {name} 已有");
+            m.Log("商品", name, "名称", item.Name, name);
+            item.Name = name;
+            m.ItemsChanged();
+        }
         if (r.TrackingCode != null) item.Tracking = ParseTracking(r.TrackingCode);
         if (r.Type != null) item.Type = ParseType(r.Type);
         if (r.UnitPrice is { } up) item.UnitPrice = up;
@@ -353,7 +527,18 @@ public static class GlOps
         if (r.GrossWeight is { } gw) item.GrossWeight = gw;
         if (r.NetWeight is { } nw) item.NetWeight = nw;
         if (r.UnitVolume is { } uv) item.UnitVolume = uv;
-        if (r.Category != null)
+        // 条码: "" clears it; a code another item already has is refused (a scan must find one item).
+        var beforeBarcode = item.Barcode;
+        if (r.Barcode != null)
+        {
+            var code = r.Barcode.Trim();
+            if (code != "" && m.Items.FirstOrDefault(x => x.Id != item.Id && x.Barcode == code) is { } dup)
+                throw new ArgumentException($"条码 {code} 已经用在商品 {dup.No} {dup.Name}");
+            item.Barcode = code;
+        }
+        // 类别: "" clears it (null leaves it as is).
+        if (r.Category == "") { item.CategoryId = null; item.Category = null; }
+        else if (r.Category != null)
         {
             var cat = m.Categories.FirstOrDefault(c => c.Code == r.Category) ?? throw new ArgumentException($"找不到商品类别：{r.Category}");
             item.CategoryId = cat.Id;
@@ -388,10 +573,11 @@ public static class GlOps
         m.Log("商品", item.Name, "毛重", N(beforeW.GrossWeight), N(item.GrossWeight), t);
         m.Log("商品", item.Name, "净重", N(beforeW.NetWeight), N(item.NetWeight), t);
         m.Log("商品", item.Name, "单位体积", N(beforeW.UnitVolume), N(item.UnitVolume), t);
+        m.Log("商品", item.Name, "条码", beforeBarcode == "" ? null : beforeBarcode, item.Barcode == "" ? null : item.Barcode, t);
     }
 
     public static Item FindItem(BcMaster m, string name) =>
-        m.ItemByName(name) ?? m.Items.FirstOrDefault(i => i.No == name) ?? Find(m.Items, i => i.Name, name, "商品");
+        m.ItemByName(name) ?? m.Items.FirstOrDefault(i => i.No == name) ?? m.Items.FirstOrDefault(i => i.Barcode != "" && i.Barcode == name) ?? Find(m.Items, i => i.Name, name, "商品");
 
     // ---------- posting setups (one row per exact combination) ----------
     public static GeneralSetup PutGeneralSetup(BcMaster m, GeneralSetupReq r)
@@ -401,13 +587,16 @@ public static class GlOps
         var isNew = g == null;
         if (g == null) m.GeneralSetups.Add(g = new GeneralSetup { Id = m.NextId(), GenBus = bus, GenProd = prod });
         var before = (g.SalesAccountId, g.CogsAccountId, g.PurchaseAccountId, g.InvAdjAccountId);
-        if (r.Sales != null) g.SalesAccountId = Acc(m, r.Sales);
-        if (r.Cogs != null) g.CogsAccountId = Acc(m, r.Cogs);
-        if (r.Purchase != null) g.PurchaseAccountId = Acc(m, r.Purchase);
-        if (r.InventoryAdjustment != null) g.InvAdjAccountId = Acc(m, r.InventoryAdjustment);
-        var before2 = (g.DirectCostAppliedAccountId, g.InvtAccrualInterimAccountId);
-        if (r.DirectCostApplied != null) g.DirectCostAppliedAccountId = Acc(m, r.DirectCostApplied);
-        if (r.InvtAccrualInterim != null) g.InvtAccrualInterimAccountId = Acc(m, r.InvtAccrualInterim);
+        // null = leave as it is; "" = clear the account.
+        static int AccOrNone(BcMaster m, string code) => code == "" ? 0 : Acc(m, code);
+        if (r.Sales != null) g.SalesAccountId = AccOrNone(m, r.Sales);
+        if (r.Cogs != null) g.CogsAccountId = AccOrNone(m, r.Cogs);
+        if (r.Purchase != null) g.PurchaseAccountId = AccOrNone(m, r.Purchase);
+        if (r.InventoryAdjustment != null) g.InvAdjAccountId = AccOrNone(m, r.InventoryAdjustment);
+        var before2 = (g.DirectCostAppliedAccountId, g.InvtAccrualInterimAccountId, g.OverheadAppliedAccountId);
+        if (r.DirectCostApplied != null) g.DirectCostAppliedAccountId = AccOrNone(m, r.DirectCostApplied);
+        if (r.InvtAccrualInterim != null) g.InvtAccrualInterimAccountId = AccOrNone(m, r.InvtAccrualInterim);
+        if (r.OverheadApplied != null) g.OverheadAppliedAccountId = AccOrNone(m, r.OverheadApplied);
         var rec = $"{(bus == "" ? "（空）" : bus)} × {(prod == "" ? "（空）" : prod)}";
         var t = isNew ? "新增" : "修改";
         m.Log("一般过账设置", rec, "销售科目", m.Code(before.SalesAccountId), m.Code(g.SalesAccountId), t);
@@ -416,6 +605,7 @@ public static class GlOps
         m.Log("一般过账设置", rec, "存货调整科目", m.Code(before.InvAdjAccountId), m.Code(g.InvAdjAccountId), t);
         m.Log("一般过账设置", rec, "直接成本应用科目", m.Code(before2.DirectCostAppliedAccountId), m.Code(g.DirectCostAppliedAccountId), t);
         m.Log("一般过账设置", rec, "存货应计科目（暂估）", m.Code(before2.InvtAccrualInterimAccountId), m.Code(g.InvtAccrualInterimAccountId), t);
+        m.Log("一般过账设置", rec, "已分摊间接费用科目", m.Code(before2.OverheadAppliedAccountId), m.Code(g.OverheadAppliedAccountId), t);
         return g;
     }
 

@@ -24,7 +24,7 @@ else
 {
     <PageTitle>付款条件和催收条件</PageTitle>
     <ActionBar />
-    <MudText Typo="Typo.subtitle1" Class="mb-1">付款条件（Payment Terms）</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mb-1">付款条件</MudText>
     <MudPaper Elevation="1" Style="max-width:900px">
         <MudSimpleTable Dense="true" Hover="true">
             <thead><tr><th>代码</th><th>说明</th><th>到期日计算公式</th><th>折扣日期计算公式</th><th style="text-align:right">折扣 %</th><th>用的往来方</th></tr></thead>
@@ -34,16 +34,15 @@ else
                     <tr><td>@t.Code</td><td>@t.Description</td><td>@t.DueDateCalc</td><td>@t.DiscountDateCalc</td><td style="text-align:right">@(t.DiscountPct == 0 ? "" : t.DiscountPct.ToString("0.##"))</td>
                         <td>@string.Join("、", Gl.M.Contacts.Where(c => c.PaymentTerms == t.Code).Select(c => c.Name))</td></tr>
                 }
-                @if (Gl.M.PaymentTermsList.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">没有付款条件：单据的到期日就是单据日期</td></tr> }
+                @if (Gl.M.PaymentTermsList.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">没有付款条件</td></tr> }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
-    <MudText Typo="Typo.caption" Class="d-block mt-1">日期公式：30D = 30 天后，2W，1M，CM = 本月最后一天，可以相加，如 CM+1M。</MudText>
 
     <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">付款容差（总账设置）</MudText>
-    <MudText Typo="Typo.body2">付款容差 % = @Gl.M.PaymentTolerancePct.ToString("0.##")，最大付款容差金额 = @Ui.Amt(Gl.M.MaxPaymentTolerance)（本位币）。过账发票时按二者中小的那个写进分录的「最大付款容差」；付款只差这么多时，差额记付款容差科目并结清发票。</MudText>
+    <MudText Typo="Typo.body2">付款容差 %：@Gl.M.PaymentTolerancePct.ToString("0.##") · 最大付款容差金额：@Ui.Amt(Gl.M.MaxPaymentTolerance)（本位币）</MudText>
 
-    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">催款条件（Reminder Terms）</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">催款条件</MudText>
     @foreach (var t in Gl.M.ReminderTermsList)
     {
         <MudPaper Elevation="1" Class="mb-2" Style="max-width:900px">
@@ -58,7 +57,7 @@ else
     }
     @if (Gl.M.ReminderTermsList.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">没有催款条件。</MudText> }
 
-    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">财务费用条件（Finance Charge Terms）</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">财务费用条件</MudText>
     <MudPaper Elevation="1" Style="max-width:900px">
         <MudSimpleTable Dense="true" Hover="true">
             <thead><tr><th>代码</th><th>说明</th><th style="text-align:right">利率 %</th><th style="text-align:right">利息期间（天）</th><th>宽限期</th><th style="text-align:right">附加费</th><th style="text-align:right">最小金额</th><th>到期日计算公式</th></tr></thead>
@@ -72,7 +71,6 @@ else
             </tbody>
         </MudSimpleTable>
     </MudPaper>
-    <MudText Typo="Typo.caption" Class="d-block mt-1">利息 = 剩余金额 × 利率 % × 逾期天数 ÷ 利息期间（到期余额法）。</MudText>
 
     <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">客户 / 供应商过账组的收付款科目</MudText>
     <MudPaper Elevation="1" Style="max-width:1100px">
@@ -87,5 +85,4 @@ else
             </tbody>
         </MudSimpleTable>
     </MudPaper>
-    <MudText Typo="Typo.caption" Class="d-block mt-1">没填的科目在用到时（拿折扣、核销容差、发出催款单或财务费用通知单）会报错，系统不替你选。</MudText>
 }

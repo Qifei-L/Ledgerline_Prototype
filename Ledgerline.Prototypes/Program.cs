@@ -6,6 +6,7 @@ using MudBlazor.Services;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddMudServices();
+builder.Services.AddScoped<Ledgerline.Prototypes.Components.Shared.DocNavPopup>();
 // Chinese text for MudBlazor's own chrome (data grid, pagers).
 builder.Services.AddTransient<MudBlazor.MudLocalizer, Ledgerline.Prototypes.Components.Shared.ZhMudLocalizer>();
 

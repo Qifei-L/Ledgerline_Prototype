@@ -12,11 +12,11 @@
 @inject IUserStore UserStore
 @inject ISnackbar Snackbar
 
-<PageTitle>BC 系统设置与维度 · @Gl.Company.Name</PageTitle>
+<PageTitle>系统设置与维度 · @Gl.Company.Name</PageTitle>
 
 @* ---------- Compact Page Header ---------- *@
 <div class="ll-page-head" style="align-items:center;margin-bottom:12px">
-    <h1 class="ll-title" style="margin:0">BC 系统设置与维度</h1>
+    <h1 class="ll-title" style="margin:0">系统设置与维度</h1>
 </div>
 
 <div class="ll-surface-card">
@@ -29,7 +29,7 @@
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-3">
                         <div class="d-flex align-center justify-space-between mb-2">
-                            <span style="font-weight:700;font-size:0.9rem">总账设置（General Ledger Setup）</span>
+                            <span style="font-weight:700;font-size:var(--ll-fs-md)">总账设置</span>
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveGlSetup">保存总账设置</MudButton>
                         </div>
                         <MudGrid Spacing="2">
@@ -67,19 +67,19 @@
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-3">
                         <div class="d-flex align-center justify-space-between mb-2">
-                            <span style="font-weight:700;font-size:0.9rem">存货设置（Inventory Setup）</span>
+                            <span style="font-weight:700;font-size:var(--ll-fs-md)">存货设置</span>
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveInvSetup">保存存货设置</MudButton>
                         </div>
                         <MudGrid Spacing="2">
                             <MudItem xs="12" sm="6">
-                                <MudSelect T="AverageCostCalcType" @bind-Value="_invAvgType" Label="平均成本计算维度 (AverageCostCalcType)" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                    <MudSelectItem T="AverageCostCalcType" Value="AverageCostCalcType.ItemLocation">按商品 + 仓库独立核算 (ItemLocation)</MudSelectItem>
-                                    <MudSelectItem T="AverageCostCalcType" Value="AverageCostCalcType.Item">全公司按商品核算 (Item)</MudSelectItem>
+                                <MudSelect T="AverageCostCalcType" @bind-Value="_invAvgType" Label="平均成本计算维度" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="AverageCostCalcType" Value="AverageCostCalcType.ItemLocation">按商品 + 仓库独立核算</MudSelectItem>
+                                    <MudSelectItem T="AverageCostCalcType" Value="AverageCostCalcType.Item">全公司按商品核算</MudSelectItem>
                                 </MudSelect>
                             </MudItem>
                             <MudItem xs="12" sm="6">
-                                <MudSelect T="int" @bind-Value="_invDefaultLocId" Label="默认仓库 (DefaultLocationId)" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                    <MudSelectItem T="int" Value="0">（无默认仓库，单据必须显式指定）</MudSelectItem>
+                                <MudSelect T="int" @bind-Value="_invDefaultLocId" Label="默认仓库" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+                                    <MudSelectItem T="int" Value="0">（无默认仓库）</MudSelectItem>
                                     @foreach (var loc in Gl.M.Locations)
                                     {
                                         <MudSelectItem T="int" Value="@loc.Id">@loc.Code · @loc.Name</MudSelectItem>
@@ -87,7 +87,7 @@
                                 </MudSelect>
                             </MudItem>
                             <MudItem xs="12">
-                                <MudCheckBox T="bool" @bind-Value="_invExpectedCost" Label="预期成本过账到总账 (ExpectedCostPostingToGl：收货/发货/退货未开票先记暂估)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                                <MudCheckBox T="bool" @bind-Value="_invExpectedCost" Label="预期成本过账到总账" Color="Color.Primary" Dense="true" Class="ma-0" />
                             </MudItem>
                         </MudGrid>
                     </MudPaper>
@@ -97,17 +97,17 @@
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-3">
                         <div class="d-flex align-center justify-space-between mb-2">
-                            <span style="font-weight:700;font-size:0.9rem">销售与应收设置（Sales & Receivables Setup）</span>
+                            <span style="font-weight:700;font-size:var(--ll-fs-md)">销售与应收设置</span>
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveSalesSetup">保存销售设置</MudButton>
                         </div>
                         <div class="d-flex flex-column gap-1">
-                            <MudCheckBox T="bool" @bind-Value="_salesExactCost" Label="强制精确成本回冲 (ExactCostReversingMandatory)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_salesCreditWarn" Label="超信用额度提醒 (CreditLimitWarning)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_salesBlockCredit" Label="超信用额度禁止过账 (BlockOverCreditLimit)" Color="Color.Error" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_salesRounding" Label="启用销售发票尾差舍入 (InvoiceRounding)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_salesShipOnInv" Label="开票时默认自动发货 (DefaultShipmentOnInvoice)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_salesDirectCm" Label="允许独立销售贷项通知单 (AllowDirectCreditMemo)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_salesDirectDn" Label="允许独立销售借项通知单 (AllowDirectDebitNote)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesExactCost" Label="强制精确成本回冲" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesCreditWarn" Label="超信用额度提醒" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesBlockCredit" Label="超信用额度禁止过账" Color="Color.Error" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesRounding" Label="启用销售发票尾差舍入" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesShipOnInv" Label="开票时默认自动发货" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesDirectCm" Label="允许独立销售贷项通知单" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_salesDirectDn" Label="允许独立销售借项通知单" Color="Color.Primary" Dense="true" Class="ma-0" />
                         </div>
                     </MudPaper>
                 </MudItem>
@@ -116,16 +116,16 @@
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-3">
                         <div class="d-flex align-center justify-space-between mb-2">
-                            <span style="font-weight:700;font-size:0.9rem">采购与应付设置（Purchases & Payables Setup）</span>
+                            <span style="font-weight:700;font-size:var(--ll-fs-md)">采购与应付设置</span>
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SavePurchaseSetup">保存采购设置</MudButton>
                         </div>
                         <div class="d-flex flex-column gap-1">
-                            <MudCheckBox T="bool" @bind-Value="_purchExactCost" Label="强制精确成本回冲 (ExactCostReversingMandatory)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_purchExtDoc" Label="外部单据号必填 (ExtDocNoMandatory：采购发票/PDN 必须填供应商单号)" Color="Color.Warning" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_purchStrictPrice" Label="严格采购定价校验 (StrictPurchasePricing)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_purchRecOnInv" Label="开票时默认自动收货 (ReceiptOnInvoice)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_purchDirectCm" Label="允许独立采购贷项通知单 (AllowDirectCreditMemo)" Color="Color.Primary" Dense="true" Class="ma-0" />
-                            <MudCheckBox T="bool" @bind-Value="_purchDirectDn" Label="允许独立采购借项通知单 (AllowDirectDebitNote)" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchExactCost" Label="强制精确成本回冲" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchExtDoc" Label="外部单据号必填" Color="Color.Warning" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchStrictPrice" Label="严格采购定价校验" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchRecOnInv" Label="开票时默认自动收货" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchDirectCm" Label="允许独立采购贷项通知单" Color="Color.Primary" Dense="true" Class="ma-0" />
+                            <MudCheckBox T="bool" @bind-Value="_purchDirectDn" Label="允许独立采购借项通知单" Color="Color.Primary" Dense="true" Class="ma-0" />
                         </div>
                     </MudPaper>
                 </MudItem>
@@ -135,7 +135,7 @@
         @* ==================== TAB 2: 按用户允许过账日期 ==================== *@
         <MudTabPanel Text="按用户允许过账日期" Icon="@Icons.Material.Outlined.ManageAccounts">
             <MudPaper Outlined="true" Class="pa-3 mb-3">
-                <div style="font-weight:600;font-size:0.86rem" class="mb-2">新增 / 更新用户允许过账窗口（BC Table 91 · User Setup）</div>
+                <div style="font-weight:600;font-size:var(--ll-fs-base)" class="mb-2">新增 / 更新用户允许过账窗口</div>
                 <MudGrid Spacing="2" Class="align-center">
                     <MudItem xs="12" sm="3">
                         <MudSelect T="int" @bind-Value="_uUserId" Label="用户" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
@@ -210,7 +210,7 @@
                 @* Dimensions & Values *@
                 <MudItem xs="12">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">1. 核算维度与维度值（Dimensions & Dimension Values）</div>
+                        <div style="font-weight:700;font-size:var(--ll-fs-base)" class="mb-2">1. 核算维度与维度值</div>
                         <MudGrid Spacing="2" Class="align-center mb-3">
                             <MudItem xs="6" sm="2">
                                 <MudTextField T="string" @bind-Value="_dimCode" Label="维度代码" Placeholder="CHANNEL" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -278,7 +278,7 @@
                 @* Default Dimension Rules *@
                 <MudItem xs="12" lg="6">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">2. 默认维度过账规则（CodeMandatory / SameCode / NoCode）</div>
+                        <div style="font-weight:700;font-size:var(--ll-fs-base)" class="mb-2">2. 默认维度过账规则</div>
                         <MudGrid Spacing="2" Class="align-center mb-2">
                             <MudItem xs="6" sm="4">
                                 <MudSelect T="DefaultDimEntityType" @bind-Value="_defEntityType" Label="实体类型" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
@@ -354,7 +354,7 @@
                 @* Dimension Combination Rules *@
                 <MudItem xs="12" lg="6">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">3. 维度组合限制（Blocked / Limited）</div>
+                        <div style="font-weight:700;font-size:var(--ll-fs-base)" class="mb-2">3. 维度组合限制</div>
                         <MudGrid Spacing="2" Class="align-center mb-2">
                             <MudItem xs="4">
                                 <MudSelect T="string" @bind-Value="_cmbDim1" Label="维度 1" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
@@ -429,7 +429,7 @@
                 @* Multi-UOM + Live Converter *@
                 <MudItem xs="12" lg="7">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">1. 商品多计量单位（Item Units of Measure · BC Table 5404）</div>
+                        <div style="font-weight:700;font-size:var(--ll-fs-base)" class="mb-2">1. 商品多计量单位</div>
                         <MudGrid Spacing="2" Class="align-center mb-2">
                             <MudItem xs="12" sm="4">
                                 <MudSelect T="string" @bind-Value="_uomItemCode" Label="商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
@@ -483,7 +483,7 @@
 
                         @* Live Unit Converter Test *@
                         <div style="background:#f8fafc;border:1px solid var(--ll-border);border-radius:8px;padding:10px 12px">
-                            <div style="font-weight:600;font-size:0.8rem;margin-bottom:6px">实时单位换算测试（ConvertToBaseQty）</div>
+                            <div style="font-weight:600;font-size:var(--ll-fs-sm);margin-bottom:6px">实时单位换算测试</div>
                             <MudGrid Spacing="2" Class="align-center">
                                 <MudItem xs="12" sm="4">
                                     <MudSelect T="string" @bind-Value="_convItemCode" Label="测试商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
@@ -505,13 +505,13 @@
                             </MudGrid>
                             @if (_convResult != null)
                             {
-                                <div class="mt-2 ll-num" style="font-size:0.82rem;color:var(--ll-success);font-weight:600">
+                                <div class="mt-2 ll-num" style="font-size:var(--ll-fs-sm);color:var(--ll-success);font-weight:600">
                                     换算结果：@_convResult.Qty.ToString("0.####") @_convResult.UomCode × @_convResult.QtyPerUnitOfMeasure.ToString("0.####") = @_convResult.BaseQty.ToString("0.####") @_convResult.BaseUomCode
                                 </div>
                             }
                             @if (_convErr != null)
                             {
-                                <div class="mt-2" style="font-size:0.8rem;color:var(--ll-danger)">@_convErr</div>
+                                <div class="mt-2" style="font-size:var(--ll-fs-sm);color:var(--ll-danger)">@_convErr</div>
                             }
                         </div>
                     </MudPaper>
@@ -520,7 +520,7 @@
                 @* Item Variants *@
                 <MudItem xs="12" lg="5">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <div style="font-weight:700;font-size:0.88rem" class="mb-2">2. 物料变体（Item Variants · BC Table 5401）</div>
+                        <div style="font-weight:700;font-size:var(--ll-fs-base)" class="mb-2">2. 物料变体</div>
                         <MudGrid Spacing="2" Class="align-center mb-2">
                             <MudItem xs="12" sm="5">
                                 <MudSelect T="string" @bind-Value="_varItemCode" Label="商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
@@ -601,13 +601,13 @@
                 <div class="ll-surface-card">
                     <div class="ll-card-toolbar" style="padding:10px 16px">
                         <div>
-                            <div style="font-weight:700;font-size:0.95rem">@_roleWorkbench.Profile.Title</div>
-                            <div style="font-size:0.78rem;color:var(--ll-muted)">@_roleWorkbench.Profile.Subtitle</div>
+                            <div style="font-weight:700;font-size:var(--ll-fs-md)">@_roleWorkbench.Profile.Title</div>
+                            <div style="font-size:var(--ll-fs-xs);color:var(--ll-muted)">@_roleWorkbench.Profile.Subtitle</div>
                         </div>
                         <div class="d-flex flex-wrap gap-1">
                             @foreach (var qa in _roleWorkbench.Profile.QuickActions)
                             {
-                                <a href="@BcUiHelper.MapMudRoute(qa.Route)" class="ll-rep-btn" style="height:28px;font-size:0.76rem">@qa.Label</a>
+                                <a href="@BcUiHelper.MapMudRoute(qa.Route)" class="ll-rep-btn" style="height:28px;font-size:var(--ll-fs-sm)">@qa.Label</a>
                             }
                         </div>
                     </div>

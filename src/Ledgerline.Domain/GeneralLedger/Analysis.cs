@@ -298,6 +298,7 @@ public static class Analysis
                 new("商品类别", o => gl.M.ItemById(V(o).ItemId)?.Category ?? "（无）"), new("一级类别", o => Level(cats(V(o).ItemId), 0)),
                 new("存货科目", o => gl.M.AccLabel(V(o).InvAccountId)),
                 new("对方科目", o => V(o).OffsetAccountId == 0 ? "（单据上）" : gl.M.AccLabel(V(o).OffsetAccountId)),
+                new("分录类型", o => V(o).EntryType.Text()),
                 new("来源代码", o => V(o).SourceCode), new("调整", o => YesNo(V(o).IsAdjustment)),
                 new("金额", o => V(o).Amount.ToString("N2"), o => V(o).Amount),
             ]
@@ -372,13 +373,17 @@ public class ItemFilter
 
     static bool Is(string? filter, string value) => filter == null || filter == value;
 
+    /// Category filter value for items that have no category.
+    public const string NoCategory = "（无）";
+
     public List<Item> Apply(GlBook gl)
     {
-        var cats = Category == null ? null : gl.M.CategoryAndBelow(Category);
+        var none = Category == NoCategory;
+        var cats = Category == null || none ? null : gl.M.CategoryAndBelow(Category);
         var s = Search?.Trim();
         return gl.M.Items.Where(i =>
-            (string.IsNullOrEmpty(s) || i.No.Contains(s, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(s, StringComparison.OrdinalIgnoreCase)) &&
-            (cats == null || (i.Category != null && cats.Contains(i.Category))) &&
+            (string.IsNullOrEmpty(s) || i.No.Contains(s, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(s, StringComparison.OrdinalIgnoreCase) || (i.Barcode != "" && i.Barcode == s)) &&
+            (none ? i.Category == null : cats == null || (i.Category != null && cats.Contains(i.Category))) &&
             (Type == null || i.Type.Text() == Type) &&
             (Blocked == null || Blocked switch
             {

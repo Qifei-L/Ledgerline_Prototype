@@ -9,13 +9,12 @@
     <Card Title="@r.No" En="VAT Return">
         <ChildContent>
             <MudExpansionPanel Text="常规" Expanded="true">
-                <Hint>申报对应一个期间；"建议行"按增值税报表里有栏号的行计算金额；发布后才能提交，提交是模拟的。</Hint>
                 <MudSimpleTable Dense="true" Class="ll-kvt">
                     <tbody>
                         <tr><td style="width:180px">申报期间</td><td><MudLink Href="/tax/periods">@r.PeriodNo</MudLink>（@r.Start.ToString("yyyy-MM-dd") ~ @r.End.ToString("yyyy-MM-dd")，期间状态 @p?.Status.Text()）</td></tr>
                         <tr><td>增值税报表</td><td><MudLink Href="/tax/statement">@r.Template / @r.Statement</MudLink></td></tr>
                         <tr><td>包含的分录</td><td>@Pages.Tax.VatEntries.SelText(r.Selection)</td></tr>
-                        <tr><td>申报币种</td><td>@(r.Currency == "" ? Gl.Company.Currency : r.Currency)@if (r.RateDate != null) { <span>（1 @Gl.Company.Currency = @r.Rate.ToString("0.####") @r.Currency，@r.RateSource @r.RateDate?.ToString("yyyy-MM-dd")；每条分录换算后舍入，再汇总）</span> }</td></tr>
+                        <tr><td>申报币种</td><td>@(r.Currency == "" ? Gl.Company.Currency : r.Currency)@if (r.RateDate != null) { <span>（1 @Gl.Company.Currency = @r.Rate.ToString("0.####") @r.Currency，@r.RateSource @r.RateDate?.ToString("yyyy-MM-dd")）</span> }</td></tr>
                         <tr><td>状态</td><td>@Steps(r.Status)</td></tr>
                         <tr><td>建议行时间</td><td>@r.SuggestedAt?.ToString("yyyy-MM-dd HH:mm")</td></tr>
                         <tr><td>发布时间</td><td>@r.ReleasedAt?.ToString("yyyy-MM-dd HH:mm")</td></tr>
@@ -24,7 +23,6 @@
                 </MudSimpleTable>
             </MudExpansionPanel>
             <MudExpansionPanel Text="申报行" Expanded="true">
-                <Hint>每栏一行；点金额看组成它的增值税分录。</Hint>
                 @if (r.Lines.Count == 0)
                 {
                     <MudText Typo="Typo.body2">还没有行。</MudText>

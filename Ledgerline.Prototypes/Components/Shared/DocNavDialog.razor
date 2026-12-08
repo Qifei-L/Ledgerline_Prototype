@@ -1,0 +1,31 @@
+@* The 查找分录 popup: hosted once in the layout, opened from anywhere through DocNavPopup. Following a link out of it closes it. *@
+@implements IDisposable
+@inject DocNavPopup Popup
+@inject NavigationManager Nav
+
+<MudDialog Visible="Popup.Visible" VisibleChanged="@(v => { if (!v) Popup.Close(); })"
+           Options="_options" Class="ll-nav-dialog">
+    <TitleContent>查找分录</TitleContent>
+    <DialogContent>
+        <DocNavPanel Doc="@Popup.Doc" Date="@Popup.Date" OnGo="@(q => Popup.Open(q.Doc, q.Date))" />
+    </DialogContent>
+</MudDialog>
+
+@code {
+    readonly DialogOptions _options = new() { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true, BackdropClick = true };
+
+    protected override void OnInitialized()
+    {
+        Popup.Changed += Refresh;
+        Nav.LocationChanged += Moved;
+    }
+
+    void Refresh() => InvokeAsync(StateHasChanged);
+    void Moved(object? _, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => Popup.Close();
+
+    public void Dispose()
+    {
+        Popup.Changed -= Refresh;
+        Nav.LocationChanged -= Moved;
+    }
+}

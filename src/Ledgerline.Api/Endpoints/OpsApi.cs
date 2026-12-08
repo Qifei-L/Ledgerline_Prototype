@@ -1,4 +1,5 @@
 using Ledgerline.Api;
+using Ledgerline.Application.Inventory;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
@@ -81,14 +82,6 @@ public static class OpsApi
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
     static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
 
-    public record PhysCountOut(int Id, string No, string Date, string Location, string Status, string? PostedDocument, List<PhysCountLineOut> Lines);
-    public record PhysCountLineOut(int LineNo, string Item, string? Lot, string? Serial, decimal QtyCalculated, decimal QtyCounted, decimal Difference);
-    public record BomOut(int Id, string Item, List<BomLineOut> Lines);
-    public record BomLineOut(string Item, decimal QtyPer);
-    public record AssemblyOut(int Id, string No, string Date, string Item, decimal Qty, string Location, string ConsumptionDocument, string OutputDocument, decimal Cost);
-    public record PlanningOut(string Item, string Policy, decimal ReorderPoint, decimal ReorderQty, decimal MaxInventory, string? Vendor);
-    public record SuggestionOut(string Item, string? Vendor, decimal OnHand, decimal OnPurchaseOrder, decimal OnSalesOrder,
-        decimal ProjectedAvailable, decimal ReorderPoint, decimal SuggestedQty);
     public record OrderOut(int Id, string No, string Type, string Contact, string Date, string Location, string? Currency, string? ExternalDocumentNo,
         decimal PrepaymentPercent, string Status, List<OrderLineOut> Lines, List<string> PostedDocuments, string? Comment = null);
     public record OrderLineOut(int LineNo, string Item, decimal Qty, decimal Price, List<string>? Taxes, decimal QtyDelivered, decimal QtyInvoiced,
@@ -97,24 +90,6 @@ public static class OpsApi
     public record DocRefOut(string No, string Type, string Date);
     public record CorrectOut(DocRefOut CreditMemo, DocReq NewInvoice);
     public record PrepaymentSetupOut(string? SalesAccount, string? PurchaseAccount);
-
-    static PhysCountOut Out(GlBook gl, PhysCount c) => new(c.Id, c.No, D(c.Date), gl.M.LocName(c.LocationId),
-        c.Status == PhysCountStatus.Open ? "未过账" : "已过账", c.PostedDocNo == "" ? null : c.PostedDocNo,
-        c.Lines.Select(l => new PhysCountLineOut(l.LineNo, gl.M.ItemById(l.ItemId)!.Name, l.LotNo, l.SerialNo, l.QtyCalculated, l.QtyCounted, l.Difference)).ToList());
-
-    static BomOut Out(GlBook gl, Bom b) => new(b.Id, gl.M.ItemById(b.ParentItemId)!.Name,
-        b.Lines.Select(l => new BomLineOut(gl.M.ItemById(l.ItemId)!.Name, l.QtyPer)).ToList());
-
-    static AssemblyOut Out(GlBook gl, AssemblyRecord a) => new(a.Id, a.No, D(a.Date), gl.M.ItemById(a.ItemId)!.Name, a.Qty,
-        gl.M.LocName(a.LocationId), a.ConsumptionDocNo, a.OutputDocNo, a.Cost);
-
-    static string PolicyText(ReorderPolicy p) => p == ReorderPolicy.FixedReorderQty ? "固定再订货数量" : "最大数量";
-
-    static PlanningOut Out(GlBook gl, ItemPlanning p) => new(gl.M.ItemById(p.ItemId)!.Name, PolicyText(p.Policy), p.ReorderPoint, p.ReorderQty,
-        p.MaxInventory, p.VendorId == 0 ? null : gl.M.ContactById(p.VendorId)?.Name);
-
-    static SuggestionOut Out(GlBook gl, PlanningSuggestion s) => new(gl.M.ItemById(s.ItemId)!.Name, s.VendorId == 0 ? null : gl.M.ContactById(s.VendorId)?.Name,
-        s.OnHand, s.OnPurchaseOrder, s.OnSalesOrder, s.ProjectedAvailable, s.ReorderPoint, s.SuggestedQty);
 
     static OrderOut Out(GlBook gl, TradeOrder o) => new(o.Id, o.No, o.Side.Text(), gl.M.ContactById(o.ContactId)!.Name, D(o.Date), gl.M.LocName(o.LocationId),
         o.Currency == "" ? null : o.Currency, o.ExtDocNo == "" ? null : o.ExtDocNo, o.PrepaymentPct, o.Status.Text(),
@@ -132,25 +107,26 @@ public static class OpsApi
         var api = app.MapGroup("/api");
 
         // 实物盘点
-        api.MapGet("/phys-counts", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.PhysCounts.Select(c => Out(gl, c)).ToList()));
-        api.MapGet("/phys-counts/{no}", (HttpContext http, string no) => Do(http, Permissions.InventoryRead, gl =>
-            Out(gl, gl.M.PhysCounts.FirstOrDefault(c => c.No == no) ?? throw new ArgumentException($"找不到盘点单：{no}"))));
-        api.MapPost("/phys-counts", (HttpContext http, PhysCountReq r) => WExempt(http, Permissions.InventoryWrite, "库存盘点", gl => Out(gl, WarehouseOps.NewCount(gl, r))));
-        api.MapPut("/phys-counts/{no}/lines", (HttpContext http, string no, List<PhysCountLineReq> r) => WExempt(http, Permissions.InventoryWrite, "库存盘点", gl => Out(gl, WarehouseOps.SetCounted(gl, no, r))));
-        api.MapPost("/phys-counts/{no}/post", (HttpContext http, string no) => WExempt(http, Permissions.InventoryWrite, "库存盘点", gl => Out(gl, WarehouseOps.PostCount(gl, no))));
+        api.MapGet("/phys-counts", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.PhysCounts(c)));
+        api.MapGet("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PhysCount(c, no)));
+        api.MapPost("/phys-counts", (HttpContext http, PhysCountReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.NewPhysCount(c, r)));
+        api.MapPut("/phys-counts/{no}/lines", (HttpContext http, string no, List<PhysCountLineReq> r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetPhysCountLines(c, no, r)));
+        api.MapDelete("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeletePhysCount(c, no)));
+        api.MapPost("/phys-counts/{no}/post", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PostPhysCount(c, no)));
 
         // 组装
-        api.MapGet("/boms", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.Boms.Select(b => Out(gl, b)).ToList()));
-        api.MapPut("/boms", (HttpContext http, BomReq r) => WExempt(http, Permissions.InventoryWrite, "主数据维护", gl => Out(gl, WarehouseOps.PutBom(gl.M, r))));
-        api.MapGet("/assemblies", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.Assemblies.Select(a => Out(gl, a)).ToList()));
-        api.MapPost("/assemblies", (HttpContext http, AssemblyReq r) => WExempt(http, Permissions.InventoryWrite, "库存组装", gl => Out(gl, WarehouseOps.Assemble(gl, r))));
+        api.MapGet("/boms", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Boms(c)));
+        api.MapPut("/boms", (HttpContext http, BomReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.PutBom(c, r)));
+        api.MapDelete("/boms/{id:int}", (HttpContext http, int id, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteBom(c, id)));
+        api.MapGet("/assemblies", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Assemblies(c)));
+        api.MapPost("/assemblies", (HttpContext http, AssemblyReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.Assemble(c, r)));
 
         // 补货
-        api.MapGet("/planning", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => gl.M.Plannings.Select(p => Out(gl, p)).ToList()));
-        api.MapPut("/planning", (HttpContext http, PlanningReq r) => WExempt(http, Permissions.InventoryWrite, "设置变更", gl => Out(gl, WarehouseOps.PutPlanning(gl.M, r))));
-        api.MapGet("/planning/suggestions", (HttpContext http) => Do(http, Permissions.InventoryRead, gl => WarehouseOps.Suggest(gl).Select(s => Out(gl, s)).ToList()));
-        api.MapPost("/planning/carry-out", (HttpContext http, DateTime date, string? location) => WExempt(http, Permissions.InventoryWrite, "补货计划", gl =>
-            WarehouseOps.CarryOut(gl, date, location).Select(o => Out(gl, o)).ToList()));
+        api.MapGet("/planning", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Plannings(c)));
+        api.MapPut("/planning", (HttpContext http, PlanningReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.PutPlanning(c, r)));
+        api.MapDelete("/planning/{item}", (HttpContext http, string item, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeletePlanning(c, item)));
+        api.MapGet("/planning/suggestions", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.PlanningSuggestions(c)));
+        api.MapPost("/planning/carry-out", (HttpContext http, DateTime date, string? location, InventoryApp inv) => ApiExecutor.App(http, c => inv.CarryOutPlanning(c, date, location)));
 
         // 订单
         api.MapGet("/orders", (HttpContext http, string? type) => Do(http, Permissions.TradeRead, gl =>
@@ -182,6 +158,7 @@ public static class OpsApi
             .Where(p => (type == null || p.Side == OrderText.ParseSide(type)) && (item == null || p.ItemId == GlOps.FindItem(gl.M, item).Id))
             .Select(p => Out(gl, p)).ToList()));
         api.MapPost("/price-lines", (HttpContext http, PriceLineReq r) => WExempt(http, Permissions.TradeWrite, "主数据维护", gl => Out(gl, OrderOps.AddPrice(gl.M, r))));
+        api.MapPut("/price-lines/{id:int}", (HttpContext http, int id, PriceLineReq r) => WExempt(http, Permissions.TradeWrite, "主数据维护", gl => Out(gl, OrderOps.SetPrice(gl.M, id, r))));
         api.MapDelete("/price-lines/{id:int}", (HttpContext http, int id) => WExempt(http, Permissions.TradeWrite, "主数据维护", gl => { OrderOps.DeletePrice(gl.M, id); return new { deleted = id }; }));
 
         // 预付款科目

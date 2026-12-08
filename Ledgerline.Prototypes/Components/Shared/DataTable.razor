@@ -5,13 +5,15 @@
 @typeparam T
 @inject GlBook Gl
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <MudDataGrid @ref="_grid" T="T" Items="@(ServerData == null ? _items : null)" ServerData="@(ServerData == null ? null : LoadServer)"
              Dense="true" Hover="true" FixedHeader="@(MaxHeight != "none")" FixedFooter="@(MaxHeight != "none")" HorizontalScrollbar="true" Elevation="0"
+             ColumnResizeMode="ResizeMode.Column"
              Filterable="@Filterable" FilterMode="DataGridFilterMode.ColumnFilterMenu" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" SortMode="@(Sortable ? SortMode.Single : SortMode.None)"
              Groupable="@Groupable" GroupExpanded="true" QuickFilter="@(ServerData == null && Search ? QuickFilter : null)"
              RowsPerPage="@_rowsPerPage" RowClick="RowClicked" RowClassFunc="RowCss" ChildRowContent="@(Detail != null || ShowDetail ? DetailRow : null)"
-             ShowMenuIcon="false" ShowColumnOptions="false" ExpandSingleRow="true" Breakpoint="Breakpoint.None" Class="@($"ll-dt {(Clickable ? "ll-dt-click" : "")} {Class}")" Style="@($"--ll-dt-max:{MaxHeight};{Style}")">
+             ShowMenuIcon="false" ShowColumnOptions="false" HierarchyVisibilityToggled="HierarchyToggled" Breakpoint="Breakpoint.None" Class="@($"ll-dt {DensityClass} {(Clickable ? "ll-dt-click" : "")} {Class}")" Style="@($"--ll-dt-max:{MaxHeight};{Style}")">
     <ToolBarContent>
         @if (ShowToolbar)
         {
@@ -19,11 +21,26 @@
                 @if (Toolbar != null) { <div class="ll-dt-sum">@Toolbar</div> }
                 else { <MudSpacer /> }
                 <span class="ll-dt-cnt">共 @Count().ToString("N0") 行</span>
+                @if (HasActiveFilters)
+                {
+                    <button type="button" class="ll-dt-clear-btn" @onclick="ClearAllFilters" title="清除当前搜索、分组与列筛选">
+                        清除筛选
+                    </button>
+                }
                 @if (Search)
                 {
-                    <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Placeholder="搜索" Immediate="true" DebounceInterval="250" Clearable="true"
+                    <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Placeholder="搜索..." Immediate="true" DebounceInterval="200" Clearable="true"
                                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Variant="Variant.Outlined" Margin="Margin.Dense"
                                   Class="ll-dt-search" />
+                }
+                <div class="ll-dt-density" role="group" aria-label="行高">
+                    <button type="button" class="@(_density == "compact" ? "active" : "")" @onclick="@(() => SetDensity("compact"))" title="行高：紧凑" aria-label="行高：紧凑"><MudIcon Icon="@Icons.Material.Outlined.DensitySmall" Size="Size.Small" /></button>
+                    <button type="button" class="@(_density == "normal" ? "active" : "")" @onclick="@(() => SetDensity("normal"))" title="行高：标准" aria-label="行高：标准"><MudIcon Icon="@Icons.Material.Outlined.DensityMedium" Size="Size.Small" /></button>
+                    <button type="button" class="@(_density == "roomy" ? "active" : "")" @onclick="@(() => SetDensity("roomy"))" title="行高：宽松" aria-label="行高：宽松"><MudIcon Icon="@Icons.Material.Outlined.DensityLarge" Size="Size.Small" /></button>
+                </div>
+                @if (ServerData == null)
+                {
+                    <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" OnClick="ExportCsv" aria-label="导出 CSV" title="导出当前筛选结果为 CSV（支持 Excel 打开）" />
                 }
                 @if (Groupable)
                 {
@@ -170,21 +187,75 @@
     [Parameter] public string? Style { get; set; }
 
     MudDataGrid<T>? _grid;
+    T? _openRow;
+
+    /// One detail panel at a time. (MudBlazor's ExpandSingleRow can't close the open row, so it is off
+    /// and this does the job: opening a row, by click or by its arrow, closes the one open before.)
+    async Task HierarchyToggled(MudBlazor.Utilities.DataGridHierarchyVisibilityToggledEventArgs<T> e)
+    {
+        var same = _openRow is { } cur && EqualityComparer<T>.Default.Equals(cur, e.Item);
+        if (!e.Expanded) { if (same) _openRow = default; return; }
+        if (same) return;
+        var prev = _openRow;
+        _openRow = e.Item;
+        if (prev != null && _grid != null) await _grid.ToggleHierarchyVisibilityAsync(prev);
+    }
     IEnumerable<T>? _items;
     string? _search;
     string? _groupBy;
     bool _groupSet;
     int _rowsPerPage;
+    string _density = "normal";
+    bool _densityLoaded;
+    T? _selectedRow;
     HashSet<string>? _memCols;
     static readonly int[] PageSizes = [25, 50, 100, 200];
 
     bool Clickable => RowHref != null || OnRowClick.HasDelegate || Detail != null || ShowDetail;
+    string DensityClass => _density switch { "compact" => "ll-dt-compact", "roomy" => "ll-dt-roomy", _ => "" };
+    bool HasActiveFilters => !string.IsNullOrWhiteSpace(_search) || _groupBy != null || (_grid?.FilterDefinitions.Count > 0);
 
     protected override void OnParametersSet()
     {
         _items = Items;
         if (_rowsPerPage == 0) _rowsPerPage = !Paging ? 100000 : PageSize;
         if (!_groupSet) { _groupBy = GroupBy; _groupSet = true; }
+        if (!_densityLoaded)
+        {
+            _densityLoaded = true;
+            if (Gl.ColumnPrefs.TryGetValue("grid:density", out var d) && d.Count > 0) _density = d[0];
+        }
+    }
+
+    void SetDensity(string d)
+    {
+        _density = d;
+        lock (Gl) { Gl.ColumnPrefs["grid:density"] = [d]; Gl.Save(); }
+    }
+
+    async Task ClearAllFilters()
+    {
+        _search = null;
+        _groupBy = null;
+        if (_grid != null)
+        {
+            await _grid.ClearFiltersAsync();
+            if (ServerData != null) await _grid.ReloadServerData();
+            else _grid.NavigateTo(Page.First);
+        }
+    }
+
+    async Task ExportCsv()
+    {
+        var visibleCols = Columns.Where(c => Visible.Contains(c.Key)).ToList();
+        var rows = (_grid?.FilteredItems ?? _items ?? []).ToList();
+        var sb = new System.Text.StringBuilder();
+        static string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
+        sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Title))));
+        foreach (var r in rows)
+            sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Text(r)))));
+        var name = $"{(string.IsNullOrWhiteSpace(PageKey) ? "export" : PageKey)}_{Gl.Today():yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("llDownloadCsv", name, sb.ToString());
     }
 
     /// Rows after filters and search.
@@ -285,11 +356,18 @@
     string CellCss(DataCol<T> c, T row)
     {
         var css = c.IsNumeric ? "ll-dt-num" : "";
+        if (c.IsNumeric && c.Text(row).StartsWith('-')) css += " ll-dt-neg";
         if (c.CellClass?.Invoke(row) is { } x) css += " " + x;
         return css;
     }
 
-    string RowCss(T row, int _) => RowClass?.Invoke(row) ?? "";
+    string RowCss(T row, int _)
+    {
+        var css = RowClass?.Invoke(row) ?? "";
+        if (_selectedRow != null && EqualityComparer<T>.Default.Equals(_selectedRow, row))
+            css = string.IsNullOrEmpty(css) ? "ll-dt-selected" : css + " ll-dt-selected";
+        return css;
+    }
 
     /// Group header: the value, the row count and the totals of the Sum columns.
     RenderFragment<GroupDefinition<T>> GroupOf(DataCol<T> c) => g => __builder =>
@@ -347,6 +425,7 @@
 
     async Task RowClicked(DataGridRowClickEventArgs<T> e)
     {
+        _selectedRow = EqualityComparer<T>.Default.Equals(_selectedRow, e.Item) ? default : e.Item;
         if (Detail != null || ShowDetail)
         {
             if (_grid != null) await _grid.ToggleHierarchyVisibilityAsync(e.Item);

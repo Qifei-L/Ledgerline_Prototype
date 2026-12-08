@@ -1,38 +1,130 @@
 @page "/settings/locations"
 @inject GlBook Gl
+@inject ISnackbar Snackbar
 
 <PageTitle>仓库</PageTitle>
-<ActionBar />
+<ActionBar>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建仓库</MudButton>
+</ActionBar>
 @{
     // Quantity per (location, item), one pass over the item ledger.
     var qty = Gl.Iles.GroupBy(e => (e.LocationId, e.ItemId)).Select(g => (g.Key.LocationId, g.Key.ItemId, Qty: g.Sum(e => e.Qty))).Where(x => x.Qty != 0).ToList();
     var negative = qty.Where(x => x.Qty < 0).OrderBy(x => x.LocationId).ToList();
 }
-@{ var locs = Gl.M.Locations.Select(l => new LocRow(l.Id, l.Name, qty.Count(x => x.LocationId == l.Id && x.Qty > 0), negative.Count(x => x.LocationId == l.Id))).ToList(); }
-<DataTable T="LocRow" Items="locs" Columns="LocCols" PageKey="locations" Class="mb-4" Style="max-width:900px" RowHref="@(l => $"/gl/ile?location={l.Id}")" />
+@{ var locs = Gl.M.Locations.Select(l => new LocRow(l.Id, l.Code, l.Name, l.City, l.Contact, l.Phone, l.Email, string.Join(" ", new[] { l.Address, l.Address2 }.Where(x => x != "")), qty.Count(x => x.LocationId == l.Id && x.Qty > 0), negative.Count(x => x.LocationId == l.Id))).ToList(); }
+<DataTable T="LocRow" Items="locs" Columns="LocCols" PageKey="locations" Class="mb-4" Search="false" Empty="还没有仓库。点右上角「新建仓库」添加。" />
 @if (negative.Count > 0)
 {
     <MudText Typo="Typo.subtitle1" Class="mb-1">负库存</MudText>
     var negRows = negative.Select(x => new NegRow(x.LocationId, x.ItemId, x.Qty)).ToList();
-    <DataTable T="NegRow" Items="negRows" Columns="NegCols" PageKey="locations-negative" Style="max-width:900px" RowHref="@(x => $"/gl/items/{x.ItemId}")" />
+    <DataTable T="NegRow" Items="negRows" Columns="NegCols" PageKey="locations-negative" RowHref="@(x => $"/gl/items/{x.ItemId}")" />
 }
 
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_editId == null ? "新建仓库" : "编辑仓库")</MudText></TitleContent>
+    <DialogContent>
+        <div class="ll-loc-sec">常规</div>
+        <MudGrid Spacing="2">
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Code" Label="编号" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                          HelperText="@(_editId == null ? "不填就用名称" : null)" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Name" Label="名称" Required="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Name2" Label="名称 2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Contact" Label="联系人" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Address" Label="地址" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Address2" Label="地址 2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.City" Label="城市" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.County" Label="省/州" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.PostCode" Label="邮政编码" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6">
+                <MudSelect T="string" @bind-Value="_f.Country" Label="国家/地区" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var c in Gl.M.Countries)
+                    {
+                        <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+        <div class="ll-loc-sec">通信</div>
+        <MudGrid Spacing="2">
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Phone" Label="电话" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Fax" Label="传真" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Email" Label="电子邮件" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.HomePage" Label="主页" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        </MudGrid>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_f.Name)">保存</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
-    record LocRow(int Id, string Name, int InStock, int Negative);
+    record LocRow(int Id, string Code, string Name, string City, string Contact, string Phone, string Email, string Address, int InStock, int Negative);
+
+    bool _dlg;
+    int? _editId;
+    /// The dialog's working copy; saved through GlOps so checks and the change log apply.
+    Location _f = new();
+    string? _err;
+
+    void Open(int? id)
+    {
+        _editId = id; _err = null;
+        var l = id is { } i ? Gl.M.Locations.First(x => x.Id == i) : null;
+        _f = l == null ? new() : new()
+        {
+            Code = l.Code, Name = l.Name, Name2 = l.Name2, Address = l.Address, Address2 = l.Address2, City = l.City, PostCode = l.PostCode,
+            County = l.County, Country = l.Country, Contact = l.Contact, Phone = l.Phone, Fax = l.Fax, Email = l.Email, HomePage = l.HomePage,
+        };
+        _dlg = true;
+    }
+
+    void Save()
+    {
+        _err = null;
+        var f = _f;
+        var r = new LocationReq((f.Name ?? "").Trim(), string.IsNullOrWhiteSpace(f.Code) ? null : f.Code.Trim(),
+            f.Name2 ?? "", f.Address ?? "", f.Address2 ?? "", f.City ?? "", f.PostCode ?? "", f.County ?? "", f.Country ?? "", f.Contact ?? "",
+            f.Phone ?? "", f.Fax ?? "", f.Email ?? "", f.HomePage ?? "");
+        try
+        {
+            lock (Gl)
+            {
+                if (_editId is { } id) GlOps.SetLocation(Gl.M, id, r); else GlOps.AddLocation(Gl.M, r);
+                Gl.Save();
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or Ledgerline.Domain.Platform.ValidationDomainException) { _err = ex.Message; return; }
+        _dlg = false;
+        Snackbar.Add($"已保存仓库 {r.Name}", Severity.Success);
+    }
+
+    RenderFragment EditCell(LocRow l) => __builder =>
+    {
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(l.Id))" />
+    };
     record NegRow(int LocationId, int ItemId, decimal Qty);
 
     static RenderFragment Chip(int n) => __builder =>
     {
         if (n > 0) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">负库存 @n</MudChip> }
+        else { <span style="color:var(--ll-muted-2)">0</span> }
     };
 
     List<DataCol<LocRow>>? _locCols;
     List<DataCol<LocRow>> LocCols => _locCols ??=
     [
-        DataCol<LocRow>.Text("name", "名称", l => l.Name),
+        DataCol<LocRow>.Text("code", "编号", l => l.Code, Href: l => $"/gl/ile?location={l.Id}", MinWidth: 120),
+        DataCol<LocRow>.Text("name", "名称", l => l.Name, MinWidth: 180, MaxWidth: 320),
+        DataCol<LocRow>.Text("address", "地址", l => l.Address, Default: false),
+        DataCol<LocRow>.Text("city", "城市", l => l.City),
+        DataCol<LocRow>.Text("contact", "联系人", l => l.Contact),
+        DataCol<LocRow>.Text("phone", "电话", l => l.Phone),
+        DataCol<LocRow>.Text("email", "电子邮件", l => l.Email, Default: false),
         DataCol<LocRow>.Int("inStock", "有库存的商品", l => l.InStock, Format: "N0"),
-        DataCol<LocRow>.Int("negative", "负库存的商品", l => l.Negative, Cell: l => Chip(l.Negative)),
-        DataCol<LocRow>.Text("ile", "商品分类账", l => "分录", Href: l => $"/gl/ile?location={l.Id}", Sortable: false, Filterable: false),
+        DataCol<LocRow>.Int("negative", "负库存的商品", l => l.Negative, Format: "N0", Cell: l => Chip(l.Negative)),
+        DataCol<LocRow>.Text("edit", "", l => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
 
     string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";

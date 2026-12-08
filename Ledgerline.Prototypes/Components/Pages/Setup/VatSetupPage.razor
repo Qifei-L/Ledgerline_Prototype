@@ -1,12 +1,10 @@
 @page "/setup/vat"
 @inject GlBook Gl
 
-<PageTitle>税种配置（纯配置化）</PageTitle>
-<ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">
-    已升级为纯配置化税种引擎：所有增值税、预扣税、反向征收、全额税、税上加税均通过独立 <b>Tax</b> 主数据 + 分配行 + 报表标签定义，
-    境外/出口/免税等特例由 <b>FiscalPosition</b> 映射规则自动替换。<MudLink Href="/tax/calculator">税额试算</MudLink>可实时验算。
-</MudText>
+<PageTitle>税种配置</PageTitle>
+<ActionBar>
+    <MudButton Href="/tax/calculator" Variant="Variant.Outlined" Size="Size.Small">税额试算</MudButton>
+</ActionBar>
 <DataTable T="Tax" Items="Gl.M.Taxes" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(t => t.Blocked ? "muted" : null)" />
 
 @code {

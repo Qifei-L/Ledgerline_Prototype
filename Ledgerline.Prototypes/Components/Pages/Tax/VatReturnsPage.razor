@@ -3,7 +3,6 @@
 
 <PageTitle>增值税申报</PageTitle>
 <ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">每个申报期间一张。状态：未结（可"建议行"）→ 已发布 → 已提交（模拟提交，不发送到任何地方）。</MudText>
 <DataTable T="VatReturn" Items="@(Gl.VatReturns.OrderByDescending(r => r.Start).ToList())" Columns="Cols" PageKey="vat-returns" Style="max-width:1000px"
            RowHref="@(r => $"/tax/returns/{r.No}")" />
 

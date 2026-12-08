@@ -2,15 +2,13 @@
 @inject NavigationManager Nav
 
 @{ var info = PageMap.Page(PageMap.PathOf(Nav.Uri)); }
-<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap" Class="mt-1">
+<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap" Class="mt-1 mb-3">
     <div>
         <span class="ll-title">@(info?.Name ?? Title)</span>
-        <span class="ll-title-en">@(info?.En ?? En)</span>
     </div>
     <MudSpacer />
     @ChildContent
 </MudStack>
-@if (info != null) { <div class="ll-desc">@info.What</div> } else { <div class="mb-3"></div> }
 
 @code {
     [Parameter] public string Title { get; set; } = "";

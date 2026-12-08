@@ -3,11 +3,12 @@
 
 <PageTitle>价值分录</PageTitle>
 <ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
+<div class="ll-filters"><DateRangeFilter @bind-From="From" @bind-To="To" /></div>
 @{
     var iles = Ile != null ? new HashSet<int> { Ile.Value } : Doc == null ? null : Gl.Iles.Where(e => e.DocNo == Doc).Select(e => e.No).ToHashSet();
     var cancelled = Gl.CancelledDocs();
     var set = Analysis.For(Gl, "values");
-    var rows = Analysis.Drill(Gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || (Ile == null && v.DocNo == Doc)) && (Item == null || v.ItemId == Item) && (Charge == null || v.ChargeNo == Charge)).Where(v => Gl.ShowReversed || !Gl.Hidden(v, cancelled)), set, _drill);
+    var rows = Analysis.Drill(Gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || (Ile == null && v.DocNo == Doc)) && (Item == null || v.ItemId == Item) && (Charge == null || v.ChargeNo == Charge) && (From == null || v.Date >= From) && (To == null || v.Date <= To)).OrderByDescending(v => v.Date).ThenByDescending(v => v.No).Where(v => Gl.ShowReversed || !Gl.Hidden(v, cancelled)), set, _drill);
 }
 @if (Ile is int ileNo && ileNo >= 1 && ileNo <= Gl.Iles.Count)
 {
@@ -30,7 +31,7 @@
 }
 else
 {
-    <ValueTable Values="rows" Summary="@Totals(rows)" />
+    <ValueTable Values="rows" Summary="@Totals(rows)" Off="@(["invQty", "costExp", "expected", "charge"])" />
 }
 
 @code {
@@ -38,7 +39,16 @@ else
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
     [SupplyParameterFromQuery(Name = "ile")] public int? Ile { get; set; }
     [SupplyParameterFromQuery(Name = "charge")] public string? Charge { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public DateTime? From { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public DateTime? To { get; set; }
     bool _analysis;
+
+    // 无筛选打开时默认看本月；从单据/商品/分录钻取过来时看全部日期。
+    protected override void OnInitialized()
+    {
+        if (Doc == null && Item == null && Ile == null && Charge == null && From == null && To == null)
+            (From, To) = DateInput.Range(DateInput.Period.ThisMonth, DateTime.Today);
+    }
 
     static RenderFragment Totals(List<ValueEntry> rows) => __builder =>
     {

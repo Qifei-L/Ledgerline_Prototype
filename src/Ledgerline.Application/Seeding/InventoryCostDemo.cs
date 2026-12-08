@@ -27,7 +27,7 @@ public static class InventoryCostDemo
         GlOps.PutFiscalPosition(m, new("CUSTOMS", "海关（关税与进口增值税）", "关税不征增值税，进口增值税使用全额税",
             [new(SourceTax: "VAT13", DestTax: "NOVAT"), new(SourceTax: "VAT6", DestTax: "NOVAT")]));
         // A foreign goods vendor posts its goods with the 境外 business group.
-        GlOps.PutGeneralSetup(m, new("境外", "钢材", null, "640103", "1401", "1901"));
+        GlOps.PutGeneralSetup(m, new("境外", "钢材", null, "640103", "1401", "1901", OverheadApplied: "640190"));
         // Item charges: purchase account and direct cost applied account (the same clearing account).
         foreach (var bus in new[] { "国内", "境外" })
             GlOps.PutGeneralSetup(m, new(bus, "附加费", null, null, "1401", null, DirectCostApplied: "1401"));

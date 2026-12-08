@@ -46,7 +46,7 @@
             <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
         </div>
-        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
         <div class="ll-search" style="width:136px">
             <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
@@ -80,7 +80,7 @@
             <span>本位币：<b>@Gl.Company.Currency</b></span>
         </div>
 
-        <div style="text-align:center;padding:44px 16px;color:#94a3b8;font-size:0.85rem;border-top:1px solid #e2e8f0">
+        <div style="text-align:center;padding:44px 16px;color:#94a3b8;font-size:var(--ll-fs-base);border-top:1px solid #e2e8f0">
             @if (contact == null)
             {
                 <span>当前账簿暂无@(side.Text())档案。</span>
@@ -124,11 +124,11 @@ else
             </header>
 
             @* Official External Statement Counterparty & Statement Metadata Block *@
-            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px 32px;padding:12px 2px 12px;border-bottom:1px solid #e2e8f0;font-size:0.8rem;color:#475569">
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px 32px;padding:12px 2px 12px;border-bottom:1px solid #e2e8f0;font-size:var(--ll-fs-sm);color:#475569">
                 <div style="min-width:260px;flex:1 1 320px;display:flex;flex-direction:column;gap:3px">
                     <div>
                         <span style="color:#64748b">@(isAr ? "致客户" : "致供应商")：</span>
-                        <a href="@($"{Ui.PartyPath(side)}/{contact.Id}")" class="ll-rep-drill" style="font-weight:700;font-size:0.88rem;color:#0f172a">@contact.Name</a>
+                        <a href="@($"{Ui.PartyPath(side)}/{contact.Id}")" class="ll-rep-drill" style="font-weight:700;font-size:var(--ll-fs-base);color:#0f172a">@contact.Name</a>
                         @if (!string.IsNullOrWhiteSpace(partyNo))
                         {
                             <span class="ll-rep-code" style="margin-left:8px">@partyNo</span>
@@ -165,7 +165,7 @@ else
                     </div>
                     <div>
                         <span style="color:#64748b">期末余额：</span>
-                        <span class="ll-rep-num" style="font-weight:700;font-size:0.9rem;color:#0f172a">@cur @Ui.Amt(Gl, s.Currency, s.Closing)</span>
+                        <span class="ll-rep-num" style="font-weight:700;font-size:var(--ll-fs-base);color:#0f172a">@cur @Ui.Amt(Gl, s.Currency, s.Closing)</span>
                     </div>
                 </div>
             </div>
@@ -257,10 +257,10 @@ else
             {
                 <div style="margin-top:24px">
                     <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-bottom:6px;border-bottom:1px solid #cbd5e1;margin-bottom:8px">
-                        <div style="font-size:0.84rem;font-weight:700;color:#0f172a;letter-spacing:0.02em">
+                        <div style="font-size:var(--ll-fs-base);font-weight:700;color:#0f172a;letter-spacing:0.02em">
                             逾期未结单据提醒（截至 @s.To.ToString("yyyy年MM月dd日")）
                         </div>
-                        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:0.75rem;color:#475569">
+                        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:var(--ll-fs-xs);color:#475569">
                             <span>1-30天：<b class="ll-rep-num">@Ui.Amt(Gl, s.Currency, ov1_30)</b></span>
                             <span>31-60天：<b class="ll-rep-num">@Ui.Amt(Gl, s.Currency, ov31_60)</b></span>
                             <span>61-90天：<b class="ll-rep-num">@Ui.Amt(Gl, s.Currency, ov61_90)</b></span>
@@ -291,7 +291,7 @@ else
                                     <td class="ll-rep-code" style="color:#64748b">@Ui.D(o.Entry.Date)</td>
                                     <td class="ll-rep-code">@Ui.D(o.Entry.DueDate)</td>
                                     <td class="ll-rep-num gl-sep" style="color:#b91c1c;font-weight:600">@o.DaysOverdue 天</td>
-                                    <td style="font-size:0.78rem;color:#475569">@OverdueBucketLabel(o.DaysOverdue)</td>
+                                    <td style="font-size:var(--ll-fs-sm);color:#475569">@OverdueBucketLabel(o.DaysOverdue)</td>
                                     <td class="ll-rep-num gl-sep">@Ui.Amt(Gl, s.Currency, o.Remaining)</td>
                                 </tr>
                             }
@@ -307,9 +307,7 @@ else
             }
 
             <footer class="ll-rep-footer">
-                <span>
-                    对账说明：本对账单按原币（@cur）列示期间内单据、付款、付款折扣与容差（核销不改变余额，不单独列示）。如核对无误请签章确认，若有差异请于 7 个工作日内反馈。
-                </span>
+                <span>对账期间：@s.From.ToString("yyyy-MM-dd") ~ @s.To.ToString("yyyy-MM-dd") · 币种：@cur · 如核对无误请签章确认，若有差异请于 7 个工作日内反馈。</span>
                 <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · @Gl.Company.Name</span>
             </footer>
         </section>

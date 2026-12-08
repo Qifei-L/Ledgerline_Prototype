@@ -555,6 +555,24 @@ public static class OrderOps
     public static PriceLine AddPrice(BcMaster m, PriceLineReq r)
     {
         m.RequireTradeFeature(TradeFeature.PriceLists);
+        var p = new PriceLine();
+        FillPrice(m, p, r);
+        p.Id = m.NextId();
+        m.PriceLines.Add(p);
+        return p;
+    }
+
+    /// 修改价格行: the same checks as a new line; every field is replaced by the request.
+    public static PriceLine SetPrice(BcMaster m, int id, PriceLineReq r)
+    {
+        var p = m.PriceLines.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到价格行 #{id}");
+        FillPrice(m, p, r);
+        return p;
+    }
+
+    /// Checks the request first, then writes it to the line (nothing changes when a check fails).
+    static void FillPrice(BcMaster m, PriceLine p, PriceLineReq r)
+    {
         var side = OrderText.ParseSide(r.Type);
         var item = GlOps.FindItem(m, r.Item);
         if (r.UnitPrice < 0) throw new ArgumentException("单价不能小于 0");
@@ -568,13 +586,8 @@ public static class OrderOps
             if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
             contact = c.Id;
         }
-        var p = new PriceLine
-        {
-            Id = m.NextId(), Side = side, ItemId = item.Id, ContactId = contact, Currency = r.CurrencyCode ?? "",
-            MinQty = r.MinQty, UnitPrice = r.UnitPrice, StartDate = r.StartDate, EndDate = r.EndDate
-        };
-        m.PriceLines.Add(p);
-        return p;
+        p.Side = side; p.ItemId = item.Id; p.ContactId = contact; p.Currency = r.CurrencyCode ?? "";
+        p.MinQty = r.MinQty; p.UnitPrice = r.UnitPrice; p.StartDate = r.StartDate; p.EndDate = r.EndDate;
     }
 
     public static void DeletePrice(BcMaster m, int id)

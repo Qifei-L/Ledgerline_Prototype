@@ -231,8 +231,8 @@
                                     break;
                             }
                         </td>
-                        <td style="color:var(--ll-muted);font-family:'Roboto Mono',monospace;font-size:0.76rem">@r.Totaling</td>
-                        <td style="color:var(--ll-muted);font-size:0.78rem">@r.Dims</td>
+                        <td style="color:var(--ll-muted);font-family:var(--ll-font-mono);font-size:var(--ll-fs-sm)">@r.Totaling</td>
+                        <td style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">@r.Dims</td>
                         <td class="ll-amt">@AmtPlain(r.Debit)</td>
                         <td class="ll-amt">@AmtPlain(r.Credit)</td>
                         <td class="ll-amt">@AmtLink(r.Net, r.Filter, true)</td>
@@ -296,9 +296,6 @@
     </TitleContent>
     <DialogContent>
         <MudStack Spacing="2">
-            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                修改科目编号后，所有历史分录将自动同步显示新编号。
-            </MudAlert>
             <MudTextField T="string" Value="@_renameOldCode" Label="原编号" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="true" />
             <MudTextField T="string" @bind-Value="_renameNewCode" Label="新编号" Variant="Variant.Outlined" Margin="Margin.Dense" />
             @if (_renameErr != null)

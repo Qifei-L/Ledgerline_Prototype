@@ -37,9 +37,6 @@
 @if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
 <DataTable T="CvEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-entries")" RowHref="@(e => Ui.EntryLink(side, e.No))"
            RowClass="@(e => e.Reversed ? "ll-rev" : null)" />
-<MudText Typo="Typo.caption" Class="d-block mt-1">
-    金额带总账的符号：@(side == CvSide.Customer ? "客户发票为正、收款为负" : "供应商发票为负（欠供应商）、付款为正")。剩余金额是明细分录的合计（核销、折扣、汇兑损益都在明细里）。
-</MudText>
 
 @code {
     [SupplyParameterFromQuery(Name = "contact")] public int? Contact { get; set; }

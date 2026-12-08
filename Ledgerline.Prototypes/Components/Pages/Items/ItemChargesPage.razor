@@ -1,11 +1,41 @@
 @page "/items/charges"
 @inject GlBook Gl
+@inject ISnackbar Snackbar
 
 <PageTitle>商品附加费</PageTitle>
-<ActionBar />
-<DataTable T="ItemCharge" Items="Gl.M.ItemCharges" Columns="Cols" PageKey="item-charges" Style="max-width:1000px" />
+<ActionBar>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建附加费</MudButton>
+</ActionBar>
+<DataTable T="ItemCharge" Items="Gl.M.ItemCharges" Columns="Cols" PageKey="item-charges" />
+
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? "新建商品附加费" : $"编辑商品附加费 {_edit.No}")</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField T="string" @bind-Value="_no" Label="编号" Required="true" Disabled="@(_edit != null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <MudTextField T="string" @bind-Value="_desc" Label="描述" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        <MudSelect T="string" @bind-Value="_genProd" Label="产品科目组" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+            @foreach (var g in Gl.M.GenProdGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+        </MudSelect>
+        <MudSelect T="string" @bind-SelectedValues="_taxes" MultiSelection="true" Label="税种" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+            @foreach (var t in Gl.M.Taxes) { <MudSelectItem T="string" Value="t.Code">@t.Code</MudSelectItem> }
+        </MudSelect>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        @if (_edit != null) { <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton> }
+        <MudSpacer />
+        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_no)">保存</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @code {
+    bool _dlg;
+    ItemCharge? _edit;
+    string _no = "", _desc = "";
+    string? _genProd, _err;
+    IReadOnlyCollection<string> _taxes = [];
+
     Dictionary<string, decimal> Posted() => Gl.Values.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
     Dictionary<string, decimal>? _posted;
     decimal PostedOf(string no) => (_posted ??= Posted()).GetValueOrDefault(no);
@@ -14,9 +44,44 @@
     [
         DataCol<ItemCharge>.Text("no", "编号", c => c.No, MinWidth: 90),
         DataCol<ItemCharge>.Text("desc", "描述", c => c.Description, MinWidth: 120),
-        DataCol<ItemCharge>.Text("genProd", "一般产品过账组", c => c.GenProd, Href: c => "/setup/general"),
+        DataCol<ItemCharge>.Text("genProd", "产品科目组", c => c.GenProd, Href: c => "/setup/general"),
         DataCol<ItemCharge>.Text("tax", "税种", c => Gl.M.TaxLabels(c.TaxIds), Href: c => "/setup/vat"),
         DataCol<ItemCharge>.Money("posted", "已分配到商品的金额", c => PostedOf(c.No), Href: c => $"/gl/values?charge={Uri.EscapeDataString(c.No)}"),
+        DataCol<ItemCharge>.Text("edit", "", c => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<ItemCharge>>? _cols;
+
+    RenderFragment EditCell(ItemCharge c) => __builder =>
+    {
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(c))" />
+    };
+
+    void Open(ItemCharge? c)
+    {
+        _edit = c; _err = null;
+        _no = c?.No ?? ""; _desc = c?.Description ?? "";
+        _genProd = c is { GenProd: not "" } ? c.GenProd : Gl.M.GenProdGroups.FirstOrDefault()?.Code;
+        _taxes = c == null ? [] : c.TaxIds.Select(id => Gl.M.Taxes.FirstOrDefault(t => t.Id == id)?.Code).OfType<string>().ToList();
+        _dlg = true;
+    }
+
+    void Save()
+    {
+        _err = null;
+        var no = _no.Trim();
+        if (_edit == null && Gl.M.ItemCharges.Any(c => c.No.Equals(no, StringComparison.OrdinalIgnoreCase))) { _err = $"商品附加费 {no.ToUpperInvariant()} 已有"; return; }
+        try { lock (Gl) { InventoryCostOps.PutCharge(Gl.M, no, new ItemChargeReq(_desc.Trim(), _genProd, _taxes.ToList())); Gl.Save(); } }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException) { _err = ex.Message; return; }
+        _dlg = false;
+        Snackbar.Add($"已保存商品附加费 {no.ToUpperInvariant()}", Severity.Success);
+    }
+
+    void Delete()
+    {
+        _err = null;
+        try { lock (Gl) { InventoryCostOps.DeleteCharge(Gl, _edit!.Id); Gl.Save(); } }
+        catch (ArgumentException ex) { _err = ex.Message; return; }
+        _dlg = false;
+        Snackbar.Add($"已删除商品附加费 {_edit.No}", Severity.Success);
+    }
 }

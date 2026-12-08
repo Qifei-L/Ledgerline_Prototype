@@ -5,6 +5,7 @@ using Ledgerline.Application.Books;
 using Ledgerline.Application.Files;
 using Ledgerline.Application.FixedAssets;
 using Ledgerline.Application.Governance;
+using Ledgerline.Application.Inventory;
 using Ledgerline.Application.Manufacturing;
 using Ledgerline.Application.Platform;
 using Ledgerline.Application.Projects;
@@ -111,6 +112,8 @@ public static class DependencyInjection
         services.AddSingleton<BookCommandExecutor>();
         // 界面的登录会话（每个 Blazor 连接一份）
         services.AddScoped<UserSession>();
+        // 各模块的应用层：界面和 API 都从这里读写
+        services.AddSingleton<InventoryApp>();
 
         // P0 Governance (No. Series + Approval Workflow)
         services.AddSingleton<INoSeriesStore, InMemoryNoSeriesStore>();

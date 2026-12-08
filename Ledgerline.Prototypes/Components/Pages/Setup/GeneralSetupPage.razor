@@ -1,13 +1,51 @@
 @page "/setup/general"
 @inject GlBook Gl
+@inject ISnackbar Snackbar
 
 <PageTitle>一般过账设置</PageTitle>
-<ActionBar />
-<MudText Typo="Typo.body2" Class="mb-2">
-    过账时，用往来方的「一般业务过账组」和商品的「一般产品过账组」精确找一行；空的组也是一行（库存调整等没有往来方的用空业务组）。找不到就报错，不会往上找。
-</MudText>
+<ActionBar>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
+</ActionBar>
 <DataTable T="GeneralSetup" Items="@(Gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList())" Columns="Cols" PageKey="general-setup" Groupable="true" />
 <GroupLists Lists="@([("一般业务过账组", Gl.M.GenBusGroups), ("一般产品过账组", Gl.M.GenProdGroups)])" />
+
+@* One row: gen. bus × gen. prod → the accounts posting uses. Saved through GlOps.PutGeneralSetup, which logs each change. *@
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? "新建一般过账设置" : $"一般过账设置 {B(_row.GenBus)} × {B(_row.GenProd)}")</MudText></TitleContent>
+    <DialogContent>
+        @if (_row == null)
+        {
+            <div class="ll-form-grid two">
+                <MudSelect T="string" @bind-Value="_bus" Label="一般业务过账组" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
+                    @foreach (var g in Gl.M.GenBusGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+                </MudSelect>
+                <MudSelect T="string" @bind-Value="_prod" Label="一般产品过账组" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
+                    @foreach (var g in Gl.M.GenProdGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+                </MudSelect>
+            </div>
+        }
+        <div class="ll-form-sec">销售与采购</div>
+        <div class="ll-form-grid two">
+            <AccountPicker @bind-Value="_f.Sales" Label="销售科目" />
+            <AccountPicker @bind-Value="_f.Cogs" Label="销售成本科目" />
+            <AccountPicker @bind-Value="_f.Purchase" Label="采购科目" />
+            <AccountPicker @bind-Value="_f.InvAdj" Label="存货调整科目" />
+        </div>
+        <div class="ll-form-sec">存货成本</div>
+        <div class="ll-form-grid two">
+            <AccountPicker @bind-Value="_f.DirectCostApplied" Label="直接成本应用科目" />
+            <AccountPicker @bind-Value="_f.OverheadApplied" Label="已分摊间接费用科目" />
+            <AccountPicker @bind-Value="_f.Accrual" Label="存货应计科目（暂估）" />
+        </div>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">保存</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @code {
     List<DataCol<GeneralSetup>> Cols => _cols ??=
@@ -19,9 +57,65 @@
         DataCol<GeneralSetup>.Text("purchase", "采购科目", g => Acc(g.PurchaseAccountId), MinWidth: 150),
         DataCol<GeneralSetup>.Text("invAdj", "存货调整科目", g => Acc(g.InvAdjAccountId), MinWidth: 150),
         DataCol<GeneralSetup>.Text("dca", "直接成本应用科目", g => Acc(g.DirectCostAppliedAccountId), MinWidth: 150),
+        DataCol<GeneralSetup>.Text("oha", "已分摊间接费用科目", g => Acc(g.OverheadAppliedAccountId), MinWidth: 150),
         DataCol<GeneralSetup>.Text("accrual", "存货应计科目（暂估）", g => Acc(g.InvtAccrualInterimAccountId), MinWidth: 150),
+        DataCol<GeneralSetup>.Text("edit", "", g => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<GeneralSetup>>? _cols;
     static string B(string s) => s == "" ? "（空）" : s;
     string Acc(int id) => id == 0 ? "" : Gl.M.AccLabel(id);
+    string? Code(int id) => Gl.M.Code(id);
+
+    class Form
+    {
+        public string? Sales { get; set; }
+        public string? Cogs { get; set; }
+        public string? Purchase { get; set; }
+        public string? InvAdj { get; set; }
+        public string? DirectCostApplied { get; set; }
+        public string? OverheadApplied { get; set; }
+        public string? Accrual { get; set; }
+    }
+
+    bool _dlg;
+    GeneralSetup? _row;
+    string _bus = "", _prod = "";
+    Form _f = new();
+    string? _err;
+
+    RenderFragment EditCell(GeneralSetup g) => __builder =>
+    {
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(g))" />
+    };
+
+    void Open(GeneralSetup? g)
+    {
+        _err = null; _row = g; _bus = ""; _prod = "";
+        _f = g == null ? new() : new Form
+        {
+            Sales = Code(g.SalesAccountId), Cogs = Code(g.CogsAccountId), Purchase = Code(g.PurchaseAccountId), InvAdj = Code(g.InvAdjAccountId),
+            DirectCostApplied = Code(g.DirectCostAppliedAccountId), OverheadApplied = Code(g.OverheadAppliedAccountId), Accrual = Code(g.InvtAccrualInterimAccountId)
+        };
+        _dlg = true;
+    }
+
+    void Save()
+    {
+        _err = null;
+        var (bus, prod) = _row == null ? (_bus, _prod) : (_row.GenBus, _row.GenProd);
+        if (_row == null && Gl.M.GeneralSetups.Any(x => x.GenBus == bus && x.GenProd == prod)) { _err = $"{B(bus)} × {B(prod)} 已经有一行，去编辑那一行"; return; }
+        // "" clears an account; every field is sent, unchanged ones are not logged.
+        try
+        {
+            lock (Gl)
+            {
+                GlOps.PutGeneralSetup(Gl.M, new GeneralSetupReq(bus, prod, _f.Sales ?? "", _f.Cogs ?? "", _f.Purchase ?? "", _f.InvAdj ?? "",
+                    DirectCostApplied: _f.DirectCostApplied ?? "", InvtAccrualInterim: _f.Accrual ?? "", OverheadApplied: _f.OverheadApplied ?? ""));
+                Gl.Save();
+            }
+        }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _dlg = false;
+        Snackbar.Add($"已保存 {B(bus)} × {B(prod)}", Severity.Success);
+    }
 }

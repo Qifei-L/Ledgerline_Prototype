@@ -27,7 +27,7 @@
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
-        <span style="color:var(--ll-muted);font-size:0.8rem;font-weight:500">估值日期</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">估值日期</span>
         <div class="ll-search" style="width:142px">
             <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="估值日期" />
@@ -36,6 +36,12 @@
         <div class="ll-seg" role="tablist" aria-label="价值分录取数日期">
             <button type="button" class="ll-seg-btn @(_byValuation ? "active" : "")" @onclick="@(() => _byValuation = true)">按成本日期（估值日期）</button>
             <button type="button" class="ll-seg-btn @(!_byValuation ? "active" : "")" @onclick="@(() => _byValuation = false)">按过账日期</button>
+        </div>
+        <div class="ll-seg">
+            @foreach (var (k, label) in new[] { ("", "不分组"), ("cat", "按类别"), ("loc", "按仓库") })
+            {
+                <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
+            }
         </div>
     </div>
 
@@ -107,7 +113,13 @@
             }
             else
             {
-                @foreach (var r in rows)
+                @foreach (var g in Groups(rows))
+                {
+                @if (g.Key != null)
+                {
+                    <tr class="sec-title"><td colspan="12">@g.Key</td></tr>
+                }
+                @foreach (var r in g)
                 {
                     var valHref = $"/gl/values?item={r.Item.Id}";
                     <tr class="data-row">
@@ -119,7 +131,7 @@
                         <td class="ll-rep-num gl-sep">@FmtQty(r.Qty)</td>
                         <td class="ll-rep-num muted">@FmtQty(r.Invoiced)</td>
                         <td class="ll-rep-num gl-sep">@FmtDrill(r.Direct, valHref, "查看价值分录")</td>
-                        <td class="ll-rep-num muted">@FmtAmt(r.Indirect)</td>
+                        <td class="ll-rep-num">@FmtDrill(r.Indirect, valHref, "查看间接成本价值分录")</td>
                         <td class="ll-rep-num">@FmtDrill(r.Revaluation, valHref, "查看重估价值分录")</td>
                         <td class="ll-rep-num muted">@FmtAmt(r.Rounding)</td>
                         <td class="ll-rep-num muted">@FmtAmt(r.Variance)</td>
@@ -135,6 +147,22 @@
                             }
                         </td>
                     </tr>
+                }
+                @if (g.Key != null)
+                {
+                    <tr class="sec-sub">
+                        <td colspan="3">小计：@g.Key</td>
+                        <td class="ll-rep-num gl-sep">@g.Sum(x => x.Qty).ToString("#,0.###")</td>
+                        <td class="ll-rep-num">@g.Sum(x => x.Invoiced).ToString("#,0.###")</td>
+                        <td class="ll-rep-num gl-sep">@g.Sum(x => x.Direct).ToString("N2")</td>
+                        <td class="ll-rep-num">@g.Sum(x => x.Indirect).ToString("N2")</td>
+                        <td class="ll-rep-num">@g.Sum(x => x.Revaluation).ToString("N2")</td>
+                        <td class="ll-rep-num">@g.Sum(x => x.Rounding).ToString("N2")</td>
+                        <td class="ll-rep-num">@g.Sum(x => x.Variance).ToString("N2")</td>
+                        <td class="ll-rep-num gl-sep">@g.Sum(x => x.InventoryTotal).ToString("N2")</td>
+                        <td></td>
+                    </tr>
+                }
                 }
             }
         </tbody>
@@ -158,7 +186,7 @@
     </table>
 
     @* ---------- G/L Inventory Account Reconciliation Strip ---------- *@
-    <div style="margin-top:20px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;font-size:0.79rem;color:#334155">
+    <div style="margin-top:20px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;font-size:var(--ll-fs-sm);color:#334155">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;margin-bottom:6px">
             <span style="font-weight:700;color:#0f172a">总账存货科目核对（截至 @asOf.ToString("yyyy-MM-dd")）</span>
             <span class="@(reconciled ? "ll-rep-check-ok" : "ll-rep-check-err")">
@@ -177,9 +205,6 @@
                 </span>
             }
         </div>
-        <div style="margin-top:6px;font-size:0.75rem;color:#64748b">
-            说明：按「成本日期」取数时，后续过账的附加费与成本调整会归入原入库估值日期，可能与同日总账余额存在跨期差异；切换至「过账日期」即可与总账存货科目逐笔勾稽（暂估科目对应预期成本，不纳入本表实际成本核对；标准成本价差记入差异科目，不计入存货科目合计）。
-        </div>
     </div>
 
     <footer class="ll-rep-footer">
@@ -191,6 +216,15 @@
 @code {
     DateTime? _asOf;
     bool _byValuation = true;
+    string _group = "";
+
+    // 分组：按类别归到商品类别下；按仓库时每个商品按仓库拆成多行（金额跟随价值分录所属分类账分录的仓库）。
+    IEnumerable<IGrouping<string?, CostSpecRow>> Groups(List<CostSpecRow> rows) => _group switch
+    {
+        "cat" => rows.GroupBy(r => (string?)(string.IsNullOrEmpty(r.Item.Category) ? "（无类别）" : r.Item.Category)).OrderBy(g => g.Key, StringComparer.Ordinal),
+        "loc" => rows.GroupBy(r => (string?)(Gl.M.LocName(r.Loc) is { Length: > 0 } n ? n : "（无仓库）")).OrderBy(g => g.Key, StringComparer.Ordinal),
+        _ => rows.GroupBy(r => (string?)null),
+    };
 
     protected override void OnInitialized() => _asOf = Gl.WorkDate;
 
@@ -204,61 +238,86 @@
         decimal Indirect,
         decimal Revaluation,
         decimal Rounding,
-        decimal Variance)
+        decimal Variance,
+        int Loc = 0)
     {
         public decimal InventoryTotal => Direct + Indirect + Revaluation + Rounding;
     }
 
     List<CostSpecRow> BuildRows(DateTime asOf, Dictionary<int, decimal> invq)
     {
-        var qty = new Dictionary<int, decimal>();
-        var invoiced = new Dictionary<int, decimal>();
+        var qty = new Dictionary<(int, int), decimal>();
+        var invoiced = new Dictionary<(int, int), decimal>();
+        var byLoc = _group == "loc";
+        var locOf = Gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
+        (int, int) K(int item, int loc) => (item, byLoc ? loc : 0);
         foreach (var e in Gl.Iles.Where(e => e.Date <= asOf))
         {
-            qty[e.ItemId] = qty.GetValueOrDefault(e.ItemId) + e.Qty;
-            invoiced[e.ItemId] = invoiced.GetValueOrDefault(e.ItemId)
+            var ek = K(e.ItemId, e.LocationId);
+            qty[ek] = qty.GetValueOrDefault(ek) + e.Qty;
+            invoiced[ek] = invoiced.GetValueOrDefault(ek)
                 + (e.FromReceipt || e.FromShipment || e.FromReturnReceipt || e.FromReturnShipment
                     ? invq.GetValueOrDefault(e.No)
                     : e.Qty);
         }
 
-        var direct = new Dictionary<int, decimal>();
-        var reval = new Dictionary<int, decimal>();
-        var rounding = new Dictionary<int, decimal>();
-        var variance = new Dictionary<int, decimal>();
-        var touched = new HashSet<int>(qty.Keys);
+        var direct = new Dictionary<(int, int), decimal>();
+        var indirect = new Dictionary<(int, int), decimal>();
+        var inbInd = new Dictionary<(int, int), decimal>();
+        var inbCost = new Dictionary<(int, int), decimal>();
+        var reval = new Dictionary<(int, int), decimal>();
+        var rounding = new Dictionary<(int, int), decimal>();
+        var variance = new Dictionary<(int, int), decimal>();
+        var touched = new HashSet<(int, int)>(qty.Keys);
 
         foreach (var v in Gl.Values.Where(v => (_byValuation ? v.ValuationDate : v.Date) <= asOf))
         {
-            touched.Add(v.ItemId);
+            var vk = K(v.ItemId, locOf.GetValueOrDefault(v.IleNo.Value));
+            touched.Add(vk);
             switch (v.EntryType)
             {
                 case ValueEntryType.Revaluation:
-                    reval[v.ItemId] = reval.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+                    reval[vk] = reval.GetValueOrDefault(vk) + v.ActualAmount;
                     break;
                 case ValueEntryType.Rounding:
-                    rounding[v.ItemId] = rounding.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+                    rounding[vk] = rounding.GetValueOrDefault(vk) + v.ActualAmount;
                     break;
                 case ValueEntryType.Variance:
-                    variance[v.ItemId] = variance.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+                    variance[vk] = variance.GetValueOrDefault(vk) + v.ActualAmount;
+                    break;
+                case ValueEntryType.IndirectCost:
+                    direct[vk] = direct.GetValueOrDefault(vk) + v.ActualAmount;
+                    inbInd[vk] = inbInd.GetValueOrDefault(vk) + v.ActualAmount;
+                    inbCost[vk] = inbCost.GetValueOrDefault(vk) + v.ActualAmount;
                     break;
                 default:
-                    direct[v.ItemId] = direct.GetValueOrDefault(v.ItemId) + v.ActualAmount;
+                    direct[vk] = direct.GetValueOrDefault(vk) + v.ActualAmount;
+                    if (!v.IsAdjustment && v.IleNo.Value >= 1 && Gl.Iles[v.IleNo.Value - 1].Qty > 0)
+                        inbCost[vk] = inbCost.GetValueOrDefault(vk) + v.ActualAmount;
                     break;
             }
         }
+        // Outbound entries take cost out as one amount, so the cumulative 间接成本 entries overstate what is still in stock.
+        // The stock on hand carries indirect cost in the share the purchases did (indirect ÷ (direct + indirect) of what came in).
+        foreach (var (k, ind) in inbInd)
+        {
+            var basis = inbCost.GetValueOrDefault(k);
+            var share = basis == 0 ? 0 : Money.Round(direct.GetValueOrDefault(k) * ind / basis);
+            indirect[k] = share;
+            direct[k] = direct.GetValueOrDefault(k) - share;
+        }
 
         return touched
-            .Select(id => Gl.M.ItemById(id)!)
-            .Select(i => new CostSpecRow(
-                i,
-                qty.GetValueOrDefault(i.Id),
-                invoiced.GetValueOrDefault(i.Id),
-                direct.GetValueOrDefault(i.Id),
-                0m,
-                reval.GetValueOrDefault(i.Id),
-                rounding.GetValueOrDefault(i.Id),
-                variance.GetValueOrDefault(i.Id)))
+            .Select(k => new CostSpecRow(
+                Gl.M.ItemById(k.Item1)!,
+                qty.GetValueOrDefault(k),
+                invoiced.GetValueOrDefault(k),
+                direct.GetValueOrDefault(k),
+                indirect.GetValueOrDefault(k),
+                reval.GetValueOrDefault(k),
+                rounding.GetValueOrDefault(k),
+                variance.GetValueOrDefault(k),
+                k.Item2))
             .Where(r => r.Qty != 0m || r.InventoryTotal != 0m || r.Variance != 0m)
             .OrderBy(r => r.Item.No, StringComparer.Ordinal)
             .ToList();

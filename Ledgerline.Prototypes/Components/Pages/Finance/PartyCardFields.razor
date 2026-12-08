@@ -101,8 +101,7 @@
 
 <FastTab Title="付款" Tip="币种、付款条件、核销方法；客户还有催款条件和财务费用条件。">
     <Field Label="币种" Value="@(c.Currency == "" ? $"本位币（{Gl.Company.Currency}）" : c.Currency)" Importance="Importance.Promoted" />
-    <Field Label="核销方法" Value="@(c.ApplyToOldest ? "核销到最早（Apply to Oldest）" : "手动（Manual）")"
-           Tip="核销到最早：没有指定核销对象的付款过账时自动核销到最早的未结清分录" />
+    <Field Label="核销方法" Value="@(c.ApplyToOldest ? "核销到最早" : "手动")" />
     <Field Label="合作伙伴类型" Value="@s.PartnerType.Text()" Importance="Importance.Additional" />
     <Field Label="付款条件" Importance="Importance.Promoted" Summary="@c.PaymentTerms"
            Value="@(terms == null ? "（无）" : terms.Code)" ValueTip="@TermsTip(terms)" />

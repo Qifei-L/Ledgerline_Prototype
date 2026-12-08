@@ -17,7 +17,7 @@
             <h1 class="ll-rep-title">增值税申报报表</h1>
             <div class="ll-rep-subtitle">Statutory VAT Statement</div>
         </header>
-        <div style="text-align:center;padding:40px 16px;color:#64748b;font-size:0.88rem">
+        <div style="text-align:center;padding:40px 16px;color:#64748b;font-size:var(--ll-fs-base)">
             当前账簿尚未配置增值税报表模板。
         </div>
     </section>
@@ -83,7 +83,7 @@
             <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
         </div>
-        <span style="color:var(--ll-muted);font-size:0.8rem">~</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
         <div class="ll-search" style="width:134px">
             <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
@@ -149,7 +149,7 @@
 
     @if (err != null)
     {
-        <div style="padding:12px 16px;margin-bottom:14px;background:#fef2f2;border:1px solid #fecaca;border-radius:5px;color:#b91c1c;font-size:0.82rem;font-weight:500">
+        <div style="padding:12px 16px;margin-bottom:14px;background:#fef2f2;border:1px solid #fecaca;border-radius:5px;color:#b91c1c;font-size:var(--ll-fs-sm);font-weight:500">
             @err
         </div>
     }
@@ -234,17 +234,17 @@
 
                                 @if (_showAll)
                                 {
-                                    <td style="font-size:0.77rem;color:#475569">@l.Type.Text()</td>
-                                    <td style="font-size:0.77rem;color:#475569">@PostingType(l)</td>
-                                    <td class="ll-rep-code" style="font-size:0.76rem">@TaxFilter(l)</td>
-                                    <td style="font-size:0.77rem;color:#475569">@AmountType(l)</td>
-                                    <td class="ll-rep-code" style="font-size:0.76rem">@Totaling(l)</td>
-                                    <td style="text-align:center;font-size:0.76rem;color:#64748b">@(l.CalcOpposite ? "是" : "—")</td>
-                                    <td style="text-align:center;font-size:0.76rem;color:#64748b">@(l.Print ? "是" : "否")</td>
+                                    <td style="font-size:var(--ll-fs-sm);color:#475569">@l.Type.Text()</td>
+                                    <td style="font-size:var(--ll-fs-sm);color:#475569">@PostingType(l)</td>
+                                    <td class="ll-rep-code" style="font-size:var(--ll-fs-sm)">@TaxFilter(l)</td>
+                                    <td style="font-size:var(--ll-fs-sm);color:#475569">@AmountType(l)</td>
+                                    <td class="ll-rep-code" style="font-size:var(--ll-fs-sm)">@Totaling(l)</td>
+                                    <td style="text-align:center;font-size:var(--ll-fs-sm);color:#64748b">@(l.CalcOpposite ? "是" : "—")</td>
+                                    <td style="text-align:center;font-size:var(--ll-fs-sm);color:#64748b">@(l.Print ? "是" : "否")</td>
                                 }
                                 else
                                 {
-                                    <td style="font-size:0.77rem;color:#64748b">@RuleSummary(l)</td>
+                                    <td style="font-size:var(--ll-fs-sm);color:#64748b">@RuleSummary(l)</td>
                                 }
 
                                 <td class="ll-rep-num gl-sep" style="@(isTotal ? "font-weight:700" : null)">
@@ -282,17 +282,6 @@
             </tbody>
         </table>
     }
-
-    <div style="margin-top:18px;padding:10px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;font-size:0.75rem;color:#64748b;line-height:1.6">
-        <b>口径说明：</b>
-        本表按分录「增值税日期」归集。分录原始金额携带总账借贷方向（销项为负），标有「反号」的申报栏已翻转为正数展示；「科目汇总」行取总账发生额（不区分已结/未结）；「标签汇总」行汇总带有对应标签的增值税与预扣税分录；「公式」行依据关联行号计算（如 <code>max(0, …)</code> 分离应纳税额与期末留抵）；「上期结转」取上一已提交申报单指定栏号。点击金额可穿透查阅对应税务分录或总账分录。
-        @if (conv != null)
-        {
-            <span>
-                当前已折算为申报币种 <b>@conv.Currency</b>：每笔分录按汇率 @conv.Rate.ToString("0.####")（@conv.Source @conv.RateDate.ToString("yyyy-MM-dd")）逐笔舍入后汇总。
-            </span>
-        }
-    </div>
 
     <footer class="ll-rep-footer">
         <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 报表模板：@cur.Template / @cur.Name</span>
