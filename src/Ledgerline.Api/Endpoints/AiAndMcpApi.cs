@@ -176,7 +176,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                var (meta, bytes) = files.Download(uid, bookId, fileId);
+                var (meta, bytes) = files.Download(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), fileId);
                 return extractor.Extract(meta.FileName, meta.ContentType, bytes);
             }));
     }

@@ -506,7 +506,7 @@ public sealed class McpDispatcherService(
         EnsureBookExists(bookId);
         var from = GetDate(args, "from");
         var to = GetDate(args, "to");
-        var report = reports.Run(userId, bookId, "trial-balance", from: from, to: to);
+        var report = reports.Run(new Caller(userId, bookId), "trial-balance", from: from, to: to);
         return Ok(report);
     }
 
@@ -595,7 +595,7 @@ public sealed class McpDispatcherService(
         EnsureBookExists(bookId);
         var asOf = GetDate(args, "asOf");
         var party = GetString(args, "party");
-        var report = reports.Run(userId, bookId, reportCode, asOf: asOf, party: party);
+        var report = reports.Run(new Caller(userId, bookId), reportCode, asOf: asOf, party: party);
         return Ok(report);
     }
 

@@ -34,12 +34,15 @@ public sealed record RecordFieldChangesReq(
     Dictionary<string, string?> After);
 
 /// Book-scoped File Center service with SHA-256 content-addressed deduplication (ported from Rust core/files).
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、审计）。
 public sealed class FileCenterService(
     IBlobStorage blobs,
     IFileAttachmentStore store,
     AccessControlService access,
-    MultiBookManager books)
+    BookCommandExecutor exec)
 {
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只存附件，不过账");
+
     public const int MaxFileSizeBytes = 25 * 1024 * 1024; // 25 MiB
 
     static readonly HashSet<string> BlockedContentTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -66,7 +69,7 @@ public sealed class FileCenterService(
         Permissions.BooksManage
     ];
 
-    public StoredAttachment Upload(int actorUserId, int bookId, UploadFileReq req)
+    public StoredAttachment Upload(Caller caller, UploadFileReq req)
     {
         if (string.IsNullOrWhiteSpace(req.ContentBase64))
             throw new ArgumentException("文件内容 (contentBase64) 不能为空");
@@ -87,8 +90,7 @@ public sealed class FileCenterService(
         }
 
         return UploadBytes(
-            actorUserId,
-            bookId,
+            caller,
             req.FileName,
             req.ContentType,
             bytes,
@@ -99,18 +101,17 @@ public sealed class FileCenterService(
     }
 
     public StoredAttachment UploadBytes(
-        int actorUserId,
-        int bookId,
+        Caller caller,
         string fileName,
         string? contentType,
         byte[] content,
         string? entityType = null,
         int? entityId = null,
         string? entityCode = null,
-        IEnumerable<string>? tags = null)
+        IEnumerable<string>? tags = null) =>
+        exec.Write(caller, WritePermission(caller), NoPosting, "file.uploaded", gl =>
     {
-        RequireBookWrite(actorUserId, bookId);
-
+        var bookId = caller.BookId;
         var safeName = NormalizeFileName(fileName);
         if (content.Length == 0)
             throw new ArgumentException("上传文件不能为空");
@@ -139,93 +140,81 @@ public sealed class FileCenterService(
             EntityId = entityId,
             EntityCode = entityCode?.Trim() ?? "",
             Tags = NormalizeTags(tags),
-            UploadedByUserId = actorUserId,
+            UploadedByUserId = caller.UserId,
             UploadedAtUtc = DateTime.UtcNow,
             StorageKey = storageKey
         };
 
         return store.Add(attachment);
-    }
+    }, a => $"#{a.Id} {a.FileName}");
 
-    public (StoredAttachment Metadata, byte[] Content) Download(int actorUserId, int bookId, int attachmentId)
-    {
-        RequireBookRead(actorUserId, bookId);
+    public (StoredAttachment Metadata, byte[] Content) Download(Caller caller, int attachmentId) =>
+        exec.Read(caller, Permissions.BooksRead, gl =>
+        {
+            var att = store.FindById(attachmentId);
+            if (att == null || att.BookId != caller.BookId)
+                throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
 
-        var att = store.FindById(attachmentId);
-        if (att == null || att.BookId != bookId)
-            throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
+            var data = blobs.Get(att.StorageKey)
+                ?? throw new NotFoundDomainException($"附件内容对象缺失：{att.StorageKey}");
 
-        var data = blobs.Get(att.StorageKey)
-            ?? throw new NotFoundDomainException($"附件内容对象缺失：{att.StorageKey}");
+            return (att, data);
+        });
 
-        return (att, data);
-    }
+    public StoredAttachment AttachOrRelink(Caller caller, int attachmentId, RelinkFileReq req) =>
+        exec.Write(caller, WritePermission(caller), NoPosting, "file.relinked", gl =>
+        {
+            var att = store.FindById(attachmentId);
+            if (att == null || att.BookId != caller.BookId)
+                throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
 
-    public StoredAttachment AttachOrRelink(int actorUserId, int bookId, int attachmentId, RelinkFileReq req)
-    {
-        RequireBookWrite(actorUserId, bookId);
+            att.EntityType = NormalizeOptionalCode(req.EntityType);
+            att.EntityId = req.EntityId;
+            att.EntityCode = req.EntityCode?.Trim() ?? "";
+            if (req.Tags != null)
+                att.Tags = NormalizeTags(req.Tags);
 
-        var att = store.FindById(attachmentId);
-        if (att == null || att.BookId != bookId)
-            throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
+            return store.Update(att);
+        }, a => $"#{a.Id} {a.FileName} → {a.EntityType} {a.EntityCode}".TrimEnd());
 
-        att.EntityType = NormalizeOptionalCode(req.EntityType);
-        att.EntityId = req.EntityId;
-        att.EntityCode = req.EntityCode?.Trim() ?? "";
-        if (req.Tags != null)
-            att.Tags = NormalizeTags(req.Tags);
+    public void Delete(Caller caller, int attachmentId) =>
+        exec.Write(caller, WritePermission(caller), NoPosting, "file.deleted", gl =>
+        {
+            var att = store.FindById(attachmentId);
+            if (att == null || att.BookId != caller.BookId)
+                throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
 
-        return store.Update(att);
-    }
+            store.Delete(attachmentId);
 
-    public void Delete(int actorUserId, int bookId, int attachmentId)
-    {
-        RequireBookWrite(actorUserId, bookId);
+            // Release underlying blob only when no other attachment references this content hash.
+            if (!store.IsStorageKeyReferenced(att.StorageKey))
+                blobs.Delete(att.StorageKey);
+            return att;
+        }, a => $"#{a.Id} {a.FileName}");
 
-        var att = store.FindById(attachmentId);
-        if (att == null || att.BookId != bookId)
-            throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
-
-        store.Delete(attachmentId);
-
-        // Release underlying blob only when no other attachment references this content hash.
-        if (!store.IsStorageKeyReferenced(att.StorageKey))
-            blobs.Delete(att.StorageKey);
-    }
-
-    public IReadOnlyList<StoredAttachment> ListByBook(int actorUserId, int bookId, string? tag = null, string? search = null)
-    {
-        RequireBookRead(actorUserId, bookId);
-        return store.ListByBook(bookId, tag?.Trim(), search?.Trim());
-    }
+    public IReadOnlyList<StoredAttachment> ListByBook(Caller caller, string? tag = null, string? search = null) =>
+        exec.Read(caller, Permissions.BooksRead, gl => store.ListByBook(caller.BookId, tag?.Trim(), search?.Trim()));
 
     public IReadOnlyList<StoredAttachment> ListByEntity(
-        int actorUserId,
-        int bookId,
+        Caller caller,
         string entityType,
         int? entityId = null,
-        string? entityCode = null)
-    {
-        RequireBookRead(actorUserId, bookId);
-        var normalizedType = NormalizeOptionalCode(entityType);
-        if (normalizedType == "")
-            throw new ArgumentException("entityType 不能为空");
-        return store.ListByEntity(bookId, normalizedType, entityId, entityCode?.Trim());
-    }
+        string? entityCode = null) =>
+        exec.Read(caller, Permissions.BooksRead, gl =>
+        {
+            var normalizedType = NormalizeOptionalCode(entityType);
+            if (normalizedType == "")
+                throw new ArgumentException("entityType 不能为空");
+            return store.ListByEntity(caller.BookId, normalizedType, entityId, entityCode?.Trim());
+        });
 
-    void RequireBookRead(int actorUserId, int bookId)
+    /// 上传、关联、删除文件：先要能看这本账，再要有任一写权限（过账、往来、银行、存货、购销、税务、设置、账套管理）。
+    /// 给统一入口的是调用方有的第一个写权限。
+    string WritePermission(Caller c)
     {
-        if (books.FindRecord(bookId) == null)
-            throw new NotFoundDomainException($"账套不存在：#{bookId}");
-        access.RequirePermission(actorUserId, bookId, Permissions.BooksRead);
-    }
-
-    void RequireBookWrite(int actorUserId, int bookId)
-    {
-        RequireBookRead(actorUserId, bookId);
-        var canWrite = WritePermissions.Any(p => access.HasPermission(actorUserId, bookId, p));
-        if (!canWrite)
-            throw new ForbiddenDomainException("当前角色仅有只读权限，无法上传、关联或删除文件", Permissions.GlPost);
+        access.RequirePermission(c.UserId, c.BookId, Permissions.BooksRead);
+        return WritePermissions.FirstOrDefault(p => access.HasPermission(c.UserId, c.BookId, p))
+            ?? throw new ForbiddenDomainException("当前角色仅有只读权限，无法上传、关联或删除文件", Permissions.GlPost);
     }
 
     static string NormalizeFileName(string raw)
@@ -282,11 +271,14 @@ public sealed class FileCenterService(
 }
 
 /// Immutable document archive versioning and field-level audit change log service (ported from Rust core/history).
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、审计）。
 public sealed class DocumentHistoryService(
     IDocumentHistoryStore store,
     AccessControlService access,
-    MultiBookManager books)
+    BookCommandExecutor exec)
 {
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只存单据归档或字段变更记录，不过账");
+
     static readonly string[] WritePermissions =
     [
         Permissions.GlPost,
@@ -300,54 +292,42 @@ public sealed class DocumentHistoryService(
         Permissions.BooksManage
     ];
 
-    public DocumentArchiveVersion ArchiveDocument(int actorUserId, int bookId, CreateArchiveReq req) =>
-        ArchiveDocument(actorUserId, bookId, req.DocType, req.DocNo, req.SnapshotJson, req.Reason);
-
-    public DocumentArchiveVersion ArchiveDocument(
-        int actorUserId,
-        int bookId,
-        string docType,
-        string docNo,
-        string snapshotJson,
-        string? reason = null)
+    public DocumentArchiveVersion ArchiveDocument(Caller caller, CreateArchiveReq req) =>
+        exec.Write(caller, WritePermission(caller), NoPosting, "history.archived", gl =>
     {
-        var actor = RequireBookWrite(actorUserId, bookId);
+        var actor = access.RequireActiveUser(caller.UserId);
 
-        var normType = NormalizeIdentifier(docType, "单据类型 (docType)");
-        var normNo = NormalizeDocNo(docNo);
-        if (string.IsNullOrWhiteSpace(snapshotJson))
+        var normType = NormalizeIdentifier(req.DocType, "单据类型 (docType)");
+        var normNo = NormalizeDocNo(req.DocNo);
+        if (string.IsNullOrWhiteSpace(req.SnapshotJson))
             throw new ArgumentException("归档快照内容 (snapshotJson) 不能为空");
 
         var version = new DocumentArchiveVersion
         {
-            BookId = bookId,
+            BookId = caller.BookId,
             DocType = normType,
             DocNo = normNo,
             Version = 0, // Auto-incremented atomically by store per (BookId, DocType, DocNo)
-            SnapshotJson = snapshotJson,
+            SnapshotJson = req.SnapshotJson,
             ArchivedByUserId = actor.Id,
             ArchivedByName = string.IsNullOrWhiteSpace(actor.DisplayName) ? actor.Username : actor.DisplayName,
             ArchivedAtUtc = DateTime.UtcNow,
-            Reason = reason?.Trim() ?? ""
+            Reason = req.Reason?.Trim() ?? ""
         };
 
         return store.AddArchive(version);
-    }
+    }, v => $"{v.DocType} {v.DocNo} 第 {v.Version} 版");
 
-    public IReadOnlyList<DocumentArchiveVersion> ListArchives(
-        int actorUserId,
-        int bookId,
-        string? docType = null,
-        string? docNo = null)
-    {
-        RequireBookRead(actorUserId, bookId);
-        var normType = string.IsNullOrWhiteSpace(docType) ? null : docType.Trim().ToUpperInvariant();
-        var normNo = string.IsNullOrWhiteSpace(docNo) ? null : docNo.Trim();
-        return store.ListArchives(bookId, normType, normNo);
-    }
+    public IReadOnlyList<DocumentArchiveVersion> ListArchives(Caller caller, string? docType = null, string? docNo = null) =>
+        exec.Read(caller, Permissions.BooksRead, gl =>
+        {
+            var normType = string.IsNullOrWhiteSpace(docType) ? null : docType.Trim().ToUpperInvariant();
+            var normNo = string.IsNullOrWhiteSpace(docNo) ? null : docNo.Trim();
+            return store.ListArchives(caller.BookId, normType, normNo);
+        });
 
     /// Computes and persists field-level diffs between beforeDict and afterDict (ignoring unchanged fields).
-    public IReadOnlyList<FieldChangeEntry> RecordDiff(
+    IReadOnlyList<FieldChangeEntry> RecordDiff(
         int bookId,
         string entityType,
         int? entityId,
@@ -394,12 +374,13 @@ public sealed class DocumentHistoryService(
         return entries.Count == 0 ? [] : store.AddChanges(entries);
     }
 
-    public IReadOnlyList<FieldChangeEntry> RecordDiff(int actorUserId, int bookId, RecordFieldChangesReq req)
+    public IReadOnlyList<FieldChangeEntry> RecordDiff(Caller caller, RecordFieldChangesReq req) =>
+        exec.Write(caller, WritePermission(caller), NoPosting, "history.changes.recorded", gl =>
     {
-        var actor = RequireBookWrite(actorUserId, bookId);
+        var actor = access.RequireActiveUser(caller.UserId);
         var actorName = string.IsNullOrWhiteSpace(actor.DisplayName) ? actor.Username : actor.DisplayName;
         return RecordDiff(
-            bookId,
+            caller.BookId,
             req.EntityType,
             req.EntityId,
             req.EntityCode,
@@ -407,46 +388,34 @@ public sealed class DocumentHistoryService(
             req.After ?? new Dictionary<string, string?>(),
             actor.Id,
             actorName);
-    }
+    }, r => $"{req.EntityType} {req.EntityCode}：{r.Count} 个字段");
 
     public IReadOnlyList<FieldChangeEntry> QueryChanges(
-        int actorUserId,
-        int bookId,
+        Caller caller,
         string? entityType = null,
         int? entityId = null,
         string? entityCode = null,
         string? fieldName = null,
         DateTime? fromUtc = null,
         DateTime? toUtc = null,
-        int limit = 200)
-    {
-        RequireBookRead(actorUserId, bookId);
-        return store.QueryChanges(
-            bookId,
+        int limit = 200) =>
+        exec.Read(caller, Permissions.BooksRead, gl => store.QueryChanges(
+            caller.BookId,
             string.IsNullOrWhiteSpace(entityType) ? null : entityType.Trim().ToUpperInvariant(),
             entityId,
             string.IsNullOrWhiteSpace(entityCode) ? null : entityCode.Trim(),
             string.IsNullOrWhiteSpace(fieldName) ? null : fieldName.Trim(),
             fromUtc,
             toUtc,
-            Math.Clamp(limit, 1, 1000));
-    }
+            Math.Clamp(limit, 1, 1000)));
 
-    void RequireBookRead(int actorUserId, int bookId)
+    /// 写归档、字段变更：先要是在用的用户、能看这本账，再要有任一写权限。给统一入口的是调用方有的第一个写权限。
+    string WritePermission(Caller c)
     {
-        if (books.FindRecord(bookId) == null)
-            throw new NotFoundDomainException($"账套不存在：#{bookId}");
-        access.RequirePermission(actorUserId, bookId, Permissions.BooksRead);
-    }
-
-    UserAccount RequireBookWrite(int actorUserId, int bookId)
-    {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireBookRead(actorUserId, bookId);
-        var canWrite = WritePermissions.Any(p => access.HasPermission(actorUserId, bookId, p));
-        if (!canWrite)
-            throw new ForbiddenDomainException("当前角色仅有只读权限，无法写入归档或字段变更日志", Permissions.GlPost);
-        return actor;
+        access.RequireActiveUser(c.UserId);
+        access.RequirePermission(c.UserId, c.BookId, Permissions.BooksRead);
+        return WritePermissions.FirstOrDefault(p => access.HasPermission(c.UserId, c.BookId, p))
+            ?? throw new ForbiddenDomainException("当前角色仅有只读权限，无法写入归档或字段变更日志", Permissions.GlPost);
     }
 
     static string NormalizeIdentifier(string raw, string label)

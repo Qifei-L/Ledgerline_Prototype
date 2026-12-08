@@ -332,7 +332,7 @@ public sealed class GlobalSearchService(
         // 3. File Attachments
         if (Wants(KindFile))
         {
-            foreach (var att in files.ListByBook(actorUserId, bookId))
+            foreach (var att in files.ListByBook(new Caller(actorUserId, bookId)))
             {
                 var code = string.IsNullOrWhiteSpace(att.EntityCode) ? $"FILE-{att.Id}" : att.EntityCode;
                 var tagsJoined = att.Tags.Count > 0 ? string.Join(" ", att.Tags) : null;

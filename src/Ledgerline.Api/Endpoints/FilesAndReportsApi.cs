@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Api.Endpoints;
 
 /// Minimal APIs for the File Center, Document Archive & Field History, and the 27 Standard Reports + Export Engine.
+/// 只转发：权限、锁、审计都在服务里经统一入口完成；下载和导出只把结果包成文件。
 public static class FilesAndReportsApi
 {
     public static void MapFilesAndReportsApi(this WebApplication app)
@@ -20,97 +21,47 @@ public static class FilesAndReportsApi
         bookGroup.MapGet("/files", (
             HttpContext http,
             FileCenterService files,
-            int bookId,
             string? entityType,
             int? entityId,
             string? entityCode,
             string? tag,
             string? search) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                if (!string.IsNullOrWhiteSpace(entityType))
-                    return files.ListByEntity(uid, bookId, entityType, entityId, entityCode);
-                return files.ListByBook(uid, bookId, tag, search);
-            }));
+            ApiExecutor.App(http, c => !string.IsNullOrWhiteSpace(entityType)
+                ? files.ListByEntity(c, entityType, entityId, entityCode)
+                : files.ListByBook(c, tag, search)));
 
-        bookGroup.MapPost("/files", (
-            HttpContext http,
-            FileCenterService files,
-            int bookId,
-            UploadFileReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return files.Upload(uid, bookId, req);
-            }, StatusCodes.Status201Created));
+        bookGroup.MapPost("/files", (HttpContext http, FileCenterService files, UploadFileReq req) =>
+            ApiExecutor.App(http, c => files.Upload(c, req), StatusCodes.Status201Created));
 
-        bookGroup.MapPut("/files/{id:int}", (
-            HttpContext http,
-            FileCenterService files,
-            int bookId,
-            int id,
-            RelinkFileReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return files.AttachOrRelink(uid, bookId, id, req);
-            }));
+        bookGroup.MapPut("/files/{id:int}", (HttpContext http, FileCenterService files, int id, RelinkFileReq req) =>
+            ApiExecutor.App(http, c => files.AttachOrRelink(c, id, req)));
 
-        bookGroup.MapGet("/files/{id:int}/download", (
-            HttpContext http,
-            FileCenterService files,
-            int bookId,
-            int id) =>
+        bookGroup.MapGet("/files/{id:int}/download", (HttpContext http, FileCenterService files, int id) =>
             RunResult(() =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                var (meta, content) = files.Download(uid, bookId, id);
+                var (meta, content) = files.Download(PlatformHttp.CallerOf(http), id);
                 return Results.File(content, meta.ContentType, meta.FileName);
             }));
 
-        bookGroup.MapDelete("/files/{id:int}", (
-            HttpContext http,
-            FileCenterService files,
-            int bookId,
-            int id) =>
-            PlatformHttp.Run(() =>
+        bookGroup.MapDelete("/files/{id:int}", (HttpContext http, FileCenterService files, int id) =>
+            ApiExecutor.App(http, c =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                files.Delete(uid, bookId, id);
+                files.Delete(c, id);
                 return new { deleted = id };
             }));
 
         // ============================================================
         // 2. Document Archives & Field-Level History (/api/books/{bookId}/history)
         // ============================================================
-        bookGroup.MapGet("/history/archives", (
-            HttpContext http,
-            DocumentHistoryService history,
-            int bookId,
-            string? docType,
-            string? docNo) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return history.ListArchives(uid, bookId, docType, docNo);
-            }));
+        bookGroup.MapGet("/history/archives", (HttpContext http, DocumentHistoryService history, string? docType, string? docNo) =>
+            ApiExecutor.App(http, c => history.ListArchives(c, docType, docNo)));
 
-        bookGroup.MapPost("/history/archives", (
-            HttpContext http,
-            DocumentHistoryService history,
-            int bookId,
-            CreateArchiveReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return history.ArchiveDocument(uid, bookId, req);
-            }, StatusCodes.Status201Created));
+        bookGroup.MapPost("/history/archives", (HttpContext http, DocumentHistoryService history, CreateArchiveReq req) =>
+            ApiExecutor.App(http, c => history.ArchiveDocument(c, req), StatusCodes.Status201Created));
 
         bookGroup.MapGet("/history/changes", (
             HttpContext http,
             DocumentHistoryService history,
-            int bookId,
             string? entityType,
             int? entityId,
             string? entityCode,
@@ -118,60 +69,30 @@ public static class FilesAndReportsApi
             DateTime? from,
             DateTime? to,
             int? limit) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return history.QueryChanges(uid, bookId, entityType, entityId, entityCode, fieldName, from, to, limit ?? 200);
-            }));
+            ApiExecutor.App(http, c => history.QueryChanges(c, entityType, entityId, entityCode, fieldName, from, to, limit ?? 200)));
 
-        bookGroup.MapPost("/history/changes", (
-            HttpContext http,
-            DocumentHistoryService history,
-            int bookId,
-            RecordFieldChangesReq req) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return history.RecordDiff(uid, bookId, req);
-            }, StatusCodes.Status201Created));
+        bookGroup.MapPost("/history/changes", (HttpContext http, DocumentHistoryService history, RecordFieldChangesReq req) =>
+            ApiExecutor.App(http, c => history.RecordDiff(c, req), StatusCodes.Status201Created));
 
         // ============================================================
         // 3. Standard Reports & Export Engine (/api/books/{bookId}/standard-reports)
         // ============================================================
-        bookGroup.MapGet("/standard-reports", (
-            HttpContext http,
-            StandardReportService reports,
-            AccessControlService access,
-            MultiBookManager books,
-            int bookId) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                if (books.FindRecord(bookId) == null)
-                    throw new NotFoundDomainException($"账套不存在：#{bookId}");
-                access.RequirePermission(uid, bookId, Permissions.ReportsRead);
-                return reports.ListDefinitions();
-            }));
+        bookGroup.MapGet("/standard-reports", (HttpContext http, StandardReportService reports) =>
+            ApiExecutor.App(http, c => reports.ListDefinitions(c)));
 
         bookGroup.MapGet("/standard-reports/{code}", (
             HttpContext http,
             StandardReportService reports,
-            int bookId,
             string code,
             DateTime? from,
             DateTime? to,
             DateTime? asOf,
             string? party) =>
-            PlatformHttp.Run(() =>
-            {
-                var uid = PlatformHttp.RequireUserId(http);
-                return reports.Run(uid, bookId, code, from, to, asOf, party, forExport: false);
-            }));
+            ApiExecutor.App(http, c => reports.Run(c, code, from, to, asOf, party, forExport: false)));
 
         bookGroup.MapGet("/standard-reports/{code}/export", (
             HttpContext http,
             StandardReportService reports,
-            int bookId,
             string code,
             string? format,
             DateTime? from,
@@ -180,8 +101,7 @@ public static class FilesAndReportsApi
             string? party) =>
             RunResult(() =>
             {
-                var uid = PlatformHttp.RequireUserId(http);
-                var report = reports.Run(uid, bookId, code, from, to, asOf, party, forExport: true);
+                var report = reports.Run(PlatformHttp.CallerOf(http), code, from, to, asOf, party, forExport: true);
                 var fmt = (format ?? "csv").Trim().ToLowerInvariant();
                 var stamp = DateTime.UtcNow.ToString("yyyyMMdd");
 

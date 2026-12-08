@@ -713,7 +713,7 @@ public sealed class DatasetQueryService(
 
         if (dataset == "files")
         {
-            return files.ListByBook(actorUserId, bookId)
+            return files.ListByBook(new Caller(actorUserId, bookId))
                 .Select(f => Row(
                     ("id", f.Id),
                     ("fileName", f.FileName),

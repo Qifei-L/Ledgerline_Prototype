@@ -11,33 +11,31 @@ using Ledgerline.Prototypes.GeneralLedger;
 namespace Ledgerline.Application.Reporting;
 
 /// Executes the 27 standard ERP reports live against a book's GlBook and renders CSV, Excel XML, and Print HTML exports.
+/// 读报表经过 BookCommandExecutor（权限、本账套锁）。
 public sealed class StandardReportService(
-    MultiBookManager books,
-    AccessControlService access,
     IDocumentHistoryStore historyStore,
-    IBookClock clock)
+    BookCommandExecutor exec)
 {
-    public IReadOnlyList<StandardReportDef> ListDefinitions() => StandardReports.Catalog;
+    /// 这本账能跑的标准报表清单（要有报表查看权限）。
+    public IReadOnlyList<StandardReportDef> ListDefinitions(Caller caller) =>
+        exec.Read(caller, Permissions.ReportsRead, gl => StandardReports.Catalog);
 
     public TabularReport Run(
-        int actorUserId,
-        int bookId,
+        Caller caller,
         string code,
         DateTime? from = null,
         DateTime? to = null,
         DateTime? asOf = null,
         string? party = null,
-        bool forExport = false)
+        bool forExport = false) =>
+        exec.Read(caller, forExport ? Permissions.ReportsExport : Permissions.ReportsRead, gl =>
     {
-        access.RequirePermission(actorUserId, bookId, forExport ? Permissions.ReportsExport : Permissions.ReportsRead);
-
+        var bookId = caller.BookId;
         var def = StandardReports.Find(code)
             ?? throw new NotFoundDomainException($"未知标准报表：{code}");
 
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
         {
-            var bookToday = clock.TodayInBook(bookId);
+            var bookToday = exec.TodayInBook(bookId);
             var defaultFrom = gl.AllowFrom != default
                 ? gl.AllowFrom
                 : new DateTime(bookToday.Year, 1, 1);
@@ -83,7 +81,7 @@ public sealed class StandardReportService(
                 _ => throw new NotFoundDomainException($"报表未实现：{def.Code}")
             };
         }
-    }
+    });
 
     // =========================================================================
     // General Ledger Reports
