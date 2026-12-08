@@ -2,7 +2,8 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 
 public record ItemChargeReq(string? Description = null, string? GenProdPostingGroup = null, List<string>? Taxes = null);
 public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, string? DefaultLocation = null, string? AverageCostCalcType = null,
-    bool? LocationMandatory = null, bool? PreventNegativeInventory = null, string? DefaultCostingMethod = null, bool? VariantMandatoryIfExists = null);
+    bool? LocationMandatory = null, bool? PreventNegativeInventory = null, string? DefaultCostingMethod = null, bool? VariantMandatoryIfExists = null,
+    int? TransferSteps = null, string? InTransitLocation = null);
 public record AdjustCostReq(List<string>? Items = null);
 
 /// Name-based operations for item charges, receipts and the inventory setup (API and demo seed share them).
@@ -104,6 +105,26 @@ public static class InventoryCostOps
                 m.Log("存货设置", "存货设置", "默认成本核算方法", s.DefaultCostingMethod.Text(), c.Text());
                 s.DefaultCostingMethod = c;
             }
+        }
+        if (r.InTransitLocation != null)
+        {
+            var id = string.IsNullOrWhiteSpace(r.InTransitLocation) ? 0 : m.RequireLocationId(r.InTransitLocation, "存货设置在途仓库").Value;
+            if (id != s.InTransitLocationId)
+            {
+                if (id != 0 && m.Transfers.Any(t => t.Status == TransferStatus.Open && (t.FromLocationId == id || t.ToLocationId == id)))
+                    throw new ArgumentException($"{m.LocName(id)} 还用在未过账的调拨单上，不能设为在途仓库");
+                m.Log("存货设置", "存货设置", "在途仓库", m.LocName(s.InTransitLocationId), m.LocName(id));
+                s.InTransitLocationId = id;
+            }
+        }
+        if (r.TransferSteps is { } steps && steps != s.TransferSteps)
+        {
+            if (steps is not (1 or 2)) throw new ArgumentException("调拨步数只能是 1 或 2");
+            if (steps == 2 && s.InTransitLocationId == 0) throw new ArgumentException("两步调拨要先选在途仓库");
+            if (m.Transfers.Any(t => t.Status == TransferStatus.Shipped))
+                throw new ArgumentException("还有已发货未收货的调拨单，收完货再改调拨步数");
+            m.Log("存货设置", "存货设置", "调拨步数", s.TransferSteps.ToString(), steps.ToString());
+            s.TransferSteps = steps;
         }
         return m.InvSetup;
     }

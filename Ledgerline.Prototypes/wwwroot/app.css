@@ -1496,3 +1496,4 @@ h1:focus { outline: none; }
 .ll-dev-group { margin-bottom: 14px; }
 .ll-dev-head .mud-typography { font-weight: 600; color: var(--ll-ink); }
 .ll-dev-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); padding-left: 28px; }
+.ll-xfer-mode { color: var(--ll-gray-600); font-size: var(--ll-fs-sm); }

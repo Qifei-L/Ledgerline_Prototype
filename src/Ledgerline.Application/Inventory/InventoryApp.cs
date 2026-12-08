@@ -186,6 +186,72 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return Count(gl, WarehouseOps.PostCount(gl, no));
         }, v => v.No);
 
+    // ---------- 库存收货单、库存发货单 ----------
+
+    public IReadOnlyList<InvDocView> InvDocs(Caller c, string? kind) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            var k = kind == null ? (InvDocKind?)null : InvDocOps.ParseKind(kind);
+            return gl.M.InvDocs.Where(d => k == null || d.Kind == k).Select(d => InvDoc(gl, d)).ToList();
+        });
+
+    public InvDocView InvDoc(Caller c, string no) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return InvDoc(gl, gl.M.InvDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到单据：{no}"));
+        });
+
+    /// no = null 新建；否则改这张未过账的单据。
+    public InvDocView SaveInvDoc(Caller c, string? no, InvDocReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存收发"), "inventory.inv_doc.saved",
+            gl => InvDoc(gl, InvDocOps.SaveDoc(gl.M, no, r)), v => v.No);
+
+    public DeletedView<string> DeleteInvDoc(Caller c, string no) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存收发"), "inventory.inv_doc.deleted",
+            gl => new DeletedView<string>(InvDocOps.DeleteDoc(gl.M, no).No), v => v.Deleted);
+
+    public InvDocView PostInvDoc(Caller c, string no) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存收发"), "inventory.inv_doc.posted",
+            gl => InvDoc(gl, InvDocOps.PostDoc(gl, no)), v => v.No);
+
+    // ---------- 调拨单 ----------
+
+    public IReadOnlyList<TransferView> Transfers(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.Transfers.Select(t => Transfer(gl, t)).ToList(); });
+
+    public TransferView Transfer(Caller c, string no) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Transfer(gl, gl.M.Transfers.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到调拨单：{no}"));
+        });
+
+    /// no = null 新建；否则改这张未过账的调拨单。
+    public TransferView SaveTransfer(Caller c, string? no, TransferReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调拨"), "inventory.transfer.saved",
+            gl => Transfer(gl, InvDocOps.SaveTransfer(gl.M, no, r)), v => v.No);
+
+    public DeletedView<string> DeleteTransfer(Caller c, string no) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调拨"), "inventory.transfer.deleted",
+            gl => new DeletedView<string>(InvDocOps.DeleteTransfer(gl.M, no).No), v => v.Deleted);
+
+    /// 一步调拨：直接从调出仓库到调入仓库。
+    public TransferView PostTransfer(Caller c, string no) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调拨"), "inventory.transfer.posted",
+            gl => Transfer(gl, InvDocOps.PostTransfer(gl, no)), v => v.No);
+
+    /// 两步调拨第一步：调出仓库 → 在途仓库。
+    public TransferView ShipTransfer(Caller c, string no) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调拨"), "inventory.transfer.shipped",
+            gl => Transfer(gl, InvDocOps.ShipTransfer(gl, no)), v => v.No);
+
+    /// 两步调拨第二步：在途仓库 → 调入仓库。
+    public TransferView ReceiveTransfer(Caller c, string no, DateTime date) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调拨"), "inventory.transfer.received",
+            gl => Transfer(gl, InvDocOps.ReceiveTransfer(gl, no, date)), v => v.No);
+
     // ---------- 组装 ----------
 
     public IReadOnlyList<BomView> Boms(Caller c) =>
@@ -419,8 +485,20 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     {
         var s = gl.M.InvSetup;
         return new(s.ExpectedCostPostingToGl, s.DefaultLocationId, s.DefaultLocationId == 0 ? null : gl.M.LocName(s.DefaultLocationId),
-            s.AverageCostCalcType.ToString(), s.LocationMandatory, s.PreventNegativeInventory, s.DefaultCostingMethod.Text(), s.VariantMandatoryIfExists);
+            s.AverageCostCalcType.ToString(), s.LocationMandatory, s.PreventNegativeInventory, s.DefaultCostingMethod.Text(), s.VariantMandatoryIfExists,
+            s.TransferSteps, s.InTransitLocationId == 0 ? null : gl.M.LocName(s.InTransitLocationId));
     }
+
+    static string? Blank(string s) => s == "" ? null : s;
+
+    static InvDocView InvDoc(GlBook gl, InvDoc d) => new(d.Id, d.No, d.Kind.KindText(), D(d.Date), gl.M.LocName(d.LocationId), Blank(d.GenBus),
+        d.ReasonCode, d.Memo, d.Status.StatusText(), Blank(d.PostedDocNo),
+        d.Lines.Select(l => new InvDocLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)!.Name, l.Qty, l.UnitCost, l.LotNo, l.SerialNo, l.Expiry?.ToString("yyyy-MM-dd"))).ToList());
+
+    static TransferView Transfer(GlBook gl, TransferDoc t) => new(t.Id, t.No, D(t.Date), t.ReceiptDate?.ToString("yyyy-MM-dd"),
+        gl.M.LocName(t.FromLocationId), gl.M.LocName(t.ToLocationId), t.InTransitLocationId == 0 ? null : gl.M.LocName(t.InTransitLocationId),
+        t.Memo, t.Status.StatusText(), Blank(t.ShipDocNo), Blank(t.ReceiveDocNo),
+        t.Lines.Select(l => new TransferLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)!.Name, l.Qty, l.LotNo, l.SerialNo)).ToList());
 
     InvFeaturesView Features(GlBook gl, int bookId) => new(gl.M.CurrentInvLevel.ToString(), gl.M.CurrentInvLevel.Text(),
         Enum.GetValues<InvFeature>().Select(f => new InvFeatureView(f.ToString(), f.Text(), gl.M.InvFeatureOn(f),

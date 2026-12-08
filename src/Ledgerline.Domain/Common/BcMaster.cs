@@ -232,6 +232,10 @@ public class InventorySettings
     public CostingMethod DefaultCostingMethod { get; set; } = CostingMethod.Average;
     /// 有变体必须选变体 (Variant Mandatory if Exists).
     public bool VariantMandatoryIfExists { get; set; }
+    /// 调拨步数: 1 = 调拨单直接过账（调出 → 调入）；2 = 先发货到在途仓库，再收货（BC: Transfer Order with In-Transit Code）.
+    public int TransferSteps { get; set; } = 1;
+    /// 在途仓库 Id for two-step transfers; 0 = none chosen.
+    public int InTransitLocationId { get; set; }
 }
 
 /// 商品模板 (Item Template): pre-fills a new item's fields.

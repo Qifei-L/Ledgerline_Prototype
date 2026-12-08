@@ -181,9 +181,9 @@ public static class PageMap
         new("存货", "资料", "/todo/item-attributes", "商品属性", "Item Attributes", "颜色、尺寸、材质等属性，按属性筛选商品", Icons.Material.Outlined.Label),
         new("存货", "资料", "/todo/nonstock-items", "目录商品", "Catalog Items", "供应商目录里有、还没建商品卡的货品", Icons.Material.Outlined.MenuBook),
         new("存货", "资料", "/todo/item-references", "商品参考", "Item References", "客户、供应商自己的商品编号和条码对照", Icons.Material.Outlined.Link),
-        new("存货", "仓库作业", "/todo/inventory-receipts", "库存收货单", "Invt. Receipts", "非采购入库：草稿、过账，科目由单头业务过账组决定", Icons.Material.Outlined.MoveToInbox),
-        new("存货", "仓库作业", "/todo/inventory-shipments", "库存发货单", "Invt. Shipments", "非销售出库：领用、报损，草稿、过账", Icons.Material.Outlined.Outbox),
-        new("存货", "仓库作业", "/todo/transfers", "调拨单", "Transfer Orders", "仓库之间移库：一步直接过账，或发货—在途—收货两步", Icons.Material.Outlined.CompareArrows),
+        new("存货", "仓库作业", "/items/receipts", "库存收货单", "Invt. Receipts", "非采购入库：草稿、过账，科目由单头业务过账组决定", Icons.Material.Outlined.MoveToInbox),
+        new("存货", "仓库作业", "/items/shipments", "库存发货单", "Invt. Shipments", "非销售出库：领用、报损，草稿、过账", Icons.Material.Outlined.Outbox),
+        new("存货", "仓库作业", "/items/transfers", "调拨单", "Transfer Orders", "仓库之间移库：一步直接过账，或发货—在途—收货两步", Icons.Material.Outlined.CompareArrows),
         new("存货", "仓库作业", "/items/adjustments", "库存调整单", "Item Journal", "直接增减商品数量：盘盈盘亏、报损、领用", Icons.Material.Outlined.PlaylistAdd),
         new("存货", "仓库作业", "/todo/item-reclass", "重分类日记账", "Item Reclass. Journal", "改批号、到期日或仓库，不改数量和成本", Icons.Material.Outlined.DriveFileMove),
         new("存货", "仓库作业", "/items/counts","实物盘点", "Phys. Inventory", "按日期算账面数量，录入实盘数量，过账差异", Icons.Material.Outlined.Checklist),
@@ -362,7 +362,7 @@ public static class PageMap
     static readonly (string Prefix, string Parent, string Label)[] Details =
     [
         ("/gl/financial-reports/", "/gl/financial-reports", "报表"), ("/gl/fr-drill/", "/gl/financial-reports", "钻取"),
-        ("/gl/doc/", "/gl", "单据"), ("/gl/items/", "/gl/items", "商品"), ("/items/counts/", "/items/counts", "盘点单"), ("/items/adjustments/", "/items/adjustments", "调整单"),("/items/revaluation/", "/items/revaluation", "重估"), ("/gl/tracking/", "/gl/tracking", "商品"),
+        ("/gl/doc/", "/gl", "单据"), ("/gl/items/", "/gl/items", "商品"), ("/items/counts/", "/items/counts", "盘点单"), ("/items/adjustments/", "/items/adjustments", "调整单"), ("/items/receipts/", "/items/receipts", "收货单"), ("/items/shipments/", "/items/shipments", "发货单"), ("/items/transfers/", "/items/transfers", "调拨单"),("/items/revaluation/", "/items/revaluation", "重估"), ("/gl/tracking/", "/gl/tracking", "商品"),
         ("/tax/returns/", "/tax/returns", "申报"),
         ("/ar/customers/", "/ar/customers", "客户"), ("/ar/entries/", "/ar/entries", "分录"), ("/ap/vendors/", "/ap/vendors", "供应商"),
         ("/ap/entries/", "/ap/entries", "分录"), ("/bank/accounts/", "/bank/accounts", "银行账户"), ("/bank/reconciliations/", "/bank/reconciliations", "对账单"),

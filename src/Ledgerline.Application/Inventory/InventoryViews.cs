@@ -8,7 +8,8 @@ namespace Ledgerline.Application.Inventory;
 public sealed record ItemChargeView(int Id, string No, string Description, string GenProdPostingGroup, IReadOnlyList<string> Taxes);
 
 public sealed record InventorySettingsView(bool ExpectedCostPostingToGl, int DefaultLocationId, string? DefaultLocation,
-    string AverageCostCalcType, bool LocationMandatory, bool PreventNegativeInventory, string DefaultCostingMethod, bool VariantMandatoryIfExists);
+    string AverageCostCalcType, bool LocationMandatory, bool PreventNegativeInventory, string DefaultCostingMethod, bool VariantMandatoryIfExists,
+    int TransferSteps, string? InTransitLocation);
 
 public sealed record InvFeaturesView(string Level, string LevelName, IReadOnlyList<InvFeatureView> Features);
 public sealed record InvFeatureView(string Feature, string Name, bool On, IReadOnlyList<string> InUse);
@@ -46,6 +47,12 @@ public sealed record ItemApplicationView(int No, IleNo InboundIleNo, string Inbo
 
 public sealed record PhysCountView(int Id, string No, string Date, string Location, string Status, string? PostedDocument, IReadOnlyList<PhysCountLineView> Lines);
 public sealed record PhysCountLineView(int LineNo, string Item, string? Lot, string? Serial, decimal QtyCalculated, decimal QtyCounted, decimal Difference);
+public sealed record InvDocView(int Id, string No, string Kind, string Date, string Location, string? GenBusPostingGroup, string? ReasonCode,
+    string Memo, string Status, string? PostedDocument, IReadOnlyList<InvDocLineView> Lines);
+public sealed record InvDocLineView(int LineNo, int ItemId, string Item, decimal Qty, decimal? UnitCost, string? Lot, string? Serial, string? Expiry);
+public sealed record TransferView(int Id, string No, string ShipmentDate, string? ReceiptDate, string From, string To, string? InTransit,
+    string Memo, string Status, string? ShipDocument, string? ReceiveDocument, IReadOnlyList<TransferLineView> Lines);
+public sealed record TransferLineView(int LineNo, int ItemId, string Item, decimal Qty, string? Lot, string? Serial);
 public sealed record BomView(int Id, string Item, IReadOnlyList<BomLineView> Lines);
 public sealed record BomLineView(string Item, decimal QtyPer);
 public sealed record AssemblyView(int Id, string No, string Date, string Item, decimal Qty, string Location, string ConsumptionDocument, string OutputDocument, decimal Cost);
