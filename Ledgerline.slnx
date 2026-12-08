@@ -4,7 +4,6 @@
     <Project Path="src/Ledgerline.Application/Ledgerline.Application.csproj" />
     <Project Path="src/Ledgerline.Domain/Ledgerline.Domain.csproj" />
     <Project Path="src/Ledgerline.Infrastructure/Ledgerline.Infrastructure.csproj" />
-    <Project Path="src/Ledgerline.Web/Ledgerline.Web.csproj" />
   </Folder>
   <Project Path="Ledgerline.Prototypes/Ledgerline.Prototypes.csproj" />
 </Solution>
