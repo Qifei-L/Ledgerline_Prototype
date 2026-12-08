@@ -8,13 +8,15 @@ namespace Ledgerline.Application.Platform;
 public sealed class StarterPackService
 {
     readonly MultiBookManager _books;
-    readonly AccessControlService _access;
+    readonly BookCommandExecutor _exec;
     readonly Lazy<IReadOnlyDictionary<string, LoadedPack>> _packs;
 
-    public StarterPackService(MultiBookManager books, AccessControlService access)
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只加科目和模块开关，不过账");
+
+    public StarterPackService(MultiBookManager books, BookCommandExecutor exec)
     {
         _books = books;
-        _access = access;
+        _exec = exec;
         _packs = new Lazy<IReadOnlyDictionary<string, LoadedPack>>(LoadAllPacks, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -26,21 +28,36 @@ public sealed class StarterPackService
 
     public StarterPackDetail GetPack(string code) => ResolvePack(code).Detail;
 
-    public StarterPackApplyResult ApplyToBook(int actorUserId, int bookId, string packCode)
+    public StarterPackApplyResult ApplyToBook(Caller c, string packCode)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        _access.RequirePermission(actorUserId, bookId, Permissions.GlCoaManage);
+        // 原来先查权限、再查账套和模板包；保持同样的报错顺序。
+        _exec.Read(c, Permissions.GlCoaManage, _ => 0);
 
-        var rec = _books.FindRecord(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var rec = _books.FindRecord(c.BookId)
+            ?? throw new NotFoundDomainException($"账套不存在：#{c.BookId}");
 
         var pack = ResolvePack(packCode);
-        var gl = _books.GetLiveBook(bookId);
 
+        var (addedCodes, skipped) = _exec.Write(c, Permissions.GlCoaManage, NoPosting, "starter_pack.applied",
+            gl => AddPackAccounts(gl, pack),
+            _ => pack.Detail.Summary.Code);
+
+        return new StarterPackApplyResult(
+            rec.Id,
+            rec.Code,
+            pack.Detail.Summary.Code,
+            pack.Detail.Summary.Name,
+            addedCodes.Count,
+            skipped,
+            addedCodes,
+            DateTime.UtcNow);
+    }
+
+    static (List<string> Added, int Skipped) AddPackAccounts(GlBook gl, LoadedPack pack)
+    {
         var addedCodes = new List<string>();
         int skipped = 0;
 
-        lock (gl)
         {
             var existingCodes = gl.M.Accounts
                 .Select(a => a.Code)
@@ -63,29 +80,9 @@ public sealed class StarterPackService
             if (pack.Modules is { } on)
                 foreach (var m in Enum.GetValues<BookModule>())
                     gl.M.SetModule(m, on.Contains(m));
-
-            gl.Save();
         }
 
-        _access.Log(
-            actor,
-            bookId,
-            "starter_pack.applied",
-            pack.Detail.Summary.Code,
-            $"将模板包 {pack.Detail.Summary.Code}（{pack.Detail.Summary.Name}）应用至账套 {rec.Code}：新增科目 {addedCodes.Count}，跳过已存在 {skipped}" +
-            (pack.Modules is { } mods ? $"；启用模块：{string.Join("、", mods.Select(m => m.Text()))}" : ""),
-            true,
-            null);
-
-        return new StarterPackApplyResult(
-            rec.Id,
-            rec.Code,
-            pack.Detail.Summary.Code,
-            pack.Detail.Summary.Name,
-            addedCodes.Count,
-            skipped,
-            addedCodes,
-            DateTime.UtcNow);
+        return (addedCodes, skipped);
     }
 
     LoadedPack ResolvePack(string code)
