@@ -1,0 +1,306 @@
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Approval;
+using Ledgerline.Domain.Platform;
+using Ledgerline.Prototypes.GeneralLedger;
+
+namespace Ledgerline.Application.Trade;
+
+/// 贷项 / 借项通知单（SCM/PCM、SDN/PDN）、退货订单（SRO/PRO → 收货/发货 → 贷项通知单，可撤销）、已退未开票报表。
+/// 每个方法先经过 BookCommandExecutor（权限、锁、要过账的先过审批），写操作再记审计；返回只读数据。
+public sealed class NotesApp(BookCommandExecutor exec)
+{
+    static string D(DateTime d) => d.ToString("yyyy-MM-dd");
+    static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
+
+    // ---------- 通知单 ----------
+
+    public IReadOnlyList<NoteView> Notes(Caller c, bool isDebitNote, string? side, string? status) =>
+        exec.Read(c, Permissions.TradeRead, gl => ListNotes(gl, isDebitNote, side, status));
+
+    public NoteView Note(Caller c, bool isDebitNote, string no) =>
+        exec.Read(c, Permissions.TradeRead, gl => GetNote(gl, isDebitNote, no));
+
+    /// 新建通知单草稿；PostImmediately 时直接过账（先过审批）。
+    public NoteView NewNote(Caller c, bool isDebitNote, NoteDraftReq r)
+    {
+        var kind = isDebitNote ? NoteText.ParseDebitSide(r.Side) : NoteText.ParseCreditSide(r.Side);
+        return exec.Write(c, kind.IsSales() ? Permissions.ArWrite : Permissions.ApWrite,
+            ApprovalRequirement.Check(gl => DraftCreateApproval(gl, kind, r)), Action(isDebitNote, r.PostImmediately ? "posted" : "created"), gl =>
+            {
+                var draft = NoteOps.NewNoteDraft(gl, kind, r);
+                if (!r.PostImmediately) return (NoteView)DraftOf(gl, draft);
+                var (_, doc) = NoteOps.PostNoteDraft(gl, draft.No);
+                return PostedOf(gl, doc);
+            }, NoteNo);
+    }
+
+    /// 从原发票复制出通知单；PostImmediately 时直接过账。
+    public NoteView CopyFromInvoice(Caller c, bool isDebitNote, CopyFromInvoiceReq r) =>
+        exec.Write(c, CopyPerm(r), ApprovalRequirement.Check(gl => CopyApproval(gl, isDebitNote, r)),
+            Action(isDebitNote, r.PostImmediately ? "copied_and_posted" : "copied"), gl =>
+            {
+                var orig = gl.Doc(r.InvoiceNo) ?? throw new NotFoundDomainException($"找不到原发票：{r.InvoiceNo}");
+                var isSales = orig.Kind == GlKind.SalesInvoice;
+                var kind = isDebitNote
+                    ? (isSales ? NoteDocKind.SalesDebitNote : NoteDocKind.PurchaseDebitNote)
+                    : (isSales ? NoteDocKind.SalesCreditMemo : NoteDocKind.PurchaseCreditMemo);
+                var draft = NoteOps.CopyFromInvoice(gl, kind, r);
+                if (!r.PostImmediately) return (NoteView)DraftOf(gl, draft);
+                var (_, doc) = NoteOps.PostNoteDraft(gl, draft.No);
+                return PostedOf(gl, doc);
+            }, NoteNo);
+
+    public DraftNoteView UpdateNote(Caller c, bool isDebitNote, string no, NoteDraftReq r) =>
+        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Exempt(isDebitNote ? "借项通知单草稿修改" : "贷项通知单草稿修改"),
+            Action(isDebitNote, "saved"), gl => DraftOf(gl, NoteOps.UpdateNoteDraft(gl, no, r)), v => v.No);
+
+    public DeletedView<string> DeleteNote(Caller c, bool isDebitNote, string no) =>
+        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Exempt(isDebitNote ? "借项通知单草稿删除" : "贷项通知单草稿删除"),
+            Action(isDebitNote, "deleted"), gl =>
+            {
+                NoteOps.DeleteNoteDraft(gl, no);
+                return new DeletedView<string>(no);
+            }, v => v.Deleted);
+
+    public PostedNoteView PostNote(Caller c, bool isDebitNote, string no, PostNoteReq? r) =>
+        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Check(gl => DraftPostApproval(gl, no)), Action(isDebitNote, "posted"), gl =>
+        {
+            var (_, doc) = NoteOps.PostNoteDraft(gl, no, r);
+            return PostedOf(gl, doc);
+        }, v => $"{no} → {v.No}");
+
+    public CreditMemoAppliedView ApplyCreditMemo(Caller c, string no, ApplyCreditMemoReq r) =>
+        exec.Write(c, ApplyPermByNo(no), ApprovalRequirement.Exempt("贷项通知单核销"), "trade.credit_memo.applied", gl =>
+        {
+            var (appNo, e) = NoteOps.ApplyCreditMemo(gl, no, r);
+            return new CreditMemoAppliedView(appNo, e.DocNo, e.No, e.Open, e.Remaining, e.RemainingLcy);
+        }, v => $"{v.DocumentNo} #{v.ApplicationNo}");
+
+    // ---------- 退货订单 ----------
+
+    public IReadOnlyList<ReturnOrderView> ReturnOrders(Caller c, string? side) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            ReturnOrderSide? filter = string.IsNullOrWhiteSpace(side) ? null : ReturnOrderText.ParseSide(side);
+            return gl.M.ReturnOrders
+                .Where(o => filter == null || o.Side == filter.Value)
+                .OrderByDescending(o => o.Date).ThenByDescending(o => o.Id)
+                .Select(o => ReturnOrderOf(gl, o)).ToList();
+        });
+
+    public ReturnOrderView ReturnOrder(Caller c, string no) =>
+        exec.Read(c, Permissions.TradeRead, gl => ReturnOrderOf(gl, ReturnOrderOps.Order(gl.M, no)));
+
+    public ReturnOrderView NewReturnOrder(Caller c, ReturnOrderReq r) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), "trade.return_order.created",
+            gl => ReturnOrderOf(gl, ReturnOrderOps.NewReturnOrder(gl, r)), v => v.No);
+
+    public ReturnDocView ReceiveReturn(Caller c, string no, ReturnActionReq? r) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnFulfillApproval(gl, no, r)), "trade.return_order.received",
+            gl => ReturnDoc(gl, ReturnOrderOps.ReceiveSalesReturn(gl, no, r)), v => $"{no} → {v.No}");
+
+    public ReturnDocView ShipReturn(Caller c, string no, ReturnActionReq? r) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnFulfillApproval(gl, no, r)), "trade.return_order.shipped",
+            gl => ReturnDoc(gl, ReturnOrderOps.ShipPurchaseReturn(gl, no, r)), v => $"{no} → {v.No}");
+
+    public PostedNoteView CreditReturn(Caller c, string no, ReturnActionReq? r) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnCreditApproval(gl, no, r)), "trade.return_order.credited",
+            gl => PostedOf(gl, ReturnOrderOps.CreditReturnOrder(gl, no, r)), v => $"{no} → {v.No}");
+
+    public ReturnDocView UndoReturnReceipt(Caller c, string no, UndoLinesReq? r) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("撤销销售退货收货"), "trade.return_receipt.undone",
+            gl => ReturnDoc(gl, ReturnOrderOps.UndoReturnReceipt(gl, no, r)), v => $"{no} → {v.No}");
+
+    public ReturnDocView UndoReturnShipment(Caller c, string no, UndoLinesReq? r) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("撤销采购退货发货"), "trade.return_shipment.undone",
+            gl => ReturnDoc(gl, ReturnOrderOps.UndoReturnShipment(gl, no, r)), v => $"{no} → {v.No}");
+
+    // ---------- 已退未开票 ----------
+
+    public ReturnedNotCreditedView ReturnedNotCredited(Caller c, DateTime? asOf) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var date = (asOf ?? gl.Today()).Date;
+            var rows = gl.ReturnedNotCredited(date);
+            return new ReturnedNotCreditedView(D(date),
+                rows.Select(r => new ReturnedNotCreditedLine(r.Side, r.Doc.No, r.Doc.Kind.Text(), D(r.Ile.Date), gl.M.ContactById(r.Doc.ContactId)?.Name,
+                    gl.M.ItemById(r.Ile.ItemId)?.Name, r.Ile.No, r.QtyReturned, r.QtyCredited, r.Open, r.ExpectedOpen)).ToList(),
+                rows.Where(r => r.Side == "SalesReturn").Sum(r => r.ExpectedOpen),
+                rows.Where(r => r.Side == "PurchaseReturn").Sum(r => r.ExpectedOpen));
+        });
+
+    // ---------- 权限、审批 ----------
+
+    static string Action(bool isDebitNote, string what) => $"trade.{(isDebitNote ? "debit_note" : "credit_memo")}.{what}";
+
+    static string NoteNo(NoteView v) => v switch { DraftNoteView d => d.No, PostedNoteView p => p.No, _ => "" };
+
+    static bool IsSalesSide(string? side) => side?.Trim().ToLowerInvariant() is "sales" or "sale" or "customer" or "销售";
+
+    static string NoteWritePermByNo(string no) =>
+        no.StartsWith("SCM", StringComparison.OrdinalIgnoreCase) || no.StartsWith("SDN", StringComparison.OrdinalIgnoreCase)
+            ? Permissions.ArWrite
+            : Permissions.ApWrite;
+
+    static string ApplyPermByNo(string no) =>
+        no.StartsWith("SCM", StringComparison.OrdinalIgnoreCase) ? Permissions.ArApply : Permissions.ApApply;
+
+    static string CopyPerm(CopyFromInvoiceReq r) =>
+        r.InvoiceNo.StartsWith("SI", StringComparison.OrdinalIgnoreCase) ? Permissions.ArWrite : Permissions.ApWrite;
+
+    static ApprovalDocType ApprovalTypeOf(NoteDocKind kind) => kind switch
+    {
+        NoteDocKind.SalesCreditMemo => ApprovalDocType.SalesCreditMemo,
+        NoteDocKind.PurchaseCreditMemo => ApprovalDocType.PurchaseCreditMemo,
+        NoteDocKind.SalesDebitNote => ApprovalDocType.SalesDebitNote,
+        NoteDocKind.PurchaseDebitNote => ApprovalDocType.PurchaseDebitNote,
+        _ => ApprovalDocType.SalesCreditMemo
+    };
+
+    static string CurrencyOf(GlBook gl, string? currency) =>
+        string.IsNullOrWhiteSpace(currency) ? gl.M.Company.Currency : currency;
+
+    static PostingApprovalCheck? DraftCreateApproval(GlBook gl, NoteDocKind kind, NoteDraftReq r)
+    {
+        if (!r.PostImmediately) return null;
+        return new PostingApprovalCheck(ApprovalTypeOf(kind), r.ExternalDocNo ?? "", NoteOps.EstimateReqAmount(r), CurrencyOf(gl, r.CurrencyCode));
+    }
+
+    static PostingApprovalCheck? CopyApproval(GlBook gl, bool isDebitNote, CopyFromInvoiceReq r)
+    {
+        if (!r.PostImmediately) return null;
+        var orig = gl.Doc(r.InvoiceNo);
+        if (orig == null) return null;
+        var isSales = orig.Kind == GlKind.SalesInvoice;
+        var kind = isDebitNote
+            ? (isSales ? NoteDocKind.SalesDebitNote : NoteDocKind.PurchaseDebitNote)
+            : (isSales ? NoteDocKind.SalesCreditMemo : NoteDocKind.PurchaseCreditMemo);
+        decimal amt = r.Lines is { Count: > 0 }
+            ? r.Lines.Sum(rl => rl.LineNo >= 1 && rl.LineNo <= orig.Lines.Count ? Math.Abs(rl.Qty * orig.Lines[rl.LineNo - 1].Price) : 0m)
+            : orig.Lines.Where(l => l.ChargeNo == null && l.ItemId != 0).Sum(l => Math.Abs(l.Qty * l.Price));
+        return new PostingApprovalCheck(ApprovalTypeOf(kind), r.ExternalDocNo ?? orig.No, amt, CurrencyOf(gl, orig.Currency));
+    }
+
+    static PostingApprovalCheck DraftPostApproval(GlBook gl, string no)
+    {
+        var draft = NoteOps.Draft(gl.M, no);
+        return new PostingApprovalCheck(ApprovalTypeOf(draft.Kind), draft.No, NoteOps.EstimateDraftAmount(draft), CurrencyOf(gl, draft.Currency));
+    }
+
+    static PostingApprovalCheck ReturnFulfillApproval(GlBook gl, string no, ReturnActionReq? r)
+    {
+        var o = ReturnOrderOps.Order(gl.M, no);
+        var amt = ReturnOrderOps.EstimateActionAmount(o, r, l => l.Qty - l.QtyReturned);
+        return new PostingApprovalCheck(ApprovalDocType.ReturnOrder, o.No, amt, CurrencyOf(gl, o.Currency));
+    }
+
+    static PostingApprovalCheck ReturnCreditApproval(GlBook gl, string no, ReturnActionReq? r)
+    {
+        var o = ReturnOrderOps.Order(gl.M, no);
+        var amt = ReturnOrderOps.EstimateActionAmount(o, r, l => l.QtyReturned - l.QtyCredited);
+        var docType = o.Side == ReturnOrderSide.SalesReturn ? ApprovalDocType.SalesCreditMemo : ApprovalDocType.PurchaseCreditMemo;
+        return new PostingApprovalCheck(docType, o.No, amt, CurrencyOf(gl, o.Currency));
+    }
+
+    // ---------- 抄数据（只在锁里调用） ----------
+
+    static List<NoteView> ListNotes(GlBook gl, bool isDebitNote, string? side, string? status)
+    {
+        bool? wantSales = string.IsNullOrWhiteSpace(side) ? null : IsSalesSide(side);
+        var st = status?.Trim().ToLowerInvariant();
+        var includeDrafts = st is null or "" or "all" or "draft" or "草稿";
+        var includePosted = st is null or "" or "all" or "posted" or "已过账";
+
+        var result = new List<NoteView>();
+        if (includeDrafts)
+        {
+            var drafts = gl.M.NoteDrafts
+                .Where(n => n.Kind.IsDebitNote() == isDebitNote
+                    && n.Status == NoteStatus.Draft
+                    && (wantSales == null || n.Kind.IsSales() == wantSales.Value))
+                .OrderByDescending(n => n.Date).ThenByDescending(n => n.Id);
+            foreach (var n in drafts) result.Add(DraftOf(gl, n));
+        }
+        if (includePosted)
+        {
+            var posted = gl.Docs
+                .Where(d => d.Posted
+                    && (isDebitNote
+                        ? d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote
+                        : d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo)
+                    && (wantSales == null || (d.Kind is GlKind.SalesCreditMemo or GlKind.SalesDebitNote) == wantSales.Value))
+                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id);
+            foreach (var d in posted) result.Add(PostedOf(gl, d));
+        }
+        return result;
+    }
+
+    static NoteView GetNote(GlBook gl, bool isDebitNote, string no)
+    {
+        var draft = gl.M.NoteDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase) && x.Kind.IsDebitNote() == isDebitNote);
+        if (draft != null)
+        {
+            if (draft.Status == NoteStatus.Posted && !string.IsNullOrWhiteSpace(draft.PostedDocNo) && gl.Doc(draft.PostedDocNo) is { } postedDoc)
+                return PostedOf(gl, postedDoc);
+            return DraftOf(gl, draft);
+        }
+
+        var doc = gl.Doc(no);
+        if (doc != null && doc.Posted && (isDebitNote
+            ? doc.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote
+            : doc.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo))
+            return PostedOf(gl, doc);
+
+        throw new NotFoundDomainException($"找不到{(isDebitNote ? "借项通知单" : "贷项通知单")}：{no}");
+    }
+
+    static List<string> Taxes(GlBook gl, IEnumerable<int> ids) =>
+        ids.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList();
+
+    static DraftNoteView DraftOf(GlBook gl, NoteDraft n) => new(n.Id, n.No, n.Kind.ToString(), n.Kind.Text(), n.Kind.IsSales() ? "sales" : "purchase",
+        n.Status.ToString(), n.Status.Text(), true, n.ContactId.Value, gl.M.ContactById(n.ContactId.Value)?.Name, D(n.Date),
+        n.LocationId.IsNone ? null : gl.M.LocName(n.LocationId.Value), n.Currency == "" ? null : n.Currency, n.ExtDocNo == "" ? null : n.ExtDocNo,
+        n.AppliesToDocNo == "" ? null : n.AppliesToDocNo, n.ReasonCode == "" ? null : n.ReasonCode, n.ExactCostReversing,
+        n.PostedDocNo == "" ? null : n.PostedDocNo, n.Lines.Sum(l => l.Amount),
+        n.Lines.Select(l => new DraftNoteLineView(l.LineNo, l.LineType, l.ItemId == 0 ? null : l.ItemId, l.ItemId == 0 ? null : gl.M.ItemById(l.ItemId)?.Name,
+            l.AccountId == 0 ? null : l.AccountId, l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.ChargeNo, l.Description, l.Qty, l.UnitPrice,
+            l.Amount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode, l.AssignToDocs.ToList(), l.AssignMethod,
+            l.OrigLine < 0 ? null : l.OrigLine + 1, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.Dept, l.Project)).ToList());
+
+    static PostedNoteView PostedOf(GlBook gl, GlDoc d)
+    {
+        var draft = gl.M.NoteDrafts.FirstOrDefault(x => x.PostedDocNo.Equals(d.No, StringComparison.OrdinalIgnoreCase));
+        var isSales = d.Kind is GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
+        var cv = gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No);
+        return new PostedNoteView(d.Id, d.No, draft?.No, d.Kind.ToString(), d.Kind.Text(), isSales ? "sales" : "purchase", "Posted", "已过账", false,
+            d.ContactId.Value, gl.M.ContactById(d.ContactId)?.Name, D(d.Date), D(d.DueDate), d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
+            d.Currency == "" ? null : d.Currency, d.Currency == "" ? null : d.Rate, d.ExtDocNo == "" ? null : d.ExtDocNo,
+            d.OriginalDocNo != "" ? d.OriginalDocNo : (d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId)?.No),
+            d.ReasonCode, d.Origin == "" ? null : d.Origin, d.RegisterNo,
+            cv != null ? Math.Abs(cv.Amount) : d.Lines.Sum(l => Math.Abs((l.Qty == 0 ? 1m : l.Qty) * l.Price)),
+            cv != null ? Math.Abs(cv.AmountLcy) : null, cv?.Open, cv?.Remaining, cv?.RemainingLcy, cv?.No, cv?.DocType.Text(),
+            d.Lines.Select((l, idx) => new PostedNoteLineView(idx + 1, l.ChargeNo != null ? "Charge" : l.ItemId != 0 ? "Item" : "Account",
+                l.ItemId == 0 ? null : gl.M.ItemById(l.ItemId)?.Name, l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.ChargeNo, l.Memo,
+                l.Qty, l.Price, l.NetAmount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode,
+                l.ReturnReceiptIleNo == 0 ? null : l.ReturnReceiptIleNo, l.ReturnShipmentIleNo == 0 ? null : l.ReturnShipmentIleNo,
+                l.ChargeNo == null ? null : l.Assign.Select(a => new ChargeAssignmentView(a.IleNo.Value, gl.Iles[a.IleNo - 1].DocNo,
+                    gl.M.ItemById(gl.Iles[a.IleNo - 1].ItemId)?.Name, a.Qty, a.Amount)).ToList())).ToList(),
+            gl.Entries.Where(e => e.DocId == d.Id).Select(e => new NoteGlEntryView(e.No, D(e.Date), e.DocNo, gl.M.AccLabel(e.AccountId),
+                e.Debit, e.Credit, e.Memo, e.Source)).ToList(),
+            gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => new NoteVatEntryView(v.No, v.Type.Text(), gl.TaxCodeOf(v),
+                v.Base, v.Amount, v.NonDeductible, gl.M.AccLabel(v.AccountId))).ToList());
+    }
+
+    static ReturnOrderView ReturnOrderOf(GlBook gl, ReturnOrder o) => new(o.Id, o.No, o.Side == ReturnOrderSide.SalesReturn ? "sales" : "purchase",
+        o.Side.Text(), o.ContactId.Value, gl.M.ContactById(o.ContactId.Value)?.Name, D(o.Date), gl.M.LocName(o.LocationId.Value),
+        o.Currency == "" ? null : o.Currency, o.ExtDocNo == "" ? null : o.ExtDocNo, o.OrigInvoiceNo == "" ? null : o.OrigInvoiceNo,
+        o.ReasonCode == "" ? null : o.ReasonCode, o.ExactCostReversing, o.Status.ToString(), o.Status.Text(), o.PostedDocs.ToList(),
+        o.Lines.Select(l => new ReturnOrderLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)?.Name, l.Qty, l.UnitPrice, Taxes(gl, l.TaxIds),
+            l.QtyReturned, l.QtyCredited, l.OutstandingToReturn, l.OutstandingToCredit, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.LotNo, l.SerialNo,
+            D(l.Expiry), l.UnitOfMeasure, l.VariantCode,
+            l.ReceiptsOrShipments.Select(rf => new ReturnFulfillmentView(rf.DocNo, rf.LineNo, rf.IleNo, rf.Qty, rf.QtyCredited, rf.QtyUndone, rf.OpenToCredit)).ToList()
+        )).ToList());
+
+    static ReturnDocView ReturnDoc(GlBook gl, GlDoc d) =>
+        new(d.No, d.Kind.ToString(), d.Kind.Text(), D(d.Date), d.RegisterNo, gl.Entries.Count(e => e.DocId == d.Id));
+}

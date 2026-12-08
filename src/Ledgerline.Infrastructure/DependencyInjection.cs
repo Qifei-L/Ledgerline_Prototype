@@ -114,6 +114,8 @@ public static class DependencyInjection
         services.AddScoped<UserSession>();
         // 各模块的应用层：界面和 API 都从这里读写
         services.AddSingleton<InventoryApp>();
+        services.AddSingleton<Ledgerline.Application.Trade.TradeApp>();
+        services.AddSingleton<Ledgerline.Application.Trade.NotesApp>();
 
         // P0 Governance (No. Series + Approval Workflow)
         services.AddSingleton<INoSeriesStore, InMemoryNoSeriesStore>();

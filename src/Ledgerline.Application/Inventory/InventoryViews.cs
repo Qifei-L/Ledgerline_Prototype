@@ -53,9 +53,6 @@ public sealed record PlanningView(string Item, string Policy, decimal ReorderPoi
 public sealed record PlanningSuggestionView(string Item, string? Vendor, decimal OnHand, decimal OnPurchaseOrder, decimal OnSalesOrder,
     decimal ProjectedAvailable, decimal ReorderPoint, decimal SuggestedQty);
 
-/// 删除结果：被删的那条的编号或 id。
-public sealed record DeletedView<T>(T Deleted);
-
 // ---------- 仓库、商品类别、商品 ----------
 
 public sealed record LocationView(int Id, string Code, string Name, string Name2, string Address, string Address2, string City,

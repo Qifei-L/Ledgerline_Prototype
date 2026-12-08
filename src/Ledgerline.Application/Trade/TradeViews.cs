@@ -10,6 +10,12 @@ public sealed record OrderView(int Id, string No, string Type, string Contact, s
 public sealed record OrderLineView(int LineNo, string Item, decimal Qty, decimal Price, IReadOnlyList<string>? Taxes, decimal QtyDelivered, decimal QtyInvoiced,
     decimal PrepaidGross, decimal PrepaidDeducted);
 
+public sealed record PriceView(int Id, string Type, string Item, string? Contact, string? Currency, decimal MinQty, decimal UnitPrice, string? StartDate, string? EndDate);
+/// 过账后得到的单据：单号、类型、日期。
+public sealed record DocRefView(string No, string Type, string Date);
+public sealed record CorrectView(DocRefView CreditMemo, DocReq NewInvoice);
+public sealed record PrepaymentSetupView(string? SalesAccount, string? PurchaseAccount);
+
 public static class TradeViews
 {
     public static OrderView Order(GlBook gl, TradeOrder o) => new(o.Id, o.No, o.Side.Text(), gl.M.ContactById(o.ContactId)!.Name, o.Date.ToString("yyyy-MM-dd"),
