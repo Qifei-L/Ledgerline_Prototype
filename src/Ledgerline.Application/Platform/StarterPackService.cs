@@ -184,6 +184,7 @@ public sealed class StarterPackService
         "fixed_assets" or "fa" => BookModule.FixedAssets,
         "projects" or "jobs" or "resources" => BookModule.Projects,
         "approvals" => BookModule.Approvals,
+        "bank_rec" or "bank_reconciliation" => BookModule.BankRec,
         _ => null
     };
 

@@ -81,9 +81,17 @@ public sealed class BankImportAndMatchService(
     MultiBookManager books,
     AccessControlService access)
 {
+    /// 模块开关「银行对账」: statement import, match rules and payment matching belong to it.
+    void RequireBankRec(int bookId)
+    {
+        var gl = books.GetLiveBook(bookId);
+        lock (gl) gl.M.RequireModule(BookModule.BankRec);
+    }
+
     public ImportBankStatementResult ImportStatement(int actorUserId, int bookId, ImportBankStatementReq req)
     {
         access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
+        RequireBankRec(bookId);
 
         if (string.IsNullOrWhiteSpace(req.BankAccountCode))
             throw new ArgumentException("银行账户代码不能为空");
@@ -220,6 +228,7 @@ public sealed class BankImportAndMatchService(
     public PaymentMatchRule UpsertRule(int actorUserId, int bookId, UpsertMatchRuleReq req)
     {
         access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
+        RequireBankRec(bookId);
 
         var name = req.Name?.Trim() ?? "";
         if (name.Length == 0)
@@ -280,13 +289,14 @@ public sealed class BankImportAndMatchService(
 
     public bool DeleteRule(int bookId, int ruleId)
     {
-        _ = books.GetLiveBook(bookId);
+        RequireBankRec(bookId);
         return matchStore.DeleteRule(bookId, ruleId);
     }
 
     public PaymentMatchSession RunMatch(int actorUserId, int bookId, RunPaymentMatchReq req)
     {
         access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
+        RequireBankRec(bookId);
 
         var gl = books.GetLiveBook(bookId);
         string? normalizedBankCode = null;
@@ -344,6 +354,7 @@ public sealed class BankImportAndMatchService(
     public ApplyProposalsResult ApplyProposals(int actorUserId, int bookId, int sessionId, List<int>? lineIds)
     {
         access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
+        RequireBankRec(bookId);
 
         var session = matchStore.FindSession(bookId, sessionId)
             ?? throw new NotFoundDomainException($"付款匹配会话不存在：#{sessionId}");

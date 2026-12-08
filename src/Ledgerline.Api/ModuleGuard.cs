@@ -15,7 +15,7 @@ static class ModuleGuard
     {
         ["mfg"] = BookModule.Manufacturing, ["service"] = BookModule.Service, ["wms"] = BookModule.Warehouse,
         ["fixed-assets"] = BookModule.FixedAssets, ["projects"] = BookModule.Projects, ["resources"] = BookModule.Projects,
-        ["approvals"] = BookModule.Approvals, ["trade-ext"] = BookModule.Trade,
+        ["approvals"] = BookModule.Approvals, ["trade-ext"] = BookModule.Trade, ["bank"] = BookModule.BankRec,
     };
 
     /// /api/{segment}/... (the book from X-Book-Id / X-Book-Code or the query).
@@ -26,6 +26,7 @@ static class ModuleGuard
         ["return-receipts"] = BookModule.Trade, ["return-shipments"] = BookModule.Trade,
         ["boms"] = BookModule.Manufacturing, ["assemblies"] = BookModule.Manufacturing,
         ["phys-counts"] = BookModule.Inventory, ["item-charges"] = BookModule.Inventory, ["inventory"] = BookModule.Inventory,
+        ["bank-reconciliations"] = BookModule.BankRec,
     };
 
     static readonly Regex BookPath = new(@"^/api/books/(\d+)/([^/]+)", RegexOptions.Compiled);

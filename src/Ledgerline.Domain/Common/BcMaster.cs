@@ -338,14 +338,15 @@ public class ReturnRate
 
 /// 模块 a book can turn off. 总账、税务、应收应付、银行 are the core and always on.
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
-public enum BookModule { Trade, Inventory, Manufacturing, Service, Warehouse, FixedAssets, Projects, Approvals }
+public enum BookModule { Trade, Inventory, Manufacturing, Service, Warehouse, FixedAssets, Projects, Approvals, BankRec }
 
 public static class BookModuleText
 {
     public static string Text(this BookModule m) => m switch
     {
         BookModule.Trade => "购销", BookModule.Inventory => "存货", BookModule.Manufacturing => "生产", BookModule.Service => "服务",
-        BookModule.Warehouse => "仓储", BookModule.FixedAssets => "固定资产", BookModule.Projects => "项目", _ => "审批"
+        BookModule.Warehouse => "仓储", BookModule.FixedAssets => "固定资产", BookModule.Projects => "项目", BookModule.BankRec => "银行对账",
+        _ => "审批"
     };
 
     public static BookModule Parse(string s)

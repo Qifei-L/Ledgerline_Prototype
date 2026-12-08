@@ -198,6 +198,7 @@ public partial class GlBook
     /// New bank reconciliation / payment reconciliation for the bank's next statement.
     public BankRec NewRec(BankRecReq r) => Atomic(() =>
     {
+        M.RequireModule(BookModule.BankRec);
         var b = Bank(r.Bank);
         var type = r.Type is "payment" or "付款对账" ? BankRecType.PaymentRec : BankRecType.BankRec;
         if (BankRecs.Any(x => x.BankAccountId == b.Id && !x.Posted)) throw new ArgumentException($"银行账户 {b.Code} 已经有一张没过账的对账单");
@@ -216,6 +217,7 @@ public partial class GlBook
     /// date,description,amount[,reference][,name] (dates yyyy-MM-dd, amounts with a dot).
     public BankRec ImportStatement(string bank, string no, string body) => Atomic(() =>
     {
+        M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no);
         if (rec.Posted) throw new ArgumentException("对账单已过账");
         var lines = body.TrimStart().StartsWith('[')
@@ -252,6 +254,7 @@ public partial class GlBook
     /// within the tolerance (the closest date first; a document no. in the line text breaks ties).
     public int MatchBankRec(string bank, string no, MatchReq r) => Atomic(() =>
     {
+        M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no, BankRecType.BankRec);
         if (rec.Posted) throw new ArgumentException("对账单已过账");
         var taken = rec.Lines.SelectMany(l => l.BankEntryNos).ToHashSet();
@@ -274,6 +277,7 @@ public partial class GlBook
     /// Match one line by hand (bank rec: bank entries; payment rec: account type / no. and the entries it applies to). Empty = unmatch.
     public BankRecLine MatchLine(string bank, string no, int lineNo, ManualMatchReq r) => Atomic(() =>
     {
+        M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no);
         if (rec.Posted) throw new ArgumentException("对账单已过账");
         var l = rec.Lines.FirstOrDefault(x => x.LineNo == lineNo) ?? throw new ArgumentException($"对账单没有行 {lineNo}");
@@ -322,6 +326,7 @@ public partial class GlBook
     /// A payment reconciliation first posts each line as a payment (applied to its entries) or a G/L posting.
     public BankRec PostRec(string bank, string no) => Atomic(() =>
     {
+        M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no);
         if (rec.Posted) throw new ArgumentException("对账单已过账");
         if (RecErrors(rec) is { Count: > 0 } errs) throw new ArgumentException(string.Join("；", errs));
@@ -341,6 +346,7 @@ public partial class GlBook
     /// 自动核销 (Apply Automatically): a line with money in looks at open customer entries, money out at open vendor entries.
     public int MatchPaymentRec(string bank, string no) => Atomic(() =>
     {
+        M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no, BankRecType.PaymentRec);
         if (rec.Posted) throw new ArgumentException("对账单已过账");
         var b = BankById(rec.BankAccountId);
