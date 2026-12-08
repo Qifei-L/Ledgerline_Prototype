@@ -226,6 +226,7 @@ public static class DependencyInjection
         services.AddSingleton<ISpreadsheetImporter, SpreadsheetImporter>();
         services.AddSingleton<IPdfRenderer, HtmlAndHeadlessPdfRenderer>();
         services.AddSingleton<IConfigPackageService, RapidStartConfigPackageService>();
+        services.AddSingleton<InfraIoApp>();
 
         // Infrastructure — Notifications, Retention Policies, Webhooks & Telemetry
         services.AddSingleton<INotificationService, InMemoryNotificationService>();

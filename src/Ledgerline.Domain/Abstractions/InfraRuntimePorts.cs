@@ -164,14 +164,22 @@ public sealed record BackupRestoreResult(
     int PostedDocCount,
     int GlEntryCount);
 
+/// 恢复用的备份内容：已校验 SHA-256、已升级到当前格式；SourceBook 是备份时账套登记信息的副本。
+public sealed record BackupRestoreSource(
+    BookBackupRecord Meta,
+    GlSnapshot Snapshot,
+    Ledgerline.Domain.Platform.BookRecord SourceBook);
+
 /// Manual & scheduled per-book snapshot backup with retention pruning and isolated restore-as-new-book.
+/// 只做技术活，不查权限、不记审计；恢复时新建账套由应用层做。
 public interface IBackupService
 {
-    BookBackupRecord CreateBackup(int actorUserId, int bookId, bool automatic = false, string? notes = null);
+    BookBackupRecord CreateBackup(int bookId, bool automatic = false, string? notes = null);
     IReadOnlyList<BookBackupRecord> ListBackups(int? bookId = null);
-    BackupRestoreResult RestoreAsNewBook(int actorUserId, string backupId, string newBookCode, string newBookName);
+    BookBackupRecord? FindBackup(string backupId);
+    BackupRestoreSource OpenForRestore(string backupId);
     int PruneOldBackups(int bookId, int keepCount = 7);
-    bool DeleteBackup(int actorUserId, string backupId);
+    bool DeleteBackup(string backupId);
 }
 
 // ============================================================
@@ -201,8 +209,8 @@ public interface IDataResidencyService
     IReadOnlyList<DataRegionDef> ListRegions();
     BookResidencyAssignment GetAssignment(int bookId);
     IReadOnlyList<BookResidencyAssignment> ListAssignments();
+    /// 只做技术活，不查权限、不记审计（在应用层做）。
     BookResidencyAssignment AssignBookRegion(
-        int actorUserId,
         int bookId,
         string regionCode,
         string? shard = null,

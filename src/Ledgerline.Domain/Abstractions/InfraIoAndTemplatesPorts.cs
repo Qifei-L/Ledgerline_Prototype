@@ -99,16 +99,22 @@ public interface IMailSender
     Task<MailSendOutcome> SendAsync(EmailAccount account, EmailMessage message, CancellationToken ct = default);
 }
 
+/// 保存后的账户，Created = 这次是新增。
+public sealed record EmailAccountUpsertResult(EmailAccount Account, bool Created);
+
 /// Manages email accounts, per-book scenario templates, token interpolation, and outbox history.
+/// 只做技术活，不查权限、不记审计（在应用层做）。
 public interface IEmailService
 {
-    IReadOnlyList<EmailAccount> ListAccounts(int actorUserId);
-    EmailAccount UpsertAccount(int actorUserId, UpsertEmailAccountReq req);
-    bool DeleteAccount(int actorUserId, int accountId);
-    IReadOnlyList<EmailScenarioMapping> ListScenarios(int actorUserId, int bookId);
-    EmailScenarioMapping UpsertScenario(int actorUserId, int bookId, UpsertEmailScenarioReq req);
+    IReadOnlyList<EmailAccount> ListAccounts();
+    EmailAccountUpsertResult UpsertAccount(UpsertEmailAccountReq req);
+    /// 删掉的账户代码。
+    string DeleteAccount(int accountId);
+    IReadOnlyList<EmailScenarioMapping> ListScenarios(int bookId);
+    EmailScenarioMapping UpsertScenario(int bookId, UpsertEmailScenarioReq req);
+    /// actorName 填进模板里的 {{Actor}}。
     Task<SentEmailRecord> SendByScenarioAsync(
-        int actorUserId,
+        string actorName,
         int bookId,
         EmailScenario scenario,
         List<string> to,
@@ -116,7 +122,7 @@ public interface IEmailService
         List<EmailAttachment>? attachments = null,
         List<string>? cc = null,
         CancellationToken ct = default);
-    IReadOnlyList<SentEmailRecord> ListOutbox(int actorUserId, int? bookId = null, int limit = 100);
+    IReadOnlyList<SentEmailRecord> ListOutbox(int? bookId = null, int limit = 100);
 }
 
 // =============================================================================
@@ -146,10 +152,10 @@ public sealed record SpreadsheetImportResult(
     List<string> PreviewLines);
 
 /// Validates and imports CSV (RFC 4180) or Excel SpreadsheetML XML batches into a book.
+/// 只做技术活，不查权限、不记审计（在应用层做）。
 public interface ISpreadsheetImporter
 {
     SpreadsheetImportResult Import(
-        int actorUserId,
         int bookId,
         ImportEntityKind kind,
         string content,
@@ -218,8 +224,9 @@ public sealed record ConfigPackageApplyResult(
     DateTime AppliedAtUtc);
 
 /// Exports and idempotently applies master configuration packages (RapidStart) across books.
+/// 只做技术活，不查权限、不记审计（在应用层做）。
 public interface IConfigPackageService
 {
-    ConfigPackageSnapshot ExportBookPackage(int actorUserId, int bookId, string packageCode, string name);
-    ConfigPackageApplyResult ApplyPackage(int actorUserId, int bookId, ConfigPackageSnapshot pkg, bool dryRun = false);
+    ConfigPackageSnapshot ExportBookPackage(int bookId, string packageCode, string name);
+    ConfigPackageApplyResult ApplyPackage(int bookId, ConfigPackageSnapshot pkg, bool dryRun = false);
 }

@@ -53,13 +53,13 @@ public static class InfraRuntimeApi
             PlatformHttp.Run(() => rt.Backups(PlatformHttp.RequireUserId(http), bookId)));
 
         app.MapPost("/api/books/{bookId:int}/backups", (HttpContext http, int bookId, CreateBackupReq? req, InfraRuntimeApp rt) =>
-            PlatformHttp.Run(() => rt.CreateBackup(PlatformHttp.RequireUserId(http), bookId, req), StatusCodes.Status201Created));
+            PlatformHttp.Run(() => rt.CreateBackup(PlatformHttp.RequireUserId(http), bookId, req, PlatformHttp.ClientIp(http)), StatusCodes.Status201Created));
 
         infra.MapPost("/backups/{backupId}/restore", (HttpContext http, string backupId, RestoreBackupReq req, InfraRuntimeApp rt) =>
-            PlatformHttp.Run(() => rt.RestoreBackup(PlatformHttp.RequireUserId(http), backupId, req), StatusCodes.Status201Created));
+            PlatformHttp.Run(() => rt.RestoreBackup(PlatformHttp.RequireUserId(http), backupId, req, PlatformHttp.ClientIp(http)), StatusCodes.Status201Created));
 
         infra.MapDelete("/backups/{backupId}", (HttpContext http, string backupId, InfraRuntimeApp rt) =>
-            PlatformHttp.Run(() => rt.DeleteBackup(PlatformHttp.RequireUserId(http), backupId)));
+            PlatformHttp.Run(() => rt.DeleteBackup(PlatformHttp.RequireUserId(http), backupId, PlatformHttp.ClientIp(http))));
 
         // ============================================================
         // 6. Data Residency (/api/infra/residency + /api/books/{id}/residency)
@@ -71,7 +71,7 @@ public static class InfraRuntimeApi
             PlatformHttp.Run(() => rt.ResidencyBooks(PlatformHttp.RequireUserId(http))));
 
         app.MapPut("/api/books/{bookId:int}/residency", (HttpContext http, int bookId, AssignBookRegionReq req, InfraRuntimeApp rt) =>
-            PlatformHttp.Run(() => rt.AssignBookRegion(PlatformHttp.RequireUserId(http), bookId, req)));
+            PlatformHttp.Run(() => rt.AssignBookRegion(PlatformHttp.RequireUserId(http), bookId, req, PlatformHttp.ClientIp(http))));
 
         // ============================================================
         // 7. Embedded PostgreSQL Status (/api/infra/embedded-pg/status)
