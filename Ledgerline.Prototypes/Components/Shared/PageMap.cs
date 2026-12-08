@@ -10,14 +10,24 @@ public static class PageMap
 {
     static readonly string[] AllModules = ["总账", "销售", "采购", "银行", "存货", "仓库", "制造", "项目", "服务", "固定资产", "人力资源", "文档", "审批", "税务", "设置"];
 
-    /// 开发者模式（设置 › 公司与系统 › 开发者模式）：开着才显示还没做的占位页面；关着时只剩占位的模块和设置区也一起藏起来。
-    /// Whole-app switch: the prototype has one user.
-    public static bool DevMode
+    /// 开发者模式（设置 › 公司与系统 › 开发者模式）：逐项勾选要显示的占位页面；没勾的都藏起来，
+    /// 只剩藏起来的页面的模块和设置区也一起藏。Whole-app: the prototype has one user.
+    public static bool IsShown(PageInfo p) => !IsTodo(p) || _shown.Contains(p.Path);
+
+    public static void SetShown(IEnumerable<PageInfo> pages, bool on)
     {
-        get => _dev;
-        set { _dev = value; _visible = null; _modules = null; }
+        foreach (var p in pages.Where(IsTodo))
+            if (on) _shown.Add(p.Path); else _shown.Remove(p.Path);
+        _visible = null; _modules = null;
     }
-    static bool _dev;
+
+    /// A top-menu module (not a settings area).
+    public static bool IsTopModule(string module) => AllModules.Contains(module);
+
+    /// Placeholder pages, for the 开发者模式 list.
+    public static IEnumerable<PageInfo> Todos => Everything.Where(IsTodo);
+
+    static readonly HashSet<string> _shown = [];
     static List<PageInfo>? _visible;
     static string[]? _modules;
 
@@ -29,14 +39,10 @@ public static class PageMap
 
     static List<PageInfo> Visible()
     {
-        if (DevMode) return Everything;
-        var real = Everything.Where(p => !IsTodo(p)).ToList();
-        // A settings area with nothing real in it goes too.
-        return real.Where(p => !p.Path.StartsWith("/settings/area/") || real.Any(x => x.Module == p.Name)).ToList();
+        var shown = Everything.Where(IsShown).ToList();
+        // A settings area with nothing shown in it goes too.
+        return shown.Where(p => !p.Path.StartsWith("/settings/area/") || shown.Any(x => x.Module == p.Name)).ToList();
     }
-
-    /// How many placeholder pages 开发者模式 hides.
-    public static int TodoCount => Everything.Count(IsTodo);
 
     /// Every page, placeholders included: titles and breadcrumbs resolve from this.
     static readonly List<PageInfo> Everything =
