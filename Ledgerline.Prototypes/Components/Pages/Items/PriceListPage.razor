@@ -7,24 +7,8 @@
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建价格</MudButton>
 </ActionBar>
-<div class="ll-price-filters">
-    <div class="ll-seg" role="tablist" aria-label="方向">
-        @foreach (var (key, label) in Sides)
-        {
-            var k = key;
-            <button type="button" class="ll-seg-btn @(_fSide == k ? "active" : "")" @onclick="@(() => _fSide = k)">@label</button>
-        }
-    </div>
-    <ItemPicker Value="_fItem" ValueChanged="@((Item? i) => _fItem = i)" Label="商品（空 = 全部）" Class="ll-price-filter" />
-    <MudSelect T="string" @bind-Value="_fContact" Label="客户/供应商（空 = 全部）" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-price-filter">
-        <MudSelectItem T="string" Value="@AllParties">只看适用全部的</MudSelectItem>
-        @foreach (var c in Gl.M.Contacts.Where(c => Gl.M.PriceLines.Any(p => p.ContactId == c.Id)).OrderBy(c => c.Name))
-        {
-            <MudSelectItem T="string" Value="c.Name">@c.Name</MudSelectItem>
-        }
-    </MudSelect>
-</div>
-<DataTable T="PriceLine" Items="Rows()" Columns="Cols" PageKey="item-prices" Empty="@(Gl.M.PriceLines.Count == 0 ? "还没有价格行" : "没有符合筛选的价格行")" />
+<ListViews Page="item-prices" Presets="Presets" Current="ToDict()" OnUse="UseView" />
+<DataTable T="PriceLine" Items="Rows()" Columns="Cols" PageKey="item-prices" Empty="@(Gl.M.PriceLines.Count == 0 ? "还没有价格行" : "没有符合筛选的价格行")" Toolbar="Bar" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? "新建价格" : "编辑价格")</MudText></TitleContent>
@@ -71,6 +55,57 @@
     string _fSide = "";
     Item? _fItem;
     string? _fContact;
+
+    // ---- views and 筛选 ----
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("销售价", new() { ["side"] = "sales" }),
+        ("采购价", new() { ["side"] = "purchase" }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "side", _fSide);
+        ViewDict.Put(d, "item", _fItem?.Id);
+        ViewDict.Put(d, "contact", _fContact);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        _fSide = ViewDict.Str(d, "side") ?? "";
+        _fItem = ViewDict.Int(d, "item") is { } id ? Gl.M.ItemById(id) : null;
+        _fContact = ViewDict.Str(d, "contact");
+    }
+
+    List<(string, Action)> Active()
+    {
+        var l = new List<(string, Action)>();
+        if (_fSide != "") l.Add(($"方向 {Sides.First(s => s.Key == _fSide).Label}", () => _fSide = ""));
+        if (_fItem != null) l.Add(($"商品 {_fItem.Name}", () => _fItem = null));
+        if (_fContact != null) l.Add((_fContact == AllParties ? "只看适用全部的" : $"客户/供应商 {_fContact}", () => _fContact = null));
+        return l;
+    }
+
+    RenderFragment Bar => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_fSide" Label="方向" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(k => Sides.FirstOrDefault(s => s.Key == k).Label ?? "")">
+                @foreach (var (key, label) in Sides) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
+            </MudSelect>
+            <ItemPicker Value="_fItem" ValueChanged="@((Item? i) => _fItem = i)" Label="商品" />
+            <MudSelect T="string" @bind-Value="_fContact" Label="客户/供应商" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-filter-wide">
+                <MudSelectItem T="string" Value="@AllParties">只看适用全部的</MudSelectItem>
+                @foreach (var c in Gl.M.Contacts.Where(c => Gl.M.PriceLines.Any(p => p.ContactId == c.Id)).OrderBy(c => c.Name))
+                {
+                    <MudSelectItem T="string" Value="c.Name">@c.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </FilterButton>
+    };
 
     protected override void OnInitialized()
     {

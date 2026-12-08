@@ -8,7 +8,9 @@
 {
     <PageTitle>银行账户</PageTitle>
     <ActionBar />
-    <DataTable T="BankAccount" Items="Gl.M.BankAccounts" Columns="AccCols" PageKey="bank-accounts" RowHref="@(b => $"/bank/accounts/{b.Id}")" Paging="false" />
+    <ListViews Page="bank-accounts" Presets="AccPresets" Current="AccDict()" OnUse="@(d => _cur = ViewDict.Str(d, "currency"))" />
+    <DataTable T="BankAccount" Items="Gl.M.BankAccounts.Where(b => _cur == null || b.Currency == _cur).ToList()" Columns="AccCols" PageKey="bank-accounts" RowHref="@(b => $"/bank/accounts/{b.Id}")" Paging="false"
+               Toolbar="AccBar" />
     <MudText Typo="Typo.caption" Class="d-block mt-1">
         核对：@string.Join("，", Gl.M.BankAccounts.GroupBy(b => b.AccountId).Select(g => $"{Gl.M.AccLabel(g.Key)} 总账余额 {Ui.Amt(Gl.Entries.Where(e => e.AccountId == g.Key).Sum(e => e.Debit - e.Credit))}，银行分录（本位币）合计 {Ui.Amt(g.Sum(b => Gl.BankBalanceLcy(b.Id)))}"))。
     </MudText>
@@ -16,19 +18,13 @@
 else
 {
     <PageTitle>银行账户分类账分录</PageTitle>
-    <ActionBar>
-        <MudSelect T="string" Value="@Bank" ValueChanged="@(v => Nav.NavigateTo(v == null ? "/bank/entries" : $"/bank/entries?bank={Uri.EscapeDataString(v)}"))" Label="银行账户" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:180px">
-            @foreach (var b in Gl.M.BankAccounts) { <MudSelectItem T="string" Value="b.Code">@b.Code</MudSelectItem> }
-        </MudSelect>
-        <MudSwitch T="bool" @bind-Value="_openOnly" Label="只看未对账" Color="Color.Primary" />
-        <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-    </ActionBar>
+    <ActionBar />
+    <ListViews Page="bank-entries" Presets="EntryPresets" Current="EntryDict()" OnUse="UseEntryView" />
     var bankFilterId = Bank == null ? (int?)null : Gl.M.BankAccounts.FirstOrDefault(b => b.Code == Bank || b.Id.ToString() == Bank)?.Id;
     var rows = Gl.BankEntries.Where(e => (bankFilterId == null || e.BankAccountId == bankFilterId) && (!_openOnly || e.Open) && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)
             && (DocNo == null || e.DocNo == DocNo) && (DocDate == null || e.Date == DocDate))
             .OrderByDescending(e => e.No).ToList();
-    if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
-    <DataTable T="BankEntry" Items="rows" Columns="EntryCols" PageKey="bank-entries" RowClass="@(e => e.Reversed ? "ll-rev" : null)" />
+    <DataTable T="BankEntry" Items="rows" Columns="EntryCols" PageKey="bank-entries" RowClass="@(e => e.Reversed ? "ll-rev" : null)" Toolbar="EntryBar" />
 }
 
 @code {
@@ -37,6 +33,77 @@ else
     [SupplyParameterFromQuery(Name = "date")] public DateTime? DocDate { get; set; }
     bool _openOnly;
     DateTime? _from, _to;
+    string? _cur;
+
+    // ---- 银行账户: views and 筛选 ----
+    static readonly (string, Dictionary<string, string>)[] AccPresets = [("全部", new())];
+
+    Dictionary<string, string> AccDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "currency", _cur);
+        return d;
+    }
+
+    RenderFragment AccBar => __builder =>
+    {
+        var active = new List<(string, Action)>();
+        if (_cur != null) active.Add(($"币种 {_cur}", () => _cur = null));
+        <FilterButton Active="active" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_cur" Label="币种" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in Gl.M.BankAccounts.Select(b => b.Currency).Distinct()) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
+            </MudSelect>
+        </FilterButton>
+    };
+
+    // ---- 银行分录: views and 筛选 ----
+    static readonly (string, Dictionary<string, string>)[] EntryPresets =
+    [
+        ("全部", new()),
+        ("未对账", new() { ["open"] = "1" }),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+    ];
+
+    Dictionary<string, string> EntryDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "bank", Bank);
+        ViewDict.Put(d, "open", _openOnly);
+        ViewDict.PutRange(d, _from, _to);
+        ViewDict.Put(d, "doc", DocNo);
+        return d;
+    }
+
+    void UseEntryView(Dictionary<string, string> d)
+    {
+        Bank = ViewDict.Str(d, "bank");
+        _openOnly = ViewDict.Flag(d, "open");
+        (_from, _to) = ViewDict.Range(d);
+        DocNo = ViewDict.Str(d, "doc");
+        DocDate = null;
+    }
+
+    List<(string, Action)> EntryActive()
+    {
+        var l = new List<(string, Action)>();
+        if (Bank != null) l.Add(($"银行账户 {Bank}", () => Bank = null));
+        if (_openOnly) l.Add(("只看未对账", () => _openOnly = false));
+        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
+        if (DocNo != null) l.Add(($"单据 {DocNo}{(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")}", () => { DocNo = null; DocDate = null; }));
+        return l;
+    }
+
+    RenderFragment EntryBar => __builder =>
+    {
+        <FilterButton Active="EntryActive()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="Bank" Label="银行账户" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var b in Gl.M.BankAccounts) { <MudSelectItem T="string" Value="b.Code">@b.Code</MudSelectItem> }
+            </MudSelect>
+            <MudTextField @bind-Value="DocNo" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+            <MudCheckBox T="bool" @bind-Value="_openOnly" Label="只看未对账" Dense="true" Color="Color.Primary" />
+        </FilterButton>
+    };
 
     List<DataCol<BankAccount>> AccCols => _acc ??=
     [

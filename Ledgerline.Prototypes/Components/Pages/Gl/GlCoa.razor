@@ -73,22 +73,9 @@
     <MudSwitch T="bool" @bind-Value="_closing" Label="含结转" Color="Color.Primary" />
     <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="@OpenAddDialog">新增科目</MudButton>
 </ActionBar>
-<div class="ll-filters">
-    <MudSelect T="string" @bind-Value="_section" Label="类别" Dense="true" Margin="Margin.Dense" Style="width:110px">
-        <MudSelectItem T="string" Value="@("all")">全部</MudSelectItem>
-        <MudSelectItem T="string" Value="@("asset")">资产</MudSelectItem>
-        <MudSelectItem T="string" Value="@("liab")">负债</MudSelectItem>
-        <MudSelectItem T="string" Value="@("equity")">权益</MudSelectItem>
-        <MudSelectItem T="string" Value="@("pnl")">损益</MudSelectItem>
-    </MudSelect>
-    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-    <MudCheckBox T="bool" @bind-Value="_postingOnly" Label="仅过账科目" Dense="true" Color="Color.Primary" />
-    <MudCheckBox T="bool" @bind-Value="_nonZeroOnly" Label="隐藏零余额" Dense="true" Color="Color.Primary" />
-    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _collapsed.Clear())">全部展开</MudButton>
-    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@CollapseAll">全部折叠</MudButton>
-</div>
+<ListViews Page="gl-coa" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 
-<DataTable T="CoaRow" Items="visible" Columns="Cols" PageKey="gl-coa" Toolbar="@Summary(assetBal, liabBal, eqBal, pnlBal, trialDiff)" Detail="DetailOf"
+<DataTable T="CoaRow" Items="visible" Columns="Cols" PageKey="gl-coa" Toolbar="@Bar(assetBal, liabBal, eqBal, pnlBal, trialDiff)" Detail="DetailOf"
            RowClass="@(r => r.AccType == AccType.Posting ? null : "b")" Sortable="false" Paging="false" Totals="false" />
 
 @* ---------- Add account ---------- *@
@@ -189,6 +176,65 @@
             }
             <span>@r.Name</span>
         </span>
+    };
+
+    // ---- views and 筛选 ----
+    static readonly (string Key, string Label)[] Sections = [("asset", "资产"), ("liab", "负债"), ("equity", "权益"), ("pnl", "损益")];
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+        .. Sections.Select(s => (s.Label, new Dictionary<string, string> { ["section"] = s.Key, ["period"] = nameof(DateInput.Period.ThisYear) })),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        if (_section != "all") d["section"] = _section;
+        ViewDict.PutRange(d, _from, _to);
+        ViewDict.Put(d, "posting", _postingOnly);
+        ViewDict.Put(d, "nonzero", _nonZeroOnly);
+        ViewDict.Put(d, "closing", _closing);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        _section = ViewDict.Str(d, "section") ?? "all";
+        (_from, _to) = ViewDict.Range(d);
+        _postingOnly = ViewDict.Flag(d, "posting");
+        _nonZeroOnly = ViewDict.Flag(d, "nonzero");
+        _closing = ViewDict.Flag(d, "closing");
+    }
+
+    List<(string, Action)> Active()
+    {
+        var l = new List<(string, Action)>();
+        if (_section != "all") l.Add(($"类别 {Sections.First(s => s.Key == _section).Label}", () => _section = "all"));
+        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
+        if (_postingOnly) l.Add(("仅过账科目", () => _postingOnly = false));
+        if (_nonZeroOnly) l.Add(("隐藏零余额", () => _nonZeroOnly = false));
+        return l;
+    }
+
+    RenderFragment Bar(decimal asset, decimal liab, decimal eq, decimal pnl, decimal diff) => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_section" Label="类别" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(k => k == "all" ? "全部" : Sections.FirstOrDefault(s => s.Key == k).Label ?? "")">
+                <MudSelectItem T="string" Value="@("all")">全部</MudSelectItem>
+                @foreach (var (key, label) in Sections) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
+            </MudSelect>
+            <div></div>
+            <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+            <MudCheckBox T="bool" @bind-Value="_postingOnly" Label="仅过账科目" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="_nonZeroOnly" Label="隐藏零余额" Dense="true" Color="Color.Primary" />
+        </FilterButton>
+        <span>
+            <MudIconButton Icon="@Icons.Material.Outlined.UnfoldMore" Size="Size.Small" OnClick="@(() => _collapsed.Clear())" title="全部展开" aria-label="全部展开" />
+            <MudIconButton Icon="@Icons.Material.Outlined.UnfoldLess" Size="Size.Small" OnClick="@CollapseAll" title="全部折叠" aria-label="全部折叠" />
+        </span>
+        @Summary(asset, liab, eq, pnl, diff)
     };
 
     static RenderFragment Summary(decimal asset, decimal liab, decimal eq, decimal pnl, decimal diff) => __builder =>

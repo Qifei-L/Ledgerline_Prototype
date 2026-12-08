@@ -8,10 +8,55 @@
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/revaluation/new">新建重估</MudButton>
 </ActionBar>
-<DataTable T="RevalRow" Items="Rows()" Columns="Cols" PageKey="revaluation"
-           RowHref="@(r => $"/gl/doc/{r.DocNo}")" Empty="还没有存货重估。点右上角「新建重估」开始。" />
+<ListViews Page="revaluation" Presets="Presets" Current="ToDict()" OnUse="UseView" />
+<DataTable T="RevalRow" Items="@(Rows().Where(r => (_fItem == null || r.ItemId == _fItem) && (_fFrom == null || r.Date >= _fFrom) && (_fTo == null || r.Date <= _fTo)).ToList())" Columns="Cols" PageKey="revaluation"
+           RowHref="@(r => $"/gl/doc/{r.DocNo}")" Empty="还没有存货重估。点右上角「新建重估」开始。" Toolbar="Bar" />
 
 @code {
+    // ---- views and 筛选 ----
+    int? _fItem;
+    DateTime? _fFrom, _fTo;
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "item", _fItem);
+        ViewDict.PutRange(d, _fFrom, _fTo);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        _fItem = ViewDict.Int(d, "item");
+        (_fFrom, _fTo) = ViewDict.Range(d);
+    }
+
+    List<(string, Action)> Active()
+    {
+        var l = new List<(string, Action)>();
+        if (_fItem is { } i) l.Add(($"商品 {Gl.M.ItemById(i)?.Name}", () => _fItem = null));
+        if (_fFrom != null || _fTo != null) l.Add(($"期间 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        return l;
+    }
+
+    RenderFragment Bar => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudSelect T="int?" @bind-Value="_fItem" Label="商品" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? Gl.M.ItemById(x)?.Name ?? "" : "")">
+                @foreach (var it in Gl.M.Items.Where(x => x.Type == ItemType.Inventory)) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter @bind-From="_fFrom" @bind-To="_fTo" />
+        </FilterButton>
+    };
+
     /// One posted revaluation document: its item, new unit cost, net amount (its layers can go both ways) and variance account.
     record RevalRow(GlDoc Doc, string DocNo, DateTime Date, string Items, int? ItemId, string Locations, string Reason,
         decimal NewUnitCost, decimal Amount, string Variance, string Origin);

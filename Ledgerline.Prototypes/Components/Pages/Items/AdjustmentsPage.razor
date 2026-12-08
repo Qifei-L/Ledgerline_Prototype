@@ -13,8 +13,9 @@
     <ActionBar>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/adjustments/new">新建库存调整单</MudButton>
     </ActionBar>
+    <ListViews Page="item-adjustments" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
     <DataTable T="GlDoc" Items="@ListRows()" Columns="ListCols" PageKey="item-adjustments"
-               RowHref="@(d => $"/gl/doc/{d.No}")" Empty="还没有库存调整单" />
+               RowHref="@(d => $"/gl/doc/{d.No}")" Empty="还没有库存调整单" Toolbar="ListBar" />
 }
 else
 {
@@ -152,8 +153,61 @@ else
     }
 
     // ---------- list ----------
-    List<GlDoc> ListRows() => Gl.Docs.Where(d => d.Kind == GlKind.Adjustment && d.Posted)
+    List<GlDoc> ListRows() => Gl.Docs.Where(d => d.Kind == GlKind.Adjustment && d.Posted
+            && (_fLoc == null || d.LocationId == _fLoc) && (_fReason == null || d.ReasonCode == _fReason)
+            && (_fFrom == null || d.Date >= _fFrom) && (_fTo == null || d.Date <= _fTo))
         .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
+
+    // ---- list: views and 筛选 ----
+    int? _fLoc;
+    string? _fReason;
+    DateTime? _fFrom, _fTo;
+
+    static readonly (string, Dictionary<string, string>)[] ListPresets =
+    [
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+    ];
+
+    Dictionary<string, string> ListDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "location", _fLoc);
+        ViewDict.Put(d, "reason", _fReason);
+        ViewDict.PutRange(d, _fFrom, _fTo);
+        return d;
+    }
+
+    void UseListView(Dictionary<string, string> d)
+    {
+        _fLoc = ViewDict.Int(d, "location");
+        _fReason = ViewDict.Str(d, "reason");
+        (_fFrom, _fTo) = ViewDict.Range(d);
+    }
+
+    List<(string, Action)> ListActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_fLoc is { } loc) l.Add(($"仓库 {Gl.M.LocName(loc)}", () => _fLoc = null));
+        if (_fReason != null) l.Add(($"原因代码 {_fReason}", () => _fReason = null));
+        if (_fFrom != null || _fTo != null) l.Add(($"期间 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        return l;
+    }
+
+    RenderFragment ListBar => __builder =>
+    {
+        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
+            <MudSelect T="int?" @bind-Value="_fLoc" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? Gl.M.LocName(x) : "")">
+                @foreach (var l in Gl.M.Locations) { <MudSelectItem T="int?" Value="l.Id">@l.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="_fReason" Label="原因代码" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in Gl.M.ReasonCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter @bind-From="_fFrom" @bind-To="_fTo" />
+        </FilterButton>
+    };
 
     List<DataCol<GlDoc>> ListCols => _listCols ??=
     [

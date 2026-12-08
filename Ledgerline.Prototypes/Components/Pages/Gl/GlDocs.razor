@@ -5,11 +5,65 @@
 <PageTitle>已过账单据</PageTitle>
 <ActionBar Title="总账" Links="ActionBar.Gl" />
 
-@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Docs.Where(d => d.Posted && (Item == null || d.Lines.Any(l => l.ItemId == Item)) && (Gl.ShowReversed || !cancelled.Contains(d.Id))).OrderBy(d => d.RegisterNo).ToList(); }
-<DataTable T="GlDoc" Items="rows" Columns="Cols" PageKey="docs" Groupable="true" RowHref="@(d => $"/gl/doc/{d.Id}")" />
+<ListViews Page="docs" Presets="Presets" Current="ToDict()" OnUse="UseView" />
+@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Docs.Where(d => d.Posted && (Item == null || d.Lines.Any(l => l.ItemId == Item)) && (Gl.ShowReversed || !cancelled.Contains(d.Id))
+        && (_kind == null || d.Kind.Text() == _kind) && (_contact == null || d.ContactId == _contact) && (_from == null || d.Date >= _from) && (_to == null || d.Date <= _to)).OrderBy(d => d.RegisterNo).ToList(); }
+<DataTable T="GlDoc" Items="rows" Columns="Cols" PageKey="docs" Groupable="true" RowHref="@(d => $"/gl/doc/{d.Id}")" Toolbar="Bar" />
 
 @code {
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
+    string? _kind;
+    int? _contact;
+    DateTime? _from, _to;
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "kind", _kind);
+        ViewDict.Put(d, "contact", _contact);
+        ViewDict.PutRange(d, _from, _to);
+        ViewDict.Put(d, "item", Item);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        _kind = ViewDict.Str(d, "kind");
+        _contact = ViewDict.Int(d, "contact");
+        (_from, _to) = ViewDict.Range(d);
+        Item = ViewDict.Int(d, "item");
+    }
+
+    List<(string, Action)> Active()
+    {
+        var l = new List<(string, Action)>();
+        if (_kind != null) l.Add(($"类型 {_kind}", () => _kind = null));
+        if (_contact is { } c) l.Add(($"往来方 {ContactName(c)}", () => _contact = null));
+        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
+        if (Item is { } i) l.Add(($"商品 {Gl.M.ItemById(i)?.Name}", () => Item = null));
+        return l;
+    }
+
+    RenderFragment Bar => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_kind" Label="类型" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var k in Gl.Docs.Where(d => d.Posted).Select(d => d.Kind.Text()).Distinct()) { <MudSelectItem T="string" Value="k">@k</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="_contact" Label="往来方" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? ContactName(x) : "")">
+                @foreach (var c in Gl.M.Contacts) { <MudSelectItem T="int?" Value="c.Id">@c.Name</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+        </FilterButton>
+    };
 
     static decimal Amount(GlDoc d) => d.Kind == GlKind.Journal
         ? d.Lines.Sum(l => l.Debit)

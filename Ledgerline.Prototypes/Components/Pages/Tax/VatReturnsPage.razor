@@ -3,10 +3,43 @@
 
 <PageTitle>增值税申报</PageTitle>
 <ActionBar />
-<DataTable T="VatReturn" Items="@(Gl.VatReturns.OrderByDescending(r => r.Start).ToList())" Columns="Cols" PageKey="vat-returns" Style="max-width:1000px"
-           RowHref="@(r => $"/tax/returns/{r.No}")" />
+<ListViews Page="vat-returns" Presets="Presets" Current="ToDict()" OnUse="@(d => { _status = ViewDict.Str(d, "status"); _stmt = ViewDict.Str(d, "statement"); })" />
+<DataTable T="VatReturn" Items="@(Gl.VatReturns.Where(r => (_status == null || r.Status.Text() == _status) && (_stmt == null || r.Template + " / " + r.Statement == _stmt)).OrderByDescending(r => r.Start).ToList())"
+           Columns="Cols" PageKey="vat-returns" Style="max-width:1000px" RowHref="@(r => $"/tax/returns/{r.No}")" Toolbar="Bar" />
 
 @code {
+    // ---- views and 筛选 ----
+    string? _status, _stmt;
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        .. Enum.GetValues<VatReturnStatus>().Select(s => (s.Text(), new Dictionary<string, string> { ["status"] = s.Text() })),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "status", _status);
+        ViewDict.Put(d, "statement", _stmt);
+        return d;
+    }
+
+    RenderFragment Bar => __builder =>
+    {
+        var active = new List<(string, Action)>();
+        if (_status != null) active.Add(($"状态 {_status}", () => _status = null));
+        if (_stmt != null) active.Add(($"报表 {_stmt}", () => _stmt = null));
+        <FilterButton Active="active" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_status" Label="状态" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var s in Enum.GetValues<VatReturnStatus>()) { <MudSelectItem T="string" Value="@s.Text()">@s.Text()</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="_stmt" Label="报表" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var s in Gl.VatReturns.Select(r => r.Template + " / " + r.Statement).Distinct()) { <MudSelectItem T="string" Value="s">@s</MudSelectItem> }
+            </MudSelect>
+        </FilterButton>
+    };
+
     static RenderFragment Status(VatReturn r) => __builder =>
     {
         <MudChip T="string" Size="Size.Small" Color="@(r.Status == VatReturnStatus.Submitted ? Color.Default : r.Status == VatReturnStatus.Released ? Color.Info : Color.Success)">@r.Status.Text()</MudChip>

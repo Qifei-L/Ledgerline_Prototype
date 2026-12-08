@@ -268,7 +268,9 @@ html, body {
 .ll-filter-anchor { position: relative; display: inline-flex; }
 .ll-filter-pop { margin-top: 6px; border: 1px solid var(--ll-border); border-radius: 10px; }
 .ll-filter-box { width: 480px; padding: 16px 16px 8px; outline: none; }
-.ll-filter-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
+.ll-filter-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; align-items: end; }
+.ll-filter-grid > * { margin-bottom: 12px; }
+.ll-filter-grid > .ll-range, .ll-filter-grid > .ll-filter-wide { grid-column: 1 / -1; }
 .ll-filter-foot { display: flex; justify-content: flex-end; padding-top: 4px; border-top: 1px solid var(--ll-border-subtle); }
 .ll-filter-backdrop { position: fixed; inset: 0; z-index: 1100; background: transparent; }
 

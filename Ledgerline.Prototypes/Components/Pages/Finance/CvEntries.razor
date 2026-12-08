@@ -5,38 +5,16 @@
 
 @{ var side = Ui.SideOf(Nav.Uri); }
 <PageTitle>@(side == CvSide.Customer ? "客户分类账分录" : "供应商分类账分录")</PageTitle>
-<ActionBar>
-    <MudSelect T="int" Value="@(Contact ?? 0)" ValueChanged="@(v => Go(v, Open))" Label="@side.Text()" Dense="true" Margin="Margin.Dense" Style="width:220px">
-        <MudSelectItem T="int" Value="0">（全部）</MudSelectItem>
-        @foreach (var c in Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor))
-        {
-            <MudSelectItem T="int" Value="c.Id">@c.Name</MudSelectItem>
-        }
-    </MudSelect>
-    <MudSwitch T="bool" Value="@(Open == true)" ValueChanged="@(v => Go(Contact ?? 0, v ? true : null))" Label="只看未结清" Color="Color.Primary" />
-    <MudSwitch T="bool" @bind-Value="_unappliedPay" Label="@(side == CvSide.Customer ? "只看未核销完的收款" : "只看未核销完的付款")" Color="Color.Primary" />
-    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-</ActionBar>
+<ActionBar />
+<ListViews Page="@($"{side}-entries")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
     var rows = Gl.CvOf(side).Where(e => (Contact == null || e.ContactId == Contact) && (Open == null || e.Open == Open)
         && (!_unappliedPay || (e.DocType is CvDocType.Payment or CvDocType.Refund && e.Remaining != 0))
         && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)
         && (DocNo == null || e.DocNo == DocNo) && (DocDate == null || e.Date == DocDate)).OrderByDescending(e => e.No).ToList();
 }
-@* The contact / open-only filter (from a card's 分录 FactBox) as a chip; 看全部 drops both. *@
-@if (Contact != null || Open == true)
-{
-    var who = Contact is { } cid && Gl.M.ContactById(cid) is { } fc ? Ui.PartyLabel(fc, side) : null;
-    <div class="ll-chips">
-        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="@(() => Go(0, null))">
-            只看 @(who ?? "")@(who != null && Open == true ? " · " : "")@(Open == true ? "未结清" : "")
-        </MudChip>
-        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => Go(0, null))">看全部</MudButton>
-    </div>
-}
-@if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
 <DataTable T="CvEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-entries")" RowHref="@(e => Ui.EntryLink(side, e.No))"
-           RowClass="@(e => e.Reversed ? "ll-rev" : null)" />
+           RowClass="@(e => e.Reversed ? "ll-rev" : null)" Toolbar="@Bar(side)" />
 
 @code {
     [SupplyParameterFromQuery(Name = "contact")] public int? Contact { get; set; }
@@ -46,13 +24,61 @@
     DateTime? _from, _to;
     bool _unappliedPay;
 
-    void Go(int contact, bool? open)
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("未结清", new() { ["open"] = "1" }),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+    ];
+
+    Dictionary<string, string> ToDict()
     {
-        var q = new List<string>();
-        if (contact != 0) q.Add($"contact={contact}");
-        if (open == true) q.Add("open=true");
-        Nav.NavigateTo(new Uri(Nav.Uri).AbsolutePath + (q.Count > 0 ? "?" + string.Join("&", q) : ""));
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "contact", Contact);
+        ViewDict.Put(d, "open", Open == true);
+        ViewDict.Put(d, "unapplied", _unappliedPay);
+        ViewDict.PutRange(d, _from, _to);
+        ViewDict.Put(d, "doc", DocNo);
+        return d;
     }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        Contact = ViewDict.Int(d, "contact");
+        Open = ViewDict.Flag(d, "open") ? true : null;
+        _unappliedPay = ViewDict.Flag(d, "unapplied");
+        (_from, _to) = ViewDict.Range(d);
+        DocNo = ViewDict.Str(d, "doc");
+        DocDate = null;
+    }
+
+    List<(string, Action)> Active(CvSide side)
+    {
+        var l = new List<(string, Action)>();
+        if (Contact is { } cid) l.Add(($"{side.Text()} {(Gl.M.ContactById(cid) is { } c ? Ui.PartyLabel(c, side) : cid.ToString())}", () => Contact = null));
+        if (Open == true) l.Add(("只看未结清", () => Open = null));
+        if (_unappliedPay) l.Add((side == CvSide.Customer ? "未核销完的收款" : "未核销完的付款", () => _unappliedPay = false));
+        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
+        if (DocNo != null) l.Add(($"单据 {DocNo}{(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")}", () => { DocNo = null; DocDate = null; }));
+        return l;
+    }
+
+    RenderFragment Bar(CvSide side) => __builder =>
+    {
+        <FilterButton Active="Active(side)" OnChange="StateHasChanged">
+            <MudSelect T="int?" @bind-Value="Contact" Label="@side.Text()" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } i && Gl.M.ContactById(i) is { } c ? c.Name : "")">
+                @foreach (var c in Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor))
+                {
+                    <MudSelectItem T="int?" Value="c.Id">@c.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField @bind-Value="DocNo" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+            <MudCheckBox T="bool" Value="@(Open == true)" ValueChanged="@(v => Open = v ? true : null)" Label="只看未结清" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="_unappliedPay" Label="@(side == CvSide.Customer ? "只看未核销完的收款" : "只看未核销完的付款")" Dense="true" Color="Color.Primary" />
+        </FilterButton>
+    };
 
     readonly Dictionary<CvSide, List<DataCol<CvEntry>>> _cols = new();
     List<DataCol<CvEntry>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);

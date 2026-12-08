@@ -12,15 +12,9 @@
     <ActionBar>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenNew">新建盘点</MudButton>
     </ActionBar>
-    <div class="ll-seg mb-2" role="tablist" aria-label="状态">
-        @foreach (var (key, label) in Filters)
-        {
-            var k = key;
-            <button type="button" class="ll-seg-btn @(_filter == k ? "active" : "")" @onclick="@(() => _filter = k)">@label</button>
-        }
-    </div>
+    <ListViews Page="phys-counts" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
     <DataTable T="PhysCount" Items="@ListRows()" Columns="ListCols" PageKey="phys-counts"
-               RowHref="@(c => $"/items/counts/{c.No}")" Empty="还没有盘点单" />
+               RowHref="@(c => $"/items/counts/{c.No}")" Empty="还没有盘点单" Toolbar="ListBar" />
 }
 else if (Gl.M.PhysCounts.FirstOrDefault(c => c.No == No) is { } count)
 {
@@ -135,7 +129,59 @@ else
 
     List<PhysCount> ListRows() => Gl.M.PhysCounts
         .Where(c => _filter == "all" || (c.Status == PhysCountStatus.Open) == (_filter == "open"))
+        .Where(c => (_fLoc == null || c.LocationId == _fLoc) && (_fFrom == null || c.Date >= _fFrom) && (_fTo == null || c.Date <= _fTo))
         .OrderByDescending(c => c.Date).ThenByDescending(c => c.No).ToList();
+
+    // ---- list: views and 筛选 ----
+    int? _fLoc;
+    DateTime? _fFrom, _fTo;
+
+    static readonly (string, Dictionary<string, string>)[] ListPresets =
+    [
+        ("全部", new()),
+        ("未过账", new() { ["status"] = "open" }),
+        ("已过账", new() { ["status"] = "posted" }),
+    ];
+
+    Dictionary<string, string> ListDict()
+    {
+        var d = new Dictionary<string, string>();
+        if (_filter != "all") d["status"] = _filter;
+        ViewDict.Put(d, "location", _fLoc);
+        ViewDict.PutRange(d, _fFrom, _fTo);
+        return d;
+    }
+
+    void UseListView(Dictionary<string, string> d)
+    {
+        _filter = ViewDict.Str(d, "status") ?? "all";
+        _fLoc = ViewDict.Int(d, "location");
+        (_fFrom, _fTo) = ViewDict.Range(d);
+    }
+
+    List<(string, Action)> ListActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
+        if (_fLoc is { } loc) l.Add(($"仓库 {Gl.M.LocName(loc)}", () => _fLoc = null));
+        if (_fFrom != null || _fTo != null) l.Add(($"盘点日期 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        return l;
+    }
+
+    RenderFragment ListBar => __builder =>
+    {
+        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
+                @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="_fLoc" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? Gl.M.LocName(x) : "")">
+                @foreach (var l in Gl.M.Locations) { <MudSelectItem T="int?" Value="l.Id">@l.Name</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter Label="盘点日期" @bind-From="_fFrom" @bind-To="_fTo" />
+        </FilterButton>
+    };
 
     List<DataCol<PhysCount>> ListCols => _listCols ??=
     [

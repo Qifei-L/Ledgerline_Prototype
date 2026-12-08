@@ -3,7 +3,7 @@
 
 <PageTitle>商品分类账</PageTitle>
 <ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
-<div class="ll-filters"><DateRangeFilter @bind-From="From" @bind-To="To" /></div>
+<ListViews Page="ile" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
     var cancelled = Gl.CancelledDocs();
     var set = Analysis.For(Gl, "ile");
@@ -25,7 +25,7 @@
     }
     _rem = Remaining();
 }
-<DataTable T="Ile" Items="rows" Columns="Cols" PageKey="ile" Toolbar="@Totals(rows)" ShowDetail="true" Groupable="true" PageSize="100" />
+<DataTable T="Ile" Items="rows" Columns="Cols" PageKey="ile" Toolbar="@Bar(rows)" ShowDetail="true" Groupable="true" PageSize="100" />
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
@@ -78,6 +78,59 @@
     string Open(Ile e) => e.Qty > 0 && _rem.GetValueOrDefault(e.No) > 0 ? "是" : "";
     Dictionary<int, decimal> _cost = new(), _exp = new(), _inv = new();
     decimal Inv(Ile e) => e.FromReceipt ? _inv.GetValueOrDefault(e.No) : e.Qty;
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.PutRange(d, From, To);
+        ViewDict.Put(d, "item", Item);
+        ViewDict.Put(d, "location", Location);
+        ViewDict.Put(d, "doc", Doc);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        (From, To) = ViewDict.Range(d);
+        Item = ViewDict.Int(d, "item");
+        Location = ViewDict.Int(d, "location");
+        Doc = ViewDict.Str(d, "doc");
+        _drill.Clear();
+    }
+
+    List<(string, Action)> Active()
+    {
+        var l = new List<(string, Action)>();
+        if (From != null || To != null) l.Add(($"期间 {ViewDict.RangeText(From, To)}", () => { From = null; To = null; }));
+        if (Item is { } i) l.Add(($"商品 {ItemName(i)}", () => Item = null));
+        if (Location is { } loc) l.Add(($"仓库 {Gl.M.LocName(loc)}", () => Location = null));
+        if (Doc != null) l.Add(($"单据 {Doc}", () => Doc = null));
+        return l;
+    }
+
+    RenderFragment Bar(List<Ile> rows) => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudSelect T="int?" @bind-Value="Item" Label="商品" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? ItemName(x) : "")">
+                @foreach (var it in Gl.M.Items.Where(x => x.Type == ItemType.Inventory)) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="Location" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? Gl.M.LocName(x) : "")">
+                @foreach (var l in Gl.M.Locations) { <MudSelectItem T="int?" Value="l.Id">@l.Name</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter @bind-From="From" @bind-To="To" />
+            <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+        </FilterButton>
+        @Totals(rows)
+    };
 
     static RenderFragment Totals(List<Ile> rows) => __builder =>
     {

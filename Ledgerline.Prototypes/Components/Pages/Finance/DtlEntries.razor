@@ -5,27 +5,14 @@
 
 @{ var side = Ui.SideOf(Nav.Uri); }
 <PageTitle>@(side == CvSide.Customer ? "明细客户分类账分录" : "明细供应商分类账分录")</PageTitle>
-<ActionBar>
-    <MudSelect T="string" Value="_type" ValueChanged="@(v => _type = v)" Label="分录类型" Dense="true" Margin="Margin.Dense" Clearable="true" Style="width:160px">
-        @foreach (var t in Enum.GetValues<DtlType>()) { <MudSelectItem T="string" Value="@t.Text()">@t.Text()</MudSelectItem> }
-    </MudSelect>
-    <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-</ActionBar>
+<ActionBar />
+<ListViews Page="@($"{side}-dtl")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
     var rows = Gl.DtlEntries.Where(x => x.Side == side && (Entry == null || x.EntryNo == Entry) && (Contact == null || x.ContactId == Contact) && (_type == null || x.Type.Text() == _type)
         && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)
         && (DocNo == null || x.DocNo == DocNo) && (DocDate == null || x.Date == DocDate)).OrderByDescending(x => x.No).ToList();
 }
-@if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo@(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
-@if (Contact is { } cid && Gl.M.ContactById(cid) is { } fc)
-{
-    <div class="ll-chips">
-        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="ShowAll">只看 @Ui.PartyLabel(fc, side)</MudChip>
-        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ShowAll">看全部</MudButton>
-    </div>
-}
-@if (Entry != null) { <MudText Typo="Typo.body2" Class="mb-1">只看分录 <MudLink Href="@Ui.EntryLink(side, Entry.Value)">#@Entry</MudLink>　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
-<DataTable T="DtlEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-dtl")" RowClass="@(x => x.Unapplied ? "ll-rev" : null)" />
+<DataTable T="DtlEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-dtl")" RowClass="@(x => x.Unapplied ? "ll-rev" : null)" Toolbar="@Bar(side)" />
 
 @code {
     [SupplyParameterFromQuery(Name = "entry")] public int? Entry { get; set; }
@@ -35,7 +22,62 @@
     string? _type;
     DateTime? _from, _to;
 
-    void ShowAll() => Nav.NavigateTo(new Uri(Nav.Uri).AbsolutePath);
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("核销", new() { ["type"] = DtlType.Application.Text() }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "type", _type);
+        ViewDict.PutRange(d, _from, _to);
+        ViewDict.Put(d, "contact", Contact);
+        ViewDict.Put(d, "entry", Entry);
+        ViewDict.Put(d, "doc", DocNo);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        _type = ViewDict.Str(d, "type");
+        (_from, _to) = ViewDict.Range(d);
+        Contact = ViewDict.Int(d, "contact");
+        Entry = ViewDict.Int(d, "entry");
+        DocNo = ViewDict.Str(d, "doc");
+        DocDate = null;
+    }
+
+    List<(string, Action)> Active(CvSide side)
+    {
+        var l = new List<(string, Action)>();
+        if (_type != null) l.Add(($"分录类型 {_type}", () => _type = null));
+        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
+        if (Contact is { } cid) l.Add(($"{side.Text()} {(Gl.M.ContactById(cid) is { } c ? Ui.PartyLabel(c, side) : cid.ToString())}", () => Contact = null));
+        if (Entry != null) l.Add(($"分类账分录 #{Entry}", () => Entry = null));
+        if (DocNo != null) l.Add(($"单据 {DocNo}{(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")}", () => { DocNo = null; DocDate = null; }));
+        return l;
+    }
+
+    RenderFragment Bar(CvSide side) => __builder =>
+    {
+        <FilterButton Active="Active(side)" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_type" Label="分录类型" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var t in Enum.GetValues<DtlType>()) { <MudSelectItem T="string" Value="@t.Text()">@t.Text()</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="Contact" Label="@side.Text()" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } i && Gl.M.ContactById(i) is { } c ? c.Name : "")">
+                @foreach (var c in Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor))
+                {
+                    <MudSelectItem T="int?" Value="c.Id">@c.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+            <MudTextField @bind-Value="DocNo" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+        </FilterButton>
+    };
 
     readonly Dictionary<CvSide, List<DataCol<DtlEntry>>> _cols = new();
     List<DataCol<DtlEntry>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);
