@@ -131,8 +131,6 @@ public static class PageMap
         new("银行", "对账", "/todo/payment-reconciliations", "付款对账日记账", "Payment Reconciliation Journals", "导入银行流水，自动匹配客户收款、供应商付款并过账", Icons.Material.Outlined.Rule),
         new("银行", "报表", "/todo/bank-detail-tb", "银行账户明细账", "Bank Acc. - Detail Trial Bal.", "每个银行账户期初、逐笔收支和期末余额", Icons.Material.Outlined.MenuBook),
         new("银行", "报表", "/todo/cash-flow-forecast", "现金流量预测", "Cash Flow Forecasts", "按应收、应付、订单和预算预测未来现金余额", Icons.Material.Outlined.ShowChart),
-        new("银行", "设置", "/todo/bank-match-rules", "文本到科目映射", "Text-to-Account Mapping", "银行流水摘要含某些文字时自动对应到科目或往来方", Icons.Material.Outlined.Rule),
-        new("银行", "设置", "/todo/bank-formats", "银行导入导出格式", "Bank Export/Import Setup", "银行对账单文件格式（CSV、CAMT、MT940 等）", Icons.Material.Outlined.ImportExport),
         // 存货
         new("存货", "资料", "/gl/items", "商品", "Items", "商品主数据、类别筛选与库存分析", Icons.Material.Outlined.Inventory2),
         new("存货", "资料", "/items/categories", "商品类别", "Item Categories", "商品层级分类与统计树", Icons.Material.Outlined.FolderOpen),
@@ -247,12 +245,9 @@ public static class PageMap
         new("固定资产", "账簿", "/todo/fa-maintenance-entries", "维修分类账分录", "Maintenance Ledger Entries", "每项资产的维修费用明细", Icons.Material.Outlined.FormatListBulleted),
         new("固定资产", "报表", "/todo/fa-book-value", "资产账面价值", "FA - Book Value", "期间内原值、累计折旧、净值变动", Icons.Material.Outlined.Assessment),
         new("固定资产", "报表", "/todo/fa-projected", "折旧预测", "FA - Projected Value", "未来各期的折旧额和净值", Icons.Material.Outlined.ShowChart),
-        new("固定资产", "设置", "/todo/fa-posting-groups", "固定资产过账组", "FA Posting Groups", "原值、累计折旧、折旧费用、处置损益科目", Icons.Material.Outlined.GridOn),
         // 文档
         new("文档", "文档", "/todo/documents", "全部文档", "Documents", "上传的合同、发票、凭证附件，按往来方、单据、期间查找", Icons.Material.Outlined.FolderCopy),
         new("文档", "文档", "/todo/documents-unlinked", "未关联文档", "Unlinked Documents", "已上传、还没挂到单据或往来方上的文件", Icons.Material.Outlined.LinkOff),
-        new("文档", "设置", "/todo/document-types", "文档类别", "Document Types", "合同、发票、银行回单等分类和必填要求", Icons.Material.Outlined.Label),
-        new("文档", "设置", "/todo/document-retention", "保存期限", "Retention Policies", "各类文档保存多少年、到期怎么处理", Icons.Material.Outlined.Schedule),
         new("文档", "文档", "/todo/notes-links", "便签与链接", "Notes & Links", "任何记录上的备注和网址", Icons.Material.Outlined.StickyNote2),
         new("文档", "电子单据", "/todo/e-documents", "电子单据", "E-Documents", "电子发票的生成、发送、接收和状态", Icons.Material.Outlined.CloudSync),
         // 人力资源（BC: Human Resources）
@@ -264,8 +259,6 @@ public static class PageMap
         new("审批", "审批", "/todo/approvals-mine", "待我审批", "Requests to Approve", "等我批准或拒绝的单据", Icons.Material.Outlined.Inbox),
         new("审批", "审批", "/todo/approvals-sent", "我提交的审批", "Approval Request Entries", "我发起的审批及进度", Icons.Material.Outlined.Send),
         new("审批", "审批", "/todo/approvals-log", "审批记录", "Posted Approval Entries", "已完成的审批历史", Icons.Material.Outlined.History),
-        new("审批", "设置", "/todo/workflows", "审批流程", "Workflows", "哪些单据、超过多少金额要谁审批", Icons.Material.Outlined.AccountTree),
-        new("审批", "设置", "/todo/approval-users", "审批人设置", "Approval User Setup", "每个用户的审批人和金额上限", Icons.Material.Outlined.ManageAccounts),
         // 税务
         new("税务", "账簿", "/tax/entries", "增值税分录", "VAT Entries", "销项、进项与结算增值税明细", Icons.Material.Outlined.ReceiptLong),
         new("税务", "报表", "/tax/statement", "增值税报表", "VAT Statement", "按税码与标签汇总增值税报表", Icons.Material.Outlined.Summarize),
@@ -273,47 +266,60 @@ public static class PageMap
         new("税务", "申报", "/tax/periods", "增值税申报期间", "VAT Return Periods", "月度税务申报期间开闭管理", Icons.Material.Outlined.DateRange),
         new("税务", "期末", "/tax/settlement", "计算并过账增值税结算", "Calc. and Post VAT Settlement", "结转当期销项与进项增值税", Icons.Material.Outlined.PlaylistAddCheck),
         new("税务", "预扣税", "/tax/wht", "预扣税分录", "WHT Entries", "付款预扣税明细与凭证汇总", Icons.Material.Outlined.RequestQuote),
-        new("税务", "设置", "/tax/calculator", "税额试算", "Tax Calculator", "按税种与单据实时试算税基税额", Icons.Material.Outlined.Calculate),
-        new("税务", "设置", "/setup/vat", "增值税过账设置", "VAT Posting Setup", "税率、计算类型、分配行与未实现税配置", Icons.Material.Outlined.Percent),
-        new("税务", "设置", "/todo/vat-rate-change", "增值税税率变更", "VAT Rate Change Tool", "税率调整时批量把商品、过账组和未完成单据换成新税率", Icons.Material.Outlined.PriceChange),
-        new("税务", "设置", "/todo/non-deductible-vat", "不可抵扣增值税", "Non-Deductible VAT", "进项税不能抵扣的比例，计入成本或费用", Icons.Material.Outlined.Percent),
-        new("税务", "设置", "/todo/vat-reporting-currency", "申报币种", "VAT Reporting Currency", "增值税申报用的币种和申报汇率", Icons.Material.Outlined.CurrencyExchange),
+        new("税务", "工具", "/tax/calculator", "税额试算", "Tax Calculator", "按税种与单据实时试算税基税额", Icons.Material.Outlined.Calculate),
         new("税务", "进出口统计", "/todo/intrastat", "欧盟进出口统计", "Intrastat", "欧盟内货物进出口的统计申报", Icons.Material.Outlined.Public),
-        // 设置
-        new("设置", "系统", "/settings/bc-config", "系统设置与维度", "BC Setup & Dimensions", "总账/销/采/存货设置、用户窗口、维度与单位变体", Icons.Material.Outlined.Tune),
-        new("设置", "总账", "/setup/reason-codes", "原因代码", "Reason Codes", "单据与分录使用的业务原因代码", Icons.Material.Outlined.HelpOutline),
-        new("设置", "总账", "/todo/dimension-combinations", "维度组合限制", "Dimension Combinations", "哪些维度值不能一起用", Icons.Material.Outlined.Rule),
-        new("设置", "过账设置", "/setup/general", "一般过账设置", "General Posting Setup", "业务组 × 产品组映射损益与暂估科目", Icons.Material.Outlined.GridOn),
-        new("设置", "过账设置", "/setup/inventory", "存货过账设置", "Inventory Posting Setup", "仓库 × 存货组映射存货与暂估科目", Icons.Material.Outlined.Warehouse),
-        new("设置", "过账设置", "/setup/customer-groups", "客户过账组", "Customer Posting Groups", "客户过账组映射应收账款科目", Icons.Material.Outlined.PersonOutline),
-        new("设置", "过账设置", "/setup/vendor-groups", "供应商过账组", "Vendor Posting Groups", "供应商过账组映射应付账款科目", Icons.Material.Outlined.LocalShipping),
-        new("设置", "收付款", "/setup/payment-terms", "付款条件和催收条件", "Payment / Reminder / Fin. Charge Terms", "付款期限、现金折扣、催款与利息规则", Icons.Material.Outlined.EventNote),
-        new("设置", "收付款", "/setup/bank-groups", "银行账户过账组", "Bank Account Posting Groups", "银行账户过账组映射总账科目", Icons.Material.Outlined.AccountBalanceWallet),
-        new("设置", "外币", "/todo/currency-invoice-rounding", "发票舍入精度", "Invoice Rounding Precision", "每个币种发票总额舍入到多少（如 0.05、1）和舍入方向", Icons.Material.Outlined.Straighten),
-        new("设置", "外币", "/todo/currency-appln-rounding", "核销舍入", "Appln. Rounding Precision", "不同币种单据互相核销时允许的舍入差", Icons.Material.Outlined.Tune),
-        new("设置", "外币", "/todo/currency-payment-tolerance", "按币种付款容差", "Payment Tolerance by Currency", "每个币种允许少付多付的百分比和上限金额", Icons.Material.Outlined.PriceCheck),
-        new("设置", "往来", "/setup/party-lookups", "客户 / 供应商代码表", "Party Lookup Codes", "销售员、付款方式、运输与价格组代码", Icons.Material.Outlined.ListAlt),
-        new("设置", "集成", "/todo/ecommerce-shops", "电商店铺", "Shopify Shops", "对接的网店：商品、库存、价格同步设置", Icons.Material.Outlined.Storefront),
-        new("设置", "集成", "/todo/ecommerce-orders", "电商订单同步", "Shop Orders", "从网店拉回的订单，转成销售订单或发票", Icons.Material.Outlined.CloudSync),
-        new("设置", "集成", "/todo/webhooks", "Webhook", "Webhook Subscriptions", "单据过账等事件推送到外部系统", Icons.Material.Outlined.CloudSync),
-        new("设置", "用户与权限", "/todo/users", "用户", "Users", "用户账号、所属公司和状态", Icons.Material.Outlined.Person),
-        new("设置", "用户与权限", "/todo/permission-sets", "角色与权限", "Permission Sets", "角色能看、能改哪些模块和数据", Icons.Material.Outlined.AdminPanelSettings),
-        new("设置", "系统", "/todo/no-series", "号码序列", "No. Series", "各类单据的编号规则和当前号码", Icons.Material.Outlined.FormatListNumbered),
-        new("设置", "系统", "/todo/job-queue", "作业队列", "Job Queue", "定时跑的任务：自动过账、发送、汇率更新", Icons.Material.Outlined.WorkHistory),
-        new("设置", "系统", "/todo/languages", "多语言", "Languages / Translations", "界面和单据打印的语言、翻译", Icons.Material.Outlined.Language),
-        new("设置", "系统", "/todo/companies", "公司管理", "Companies", "新建公司、复制公司", Icons.Material.Outlined.Apartment),
-        new("设置", "系统", "/todo/company-info", "公司信息", "Company Information", "公司名称、地址、税号、银行信息和 Logo，单据打印时用", Icons.Material.Outlined.Business),
-        new("设置", "系统", "/todo/extensions", "扩展管理", "Extension Management", "安装、卸载插件和应用", Icons.Material.Outlined.Extension),
-        new("设置", "打印与发送", "/todo/report-selections", "报表选择与布局", "Report Selections / Layouts", "每种单据用哪个打印格式、自定义版式", Icons.Material.Outlined.Print),
-        new("设置", "打印与发送", "/todo/document-sending", "单据发送", "Document Sending Profiles", "邮件账户、发送方式（邮件、打印、电子单据）", Icons.Material.Outlined.Email),
-        new("设置", "打印与发送", "/todo/scheduled-reports", "定时报表与报表收件箱", "Scheduled Reports / Report Inbox", "报表定时生成，结果放进收件箱", Icons.Material.Outlined.Schedule),
-        new("设置", "协作", "/todo/notifications", "通知与待办", "Notifications / User Tasks", "单据到期、审批提醒、分给我的任务", Icons.Material.Outlined.NotificationsNone),
-        new("设置", "协作", "/todo/my-settings", "我的设置", "My Settings", "个人的角色、语言、工作日期和通知偏好", Icons.Material.Outlined.ManageAccounts),
-        new("设置", "协作", "/todo/role-centers", "首页角色中心", "Role Centers", "按角色显示待办数量和关键指标卡片", Icons.Material.Outlined.Dashboard),
-        new("设置", "数据", "/todo/retention-policies", "数据保留策略", "Retention Policies", "日志、附件等数据保存多久", Icons.Material.Outlined.DeleteSweep),
-        new("设置", "数据", "/todo/date-compression", "日期压缩", "Date Compression", "旧年度明细分录合并成汇总，减少数据量", Icons.Material.Outlined.Compress),
-        new("设置", "数据", "/todo/field-monitoring", "字段监控", "Field Monitoring", "敏感字段（如银行账号）一改就提醒", Icons.Material.Outlined.Sensors),
-        new("设置", "数据", "/todo/data-privacy", "数据分类与隐私请求", "Data Classification / Privacy", "标记敏感数据，处理个人数据查询和删除请求", Icons.Material.Outlined.PrivacyTip),
+        // 设置：下拉菜单只放 6 个区；每个区一页，区里的设置项 Module = 区名
+        new("设置", "设置", "/settings/area/system", "公司与系统", "Setup · 公司与系统", "公司信息、系统参数、编号规则、语言和扩展", Icons.Material.Outlined.Business),
+        new("设置", "设置", "/settings/area/users", "用户与权限", "Setup · 用户与权限", "用户、角色、审批流程和个人设置", Icons.Material.Outlined.ManageAccounts),
+        new("设置", "设置", "/settings/area/posting", "过账设置", "Setup · 过账设置", "业务组合对应到哪个科目", Icons.Material.Outlined.GridOn),
+        new("设置", "设置", "/settings/area/rules", "业务规则", "Setup · 业务规则", "收付款条件、代码表、外币舍入和税务规则", Icons.Material.Outlined.Rule),
+        new("设置", "设置", "/settings/area/output", "打印、文档与集成", "Setup · 打印、文档与集成", "打印格式、单据发送、文档分类和外部对接", Icons.Material.Outlined.Print),
+        new("设置", "设置", "/settings/area/data", "数据与审计", "Setup · 数据与审计", "数据保存、压缩、敏感字段和隐私", Icons.Material.Outlined.Policy),
+        new("公司与系统", "公司", "/todo/company-info", "公司信息", "Company Information", "公司名称、地址、税号、银行信息和 Logo，单据打印时用", Icons.Material.Outlined.Business),
+        new("公司与系统", "公司", "/todo/companies", "公司管理", "Companies", "新建公司、复制公司", Icons.Material.Outlined.Apartment),
+        new("公司与系统", "公司", "/settings/bc-config", "系统设置与维度", "BC Setup & Dimensions", "总账/销/采/存货设置、用户窗口、维度与单位变体", Icons.Material.Outlined.Tune),
+        new("公司与系统", "系统", "/todo/no-series", "号码序列", "No. Series", "各类单据的编号规则和当前号码", Icons.Material.Outlined.FormatListNumbered),
+        new("公司与系统", "系统", "/todo/languages", "多语言", "Languages / Translations", "界面和单据打印的语言、翻译", Icons.Material.Outlined.Language),
+        new("公司与系统", "系统", "/todo/job-queue", "作业队列", "Job Queue", "定时跑的任务：自动过账、发送、汇率更新", Icons.Material.Outlined.WorkHistory),
+        new("公司与系统", "系统", "/todo/extensions", "扩展管理", "Extension Management", "安装、卸载插件和应用", Icons.Material.Outlined.Extension),
+        new("用户与权限", "用户", "/todo/users", "用户", "Users", "用户账号、所属公司和状态", Icons.Material.Outlined.Person),
+        new("用户与权限", "用户", "/todo/permission-sets", "角色与权限", "Permission Sets", "角色能看、能改哪些模块和数据", Icons.Material.Outlined.AdminPanelSettings),
+        new("用户与权限", "用户", "/todo/my-settings", "我的设置", "My Settings", "个人的角色、语言、工作日期和通知偏好", Icons.Material.Outlined.ManageAccounts),
+        new("用户与权限", "审批", "/todo/workflows", "审批流程", "Workflows", "哪些单据、超过多少金额要谁审批", Icons.Material.Outlined.AccountTree),
+        new("用户与权限", "审批", "/todo/approval-users", "审批人设置", "Approval User Setup", "每个用户的审批人和金额上限", Icons.Material.Outlined.ManageAccounts),
+        new("用户与权限", "首页与通知", "/todo/role-centers", "首页角色中心", "Role Centers", "按角色显示待办数量和关键指标卡片", Icons.Material.Outlined.Dashboard),
+        new("用户与权限", "首页与通知", "/todo/notifications", "通知与待办", "Notifications / User Tasks", "单据到期、审批提醒、分给我的任务", Icons.Material.Outlined.NotificationsNone),
+        new("过账设置", "总账", "/setup/general", "一般过账设置", "General Posting Setup", "业务组 × 产品组映射损益与暂估科目", Icons.Material.Outlined.GridOn),
+        new("过账设置", "总账", "/setup/reason-codes", "原因代码", "Reason Codes", "单据与分录使用的业务原因代码", Icons.Material.Outlined.HelpOutline),
+        new("过账设置", "总账", "/todo/dimension-combinations", "维度组合限制", "Dimension Combinations", "哪些维度值不能一起用", Icons.Material.Outlined.Rule),
+        new("过账设置", "往来与银行", "/setup/customer-groups", "客户过账组", "Customer Posting Groups", "客户过账组映射应收账款科目", Icons.Material.Outlined.PersonOutline),
+        new("过账设置", "往来与银行", "/setup/vendor-groups", "供应商过账组", "Vendor Posting Groups", "供应商过账组映射应付账款科目", Icons.Material.Outlined.LocalShipping),
+        new("过账设置", "往来与银行", "/setup/bank-groups", "银行账户过账组", "Bank Account Posting Groups", "银行账户过账组映射总账科目", Icons.Material.Outlined.AccountBalanceWallet),
+        new("过账设置", "存货与资产", "/setup/inventory", "存货过账设置", "Inventory Posting Setup", "仓库 × 存货组映射存货与暂估科目", Icons.Material.Outlined.Warehouse),
+        new("过账设置", "存货与资产", "/todo/fa-posting-groups", "固定资产过账组", "FA Posting Groups", "原值、累计折旧、折旧费用、处置损益科目", Icons.Material.Outlined.GridOn),
+        new("过账设置", "税务", "/setup/vat", "增值税过账设置", "VAT Posting Setup", "税率、计算类型、分配行与未实现税配置", Icons.Material.Outlined.Percent),
+        new("业务规则", "收付款", "/setup/payment-terms", "付款条件和催收条件", "Payment / Reminder / Fin. Charge Terms", "付款期限、现金折扣、催款与利息规则", Icons.Material.Outlined.EventNote),
+        new("业务规则", "收付款", "/setup/party-lookups", "客户 / 供应商代码表", "Party Lookup Codes", "销售员、付款方式、运输与价格组代码", Icons.Material.Outlined.ListAlt),
+        new("业务规则", "外币", "/todo/currency-invoice-rounding", "发票舍入精度", "Invoice Rounding Precision", "每个币种发票总额舍入到多少（如 0.05、1）和舍入方向", Icons.Material.Outlined.Straighten),
+        new("业务规则", "外币", "/todo/currency-appln-rounding", "核销舍入", "Appln. Rounding Precision", "不同币种单据互相核销时允许的舍入差", Icons.Material.Outlined.Tune),
+        new("业务规则", "外币", "/todo/currency-payment-tolerance", "按币种付款容差", "Payment Tolerance by Currency", "每个币种允许少付多付的百分比和上限金额", Icons.Material.Outlined.PriceCheck),
+        new("业务规则", "税务", "/todo/vat-rate-change", "增值税税率变更", "VAT Rate Change Tool", "税率调整时批量把商品、过账组和未完成单据换成新税率", Icons.Material.Outlined.PriceChange),
+        new("业务规则", "税务", "/todo/non-deductible-vat", "不可抵扣增值税", "Non-Deductible VAT", "进项税不能抵扣的比例，计入成本或费用", Icons.Material.Outlined.Percent),
+        new("业务规则", "税务", "/todo/vat-reporting-currency", "申报币种", "VAT Reporting Currency", "增值税申报用的币种和申报汇率", Icons.Material.Outlined.CurrencyExchange),
+        new("业务规则", "银行", "/todo/bank-match-rules", "文本到科目映射", "Text-to-Account Mapping", "银行流水摘要含某些文字时自动对应到科目或往来方", Icons.Material.Outlined.Rule),
+        new("打印、文档与集成", "打印与发送", "/todo/report-selections", "报表选择与布局", "Report Selections / Layouts", "每种单据用哪个打印格式、自定义版式", Icons.Material.Outlined.Print),
+        new("打印、文档与集成", "打印与发送", "/todo/document-sending", "单据发送", "Document Sending Profiles", "邮件账户、发送方式（邮件、打印、电子单据）", Icons.Material.Outlined.Email),
+        new("打印、文档与集成", "打印与发送", "/todo/scheduled-reports", "定时报表与报表收件箱", "Scheduled Reports / Report Inbox", "报表定时生成，结果放进收件箱", Icons.Material.Outlined.Schedule),
+        new("打印、文档与集成", "文档", "/todo/document-types", "文档类别", "Document Types", "合同、发票、银行回单等分类和必填要求", Icons.Material.Outlined.Label),
+        new("打印、文档与集成", "文档", "/todo/document-retention", "保存期限", "Retention Policies", "各类文档保存多少年、到期怎么处理", Icons.Material.Outlined.Schedule),
+        new("打印、文档与集成", "集成", "/todo/bank-formats", "银行导入导出格式", "Bank Export/Import Setup", "银行对账单文件格式（CSV、CAMT、MT940 等）", Icons.Material.Outlined.ImportExport),
+        new("打印、文档与集成", "集成", "/todo/webhooks", "Webhook", "Webhook Subscriptions", "单据过账等事件推送到外部系统", Icons.Material.Outlined.CloudSync),
+        new("打印、文档与集成", "集成", "/todo/ecommerce-shops", "电商店铺", "Shopify Shops", "对接的网店：商品、库存、价格同步设置", Icons.Material.Outlined.Storefront),
+        new("打印、文档与集成", "集成", "/todo/ecommerce-orders", "电商订单同步", "Shop Orders", "从网店拉回的订单，转成销售订单或发票", Icons.Material.Outlined.CloudSync),
+        new("数据与审计", "数据", "/todo/retention-policies", "数据保留策略", "Retention Policies", "日志、附件等数据保存多久", Icons.Material.Outlined.DeleteSweep),
+        new("数据与审计", "数据", "/todo/date-compression", "日期压缩", "Date Compression", "旧年度明细分录合并成汇总，减少数据量", Icons.Material.Outlined.Compress),
+        new("数据与审计", "数据", "/todo/field-monitoring", "字段监控", "Field Monitoring", "敏感字段（如银行账号）一改就提醒", Icons.Material.Outlined.Sensors),
+        new("数据与审计", "数据", "/todo/data-privacy", "数据分类与隐私请求", "Data Classification / Privacy", "标记敏感数据，处理个人数据查询和删除请求", Icons.Material.Outlined.PrivacyTip),
     ];
 
     /// Detail pages: path prefix → (list page path, label for the record).
@@ -336,7 +342,13 @@ public static class PageMap
     /// a bare path of such a page resolves to its first entry.
     public static PageInfo? Page(string path) =>
         All.FirstOrDefault(x => x.Path == path) ?? All.FirstOrDefault(x => x.Path.StartsWith(path + "?"))
-        ?? (path == "/settings" ? All.First(x => x.Path == "/settings/bc-config") : null);
+        ?? (path == "/settings" ? Areas[0] : null);
+
+    /// 设置的 6 个区：每区一页（/settings/area/…），区里的设置项以区名为 Module，不在顶部菜单里单列。
+    public static IReadOnlyList<PageInfo> Areas => All.Where(x => x.Path.StartsWith("/settings/area/")).ToList();
+
+    /// The settings area page of a 设置 item's module (its area name), or null.
+    public static PageInfo? AreaOf(string module) => Areas.FirstOrDefault(a => a.Name == module);
 
     /// The menu key of an address: its path, plus ?side= when the menu has an entry for that side.
     public static string KeyOf(string uri)
@@ -378,7 +390,8 @@ public static class PageMap
     }
 
     public static string ModuleHome(string module) =>
-        (All.FirstOrDefault(x => x.Module == module && !IsTodo(x)) ?? All.First(x => x.Module == module)).Path;
+        AreaOf(module)?.Path
+        ?? (All.FirstOrDefault(x => x.Module == module && !IsTodo(x)) ?? All.First(x => x.Module == module)).Path;
 
     /// A menu entry whose page isn't built yet: it opens the placeholder page.
     public static bool IsTodo(PageInfo p) => p.Path.StartsWith("/todo/");

@@ -1471,3 +1471,21 @@ h1:focus { outline: none; }
 /* Warehouse dialog: section labels (常规 / 通信). */
 .ll-loc-sec { font-size: var(--ll-fs-sm); font-weight: 600; color: var(--ll-muted); margin: 6px 0 8px; }
 .ll-loc-sec + .mud-grid { margin-bottom: 10px; }
+
+/* 设置区页：顶部 6 个区切换，下面按小组列设置项 */
+.ll-setup { max-width: 960px; }
+.ll-setup-areas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.ll-setup-area { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--ll-border); border-radius: 999px; color: var(--ll-ink); text-decoration: none; font-size: var(--ll-fs-sm); background: #fff; }
+.ll-setup-area:hover { background: #f1f5f9; }
+.ll-setup-area.active { background: var(--ll-accent-soft); border-color: var(--ll-accent); color: var(--ll-accent); font-weight: 600; }
+.ll-setup-area-icon { font-size: 16px !important; }
+.ll-setup-grp { font-weight: 600; color: var(--ll-gray-600); font-size: var(--ll-fs-sm); margin: 14px 0 6px; }
+.ll-setup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.ll-setup-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--ll-border); border-radius: 8px; background: #fff; text-decoration: none; color: var(--ll-ink); }
+.ll-setup-item:hover { border-color: var(--ll-accent); }
+.ll-setup-icon { color: var(--ll-gray-600); margin-top: 1px; }
+.ll-setup-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ll-setup-name { font-weight: 600; }
+.ll-setup-what { color: var(--ll-gray-600); font-size: var(--ll-fs-sm); }
+.ll-setup-item.todo .ll-setup-name { color: var(--ll-gray-600); }
+.ll-setup-tag { margin-left: 6px; font-size: var(--ll-fs-xs); font-weight: 400; border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; }
