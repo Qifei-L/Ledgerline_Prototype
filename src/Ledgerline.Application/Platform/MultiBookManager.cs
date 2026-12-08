@@ -163,7 +163,7 @@ public sealed class MultiBookManager(
             });
         }
 
-        access.Log(actor, created.Id, "book.created", created.Code,
+        access.Log(actor, created.Id, AuditAction.BookCreated, created.Code,
             $"创建账套 #{created.Id} {created.Name}（模板 {created.TemplateCode}，币种 {created.Currency}，预置演示数据={req.SeedDemoData}）", true, ip);
 
         return ToSummary(created, "owner", ownerRole?.Name ?? "账套所有者");
@@ -187,7 +187,7 @@ public sealed class MultiBookManager(
         var saved = registry.Update(rec);
         SyncCompanyInfo(saved);
 
-        access.Log(actor, saved.Id, "book.updated", saved.Code, $"更新账套信息 {saved.Name}（时区 {saved.TimeZone}）", true, ip);
+        access.Log(actor, saved.Id, AuditAction.BookUpdated, saved.Code, $"更新账套信息 {saved.Name}（时区 {saved.TimeZone}）", true, ip);
         return ToSummary(saved);
     }
 
@@ -214,7 +214,7 @@ public sealed class MultiBookManager(
         }
 
         SyncCompanyInfo(saved);
-        access.Log(actor, saved.Id, "book.renamed", saved.Code, $"账套 #{saved.Id} 改码：{oldCode} → {saved.Code}", true, ip);
+        access.Log(actor, saved.Id, AuditAction.BookRenamed, saved.Code, $"账套 #{saved.Id} 改码：{oldCode} → {saved.Code}", true, ip);
         return ToSummary(saved);
     }
 
@@ -312,7 +312,7 @@ public sealed class MultiBookManager(
             });
         }
 
-        access.Log(actor, created.Id, "book.copied", created.Code,
+        access.Log(actor, created.Id, AuditAction.BookCopied, created.Code,
             $"从 {sourceRec.Code} 复制账套 #{created.Id}（含交易分录={req.IncludeTransactions}）", true, ip);
 
         return ToSummary(created, "owner", ownerRole?.Name ?? "账套所有者");
@@ -331,7 +331,7 @@ public sealed class MultiBookManager(
         rec.UpdatedAtUtc = DateTime.UtcNow;
         var saved = registry.Update(rec);
 
-        access.Log(actor, saved.Id, status == BookStatus.Archived ? "book.archived" : "book.restored",
+        access.Log(actor, saved.Id, status == BookStatus.Archived ? AuditAction.BookArchived : AuditAction.BookRestored,
             saved.Code, $"变更账套状态为 {status}", true, ip);
         return ToSummary(saved);
     }
@@ -350,7 +350,7 @@ public sealed class MultiBookManager(
             book.Save();
         }
 
-        access.Log(actor, rec.Id, "book.reset", rec.Code, empty ? "清空账套业务数据（仅保留基础科目）" : "重置为模板演示数据", true, ip);
+        access.Log(actor, rec.Id, AuditAction.BookReset, rec.Code, empty ? "清空账套业务数据（仅保留基础科目）" : "重置为模板演示数据", true, ip);
         return ToSummary(rec);
     }
 

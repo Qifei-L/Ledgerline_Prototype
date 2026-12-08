@@ -162,7 +162,7 @@ public sealed class AccessControlService(
             });
         }
 
-        Log(actor, activeBookId, "user.created", created.Username, $"创建用户 #{created.Id}（{created.Email}）", true, ip);
+        Log(actor, activeBookId, AuditAction.UserCreated, created.Username, $"创建用户 #{created.Id}（{created.Email}）", true, ip);
         return ToView(created);
     }
 
@@ -205,7 +205,7 @@ public sealed class AccessControlService(
         }
 
         var updated = users.Update(target);
-        Log(actor, activeBookId, "user.updated", updated.Username,
+        Log(actor, activeBookId, AuditAction.UserUpdated, updated.Username,
             $"更新用户 #{updated.Id}（Active={updated.IsActive}, SuperAdmin={updated.IsSuperAdmin}）", true, ip);
         return ToView(updated);
     }
@@ -221,7 +221,7 @@ public sealed class AccessControlService(
         target.TokenVersion++;
         users.Update(target);
         refreshTokens.RevokeAllForUser(target.Id, DateTime.UtcNow);
-        Log(actor, activeBookId, "user.password_reset", target.Username, $"管理员重置密码并吊销所有会话", true, ip);
+        Log(actor, activeBookId, AuditAction.UserPasswordReset, target.Username, $"管理员重置密码并吊销所有会话", true, ip);
     }
 
     // ---------- Roles ----------
@@ -246,7 +246,7 @@ public sealed class AccessControlService(
             IsSystem = false,
             Permissions = perms
         });
-        Log(actor, activeBookId, "role.created", created.Code, $"创建自定义角色 {created.Name}（{created.Permissions.Count} 项权限）", true, ip);
+        Log(actor, activeBookId, AuditAction.RoleCreated, created.Code, $"创建自定义角色 {created.Name}（{created.Permissions.Count} 项权限）", true, ip);
         return created;
     }
 
@@ -264,7 +264,7 @@ public sealed class AccessControlService(
         if (req.Permissions != null) role.Permissions = ValidatePermissions(req.Permissions);
 
         var updated = roles.Update(role);
-        Log(actor, activeBookId, "role.updated", updated.Code, $"更新角色 {updated.Name}（{updated.Permissions.Count} 项权限）", true, ip);
+        Log(actor, activeBookId, AuditAction.RoleUpdated, updated.Code, $"更新角色 {updated.Name}（{updated.Permissions.Count} 项权限）", true, ip);
         return updated;
     }
 
@@ -284,7 +284,7 @@ public sealed class AccessControlService(
         }
 
         roles.Delete(roleId);
-        Log(actor, activeBookId, "role.deleted", role.Code, $"删除自定义角色 {role.Name}", true, ip);
+        Log(actor, activeBookId, AuditAction.RoleDeleted, role.Code, $"删除自定义角色 {role.Name}", true, ip);
     }
 
     // ---------- Book Memberships ----------
@@ -336,7 +336,7 @@ public sealed class AccessControlService(
             AssignedByUserId = actorUserId
         });
 
-        Log(actor, book.Id, "member.assigned", $"{book.Code}:{target.Username}",
+        Log(actor, book.Id, AuditAction.MemberAssigned, $"{book.Code}:{target.Username}",
             $"分配角色 {role.Code}（{role.Name}）", true, ip);
 
         return new BookMemberView(
@@ -363,7 +363,7 @@ public sealed class AccessControlService(
         }
 
         memberships.Remove(targetUserId, bookId);
-        Log(actor, book.Id, "member.removed", $"{book.Code}:{target.Username}", "移出账套成员", true, ip);
+        Log(actor, book.Id, AuditAction.MemberRemoved, $"{book.Code}:{target.Username}", "移出账套成员", true, ip);
     }
 
     public IReadOnlyList<AuthAuditEntry> QueryAudit(int actorUserId, int? activeBookId, int? filterBookId = null, string? actionPrefix = null, int limit = 100)
@@ -404,7 +404,7 @@ public sealed class AccessControlService(
         return set;
     }
 
-    public void Log(UserAccount? actor, int? bookId, string action, string target, string detail, bool success, string? ip)
+    public void Log(UserAccount? actor, int? bookId, AuditAction action, string target, string detail, bool success, string? ip)
     {
         audit.Append(new AuthAuditEntry
         {

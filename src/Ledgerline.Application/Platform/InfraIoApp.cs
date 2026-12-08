@@ -26,7 +26,7 @@ public sealed class InfraIoApp(
         access.RequirePermission(userId, null, Permissions.SettingsManage);
         var r = mail.UpsertAccount(req);
         var saved = r.Account;
-        access.Log(actor, null, r.Created ? "mail.account.created" : "mail.account.updated", saved.Code,
+        access.Log(actor, null, r.Created ? AuditAction.MailAccountCreated : AuditAction.MailAccountUpdated, saved.Code,
             $"{(r.Created ? "新增" : "更新")}邮件账户 {saved.Code}（{saved.FromAddress}，默认={saved.IsDefault}，启用={saved.Active}）", true, ip);
         return saved;
     }
@@ -36,7 +36,7 @@ public sealed class InfraIoApp(
         var actor = access.RequireActiveUser(userId);
         access.RequirePermission(userId, null, Permissions.SettingsManage);
         var removedCode = mail.DeleteAccount(accountId);
-        access.Log(actor, null, "mail.account.deleted", removedCode, $"删除邮件账户 #{accountId}（{removedCode}）", true, ip);
+        access.Log(actor, null, AuditAction.MailAccountDeleted, removedCode, $"删除邮件账户 #{accountId}（{removedCode}）", true, ip);
         return true;
     }
 
@@ -52,7 +52,7 @@ public sealed class InfraIoApp(
         access.RequirePermission(userId, bookId, Permissions.SettingsManage);
         var saved = mail.UpsertScenario(bookId, req);
         var book = RequireBook(bookId);
-        access.Log(actor, bookId, "mail.scenario.updated", $"{book.Code}:{req.Scenario}",
+        access.Log(actor, bookId, AuditAction.MailScenarioUpdated, $"{book.Code}:{req.Scenario}",
             $"更新账套 {book.Code} 邮件场景 {req.Scenario}（账户={saved.AccountCode}，启用={saved.Active}）", true, ip);
         return saved;
     }
@@ -72,7 +72,7 @@ public sealed class InfraIoApp(
         RequireSendPermission(userId, bookId, scenario);
         var record = await mail.SendByScenarioAsync(actor.DisplayName, bookId, scenario, to, tokens, attachments, cc, ct);
         var book = RequireBook(bookId);
-        access.Log(actor, bookId, "mail.sent", $"{book.Code}:{scenario}",
+        access.Log(actor, bookId, AuditAction.MailSent, $"{book.Code}:{scenario}",
             $"发送邮件 [{scenario}] 至 {string.Join(", ", record.To)}，状态={record.Status}{(record.Error == null ? "" : $"，错误={record.Error}")}",
             !record.Status.Equals("Failed", StringComparison.OrdinalIgnoreCase), ip);
         return record;
@@ -122,7 +122,16 @@ public sealed class InfraIoApp(
         if (!dryRun)
         {
             var rec = RequireBook(bookId);
-            access.Log(actor, bookId, $"import.{kind.ToString().ToLowerInvariant()}", rec.Code,
+            var action = kind switch
+            {
+                ImportEntityKind.Accounts => AuditAction.ImportAccounts,
+                ImportEntityKind.Contacts => AuditAction.ImportContacts,
+                ImportEntityKind.Items => AuditAction.ImportItems,
+                ImportEntityKind.ExchangeRates => AuditAction.ImportExchangeRates,
+                ImportEntityKind.OpeningBalances => AuditAction.ImportOpeningBalances,
+                _ => throw new ArgumentException($"不支持的导入类型：{kind}")
+            };
+            access.Log(actor, bookId, action, rec.Code,
                 $"批量导入 {kind}：总计 {result.TotalRows} 行，有效 {result.ValidRows}，已导入 {result.ImportedCount}，跳过 {result.SkippedCount}，错误 {result.Errors.Count}",
                 result.Errors.Count == 0, ip);
         }
@@ -160,7 +169,7 @@ public sealed class InfraIoApp(
         var actor = access.RequireActiveUser(userId);
         access.RequirePermission(userId, bookId, Permissions.SettingsRead);
         var snapshot = packages.ExportBookPackage(bookId, packageCode, name);
-        access.Log(actor, bookId, "config_package.exported", snapshot.PackageCode,
+        access.Log(actor, bookId, AuditAction.ConfigPackageExported, snapshot.PackageCode,
             $"导出配置包 {snapshot.PackageCode}（科目 {snapshot.Accounts.Count}、税种 {snapshot.Taxes.Count}、税务映射 {snapshot.FiscalPositions.Count}、付款条件 {snapshot.PaymentTerms.Count}、仓库 {snapshot.Locations.Count}）",
             true, ip);
         return snapshot;
@@ -173,7 +182,7 @@ public sealed class InfraIoApp(
         var r = packages.ApplyPackage(bookId, pkg, dryRun);
         if (!dryRun)
         {
-            access.Log(actor, bookId, "config_package.applied", r.PackageCode,
+            access.Log(actor, bookId, AuditAction.ConfigPackageApplied, r.PackageCode,
                 $"应用配置包 {r.PackageCode} 至账套 {r.BookCode}：科目 +{r.AccountsAdded}，税种 +{r.TaxesAdded}，税务映射 +{r.FiscalPositionsAdded}，付款条件 +{r.PaymentTermsAdded}，仓库 +{r.LocationsAdded}",
                 true, ip);
         }

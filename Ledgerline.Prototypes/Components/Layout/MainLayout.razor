@@ -122,7 +122,7 @@
 
     void SwitchCompany(string code)
     {
-        Book.Write(Permissions.BooksRead, ApprovalRequirement.Exempt("切换页面上的公司，不过账"), "ui.company.opened", gl => gl.OpenCompany(code), code);
+        Book.Write(Permissions.BooksRead, ApprovalRequirement.Exempt("切换页面上的公司，不过账"), AuditAction.UiCompanyOpened, gl => gl.OpenCompany(code), code);
         Nav.NavigateTo(Nav.Uri, forceLoad: true);
     }
 

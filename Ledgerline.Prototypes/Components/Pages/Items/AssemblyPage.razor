@@ -196,7 +196,7 @@
         try
         {
             // 组装连同消耗、产出两张单据一起过账：一处出错整笔退回。权限、审计动作与 InventoryApp.Assemble 相同。
-            rec = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存组装"), "inventory.assembly.posted", gl =>
+            rec = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存组装"), AuditAction.InventoryAssemblyPosted, gl =>
             {
                 gl.M.RequireModule(BookModule.Manufacturing);
                 var item = gl.M.ItemById(_asmItem) ?? throw new ArgumentException($"找不到商品 #{_asmItem}");

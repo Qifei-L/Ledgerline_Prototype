@@ -770,7 +770,7 @@ public sealed class McpDispatcherService(
     object ExecutePostVoucher(Caller c, JsonElement args) =>
         exec.Write(c, Permissions.GlPost,
             ApprovalRequirement.Check(gl => LedgerApp.DocApproval(gl, ParseVoucherReq(gl, args))),
-            "mcp.post_voucher", gl =>
+            AuditAction.McpPostVoucher, gl =>
         {
             var req = ParseVoucherReq(gl, args);
             var doc = GlOps.Post(gl, req);
@@ -801,7 +801,7 @@ public sealed class McpDispatcherService(
         var side = NormalizePaymentSide(GetString(args, "side"));
         return exec.Write(c, DirectPaymentPermission(side),
             ApprovalRequirement.Check(gl => FinanceApp.DirectPaymentApproval(gl, ParseDirectPaymentReq(gl, args))),
-            "mcp.post_direct_payment", gl =>
+            AuditAction.McpPostDirectPayment, gl =>
         {
             var req = ParseDirectPaymentReq(gl, args);
             var doc = gl.PostDirectPayment(req);
@@ -822,7 +822,7 @@ public sealed class McpDispatcherService(
     }
 
     object ExecuteCreateTax(Caller c, JsonElement args) =>
-        exec.Write(c, Permissions.TaxManage, TaxSetup, "mcp.create_tax", gl =>
+        exec.Write(c, Permissions.TaxManage, TaxSetup, AuditAction.McpCreateTax, gl =>
         {
             var tax = GlOps.PutTax(gl.M, ParseTaxReq(args));
             return (tax.Code, View: FormatTax(gl, tax));

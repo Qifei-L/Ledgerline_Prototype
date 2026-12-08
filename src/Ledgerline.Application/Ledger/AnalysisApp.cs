@@ -24,11 +24,11 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
         });
 
     public SavedView SaveView(Caller c, ViewReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.view.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisViewSaved,
             gl => Snapshot.Copy(gl.SaveView(r.Page ?? "items", r.Name, r.Filters ?? new())), v => $"{v.Page} / {v.Name}");
 
     public DeletedView<int> DeleteView(Caller c, string page, string name) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.view.deleted",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisViewDeleted,
             gl => new DeletedView<int>(gl.Views.RemoveAll(v => v.Page == page && v.Name == name)), _ => $"{page} / {name}");
 
     // ---------- 分析模式 ----------
@@ -58,10 +58,10 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ReportsRead, gl => Snapshot.CopyAll(gl.Analyses.Where(a => page == null || a.Page == page)));
 
     public SavedAnalysis SaveAnalysis(Caller c, SaveAnalysisReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.analysis.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisAnalysisSaved,
             gl => Snapshot.Copy(gl.SaveAnalysis(r.Page, r.Name, r.Layout)), v => $"{v.Page} / {v.Name}");
 
     public DeletedView<int> DeleteAnalysis(Caller c, string page, string name) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.analysis.deleted",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisAnalysisDeleted,
             gl => new DeletedView<int>(gl.Analyses.RemoveAll(a => a.Page == page && a.Name == name)), _ => $"{page} / {name}");
 }

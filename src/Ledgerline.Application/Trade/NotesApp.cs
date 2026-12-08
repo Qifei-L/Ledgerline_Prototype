@@ -25,7 +25,9 @@ public sealed class NotesApp(BookCommandExecutor exec)
     {
         var kind = isDebitNote ? NoteText.ParseDebitSide(r.Side) : NoteText.ParseCreditSide(r.Side);
         return exec.Write(c, kind.IsSales() ? Permissions.ArWrite : Permissions.ApWrite,
-            ApprovalRequirement.Check(gl => DraftCreateApproval(gl, kind, r)), Action(isDebitNote, r.PostImmediately ? "posted" : "created"), gl =>
+            ApprovalRequirement.Check(gl => DraftCreateApproval(gl, kind, r)), r.PostImmediately
+                ? (isDebitNote ? AuditAction.TradeDebitNotePosted : AuditAction.TradeCreditMemoPosted)
+                : (isDebitNote ? AuditAction.TradeDebitNoteCreated : AuditAction.TradeCreditMemoCreated), gl =>
             {
                 var draft = NoteOps.NewNoteDraft(gl, kind, r);
                 if (!r.PostImmediately) return (NoteView)DraftOf(gl, draft);
@@ -37,7 +39,9 @@ public sealed class NotesApp(BookCommandExecutor exec)
     /// 从原发票复制出通知单；PostImmediately 时直接过账。
     public NoteView CopyFromInvoice(Caller c, bool isDebitNote, CopyFromInvoiceReq r) =>
         exec.Write(c, CopyPerm(r), ApprovalRequirement.Check(gl => CopyApproval(gl, isDebitNote, r)),
-            Action(isDebitNote, r.PostImmediately ? "copied_and_posted" : "copied"), gl =>
+            r.PostImmediately
+                ? (isDebitNote ? AuditAction.TradeDebitNoteCopiedAndPosted : AuditAction.TradeCreditMemoCopiedAndPosted)
+                : (isDebitNote ? AuditAction.TradeDebitNoteCopied : AuditAction.TradeCreditMemoCopied), gl =>
             {
                 var orig = gl.Doc(r.InvoiceNo) ?? throw new NotFoundDomainException($"找不到原发票：{r.InvoiceNo}");
                 var isSales = orig.Kind == GlKind.SalesInvoice;
@@ -52,25 +56,26 @@ public sealed class NotesApp(BookCommandExecutor exec)
 
     public DraftNoteView UpdateNote(Caller c, bool isDebitNote, string no, NoteDraftReq r) =>
         exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Exempt(isDebitNote ? "借项通知单草稿修改" : "贷项通知单草稿修改"),
-            Action(isDebitNote, "saved"), gl => DraftOf(gl, NoteOps.UpdateNoteDraft(gl, no, r)), v => v.No);
+            isDebitNote ? AuditAction.TradeDebitNoteSaved : AuditAction.TradeCreditMemoSaved, gl => DraftOf(gl, NoteOps.UpdateNoteDraft(gl, no, r)), v => v.No);
 
     public DeletedView<string> DeleteNote(Caller c, bool isDebitNote, string no) =>
         exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Exempt(isDebitNote ? "借项通知单草稿删除" : "贷项通知单草稿删除"),
-            Action(isDebitNote, "deleted"), gl =>
+            isDebitNote ? AuditAction.TradeDebitNoteDeleted : AuditAction.TradeCreditMemoDeleted, gl =>
             {
                 NoteOps.DeleteNoteDraft(gl, no);
                 return new DeletedView<string>(no);
             }, v => v.Deleted);
 
     public PostedNoteView PostNote(Caller c, bool isDebitNote, string no, PostNoteReq? r) =>
-        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Check(gl => DraftPostApproval(gl, no)), Action(isDebitNote, "posted"), gl =>
+        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Check(gl => DraftPostApproval(gl, no)),
+            isDebitNote ? AuditAction.TradeDebitNotePosted : AuditAction.TradeCreditMemoPosted, gl =>
         {
             var (_, doc) = NoteOps.PostNoteDraft(gl, no, r);
             return PostedOf(gl, doc);
         }, v => $"{no} → {v.No}");
 
     public CreditMemoAppliedView ApplyCreditMemo(Caller c, string no, ApplyCreditMemoReq r) =>
-        exec.Write(c, ApplyPermByNo(no), ApprovalRequirement.Exempt("贷项通知单核销"), "trade.credit_memo.applied", gl =>
+        exec.Write(c, ApplyPermByNo(no), ApprovalRequirement.Exempt("贷项通知单核销"), AuditAction.TradeCreditMemoApplied, gl =>
         {
             var (appNo, e) = NoteOps.ApplyCreditMemo(gl, no, r);
             return new CreditMemoAppliedView(appNo, e.DocNo, e.No, e.Open, e.Remaining, e.RemainingLcy);
@@ -92,27 +97,27 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => ReturnOrderOf(gl, ReturnOrderOps.Order(gl.M, no)));
 
     public ReturnOrderView NewReturnOrder(Caller c, ReturnOrderReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), "trade.return_order.created",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), AuditAction.TradeReturnOrderCreated,
             gl => ReturnOrderOf(gl, ReturnOrderOps.NewReturnOrder(gl, r)), v => v.No);
 
     public ReturnDocView ReceiveReturn(Caller c, string no, ReturnActionReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnFulfillApproval(gl, no, r)), "trade.return_order.received",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnFulfillApproval(gl, no, r)), AuditAction.TradeReturnOrderReceived,
             gl => ReturnDoc(gl, ReturnOrderOps.ReceiveSalesReturn(gl, no, r)), v => $"{no} → {v.No}");
 
     public ReturnDocView ShipReturn(Caller c, string no, ReturnActionReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnFulfillApproval(gl, no, r)), "trade.return_order.shipped",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnFulfillApproval(gl, no, r)), AuditAction.TradeReturnOrderShipped,
             gl => ReturnDoc(gl, ReturnOrderOps.ShipPurchaseReturn(gl, no, r)), v => $"{no} → {v.No}");
 
     public PostedNoteView CreditReturn(Caller c, string no, ReturnActionReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnCreditApproval(gl, no, r)), "trade.return_order.credited",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnCreditApproval(gl, no, r)), AuditAction.TradeReturnOrderCredited,
             gl => PostedOf(gl, ReturnOrderOps.CreditReturnOrder(gl, no, r)), v => $"{no} → {v.No}");
 
     public ReturnDocView UndoReturnReceipt(Caller c, string no, UndoLinesReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("撤销销售退货收货"), "trade.return_receipt.undone",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("撤销销售退货收货"), AuditAction.TradeReturnReceiptUndone,
             gl => ReturnDoc(gl, ReturnOrderOps.UndoReturnReceipt(gl, no, r)), v => $"{no} → {v.No}");
 
     public ReturnDocView UndoReturnShipment(Caller c, string no, UndoLinesReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("撤销采购退货发货"), "trade.return_shipment.undone",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("撤销采购退货发货"), AuditAction.TradeReturnShipmentUndone,
             gl => ReturnDoc(gl, ReturnOrderOps.UndoReturnShipment(gl, no, r)), v => $"{no} → {v.No}");
 
     // ---------- 已退未开票 ----------
@@ -130,8 +135,6 @@ public sealed class NotesApp(BookCommandExecutor exec)
         });
 
     // ---------- 权限、审批 ----------
-
-    static string Action(bool isDebitNote, string what) => $"trade.{(isDebitNote ? "debit_note" : "credit_memo")}.{what}";
 
     static string NoteNo(NoteView v) => v switch { DraftNoteView d => d.No, PostedNoteView p => p.No, _ => "" };
 

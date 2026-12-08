@@ -80,7 +80,7 @@
         // 和 InventoryApp.AdjustCost 同一权限、同一审计动作；这里按商品编号筛选。
         try
         {
-            n = Book.Write(Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), "inventory.cost.adjusted",
+            n = Book.Write(Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryCostAdjusted,
                 gl => gl.AdjustCost(Item is { } i ? [i] : null), v => v.ToString());
         }
         catch (Exception ex) { _err = ex.Message; return; }

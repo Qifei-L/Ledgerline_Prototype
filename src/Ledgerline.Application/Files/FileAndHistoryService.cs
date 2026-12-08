@@ -109,7 +109,7 @@ public sealed class FileCenterService(
         int? entityId = null,
         string? entityCode = null,
         IEnumerable<string>? tags = null) =>
-        exec.Write(caller, WritePermission(caller), NoPosting, "file.uploaded", gl =>
+        exec.Write(caller, WritePermission(caller), NoPosting, AuditAction.FileUploaded, gl =>
     {
         var bookId = caller.BookId;
         var safeName = NormalizeFileName(fileName);
@@ -162,7 +162,7 @@ public sealed class FileCenterService(
         });
 
     public StoredAttachment AttachOrRelink(Caller caller, int attachmentId, RelinkFileReq req) =>
-        exec.Write(caller, WritePermission(caller), NoPosting, "file.relinked", gl =>
+        exec.Write(caller, WritePermission(caller), NoPosting, AuditAction.FileRelinked, gl =>
         {
             var att = store.FindById(attachmentId);
             if (att == null || att.BookId != caller.BookId)
@@ -178,7 +178,7 @@ public sealed class FileCenterService(
         }, a => $"#{a.Id} {a.FileName} → {a.EntityType} {a.EntityCode}".TrimEnd());
 
     public void Delete(Caller caller, int attachmentId) =>
-        exec.Write(caller, WritePermission(caller), NoPosting, "file.deleted", gl =>
+        exec.Write(caller, WritePermission(caller), NoPosting, AuditAction.FileDeleted, gl =>
         {
             var att = store.FindById(attachmentId);
             if (att == null || att.BookId != caller.BookId)
@@ -293,7 +293,7 @@ public sealed class DocumentHistoryService(
     ];
 
     public DocumentArchiveVersion ArchiveDocument(Caller caller, CreateArchiveReq req) =>
-        exec.Write(caller, WritePermission(caller), NoPosting, "history.archived", gl =>
+        exec.Write(caller, WritePermission(caller), NoPosting, AuditAction.HistoryArchived, gl =>
     {
         var actor = access.RequireActiveUser(caller.UserId);
 
@@ -375,7 +375,7 @@ public sealed class DocumentHistoryService(
     }
 
     public IReadOnlyList<FieldChangeEntry> RecordDiff(Caller caller, RecordFieldChangesReq req) =>
-        exec.Write(caller, WritePermission(caller), NoPosting, "history.changes.recorded", gl =>
+        exec.Write(caller, WritePermission(caller), NoPosting, AuditAction.HistoryChangesRecorded, gl =>
     {
         var actor = access.RequireActiveUser(caller.UserId);
         var actorName = string.IsNullOrWhiteSpace(actor.DisplayName) ? actor.Username : actor.DisplayName;

@@ -21,11 +21,11 @@ public sealed class UiBook(BookCommandExecutor exec, MultiBookManager books, IUs
     public T Read<T>(string permission, Func<GlBook, T> query) => exec.Read(Me, permission, query);
 
     /// 写：在账套锁内改，写完保存并记审计（动作名固定，对象由 target 从结果里取）。
-    public T Write<T>(string permission, ApprovalRequirement approval, string auditAction, Func<GlBook, T> command, Func<T, string>? target = null) =>
+    public T Write<T>(string permission, ApprovalRequirement approval, AuditAction auditAction, Func<GlBook, T> command, Func<T, string>? target = null) =>
         exec.Write(Me, permission, approval, auditAction, command, target);
 
     /// 没有返回值的写。
-    public void Write(string permission, ApprovalRequirement approval, string auditAction, Action<GlBook> command, string? target = null) =>
+    public void Write(string permission, ApprovalRequirement approval, AuditAction auditAction, Action<GlBook> command, string? target = null) =>
         exec.Write(Me, permission, approval, auditAction, gl => { command(gl); return 0; }, _ => target ?? "");
 
     // ---------- 很多页面都要的小东西 ----------

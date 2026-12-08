@@ -22,15 +22,15 @@ public sealed class GovernanceApp(
         exec.Read(c, Permissions.SettingsRead, _ => numbering.List(c.BookId));
 
     public NoSeries CreateNoSeries(Caller c, CreateNoSeriesReq r) =>
-        exec.Write(c, Permissions.SettingsManage, NoPosting, "governance.no_series.created",
+        exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.GovernanceNoSeriesCreated,
             _ => numbering.Create(c.BookId, r), s => s.Code);
 
     public NoSeries UpdateNoSeries(Caller c, string code, UpdateNoSeriesReq r) =>
-        exec.Write(c, Permissions.SettingsManage, NoPosting, "governance.no_series.updated",
+        exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.GovernanceNoSeriesUpdated,
             _ => numbering.Update(c.BookId, code, r), s => s.Code);
 
     public NoSeriesAllocationResult AllocateNextNo(Caller c, string code, DateTime? date) =>
-        exec.Write(c, Permissions.BooksRead, NoPosting, "governance.no_series.allocated",
+        exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceNoSeriesAllocated,
             _ => numbering.AllocateNext(c.BookId, code, date), a => $"{a.SeriesCode} {a.Number}");
 
     public NoSeriesAllocationResult PreviewNextNo(Caller c, string code, DateTime? date) =>
@@ -39,7 +39,7 @@ public sealed class GovernanceApp(
     /// 手工编号校验；reserve 时会占用这个号，算写。
     public ManualNoValidationResult ValidateManualNo(Caller c, string code, string number, bool reserve) =>
         reserve
-            ? exec.Write(c, Permissions.BooksRead, NoPosting, "governance.no_series.reserved",
+            ? exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceNoSeriesReserved,
                 _ => numbering.ValidateManual(c.BookId, code, number, true), v => $"{v.SeriesCode} {v.Number}")
             : exec.Read(c, Permissions.BooksRead, _ => numbering.ValidateManual(c.BookId, code, number, false));
 
@@ -49,15 +49,15 @@ public sealed class GovernanceApp(
         exec.Read(c, Permissions.SettingsRead, _ => approvals.ListRules(c.BookId));
 
     public ApprovalRule CreateApprovalRule(Caller c, CreateApprovalRuleReq r) =>
-        exec.Write(c, Permissions.SettingsManage, NoPosting, "governance.approval_rule.created",
+        exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.GovernanceApprovalRuleCreated,
             _ => approvals.CreateRule(c.BookId, r), x => $"#{x.Id}");
 
     public ApprovalRule UpdateApprovalRule(Caller c, int id, UpdateApprovalRuleReq r) =>
-        exec.Write(c, Permissions.SettingsManage, NoPosting, "governance.approval_rule.updated",
+        exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.GovernanceApprovalRuleUpdated,
             _ => approvals.UpdateRule(c.BookId, id, r), x => $"#{x.Id}");
 
     public int DeleteApprovalRule(Caller c, int id) =>
-        exec.Write(c, Permissions.SettingsManage, NoPosting, "governance.approval_rule.deleted", _ =>
+        exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.GovernanceApprovalRuleDeleted, _ =>
         {
             approvals.DeleteRule(c.BookId, id);
             return id;
@@ -71,7 +71,7 @@ public sealed class GovernanceApp(
     /// 给自己设代理只要账套读权限，给别人设要设置管理权限；本账套要开着“审批代理”功能。
     public ApprovalDelegate CreateApprovalDelegate(Caller c, CreateApprovalDelegateReq r) =>
         exec.Write(c, r.UserId == c.UserId ? Permissions.BooksRead : Permissions.SettingsManage, NoPosting,
-            "governance.approval_delegate.created", gl =>
+            AuditAction.GovernanceApprovalDelegateCreated, gl =>
             {
                 gl.M.RequireModuleFeature(ModuleFeature.ApprovalDelegates);
                 return approvals.CreateDelegate(c.BookId, r);
@@ -79,7 +79,7 @@ public sealed class GovernanceApp(
 
     /// 删自己的代理只要账套读权限，删别人的要设置管理权限。
     public int DeleteApprovalDelegate(Caller c, int id) =>
-        exec.Write(c, Permissions.BooksRead, NoPosting, "governance.approval_delegate.deleted", _ =>
+        exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceApprovalDelegateDeleted, _ =>
         {
             var existing = approvals.FindDelegate(c.BookId, id)
                 ?? throw new NotFoundDomainException($"审批代理配置不存在：#{id}");
@@ -105,7 +105,7 @@ public sealed class GovernanceApp(
         });
 
     public ApprovalRequest SubmitApproval(Caller c, SubmitApprovalReq r) =>
-        exec.Write(c, Permissions.BooksRead, NoPosting, "governance.approval.submitted",
+        exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceApprovalSubmitted,
             _ => approvals.Submit(c.UserId, c.BookId, r), x => $"#{x.Id} {x.DocNo}");
 
     public IReadOnlyList<ApprovalRequest> PendingApprovals(Caller c) =>
@@ -115,14 +115,14 @@ public sealed class GovernanceApp(
         exec.Read(c, Permissions.BooksRead, _ => approvals.ListOverdue(c.BookId, asOfUtc));
 
     public ApprovalRequest Approve(Caller c, int id, string? comment) =>
-        exec.Write(c, Permissions.BooksRead, NoPosting, "governance.approval.approved",
+        exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceApprovalApproved,
             _ => approvals.Approve(c.UserId, c.BookId, id, comment), x => $"#{x.Id} {x.DocNo}");
 
     public ApprovalRequest Reject(Caller c, int id, string? comment) =>
-        exec.Write(c, Permissions.BooksRead, NoPosting, "governance.approval.rejected",
+        exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceApprovalRejected,
             _ => approvals.Reject(c.UserId, c.BookId, id, comment), x => $"#{x.Id} {x.DocNo}");
 
     public ApprovalRequest CancelApproval(Caller c, int id, string? comment) =>
-        exec.Write(c, Permissions.BooksRead, NoPosting, "governance.approval.cancelled",
+        exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceApprovalCancelled,
             _ => approvals.Cancel(c.UserId, c.BookId, id, comment), x => $"#{x.Id} {x.DocNo}");
 }

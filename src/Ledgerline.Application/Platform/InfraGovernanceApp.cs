@@ -164,17 +164,17 @@ public sealed class InfraGovernanceApp(
         exec.Read(c, Permissions.SettingsRead, _ => webhooks.ListSubscriptions(c.BookId));
 
     public WebhookSubscription CreateWebhook(Caller c, CreateWebhookReq r) =>
-        exec.Write(c, Permissions.SettingsManage, NoPosting, "webhook.created",
+        exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.WebhookCreated,
             _ => webhooks.CreateSubscription(c.BookId, c.UserId, r.Name, r.TargetUrl, r.EventPatterns ?? [], r.Secret, r.Active),
             w => $"#{w.Id} {w.Name}");
 
     public WebhookSubscription UpdateWebhook(Caller c, int id, UpdateWebhookReq r) =>
-        exec.Write(c, Permissions.SettingsManage, NoPosting, "webhook.updated",
+        exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.WebhookUpdated,
             _ => webhooks.UpdateSubscription(c.BookId, id, r.Name, r.TargetUrl, r.EventPatterns, r.Secret, r.Active),
             w => $"#{w.Id} {w.Name}");
 
     public int DeleteWebhook(Caller c, int id) =>
-        exec.Write(c, Permissions.SettingsManage, NoPosting, "webhook.deleted", _ =>
+        exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.WebhookDeleted, _ =>
         {
             if (!webhooks.DeleteSubscription(c.BookId, id))
                 throw new NotFoundDomainException($"Webhook 订阅不存在：#{id}");

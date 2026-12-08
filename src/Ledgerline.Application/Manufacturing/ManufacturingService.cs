@@ -210,7 +210,7 @@ public sealed class ManufacturingService(
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListBoms(caller.BookId, code, parentItemCode)));
 
     public ProductionBom CreateBom(Caller caller, CreateBomReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.bom_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgBomCreated, gl =>
     {
         var bookId = caller.BookId;
         var code = NormalizeCode(req.Code, "BOM 编号");
@@ -246,7 +246,7 @@ public sealed class ManufacturingService(
     }, r => $"{r.Code}:{r.Version}");
 
     public ProductionBom UpdateBom(Caller caller, int bomId, UpdateBomReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.bom_updated", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgBomUpdated, gl =>
     {
         var bookId = caller.BookId;
         ProductionBom saved;
@@ -279,7 +279,7 @@ public sealed class ManufacturingService(
     }, r => $"{r.Code}:{r.Version}");
 
     public ProductionBom CertifyBom(Caller caller, int bomId) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.bom_certified", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgBomCertified, gl =>
     {
         var bookId = caller.BookId;
         ProductionBom saved;
@@ -301,7 +301,7 @@ public sealed class ManufacturingService(
     }, r => $"{r.Code}:{r.Version}");
 
     public ProductionBom CloseBom(Caller caller, int bomId) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.bom_closed", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgBomClosed, gl =>
     {
         ProductionBom saved;
         lock (_opLock)
@@ -322,7 +322,7 @@ public sealed class ManufacturingService(
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListWorkCenters(caller.BookId)));
 
     public WorkCenter CreateWorkCenter(Caller caller, CreateWorkCenterReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.work_center_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgWorkCenterCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Routings);
         var bookId = caller.BookId;
@@ -353,7 +353,7 @@ public sealed class ManufacturingService(
     }, r => r.Code);
 
     public WorkCenter UpdateWorkCenter(Caller caller, int workCenterId, UpdateWorkCenterReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.work_center_updated", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgWorkCenterUpdated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Routings);
 
@@ -382,7 +382,7 @@ public sealed class ManufacturingService(
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListRoutings(caller.BookId, code)));
 
     public Routing CreateRouting(Caller caller, CreateRoutingReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.routing_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgRoutingCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Routings);
         var bookId = caller.BookId;
@@ -413,7 +413,7 @@ public sealed class ManufacturingService(
     }, r => $"{r.Code}:{r.Version}");
 
     public Routing UpdateRouting(Caller caller, int routingId, UpdateRoutingReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.routing_updated", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgRoutingUpdated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Routings);
         var bookId = caller.BookId;
@@ -441,7 +441,7 @@ public sealed class ManufacturingService(
     }, r => $"{r.Code}:{r.Version}");
 
     public Routing CertifyRouting(Caller caller, int routingId) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.routing_certified", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgRoutingCertified, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Routings);
         var bookId = caller.BookId;
@@ -874,7 +874,7 @@ public sealed class ManufacturingService(
             ?? throw new NotFoundDomainException($"生产订单不存在：#{orderId}")));
 
     public ProductionOrder CreateOrder(Caller caller, CreateProductionOrderReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.order_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgOrderCreated, gl =>
     {
         var bookId = caller.BookId;
         if (req.Quantity <= 0m)
@@ -954,7 +954,7 @@ public sealed class ManufacturingService(
     }, r => r.No);
 
     public ProductionOrder ReleaseOrder(Caller caller, int orderId) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.order_released", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgOrderReleased, gl =>
     {
         var bookId = caller.BookId;
         ProductionOrder saved;
@@ -992,7 +992,7 @@ public sealed class ManufacturingService(
     }, r => r.No);
 
     public ProductionOrder ReportShopfloor(Caller caller, int orderId, ReportShopfloorReq req) =>
-        exec.Write(caller, Permissions.GlPost, MfgPosting, "mfg.shopfloor_reported", gl =>
+        exec.Write(caller, Permissions.GlPost, MfgPosting, AuditAction.MfgShopfloorReported, gl =>
     {
         var bookId = caller.BookId;
         if (req.GoodQty < 0m || req.ScrapQty < 0m || req.MaterialCost < 0m || req.SetupMinutes < 0m || req.RunMinutes < 0m)
@@ -1188,7 +1188,7 @@ public sealed class ManufacturingService(
     /// Finishes a Released production order, posts real inventory production output (when finished item is an inventory item
     /// with positive completed qty) or falls back to a balanced G/L variance voucher for 100% scrapped / non-inventory orders.
     public FinishProductionOrderResult FinishOrder(Caller caller, int orderId, FinishProductionOrderReq? req = null) =>
-        exec.Write(caller, Permissions.GlPost, MfgPosting, "mfg.order_finished", gl =>
+        exec.Write(caller, Permissions.GlPost, MfgPosting, AuditAction.MfgOrderFinished, gl =>
     {
         var bookId = caller.BookId;
         lock (_opLock)
@@ -1303,7 +1303,7 @@ public sealed class ManufacturingService(
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListSubcontractOrders(caller.BookId, productionOrderId)));
 
     public SubcontractOrder CreateSubcontract(Caller caller, CreateSubcontractReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "mfg.subcontract_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgSubcontractCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Subcontracting);
         var bookId = caller.BookId;
@@ -1363,7 +1363,7 @@ public sealed class ManufacturingService(
     }, r => r.No);
 
     public SettleSubcontractResult ReceiveAndSettleSubcontract(Caller caller, int subcontractId, SettleSubcontractReq? req = null) =>
-        exec.Write(caller, Permissions.GlPost, MfgPosting, "mfg.subcontract_settled", gl =>
+        exec.Write(caller, Permissions.GlPost, MfgPosting, AuditAction.MfgSubcontractSettled, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Subcontracting);
         var bookId = caller.BookId;

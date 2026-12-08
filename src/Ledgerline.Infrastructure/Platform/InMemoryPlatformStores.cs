@@ -1,5 +1,6 @@
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Prototypes.GeneralLedger;
 
 namespace Ledgerline.Infrastructure.Platform;
 
@@ -354,7 +355,7 @@ public sealed class InMemoryAuthAuditStore : IAuthAuditStore
             if (userId is int uid) q = q.Where(e => e.UserId == uid);
             if (bookId is int bid) q = q.Where(e => e.BookId == bid);
             if (!string.IsNullOrWhiteSpace(actionPrefix))
-                q = q.Where(e => e.Action.StartsWith(actionPrefix.Trim(), StringComparison.OrdinalIgnoreCase));
+                q = q.Where(e => e.Action.Code().StartsWith(actionPrefix.Trim(), StringComparison.OrdinalIgnoreCase));
             return q.OrderByDescending(e => e.Id).Take(limit).ToList();
         }
     }

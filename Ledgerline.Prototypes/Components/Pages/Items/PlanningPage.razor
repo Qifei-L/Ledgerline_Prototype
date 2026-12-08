@@ -175,7 +175,7 @@
         // 全部订单一起生成：有一张出错就都不生成（和 InventoryApp.CarryOutPlanning 同一权限、同一审计动作）。
         try
         {
-            orders = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("补货计划"), "inventory.planning.carried_out",
+            orders = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("补货计划"), AuditAction.InventoryPlanningCarriedOut,
                 gl => gl.Atomic(() => WarehouseOps.CarryOut(gl, _carryDate!.Value, _carryLoc)).Select(o => o.No).ToList(), v => string.Join(",", v));
         }
         catch (Exception ex) { _err = ex.Message; return; }

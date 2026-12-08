@@ -53,14 +53,14 @@ public sealed class LedgerApp(BookCommandExecutor exec)
     public CompanyView Company(Caller c) => exec.Read(c, Permissions.BooksRead, gl => LedgerViews.Company(gl.Company));
 
     public CompanyView OpenCompany(Caller c, string code) =>
-        exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt("账套管理"), "ledger.company.opened", gl =>
+        exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt("账套管理"), AuditAction.LedgerCompanyOpened, gl =>
         {
             gl.OpenCompany(code);
             return LedgerViews.Company(gl.Company);
         }, v => v.Code);
 
     public ResetView Reset(Caller c, ResetReq? r) =>
-        exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt("账套管理"), "ledger.book.reset", gl =>
+        exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt("账套管理"), AuditAction.LedgerBookReset, gl =>
         {
             gl.Reset(r?.Empty ?? false);
             return new ResetView(gl.Company.Code, r?.Empty == true ? "空账（只有基础设置）" : "演示账簿");
@@ -69,25 +69,25 @@ public sealed class LedgerApp(BookCommandExecutor exec)
     // ---------- 科目 ----------
 
     public AccountView AddAccount(Caller c, AccountReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), "ledger.account.created", gl =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountCreated, gl =>
         {
             var a = GlOps.AddGlAccount(gl, r);
             return new AccountView(a.Id, a.Code, a.Name, a.Label);
         }, v => v.Code);
 
     public string RenameAccount(Caller c, string code, RenameReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), "ledger.account.renamed",
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountRenamed,
             gl => GlOps.RenameAccount(gl.M, code, r.Name).Label, v => v);
 
     public AccountSettingsView SetAccountSettings(Caller c, string code, AccountSettingsReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), "ledger.account.settings_changed", gl =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountSettingsChanged, gl =>
         {
             var i = GlOps.SetAccountSettings(gl, code, r);
             return new AccountSettingsView(code, i.Blocked, i.DirectPosting, i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId));
         }, v => v.Code);
 
     public AccountCodeView RenameAccountCode(Caller c, int id, RenameCodeReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), "ledger.account.code_changed", gl =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountCodeChanged, gl =>
         {
             var a = GlOps.RenameAccountCode(gl.M, id, r.Code);
             return new AccountCodeView(a.Id, a.Code, a.Name);
@@ -95,7 +95,7 @@ public sealed class LedgerApp(BookCommandExecutor exec)
 
     /// 删除科目: refused when it has entries, or (检查科目使用情况 on) when a setup still points to it.
     public DeletedView<string> DeleteAccount(Caller c, string code) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), "ledger.account.deleted",
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountDeleted,
             gl => new DeletedView<string>(GlOps.DeleteAccount(gl, code).Label), v => v.Deleted);
 
     public IReadOnlyList<ChartRowView> Chart(Caller c, DateTime? from, DateTime? to) =>
@@ -119,7 +119,7 @@ public sealed class LedgerApp(BookCommandExecutor exec)
             Enum.GetValues<BookModule>().Select(m => new ModuleView(m.ToString(), m.Text(), gl.M.ModuleOn(m))).ToList());
 
     public ModuleView SetModule(Caller c, ModuleSwitchReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "ledger.module.switched", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerModuleSwitched, gl =>
         {
             var m = BookModuleText.Parse(r.Module);
             gl.M.SetModule(m, r.On);
@@ -137,7 +137,7 @@ public sealed class LedgerApp(BookCommandExecutor exec)
     public GlSettingsView Settings(Caller c) => exec.Read(c, Permissions.SettingsRead, SettingsOf);
 
     public GlSettingsView SetSettings(Caller c, SettingsReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "ledger.settings.changed", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerSettingsChanged, gl =>
         {
             GlOps.SetSettings(gl, r);
             return SettingsOf(gl);
@@ -153,11 +153,11 @@ public sealed class LedgerApp(BookCommandExecutor exec)
             .Select(x => new ChangeLogView(x.No, x.Time.ToString("yyyy-MM-dd HH:mm"), x.User, x.Table, x.Record, x.Field, x.Old, x.New, x.Type)).ToList());
 
     public string SetDefaultDims(Caller c, DimDefaultReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "ledger.default_dimensions.changed",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerDefaultDimensionsChanged,
             gl => GlOps.SetDefaultDims(gl, r), _ => $"{r.Table} {r.Key}");
 
     public BudgetSavedView SetBudget(Caller c, List<BudgetReq> rows) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "ledger.budget.saved", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerBudgetSaved, gl =>
         {
             foreach (var b in rows) GlOps.SetBudget(gl, b);
             return new BudgetSavedView(rows.Count);
@@ -166,29 +166,29 @@ public sealed class LedgerApp(BookCommandExecutor exec)
     // ---------- 记账凭证、冲销、年结 ----------
 
     public PostedView Post(Caller c, DocReq r) =>
-        exec.Write(c, DocPermission(r.Type), ApprovalRequirement.Check(gl => DocApproval(gl, r)), "ledger.document.posted",
+        exec.Write(c, DocPermission(r.Type), ApprovalRequirement.Check(gl => DocApproval(gl, r)), AuditAction.LedgerDocumentPosted,
             gl => LedgerViews.Timed(gl, () => GlOps.Post(gl, r)), v => v.Document.No);
 
     public PostedView Reverse(Caller c, string no, ReverseReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), "ledger.document.reversed",
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.LedgerDocumentReversed,
             gl => LedgerViews.Timed(gl, () => GlOps.Reverse(gl, no, r)), v => $"{no} → {v.Document.No}");
 
     public RegisterView ReverseTransaction(Caller c, int entryNo, ReverseReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), "ledger.transaction.reversed",
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.LedgerTransactionReversed,
             gl => LedgerViews.Register(gl, gl.ReverseTransaction(entryNo, r?.Correction, r?.ReasonCode)), v => $"#{entryNo} → register {v.Register}");
 
     public RegisterView ReverseRegister(Caller c, int registerNo, ReverseReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), "ledger.register.reversed",
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.LedgerRegisterReversed,
             gl => LedgerViews.Register(gl, gl.ReverseRegister(registerNo, r?.Correction, r?.ReasonCode)), v => $"register {registerNo} → {v.Register}");
 
     public RegisterView CloseYear(Caller c, CloseYearReq r) =>
-        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), "ledger.year.closed",
+        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), AuditAction.LedgerYearClosed,
             gl => LedgerViews.Register(gl, gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account))),
             v => $"{r.Year} → register {v.Register}");
 
     /// 批量生成演示单据并过账（压力测试用）。
     public object Bulk(Caller c, BulkReq? r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("批量导入"), "ledger.bulk.loaded", gl =>
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("批量导入"), AuditAction.LedgerBulkLoaded, gl =>
         {
             r ??= new BulkReq();
             return Ledgerline.Prototypes.GeneralLedger.Bulk.Load(gl, r, Ledgerline.Prototypes.GeneralLedger.Bulk.Generate(r));
@@ -197,7 +197,7 @@ public sealed class LedgerApp(BookCommandExecutor exec)
     // ---------- 期间 ----------
 
     public PeriodWindowView SetPeriod(Caller c, PeriodReq r) =>
-        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), "ledger.posting_window.changed", gl =>
+        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), AuditAction.LedgerPostingWindowChanged, gl =>
         {
             GlOps.SetPeriod(gl, r);
             return new PeriodWindowView(D(gl.AllowFrom), D(gl.AllowTo));
@@ -207,14 +207,14 @@ public sealed class LedgerApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.GlRead, gl => new ClosedPeriodsView(gl.ClosedMonths.OrderBy(x => x).ToList(), D(gl.AllowFrom), D(gl.AllowTo)));
 
     public MonthClosedView CloseMonth(Caller c, int year, int month) =>
-        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), "ledger.month.closed", gl =>
+        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), AuditAction.LedgerMonthClosed, gl =>
         {
             var ym = gl.CloseMonth(year, month);
             return new MonthClosedView(ym, gl.ClosedMonths.OrderBy(x => x).ToList());
         }, v => v.Closed);
 
     public MonthReopenedView ReopenMonth(Caller c, int year, int month) =>
-        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), "ledger.month.reopened", gl =>
+        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), AuditAction.LedgerMonthReopened, gl =>
         {
             var ym = gl.ReopenMonth(year, month);
             return new MonthReopenedView(ym, gl.ClosedMonths.OrderBy(x => x).ToList());

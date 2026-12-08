@@ -59,7 +59,7 @@ public sealed class RateSourceService
             throw new ArgumentException($"汇率源 {provider.Info.Code} 在 {effectiveDate:yyyy-MM-dd} 未返回任何汇率数据");
 
         var (bookCurrency, rateDate, currenciesAdded, ratesRecorded, syncedCurrencies) = _exec.Write(
-            c, Permissions.SettingsManage, NoPosting, "rates.synced",
+            c, Permissions.SettingsManage, NoPosting, AuditAction.RatesSynced,
             gl => WriteRates(gl, provider, fetched),
             _ => provider.Info.Code);
 

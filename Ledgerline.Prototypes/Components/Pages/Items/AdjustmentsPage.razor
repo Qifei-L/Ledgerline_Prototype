@@ -333,7 +333,7 @@ else
         try
         {
             // 权限、审计动作与 LedgerApp.Post 过账库存调整单相同（调整单不走审批）；整张单一处出错整笔退回。
-            no = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调整"), "ledger.document.posted",
+            no = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调整"), AuditAction.LedgerDocumentPosted,
                 gl => gl.Atomic(() => GlOps.Post(gl, new DocReq("adjustment", _date!.Value, null, _location, null, lines, ReasonCode: _reason))).No,
                 v => v);
         }

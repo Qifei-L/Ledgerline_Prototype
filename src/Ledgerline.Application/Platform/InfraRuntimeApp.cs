@@ -54,7 +54,7 @@ public sealed class InfraRuntimeApp(
         access.Log(
             actor,
             null,
-            "secret.updated",
+            AuditAction.SecretUpdated,
             meta.Key,
             $"更新运行时密钥 {meta.Key}（来源：{meta.Source}）",
             true,
@@ -71,7 +71,7 @@ public sealed class InfraRuntimeApp(
             access.Log(
                 actor,
                 null,
-                "secret.deleted",
+                AuditAction.SecretDeleted,
                 key.Trim().ToUpperInvariant(),
                 $"删除加密内存库密钥 {key.Trim().ToUpperInvariant()}",
                 true,
@@ -126,7 +126,7 @@ public sealed class InfraRuntimeApp(
         access.Log(
             actor,
             meta.SourceBookId,
-            "backup.created",
+            AuditAction.BackupCreated,
             meta.BackupId,
             $"创建账套 {meta.SourceBookCode} 快照备份（{meta.SizeBytes} bytes, automatic={meta.IsAutomatic}）",
             true,
@@ -181,7 +181,7 @@ public sealed class InfraRuntimeApp(
         access.Log(
             actor,
             created.Id,
-            "backup.restored",
+            AuditAction.BackupRestored,
             meta.BackupId,
             $"将备份 {meta.BackupId} 恢复为新账套 #{created.Id} {created.Code}（{created.Name}）",
             true,
@@ -215,7 +215,7 @@ public sealed class InfraRuntimeApp(
         access.Log(
             actor,
             meta.SourceBookId,
-            "backup.deleted",
+            AuditAction.BackupDeleted,
             meta.BackupId,
             $"删除账套 {meta.SourceBookCode} 备份 {meta.BackupId}",
             true,
@@ -247,7 +247,7 @@ public sealed class InfraRuntimeApp(
         access.Log(
             actor,
             a.BookId,
-            "residency.assigned",
+            AuditAction.ResidencyAssigned,
             a.BookCode,
             $"变更账套 {a.BookCode} 数据驻留区域为 {a.RegionCode}（分片 {a.DatabaseShard}）",
             true,

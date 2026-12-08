@@ -104,7 +104,7 @@ public sealed class JobSchedulerService(
             CreatedByUserId = actorUserId
         });
 
-        access.Log(actor, created.BookId, "job.enqueued", $"{created.JobType}#{created.Id}",
+        access.Log(actor, created.BookId, AuditAction.JobEnqueued, $"{created.JobType}#{created.Id}",
             $"入队后台任务 #{created.Id}（类型 {created.JobType}，最大尝试 {created.MaxAttempts}，计划 {created.RunAfterUtc:O}）", true, ip);
         PublishJobEvent("job.enqueued", created, actorUserId);
 
@@ -143,7 +143,7 @@ public sealed class JobSchedulerService(
         job.CompletedAtUtc = DateTime.UtcNow;
         var updated = store.Update(job);
 
-        access.Log(actor, updated.BookId, "job.cancelled", $"{updated.JobType}#{updated.Id}", $"取消后台任务 #{updated.Id}", true, ip);
+        access.Log(actor, updated.BookId, AuditAction.JobCancelled, $"{updated.JobType}#{updated.Id}", $"取消后台任务 #{updated.Id}", true, ip);
         PublishJobEvent("job.cancelled", updated, actorUserId);
 
         return updated;
@@ -167,7 +167,7 @@ public sealed class JobSchedulerService(
         job.RunAfterUtc = DateTime.UtcNow;
         var updated = store.Update(job);
 
-        access.Log(actor, updated.BookId, "job.retried", $"{updated.JobType}#{updated.Id}", $"重新入队后台任务 #{updated.Id}", true, ip);
+        access.Log(actor, updated.BookId, AuditAction.JobRetried, $"{updated.JobType}#{updated.Id}", $"重新入队后台任务 #{updated.Id}", true, ip);
         PublishJobEvent("job.retried", updated, actorUserId);
 
         return updated;
@@ -351,7 +351,7 @@ public sealed class JobSchedulerService(
 
         // 按排队人的身份走统一入口写账套：权限、记账期间、过账前校验、审计和页面上的“调整成本”一样。
         var (adjustedCount, valueCount, glCount) = exec.Write(JobCaller(job, rec.Id, "成本调整"), Permissions.InventoryCost,
-            ApprovalRequirement.Exempt("成本调整"), "inventory.cost.adjusted", gl =>
+            ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryCostAdjusted, gl =>
             {
                 HashSet<int>? itemIds = null;
                 if (itemFilters is { Count: > 0 })

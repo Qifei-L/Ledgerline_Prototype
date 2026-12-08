@@ -24,13 +24,13 @@ public sealed class AuthService(
         var user = users.FindByUsernameOrEmail(login);
         if (user == null || !passwordHasher.Verify(req.Password, user.PasswordHash))
         {
-            access.Log(user, null, "auth.login_failed", login, "用户名或密码错误", false, ip);
+            access.Log(user, null, AuditAction.AuthLoginFailed, login, "用户名或密码错误", false, ip);
             throw new UnauthorizedDomainException("用户名或密码错误");
         }
 
         if (!user.IsActive)
         {
-            access.Log(user, null, "auth.login_failed", user.Username, "账号已停用", false, ip);
+            access.Log(user, null, AuditAction.AuthLoginFailed, user.Username, "账号已停用", false, ip);
             throw new UnauthorizedDomainException("账号已被停用，请联系管理员");
         }
 
@@ -38,7 +38,7 @@ public sealed class AuthService(
         users.Update(user);
 
         var session = IssueSession(user, req.DeviceInfo, ip);
-        access.Log(user, session.Preferences.Global.DefaultBookId, "auth.login", user.Username,
+        access.Log(user, session.Preferences.Global.DefaultBookId, AuditAction.AuthLogin, user.Username,
             $"登录成功（设备：{req.DeviceInfo ?? "web"}）", true, ip);
         return session;
     }
@@ -81,7 +81,7 @@ public sealed class AuthService(
         }
 
         var session = IssueSession(created, req.DeviceInfo, ip);
-        access.Log(created, defaultBook.Id, "auth.register", created.Username,
+        access.Log(created, defaultBook.Id, AuditAction.AuthRegister, created.Username,
             $"自主注册并默认加入账套 {defaultBook.Code}（viewer）", true, ip);
         return session;
     }
@@ -102,7 +102,7 @@ public sealed class AuthService(
             refreshTokens.RevokeAllForUser(user.Id, DateTime.UtcNow);
             user.TokenVersion++;
             users.Update(user);
-            access.Log(user, null, "auth.refresh_reuse_detected", user.Username,
+            access.Log(user, null, AuditAction.AuthRefreshReuseDetected, user.Username,
                 $"检测到已吊销 RefreshToken 重放（{record.Id}），已强制吊销该用户全部会话", false, ip);
             throw new UnauthorizedDomainException("检测到刷新令牌异常重用，已出于安全原因退出所有设备，请重新登录");
         }
@@ -118,7 +118,7 @@ public sealed class AuthService(
         record.ReplacedByTokenId = nextRecordId;
         refreshTokens.Update(record);
 
-        access.Log(user, null, "auth.refresh", user.Username, $"刷新会话令牌（轮换 {record.Id} → {nextRecordId}）", true, ip);
+        access.Log(user, null, AuditAction.AuthRefresh, user.Username, $"刷新会话令牌（轮换 {record.Id} → {nextRecordId}）", true, ip);
         return nextSession;
     }
 
@@ -132,7 +132,7 @@ public sealed class AuthService(
             refreshTokens.RevokeAllForUser(user.Id, now);
             user.TokenVersion++;
             users.Update(user);
-            access.Log(user, null, "auth.logout_all", user.Username, "退出所有设备并递增 TokenVersion", true, ip);
+            access.Log(user, null, AuditAction.AuthLogoutAll, user.Username, "退出所有设备并递增 TokenVersion", true, ip);
             return;
         }
 
@@ -146,7 +146,7 @@ public sealed class AuthService(
             }
         }
 
-        access.Log(user, null, "auth.logout", user.Username, "退出当前会话", true, ip);
+        access.Log(user, null, AuditAction.AuthLogout, user.Username, "退出当前会话", true, ip);
     }
 
     public AuthSessionResponse ChangePassword(int userId, ChangePasswordReq req, string? deviceInfo = null, string? ip = null)
@@ -161,7 +161,7 @@ public sealed class AuthService(
         users.Update(user);
         refreshTokens.RevokeAllForUser(user.Id, DateTime.UtcNow);
 
-        access.Log(user, null, "auth.password_changed", user.Username, "用户修改密码并刷新全部令牌", true, ip);
+        access.Log(user, null, AuditAction.AuthPasswordChanged, user.Username, "用户修改密码并刷新全部令牌", true, ip);
         return IssueSession(user, deviceInfo, ip);
     }
 

@@ -109,7 +109,7 @@ public sealed class UserPreferenceService(
 
         prefs.UpdatedAtUtc = DateTime.UtcNow;
         store.SaveGlobal(prefs);
-        access.Log(user, prefs.DefaultBookId, "prefs.updated", user.Username,
+        access.Log(user, prefs.DefaultBookId, AuditAction.PrefsUpdated, user.Username,
             $"更新个人偏好（语言={prefs.Language}, 主题={prefs.Theme}, 每页={prefs.PageSize}）", true, ip);
 
         return GetEffective(userId, prefs.DefaultBookId);
@@ -147,7 +147,7 @@ public sealed class UserPreferenceService(
 
         prefs.UpdatedAtUtc = DateTime.UtcNow;
         var saved = store.SaveBook(prefs);
-        access.Log(user, bookId, "prefs.book_updated", $"{user.Username}:book#{bookId}", "更新账套级操作偏好与默认维度", true, ip);
+        access.Log(user, bookId, AuditAction.PrefsBookUpdated, $"{user.Username}:book#{bookId}", "更新账套级操作偏好与默认维度", true, ip);
         return saved;
     }
 
@@ -155,7 +155,7 @@ public sealed class UserPreferenceService(
     {
         var user = access.RequireActiveUser(userId);
         store.ResetGlobal(userId);
-        access.Log(user, null, "prefs.reset", user.Username, "重置个人偏好为默认值", true, ip);
+        access.Log(user, null, AuditAction.PrefsReset, user.Username, "重置个人偏好为默认值", true, ip);
         return GetEffective(userId);
     }
 }

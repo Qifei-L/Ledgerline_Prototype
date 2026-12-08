@@ -292,7 +292,7 @@
             _dlgErr = null;
             // 和 LedgerApp.AddAccount 同一权限、同一审计动作；这里还要记下是不是损益类科目。
             var (code, name, income) = (_newCode.Trim(), _newName.Trim(), _newIsIncome);
-            Book.Write(Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), "ledger.account.created", gl =>
+            Book.Write(Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountCreated, gl =>
             {
                 var created = GlOps.AddAccount(gl.M, new AccountReq(code, name));
                 gl.InfoOf(created.Id).IncomeStatement = income;

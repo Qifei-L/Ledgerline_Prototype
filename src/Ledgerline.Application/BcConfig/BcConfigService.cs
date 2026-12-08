@@ -325,7 +325,7 @@ public sealed class BcConfigService(
         exec.Read(caller, Permissions.SettingsRead, gl => GlSetupOf(gl, caller.BookId));
 
     public GlSetup UpdateGlSetup(Caller caller, UpdateGlSetupReq req) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.gl_setup.updated", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigGlSetupUpdated, gl =>
     {
         if (req.InvoiceRoundingPrecision is { } prec && prec <= 0m)
             throw new ValidationDomainException("发票舍入精度（InvoiceRoundingPrecision）必须大于 0");
@@ -374,7 +374,7 @@ public sealed class BcConfigService(
         });
 
     public SalesReceivablesSetup UpdateSalesSetup(Caller caller, UpdateSalesSetupReq req) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.sales_setup.updated", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigSalesSetupUpdated, gl =>
     {
         {
             var m = gl.M;
@@ -410,7 +410,7 @@ public sealed class BcConfigService(
         });
 
     public PurchasesPayablesSetup UpdatePurchaseSetup(Caller caller, UpdatePurchaseSetupReq req) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.purchase_setup.updated", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigPurchaseSetupUpdated, gl =>
     {
         {
             var m = gl.M;
@@ -452,7 +452,7 @@ public sealed class BcConfigService(
         });
 
     public UserPostingSetup UpsertUserSetup(Caller caller, UpsertUserPostingSetupReq req) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.user_setup.upserted", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigUserSetupUpserted, gl =>
     {
         var bookId = caller.BookId;
         if (req.UserId.IsNone)
@@ -489,7 +489,7 @@ public sealed class BcConfigService(
     }, s => $"{s.Username}：{s.AllowPostingFrom?.ToString("yyyy-MM-dd") ?? "不限"} ~ {s.AllowPostingTo?.ToString("yyyy-MM-dd") ?? "不限"}");
 
     public void DeleteUserSetup(Caller caller, int targetUserId) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.user_setup.deleted", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigUserSetupDeleted, gl =>
     {
         var bookId = caller.BookId;
         var state = GetOrSeedState(bookId);
@@ -523,7 +523,7 @@ public sealed class BcConfigService(
         });
 
     public DimensionDef UpsertDimension(Caller caller, UpsertDimensionReq req) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.dimension.upserted", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDimensionUpserted, gl =>
     {
         var bookId = caller.BookId;
         var code = NormalizeCode(req.Code, "维度代码");
@@ -589,7 +589,7 @@ public sealed class BcConfigService(
     }, d => $"{d.Code}（{d.Name}，值数量={d.Values.Count}，Global1={d.IsGlobal1}，Global2={d.IsGlobal2}）");
 
     public DimensionValueDef UpsertDimensionValue(Caller caller, string dimensionCode, UpsertDimensionValueReq req) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.dimension_value.upserted", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDimensionValueUpserted, gl =>
     {
         var dimCode = NormalizeCode(dimensionCode, "维度代码");
         var valCode = NormalizeCode(req.Code, "维度值代码");
@@ -652,7 +652,7 @@ public sealed class BcConfigService(
     });
 
     public DefaultDimensionRule UpsertDefaultDimension(Caller caller, UpsertDefaultDimensionReq req) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.default_dimension.upserted", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDefaultDimensionUpserted, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.DimensionRules);
         var bookId = caller.BookId;
@@ -748,7 +748,7 @@ public sealed class BcConfigService(
     }, r => $"#{r.Id} {r.EntityType}:{r.EntityCode}:{r.DimensionCode}（值={r.DimensionValueCode ?? "空"}，约束={r.ValuePosting}）");
 
     public void DeleteDefaultDimension(Caller caller, int id) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.default_dimension.deleted", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDefaultDimensionDeleted, gl =>
     {
         var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
@@ -776,7 +776,7 @@ public sealed class BcConfigService(
         });
 
     public DimensionCombinationRule UpsertDimensionCombination(Caller caller, UpsertDimensionCombinationReq req) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.dimension_combination.upserted", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDimensionCombinationUpserted, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.DimensionRules);
         var bookId = caller.BookId;
@@ -845,7 +845,7 @@ public sealed class BcConfigService(
     }, r => $"#{r.Id} {r.Dimension1Code}×{r.Dimension2Code}（类型={r.RuleType}，受限值对={r.BlockedPairs.Count}）");
 
     public void DeleteDimensionCombination(Caller caller, int id) =>
-        exec.Write(caller, Permissions.SettingsManage, NoPosting, "bc_config.dimension_combination.deleted", gl =>
+        exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDimensionCombinationDeleted, gl =>
     {
         var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
@@ -1059,7 +1059,7 @@ public sealed class BcConfigService(
         });
 
     public ItemUom UpsertItemUom(Caller caller, UpsertItemUomReq req) =>
-        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, "bc_config.item_uom.upserted", gl =>
+        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, AuditAction.BcConfigItemUomUpserted, gl =>
     {
         var bookId = caller.BookId;
         var rawItemCode = NormalizeRequired(req.ItemCode, "商品编码");
@@ -1127,7 +1127,7 @@ public sealed class BcConfigService(
     }, u => $"{u.ItemCode}:{u.Code}（换算={u.QtyPerUnitOfMeasure}，基本单位={u.IsBase}）");
 
     public void DeleteItemUom(Caller caller, int id) =>
-        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, "bc_config.item_uom.deleted", gl =>
+        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, AuditAction.BcConfigItemUomDeleted, gl =>
     {
         var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
@@ -1224,7 +1224,7 @@ public sealed class BcConfigService(
         });
 
     public ItemVariant UpsertItemVariant(Caller caller, UpsertItemVariantReq req) =>
-        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, "bc_config.item_variant.upserted", gl =>
+        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, AuditAction.BcConfigItemVariantUpserted, gl =>
     {
         gl.M.RequireInvFeature(InvFeature.Variants);
         var bookId = caller.BookId;
@@ -1270,7 +1270,7 @@ public sealed class BcConfigService(
     }, v => $"{v.ItemCode}:{v.Code}（{v.Description}，冻结={v.Blocked}）");
 
     public void DeleteItemVariant(Caller caller, int id) =>
-        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, "bc_config.item_variant.deleted", gl =>
+        exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, AuditAction.BcConfigItemVariantDeleted, gl =>
     {
         var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)

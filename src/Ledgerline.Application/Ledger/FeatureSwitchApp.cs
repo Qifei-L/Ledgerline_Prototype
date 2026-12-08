@@ -31,7 +31,7 @@ public sealed class FeatureSwitchApp(
         exec.Read(c, Permissions.SettingsRead, gl => Trade(gl, f => ext.TradeFeatureUse(c.BookId, f)));
 
     public TradeFeaturesView SetTradeFeatures(Caller c, FeaturesReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "setup.trade_features.changed", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupTradeFeaturesChanged, gl =>
         {
             var want = FeatureSwitches.Want<TradeFeature>(r.Level, r.Feature, r.On, TradeFeatureText.On, TradeFeatureText.Text, "往来与购销");
             gl.SetTradeFeatures(want, f => ext.TradeFeatureUse(c.BookId, f));
@@ -49,7 +49,7 @@ public sealed class FeatureSwitchApp(
         exec.Read(c, Permissions.SettingsRead, gl => Modules(gl, f => ModuleUse(c.BookId, f)));
 
     public ModuleFeaturesView SetModuleFeatures(Caller c, FeaturesReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "setup.module_features.changed", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupModuleFeaturesChanged, gl =>
         {
             var want = FeatureSwitches.Want<ModuleFeature>(r.Level, r.Feature, r.On, ModuleFeatureText.On, ModuleFeatureText.Text, "模块");
             gl.SetModuleFeatures(want, f => ModuleUse(c.BookId, f));

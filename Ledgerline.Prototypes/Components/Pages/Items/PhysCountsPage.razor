@@ -343,7 +343,7 @@ else
         (string No, int Lines) c;
         try
         {
-            c = Book.Write(Permissions.InventoryWrite, CountApproval, "inventory.phys_count.created", gl =>
+            c = Book.Write(Permissions.InventoryWrite, CountApproval, AuditAction.InventoryPhysCountCreated, gl =>
             {
                 gl.M.RequireModule(BookModule.Inventory);
                 List<string>? items = null;
@@ -372,7 +372,7 @@ else
         var changes = Changes(c);
         try
         {
-            Book.Write(Permissions.InventoryWrite, CountApproval, "inventory.phys_count.counted", gl =>
+            Book.Write(Permissions.InventoryWrite, CountApproval, AuditAction.InventoryPhysCountCounted, gl =>
             {
                 gl.M.RequireModule(BookModule.Inventory);
                 gl.Atomic(() => WarehouseOps.SetCounted(gl, c.No, changes));
@@ -392,7 +392,7 @@ else
         try
         {
             // 没保存的实盘数先存进去，再过账：两步一起，一处出错整笔退回。
-            postedDocNo = Book.Write(Permissions.InventoryWrite, CountApproval, "inventory.phys_count.posted", gl =>
+            postedDocNo = Book.Write(Permissions.InventoryWrite, CountApproval, AuditAction.InventoryPhysCountPosted, gl =>
             {
                 gl.M.RequireModule(BookModule.Inventory);
                 return gl.Atomic(() => { WarehouseOps.SetCounted(gl, c.No, changes); return WarehouseOps.PostCount(gl, c.No); }).PostedDocNo;

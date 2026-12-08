@@ -174,7 +174,7 @@ public sealed class ServiceManagementService(
             ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}")));
 
     public ServiceItem CreateServiceItem(Caller caller, CreateServiceItemReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.item_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceItemCreated, gl =>
     {
         var bookId = caller.BookId;
         if (req.WarrantyPartsUntil != null || req.WarrantyLaborUntil != null)
@@ -217,7 +217,7 @@ public sealed class ServiceManagementService(
     }, r => r.Code);
 
     public ServiceItem UpdateServiceItem(Caller caller, int serviceItemId, UpdateServiceItemReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.item_updated", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceItemUpdated, gl =>
     {
         if (req.WarrantyPartsUntil != null || req.WarrantyLaborUntil != null)
             gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务设备不能填保修期");
@@ -261,7 +261,7 @@ public sealed class ServiceManagementService(
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.CopyAll(store.ListLoaners(caller.BookId)));
 
     public LoanerItem CreateLoaner(Caller caller, CreateLoanerReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.loaner_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceLoanerCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Loaners);
         var bookId = caller.BookId;
@@ -296,7 +296,7 @@ public sealed class ServiceManagementService(
     }, r => r.Code);
 
     public LoanerItem UpdateLoaner(Caller caller, int loanerId, UpdateLoanerReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.loaner_updated", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceLoanerUpdated, gl =>
     {
         LoanerItem saved;
         lock (_opLock)
@@ -323,7 +323,7 @@ public sealed class ServiceManagementService(
     }, r => r.Code);
 
     public LoanerItem LendLoaner(Caller caller, int loanerId, LendLoanerReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.loaner_lent", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceLoanerLent, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Loaners);
         var bookId = caller.BookId;
@@ -356,7 +356,7 @@ public sealed class ServiceManagementService(
     }, r => $"{r.Loaner.Code} → {r.Order}").Loaner;
 
     public LoanerItem ReturnLoaner(Caller caller, int loanerId) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.loaner_returned", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceLoanerReturned, gl =>
     {
         LoanerItem savedLoaner;
         lock (_opLock)
@@ -389,7 +389,7 @@ public sealed class ServiceManagementService(
             ?? throw new NotFoundDomainException($"服务合同不存在：#{contractId}")));
 
     public ServiceContract CreateContract(Caller caller, CreateServiceContractReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.contract_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceContractCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.ServiceContracts);
         var bookId = caller.BookId;
@@ -432,7 +432,7 @@ public sealed class ServiceManagementService(
     /// Signs a Quote service contract and generates the monthly ServiceDeferralEntry schedule
     /// (absorbing exact rounding residual on the final month). Optionally posts prepaid billing to G/L.
     public SignServiceContractResult SignContract(Caller caller, int contractId, SignServiceContractReq? req = null) =>
-        exec.Write(caller, Permissions.GlPost, ServicePosting, "service.contract_signed", gl =>
+        exec.Write(caller, Permissions.GlPost, ServicePosting, AuditAction.ServiceContractSigned, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.ServiceContracts);
         var bookId = caller.BookId;
@@ -500,7 +500,7 @@ public sealed class ServiceManagementService(
     /// Recognizes all unrecognized monthly deferral entries with PeriodDate <= upToDate and posts
     /// DR Deferred Revenue / CR Service Revenue via GlOps.Post. 截止日不填就用账套今天。
     public RecognizeDeferralResult RecognizeDeferral(Caller caller, int contractId, DateTime? upToDate, RecognizeDeferralReq? req = null) =>
-        exec.Write(caller, Permissions.GlPost, ServicePosting, "service.deferral_recognized", gl =>
+        exec.Write(caller, Permissions.GlPost, ServicePosting, AuditAction.ServiceDeferralRecognized, gl =>
     {
         var bookId = caller.BookId;
         var cutoff = (upToDate ?? exec.TodayInBook(bookId)).Date;
@@ -577,7 +577,7 @@ public sealed class ServiceManagementService(
     /// Creates a new Service Order and automatically applies warranty coverage to Part/Labor lines
     /// when the linked ServiceItem has an active warranty window.
     public ServiceOrder CreateOrder(Caller caller, CreateServiceOrderReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.order_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceOrderCreated, gl =>
     {
         var bookId = caller.BookId;
         if (req.Lines?.Any(l => l.CoveredByWarranty == true) == true)
@@ -638,7 +638,7 @@ public sealed class ServiceManagementService(
     }, r => r.No);
 
     public DispatchServiceOrderResult DispatchOrder(Caller caller, int orderId, DispatchServiceOrderReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.order_dispatched", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceOrderDispatched, gl =>
     {
         var bookId = caller.BookId;
         var technician = AccessControlService.NormalizeRequired(req.AssignedTechnician, "指派工程师");
@@ -673,7 +673,7 @@ public sealed class ServiceManagementService(
     }, r => $"{r.Order.No} → {r.Order.AssignedTechnician}");
 
     public ResolveServiceOrderResult ResolveOrder(Caller caller, int orderId, ResolveServiceOrderReq? req = null) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "service.order_resolved", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceOrderResolved, gl =>
     {
         var bookId = caller.BookId;
         if (req?.AdditionalLines?.Any(l => l.CoveredByWarranty == true) == true)
@@ -733,7 +733,7 @@ public sealed class ServiceManagementService(
     /// Invoices a Resolved Service Order, applying 100% discount to warranty-covered lines and posting
     /// DR Accounts Receivable / CR Service Revenue via GlOps.Post for net billable amounts.
     public InvoiceServiceOrderResult InvoiceOrder(Caller caller, int orderId, InvoiceServiceOrderReq? req = null) =>
-        exec.Write(caller, Permissions.GlPost, ServicePosting, "service.order_invoiced", gl =>
+        exec.Write(caller, Permissions.GlPost, ServicePosting, AuditAction.ServiceOrderInvoiced, gl =>
     {
         var bookId = caller.BookId;
         lock (_opLock)

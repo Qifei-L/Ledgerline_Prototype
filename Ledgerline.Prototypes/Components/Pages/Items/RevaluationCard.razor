@@ -237,7 +237,7 @@
         try
         {
             // 全部行一起过账：有一行出错就都不过（和 InventoryApp.PostRevaluation 同一权限、同一审计动作）。
-            done = Book.Write(Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), "inventory.revaluation.posted", gl =>
+            done = Book.Write(Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryRevaluationPosted, gl =>
             {
                 gl.M.RequireModule(BookModule.Inventory);
                 return gl.Atomic(() => lines.Select(l => gl.PostRevaluation(Req(l))).ToList());
