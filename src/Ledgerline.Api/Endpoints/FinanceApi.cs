@@ -1,9 +1,11 @@
 using Ledgerline.Api;
+using Ledgerline.Application.BcConfig;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// Local JSON API for receivables, payables, bank and currencies.
@@ -202,6 +204,19 @@ public static partial class FinanceApi
                     overdue = s.Overdue.Select(o => new { documentNo = o.Entry.DocNo, dueDate = D(o.Entry.DueDate), remaining = o.Remaining, daysOverdue = o.DaysOverdue })
                 }).ToList()));
         }
+        // 信用额度检查: the customer's balance + an amount about to be invoiced (LCY) against the card's credit limit.
+        // warn = Sales Setup 超信用额度提醒 applies (show it, posting goes on); block = 超信用额度禁止过账 will refuse the posting.
+        api.MapGet("/customers/{name}/credit-check", (HttpContext http, string name, decimal? amount) => Do(http, Permissions.ArRead, gl =>
+        {
+            var exec = http.RequestServices.GetRequiredService<BookCommandExecutor>();
+            var bookId = exec.ResolveBookId(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http));
+            var r = http.RequestServices.GetRequiredService<BcConfigService>().CreditCheck(bookId, gl, Party(gl, name, CvSide.Customer), amount ?? 0m);
+            return new
+            {
+                customer = r.Customer, creditLimitLcy = r.CreditLimit == 0 ? (decimal?)null : r.CreditLimit, balanceLcy = r.Balance, amountLcy = r.Amount,
+                totalLcy = r.Total, overLimit = r.Over, warn = r.Warn, block = r.Block
+            };
+        }));
         api.MapPost("/applications", (HttpContext http, ApplyReq r) => WExempt(http, IsCustomerSide(r.Side) ? Permissions.ArApply : Permissions.ApApply, "核销/对账", gl =>
         {
             var app = gl.PostApplication(r);

@@ -91,6 +91,17 @@ public sealed record DimensionValidationResult(
     int CheckedRuleCount,
     string Message);
 
+/// 信用额度检查: Balance + Amount = Total (LCY) against CreditLimit (0 = no limit); Warn / Block per Sales Setup.
+public sealed record CreditCheckResult(
+    string Customer,
+    decimal CreditLimit,
+    decimal Balance,
+    decimal Amount,
+    decimal Total,
+    bool Over,
+    bool Warn,
+    bool Block);
+
 public sealed record UpsertItemUomReq(
     int? Id,
     string ItemCode,
@@ -163,15 +174,87 @@ public sealed class BcConfigService(
         bool extDocMandatory;
         bool hasDimRules;
         bool hasVariants;
+        bool salesExactCost, purchExactCost, salesDirectCm, salesDirectDn, purchDirectCm, purchDirectDn;
+        List<(string Dim, string? Value, string? Name)> blockedDims;
         lock (state.Sync)
         {
             extDocMandatory = state.PurchaseSetup.ExtDocNoMandatory;
             hasDimRules = state.DimensionCombinations.Count > 0 || state.DefaultDimensions.Count > 0;
             hasVariants = state.ItemVariants.Count > 0;
+            salesExactCost = state.SalesSetup.ExactCostReversingMandatory;
+            purchExactCost = state.PurchaseSetup.ExactCostReversingMandatory;
+            salesDirectCm = state.SalesSetup.AllowDirectCreditMemo;
+            salesDirectDn = state.SalesSetup.AllowDirectDebitNote;
+            purchDirectCm = state.PurchaseSetup.AllowDirectCreditMemo;
+            purchDirectDn = state.PurchaseSetup.AllowDirectDebitNote;
+            // Value null = the whole dimension is blocked; a value matches by code or by name (as FindDimensionValue does).
+            blockedDims = state.Dimensions.Values.Where(x => x.Blocked).Select(x => (x.Code, (string?)null, (string?)null))
+                .Concat(state.Dimensions.Values.SelectMany(x => x.Values.Where(v => v.Blocked).Select(v => (x.Code, (string?)v.Code, (string?)v.Name))))
+                .ToList();
         }
 
         if (extDocMandatory && doc.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote && string.IsNullOrWhiteSpace(doc.ExtDocNo))
             throw new ValidationDomainException("采购设置已启用「外部单据号必填」，请填写供应商发票/单据号后再过账");
+
+        // 允许独立贷项 / 借项通知单 off: the note must name the posted invoice it corrects.
+        var direct = doc.AppliesToDocId == 0 && string.IsNullOrWhiteSpace(doc.OriginalDocNo);
+        if (direct)
+        {
+            var refused = doc.Kind switch
+            {
+                GlKind.SalesCreditMemo => !salesDirectCm ? "销售设置没有开「允许独立销售贷项通知单」" : null,
+                GlKind.SalesDebitNote => !salesDirectDn ? "销售设置没有开「允许独立销售借项通知单」" : null,
+                GlKind.PurchaseCreditMemo => !purchDirectCm ? "采购设置没有开「允许独立采购贷项通知单」" : null,
+                GlKind.PurchaseDebitNote => !purchDirectDn ? "采购设置没有开「允许独立采购借项通知单」" : null,
+                _ => null
+            };
+            if (refused != null)
+                throw new ValidationDomainException($"{refused}：{doc.Kind.Text()}要指定原发票后再过账");
+        }
+
+        // 强制精确成本回冲: every stock item coming back (sales return / credit memo) or going back (purchase return / credit memo)
+        // must take its cost from the original item entry: an apply-from entry, a line of the original invoice, or a return line.
+        var exact = doc.Kind switch
+        {
+            GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt => salesExactCost,
+            GlKind.PurchaseCreditMemo or GlKind.PurchaseReturnShipment => purchExactCost,
+            _ => false
+        };
+        var undo = doc.Kind is GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment && doc.AppliesToDocId != 0;
+        if (exact && !undo)
+        {
+            foreach (var l in doc.Lines)
+            {
+                if (l.ItemId == 0 || l.ChargeNo != null) continue;
+                var item = gl.M.ItemById(l.ItemId);
+                if (item == null || item.Type != ItemType.Inventory) continue;
+                var linked = l.ApplyFromIleNo != 0 || l.ReturnReceiptIleNo != 0 || l.ReturnShipmentIleNo != 0
+                    || l.OrigLine >= 0 && doc.AppliesToDocId != 0;
+                if (!linked)
+                    throw new ValidationDomainException(
+                        $"{(doc.Kind is GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt ? "销售" : "采购")}设置开了「强制精确成本回冲」：" +
+                        $"{item.Name} 要指定原出入库分录（按原单退货）后再过账");
+            }
+        }
+
+        // 冻结的维度 / 维度值: on every posting, also in a book with no dimension rules.
+        if (blockedDims.Count > 0)
+        {
+            foreach (var l in doc.Lines)
+            {
+                foreach (var (dimCode, val) in new[] { ("DEPT", l.Dept ?? doc.Dept), ("PROJECT", l.Project ?? doc.Project) })
+                {
+                    if (string.IsNullOrWhiteSpace(val)) continue;
+                    var v = val.Trim();
+                    var hit = blockedDims.FirstOrDefault(b => b.Dim.Equals(dimCode, StringComparison.OrdinalIgnoreCase)
+                        && (b.Value == null || b.Value.Equals(v, StringComparison.OrdinalIgnoreCase) || string.Equals(b.Name, v, StringComparison.OrdinalIgnoreCase)));
+                    if (hit.Dim == null) continue;
+                    throw new ValidationDomainException(hit.Value == null
+                        ? $"维度「{hit.Dim}」已冻结，禁止过账使用"
+                        : $"维度「{hit.Dim}」的维度值「{hit.Value}（{hit.Name}）」已冻结，禁止过账使用");
+                }
+            }
+        }
 
         if (hasVariants)
         {
@@ -200,6 +283,48 @@ public sealed class BcConfigService(
                 ValidateDimensions(bookId, dims, accCode, contactCode, itemCode, l.BankCode);
             }
         }
+    }
+
+    /// 超信用额度禁止过账 (Sales Setup): after a document has written its customer entries, a customer whose balance (LCY) now
+    /// exceeds a credit limit above 0 refuses the posting, when the document raised that balance (invoices, debit notes).
+    /// Payments, refunds and credit memos are never stopped.
+    public void ValidateAfterEntries(int bookId, GlBook gl, GlDoc doc)
+    {
+        if (bookId <= 0) return;
+        if (!_states.TryGetValue(BookId.From(bookId), out var state)) return;
+        bool block;
+        lock (state.Sync) block = state.SalesSetup.BlockOverCreditLimit;
+        if (!block) return;
+
+        var raised = gl.CvEntries
+            .Where(e => e.DocId == doc.Id && e.Side == CvSide.Customer && e.DocType is CvDocType.Invoice or CvDocType.DebitNote)
+            .GroupBy(e => e.ContactId);
+        foreach (var g in raised)
+        {
+            var amount = g.Sum(e => e.AmountLcy);
+            if (amount <= 0) continue;
+            var c = gl.M.ContactById(g.Key);
+            if (c == null) continue;
+            var check = CreditCheck(gl, c, 0m, state);
+            if (check.Over)
+                throw new ValidationDomainException(
+                    $"客户 {c.Name} 超出信用额度：额度 {check.CreditLimit:N2}，过账后余额 {check.Balance:N2}（本单 {amount:N2}）。销售设置开了「超信用额度禁止过账」");
+        }
+    }
+
+    /// 信用额度检查 for a customer and an amount about to be invoiced (LCY): balance now + amount against the card's credit limit.
+    /// Warn / Block say what Sales Setup does with it; a credit limit of 0 means no limit.
+    public CreditCheckResult CreditCheck(int bookId, GlBook gl, Contact c, decimal amountLcy) =>
+        CreditCheck(gl, c, amountLcy, GetOrSeedState(bookId));
+
+    static CreditCheckResult CreditCheck(GlBook gl, Contact c, decimal amountLcy, BookBcConfigState state)
+    {
+        bool warn, block;
+        lock (state.Sync) { warn = state.SalesSetup.CreditLimitWarning; block = state.SalesSetup.BlockOverCreditLimit; }
+        var balance = gl.BalanceLcy(CvSide.Customer, c.Id);
+        var total = balance + amountLcy;
+        var over = c.CreditLimit > 0 && total > c.CreditLimit;
+        return new CreditCheckResult(c.Name, c.CreditLimit, balance, amountLcy, total, over, over && warn, over && block);
     }
 
     // ============================================================

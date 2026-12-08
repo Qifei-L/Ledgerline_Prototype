@@ -47,6 +47,9 @@ public interface IUserPostingWindowProvider
 public interface IBookPrePostValidator
 {
     void ValidateBeforePost(int bookId, GlBook gl, GlDoc doc);
+
+    /// After the document has written its entries, before it commits; throwing undoes the posting.
+    void ValidateAfterEntries(int bookId, GlBook gl, GlDoc doc) { }
 }
 
 /// Single unified entry point shared by all Minimal API endpoints and UI pages for reading/writing any book.
@@ -115,6 +118,9 @@ public sealed class BookCommandExecutor(
                     : null;
                 using var ___ = prePostValidator != null
                     ? GlBook.PrePostValidatorScope((b, doc) => prePostValidator.ValidateBeforePost(bookId, b, doc))
+                    : null;
+                using var ____ = prePostValidator != null
+                    ? GlBook.PostedValidatorScope((b, doc) => prePostValidator.ValidateAfterEntries(bookId, b, doc))
                     : null;
 
                 var check = approval.Resolver?.Invoke(gl);

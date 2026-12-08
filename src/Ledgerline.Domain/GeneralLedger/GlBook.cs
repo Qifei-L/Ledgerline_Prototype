@@ -44,6 +44,7 @@ public partial class GlBook
     public bool IsMonthClosed(DateTime d) => ClosedMonths.Contains(d.ToString("yyyy-MM"));
     static readonly AsyncLocal<(DateTime? From, DateTime? To, string? User)?> _userPostingWindow = new();
     static readonly AsyncLocal<Action<GlBook, GlDoc>?> _prePostValidator = new();
+    static readonly AsyncLocal<Action<GlBook, GlDoc>?> _postedValidator = new();
 
     /// Binds a per-user allowed posting date window for the current async/call scope (BC User Setup).
     public static IDisposable UserPostingScope(DateTime? allowFrom, DateTime? allowTo, string? userName = null)
@@ -59,6 +60,15 @@ public partial class GlBook
         var prev = _prePostValidator.Value;
         _prePostValidator.Value = validator;
         return new ScopeAction(() => _prePostValidator.Value = prev);
+    }
+
+    /// Binds a check that runs after a document has written all its entries and before it commits (e.g. the credit limit,
+    /// which needs the customer's balance with this document in it). Throwing undoes the whole posting.
+    public static IDisposable PostedValidatorScope(Action<GlBook, GlDoc> validator)
+    {
+        var prev = _postedValidator.Value;
+        _postedValidator.Value = validator;
+        return new ScopeAction(() => _postedValidator.Value = prev);
     }
 
     sealed class ScopeAction(Action dispose) : IDisposable
@@ -314,6 +324,28 @@ public partial class GlBook
             throw new ArgumentException($"商品 {item.Name} 已冻结采购");
     }
 
+    /// 冻结 on documents that move goods: shipments, receipts, returns, and a sales invoice shipping its own stock lines.
+    /// Customer 发货 / 开票 stop shipping (returns still come in); 全部 stops every document; vendor 全部 stops receipts and returns.
+    /// Undoing a posted shipment / receipt is always allowed. Ledger entries (invoices, payments, ...) are checked in NewCv.
+    void CheckPartyBlocked(GlDoc d, GlDoc? orig, Contact? c)
+    {
+        if (c == null) return;
+        CvSide? side = d.Kind switch
+        {
+            GlKind.SalesShipment or GlKind.SalesReturnReceipt or GlKind.SalesInvoice => CvSide.Customer,
+            GlKind.PurchaseReceipt or GlKind.PurchaseReturnShipment => CvSide.Vendor,
+            _ => null
+        };
+        if (side is not { } s || d.Kind != GlKind.SalesInvoice && orig != null) return;
+        if (c.PrivacyBlocked) throw new ArgumentException($"{s.Text()} {c.Name} 已隐私冻结，不能过账");
+        var b = (s == CvSide.Customer ? c.Cust : c.Vend).Blocked;
+        var ships = d.Kind == GlKind.SalesShipment
+            || d.Kind == GlKind.SalesInvoice && d.Lines.Any(l => l.ItemId != 0 && l.ChargeNo == null && l.ShipmentIleNo == 0
+                && M.ItemById(l.ItemId)?.Type == ItemType.Inventory);
+        var stop = b == PartyBlocked.All || s == CvSide.Customer && ships && b is PartyBlocked.Ship or PartyBlocked.Invoice;
+        if (stop) throw new ArgumentException($"{s.Text()} {c.Name} 已冻结（{b.Text()}），不能过账{d.Kind.Text()}");
+    }
+
     string? PostCore(GlDoc d, GlDoc? orig)
     {
         if (d.VatDate != null && d.VatDate != d.Date && !M.Vat.UseVatDate) throw new ArgumentException("总账设置没有开「使用增值税日期」，增值税日期只能等于过账日期");
@@ -323,6 +355,7 @@ public partial class GlBook
         d.RegisterNo = reg.No;
         _ileFcy.Clear();
         var contact = M.ContactById(d.ContactId);
+        CheckPartyBlocked(d, orig, contact);
         var newIles = new List<Ile>();
         decimal gross = 0, grossF = 0;
         if (d.Kind != GlKind.Journal && d.Currency != "") d.Rate = RateAt(d.Currency, d.Date);
@@ -821,6 +854,7 @@ public partial class GlBook
         var hook = _hook;
         _hook = null;
         hook?.Invoke(d);
+        _postedValidator.Value?.Invoke(this, d);
         d.Posted = true;
         Close();
         return null;

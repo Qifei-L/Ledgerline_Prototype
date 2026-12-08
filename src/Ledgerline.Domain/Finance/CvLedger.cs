@@ -253,10 +253,23 @@ public partial class GlBook
     }
 
     // ---------- writing entries ----------
+    /// 冻结 (BC Blocked) on a new customer / vendor ledger entry. Customer 全部: nothing posts; 开票: no invoice or debit note
+    /// (credit memos, payments and refunds still post). Vendor 全部: nothing posts; 付款: no payment. 隐私冻结 stops everything.
+    void CheckPartyBlocked(CvSide side, Contact c, CvDocType type)
+    {
+        if (c.PrivacyBlocked) throw new ArgumentException($"{side.Text()} {c.Name} 已隐私冻结，不能过账");
+        var b = (side == CvSide.Customer ? c.Cust : c.Vend).Blocked;
+        var stop = b == PartyBlocked.All
+            || side == CvSide.Customer && b == PartyBlocked.Invoice && type is CvDocType.Invoice or CvDocType.DebitNote
+            || side == CvSide.Vendor && b == PartyBlocked.Payment && type == CvDocType.Payment;
+        if (stop) throw new ArgumentException($"{side.Text()} {c.Name} 已冻结（{b.Text()}），不能过账{type.Text()}");
+    }
+
     /// A new ledger entry and its initial detailed entry. Discount and tolerance come from the document's payment terms.
     internal CvEntry NewCv(CvSide side, GlDoc d, Contact c, CvDocType type, decimal amount, decimal amountLcy, Cell control, string description,
         DateTime? due = null, DateTime? discDate = null, decimal discPct = 0)
     {
+        CheckPartyBlocked(side, c, type);
         var group = side == CvSide.Customer ? c.CustomerGroup ?? "" : c.VendorGroup ?? "";
         var e = new CvEntry
         {
