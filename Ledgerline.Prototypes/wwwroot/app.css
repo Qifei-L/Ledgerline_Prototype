@@ -1372,8 +1372,7 @@ h1:focus { outline: none; }
     box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.05);
     padding: 10px 12px 12px;
     white-space: nowrap;
-}
-.ll-navitem:hover > .ll-mega { display: block; }
+}.ll-navitem:hover > .ll-mega { display: block; }
 .ll-nav-hold .ll-navitem:hover > .ll-mega { display: none; }
 /* Groups flow down the columns (shortest first), so a fifth group sits under a short one instead of starting a mostly empty row. */
 .ll-mega-cols { column-count: var(--cols, 1); column-gap: 14px; width: calc(var(--cols, 1) * 182px); }
@@ -1394,6 +1393,15 @@ h1:focus { outline: none; }
 .ll-mega-link.active { background: var(--ll-accent-soft); color: var(--ll-accent); font-weight: 600; }
 .ll-mega-icon { font-size: 16px !important; width: 16px !important; height: 16px !important; color: var(--ll-muted); }
 .ll-mega-link.active .ll-mega-icon { color: var(--ll-accent); }
+/* 还没做的页面：灰字 + 虚线下划线 */
+.ll-mega-link.todo { color: var(--ll-gray-600); }
+.ll-mega-link.todo .ll-mega-icon { opacity: .5; }
+.ll-mega-link.todo::after { content: "未做"; margin-left: auto; font-size: var(--ll-fs-xs); color: var(--ll-gray-600); border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; line-height: 16px; }
+.ll-todo { max-width: 520px; margin: 64px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ll-todo-icon { font-size: 40px !important; color: var(--ll-gray-600); margin-bottom: 6px; }
+.ll-todo-name { font-size: var(--ll-fs-lg); font-weight: 600; color: var(--ll-ink); }
+.ll-todo-en, .ll-todo-what, .ll-todo-note { color: var(--ll-gray-600); }
+.ll-todo-note { margin-top: 12px; }
 .ll-mega-recent {
     display: flex;
     align-items: center;

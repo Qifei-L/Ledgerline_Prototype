@@ -98,7 +98,7 @@
                     <div class="ll-menu-grp">@g.Key</div>
                     @foreach (var p in g)
                     {
-                        <a href="@p.Path" class="ll-mega-link @(p == Current ? "active" : "")" title="@p.What">
+                        <a href="@p.Path" class="ll-mega-link @(p == Current ? "active" : "") @(PageMap.IsTodo(p) ? "todo" : "")" title="@(PageMap.IsTodo(p) ? "未做：" + p.What : p.What)">
                             <MudIcon Icon="@p.Icon" Class="ll-mega-icon" />@p.Name
                         </a>
                     }
