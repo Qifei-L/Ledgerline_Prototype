@@ -109,6 +109,8 @@ public static class DependencyInjection
         services.AddSingleton<IUserPostingWindowProvider>(sp => sp.GetRequiredService<BcConfigService>());
         services.AddSingleton<IBookPrePostValidator>(sp => sp.GetRequiredService<BcConfigService>());
         services.AddSingleton<BookCommandExecutor>();
+        // 界面的登录会话（每个 Blazor 连接一份）
+        services.AddScoped<UserSession>();
 
         // P0 Governance (No. Series + Approval Workflow)
         services.AddSingleton<INoSeriesStore, InMemoryNoSeriesStore>();

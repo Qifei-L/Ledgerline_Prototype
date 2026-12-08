@@ -139,4 +139,20 @@ public sealed class BookCommandExecutor(
 
         return result;
     }
+
+    /// 应用层的读：带着调用方授权。
+    public T Read<T>(Caller c, string requiredPermission, Func<GlBook, T> query) =>
+        Read(c.UserId, c.BookId, requiredPermission, query);
+
+    /// 应用层的写：带着调用方授权，并且一定记审计——动作名固定，对象（单号、商品编号等）在写完后由 target 从结果里取。
+    public T Write<T>(Caller c, string requiredPermission, ApprovalRequirement approval, string auditAction,
+        Func<GlBook, T> command, Func<T, string>? target = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(auditAction);
+        var result = Write(c.UserId, c.BookId, requiredPermission, approval, command, null, null, c.Ip);
+        var actor = access.RequireActiveUser(c.UserId);
+        var what = target?.Invoke(result) ?? "";
+        access.Log(actor, c.BookId, auditAction, what, $"{auditAction} {what}".Trim(), true, c.Ip);
+        return result;
+    }
 }

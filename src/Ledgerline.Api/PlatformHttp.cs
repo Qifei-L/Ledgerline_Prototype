@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Ledgerline.Api;
 
@@ -35,6 +37,15 @@ public static class PlatformHttp
         if (http.Request.Query.TryGetValue("book", out var qv) && !string.IsNullOrWhiteSpace(qv.ToString()))
             return qv.ToString().Trim();
         return null;
+    }
+
+    /// 这个请求的调用方：令牌里的用户 + 请求头 / 查询串里的账套（都没给就是默认账套）+ 来源 IP。
+    public static Caller CallerOf(HttpContext http)
+    {
+        var userId = RequireUserId(http);
+        var exec = http.RequestServices.GetRequiredService<BookCommandExecutor>();
+        var bookId = exec.ResolveBookId(ReadBookId(http), ReadBookCode(http));
+        return new Caller(userId, bookId, ClientIp(http));
     }
 
     public static string? ClientIp(HttpContext http)
