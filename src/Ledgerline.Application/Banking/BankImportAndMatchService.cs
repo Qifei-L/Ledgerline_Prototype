@@ -75,40 +75,31 @@ public sealed record ApplyProposalsResult(
 
 /// Application service orchestrating multi-format bank statement import (with SHA-256 deduplication),
 /// payment matching rules, automated scoring against live GlBook open AR/AP entries, and voucher posting.
+/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
 public sealed class BankImportAndMatchService(
     IBankImportStore importStore,
     IPaymentMatchStore matchStore,
-    MultiBookManager books,
-    AccessControlService access)
+    BookCommandExecutor exec)
 {
-    /// 模块开关「银行对账」: statement import, match rules and payment matching belong to it.
-    void RequireBankRec(int bookId)
-    {
-        var gl = books.GetLiveBook(bookId);
-        lock (gl) gl.M.RequireModule(BookModule.BankRec);
-    }
+    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只存对账单、匹配规则或匹配提案，不过账");
+    static readonly ApprovalRequirement MatchPosting = ApprovalRequirement.Exempt("银行流水核销凭证，沿用原来不走审批");
 
-    public ImportBankStatementResult ImportStatement(int actorUserId, int bookId, ImportBankStatementReq req)
+    public ImportBankStatementResult ImportStatement(Caller caller, ImportBankStatementReq req) =>
+        exec.Write(caller, Permissions.BankReconcile, NoPosting, "bank.statement.imported", gl =>
     {
-        access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
-        RequireBankRec(bookId);
+        // 模块开关「银行对账」: statement import, match rules and payment matching belong to it.
+        gl.M.RequireModule(BookModule.BankRec);
+        var bookId = caller.BookId;
 
         if (string.IsNullOrWhiteSpace(req.BankAccountCode))
             throw new ArgumentException("银行账户代码不能为空");
         if (string.IsNullOrWhiteSpace(req.Content))
             throw new ArgumentException("对账单内容不能为空");
 
-        var gl = books.GetLiveBook(bookId);
-        string bankCode;
-        string bankCurrency;
-        string companyCurrency;
-        lock (gl)
-        {
-            var bank = gl.Bank(req.BankAccountCode.Trim());
-            bankCode = bank.Code;
-            bankCurrency = bank.Currency;
-            companyCurrency = gl.M.Company.Currency;
-        }
+        var bank = gl.Bank(req.BankAccountCode.Trim());
+        var bankCode = bank.Code;
+        var bankCurrency = bank.Currency;
+        var companyCurrency = gl.M.Company.Currency;
 
         var format = BankFormatParsers.ParseFormat(req.Format, req.Content, req.FileName);
         var defaultCcy = !string.IsNullOrWhiteSpace(req.Currency)
@@ -180,7 +171,7 @@ public sealed class BankImportAndMatchService(
                 ? $"statement.{format.ToString().ToLowerInvariant()}"
                 : req.FileName.Trim(),
             ImportedAtUtc = DateTime.UtcNow,
-            ImportedByUserId = actorUserId,
+            ImportedByUserId = caller.UserId,
             TotalLines = parsed.Lines.Count,
             DuplicateSkipped = duplicateSkipped,
             OpeningBalance = parsed.OpeningBalance,
@@ -190,7 +181,7 @@ public sealed class BankImportAndMatchService(
 
         var saved = importStore.SaveBatch(batch);
 
-        return new ImportBankStatementResult(
+        return Snapshot.Copy(new ImportBankStatementResult(
             saved.Id,
             saved.BookId,
             saved.BankAccountCode,
@@ -203,32 +194,23 @@ public sealed class BankImportAndMatchService(
             saved.DuplicateSkipped,
             saved.OpeningBalance,
             saved.ClosingBalance,
-            saved.Lines);
-    }
+            saved.Lines));
+    }, r => $"{r.BankAccountCode} 批次 {r.BatchId}：{r.ImportedLines} 行，重复跳过 {r.DuplicateSkipped}");
 
-    public IReadOnlyList<StatementImportBatch> ListBatches(int bookId, string? bankCode = null)
-    {
-        // Verify book exists
-        _ = books.GetLiveBook(bookId);
-        return importStore.ListBatches(bookId, bankCode);
-    }
+    public IReadOnlyList<StatementImportBatch> ListBatches(Caller caller, string? bankCode = null) =>
+        exec.Read(caller, Permissions.BankRead, gl => Snapshot.CopyAll(importStore.ListBatches(caller.BookId, bankCode)));
 
-    public IReadOnlyList<ImportedStatementLine> ListLines(int bookId, string? bankCode = null, bool unmatchedOnly = false)
-    {
-        _ = books.GetLiveBook(bookId);
-        return importStore.ListLines(bookId, bankCode, unmatchedOnly);
-    }
+    public IReadOnlyList<ImportedStatementLine> ListLines(Caller caller, string? bankCode = null, bool unmatchedOnly = false) =>
+        exec.Read(caller, Permissions.BankRead, gl => Snapshot.CopyAll(importStore.ListLines(caller.BookId, bankCode, unmatchedOnly)));
 
-    public IReadOnlyList<PaymentMatchRule> ListRules(int bookId)
-    {
-        _ = books.GetLiveBook(bookId);
-        return matchStore.ListRules(bookId);
-    }
+    public IReadOnlyList<PaymentMatchRule> ListRules(Caller caller) =>
+        exec.Read(caller, Permissions.BankRead, gl => Snapshot.CopyAll(matchStore.ListRules(caller.BookId)));
 
-    public PaymentMatchRule UpsertRule(int actorUserId, int bookId, UpsertMatchRuleReq req)
+    public PaymentMatchRule UpsertRule(Caller caller, UpsertMatchRuleReq req) =>
+        exec.Write(caller, Permissions.BankReconcile, NoPosting, "bank.match_rule.saved", gl =>
     {
-        access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
-        RequireBankRec(bookId);
+        gl.M.RequireModule(BookModule.BankRec);
+        var bookId = caller.BookId;
 
         var name = req.Name?.Trim() ?? "";
         if (name.Length == 0)
@@ -254,15 +236,11 @@ public sealed class BankImportAndMatchService(
         var taxCode = string.IsNullOrWhiteSpace(req.TargetTaxCode) ? null : req.TargetTaxCode.Trim();
 
         // Validate target G/L account and optional tax code against live GlBook
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
-        {
-            var accId = gl.M.AccByCode(targetAcc);
-            if (gl.InfoOf(accId).Type != AccType.Posting)
-                throw new ArgumentException($"科目 {targetAcc} 不是过账科目");
-            if (taxCode != null)
-                _ = gl.M.TaxByCode(taxCode);
-        }
+        var accId = gl.M.AccByCode(targetAcc);
+        if (gl.InfoOf(accId).Type != AccType.Posting)
+            throw new ArgumentException($"科目 {targetAcc} 不是过账科目");
+        if (taxCode != null)
+            _ = gl.M.TaxByCode(taxCode);
 
         if (req.Id is int existingId && existingId > 0 && matchStore.FindRule(bookId, existingId) == null)
             throw new NotFoundDomainException($"匹配规则不存在：#{existingId}");
@@ -284,29 +262,27 @@ public sealed class BankImportAndMatchService(
             Active = req.Active
         };
 
-        return matchStore.UpsertRule(rule);
-    }
+        return Snapshot.Copy(matchStore.UpsertRule(rule));
+    }, r => $"#{r.Id} {r.Name}");
 
-    public bool DeleteRule(int bookId, int ruleId)
+    public void DeleteRule(Caller caller, int ruleId) =>
+        exec.Write(caller, Permissions.BankReconcile, NoPosting, "bank.match_rule.deleted", gl =>
     {
-        RequireBankRec(bookId);
-        return matchStore.DeleteRule(bookId, ruleId);
-    }
+        gl.M.RequireModule(BookModule.BankRec);
+        if (!matchStore.DeleteRule(caller.BookId, ruleId))
+            throw new NotFoundDomainException($"匹配规则不存在：#{ruleId}");
+        return ruleId;
+    }, id => $"#{id}");
 
-    public PaymentMatchSession RunMatch(int actorUserId, int bookId, RunPaymentMatchReq req)
+    public PaymentMatchSession RunMatch(Caller caller, RunPaymentMatchReq req) =>
+        exec.Write(caller, Permissions.BankReconcile, NoPosting, "bank.match.run", gl =>
     {
-        access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
-        RequireBankRec(bookId);
+        gl.M.RequireModule(BookModule.BankRec);
+        var bookId = caller.BookId;
 
-        var gl = books.GetLiveBook(bookId);
         string? normalizedBankCode = null;
         if (!string.IsNullOrWhiteSpace(req.BankAccountCode))
-        {
-            lock (gl)
-            {
-                normalizedBankCode = gl.Bank(req.BankAccountCode.Trim()).Code;
-            }
-        }
+            normalizedBankCode = gl.Bank(req.BankAccountCode.Trim()).Code;
 
         var lines = importStore.ListLines(bookId, normalizedBankCode, unmatchedOnly: true);
         if (req.LineIds is { Count: > 0 } filterIds)
@@ -324,7 +300,6 @@ public sealed class BankImportAndMatchService(
         var proposals = new List<PaymentMatchProposal>(lines.Count);
         var usedCvKeys = new HashSet<(CvSide Side, int EntryNo)>();
 
-        lock (gl)
         {
             var openCv = gl.CvEntries
                 .Where(e => e.Open && !e.Reversed && e.Remaining != 0m)
@@ -348,26 +323,25 @@ public sealed class BankImportAndMatchService(
             Proposals = proposals
         };
 
-        return matchStore.SaveSession(session);
-    }
+        return Snapshot.Copy(matchStore.SaveSession(session));
+    }, r => $"会话 {r.Id}：{r.Proposals.Count} 行");
 
-    public ApplyProposalsResult ApplyProposals(int actorUserId, int bookId, int sessionId, List<int>? lineIds)
+    public ApplyProposalsResult ApplyProposals(Caller caller, int sessionId, List<int>? lineIds) =>
+        exec.Write(caller, Permissions.BankReconcile, MatchPosting, "bank.match.applied", gl =>
     {
-        access.RequirePermission(actorUserId, bookId, Permissions.BankReconcile);
-        RequireBankRec(bookId);
+        gl.M.RequireModule(BookModule.BankRec);
+        var bookId = caller.BookId;
 
         var session = matchStore.FindSession(bookId, sessionId)
             ?? throw new NotFoundDomainException($"付款匹配会话不存在：#{sessionId}");
 
         var filterSet = lineIds is { Count: > 0 } ? lineIds.ToHashSet() : null;
         var rulesById = matchStore.ListRules(bookId).ToDictionary(r => r.Id);
-        var gl = books.GetLiveBook(bookId);
 
         var applied = new List<AppliedProposalItem>();
         var errors = new List<ApplyProposalError>();
         var skippedCount = 0;
 
-        lock (gl)
         {
             foreach (var proposal in session.Proposals)
             {
@@ -479,20 +453,17 @@ public sealed class BankImportAndMatchService(
                     errors.Add(new ApplyProposalError(proposal.LineId, ex.Message));
                 }
             }
-
-            if (applied.Count > 0)
-                gl.Save();
         }
 
         matchStore.UpdateSession(session);
 
-        return new ApplyProposalsResult(
+        return Snapshot.Copy(new ApplyProposalsResult(
             session.Id,
             applied.Count,
             skippedCount,
             applied,
-            errors);
-    }
+            errors));
+    }, r => $"会话 {r.SessionId}：核销 {r.AppliedCount}，跳过 {r.SkippedCount}，失败 {r.Errors.Count}");
 
     // =========================================================================
     // Scoring Engine Helpers
