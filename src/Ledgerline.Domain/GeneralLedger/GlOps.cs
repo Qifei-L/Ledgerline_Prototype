@@ -138,7 +138,7 @@ public static class GlOps
     {
         var m = gl.M;
         var a = m.Accounts.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到科目：{code}");
-        if (gl.Entries.Any(e => e.AccountId.Value == a.Id)) throw new ArgumentException($"科目 {a.Label} 已有分录，不能删除");
+        if (gl.Entries.AnyOnAccount(a.Id)) throw new ArgumentException($"科目 {a.Label} 已有分录，不能删除");
         if (m.GlSetup.CheckGlAccountUsage && AccountUsage(m, a.Id) is { Count: > 0 } used)
             throw new ArgumentException($"总账设置开了「检查科目使用情况」：科目 {a.Label} 还被这些设置用到，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
         m.Accounts.Remove(a);

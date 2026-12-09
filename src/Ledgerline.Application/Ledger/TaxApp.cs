@@ -288,8 +288,8 @@ public sealed class TaxApp(BookCommandExecutor exec)
             return new VatSettlementPageData(gl.VatPeriods.OrderByDescending(p => p.Start).ToList(), def, per,
                 per == null ? null : gl.SettleVat(per.Start, per.End, per.End, null, false),
                 gl.M.AccLabel(gl.M.Vat.SettlementAccountId), gl.M.Vat.SettlementAccountId,
-                regs, regs.ToDictionary(r => (int)r.No, r => gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList()),
-                regs.ToDictionary(r => (int)r.No, r => gl.Entries.ElementAtOrDefault(r.From - 1)),
+                regs, regs.ToDictionary(r => (int)r.No, r => gl.Entries.RangeByNo(r.From, r.To).ToList()),
+                regs.ToDictionary(r => (int)r.No, r => gl.Entries.Find(r.From)),
                 gl.M.Taxes.ToDictionary(t => (int)t.Id, t => t.Label), NamesView.Of(gl));
         });
 

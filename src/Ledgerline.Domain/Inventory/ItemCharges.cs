@@ -824,7 +824,7 @@ public partial class GlBook
         return (inv, interim.OrderBy(a => M.Acc(a)?.Code).ToList());
     }
 
-    public decimal BalanceAt(int account, DateTime asOf) => Entries.Where(e => e.AccountId == account && e.Date <= asOf).Sum(e => e.Debit - e.Credit);
+    public decimal BalanceAt(int account, DateTime asOf) => Entries.Balance(account, asOf);
 
     /// 入库成本明细 (addition): every inbound purchase entry (receipt, or invoice that received goods) with its goods cost, each item charge
     /// and later cost adjustments, from its value entries.

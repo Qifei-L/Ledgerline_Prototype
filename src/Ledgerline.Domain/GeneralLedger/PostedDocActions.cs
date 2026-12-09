@@ -71,8 +71,8 @@ public static class PostedDocOps
     {
         if (d.Kind == GlKind.Journal && gl.CorrectedBy(d) is { } by) return (by.No, by.Id);
         // Reversed entry for entry (a journal, a credit memo / debit note, a tax payment, a 催款单).
-        var es = gl.Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
-        if (es.Count > 0 && es.All(e => e.Reversed) && gl.Entries.ElementAtOrDefault(es[0].ReversedByNo - 1) is { } r)
+        var es = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
+        if (es.Count > 0 && es.All(e => e.Reversed) && gl.Entries.Find(es[0].ReversedByNo) is { } r)
             return ($"过账记录 #{r.RegisterNo}", 0);
         if (d.Kind == GlKind.Journal) return null;
         if (!gl.CancelledDocs().Contains(d.Id)) return null;
@@ -150,7 +150,7 @@ public static class PostedDocOps
                 dtl.Count == 0 ? ad.Date : dtl.Max(x => x.Date), true);
         }
         var d = gl.Doc(no) ?? throw new NotFoundDomainException($"找不到单据：{no}");
-        var amount = gl.Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).Sum(e => e.Debit);
+        var amount = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).Sum(e => e.Debit);
         // Reversed entry for entry: on the original dates, nothing to choose.
         var onOwnDates = Way(gl, d) is ReversalWay.ReverseTransaction or ReversalWay.ReverseNote or ReversalWay.ReverseTaxPayment
             or ReversalWay.ReverseReminder or ReversalWay.UndoPrepaymentDeduction;
@@ -243,7 +243,7 @@ public static class PostedDocOps
             foreach (var a in ActiveApps(gl, e)) Later(gl, ch, (a, e.Side));
 
         ch.Docs.Add((new ChainStep(0, Title(d), d.No, d.Id, null, d.Date,
-            gl.Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).Sum(e => e.Debit), why), new Op(way, d.No, IsRoot: root)));
+            gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).Sum(e => e.Debit), why), new Op(way, d.No, IsRoot: root)));
 
         // Assembly output: its components come back after it (the assembly is reversed as a whole).
         if (asm != null && asm.OutputDocNo == d.No && gl.Doc(asm.ConsumptionDocNo) is { } used)
@@ -280,8 +280,8 @@ public static class PostedDocOps
                 if (d.Origin.StartsWith("费用账单贷项") || d.Origin.StartsWith("费用发票贷项")) throw new ArgumentException($"{title} 本身是贷项，没有现成的冲销");
                 break;
             case ReversalWay.ReverseTransaction:
-                var txns = gl.Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).Select(e => e.TransactionNo).Distinct().ToList();
-                if (txns.Count != 1 || gl.Entries.Any(e => e.TransactionNo == txns[0] && e.DocId.Value != d.Id))
+                var txns = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).Select(e => e.TransactionNo).Distinct().ToList();
+                if (txns.Count != 1 || gl.Entries.AnyOtherDocInTransaction(txns[0], d.Id))
                     throw new ArgumentException($"{title} 和别的单据在同一笔交易里过账：不能单独冲销");
                 break;
         }
@@ -384,7 +384,7 @@ public static class PostedDocOps
             {
                 ReversalWay.CreditMemo or ReversalWay.Reverse => GlOps.Reverse(gl, d.No, new ReverseReq(dt, null, reason)).No,
                 ReversalWay.CancelBill => gl.CancelBill(d.No, new CancelReq(dt, reason)).No,
-                ReversalWay.ReverseTransaction => $"过账记录 #{gl.ReverseTransaction(gl.Entries.First(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).No, null, reason).No}",
+                ReversalWay.ReverseTransaction => $"过账记录 #{gl.ReverseTransaction(gl.Entries.OfDoc(d.Id).First(e => e.ReversalOfNo == 0).No, null, reason).No}",
                 ReversalWay.UndoReceipt => OrderOps.UndoReceipt(gl, d.No, new CancelReq(dt, reason)).No,
                 ReversalWay.UndoShipment => OrderOps.UndoShipment(gl, d.No, new UndoLinesReq(dt, null, reason)).No,
                 ReversalWay.UndoReturnReceipt => ReturnOrderOps.UndoReturnReceipt(gl, d.No, new UndoLinesReq(dt, null, reason)).No,

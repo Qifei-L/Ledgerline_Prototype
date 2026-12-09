@@ -222,12 +222,12 @@ public partial class GlBook
     {
         var reg = _reg!;
         if (M.ParallelCurrencies.Count == 0 || Entries.Count < reg.From) { _parBudget.Clear(); return; }
-        var last = Entries[^1];
+        var last = Entries.Last()!;
         var d = new GlDoc { Id = last.DocId, No = last.DocNo, Date = last.Date, ReasonCode = last.ReasonCode };
         foreach (var p in M.ParallelCurrencies)
         {
             decimal sum = 0;
-            for (var i = reg.From - 1; i < Entries.Count; i++) sum += Entries[i].Par(p.Slot);
+            foreach (var e in Entries.RangeByNo(reg.From, Entries.Count)) sum += e.Par(p.Slot);
             if (sum == 0) continue;
             var tolerance = _parBudget.GetValueOrDefault(p.Slot);
             if (Math.Abs(sum) > tolerance)
@@ -319,12 +319,15 @@ public partial class GlBook
     {
         if (M.ParallelCurrencies.Count == 0) return null;
         if (_reg != null && amountLcy != 0)
-            for (var i = Entries.Count - 1; i >= _reg.From - 1; i--)
+        {
+            var inReg = Entries.RangeByNo(_reg.From, Entries.Count);
+            for (var i = inReg.Count - 1; i >= 0; i--)
             {
-                var g = Entries[i];
+                var g = inReg[i];
                 if (g.AccountId == controlId && !g.ParallelOnly && g.Debit - g.Credit == amountLcy && g.DocId == d.Id && _cvGlUsed.Add(g.No))
                     return Clean(g.Parallel);
             }
+        }
         var map = new Dictionary<int, decimal>();
         foreach (var p in M.ParallelCurrencies) map[p.Slot] = Translate(p, d.Currency, amount, amountLcy, TranslationDate(p, d, d.Date), ParRateOf(d, p)).Amount;
         return Clean(map);
@@ -386,14 +389,15 @@ public partial class GlBook
     void Backfill(ParallelCurrency p)
     {
         var s = p.Slot;
-        var original = Entries.ToList();
+        // 整表扫描（剩余）：新增平行币种要给全部历史补金额。
+        var original = Entries.ScanAll().ToList();
         var regs = Registers.ToDictionary(x => x.No);
         // 1. Lines: translated, a reversal mirrored, a valuation 0; closings come last.
         foreach (var e in original)
         {
             if (e.Closing) continue;
             decimal v;
-            if (e.ReversalOfNo != 0) v = -Entries[e.ReversalOfNo - 1].Par(s);
+            if (e.ReversalOfNo != 0) v = -Entries.Find(e.ReversalOfNo)!.Par(s);
             else if (e.ParallelOnly || e.SourceCode == "EXCHRATADJ") v = 0;
             else
             {
@@ -410,7 +414,7 @@ public partial class GlBook
             if (sum == 0) continue;
             var last = g.Last();
             var made = new List<GlEntry>();
-            var origRegs = g.Where(e => e.ReversalOfNo != 0).Select(e => Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().ToList();
+            var origRegs = g.Where(e => e.ReversalOfNo != 0).Select(e => Entries.Find(e.ReversalOfNo)!.RegisterNo).Distinct().ToList();
             var mirror = origRegs.SelectMany(no => rounding.GetValueOrDefault(no) ?? []).ToList();
             if (mirror.Count > 0 && mirror.Sum(x => x.Par(s)) == sum)
                 foreach (var x in mirror) made.Add(BackfillLine(last, x.AccountId, -x.Par(s), s, "冲销 " + x.Memo));
@@ -423,7 +427,7 @@ public partial class GlBook
         foreach (var g in original.Where(e => e.Closing).GroupBy(e => e.RegisterNo).OrderBy(g => g.First().Date).ThenBy(g => g.Key))
         {
             var date = g.First().Date;
-            var held = Entries.Where(e => (!e.Closing || e.RegisterNo < g.Key) && e.Date.Year == date.Year && e.Date <= date && InfoOf(e.AccountId).IncomeStatement)
+            var held = Entries.Between(new DateTime(date.Year, 1, 1), date).Where(e => (!e.Closing || e.RegisterNo < g.Key) && InfoOf(e.AccountId).IncomeStatement)
                 .GroupBy(e => (int)e.AccountId).ToDictionary(x => x.Key, x => x.Sum(e => e.Par(s)));
             var total = held.Values.Sum();
             var retained = g.FirstOrDefault(e => !InfoOf(e.AccountId).IncomeStatement);
@@ -497,7 +501,7 @@ public partial class GlBook
     {
         ParallelOf(slot);
         var rows = new List<ParallelBalanceRow>();
-        foreach (var g in Entries.Where(e => e.Date <= to && e.Par(slot) != 0).GroupBy(e => (int)e.AccountId))
+        foreach (var g in Entries.Between(null, to).Where(e => e.Par(slot) != 0).GroupBy(e => (int)e.AccountId))
         {
             var open = g.Where(e => e.Date < from).Sum(e => e.Par(slot));
             var period = g.Where(e => e.Date >= from).Select(e => e.Par(slot)).ToList();

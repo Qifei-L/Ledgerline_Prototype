@@ -484,7 +484,7 @@ public static class DemoBook
             B(0, 3600, "电费")
         ]));
         var dup = GlOps.Post(gl, new("manual", D(y, 11, 20), null, null, null, [J("6602", 450, 0, "重复录入的快递费"), B(0, 450, "重复录入的快递费")]));
-        gl.ReverseTransaction(gl.Entries.First(e => e.DocId == dup.Id).No, reason: "CORRECT");
+        gl.ReverseTransaction(gl.Entries.OfDoc(dup.Id).First().No, reason: "CORRECT");
 
         // Direct mid-year receipts, payments, bank fee voucher, and year-end wage accrual voucher
         var mid = D(y, 6, 30);
@@ -553,7 +553,7 @@ public static class DemoBook
         ]));
         // Two reversals to compare turnover: opposite side (credit 500) and red ink (debit −800).
         var dup = GlOps.Post(gl, new("manual", D(2026, 11, 12), null, null, null, [J("6602", 500, 0, "重复录入的快递费"), B(0, 500, "重复录入的快递费")]));
-        gl.ReverseTransaction(gl.Entries.First(e => e.DocId == dup.Id).No, correction: false, reason: "CORRECT");
+        gl.ReverseTransaction(gl.Entries.OfDoc(dup.Id).First().No, correction: false, reason: "CORRECT");
         var batch = GlOps.Post(gl, new("manual", D(2026, 11, 13), null, null, null, [J("6602", 800, 0, "错误的批次"), J("2241", 0, 800, "错误的批次")]));
         gl.ReverseRegister(batch.RegisterNo, correction: true, reason: "CORRECT");
         // 2026 mid-year receipts and payments (direct payment vouchers)

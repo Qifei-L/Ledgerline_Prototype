@@ -496,7 +496,7 @@ public class FrCalc
             }
             return list;
         }
-        foreach (var e in _gl.Entries.Where(e => accs.ContainsKey(e.AccountId) && range.Has(e) && DimsMatch(row, col, e.Dept, e.Project)))
+        foreach (var e in accs.Keys.SelectMany(a => _gl.Entries.OfAccount(a)).OrderBy(e => e.No).Where(e => range.Has(e) && DimsMatch(row, col, e.Dept, e.Project)))
             for (var k = 0; k < accs[e.AccountId]; k++) list.Add(new(e, null, Pick(at, e.Debit, e.Credit)));
         return list;
     }
@@ -625,7 +625,7 @@ public class FrCalc
         if (r.IsEmpty) return "—";
         var inside = lines.Where(l => l.Entry!.Closing).Select(l => l.Entry!.Date).Distinct().Order().ToList();
         var text = inside.Count == 0 ? "不含结转分录" : "含 " + string.Join("、", inside.Select(x => $"C{x:yyyy-MM-dd}"));
-        if (!r.ToC && _gl.Entries.Any(e => e.Closing && e.Date == r.To)) text += $"；不含 C{r.To:yyyy-MM-dd}（日期筛选没写到 C 日期）";
+        if (!r.ToC && _gl.Entries.AnyClosingOn(r.To)) text += $"；不含 C{r.To:yyyy-MM-dd}（日期筛选没写到 C 日期）";
         return text;
     }
 }

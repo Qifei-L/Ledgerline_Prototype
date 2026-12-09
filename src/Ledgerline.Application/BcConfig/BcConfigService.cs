@@ -1596,11 +1596,8 @@ public sealed class BcConfigService(
             existingDepts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             existingProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var e in gl.Entries)
-            {
-                if (!string.IsNullOrWhiteSpace(e.Dept)) existingDepts.Add(e.Dept.Trim());
-                if (!string.IsNullOrWhiteSpace(e.Project)) existingProjects.Add(e.Project.Trim());
-            }
+            foreach (var d in gl.Entries.DistinctDepts()) if (!string.IsNullOrWhiteSpace(d)) existingDepts.Add(d.Trim());
+            foreach (var p in gl.Entries.DistinctProjects()) if (!string.IsNullOrWhiteSpace(p)) existingProjects.Add(p.Trim());
             foreach (var ai in gl.Info.Values)
             {
                 if (!string.IsNullOrWhiteSpace(ai.Dept)) existingDepts.Add(ai.Dept.Trim());

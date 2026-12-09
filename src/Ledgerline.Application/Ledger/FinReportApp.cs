@@ -199,17 +199,17 @@ public sealed class FinReportApp(BookCommandExecutor exec)
     public BudgetMatrixData BudgetMatrix(Caller c, int year, string? dept) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
         {
-            var actual = gl.Entries
-                .Where(e => e.Date.Year == year && !e.Closing && (dept == null || e.Dept == dept))
+            var actual = gl.Entries.Between(new DateTime(year, 1, 1), new DateTime(year, 12, 31), withClosing: false)
+                .Where(e => dept == null || e.Dept == dept)
                 .GroupBy(e => (e.AccountId.Value, e.Date.Month))
                 .ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
             var budgets = gl.Budget.Where(b => b.Month.Year == year).ToList();
             var accounts = gl.Chart()
                 .Where(x => x.Info.Type == AccType.Posting && (x.Info.IncomeStatement || budgets.Any(b => b.AccountId == x.Acc.Id)))
                 .Select(x => x.Acc).ToList();
-            var years = gl.Entries.Select(e => e.Date.Year).Concat(gl.Budget.Select(b => b.Month.Year))
+            var years = gl.Entries.DistinctYears().Concat(gl.Budget.Select(b => b.Month.Year))
                 .Append(gl.WorkDate.Year).Append(DateTime.Today.Year).Distinct().OrderByDescending(y => y).ToList();
-            var depts = gl.Entries.Select(e => e.Dept).Concat(gl.Budget.Select(b => b.Dept)).Where(v => v != null).Distinct().OrderBy(v => v).ToList();
+            var depts = gl.Entries.DistinctDepts().Concat(gl.Budget.Select(b => b.Dept)).Where(v => v != null).Distinct().OrderBy(v => v).ToList();
             return new BudgetMatrixData(actual, budgets, accounts, years, depts);
         });
 
@@ -217,8 +217,8 @@ public sealed class FinReportApp(BookCommandExecutor exec)
     public FinReportHeadData FinReportHead(Caller c, string name) =>
         exec.Read(c, Permissions.ReportsRead, gl => new FinReportHeadData(gl.M.FinReports.FirstOrDefault(r => r.Name == name),
             gl.M.FinReports.Select(r => r.Name).ToList(),
-            gl.Entries.Select(e => e.Dept).Concat(gl.Budget.Select(b => b.Dept)).OfType<string>().Distinct().Order().ToList(),
-            gl.Entries.Select(e => e.Project).OfType<string>().Distinct().Order().ToList(),
+            gl.Entries.DistinctDepts().Concat(gl.Budget.Select(b => b.Dept)).OfType<string>().Distinct().Order().ToList(),
+            gl.Entries.DistinctProjects().Distinct().Order().ToList(),
             gl.Today(), gl.WorkDate));
 
     /// 财务报表页的结果（界面只读）：在读里把每一格、每行显不显示、每列的日期范围都算好。
@@ -242,10 +242,11 @@ public sealed class FinReportApp(BookCommandExecutor exec)
     public DimAnalysisData DimensionAnalysis(Caller c, string dim, bool balance, DateTime from, DateTime to, IReadOnlyList<string> months) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
         {
-            var values = dim == "期间" ? [] : gl.Entries.Select(e => dim == "部门" ? e.Dept : e.Project)
-                .Where(v => v != null).Distinct().OrderBy(v => v).Select(v => v!).ToList();
+            var values = dim == "期间" ? [] : (dim == "部门" ? gl.Entries.DistinctDepts() : gl.Entries.DistinctProjects())
+                .Distinct().OrderBy(v => v).ToList();
             var d = new Dictionary<(int, string), decimal>();
-            foreach (var e in gl.Entries)
+            // 整表扫描（剩余）：维度分析逐条分录按维度累计。
+            foreach (var e in gl.Entries.ScanAll())
             {
                 string key;
                 if (dim == "期间")

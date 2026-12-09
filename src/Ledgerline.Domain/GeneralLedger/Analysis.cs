@@ -218,7 +218,7 @@ public static class Analysis
             "items" => ItemFilter.From(filters).Apply(gl),
             "ile" => gl.Iles.Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
             "values" => gl.Values.Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)),
-            "gl-entries" => gl.Entries.Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
+            "gl-entries" => gl.Entries.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
             _ => throw new ArgumentException($"没有这个列表：{page}")
         };
     }

@@ -403,9 +403,9 @@ public partial class GlBook
     {
         var d = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (d.Kind != GlKind.Journal || !d.Posted || !d.Origin.StartsWith("缴税")) throw new ArgumentException($"{no} 不是已过账的缴税单");
-        var mine = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
-        if (txns.Count != 1 || Entries.Any(e => e.TransactionNo == txns[0] && e.DocId.Value != d.Id))
+        if (txns.Count != 1 || Entries.AnyOtherDocInTransaction(txns[0], d.Id))
             throw new ArgumentException($"缴税 {no} 和别的单据在同一笔交易里过账：不能单独冲销");
         return ReverseEntries(mine, $"冲销 {d.No}", CorrectionDefault, reason, taxPayment: true);
     }
@@ -466,7 +466,7 @@ public partial class GlBook
             {
                 VatStmtLineType.VatEntryTotaling or VatStmtLineType.TagTotaling =>
                     LineEntries(l, from, to, selection).Sum(Pick) + LineWhtEntries(l, from, to).Sum(PickWht),
-                VatStmtLineType.AccountTotaling => Entries.Where(e => !e.Closing && e.Date >= from && e.Date <= to && AccountMatches(e, l.AccountTotaling))
+                VatStmtLineType.AccountTotaling => Entries.Between(from, to, withClosing: false).Where(e => AccountMatches(e, l.AccountTotaling))
                     .Sum(e => par != null ? e.Par(par.Slot) : e.Debit - e.Credit),
                 VatStmtLineType.RowTotaling => lines.Where(x => x != l && x.RowNo != "" && RowMatch(x.RowNo, l.RowTotaling)).Sum(x => Calc(x, depth + 1)),
                 VatStmtLineType.Formula => Math.Round(new FormulaEval(l.Formula, row =>

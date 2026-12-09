@@ -39,7 +39,7 @@ public sealed class StandardReportService(
             var defaultFrom = gl.AllowFrom != default
                 ? gl.AllowFrom
                 : new DateTime(bookToday.Year, 1, 1);
-            var maxEntryDate = gl.Entries.Count > 0 ? gl.Entries.Max(e => e.Date) : defaultFrom;
+            var maxEntryDate = gl.Entries.MaxDate() ?? defaultFrom;
             var defaultTo = gl.AllowTo != default
                 ? (maxEntryDate > gl.AllowTo ? maxEntryDate : gl.AllowTo)
                 : (gl.Entries.Count > 0 ? maxEntryDate : bookToday);
@@ -102,12 +102,8 @@ public sealed class StandardReportService(
             new("endingCredit", "Ending Credit", "right", "currency")
         };
 
-        var openingByAcc = gl.Entries.Where(e => e.Date < from)
-            .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
-        var periodDebitByAcc = gl.Entries.Where(e => e.Date >= from && e.Date <= to)
-            .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit));
-        var periodCreditByAcc = gl.Entries.Where(e => e.Date >= from && e.Date <= to)
-            .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Credit));
+        var openingByAcc = gl.Entries.BalancesAsOf(from.AddTicks(-1));
+        var (periodDebitByAcc, periodCreditByAcc) = gl.Entries.TurnoverByAccount(from, to, true);
 
         var rows = new List<Dictionary<string, object?>>();
         decimal tOpen = 0, tDr = 0, tCr = 0, tNet = 0, tEndDr = 0, tEndCr = 0;
@@ -116,7 +112,7 @@ public sealed class StandardReportService(
                      .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
                      .OrderBy(a => a.Code, StringComparer.Ordinal))
         {
-            var accKey = AccountId.From(acc.Id);
+            var accKey = (int)acc.Id;
             var open = Round(openingByAcc.GetValueOrDefault(accKey), dec);
             var dr = Round(periodDebitByAcc.GetValueOrDefault(accKey), dec);
             var cr = Round(periodCreditByAcc.GetValueOrDefault(accKey), dec);
@@ -177,8 +173,8 @@ public sealed class StandardReportService(
                      .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
                      .OrderBy(a => a.Code, StringComparer.Ordinal))
         {
-            var open = Round(gl.Entries.Where(e => e.AccountId == acc.Id && e.Date < from).Sum(e => e.Debit - e.Credit), dec);
-            var inPeriod = gl.Entries.Where(e => e.AccountId == acc.Id && e.Date >= from && e.Date <= to)
+            var open = Round(gl.Entries.Balance(acc.Id, from.AddTicks(-1)), dec);
+            var inPeriod = gl.Entries.OfAccount(acc.Id, from, to)
                 .OrderBy(e => e.Date).ThenBy(e => e.No).ToList();
             if (open == 0 && inPeriod.Count == 0) continue;
 
@@ -266,7 +262,7 @@ public sealed class StandardReportService(
                      .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
                      .OrderBy(a => a.Code, StringComparer.Ordinal))
         {
-            var accEntries = gl.Entries.Where(e => e.AccountId == acc.Id).ToList();
+            var accEntries = gl.Entries.OfAccount(acc.Id).ToList();
             var open = Round(accEntries.Where(e => e.Date < startMonth).Sum(e => e.Debit - e.Credit), dec);
             var periodVals = new decimal[periods.Count];
             var anyActivity = open != 0;
@@ -369,14 +365,13 @@ public sealed class StandardReportService(
             new("totalCredit", "Total Credit", "right", "currency")
         };
 
-        var byReg = gl.Entries.GroupBy(e => e.RegisterNo).ToDictionary(g => g.Key, g => g.ToList());
         var rows = new List<Dictionary<string, object?>>();
         int totalEntries = 0;
         decimal tDr = 0, tCr = 0;
 
         foreach (var r in gl.Registers.OrderBy(x => x.No))
         {
-            var es = byReg.GetValueOrDefault(r.No) ?? [];
+            var es = gl.Entries.OfRegisterNo(r.No);
             var dt = es.Count > 0 ? es[0].Date : (DateTime?)null;
             if (dt is DateTime d && (d < from || d > to)) continue;
 
@@ -525,8 +520,7 @@ public sealed class StandardReportService(
 
         var controlAccounts = (side == CvSide.Customer ? gl.M.CustomerGroups : gl.M.VendorGroups)
             .Select(g => g.AccountId).Where(id => id != 0).Distinct().ToHashSet();
-        var glControlBal = Round(gl.Entries.Where(e => e.Date <= asOf && controlAccounts.Contains(e.AccountId))
-            .Sum(e => e.Debit - e.Credit), dec);
+        var glControlBal = Round(controlAccounts.Sum(a => gl.Entries.Balance(a, asOf)), dec);
 
         var totals = new Dictionary<string, object?>
         {
@@ -1140,7 +1134,7 @@ public sealed class StandardReportService(
             var acc = gl.M.Acc(accId);
             var actual = Round(valsUpTo.Where(v => v.InvAccountId == accId).Sum(v => v.ActualAmount), dec);
             var expected = Round(valsUpTo.Where(v => v.InvAccountId == accId).Sum(v => v.ExpectedAmount), dec);
-            var glBal = Round(gl.Entries.Where(e => e.AccountId == accId && e.Date <= asOf).Sum(e => e.Debit - e.Credit), dec);
+            var glBal = Round(gl.Entries.Balance(accId, asOf), dec);
             var subTotal = Round(actual + expected, dec);
             var variance = Round(subTotal - glBal, dec);
             var pending = Round(pendingByAcc.GetValueOrDefault(accId), dec);
@@ -1347,9 +1341,9 @@ public sealed class StandardReportService(
             new("closingCredit", "Closing Credit", "right", "currency")
         };
 
-        var alreadyClosed = gl.Entries.Any(e => e.Closing && e.Date.Year == year);
-        var pnl = gl.Entries
-            .Where(e => e.Date.Year == year && gl.InfoOf(e.AccountId).IncomeStatement)
+        var alreadyClosed = gl.Entries.AnyClosing(year);
+        var pnl = gl.Entries.Between(new DateTime(year, 1, 1), new DateTime(year, 12, 31))
+            .Where(e => gl.InfoOf(e.AccountId).IncomeStatement)
             .GroupBy(e => e.AccountId)
             .Select(g => (Acc: gl.M.Acc(g.Key), Bal: Round(g.Sum(e => e.Debit - e.Credit), dec)))
             .Where(x => x.Bal != 0)
@@ -1425,7 +1419,7 @@ public sealed class StandardReportService(
             var start = new DateTime(year, m, 1);
             var end = start.AddMonths(1).AddDays(-1);
             var code = $"{year}-{m:00}";
-            var count = gl.Entries.Count(e => e.Date >= start && e.Date <= end);
+            var count = gl.Entries.Between(start, end).Count;
             totalEntries += count;
             var vatPeriod = gl.VatPeriods.FirstOrDefault(p => p.No == code);
             var allowed = end >= gl.AllowFrom && start <= gl.AllowTo ? "Open" : "Outside Allow Range";
@@ -1572,7 +1566,7 @@ public sealed class StandardReportService(
             new("convertedTotal", "Amount in Parallel Currency", "right", "currency")
         };
 
-        var glEntries = gl.Entries.Where(e => e.Date >= from && e.Date <= to).ToList();
+        var glEntries = gl.Entries.Between(from, to).ToList();
         var vatEntries = gl.VatEntries.Where(v => v.Type != VatEntryType.Settlement && v.VatDate >= from && v.VatDate <= to).ToList();
         var whtEntries = gl.WhtEntries.Where(w => w.Date >= from && w.Date <= to).ToList();
 

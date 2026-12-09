@@ -11,7 +11,7 @@ public partial class GlBook
     /// Business Central master data and posting setup. Read at posting time; changes affect new postings only.
     public BcMaster M { get; private set; } = null!;
     public List<GlDoc> Docs { get; } = new();
-    public List<GlEntry> Entries { get; } = new();
+    public Ledgerline.Domain.Tables.IEntryTable Entries { get; } = new Ledgerline.Domain.Tables.MemEntryTable();
     public List<GlRegister> Registers { get; } = new();
     public List<Ile> Iles { get; } = new();
     public List<ValueEntry> Values { get; } = new();
@@ -176,7 +176,7 @@ public partial class GlBook
     void RestoreCounters()
     {
         _id = Docs.Select(d => d.Id).DefaultIfEmpty(0).Max() + 1;
-        _lastTxn = Entries.Select(e => e.TransactionNo).DefaultIfEmpty(0).Max();
+        _lastTxn = Entries.MaxTransactionNo();
         _seq.Clear();
         _version++;
         M.EnsureIds();
@@ -233,7 +233,7 @@ public partial class GlBook
             SourceCode = _reg!.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction,
             Currency = cur, AmountFcy = amountF, Parallel = ParallelFor(d, date, cur, amountF, dmc, exact)
         });
-        BankFromGl(Entries[^1], d, dmc);
+        BankFromGl(Entries.Last()!, d, dmc);
     }
 
     /// Debit/credit for an amount (+ debit, − credit). A correction (red ink) keeps the amount on the side
@@ -285,10 +285,10 @@ public partial class GlBook
     {
         if (reg.To < reg.From) return;
         decimal debit = 0m, credit = 0m;
-        for (var i = reg.From - 1; i < reg.To; i++)
+        foreach (var e in Entries.RangeByNo(reg.From, reg.To))
         {
-            debit += Entries[i].Debit;
-            credit += Entries[i].Credit;
+            debit += e.Debit;
+            credit += e.Credit;
         }
         if (debit != credit)
             throw new Ledgerline.Domain.Platform.UnbalancedEntryDomainException(
@@ -460,7 +460,7 @@ public partial class GlBook
                     {
                         Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), g * (vres.NetAmount + vres.IntoLine), l.Memo, 0, 0, l,
                             vresF == null ? null : g * (vresF.NetAmount + vresF.IntoLine));
-                        var ge = Entries[^1];
+                        var ge = Entries.Last()!;
                         ge.GenPostingType = pt; ge.TaxCode = string.Join(", ", vres.Calcs.Select(c => c.Tax.Code)); ge.VatAmount = g * vres.Calcs.Sum(c => c.TaxAmount);
                     }
                     for (var i = 0; i < glDrafts.Count; i++) Gl(d, d.Date, glDrafts[i].Acc, glDrafts[i].Amount, glDrafts[i].Memo, 0, 0, l, glDraftsF?[i].Amount);
@@ -961,7 +961,7 @@ public partial class GlBook
                 var share = RoundLcy(srcInd * -e.Qty / src.Qty);
                 Gl(d, d.Date, M.OverheadApplied(item, contact), share, $"{item.Name} 退货冲回已分摊间接费用（{src.DocNo}）", e.LocationId, item.Id, d.Lines.FirstOrDefault(x => x.IleNo == e.No));
             }
-            var diff = Entries.Where(e => e.RegisterNo == reg.No).Sum(e => e.Debit - e.Credit);
+            var diff = Entries.OfRegisterNo(reg.No).Sum(e => e.Debit - e.Credit);
             if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, "采购退货成本差额"), -diff, "采购退货成本差额");
         }
         var hook = _hook;
@@ -1874,8 +1874,7 @@ public partial class GlBook
         && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x));
 
     // ---------- views ----------
-    public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.Where(e => e.Date <= asOf)
-        .GroupBy(e => (int)e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
+    public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.BalancesAsOf(asOf);
 
     public decimal ItemQty(int itemId) => _byItem.GetValueOrDefault(itemId)?.Sum(i => i.Qty) ?? 0;
     public decimal ItemQty(ItemId itemId) => ItemQty(itemId.Value);
@@ -1920,7 +1919,7 @@ public partial class GlBook
         M.WriteSetupDefaults();
         def.Setups?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
-        Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear(); Applications.Clear();
+        Docs.Clear(); Entries.ReplaceAll([]); Registers.Clear(); Iles.Clear(); Values.Clear(); Applications.Clear();
         ClosedMonths.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();

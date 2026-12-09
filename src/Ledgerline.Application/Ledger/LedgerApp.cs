@@ -128,7 +128,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var i = gl.InfoOf(id);
             return new AccountCardView(a.Id, a.Code, a.Name, i.Type == AccType.Posting, i.Blocked, gl.DirectPostingOf(id), i.Dept, i.Project,
                 gl.M.PartyAccounts().Contains(id), i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId),
-                gl.Entries.Any(e => e.AccountId == id), gl.M.ModuleFeatureOn(ModuleFeature.DimensionRules),
+                gl.Entries.AnyOnAccount(id), gl.M.ModuleFeatureOn(ModuleFeature.DimensionRules),
                 gl.KindOf(id), gl.ControlUses(id).Select(u => u.Use).ToList());
         });
 
@@ -315,18 +315,15 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     public NavigateView Navigate(Caller c, string doc, DateTime? date) =>
         exec.Read(c, Permissions.GlRead, gl => new NavigateView(doc, date?.ToString("yyyy-MM-dd"),
-            gl.Entries.Count(e => e.DocNo == doc && (date == null || e.Date == date)),
+            gl.Entries.OfDocNo(doc).Count(e => date == null || e.Date == date),
             gl.Iles.Count(e => e.DocNo == doc && (date == null || e.Date == date)),
             gl.Values.Count(v => v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc),
-            gl.Entries.Count(e => e.DocNo == doc && gl.M.PartyAccounts().Contains(e.AccountId)),
+            gl.Entries.OfDocNo(doc).Count(e => gl.M.PartyAccounts().Contains(e.AccountId)),
             gl.VatEntries.Count(v => v.DocNo == doc && (date == null || v.PostingDate == date))));
 
     public IReadOnlyList<EntryView> Entries(Caller c, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project) =>
-        exec.Read(c, Permissions.GlRead, gl => gl.Entries
+        exec.Read(c, Permissions.GlRead, gl => gl.Entries.Filter(new Ledgerline.Domain.Tables.EntryQuery(DocNo: doc, From: from, To: to, Dept: dept, Project: project))
             .Where(e => account == null || gl.AccountMatches(e, account))
-            .Where(e => doc == null || e.DocNo == doc)
-            .Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to))
-            .Where(e => (dept == null || e.Dept == dept) && (project == null || e.Project == project))
             .Select(e => LedgerViews.Entry(gl, e)).ToList());
 
     public TrialBalanceView TrialBalance(Caller c, DateTime? asOf, DateTime? from, DateTime? to, bool? withClosing, bool? includeZero) =>
@@ -480,7 +477,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 if (gl.Doc(no) is { } d) docs[no] = d.Id;
             var entryDocs = new Dictionary<int, string>();
             foreach (var n in rows.SelectMany(e => new[] { e.ReversedByNo, e.ReversalOfNo }).Where(n => n != 0).Distinct())
-                if (gl.Entries.ElementAtOrDefault(n - 1) is { } x) entryDocs[n] = x.DocNo;
+                if (gl.Entries.Find(n) is { } x) entryDocs[n] = x.DocNo;
             return new EntryLinksView(docs, entryDocs);
         });
 
@@ -511,7 +508,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 gl.M.ItemCharges.GroupBy(x => x.No).ToDictionary(g => g.Key, g => g.First().Description),
                 d.Lines.ToDictionary(l => l, l => gl.M.TaxLabels(l.TaxIds)),
                 d.PricesIncludeTax || d.Lines.Any(l => l.TaxIds.Any(t => gl.M.Tax(t)?.PriceIncluded == true)), gl.DecimalsOf(d.Currency),
-                gl.Entries.Where(e => e.DocId == d.Id).ToList(),
+                gl.Entries.OfDoc(d.Id).ToList(),
                 d.PostedBy == "" ? "—" : d.PostedBy, PostedAtText(c, d.PostedAtUtc));
         });
 
@@ -569,10 +566,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 .OrderBy(a => a.Code, StringComparer.Ordinal)
                 .ToList();
             var ids = accounts.Select(a => (int)a.Id).ToHashSet();
-            var byAccount = gl.Entries
-                .Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing) && ids.Contains((int)e.AccountId))
-                .GroupBy(e => (int)e.AccountId)
-                .ToDictionary(g => g.Key, g => g.ToList());
+            var byAccount = ids.Select(id => (Id: id, Rows: gl.Entries.OfAccount(id, from, to).Where(e => withClosing || !e.Closing).ToList()))
+                .Where(x => x.Rows.Count > 0).ToDictionary(x => x.Id, x => x.Rows);
             // 单据链接同总账分录表：分录自己的单据；调整成本分录（「调整成本 SI-033」）打开它改的原单据。
             const string adj = "调整成本 ";
             int? DocOf(GlEntry e) => (int)e.DocId != 0 ? (int)e.DocId
@@ -678,15 +673,15 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl =>
         {
             var cancelled = gl.CancelledDocs();
-            List<GlEntry> Es(GlRegister r) => gl.Entries.Skip(r.From - 1).Take(Math.Max(0, r.To - r.From + 1)).ToList();
+            IReadOnlyList<GlEntry> Es(GlRegister r) => gl.Entries.RangeByNo(r.From, r.To);
             // A register is hidden when every entry in it is hidden (a reversed batch and its reversal).
             var regs = gl.Registers.Where(r => gl.ShowReversed || r.To < r.From ||
-                !gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).All(e => gl.Hidden(e, cancelled))).ToList();
+                !gl.Entries.RangeByNo(r.From, r.To).All(e => gl.Hidden(e, cancelled))).ToList();
             string Reversal(GlRegister r)
             {
                 var es = Es(r);
-                var by = es.Where(e => e.ReversedByNo != 0).Select(e => gl.Entries[e.ReversedByNo - 1].RegisterNo).Distinct().Select(n => $"被 #{n} 冲");
-                var of = es.Where(e => e.ReversalOfNo != 0).Select(e => gl.Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().Select(n => $"冲 #{n}");
+                var by = es.Where(e => e.ReversedByNo != 0).Select(e => gl.Entries.Find(e.ReversedByNo)!.RegisterNo).Distinct().Select(n => $"被 #{n} 冲");
+                var of = es.Where(e => e.ReversalOfNo != 0).Select(e => gl.Entries.Find(e.ReversalOfNo)!.RegisterNo).Distinct().Select(n => $"冲 #{n}");
                 return string.Join("，", by.Concat(of));
             }
             return new RegisterListData(regs, regs.ToDictionary(r => (int)r.No, r => Es(r).Sum(e => e.Debit)), regs.ToDictionary(r => (int)r.No, Reversal),
@@ -699,7 +694,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         {
             var codes = (reason ? gl.M.ReasonCodes : gl.M.SourceCodes).ToList();
             return new CodeUsageView(codes, codes.Select(x => x.Code).Distinct()
-                .ToDictionary(code => code, code => gl.Entries.Count(e => (reason ? e.ReasonCode : e.SourceCode) == code)));
+                .ToDictionary(code => code, code => gl.Entries.CountOfSourceOrReason(code, reason)));
         });
 
     /// 结转损益页的清单：还有损益余额的年度（待结转；余额算上以前的结转，所以结转过又记了损益的年度是补结），和每次已过账的结转。
@@ -710,14 +705,16 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var n = NamesView.Of(gl);
             string Retained() { try { return n.Acc(gl.RetainedEarningsId); } catch (ArgumentException) { return "（未设 4104）"; } }
             var runs = gl.Registers.Where(r => r.SourceCode == "CLOSEINC")
-                .Select(r => (Reg: r, Lines: gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList())).Where(x => x.Lines.Count > 0).ToList();
+                .Select(r => (Reg: r, Lines: gl.Entries.RangeByNo(r.From, r.To).ToList())).Where(x => x.Lines.Count > 0).ToList();
             var list = new List<CloseListRow>();
-            foreach (var g in gl.Entries.Where(e => gl.InfoOf(e.AccountId).IncomeStatement).GroupBy(e => e.Date.Year))
+            foreach (var year in gl.Entries.DistinctYears())
             {
+                var g = gl.Entries.Between(new DateTime(year, 1, 1), new DateTime(year, 12, 31)).Where(e => gl.InfoOf(e.AccountId).IncomeStatement).ToList();
+                if (g.Count == 0) continue;
                 var accs = g.GroupBy(e => e.AccountId).Count(a => a.Sum(e => e.Debit - e.Credit) != 0);
                 if (accs == 0) continue;
-                var done = runs.Count(x => x.Lines[0].Date.Year == g.Key);
-                list.Add(new("待结转", done == 0 ? $"结转{g.Key}" : $"结转{g.Key}-{done + 1}", 0, g.Key, new DateTime(g.Key, 12, 31), accs,
+                var done = runs.Count(x => x.Lines[0].Date.Year == year);
+                list.Add(new("待结转", done == 0 ? $"结转{year}" : $"结转{year}-{done + 1}", 0, year, new DateTime(year, 12, 31), accs,
                     Retained(), -g.Sum(e => e.Debit - e.Credit)));
             }
             foreach (var (r, es) in runs)
@@ -743,7 +740,9 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 (f.Register == null || e.RegisterNo == f.Register) &&
                 (f.Closing != false || !e.Closing);
             var cancelled = gl.CancelledDocs();
-            var rows = gl.Entries.Where(Match).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)).ToList();
+            // 先按登记簿或日期范围缩小，其余条件（科目代码范围、维度「（空）」等）在这批行里筛。
+            var rows = (f.Register is int reg ? gl.Entries.OfRegisterNo(reg) : gl.Entries.Between(f.From, f.To))
+                .Where(Match).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)).ToList();
             return new EntryListView(rows, AnalysisApp.Materialized(Analysis.For(gl, "gl-entries"), rows),
                 gl.M.SourceCodes.ToList(), gl.M.ReasonCodes.ToList());
         });
@@ -771,7 +770,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var map = new Dictionary<string, DocCandView>(StringComparer.OrdinalIgnoreCase);
             foreach (var d in posted)
                 map.TryAdd(d.No, new(d.No, d.Kind.Text(), d.Date, Party(d.ContactId)));
-            foreach (var e in gl.Entries.Where(e => e.DocId == 0).Reverse())
+            foreach (var e in gl.Entries.WithoutDoc())
                 map.TryAdd(e.DocNo, new(e.DocNo, e.DocNo.StartsWith(AdjPrefix) ? "调整成本" : "结转", e.Date, ""));
             return new DocCandidatesView(posted.Take(10).Select(d => new DocCandView(d.No, d.Kind.Text(), d.Date, Party(d.ContactId))).ToList(),
                 map.Values.ToList());
@@ -782,19 +781,20 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl =>
         {
             bool On(DateTime d) => date == null || d.Date == date.Value.Date;
-            var docNo = gl.Doc(doc)?.No ?? gl.Entries.FirstOrDefault(e => e.DocNo.Equals(doc, StringComparison.OrdinalIgnoreCase))?.DocNo ?? doc.Trim();
+            var docNo = gl.Doc(doc)?.No ?? gl.Entries.FindDocNo(doc) ?? doc.Trim();
             var d = gl.Doc(docNo);
             var adj = AdjPrefix + docNo;
             var orig = d == null && docNo.StartsWith(AdjPrefix) ? gl.Doc(docNo[AdjPrefix.Length..]) : null;
             var iles = gl.Iles.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
             var ileNos = iles.Select(e => e.No).ToHashSet();
             var bank = gl.BankEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+            var docEntries = gl.Entries.OfDocNo(docNo);
             return new DocEntriesView(docNo, d?.Id, d?.Kind.Text(), d?.Date, d == null || d.ContactId == 0 ? "" : gl.M.ContactById(d.ContactId)?.Name ?? "",
                 d == null ? 0 : d.Kind == GlKind.Journal ? d.Lines.Sum(l => l.Debit) : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price)),
                 d?.Currency ?? "",
-                d == null ? 0 : gl.Entries.Count(e => e.DocNo == adj), orig?.Id, orig?.No,
-                gl.Entries.Where(e => e.DocNo == docNo && (date == null || e.Date == date)).Select(e => e.Date).Distinct().OrderBy(x => x).ToList(),
-                gl.Entries.Where(e => e.DocNo == docNo && On(e.Date)).ToList(),
+                d == null ? 0 : gl.Entries.OfDocNo(adj).Count, orig?.Id, orig?.No,
+                docEntries.Where(e => date == null || e.Date == date).Select(e => e.Date).Distinct().OrderBy(x => x).ToList(),
+                docEntries.Where(e => On(e.Date)).ToList(),
                 gl.CvEntries.Where(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)).ToList(),
                 gl.CvEntries.Where(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)).ToList(),
                 gl.DtlEntries.Where(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)).ToList(),

@@ -161,8 +161,10 @@ public partial class GlBook
 
     internal void OnUndo(Action a) => _undo.Add(a);
 
-    System.Collections.IList[] Appendable() =>
-        [Docs, Entries, Iles, Values, Registers, VatEntries, CvEntries, DtlEntries, BankEntries, WhtEntries, Reminders, FinChargeMemos, BankRecs, ExchAdjRegisters];
+    static Ledgerline.Domain.Tables.IAppendable L<T>(List<T> l) => new Ledgerline.Domain.Tables.ListAppendable<T>(l);
+
+    Ledgerline.Domain.Tables.IAppendable[] Appendable() =>
+        [L(Docs), Entries, L(Iles), L(Values), L(Registers), L(VatEntries), L(CvEntries), L(DtlEntries), L(BankEntries), L(WhtEntries), L(Reminders), L(FinChargeMemos), L(BankRecs), L(ExchAdjRegisters)];
 
     public record BookMark(int[] Counts, int Undo, int Id, Dictionary<GlKind, int> Seq, int Txn, int LastTxn);
 
@@ -172,7 +174,7 @@ public partial class GlBook
     public void Rollback(BookMark m, bool scalars)
     {
         var lists = Appendable();
-        for (var i = 0; i < lists.Length; i++) while (lists[i].Count > m.Counts[i]) lists[i].RemoveAt(lists[i].Count - 1);
+        for (var i = 0; i < lists.Length; i++) lists[i].TrimTo(m.Counts[i]);
         foreach (var list in _byItem.Values) list.RemoveAll(x => x.No > m.Counts[2]);
         for (var i = _undo.Count - 1; i >= m.Undo; i--) _undo[i]();
         _undo.RemoveRange(m.Undo, _undo.Count - m.Undo);

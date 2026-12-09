@@ -176,7 +176,7 @@ public static class LedgerViews
         e.Parallel?.ToDictionary(kv => gl.ParallelOf(kv.Key).Currency, kv => kv.Value), e.ParallelOnly);
 
     public static RegisterView Register(GlBook gl, GlRegister r) => new(r.No, r.What, r.SourceCode, r.From, r.To,
-        gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).Select(e => Entry(gl, e)).ToList());
+        gl.Entries.RangeByNo(r.From, r.To).Select(e => Entry(gl, e)).ToList());
 
     public static VatEntryView Vat(GlBook gl, VatEntry v) => new(
         v.No, D(v.PostingDate), D(v.VatDate), v.DocType, v.DocNo, v.Type.Text(), v.Base, v.Amount, v.NonDeductible,
@@ -228,7 +228,7 @@ public static class LedgerViews
                 gl.M.ItemById(gl.Iles[a.IleNo - 1].ItemId)?.Name, a.Qty, a.Amount)).ToList(),
             l.TaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList(),
             l.LotNo, l.SerialNo, D(l.Expiry), l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.Debit, l.Credit, l.LineDiscountPct)).ToList(),
-        gl.Entries.Where(e => e.DocId == d.Id).Select(e => Entry(gl, e)).ToList(), D(d.DocumentDate ?? d.Date), d.PricesIncludeTax, d.Salesperson, d.ShipTo, d.BillTo);
+        gl.Entries.OfDoc(d.Id).Select(e => Entry(gl, e)).ToList(), D(d.DocumentDate ?? d.Date), d.PricesIncludeTax, d.Salesperson, d.ShipTo, d.BillTo);
 
     /// Post through the domain and report how long it took and how much was appended.
     public static PostedView Timed(GlBook gl, Func<GlDoc> post)

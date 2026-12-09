@@ -576,7 +576,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             var groups = side == CvSide.Customer ? gl.M.CustomerGroups : gl.M.VendorGroups;
             var accs = groups.Select(g => g.AccountId).Distinct().ToList();
             return new AgingDetailView(gl.Aging(side, asOf, days),
-                accs.Select(a => new AccountBalanceLine(gl.M.AccLabel(a), gl.Entries.Where(e => e.AccountId == a && e.Date <= asOf).Sum(e => e.Debit - e.Credit))).ToList());
+                accs.Select(a => new AccountBalanceLine(gl.M.AccLabel(a), gl.Entries.Balance(a, asOf))).ToList());
         });
 
     /// 银行账户卡片：按系统号或编号找；没有时为 null（界面只读）。
@@ -586,7 +586,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             var b = (int.TryParse(code, out var bid) ? gl.M.BankById(bid) : null) ?? gl.M.BankAccounts.FirstOrDefault(x => x.Code == code);
             if (b == null) return null;
             return new BankCardData(b, gl.BankEntries.Where(e => e.BankAccountId == b.Id).ToList(),
-                gl.Entries.Where(e => e.AccountId == b.AccountId).Sum(e => e.Debit - e.Credit),
+                gl.Entries.Balance(b.AccountId),
                 gl.BankRecs.Where(r => r.BankAccountId == b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList());
         });
 
@@ -596,7 +596,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl.M.BankAccounts.ToDictionary(b => (int)b.Id, b => gl.BankBalance(b.Id)),
             gl.M.BankAccounts.ToDictionary(b => (int)b.Id, b => gl.BankBalanceLcy(b.Id)),
             gl.M.BankAccounts.GroupBy(b => b.AccountId).Select(g => new BankCheckLine(gl.M.AccLabel(g.Key),
-                gl.Entries.Where(e => e.AccountId == g.Key).Sum(e => e.Debit - e.Credit), g.Sum(b => gl.BankBalanceLcy(b.Id)))).ToList()));
+                gl.Entries.Balance(g.Key), g.Sum(b => gl.BankBalanceLcy(b.Id)))).ToList()));
 
     /// 银行账户分类账分录列表：筛选后的分录（新的在前），各分录的银行账户编号、同笔过账的客户 / 供应商分录及其核销情况。
     public BankEntryListData BankEntryList(Caller c, string? bank, bool openOnly, DateTime? from, DateTime? to, string? docNo, DateTime? docDate) =>

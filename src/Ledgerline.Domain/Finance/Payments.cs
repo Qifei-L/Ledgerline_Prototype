@@ -106,7 +106,7 @@ public partial class GlBook
         if (Post(d) is { } err) throw new ArgumentException(err);
 
         // 4. WHT entries (one per repartition share); what we withheld gets a certificate number per form and month.
-        var txn = Entries.First(e => e.DocId == d.Id).TransactionNo;
+        var txn = Entries.OfDoc(d.Id).First().TransactionNo;
         foreach (var (w, p) in wht)
         {
             var cert = sale ? "" : WhtEntries.LastOrDefault(x => x.TransactionNo == txn && x.TaxId == w.Id)?.CertificateNo

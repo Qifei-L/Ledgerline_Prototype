@@ -34,7 +34,7 @@ public partial class GlBook
         }
         finally
         {
-            entries = Entries.Skip(mark.Counts[1]).ToList();
+            entries = Entries.After(mark.Counts[1]).ToList();
             vat = VatEntries.Skip(mark.Counts[5]).Select(v => v.Copy()).ToList();
             iles = Iles.Skip(mark.Counts[2]).ToList();
             cv = CvEntries.Skip(mark.Counts[6]).ToList();

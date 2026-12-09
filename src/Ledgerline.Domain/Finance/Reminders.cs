@@ -214,7 +214,7 @@ public partial class GlBook
         if (list.FirstOrDefault(x => x != doc && x.Issued && list.IndexOf(x) > list.IndexOf(doc) && !Reversed(x)
                 && x.Lines.Any(l => entryNos.Contains(l.EntryNo))) is { } later)
             throw new ArgumentException($"后面还有{what} {later.IssuedNo} 催过同样的发票：先冲销它");
-        var mine = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         return Atomic(() =>
         {
             var reg = ReverseEntries(mine, $"冲销 {issuedNo}", CorrectionDefault, reason);

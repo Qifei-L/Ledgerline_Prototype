@@ -45,7 +45,7 @@ public partial class GlBook
 {
     public GlSnapshot ToSnapshot() => new()
     {
-        M = M, Docs = Docs, Entries = Entries, Registers = Registers, Iles = Iles, Values = Values,
+        M = M, Docs = Docs, Entries = Entries.ScanAll().ToList(), Registers = Registers, Iles = Iles, Values = Values,
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
         ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
@@ -63,7 +63,7 @@ public partial class GlBook
         M.ReturnOrders ??= new();
         M.WriteSetupDefaults();
         Docs.Clear(); Docs.AddRange(s.Docs);
-        Entries.Clear(); Entries.AddRange(s.Entries);
+        Entries.ReplaceAll(s.Entries);
         Registers.Clear(); Registers.AddRange(s.Registers);
         Iles.Clear(); Iles.AddRange(s.Iles);
         Values.Clear(); Values.AddRange(s.Values);

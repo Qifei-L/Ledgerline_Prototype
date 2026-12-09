@@ -441,7 +441,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 l.ReturnReceiptIleNo == 0 ? null : l.ReturnReceiptIleNo, l.ReturnShipmentIleNo == 0 ? null : l.ReturnShipmentIleNo,
                 l.ChargeNo == null ? null : l.Assign.Select(a => new ChargeAssignmentView(a.IleNo.Value, gl.Iles[a.IleNo - 1].DocNo,
                     gl.M.ItemById(gl.Iles[a.IleNo - 1].ItemId)?.Name, a.Qty, a.Amount)).ToList())).ToList(),
-            gl.Entries.Where(e => e.DocId == d.Id).Select(e => new NoteGlEntryView(e.No, D(e.Date), e.DocNo, gl.M.AccLabel(e.AccountId),
+            gl.Entries.OfDoc(d.Id).Select(e => new NoteGlEntryView(e.No, D(e.Date), e.DocNo, gl.M.AccLabel(e.AccountId),
                 e.Debit, e.Credit, e.Memo, e.Source)).ToList(),
             gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => new NoteVatEntryView(v.No, v.Type.Text(), gl.TaxCodeOf(v),
                 v.Base, v.Amount, v.NonDeductible, gl.M.AccLabel(v.AccountId))).ToList());
@@ -460,5 +460,5 @@ public sealed class NotesApp(BookCommandExecutor exec)
         o.Dept, o.Project, D(o.VatDate), o.Comment == "" ? null : o.Comment, o.Editable, D(o.DocumentDate), o.CurrencyRate, o.PricesIncludeTax, o.Salesperson, o.ShipTo, o.BillTo);
 
     static ReturnDocView ReturnDoc(GlBook gl, GlDoc d) =>
-        new(d.No, d.Kind.ToString(), d.Kind.Text(), D(d.Date), d.RegisterNo, gl.Entries.Count(e => e.DocId == d.Id));
+        new(d.No, d.Kind.ToString(), d.Kind.Text(), D(d.Date), d.RegisterNo, gl.Entries.OfDoc(d.Id).Count);
 }

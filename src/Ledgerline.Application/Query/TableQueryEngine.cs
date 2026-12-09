@@ -751,13 +751,7 @@ public sealed class DatasetQueryService(
 
     static List<Dictionary<string, object?>> BuildAccountRows(GlBook gl)
     {
-        var debitByAcc = new Dictionary<int, decimal>();
-        var creditByAcc = new Dictionary<int, decimal>();
-        foreach (var e in gl.Entries)
-        {
-            debitByAcc[e.AccountId] = debitByAcc.GetValueOrDefault(e.AccountId) + e.Debit;
-            creditByAcc[e.AccountId] = creditByAcc.GetValueOrDefault(e.AccountId) + e.Credit;
-        }
+        var (debitByAcc, creditByAcc) = gl.Entries.TurnoverByAccount(DateTime.MinValue, DateTime.MaxValue, true);
 
         return gl.M.Accounts.Select(a =>
         {
@@ -778,7 +772,8 @@ public sealed class DatasetQueryService(
         var accById = IndexById(gl.M.Accounts, a => a.Id);
         var contactById = IndexById(gl.M.Contacts, c => c.Id);
 
-        return gl.Entries.Select(e =>
+        // 整表扫描（剩余）：数据集查询先建全部行再筛选分页。
+        return gl.Entries.ScanAll().Select(e =>
         {
             accById.TryGetValue(e.AccountId, out var acc);
             contactById.TryGetValue(e.ContactId, out var contact);

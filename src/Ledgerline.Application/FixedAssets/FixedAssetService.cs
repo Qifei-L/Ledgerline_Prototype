@@ -654,8 +654,8 @@ public sealed class FixedAssetService(
                                 Dept: req.Dept,
                                 Project: req.Project));
                             var costAccId = gl.M.AccByCode(costAcc);
-                            var postedCost = gl.Entries
-                                .Where(e => e.DocId == billDoc.Id && e.AccountId == costAccId)
+                            var postedCost = gl.Entries.OfDoc(billDoc.Id)
+                                .Where(e => e.AccountId == costAccId)
                                 .Sum(e => e.Debit - e.Credit);
                             if (postedCost <= 0m)
                                 throw new ArgumentException($"供应商采购发票 {billDoc.No} 未向固定资产原值科目 {costAcc} 过账有效借方金额");
@@ -1318,8 +1318,8 @@ public sealed class FixedAssetService(
                                 Project: req.Project));
 
                             var gainLossAccId = gl.M.AccByCode(gainLossAcc);
-                            var netProceedsLcy = gl.Entries
-                                .Where(e => e.DocId == salesDoc.Id && e.AccountId == gainLossAccId)
+                            var netProceedsLcy = gl.Entries.OfDoc(salesDoc.Id)
+                                .Where(e => e.AccountId == gainLossAccId)
                                 .Sum(e => e.Credit - e.Debit);
                             var netGainOrLoss = netProceedsLcy - disposedNbv;
 

@@ -801,7 +801,7 @@ public static class OrderOps
         if (gl.CorrectedBy(inv) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 冲过");
         var orders = gl.M.Orders.Where(o => o.PostedDocs.Contains(no)).ToList();
         foreach (var o in orders)
-            if (DeductionsOf(gl, o, inv).FirstOrDefault(b => gl.Entries.Any(e => e.DocId.Value == b.Id && e.ReversalOfNo == 0 && !e.Reversed)) is { } open)
+            if (DeductionsOf(gl, o, inv).FirstOrDefault(b => gl.Entries.OfDoc(b.Id).Any(e => e.ReversalOfNo == 0 && !e.Reversed)) is { } open)
                 throw new ArgumentException($"{no} 从 {o.No} 的预付款里扣过（{open.No}）：要先冲销这张扣预付款的贷项");
         var before = orders.Select(o => System.Text.Json.JsonSerializer.Serialize(o)).ToList();
         try
@@ -873,7 +873,7 @@ public static class OrderOps
         {
             return gl.Atomic(() =>
             {
-                var reg = gl.ReverseTransaction(gl.Entries.First(e => e.DocId.Value == b.Id && e.ReversalOfNo == 0).No, null, reasonCode);
+                var reg = gl.ReverseTransaction(gl.Entries.OfDoc(b.Id).First(e => e.ReversalOfNo == 0).No, null, reasonCode);
                 foreach (var (line, amount) in back) line.PrepaidDeducted -= amount;
                 return reg;
             });

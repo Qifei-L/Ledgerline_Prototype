@@ -505,8 +505,8 @@ public sealed class McpDispatcherService(
                     items = gl.M.Items.Count,
                     bankAccounts = gl.M.BankAccounts.Count
                 },
-                totalDebit = gl.Entries.Sum(e => e.Debit),
-                totalCredit = gl.Entries.Sum(e => e.Credit),
+                totalDebit = gl.Entries.Totals().Debit,
+                totalCredit = gl.Entries.Totals().Credit,
                 nonZeroAccounts = balances
             });
         }
@@ -779,7 +779,7 @@ public sealed class McpDispatcherService(
         {
             var req = ParseVoucherReq(gl, args);
             var doc = GlOps.Post(gl, req);
-            var entries = gl.Entries.Where(e => e.DocId == doc.Id).ToList();
+            var entries = gl.Entries.OfDoc(doc.Id).ToList();
 
             return new
             {
@@ -810,7 +810,7 @@ public sealed class McpDispatcherService(
         {
             var req = ParseDirectPaymentReq(gl, args);
             var doc = gl.PostDirectPayment(req);
-            var entries = gl.Entries.Where(e => e.DocId == doc.Id).ToList();
+            var entries = gl.Entries.OfDoc(doc.Id).ToList();
 
             return new
             {

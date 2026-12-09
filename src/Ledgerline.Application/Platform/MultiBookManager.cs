@@ -539,7 +539,7 @@ public sealed class MultiBookManager(
             taxes = gl.M.Taxes.Count;
             contacts = gl.M.Contacts.Count;
             items = gl.M.Items.Count;
-            totalDebit = gl.Entries.Sum(e => e.Debit);
+            totalDebit = gl.Entries.Totals().Debit;
         }
 
         return new BookSummaryView(

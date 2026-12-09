@@ -117,7 +117,7 @@ public partial class GlBook
         {
             var bal = BankBalance(b.Id, key);
             // The bank's G/L account holds the bank's amounts in the parallel currency (and the key date's earlier runs, left out).
-            var carry = Entries.Where(e => e.AccountId == b.AccountId && e.Date <= key).Sum(e => e.Par(s))
+            var carry = Entries.OfAccount(b.AccountId, to: key).Sum(e => e.Par(s))
                         - ValuationOn(key, s, BankType, b.Code, b.Currency, b.AccountId);
             if (bal == 0 && carry == 0) continue;
             if (M.BankAccounts.Count(x => x.AccountId == b.AccountId) > 1)
