@@ -139,7 +139,7 @@ public record TaxPaymentReq(string Form, DateTime From, DateTime To, DateTime Da
 public partial class GlBook
 {
     public Ledgerline.Domain.Tables.IVatTable VatEntries { get; private set; } = new Ledgerline.Domain.Tables.MemVatTable();
-    public List<VatReturnPeriod> VatPeriods { get; } = new();
+    public Tables.IVatPeriodTable VatPeriods { get; private set; } = new Tables.MemVatPeriodTable();
     public Tables.IVatReturnTable VatReturns { get; private set; } = new Tables.MemVatReturnTable();
 
     DateTime Now => BookNow;
@@ -150,7 +150,7 @@ public partial class GlBook
     // ---------- posting ----------
     public void CheckVatPeriod(DateTime vatDate)
     {
-        var p = VatPeriods.FirstOrDefault(x => x.Start <= vatDate && vatDate <= x.End);
+        var p = VatPeriods.ForDate(vatDate);
         if (p is { Status: VatPeriodStatus.Closed }) throw new ArgumentException($"增值税日期 {vatDate:yyyy-MM-dd} 所在的申报期间 {p.No} 已关，不能再过账");
     }
 
@@ -519,17 +519,17 @@ public partial class GlBook
         for (var m = 1; m <= 12; m++)
         {
             var no = $"{year}-{m:00}";
-            if (VatPeriods.Any(p => p.No == no)) continue;
+            if (VatPeriods.ByNo(no) != null) continue;
             var start = new DateTime(year, m, 1);
             var p = new VatReturnPeriod { No = no, Start = start, End = start.AddMonths(1).AddDays(-1), Due = start.AddMonths(1).AddDays(M.Company.VatDueDay - 1) };
             VatPeriods.Add(p);
             made.Add(p);
         }
-        VatPeriods.Sort((a, b) => a.Start.CompareTo(b.Start));
+        VatPeriods.SortByStart();
         return made;
     }
 
-    public VatReturnPeriod VatPeriod(string no) => VatPeriods.FirstOrDefault(p => p.No == no) ?? throw new ArgumentException($"没有增值税申报期间：{no}");
+    public VatReturnPeriod VatPeriod(string no) => VatPeriods.ByNo(no) ?? throw new ArgumentException($"没有增值税申报期间：{no}");
     public VatReturn Return(string no) => VatReturns.ByNo(no) ?? throw new ArgumentException($"没有增值税申报：{no}");
 
     public VatReturn CreateVatReturn(string periodNo, string? template = null, string? statement = null)
@@ -630,7 +630,7 @@ public partial class GlBook
                 VatEntries.Add(s);
                 foreach (var v in g) { Touch(v); v.Closed = true; v.ClosedByNo = s.No; }
             }
-            foreach (var p in VatPeriods.Where(p => p.Start >= from && p.End <= to)) { Touch(p); p.Status = VatPeriodStatus.Closed; }
+            foreach (var p in VatPeriods.Within(from, to)) { Touch(p); p.Status = VatPeriodStatus.Closed; }
             Close();
             return new SettleResult(lines, net, reg, no);
         });

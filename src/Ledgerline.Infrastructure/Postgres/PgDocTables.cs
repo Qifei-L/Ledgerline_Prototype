@@ -182,3 +182,16 @@ public sealed class PgReminderTable(PgOpContext ctx, string table) : PgRowTable<
     public IEnumerable<ReminderDoc> IssuedAfter(ReminderDoc doc) => Query("where issued and pos > @p and no <> @n", null, ("p", PosOf(doc)), ("n", doc.No));
     public IEnumerable<ReminderDoc> IssuedBefore(ReminderDoc doc) => Query("where issued and pos < @p and no <> @n", null, ("p", PosOf(doc)), ("n", doc.No));
 }
+
+/// 增值税申报期间（vat_return_period，主键 no）：按开始日期排。
+public sealed class PgVatPeriodTable(PgOpContext ctx) : PgRowTable<VatReturnPeriod>(ctx, "vat_return_period"), IVatPeriodTable
+{
+    protected override string? ScanOrder => "start, pos";
+    public VatReturnPeriod? ByNo(string no) => Loaded(no) ?? QueryOne("where no = @n", "pos", ("n", no));
+    public VatReturnPeriod? ForDate(DateTime d) => QueryOne("where start <= @d and @d <= \"end\"", "start, pos", ("d", d));
+    public VatReturnPeriod? FirstNotClosed() => QueryOne("where status is distinct from @s", "start, pos", ("s", Db("status", VatPeriodStatus.Closed)));
+    public VatReturnPeriod? Last() => QueryOne("", "start desc, pos desc");
+    public List<VatReturnPeriod> Within(DateTime from, DateTime to) => Query("where start >= @f and \"end\" <= @t", "start, pos", ("f", from), ("t", to));
+    public List<VatReturnPeriod> OrderedByStartDesc() => Query("", "start desc, pos desc");
+    public void SortByStart() { }
+}

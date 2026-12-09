@@ -50,7 +50,7 @@ public sealed class DirectBookStore : IDirectBookStore
     /// 已经换成数据库表对象的表（见 PgLedgerTables.cs）：操作里的账本不整表读它们、也不把它们当快照的一部分保存；
     /// 它们自己在保存时（Flush）把新增和改动写进库。
     /// 单据 / 草稿 / 订单这些行表（带子表）的顶层表名；它们和子表一起算数据库表对象。
-    static readonly string[] DbRowRoots = ["gl_doc", "vat_return", "bank_rec", "reminder_doc", "fin_charge_memo", "voucher_doc", "payment_doc", "bank_transfer_doc",
+    static readonly string[] DbRowRoots = ["gl_doc", "vat_return_period", "vat_return", "bank_rec", "reminder_doc", "fin_charge_memo", "voucher_doc", "payment_doc", "bank_transfer_doc",
         "inv_doc", "warehouse_transfer", "reval_draft", "phys_count", "assembly_record", "invoice_draft", "note_draft", "application_doc", "return_order", "trade_order"];
 
     HashSet<string>? _dbBackedAll;
@@ -335,6 +335,7 @@ public sealed class DirectBookStore : IDirectBookStore
                 Iles = new PgIleTable(ctx),
                 Values = new PgValueTable(ctx),
                 Docs = new PgDocsTable(ctx),
+                VatPeriods = new PgVatPeriodTable(ctx),
                 VatReturns = new PgVatReturnTable(ctx),
                 BankRecs = new PgBankRecTable(ctx),
                 Reminders = new PgReminderTable(ctx, "reminder_doc"),

@@ -135,8 +135,11 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
     public IEnumerable<T> ScanAll()
     {
         PgScanLog.ScanAll(Info.Name);
-        return Query("");
+        return Query("", ScanOrder);
     }
+
+    /// 整表扫描的顺序（缺省按追加顺序 pos）。
+    protected virtual string? ScanOrder => null;
 
     public IEnumerable<object> ScanRows() => Query("").Cast<object>();
 

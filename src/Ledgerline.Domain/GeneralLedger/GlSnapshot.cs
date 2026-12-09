@@ -51,7 +51,7 @@ public partial class GlBook
         ContactDims = ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = Rows(VatEntries, skipDbBacked), VatPeriods = VatPeriods, VatReturns = Rows(VatReturns, skipDbBacked), WhtEntries = Rows(WhtEntries, skipDbBacked),
+        VatEntries = Rows(VatEntries, skipDbBacked), VatPeriods = Rows(VatPeriods, skipDbBacked), VatReturns = Rows(VatReturns, skipDbBacked), WhtEntries = Rows(WhtEntries, skipDbBacked),
         CvEntries = skipDbBacked && CvEntries is Tables.IDbBacked ? new() : CvEntries.ScanAll().ToList(), DtlEntries = Rows(DtlEntries, skipDbBacked), BankEntries = Rows(BankEntries, skipDbBacked), BankRecs = Rows(BankRecs, skipDbBacked), Reminders = Rows(Reminders, skipDbBacked),
         FinChargeMemos = Rows(FinChargeMemos, skipDbBacked), ExchAdjRegisters = Rows(ExchAdjRegisters, skipDbBacked), Format = GlSnapshot.CurrentFormat
     };
@@ -81,7 +81,7 @@ public partial class GlBook
         Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
         ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
         Load(VatEntries, s.VatEntries ?? [], rowsInStore);
-        VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
+        Load(VatPeriods, s.VatPeriods ?? [], rowsInStore);
         Load(VatReturns, s.VatReturns ?? [], rowsInStore);
         Load(WhtEntries, s.WhtEntries ?? [], rowsInStore);
         if (!(rowsInStore && CvEntries is Tables.IDbBacked)) CvEntries.ReplaceAll(s.CvEntries ?? []);

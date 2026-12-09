@@ -80,6 +80,33 @@ public sealed class MemVatReturnTable : MemRowTable<VatReturn>, IVatReturnTable
             .OrderByDescending(r => r.End).FirstOrDefault();
 }
 
+/// 增值税申报期间（按开始日期排序；每月一个，数量有限）。No 是主键。
+public interface IVatPeriodTable : IRowTable<VatReturnPeriod>
+{
+    VatReturnPeriod? ByNo(string no);
+    /// 包含这一天的期间（第一个）。
+    VatReturnPeriod? ForDate(DateTime date);
+    /// 第一个没关的期间。
+    VatReturnPeriod? FirstNotClosed();
+    /// 最后一个期间（开始日期最晚）。
+    VatReturnPeriod? Last();
+    /// 开始日 ≥ from 且结束日 ≤ to 的期间。
+    List<VatReturnPeriod> Within(DateTime from, DateTime to);
+    List<VatReturnPeriod> OrderedByStartDesc();
+    /// 内存实现按开始日期排好；数据库实现的查询本来就按开始日期排。
+    void SortByStart();
+}
+public sealed class MemVatPeriodTable : MemRowTable<VatReturnPeriod>, IVatPeriodTable
+{
+    public VatReturnPeriod? ByNo(string no) => Rows.FirstOrDefault(p => p.No == no);
+    public VatReturnPeriod? ForDate(DateTime d) => Rows.FirstOrDefault(x => x.Start <= d && d <= x.End);
+    public VatReturnPeriod? FirstNotClosed() => Rows.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed);
+    public VatReturnPeriod? Last() => Rows.LastOrDefault();
+    public List<VatReturnPeriod> Within(DateTime from, DateTime to) => Rows.Where(p => p.Start >= from && p.End <= to).ToList();
+    public List<VatReturnPeriod> OrderedByStartDesc() => Rows.OrderByDescending(p => p.Start).ToList();
+    public void SortByStart() => Rows.Sort((a, b) => a.Start.CompareTo(b.Start));
+}
+
 public interface IBankRecTable : IUndoRowTable<BankRec>
 {
     /// 某银行账户、某对账单号（可限类型）的对账单。

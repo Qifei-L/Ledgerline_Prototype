@@ -1421,7 +1421,7 @@ public sealed class StandardReportService(
             var code = $"{year}-{m:00}";
             var count = gl.Entries.Between(start, end).Count;
             totalEntries += count;
-            var vatPeriod = gl.VatPeriods.FirstOrDefault(p => p.No == code);
+            var vatPeriod = gl.VatPeriods.ByNo(code);
             var allowed = end >= gl.AllowFrom && start <= gl.AllowTo ? "Open" : "Outside Allow Range";
 
             rows.Add(new Dictionary<string, object?>

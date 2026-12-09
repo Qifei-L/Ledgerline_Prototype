@@ -169,9 +169,9 @@ public sealed class TaxApp(BookCommandExecutor exec)
     /// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间（第一个有增值税分录的未关闭期间，否则最后一个期间，
     /// 再否则工作日期的年份）、工作日期、可选的币种（本位币和各平行币种）。
     public VatStatementPageHead StatementPageHead(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => new VatStatementPageHead(gl.M.VatStatementNames.ToList(), gl.VatPeriods.ToList(),
-            (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.VatDateBetween(p.Start, p.End).Any())
-                ?? gl.VatPeriods.LastOrDefault())?.No ?? gl.WorkDate.Year.ToString(),
+        exec.Read(c, Permissions.TaxRead, gl => new VatStatementPageHead(gl.M.VatStatementNames.ToList(), gl.VatPeriods.ScanAll().ToList(),
+            (gl.VatPeriods.ScanAll().FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.VatDateBetween(p.Start, p.End).Any())
+                ?? gl.VatPeriods.Last())?.No ?? gl.WorkDate.Year.ToString(),
             gl.WorkDate, [gl.Company.Currency, .. gl.M.ParallelCurrencies.Select(p => p.Currency)]));
 
     /// 增值税申报报表页的结果（界面只读）：金额的币种和小数位、各行金额。currency 是本位币（或空）时按本位币；
@@ -200,7 +200,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
     // ---------- 申报期间、申报、结转 ----------
 
     public IReadOnlyList<VatPeriodView> Periods(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.VatPeriods.Select(Period).ToList());
+        exec.Read(c, Permissions.TaxRead, gl => gl.VatPeriods.ScanAll().Select(Period).ToList());
 
     public IReadOnlyList<VatPeriodView> CreatePeriods(Caller c, VatPeriodsReq r) =>
         exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("期间管理"), AuditAction.TaxVatPeriodsCreated,
@@ -281,10 +281,10 @@ public sealed class TaxApp(BookCommandExecutor exec)
     public VatSettlementPageData SettlementPage(Caller c, string period) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
-            var def = (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed) ?? gl.VatPeriods.LastOrDefault())?.No ?? "";
-            var per = gl.VatPeriods.FirstOrDefault(p => p.No == period);
+            var def = (gl.VatPeriods.FirstNotClosed() ?? gl.VatPeriods.Last())?.No ?? "";
+            var per = gl.VatPeriods.ByNo(period);
             var regs = gl.Registers.OfSource("VATSTMT").OrderByDescending(x => x.No).ToList();
-            return new VatSettlementPageData(gl.VatPeriods.OrderByDescending(p => p.Start).ToList(), def, per,
+            return new VatSettlementPageData(gl.VatPeriods.OrderedByStartDesc(), def, per,
                 per == null ? null : gl.SettleVat(per.Start, per.End, per.End, null, false),
                 gl.M.AccLabel(gl.M.Vat.SettlementAccountId), gl.M.Vat.SettlementAccountId,
                 regs, regs.ToDictionary(r => (int)r.No, r => gl.Entries.RangeByNo(r.From, r.To).ToList()),
@@ -313,7 +313,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TaxRead, gl =>
         {
             if (gl.VatReturns.ByNo(no) is not { } r) return null;
-            return new VatReturnCardData(r, gl.VatPeriods.FirstOrDefault(x => x.No == r.PeriodNo), gl.StatementLines(r.Template, r.Statement),
+            return new VatReturnCardData(r, gl.VatPeriods.ByNo(r.PeriodNo), gl.StatementLines(r.Template, r.Statement),
                 gl.VatEntries.VatDateBetween(r.Start, r.End).Where(v => v.Type != VatEntryType.Settlement).ToList(), gl.Company.Currency);
         });
 
@@ -325,7 +325,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
     public VatPeriodListData PeriodList(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
-            var periods = gl.VatPeriods.OrderByDescending(p => p.Start).ToList();
+            var periods = gl.VatPeriods.OrderedByStartDesc();
             return new VatPeriodListData(periods, periods.ToDictionary(p => p.No,
                 p => gl.VatEntries.VatDateBetween(p.Start, p.End).Count(v => !v.Closed && v.Type != VatEntryType.Settlement)));
         });

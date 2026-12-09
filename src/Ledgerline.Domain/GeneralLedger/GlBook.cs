@@ -28,6 +28,7 @@ public partial class GlBook
         if (set.Iles != null) Iles = set.Iles;
         if (set.Values != null) Values = set.Values;
         if (set.Docs != null) Docs = set.Docs;
+        if (set.VatPeriods != null) VatPeriods = set.VatPeriods;
         if (set.VatReturns != null) VatReturns = set.VatReturns;
         if (set.BankRecs != null) BankRecs = set.BankRecs;
         if (set.Reminders != null) Reminders = set.Reminders;
@@ -48,6 +49,7 @@ public partial class GlBook
         if (Iles is Ledgerline.Domain.Tables.IDbBacked) Iles = new Ledgerline.Domain.Tables.MemIleTable();
         if (Values is Ledgerline.Domain.Tables.IDbBacked) Values = new Ledgerline.Domain.Tables.MemValueTable();
         if (Docs is Ledgerline.Domain.Tables.IDbBacked) Docs = new Ledgerline.Domain.Tables.MemDocsTable();
+        if (VatPeriods is Ledgerline.Domain.Tables.IDbBacked) VatPeriods = new Ledgerline.Domain.Tables.MemVatPeriodTable();
         if (VatReturns is Ledgerline.Domain.Tables.IDbBacked) VatReturns = new Ledgerline.Domain.Tables.MemVatReturnTable();
         if (BankRecs is Ledgerline.Domain.Tables.IDbBacked) BankRecs = new Ledgerline.Domain.Tables.MemBankRecTable();
         if (Reminders is Ledgerline.Domain.Tables.IDbBacked) Reminders = new Ledgerline.Domain.Tables.MemReminderTable();
@@ -2000,7 +2002,7 @@ public partial class GlBook
         ClosedMonths.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
-        VatEntries.ReplaceAll([]); VatPeriods.Clear(); VatReturns.ReplaceAll([]); WhtEntries.ReplaceAll([]);
+        VatEntries.ReplaceAll([]); VatPeriods.ReplaceAll([]); VatReturns.ReplaceAll([]); WhtEntries.ReplaceAll([]);
         CvEntries.ReplaceAll([]); DtlEntries.ReplaceAll([]); BankEntries.ReplaceAll([]); BankRecs.ReplaceAll([]); Reminders.ReplaceAll([]); FinChargeMemos.ReplaceAll([]); ExchAdjRegisters.ReplaceAll([]);
         _dtlIdx = null; _undo.Clear();
         ResetFeatures();
