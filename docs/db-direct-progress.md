@@ -40,7 +40,7 @@
 
 ## 未完成 / 下一步
 B：数据库表对象 + BookCommandExecutor 工作单元；C：范围重放、SQL 读取；D：Version；E：50 万分录规模检查。
-步骤 A 已全部完成（见文末「步骤 A 完成」）。下一步是步骤 B：数据库表对象 + BookCommandExecutor 工作单元（本文件没有开始它）。
+步骤 A 已全部完成（见文末「步骤 A 完成」）。步骤 B1 已完成（见文末「步骤 B1 完成」）；B2、B3 见文末「B2 / B3 接手说明」。
 
 ## 剩余整表扫描（本轮新增）
 - Registers：LedgerApp.cs:369（登记簿列表）、:678（登记簿页，按隐藏判断）、StandardReportService.cs:372（分录登记报表）。
@@ -159,4 +159,53 @@ Table.cs（IAppendTable、MemAppendTable）、RowTable.cs（IRowTable、MemRowTa
 - Items 的 ById/ByName 缓存在 MemItemTable 里；Contacts.ById 是线性查找（和以前 List 一样），数据库实现按主键查。
 - IssuedAfter/IssuedBefore 用 Rows.IndexOf（位置）；数据库实现要用 No 排序。
 - BcMaster.EnsureIds（BcMaster.cs ~770-805）拼接了所有主数据表（含 Items、Contacts 的 ScanAll）。
-- 步骤 B 没有开始。
+
+## 步骤 B1 完成（直连模式，一次操作一个事务，不留账本）
+
+提交 98b6134。配置 `Ledgerline:Store=direct`（连接串同 postgres：`Ledgerline:Postgres:ConnectionString`）。`json`、`postgres` 两种模式没动，仍是对照基准。
+测试台：`bash cmp.sh direct`（测试台 Program.cs 现在把模式名直接当 Store 值；不再有 DbDirect 配置）。HEAD 三种模式都 IDENTICAL、unexpected=0。
+120 步耗时（run-ms，只算 Script.Run，不含启动播种）：json 4.1 秒、postgres 4.4 秒、direct 12.8 秒（整个进程 json 约 14 秒，direct 约 35 秒，postgres 约 54 秒）。
+
+### 做法
+- `Domain/Abstractions/BookStore/IBookStore.cs`：新增 `IBookOperation`（Commit、Abandon、Dispose）和 `IDirectBookStore : IBookStore`（`Begin(bool write)`）。
+- `Infrastructure/BookStore/DirectBookStore.cs`（新）：一次操作 = 一个事务。
+  - 写：事务 → 保存点 op_start → `pg_advisory_xact_lock(hashtextextended(schema,0))`（锁的键是 schema，不是账套号：同一账套里切换公司会换 schema；TryLoad / Save 第一次碰到某个 schema 时才加锁）→ TryLoad（用 BookTables.Read 读行 → Build 快照 → `FromSnapshot`，基线行 = 载入时的行，只在这次操作里）→ 命令 → Save（`WriteDifference`，和 PostgresBookStore 同一套，基线是这次操作载入的行，没有进程级的"上次保存的行"）→ Commit。
+  - 读：可重复读 + `set transaction read only`，不加锁，Save 会抛异常。
+  - 没有 Begin 时直接调 TryLoad / Save（建账、复制、重置前的播种、启动时的默认账本）：TryLoad 单独读，Save 整本替换（自己开事务、自己加锁、truncate + 全部写入）。
+  - 同一个异步调用流里的 TryLoad / Save 属于当前操作（AsyncLocal，每个存储实例一个）。
+- 设置缓存：0001_book.sql 新增 `book_version(setup_epoch uuid, setup_version int)`；写操作按差异判断有没有改到"设置类表"（不在 `DirectBookStore.Live` 清单里的表），有就在同一事务里加一；整本替换也加一。进程内缓存：`schema → (epoch, version, 设置类表的行)`，上限 256 个账套；缓存放的是行，不是对象，每次操作都从行重新造对象，所以一次操作的改动不会漏进缓存。提交成功后把这次写的设置类行放进缓存（版本 +1 之后）。`Live` 清单漏列一张只是多缓存它，不会错（写它时差异检测照样加版本）。cmp 之后 demo 账套 setup_version = 3，说明缓存确实在命中。
+- `MultiBookManager`：直连模式（`defaultBookStore is IDirectBookStore`）没有 `_liveBooks`。所有人拿账本改走 `Read(bookId, f)` / `Write(bookId, f)`：json / postgres 模式是活账本上 lock；直连模式是 `Run`：`EnsureReady`（库里没有这个账套就按模板建好存一份，每个进程每个账套一次）→ 新建 `GlBook`（`seedStarterData:false`，不播演示数据；默认账本那个账套用全部国家目录，其余用只有自己的目录）→ `Begin` → `TryLoad` → f → Write 才 Commit。同一个异步流里对同一本账再 Read / Write 并入外层操作（`Frame`，对应活账本上 lock 可重入）；读里套写直接抛异常。
+  - `GetLiveBook` 变成 private；`ResolveBook` 改成 `ResolveRecord`（只返回账套登记，不碰账本）；`BookIdOf` 删了（没人用）。
+  - 保存仍由调用方在 f 里调 `books.Save`（统一入口就是这样）。
+- `BookCommandExecutor`：Read / Write 的方法体原样，包进 `books.Read` / `books.Write`。
+- 失败只留号码：`GlBook.Counters()` / `RaiseCounters()`；表 `book_counter(name, value)`（doc_id、last_txn、doc_seq:<类型>）。原因：活账本上失败的过账会用掉单据 id、凭证号、交易号且不退回（`Atomic` 的 `Rollback(mark, false)` 不恢复它们），基线里有这些空号（JV-080…JV-084）。直连模式失败时 `Abandon`：`rollback to savepoint op_start` → 把失败那本账的计数器写进 book_counter → 提交；成功的写操作也把当前计数器写进去（Reset 后会变小，所以是"写当前值"，不是 greatest）。载入时 `RaiseCounters` 取较大者。这是为了让基线 IDENTICAL 而保留的活账本行为；是不是要保留由所有者定。
+- `GlBook.MaterializeAccountInfo()`：`InfoOf()` 第一次被问到时往 `Info` 里补默认值并留着；直连模式的只读操作补的会丢，所以载入时一次补齐全部科目（基线里 Info 就是齐的）。
+- 其他小改：`GlBook` 构造函数加 `seedStarterData`；`PgCatalog` 认 uuid；`BookTables.Read` 加了事务和"跳过这些表"的重载；`PostgresBookLifecycle.Modules()` 排除 `book_version`、`book_counter`（它们不是业务模块表）；`StoreMode.IsPostgres` 对 direct 也返回 true（管理库、模块表、备份照旧走数据库），新增 `StoreMode.IsDirect`。
+
+### 以前假定"账本一直在内存里"的地方，以及处理
+- `MultiBookManager`：ListBooks / GetBookSummary / ToSummary（现在每个账套载入一次整本账再数数：慢，B3 要改成 SQL 计数）、ModuleOn（API 每个请求前调一次，现在整本载入：慢，B3 要改成只读 book_setting.modules_off）、CopyBook（源账套用 Read；目标账套用 WriteNew，直连模式在新账套上开一次写操作）、ResetBook（改成 Write；直连模式是载入后 Reset，再写差异，慢但对）、SyncCompanyInfo（直连模式每次都 Write；json / postgres 模式只改已加载的）、BuildGlBook（直连模式不 TryLoad，只在库里没有时建一份）、EnsureSeedBook / Register / DiscardNewBook、OpenCompany（在 Write 里：先 Save 离开的公司，再 TryLoad 另一家，基线按 schema 各记一份）。
+- 外面直接拿活账本、加 lock 的地方，全部改成 `books.Read` / `books.Write`：BcConfigService.SeedBookState、BackupAndResidencyServices.CreateBackup、LayoutsExchangeAndPackagesService（导出配置包）、InfraRuntimeApp 恢复备份、`ResolveBook` 的四处调用（JobSchedulerService 三处、PlatformApi、InfraRuntimeApp、BookCommandExecutor）。
+- 账本上的缓存（`_dtlIdx`、DirectCosts 增量缓存、`_byItem`、Items.ById 缓存）：都挂在账本对象上，每次操作新账本，从头重建；`RestoreCounters` 里的 `Replay()`（整本成本重算）每次载入都会跑一遍，这是现在 direct 慢的主要原因之一，B3 要做成只重放受影响的商品或载入时不重放。
+- 后台任务 / 播种：都走 Read / Write，没有别的改动。PlatformSeeder.LoadDefaultBook 仍然建一本完整的账本（只为取公司代码和确保默认账本在库里），之后丢掉。
+- 模块存储（审批、固定资产、BcConfig 等）是各自的连接和事务，写入不在账本事务里（和 postgres 模式一样）：账本操作失败，它们写过的不会回滚。这是现状，没改。
+- 没发现别处用静态字典或 ConditionalWeakTable 挂在账本对象上（grep 过）。
+
+### 没有测试台覆盖到的
+- 并发：同一本账两个写同时进来，靠 advisory lock 串行；没有并发测试。读不加锁，看到的是开始那一刻的一致快照。
+- 恢复备份、复制账套、重置、改码在 direct 下编译通过、逻辑走过一遍，测试台没有这些步骤。
+- 公司切换（OpenCompany）在 direct 下未跑过。
+
+## B2 / B3 接手说明（没有开始）
+
+读这一节之前先读 DirectBookStore.cs 和 MultiBookManager.Run。B2 是在 B1 的框架上把"整本载入 + 整本比较"换成"按需查库的表对象"，一个表一个表换。下面是设计时看出来的几个要点，免得重新踩：
+
+1. **账本怎么装上数据库表对象**：现在 `GlBook` 的表属性是 `{ get; } = new MemX()`（Entries、Registers、Iles……），`FromSnapshot` 做 `ReplaceAll`，`ToSnapshot` 做 `ScanAll().ToList()`。要加一个"表工厂"（`GlBook` 构造函数参数或 `UseTables(...)`），直连模式用数据库实现；`DirectBookStore.LoadInto` 对已经是数据库实现的表不再读行、不再 Collect，`BookTables` 里这些表要从"整表读"清单里拿掉（`Read` 的 skip 参数已经有了）。`Reset()` 里的 `ReplaceAll([])` 要变成"下次 flush 清空该表"。
+2. **脏行检测不要靠 Touch**：进度文件里列了很多不经过 Touch 的原地修改（ValueEntry 新行刚建后设字段、Ile.ExtraOutputCost 等）。更稳的办法：数据库表对象的身份表（No → 对象）里每个已载入的行记着载入时的 `object?[]` 行，flush 时对身份表里所有行重新 `map.ToRow(obj)` 比较，不同的才 UPDATE。新增的行 flush 时 INSERT，之后也进入"已载入"。这样不用找全所有原地修改的位置。flush 要在每次聚合 / 范围查询之前做（该表的新增和脏行），其余查询走身份表保证同一行同一对象。
+3. **撤销（Atomic / DryRun）用不着 SAVEPOINT**：追加型表的 `TrimTo(count)` = `delete from t where no > count`（并清掉身份表里那些行）；被撤销函数改回去的行靠第 2 点的比较重新被判定为脏行（或与载入时一致，不用写）。`MarkNow()` 里的 `Counts` 取 `IAppendable.Count`，数据库实现要把 Count 缓存在对象里（载入时 `max(no)`，Add 加一，TrimTo 设回），不要每次 count(*)。
+4. **只读操作里的 DryRun**：预览接口大量走 `exec.Read(... gl.DryRun(...))`。数据库表对象的 flush 会写库，只读事务不行。办法之一：只读操作也开读写事务，但永远 rollback、不加 advisory lock（会话级可重复读下并发修改同一行会 40001，预览失败，可接受或改用 read committed）。这一点要在 B2 第一张表之前定。
+5. **编号**：追加型表 `NextNo` = 缓存的 Count + 1（载入时 `max(no)`）；`CvEntries.NextNo(side)` 和 `DtlEntries.NextApplicationNo()` 是各自的 max；草稿 / 订单的 `NextSeq(prefix)` 是 `max` 按前缀的 SQL。账套锁已经在 B1 里。
+6. **索引**：0001_book.sql 里已有的索引不够（gl_entry 有 account+date、doc、contact、date、txn；缺 register_no、doc_no、source_code、closing、dept/project；ile 缺 lot/serial/location；cv_entry 缺 (side, open)、applied_entry；value_entry 缺 doc_no 等）。每个查询形状对一个索引，边写边加。
+7. **ScanAll 日志**：直连模式下每次 `ScanAll()` 要记 debug 日志（站点名用 `[CallerMemberName]`/`StackTrace` 的第一个非表对象帧）；还没做。
+8. **B3 里已经知道的慢点**：`ToSummary` / ListBooks（B1 里每个账套载入整本）、`ModuleOn`、`RestoreCounters` 里的 `Replay()`、`MaterializeAccountInfo`（每次操作都遍历全部科目）、`FinReports.Seed`（FromSnapshot 里）、`Docs.MaxId()` / `Entries.MaxTransactionNo()`（载入时）。
+
+建议顺序：先在 `GlBook` 上做表工厂（点 1）+ 最简单的 `Registers` 一张表跑通（IDENTICAL），再 `Entries`、`Iles`、`Values`，每张提交一次。
