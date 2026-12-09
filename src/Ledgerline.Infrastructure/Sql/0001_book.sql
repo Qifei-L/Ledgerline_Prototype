@@ -295,9 +295,13 @@ create table if not exists change_log (
     channel text, "table" text, record text, field text, old text, new text, type text
 );
 
+create index if not exists change_log_table_ix on change_log ("table");
+
 create table if not exists time_register (
     pos integer primary key, "user" text, date date, first_at timestamp, last_at timestamp, postings integer
 );
+
+create index if not exists time_register_user_ix on time_register ("user", date);
 
 create table if not exists return_rate (
     pos integer primary key, currency text, date date, rate numeric, source text

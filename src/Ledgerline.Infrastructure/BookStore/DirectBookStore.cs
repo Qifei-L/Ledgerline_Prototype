@@ -30,7 +30,7 @@ public sealed class DirectBookStore : IDirectBookStore
     {
         "book_setting",
         "gl_doc", "gl_line", "gl_line_charge_assign",
-        "gl_entry", "gl_entry_parallel", "cv_entry", "dtl_entry", "dtl_entry_parallel", "gl_register", "ile", "value_entry",
+        "change_log", "time_register", "gl_entry", "gl_entry_parallel", "cv_entry", "dtl_entry", "dtl_entry_parallel", "gl_register", "ile", "value_entry",
         "vat_entry", "vat_return_period", "vat_return", "vat_return_line", "wht_entry",
         "cv_entry", "dtl_entry", "dtl_entry_parallel", "bank_entry",
         "bank_rec", "bank_rec_line", "reminder_doc", "reminder_line", "fin_charge_memo", "fin_charge_memo_line", "exch_adj_register",
@@ -49,7 +49,7 @@ public sealed class DirectBookStore : IDirectBookStore
 
     /// 已经换成数据库表对象的表（见 PgLedgerTables.cs）：操作里的账本不整表读它们、也不把它们当快照的一部分保存；
     /// 它们自己在保存时（Flush）把新增和改动写进库。
-    static readonly HashSet<string> DbBacked = new(StringComparer.Ordinal) { "gl_entry", "gl_entry_parallel", "cv_entry", "dtl_entry", "dtl_entry_parallel", "gl_register", "exch_adj_register", "wht_entry", "vat_entry", "bank_entry", "ile", "value_entry" };
+    static readonly HashSet<string> DbBacked = new(StringComparer.Ordinal) { "change_log", "time_register", "gl_entry", "gl_entry_parallel", "cv_entry", "dtl_entry", "dtl_entry_parallel", "gl_register", "exch_adj_register", "wht_entry", "vat_entry", "bank_entry", "ile", "value_entry" };
 
     /// 一个 schema 的设置缓存：版本和设置类表的行（只读，不改里面的行）。
     sealed record SetupEntry(Guid Epoch, int Version, Dictionary<string, List<object?[]>> Rows);
@@ -355,6 +355,12 @@ public sealed class DirectBookStore : IDirectBookStore
         // 这次操作载入时库里的内容：先从刚拼好的快照取一份行（FromSnapshot 会改快照里的对象）。
         if (op != null) op.Baseline[schema] = tables.Collect(snap);
         book.FromSnapshot(snap, rowsInStore: op != null);
+        // 更改日志、时间登记在 M 里（M 是整个读进来的设置 + 主数据）：载入后把这两张表换成数据库表对象，行不读。
+        if (op != null)
+        {
+            book.M.ChangeLog = new PgChangeLogTable(op.Contexts[schema]);
+            book.M.TimeRegister = PgTimeRegisterTable.Create(op.Contexts[schema]);
+        }
         // 以前的操作（失败的也算）留下的号码计数器：不低于它们。
         var counters = ReadCounters(conn, tx, schema);
         book.RaiseCounters(CountersOf(counters));

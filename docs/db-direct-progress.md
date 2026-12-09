@@ -210,12 +210,61 @@ Table.cs（IAppendTable、MemAppendTable）、RowTable.cs（IRowTable、MemRowTa
 
 建议顺序：先在 `GlBook` 上做表工厂（点 1）+ 最简单的 `Registers` 一张表跑通（IDENTICAL），再 `Entries`、`Iles`、`Values`，每张提交一次。
 
-## 步骤 B2 进行中（第二批）
+## 步骤 B2 进度（接手后更新，最新状态以这一节为准）
 
-已换成数据库表对象（direct 模式）的表：gl_register、exch_adj_register、wht_entry、vat_entry、bank_entry、ile、value_entry。
-- 登记位置：`DirectBookStore.DbBacked`、`GlTableSet`、`GlBook.UseTables/UnbindTables`、`GlSnapshot` 的 `Rows/Load`。
-- 每个查询形状都是一条带索引的 SQL（`PgLedgerTables.cs`）；返回字典的查询用 `order by min(no)` 保持和内存实现一样的首次出现顺序。
-- 测试台新增 `Shapes.cs`（参数 `shapes`）：在 harness 跑完的账本上，把每个表对象的每个方法和内存实现逐个比较，1932 项 0 不一致。
-- 验证：cmp.sh json / direct / postgres 都 IDENTICAL，unexpected=0。direct 120 步约 15 秒，json 约 2.3 秒（B3 前慢点仍是整本账加载，见上面的慢点清单）。
+### 已换成数据库表对象（direct 模式）的表
+gl_register、exch_adj_register、wht_entry、vat_entry、bank_entry、ile、value_entry（上一批）；
+本批：**gl_entry（+ gl_entry_parallel 子表）、cv_entry、dtl_entry（+ dtl_entry_parallel 子表）、change_log、time_register**。
+提交：总账分录 a3fc2c2；客户 / 供应商 + 明细分类账 6c6c004；恢复 / 复制 / Clock 12e8b64；预览冲突重试 136c067；ChangeLog / TimeRegister 见 git log 最后一条。
 
-下一步：Entries（含 gl_entry_parallel 子表，需要 PgAppendTable 支持子行，并补 register_no / doc_no / source_code / closing / dept / project 索引），然后 CvEntries（两侧编号）、DtlEntries、ChangeLog、TimeRegister；再做 DOCS、MASTER-BIG；最后 B3。
+### 公共部分（Infrastructure/Postgres/PgAppendTable.cs）
+- **子表**：`AddChild(IPgChild<T>)`；`PgSlotChild<T>` 是 `Dictionary<int,decimal>`（槽位 → 金额）那种子表（gl_entry_parallel、dtl_entry_parallel）。载入时一批取回（`where <父号列> = any(@n)`），Flush 时逐个父行比较子行，变了的先删后插；新增行父子一起 COPY；TrimTo / ReplaceAll 靠 on delete cascade / delete 父表。别的子表形状（对象列表）要自己实现 IPgChild。
+- **号列可配**：`keyColumn` / `keyOffset`。cv_entry 的 No 每方各自编，所以按 pos 列做位置（号 = pos + 1），身份表按位置，另有"方 + 号"字典（PgCvTable）；time_register 没有号，也用 pos（PgTimeRegisterTable）。这两张表的行对象不知道自己的位置，用一个引用字典记（`Registered` 钩子）。
+- **脏行改成按 Touch**：`GlBook.OnTouched`（Touch 时回调）→ `PgOpContext.MarkDirty` → 各表 `_dirty`（整个操作里一直留着）。`Flush()`（每次查询前）只比较新增行和 `_dirty` 里的行；`FlushFull()`（`PgOpContext.FlushAll`，只在 Commit 和 Save 里调）再把所有已载入的行比较一遍，没 Touch 的原地修改也不会丢。新增 `GlBook.Dirty(obj)`：原地改但不要撤销记录时用（GlVat.cs AddVatEntry 合并进同一笔过账里刚加的 VatEntry）。
+- **调试检查**：环境变量 `LEDGERLINE_DIRTYCHECK=1` 时每次 Flush 都全量比较，发现"没 Touch 就变了"的行输出 `[dirty-miss] 表 号 列(旧->新)`。harness 全部 120 步 + shapes 跑下来 0 条（修了 GlVat AddVatEntry 那一处之后）。以后新增的原地修改要在改之前 Touch / Dirty，并用这个开关跑一遍 harness。
+- **修了一个潜在性能 bug**：date 列读回来是 `DateOnly`，PgMap 生成的行是 `DateTime`，行比较永远不等，旧实现每次 Flush 都对所有已载入的行发 UPDATE。现在读行时 `PgRows.Norm` 换成 DateTime（包括标量查询的返回值）。
+- 新增查询辅助：`QueryPage`（offset/limit）、`IntDecDec`、`Strings`、`ScalarOf`。
+
+### 其它修正（direct 模式的真实缺陷，测试台附加步骤发现）
+- **恢复备份 / 复制账套**：`FromSnapshot` 对数据库表对象不灌行，恢复出来的账套没有分录。现在 `FromSnapshot(s, rowsInStore: false)`：只有直连存储自己载入时传 true；别处（恢复、复制）会把快照里的行写进数据库表（ReplaceAll → flush 时 delete + insert）。
+- **M.Clock 不存库**：BookCommandExecutor 在操作里临时盖 Clock，json 模式操作后恢复；direct 模式在操作里 Save 会把"现在"写进 book_setting，之后读到的是旧时间。`DirectBookStore.Save` 里把 book_setting.clock 置空再比较。（postgres 模式同样会存，没改。）
+- **M 里的表换成数据库表对象**（ChangeLog、TimeRegister 是第一批）：`DirectBookStore.LoadInto` 在 `FromSnapshot` 之后给 `book.M.ChangeLog / TimeRegister` 赋数据库实现；`BookTables.Top(IRowTable)` 的读写对 IDbBacked 表跳过；`GlBook.Reset` 遇到数据库表对象的 ChangeLog / TimeRegister 时清空它们并保留（不换成内存空表）。DOCS / MASTER-BIG 的 M 表照这个做法。
+- **只读操作（预览 / 试过账）的并发冲突**：决定 = 只读操作保持可重复读（一致快照）、不占锁；碰到 40001 / 23505 / 40P01 就从头再来最多 3 次（`IDirectBookStore.IsConflict`、`MultiBookManager.Run` 的重试循环）。原因：只读操作永远回滚、无副作用，重试最简单且不让写操作等预览；读已提交会让一次操作里前后语句看到不同的已提交状态；共享锁会让报表挡住写。harness conc2 里 12 个预览同时和 40 个写并行：0 错误。
+
+### 测试台（D:\repos\Ledgerline_Prototype-db-harness）新增
+- `Shapes.cs`：Entries / Cv / Dtl / ChangeLog / TimeRegister 的每个查询形状和内存实现逐个比较（现在 Fmt 对 Domain 的行对象带 JSON，比内容不只比号）；`InOperation`：事务里新增、Touch 改动、截尾（TrimTo）之后再比一遍，最后抛异常回滚。参数 `shapes`。当前 6559 项 0 不一致。
+- `Extra.cs`（参数 `extra`，输出到单独文件，不进基线，json 和 direct 各跑一遍比较）：科目使用检查（被设置用到、有分录、未用、不存在）、商品使用检查（用过、新建未用）、复制账套、复制后过账、改账套代码（含代码已占用）、重置（起始数据 / 空）、备份 → 恢复为新账套。比较时不算 FinColDefs / FinRowDefs / FinReports（每次载入都会补默认报表定义，json 活账本重置后要重启才补）和备份编号。命令：`dotnet run --no-build -- json out-extra-json.txt x extra`、`... direct out-extra-direct.txt ledgerline_dbwork_extra extra`，再 diff。
+- `Program.cs` 的 `conc2`：8 个线程同时往同一本账过账（4 个各 6 张凭证，4 个各 4 张销售发票）+ 1 个线程做 12 次更正预览；打印号码是否重复、借贷是否平、分录号是否连续、每个交易号是否只属于一张单据、过账单据数是否等于成功数。
+
+### 附加步骤结果（direct = json）
+extra：json 和 direct 输出逐字节一致（26 步）。conc2（direct）：24 张凭证 + 16 张发票全部成功，号码无重复，借贷相等，分录号 1..935 连续无重复，登记簿连续，过账单据数 +40 = 成功数 40；预览 12 次 0 错误。
+
+### 剩余整表扫描（direct 模式，harness 120 步，LEDGERLINE_SCANLOG=1 的次数）
+过账路径 / 每次载入都会做的（B3 第一优先）：
+- `GlBook.RestoreCounters`（每次载入，141 次）：`Iles.ScanAll()`（建 _byItem）、`BankEntries.ScanAll()`（补老数据的 BankAccountId）、`RecalcRemaining()` 里的 `CvEntries.ScanAll()`、`Replay()`。→ direct 慢的主因。
+- `GlBook.Replay`：`Values.ScanAll()`（211 次）；`OrderItemsForReplay`：`Iles.ScanAll()`（211 次）。载入时 141 次，过账后的成本调整 70 次。要做成"只重放受影响的商品"（Replay 会改 ILE / 价值分录里的字段，要先看清它的输入输出）。
+- `GlBook.Applied`（CvApplied.cs：重建 AppliedIndex，`CvEntries` + `DtlEntries` 各 ScanAll，6 次）、`GlBook.ExchAdjLines`（`CvEntries.ScanAll()`，3 次）、`GlBook.PendingAdjustments`（`Values.ScanAll()`，2 次）。
+其它（不在过账路径上）：快照导出 `GlBook.Rows`（备份、复制，必须）、`ToSnapshot` 的 CvEntries、登记簿 / 重估登记页（LedgerApp、FinanceApp）、分析页（Analysis.IleSet）、IleList / DocList 报表、银行分录列表。
+完整的 file:line 站点清单仍见上面「剩余 ScanAll() 站点」（行号是步骤 A 时的，文件名为准）；本批已换掉的表（Entries、CvEntries、DtlEntries、ChangeLog、TimeRegister 之外的）清单里的行现在是数据库表对象的 ScanAll，会进日志。
+
+### 仍然整表载入（每次操作开头）
+DOCS：Docs（+ gl_line、gl_line_charge_assign）、Orders、ReturnOrders、所有草稿（Vouchers、PaymentDocs、TransferDocs、InvDocs、Transfers、RevalDrafts、PhysCounts、Assemblies、InvoiceDrafts、NoteDrafts、ApplicationDocs）、VatReturns、BankRecs、Reminders、FinChargeMemos、VatPeriods（GlBook 里的 List）。
+MASTER-BIG：Items、Contacts（+ 子表）、ExchRates、Boms、Plannings、PriceLines、ItemDims、ContactDims。
+设置类（cache）：不算。
+
+### 120 步耗时（run-ms，Script.Run）
+json 2.3–5.5 秒（机器忙时波动）、postgres 约 3–4 秒、direct 约 20–27 秒。direct 比上一批（15 秒）慢，因为 Entries / Cv / Dtl 换成数据库表后，载入时的 RestoreCounters 里的 ScanAll（见上）要把它们整表读进来，B3 做掉载入时的扫描才会降下来。
+
+### 开放问题（file:line）
+1. 载入时 RestoreCounters 里的整表扫描（GlBook.cs:232-251，Index/RecalcRemaining/Replay/BankEntries 补 BankAccountId）：direct 模式没必要：_byItem 可以按商品懒建；RecalcRemaining 和库里存的值应该一致（可只在 DEBUG 检查）；BankAccountId 补全是老数据升级，可改成一条 SQL `exists(... bank_account_id = 0 and bank <> '')`；Replay 见下一条。
+2. Replay（GlBook.cs，名字 Replay / OrderItemsForReplay）：每次整本重放。要先弄清它改了哪些行的哪些字段（ILE 的 ExtraOutputCost、价值分录金额、Applications 列表），才能按商品收窄；载入时重放的结果应该等于库里存的（可以先试"载入时不重放"，用 harness + extra 验证）。
+3. PgDtlTable / PgCvTable 的 OfSide 等"按方整表"的查询形状，调用方（BcConfigService 角色中心、NotesApp 未结发票、BankImportAndMatchService、ExchAdjust、SetupChecks 信用额度、Orders 预付款、TradeFeatures）还是 ScanAll 后在内存里筛，要换成 SQL（按 open、按到期日、按币种……）。
+4. direct 模式下 M.Items / M.Contacts 的 ById 缓存、`BcMaster.EnsureIds`（拼接所有主数据表 ScanAll）每次载入都跑。
+5. cv_entry 的 pos 唯一索引（cv_entry_pos_ix）：postgres 模式的差异写入如果以后改成先插后删会冲突，目前是先删后插。
+6. 并发：写操作靠账套 advisory lock 串行（已测 8 线程）。读操作不加锁，可重复读，冲突重试 3 次，没有对"重试用尽仍冲突"的测试。
+
+### 下一步（精确）
+1. DOCS 组：按"M 里的表"办法做 Docs（先做，它最大；GlDoc + gl_line + gl_line_charge_assign 三层子表，需要 IPgChild 的"对象列表"形状，或直接复用 BookTables 的 BookList/BookKid 树：给 BookNode 加"只读某些父键下的行 / 只写某个对象的行"两个入口，避免再写一套映射），再 Orders（trade_order → order_line → order_receipt / order_shipment）、ReturnOrders、各草稿、VatReturns、BankRecs、Reminders、FinChargeMemos。这些是 IRowTable（随机编号、可删除、按 Id / No 找），需要一个 PgRowTable 基类：身份表按主键、Remove = 删行、脏行按 Touch（草稿多是整体替换 `Lines = ...`，没有 Touch，靠 FlushFull 和 Save 时全量比较；要先在草稿的保存路径上加 Touch/Dirty）。NextSeq(prefix) 用 SQL `max` 按前缀。
+2. MASTER-BIG 组：Items（ById / ByName 缓存要改成按键查）、Contacts（子表 contact_person / contact_dim_rule / contact_side / contact_address / contact_bank_account）、ExchRates、Boms、Plannings、PriceLines、ItemDims、ContactDims。
+3. B3：先做开放问题 1、2（载入时不扫描、Replay 收窄），再把剩余整表扫描清单里"过账路径"的几处换成 SQL；然后列表页 / 选择框 / 全局搜索 / 角色中心 / ListBooks / ToSummary / ModuleOn / 试算表 / 总账报表。
+每做完一组：`dotnet build` 主工程 → `dotnet build` 测试台（cmp.sh 用 --no-build）→ `bash cmp.sh json|direct|postgres` 全部 IDENTICAL（unexpected=0）→ shapes 0 不一致（`LEDGERLINE_DIRTYCHECK=1`，0 条 dirty-miss）→ extra json / direct diff 为空 → 提交。

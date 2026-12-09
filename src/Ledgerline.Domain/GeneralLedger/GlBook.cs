@@ -1966,7 +1966,12 @@ public partial class GlBook
     public void Reset(bool empty)
     {
         var def = _companies.Find(_companyCode);
+        // 直连模式：更改日志、时间登记是数据库表对象，重置要清空它们的行（不能换成内存空表，否则库里的旧行还在）。
+        var dbLog = M?.ChangeLog as Tables.IDbBacked is not null ? M!.ChangeLog : null;
+        var dbTime = M?.TimeRegister as Tables.IDbBacked is not null ? M!.TimeRegister : null;
         M = def.Basic();
+        if (dbLog != null) { dbLog.ReplaceAll([]); M.ChangeLog = dbLog; }
+        if (dbTime != null) { dbTime.ReplaceAll([]); M.TimeRegister = dbTime; }
         M.Company = def.Info();
         M.WriteSetupDefaults();
         def.Setups?.Invoke(M);

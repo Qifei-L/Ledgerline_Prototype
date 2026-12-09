@@ -105,7 +105,9 @@ public sealed class BookTables
     /// 表对象（M 里的单据、草稿、主数据）：读时复制成 List，写回时整表替换。
     BookList<T> Top<T>(string table, Func<GlSnapshot, Ledgerline.Domain.Tables.IRowTable<T>> sel) where T : class
     {
-        var node = new BookList<T>(table, s => sel(s).ScanAll().ToList(), (s, l) => sel(s).ReplaceAll(l));
+        // 数据库实现的表对象（直连模式）：行在库里，不整表读写（它们自己在 Flush 时写）。
+        var node = new BookList<T>(table, s => sel(s) is Ledgerline.Domain.Tables.IDbBacked ? new List<T>() : sel(s).ScanAll().ToList(),
+            (s, l) => { if (sel(s) is not Ledgerline.Domain.Tables.IDbBacked) sel(s).ReplaceAll(l); });
         _roots.Add(node);
         return node;
     }

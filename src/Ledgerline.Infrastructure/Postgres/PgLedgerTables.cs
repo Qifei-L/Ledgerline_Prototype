@@ -446,3 +446,47 @@ public sealed class PgDtlTable : PgAppendTable<DtlEntry>, IDtlTable
     public int NextApplicationNo() => ScalarInt($"select coalesce(max(application_no), 0) from {Table}") + 1;
     public bool AnyOfApplication(int applicationNo) => Exists("where application_no = @a", ("a", applicationNo));
 }
+
+/// 更改日志（change_log，主键 no，只追加）。M.ChangeLog 在直连操作里换成它（载入后换，见 DirectBookStore）。
+public sealed class PgChangeLogTable(PgOpContext ctx) : PgAppendTable<ChangeLogEntry>(ctx, "change_log", r => r.No), IChangeLogTable, IRowScan
+{
+    public int NextNo() => Count + 1;
+    public bool Remove(ChangeLogEntry row) => throw new NotSupportedException("更改日志只追加，不删行");
+    public IEnumerable<object> ScanRows() => ScanAll();
+
+    public IEnumerable<ChangeLogEntry> Search(string? table, string? record)
+    {
+        var c = new Conds();
+        if (table != null) c.Add("\"table\" = @@", table);
+        if (record != null) c.Add("position(@@ in record) > 0", record);
+        return Query(c.Where, null, c.Args);
+    }
+}
+
+/// 用户过账时间登记（time_register，主键 pos；行没有自己的号，位置 = 号，pos + 1）。过账时原地更新 LastAt、Postings。
+public sealed class PgTimeRegisterTable : PgAppendTable<TimeRegisterEntry>, ITimeRegisterTable, IRowScan
+{
+    readonly Dictionary<TimeRegisterEntry, int> _pos;
+
+    public static PgTimeRegisterTable Create(PgOpContext ctx) => new(ctx, new(ReferenceEqualityComparer.Instance));
+
+    PgTimeRegisterTable(PgOpContext ctx, Dictionary<TimeRegisterEntry, int> pos)
+        : base(ctx, "time_register", r => pos[r], keyColumn: "pos", keyOffset: 1) => _pos = pos;
+
+    public override void Add(TimeRegisterEntry row)
+    {
+        _pos[row] = Count + 1;
+        base.Add(row);
+    }
+
+    protected override void Registered(TimeRegisterEntry row, int key) => _pos[row] = key;
+
+    public bool Remove(TimeRegisterEntry row) => throw new NotSupportedException("时间登记不删行");
+    public IEnumerable<object> ScanRows() => ScanAll();
+
+    public TimeRegisterEntry? OfUserDate(string user, DateTime date) =>
+        QueryOne("where \"user\" = @u and date = @d", "pos", ("u", user), ("d", date));
+
+    public IEnumerable<TimeRegisterEntry> OfUser(string? user) =>
+        user == null ? Query("") : Query("where \"user\" = @u", null, ("u", user));
+}
