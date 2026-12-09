@@ -210,7 +210,7 @@ Table.cs（IAppendTable、MemAppendTable）、RowTable.cs（IRowTable、MemRowTa
 
 建议顺序：先在 `GlBook` 上做表工厂（点 1）+ 最简单的 `Registers` 一张表跑通（IDENTICAL），再 `Entries`、`Iles`、`Values`，每张提交一次。
 
-## 步骤 B2 进度（接手后更新，最新状态以这一节为准）
+## 步骤 B2 进度（旧；最新状态见文件最后一节「最新状态」，下面「仍然整表载入 / 耗时 / 开放问题 / 下一步」已过时）
 
 ### 已换成数据库表对象（direct 模式）的表
 gl_register、exch_adj_register、wht_entry、vat_entry、bank_entry、ile、value_entry（上一批）；
@@ -268,3 +268,53 @@ json 2.3–5.5 秒（机器忙时波动）、postgres 约 3–4 秒、direct 约
 2. MASTER-BIG 组：Items（ById / ByName 缓存要改成按键查）、Contacts（子表 contact_person / contact_dim_rule / contact_side / contact_address / contact_bank_account）、ExchRates、Boms、Plannings、PriceLines、ItemDims、ContactDims。
 3. B3：先做开放问题 1、2（载入时不扫描、Replay 收窄），再把剩余整表扫描清单里"过账路径"的几处换成 SQL；然后列表页 / 选择框 / 全局搜索 / 角色中心 / ListBooks / ToSummary / ModuleOn / 试算表 / 总账报表。
 每做完一组：`dotnet build` 主工程 → `dotnet build` 测试台（cmp.sh 用 --no-build）→ `bash cmp.sh json|direct|postgres` 全部 IDENTICAL（unexpected=0）→ shapes 0 不一致（`LEDGERLINE_DIRTYCHECK=1`，0 条 dirty-miss）→ extra json / direct diff 为空 → 提交。
+
+## 最新状态（B2 全部完成 + B3 第一批；以这一节为准）
+
+### 提交（db-direct 分支，起点 871adb2）
+B2 第 4 组 docs / 草稿 / 订单 / 增值税申报 / 银行对账 / 催款 / 财务费用 1df80d2；增值税期间 2b8bcc5；B2 第 5 组 主数据 60efa5e；B3 第一批（载入不扫描、不重放）e1e24fd。
+
+### 已换成数据库表对象（直连模式，一次操作里不整表载入）
+- 追加型：gl_register、exch_adj_register、wht_entry、vat_entry、bank_entry、ile、value_entry、gl_entry、cv_entry、dtl_entry、change_log、time_register。
+- 行表（`PgRowTable<T>`，Infrastructure/Postgres/PgRowTable.cs；身份表按主键、子表复用 BookTables 的 BookList/BookKid 映射、Flush 全量比较已载入对象、Remove 当场删、TrimTo 删最大 pos）：Docs（gl_doc + gl_line + gl_line_charge_assign）、Orders / ReturnOrders、所有草稿（Vouchers、PaymentDocs、TransferDocs、InvDocs、Transfers、RevalDrafts、PhysCounts、Assemblies、InvoiceDrafts、NoteDrafts、ApplicationDocs）、VatReturns、VatPeriods、BankRecs、Reminders、FinChargeMemos（PgDocTables.cs）；Items、Contacts（+ contact_person、contact_dim_rule、contact_side、contact_address、contact_bank_account）、ExchRates、Boms、Plannings、PriceLines（PgMasterTables.cs）。
+- ItemDims / ContactDims：`PgDimTable`（当场写同一事务，没有身份表）。
+- M 里的表在 `FromSnapshot` 里换（`GlBook.BindMaster`，每次载入调一次，因为 M 随快照整个换掉）；`GlBook.Reset` 经 `BcMaster.KeepDbTables` 保留数据库表。
+- 唯一性查找：按名 / 号 / 码 / 条码 / 币种 + 日期等一律"同 pos 序第一条"，和内存实现一致（以前的 `TryAdd` 缓存首个）。没有找到进度文件里提到的"两处假定唯一的查找"的具体位置，所以没有单独改；所有 ByXxx 都是精确查询并带索引（0001_book.sql）。
+
+### 载入时不再做的事（直连，`rowsInStore = true`）
+- 不再 `BcMaster.EnsureIds`、不再补商品号、不再补银行账户号、不再 RecalcRemaining。
+- 不再 `Iles.ScanAll` 建 `_byItem`：按商品用到才 `Iles.OfItem(id)` 取（`GlBook.ItemList`），新增分录时该商品列表没取过就不插（取的时候库里已有）。
+- 不再载入时整本 `Replay()`：`Applications` 改成属性，第一次读才整本重放一次（`_appsStale`）；Rollback 同样。Replay 本身（过账后成本调整）只重放受影响商品（原本就是），`OrderItemsForReplay` 的依赖图改用 `Iles.WithSources()`（只取有来源分录的），全量范围用 `Iles.ItemIds()`；重估分录用 `Values.Revaluations(items, upTo)`，不再整表扫 value_entry。
+- 已知差别：核销编号（ItemApplication.No）在直连模式下，读核销前如果发生过部分重放，读时的整本重放会从 1 重新编号；json 模式是累加编号。harness 没有覆盖到核销编号（GET /item-applications 的 No 字段）。需要同号时再改。
+
+### 仍然整表载入
+没有（所有 DOCS / MASTER-BIG / 追加型表都是数据库表对象）。设置类（科目、税码、仓库等）走设置缓存（setup_version）。
+
+### 剩余整表扫描（直连，harness 120 步，LEDGERLINE_SCANLOG=1；次数）
+过账路径：
+- `GlOps.Post` 里 `contact` 12 次（GlOps.cs 里对 Contacts.ScanAll 的筛选，应换成 ByName / 按 id 查询）。
+- `OrderOps.NewOrder` contact 4、`InvoiceDraftOps.SaveDraft` contact 4、`ReturnOrderOps.NewReturnOrder` contact 2（同一类：按名 / 码找往来方）。
+- `GlBook.Applied`（CvApplied.cs）cv_entry 6 + dtl_entry 6：只被列表页用（BankDocsApp.cs:128/189-196、FinanceApp.cs:396-397/609-635），不在过账路径；要改成按当前页的分录取（by-entry 查询）。
+- `GlBook.ExchAdjLines`（ExchAdjust.cs:103、140）cv_entry 3；`GlBook.PendingAdjustments`（GlBook.cs:1756）value_entry 2：汇兑调整 / 成本调整任务，不是每次过账。
+其它（非过账）：快照导出 `GlBook.Rows`（备份、复制，按规定保留）、`item` 3 次（ItemFilter.Apply、NamesView.Of、WarehouseOps.NewCount）、`ile` / `value_entry` 各 1（列表 / 分析页 Analysis.IleSet、IleList）、读操作里的 `<Read>b__0` 项（报表 / 列表，全部 14 项，每项 1–3 次）、`item_dim`（ToSnapshot）、`item_planning`（WarehouseOps.Suggest）、gl_register / gl_entry / gl_doc（Rows、Registers）。
+这些没做的原因：B3 其余部分（名称 / 码查找、CvEntries / DtlEntries 内存筛选、列表页、全局搜索、报表、ToSummary / ListBooks、试算表）还没开始。
+
+### 120 步耗时（run-ms，Script.Run；机器忙时波动）
+json 2.2 秒；direct 11.7 秒（B2 第 3 批时 20–27 秒，B3 第一批前 22 秒）；postgres 模式不计时（IDENTICAL）。
+
+### 验证结果（HEAD e1e24fd）
+cmp json IDENTICAL；cmp direct IDENTICAL（13 个预期失败，unexpected=0）；cmp postgres IDENTICAL；Shapes（DIRTYCHECK=1）19420 项 0 不一致、0 dirty-miss；Extra json = direct（26 步）；conc2：24 凭证 + 16 发票全部成功、号码无重复、借贷平、分录号连续、预览 12 次 0 错误。
+
+### 开放问题（file:line）
+1. 核销编号差别，见上（GlBook.cs `Applications` 属性、`Replay` 里 `_apps`）。
+2. `cv_entry_pos_ix` 唯一索引（0001_book.sql）：postgres 模式的差异写入目前是先删后插，所以不冲突；harness postgres 模式 IDENTICAL。以后差异写入改成先插后删或按 pos 位移时会冲突。没有改。
+3. `PgRowTable.Flush` 每次把已载入的对象全部比较一遍；一次操作里同一张表载入很多行时成本随行数增长（现在每次操作只载入用到的行，所以小）。
+4. 并发：写靠账套 advisory lock；读不加锁，可重复读，冲突重试 3 次，没有"重试用尽"的测试。
+5. 进度文件里旧的"开放问题 1、2、4"已解决（载入扫描、Replay、EnsureIds）。
+
+### 下一步（精确）
+1. 过账路径剩余：GlOps.Post / NewOrder / SaveDraft / NewReturnOrder 里对 `Contacts.ScanAll()` 的筛选改成 `Contacts.ByName` / `ById` / `ByCode`（用 `LEDGERLINE_SCANLOG=1` 看站点；注意保持"第一条同名"语义）。
+2. `Applied()`（CvApplied.cs）改成按分录取：`DtlEntries` 按 (side, entry_no) 取、`CvEntries` 按 (side, no) / transaction_no 取，再改 BankDocsApp / FinanceApp 的 6 个调用点。
+3. `ExchAdjLines`、`PendingAdjustments`：加 SQL（未结分录按币种 / 日期；未调整的价值分录）。
+4. B3 其余：名称 / 码查找、CvEntries / DtlEntries 的内存筛选（角色中心、未结发票、银行匹配、信用额度、预付款）、列表页、全局搜索、报表、ToSummary / ListBooks、试算表。快照导出保留 ScanAll。
+5. 每一步：`dotnet build` 主工程 → 测试台 build → `bash cmp.sh json|direct|postgres` IDENTICAL → Shapes（DIRTYCHECK=1）0 → Extra 一致 → conc2 → 提交（提交说明末尾加 Co-Authored-By 行）。
