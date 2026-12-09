@@ -1,23 +1,21 @@
-@* A 从/到 date filter with BC-style quick periods: 本月, 上月, 本季, 本年, 上年, 全部, 自定义.
-   A quick period shows its dates as text; 自定义 shows the two date fields. *@
+@* A 从/到 date filter: ONE MudDateRangePicker (click the first day, then the last day), with the quick periods
+   本月 上月 本季 本年 上年 (and 全部 when not Required) as text buttons inside the popup. Chinese names, Monday first. *@
 
-<div class="ll-range">
-    <MudSelect T="DateInput.Period" Value="_period" ValueChanged="Choose" Label="@Label" Margin="Margin.Dense"
-               ToStringFunc="DateInput.Name" Style="@($"width:{(Label.Length > 4 ? 130 : 96)}px")">
-        @foreach (var p in Enum.GetValues<DateInput.Period>().Where(p => p != DateInput.Period.All || !Required))
-        {
-            <MudSelectItem T="DateInput.Period" Value="p">@DateInput.Name(p)</MudSelectItem>
-        }
-    </MudSelect>
-    @if (_period == DateInput.Period.Custom)
-    {
-        <DateField Label="从" Value="From" ValueChanged="SetFrom" Required="Required" />
-        <DateField Label="到" Value="To" ValueChanged="SetTo" Required="Required" />
-    }
-    else
-    {
-        <span class="ll-range-text">@(From == null && To == null ? "所有日期" : $"{DateInput.Format(From)} ~ {DateInput.Format(To)}")</span>
-    }
+<div class="ll-range" title="@Hint">
+    <MudDateRangePicker @key="_gen" @ref="_picker" DateRange="_range" DateRangeChanged="Picked" Label="@Label" Culture="DateInput.Zh"
+                        DateFormat="yyyy-MM-dd" FirstDayOfWeek="DayOfWeek.Monday" ShowToolbar="false" PickerVariant="PickerVariant.Inline"
+                        AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" AutoClose="true" ShowAdjacentMonthDays="true"
+                        Variant="Variant.Outlined" Margin="Margin.Dense" IconSize="Size.Small">
+        <PickerActions>
+            <div class="ll-range-quick">
+                @foreach (var p in Quick)
+                {
+                    var q = p;
+                    <MudButton Size="Size.Small" Color="@(q == _period ? Color.Primary : Color.Default)" OnClick="@(() => Choose(q))">@DateInput.Name(q)</MudButton>
+                }
+            </div>
+        </PickerActions>
+    </MudDateRangePicker>
 </div>
 
 @code {
@@ -26,29 +24,51 @@
     [Parameter] public DateTime? To { get; set; }
     [Parameter] public EventCallback<DateTime?> ToChanged { get; set; }
     [Parameter] public string Label { get; set; } = "期间";
-    /// <summary>Both dates are always needed: no 全部, and the fields cannot be cleared.</summary>
+    /// <summary>Both dates are always needed: no 全部.</summary>
     [Parameter] public bool Required { get; set; }
 
+    const string Hint = "点开始日，再点结束日";
+
+    MudDateRangePicker? _picker;
+    DateRange _range = new();
     DateInput.Period _period;
     (DateTime?, DateTime?) _seen = (DateTime.MinValue, DateTime.MinValue);
+    int _gen;
+
+    IEnumerable<DateInput.Period> Quick => new[] { DateInput.Period.ThisMonth, DateInput.Period.LastMonth, DateInput.Period.ThisQuarter,
+        DateInput.Period.ThisYear, DateInput.Period.LastYear }.Concat(Required ? [] : [DateInput.Period.All]);
 
     protected override void OnParametersSet()
     {
-        // A range set from outside (a drill-down link, a chip removed) picks its matching quick period.
+        // A range set from outside (a drill-down link, a chip removed) shows in the field and picks its quick period.
         if (_seen == (From, To)) return;
         _seen = (From, To);
-        if (_period != DateInput.Period.Custom || _seen == (null, null)) _period = DateInput.Match(From, To, DateTime.Today);
+        _range = new DateRange(From, To);
+        _period = DateInput.Match(From, To, DateTime.Today);
     }
 
     async Task Choose(DateInput.Period p)
     {
-        _period = p;
-        if (p == DateInput.Period.Custom) return;
         var (f, t) = DateInput.Range(p, DateTime.Today);
-        await SetFrom(f);
-        await SetTo(t);
+        _gen++; // a fresh picker: the field shows the new range at once
+        await Set(f, t);
+        if (_picker != null) await _picker.CloseAsync(false);
     }
 
-    async Task SetFrom(DateTime? d) { From = d; _seen = (From, To); await FromChanged.InvokeAsync(d); }
-    async Task SetTo(DateTime? d) { To = d; _seen = (From, To); await ToChanged.InvokeAsync(d); }
+    async Task Picked(DateRange? r)
+    {
+        if (r?.Start == null || r.End == null) return;
+        await Set(r.Start, r.End);
+    }
+
+    async Task Set(DateTime? f, DateTime? t)
+    {
+        if (_seen == (f, t)) return;
+        From = f; To = t;
+        _seen = (f, t);
+        _range = new DateRange(f, t);
+        _period = DateInput.Match(f, t, DateTime.Today);
+        await FromChanged.InvokeAsync(f);
+        await ToChanged.InvokeAsync(t);
+    }
 }

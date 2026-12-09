@@ -35,20 +35,12 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">过账日期</span>
-        <div class="ll-search" style="width:138px">
-            <MudDatePicker @bind-Date="_from" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Clearable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-search" style="width:138px">
-            <MudDatePicker @bind-Date="_to" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Clearable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="_from" FromChanged="@(d => _from = d)" To="_to" ToChanged="@(d => _to = d)" Label="" />
 
-        <div class="ll-seg" role="tablist" aria-label="附加费类型">
-            <button type="button" class="ll-seg-btn @(!_sales ? "active" : "")" @onclick="@(() => _sales = false)">采购附加费</button>
-            <button type="button" class="ll-seg-btn @(_sales ? "active" : "")" @onclick="@(() => _sales = true)">销售附加费</button>
-        </div>
+        <MudToggleGroup T="bool" @bind-Value="_sales" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="false" Text="采购附加费" />
+            <MudToggleItem Value="true" Text="销售附加费" />
+        </MudToggleGroup>
 
         <MudCheckBox T="bool" @bind-Value="_details" Label="打印分配明细" Color="Color.Primary" Dense="true" Class="ma-0" />
     </div>

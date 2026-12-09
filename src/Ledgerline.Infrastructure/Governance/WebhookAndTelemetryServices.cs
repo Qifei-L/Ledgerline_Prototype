@@ -7,6 +7,7 @@ using System.Text.Json;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Hosting;
 
 namespace Ledgerline.Infrastructure.Governance;
 
@@ -31,23 +32,23 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
     };
 
     readonly object _lock = new();
-    readonly Dictionary<int, StoredSubscription> _subscriptions = new();
-    readonly List<WebhookDeliveryLog> _deliveries = [];
+    /// 订阅和投递记录存放处：默认在内存里；postgres 模式换成管理库的表。
+    readonly IWebhookStore _store;
 
     readonly HttpClient _httpClient;
     readonly bool _ownsHttpClient;
     readonly ILogger<InMemoryWebhookService>? _logger;
     readonly IDisposable? _eventSubscription;
 
-    int _nextSubscriptionId = 1;
-    long _nextDeliveryId;
     int _disposed;
 
     public InMemoryWebhookService(
         IDomainEventBus? eventBus = null,
         HttpClient? httpClient = null,
-        ILogger<InMemoryWebhookService>? logger = null)
+        ILogger<InMemoryWebhookService>? logger = null,
+        IWebhookStore? store = null)
     {
+        _store = store ?? new InMemoryWebhookStore();
         _logger = logger;
 
         if (httpClient != null)
@@ -69,13 +70,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
     {
         ValidateBookId(bookId);
         lock (_lock)
-        {
-            return _subscriptions.Values
-                .Where(s => s.Model.BookId == bookId)
-                .OrderBy(s => s.Model.Id)
-                .Select(s => s.Model.Clone())
-                .ToList();
-        }
+            return _store.ListSubscriptions(bookId);
     }
 
     public WebhookSubscription CreateSubscription(
@@ -97,10 +92,8 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
 
         lock (_lock)
         {
-            var id = _nextSubscriptionId++;
             var model = new WebhookSubscription
             {
-                Id = id,
                 BookId = bookId,
                 Name = normalizedName,
                 TargetUrl = normalizedUrl,
@@ -111,8 +104,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
                 CreatedByUserId = actorUserId > 0 ? actorUserId : null
             };
 
-            _subscriptions[id] = new StoredSubscription(model, resolvedSecret);
-            return model.Clone();
+            return _store.AddSubscription(model, resolvedSecret);
         }
     }
 
@@ -129,31 +121,35 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
 
         lock (_lock)
         {
-            if (!_subscriptions.TryGetValue(subscriptionId, out var stored) || stored.Model.BookId != bookId)
+            if (_store.FindSubscription(subscriptionId) is not { } stored || stored.Model.BookId != bookId)
                 throw new NotFoundDomainException($"Webhook 订阅不存在：#{subscriptionId}");
 
+            var model = stored.Model;
+            var rawSecret = stored.RawSecret;
+
             if (name != null)
-                stored.Model.Name = NormalizeRequired(name, "Webhook 名称");
+                model.Name = NormalizeRequired(name, "Webhook 名称");
 
             if (targetUrl != null)
-                stored.Model.TargetUrl = ValidateTargetUrl(targetUrl);
+                model.TargetUrl = ValidateTargetUrl(targetUrl);
 
             if (eventPatterns != null)
-                stored.Model.EventPatterns = NormalizePatterns(eventPatterns);
+                model.EventPatterns = NormalizePatterns(eventPatterns);
 
             if (secret != null)
             {
                 var trimmed = secret.Trim();
                 if (trimmed.Length < 8)
                     throw new ArgumentException("Webhook 签名密钥长度不能少于 8 位");
-                stored.RawSecret = trimmed;
-                stored.Model.SecretMasked = MaskSecret(trimmed);
+                rawSecret = trimmed;
+                model.SecretMasked = MaskSecret(trimmed);
             }
 
             if (active.HasValue)
-                stored.Model.Active = active.Value;
+                model.Active = active.Value;
 
-            return stored.Model.Clone();
+            _store.SaveSubscription(model, rawSecret);
+            return model.Clone();
         }
     }
 
@@ -162,9 +158,9 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         ValidateBookId(bookId);
         lock (_lock)
         {
-            if (!_subscriptions.TryGetValue(subscriptionId, out var stored) || stored.Model.BookId != bookId)
+            if (_store.FindSubscription(subscriptionId) is not { } stored || stored.Model.BookId != bookId)
                 return false;
-            return _subscriptions.Remove(subscriptionId);
+            return _store.DeleteSubscription(subscriptionId);
         }
     }
 
@@ -179,12 +175,9 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         List<(WebhookSubscription Model, string Secret)> matched;
         lock (_lock)
         {
-            matched = _subscriptions.Values
-                .Where(s =>
-                    s.Model.Active
-                    && (!domainEvent.BookId.HasValue || s.Model.BookId == domainEvent.BookId.Value)
-                    && s.Model.EventPatterns.Any(p => MatchesPattern(eventType, p)))
-                .Select(s => (s.Model.Clone(), s.RawSecret))
+            matched = _store.ActiveSubscriptions(domainEvent.BookId)
+                .Where(s => s.Model.EventPatterns.Any(p => MatchesPattern(eventType, p)))
+                .Select(s => (s.Model, s.RawSecret))
                 .ToList();
         }
 
@@ -210,10 +203,10 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         string secret;
         lock (_lock)
         {
-            if (!_subscriptions.TryGetValue(subscriptionId, out var stored) || stored.Model.BookId != bookId)
+            if (_store.FindSubscription(subscriptionId) is not { } stored || stored.Model.BookId != bookId)
                 throw new NotFoundDomainException($"Webhook 订阅不存在：#{subscriptionId}");
 
-            model = stored.Model.Clone();
+            model = stored.Model;
             secret = stored.RawSecret;
         }
 
@@ -244,18 +237,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         var take = Math.Clamp(limit, 1, 500);
 
         lock (_lock)
-        {
-            IEnumerable<WebhookDeliveryLog> query = _deliveries.Where(d => d.BookId == bookId);
-            if (subscriptionId is int sid)
-                query = query.Where(d => d.SubscriptionId == sid);
-
-            return query
-                .OrderByDescending(d => d.AttemptedAtUtc)
-                .ThenByDescending(d => d.Id)
-                .Take(take)
-                .Select(d => d.Clone())
-                .ToList();
-        }
+            return _store.ListDeliveries(bookId, subscriptionId, take);
     }
 
     public void Dispose()
@@ -294,7 +276,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         bool dryRun,
         CancellationToken ct)
     {
-        var deliveryId = Interlocked.Increment(ref _nextDeliveryId);
+        var deliveryId = _store.NextDeliveryId();
         var attemptedAtUtc = DateTime.UtcNow;
         var timestampUnix = new DateTimeOffset(attemptedAtUtc).ToUnixTimeSeconds();
 
@@ -408,11 +390,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
     void RecordDelivery(WebhookDeliveryLog log)
     {
         lock (_lock)
-        {
-            _deliveries.Add(log);
-            if (_deliveries.Count > MaxDeliveryLogs)
-                _deliveries.RemoveRange(0, _deliveries.Count - MaxDeliveryLogs);
-        }
+            _store.AddDelivery(log, MaxDeliveryLogs);
     }
 
     public static string ComputeSignature(string secret, string payload)
@@ -548,12 +526,6 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         if (bookId <= 0)
             throw new ArgumentException("账套标识（BookId）必须为正整数");
     }
-
-    sealed class StoredSubscription(WebhookSubscription model, string rawSecret)
-    {
-        public WebhookSubscription Model { get; } = model;
-        public string RawSecret { get; set; } = rawSecret;
-    }
 }
 
 // ============================================================
@@ -575,18 +547,46 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
     int _slowHead;
     int _slowCount;
 
-    long _startedAtTicks = DateTime.UtcNow.Ticks;
+    long _startedAtTicks = NowUtc().Ticks;
     long _totalRequests;
     long _totalErrors;
     long _totalDurationMicros;
     int _inFlight;
     long _nextSlowId;
 
+    /// 状态存放处：请求路径只更新内存；启动时读一次，之后由后台定时（TelemetryFlushWorker）调 Flush 整份写回去。
+    readonly ITelemetryStore _store;
+    readonly ILogger<InMemoryTelemetryCollector>? _logger;
+    readonly object _flushLock = new();
+    string? _lastFlushedSignature;
+
+    public InMemoryTelemetryCollector(ITelemetryStore? store = null, ILogger<InMemoryTelemetryCollector>? logger = null)
+    {
+        _store = store ?? new InMemoryTelemetryStore();
+        _logger = logger;
+        if (!_store.IsPersistent) return;
+        try
+        {
+            if (_store.Load() is { } saved)
+            {
+                Restore(saved);
+                _lastFlushedSignature = Signature(saved);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Telemetry state could not be loaded; starting empty");
+        }
+    }
+
+    /// 时间取到微秒：数据库的 timestamptz 只有微秒，这样存回再读出来和内存里的一模一样。
+    static DateTime NowUtc() => new(DateTime.UtcNow.Ticks / 10 * 10, DateTimeKind.Utc);
+
     public void RecordRequest(string method, string route, int statusCode, double durationMs, string? errorDetail = null)
     {
         var safeDuration = double.IsFinite(durationMs) && durationMs >= 0 ? durationMs : 0;
         var isError = statusCode >= 500;
-        var now = DateTime.UtcNow;
+        var now = NowUtc();
 
         var normalizedMethod = string.IsNullOrWhiteSpace(method) ? "UNKNOWN" : method.Trim().ToUpperInvariant();
         var normalizedRoute = NormalizeRoute(route);
@@ -620,7 +620,7 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
     {
         var opName = string.IsNullOrWhiteSpace(operation) ? "unnamed" : operation.Trim();
         var safeDuration = double.IsFinite(durationMs) && durationMs >= 0 ? durationMs : 0;
-        var now = DateTime.UtcNow;
+        var now = NowUtc();
 
         var bucketKey = $"OP {opName}";
         var bucket = _buckets.GetOrAdd(bucketKey, _ => new RouteBucket());
@@ -698,7 +698,7 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
 
     public void Reset()
     {
-        Interlocked.Exchange(ref _startedAtTicks, DateTime.UtcNow.Ticks);
+        Interlocked.Exchange(ref _startedAtTicks, NowUtc().Ticks);
         Interlocked.Exchange(ref _totalRequests, 0);
         Interlocked.Exchange(ref _totalErrors, 0);
         Interlocked.Exchange(ref _totalDurationMicros, 0);
@@ -710,6 +710,74 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
             _slowHead = 0;
             _slowCount = 0;
         }
+    }
+
+    /// 把当前状态写进存放处（存放处不落地时什么都不做）。距上次保存没有新的请求 / 操作就跳过；
+    /// 写失败只记日志，下一轮再试，不往外抛——它从来不在请求路径上跑。
+    public void Flush()
+    {
+        if (!_store.IsPersistent) return;
+        lock (_flushLock)
+        {
+            try
+            {
+                var state = Snapshot();
+                var signature = Signature(state);
+                if (signature == _lastFlushedSignature) return;
+                _store.Save(state);
+                _lastFlushedSignature = signature;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Telemetry state could not be saved; will retry at the next flush");
+            }
+        }
+    }
+
+    /// 当前全部状态的一份副本（每个路由、慢操作环各自在自己的锁里读，不挡请求）。
+    TelemetryState Snapshot()
+    {
+        var routes = _buckets.Select(kv => kv.Value.Export(kv.Key)).ToList();
+
+        List<SlowOperationEntry> slowOps;
+        lock (_slowLock)
+        {
+            slowOps = new List<SlowOperationEntry>(_slowCount);
+            for (var i = _slowCount - 1; i >= 0; i--)
+            {
+                var item = _slowRing[(_slowHead - 1 - i + MaxSlowOperations) % MaxSlowOperations];
+                if (item != null)
+                    slowOps.Add(item);
+            }
+        }
+
+        return new TelemetryState(
+            new DateTime(Interlocked.Read(ref _startedAtTicks), DateTimeKind.Utc),
+            Interlocked.Read(ref _totalRequests),
+            Interlocked.Read(ref _totalErrors),
+            Interlocked.Read(ref _totalDurationMicros),
+            Interlocked.Read(ref _nextSlowId),
+            routes,
+            slowOps);
+    }
+
+    /// 判断"自上次保存以来有没有变过"用的指纹：开始时间、总数、慢操作编号、各路由累计次数之和。
+    static string Signature(TelemetryState s) =>
+        $"{s.StartedAtUtc.Ticks}|{s.TotalRequests}|{s.TotalErrors}|{s.NextSlowId}|{s.Routes.Count}|{s.Routes.Sum(r => r.TotalCount)}|{s.SlowOperations.Count}";
+
+    /// 启动时把读回来的状态装进内存（只在构造时调，那时还没有请求）。
+    void Restore(TelemetryState s)
+    {
+        Interlocked.Exchange(ref _startedAtTicks, s.StartedAtUtc.Ticks);
+        Interlocked.Exchange(ref _totalRequests, s.TotalRequests);
+        Interlocked.Exchange(ref _totalErrors, s.TotalErrors);
+        Interlocked.Exchange(ref _totalDurationMicros, s.TotalDurationMicros);
+        Interlocked.Exchange(ref _nextSlowId, s.NextSlowId);
+
+        foreach (var r in s.Routes)
+            _buckets[r.RouteKey] = RouteBucket.From(r);
+        foreach (var entry in s.SlowOperations.TakeLast(MaxSlowOperations))
+            AppendSlowOperation(entry);
     }
 
     void AppendSlowOperation(SlowOperationEntry entry)
@@ -742,6 +810,37 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
         double _totalDurationMs;
         double _maxMs;
         DateTime _lastSeenUtc = DateTime.UtcNow;
+
+        /// 从保存的状态重建（样本从旧到新，放回环形窗口的前面，下一个写在它们后面）。
+        public static RouteBucket From(TelemetryRouteState s)
+        {
+            var b = new RouteBucket
+            {
+                _totalCount = s.TotalCount,
+                _errorCount = s.ErrorCount,
+                _totalDurationMs = s.TotalDurationMs,
+                _maxMs = s.MaxMs,
+                _lastSeenUtc = s.LastSeenUtc
+            };
+            var samples = s.Samples.Length > SampleWindowSize ? s.Samples[^SampleWindowSize..] : s.Samples;
+            Array.Copy(samples, b._samples, samples.Length);
+            b._sampleCount = samples.Length;
+            b._sampleHead = samples.Length % SampleWindowSize;
+            return b;
+        }
+
+        /// 累计数字和样本（从旧到新）的一份副本。
+        public TelemetryRouteState Export(string routeKey)
+        {
+            lock (_lock)
+            {
+                var samples = new double[_sampleCount];
+                var first = (_sampleHead - _sampleCount + SampleWindowSize) % SampleWindowSize;
+                for (var i = 0; i < _sampleCount; i++)
+                    samples[i] = _samples[(first + i) % SampleWindowSize];
+                return new TelemetryRouteState(routeKey, _totalCount, _errorCount, _totalDurationMs, _maxMs, _lastSeenUtc, samples);
+            }
+        }
 
         public void Record(double durationMs, bool isError, DateTime timestampUtc)
         {
@@ -812,5 +911,32 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
             var weight = rank - lower;
             return values[lower] + (values[upper] - values[lower]) * weight;
         }
+    }
+}
+
+/// Hosted worker that writes the telemetry collector's state to its store every 60 seconds (write-behind),
+/// and once more on graceful shutdown. A failed flush is logged by the collector and retried at the next tick.
+public sealed class TelemetryFlushWorker(InMemoryTelemetryCollector collector) : BackgroundService
+{
+    public static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(60);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(FlushInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+                collector.Flush();
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Normal graceful shutdown
+        }
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
+        collector.Flush();
     }
 }

@@ -6,6 +6,7 @@
 @inject UiBook Book
 @inject BankDocsApp Bank
 @inject LedgerApp Ledger
+@inject FinanceApp Finance
 @inject PostedDocApp Posted
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
@@ -14,9 +15,10 @@
 @* 收款单 / 付款单 (one page, the direction from the address): money in or out of one bank account, in lines. A line is a
    customer (收款单) or vendor (付款单) payment, or an amount straight to a G/L account the accountant picks. Saved as a draft
    automatically while typing (AutoSave; anything may still be missing), then 过账 posts it as one document
-   (BankDocsApp.PostPaymentDoc → GlBook.PostPaymentVoucher) with one bank entry for the total, without applying it to
-   invoices: that is done on the 核销单 afterwards ("去核销" on each posted party line). /new opens a blank page; the draft
-   is created on the first edit. *@
+   (BankDocsApp.PostPaymentDoc → GlBook.PostPaymentVoucher) with one bank entry for the total. A party line may pick the
+   party's open entries it pays (核销到, saved with the draft): posting applies the line to them in the same posting.
+   Anything left, or a line with none, is applied on the 核销单 afterwards ("去核销" on each posted party line). /new opens
+   a blank page; the draft is created on the first edit. *@
 @{
     var ctx = Load();
 }
@@ -66,7 +68,7 @@ else
                         <MudSelect T="string" Value="_bank" ValueChanged="PickBank" Label="银行账户" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@b.Code @(b.Name != b.Code ? b.Name : "") @(b.Currency != "" ? $"（{b.Currency}）" : "")</MudSelectItem> }
                         </MudSelect>
-                        <MudSelect T="string" Value="_currency" ValueChanged="@(v => { _currency = v ?? ""; _auto?.EditedNow(); })" Label="币种" Variant="Variant.Outlined" Margin="Margin.Dense"
+                        <MudSelect T="string" Value="_currency" ValueChanged="@(v => { UseCurrency(v ?? ""); _auto?.EditedNow(); })" Label="币种" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Disabled="@(bankCur != "")" HelperText="@(bankCur != "" ? $"外币银行账户只收付 {bankCur}" : null)"
                                    ToStringFunc="@(c => string.IsNullOrEmpty(c) ? $"本位币（{ctx.BaseCurrency}）" : c)">
                             <MudSelectItem T="string" Value="@("")">本位币（@ctx.BaseCurrency）</MudSelectItem>
@@ -121,8 +123,8 @@ else
                     <th style="width:120px">部门</th>
                     <th style="width:120px">项目</th>
                     <th class="num" style="width:140px">金额</th>
-                    @if (open) { <th style="width:40px"></th> }
-                    else { <th style="width:140px">核销</th> }
+                    @if (open) { <th style="min-width:180px">核销到</th><th style="width:40px"></th> }
+                    else { <th style="min-width:220px">核销</th> }
                 </tr>
             </thead>
             <tbody>
@@ -167,6 +169,20 @@ else
                                 <MudNumericField T="decimal?" Value="line.Amount" ValueChanged="@(v => { line.Amount = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
                                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
                             </td>
+                            <td>
+                                @if (!line.IsAccount)
+                                {
+                                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                        @foreach (var a in line.Applies)
+                                        {
+                                            <span style="white-space:nowrap">@EntryNoText(a.EntryNo) @(a.Amount is { } x ? x.ToString("N2") : "全部")</span>
+                                        }
+                                        <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@(line.ContactId == 0)" OnClick="@(() => OpenApply(line))">
+                                            @(line.Applies.Count == 0 ? "核销到" : "修改")
+                                        </MudButton>
+                                    </div>
+                                }
+                            </td>
                             <td><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(line))" /></td>
                         </tr>
                     }
@@ -187,8 +203,14 @@ else
                                 @if (l.PostedEntryNo is { } entry)
                                 {
                                     <MudLink Href="@($"{(l.Type == "customer" ? "/ar/entries" : "/ap/entries")}/{entry}")" Typo="Typo.inherit">#@entry</MudLink>
-                                    <span>　</span>
-                                    <MudLink Href="@ApplyHref(l)" Typo="Typo.inherit">去核销</MudLink>
+                                    @if (l.Entry is { } pe)
+                                    {
+                                        <span style="margin-left:8px">@AppliedUi.Cell(AppliedUi.Of(l.Applied ?? [], pe, Refs, Decimals))</span>
+                                    }
+                                    @if (l.Entry is not { Remaining: 0 })
+                                    {
+                                        <span style="margin-left:8px"><MudLink Href="@ApplyHref(l)" Typo="Typo.inherit">去核销</MudLink></span>
+                                    }
                                 }
                             </td>
                         </tr>
@@ -205,15 +227,16 @@ else
     {
         <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
             边填边自动存成草稿；过账时要有银行账户，每行要有@(Party)或科目和金额。整张单在银行账户上记一笔合计。
-            过账后在核销单上把@(Party)行的@(Receipt ? "收款" : "付款")核销到发票。银行账户之间转钱用转账单。
+            @(Party)行可以在「核销到」里选要核销的发票等未清分录，过账时一起核销；没选的、没核销完的，过账后在核销单上核销。银行账户之间转钱用转账单。
         </MudText>
     }
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账@(Table)</MudText></TitleContent>
         <DialogContent>
-            @if (_preview is { } p)
+            @if (_preview is { } pp)
             {
+                var p = pp.Posting;
                 @if (p.Error != null)
                 {
                     <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">过账会被拒绝：@p.Error</MudAlert>
@@ -237,9 +260,28 @@ else
                     {
                         <MudText Typo="Typo.body2" Class="mt-2">银行账户 @b.Bank：@(b.Amount >= 0 ? "收入" : "支出") @Math.Abs(b.Amount).ToString("N2") @(b.Currency == "" ? "" : b.Currency)</MudText>
                     }
-                    @foreach (var x in p.Cv)
+                    @foreach (var x in pp.Lines)
                     {
-                        <MudText Typo="Typo.body2">@(Party)分类账 @(ctx.Parties.FirstOrDefault(c => c.Id == x.ContactId)?.Name)：@Math.Abs(x.Amount).ToString("N2") @(x.Currency == "" ? "" : x.Currency)，过账后可以核销</MudText>
+                        var left = x.Amount - x.Applied;
+                        <MudText Typo="Typo.body2">
+                            第 @x.LineNo 行 @(Party)分类账 @x.Contact：@x.Amount.ToString("N2") @x.Currency
+                            @(x.Applied != 0 ? $"，本次核销 {x.Applied:N2}" : "")@(left != 0 ? $"，未核销 {left:N2} 过账后可以在核销单上核销" : "")
+                        </MudText>
+                    }
+                    @if (pp.Applied.Count > 0)
+                    {
+                        <MudText Class="mt-3 mb-1">会核销这些分录：</MudText>
+                        <MudSimpleTable Dense="true">
+                            <thead><tr><th>行</th><th>@Party</th><th>分录</th><th>凭证类型</th><th>单据号</th><th style="text-align:right">核销金额</th><th style="text-align:right">折扣 / 容差</th></tr></thead>
+                            <tbody>
+                                @foreach (var a in pp.Applied)
+                                {
+                                    <tr><td>@a.LineNo</td><td>@a.Contact</td><td>#@a.EntryNo</td><td>@a.DocType</td><td>@a.DocNo</td>
+                                        <td style="text-align:right">@a.Amount.ToString("N2") @a.Currency</td>
+                                        <td style="text-align:right">@(a.Discount == 0 ? "" : a.Discount.ToString("N2"))</td></tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
                     }
                 }
             }
@@ -247,7 +289,68 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_preview?.Error != null)">过账</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_preview?.Posting.Error != null)">过账</MudButton>
+        </DialogActions>
+    </MudDialog>
+
+    <MudDialog @bind-Visible="_applyOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">第 @(_lines.IndexOf(_applyLine!) + 1) 行核销到</MudText></TitleContent>
+        <DialogContent>
+            @if (_applyLine is { } al)
+            {
+                var rows = ApplyRows(al);
+                var chosen = al.Applies.Where(a => Opposite(a.EntryNo)).Sum(a => a.Amount ?? Open(a.EntryNo));
+                var plus = al.Applies.Where(a => !Opposite(a.EntryNo)).Sum(a => a.Amount ?? Open(a.EntryNo));
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    @(ctx.Parties.FirstOrDefault(c => c.Id == al.ContactId)?.Name)　本行金额 <b>@((al.Amount ?? 0).ToString("N2"))</b>
+                    @if (plus != 0) { <span>　加上选的同方向分录 <b>@plus.ToString("N2")</b></span> }
+                    　已选核销 <b>@chosen.ToString("N2")</b>　剩余可用 <b>@(((al.Amount ?? 0) + plus - chosen).ToString("N2"))</b>　@curText
+                </MudText>
+                <table class="ll-adj-table">
+                    <thead>
+                        <tr>
+                            <th style="width:40px"></th>
+                            <th style="width:70px">分录</th>
+                            <th>凭证类型</th>
+                            <th>单据号</th>
+                            <th style="width:100px">过账日期</th>
+                            <th style="width:100px">到期日</th>
+                            <th class="num" style="width:130px">未清金额</th>
+                            <th class="num" style="width:150px">核销金额</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in rows)
+                        {
+                            var a = al.Applies.FirstOrDefault(x => x.EntryNo == r.No);
+                            <tr>
+                                <td><MudCheckBox T="bool" Value="@(a != null)" ValueChanged="@(v => TickApply(al, r, v))" Size="Size.Small" Dense="true" /></td>
+                                <td><MudLink Href="@Ui.EntryLink(Side, r.No)" Target="_blank">#@r.No</MudLink></td>
+                                <td>@r.DocType</td>
+                                <td>@r.DocNo</td>
+                                <td>@r.Date</td>
+                                <td>@r.DueDate</td>
+                                <td class="num">@r.Remaining.ToString("N2")@(r.Open ? "" : "（已结清）")</td>
+                                <td class="num">
+                                    <MudNumericField T="decimal?" Value="@a?.Amount" ValueChanged="@(v => SetApplyAmount(al, r.No, v))" Min="0" HideSpinButtons="true" Immediate="true"
+                                                     Disabled="@(a == null)" Placeholder="@(a != null ? "全部" : "")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </td>
+                            </tr>
+                        }
+                        @if (rows.Count == 0)
+                        {
+                            <tr><td colspan="8" class="muted">@(ctx.Parties.FirstOrDefault(c => c.Id == al.ContactId)?.Name) 没有@(curText)的未清分录</td></tr>
+                        }
+                    </tbody>
+                </table>
+                <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
+                    列出这个@(Party)和本单同币种（@curText）的未清分录。勾选后核销金额默认是未清金额和本行剩余可用中小的那个，可以改；不填表示全部。
+                    过账时按核销规则核销（付款折扣、付款容差、汇兑损益照常算），过账前的预览里能看到会核销哪几张、各多少。
+                </MudText>
+            }
+        </DialogContent>
+        <DialogActions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => { _applyOpen = false; _auto?.Flush(); })">完成</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -258,6 +361,7 @@ else
     /// 收款单 (/bank/receipts) or 付款单 (/bank/payments): from the address.
     bool Receipt => PageMap.PathOf(Nav.Uri).StartsWith("/bank/receipts");
     PaymentDirection Dir => Receipt ? PaymentDirection.Receipt : PaymentDirection.Payment;
+    CvSide Side => Receipt ? CvSide.Customer : CvSide.Vendor;
     string Base => Receipt ? "/bank/receipts" : "/bank/payments";
     string Table => Receipt ? "收款单" : "付款单";
     string Party => Receipt ? "客户" : "供应商";
@@ -284,6 +388,15 @@ else
         public string? Dept { get; set; }
         public string? Project { get; set; }
         public decimal? Amount { get; set; }
+        /// 核销到（往来行）：选的未清分录和核销金额。
+        public List<ApplyEdit> Applies { get; set; } = [];
+    }
+
+    class ApplyEdit
+    {
+        public int EntryNo { get; set; }
+        /// null = 全部。
+        public decimal? Amount { get; set; }
     }
 
     List<LineEdit> _lines = [new()];
@@ -292,7 +405,12 @@ else
     string? _bank, _reason, _desc, _ext, _err;
     string _currency = "";
     bool _confirm;
-    PostingPreview? _preview;
+    PaymentPostPreview? _preview;
+    /// 「核销到」对话框：开着时是哪一行。
+    bool _applyOpen;
+    LineEdit? _applyLine;
+    /// 分录号 → 分录（草稿上选过的、对话框里列过的；已结清的也留着，好显示单号）。
+    Dictionary<int, ApplicationEntryView> _known = new();
     string? _shown;
     /// The draft being edited: from the address, or set when a new one is first saved.
     string? _no;
@@ -302,9 +420,11 @@ else
     {
         var key = Nav.Uri;
         if (_shown == key) return;
-        _shown = key; _err = null; _listCols = null; _links = null;
+        _shown = key; _err = null; _listCols = null; _links = null; _refs = null; _decimals = null;
         _no = No is null or "new" ? null : No;
         _auto?.Reset();
+        _known = new();
+        _applyOpen = false; _applyLine = null;
         if (Find() is { } d)
         {
             _date = DateTime.Parse(d.Date); _bank = d.Bank; _currency = d.Currency ?? ""; _reason = d.ReasonCode;
@@ -313,8 +433,10 @@ else
             _lines = d.Lines.Select(l => new LineEdit
             {
                 IsAccount = l.Type == "account", ContactId = l.ContactId, Account = l.Account, Description = l.Description,
-                Dept = l.Dept, Project = l.Project, Amount = l.Amount == 0 ? null : l.Amount
+                Dept = l.Dept, Project = l.Project, Amount = l.Amount == 0 ? null : l.Amount,
+                Applies = (l.AppliesTo ?? []).Select(a => new ApplyEdit { EntryNo = a.EntryNo, Amount = a.Amount }).ToList()
             }).Append(new LineEdit()).ToList();
+            foreach (var a in d.Lines.SelectMany(l => l.AppliesTo ?? [])) if (a.Entry != null) _known[a.EntryNo] = a.Entry;
         }
         else
         {
@@ -414,17 +536,19 @@ else
         line.IsAccount = account;
         line.ContactId = 0;
         line.Account = null;
+        line.Applies = [];
         _auto?.EditedNow();
     }
 
-    /// 选了往来方：银行账户不是外币户、又是第一个选的往来方时，币种跟它。
+    /// 选了往来方：银行账户不是外币户、又是第一个选的往来方时，币种跟它。换了往来方，原来选的核销到就不是它的了，清掉。
     void PickParty(LineEdit line, int id)
     {
+        if (id != line.ContactId) line.Applies = [];
         line.ContactId = id;
         var ctx = Load();
         var bank = ctx.Banks.FirstOrDefault(b => b.Code == _bank);
         if (bank is not { Currency.Length: > 0 } && !_lines.Any(l => l != line && l.ContactId != 0))
-            _currency = ctx.Parties.FirstOrDefault(c => c.Id == id)?.Currency ?? "";
+            UseCurrency(ctx.Parties.FirstOrDefault(c => c.Id == id)?.Currency ?? "");
         if (id != 0 && _lines[^1] == line) _lines.Add(new());
         _auto?.EditedNow();
     }
@@ -442,10 +566,18 @@ else
         _bank = code;
         var ctx = Load();
         var bank = ctx.Banks.FirstOrDefault(b => b.Code == code);
-        if (bank is { Currency.Length: > 0 }) _currency = bank.Currency;
+        if (bank is { Currency.Length: > 0 }) UseCurrency(bank.Currency);
         else if (_lines.FirstOrDefault(l => l.ContactId != 0) is { } pl && ctx.Parties.FirstOrDefault(c => c.Id == pl.ContactId) is { } party)
-            _currency = party.Currency;
+            UseCurrency(party.Currency);
         _auto?.EditedNow();
+    }
+
+    /// 换币种：核销只在同币种分录之间，原来选的核销到都清掉。
+    void UseCurrency(string cur)
+    {
+        if (cur == _currency) return;
+        _currency = cur;
+        foreach (var l in _lines) l.Applies = [];
     }
 
     /// A blank line holds nothing to save; whatever is still waiting is saved now.
@@ -467,7 +599,8 @@ else
 
     PaymentDocReq Req() => new(_date ?? DateTime.Today, _bank, _currency, _desc, _ext, _reason,
         Typed().Select(l => new PaymentLineReq(l.IsAccount ? "account" : Receipt ? "customer" : "vendor",
-            l.IsAccount ? null : PartyCode(l.ContactId), l.IsAccount ? l.Account : null, l.Amount, l.Description, l.Dept, l.Project)).ToList(),
+            l.IsAccount ? null : PartyCode(l.ContactId), l.IsAccount ? l.Account : null, l.Amount, l.Description, l.Dept, l.Project,
+            l.IsAccount || l.Applies.Count == 0 ? null : l.Applies.Select(a => new ApplyEntryReq(a.EntryNo, a.Amount)).ToList())).ToList(),
         DocumentDate: _docDate, CurrencyRate: _currency == "" ? null : _rate);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
@@ -492,7 +625,7 @@ else
         _err = null;
         if (_auto?.Flush() == false) { _err = _auto.Error; return; }
         if (_no is not { } no) return;
-        try { _preview = Bank.PaymentDocPreview(Book.Me, no); }
+        try { _preview = Bank.PaymentDocPostPreview(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _confirm = true;
     }
@@ -509,6 +642,70 @@ else
         _auto?.Reset();
         Snackbar.Add($"{no} 已过账，凭证 {d.PostedDocument}", Severity.Success);
     }
+
+    // ---------- 核销到 ----------
+
+    void OpenApply(LineEdit line)
+    {
+        _applyLine = line;
+        _applyOpen = true;
+    }
+
+    /// 这一行的往来方和本单同币种的未清分录（到期日先后），加上已选、但已不在未清里的。
+    List<ApplicationEntryView> ApplyRows(LineEdit line)
+    {
+        if (line.ContactId == 0) return [];
+        var rows = Finance.ApplicationEntries(Book.Me, Side, line.ContactId).Where(e => (e.Currency ?? "") == _currency).ToList();
+        foreach (var e in rows) _known[e.No] = e;
+        foreach (var a in line.Applies.Where(a => rows.All(r => r.No != a.EntryNo)))
+            if (_known.GetValueOrDefault(a.EntryNo) is { } x) rows.Add(x);
+        return rows.OrderBy(e => e.DueDate).ThenBy(e => e.No).ToList();
+    }
+
+    /// 和这行收付款方向相反的分录（收款单的发票、借项，付款单的采购发票）：核销要用掉这行的钱。
+    bool Opposite(ApplicationEntryView e) => Receipt ? e.Remaining > 0 : e.Remaining < 0;
+    bool Opposite(int entryNo) => _known.GetValueOrDefault(entryNo) is not { } e || Opposite(e);
+
+    /// 分录的未清金额（正数）。
+    decimal Open(int entryNo) => _known.GetValueOrDefault(entryNo) is { } e ? Math.Abs(e.Remaining) : 0;
+
+    /// 勾选：核销金额默认取未清金额和本行剩余可用中小的那个。剩余可用 = 本行金额 + 选的同方向分录（贷项等）− 已选的反方向分录。
+    /// 同方向的分录（贷项通知单、以前的收付款）默认取它的全部未清。
+    void TickApply(LineEdit line, ApplicationEntryView e, bool on)
+    {
+        line.Applies.RemoveAll(a => a.EntryNo == e.No);
+        if (on)
+        {
+            _known[e.No] = e;
+            var open = Math.Abs(e.Remaining);
+            decimal amount = open;
+            if (Opposite(e))
+            {
+                var avail = (line.Amount ?? 0)
+                    + line.Applies.Where(a => !Opposite(a.EntryNo)).Sum(a => a.Amount ?? Open(a.EntryNo))
+                    - line.Applies.Where(a => Opposite(a.EntryNo)).Sum(a => a.Amount ?? Open(a.EntryNo));
+                amount = Math.Min(open, Math.Max(avail, 0));
+            }
+            line.Applies.Add(new ApplyEdit { EntryNo = e.No, Amount = amount });
+        }
+        _auto?.EditedNow();
+    }
+
+    void SetApplyAmount(LineEdit line, int entryNo, decimal? v)
+    {
+        if (line.Applies.FirstOrDefault(a => a.EntryNo == entryNo) is not { } a) return;
+        a.Amount = v;
+        _auto?.Edited();
+    }
+
+    /// 草稿行上显示的分录：单据号（不知道时用分录号）。
+    string EntryNoText(int entryNo) => _known.GetValueOrDefault(entryNo) is { DocNo.Length: > 0 } e ? e.DocNo : $"#{entryNo}";
+
+    /// 已过账行的核销情况要的单据链接和币种小数位（AppliedUi）。
+    Ledgerline.Application.Ledger.DocRefsView Refs => _refs ??= Ledger.DocRefs(Book.Me, Ui.ReadPerm(Side));
+    Ledgerline.Application.Ledger.DocRefsView? _refs;
+    IReadOnlyDictionary<string, int> Decimals => _decimals ??= Finance.CurrencyDecimals(Book.Me);
+    IReadOnlyDictionary<string, int>? _decimals;
 
     /// 去核销：新建核销单，带上这一行写下的客户 / 供应商分录。
     static string ApplyHref(PaymentLineView l) =>

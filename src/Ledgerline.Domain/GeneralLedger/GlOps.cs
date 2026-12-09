@@ -21,7 +21,9 @@ public record LocationReq(string Name, string? Code = null,
     string? Name2 = null, string? Address = null, string? Address2 = null, string? City = null, string? PostCode = null,
     string? County = null, string? Country = null, string? Contact = null,
     string? Phone = null, string? Fax = null, string? Email = null, string? HomePage = null);
-public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
+/// Kind: 科目类型 of a posting account (AccKind name or its Chinese text); left out, the code suggests it.
+public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null,
+    string? Kind = null);
 public record AccountSettingsReq(bool? Blocked = null, bool? DirectPosting = null, string? FxValuationAccount = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
 public record TemplateReq(string Code, string? Category = null, CostingMethod? CostingMethod = null,
@@ -46,8 +48,6 @@ public record TaxRepReq(TaxUse? Use, decimal Percent = 100, string? Account = nu
 /// One mapping rule inside a FiscalPosition (SourceTax == null or "*" matches any tax of SourceCategory; DestTax == null drops the tax).
 public record FiscalPositionMapReq(string? SourceTax = null, TaxCategory? SourceCategory = null, string? DestTax = null);
 public record FiscalPositionReq(string Code, string? Name = null, string? Description = null, List<FiscalPositionMapReq>? TaxMaps = null);
-public record ReturnCurrencyReq(string? Currency = null, int? Decimals = null, string? RateSource = null, List<ReturnRateReq>? Rates = null);
-public record ReturnRateReq(DateTime Date, decimal Rate, string? Currency = null, string? Source = null);
 public record TaxCalcReq(List<string> Taxes, TaxUse? Use, decimal Amount, decimal Qty = 1, TaxDoc Doc = TaxDoc.Invoice, bool AmountIncludesTax = false, decimal? FullTaxBase = null);
 public record VatSettingsReq(bool? UseVatDate = null, decimal? MaxVatDifference = null, string? SettlementAccount = null);
 public record GroupReq(string Kind, string Code, string? Description);
@@ -80,7 +80,7 @@ public record DocReq(string Type, DateTime Date, string? Contact, string? Locati
     string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
     string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null,
     string? Comment = null, DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null,
-    string? Salesperson = null, string? ShipTo = null, string? BillTo = null);
+    string? Salesperson = null, string? ShipTo = null, string? BillTo = null, Dictionary<string, decimal>? ParallelRates = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
@@ -734,26 +734,6 @@ public static class GlOps
         return m.ResolveTaxes(defaultTaxIds, contact, use).Select(t => t.Id).ToList();
     }
 
-    /// 申报币种 and its rates (e.g. KHR at the NBC month-end rate).
-    public static CompanyInfo SetReturnCurrency(BcMaster m, ReturnCurrencyReq r)
-    {
-        var c = m.Company;
-        if (r.Currency != null) { m.Log("公司信息", c.Code, "申报币种", c.ReturnCurrency == "" ? null : c.ReturnCurrency, r.Currency); c.ReturnCurrency = r.Currency; }
-        if (r.Decimals is { } d) c.ReturnCurrencyDecimals = d is < 0 or > 4 ? throw new ArgumentException("申报币种小数位要在 0 ~ 4") : d;
-        if (r.RateSource != null) { m.Log("公司信息", c.Code, "申报汇率来源", c.ReturnRateSource == "" ? null : c.ReturnRateSource, r.RateSource); c.ReturnRateSource = r.RateSource; }
-        foreach (var x in r.Rates ?? [])
-        {
-            if (x.Rate <= 0) throw new ArgumentException("汇率要大于 0");
-            var cur = x.Currency ?? c.ReturnCurrency;
-            var src = x.Source ?? c.ReturnRateSource;
-            m.ReturnRates.RemoveAll(y => y.Currency == cur && y.Date == x.Date && y.Source == src);
-            m.ReturnRates.Add(new ReturnRate { Currency = cur, Date = x.Date, Rate = x.Rate, Source = src });
-            m.Log("申报汇率", $"{cur} {x.Date:yyyy-MM-dd}", "汇率", null, $"1 {c.Currency} = {x.Rate} {cur}（{src}）", "新增");
-        }
-        m.ReturnRates.Sort((a, b) => a.Date.CompareTo(b.Date));
-        return c;
-    }
-
     public static GroupCode PutGroup(BcMaster m, GroupReq r)
     {
         var list = r.Kind switch
@@ -854,6 +834,8 @@ public static class GlOps
             if (d.Currency != "") gl.Cur(d.Currency);
             // 汇率 typed on the document (foreign currency only); blank = the rate table's on the posting date.
             d.EnteredRate = GlBook.EnteredRate(r.CurrencyRate, d.Currency);
+            // 平行币种汇率 typed on the document (1 本位币 = ? 平行币种); a currency left out = the rate table's.
+            d.ParallelRates = GlBook.ParallelRatesOf(m, r.ParallelRates);
             // 价格含税 (invoices only; receipts / shipments carry no tax). Not given = 不含税, as before.
             d.PricesIncludeTax = r.PricesIncludeTax == true && kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice;
             d.PaymentTerms = r.PaymentTermsCode ?? c.PaymentTerms;
@@ -946,7 +928,7 @@ public static class GlOps
                 {
                     ItemId = ItemId.From(item.Id), Qty = part.Qty,
                     Price = l.Price != 0 ? l.Price
-                        : kind is GlKind.SalesInvoice or GlKind.SalesShipment ? gl.PriceFor(OrderSide.Sales, item, d.ContactId, d.Currency, l.Qty, r.Date) ?? gl.EffectivePrice(item)
+                        : kind is GlKind.SalesInvoice or GlKind.SalesShipment ? gl.PriceFor(OrderSide.Sales, item, d.ContactId, d.Currency, l.Qty, r.Date) ?? gl.EffectivePriceIn(item, d.Currency, r.Date, d.EnteredRate)
                         : kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt ? gl.ResolvePurchasePrice(item, d.ContactId, d.Currency, l.Qty, r.Date)
                         : 0,
                     LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct),
@@ -1021,6 +1003,9 @@ public static class GlOps
     // ---------- G/L features ----------
     public static Account AddGlAccount(GlBook gl, AccountReq r)
     {
+        if (r.Type is "end-total" or "合计止" or "total" or "合计" && string.IsNullOrWhiteSpace(r.Totaling))
+            throw new ArgumentException("合计止、合计行要填合计范围，如 1000..1999");
+        var kind = string.IsNullOrWhiteSpace(r.Kind) ? (AccKind?)null : AccKindText.Parse(r.Kind.Trim());
         var a = AddAccount(gl.M, r);
         var i = gl.InfoOf(a.Id);
         i.Type = r.Type switch
@@ -1032,6 +1017,8 @@ public static class GlOps
         i.Totaling = r.Totaling ?? "";
         i.Dept = r.Dept; i.Project = r.Project;
         gl.M.Log("科目", a.Code, "类型", null, i.Type.Text(), "新增");
+        if (i.Type == AccType.Posting && kind is { } k) gl.SetKind(a.Id, k);
+        else if (i.Type != AccType.Posting) { i.Kind = AccKind.None; i.IncomeStatement = false; }
         return a;
     }
 
@@ -1048,7 +1035,9 @@ public static class GlOps
             gl.M.Log("科目", code, "冻结", Yes(i.Blocked), Yes(b));
             i.Blocked = b;
         }
-        if (r.DirectPosting is { } dp && dp != i.DirectPosting)
+        if (r.DirectPosting == true && gl.KindOf(id).IsControl())
+            throw new ArgumentException($"{code} 是「{gl.KindOf(id).Text()}」类型的控制科目，由子账过账，不能打开直接过账");
+        if (r.DirectPosting is { } dp && dp != i.DirectPosting && !gl.KindOf(id).IsControl())
         {
             gl.M.Log("科目", code, "直接过账", Yes(i.DirectPosting), Yes(dp));
             i.DirectPosting = dp;

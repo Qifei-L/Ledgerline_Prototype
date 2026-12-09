@@ -53,7 +53,7 @@
                     <Field Label="原始金额（本位币）" Value="@Ui.Amt(e.AmountLcy)" Numeric="true" />
                     <Field Label="剩余金额（本位币）" Value="@Ui.Amt(e.RemainingLcy)" Numeric="true" />
                     <Field Label="原始汇率" Value="@e.Rate.ToString("0.######")" Numeric="true" Tip="过账日的汇率：1 外币 = ? 本位币" />
-                    <Field Label="调整后汇率" Value="@e.AdjustedRate.ToString("0.######")" Numeric="true" Tip="最近一次汇率调整用的汇率" />
+                    <Field Label="调整后汇率" Value="@e.AdjustedRate.ToString("0.######")" Numeric="true" Tip="最近一次外币重估用的汇率" />
                 }
                 <Field Label="付款折扣日期" Value="@Ui.D(e.PmtDiscDate)" />
                 <Field Label="原始 / 剩余可享付款折扣" Value="@($"{A(e.Currency, e.OrigPmtDiscPossible)} / {A(e.Currency, e.RemPmtDiscPossible)}")" />

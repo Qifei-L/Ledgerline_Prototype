@@ -40,7 +40,7 @@
             (IEqualityComparer<GlEntry>)ReferenceEqualityComparer.Instance);
     }
 
-    List<DataCol<GlEntry>> Cols => _cols ??=
+    List<DataCol<GlEntry>> Cols => _cols ??= WithParallel(
     [
         DataCol<GlEntry>.Int("no", "序号", e => e.No, Id: true),
         DataCol<GlEntry>.Date("date", "过账日期", e => e.Date, Cell: e => Text((e.Closing ? "C" : "") + e.Date.ToString("yyyy-MM-dd"))),
@@ -58,8 +58,23 @@
         DataCol<GlEntry>.Money("vat", "增值税额", e => e.VatAmount, Default: false, BlankZero: true),
         DataCol<GlEntry>.Text("source", "科目来源", e => e.Source, Default: false, MinWidth: 160),
         DataCol<GlEntry>.Text("reversal", "冲销", e => e.ReversedByNo != 0 ? "被 #" + e.ReversedByNo + " 冲" : e.ReversalOfNo != 0 ? "冲 #" + e.ReversalOfNo : "", Default: false),
-    ];
+    ]);
     List<DataCol<GlEntry>>? _cols;
+
+    /// 账套有平行币种时，贷方后面每个平行币种一列：分录的平行币种金额（借正贷负），页脚合计。
+    List<DataCol<GlEntry>> WithParallel(List<DataCol<GlEntry>> cols)
+    {
+        IReadOnlyList<Ledgerline.Application.Ledger.ParallelRatePick> pars;
+        try { pars = Ledger.ParallelRates(Book.Me, DateTime.Today, null); }
+        catch (Exception) { pars = []; }
+        var at = cols.FindIndex(c => c.Key == "credit") + 1;
+        cols.InsertRange(at, pars.Select(p =>
+        {
+            var slot = p.Slot;
+            return DataCol<GlEntry>.Number($"par{slot}", $"{p.Currency}（借正贷负）", e => e.Par(slot), Format: $"N{p.Decimals}", Sum: true, BlankZero: true, MinWidth: 110);
+        }));
+        return cols;
+    }
 
     static RenderFragment Text(string text) => __builder => { @text };
 

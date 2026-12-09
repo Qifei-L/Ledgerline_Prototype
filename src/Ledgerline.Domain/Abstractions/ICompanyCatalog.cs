@@ -10,7 +10,6 @@ public record CompanyDef(
     string Currency,
     int Decimals,
     int VatDueDay,
-    string ReturnCurrency,
     Func<BcMaster> Basic,
     Action<GlBook> Seed,
     DateTime AllowFrom,
@@ -25,8 +24,7 @@ public record CompanyDef(
         Country = Country,
         Currency = Currency,
         AmountDecimals = Decimals,
-        VatDueDay = VatDueDay,
-        ReturnCurrency = ReturnCurrency
+        VatDueDay = VatDueDay
     };
 }
 
@@ -47,7 +45,6 @@ public sealed class BasicCompanyCatalog : ICompanyCatalog
         "USD",
         2,
         20,
-        "",
         BcMaster.Basic,
         _ => { },
         new DateTime(2026, 1, 1),

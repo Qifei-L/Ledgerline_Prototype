@@ -270,6 +270,7 @@ html, body {
 .ll-filter-box { width: 480px; padding: 16px 16px 8px; outline: none; }
 .ll-filter-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; align-items: end; }
 .ll-filter-grid > * { margin-bottom: 12px; }
+.ll-filter-grid > .ll-range { width: auto; }
 .ll-filter-grid > .ll-range, .ll-filter-grid > .ll-filter-wide { grid-column: 1 / -1; }
 .ll-filter-foot { display: flex; justify-content: flex-end; padding-top: 4px; border-top: 1px solid var(--ll-border-subtle); }
 .ll-filter-backdrop { position: fixed; inset: 0; z-index: 1100; background: transparent; }
@@ -370,8 +371,9 @@ html, body {
 .ll-date { flex: none; }
 .mud-picker-popover .mud-picker-calendar-header-transition { text-transform: none; }
 .mud-picker-popover .mud-picker-actions { padding: 0 8px 6px; gap: 4px; }
-.ll-range { display: inline-flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; }
-.ll-range-text { font-size: var(--ll-fs-sm); color: var(--ll-muted); white-space: nowrap; padding-bottom: 7px; font-variant-numeric: tabular-nums; }
+.ll-range { display: inline-flex; flex: none; width: 250px; }
+.ll-range-quick { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 8px 6px; }
+.ll-range-quick .mud-button-root { min-width: 0; font-size: var(--ll-fs-sm); }
 
 /* Financial report viewer (row definition × column definition) */
 .ll-finrep-wrap { overflow-x: auto; max-width: 100%; }
@@ -442,37 +444,6 @@ html, body {
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-}
-
-/* Segmented period switcher */
-.ll-seg {
-    display: inline-flex;
-    align-items: center;
-    background: #e9edf5;
-    padding: 3px;
-    border-radius: 9px;
-    gap: 2px;
-}
-
-.ll-seg-btn {
-    border: 0;
-    background: transparent;
-    color: var(--ll-muted);
-    font-size: var(--ll-fs-sm);
-    font-weight: 500;
-    padding: 5px 12px;
-    border-radius: 7px;
-    cursor: pointer;
-    transition: all 0.14s ease;
-}
-
-.ll-seg-btn:hover { color: var(--ll-text); }
-
-.ll-seg-btn.active {
-    background: #ffffff;
-    color: var(--ll-text);
-    font-weight: 600;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 /* 4-Card KPI Strip */
@@ -1166,7 +1137,6 @@ h1:focus { outline: none; }
 
 .ll-surface-card,
 .ll-rep-btn,
-.ll-seg-btn,
 .ll-coa-table tbody tr,
 .ll-rep-table tbody tr {
     transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
@@ -1466,8 +1436,6 @@ h1:focus { outline: none; }
 .ll-qsearch-item.sel { background: var(--ll-accent-soft); }
 .ll-qsearch-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ll-qsearch-mod { font-size: var(--ll-fs-xs); color: var(--ll-muted); }
-.ll-seg-n { margin-left: 4px; font-size: var(--ll-fs-xs); color: var(--ll-muted); }
-.ll-seg-btn.active .ll-seg-n { color: inherit; }
 .ll-reval-lines { width: 100%; }
 .ll-reval-lines td { vertical-align: middle; }
 
@@ -1519,5 +1487,14 @@ h1:focus { outline: none; }
 .mud-input.mud-input-outlined.mud-input-margin-dense { font-size: var(--ll-fs-sm); }
 .mud-input.mud-input-outlined.mud-input-margin-dense .mud-input-slot { padding-top: 7px; padding-bottom: 7px; font-size: var(--ll-fs-sm); }
 .mud-input-label.mud-input-label-outlined.mud-input-label-margin-dense { font-size: var(--ll-fs-sm); transform: translate(14px, 8px) scale(1); }
+/* 同一字号家族：输入框文字 / 下拉已选值 / 占位符 / 下拉列表项都是 --ll-fs-sm，列表行压到和输入框差不多高（约 30px）。 */
+.mud-input.mud-input-outlined.mud-input-margin-dense .mud-select-input,
+.mud-input.mud-input-outlined.mud-input-margin-dense input,
+.mud-input.mud-input-outlined.mud-input-margin-dense input::placeholder { font-size: var(--ll-fs-sm); }
+.mud-popover .mud-list-item { min-height: 0; padding: 5px 14px; font-size: var(--ll-fs-sm); line-height: 1.4; }
+.mud-popover .mud-list-item .mud-list-item-text { margin: 0; }
+.mud-picker .mud-input, .mud-picker input { font-size: var(--ll-fs-sm); }
+.mud-popover .mud-list-item .mud-typography,
+.mud-popover .mud-list-item .mud-list-item-text { font-size: var(--ll-fs-sm); line-height: 1.4; }
 .mud-shrink ~ label.mud-input-label.mud-input-label-outlined.mud-input-label-margin-dense,
 .mud-input-control:focus-within label.mud-input-label.mud-input-label-outlined.mud-input-label-margin-dense { transform: translate(14px, -6px) scale(.85); }

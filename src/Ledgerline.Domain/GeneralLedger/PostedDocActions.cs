@@ -563,7 +563,9 @@ public static class PostedDocOps
             var x = BankDocOps.SavePayment(m, pd.Direction, null, new PaymentDocReq(pd.Date, m.BankById(pd.BankAccountId)?.Code, pd.Currency, pd.Description,
                 pd.ExtDocNo, pd.ReasonCode, BankDocOps.LinesOf(pd).Select(l => new PaymentLineReq(l.Kind.KindCode(),
                     l.ContactId == 0 ? null : m.ContactById(l.ContactId) is { } c ? (c.Code != "" ? c.Code : c.Name) : null,
-                    l.AccountId == 0 ? null : m.Code(l.AccountId), l.Amount, l.Description, l.Dept, l.Project)).ToList(), DocumentDate: pd.DocumentDate, CurrencyRate: pd.CurrencyRate));
+                    l.AccountId == 0 ? null : m.Code(l.AccountId), l.Amount, l.Description, l.Dept, l.Project,
+                    l.Applies.Count == 0 ? null : l.Applies.Select(a => new ApplyEntryReq(a.EntryNo, a.Amount)).ToList())).ToList(),
+                DocumentDate: pd.DocumentDate, CurrencyRate: pd.CurrencyRate));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
         else if (m.TransferDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } bt)

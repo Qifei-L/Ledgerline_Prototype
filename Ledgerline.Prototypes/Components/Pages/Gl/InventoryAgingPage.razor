@@ -19,14 +19,11 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="asOf" DateChanged="@(d => _asOf = d)" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
-        </div>
-        <div class="ll-seg">
-            <button type="button" class="ll-seg-btn @(!_byQty ? "active" : "")" @onclick="@(() => _byQty = false)">看金额</button>
-            <button type="button" class="ll-seg-btn @(_byQty ? "active" : "")" @onclick="@(() => _byQty = true)">看数量</button>
-        </div>
+        <DateField Value="asOf" ValueChanged="@(d => _asOf = d)" Required="true" Width="142px" />
+        <MudToggleGroup T="bool" @bind-Value="_byQty" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="false" Text="看金额" />
+            <MudToggleItem Value="true" Text="看数量" />
+        </MudToggleGroup>
     </div>
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, labels, asOf))">

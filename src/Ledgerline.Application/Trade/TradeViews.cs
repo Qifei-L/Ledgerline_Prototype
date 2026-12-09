@@ -41,7 +41,9 @@ public sealed record InboundEntryPick(int Entry, string DocNo, string Item, deci
 public sealed record SourceLinePick(string DocNo, int LineNo, string Date, string Item, string? Track, decimal Open, decimal Price);
 /// 单据合计：按过账同一算法（试过账）算出。Currency 空 = 本位币；Net / Tax / Gross 是单据币种，*Lcy 是本位币；
 /// Error 不空 = 现在过不了账（原因），税额和含税合计算不出来，只给不含税的行金额合计 LineNet。
-public sealed record DocTotalsView(string? Currency, decimal LineNet, decimal? Gross, decimal? GrossLcy, decimal? TaxLcy, decimal? NetLcy, string? Error);
+/// Parallel：每个平行币种的含税合计、税额（按单据上的平行币种汇率，没填按汇率表；账套没有平行币种时为空）。
+public sealed record DocTotalsView(string? Currency, decimal LineNet, decimal? Gross, decimal? GrossLcy, decimal? TaxLcy, decimal? NetLcy, string? Error,
+    IReadOnlyList<Ledgerline.Application.Ledger.DocParallelTotalView>? Parallel = null);
 
 /// 发票草稿：Side = sales / purchase，Type = 销售发票 / 采购发票，Status = 未过账 / 已过账；PostedDocument 是过账出的发票单号。
 /// PostsAsBill = 只有科目行（过账成费用发票 / 账单：按往来方的付款条件，不另带增值税日期）。
@@ -49,7 +51,7 @@ public sealed record InvoiceDraftView(int Id, string No, string Side, string Typ
     string? DueDate, string? Location, string? Currency, string? ExternalDocumentNo, string? Comment, string? PostedDocument, decimal TotalAmount,
     IReadOnlyList<InvoiceDraftLineView> Lines, string? ReasonCode = null, string? VatDate = null, string? PaymentTerms = null,
     string? Dept = null, string? Project = null, bool PostsAsBill = false, string? DocumentDate = null, decimal? CurrencyRate = null, bool PricesIncludeTax = false,
-    string? Salesperson = null, string? ShipTo = null, string? BillTo = null);
+    string? Salesperson = null, string? ShipTo = null, string? BillTo = null, IReadOnlyDictionary<string, decimal>? ParallelRates = null);
 /// 发票草稿的一行：LineType = Item / Account / Charge；商品（系统号、名称）、科目（代码、「代码 名称」）或商品附加费编号；税种代码；
 /// 附加费行的分摊到的单据和分摊方式（没选为空）、逐条分摊；全额税的税基；从收货单 / 发货单带入的来源单号和行。
 public sealed record InvoiceDraftLineView(int LineNo, string LineType, int ItemId, string? Item, string? Account, string? AccountLabel,
@@ -88,7 +90,8 @@ public static class TradeViews
             l.Expiry?.ToString("yyyy-MM-dd"), l.Dept, l.Project, l.ChargeNo, l.AssignToDocs.ToList(),
             l.AssignMethod == ChargeAssignMethod.None ? null : l.AssignMethod, l.VatBaseAmount, l.SourceDocNo, l.SourceLineNo, l.Assignments.ToList(), l.LineDiscountPct)).ToList(),
         d.ReasonCode, d.VatDate?.ToString("yyyy-MM-dd"), d.PaymentTerms, d.Dept, d.Project, InvoiceDraftOps.PostsAsBill(d),
-        d.DocumentDate?.ToString("yyyy-MM-dd"), d.CurrencyRate, d.PricesIncludeTax, d.Salesperson, d.ShipTo, d.BillTo);
+        d.DocumentDate?.ToString("yyyy-MM-dd"), d.CurrencyRate, d.PricesIncludeTax, d.Salesperson, d.ShipTo, d.BillTo,
+        d.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value));
 
     /// 一张单据过账会得出的合计：试过账（GlBook.DryRun，和过账同一算法），从往来分录取含税合计（单据币种、本位币），
     /// 从税务分录取税额（本位币）。过不了账时只给行金额合计和原因。
@@ -100,6 +103,12 @@ public static class TradeViews
         var cv = p.Cv.FirstOrDefault();
         decimal? gross = cv == null ? null : Math.Abs(cv.Amount), grossLcy = cv == null ? null : Math.Abs(cv.AmountLcy);
         var taxLcy = Math.Abs(p.Vat.Sum(v => v.Amount));
-        return new DocTotalsView(cur, lineNet, gross, grossLcy, taxLcy, grossLcy - taxLcy, null);
+        return new DocTotalsView(cur, lineNet, gross, grossLcy, taxLcy, grossLcy - taxLcy, null, ParallelTotals(gl, p));
     }
+
+    /// 试过账出的平行币种合计：往来分录（初始明细）上的平行币种金额是含税合计，税务分录上的是税额；都取正数。
+    public static IReadOnlyList<Ledgerline.Application.Ledger.DocParallelTotalView>? ParallelTotals(GlBook gl, PostingPreview p) =>
+        gl.M.ParallelCurrencies.Count == 0 ? null : gl.M.ParallelCurrencies.Select(pc => new Ledgerline.Application.Ledger.DocParallelTotalView(pc.Currency, pc.Decimals,
+            Math.Abs(p.Dtl.Where(x => x.Type == DtlType.InitialEntry).Sum(x => x.Parallel?.GetValueOrDefault(pc.Slot) ?? 0)),
+            Math.Abs(p.Vat.Sum(v => v.Par(VatAmountType.Amount, pc.Slot))))).ToList();
 }

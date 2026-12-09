@@ -33,10 +33,10 @@
                         </div>
                         <MudGrid Spacing="2">
                             <MudItem xs="6">
-                                <MudDatePicker @bind-Date="_glFrom" Label="允许过账起始日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
+                                <DateField @bind-Value="_glFrom" Label="允许过账起始日" Required="true" Width="100%" />
                             </MudItem>
                             <MudItem xs="6">
-                                <MudDatePicker @bind-Date="_glTo" Label="允许过账截止日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
+                                <DateField @bind-Value="_glTo" Label="允许过账截止日" Required="true" Width="100%" />
                             </MudItem>
                             <MudItem xs="4">
                                 <MudTextField T="string" @bind-Value="_glCurrency" Label="本位币代码" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -145,10 +145,10 @@
                         </MudSelect>
                     </MudItem>
                     <MudItem xs="6" sm="2">
-                        <MudDatePicker @bind-Date="_uFrom" Label="允许起始日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" Clearable="true" />
+                        <DateField @bind-Value="_uFrom" Label="允许起始日" Width="100%" />
                     </MudItem>
                     <MudItem xs="6" sm="2">
-                        <MudDatePicker @bind-Date="_uTo" Label="允许截止日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" Clearable="true" />
+                        <DateField @bind-Value="_uTo" Label="允许截止日" Width="100%" />
                     </MudItem>
                     <MudItem xs="6" sm="2">
                         <MudTextField T="string" @bind-Value="_uSalesResp" Label="销售责任中心" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -583,15 +583,12 @@
         @* ==================== TAB 5: 按角色首页配置 ==================== *@
         <MudTabPanel Text="按角色首页配置" Icon="@Icons.Material.Outlined.Badge">
             <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
-                <div class="ll-seg" role="tablist" aria-label="切换角色中心预览">
+                <MudToggleGroup T="string" Value="_previewRole" ValueChanged="LoadRolePreview" Color="Color.Primary" Size="Size.Small" Outlined="true">
                     @foreach (var rc in RoleCenterCodes.All)
                     {
-                        var roleKey = rc;
-                        <button type="button" class="ll-seg-btn @(_previewRole == roleKey ? "active" : "")" @onclick="@(() => LoadRolePreview(roleKey))">
-                            @BcUiHelper.RoleLabel(roleKey)
-                        </button>
+                        <MudToggleItem Value="rc" Text="@BcUiHelper.RoleLabel(rc)" />
                     }
-                </div>
+                </MudToggleGroup>
                 <a href="/" class="ll-rep-btn">前往首页工作台</a>
             </div>
 

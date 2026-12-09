@@ -164,7 +164,6 @@ public sealed class TradeExtService(
     AccessControlService access)
 {
     readonly object _opLock = new();
-    readonly Dictionary<(int BookId, int RuleId), int> _rulePriceLineIds = [];
 
     static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改购销扩展记录，不过账");
 
@@ -1170,7 +1169,9 @@ public sealed class TradeExtService(
                     Source: "BookPriceList");
             }
 
-            var cardPrice = side == TradeSide.Sales ? gl.EffectivePrice(item) : item.StandardCost;
+            // 卡片价、标准成本是本位币：询外币价时按汇率表当天的汇率折成询价币种。
+            var cardLcy = side == TradeSide.Sales ? gl.EffectivePrice(item) : item.StandardCost;
+            var cardPrice = isLcy ? cardLcy : gl.LcyPriceIn(cardLcy, reqCurrency, date);
             return new PriceQuoteResult(
                 side, cleanItem, contactCode?.Trim(), qty, date, reqCurrency,
                 Matched: false, MatchedRuleId: null,
@@ -1720,7 +1721,7 @@ public sealed class TradeExtService(
         {
             if (existing != null)
                 gl.M.PriceLines.Remove(existing);
-            _rulePriceLineIds.Remove((bookId, after.Id));
+            store.RemovePriceRuleLine(bookId, after.Id);
             return;
         }
 
@@ -1728,7 +1729,7 @@ public sealed class TradeExtService(
         {
             if (existing != null)
                 gl.M.PriceLines.Remove(existing);
-            _rulePriceLineIds.Remove((bookId, after.Id));
+            store.RemovePriceRuleLine(bookId, after.Id);
             return;
         }
 
@@ -1742,7 +1743,7 @@ public sealed class TradeExtService(
             existing.UnitPrice = netUnitPrice;
             existing.StartDate = after.ValidFrom?.Date;
             existing.EndDate = after.ValidTo?.Date;
-            _rulePriceLineIds[(bookId, after.Id)] = existing.Id;
+            store.SetPriceRuleLine(bookId, after.Id, existing.Id);
         }
         else
         {
@@ -1759,21 +1760,21 @@ public sealed class TradeExtService(
                 EndDate = after.ValidTo?.Date
             };
             gl.M.PriceLines.Add(created);
-            _rulePriceLineIds[(bookId, after.Id)] = created.Id;
+            store.SetPriceRuleLine(bookId, after.Id, created.Id);
         }
     }
 
     void SyncPriceLineDeleteLocked(GlBook gl, int bookId, TieredPriceRule rule)
     {
         var existing = TryFindSyncedPriceLineLocked(gl, bookId, rule);
-        _rulePriceLineIds.Remove((bookId, rule.Id));
+        store.RemovePriceRuleLine(bookId, rule.Id);
         if (existing != null)
             gl.M.PriceLines.Remove(existing);
     }
 
     PriceLine? TryFindSyncedPriceLineLocked(GlBook gl, int bookId, TieredPriceRule rule)
     {
-        if (_rulePriceLineIds.TryGetValue((bookId, rule.Id), out var plId))
+        if (store.FindPriceRuleLine(bookId, rule.Id) is int plId)
         {
             var byId = gl.M.PriceLines.FirstOrDefault(p => p.Id == plId);
             if (byId != null) return byId;

@@ -10,19 +10,45 @@ namespace Ledgerline.Infrastructure.Mail;
 
 public sealed record DispatchedEmail(string AccountCode, EmailMessage Message, DateTime DispatchedAtUtc);
 
+/// 发件箱存放处：只追加，最多留最近 keep 封。默认在内存里；postgres 模式换成管理库的表。
+public interface IOutboxMailStore
+{
+    void Add(DispatchedEmail mail, int keep);
+    IReadOnlyList<DispatchedEmail> List();
+}
+
+public sealed class MemoryOutboxMailStore : IOutboxMailStore
+{
+    readonly object _gate = new();
+    readonly List<DispatchedEmail> _items = [];
+
+    public void Add(DispatchedEmail mail, int keep)
+    {
+        lock (_gate)
+        {
+            _items.Add(mail);
+            if (_items.Count > keep)
+                _items.RemoveRange(0, _items.Count - keep);
+        }
+    }
+
+    public IReadOnlyList<DispatchedEmail> List()
+    {
+        lock (_gate) return _items.ToList();
+    }
+}
+
 /// Safe development mail sender that records deliveries in memory without contacting any external SMTP server.
 public sealed class InMemoryOutboxMailSender : IMailSender
 {
-    readonly object _gate = new();
-    readonly List<DispatchedEmail> _dispatched = [];
+    readonly IOutboxMailStore _store;
 
-    public IReadOnlyList<DispatchedEmail> Dispatched
+    public InMemoryOutboxMailSender(IOutboxMailStore? store = null)
     {
-        get
-        {
-            lock (_gate) return _dispatched.ToList();
-        }
+        _store = store ?? new MemoryOutboxMailStore();
     }
+
+    public IReadOnlyList<DispatchedEmail> Dispatched => _store.List();
 
     public Task<MailSendOutcome> SendAsync(EmailAccount account, EmailMessage message, CancellationToken ct = default)
     {
@@ -31,12 +57,7 @@ public sealed class InMemoryOutboxMailSender : IMailSender
         if (message.To.Count == 0)
             return Task.FromResult(new MailSendOutcome("Failed", "收件人列表不能为空"));
 
-        lock (_gate)
-        {
-            _dispatched.Add(new DispatchedEmail(account.Code, message, DateTime.UtcNow));
-            if (_dispatched.Count > 2000)
-                _dispatched.RemoveRange(0, _dispatched.Count - 2000);
-        }
+        _store.Add(new DispatchedEmail(account.Code, message, DateTime.UtcNow), 2000);
 
         return Task.FromResult(new MailSendOutcome("Sent"));
     }

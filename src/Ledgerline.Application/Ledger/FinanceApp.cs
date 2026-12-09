@@ -10,8 +10,16 @@ namespace Ledgerline.Application.Ledger;
 
 public sealed record CurrencyView(int Id, string Code, string Description, int Decimals, string? UnrealizedGainsAccount, string? RealizedGainsAccount,
     string? UnrealizedLossesAccount, string? RealizedLossesAccount, IReadOnlyList<ExchRateView> Rates);
+/// 外币重估页一行，一组（账户类型、过账组或银行、币种、重估币种）一行：待重估（这次运行会过账的），或已过账（RegisterNo / ReversalRegisterNo
+/// 是重估和次日冲回的过账记录）。外币余额、原记本位币是组内合计；重估差额是截止日按重估汇率算出的总差额，已重估是这个截止日以前几次
+/// 已过账、仍在生效的，本次过账 = 重估差额 − 已重估。ValuedIn 是按哪个币种重估（本位币或平行币种）。
+public sealed record ExchAdjListRow(string Status, string Doc, int RegisterNo, int ReversalRegisterNo, DateTime Date, DateTime EndDate, DateTime ReversalDate,
+    string Kind, string Group, string Currency, string ValuedIn, string Account, string OffsetAccount,
+    decimal Fcy, decimal BookedLcy, decimal Rate, decimal Valuation, decimal Posted, decimal Amount, int Lines);
 /// 一行汇率：生效日期、中间价（1 外币 = Rate 本位币）、调整汇率、更新时间（账套当地时间，旧汇率为空）、来源（手工 / 自动下载）。
-public sealed record ExchRateView(string StartingDate, decimal Rate, decimal AdjustmentRate, string? UpdatedAt, string Source);
+/// 一天的汇率：Rate 是用的那个（手工值 ?? 自动下载值）；Auto / Hand 是两个值本身，Provider 是自动下载值的来源。
+public sealed record ExchRateView(string StartingDate, decimal Rate, decimal AdjustmentRate, string? UpdatedAt, string Source,
+    DateTime Date = default, decimal? Auto = null, decimal? Hand = null, string? Provider = null);
 /// 币种汇率页：本位币、查看日期、每个外币一行（当天生效的汇率；没有汇率时 Rate 为空）。
 public sealed record RateBoardData(string BaseCurrency, DateTime Date, IReadOnlyList<RateBoardRow> Rows);
 public sealed record RateBoardRow(string Code, string Description, decimal? Rate, DateTime? StartingDate, string? UpdatedAt, string? Source);
@@ -134,7 +142,13 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl => FinanceOps.PutRates(gl.M, code, r).Select(x => RateView(c, x)).ToList(), _ => code);
 
     ExchRateView RateView(Caller c, ExchRate r) => new(D(r.StartingDate), r.Rate, r.AdjustmentRate,
-        r.UpdatedAtUtc is DateTime u ? exec.ToBookTime(c.BookId, u).ToString("yyyy-MM-dd HH:mm") : null, r.Source.Text());
+        r.UpdatedAtUtc is DateTime u ? exec.ToBookTime(c.BookId, u).ToString("yyyy-MM-dd HH:mm") : null, r.Text(),
+        r.StartingDate, r.Auto, r.Hand, r.Provider);
+
+    /// 清掉一天的手工值，改用自动下载值。
+    public ExchRateView ClearManualRate(Caller c, string code, DateTime date) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceExchangeRatesSaved,
+            gl => RateView(c, FinanceOps.ClearManualRate(gl.M, code, date)), _ => code);
 
     /// 币种汇率页（界面只读）：每个外币在这一天生效的汇率（这天或之前最近的一行），没有就空着。
     public RateBoardData RateBoard(Caller c, DateTime date) =>
@@ -215,11 +229,19 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     public PartyGroup PutCustomerPostingGroup(Caller c, PartyGroupFullReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceCustomerPostingGroupSaved,
-            gl => Snapshot.Copy(FinanceOps.PutGroup(gl.M, true, r)), v => v.Code);
+            gl =>
+            {
+                gl.RequireKind(r.Account, AccKind.Receivable, "客户过账组的应收科目");
+                return Snapshot.Copy(FinanceOps.PutGroup(gl.M, true, r));
+            }, v => v.Code);
 
     public PartyGroup PutVendorPostingGroup(Caller c, PartyGroupFullReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceVendorPostingGroupSaved,
-            gl => Snapshot.Copy(FinanceOps.PutGroup(gl.M, false, r)), v => v.Code);
+            gl =>
+            {
+                gl.RequireKind(r.Account, AccKind.Payable, "供应商过账组的应付科目");
+                return Snapshot.Copy(FinanceOps.PutGroup(gl.M, false, r));
+            }, v => v.Code);
 
     public PartyView SetPartyFinance(Caller c, string name, PartyFinanceReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.FinancePartyFinanceChanged, gl =>
@@ -366,7 +388,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             .Where(d => d.Side == side && d.Status != ApplicationDocStatus.Open && d.ApplicationNo != 0)
             .GroupBy(d => d.ApplicationNo).ToDictionary(g => g.Key, g => g.First().No));
 
-    static ApplicationEntryView AppEntry(CvEntry e) => new(e.No, e.DocType.Text(), e.DocNo, D(e.Date), D(e.DueDate),
+    internal static ApplicationEntryView AppEntry(CvEntry e) => new(e.No, e.DocType.Text(), e.DocNo, D(e.Date), D(e.DueDate),
         e.Currency == "" ? null : e.Currency, e.Amount, e.Remaining, e.RemPmtDiscPossible, D(e.PmtDiscDate), e.Open);
 
     static ApplicationDocView AppDoc(GlBook gl, ApplicationDoc d)
@@ -458,7 +480,11 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     public string PutBankGroup(Caller c, BankGroupReq r) =>
         exec.Write(c, Permissions.BankWrite, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceBankPostingGroupSaved,
-            gl => FinanceOps.PutBankGroup(gl.M, r).Code, v => v);
+            gl =>
+            {
+                gl.RequireKind(r.Account, AccKind.Bank, "银行账户过账组的科目");
+                return FinanceOps.PutBankGroup(gl.M, r).Code;
+            }, v => v);
 
     public IReadOnlyList<BankEntryView> BankEntries(Caller c, string? bank, bool? open) =>
         exec.Read(c, Permissions.BankRead, gl =>
@@ -752,6 +778,36 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     /// 汇率调整页的行（界面只读）：截至 end 的外币余额和重估差额。
     public IReadOnlyList<ExchAdjLine> ExchAdjLines(Caller c, DateTime end) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.ExchAdjLines(new ExchAdjReq(end)));
+
+    /// 外币重估页的清单：截止日待重估的组（运行时会过账的），和历次已过账的重估（每次每组一行），日期新的在前。
+    /// 科目 = 重估差额记的科目（客户 / 供应商是控制科目的汇率重估调整科目，银行是银行科目）；对方科目 = 币种的未实现汇兑收益 / 损失科目
+    /// （重估差额为正记收益）。待重估的单据号是这次运行会用的。
+    public IReadOnlyList<ExchAdjListRow> ExchAdjList(Caller c, DateTime end) =>
+        exec.Read(c, Permissions.SettingsRead, gl =>
+        {
+            var n = NamesView.Of(gl);
+            string Acc(int id) => id == 0 ? "（未设）" : n.Acc(id);
+            string Offset(string cur, decimal valuation)
+            {
+                var x = gl.M.Currencies.FirstOrDefault(y => y.Code == cur);
+                return Acc(x == null ? 0 : valuation >= 0 ? x.UnrealizedGainsAccId : x.UnrealizedLossesAccId);
+            }
+            int PostAcc(string type, int acc) => type == "银行账户" ? acc : gl.InfoOf(acc).FxValuationAccountId;
+            var key = end.Date;
+            var run = gl.ExchAdjRegisters.Where(x => x.EndDate == key).Select(x => x.RegisterNo).Distinct().Count() + 1;
+            var doc = $"FXV-{key:yyyyMMdd}{(run == 1 ? "" : $"-{run}")}";
+            var list = new List<ExchAdjListRow>();
+            foreach (var p in gl.PendingExchAdj(new ExchAdjReq(key)))
+                list.Add(new("待重估", doc, 0, 0, key, key, key.AddDays(1), p.AccountType, p.Group, p.Currency, p.ValuedIn, Acc(p.PostAccountId),
+                    Offset(p.Currency == "" ? p.ValuedIn : p.Currency, p.Now), p.Lines.Sum(l => l.Remaining), p.Lines.Sum(l => l.RemainingLcy), p.Rate,
+                    p.Now, p.Posted, p.Now - p.Posted, p.Lines.Count));
+            foreach (var r in gl.ExchAdjRegisters.OrderByDescending(r => r.No))
+                list.Add(new("已过账", r.DocNo, r.RegisterNo, r.ReversalRegisterNo, r.PostingDate, r.EndDate, r.ReversalDate, r.AccountType, r.Group, r.Currency,
+                    r.ValuedIn == "" ? gl.M.Company.Currency : r.ValuedIn, Acc(PostAcc(r.AccountType, r.AccountId)),
+                    Offset(r.Currency == "" ? r.ValuedIn : r.Currency, r.AdjustedAmount), r.AdjustedBase, r.AdjustedBaseLcy, r.Rate,
+                    r.AdjustedAmount, r.AdjustedAmount - r.Change, r.Change, r.Entries));
+            return list;
+        });
 
     /// 汇率调整页的「预览过账」：算出会过的分录，不保存。
     public PostingPreview ExchAdjPostingPreview(Caller c, DateTime end) =>

@@ -19,39 +19,40 @@ public sealed class EmailService : IEmailService
     readonly MultiBookManager _books;
     readonly object _gate = new();
 
-    readonly List<EmailAccount> _accounts = [];
-    readonly Dictionary<(int BookId, EmailScenario Scenario), EmailScenarioMapping> _scenarios = new();
-    readonly List<SentEmailRecord> _outbox = [];
-    int _nextAccountId = 1;
-    int _nextOutboxId = 1;
+    /// 发件账户、账套的场景模板、已发记录存放处：默认在内存里；postgres 模式换成数据库的表。
+    readonly IEmailStore _store;
 
-    public EmailService(IMailSender sender, MultiBookManager books)
+    public EmailService(IMailSender sender, MultiBookManager books, IEmailStore? store = null)
     {
         _sender = sender;
         _books = books;
+        _store = store ?? new InMemoryEmailStore();
 
         // Seed built-in DEFAULT account (no SMTP host configured -> safe local outbox mode)
-        _accounts.Add(new EmailAccount
+        // 库里已经有账户（postgres 模式重启）就不再补，不然管理员改过的会被覆盖、删掉的会回来。
+        if (_store.Accounts().Count == 0)
         {
-            Id = _nextAccountId++,
-            Code = "DEFAULT",
-            DisplayName = "Ledgerline Finance Mailer",
-            FromAddress = "noreply@ledgerline.local",
-            SmtpHost = "",
-            SmtpPort = 587,
-            UseSsl = true,
-            Username = "",
-            SecretKeyName = "SMTP_DEFAULT_PASSWORD",
-            IsDefault = true,
-            Active = true
-        });
+            _store.ApplyAccounts([new EmailAccount
+            {
+                Code = "DEFAULT",
+                DisplayName = "Ledgerline Finance Mailer",
+                FromAddress = "noreply@ledgerline.local",
+                SmtpHost = "",
+                SmtpPort = 587,
+                UseSsl = true,
+                Username = "",
+                SecretKeyName = "SMTP_DEFAULT_PASSWORD",
+                IsDefault = true,
+                Active = true
+            }]);
+        }
     }
 
     public IReadOnlyList<EmailAccount> ListAccounts()
     {
         lock (_gate)
         {
-            return _accounts
+            return _store.Accounts()
                 .OrderByDescending(a => a.IsDefault)
                 .ThenBy(a => a.Code, StringComparer.OrdinalIgnoreCase)
                 .Select(CloneAccount)
@@ -70,12 +71,13 @@ public sealed class EmailService : IEmailService
         bool isNew;
         lock (_gate)
         {
-            var existing = _accounts.FirstOrDefault(a => a.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+            var accounts = _store.Accounts();
+            var existing = accounts.FirstOrDefault(a => a.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
             isNew = existing == null;
             if (existing == null)
             {
-                existing = new EmailAccount { Id = _nextAccountId++, Code = code };
-                _accounts.Add(existing);
+                existing = new EmailAccount { Code = code };
+                accounts.Add(existing);
             }
 
             existing.DisplayName = displayName;
@@ -89,14 +91,15 @@ public sealed class EmailService : IEmailService
 
             if (req.IsDefault)
             {
-                foreach (var a in _accounts) a.IsDefault = false;
+                foreach (var a in accounts) a.IsDefault = false;
                 existing.IsDefault = true;
             }
-            else if (!_accounts.Any(a => a.IsDefault && a.Active))
+            else if (!accounts.Any(a => a.IsDefault && a.Active))
             {
                 existing.IsDefault = existing.Active;
             }
 
+            _store.ApplyAccounts(accounts);
             saved = CloneAccount(existing);
         }
 
@@ -108,20 +111,25 @@ public sealed class EmailService : IEmailService
         string removedCode;
         lock (_gate)
         {
-            var acc = _accounts.FirstOrDefault(a => a.Id == accountId)
+            var accounts = _store.Accounts();
+            var acc = accounts.FirstOrDefault(a => a.Id == accountId)
                 ?? throw new NotFoundDomainException($"邮件账户不存在：#{accountId}");
 
-            if (_accounts.Count <= 1)
+            if (accounts.Count <= 1)
                 throw new ArgumentException("系统至少需要保留一个邮件账户");
 
             removedCode = acc.Code;
-            _accounts.Remove(acc);
+            accounts.Remove(acc);
 
+            // 删账户和改默认账户在同一个事务里
+            var changed = new List<EmailAccount>();
             if (acc.IsDefault)
             {
-                var nextDefault = _accounts.FirstOrDefault(a => a.Active) ?? _accounts[0];
+                var nextDefault = accounts.FirstOrDefault(a => a.Active) ?? accounts[0];
                 nextDefault.IsDefault = true;
+                changed.Add(nextDefault);
             }
+            _store.ApplyAccounts(changed, accountId);
         }
 
         return removedCode;
@@ -133,11 +141,12 @@ public sealed class EmailService : IEmailService
 
         lock (_gate)
         {
+            var custom = _store.Scenarios(bookId).ToDictionary(s => s.Scenario);
             var result = new List<EmailScenarioMapping>();
             foreach (var scenario in Enum.GetValues<EmailScenario>())
             {
-                if (_scenarios.TryGetValue((bookId, scenario), out var custom))
-                    result.Add(CloneScenario(custom));
+                if (custom.TryGetValue(scenario, out var own))
+                    result.Add(CloneScenario(own));
                 else
                     result.Add(BuildDefaultScenario(bookId, scenario));
             }
@@ -160,7 +169,7 @@ public sealed class EmailService : IEmailService
         EmailScenarioMapping saved;
         lock (_gate)
         {
-            if (!_accounts.Any(a => a.Code.Equals(accountCode, StringComparison.OrdinalIgnoreCase)))
+            if (!_store.Accounts().Any(a => a.Code.Equals(accountCode, StringComparison.OrdinalIgnoreCase)))
                 throw new NotFoundDomainException($"找不到邮件账户：{accountCode}");
 
             var mapping = new EmailScenarioMapping
@@ -172,7 +181,7 @@ public sealed class EmailService : IEmailService
                 BodyTemplate = body,
                 Active = req.Active
             };
-            _scenarios[(bookId, req.Scenario)] = mapping;
+            _store.PutScenario(mapping);
             saved = CloneScenario(mapping);
         }
 
@@ -198,16 +207,17 @@ public sealed class EmailService : IEmailService
         EmailAccount account;
         lock (_gate)
         {
-            mapping = _scenarios.TryGetValue((bookId, scenario), out var custom)
+            mapping = _store.Scenarios(bookId).FirstOrDefault(s => s.Scenario == scenario) is { } custom
                 ? CloneScenario(custom)
                 : BuildDefaultScenario(bookId, scenario);
 
             if (!mapping.Active)
                 throw new ArgumentException($"邮件场景 {scenario} 在当前账套已停用");
 
-            var found = _accounts.FirstOrDefault(a => a.Active && a.Code.Equals(mapping.AccountCode, StringComparison.OrdinalIgnoreCase))
-                        ?? _accounts.FirstOrDefault(a => a.Active && a.IsDefault)
-                        ?? _accounts.FirstOrDefault(a => a.Active)
+            var accounts = _store.Accounts();
+            var found = accounts.FirstOrDefault(a => a.Active && a.Code.Equals(mapping.AccountCode, StringComparison.OrdinalIgnoreCase))
+                        ?? accounts.FirstOrDefault(a => a.Active && a.IsDefault)
+                        ?? accounts.FirstOrDefault(a => a.Active)
                         ?? throw new ArgumentException("没有可用的启用状态邮件账户");
             account = CloneAccount(found);
         }
@@ -257,8 +267,8 @@ public sealed class EmailService : IEmailService
         SentEmailRecord record;
         lock (_gate)
         {
-            record = new SentEmailRecord(
-                Id: _nextOutboxId++,
+            record = _store.AddSent(new SentEmailRecord(
+                Id: 0,
                 BookId: bookId,
                 Scenario: scenario.ToString(),
                 AccountCode: account.Code,
@@ -268,10 +278,7 @@ public sealed class EmailService : IEmailService
                 Status: status,
                 Error: error,
                 SentAtUtc: DateTime.UtcNow,
-                AttachmentNames: attNames);
-            _outbox.Add(record);
-            if (_outbox.Count > 5000)
-                _outbox.RemoveRange(0, _outbox.Count - 5000);
+                AttachmentNames: attNames), 5000);
         }
 
         return record;
@@ -284,17 +291,7 @@ public sealed class EmailService : IEmailService
 
         var take = Math.Clamp(limit, 1, 500);
         lock (_gate)
-        {
-            IEnumerable<SentEmailRecord> query = _outbox;
-            if (bookId is int filterBookId)
-                query = query.Where(r => r.BookId == filterBookId);
-
-            return query
-                .OrderByDescending(r => r.SentAtUtc)
-                .ThenByDescending(r => r.Id)
-                .Take(take)
-                .ToList();
-        }
+            return _store.ListSent(bookId, take);
     }
 
     // ---------- Helpers ----------

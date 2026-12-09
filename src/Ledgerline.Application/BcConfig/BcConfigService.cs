@@ -5,6 +5,7 @@ using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.BcConfig;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.BookStore;
 using Ledgerline.Domain.Abstractions.ManagementStore;
 using Ledgerline.Domain.GeneralLedger;
 using Ledgerline.Domain.Reporting;
@@ -159,9 +160,14 @@ public sealed class BcConfigService(
     ApprovalService approvals,
     IMembershipStore memberships,
     IRoleStore roles,
-    Lazy<BookCommandExecutor> lazyExec) : IUserPostingWindowProvider, IBookPrePostValidator
+    Lazy<BookCommandExecutor> lazyExec,
+    IBcConfigStore? bcStore = null) : IUserPostingWindowProvider, IBookPrePostValidator
 {
+    /// 每个账套的设置（用户过账窗口、维度和规则、计量单位、变体）：内存里的工作副本，改了立刻写进存放处。
     readonly ConcurrentDictionary<BookId, BookBcConfigState> _states = new();
+    /// 设置存放处：默认在内存里；postgres 模式换成账套库的表（重启后从表里读回来）。
+    readonly IBcConfigStore _bc = bcStore ?? new InMemoryBcConfigStore();
+    int _bcSubscribed;
 
     BookCommandExecutor exec => lazyExec.Value;
 
@@ -175,7 +181,7 @@ public sealed class BcConfigService(
     public (DateTime? AllowFrom, DateTime? AllowTo)? GetWindow(int bookId, int userId)
     {
         if (bookId <= 0 || userId <= 0) return null;
-        if (!_states.TryGetValue(BookId.From(bookId), out var state)) return null;
+        if (PeekState(bookId) is not { } state) return null;
 
         lock (state.Sync)
         {
@@ -191,7 +197,7 @@ public sealed class BcConfigService(
     public bool RegisterTime(int bookId, int userId)
     {
         if (bookId <= 0 || userId <= 0) return false;
-        if (!_states.TryGetValue(BookId.From(bookId), out var state)) return false;
+        if (PeekState(bookId) is not { } state) return false;
         lock (state.Sync) return state.UserSetups.TryGetValue(UserId.From(userId), out var s) && s.RegisterTime;
     }
 
@@ -203,7 +209,7 @@ public sealed class BcConfigService(
     public void ValidateBeforePost(int bookId, GlBook gl, GlDoc doc)
     {
         if (bookId <= 0) return;
-        if (!_states.TryGetValue(BookId.From(bookId), out var state)) return;
+        if (PeekState(bookId) is not { } state) return;
 
         // The setup switches (总账 / 销售 / 采购 / 存货设置) are checked by GlBook itself; here only what this service keeps:
         // dimensions and their rules, and item variants.
@@ -489,6 +495,7 @@ public sealed class BcConfigService(
                 UpdatedAtUtc = DateTime.UtcNow
             };
             state.UserSetups[req.UserId] = entry;
+            _bc.PutUserSetup(bookId, entry);
             return entry.Clone();
         }
     }, s => $"{s.Username}：{s.AllowPostingFrom?.ToString("yyyy-MM-dd") ?? "不限"} ~ {s.AllowPostingTo?.ToString("yyyy-MM-dd") ?? "不限"}");
@@ -504,6 +511,7 @@ public sealed class BcConfigService(
             if (!state.UserSetups.TryGetValue(uid, out var existing))
                 throw new NotFoundDomainException($"账套 #{bookId} 不存在用户 #{targetUserId} 的过账窗口设置");
             state.UserSetups.Remove(uid);
+            _bc.RemoveUserSetup(bookId, uid);
             return existing;
         }
     }, removed => $"用户 #{targetUserId}（{removed.Username}）");
@@ -603,6 +611,7 @@ public sealed class BcConfigService(
                 dim.Values = nextValues;
             }
 
+            _bc.ReplaceDimensions(bookId, state.Dimensions.Values.ToList());
             return dim.Clone();
         }
     }, d => $"{d.Code}（{d.Name}，值数量={d.Values.Count}，Global1={d.IsGlobal1}，Global2={d.IsGlobal2}）");
@@ -639,6 +648,7 @@ public sealed class BcConfigService(
                 existing.Blocked = req.Blocked;
             }
 
+            _bc.ReplaceDimensions(caller.BookId, state.Dimensions.Values.ToList());
             return (Dim: dimCode, Value: existing.Clone());
         }
     }, r => $"{r.Dim}={r.Value.Code}（{r.Value.Name}，类型={r.Value.ValueType}，冻结={r.Value.Blocked}）").Value;
@@ -762,6 +772,7 @@ public sealed class BcConfigService(
             existing.DimensionValueCode = canonicalValCode;
             existing.ValuePosting = req.ValuePosting;
 
+            _bc.PutDefaultDimension(bookId, existing, state.NextDefaultDimId);
             return existing.Clone();
         }
     }, r => $"#{r.Id} {r.EntityType}:{r.EntityCode}:{r.DimensionCode}（值={r.DimensionValueCode ?? "空"}，约束={r.ValuePosting}）");
@@ -777,6 +788,7 @@ public sealed class BcConfigService(
                 throw new NotFoundDomainException($"默认维度规则不存在：#{id}");
             var removed = state.DefaultDimensions[idx];
             state.DefaultDimensions.RemoveAt(idx);
+            _bc.RemoveDefaultDimension(caller.BookId, id);
             return removed;
         }
     }, r => $"#{r.Id} {r.EntityType}:{r.EntityCode}:{r.DimensionCode}");
@@ -859,6 +871,7 @@ public sealed class BcConfigService(
             existing.RuleType = req.RuleType;
             existing.BlockedPairs = normalizedPairs;
 
+            _bc.PutCombination(bookId, existing, state.NextCombinationId);
             return existing.Clone();
         }
     }, r => $"#{r.Id} {r.Dimension1Code}×{r.Dimension2Code}（类型={r.RuleType}，受限值对={r.BlockedPairs.Count}）");
@@ -874,6 +887,7 @@ public sealed class BcConfigService(
                 throw new NotFoundDomainException($"维度组合规则不存在：#{id}");
             var removed = state.DimensionCombinations[idx];
             state.DimensionCombinations.RemoveAt(idx);
+            _bc.RemoveCombination(caller.BookId, id);
             return removed;
         }
     }, r => $"#{r.Id} {r.Dimension1Code}×{r.Dimension2Code}");
@@ -1141,6 +1155,11 @@ public sealed class BcConfigService(
             existing.Height = req.Height;
             existing.Weight = req.Weight;
 
+            // 改基本单位时同一个商品的其他几条也变了，一起写。
+            var touched = state.ItemUoms
+                .Where(u => ReferenceEquals(u, existing) || u.ItemCode.Equals(canonicalItemCode, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            _bc.PutItemUoms(bookId, touched, state.NextUomId);
             return existing.Clone();
         }
     }, u => $"{u.ItemCode}:{u.Code}（换算={u.QtyPerUnitOfMeasure}，基本单位={u.IsBase}）");
@@ -1160,6 +1179,7 @@ public sealed class BcConfigService(
                 throw new ValidationDomainException($"商品「{removed.ItemCode}」的基本计量单位「{removed.Code}」在存在其他换算单位时不可直接删除");
 
             state.ItemUoms.RemoveAt(idx);
+            _bc.RemoveItemUom(caller.BookId, id);
             return removed;
         }
     }, u => $"#{u.Id} {u.ItemCode}:{u.Code}");
@@ -1284,6 +1304,7 @@ public sealed class BcConfigService(
             existing.Description = string.IsNullOrWhiteSpace(req.Description) ? variantCode : req.Description.Trim();
             existing.Blocked = req.Blocked;
 
+            _bc.PutItemVariant(bookId, existing, state.NextVariantId);
             return existing.Clone();
         }
     }, v => $"{v.ItemCode}:{v.Code}（{v.Description}，冻结={v.Blocked}）");
@@ -1299,6 +1320,7 @@ public sealed class BcConfigService(
                 throw new NotFoundDomainException($"商品变体不存在：#{id}");
             var removed = state.ItemVariants[idx];
             state.ItemVariants.RemoveAt(idx);
+            _bc.RemoveItemVariant(caller.BookId, id);
             return removed;
         }
     }, v => $"#{v.Id} {v.ItemCode}:{v.Code}");
@@ -1500,8 +1522,65 @@ public sealed class BcConfigService(
             throw new ValidationDomainException("账套 ID 无效");
 
         var key = BookId.From(bookId);
-        return _states.GetOrAdd(key, _ => SeedBookState(bookId));
+        if (_states.TryGetValue(key, out var cached)) return cached;
+
+        // 和原来的 GetOrAdd 一样不在锁里种：两个线程同时种，Initialize 只认第一次，工作副本只留先放进去的那份（两份种子内容一样）。
+        if (PeekState(bookId) is { } loaded) return loaded;
+        var seeded = SeedBookState(bookId);
+        _bc.Initialize(bookId, ToData(seeded));
+        return CacheState(key, seeded);
     }
+
+    /// 这个账套的设置，只看不种：工作副本里有就用，没有就从存放处读（读到了放进工作副本）；存放处也没有 = 还没初始化过，返回 null。
+    BookBcConfigState? PeekState(int bookId)
+    {
+        var key = BookId.From(bookId);
+        if (_states.TryGetValue(key, out var cached)) return cached;
+        return _bc.Load(bookId) is { } data ? CacheState(key, FromData(data)) : null;
+    }
+
+    BookBcConfigState CacheState(BookId key, BookBcConfigState state)
+    {
+        // 账套数据被整体换掉（复制、重置、恢复、删除）时，丢掉这个账套的工作副本，下次从存放处重新读。
+        if (Interlocked.Exchange(ref _bcSubscribed, 1) == 0)
+            _bc.BookDataReplaced += id => _states.TryRemove(BookId.From(id), out _);
+        return _states.GetOrAdd(key, state);
+    }
+
+    static BookBcConfigState FromData(BcConfigData data)
+    {
+        var state = new BookBcConfigState
+        {
+            NextDefaultDimId = data.NextDefaultDimId,
+            NextCombinationId = data.NextCombinationId,
+            NextUomId = data.NextUomId,
+            NextVariantId = data.NextVariantId
+        };
+        foreach (var u in data.UserSetups) state.UserSetups[u.UserId] = u;
+        foreach (var d in data.Dimensions) state.Dimensions[d.Code] = d;
+        state.DefaultDimensions.AddRange(data.DefaultDimensions);
+        state.DimensionCombinations.AddRange(data.DimensionCombinations);
+        state.ItemUoms.AddRange(data.ItemUoms);
+        state.ItemVariants.AddRange(data.ItemVariants);
+        // 角色中心是代码里的模板，不存。
+        foreach (var rc in CreateBuiltInRoleCenters())
+            state.RoleCenters[rc.RoleCode] = rc;
+        return state;
+    }
+
+    static BcConfigData ToData(BookBcConfigState state) => new()
+    {
+        UserSetups = state.UserSetups.Values.ToList(),
+        Dimensions = state.Dimensions.Values.ToList(),
+        DefaultDimensions = [.. state.DefaultDimensions],
+        DimensionCombinations = [.. state.DimensionCombinations],
+        ItemUoms = [.. state.ItemUoms],
+        ItemVariants = [.. state.ItemVariants],
+        NextDefaultDimId = state.NextDefaultDimId,
+        NextCombinationId = state.NextCombinationId,
+        NextUomId = state.NextUomId,
+        NextVariantId = state.NextVariantId
+    };
 
     BookBcConfigState SeedBookState(int bookId)
     {

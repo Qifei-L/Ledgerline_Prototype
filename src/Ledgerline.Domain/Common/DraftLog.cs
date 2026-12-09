@@ -27,9 +27,10 @@ public static class DraftLog
         ["TaxType"] = "进项 / 销项", ["TaxIds"] = "税种", ["VatBaseAmount"] = "增值税基数", ["Allocations"] = "分摊",
         ["PaymentTerms"] = "付款条件", ["SourceDocNo"] = "来源单据", ["SourceLineNo"] = "来源行", ["Assignments"] = "逐条分摊",
         ["PrepaymentPct"] = "预付款 %", ["OffsetAccountId"] = "对方科目", ["Reason"] = "重估说明", ["ApplyToIleNo"] = "只重估分录",
-        ["UpdateStandardCost"] = "同时更新标准成本",
+        ["UpdateStandardCost"] = "同时更新标准成本", ["Applies"] = "核销到",
         ["CurrencyRate"] = "汇率",["LineDiscountPct"] = "行折扣 %", ["PricesIncludeTax"] = "价格含税",
         ["Salesperson"] = "销售员 / 采购员", ["ShipTo"] = "收货地址", ["BillTo"] = "开票地址",
+        ["ParallelRates"] = "平行币种汇率",
     };
 
     /// 新建草稿：一行。
@@ -115,6 +116,8 @@ public static class DraftLog
             {
                 int t when name == "TaxIds" => m.Tax(t)?.Code ?? $"#{t}",
                 AssignReq a => $"#{a.Entry} × {a.Qty:0.######}",
+                PaymentApply p => p.Amount is { } amt ? $"#{p.EntryNo} {amt:0.######}" : $"#{p.EntryNo} 全部",
+                KeyValuePair<string, decimal> kv => $"{kv.Key} {kv.Value:0.######}",
                 null => "",
                 _ => Text(m, "", o) ?? ""
             }).ToList();

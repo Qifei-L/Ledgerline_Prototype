@@ -18,7 +18,6 @@ public sealed class BookRecord : IMasterEntity
     public string Currency { get; set; } = "CNY";
     public int AmountDecimals { get; set; } = 2;
     public int VatDueDay { get; set; } = 15;
-    public string ReturnCurrency { get; set; } = "";
     public string TemplateCode { get; set; } = "DEMO";
     public string TimeZone { get; set; } = "Asia/Shanghai";
     public string Locale { get; set; } = "zh-CN";
@@ -37,7 +36,6 @@ public sealed class BookRecord : IMasterEntity
         Currency = Currency,
         AmountDecimals = AmountDecimals,
         VatDueDay = VatDueDay,
-        ReturnCurrency = ReturnCurrency,
         TemplateCode = TemplateCode,
         TimeZone = TimeZone,
         Locale = Locale,

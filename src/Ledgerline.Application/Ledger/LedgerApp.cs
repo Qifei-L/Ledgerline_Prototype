@@ -13,9 +13,15 @@ namespace Ledgerline.Application.Ledger;
 public record ModuleSwitchReq(string Module, bool On);
 
 public sealed record AccountView(int Id, string Code, string Name, string Label);
-public sealed record AccountPickView(int Id, string Code, string Name, string Label, bool Posting);
+public sealed record AccountPickView(int Id, string Code, string Name, string Label, bool Posting, AccKind Kind = AccKind.None);
 public sealed record AccountCodeView(int Id, string Code, string Name);
 public sealed record AccountSettingsView(string Code, bool Blocked, bool DirectPosting, string? FxValuationAccount);
+/// 科目卡片。PartyAccount: a customer / vendor posting group's receivables or payables account (only these take an
+/// 汇率重估调整科目). HasEntries: it has G/L entries, so it cannot be deleted. DimsOn: 维度规则 is on, so default dimensions can be set.
+/// Kind: 科目类型 (None on heading and total rows). Uses: the posting groups that use it as their control account; while
+/// there are any, its type stays. DirectPosting is as it applies: off on every control type.
+public sealed record AccountCardView(int Id, string Code, string Name, bool Posting, bool Blocked, bool DirectPosting, string? Dept, string? Project,
+    bool PartyAccount, string? FxValuationAccount, bool HasEntries, bool DimsOn, AccKind Kind, IReadOnlyList<string> Uses);
 public sealed record ChartRowView(int Id, string Code, string Name, string Type, string Totaling, int Indent, bool Blocked, bool DirectPosting,
     string? FxValuationAccount, decimal NetChange, decimal Balance);
 public sealed record ModuleView(string Module, string Name, bool On);
@@ -57,7 +63,7 @@ public sealed record AsOfTrialBalanceRow(string Account, decimal Debit, decimal 
 /// 科目表页（界面只读）：科目表、按科目系统号的净变动 / 余额 / 借方 / 贷方、每个科目的（净变动, 余额）、明细科目、允许过账起止。
 public sealed record CoaPageData(List<(Account Acc, AccInfo Info, int Indent)> Chart, Dictionary<int, decimal> Net, Dictionary<int, decimal> Bal,
     Dictionary<int, decimal> Debit, Dictionary<int, decimal> Credit, IReadOnlyDictionary<int, (decimal Net, decimal Balance)> Amounts,
-    List<(int Id, string Code)> PostingAccounts, DateTime AllowFrom, DateTime AllowTo);
+    List<(int Id, string Code)> PostingAccounts, DateTime AllowFrom, DateTime AllowTo, IReadOnlyDictionary<int, AccKind> Kinds);
 
 /// 总账应用层：公司、科目、记账凭证、冲销、期间、年结、预算、科目表、总账分录、试算平衡、模块开关、总账设置。
 /// 每个方法先经过 BookCommandExecutor（权限、锁、要过账的先过审批），写操作再记审计；返回只读数据。
@@ -113,6 +119,26 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var a = GlOps.RenameAccountCode(gl.M, id, r.Code);
             return new AccountCodeView(a.Id, a.Code, a.Name);
         }, v => $"#{v.Id} {v.Code}");
+
+    /// 科目卡片: one account's settings, as the chart page's card shows and edits them.
+    public AccountCardView AccountCard(Caller c, int id) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            var a = gl.M.Accounts.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到科目 #{id}");
+            var i = gl.InfoOf(id);
+            return new AccountCardView(a.Id, a.Code, a.Name, i.Type == AccType.Posting, i.Blocked, gl.DirectPostingOf(id), i.Dept, i.Project,
+                gl.M.PartyAccounts().Contains(id), i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId),
+                gl.Entries.Any(e => e.AccountId == id), gl.M.ModuleFeatureOn(ModuleFeature.DimensionRules),
+                gl.KindOf(id), gl.ControlUses(id).Select(u => u.Use).ToList());
+        });
+
+    /// 科目类型 of one account; 资产负债表 / 损益表 follows it. Refused while a posting group needs another type.
+    public string SetAccountKind(Caller c, string code, AccKind kind) =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountSettingsChanged, gl =>
+        {
+            gl.SetKind(gl.M.AccByCode(code), kind);
+            return code;
+        }, v => v);
 
     /// 删除科目: refused when it has entries, or (检查科目使用情况 on) when a setup still points to it.
     public DeletedView<string> DeleteAccount(Caller c, string code) =>
@@ -420,6 +446,15 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return (rate, gl.M.Company.Currency);
         });
 
+    /// 单据上的平行币种汇率框（每个平行币种一个，「1 本位币 = x 平行币种」）：币种、小数位、本位币，和汇率表在换算日期
+    /// （过账日期，或币种设成按单据日期时的单据日期）那天的汇率（没有为 null）。没有平行币种时为空。
+    public IReadOnlyList<ParallelRatePick> ParallelRates(Caller c, DateTime posting, DateTime? documentDate) =>
+        exec.Read(c, Permissions.BooksRead, gl => (IReadOnlyList<ParallelRatePick>)gl.M.ParallelCurrencies.Select(p =>
+        {
+            var date = gl.ParallelDateOf(p.Currency, posting.Date, documentDate?.Date);
+            return new ParallelRatePick(p.Currency, p.Decimals, gl.M.Company.Currency, date, gl.ParallelTableRate(p.Currency, date), p.Slot);
+        }).ToList());
+
     internal static DateTime DefaultPostDateOf(GlBook gl)
     {
         var work = gl.WorkDate.Date;
@@ -495,15 +530,14 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new CoaPageData(chart, net, bal, dr, cr,
                 chart.ToDictionary(x => (int)x.Acc.Id, x => gl.Amounts(x.Acc, from, to, withClosing, net, bal)),
                 gl.M.Accounts.Where(x => gl.InfoOf(x.Id).Type == AccType.Posting).Select(x => ((int)x.Id, x.Code)).ToList(),
-                gl.AllowFrom, gl.AllowTo);
+                gl.AllowFrom, gl.AllowTo, chart.ToDictionary(x => (int)x.Acc.Id, x => gl.KindOf(x.Acc.Id)));
         });
 
-    /// 科目表页的「新增科目」：按代码和名称加一个明细科目，并标上是不是损益类。
-    public AccountView AddChartAccount(Caller c, AccountReq r, bool incomeStatement) =>
+    /// 科目表页的「新增」：一个过账科目（带科目类型，资产负债表 / 损益表跟着类型），或一行合计起 / 合计止 / 合计（带合计范围）。
+    public AccountView AddChartAccount(Caller c, AccountReq r) =>
         exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountCreated, gl =>
         {
-            var a = GlOps.AddAccount(gl.M, r);
-            gl.InfoOf(a.Id).IncomeStatement = incomeStatement;
+            var a = GlOps.AddGlAccount(gl, r);
             return new AccountView(a.Id, a.Code, a.Name, a.Label);
         }, v => v.Code);
 
@@ -668,10 +702,31 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 .ToDictionary(code => code, code => gl.Entries.Count(e => (reason ? e.ReasonCode : e.SourceCode) == code)));
         });
 
-    /// 结转损益页：每次结转的过账记录和它写出的总账分录（界面只读）。
-    public IReadOnlyList<(GlRegister Register, IReadOnlyList<GlEntry> Entries)> CloseRuns(Caller c) =>
-        exec.Read(c, Permissions.GlRead, gl => gl.Registers.Where(r => r.What.StartsWith("结转损益"))
-            .Select(r => (r, (IReadOnlyList<GlEntry>)gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList())).ToList());
+    /// 结转损益页的清单：还有损益余额的年度（待结转；余额算上以前的结转，所以结转过又记了损益的年度是补结），和每次已过账的结转。
+    /// 年度新的在前。金额 = 转入未分配利润的利润（亏损为负）；对方科目 = 未分配利润科目；待结转的单据号是这次运行会用的。
+    public IReadOnlyList<CloseListRow> CloseList(Caller c) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            var n = NamesView.Of(gl);
+            string Retained() { try { return n.Acc(gl.RetainedEarningsId); } catch (ArgumentException) { return "（未设 4104）"; } }
+            var runs = gl.Registers.Where(r => r.SourceCode == "CLOSEINC")
+                .Select(r => (Reg: r, Lines: gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList())).Where(x => x.Lines.Count > 0).ToList();
+            var list = new List<CloseListRow>();
+            foreach (var g in gl.Entries.Where(e => gl.InfoOf(e.AccountId).IncomeStatement).GroupBy(e => e.Date.Year))
+            {
+                var accs = g.GroupBy(e => e.AccountId).Count(a => a.Sum(e => e.Debit - e.Credit) != 0);
+                if (accs == 0) continue;
+                var done = runs.Count(x => x.Lines[0].Date.Year == g.Key);
+                list.Add(new("待结转", done == 0 ? $"结转{g.Key}" : $"结转{g.Key}-{done + 1}", 0, g.Key, new DateTime(g.Key, 12, 31), accs,
+                    Retained(), -g.Sum(e => e.Debit - e.Credit)));
+            }
+            foreach (var (r, es) in runs)
+            {
+                var re = es.FirstOrDefault(e => !gl.InfoOf(e.AccountId).IncomeStatement) ?? es[^1];
+                list.Add(new("已过账", es[0].DocNo, r.No, es[0].Date.Year, es[0].Date, es.Count(e => e != re), n.Acc(re.AccountId), re.Credit - re.Debit));
+            }
+            return list.OrderByDescending(x => x.Year).ThenBy(x => x.Status == "待结转" ? 0 : 1).ThenByDescending(x => x.RegisterNo).ToList();
+        });
 
     /// 总账分录列表页：按筛选取分录（已冲销的成对分录按「显示已冲销」隐藏），连同分析模式字段和下拉选项。
     public EntryListView EntryList(Caller c, EntryFilter f) =>
@@ -759,7 +814,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     /// 同上，按调用它的页面的读权限查（选科目的输入框在设置、库存等页面上也用）。
     public IReadOnlyList<AccountPickView> AccountChoices(Caller c, string readPermission) =>
         exec.Read(c, readPermission, gl => gl.M.Accounts.OrderBy(a => a.Code, StringComparer.Ordinal)
-            .Select(a => new AccountPickView(a.Id, a.Code, a.Name, a.Label, gl.InfoOf(a.Id).Type == AccType.Posting)).ToList());
+            .Select(a => new AccountPickView(a.Id, a.Code, a.Name, a.Label, gl.InfoOf(a.Id).Type == AccType.Posting, gl.KindOf(a.Id))).ToList());
 
     /// 面包屑上的单据名：类型 + 单号；没有这张单据时为 null。
     public string? DocTitle(Caller c, int id) =>

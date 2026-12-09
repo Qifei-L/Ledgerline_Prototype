@@ -1,0 +1,136 @@
+@page "/gl/currencies/{Code}"
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject ISnackbar Snackbar
+@using Fin = Ledgerline.Application.Ledger
+
+@* 一个币种的明细汇率：每天一行，自动下载值和手工值并排，有手工值就用手工值。点一行改手工值或清掉它。 *@
+@if (Load() is { } card)
+{
+    var cur = card.Currency;
+    <PageTitle>@cur.Code 汇率</PageTitle>
+    <ActionBar Title="@($"{cur.Code} {cur.Description}")">
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Settings" OnClick="@(() => _setDlg = true)">币种设置</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenNew">录入手工汇率</MudButton>
+    </ActionBar>
+    <MudText Typo="Typo.caption" Class="d-block mb-2">
+1 @cur.Code = ? @_base。手工有值就用手工的。
+    </MudText>
+    <DataTable T="Fin.ExchRateView" Items="cur.Rates" Columns="Cols" PageKey="currency-rate-days" Paging="false" Search="false"
+               OnRowClick="OpenEdit" Empty="还没有汇率。回币种汇率页拉取，或点「录入手工汇率」。" />
+
+    <CurrencyDialog @bind-Visible="_setDlg" Code="@cur.Code" OnSaved="@(_ => StateHasChanged())" />
+
+    <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_editing == null ? "录入手工汇率" : $"{cur.Code} {_editing.StartingDate}")</MudText></TitleContent>
+        <DialogContent>
+            <MudGrid Spacing="2">
+                @if (_editing == null)
+                {
+                    <MudItem xs="12"><DateField Label="生效日期" @bind-Value="_f.Date" Required="true" /></MudItem>
+                }
+                else
+                {
+                    <MudItem xs="12">
+                        <Field Label="自动下载值" Value="@(_editing.Auto is { } a ? $"{RateText(a)}（{_editing.Provider}）" : "没有")" />
+                    </MudItem>
+                }
+                <MudItem xs="12"><MudNumericField T="decimal?" @bind-Value="_f.Rate" Label="@($"手工（1 {cur.Code} = ? {_base}）")" Min="0" HideSpinButtons="true"
+                                                  Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" /></MudItem>
+            </MudGrid>
+            @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+        </DialogContent>
+        <DialogActions>
+            @if (_editing is { Hand: not null, Auto: not null })
+            {
+                <MudButton OnClick="@(() => Clear(cur.Code))">清掉手工值，用自动下载的</MudButton>
+            }
+            <MudSpacer />
+            <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Save(cur.Code))"
+                       Disabled="@(_f.Rate is not > 0 || _f.Date == null)">保存</MudButton>
+        </DialogActions>
+    </MudDialog>
+}
+else
+{
+    <PageTitle>币种汇率</PageTitle>
+    <ActionBar Title="币种汇率" />
+    <MudAlert Severity="Severity.Warning" Dense="true">找不到币种 @Code。<MudLink Href="/gl/currencies">回币种汇率</MudLink></MudAlert>
+}
+
+@code {
+    [Parameter] public string Code { get; set; } = "";
+
+    string _base = "";
+    bool _setDlg, _dlg;
+    string? _err;
+    Fin.ExchRateView? _editing;
+    RateForm _f = new();
+
+    sealed class RateForm
+    {
+        public DateTime? Date { get; set; }
+        public decimal? Rate { get; set; }
+    }
+
+    Fin.CurrencyCardData? Load()
+    {
+        try
+        {
+            _base = Finance.RateBoard(Book.Me, Book.WorkDate()).BaseCurrency;
+            return Finance.CurrencyCard(Book.Me, Code);
+        }
+        catch (ArgumentException) { return null; }
+    }
+
+    void OpenNew()
+    {
+        _err = null; _editing = null;
+        _f = new() { Date = Book.WorkDate() };
+        _dlg = true;
+    }
+
+    /// 点一行：改这天的手工值（没有手工值时带出自动下载值，改了就成了手工值）。
+    void OpenEdit(Fin.ExchRateView r)
+    {
+        _err = null; _editing = r;
+        _f = new() { Date = r.Date, Rate = r.Hand ?? r.Auto };
+        _dlg = true;
+    }
+
+    void Save(string code)
+    {
+        _err = null;
+        if (_f.Date is not { } d || _f.Rate is not { } rate) return;
+        if (_editing is { Hand: null } e && e.Auto == rate) { _dlg = false; return; }
+        try { Finance.PutRates(Book.Me, code, [new ExchRateReq(d, rate)]); }
+        catch (Exception ex) when (ex is ArgumentException or ValidationDomainException) { _err = ex.Message; return; }
+        Snackbar.Add($"已保存 {code} {d:yyyy-MM-dd} 的手工汇率 {RateText(rate)}", Severity.Success);
+        _dlg = false;
+    }
+
+    void Clear(string code)
+    {
+        _err = null;
+        try { Finance.ClearManualRate(Book.Me, code, _editing!.Date); }
+        catch (Exception ex) when (ex is ArgumentException or ValidationDomainException) { _err = ex.Message; return; }
+        Snackbar.Add($"已清掉 {code} {_editing.StartingDate} 的手工值，改用自动下载的", Severity.Success);
+        _dlg = false;
+    }
+
+    static string RateText(decimal x) => x.ToString(x >= 1 ? "0.######" : "0.##########");
+
+    RenderFragment UsedCell(Fin.ExchRateView r) => __builder => { <b>@RateText(r.Rate)</b> };
+
+    List<DataCol<Fin.ExchRateView>>? _cols;
+    List<DataCol<Fin.ExchRateView>> Cols => _cols ??=
+    [
+        DataCol<Fin.ExchRateView>.Date("date", "生效日期", r => r.Date),
+        DataCol<Fin.ExchRateView>.Number("auto", "自动下载值", r => r.Auto ?? 0, Format: "0.##########", BlankZero: true, MinWidth: 110),
+        DataCol<Fin.ExchRateView>.Number("hand", "手工", r => r.Hand ?? 0, Format: "0.##########", BlankZero: true, MinWidth: 110),
+        DataCol<Fin.ExchRateView>.Number("rate", "用的汇率", r => r.Rate, Format: "0.##########", Cell: UsedCell, MinWidth: 110),
+        DataCol<Fin.ExchRateView>.Text("source", "来源", r => r.Source, MinWidth: 120),
+        DataCol<Fin.ExchRateView>.Text("updated", "更新时间", r => r.UpdatedAt, MinWidth: 120),
+    ];
+}

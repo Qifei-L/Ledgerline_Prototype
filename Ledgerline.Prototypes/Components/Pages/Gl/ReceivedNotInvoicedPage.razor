@@ -28,10 +28,7 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
-        </div>
+        <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
     </div>
 
     <div class="ll-rep-bar-right">

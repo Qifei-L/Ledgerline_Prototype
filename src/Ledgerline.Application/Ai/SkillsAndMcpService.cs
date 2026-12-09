@@ -6,6 +6,7 @@ using Ledgerline.Application.Governance;
 using Ledgerline.Application.Ledger;
 using Ledgerline.Application.Platform;
 using Ledgerline.Application.Reporting;
+using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Ai;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.GeneralLedger;
@@ -168,12 +169,14 @@ public sealed class McpDispatcherService(
     BookCommandExecutor exec,
     StandardReportService reports,
     FixedAssetService fixedAssets,
-    AccountingSkillsService skills)
+    AccountingSkillsService skills,
+    IMcpTicketStore? ticketStore = null)
 {
     static readonly TimeSpan ConfirmationTtl = TimeSpan.FromMinutes(5);
     static readonly ApprovalRequirement TaxSetup = ApprovalRequirement.Exempt("只建/改税种，不过账");
 
-    readonly ConcurrentDictionary<string, McpConfirmationTicket> _tickets = new(StringComparer.Ordinal);
+    /// 两步确认的票据存放处：默认在内存里；postgres 模式换成管理库的表。
+    readonly IMcpTicketStore _tickets = ticketStore ?? new InMemoryMcpTicketStore();
     readonly object _ticketLock = new();
 
     static readonly IReadOnlyList<McpToolDefinition> ToolCatalog =
@@ -400,7 +403,7 @@ public sealed class McpDispatcherService(
         {
             PruneExpiredTicketsLocked();
 
-            if (!_tickets.TryGetValue(trimmedToken, out var existing))
+            if (_tickets.Find(trimmedToken) is not { } existing)
                 return Fail("确认令牌不存在或已失效，请重新调用工具生成预览", trimmedToken);
 
             if (existing.UserId != userId)
@@ -420,7 +423,7 @@ public sealed class McpDispatcherService(
 
             // Mark consumed atomically before executing to prevent double posting.
             ticket = existing with { Consumed = true };
-            _tickets[trimmedToken] = ticket;
+            _tickets.Put(ticket);
         }
 
         using var doc = JsonDocument.Parse(ticket.ArgsJson);
@@ -852,21 +855,13 @@ public sealed class McpDispatcherService(
         lock (_ticketLock)
         {
             PruneExpiredTicketsLocked();
-            _tickets[token] = ticket;
+            _tickets.Put(ticket);
         }
 
         return ticket;
     }
 
-    void PruneExpiredTicketsLocked()
-    {
-        var now = DateTime.UtcNow;
-        foreach (var kv in _tickets)
-        {
-            if (kv.Value.ExpiresAtUtc < now.AddMinutes(-10))
-                _tickets.TryRemove(kv.Key, out _);
-        }
-    }
+    void PruneExpiredTicketsLocked() => _tickets.RemoveExpired(DateTime.UtcNow.AddMinutes(-10));
 
     void EnsureBookExists(int bookId)
     {

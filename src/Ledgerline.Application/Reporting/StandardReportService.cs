@@ -1561,26 +1561,16 @@ public sealed class StandardReportService(
     static TabularReport BuildAdjustAddReportingCurrency(GlBook gl, StandardReportDef def, DateTime from, DateTime to)
     {
         var dec = Dec(gl);
-        var returnCur = string.IsNullOrWhiteSpace(gl.Company.ReturnCurrency) ? "(Not Configured)" : gl.Company.ReturnCurrency;
-        var latestRate = string.IsNullOrWhiteSpace(gl.Company.ReturnCurrency)
-            ? null
-            : gl.M.ReturnRates
-                .Where(r => r.Currency == gl.Company.ReturnCurrency && r.Date <= to)
-                .OrderByDescending(r => r.Date)
-                .FirstOrDefault();
+        var pars = gl.M.ParallelCurrencies;
 
         var cols = new List<ReportColumn>
         {
             new("scope", "Ledger Scope"),
             new("entryCount", "Entries in Period", "right", "integer"),
             new("lcyTotal", "Base / Net (LCY)", "right", "currency"),
-            new("reportingCurrency", "Reporting Currency"),
-            new("exchangeRate", "Applied Rate", "right", "number"),
-            new("convertedTotal", "Estimated Reporting Amt.", "right", "currency")
+            new("reportingCurrency", "Parallel Currency"),
+            new("convertedTotal", "Amount in Parallel Currency", "right", "currency")
         };
-
-        var rate = latestRate?.Rate ?? 1m;
-        var rDec = gl.Company.ReturnCurrencyDecimals;
 
         var glEntries = gl.Entries.Where(e => e.Date >= from && e.Date <= to).ToList();
         var vatEntries = gl.VatEntries.Where(v => v.Type != VatEntryType.Settlement && v.VatDate >= from && v.VatDate <= to).ToList();
@@ -1590,41 +1580,34 @@ public sealed class StandardReportService(
         var vatAmt = Round(vatEntries.Sum(v => Math.Abs(v.Amount)), dec);
         var whtAmt = Round(whtEntries.Sum(w => w.Amount), dec);
 
-        var rows = new List<Dictionary<string, object?>>
+        // Each entry's own amount in the parallel currency (translated at posting, at its own date's rate); a withholding entry
+        // has none of its own and is translated as an LCY line of its date.
+        var rows = new List<Dictionary<string, object?>>();
+        void Row(string scope, int count, decimal lcy, string currency, decimal par) => rows.Add(new()
         {
-            new()
-            {
-                ["scope"] = "General Ledger Entries (Debit Turnover)",
-                ["entryCount"] = glEntries.Count,
-                ["lcyTotal"] = glAmt,
-                ["reportingCurrency"] = returnCur,
-                ["exchangeRate"] = latestRate?.Rate ?? 0m,
-                ["convertedTotal"] = latestRate != null ? Round(glAmt * rate, rDec) : 0m
-            },
-            new()
-            {
-                ["scope"] = "VAT Entries (Open + Closed)",
-                ["entryCount"] = vatEntries.Count,
-                ["lcyTotal"] = vatAmt,
-                ["reportingCurrency"] = returnCur,
-                ["exchangeRate"] = latestRate?.Rate ?? 0m,
-                ["convertedTotal"] = latestRate != null ? Round(vatAmt * rate, rDec) : 0m
-            },
-            new()
-            {
-                ["scope"] = "Withholding Tax Entries",
-                ["entryCount"] = whtEntries.Count,
-                ["lcyTotal"] = whtAmt,
-                ["reportingCurrency"] = returnCur,
-                ["exchangeRate"] = latestRate?.Rate ?? 0m,
-                ["convertedTotal"] = latestRate != null ? Round(whtAmt * rate, rDec) : 0m
-            }
-        };
+            ["scope"] = scope,
+            ["entryCount"] = count,
+            ["lcyTotal"] = lcy,
+            ["reportingCurrency"] = currency,
+            ["convertedTotal"] = par
+        });
+        foreach (var p in pars)
+        {
+            Row("General Ledger Entries (Debit Turnover)", glEntries.Count, glAmt, p.Currency, glEntries.Sum(e => Math.Max(e.Par(p.Slot), 0)));
+            Row("VAT Entries (Open + Closed)", vatEntries.Count, vatAmt, p.Currency, vatEntries.Sum(v => Math.Abs(v.Par(VatAmountType.Amount, p.Slot))));
+            Row("Withholding Tax Entries", whtEntries.Count, whtAmt, p.Currency, whtEntries.Sum(w => gl.ParallelOfLcy(p.Slot, w.Amount, w.Date)));
+        }
+        if (pars.Count == 0)
+        {
+            Row("General Ledger Entries (Debit Turnover)", glEntries.Count, glAmt, "(Not Configured)", 0m);
+            Row("VAT Entries (Open + Closed)", vatEntries.Count, vatAmt, "(Not Configured)", 0m);
+            Row("Withholding Tax Entries", whtEntries.Count, whtAmt, "(Not Configured)", 0m);
+        }
 
         return MakeReport(
             gl,
             def,
-            $"Period: {from:yyyy-MM-dd} to {to:yyyy-MM-dd} | Return Currency: {returnCur} (Rate Date: {latestRate?.Date.ToString("yyyy-MM-dd") ?? "N/A"})",
+            $"Period: {from:yyyy-MM-dd} to {to:yyyy-MM-dd} | Parallel Currencies: {(pars.Count == 0 ? "(Not Configured)" : string.Join(", ", pars.Select(p => p.Currency)))} (each entry at its own date's rate)",
             cols,
             rows,
             new Dictionary<string, object?>

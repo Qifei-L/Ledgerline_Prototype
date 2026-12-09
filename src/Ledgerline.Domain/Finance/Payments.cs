@@ -10,8 +10,10 @@ public record DirectPaymentReq(string Side, string Contact, DateTime Date, decim
     List<int>? AppliesToEntries = null, string? Dept = null, string? Project = null, string? ReasonCode = null, decimal? CurrencyRate = null);
 
 /// One line of a 收款单 / 付款单: Side = the customer / vendor it pays (Code = its code or name), or null for a G/L account
-/// (Code = the account code). Amount is in the document's currency, positive.
-public record PaymentVoucherLine(CvSide? Side, string Code, decimal Amount, string? Description = null, string? Dept = null, string? Project = null);
+/// (Code = the account code). Amount is in the document's currency, positive. AppliesTo (party lines only): 核销到, the
+/// party's open entries the line's payment entry is applied to in the same posting (amount = how much of each; blank = all).
+public record PaymentVoucherLine(CvSide? Side, string Code, decimal Amount, string? Description = null, string? Dept = null, string? Project = null,
+    List<ApplyEntryReq>? AppliesTo = null);
 
 /// 收款单 (Receipt: money in) or 付款单 (money out) with lines, all against one bank account in one currency.
 public record PaymentVoucherReq(bool Receipt, DateTime Date, string Bank, string? CurrencyCode, List<PaymentVoucherLine> Lines,
@@ -197,8 +199,9 @@ public partial class GlBook
 
     /// 收款单 / 付款单 with lines: one bank account, one currency, one posted document. Each line is a customer (收款单) or
     /// vendor (付款单) payment, written like PostDirectPayment writes one (receivables / payables line, a payment ledger entry
-    /// in the document's currency, the party set to 自动核销最早 applied to its oldest open entries), or an amount straight to
-    /// a G/L account the accountant chose (no tax). The bank account gets ONE line, the total, so one bank ledger entry.
+    /// in the document's currency, applied to the entries the line names (核销到), else — the party set to 自动核销最早 — to its
+    /// oldest open entries), or an amount straight to a G/L account the accountant chose (no tax). The bank account gets ONE
+    /// line, the total, so one bank ledger entry. A 核销到 the engine refuses fails the whole posting.
     /// EntryNos: the ledger entry each line wrote (0 on an account line), in line order.
     public PaymentVoucherPosted PostPaymentVoucher(PaymentVoucherReq r) => Atomic(() =>
     {
@@ -223,7 +226,7 @@ public partial class GlBook
         var s = r.Receipt ? -1 : 1; // a receipt credits AR / the account and debits the bank; a payment the other way round
 
         // 1. The lines: a party line as the direct payment writes it, an account line as a plain amount.
-        var parties = new List<(int Index, Contact Contact, Cell Control, decimal A, decimal ALcy, string Memo)>();
+        var parties = new List<(int Index, Contact Contact, Cell Control, decimal A, decimal ALcy, string Memo, List<ApplyEntryReq>? Applies)>();
         decimal totalA = 0, totalLcy = 0;
         foreach (var (l, n) in r.Lines.Select((l, i) => (l, i + 1)))
         {
@@ -249,11 +252,12 @@ public partial class GlBook
                     Memo = memo, Dept = l.Dept ?? cd.Dept, Project = l.Project ?? cd.Project, ReasonCode = r.ReasonCode,
                     AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = contact.Name, AmountFcy = s * a
                 });
-                parties.Add((n - 1, contact, control, a, aLcy, memo));
+                parties.Add((n - 1, contact, control, a, aLcy, memo, l.AppliesTo));
             }
             else
             {
                 if (string.IsNullOrWhiteSpace(l.Code)) throw new ArgumentException($"第 {n} 行要选科目");
+                if (l.AppliesTo is { Count: > 0 }) throw new ArgumentException($"第 {n} 行：科目行不能核销");
                 var accId = M.AccByCode(l.Code);
                 if (BankOfAccount(accId) is { } ba)
                     throw new ArgumentException($"第 {n} 行科目 {M.AccLabel(accId)} 是银行账户 {ba.Code} 的科目：银行账户之间的钱请用转账单");
@@ -286,7 +290,8 @@ public partial class GlBook
             AccType = LineAccountType.Bank, AccNo = bank.Code
         });
 
-        // 3. After the lines: each party line's payment entry, applied to the oldest open entries when its party says so.
+        // 3. After the lines: each party line's payment entry, applied to the entries the line names (核销到), each up to its
+        // amount; a line naming none is applied to the oldest open entries when its party says so.
         var entryNos = new int[r.Lines.Count];
         _hook = doc =>
         {
@@ -294,6 +299,12 @@ public partial class GlBook
             {
                 var n = NewCv(partySide, doc, p.Contact, CvDocType.Payment, s * p.A, s * p.ALcy, p.Control, p.Memo);
                 entryNos[p.Index] = n.No;
+                if (p.Applies is { Count: > 0 } chosen)
+                {
+                    // The engine checks each entry (this party's, same currency, open, posted on or before the date).
+                    ApplySet(doc, n, chosen.Select(x => new ApplyTarget(Cv(partySide, x.EntryNo), x.Amount)).ToList(), r.Date, NextApplicationNo());
+                    continue;
+                }
                 if (!p.Contact.ApplyToOldest) continue;
                 var targets = CvEntries.Where(e => e.Side == partySide && e.ContactId == p.Contact.Id && e.Open && e.Currency == cur
                     && Math.Sign(e.Remaining) == (partySide == CvSide.Customer ? 1 : -1)).OrderBy(e => e.DueDate).ThenBy(e => e.No)

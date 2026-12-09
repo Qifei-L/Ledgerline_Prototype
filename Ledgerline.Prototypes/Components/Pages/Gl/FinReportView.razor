@@ -23,7 +23,6 @@
     var sheet = view.Sheet;
     var err = view.Err;
     var cols = sheet?.Cols ?? [];
-    var activePreset = MatchPreset(fromDate, toDate);
 }
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
@@ -41,23 +40,7 @@
                 </MudSelect>
             </div>
         }
-        <div class="ll-seg" role="tablist" aria-label="会计期间快捷">
-            <button type="button" class="ll-seg-btn @(activePreset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
-            <button type="button" class="ll-seg-btn @(activePreset == "prevMonth" ? "active" : "")" @onclick="@(() => SetPreset("prevMonth"))">上月</button>
-            <button type="button" class="ll-seg-btn @(activePreset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
-            <button type="button" class="ll-seg-btn @(activePreset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
-            <button type="button" class="ll-seg-btn @(activePreset == "prevYear" ? "active" : "")" @onclick="@(() => SetPreset("prevYear"))">上年</button>
-        </div>
-
-        <div class="ll-company-sel" style="width:136px">
-            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-company-sel" style="width:136px">
-            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
 
         <div class="ll-company-sel" style="width:130px">
             <MudSelect T="string" Value="_dept" ValueChanged="@(v => Set(() => _dept = v))" Placeholder="全部部门"
@@ -292,42 +275,10 @@
 
     FrFilters Filters() => new(_from ?? DateTime.Today, _to ?? DateTime.Today, _toC, _dept, _project);
 
-    (DateTime From, DateTime To) PresetRange(string key)
-    {
-        var d = _view?.WorkDate ?? Book.WorkDate();
-        var monthStart = new DateTime(d.Year, d.Month, 1);
-        var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
-        return key switch
-        {
-            "thisMonth"   => (monthStart, monthStart.AddMonths(1).AddDays(-1)),
-            "prevMonth"   => (monthStart.AddMonths(-1), monthStart.AddDays(-1)),
-            "thisQuarter" => (qStart, qStart.AddMonths(3).AddDays(-1)),
-            "thisYear"    => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31)),
-            "prevYear"    => (new DateTime(d.Year - 1, 1, 1), new DateTime(d.Year - 1, 12, 31)),
-            _             => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31))
-        };
-    }
-
-    string MatchPreset(DateTime from, DateTime to)
-    {
-        foreach (var k in new[] { "thisMonth", "prevMonth", "thisQuarter", "thisYear", "prevYear" })
-        {
-            var r = PresetRange(k);
-            if (r.From == from.Date && r.To == to.Date) return k;
-        }
-        return "";
-    }
-
-    void SetPreset(string key)
-    {
-        var (f, t) = PresetRange(key);
-        Set(() => { _from = f; _to = t; });
-    }
-
+    // The range control sends From, then To: only To reloads, so one pick is one reload.
     void OnFromChanged(DateTime? d)
     {
-        if (d == null) return;
-        Set(() => _from = d);
+        if (d != null) _from = d;
     }
 
     void OnToChanged(DateTime? d)

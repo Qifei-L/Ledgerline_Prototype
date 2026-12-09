@@ -13,6 +13,7 @@ public sealed class InMemoryTradeExtStore : ITradeExtStore
     readonly Dictionary<int, DropShipmentLink> _dropShipments = new();
     readonly Dictionary<int, TieredPriceRule> _priceRules = new();
     readonly List<FulfillmentUndoRecord> _fulfillmentUndos = [];
+    readonly Dictionary<(int BookId, int RuleId), int> _priceRuleLines = new();
 
     int _nextBlanketId = 1;
     int _nextRequisitionId = 1;
@@ -259,6 +260,24 @@ public sealed class InMemoryTradeExtStore : ITradeExtStore
                 return false;
             return _priceRules.Remove(id);
         }
+    }
+
+    public int? FindPriceRuleLine(int bookId, int ruleId)
+    {
+        lock (_lock)
+            return _priceRuleLines.TryGetValue((bookId, ruleId), out var lineId) ? lineId : null;
+    }
+
+    public void SetPriceRuleLine(int bookId, int ruleId, int priceLineId)
+    {
+        lock (_lock)
+            _priceRuleLines[(bookId, ruleId)] = priceLineId;
+    }
+
+    public void RemovePriceRuleLine(int bookId, int ruleId)
+    {
+        lock (_lock)
+            _priceRuleLines.Remove((bookId, ruleId));
     }
 
     // ---------- Fulfillment Undo Records ----------

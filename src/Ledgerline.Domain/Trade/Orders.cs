@@ -313,9 +313,8 @@ public static class OrderOps
         if (item == null) return 0;
         var q = qty > 0 ? qty : 1;
         if (gl.PriceFor(side, item, contactId, currency, q, date) is decimal p) return p;
-        if (side == OrderSide.Sales) return gl.EffectivePrice(item);
-        try { return gl.ResolvePurchasePrice(item, contactId, currency, q, date); }
-        catch (Ledgerline.Domain.Platform.ValidationDomainException) { return 0; }
+        try { return side == OrderSide.Sales ? gl.EffectivePriceIn(item, currency, date) : gl.ResolvePurchasePrice(item, contactId, currency, q, date); }
+        catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.ValidationDomainException) { return 0; }
     }
 
     /// 删除订单：只有还没过账任何东西（没收发货、没开票、没预付款）的未完成订单。
@@ -364,7 +363,7 @@ public static class OrderOps
             if (l.Qty <= 0) throw new ArgumentException($"{item.Name} 的数量要大于 0");
             if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
             var price = l.Price ?? gl.PriceFor(side, item, c.Id, currency, l.Qty, r.Date)
-                ?? (side == OrderSide.Sales ? gl.EffectivePrice(item) : gl.ResolvePurchasePrice(item, c.Id, currency, l.Qty, r.Date));
+                ?? (side == OrderSide.Sales ? gl.EffectivePriceIn(item, currency, r.Date) : gl.ResolvePurchasePrice(item, c.Id, currency, l.Qty, r.Date));
             o.Lines.Add(new OrderLine
             {
                 LineNo = o.Lines.Count + 1, ItemId = item.Id, Qty = l.Qty, Price = price,

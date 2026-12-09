@@ -66,11 +66,6 @@ public class CompanyInfo
     public int AmountDecimals { get; set; } = 2;
     /// 增值税申报截止日: day of the month after the period.
     public int VatDueDay { get; set; } = 15;
-    /// 申报币种 (the currency the tax return is filed in, if not the LCY), its decimals, and where its rate comes from:
-    /// the rate dated the period's last day (or the last one before it) from that source, kept in 申报汇率.
-    public string ReturnCurrency { get; set; } = "";
-    public int ReturnCurrencyDecimals { get; set; } = 2;
-    public string ReturnRateSource { get; set; } = "";
 }
 
 /// An account (or VAT setup) with where it came from: which setup table and which row.
@@ -388,15 +383,6 @@ public class InventorySetup
     public int InterimAccountId { get; set; }
 }
 
-/// 申报汇率 (rate for the return currency): 1 LCY = Rate units of the return currency on Date, from Source (e.g. NBC).
-public class ReturnRate
-{
-    public string Currency { get; set; } = "";
-    public DateTime Date { get; set; }
-    public decimal Rate { get; set; }
-    public string Source { get; set; } = "";
-}
-
 /// 模块 a book can turn off. 总账、税务、应收应付、银行 are the core and always on.
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum BookModule { Trade, Inventory, Manufacturing, Service, Warehouse, FixedAssets, Projects, Approvals, BankRec }
@@ -613,8 +599,6 @@ public partial class BcMaster
     }
     public VatSettings Vat { get; set; } = new();
     public CompanyInfo Company { get; set; } = new();
-    /// 申报汇率: rates for a return filed in another currency (Cambodia: KHR at the NBC month-end rate).
-    public List<ReturnRate> ReturnRates { get; set; } = new();
     public List<GroupCode> VatStatementTemplates { get; set; } = new();
     public List<VatStatementName> VatStatementNames { get; set; } = new();
     public List<VatStatementLine> VatStatementLines { get; set; } = new();
@@ -982,7 +966,7 @@ public partial class BcMaster
             ("SALES", "销售"), ("PURCHASES", "采购"), ("VOUCHER", "普通凭证"), ("RECEIPT", "收款单"), ("PAYMENT", "付款单"), ("ADJCOST", "调整成本"),
             ("REVERSAL", "冲销"), ("CLOSEINC", "结转损益"), ("TRANSFER", "调拨"), ("INVTADJ", "库存调整"), ("VATSTMT", "增值税结算"),
             ("SALESAPPL", "客户分录核销"), ("PURCHAPPL", "供应商分录核销"), ("UNAPPSALES", "撤销客户核销"), ("UNAPPPURCH", "撤销供应商核销"),
-            ("REMINDER", "催款单"), ("FINVOICE", "财务费用通知单"), ("EXCHRATADJ", "汇率调整"), ("BANKREC", "银行对账"), ("PAYMTRECON", "付款对账"),
+            ("REMINDER", "催款单"), ("FINVOICE", "财务费用通知单"), ("EXCHRATADJ", "外币重估"), ("BANKREC", "银行对账"), ("PAYMTRECON", "付款对账"),
         })
             m.SourceCodes.Add(new GroupCode { Id = m.NextId(), Code = code, Description = d });
         foreach (var (code, d) in new[] { ("CORRECT", "更正"), ("ACCRUAL", "计提"), ("RETURN", "退货"), ("WRITEOFF", "核销") })

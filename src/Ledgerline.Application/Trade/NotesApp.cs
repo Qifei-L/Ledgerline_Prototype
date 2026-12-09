@@ -110,7 +110,8 @@ public sealed class NotesApp(BookCommandExecutor exec)
             var cv = p.Error == null ? p.Cv.LastOrDefault() : null;
             if (cv == null) return new NoteTotalsView(p.Error ?? "试过账没有得出往来分录", net, 0m, net, cur, null, baseCur);
             var total = Math.Abs(cv.Amount);
-            return new NoteTotalsView(null, net, total - net, total, cur, d.Currency == "" ? null : Math.Abs(cv.AmountLcy), baseCur);
+            return new NoteTotalsView(null, net, total - net, total, cur, d.Currency == "" ? null : Math.Abs(cv.AmountLcy), baseCur,
+                TradeViews.ParallelTotals(gl, p));
         });
 
     /// 通知单卡片要选的（界面只读）。
@@ -419,7 +420,8 @@ public sealed class NotesApp(BookCommandExecutor exec)
             l.AccountId == 0 ? null : l.AccountId, l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.ChargeNo, l.Description, l.Qty, l.UnitPrice,
             l.Amount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode, l.AssignToDocs.ToList(), l.AssignMethod == ChargeAssignMethod.None ? null : l.AssignMethod,
             l.OrigLine < 0 ? null : l.OrigLine + 1, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.Dept, l.Project, l.LineDiscountPct)).ToList(),
-        n.Dept, n.Project, D(n.VatDate), n.Comment == "" ? null : n.Comment, D(n.DueDate), D(n.DocumentDate), n.CurrencyRate, n.PricesIncludeTax, n.Salesperson, n.ShipTo, n.BillTo);
+        n.Dept, n.Project, D(n.VatDate), n.Comment == "" ? null : n.Comment, D(n.DueDate), D(n.DocumentDate), n.CurrencyRate, n.PricesIncludeTax, n.Salesperson, n.ShipTo, n.BillTo,
+        n.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value));
 
     static PostedNoteView PostedOf(GlBook gl, GlDoc d)
     {

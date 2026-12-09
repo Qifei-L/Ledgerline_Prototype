@@ -80,6 +80,8 @@ else
                             @foreach (var c in ctx.Currencies) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
                         </MudSelect>
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
+                        <ParallelRateFields Date="_date" DocumentDate="_docDate" Values="_parRates" Totals="_totals?.Parallel"
+                                            ValuesChanged="@(v => { _parRates = v; _auto?.EditedNow(); })" />
                         <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="价格含税" Color="Color.Primary" Dense="true" />
                         <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="外部单据号" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudTextField T="string" Value="_comment" ValueChanged="@(v => { _comment = v; _auto?.EditedNow(); })" Label="备注" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -115,6 +117,7 @@ else
                     <Field Label="仓库" Value="@doc.Location" />
                     <Field Label="币种" Value="@(doc.Currency ?? "本位币")" />
                     @if (doc.CurrencyRate != null) { <Field Label="汇率（手填）" Value="@doc.CurrencyRate.Value.ToString("0.######")" /> }
+                    <ParallelRateFields ReadOnly="true" Date="@DateTime.Parse(doc.Date)" Values="doc.ParallelRates" />
                     <Field Label="价格含税" Value="@(doc.PricesIncludeTax ? "是" : "否")" />
                     <Field Label="外部单据号" Value="@doc.ExternalDocumentNo" />
                     <Field Label="备注" Value="@doc.Comment" />
@@ -343,6 +346,11 @@ else
         <DialogContent>
             <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 过账@(_contact == null ? "" : $"，{PartyText} {_contact}")：</MudText>
             <MudText>@Lines().Count() 行：<TotalsLine Totals="_totals" LineNet="total" /></MudText>
+            @foreach (var pt in _totals?.Parallel ?? [])
+            {
+                var pr = _parRates != null && _parRates.TryGetValue(pt.Currency, out var typedRate) ? $"按单据上填的汇率 {typedRate:#,0.######}" : "按汇率表";
+                <MudText Typo="Typo.body2">@pt.Currency 合计 <b class="ll-num">@pt.Gross.ToString($"N{pt.Decimals}")</b>，税额 <b class="ll-num">@pt.Tax.ToString($"N{pt.Decimals}")</b>（@pr）</MudText>
+            }
             <CorrectionBanner DraftNo="@_no" Chain="true" />
         </DialogContent>
         <DialogActions>
@@ -493,6 +501,8 @@ else
     List<LineEdit> _lines = [new()];
     DateTime? _date, _due, _vatDate, _docDate;
     decimal? _rate;
+    /// 平行币种汇率：币种 → 1 本位币 = ? 该币种（只放手填的）。
+    Dictionary<string, decimal>? _parRates;
     bool _incl;
     string? _person, _shipTo, _billTo;
     string? _contact, _location, _currency, _ext, _comment, _err, _terms, _reason, _dept, _project;
@@ -522,6 +532,7 @@ else
             _terms = d.PaymentTerms; _reason = d.ReasonCode; _vatDate = d.VatDate == null ? null : DateTime.Parse(d.VatDate); _dept = d.Dept; _project = d.Project;
             _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate); _rate = d.CurrencyRate; _incl = d.PricesIncludeTax; _person = d.Salesperson;
             _shipTo = d.ShipTo; _billTo = d.BillTo;
+            _parRates = d.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value);
             var items = Inventory.ItemChoices(Book.Me);
             _lines = d.Lines.Select(l => new LineEdit
             {
@@ -541,7 +552,7 @@ else
             _date = ctx.PostDate; _due = null; _contact = null; _currency = null; _ext = null; _comment = null; _lines = [new()];
             _location = ctx.DefaultLocation;
             _terms = null; _reason = null; _vatDate = null; _docDate = null; _rate = null; _incl = false; _person = null; _dept = null; _project = null; _totals = null;
-            _shipTo = null; _billTo = null;
+            _shipTo = null; _billTo = null; _parRates = null;
         }
     }
 
@@ -754,7 +765,7 @@ else
                     VatBaseAmount: l.VatBase)
             };
         }).ToList(), _reason, _vatDate, _terms, _dept, _project, DocumentDate: _docDate, CurrencyRate: string.IsNullOrEmpty(_currency) ? null : _rate,
-        PricesIncludeTax: _incl, Salesperson: _person, ShipTo: _shipTo, BillTo: _billTo);
+        PricesIncludeTax: _incl, Salesperson: _person, ShipTo: _shipTo, BillTo: _billTo, ParallelRates: _parRates);
 
     /// 采购：换仓库时，收货地址还空着就带出这个仓库的地址。
     void ShipFromLocation()

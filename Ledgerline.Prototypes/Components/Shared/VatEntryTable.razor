@@ -29,7 +29,7 @@
     }
     static string Unrealized(VatEntry v) => v.IsUnrealized ? $"{v.UnrealizedAmount:N2}（剩 {v.RemainingUnrealizedAmount:N2}）" : v.UnrealizedEntryNo != 0 ? $"实现 #{v.UnrealizedEntryNo}" : "";
 
-    List<DataCol<VatEntry>> Cols => _cols ??=
+    List<DataCol<VatEntry>> Cols => _cols ??= WithParallel(
     [
         DataCol<VatEntry>.Int("no", "序号", v => v.No, Id: true),
         DataCol<VatEntry>.Date("vatDate", "增值税日期", v => v.VatDate),
@@ -54,6 +54,25 @@
         DataCol<VatEntry>.Text("closedBy", "结算分录号", v => v.ClosedByNo != 0 && v.ClosedByNo != v.No ? "#" + v.ClosedByNo : "", Default: false,
             Href: v => $"/tax/entries?no={v.ClosedByNo}"),
         DataCol<VatEntry>.Text("reversal", "冲销", v => v.ReversalOfNo != 0 ? "冲 #" + v.ReversalOfNo : v.ReversedByNo != 0 ? "被 #" + v.ReversedByNo + " 冲" : "", Default: false),
-    ];
+    ]);
     List<DataCol<VatEntry>>? _cols;
+
+    /// 账套有平行币种时，税额后面每个平行币种两列：平行币种税基、税额（和本位币同号），页脚合计。
+    List<DataCol<VatEntry>> WithParallel(List<DataCol<VatEntry>> cols)
+    {
+        IReadOnlyList<Ledgerline.Application.Ledger.ParallelRatePick> pars;
+        try { pars = Ledger.ParallelRates(Book.Me, DateTime.Today, null); }
+        catch (Exception) { pars = []; }
+        var at = cols.FindIndex(c => c.Key == "amount") + 1;
+        cols.InsertRange(at, pars.SelectMany(p =>
+        {
+            var slot = p.Slot;
+            return new[]
+            {
+                DataCol<VatEntry>.Number($"parBase{slot}", $"{p.Currency} 税基", v => v.Par(VatAmountType.Base, slot), Format: $"N{p.Decimals}", Sum: true, MinWidth: 110),
+                DataCol<VatEntry>.Number($"parAmount{slot}", $"{p.Currency} 税额", v => v.Par(VatAmountType.Amount, slot), Format: $"N{p.Decimals}", Sum: true, MinWidth: 110),
+            };
+        }));
+        return cols;
+    }
 }

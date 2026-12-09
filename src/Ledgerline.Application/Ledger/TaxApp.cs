@@ -28,8 +28,6 @@ public sealed record TaxCalcLineView(int TaxId, string Code, string Name, TaxAmo
     decimal Charged, decimal IntoLine, TaxTrigger Trigger, IReadOnlyList<TaxCalcPartView> Parts);
 public sealed record TaxCalcPartView(int Line, decimal Percent, string EntryType, decimal Base, decimal Amount, string Account, bool NonDeductible,
     string? WaitsOn, IReadOnlyList<string> Tags);
-public sealed record ReturnCurrencyView(CompanyView Company, IReadOnlyList<ReturnRateView> Rates);
-public sealed record ReturnRateView(string Currency, string Date, decimal Rate, string Source);
 
 public sealed record StmtLineView(int LineNo, string RowNo, string Description, string Type, string AccountTotaling, string? PostingType, string TaxCodes,
     string AmountType, string RowTotaling, string Tags, string Formula, string CarryBox, bool CalcOppositeSign, bool Print, string BoxNo, decimal? Amount);
@@ -41,8 +39,9 @@ public sealed record StatementPreviewView(string Template, string Name, string F
 public sealed record VatSettlementPageData(List<VatReturnPeriod> Periods, string DefaultPeriod, VatReturnPeriod? Period, SettleResult? Preview,
     string SettlementAccount, int SettlementAccountId, List<GlRegister> Registers, IReadOnlyDictionary<int, List<GlEntry>> RegisterEntries,
     IReadOnlyDictionary<int, GlEntry?> FirstEntries, IReadOnlyDictionary<int, string> TaxLabels, NamesView Names);
-/// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间、工作日期。
-public sealed record VatStatementPageHead(List<VatStatementName> Names, List<VatReturnPeriod> Periods, string DefaultPeriod, DateTime WorkDate);
+/// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间、工作日期、可选的币种（本位币在前，再是各平行币种）。
+public sealed record VatStatementPageHead(List<VatStatementName> Names, List<VatReturnPeriod> Periods, string DefaultPeriod, DateTime WorkDate,
+    IReadOnlyList<string> Currencies);
 /// 预扣税页（界面只读）：按申报表汇总行、预扣税分录、预扣税种、按单号的单据系统号、名称表。
 public sealed record WhtPageData(List<WhtFormLine> Lines, List<WhtEntry> Rows, List<Tax> Taxes, IReadOnlyDictionary<string, int> Docs, NamesView Names);
 /// 增值税申报卡片（界面只读）：申报、申报期间、报表行、期间内的增值税分录（不含结算）、本位币。
@@ -140,14 +139,6 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), AuditAction.TaxTaxPaymentPosted,
             gl => LedgerViews.Doc(gl, gl.PostTaxPayment(r)), v => v.No);
 
-    public ReturnCurrencyView ReturnCurrency(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => new ReturnCurrencyView(LedgerViews.Company(gl.Company),
-            gl.M.ReturnRates.Select(x => new ReturnRateView(x.Currency, D(x.Date), x.Rate, x.Source)).ToList()));
-
-    public CompanyView SetReturnCurrency(Caller c, ReturnCurrencyReq r) =>
-        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.TaxReturnCurrencyChanged,
-            gl => LedgerViews.Company(GlOps.SetReturnCurrency(gl.M, r)), v => v.ReturnCurrency);
-
     // ---------- 增值税明细、申报表 ----------
 
     public IReadOnlyList<VatEntryView> VatEntries(Caller c, DateTime? from, DateTime? to, string? type, string? taxCode, bool? closed, string? doc, string? tag) =>
@@ -166,30 +157,41 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), AuditAction.TaxVatStatementSaved,
             gl => GlOps.PutVatStatement(gl.M, template, name, r).Select(l => StmtLine(l)).ToList(), _ => $"{template} / {name}");
 
-    public StatementPreviewView StatementPreview(Caller c, string template, string name, DateTime from, DateTime to, string? selection, bool? returnCurrency) =>
+    /// 增值税报表试算：currency 空或本位币 = 本位币金额；平行币种 = 各分录上的该平行币种金额加总（Rate 不再有，为 null）。
+    public StatementPreviewView StatementPreview(Caller c, string template, string name, DateTime from, DateTime to, string? selection, string? currency) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
-            var conv = returnCurrency == true ? gl.ReturnConversion(to) : null;
-            return new StatementPreviewView(template, name, D(from), D(to), selection ?? "all", conv?.Currency ?? gl.Company.Currency, conv?.Rate,
-                gl.CalcStatement(template, name, from, to, selection ?? "all", conv).Select(x => StmtLine(x.Line, x.Amount, true)).ToList());
+            var slot = StatementSlot(gl, currency);
+            return new StatementPreviewView(template, name, D(from), D(to), selection ?? "all", slot is { } s ? gl.ParallelOf(s).Currency : gl.Company.Currency, null,
+                gl.CalcStatement(template, name, from, to, selection ?? "all", slot).Select(x => StmtLine(x.Line, x.Amount, true)).ToList());
         });
 
     /// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间（第一个有增值税分录的未关闭期间，否则最后一个期间，
-    /// 再否则工作日期的年份）、工作日期。
+    /// 再否则工作日期的年份）、工作日期、可选的币种（本位币和各平行币种）。
     public VatStatementPageHead StatementPageHead(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => new VatStatementPageHead(gl.M.VatStatementNames.ToList(), gl.VatPeriods.ToList(),
             (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.Any(v => v.VatDate >= p.Start && v.VatDate <= p.End))
                 ?? gl.VatPeriods.LastOrDefault())?.No ?? gl.WorkDate.Year.ToString(),
-            gl.WorkDate));
+            gl.WorkDate, [gl.Company.Currency, .. gl.M.ParallelCurrencies.Select(p => p.Currency)]));
 
-    /// 增值税申报报表页的结果（界面只读）：按申报币种时的折算（不按时为 null）和各行金额。
+    /// 增值税申报报表页的结果（界面只读）：金额的币种和小数位、各行金额。currency 是本位币（或空）时按本位币；
+    /// 是平行币种时加总各分录上的该平行币种金额（每笔过账时按它自己日期的汇率换算好的）。
     /// 模板配置不对时报 ArgumentException（页面照旧显示「报表计算异常」）。
-    public (ReturnConv? Conv, List<VatStmtRow> Rows) StatementPageRun(Caller c, string template, string name, DateTime from, DateTime to, string selection, bool returnCurrency) =>
+    public (string Currency, int Decimals, List<VatStmtRow> Rows) StatementPageRun(Caller c, string template, string name, DateTime from, DateTime to,
+        string selection, string? currency) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
-            var conv = returnCurrency ? gl.ReturnConversion(to) : null;
-            return (conv, gl.CalcStatement(template, name, from, to, selection, conv));
+            var slot = StatementSlot(gl, currency);
+            var p = slot is { } s ? gl.ParallelOf(s) : null;
+            return (p?.Currency ?? gl.Company.Currency, p?.Decimals ?? gl.Company.AmountDecimals, gl.CalcStatement(template, name, from, to, selection, slot));
         });
+
+    /// 增值税报表用哪个币种：空或本位币 = null（本位币），否则是平行币种的位置（不是平行币种时报错）。
+    static int? StatementSlot(GlBook gl, string? currency)
+    {
+        var code = (currency ?? "").Trim().ToUpperInvariant();
+        return code == "" || code == gl.Company.Currency ? null : gl.ParallelOf(code).Slot;
+    }
 
     public IReadOnlyList<VatEntryView> StatementEntries(Caller c, string template, string name, int lineNo, DateTime from, DateTime to, string? selection) =>
         exec.Read(c, Permissions.TaxRead, gl =>

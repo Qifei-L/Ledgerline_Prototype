@@ -15,6 +15,9 @@ public static class DemoBook
     static LineReq J(string acc, decimal debit, decimal credit, string memo, List<AllocReq>? alloc = null) =>
         new(null, 0, 0, null, acc, debit, credit, memo, Allocations: alloc);
 
+    /// A voucher line on the 工行 bank account: the bank ledger records it and posts its G/L account (1002 is a control account).
+    static LineReq B(decimal debit, decimal credit, string memo) => new(null, 0, 0, null, null, debit, credit, memo, Bank: "工行");
+
     /// Move the allowed posting period the way an accountant would (logged in the change log).
     static void Period(GlBook gl, DateTime? from, DateTime? to, DateTime when)
     {
@@ -375,7 +378,7 @@ public static class DemoBook
         gl.Notes.Add("付款容差：Pacific Trading 11-19 付 7,195（发票 7,200，对方银行扣 5 元），5 ≤ 容差（0.5%，最多 10 元），差额记 660306 并结清发票。未实现增值税：杭州设计院 11-06 发票用「13%收款时」，11-19 收一半，实现一半销项税 390（增值税分录有一条「收付款」类型的实现分录），11 月申报第 1 栏、第 4 栏含这笔实现的税基 3,000 和税额 390（报表行 15、45），未实现的一半不进申报。");
         gl.Notes.Add("应付：上海钢材供应 06-30 的 50,000 付款单先核销到当时未付的发票，剩下的预付款 11-10 用「过账核销」核销到 11 月两张发票；10-15 直接付款结清 7、8 月到期发票。");
         gl.Notes.Add("未核销 / 多付的付款（付款分录剩余金额不为 0，留在未结清分录里，冲减余额和账龄）：上海钢材供应 11-12 付 10,000 没有指定核销对象，整笔留着；11-16 付 15,000 核销到 PI-026（13,108），发票结清，多付的 1,892 留在付款分录上。华东机械 11-17 收 5,000 没有指定核销对象；11-21 收 9,000 核销到 SI-024（8,475），在折扣期内拿了 2% 折扣 169.50，多收的 694.50 留在收款分录上。看 应付 › 供应商 › 上海钢材供应、应收 › 客户 › 华东机械 的「未结清分录」。");
-        gl.Notes.Add("外币（USD，汇率 08-01 7.10 → 09-01 7.15 → 09-30 7.20 → 10-31 7.05 → 11-15 7.12）：Lakeside Engineering 08-05 发票 USD 10,000（71,000）；09-05 收 4,000（已实现收益 200）；09-30 调整剩余 6,000（未实现收益 600），10-31 再调（未实现损失 900）；11-15 收 6,000（冲回未实现 300，已实现收益 120）。Global Freight（费用账单 08-20 USD 5,000）同样走一遍，方向相反。中行美元户也按月调整。11-30 的调整没过账：在 总账 › 汇率调整 里预览。");
+        gl.Notes.Add("外币（USD，汇率 08-01 7.10 → 09-01 7.15 → 09-30 7.20 → 10-31 7.05 → 11-15 7.12）：Lakeside Engineering 08-05 发票 USD 10,000（71,000）；09-05 收 4,000（已实现收益 200）；09-30 调整剩余 6,000（未实现收益 600），10-31 再调（未实现损失 900）；11-15 收 6,000（冲回未实现 300，已实现收益 120）。Global Freight（费用账单 08-20 USD 5,000）同样走一遍，方向相反。中行美元户也按月调整。11-30 的调整没过账：在 总账 › 外币重估 里预览。");
         gl.M.Clock = null;
     }
 
@@ -478,9 +481,9 @@ public static class DemoBook
         GlOps.Post(gl, new("manual", D(y, 11, 10), null, null, null,
         [
             J("6602", 3600, 0, "电费", [new("6602", 50, "销售部", null), new("6602", 30, "采购部", null), new("6602", 20, "管理部", null)]),
-            J("1002", 0, 3600, "电费")
+            B(0, 3600, "电费")
         ]));
-        var dup = GlOps.Post(gl, new("manual", D(y, 11, 20), null, null, null, [J("6602", 450, 0, "重复录入的快递费"), J("1002", 0, 450, "重复录入的快递费")]));
+        var dup = GlOps.Post(gl, new("manual", D(y, 11, 20), null, null, null, [J("6602", 450, 0, "重复录入的快递费"), B(0, 450, "重复录入的快递费")]));
         gl.ReverseTransaction(gl.Entries.First(e => e.DocId == dup.Id).No, reason: "CORRECT");
 
         // Direct mid-year receipts, payments, bank fee voucher, and year-end wage accrual voucher
@@ -546,10 +549,10 @@ public static class DemoBook
         GlOps.Post(gl, new("manual", D(2026, 11, 10), null, null, null,
         [
             J("6602", 3000, 0, "电费", [new("6602", 50, "销售部", null), new("6602", 30, "采购部", null), new("6602", 20, "管理部", null)]),
-            J("1002", 0, 3000, "电费")
+            B(0, 3000, "电费")
         ]));
         // Two reversals to compare turnover: opposite side (credit 500) and red ink (debit −800).
-        var dup = GlOps.Post(gl, new("manual", D(2026, 11, 12), null, null, null, [J("6602", 500, 0, "重复录入的快递费"), J("1002", 0, 500, "重复录入的快递费")]));
+        var dup = GlOps.Post(gl, new("manual", D(2026, 11, 12), null, null, null, [J("6602", 500, 0, "重复录入的快递费"), B(0, 500, "重复录入的快递费")]));
         gl.ReverseTransaction(gl.Entries.First(e => e.DocId == dup.Id).No, correction: false, reason: "CORRECT");
         var batch = GlOps.Post(gl, new("manual", D(2026, 11, 13), null, null, null, [J("6602", 800, 0, "错误的批次"), J("2241", 0, 800, "错误的批次")]));
         gl.ReverseRegister(batch.RegisterNo, correction: true, reason: "CORRECT");

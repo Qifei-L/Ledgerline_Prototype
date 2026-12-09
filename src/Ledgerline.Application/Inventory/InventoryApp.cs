@@ -786,6 +786,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     public int PutInventorySetup(Caller c, InventorySetupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.InventoryPostingSetupSaved, gl =>
         {
+            gl.RequireKind(r.Inventory, AccKind.Inventory, "存货过账设置的存货科目");
             GlOps.PutInventorySetup(gl.M, r);
             return gl.M.InventorySetups.Count;
         });
@@ -1096,7 +1097,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             foreach (var v in gl.Values.Where(v => v.IsAdjustment && (item == null || v.ItemId == item)))
             {
                 var src = gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1);
-                list.Add(new("已过账", v.Date, v.DocNo, src != null ? $"/gl/doc/{src.DocId}" : null, v.ItemId, src != null ? $"{src.DocNo} 的成本已按最新入库成本重算" : "已按最新入库成本重算", v.InvAccountId, v.OffsetAccountId, v.Amount, v.IleNo.Value));
+                list.Add(new("已过账", v.Date, v.DocNo, src != null ? $"/gl/doc/{src.DocId}" : null, v.ItemId, "按最新入库成本重算", v.InvAccountId, v.OffsetAccountId, v.Amount, v.IleNo.Value));
             }
             var it = item is { } id ? gl.M.ItemById(id) : null;
             return new AdjustListData(list.OrderBy(r => r.Status == "待调整" ? 0 : 1).ThenByDescending(r => r.Date).ToList(), it?.No, it?.Name, Ledger.NamesView.Of(gl));

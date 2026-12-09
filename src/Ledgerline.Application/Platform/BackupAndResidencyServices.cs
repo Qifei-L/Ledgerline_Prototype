@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Abstractions;
+using Ledgerline.Domain.Abstractions.BookStore;
 using Ledgerline.Domain.Files;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.Abstractions.ManagementStore;
@@ -33,26 +34,27 @@ public sealed class InMemorySnapshotBackupService : IBackupService
     };
 
     readonly object _lock = new();
-    readonly Dictionary<string, BackupPayload> _backups = new(StringComparer.OrdinalIgnoreCase);
+    /// 备份存放处：默认在内存里（json 模式）；postgres 模式换成管理库的表。
+    readonly IBackupStore _backups;
     readonly MultiBookManager _books;
     readonly IBookRegistryStore _registry;
     readonly ISnapshotUpgradeRunner? _upgradeRunner;
+    readonly IBookLifecycleStore? _lifecycle;
     readonly int _defaultRetention;
-
-    sealed record BackupPayload(
-        BookBackupRecord Meta,
-        byte[] SnapshotUtf8,
-        BookRecord SourceBookCopy);
 
     public InMemorySnapshotBackupService(
         MultiBookManager books,
         IBookRegistryStore registry,
         IOptions<LedgerlineRuntimeOptions>? options = null,
-        ISnapshotUpgradeRunner? upgradeRunner = null)
+        ISnapshotUpgradeRunner? upgradeRunner = null,
+        IBookLifecycleStore? lifecycle = null,
+        IBackupStore? backups = null)
     {
         _books = books;
         _registry = registry;
         _upgradeRunner = upgradeRunner;
+        _lifecycle = lifecycle;
+        _backups = backups ?? new InMemoryBackupStore();
         _defaultRetention = Math.Max(1, options?.Value.BackupRetentionCount ?? 7);
     }
 
@@ -63,10 +65,13 @@ public sealed class InMemorySnapshotBackupService : IBackupService
 
         var gl = _books.GetLiveBook(bookId);
         byte[] payloadBytes;
+        byte[]? moduleData;
         lock (gl)
         {
             var snapshot = gl.ToSnapshot();
             payloadBytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOpts);
+            // 数据库模式：账本快照以外的模块表内容和快照同一刻取（json 模式为 null）。
+            moduleData = _lifecycle?.ExportModuleData(bookId);
         }
 
         var sha256 = Convert.ToHexString(SHA256.HashData(payloadBytes)).ToLowerInvariant();
@@ -78,15 +83,15 @@ public sealed class InMemorySnapshotBackupService : IBackupService
             SourceBookCode: rec.Code,
             SourceBookName: rec.Name,
             CreatedAtUtc: createdAt,
-            SizeBytes: payloadBytes.LongLength,
+            SizeBytes: payloadBytes.LongLength + (moduleData?.LongLength ?? 0),
             Sha256: sha256,
             IsAutomatic: automatic,
             Notes: notes?.Trim() ?? (automatic ? "自动定时快照备份" : "手动快照备份"));
 
         lock (_lock)
         {
-            _backups[backupId] = new BackupPayload(meta, payloadBytes, rec.Clone());
-            PruneLocked(bookId, _defaultRetention);
+            _backups.Save(new StoredBackup(meta, payloadBytes, rec.Clone(), moduleData));
+            _backups.Prune(bookId, _defaultRetention);
         }
 
         return meta;
@@ -96,7 +101,7 @@ public sealed class InMemorySnapshotBackupService : IBackupService
     {
         lock (_lock)
         {
-            return _backups.TryGetValue(backupId?.Trim() ?? "", out var found) ? found.Meta : null;
+            return _backups.Find(backupId?.Trim() ?? "")?.Meta;
         }
     }
 
@@ -104,26 +109,17 @@ public sealed class InMemorySnapshotBackupService : IBackupService
     {
         lock (_lock)
         {
-            IEnumerable<BackupPayload> query = _backups.Values;
-            if (bookId is int bid)
-                query = query.Where(b => b.Meta.SourceBookId == bid);
-
-            return query
-                .OrderByDescending(b => b.Meta.CreatedAtUtc)
-                .ThenByDescending(b => b.Meta.BackupId, StringComparer.Ordinal)
-                .Select(b => b.Meta)
-                .ToList();
+            return _backups.List(bookId);
         }
     }
 
     public BackupRestoreSource OpenForRestore(string backupId)
     {
-        BackupPayload entry;
+        StoredBackup entry;
         lock (_lock)
         {
-            if (!_backups.TryGetValue(backupId?.Trim() ?? "", out var found))
-                throw new NotFoundDomainException($"备份不存在：{backupId}");
-            entry = found;
+            entry = _backups.Find(backupId?.Trim() ?? "")
+                ?? throw new NotFoundDomainException($"备份不存在：{backupId}");
         }
 
         // Verify payload integrity before mutating any registry state
@@ -137,14 +133,14 @@ public sealed class InMemorySnapshotBackupService : IBackupService
         if (_upgradeRunner != null && snapshot.Format < GlSnapshot.CurrentFormat)
             _upgradeRunner.Upgrade(snapshot, dryRun: false);
 
-        return new BackupRestoreSource(entry.Meta, snapshot, entry.SourceBookCopy.Clone());
+        return new BackupRestoreSource(entry.Meta, snapshot, entry.SourceBook.Clone(), entry.ModuleData);
     }
 
     public int PruneOldBackups(int bookId, int keepCount = 7)
     {
         lock (_lock)
         {
-            return PruneLocked(bookId, Math.Max(1, keepCount));
+            return _backups.Prune(bookId, Math.Max(1, keepCount));
         }
     }
 
@@ -152,24 +148,8 @@ public sealed class InMemorySnapshotBackupService : IBackupService
     {
         lock (_lock)
         {
-            return _backups.Remove(backupId?.Trim() ?? "");
+            return _backups.Delete(backupId?.Trim() ?? "");
         }
-    }
-
-    int PruneLocked(int bookId, int keepCount)
-    {
-        var toRemove = _backups.Values
-            .Where(b => b.Meta.SourceBookId == bookId)
-            .OrderByDescending(b => b.Meta.CreatedAtUtc)
-            .ThenByDescending(b => b.Meta.BackupId, StringComparer.Ordinal)
-            .Skip(keepCount)
-            .Select(b => b.Meta.BackupId)
-            .ToList();
-
-        foreach (var id in toRemove)
-            _backups.Remove(id);
-
-        return toRemove.Count;
     }
 }
 
@@ -192,13 +172,15 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
     ];
 
     readonly object _lock = new();
-    readonly Dictionary<int, BookResidencyAssignment> _explicit = new();
+    /// 管理员明确分配过的区域：默认在内存里（json 模式）；postgres 模式换成管理库的表。
+    readonly IResidencyStore _explicit;
     readonly IBookRegistryStore _registry;
 
     /// 只做技术活：权限和审计在应用层 InfraRuntimeApp 里。
-    public InMemoryDataResidencyService(IBookRegistryStore registry)
+    public InMemoryDataResidencyService(IBookRegistryStore registry, IResidencyStore? store = null)
     {
         _registry = registry;
+        _explicit = store ?? new InMemoryResidencyStore();
     }
 
     public IReadOnlyList<DataRegionDef> ListRegions() => BuiltInRegions;
@@ -210,7 +192,7 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
 
         lock (_lock)
         {
-            if (_explicit.TryGetValue(bookId, out var assigned))
+            if (_explicit.Find(bookId) is { } assigned)
                 return assigned with { BookCode = book.Code };
         }
 
@@ -225,7 +207,7 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
             var result = new List<BookResidencyAssignment>(books.Count);
             foreach (var book in books)
             {
-                result.Add(_explicit.TryGetValue(book.Id, out var assigned)
+                result.Add(_explicit.Find(book.Id) is { } assigned
                     ? assigned with { BookCode = book.Code }
                     : DeriveDefault(book));
             }
@@ -261,7 +243,7 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
 
         lock (_lock)
         {
-            _explicit[book.Id] = assignment;
+            _explicit.Save(assignment);
         }
 
         return assignment;

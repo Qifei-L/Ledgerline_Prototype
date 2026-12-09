@@ -32,7 +32,7 @@
                 }
                 else
                 {
-                    <MudTextField T="string" Value="@_item.No" Label="编号（在卡片上用「改编号」修改）" Disabled="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField T="string" @bind-Value="_no" Label="编号" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 }
                 <MudSelect T="ItemType" @bind-Value="_type" Label="类型" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem T="ItemType" Value="ItemType.Inventory">库存</MudSelectItem>
@@ -166,12 +166,14 @@
     [Parameter] public int? Id { get; set; }
     record ItemHead(int Id, string No, string Name, string? Category);
     ItemHead? _item;
+    /// 编号 on edit: changed here like any other field (saved first, so a code already in use stops the save).
+    string _no = "";
     string _start = "";
     string Title => _item == null ? "新建商品" : $"编辑商品 {_item.No} · {_item.Name}";
 
     /// Something changed that leaving would lose.
     bool Dirty => !_saved && Snap() != _start;
-    string Snap() => string.Join("|", _name, _type, _unit, _costing, _genProd, _tracking, _calc, _template, _category, _invGroup,
+    string Snap() => string.Join("|", _no, _name, _type, _unit, _costing, _genProd, _tracking, _calc, _template, _category, _invGroup,
         string.Join(",", _salesTaxes), string.Join(",", _purchaseTaxes), _price, _profit, _standardCost, _indirect, _gross, _net, _volume,
         _blocked, _salesBlocked, _purchaseBlocked, _barcode, _policy, _point, _reorderQty, _maxInv, _vendor, _lead, _safety);
 
@@ -197,7 +199,7 @@
             _item = found == null ? null : new ItemHead(found.Id, found.No, found.Name, found.Category);
             if (found is { } i)
             {
-                _name = i.Name; _type = i.Type; _unit = i.Unit; _category = i.Category; _tracking = i.Tracking;
+                _no = i.No; _name = i.Name; _type = i.Type; _unit = i.Unit; _category = i.Category; _tracking = i.Tracking;
                 _costing = i.Costing; _genProd = i.GenProd == "" ? null : i.GenProd; _invGroup = i.InvGroup == "" ? null : i.InvGroup;
                 _salesTaxes = Codes(i.SalesTaxIds); _purchaseTaxes = Codes(i.PurchaseTaxIds);
                 _price = i.UnitPrice; _profit = i.ProfitPercent; _standardCost = i.StandardCost; _indirect = i.IndirectCostPercent;
@@ -257,6 +259,11 @@
         {
             // 补货 is checked first (the same rules PutPlanning applies), so a bad value stops the save before the item changes.
             if (planningOn && _policy != "none" && PlanningError() is { } pe) throw new ArgumentException(pe);
+            if (_item != null && _no.Trim() != _item.No)
+            {
+                Inventory.RenameItemCode(Book.Me, _item.Id, new RenameCodeReq(_no.Trim()));
+                _item = _item with { No = _no.Trim() };
+            }
             // 商品和它的补货参数一起改：一处出错整笔退回。
             // AddItem copies the template first, then the form's own choices (shown after the template filled them) win.
             var planning = planningOn && _policy != "none"

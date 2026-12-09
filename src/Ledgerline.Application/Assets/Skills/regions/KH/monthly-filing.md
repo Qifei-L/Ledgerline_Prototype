@@ -5,7 +5,7 @@
 ## 步骤
 
 1. 月末先结账到能出数（见 accounting/month-end），预缴利润税凭证已过账（prepayment-of-profit-tax）。
-2. 核对增值税：`view_report` 12 VAT Statement，`statement_name` 用账套里的月度申报表（`list_records` 表 `vat_statement_name` 查名称，如“月度申报”），`starting_date` / `ending_date` 为当月。申报币种 KHR 和 NBC 汇率在账套设置里（报表按设置换算）。
+2. 核对增值税：`view_report` 12 VAT Statement，`statement_name` 用账套里的月度申报表（`list_records` 表 `vat_statement_name` 查名称，如“月度申报”），`starting_date` / `ending_date` 为当月。瑞尔金额用平行币种 KHR：每笔分录过账时已按它自己日期的 NBC 汇率换算好，报表选币种 KHR 时直接加总。
 3. 预扣税：`view_report` 50100 WHT Report（当月），按申报表汇总我方代扣的税款和证明号。
 4. 增值税申报单（VAT Return，表 `vat_report_header`；申报期间表 `vat_return_period`）：
    - 新建（`insert_record`）或打开当月申报单，`run_operation` `vat_return_suggest_lines`（`key: {no}`）按申报表生成行；

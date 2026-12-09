@@ -86,6 +86,8 @@ else
                             @foreach (var c in ctx.Currencies.Where(c => c != ctx.BaseCurrency)) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
                         </MudSelect>
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
+                        <ParallelRateFields Date="_date" DocumentDate="_docDate" Values="_parRates" Totals="_totals?.Parallel"
+                                            ValuesChanged="@(v => { _parRates = v; _auto?.EditedNow(); })" />
                         <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="价格含税" Color="Color.Primary" Dense="true" />
                         <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="外部单据号" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true"
@@ -126,6 +128,7 @@ else
                     <Field Label="仓库" Value="@doc.Location" />
                     <Field Label="币种" Value="@(doc.Currency ?? $"本位币（{ctx.BaseCurrency}）")" />
                     @if (doc.CurrencyRate != null) { <Field Label="汇率（手填）" Value="@doc.CurrencyRate.Value.ToString("0.######")" /> }
+                    <ParallelRateFields ReadOnly="true" Date="@DateTime.Parse(doc.Date)" Values="doc.ParallelRates" />
                     <Field Label="价格含税" Value="@(doc.PricesIncludeTax ? "是" : "否")" />
                     <Field Label="外部单据号" Value="@doc.ExternalDocumentNo" />
                     <Field Label="原因代码" Value="@doc.ReasonCode" />
@@ -384,6 +387,11 @@ else
                 <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 过账@(_contact == null ? "" : $"，{PartyText} {_contact}")：</MudText>
                 <MudText>@Lines().Count() 行，不含税 <b>@t.Net.ToString("N2")</b>，税额 <b>@t.Tax.ToString("N2")</b>，含税合计 <b>@t.Total.ToString("N2")</b> @t.Currency</MudText>
                 @if (t.TotalLcy is { } lcy) { <MudText>本位币 <b>@lcy.ToString("N2")</b> @t.BaseCurrency</MudText> }
+                @foreach (var pt in t.Parallel ?? [])
+                {
+                    var pr = _parRates != null && _parRates.TryGetValue(pt.Currency, out var typedRate) ? $"按单据上填的汇率 {typedRate:#,0.######}" : "按汇率表";
+                    <MudText Typo="Typo.body2">@pt.Currency 合计 <b>@pt.Gross.ToString($"N{pt.Decimals}")</b>，税额 <b>@pt.Tax.ToString($"N{pt.Decimals}")</b>（@pr）</MudText>
+                }
             }
             <CorrectionBanner DraftNo="@_no" Chain="true" />
         </DialogContent>
@@ -579,6 +587,8 @@ else
     List<LineEdit> _lines = [new()];
     DateTime? _date, _vatDate, _due, _docDate;
     decimal? _rate;
+    /// 平行币种汇率：币种 → 1 本位币 = ? 该币种（只放手填的）。
+    Dictionary<string, decimal>? _parRates;
     bool _incl;
     string? _person, _shipTo, _billTo;
     bool InclNow(bool open, DraftNoteView? doc) => open ? _incl : doc?.PricesIncludeTax == true;
@@ -618,6 +628,7 @@ else
             _due = d.DueDate == null ? null : DateTime.Parse(d.DueDate);
             _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate); _rate = d.CurrencyRate; _incl = d.PricesIncludeTax; _person = d.Salesperson;
             _shipTo = d.ShipTo; _billTo = d.BillTo;
+            _parRates = d.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value);
             var items = Inventory.ItemChoices(Book.Me);
             _lines = d.Lines.Select(l => new LineEdit
             {
@@ -644,6 +655,7 @@ else
             var ctx = Ctx();
             _date = ctx.PostDate; _contact = null; _currency = null; _ext = null; _appliesTo = null; _reason = null; _exact = true;
             _dept = null; _project = null; _comment = null; _vatDate = null; _due = null; _docDate = null; _rate = null; _incl = false; _person = null; _shipTo = null; _billTo = null; _lines = [new()];
+            _parRates = null;
             _location = ctx.DefaultLocation;
         }
     }
@@ -872,7 +884,7 @@ else
                 OrigLine: l.OrigLine >= 0 ? l.OrigLine : null, OrigIleNo: l.OrigIleNo != 0 ? l.OrigIleNo : null, Dept: dept, Project: project,
                 LineDiscountPct: l.Disc == 0 ? null : l.Disc);
         }).ToList(),
-        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo);
+        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo, _parRates);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address); default prices,
     /// default taxes and units come back onto the page. Returns null when saved, else the reason.

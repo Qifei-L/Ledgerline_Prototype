@@ -32,17 +32,12 @@ public sealed class ChainedSecretProvider : ISecretProvider
 
     readonly object _lock = new();
     readonly byte[] _masterKey;
-    readonly Dictionary<string, EncryptedSecretEntry> _vault = new(StringComparer.OrdinalIgnoreCase);
+    /// 加密后的条目存放处：默认在内存里；postgres 模式换成管理库的表（库里只有密文；主密钥在环境变量里，不在库里）。
+    readonly ISecretVaultStore _vault;
 
-    sealed record EncryptedSecretEntry(
-        string CanonicalKey,
-        byte[] Nonce,
-        byte[] Ciphertext,
-        byte[] Tag,
-        DateTime UpdatedAtUtc);
-
-    public ChainedSecretProvider()
+    public ChainedSecretProvider(ISecretVaultStore? vault = null)
     {
+        _vault = vault ?? new InMemorySecretVaultStore();
         var envMaster = Environment.GetEnvironmentVariable(MasterKeyEnv);
         _masterKey = !string.IsNullOrWhiteSpace(envMaster)
             ? SHA256.HashData(Encoding.UTF8.GetBytes(envMaster.Trim()))
@@ -57,7 +52,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
 
         lock (_lock)
         {
-            return _vault.TryGetValue(canonical, out var entry) ? Decrypt(entry) : null;
+            return _vault.Find(canonical) is { } entry ? TryDecrypt(entry) : null;
         }
     }
 
@@ -72,7 +67,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
 
         lock (_lock)
         {
-            _vault[canonical] = encrypted;
+            _vault.Put(encrypted);
         }
 
         var envOverride = ReadEnvSecret(canonical);
@@ -99,7 +94,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
         var canonical = NormalizeKey(key);
         lock (_lock)
         {
-            return _vault.Remove(canonical);
+            return _vault.Delete(canonical);
         }
     }
 
@@ -109,9 +104,9 @@ public sealed class ChainedSecretProvider : ISecretProvider
 
         lock (_lock)
         {
-            foreach (var entry in _vault.Values)
+            foreach (var entry in _vault.List())
             {
-                var decrypted = Decrypt(entry);
+                var decrypted = TryDecrypt(entry);
                 byKey[entry.CanonicalKey] = new SecretMetadata(
                     Key: entry.CanonicalKey,
                     Source: "EncryptedMemoryVault",
@@ -173,7 +168,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
         return string.IsNullOrEmpty(normalized) ? null : normalized;
     }
 
-    EncryptedSecretEntry Encrypt(string canonicalKey, string plaintext, DateTime updatedAtUtc)
+    StoredSecret Encrypt(string canonicalKey, string plaintext, DateTime updatedAtUtc)
     {
         var plainBytes = Encoding.UTF8.GetBytes(plaintext);
         var nonce = RandomNumberGenerator.GetBytes(NonceSize);
@@ -185,7 +180,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
         {
             using var aes = new AesGcm(_masterKey, TagSize);
             aes.Encrypt(nonce, plainBytes, cipher, tag, aad);
-            return new EncryptedSecretEntry(canonicalKey, nonce, cipher, tag, updatedAtUtc);
+            return new StoredSecret(canonicalKey, nonce, cipher, tag, updatedAtUtc);
         }
         finally
         {
@@ -193,7 +188,14 @@ public sealed class ChainedSecretProvider : ISecretProvider
         }
     }
 
-    string Decrypt(EncryptedSecretEntry entry)
+    /// 库里的密文是用另一个主密钥加的（没设 LEDGERLINE_VAULT_MASTER_KEY 时每次启动都是新的随机主密钥）就读不出来：当作没有值。
+    string? TryDecrypt(StoredSecret entry)
+    {
+        try { return Decrypt(entry); }
+        catch (CryptographicException) { return null; }
+    }
+
+    string Decrypt(StoredSecret entry)
     {
         var plainBytes = new byte[entry.Ciphertext.Length];
         var aad = Encoding.UTF8.GetBytes(entry.CanonicalKey);

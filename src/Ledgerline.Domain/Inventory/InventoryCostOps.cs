@@ -252,7 +252,7 @@ public static class InventoryCostOps
         var qty = l.Qty > 0 ? l.Qty : open;
         if (qty <= 0 || qty > open) throw new ArgumentException($"{shp.No} 第 {idx + 1} 行剩 {open:0.####} 未开票，不能开 {qty:0.####}");
         var contact = m.ContactById(d.ContactId)!;
-        var price = l.Price > 0 ? l.Price : sl.Price > 0 ? sl.Price : gl.PriceFor(OrderSide.Sales, item, contact.Id, d.Currency, qty, d.Date) ?? gl.EffectivePrice(item);
+        var price = l.Price > 0 ? l.Price : sl.Price > 0 ? sl.Price : gl.PriceFor(OrderSide.Sales, item, contact.Id, d.Currency, qty, d.Date) ?? gl.EffectivePriceIn(item, d.Currency, d.Date, d.EnteredRate);
         return new GlLine
         {
             ItemId = ItemId.From(item.Id), Qty = qty, Price = price, ShipmentIleNo = ile.No,

@@ -218,6 +218,10 @@ public class GlDoc
     /// 汇率 the accountant typed on the document (null = the 货币汇率表 rate on the posting date). When set, posting takes it
     /// as Rate for every conversion to LCY.
     public decimal? EnteredRate { get; set; }
+    /// 平行币种汇率 the accountant typed on the document: parallel currency → 1 LCY = ? units of it (as shown, e.g. KHR 4,076).
+    /// A currency left out takes the 货币汇率表 rate on its translation date. Every line of the document (and its tax entries)
+    /// is translated into that parallel currency at it.
+    public Dictionary<string, decimal>? ParallelRates { get; set; }
     /// 价格含税：行金额（数量 × 单价 × (1 − 折扣 %)）是含税价，税从里面倒算出来（false = 不含税，和以前一样）。
     public bool PricesIncludeTax { get; set; }
     /// 销售员 / 采购员代码（Salespeople 里的；空 = 没有）。往来分录也带上它。

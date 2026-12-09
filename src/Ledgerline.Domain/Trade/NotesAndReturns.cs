@@ -94,6 +94,8 @@ public class NoteDraft
     public string Currency { get; set; } = "";
     /// 汇率（外币才有；空 = 过账日期的汇率表汇率）。
     public decimal? CurrencyRate { get; set; }
+    /// 平行币种汇率：币种 → 1 本位币 = ? 该币种（null / 没有的币种 = 汇率表里换算日期那天的）。
+    public Dictionary<string, decimal>? ParallelRates { get; set; }
     /// 价格含税（过账时倒算税；false = 不含税）。
     public bool PricesIncludeTax { get; set; }
     /// 销售员 / 采购员代码（空 = 没有）。
@@ -300,7 +302,8 @@ public record NoteDraftReq(
     bool? PricesIncludeTax = null,
     string? Salesperson = null,
     string? ShipTo = null,
-    string? BillTo = null);
+    string? BillTo = null,
+    Dictionary<string, decimal>? ParallelRates = null);
 
 public record CopyFromInvoiceReq(
     string InvoiceNo,
@@ -454,6 +457,7 @@ public static class NoteOps
         draft.LocationId = locId;
         draft.Currency = currency;
         draft.CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency);
+        draft.ParallelRates = GlBook.ParallelRatesOf(m, r.ParallelRates);
         draft.PricesIncludeTax = r.PricesIncludeTax == true;
         draft.Salesperson = GlBook.PersonCode(m, r.Salesperson);
         draft.ShipTo = GlBook.AddressText(r.ShipTo); draft.BillTo = GlBook.AddressText(r.BillTo);
@@ -541,14 +545,15 @@ public static class NoteOps
     }
 
     /// 商品行没填单价时的默认价：价格表，否则（销售）商品价、（采购）最近直接成本 / 标准成本，和 BuildLines 一样；没选商品为 0。
+    /// 商品价、成本是本位币：外币单据按汇率表当天的汇率折成单据币种；汇率表没有这天的汇率时为 0（草稿照存，过账时再要汇率）。
     static decimal DefaultPrice(GlBook gl, bool isSales, Item? item, Contact? contact, string currency, decimal qty, DateTime date)
     {
         if (item == null) return 0m;
         var q = qty > 0m ? qty : 1m;
         var cid = contact?.Id ?? 0;
-        return isSales
-            ? gl.PriceFor(OrderSide.Sales, item, cid, currency, q, date) ?? gl.EffectivePrice(item)
-            : gl.PriceFor(OrderSide.Purchase, item, cid, currency, q, date) ?? (gl.LastDirectCost(item) > 0m ? gl.LastDirectCost(item) : item.StandardCost);
+        if (gl.PriceFor(isSales ? OrderSide.Sales : OrderSide.Purchase, item, cid, currency, q, date) is decimal p) return p;
+        try { return isSales ? gl.EffectivePriceIn(item, currency, date) : gl.CardCostIn(item, currency, date); }
+        catch (ArgumentException) { return 0m; }
     }
 
     /// 过账前要查的（保存草稿时不查）：往来方、至少一行、每行选了商品 / 科目 / 附加费且数量、金额大于 0、科目是过账科目、
@@ -707,8 +712,8 @@ public static class NoteOps
             if (defaultQty <= 0m) throw new ValidationDomainException($"第 {lineNo} 行商品 {item.Name} 的数量必须大于 0");
             var fallbackPrice = l.UnitPrice ?? (l.Amount is null
                 ? (isSales
-                    ? gl.PriceFor(OrderSide.Sales, item, contact.Id, currency, defaultQty, date) ?? gl.EffectivePrice(item)
-                    : gl.PriceFor(OrderSide.Purchase, item, contact.Id, currency, defaultQty, date) ?? (gl.LastDirectCost(item) > 0m ? gl.LastDirectCost(item) : item.StandardCost))
+                    ? gl.PriceFor(OrderSide.Sales, item, contact.Id, currency, defaultQty, date) ?? gl.EffectivePriceIn(item, currency, date)
+                    : gl.PriceFor(OrderSide.Purchase, item, contact.Id, currency, defaultQty, date) ?? gl.CardCostIn(item, currency, date))
                 : (decimal?)null);
             var (iQty, iPrice, iAmount) = ResolveAmounts(l, decimals, fallbackPrice);
             if (iAmount <= 0m) throw new ValidationDomainException($"第 {lineNo} 行商品 {item.Name} 的金额必须大于 0");
@@ -803,6 +808,7 @@ public static class NoteOps
             LocationId = locId,
             Currency = currency,
             CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency),
+            ParallelRates = GlBook.ParallelRatesOf(m, r.ParallelRates),
             PricesIncludeTax = r.PricesIncludeTax == true,
             Salesperson = GlBook.PersonCode(m, r.Salesperson),
             ShipTo = GlBook.AddressText(r.ShipTo), BillTo = GlBook.AddressText(r.BillTo),
@@ -960,6 +966,7 @@ public static class NoteOps
         draft.LocationId = locId;
         draft.Currency = currency;
         draft.CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency);
+        draft.ParallelRates = GlBook.ParallelRatesOf(m, r.ParallelRates);
         draft.PricesIncludeTax = r.PricesIncludeTax == true;
         draft.Salesperson = GlBook.PersonCode(m, r.Salesperson);
         draft.ShipTo = GlBook.AddressText(r.ShipTo); draft.BillTo = GlBook.AddressText(r.BillTo);
@@ -1043,6 +1050,7 @@ public static class NoteOps
                 d.LocationId = draft.LocationId;
                 d.Currency = draft.Currency;
                 d.EnteredRate = GlBook.EnteredRate(draft.CurrencyRate, draft.Currency);
+                d.ParallelRates = GlBook.ParallelRatesOf(m, draft.ParallelRates);
                 d.PricesIncludeTax = draft.PricesIncludeTax;
                 d.Salesperson = draft.Salesperson;
                 d.ShipTo = draft.ShipTo; d.BillTo = draft.BillTo;
@@ -1427,7 +1435,7 @@ public static class ReturnOrderOps
                     : 0);
 
                 var price = rl.UnitPrice ?? matchedOl?.Price ?? (isSales
-                    ? gl.PriceFor(OrderSide.Sales, item, contact.Id, currency, rl.Qty, date) ?? gl.EffectivePrice(item)
+                    ? gl.PriceFor(OrderSide.Sales, item, contact.Id, currency, rl.Qty, date) ?? gl.EffectivePriceIn(item, currency, date)
                     : gl.ResolvePurchasePrice(item, contact.Id, currency, rl.Qty, date));
 
                 var taxIds = rl.Taxes != null
@@ -1580,7 +1588,7 @@ public static class ReturnOrderOps
                   ?? (was != null && was.ItemId == item.Id && was.UnitPrice != 0m ? was.UnitPrice : (decimal?)null)
                   ?? matchedOl?.Price
                   ?? (isSales
-                      ? gl.PriceFor(OrderSide.Sales, item, contact?.Id ?? 0, currency, qtyForPrice, date) ?? gl.EffectivePrice(item)
+                      ? gl.PriceFor(OrderSide.Sales, item, contact?.Id ?? 0, currency, qtyForPrice, date) ?? gl.EffectivePriceIn(item, currency, date)
                       : gl.ResolvePurchasePrice(item, contact?.Id ?? 0, currency, qtyForPrice, date));
             var taxIds = rl.Taxes != null
                 ? rl.Taxes.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => m.TaxByCode(x.Trim()).Id).Distinct().ToList()

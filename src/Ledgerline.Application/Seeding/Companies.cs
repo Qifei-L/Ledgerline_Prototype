@@ -16,16 +16,17 @@ public static class Companies
 
     public static readonly List<CompanyDef> All =
     [
-        new("DEMO", "演示公司（中国）", "CN", "CNY", 2, 15, "", BcMaster.Basic, AsSystem(gl => { DemoBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), new(2026, 11, 1), new(2026, 11, 30),
+        new("DEMO", "演示公司（中国）", "CN", "CNY", 2, 15, BcMaster.Basic, AsSystem(gl => { DemoBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), new(2026, 11, 1), new(2026, 11, 30),
             // the demo has bank and payment reconciliations, lots, serials, item charges and every costing method
             SetupSwitches.Sme(unrealizedVat: true, bankRec: true, invLevel: FeatureLevel.Full, tradeLevel: FeatureLevel.Full, moduleLevel: FeatureLevel.Full)),
-        new("TH", "暹罗贸易有限公司（泰国）", "TH", "THB", 2, 15, "", ThaiBook.Basic, AsSystem(gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
+        new("TH", "暹罗贸易有限公司（泰国）", "TH", "THB", 2, 15, ThaiBook.Basic, AsSystem(gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
             // the country books have reverse-charge codes (TH PP36, VN FCT, KH RC10): 标准 + 反向征税
             SetupSwitches.Sme(unrealizedVat: true, moduleOn: [ModuleFeature.ReverseCharge])),
-        new("VN", "西贡贸易服务有限公司（越南）", "VN", "VND", 0, 20, "", VietnamBook.Basic, AsSystem(gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
+        new("VN", "西贡贸易服务有限公司（越南）", "VN", "VND", 0, 20, VietnamBook.Basic, AsSystem(gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
             SetupSwitches.Sme(moduleOn: [ModuleFeature.ReverseCharge])),
-        new("KH", "金边贸易有限公司（柬埔寨）", "KH", "USD", 2, 20, "KHR", CambodiaBook.Basic, AsSystem(gl => { CambodiaBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
-            SetupSwitches.Sme(moduleOn: [ModuleFeature.ReverseCharge])),
+        new("KH", "金边贸易有限公司（柬埔寨）", "KH", "USD", 2, 20, CambodiaBook.Basic, AsSystem(gl => { CambodiaBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
+            // KHR is a parallel currency (平行币种 on)
+            SetupSwitches.Sme(moduleOn: [ModuleFeature.ReverseCharge, ModuleFeature.ParallelCurrency])),
     ];
 
     /// 演示数据没有人点：生成期间账本上的操作人记「系统 · 演示数据」（后台任务）。

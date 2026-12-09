@@ -36,17 +36,9 @@
     <div class="ll-rep-bar-left">
         @ViewSwitch()
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
-        </div>
+        <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
         <MudCheckBox T="bool" @bind-Value="_includeZero" Label="含零余额库存商品" Color="Color.Primary" Dense="true" Class="ma-0" />
-        <div class="ll-seg">
-            @foreach (var (k, label) in new[] { (InvGroupBy.None, "不分组"), (InvGroupBy.Category, "按类别"), (InvGroupBy.Location, "按仓库") })
-            {
-                <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
-            }
-        </div>
+        @GroupSwitch()
     </div>
 
     <div class="ll-rep-bar-right">
@@ -288,21 +280,13 @@ else
     <div class="ll-rep-bar-left">
         @ViewSwitch()
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">估值日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="估值日期" />
-        </div>
+        <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
 
-        <div class="ll-seg" role="tablist" aria-label="价值分录取数日期">
-            <button type="button" class="ll-seg-btn @(_byValuation ? "active" : "")" @onclick="@(() => _byValuation = true)">按成本日期（估值日期）</button>
-            <button type="button" class="ll-seg-btn @(!_byValuation ? "active" : "")" @onclick="@(() => _byValuation = false)">按过账日期</button>
-        </div>
-        <div class="ll-seg">
-            @foreach (var (k, label) in new[] { (InvGroupBy.None, "不分组"), (InvGroupBy.Category, "按类别"), (InvGroupBy.Location, "按仓库") })
-            {
-                <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
-            }
-        </div>
+        <MudToggleGroup T="bool" @bind-Value="_byValuation" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="true" Text="按成本日期（估值日期）" />
+            <MudToggleItem Value="false" Text="按过账日期" />
+        </MudToggleGroup>
+        @GroupSwitch()
     </div>
 
     <div class="ll-rep-bar-right">
@@ -498,6 +482,15 @@ else
         _cost = cost;
         Nav.NavigateTo(cost ? $"/gl/inventory-valuation?view={CostView}" : "/gl/inventory-valuation", replace: true);
     }
+
+    RenderFragment GroupSwitch() => __builder =>
+    {
+        <MudToggleGroup T="InvGroupBy" @bind-Value="_group" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="InvGroupBy.None" Text="不分组" />
+            <MudToggleItem Value="InvGroupBy.Category" Text="按类别" />
+            <MudToggleItem Value="InvGroupBy.Location" Text="按仓库" />
+        </MudToggleGroup>
+    };
 
     RenderFragment ViewSwitch() => __builder =>
     {

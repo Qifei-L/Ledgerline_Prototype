@@ -1,22 +1,61 @@
 @page "/gl/close"
 @inject UiBook Book
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
+@using Ledgerline.Application.Ledger
 
-<PageTitle>结转损益</PageTitle>
-<ActionBar />
 @{
-    var regs = Ledger.CloseRuns(Book.Me);
+    var all = Ledger.CloseList(Book.Me);
+    var next = all.Where(r => r.Status == "待结转").MinBy(r => r.Year);
 }
-@if (regs.Count == 0)
-{
-    <MudText>还没有结转过。</MudText>
-}
-@foreach (var (r, entries) in regs)
-{
-    <MudText Typo="Typo.subtitle1" Class="mt-2">
-        <MudLink Href="@($"/gl/entries?register={r.No}")">过账记录 #@r.No</MudLink>　@r.What　分录 @r.From – @r.To
-    </MudText>
-    <MudPaper Elevation="1" Class="mb-4">
-        <GlEntryTable Entries="entries" Wide="false" />
-    </MudPaper>
+<PageTitle>结转损益</PageTitle>
+<ActionBar>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.PlayArrow"
+               Disabled="@(next == null)" OnClick="@(() => Run(next!))">@(next == null ? "运行结转损益" : $"运行结转损益（{next.Year} 年）")</MudButton>
+</ActionBar>
+<div class="ll-count-head">
+    <StatusSwitch @bind-Value="_status" Options="@(["待结转", "已过账"])" Statuses="@all.Select(r => r.Status)" />
+</div>
+<DataTable T="CloseListRow" Items="@all.Where(r => _status == "" || r.Status == _status).ToList()" Columns="Cols" PageKey="close"
+           Empty="@(_status == "待结转" ? "没有待结转的损益余额" : "还没有结转过")" />
+
+@code {
+    string _status = "";
+
+    /// 运行结转损益：说清年度、利润和转入的科目，确认后在 12-31 把损益科目余额转入未分配利润；结转过的年度只补结剩下的余额。被拒时报出原因。
+    async Task Run(CloseListRow r)
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("运行结转损益",
+            $"把 {r.Year} 年 {r.Accounts} 个损益科目的余额转入 {r.OffsetAccount}，利润 {r.Amount:N2}，在 {r.Date:yyyy-MM-dd} 过账（单据 {r.Doc}）。",
+            yesText: "过账", cancelText: "取消");
+        if (ok != true) return;
+        try
+        {
+            var reg = Ledger.CloseYear(Book.Me, new CloseYearReq(r.Year, null));
+            Snackbar.Add($"已结转 {r.Year} 年损益，过账记录 #{reg.Register}", Severity.Success);
+        }
+        catch (Exception ex) when (ex is ArgumentException or DomainException)
+        {
+            Snackbar.Add($"没有结转：{ex.Message}", Severity.Error);
+        }
+    }
+
+    static RenderFragment StatusTag(CloseListRow r) => __builder =>
+    {
+        <span class="ll-count-tag @(r.Status == "待结转" ? "open" : "")">@r.Status</span>
+    };
+
+    List<DataCol<CloseListRow>> Cols => _cols ??=
+    [
+        DataCol<CloseListRow>.Text("doc", "单据", r => r.Doc, MinWidth: 100, Href: r => r.RegisterNo == 0 ? null : $"/gl/entries?register={r.RegisterNo}"),
+        DataCol<CloseListRow>.Date("date", "过账日期", r => r.Date),
+        DataCol<CloseListRow>.Text("status", "状态", r => r.Status, Cell: StatusTag, MinWidth: 70),
+        DataCol<CloseListRow>.Int("year", "年度", r => r.Year, Format: "0"),
+        DataCol<CloseListRow>.Int("accs", "损益科目数", r => r.Accounts),
+        DataCol<CloseListRow>.Text("offset", "转入科目", r => r.OffsetAccount, MinWidth: 160),
+        DataCol<CloseListRow>.Money("amount", "结转利润", r => r.Amount),
+        DataCol<CloseListRow>.Int("reg", "过账记录", r => r.RegisterNo, BlankZero: true, Href: r => r.RegisterNo == 0 ? null : $"/gl/entries?register={r.RegisterNo}", Id: true),
+    ];
+    List<DataCol<CloseListRow>>? _cols;
 }

@@ -18,15 +18,7 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">期间</span>
-        <div class="ll-search" style="width:138px">
-            <MudDatePicker Date="from" DateChanged="@(d => _from = d)" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-search" style="width:138px">
-            <MudDatePicker Date="to" DateChanged="@(d => _to = d)" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="from" FromChanged="@(d => _from = d)" To="to" ToChanged="@(d => _to = d)" Required="true" Label="" />
     </div>
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, from, to))">

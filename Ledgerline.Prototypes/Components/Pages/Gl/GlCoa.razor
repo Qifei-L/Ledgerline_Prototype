@@ -3,12 +3,13 @@
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject IDialogService Dialogs
 
 <PageTitle>科目表 · @_companyName</PageTitle>
 
 @{
     DateTime f = _from ?? DateTime.MinValue, t = _to ?? DateTime.MaxValue;
-    var (allRows, assetBal, liabBal, eqBal, pnlBal, trialDiff) = Load(f, t, _closing);
+    var allRows = Load(f, t, _closing);
     _allRows = allRows;
 
     // Section, posting-only, non-zero, then folded BeginTotal groups.
@@ -43,17 +44,105 @@
 </ActionBar>
 <ListViews Page="gl-coa" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 
-<DataTable T="CoaRow" Items="visible" Columns="Cols" PageKey="gl-coa" Toolbar="@Bar(assetBal, liabBal, eqBal, pnlBal, trialDiff)" Detail="DetailOf"
+<DataTable T="CoaRow" Items="visible" Columns="Cols" PageKey="gl-coa" Toolbar="@Bar()" OnRowClick="OpenCard"
            RowClass="@(r => r.AccType == AccType.Posting ? null : "b")" Sortable="false" Paging="false" Totals="false" />
 
-@* ---------- Add account ---------- *@
+@* ---------- 科目卡片：点过账科目那一行打开 ---------- *@
+<MudDialog @bind-Visible="_cardOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">科目 @_card?.Code</MudText></TitleContent>
+    <DialogContent>
+        @if (_card is { } card)
+        {
+            <MudGrid Spacing="2">
+                <MudItem xs="4"><MudTextField T="string" @bind-Value="_cf.Code" Label="科目编号" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+                <MudItem xs="8"><MudTextField T="string" @bind-Value="_cf.Name" Label="科目名称" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+                <MudItem xs="12">
+                    <KindSelect @bind-Value="_cf.Kind" Disabled="@(card.Uses.Count > 0)" />
+                    <div class="ll-fb-note">
+                        @StatementNote(_cf.Kind)
+                        @if (card.Uses.Count > 0) { <span>；@string.Join("、", card.Uses) 用着它，类型不能改</span> }
+                    </div>
+                </MudItem>
+                <MudItem xs="6"><MudCheckBox T="bool" @bind-Value="_cf.Blocked" Label="冻结（不能再记账）" Color="Color.Primary" Dense="true" /></MudItem>
+                <MudItem xs="6">
+                    @if (_cf.Kind.IsControl())
+                    {
+                        <MudCheckBox T="bool" Value="false" Disabled="true" Label="允许直接过账（控制科目由子账过账）" Color="Color.Primary" Dense="true" />
+                    }
+                    else
+                    {
+                        <MudCheckBox T="bool" @bind-Value="_cf.DirectPosting" Label="允许直接过账（凭证单可以记）" Color="Color.Primary" Dense="true" />
+                    }
+                </MudItem>
+            </MudGrid>
+            @if (card.DimsOn)
+            {
+                <div class="ll-loc-sec">默认维度</div>
+                <MudGrid Spacing="2">
+                    <MudItem xs="6"><DimPicker Dimension="DEPT" Label="部门" @bind-Value="_cf.Dept" /></MudItem>
+                    <MudItem xs="6"><DimPicker Dimension="PROJECT" Label="项目" @bind-Value="_cf.Project" /></MudItem>
+                </MudGrid>
+            }
+            @if (card.PartyAccount)
+            {
+                <div class="ll-loc-sec">外币</div>
+                <AccountPicker @bind-Value="_cf.FxValuation" Label="汇率重估科目" />
+                <div class="ll-fb-note">月末外币重估时，这个应收 / 应付科目下外币往来的重估差额记到这里，次日冲回。</div>
+            }
+            <div class="mt-3">
+                <MudLink Href="@Drill(card.Code, false)" Typo="Typo.body2">查看科目分录</MudLink>
+            </div>
+            @if (_cardErr != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_cardErr</MudAlert> }
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_card is { } c)
+        {
+            <MudTooltip Text="@(c.HasEntries ? "这个科目已经有分录，不能删除" : "")">
+                <MudButton Color="Color.Error" Disabled="c.HasEntries" OnClick="DeleteCard">删除科目</MudButton>
+            </MudTooltip>
+        }
+        <MudSpacer />
+        <MudButton OnClick="@(() => _cardOpen = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveCard"
+                   Disabled="@(string.IsNullOrWhiteSpace(_cf.Name) || string.IsNullOrWhiteSpace(_cf.Code))">保存</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* ---------- 新增：过账科目，或一行合计 ---------- *@
 <MudDialog @bind-Visible="_addOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent>新增过账科目</TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">新增</MudText></TitleContent>
     <DialogContent>
         <MudStack Spacing="3" Class="pt-1">
-            <MudTextField T="string" @bind-Value="_newCode" Label="科目编号（如 660299）" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
-            <MudTextField T="string" @bind-Value="_newName" Label="科目名称" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
-            <MudCheckBox T="bool" @bind-Value="_newIsIncome" Label="损益类科目（年结自动结转本年利润）" Color="Color.Primary" Dense="true" />
+            <MudRadioGroup T="bool" @bind-Value="_newTotal">
+                <MudRadio T="bool" Value="false" Color="Color.Primary" Dense="true">科目</MudRadio>
+                <MudRadio T="bool" Value="true" Color="Color.Primary" Dense="true">合计行</MudRadio>
+            </MudRadioGroup>
+            <MudGrid Spacing="2">
+                <MudItem xs="4"><MudTextField T="string" @bind-Value="_newCode" Label="编号" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+                <MudItem xs="8"><MudTextField T="string" @bind-Value="_newName" Label="名称" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            </MudGrid>
+            @if (!_newTotal)
+            {
+                <div>
+                    <KindSelect @bind-Value="_newKind" />
+                    <div class="ll-fb-note">@StatementNote(_newKind)</div>
+                </div>
+            }
+            else
+            {
+                <MudGrid Spacing="2">
+                    <MudItem xs="4">
+                        <MudSelect T="AccType" @bind-Value="_newRowType" Label="行类型" Variant="Variant.Outlined" Margin="Margin.Dense" ToStringFunc="@(t => t.Text())">
+                            @foreach (var t in TotalTypes) { <MudSelectItem T="AccType" Value="t">@t.Text()</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    @if (_newRowType != AccType.BeginTotal)
+                    {
+                        <MudItem xs="8"><MudTextField T="string" @bind-Value="_newTotaling" Label="合计范围（如 1000..1999，多段用 |）" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    }
+                </MudGrid>
+            }
             @if (_dlgErr != null)
             {
                 <MudAlert Severity="Severity.Error" Dense="true">@_dlgErr</MudAlert>
@@ -62,26 +151,8 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => _addOpen = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@SaveNewAccount">保存科目</MudButton>
-    </DialogActions>
-</MudDialog>
-
-@* ---------- Rename code ---------- *@
-<MudDialog @bind-Visible="_renameOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-    <TitleContent>修改科目编号</TitleContent>
-    <DialogContent>
-        <MudStack Spacing="2">
-            <MudTextField T="string" Value="@_renameOldCode" Label="原编号" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="true" />
-            <MudTextField T="string" @bind-Value="_renameNewCode" Label="新编号" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            @if (_renameErr != null)
-            {
-                <MudAlert Severity="Severity.Error" Dense="true">@_renameErr</MudAlert>
-            }
-        </MudStack>
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="@(() => _renameOpen = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@SaveRename">确认改码</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@SaveNewAccount"
+                   Disabled="@(string.IsNullOrWhiteSpace(_newCode) || string.IsNullOrWhiteSpace(_newName) || (!_newTotal && _newKind == AccKind.None))">保存</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -94,19 +165,21 @@
     bool _nonZeroOnly;
     readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
 
-    // Add dialog state
+    // Add dialog state: a posting account (with its 科目类型) or a 合计 row (with its range).
     bool _addOpen;
-    string _newCode = "", _newName = "";
-    bool _newIsIncome;
+    bool _newTotal;
+    string _newCode = "", _newName = "", _newTotaling = "";
+    AccKind _newKind;
+    AccType _newRowType = AccType.EndTotal;
     string? _dlgErr;
 
-    // Rename dialog state
-    bool _renameOpen;
-    int _renameId;
-    string _renameOldCode = "", _renameNewCode = "";
-    string? _renameErr;
+    static readonly AccType[] TotalTypes = [AccType.BeginTotal, AccType.EndTotal, AccType.Total];
 
-    record CoaRow(int Id, string Code, string Name, int Indent, AccType AccType, string Totaling, string Dims,
+    /// Which statement a 科目类型 puts the account on; a 损益 type also closes at year end.
+    static string StatementNote(AccKind k) => k == AccKind.None ? "选了类型，就知道它在资产负债表还是损益表"
+        : k.IsPnl() ? "损益表科目：年结时余额结转到本年利润" : "资产负债表科目";
+
+    record CoaRow(int Id, string Code, string Name, int Indent, AccType AccType, AccKind Kind, string Totaling, string Dims,
         decimal Debit, decimal Credit, decimal Net, decimal Balance, string Filter, string Section);
 
     string _companyName = "";
@@ -114,8 +187,8 @@
 
     protected override void OnInitialized() => _companyName = Book.Company().Name;
 
-    /// 在账套锁里算好整张科目表的发生额、余额和各大类合计。
-    (List<CoaRow> Rows, decimal Asset, decimal Liab, decimal Eq, decimal Pnl, decimal Diff) Load(DateTime f, DateTime t, bool closing)
+    /// 在账套锁里算好整张科目表的发生额和余额。
+    List<CoaRow> Load(DateTime f, DateTime t, bool closing)
     {
         var d0 = Ledger.CoaPage(Book.Me, f, t, closing);
         var (bal, dr, cr) = (d0.Bal, d0.Debit, d0.Credit);
@@ -130,7 +203,7 @@
             : i.Type is AccType.EndTotal or AccType.Total ? SumRange(d, i.Totaling)
             : 0m;
 
-        var rows = d0.Chart.Select(x =>
+        return d0.Chart.Select(x =>
         {
             var (a, info, indent) = x;
             var (n, b) = d0.Amounts[a.Id];
@@ -142,27 +215,29 @@
                 '6' => "pnl",
                 _ => "other"
             } : "other";
-            return new CoaRow(a.Id, a.Code, a.Name, indent, info.Type, info.Totaling, Dims(info),
+            return new CoaRow(a.Id, a.Code, a.Name, indent, info.Type, d0.Kinds.GetValueOrDefault(a.Id), info.Totaling, Dims(info),
                 SumRow(dr, a, info), SumRow(cr, a, info), n, b,
                 info.Type == AccType.Posting ? a.Code : info.Totaling, section);
         }).ToList();
-
-        return (rows, SumRange(bal, "1000..1999"), SumRange(bal, "2000..2999"), SumRange(bal, "4000..4999"),
-            SumRange(bal, "6000..6999"), SumRange(bal, "1000..6999"));
     }
 
     List<DataCol<CoaRow>> Cols => _cols ??=
     [
         DataCol<CoaRow>.Text("code", "科目编号", r => r.Code, MinWidth: 80),
         DataCol<CoaRow>.Text("name", "科目名称", r => r.Name, Cell: NameCell, MinWidth: 240, MaxWidth: 360),
+        DataCol<CoaRow>.Text("kind", "科目类型", r => r.Kind.Text()),
         DataCol<CoaRow>.Text("type", "类型", r => TypeName(r.AccType)),
         DataCol<CoaRow>.Text("totaling", "合计范围", r => r.Totaling),
-        DataCol<CoaRow>.Text("dims", "默认维度", r => r.Dims),
+        DataCol<CoaRow>.Text("dims", "默认维度", r => r.Dims, Default: false),
         DataCol<CoaRow>.Money("debit", "借方发生额", r => r.Debit, Sum: false, BlankZero: true),
         DataCol<CoaRow>.Money("credit", "贷方发生额", r => r.Credit, Sum: false, BlankZero: true),
-        DataCol<CoaRow>.Money("net", "本期净额", r => r.Net, Sum: false, BlankZero: true, Href: r => DrillOf(r, true)),
-        DataCol<CoaRow>.Money("balance", "期末余额", r => r.Balance, Sum: false, BlankZero: true, Href: r => DrillOf(r, false)),
+        DataCol<CoaRow>.Money("net", "本期净额", r => r.Net, Default: false, Sum: false, BlankZero: true, Href: r => DrillOf(r, true)),
+        DataCol<CoaRow>.Text("dir", "方向", r => Dir(r.Balance), MinWidth: 48, Sortable: false, Filterable: false),
+        DataCol<CoaRow>.Money("balance", "期末余额", r => Math.Abs(r.Balance), Sum: false, BlankZero: true, Href: r => DrillOf(r, false)),
     ];
+
+    /// 余额方向: debit balance 借, credit balance 贷; the amount then shows without a sign.
+    static string Dir(decimal balance) => balance > 0 ? "借" : balance < 0 ? "贷" : "";
     List<DataCol<CoaRow>>? _cols;
 
     static string TypeName(AccType t) => t switch
@@ -227,7 +302,7 @@
         return l;
     }
 
-    RenderFragment Bar(decimal asset, decimal liab, decimal eq, decimal pnl, decimal diff) => __builder =>
+    RenderFragment Bar() => __builder =>
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">
             <MudSelect T="string" @bind-Value="_section" Label="类别" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -244,29 +319,83 @@
             <MudIconButton Icon="@Icons.Material.Outlined.UnfoldMore" Size="Size.Small" OnClick="@(() => _collapsed.Clear())" title="全部展开" aria-label="全部展开" />
             <MudIconButton Icon="@Icons.Material.Outlined.UnfoldLess" Size="Size.Small" OnClick="@CollapseAll" title="全部折叠" aria-label="全部折叠" />
         </span>
-        @Summary(asset, liab, eq, pnl, diff)
     };
 
-    static RenderFragment Summary(decimal asset, decimal liab, decimal eq, decimal pnl, decimal diff) => __builder =>
-    {
-        <span>资产 <b class="ll-num">@asset.ToString("N2")</b></span>
-        <span>负债 <b class="ll-num">@Math.Abs(liab).ToString("N2")</b></span>
-        <span>权益 <b class="ll-num">@Math.Abs(eq).ToString("N2")</b></span>
-        <span>损益净额 <b class="ll-num">@((-pnl).ToString("N2"))</b></span>
-        <span>借贷差额 <b class="ll-num">@diff.ToString("N2")</b></span>
-    };
+    // ---- 科目卡片 ----
+    bool _cardOpen;
+    Ledgerline.Application.Ledger.AccountCardView? _card;
+    string? _cardErr;
+    CardForm _cf = new();
 
-    RenderFragment<CoaRow> DetailOf => r => __builder =>
+    sealed class CardForm
     {
-        @if (!string.IsNullOrEmpty(r.Filter))
+        public string Code = "", Name = "";
+        public AccKind Kind;
+        public bool Blocked, DirectPosting;
+        public string? Dept, Project, FxValuation;
+    }
+
+    /// A posting account's row opens its card; heading and total rows only fold.
+    void OpenCard(CoaRow r)
+    {
+        if (r.AccType != AccType.Posting) return;
+        LoadCard(r.Id);
+        _cardOpen = true;
+    }
+
+    void LoadCard(int id)
+    {
+        var c = Ledger.AccountCard(Book.Me, id);
+        _card = c;
+        _cf = new CardForm { Code = c.Code, Name = c.Name, Kind = c.Kind, Blocked = c.Blocked, DirectPosting = c.DirectPosting,
+            Dept = c.Dept, Project = c.Project, FxValuation = c.FxValuationAccount };
+        _cardErr = null;
+    }
+
+    /// Saves only what changed: the code first (the other saves go by the code), then the type, the name, the switches and
+    /// 汇率重估科目, the default dimensions. On a control type 直接过账 stays off.
+    void SaveCard()
+    {
+        if (_card is not { } c) return;
+        try
         {
-            <MudLink Href="@Drill(r.Filter, false)" Typo="Typo.caption" Class="mr-3">查看科目分录</MudLink>
+            _cardErr = null;
+            var (code, name) = (_cf.Code.Trim(), _cf.Name.Trim());
+            if (code != c.Code) Ledger.RenameAccountCode(Book.Me, c.Id, new RenameCodeReq(code));
+            if (_cf.Kind != c.Kind) Ledger.SetAccountKind(Book.Me, code, _cf.Kind);
+            if (name != c.Name) Ledger.RenameAccount(Book.Me, code, new RenameReq(name));
+            var direct = !_cf.Kind.IsControl() && _cf.DirectPosting;
+            if (_cf.Blocked != c.Blocked || direct != c.DirectPosting || (c.PartyAccount && _cf.FxValuation != c.FxValuationAccount))
+                Ledger.SetAccountSettings(Book.Me, code, new AccountSettingsReq(_cf.Blocked, direct,
+                    c.PartyAccount ? _cf.FxValuation ?? "" : null));
+            if (c.DimsOn && (_cf.Dept != c.Dept || _cf.Project != c.Project))
+                Ledger.SetDefaultDims(Book.Me, new DimDefaultReq("account", code, _cf.Dept, _cf.Project));
+            _cardOpen = false;
+            Snackbar.Add($"已保存科目 {code} {name}", Severity.Success);
         }
-        @if (r.AccType == AccType.Posting)
+        catch (Exception ex) when (ex is ArgumentException or DomainException)
         {
-            <MudLink OnClick="@(() => OpenRenameDialog(r))" Typo="Typo.caption" Class="mr-3">修改科目编号</MudLink>
+            _cardErr = ex.Message;
+            // What saved before the error (the code, say) shows as saved; the form keeps what was typed.
+            var typed = _cf;
+            _card = Ledger.AccountCard(Book.Me, c.Id);
+            _cf = typed;
         }
-    };
+    }
+
+    async Task DeleteCard()
+    {
+        if (_card is not { } c) return;
+        var ok = await Dialogs.ShowMessageBoxAsync("删除科目", $"删除科目 {c.Code} {c.Name}？", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        try
+        {
+            Ledger.DeleteAccount(Book.Me, c.Code);
+            _cardOpen = false;
+            Snackbar.Add($"已删除科目 {c.Code} {c.Name}", Severity.Success);
+        }
+        catch (Exception ex) when (ex is ArgumentException or DomainException) { _cardErr = ex.Message; }
+    }
 
     void ToggleFold(string code)
     {
@@ -281,43 +410,26 @@
 
     void OpenAddDialog()
     {
-        _newCode = ""; _newName = ""; _newIsIncome = false; _dlgErr = null;
+        _newTotal = false; _newCode = ""; _newName = ""; _newTotaling = ""; _newKind = AccKind.None; _newRowType = AccType.EndTotal; _dlgErr = null;
         _addOpen = true;
     }
 
+    /// 科目: a posting account of the chosen 科目类型. 合计行: 合计起 (no range), 合计止 or 合计 with its range.
     void SaveNewAccount()
     {
         try
         {
             _dlgErr = null;
-            // 新增科目，并记下是不是损益类科目。
-            var (code, name, income) = (_newCode.Trim(), _newName.Trim(), _newIsIncome);
-            Ledger.AddChartAccount(Book.Me, new AccountReq(code, name), income);
+            var (code, name) = (_newCode.Trim(), _newName.Trim());
+            var req = _newTotal
+                ? new AccountReq(code, name, Type: _newRowType switch { AccType.BeginTotal => "begin-total", AccType.EndTotal => "end-total", _ => "total" },
+                    Totaling: _newRowType == AccType.BeginTotal ? null : _newTotaling.Trim())
+                : new AccountReq(code, name, Kind: _newKind.ToString());
+            Ledger.AddChartAccount(Book.Me, req);
             _addOpen = false;
-            Snackbar.Add($"已新增科目 {_newCode.Trim()} {_newName.Trim()}", Severity.Success);
+            Snackbar.Add($"已新增 {code} {name}", Severity.Success);
         }
-        catch (ArgumentException ex) { _dlgErr = ex.Message; }
-    }
-
-    void OpenRenameDialog(CoaRow row)
-    {
-        _renameId = row.Id;
-        _renameOldCode = row.Code;
-        _renameNewCode = row.Code;
-        _renameErr = null;
-        _renameOpen = true;
-    }
-
-    void SaveRename()
-    {
-        try
-        {
-            _renameErr = null;
-            Ledger.RenameAccountCode(Book.Me, _renameId, new RenameCodeReq(_renameNewCode.Trim()));
-            _renameOpen = false;
-            Snackbar.Add($"科目编号已改为 {_renameNewCode.Trim()}", Severity.Success);
-        }
-        catch (ArgumentException ex) { _renameErr = ex.Message; }
+        catch (Exception ex) when (ex is ArgumentException or DomainException) { _dlgErr = ex.Message; }
     }
 
     static string Dims(AccInfo i) => string.Join(" · ", new[] { i.Dept, i.Project }.Where(x => !string.IsNullOrWhiteSpace(x)));

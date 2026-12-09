@@ -229,7 +229,6 @@ public enum AuditAction
     [JsonStringEnumMemberName("tax.fiscal_position.code_changed")] TaxFiscalPositionCodeChanged,
     [JsonStringEnumMemberName("tax.payment.posted")] TaxPaymentPosted,
     [JsonStringEnumMemberName("tax.tax_payment.posted")] TaxTaxPaymentPosted,
-    [JsonStringEnumMemberName("tax.return_currency.changed")] TaxReturnCurrencyChanged,
     [JsonStringEnumMemberName("tax.vat.settled")] TaxVatSettled,
     [JsonStringEnumMemberName("tax.vat_periods.created")] TaxVatPeriodsCreated,
     [JsonStringEnumMemberName("tax.vat_return.created")] TaxVatReturnCreated,

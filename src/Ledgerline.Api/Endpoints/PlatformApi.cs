@@ -63,8 +63,7 @@ public static class PlatformApi
                     t.Country,
                     t.Currency,
                     t.Decimals,
-                    t.VatDueDay,
-                    t.ReturnCurrency
+                    t.VatDueDay
                 }).ToList<object>();
                 list.Add(new
                 {
@@ -73,8 +72,7 @@ public static class PlatformApi
                     Country = "CN",
                     Currency = "CNY",
                     Decimals = 2,
-                    VatDueDay = 15,
-                    ReturnCurrency = ""
+                    VatDueDay = 15
                 });
                 return list;
             }));

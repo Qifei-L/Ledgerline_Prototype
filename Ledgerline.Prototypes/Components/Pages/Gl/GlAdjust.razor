@@ -16,14 +16,7 @@
     var shown = all.Where(r => _status == "" || r.Status == _status).ToList();
 }
 <div class="ll-count-head">
-    <div class="ll-seg">
-        @foreach (var (k, label) in new[] { ("", "全部"), ("待调整", "待调整"), ("已过账", "已过账") })
-        {
-            <button type="button" class="ll-seg-btn @(_status == k ? "active" : "")" @onclick="@(() => _status = k)">
-                @label <span class="ll-seg-n">@(k == "" ? all.Count : all.Count(r => r.Status == k))</span>
-            </button>
-        }
-    </div>
+    <StatusSwitch @bind-Value="_status" Options="@(["待调整", "已过账"])" Statuses="@all.Select(r => r.Status)" />
 </div>
 <DataTable T="AdjRow" Items="shown" Columns="Cols" PageKey="adjust"
            Empty="@(_status == "待调整" ? "没有待调整的成本差额，各商品的成本都已经是最新的。" : "还没有成本调整")" />
@@ -70,14 +63,14 @@
 
     List<DataCol<AdjRow>> Cols => _cols ??=
     [
-        DataCol<AdjRow>.Text("status", "状态", r => r.Status, Cell: StatusTag, MinWidth: 70),
-        DataCol<AdjRow>.Date("date", "过账日期", r => r.Date),
         DataCol<AdjRow>.Text("doc", "单据", r => r.Doc, MinWidth: 120, Href: r => r.DocHref),
+        DataCol<AdjRow>.Date("date", "过账日期", r => r.Date),
+        DataCol<AdjRow>.Text("status", "状态", r => r.Status, Cell: StatusTag, MinWidth: 70),
         DataCol<AdjRow>.Text("item", "商品", r => r.ItemName, MinWidth: 140, Href: r => $"/gl/items/{r.ItemId}"),
-        DataCol<AdjRow>.Text("reason", "原因", r => r.Reason, MinWidth: 220, MaxWidth: 420),
-        DataCol<AdjRow>.Money("amount", "调整金额", r => r.Amount),
         DataCol<AdjRow>.Text("inv", "存货科目", r => r.InvAcc, MinWidth: 130),
-        DataCol<AdjRow>.Text("offset", "对方科目", r => r.OffsetAcc, MinWidth: 130, Default: false),
+        DataCol<AdjRow>.Text("offset", "对方科目", r => r.OffsetAcc, MinWidth: 130),
+        DataCol<AdjRow>.Money("amount", "调整金额", r => r.Amount),
+        DataCol<AdjRow>.Text("reason", "原因", r => r.Reason, MinWidth: 200, MaxWidth: 420),
         DataCol<AdjRow>.Int("ile", "商品分类账分录", r => r.IleNo, Href: r => $"/gl/values?ile={r.IleNo}", Default: false, Id: true),
     ];
     List<DataCol<AdjRow>>? _cols;

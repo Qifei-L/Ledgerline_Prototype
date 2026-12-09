@@ -86,7 +86,6 @@ public sealed record CreateBookReq(
     string? Currency = null,
     int? AmountDecimals = null,
     int? VatDueDay = null,
-    string? ReturnCurrency = null,
     string? TimeZone = null,
     string? Locale = null,
     bool SeedDemoData = false,
@@ -96,7 +95,6 @@ public sealed record UpdateBookReq(
     string? Name = null,
     string? Country = null,
     int? VatDueDay = null,
-    string? ReturnCurrency = null,
     string? TimeZone = null,
     string? Locale = null,
     string? Notes = null);
@@ -119,7 +117,6 @@ public sealed record BookSummaryView(
     string Currency,
     int AmountDecimals,
     int VatDueDay,
-    string ReturnCurrency,
     string TemplateCode,
     string TimeZone,
     string Locale,

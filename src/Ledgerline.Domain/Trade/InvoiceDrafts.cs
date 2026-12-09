@@ -29,6 +29,8 @@ public class InvoiceDraft
     public DateTime? DueDate { get; set; }
     /// 汇率 typed on the draft (foreign currency only; null = the rate table's on the posting date).
     public decimal? CurrencyRate { get; set; }
+    /// 平行币种汇率 typed on the draft: 币种 → 1 本位币 = ? 该币种（null / 没有的币种 = 汇率表里换算日期那天的）。
+    public Dictionary<string, decimal>? ParallelRates { get; set; }
     /// 价格含税：行上的单价 / 金额含税，过账时倒算出税（false = 不含税）。
     public bool PricesIncludeTax { get; set; }
     /// 销售员 / 采购员代码（空 = 没有）。
@@ -109,7 +111,7 @@ public record InvoiceDraftReq(string Side, string? Contact = null, DateTime? Dat
     string? CurrencyCode = null, string? ExternalDocNo = null, string? Comment = null, List<InvoiceDraftLineReq>? Lines = null,
     string? ReasonCode = null, DateTime? VatDate = null, string? PaymentTermsCode = null, string? Dept = null, string? Project = null,
     DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null);
+    string? ShipTo = null, string? BillTo = null, Dictionary<string, decimal>? ParallelRates = null);
 
 public static class InvoiceDraftOps
 {
@@ -239,7 +241,7 @@ public static class InvoiceDraftOps
                 line.ItemId = item?.Id ?? 0;
                 line.Qty = l.Qty ?? 0;
                 line.UnitPrice = l.UnitPrice
-                    ?? (old != null && old.ItemId == line.ItemId && old.UnitPrice != 0 ? old.UnitPrice : DefaultPrice(gl, side, item, contactId, currency, line.Qty, date));
+                    ?? (old != null && old.ItemId == line.ItemId && old.UnitPrice != 0 ? old.UnitPrice : DefaultPrice(gl, side, item, contactId, currency, line.Qty, date, GlBook.EnteredRate(r.CurrencyRate, currency)));
                 line.LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct);
                 line.Amount = GlBook.LineAmount(line.Qty, line.UnitPrice, line.LineDiscountPct, decimals);
                 line.LotNo = string.IsNullOrWhiteSpace(l.Lot) ? null : l.Lot.Trim();
@@ -259,6 +261,7 @@ public static class InvoiceDraftOps
         d.ContactId = contactId; d.Date = date; d.DueDate = r.DueDate?.Date; d.LocationId = locationId; d.Currency = currency;
         d.DocumentDate = GlBook.DocDate(r.DocumentDate, date);
         d.CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency);
+        d.ParallelRates = GlBook.ParallelRatesOf(m, r.ParallelRates);
         d.PricesIncludeTax = r.PricesIncludeTax == true;
         d.Salesperson = GlBook.PersonCode(m, r.Salesperson);
         d.ShipTo = GlBook.AddressText(r.ShipTo); d.BillTo = GlBook.AddressText(r.BillTo);
@@ -324,13 +327,15 @@ public static class InvoiceDraftOps
 
     /// The price an item line starts with when none is typed: the price list, else (sales) the item's price or
     /// (purchase) the last direct cost / standard cost, as the credit memo draft does; 0 when there is no item yet.
-    static decimal DefaultPrice(GlBook gl, OrderSide side, Item? item, int contactId, string currency, decimal qty, DateTime date)
+    /// Card prices and costs are in LCY: a foreign-currency draft gets them at its rate; with no rate yet the price is 0
+    /// (the draft still saves; posting asks for the rate).
+    static decimal DefaultPrice(GlBook gl, OrderSide side, Item? item, int contactId, string currency, decimal qty, DateTime date, decimal? rate)
     {
         if (item == null) return 0;
         var q = qty > 0 ? qty : 1;
-        return side == OrderSide.Sales
-            ? gl.PriceFor(OrderSide.Sales, item, contactId, currency, q, date) ?? gl.EffectivePrice(item)
-            : gl.PriceFor(OrderSide.Purchase, item, contactId, currency, q, date) ?? (gl.LastDirectCost(item) > 0m ? gl.LastDirectCost(item) : item.StandardCost);
+        if (gl.PriceFor(side, item, contactId, currency, q, date) is decimal p) return p;
+        try { return side == OrderSide.Sales ? gl.EffectivePriceIn(item, currency, date, rate) : gl.CardCostIn(item, currency, date, rate); }
+        catch (ArgumentException) { return 0; }
     }
 
     public static InvoiceDraft DeleteDraft(BcMaster m, string no)
@@ -410,7 +415,8 @@ public static class InvoiceDraftOps
             return (new DocReq(d.Side == OrderSide.Sales ? "sale" : "purchase", d.Date, c.Name, d.LocationId == 0 ? null : m.LocName(d.LocationId), null, lines,
                 Dept: d.Dept, Project: d.Project, ReasonCode: d.ReasonCode, VatDate: d.VatDate, PaymentTermsCode: d.PaymentTerms,
                 CurrencyCode: d.Currency, DueDate: d.DueDate, ExternalDocNo: ext, Comment: d.Comment == "" ? null : d.Comment,
-                DocumentDate: d.DocumentDate, CurrencyRate: d.CurrencyRate, PricesIncludeTax: d.PricesIncludeTax, Salesperson: d.Salesperson, ShipTo: d.ShipTo, BillTo: d.BillTo), null);
+                DocumentDate: d.DocumentDate, CurrencyRate: d.CurrencyRate, PricesIncludeTax: d.PricesIncludeTax, Salesperson: d.Salesperson, ShipTo: d.ShipTo, BillTo: d.BillTo,
+                ParallelRates: d.ParallelRates), null);
         }
         // 只有科目行的发票过账成费用发票 / 费用账单：它按往来方卡片上的付款条件、不带增值税日期（PostBill 不收这两项）。
         if (d.PaymentTerms != null && d.PaymentTerms != c.PaymentTerms)
@@ -430,7 +436,8 @@ public static class InvoiceDraftOps
         }
         return (null, new BillReq(d.Side == OrderSide.Sales ? "customer" : "vendor", c.Name, d.Date, bill, "invoice",
             CurrencyCode: d.Currency, DueDate: d.DueDate, ExternalDocNo: ext, Dept: d.Dept, Project: d.Project, ReasonCode: d.ReasonCode,
-            DocumentDate: d.DocumentDate, CurrencyRate: d.CurrencyRate, AmountsIncludeTax: d.PricesIncludeTax, Salesperson: d.Salesperson, ShipTo: d.ShipTo, BillTo: d.BillTo));
+            DocumentDate: d.DocumentDate, CurrencyRate: d.CurrencyRate, AmountsIncludeTax: d.PricesIncludeTax, Salesperson: d.Salesperson, ShipTo: d.ShipTo, BillTo: d.BillTo,
+            ParallelRates: d.ParallelRates));
     }
 
     /// 过账：商品发票经 GlOps.Post，费用发票 / 账单经 GlBook.PostBill（都不改）。asBill = 调用方按哪条路准备的（审批、审计）；

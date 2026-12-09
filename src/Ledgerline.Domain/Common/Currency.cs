@@ -28,6 +28,17 @@ public class ExchRate
     public DateTime? UpdatedAtUtc { get; set; }
     /// 来源: entered by hand or downloaded by the automatic rate update (rates saved before the field existed read 手工).
     public RateSource Source { get; set; }
+    /// 自动下载值是哪个汇率源给的（如 Frankfurter）。
+    public string? Provider { get; set; }
+    /// 自动下载值：汇率源给的这一天的数。拉取只改它。
+    public decimal? DownloadedRate { get; set; }
+    /// 手工值：会计填的。有值就用它，Rate = 手工值 ?? 自动下载值。
+    public decimal? ManualRate { get; set; }
+
+    /// 自动下载值（这两个字段出现以前存的行：来源是自动下载的，Rate 就是下载值）。
+    public decimal? Auto => DownloadedRate ?? (Source == RateSource.Download ? Rate : null);
+    /// 手工值（以前存的手工行：Rate 就是手工值）。
+    public decimal? Hand => ManualRate ?? (Source == RateSource.Manual ? Rate : null);
 }
 
 /// 汇率来源：手工录入 / 自动下载。
@@ -36,6 +47,8 @@ public enum RateSource { Manual, Download }
 public static class RateSourceText
 {
     public static string Text(this RateSource s) => s == RateSource.Download ? "自动下载" : "手工";
+    /// 来源列：手工 / 自动下载（Frankfurter）。
+    public static string Text(this ExchRate r) => r.Source == RateSource.Download && !string.IsNullOrEmpty(r.Provider) ? $"自动下载（{r.Provider}）" : r.Source.Text();
 }
 
 /// 付款条件 (Payment Terms): due date and payment discount date are date formulas from the document date.

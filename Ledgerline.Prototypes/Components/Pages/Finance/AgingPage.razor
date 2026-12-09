@@ -41,20 +41,15 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
-        </div>
+        <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
 
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500;margin-left:4px">账龄跨度</span>
-        <div class="ll-seg" role="tablist" aria-label="账龄期间天数">
+        <MudToggleGroup T="int" @bind-Value="_days" Color="Color.Primary" Size="Size.Small" Outlined="true">
             @foreach (var d in new[] { 30, 60, 90 })
             {
-                var daysOpt = d;
-                <button type="button" class="ll-seg-btn @(_days == daysOpt ? "active" : "")"
-                        @onclick="@(() => _days = daysOpt)">@daysOpt 天</button>
+                <MudToggleItem Value="d" Text="@($"{d} 天")" />
             }
-        </div>
+        </MudToggleGroup>
 
         @if (rows.Count > 0)
         {
@@ -84,7 +79,7 @@
 
     <div class="ll-rep-meta">
         <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（按到期日分段）</span>
-        <span>金额单位：<b>@v.Currency</b>（本位币，含汇率调整）</span>
+        <span>金额单位：<b>@v.Currency</b>（本位币，含外币重估）</span>
         <span>分段跨度：<b>@_days 天 / 期</b></span>
         <span>
             未清总额：<b>@Ui.Amt(grandTotal)</b>

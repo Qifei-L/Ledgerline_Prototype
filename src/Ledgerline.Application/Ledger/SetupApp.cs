@@ -72,11 +72,19 @@ public sealed class SetupApp(BookCommandExecutor exec)
 
     public string PutCustomerGroup(Caller c, PartyGroupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupCustomerGroupSaved,
-            gl => GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code, v => v);
+            gl =>
+            {
+                gl.RequireKind(r.Account, AccKind.Receivable, "客户过账组的应收科目");
+                return GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code;
+            }, v => v);
 
     public string PutVendorGroup(Caller c, PartyGroupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupVendorGroupSaved,
-            gl => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code, v => v);
+            gl =>
+            {
+                gl.RequireKind(r.Account, AccKind.Payable, "供应商过账组的应付科目");
+                return GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code;
+            }, v => v);
 
     // ---------- 界面 ----------
 

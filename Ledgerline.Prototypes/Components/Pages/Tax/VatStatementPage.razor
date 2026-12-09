@@ -37,11 +37,10 @@
 
     var rows = view.Rows;
     var err = view.Err;
-    var conv = view.Conv;
 
-    var fmt = conv != null && conv.Decimals == 0 ? "N0" : "N2";
-    var displayCurrency = conv?.Currency ?? co.Currency;
-    var hasFx = view.ReturnCurrency != "" && view.ReturnCurrency != co.Currency;
+    var fmt = $"N{view.Decimals}";
+    var displayCurrency = view.Currency;
+    var isParallel = displayCurrency != co.Currency;
     var visibleRows = rows?.Where(r => _showAll || r.Line.Print).ToList() ?? [];
     var lastTotalIdx = visibleRows.FindLastIndex(r => r.Line.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Formula && r.Line.Print);
 }
@@ -74,26 +73,25 @@
             </MudSelect>
         </div>
 
-        <div class="ll-search" style="width:134px">
-            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-search" style="width:134px">
-            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
 
-        <div class="ll-seg" role="tablist" aria-label="分录结算状态">
-            <button type="button" class="ll-seg-btn @(_sel == "all" ? "active" : "")" @onclick="@(() => _sel = "all")">全部</button>
-            <button type="button" class="ll-seg-btn @(_sel == "open" ? "active" : "")" @onclick="@(() => _sel = "open")">未结</button>
-            <button type="button" class="ll-seg-btn @(_sel == "closed" ? "active" : "")" @onclick="@(() => _sel = "closed")">已结</button>
-        </div>
+        <MudToggleGroup T="string" @bind-Value="_sel" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="@("all")" Text="全部" />
+            <MudToggleItem Value="@("open")" Text="未结" />
+            <MudToggleItem Value="@("closed")" Text="已结" />
+        </MudToggleGroup>
 
         <MudCheckBox T="bool" @bind-Value="_showAll" Label="含配置行与列" Color="Color.Primary" Dense="true" Class="ma-0" />
-        @if (hasFx)
+        @if (view.Currencies.Count > 1)
         {
-            <MudCheckBox T="bool" @bind-Value="_fx" Label="@($"申报币种 {view.ReturnCurrency}")" Color="Color.Primary" Dense="true" Class="ma-0" />
+            <div class="ll-search" style="width:120px">
+                <MudSelect T="string" @bind-Value="_currency" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    @foreach (var c in view.Currencies)
+                    {
+                        <MudSelectItem T="string" Value="c">@c@(c == co.Currency ? "（本位币）" : "")</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
         }
     </div>
 
@@ -119,14 +117,10 @@
         <span>报表模板：<b>@cur.Template / @cur.Name</b></span>
         <span>申报期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（分录口径：<b>@SelLabel(_sel)</b>）</span>
         <span>
-            申报币种：
-            @if (conv != null)
+            币种：<b>@displayCurrency</b>
+            @if (isParallel)
             {
-                <b>@conv.Currency</b><span>（汇率 @conv.Rate.ToString("0.####") · @conv.Source @conv.RateDate.ToString("yyyy-MM-dd")）</span>
-            }
-            else
-            {
-                <b>@co.Currency</b>
+                <span>（每笔分录按它自己日期的汇率换算）</span>
             }
         </span>
         <span>
@@ -286,39 +280,40 @@
 
 @code {
     string? _template, _name;
-    string _period = "", _sel = "all";
+    string _period = "", _sel = "all", _currency = "";
     DateTime? _from, _to;
-    bool _showAll, _fx;
+    bool _showAll;
 
     List<VatReturnPeriod> _periods = [];
     DateTime _work = DateTime.Today;
     string _companyCode = "";
 
-    /// 报表模板、选中的模板、算好的申报行、汇率换算、公司抬头和申报期间，都在账套锁里取。
-    record View(List<VatStatementName> Names, VatStatementName? Cur, List<VatStmtRow>? Rows, string? Err, ReturnConv? Conv,
-        UiBook.CompanyHead Co, string ReturnCurrency, List<VatReturnPeriod> Periods);
+    /// 报表模板、选中的模板、算好的申报行、金额的币种和小数位、可选的币种（本位币和各平行币种）、公司抬头和申报期间，都在账套锁里取。
+    record View(List<VatStatementName> Names, VatStatementName? Cur, List<VatStmtRow>? Rows, string? Err, string Currency, int Decimals,
+        IReadOnlyList<string> Currencies, UiBook.CompanyHead Co, List<VatReturnPeriod> Periods);
 
     View Load(DateTime from, DateTime to)
     {
         var head = TaxApp.StatementPageHead(Book.Me);
         var names = head.Names;
         var cur = names.FirstOrDefault(n => n.Template == _template && n.Name == _name) ?? names.FirstOrDefault();
+        if (!head.Currencies.Contains(_currency)) _currency = head.Currencies[0];
         List<VatStmtRow>? rows = null;
         string? err = null;
-        ReturnConv? conv = null;
+        var co = Book.Company();
+        var (currency, decimals) = (_currency, 2);
         if (cur != null)
         {
             try
             {
-                (conv, rows) = TaxApp.StatementPageRun(Book.Me, cur.Template, cur.Name, from, to, _sel, _fx);
+                (currency, decimals, rows) = TaxApp.StatementPageRun(Book.Me, cur.Template, cur.Name, from, to, _sel, _currency);
             }
             catch (ArgumentException e)
             {
                 err = e.Message;
             }
         }
-        return new(names, cur, rows, err, conv, Book.Company(), TaxApp.ReturnCurrency(Book.Me).Company.ReturnCurrency,
-            head.Periods.OrderByDescending(p => p.Start).ToList());
+        return new(names, cur, rows, err, currency, decimals, head.Currencies, co, head.Periods.OrderByDescending(p => p.Start).ToList());
     }
 
     protected override void OnInitialized()
@@ -438,7 +433,7 @@
 
     async Task ExportCsv(VatStatementName cur, List<VatStmtRow> rows, DateTime from, DateTime to, string fmt, string currency)
     {
-        var numFmt = fmt == "N0" ? "0" : "0.00";
+        var numFmt = fmt.Replace("N", "F");
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"栏号,行号,申报项目说明,类型,计税规则/公式,金额({currency})");
         foreach (var r in rows)

@@ -13,6 +13,11 @@ namespace Ledgerline.Domain.GeneralLedger;
 //   amounts in that currency against what the payment gave in it. A base-currency item uses the parallel currency's own FX accounts.
 // - The month-end valuation runs per currency type, LCY and each parallel currency (ExchAdjust.cs).
 // - Adding a parallel currency to a book with history gives every posted line its amount in it (AddParallelCurrency).
+// - A document may carry its own 平行币种汇率 (GlDoc.ParallelRates, 1 LCY = ? units): its lines and tax entries go into that
+//   parallel currency at it instead of the rate table's; posting writes it into the rate table's 手工 column of that day when
+//   the column is still empty (GlBook.NoteEnteredRate), as a typed document rate does.
+// - A tax entry carries its 税基 / 税额 / 不可抵扣税额 in each parallel currency, translated as its G/L lines are (each at its own
+//   date's rate); the VAT statement in a parallel currency adds them up (GlVat.cs CalcStatement).
 
 public enum ParallelSource { TransactionCurrency, BaseCurrency }
 public enum ParallelDate { PostingDate, DocumentDate }
@@ -116,16 +121,49 @@ public partial class GlBook
 
     /// A line's amount in one parallel currency, and how far it can be off by rounding: half a unit of the parallel currency plus
     /// half a unit of the currency it came from at the rate (0 when the line is in the parallel currency already).
-    (decimal Amount, decimal Budget) Translate(ParallelCurrency p, string cur, decimal amountF, decimal lcy, DateTime date)
+    /// entered: the document's own 平行币种汇率 (1 LCY = entered units of the parallel currency), taken instead of the rate table's
+    /// for the parallel currency; a line in another currency still goes into LCY at the rate table's.
+    (decimal Amount, decimal Budget) Translate(ParallelCurrency p, string cur, decimal amountF, decimal lcy, DateTime date, decimal? entered = null)
     {
         var (from, value) = p.Source == ParallelSource.BaseCurrency ? ("", lcy) : (cur, amountF);
         if (from == p.Currency) return (value, 0);
-        var rate = CrossRate(from, p.Currency, date);
+        var rate = entered is { } e ? (from == "" ? 1 : RateAt(from, date)) * e : CrossRate(from, p.Currency, date);
         return (Money.Round(value * rate, p.Decimals), Unit(p.Decimals) / 2 + rate * Unit(DecimalsOf(from)) / 2);
     }
 
     DateTime TranslationDate(ParallelCurrency p, GlDoc d, DateTime posting) =>
         p.Date == ParallelDate.DocumentDate ? (d.DocumentDate ?? posting) : posting;
+
+    /// The 平行币种汇率 typed on a document for one parallel currency (1 LCY = ? units of it); null = the rate table's.
+    static decimal? ParRateOf(GlDoc? d, ParallelCurrency p) =>
+        d?.ParallelRates != null && d.ParallelRates.TryGetValue(p.Currency, out var r) && r > 0 ? r : null;
+
+    /// 平行币种汇率 typed on a document or draft, checked: only the book's parallel currencies, each above 0; none = null.
+    public static Dictionary<string, decimal>? ParallelRatesOf(BcMaster m, IReadOnlyDictionary<string, decimal>? rates)
+    {
+        if (rates == null || rates.Count == 0) return null;
+        var map = new Dictionary<string, decimal>();
+        foreach (var (k, v) in rates)
+        {
+            var code = k.Trim().ToUpperInvariant();
+            if (m.ParallelCurrencies.All(p => p.Currency != code)) throw new ArgumentException($"{code} 不是本账簿的平行币种，不能填它的汇率");
+            if (v <= 0) throw new ArgumentException($"{code} 汇率要大于 0");
+            map[code] = v;
+        }
+        return map;
+    }
+
+    /// The rate table's 1 LCY = ? units of a parallel currency on a date (what a document shows before the accountant types one);
+    /// null when the table has no rate on or before it.
+    public decimal? ParallelTableRate(string currency, DateTime date)
+    {
+        var row = M.ExchRates.Where(r => r.Currency == currency && r.StartingDate <= date).MaxBy(r => r.StartingDate);
+        return row is { Rate: > 0 } ? Math.Round(1m / row.Rate, 6) : null;
+    }
+
+    /// The date a document's lines go into a parallel currency at (its posting date, or its document date as the currency says).
+    public DateTime ParallelDateOf(string currency, DateTime posting, DateTime? documentDate) =>
+        ParallelOf(currency).Date == ParallelDate.DocumentDate ? (documentDate ?? posting) : posting;
 
     /// A new line's parallel amounts: the exact ones given, or each translated (and its rounding counted for the register).
     Dictionary<int, decimal>? ParallelFor(GlDoc d, DateTime date, string cur, decimal amountF, decimal lcy, Dictionary<int, decimal>? exact)
@@ -138,7 +176,7 @@ public partial class GlBook
             if (exact != null) v = exact.GetValueOrDefault(p.Slot);
             else
             {
-                (v, var budget) = Translate(p, cur, amountF, lcy, TranslationDate(p, d, date));
+                (v, var budget) = Translate(p, cur, amountF, lcy, TranslationDate(p, d, date), ParRateOf(d, p));
                 _parBudget[p.Slot] = _parBudget.GetValueOrDefault(p.Slot) + budget;
             }
             if (v != 0) map[p.Slot] = v;
@@ -202,6 +240,70 @@ public partial class GlBook
         _parBudget.Clear();
     }
 
+    // ---------- tax entries ----------
+    /// A tax entry's 税基 / 税额 / 不可抵扣税额 in parallel currencies: each translated by itself as a G/L line in `cur` dated
+    /// `posting` would be (so a tax amount agrees with its tax account's line), from the amounts in `cur` or from LCY as each
+    /// currency's setup says, at the posting date's or the document date's rate.
+    (Dictionary<int, decimal>? Base, Dictionary<int, decimal>? Amount, Dictionary<int, decimal>? NonDeductible) VatParallel(
+        IEnumerable<ParallelCurrency> currencies, GlDoc? d, DateTime posting, string cur,
+        (decimal Base, decimal Amount, decimal NonDeductible) f, (decimal Base, decimal Amount, decimal NonDeductible) lcy)
+    {
+        Dictionary<int, decimal> b = new(), a = new(), n = new();
+        foreach (var p in currencies)
+        {
+            var date = d == null ? posting : TranslationDate(p, d, posting);
+            decimal T(decimal amountF, decimal amountLcy) => amountF == 0 && amountLcy == 0 ? 0 : Translate(p, cur, amountF, amountLcy, date, ParRateOf(d, p)).Amount;
+            b[p.Slot] = T(f.Base, lcy.Base);
+            a[p.Slot] = T(f.Amount, lcy.Amount);
+            n[p.Slot] = T(f.NonDeductible, lcy.NonDeductible);
+        }
+        return (Clean(b), Clean(a), Clean(n));
+    }
+
+    /// An LCY amount in a parallel currency, as an LCY line dated `date` is translated (a withholding entry keeps no parallel
+    /// amounts of its own).
+    public decimal ParallelOfLcy(int slot, decimal lcy, DateTime date) => lcy == 0 ? 0 : Translate(ParallelOf(slot), "", lcy, lcy, date).Amount;
+
+    static Dictionary<int, decimal>? ParPlus(Dictionary<int, decimal>? a, Dictionary<int, decimal>? b)
+    {
+        if (a == null) return b;
+        if (b == null) return a;
+        var m = new Dictionary<int, decimal>(a);
+        foreach (var (k, v) in b) m[k] = m.GetValueOrDefault(k) + v;
+        return Clean(m);
+    }
+
+    /// A reversing tax entry (a copy of its original): its transaction-currency and parallel amounts the other way round.
+    static void NegateFcyAndPar(VatEntry r)
+    {
+        r.BaseFcy = -r.BaseFcy; r.AmountFcy = -r.AmountFcy; r.NonDeductibleFcy = -r.NonDeductibleFcy;
+        r.ParBase = Neg(r.ParBase); r.ParAmount = Neg(r.ParAmount); r.ParNonDeductible = Neg(r.ParNonDeductible);
+    }
+
+    /// A settlement tax entry: the parallel amounts of the entries it closes, the other way round.
+    static void SettlementPar(VatEntry s, IEnumerable<VatEntry> closed)
+    {
+        Dictionary<int, decimal>? b = null, a = null, n = null;
+        foreach (var v in closed) { b = ParPlus(b, v.ParBase); a = ParPlus(a, v.ParAmount); n = ParPlus(n, v.ParNonDeductible); }
+        s.ParBase = Neg(b); s.ParAmount = Neg(a); s.ParNonDeductible = Neg(n);
+    }
+
+    static Dictionary<int, decimal>? WithPar(Dictionary<int, decimal>? m, int slot, decimal v)
+    {
+        var c = m == null ? new Dictionary<int, decimal>() : new Dictionary<int, decimal>(m);
+        c[slot] = v;
+        return Clean(c);
+    }
+
+    void SetVatPar(VatEntry e, int slot, decimal b, decimal a, decimal n)
+    {
+        if (e.Par(VatAmountType.Base, slot) == b && e.Par(VatAmountType.Amount, slot) == a && e.Par(VatAmountType.NonDeductible, slot) == n) return;
+        Touch(e);
+        e.ParBase = WithPar(e.ParBase, slot, b);
+        e.ParAmount = WithPar(e.ParAmount, slot, a);
+        e.ParNonDeductible = WithPar(e.ParNonDeductible, slot, n);
+    }
+
     // ---------- customer / vendor entries ----------
     static decimal DtlPar(DtlEntry x, int slot) => x.Parallel?.GetValueOrDefault(slot) ?? 0;
 
@@ -224,7 +326,7 @@ public partial class GlBook
                     return Clean(g.Parallel);
             }
         var map = new Dictionary<int, decimal>();
-        foreach (var p in M.ParallelCurrencies) map[p.Slot] = Translate(p, d.Currency, amount, amountLcy, TranslationDate(p, d, d.Date)).Amount;
+        foreach (var p in M.ParallelCurrencies) map[p.Slot] = Translate(p, d.Currency, amount, amountLcy, TranslationDate(p, d, d.Date), ParRateOf(d, p)).Amount;
         return Clean(map);
     }
 
@@ -317,10 +419,11 @@ public partial class GlBook
             rounding[g.Key] = made;
         }
         // 3. Year-end closings: what each year's income statement accounts hold in the new currency, into retained earnings.
-        foreach (var g in original.Where(e => e.Closing).GroupBy(e => e.RegisterNo).OrderBy(g => g.First().Date))
+        // A year closed more than once (补结): a later closing counts what the year's earlier closings (already filled in) took out.
+        foreach (var g in original.Where(e => e.Closing).GroupBy(e => e.RegisterNo).OrderBy(g => g.First().Date).ThenBy(g => g.Key))
         {
             var date = g.First().Date;
-            var held = Entries.Where(e => !e.Closing && e.Date.Year == date.Year && e.Date <= date && InfoOf(e.AccountId).IncomeStatement)
+            var held = Entries.Where(e => (!e.Closing || e.RegisterNo < g.Key) && e.Date.Year == date.Year && e.Date <= date && InfoOf(e.AccountId).IncomeStatement)
                 .GroupBy(e => (int)e.AccountId).ToDictionary(x => x.Key, x => x.Sum(e => e.Par(s)));
             var total = held.Values.Sum();
             var retained = g.FirstOrDefault(e => !InfoOf(e.AccountId).IncomeStatement);
@@ -348,6 +451,29 @@ public partial class GlBook
             var m = x.Parallel == null ? new Dictionary<int, decimal>() : new Dictionary<int, decimal>(x.Parallel);
             m[s] = v;
             x.Parallel = Clean(m);
+        }
+        // 5. Tax entries, as their G/L lines are: translated from their transaction-currency amounts (or LCY) at their posting date
+        //    (a realization at its own date, which its G/L lines are on); a reversal mirrors its original, a settlement is what
+        //    it closed the other way round.
+        foreach (var v in VatEntries)
+        {
+            if (v.ReversalOfNo != 0)
+            {
+                var o = VatEntries[v.ReversalOfNo - 1];
+                SetVatPar(v, s, -o.Par(VatAmountType.Base, s), -o.Par(VatAmountType.Amount, s), -o.Par(VatAmountType.NonDeductible, s));
+                continue;
+            }
+            if (v.Type == VatEntryType.Settlement)
+            {
+                var closed = VatEntries.Where(o => o.ClosedByNo == v.No && o.No != v.No).ToList();
+                SetVatPar(v, s, -closed.Sum(o => o.Par(VatAmountType.Base, s)), -closed.Sum(o => o.Par(VatAmountType.Amount, s)),
+                    -closed.Sum(o => o.Par(VatAmountType.NonDeductible, s)));
+                continue;
+            }
+            var date = v.UnrealizedEntryNo != 0 ? v.VatDate : v.PostingDate;
+            var f = v.Currency == "" ? (v.Base, v.Amount, v.NonDeductible) : (v.BaseFcy, v.AmountFcy, v.NonDeductibleFcy);
+            var (b, a, n) = VatParallel([p], null, date, v.Currency, f, (v.Base, v.Amount, v.NonDeductible));
+            SetVatPar(v, s, b?.GetValueOrDefault(s) ?? 0, a?.GetValueOrDefault(s) ?? 0, n?.GetValueOrDefault(s) ?? 0);
         }
     }
 

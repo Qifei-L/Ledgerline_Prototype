@@ -31,7 +31,7 @@
             </div>
         }
         <div class="ll-form-grid two">
-            <AccountPicker @bind-Value="_acc" Label="存货科目" />
+            <AccountPicker @bind-Value="_acc" Label="存货科目" Kind="Ledgerline.Domain.GeneralLedger.AccKind.Inventory" />
             <AccountPicker @bind-Value="_interim" Label="存货科目（暂估）" />
         </div>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
