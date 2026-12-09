@@ -680,7 +680,7 @@ public sealed class StandardReportService(
 
             foreach (var app in apps)
             {
-                var target = gl.CvEntries.FirstOrDefault(x => x.Side == CvSide.Vendor && x.No == app.AppliedEntryNo);
+                var target = gl.CvEntries.OfSide(CvSide.Vendor).FirstOrDefault(x => x.No == app.AppliedEntryNo);
                 var disc = target == null
                     ? 0m
                     : gl.DtlOf(target)

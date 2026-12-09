@@ -52,7 +52,7 @@ public partial class GlBook
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
         VatEntries = VatEntries.ScanAll().ToList(), VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries.ScanAll().ToList(),
-        CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries.ScanAll().ToList(), BankRecs = BankRecs, Reminders = Reminders,
+        CvEntries = CvEntries.ScanAll().ToList(), DtlEntries = DtlEntries.ScanAll().ToList(), BankEntries = BankEntries.ScanAll().ToList(), BankRecs = BankRecs, Reminders = Reminders,
         FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters.ScanAll().ToList(), Format = GlSnapshot.CurrentFormat
     };
 
@@ -83,8 +83,8 @@ public partial class GlBook
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
         WhtEntries.ReplaceAll(s.WhtEntries ?? []);
-        CvEntries.Clear(); CvEntries.AddRange(s.CvEntries ?? []);
-        DtlEntries.Clear(); DtlEntries.AddRange(s.DtlEntries ?? []);
+        CvEntries.ReplaceAll(s.CvEntries ?? []);
+        DtlEntries.ReplaceAll(s.DtlEntries ?? []);
         BankEntries.ReplaceAll(s.BankEntries ?? []);
         BankRecs.Clear(); BankRecs.AddRange(s.BankRecs ?? []);
         Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);

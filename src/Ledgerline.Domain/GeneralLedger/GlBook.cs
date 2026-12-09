@@ -1013,7 +1013,7 @@ public partial class GlBook
         if (type is CvDocType.Invoice or CvDocType.DebitNote) { d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = pct; }
         var e = NewCv(side, d, contact, type, grossF, gross, control, $"{d.Kind.Text()} {d.No}", due, discDate, pct);
         if (orig != null && type == CvDocType.CreditMemo
-            && CvEntries.FirstOrDefault(x => x.Side == side && x.DocId == orig.Id && x.DocNo == orig.No && x.Open) is { } inv && e.Remaining != 0)
+            && CvEntries.OfDoc(orig.Id, orig.No, side).FirstOrDefault(x => x.Open) is { } inv && e.Remaining != 0)
             ApplySet(d, e, [new ApplyTarget(inv)], d.Date, NextApplicationNo());
     }
 
@@ -1922,7 +1922,7 @@ public partial class GlBook
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
         VatEntries.ReplaceAll([]); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.ReplaceAll([]);
-        CvEntries.Clear(); DtlEntries.Clear(); BankEntries.ReplaceAll([]); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.ReplaceAll([]);
+        CvEntries.ReplaceAll([]); DtlEntries.ReplaceAll([]); BankEntries.ReplaceAll([]); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.ReplaceAll([]);
         _dtlIdx = null; _undo.Clear();
         ResetFeatures();
         _id = 1;

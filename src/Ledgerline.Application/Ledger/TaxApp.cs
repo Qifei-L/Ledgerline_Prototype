@@ -386,7 +386,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
     {
         var inv = gl.Doc(r.Invoice);
         var amount = r.Amount ?? (inv != null
-            ? Math.Abs(gl.CvEntries.Where(e => e.DocId == inv.Id && e.DocNo == inv.No).Sum(e => e.Remaining))
+            ? Math.Abs(gl.CvEntries.OfDoc(inv.Id, inv.No).Sum(e => e.Remaining))
             : 0m);
         var currency = inv != null && !string.IsNullOrWhiteSpace(inv.Currency) ? inv.Currency : gl.M.Company.Currency;
         return new PostingApprovalCheck(ApprovalDocType.DirectPayment, r.DocNo ?? r.Invoice, amount, currency);

@@ -1435,17 +1435,17 @@ public sealed class BcConfigService(
             var sniCount = sniLines.Count;
             var sniAmount = sniLines.Sum(l => (l.QtyDelivered - l.QtyInvoiced) * l.Price);
 
-            var overdueAr = gl.CvEntries
+            var overdueAr = gl.CvEntries.ScanAll()
                 .Where(e => e.Side == CvSide.Customer && e.Open && !e.Reversed && e.RemainingLcy > 0m && e.DueDate < today)
                 .ToList();
-            var openArAmount = gl.CvEntries
+            var openArAmount = gl.CvEntries.ScanAll()
                 .Where(e => e.Side == CvSide.Customer && e.Open && !e.Reversed)
                 .Sum(e => e.RemainingLcy);
 
-            var overdueAp = gl.CvEntries
+            var overdueAp = gl.CvEntries.ScanAll()
                 .Where(e => e.Side == CvSide.Vendor && e.Open && !e.Reversed && e.RemainingLcy < 0m && e.DueDate < today)
                 .ToList();
-            var openApAmount = Math.Abs(gl.CvEntries
+            var openApAmount = Math.Abs(gl.CvEntries.ScanAll()
                 .Where(e => e.Side == CvSide.Vendor && e.Open && !e.Reversed)
                 .Sum(e => e.RemainingLcy));
 

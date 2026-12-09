@@ -20,7 +20,7 @@ public partial class GlBook
         // 1. Entries by number and by transaction.
         var byNo = new Dictionary<(CvSide, int), CvEntry>();
         var byTxn = new Dictionary<int, List<CvEntry>>();
-        foreach (var e in CvEntries)
+        foreach (var e in CvEntries.ScanAll())
         {
             byNo[(e.Side, e.No)] = e;
             if (!byTxn.TryGetValue(e.TransactionNo, out var l)) byTxn[e.TransactionNo] = l = new();
@@ -28,7 +28,7 @@ public partial class GlBook
         }
         // 2. Live application amounts per entry and counterpart.
         var sums = new Dictionary<(CvSide, int), Dictionary<int, decimal>>();
-        foreach (var x in DtlEntries)
+        foreach (var x in DtlEntries.ScanAll())
         {
             if (x.Type != DtlType.Application || x.Unapplied || x.AppliedEntryNo == 0) continue;
             if (!sums.TryGetValue((x.Side, x.EntryNo), out var m)) sums[(x.Side, x.EntryNo)] = m = new();

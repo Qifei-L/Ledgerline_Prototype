@@ -444,8 +444,8 @@ public partial class GlBook
             }
         }
         // 4. Customer / vendor detailed entries, at their ledger entry's date.
-        var cv = CvEntries.ToDictionary(e => (e.Side, e.No));
-        foreach (var x in DtlEntries)
+        var cv = CvEntries.ScanAll().ToDictionary(e => (e.Side, e.No));
+        foreach (var x in DtlEntries.ScanAll())
         {
             var e = cv[(x.Side, x.EntryNo)];
             var v = Translate(p, e.Currency, x.Amount, x.AmountLcy, e.Date).Amount;

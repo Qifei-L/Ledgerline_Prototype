@@ -168,8 +168,8 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 gl.M.Code(x.UnrealizedGainsAccId), gl.M.Code(x.RealizedGainsAccId), gl.M.Code(x.UnrealizedLossesAccId), gl.M.Code(x.RealizedLossesAccId),
                 gl.M.ExchRates.Where(r => r.Currency == x.Code).OrderByDescending(r => r.StartingDate).Select(r => RateView(c, r)).ToList());
             return new CurrencyCardData(view,
-                gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Customer),
-                gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Vendor),
+                gl.CvEntries.CountOpen(x.Code, CvSide.Customer),
+                gl.CvEntries.CountOpen(x.Code, CvSide.Vendor),
                 gl.M.BankAccounts.Count(b => b.Currency == x.Code));
         });
 
@@ -272,7 +272,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     public IReadOnlyList<DtlEntryView> DetailedEntries(Caller c, CvSide side, int? entry) =>
         exec.Read(c, ReadPerm(side), gl =>
-            gl.DtlEntries.Where(x => x.Side == side && (entry == null || x.EntryNo == entry)).Select(x => LedgerViews.Dtl(gl, x)).ToList());
+            gl.DtlEntries.OfSide(side).Where(x => (entry == null || x.EntryNo == entry)).Select(x => LedgerViews.Dtl(gl, x)).ToList());
 
     public UnapplyView Unapply(Caller c, CvSide side, int no, UnapplyReq? r) =>
         exec.Write(c, ApplyPerm(side), ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceApplicationUnapplied,
@@ -317,7 +317,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         {
             var app = gl.PostApplication(r);
             var side = CvText.ParseSide(r.Side);
-            return new ApplicationView(app, gl.DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app).Select(x => LedgerViews.Dtl(gl, x)).ToList());
+            return new ApplicationView(app, gl.DtlEntries.OfApplication(side, app).Select(x => LedgerViews.Dtl(gl, x)).ToList());
         }, v => $"#{r.EntryNo} application {v.Application}");
 
     public PreviewView ApplyPreview(Caller c, ApplyReq r) =>
@@ -640,7 +640,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public DtlEntryListData DtlEntryList(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
-            var rows = gl.DtlEntries.Where(x => x.Side == side).OrderByDescending(x => x.No).ToList();
+            var rows = gl.DtlEntries.OfSide(side).OrderByDescending(x => x.No).ToList();
             var others = new Dictionary<int, CvEntry>();
             foreach (var x in rows.Where(x => x.AppliedEntryNo != 0))
                 if (!others.ContainsKey(x.AppliedEntryNo) && gl.CvOrNull(side, x.AppliedEntryNo) is { } o) others[x.AppliedEntryNo] = o;
@@ -707,7 +707,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                     accCodes[a] = m.Code(a);
             var agent = m.ShippingAgents.FirstOrDefault(a => a.Code == s.ShippingAgent);
             return new PartyCardData(x, asOf, gl.Stats(side, x.Id, asOf), entries.Count, entries.Count(e => e.Open),
-                gl.DtlEntries.Count(d => d.Side == side && d.ContactId == x.Id), gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == x.Id),
+                gl.DtlEntries.CountOfParty(side, x.Id), gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == x.Id),
                 gl.Reminders.Count(r => r.Issued && r.ContactId == x.Id), gl.FinChargeMemos.Count(r => r.Issued && r.ContactId == x.Id),
                 dims.Dept, dims.Project, m.Company.Currency,
                 group, group == null ? "" : m.AccLabel(group.AccountId), accCodes,
@@ -771,8 +771,8 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public CurrencyPageData CurrencyPage(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => new CurrencyPageData(gl.Company.Currency, gl.M.Currencies.ToList(),
             gl.M.Currencies.ToDictionary(x => x.Code, x => gl.M.ExchRates.Where(r => r.Currency == x.Code).OrderByDescending(r => r.StartingDate).ToList()),
-            gl.M.Currencies.ToDictionary(x => x.Code, x => (gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Customer),
-                gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Vendor), gl.M.BankAccounts.Count(b => b.Currency == x.Code))),
+            gl.M.Currencies.ToDictionary(x => x.Code, x => (gl.CvEntries.CountOpen(x.Code, CvSide.Customer),
+                gl.CvEntries.CountOpen(x.Code, CvSide.Vendor), gl.M.BankAccounts.Count(b => b.Currency == x.Code))),
             NamesView.Of(gl)));
 
     /// 汇率调整页的行（界面只读）：截至 end 的外币余额和重估差额。

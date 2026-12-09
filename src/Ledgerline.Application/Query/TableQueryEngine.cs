@@ -981,7 +981,7 @@ public sealed class DatasetQueryService(
         var contactById = IndexById(gl.M.Contacts, c => c.Id);
         var lcy = gl.M.Company.Currency;
 
-        return gl.CvEntries
+        return gl.CvEntries.ScanAll()
             .Where(e => (canAr && e.Side == CvSide.Customer) || (canAp && e.Side == CvSide.Vendor))
             .Select(e =>
             {

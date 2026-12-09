@@ -237,7 +237,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 : d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo)).ToList();
             var cv = new Dictionary<int, CvEntry>();
             foreach (var d in posted)
-                if (gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No) is { } e) cv[d.Id] = e;
+                if (gl.CvEntries.OfDoc(d.Id, d.No).FirstOrDefault() is { } e) cv[d.Id] = e;
             var appliesTo = posted.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No);
             var invoices = gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
@@ -245,7 +245,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                     && gl.Iles.AnyInboundOfDoc(d.Id))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
             var accounts = gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal).ToList();
-            var open = gl.CvEntries.Where(e => e.Open && !e.Reversed && e.DocType is CvDocType.Invoice or CvDocType.DebitNote && e.Remaining != 0m).ToList();
+            var open = gl.CvEntries.ScanAll().Where(e => e.Open && !e.Reversed && e.DocType is CvDocType.Invoice or CvDocType.DebitNote && e.Remaining != 0m).ToList();
             return new NotePageData(gl.Company.Name, drafts, posted, cv, appliesTo, gl.M.Contacts.ToList(), invoices, inbound, accounts,
                 gl.M.Items.Where(i => !i.Blocked).ToList(), gl.M.Taxes.Where(t => !t.Blocked).ToList(), gl.M.Locations.ToList(),
                 gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name,
@@ -427,7 +427,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
     {
         var draft = gl.M.NoteDrafts.FirstOrDefault(x => x.PostedDocNo.Equals(d.No, StringComparison.OrdinalIgnoreCase));
         var isSales = d.Kind is GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
-        var cv = gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No);
+        var cv = gl.CvEntries.OfDoc(d.Id, d.No).FirstOrDefault();
         return new PostedNoteView(d.Id, d.No, draft?.No, d.Kind.ToString(), d.Kind.Text(), isSales ? "sales" : "purchase", "Posted", "已过账", false,
             d.ContactId.Value, gl.M.ContactById(d.ContactId)?.Name, D(d.Date), D(d.DueDate), d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
             d.Currency == "" ? null : d.Currency, d.Currency == "" ? null : d.Rate, d.ExtDocNo == "" ? null : d.ExtDocNo,

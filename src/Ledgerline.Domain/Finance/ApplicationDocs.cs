@@ -165,7 +165,7 @@ public static class ApplicationDocOps
         var d = Find(gl.M, no);
         if (d.Status == ApplicationDocStatus.Open) throw new ArgumentException($"{no} 还没过账");
         if (d.Status == ApplicationDocStatus.Unapplied) throw new ArgumentException($"{no} 已冲销");
-        if (!gl.DtlEntries.Any(x => x.Side == d.Side && x.ApplicationNo == d.ApplicationNo && x.Type == DtlType.Application && !x.Unapplied))
+        if (!gl.DtlEntries.OfApplication(d.Side, d.ApplicationNo).Any(x => x.Type == DtlType.Application && !x.Unapplied))
             throw new ArgumentException($"{no} 的核销已经撤销过了");
         var e = gl.Cv(d.Side, d.EntryNo);
         var latest = gl.LatestApplication(e);
@@ -181,7 +181,7 @@ public static class ApplicationDocOps
         var (side, entryNo) = UnapplyTarget(gl, no);
         var app = gl.Unapply(side, entryNo, new UnapplyReq(r?.Date));
         d.Status = ApplicationDocStatus.Unapplied;
-        d.UnappliedDate = gl.DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app && x.Unapplied && x.UnappliedByNo == x.No)
+        d.UnappliedDate = gl.DtlEntries.OfApplication(side, app).Where(x => x.Unapplied && x.UnappliedByNo == x.No)
             .Select(x => (DateTime?)x.Date).DefaultIfEmpty(r?.Date).Max();
         return d;
     }

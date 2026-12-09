@@ -134,8 +134,8 @@ public partial class GlBook
         foreach (var (line, gross) in deduct) line.PrepaidDeducted = RoundIn(cur, line.PrepaidDeducted + gross);
         o.PostedDocs.Add(cm.No);
         var side = o.Side == OrderSide.Sales ? CvSide.Customer : CvSide.Vendor;
-        var target = CvEntries.FirstOrDefault(e => e.Side == side && e.DocId == invoice.Id && e.DocNo == invoice.No && e.Open);
-        var mine = CvEntries.First(e => e.Side == side && e.DocId == cm.Id && e.DocNo == cm.No);
+        var target = CvEntries.OfDoc(invoice.Id, invoice.No, side).FirstOrDefault(e => e.Open);
+        var mine = CvEntries.OfDoc(cm.Id, cm.No, side).First();
         if (target != null) ApplySet(cm, mine, [new ApplyTarget(target)], cm.Date, NextApplicationNo());
     }
 

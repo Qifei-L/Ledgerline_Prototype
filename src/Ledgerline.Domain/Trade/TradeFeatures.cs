@@ -83,7 +83,7 @@ public partial class GlBook
         {
             TradeFeature.MultiCurrency => few(m.Contacts.Where(c => m.IsForeign(c.Currency)).Select(c => $"往来方 {c.Name}（{c.Currency}）")
                 .Concat(m.BankAccounts.Where(b => m.IsForeign(b.Currency)).Select(b => $"银行账户 {b.Code}（{b.Currency}）"))
-                .Concat(CvEntries.Any(e => e.Open && m.IsForeign(e.Currency)) ? ["还有未结清的外币往来分录"] : [])),
+                .Concat(CvEntries.ScanAll().Any(e => e.Open && m.IsForeign(e.Currency)) ? ["还有未结清的外币往来分录"] : [])),
             TradeFeature.PaymentDiscount => few(m.PaymentTermsList.Where(t => t.DiscountPct != 0).Select(t => $"付款条件 {t.Code}（折扣 {t.DiscountPct:0.##}%）")),
             TradeFeature.PaymentTolerance => m.PaymentTolerancePct != 0 || m.MaxPaymentTolerance != 0
                 ? [$"付款容差 {m.PaymentTolerancePct:0.##}% / 最多 {m.MaxPaymentTolerance:N2}（先改成 0）"] : [],

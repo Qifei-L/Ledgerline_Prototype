@@ -100,7 +100,7 @@ public partial class GlBook
         var key = r.EndDate;
         var s = p.Slot;
         var lines = new List<ExchAdjLine>();
-        foreach (var e in CvEntries.Where(e => e.Date <= key && (e.Side == CvSide.Customer ? r.Customers : r.Vendors)
+        foreach (var e in CvEntries.ScanAll().Where(e => e.Date <= key && (e.Side == CvSide.Customer ? r.Customers : r.Vendors)
                      && (r.Currencies == null || r.Currencies.Contains(e.Currency))).OrderBy(e => e.Side).ThenBy(e => e.No))
         {
             var rem = RemainingAt(e, key);
@@ -137,7 +137,7 @@ public partial class GlBook
         {
             if (!M.ExchRates.Any(x => x.Currency == c.Code && x.StartingDate <= r.EndDate)) continue;
             var rate = AdjRateAt(c.Code, r.EndDate);
-            foreach (var e in CvEntries.Where(e => e.Currency == c.Code && e.Date <= r.EndDate
+            foreach (var e in CvEntries.ScanAll().Where(e => e.Currency == c.Code && e.Date <= r.EndDate
                          && (e.Side == CvSide.Customer ? r.Customers : r.Vendors)).OrderBy(e => e.Side).ThenBy(e => e.No))
             {
                 var rem = RemainingAt(e, r.EndDate);

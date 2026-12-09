@@ -63,7 +63,7 @@ public partial class GlBook
         {
             var t = M.ReminderTermsList.FirstOrDefault(x => x.Code == c.ReminderTerms) ?? throw new ArgumentException($"找不到催款条件：{c.ReminderTerms}");
             if (Reminders.Any(x => !x.Issued && x.ContactId == c.Id)) continue;
-            foreach (var g in CvEntries.Where(e => e.Side == CvSide.Customer && e.ContactId == c.Id && e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
+            foreach (var g in CvEntries.OfParty(CvSide.Customer, c.Id).Where(e => e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
                          .GroupBy(e => e.Currency))
             {
                 var lines = new List<(CvEntry E, int Level)>();
@@ -109,7 +109,7 @@ public partial class GlBook
         {
             var t = M.FinChargeTermsList.FirstOrDefault(x => x.Code == c.FinChargeTerms) ?? throw new ArgumentException($"找不到财务费用条件：{c.FinChargeTerms}");
             if (FinChargeMemos.Any(x => !x.Issued && x.ContactId == c.Id)) continue;
-            foreach (var g in CvEntries.Where(e => e.Side == CvSide.Customer && e.ContactId == c.Id && e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
+            foreach (var g in CvEntries.OfParty(CvSide.Customer, c.Id).Where(e => e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
                          .GroupBy(e => e.Currency))
             {
                 var doc = new ReminderDoc

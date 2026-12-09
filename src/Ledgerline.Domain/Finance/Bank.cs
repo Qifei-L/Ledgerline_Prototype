@@ -357,7 +357,7 @@ public partial class GlBook
         {
             var text = $"{l.Description} {l.Reference} {l.Name}";
             var side = l.Amount > 0 ? CvSide.Customer : CvSide.Vendor;
-            var open = CvEntries.Where(e => e.Side == side && e.Open && e.Currency == b.Currency && !used.Contains(e.No)
+            var open = CvEntries.OfSide(side).Where(e => e.Open && e.Currency == b.Currency && !used.Contains(e.No)
                 && Math.Sign(e.Remaining) == (side == CvSide.Customer ? 1 : -1)).ToList();
             decimal Due(CvEntry e) => Math.Abs(e.Remaining) - (e.PmtDiscDate is { } dd && l.Date <= dd ? Math.Abs(e.RemPmtDiscPossible) : 0);
             var amt = Math.Abs(l.Amount);

@@ -140,8 +140,8 @@ public record UnapplyReq(DateTime? Date = null);
 
 public partial class GlBook
 {
-    public List<CvEntry> CvEntries { get; } = new();
-    public List<DtlEntry> DtlEntries { get; } = new();
+    public Ledgerline.Domain.Tables.ICvTable CvEntries { get; } = new Ledgerline.Domain.Tables.MemCvTable();
+    public Ledgerline.Domain.Tables.IDtlTable DtlEntries { get; } = new Ledgerline.Domain.Tables.MemDtlTable();
 
     // ---------- undo: everything a posting changes in place can be put back if it fails (or was only a preview) ----------
     readonly List<Action> _undo = new();
@@ -164,7 +164,7 @@ public partial class GlBook
     static Ledgerline.Domain.Tables.IAppendable L<T>(List<T> l) => new Ledgerline.Domain.Tables.ListAppendable<T>(l);
 
     Ledgerline.Domain.Tables.IAppendable[] Appendable() =>
-        [L(Docs), Entries, Iles, Values, Registers, VatEntries, L(CvEntries), L(DtlEntries), BankEntries, WhtEntries, L(Reminders), L(FinChargeMemos), L(BankRecs), ExchAdjRegisters];
+        [L(Docs), Entries, Iles, Values, Registers, VatEntries, CvEntries, DtlEntries, BankEntries, WhtEntries, L(Reminders), L(FinChargeMemos), L(BankRecs), ExchAdjRegisters];
 
     public record BookMark(int[] Counts, int Undo, int Id, Dictionary<GlKind, int> Seq, int Txn, int LastTxn);
 
@@ -204,32 +204,32 @@ public partial class GlBook
     public List<DtlEntry> DtlOf(CvEntry e)
     {
         if (_dtlIdx == null || _dtlIdxCount > DtlEntries.Count) { _dtlIdx = new(); _dtlIdxCount = 0; }
-        for (; _dtlIdxCount < DtlEntries.Count; _dtlIdxCount++)
+        foreach (var x in DtlEntries.After(_dtlIdxCount))
         {
-            var x = DtlEntries[_dtlIdxCount];
             if (!_dtlIdx.TryGetValue((x.Side, x.EntryNo), out var l)) _dtlIdx[(x.Side, x.EntryNo)] = l = new();
             l.Add(x);
         }
+        _dtlIdxCount = DtlEntries.Count;
         return _dtlIdx.GetValueOrDefault((e.Side, e.No)) ?? [];
     }
 
-    public CvEntry Cv(CvSide side, int no) => CvEntries.FirstOrDefault(e => e.Side == side && e.No == no)
+    public CvEntry Cv(CvSide side, int no) => CvEntries.Find(side, no)
         ?? throw new ArgumentException($"没有{side.Text()}分类账分录 #{no}");
 
-    public IEnumerable<CvEntry> CvOf(CvSide side) => CvEntries.Where(e => e.Side == side);
+    public IEnumerable<CvEntry> CvOf(CvSide side) => CvEntries.OfSide(side);
 
     public decimal RemainingAt(CvEntry e, DateTime asOf) => DtlOf(e).Where(x => x.Date <= asOf).Sum(x => x.Amount);
     public decimal RemainingLcyAt(CvEntry e, DateTime asOf) => DtlOf(e).Where(x => x.Date <= asOf).Sum(x => x.AmountLcy);
 
     /// The contact's balance in LCY (all entries, or up to a date).
     public decimal BalanceLcy(CvSide side, int contactId, DateTime? asOf = null) =>
-        CvEntries.Where(e => e.Side == side && e.ContactId == contactId).Sum(e => asOf is { } d ? RemainingLcyAt(e, d) : e.RemainingLcy);
+        CvEntries.OfParty(side, contactId).Sum(e => asOf is { } d ? RemainingLcyAt(e, d) : e.RemainingLcy);
 
     /// After loading: Remaining amounts from the detailed entries.
     void RecalcRemaining()
     {
         _dtlIdx = null;
-        foreach (var e in CvEntries)
+        foreach (var e in CvEntries.ScanAll())
         {
             var d = DtlOf(e);
             e.Remaining = d.Sum(x => x.Amount);
@@ -281,7 +281,7 @@ public partial class GlBook
         var group = side == CvSide.Customer ? c.CustomerGroup ?? "" : c.VendorGroup ?? "";
         var e = new CvEntry
         {
-            No = CvEntries.Count(x => x.Side == side) + 1, Side = side, ContactId = c.Id, Date = d.Date, DocumentDate = d.DocumentDate, Salesperson = d.Salesperson,
+            No = CvEntries.NextNo(side), Side = side, ContactId = c.Id, Date = d.Date, DocumentDate = d.DocumentDate, Salesperson = d.Salesperson,
             DocType = type, DocNo = d.No, DocId = d.Id,
             ExtDocNo = d.ExtDocNo, Description = description, Currency = d.Currency, Rate = d.Rate, AdjustedRate = d.Rate,
             Amount = amount, AmountLcy = amountLcy, DueDate = due ?? d.Date, PmtDiscDate = discDate, PaymentTerms = d.PaymentTerms,
@@ -309,7 +309,7 @@ public partial class GlBook
         e.RemainingLcy += lcy;
         var x = new DtlEntry
         {
-            No = DtlEntries.Count + 1, Side = e.Side, EntryNo = e.No, Type = t, Date = date, DocType = docType, DocNo = docNo, Currency = e.Currency,
+            No = DtlEntries.NextNo, Side = e.Side, EntryNo = e.No, Type = t, Date = date, DocType = docType, DocNo = docNo, Currency = e.Currency,
             Amount = amount, AmountLcy = lcy, ContactId = e.ContactId, AppliedEntryNo = applied, ApplicationNo = app, TransactionNo = _txn,
             RegisterNo = _reg?.No ?? 0, InitialDueDate = e.DueDate, InitialDocType = e.DocType, ControlAccountId = e.AccountId, OffsetAccountId = offset,
             Parallel = Clean(par)
@@ -344,7 +344,7 @@ public partial class GlBook
 
     decimal UnrealizedOf(CvEntry e) => DtlOf(e).Where(x => x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss).Sum(x => x.AmountLcy);
 
-    int NextApplicationNo() => DtlEntries.Select(x => x.ApplicationNo).DefaultIfEmpty(0).Max() + 1;
+    int NextApplicationNo() => DtlEntries.NextApplicationNo();
 
     // ---------- application ----------
     /// Apply the applying entry (and other entries of its sign) to entries of the opposite sign, oldest first.
@@ -379,7 +379,7 @@ public partial class GlBook
                 if (n == applying) total += a;
                 else if (o == applying) total += a + x;
             }
-        if (total == 0 && DtlEntries.All(x => x.ApplicationNo != appNo)) throw new ArgumentException("没有可以核销的金额（方向相反、未结清的分录才能互相核销）");
+        if (total == 0 && !DtlEntries.AnyOfApplication(appNo)) throw new ArgumentException("没有可以核销的金额（方向相反、未结清的分录才能互相核销）");
         return total;
     }
 
@@ -555,7 +555,7 @@ public partial class GlBook
         var e0 = Cv(side, entryNo);
         var app = LatestApplication(e0);
         if (app == 0) throw new ArgumentException($"{side.Text()}分类账分录 #{entryNo} 没有可撤销的核销");
-        var dtl = DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app && !x.Unapplied).ToList();
+        var dtl = DtlEntries.OfApplication(side, app).Where(x => !x.Unapplied).ToList();
         var entries = dtl.Select(x => x.EntryNo).Distinct().Select(no => Cv(side, no)).ToList();
         var last = dtl.Max(x => x.No);
         foreach (var e in entries)
@@ -619,7 +619,7 @@ public partial class GlBook
     /// close the originals (BC).
     void CheckCvReversible(HashSet<int> txns)
     {
-        foreach (var e in CvEntries.Where(e => txns.Contains(e.TransactionNo)))
+        foreach (var e in CvEntries.OfTransactions(txns))
             if (e.Reversed) throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No} 已冲销");
             else if (DtlOf(e).Any(x => x.Type != DtlType.InitialEntry && !x.Unapplied && x.ApplicationNo != 0 || x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss && x.ApplicationNo == 0))
                 throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已核销或调整过汇率：先冲销核销再冲销");
@@ -629,11 +629,11 @@ public partial class GlBook
 
     void ReverseCv(HashSet<int> txns, DateTime? onDate = null)
     {
-        foreach (var e in CvEntries.Where(e => txns.Contains(e.TransactionNo) && !e.Reversed).ToList())
+        foreach (var e in CvEntries.OfTransactions(txns).Where(e => !e.Reversed).ToList())
         {
             var r = new CvEntry
             {
-                No = CvEntries.Count(x => x.Side == e.Side) + 1, Side = e.Side, ContactId = e.ContactId, Date = onDate ?? e.Date, DocType = e.DocType, DocNo = e.DocNo,
+                No = CvEntries.NextNo(e.Side), Side = e.Side, ContactId = e.ContactId, Date = onDate ?? e.Date, DocType = e.DocType, DocNo = e.DocNo,
                 DocId = e.DocId, Description = "冲销 " + e.Description, Currency = e.Currency, Rate = e.Rate, AdjustedRate = e.Rate, Amount = -e.Amount,
                 AmountLcy = -e.AmountLcy, DueDate = e.DueDate, AccountId = e.AccountId, PostingGroup = e.PostingGroup, TransactionNo = _txn,
                 RegisterNo = _reg!.No, Reversed = true, ReversalOfNo = e.No
@@ -659,7 +659,7 @@ public partial class GlBook
     public List<AgingRow> Aging(CvSide side, DateTime asOf, int days = 30, int periods = 3)
     {
         var rows = new List<AgingRow>();
-        foreach (var g in CvEntries.Where(e => e.Side == side && e.Date <= asOf).GroupBy(e => e.ContactId))
+        foreach (var g in CvEntries.OfSide(side).Where(e => e.Date <= asOf).GroupBy(e => e.ContactId))
         {
             var items = new List<AgingItem>();
             foreach (var e in g)
@@ -690,7 +690,7 @@ public partial class GlBook
     {
         var c = M.ContactById(contactId) ?? throw new ArgumentException("找不到往来方");
         var list = new List<Statement>();
-        foreach (var g in CvEntries.Where(e => e.Side == side && e.ContactId == contactId).GroupBy(e => e.Currency).OrderBy(g => g.Key))
+        foreach (var g in CvEntries.OfParty(side, contactId).GroupBy(e => e.Currency).OrderBy(g => g.Key))
         {
             var dtl = g.SelectMany(DtlOf).ToList();
             var opening = dtl.Where(x => x.Date < from).Sum(x => x.Amount);
@@ -718,9 +718,9 @@ public partial class GlBook
     /// The FactBox figures of a customer / vendor card (LCY), as of a date.
     public CvStats Stats(CvSide side, int contactId, DateTime asOf)
     {
-        var es = CvEntries.Where(e => e.Side == side && e.ContactId == contactId && !e.Reversed && e.ReversalOfNo == 0).ToList();
+        var es = CvEntries.OfParty(side, contactId).Where(e => !e.Reversed && e.ReversalOfNo == 0).ToList();
         var year = new DateTime(asOf.Year, 1, 1);
-        var bal = CvEntries.Where(e => e.Side == side && e.ContactId == contactId).Sum(e => RemainingLcyAt(e, asOf));
+        var bal = CvEntries.OfParty(side, contactId).Sum(e => RemainingLcyAt(e, asOf));
         var due = es.Where(e => e.DueDate < asOf).Sum(e => RemainingLcyAt(e, asOf));
         var inv = es.Where(e => e.DocType is CvDocType.Invoice && e.Date >= year && e.Date <= asOf).Sum(e => e.AmountLcy);
         var pays = es.Where(e => e.DocType == CvDocType.Payment && e.Date <= asOf).ToList();

@@ -284,16 +284,16 @@ public static class DemoBook
     }
 
     static List<int> OpenNos(GlBook gl, CvSide side, string name, DateTime upTo) =>
-        gl.CvEntries.Where(e => e.Side == side && e.Open && e.Date <= upTo && gl.M.ContactById(e.ContactId)!.Name == name).Select(e => e.No).ToList();
+        gl.CvEntries.OfSide(side).Where(e => e.Open && e.Date <= upTo && gl.M.ContactById(e.ContactId)!.Name == name).Select(e => e.No).ToList();
 
-    static CvEntry Entry(GlBook gl, CvSide side, string docNo) => gl.CvEntries.First(e => e.Side == side && e.DocNo == docNo);
+    static CvEntry Entry(GlBook gl, CvSide side, string docNo) => gl.CvEntries.OfSide(side).First(e => e.DocNo == docNo);
 
     /// Year end: each customer pays, and each vendor is paid, what is open (direct receipt / payment voucher applied to all open entries).
     static void SettleYear(GlBook gl, int y)
     {
         var date = D(y, 12, 20);
         foreach (var (side, type) in new[] { (CvSide.Customer, "customer"), (CvSide.Vendor, "vendor") })
-            foreach (var g in gl.CvEntries.Where(e => e.Side == side && e.Open && e.Date <= date).GroupBy(e => e.ContactId).ToList())
+            foreach (var g in gl.CvEntries.OfSide(side).Where(e => e.Open && e.Date <= date).GroupBy(e => e.ContactId).ToList())
             {
                 var net = g.Sum(e => e.Remaining);
                 var payAmt = side == CvSide.Customer ? net : -net;
@@ -325,7 +325,7 @@ public static class DemoBook
         Receipt(gl, d(9, 15), "华东机械", 3000, "收华东机械 8 月服务费（部分）", aug);
         // 10-16: 2,120 meant for September was applied to August by mistake; unapplied the next day and applied to September.
         var wrong = Receipt(gl, d(10, 16), "华东机械", 2120, "收华东机械 9 月服务费", aug);
-        var wrongEntry = gl.CvEntries.First(e => e.Side == CvSide.Customer && e.DocNo == wrong && e.DocType == CvDocType.Payment);
+        var wrongEntry = gl.CvEntries.OfSide(CvSide.Customer).First(e => e.DocNo == wrong && e.DocType == CvDocType.Payment);
         gl.Unapply(CvSide.Customer, wrongEntry.No, new(d(10, 17)));
         gl.PostApplication(new("customer", wrongEntry.No, [new(Entry(gl, CvSide.Customer, sep).No)], d(10, 17)));
 
@@ -348,11 +348,11 @@ public static class DemoBook
         Receipt(gl, d(11, 19), "杭州设计院", 3390, "收杭州设计院设计费（一半）", hz.No);
 
         // 7. Vendor: the June payment's remainder (a prepayment) applied to November invoices; due invoices settled in October.
-        var junePay = gl.CvEntries.First(e => e.Side == CvSide.Vendor && e.Date == d(6, 30) && e.DocType == CvDocType.Payment);
-        var novInv = gl.CvEntries.Where(e => e.Side == CvSide.Vendor && e.Open && e.DocType == CvDocType.Invoice && e.Date >= d(11, 1) && e.Date <= d(11, 2)
+        var junePay = gl.CvEntries.OfSide(CvSide.Vendor).First(e => e.Date == d(6, 30) && e.DocType == CvDocType.Payment);
+        var novInv = gl.CvEntries.OfSide(CvSide.Vendor).Where(e => e.Open && e.DocType == CvDocType.Invoice && e.Date >= d(11, 1) && e.Date <= d(11, 2)
             && m.ContactById(e.ContactId)!.Name == "上海钢材供应").Select(e => new ApplyEntryReq(e.No)).ToList();
         gl.PostApplication(new("vendor", junePay.No, novInv, d(11, 10)));
-        foreach (var e in gl.CvEntries.Where(e => e.Side == CvSide.Vendor && e.Open && e.Remaining < 0 && e.Date <= d(10, 15) && e.DueDate <= d(10, 31)
+        foreach (var e in gl.CvEntries.OfSide(CvSide.Vendor).Where(e => e.Open && e.Remaining < 0 && e.Date <= d(10, 15) && e.DueDate <= d(10, 31)
                      && m.ContactById(e.ContactId)!.Name == "上海钢材供应").OrderBy(e => e.DueDate).ThenBy(e => e.No).ToList())
             gl.PostDirectPayment(new("vendor", "上海钢材供应", d(10, 15), gl.DueOn(e, d(10, 15)), "工行", $"付 {e.DocNo}", AppliesToEntries: [e.No]));
 

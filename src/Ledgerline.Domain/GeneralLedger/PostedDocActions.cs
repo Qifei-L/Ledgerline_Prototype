@@ -144,7 +144,7 @@ public static class PostedDocOps
         var cur = gl.M.Company.Currency;
         if (AppDoc(gl.M, no) is { } ad)
         {
-            var dtl = gl.DtlEntries.Where(x => x.Side == ad.Side && x.ApplicationNo == ad.ApplicationNo && x.ApplicationNo != 0 && x.Type == DtlType.Application).ToList();
+            var dtl = gl.DtlEntries.OfApplication(ad.Side, ad.ApplicationNo).Where(x => x.ApplicationNo != 0 && x.Type == DtlType.Application).ToList();
             return ("核销单", ad.Side == CvSide.Customer ? PostedSource.CustomerApplication : PostedSource.VendorApplication,
                 dtl.Where(x => !x.Unapplied).Sum(x => Math.Abs(x.AmountLcy)) / 2, cur,
                 dtl.Count == 0 ? ad.Date : dtl.Max(x => x.Date), true);
@@ -239,7 +239,7 @@ public static class PostedDocOps
             Doc(gl, ch, made, $"组装 {asm.No} 的产出", false);
 
         // Applications of its customer / vendor ledger entries.
-        foreach (var e in gl.CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No && e.ReversalOfNo == 0).ToList())
+        foreach (var e in gl.CvEntries.OfDoc(d.Id, d.No).Where(e => e.ReversalOfNo == 0).ToList())
             foreach (var a in ActiveApps(gl, e)) Later(gl, ch, (a, e.Side));
 
         ch.Docs.Add((new ChainStep(0, Title(d), d.No, d.Id, null, d.Date,
@@ -305,7 +305,7 @@ public static class PostedDocOps
             GlKind.Revaluation => ReversalWay.ReverseRevaluation,
             GlKind.Journal when d.Origin.StartsWith("缴税") => ReversalWay.ReverseTaxPayment,
             GlKind.Journal when gl.Reminders.Concat(gl.FinChargeMemos).Any(x => x.Issued && x.IssuedNo == d.No) => ReversalWay.ReverseReminder,
-            GlKind.Journal when gl.CvEntries.Any(e => e.DocId == d.Id && e.DocNo == d.No) || gl.VatEntries.OfDoc(d.Id, d.No).Any()
+            GlKind.Journal when gl.CvEntries.OfDoc(d.Id, d.No).Any() || gl.VatEntries.OfDoc(d.Id, d.No).Any()
                 => ReversalWay.ReverseTransaction,
             GlKind.Journal => ReversalWay.Reverse,
             GlKind.PurchaseReceipt when m.Orders.Any(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == d.No))) => ReversalWay.UndoReceipt,
@@ -320,7 +320,7 @@ public static class PostedDocOps
         gl.DtlOf(e).Where(x => x.Type == DtlType.Application && !x.Unapplied && x.ApplicationNo != 0).Select(x => x.ApplicationNo).Distinct();
 
     static List<DtlEntry> AppDtl(GlBook gl, CvSide side, int app) =>
-        gl.DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app && x.Type == DtlType.Application && !x.Unapplied).ToList();
+        gl.DtlEntries.OfApplication(side, app).Where(x => x.Type == DtlType.Application && !x.Unapplied).ToList();
 
     /// An application and every later application of the entries it involves (they have to be undone first).
     static void Later(GlBook gl, Chain ch, (int App, CvSide Side) start)
@@ -513,7 +513,7 @@ public static class PostedDocOps
             if (d.Lines.Any(l => l.AccType == LineAccountType.GL && l.VatBaseOnLine != null)) return $"{t} 有全额税行：不能照原样复制，请冲销后直接录一张新单";
             return null;
         }
-        if (d.Kind == GlKind.Journal && d.Origin == "" && d.Currency == "" && !gl.CvEntries.Any(e => e.DocId == d.Id && e.DocNo == d.No)
+        if (d.Kind == GlKind.Journal && d.Origin == "" && d.Currency == "" && !gl.CvEntries.OfDoc(d.Id, d.No).Any()
             && d.Lines.All(l => l.AccountId.Value != 0 && l.ItemId.Value == 0 && l.BankAccountId.Value == 0 && l.BankCode == null
                                 && l.VatPostingType == null && l.TaxIds.Count == 0 && l.AccType is null or LineAccountType.GL))
             return null;
@@ -639,7 +639,7 @@ public static class PostedDocOps
             x.CorrectsDocNo = no; draftNo = x.No;
         }
         else if (d.Kind == GlKind.Journal && d.Origin == "" && d.Currency == ""
-                 && !gl.CvEntries.Any(e => e.DocId == d.Id && e.DocNo == d.No)
+                 && !gl.CvEntries.OfDoc(d.Id, d.No).Any()
                  && d.Lines.All(l => l.AccountId.Value != 0 && l.ItemId.Value == 0 && l.BankAccountId.Value == 0 && l.BankCode == null
                                      && l.VatPostingType == null && l.TaxIds.Count == 0 && l.AccType is null or LineAccountType.GL))
         {

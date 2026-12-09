@@ -37,8 +37,8 @@ public partial class GlBook
             entries = Entries.After(mark.Counts[1]).ToList();
             vat = VatEntries.After(mark.Counts[5]).Select(v => v.Copy()).ToList();
             iles = Iles.After(mark.Counts[2]).ToList();
-            cv = CvEntries.Skip(mark.Counts[6]).ToList();
-            dtl = DtlEntries.Skip(mark.Counts[7]).ToList();
+            cv = CvEntries.After(mark.Counts[6]).ToList();
+            dtl = DtlEntries.After(mark.Counts[7]).ToList();
             bank = BankEntries.After(mark.Counts[8]).ToList();
             Rollback(mark, true);
             _depth--;

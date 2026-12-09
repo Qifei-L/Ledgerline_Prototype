@@ -46,7 +46,7 @@ public partial class GlBook
         if (!inv.Posted || (inv.Kind is not (GlKind.PurchaseInvoice or GlKind.SalesInvoice) && !IsBill(inv))) throw new ArgumentException($"{inv.No} 不是已过账的采购或销售发票、费用单");
         var sale = inv.Kind == GlKind.SalesInvoice || IsCustomerBill(inv);
         var side = sale ? CvSide.Customer : CvSide.Vendor;
-        var o = CvEntries.FirstOrDefault(e => e.Side == side && e.DocId == inv.Id && e.DocNo == inv.No) ?? throw new ArgumentException($"{inv.No} 没有{side.Text()}分类账分录");
+        var o = CvEntries.OfDoc(inv.Id, inv.No, side).FirstOrDefault() ?? throw new ArgumentException($"{inv.No} 没有{side.Text()}分类账分录");
         if (!o.Open) throw new ArgumentException($"{inv.No} 已经结清（{o.ClosedAt:yyyy-MM-dd}，结清分录 #{o.ClosedByNo}）");
         var contact = M.ContactById(inv.ContactId)!;
         var bank = Bank(r.Bank);
@@ -140,7 +140,7 @@ public partial class GlBook
         var targets = new List<ApplyTarget>();
         if (r.AppliesToDocNo is { Length: > 0 } docNo)
         {
-            var o = CvEntries.FirstOrDefault(e => e.Side == side && e.ContactId == contact.Id && e.Open && e.DocNo == docNo)
+            var o = CvEntries.OfParty(side, contact.Id).FirstOrDefault(e => e.Open && e.DocNo == docNo)
                 ?? throw new ArgumentException($"{contact.Name} 没有未结清的单据 {docNo}");
             targets.Add(new ApplyTarget(o));
         }
@@ -152,7 +152,7 @@ public partial class GlBook
                 targets.Add(new ApplyTarget(o));
             }
         if (targets.Count == 0 && contact.ApplyToOldest)
-            targets.AddRange(CvEntries.Where(e => e.Side == side && e.ContactId == contact.Id && e.Open && e.Currency == cur
+            targets.AddRange(CvEntries.OfParty(side, contact.Id).Where(e => e.Open && e.Currency == cur
                 && Math.Sign(e.Remaining) == (side == CvSide.Customer ? 1 : -1)).OrderBy(e => e.DueDate).ThenBy(e => e.No).Select(e => new ApplyTarget(e)));
 
         var d = NewDoc(GlKind.Journal, r.Date);
@@ -306,7 +306,7 @@ public partial class GlBook
                     continue;
                 }
                 if (!p.Contact.ApplyToOldest) continue;
-                var targets = CvEntries.Where(e => e.Side == partySide && e.ContactId == p.Contact.Id && e.Open && e.Currency == cur
+                var targets = CvEntries.OfParty(partySide, p.Contact.Id).Where(e => e.Open && e.Currency == cur
                     && Math.Sign(e.Remaining) == (partySide == CvSide.Customer ? 1 : -1)).OrderBy(e => e.DueDate).ThenBy(e => e.No)
                     .Select(e => new ApplyTarget(e)).ToList();
                 if (targets.Count > 0) ApplySet(doc, n, targets, r.Date, NextApplicationNo());

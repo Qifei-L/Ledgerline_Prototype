@@ -214,7 +214,7 @@ public static class LedgerViews
     public static DocView Doc(GlBook gl, GlDoc d) => new(
         d.No, d.Kind.Text(), D(d.Date), d.Currency == "" ? null : d.Currency, d.Currency == "" ? null : d.Rate, D(d.DueDate),
         D(d.PmtDiscDate), d.PmtDiscPct, d.ExtDocNo == "" ? null : d.ExtDocNo, d.Comment == "" ? null : d.Comment,
-        gl.CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No).Select(e => Cv(gl, e)).ToList(),
+        gl.CvEntries.OfDoc(d.Id, d.No).Select(e => Cv(gl, e)).ToList(),
         gl.M.ContactById(d.ContactId)?.Name, d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
         d.ToLocationId == 0 ? null : gl.M.LocName(d.ToLocationId),
         d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId)?.No, gl.CorrectedBy(d)?.No,

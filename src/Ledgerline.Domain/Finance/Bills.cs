@@ -175,7 +175,7 @@ public partial class GlBook
         if (orig.Origin.StartsWith(BillCreditOrigin) || orig.Origin.StartsWith(CustBillCreditOrigin)) throw new ArgumentException($"{no} 本身是贷项");
         if (CorrectedBy(orig) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 取消");
         var side = IsCustomerBill(orig) ? CvSide.Customer : CvSide.Vendor;
-        var entry = CvEntries.FirstOrDefault(e => e.Side == side && e.DocId == orig.Id && e.DocNo == orig.No)
+        var entry = CvEntries.OfDoc(orig.Id, orig.No, side).FirstOrDefault()
             ?? throw new ArgumentException($"{no} 没有{side.Text()}分类账分录");
         if (Math.Abs(entry.Remaining) != Math.Abs(entry.Amount)) throw new ArgumentException($"{no} 已经核销过（剩余 {entry.Remaining:N2}），先冲销核销再取消");
         var contact = M.ContactById(orig.ContactId)!;
@@ -192,7 +192,7 @@ public partial class GlBook
             Description: $"取消 {orig.No}", Dept: orig.Dept, Project: orig.Project, ReasonCode: r?.ReasonCode, CurrencyRate: orig.EnteredRate, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo,
             ParallelRates: orig.ParallelRates));
         cm.AppliesToDocId = DocId.From(orig.Id);
-        var e = CvEntries.First(x => x.Side == side && x.DocId == cm.Id && x.DocNo == cm.No);
+        var e = CvEntries.OfDoc(cm.Id, cm.No, side).First();
         ApplySet(cm, e, [new ApplyTarget(entry)], cm.Date, NextApplicationNo());
         return cm;
     });
@@ -203,7 +203,7 @@ public partial class GlBook
     {
         var d = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (!d.Posted) throw new ArgumentException($"{no} 还没过账");
-        var entries = CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No).ToList();
+        var entries = CvEntries.OfDoc(d.Id, d.No).ToList();
         if (entries.Count == 0) throw new ArgumentException($"{no} 不是发票或费用单，没有可更新的字段");
         if ((r.DueDate != null || r.PmtDiscountDate != null) && entries.Any(e => !e.Open))
             throw new ArgumentException($"{no} 已经结清，到期日和折扣日期不能再改");

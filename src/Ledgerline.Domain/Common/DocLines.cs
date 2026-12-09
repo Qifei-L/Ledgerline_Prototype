@@ -13,7 +13,7 @@ public partial class GlBook
     public List<EnteredLine> EnteredLines(GlDoc d)
     {
         if (d.Kind != GlKind.Journal) return [];
-        var cvs = CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No).ToList();
+        var cvs = CvEntries.OfDoc(d.Id, d.No).ToList();
         return FromDocLines(d, cvs);
     }
 

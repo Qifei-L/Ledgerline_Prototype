@@ -1215,7 +1215,7 @@ public static class NoteOps
             throw new ValidationDomainException($"{cmDoc.No} 不是已过账的销售或采购贷项通知单");
 
         var side = cmDoc.Kind == GlKind.SalesCreditMemo ? CvSide.Customer : CvSide.Vendor;
-        var cmEntry = gl.CvEntries.FirstOrDefault(e => e.Side == side && e.DocId == cmDoc.Id && e.DocNo == cmDoc.No)
+        var cmEntry = gl.CvEntries.OfDoc(cmDoc.Id, cmDoc.No, side).FirstOrDefault()
             ?? throw new NotFoundDomainException($"找不到 {cmDoc.No} 对应的{side.Text()}分类账分录");
         if (!cmEntry.Open || cmEntry.Remaining == 0m)
             throw new ValidationDomainException($"{cmDoc.No} 已经全部核销结清");
@@ -1231,7 +1231,7 @@ public static class NoteOps
             else if (!string.IsNullOrWhiteSpace(t.DocNo))
             {
                 var targetDocNo = t.DocNo.Trim();
-                targetEntry = gl.CvEntries.FirstOrDefault(e => e.Side == side && e.DocNo.Equals(targetDocNo, StringComparison.OrdinalIgnoreCase) && e.Open)
+                targetEntry = gl.CvEntries.OfSide(side).FirstOrDefault(e => e.DocNo.Equals(targetDocNo, StringComparison.OrdinalIgnoreCase) && e.Open)
                     ?? throw new NotFoundDomainException($"找不到未结清的{side.Text()}单据分录：{targetDocNo}");
             }
             else
