@@ -48,6 +48,9 @@ public interface IDirectBookStore : IBookStore
 {
     /// 写操作：开事务、按账套加咨询锁（同一本账同时只有一个写）。读操作：可重复读的只读事务，不加锁。
     IBookOperation Begin(bool write);
+
+    /// 这个异常是不是"并发提交的写操作和只读操作（预览 / 试过账）碰到同一批行"造成的冲突（可以从头再来）。
+    bool IsConflict(Exception e);
 }
 
 /// 给每个账套造一个账本存储（postgres 模式用：每个账套自己的 schema）；返回 null = 这个账套用纯内存存储。

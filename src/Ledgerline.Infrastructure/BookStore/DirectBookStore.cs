@@ -211,6 +211,14 @@ public sealed class DirectBookStore : IDirectBookStore
 
     public IBookOperation Begin(bool write) => new Op(this, write);
 
+    /// 40001（可重复读下改了别人刚提交的行）、23505（主键冲突）、40P01（死锁）。
+    public bool IsConflict(Exception e)
+    {
+        for (var x = e; x != null; x = x.InnerException!)
+            if (x is PostgresException { SqlState: "40001" or "23505" or "40P01" }) return true;
+        return false;
+    }
+
     // ---------------------------------------------------------------------------------------------
     // 号码计数器
     // ---------------------------------------------------------------------------------------------

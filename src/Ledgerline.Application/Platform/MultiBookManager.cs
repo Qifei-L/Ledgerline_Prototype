@@ -122,6 +122,18 @@ public sealed class MultiBookManager(
         var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
         EnsureReady(rec);
         var store = (IDirectBookStore)StoreOf(rec.Id);
+        // 只读操作（含预览 / 试过账）：可重复读的事务里试过账会写行，别的写操作同时提交了同一批行就会冲突（40001 / 23505）。
+        // 只读操作永远回滚、没有副作用，所以冲突时从头再来（最多 3 次）：不占账套锁，也不会让写操作等预览。
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return RunOnce(rec, store, write, f); }
+            catch (Exception e) when (!write && attempt < 3 && store.IsConflict(e)) { }
+        }
+    }
+
+    T RunOnce<T>(BookRecord rec, IDirectBookStore store, bool write, Func<GlBook, T> f)
+    {
+        var bookId = rec.Id;
         var gl = NewDirectBook(rec, store);
         using var op = store.Begin(write);
         var frame = new Frame(rec.Id, gl, write, _frame.Value);
