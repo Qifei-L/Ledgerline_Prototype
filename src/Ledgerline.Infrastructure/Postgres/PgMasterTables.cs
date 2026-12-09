@@ -17,6 +17,7 @@ public sealed class PgItemTable(PgOpContext ctx) : PgRowTable<Item>(ctx, "item")
     public Item? ByNoIgnoreCase(string no) => QueryOne("where lower(no) = lower(@n)", "pos", ("n", no));
     public Item? ByBarcode(string barcode) => QueryOne("where barcode <> '' and barcode = @b", "pos", ("b", barcode));
     public Item? OtherWithBarcode(int exceptId, string barcode) => QueryOne("where id <> @i and barcode = @b", "pos", ("i", exceptId), ("b", barcode));
+    public int CountBlocked() => ScalarInt($"select count(*) from {Table} where coalesce(blocked, false) or coalesce(sales_blocked, false) or coalesce(purchase_blocked, false)");
     public Item At(int position) => QueryPage("", "pos", position, 1).FirstOrDefault() ?? throw new ArgumentOutOfRangeException(nameof(position));
     public IEnumerable<Item> OfCategoryId(int categoryId) => Query("where category_id = @c", null, ("c", categoryId));
     public IEnumerable<Item> Inventory() => Query("where type = @t", null, ("t", Db("type", ItemType.Inventory)));

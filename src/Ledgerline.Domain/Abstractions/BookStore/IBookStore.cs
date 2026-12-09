@@ -49,9 +49,18 @@ public interface IDirectBookStore : IBookStore
     /// 写操作：开事务、按账套加咨询锁（同一本账同时只有一个写）。读操作：可重复读的只读事务，不加锁。
     IBookOperation Begin(bool write);
 
+    /// 账套的汇总数字（几条聚合查询，不载入账本）：已过账单据数、总账分录数、税种数、往来方数、商品数、借方合计。
+    BookCounts Counts();
+
+    /// 账套里关掉的模块（book_setting.modules_off；不载入账本）。
+    IReadOnlyList<BookModule> ModulesOff();
+
     /// 这个异常是不是"并发提交的写操作和只读操作（预览 / 试过账）碰到同一批行"造成的冲突（可以从头再来）。
     bool IsConflict(Exception e);
 }
+
+/// 账套列表上的汇总数字（BookSummaryView 用）。
+public sealed record BookCounts(int PostedDocs, int Entries, int Taxes, int Contacts, int Items, decimal TotalDebit);
 
 /// 给每个账套造一个账本存储（postgres 模式用：每个账套自己的 schema）；返回 null = 这个账套用纯内存存储。
 public interface IBookStoreFactory

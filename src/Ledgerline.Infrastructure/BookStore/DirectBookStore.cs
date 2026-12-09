@@ -110,6 +110,29 @@ public sealed class DirectBookStore : IDirectBookStore
 
     string Schema(string code) => PgDatabase.SchemaOf(code);
 
+    public BookCounts Counts()
+    {
+        var schema = Schema(CurrentCompany);
+        _db.EnsureBookSchema(schema);
+        string T(string t) => PgRows.Q(schema, t);
+        using var conn = _db.Source.OpenConnection();
+        using var cmd = new NpgsqlCommand(
+            $"select (select count(*) from {T("gl_doc")} where posted), (select coalesce(max(no), 0) from {T("gl_entry")}), (select count(*) from {T("tax")}),"
+            + $" (select count(*) from {T("contact")}), (select count(*) from {T("item")}), (select coalesce(sum(debit), 0) from {T("gl_entry")})", conn);
+        using var r = cmd.ExecuteReader();
+        r.Read();
+        return new BookCounts(Convert.ToInt32(r.GetValue(0)), Convert.ToInt32(r.GetValue(1)), Convert.ToInt32(r.GetValue(2)), Convert.ToInt32(r.GetValue(3)), Convert.ToInt32(r.GetValue(4)), r.GetDecimal(5));
+    }
+
+    public IReadOnlyList<BookModule> ModulesOff()
+    {
+        var schema = Schema(CurrentCompany);
+        _db.EnsureBookSchema(schema);
+        using var conn = _db.Source.OpenConnection();
+        using var cmd = new NpgsqlCommand($"select modules_off from {PgRows.Q(schema, "book_setting")} where id = 1", conn);
+        return cmd.ExecuteScalar() is string[] names ? names.Select(n => Enum.Parse<BookModule>(n, true)).ToList() : [];
+    }
+
     public bool Exists(string companyCode)
     {
         var schema = Schema(companyCode);

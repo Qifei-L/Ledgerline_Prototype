@@ -245,7 +245,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                     && gl.Iles.AnyInboundOfDoc(d.Id))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
             var accounts = gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal).ToList();
-            var open = gl.CvEntries.ScanAll().Where(e => e.Open && !e.Reversed && e.DocType is CvDocType.Invoice or CvDocType.DebitNote && e.Remaining != 0m).ToList();
+            var open = gl.CvEntries.OpenWithBalance(CvDocType.Invoice, CvDocType.DebitNote).ToList();
             return new NotePageData(gl.Company.Name, drafts, posted, cv, appliesTo, gl.M.Contacts.ScanAll().ToList(), invoices, inbound, accounts,
                 gl.M.Items.ScanAll().Where(i => !i.Blocked).ToList(), gl.M.Taxes.Where(t => !t.Blocked).ToList(), gl.M.Locations.ToList(),
                 gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name,

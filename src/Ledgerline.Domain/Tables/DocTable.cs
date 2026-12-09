@@ -124,6 +124,8 @@ public interface IOrderTable : IDocTable<TradeOrder>
     IReadOnlyList<TradeOrder> Open();
     /// 某方向、未完成的订单。
     IReadOnlyList<TradeOrder> OpenOfSide(OrderSide side);
+    /// 某方向、有行已收 / 已发货数量大于已开票数量的订单。
+    IReadOnlyList<TradeOrder> WithDeliveredNotInvoiced(OrderSide side);
     /// 过账凭证号或收 / 发货凭证号落在 docNos 里的订单（撤销前备份用）。
     IReadOnlyList<TradeOrder> TouchedByDocs(HashSet<string> docNos);
     /// 某收货单对应的订单（行上的收货记录）。
@@ -138,6 +140,7 @@ public sealed class MemOrderTable() : MemDocTable<TradeOrder>(x => x.No, x => x.
 {
     public IReadOnlyList<TradeOrder> Open() => Rows.Where(o => o.Status == OrderStatus.Open).ToList();
     public IReadOnlyList<TradeOrder> OpenOfSide(OrderSide side) => Rows.Where(o => o.Side == side && o.Status == OrderStatus.Open).ToList();
+    public IReadOnlyList<TradeOrder> WithDeliveredNotInvoiced(OrderSide side) => Rows.Where(o => o.Side == side && o.Lines.Any(l => l.QtyDelivered > l.QtyInvoiced)).ToList();
     public IReadOnlyList<TradeOrder> TouchedByDocs(HashSet<string> nos) =>
         Rows.Where(o => o.PostedDocs.Any(nos.Contains)
             || o.Lines.Any(l => l.Receipts.Any(x => nos.Contains(x.DocNo)) || l.Shipments.Any(x => nos.Contains(x.DocNo)))).ToList();

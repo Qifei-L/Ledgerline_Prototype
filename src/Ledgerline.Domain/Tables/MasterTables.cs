@@ -20,6 +20,8 @@ public interface IItemTable : IRowTable<Item>
     IEnumerable<Item> OfCategoryId(int categoryId);
     /// 库存商品（Type = Inventory），追加顺序。
     IEnumerable<Item> Inventory();
+    /// 冻结、停售或停购的商品数。
+    int CountBlocked();
     /// 下一个商品号：最大数字号 + 1（至少 10001）。
     string NextNo();
     /// 删除或改名之后调用：按 Id / 名称的缓存重建。
@@ -46,6 +48,7 @@ public sealed class MemItemTable : MemRowTable<Item>, IItemTable
     public Item? ByNoIgnoreCase(string no) => Rows.FirstOrDefault(i => i.No.Equals(no, StringComparison.OrdinalIgnoreCase));
     public Item? ByBarcode(string barcode) => Rows.FirstOrDefault(i => i.Barcode != "" && i.Barcode == barcode);
     public Item? OtherWithBarcode(int exceptId, string barcode) => Rows.FirstOrDefault(x => x.Id != exceptId && x.Barcode == barcode);
+    public int CountBlocked() => Rows.Count(i => i.Blocked || i.SalesBlocked || i.PurchaseBlocked);
     public Item At(int position) => Rows[position];
     public IEnumerable<Item> OfCategoryId(int categoryId) => Rows.Where(i => i.CategoryId == categoryId);
     public IEnumerable<Item> Inventory() => Rows.Where(i => i.Type == ItemType.Inventory);

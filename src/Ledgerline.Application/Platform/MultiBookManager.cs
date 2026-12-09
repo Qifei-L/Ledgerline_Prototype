@@ -194,6 +194,13 @@ public sealed class MultiBookManager(
         int id;
         try { id = routeBookId is { } rid ? (registry.FindById(rid) ?? throw new NotFoundDomainException($"账套不存在：#{rid}")).Id : ResolveRecord(bookId, bookCode).Id; }
         catch (Exception) { return null; }
+        if (_direct && !InFrame(id))
+        {
+            // 直连模式：只读 book_setting.modules_off，不载入账本。
+            var rec = registry.FindById(id)!;
+            EnsureReady(rec);
+            return !((IDirectBookStore)StoreOf(id)).ModulesOff().Contains(mod);
+        }
         return Read(id, gl => gl.M.ModuleOn(mod));
     }
 
@@ -660,10 +667,28 @@ public sealed class MultiBookManager(
         gl.M.Company.VatDueDay = rec.VatDueDay;
     }
 
+    /// 账套的汇总数字：直连模式用几条聚合查询（不载入账本、不占账套锁）；这本账正在本线程的操作里时用操作里的账本（看得到还没提交的改动）。
+    (int PostedDocs, int Entries, int Taxes, int Contacts, int Items, decimal TotalDebit) CountsOf(BookRecord rec)
+    {
+        if (_direct && !InFrame(rec.Id))
+        {
+            EnsureReady(rec);
+            var c = ((IDirectBookStore)StoreOf(rec.Id)).Counts();
+            return (c.PostedDocs, c.Entries, c.Taxes, c.Contacts, c.Items, c.TotalDebit);
+        }
+        return Read(rec.Id, gl => (gl.Docs.CountPosted(), gl.Entries.Count, gl.M.Taxes.Count, gl.M.Contacts.Count, gl.M.Items.Count, gl.Entries.Totals().Debit));
+    }
+
+    /// 本线程的异步流里有没有一个这本账的操作在进行（直连模式）。
+    bool InFrame(int bookId)
+    {
+        for (var fr = _frame.Value; fr != null; fr = fr.Parent) if (fr.BookId == bookId) return true;
+        return false;
+    }
+
     BookSummaryView ToSummary(BookRecord rec, string? roleCode = null, string? roleName = null)
     {
-        var (postedDocs, entries, taxes, contacts, items, totalDebit) = Read(rec.Id, gl =>
-            (gl.Docs.CountPosted(), gl.Entries.Count, gl.M.Taxes.Count, gl.M.Contacts.Count, gl.M.Items.Count, gl.Entries.Totals().Debit));
+        var (postedDocs, entries, taxes, contacts, items, totalDebit) = CountsOf(rec);
 
         return new BookSummaryView(
             rec.Id, rec.Code, rec.Name, rec.Country, rec.Currency,

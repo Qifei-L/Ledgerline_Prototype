@@ -152,7 +152,7 @@ public partial class GlBook
         // 超信用额度禁止过账: a customer whose balance (LCY) now exceeds a credit limit above 0 refuses the posting,
         // when this document raised that balance (invoices, debit notes). Payments, refunds and credit memos are never stopped.
         if (M.SalesSetup.BlockOverCreditLimit)
-            foreach (var g in CvEntries.ScanAll().Where(e => e.DocId == d.Id && e.Side == CvSide.Customer && e.DocType is CvDocType.Invoice or CvDocType.DebitNote)
+            foreach (var g in CvEntries.OfDocId(d.Id, CvSide.Customer).Where(e => e.DocType is CvDocType.Invoice or CvDocType.DebitNote)
                          .GroupBy(e => e.ContactId))
             {
                 var amount = g.Sum(e => e.AmountLcy);

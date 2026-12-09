@@ -435,6 +435,22 @@ public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable
     public int CountOpen(string currency, CvSide side) =>
         ScalarInt($"select count(*) from {Table} where currency = @c and coalesce(open, false) and side = @s", ("c", currency), ("s", Db("side", side)));
 
+    public CvOpenStats OpenStats(CvSide side, DateTime today)
+    {
+        var late = side == CvSide.Customer ? "remaining_lcy > 0" : "remaining_lcy < 0";
+        var r = IntDecDec($"select count(*) filter (where {late} and due_date < @t), coalesce(sum(remaining_lcy), 0), coalesce(sum(remaining_lcy) filter (where {late} and due_date < @t), 0)"
+                          + $" from {Table} where side = @s and coalesce(open, false) and not coalesce(reversed, false)", ("s", Db("side", side)), ("t", today))[0];
+        return new CvOpenStats(r.Item2, r.Item1, r.Item3);
+    }
+    public IReadOnlyList<CvEntry> OpenWithBalance(params CvDocType[] docTypes) =>
+        docTypes.Length == 0
+            ? Query("where coalesce(open, false) and not coalesce(reversed, false) and remaining <> 0")
+            : Query("where coalesce(open, false) and not coalesce(reversed, false) and remaining <> 0 and doc_type = any(@d)", null,
+                ("d", docTypes.Select(t => (string)Db("doc_type", t)!).ToArray()));
+    public IReadOnlyList<CvEntry> OfDocId(int docId, CvSide side) => Query("where doc_id = @i and side = @s", null, ("i", docId), ("s", Db("side", side)));
+    public decimal OpenRemainingOfDocs(ICollection<int> docIds) =>
+        ScalarDecimal($"select coalesce(sum(remaining), 0) from {Table} where doc_id = any(@d) and coalesce(open, false)", ("d", docIds.ToArray()));
+    public IReadOnlyList<string> OpenCurrencies() => Strings($"select distinct coalesce(currency, '') from {Table} where coalesce(open, false)");
     public IReadOnlyList<CvEntry> UpTo(DateTime key, bool customers, bool vendors, ICollection<string>? currencies) =>
         Query("where date <= @d and ((side = @sc and @cu) or (side = @sv and @ve)) and (@cur::text[] is null or currency = any(@cur))",
             "side, no", ("d", key), ("sc", Db("side", CvSide.Customer)), ("sv", Db("side", CvSide.Vendor)), ("cu", customers), ("ve", vendors),

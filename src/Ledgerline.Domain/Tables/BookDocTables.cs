@@ -27,6 +27,8 @@ public interface IDocsTable : IUndoRowTable<GlDoc>
     IEnumerable<GlDoc> Unposted();
     int CountPosted();
     int CountUnposted();
+    /// 未过账、种类在 kinds 里的凭证数。
+    int CountUnpostedOfKinds(params GlKind[] kinds);
     IEnumerable<GlDoc> PostedOfKind(GlKind kind);
     /// 已过账、日期在 [from, to] 的凭证。
     IEnumerable<GlDoc> PostedBetween(DateTime from, DateTime to);
@@ -50,6 +52,7 @@ public sealed class MemDocsTable : MemUndoRowTable<GlDoc>, IDocsTable
     public IEnumerable<GlDoc> Unposted() => Rows.Where(d => !d.Posted);
     public int CountPosted() => Rows.Count(d => d.Posted);
     public int CountUnposted() => Rows.Count(d => !d.Posted);
+    public int CountUnpostedOfKinds(params GlKind[] kinds) => Rows.Count(d => !d.Posted && kinds.Contains(d.Kind));
     public IEnumerable<GlDoc> PostedOfKind(GlKind kind) => Rows.Where(x => x.Posted && x.Kind == kind);
     public IEnumerable<GlDoc> PostedBetween(DateTime from, DateTime to) => Rows.Where(d => d.Posted && d.Date >= from && d.Date <= to);
     public IEnumerable<GlDoc> PostedAppliedTo(int id) => Rows.Where(x => x.Posted && x.AppliesToDocId.Value == id);

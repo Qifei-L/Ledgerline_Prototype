@@ -1417,48 +1417,34 @@ public sealed class BcConfigService(
                 .SelectMany(o => o.Lines)
                 .Sum(l => (l.Qty - l.QtyInvoiced) * l.Price);
 
-            var rniLines = gl.M.Orders.ScanAll()
-                .Where(o => o.Side == OrderSide.Purchase)
+            var rniLines = gl.M.Orders.WithDeliveredNotInvoiced(OrderSide.Purchase)
                 .SelectMany(o => o.Lines)
                 .Where(l => l.QtyDelivered > l.QtyInvoiced)
                 .ToList();
             var rniCount = rniLines.Count;
             var rniAmount = rniLines.Sum(l => (l.QtyDelivered - l.QtyInvoiced) * l.Price);
 
-            var sniLines = gl.M.Orders.ScanAll()
-                .Where(o => o.Side == OrderSide.Sales)
+            var sniLines = gl.M.Orders.WithDeliveredNotInvoiced(OrderSide.Sales)
                 .SelectMany(o => o.Lines)
                 .Where(l => l.QtyDelivered > l.QtyInvoiced)
                 .ToList();
             var sniCount = sniLines.Count;
             var sniAmount = sniLines.Sum(l => (l.QtyDelivered - l.QtyInvoiced) * l.Price);
 
-            var overdueAr = gl.CvEntries.ScanAll()
-                .Where(e => e.Side == CvSide.Customer && e.Open && !e.Reversed && e.RemainingLcy > 0m && e.DueDate < today)
-                .ToList();
-            var openArAmount = gl.CvEntries.ScanAll()
-                .Where(e => e.Side == CvSide.Customer && e.Open && !e.Reversed)
-                .Sum(e => e.RemainingLcy);
-
-            var overdueAp = gl.CvEntries.ScanAll()
-                .Where(e => e.Side == CvSide.Vendor && e.Open && !e.Reversed && e.RemainingLcy < 0m && e.DueDate < today)
-                .ToList();
-            var openApAmount = Math.Abs(gl.CvEntries.ScanAll()
-                .Where(e => e.Side == CvSide.Vendor && e.Open && !e.Reversed)
-                .Sum(e => e.RemainingLcy));
+            var ar = gl.CvEntries.OpenStats(CvSide.Customer, today);
+            var ap = gl.CvEntries.OpenStats(CvSide.Vendor, today);
+            var openArAmount = ar.OpenAmount;
+            var openApAmount = Math.Abs(ap.OpenAmount);
 
             var unpostedDrafts = gl.Docs.CountUnposted();
-            var unpostedReturns = gl.Docs.ScanAll().Count(d =>
-                !d.Posted && (d.Kind == GlKind.SalesCreditMemo || d.Kind == GlKind.PurchaseCreditMemo));
+            var unpostedReturns = gl.Docs.CountUnpostedOfKinds(GlKind.SalesCreditMemo, GlKind.PurchaseCreditMemo);
             var openVatReturns = gl.VatReturns.NotSubmitted().Count();
             var unpostedBankRecs = gl.BankRecs.CountUnposted();
             var cashBalance = gl.BankEntries.CashBalanceLcy();
 
-            var toShipOrders = gl.M.Orders.ScanAll().Count(o =>
-                o.Side == OrderSide.Sales && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));
-            var toReceiveOrders = gl.M.Orders.ScanAll().Count(o =>
-                o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));
-            var blockedItems = gl.M.Items.ScanAll().Count(i => i.Blocked || i.SalesBlocked || i.PurchaseBlocked);
+            var toShipOrders = gl.M.Orders.OpenOfSide(OrderSide.Sales).Count(o => o.Lines.Any(l => l.OutstandingQty > 0m));
+            var toReceiveOrders = gl.M.Orders.OpenOfSide(OrderSide.Purchase).Count(o => o.Lines.Any(l => l.OutstandingQty > 0m));
+            var blockedItems = gl.M.Items.CountBlocked();
 
             metrics = new LiveBookMetrics(
                 OpenSalesOrders: openSalesOrders,
@@ -1469,11 +1455,11 @@ public sealed class BcConfigService(
                 RniAmount: rniAmount,
                 SniCount: sniCount,
                 SniAmount: sniAmount,
-                OverdueArCount: overdueAr.Count,
-                OverdueArAmount: overdueAr.Sum(e => e.RemainingLcy),
+                OverdueArCount: ar.OverdueCount,
+                OverdueArAmount: ar.OverdueAmount,
                 OpenArAmount: openArAmount,
-                OverdueApCount: overdueAp.Count,
-                OverdueApAmount: Math.Abs(overdueAp.Sum(e => e.RemainingLcy)),
+                OverdueApCount: ap.OverdueCount,
+                OverdueApAmount: Math.Abs(ap.OverdueAmount),
                 OpenApAmount: openApAmount,
                 UnpostedDrafts: unpostedDrafts,
                 UnpostedReturns: unpostedReturns,

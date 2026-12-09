@@ -2,6 +2,9 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
+/// 一方未结分录的汇总：未结金额（本位币，带符号）、逾期笔数、逾期金额（带符号）。
+public sealed record CvOpenStats(decimal OpenAmount, int OverdueCount, decimal OverdueAmount);
+
 /// 客户 / 供应商分类账分录（Cust. / Vend. Ledger Entry）。No 在每一方（客户 / 供应商）内各自从 1 编号，不是位置。
 public interface ICvTable : IAppendable
 {
@@ -25,6 +28,16 @@ public interface ICvTable : IAppendable
     int CountOpen(string currency, CvSide side);
     /// 日期不晚于 key、这一方被选中、币种在 currencies 里（null = 不限）的分录，按方、号排。（汇率重估）
     IReadOnlyList<CvEntry> UpTo(DateTime key, bool customers, bool vendors, ICollection<string>? currencies);
+    /// 这一方未结（Open、未冲销）分录的本位币余额合计，以及逾期的（客户：余额 > 0，供应商：余额 < 0，到期日早于 today）笔数和余额合计。
+    CvOpenStats OpenStats(CvSide side, DateTime today);
+    /// 未结、未冲销、还有余额（Remaining ≠ 0）的分录，可限单据类型（不给 = 不限）；按追加顺序。
+    IReadOnlyList<CvEntry> OpenWithBalance(params CvDocType[] docTypes);
+    /// 某单据（系统号）在这一方的分录。
+    IReadOnlyList<CvEntry> OfDocId(int docId, CvSide side);
+    /// 这些单据（系统号）的未结分录的余额合计。
+    decimal OpenRemainingOfDocs(ICollection<int> docIds);
+    /// 未结分录上出现过的币种（去重；本位币 = ""）。
+    IReadOnlyList<string> OpenCurrencies();
 }
 
 public sealed class MemCvTable : ICvTable
@@ -44,6 +57,17 @@ public sealed class MemCvTable : ICvTable
     public IReadOnlyList<CvEntry> OfParty(CvSide side, int contactId) => _rows.Where(e => e.Side == side && e.ContactId == contactId).ToList();
     public IReadOnlyList<CvEntry> OfTransactions(HashSet<int> transactionNos) => _rows.Where(e => transactionNos.Contains(e.TransactionNo)).ToList();
     public int CountOpen(string currency, CvSide side) => _rows.Count(e => e.Currency == currency && e.Open && e.Side == side);
+    public CvOpenStats OpenStats(CvSide side, DateTime today)
+    {
+        var open = _rows.Where(e => e.Side == side && e.Open && !e.Reversed).ToList();
+        var late = open.Where(e => (side == CvSide.Customer ? e.RemainingLcy > 0m : e.RemainingLcy < 0m) && e.DueDate < today).ToList();
+        return new CvOpenStats(open.Sum(e => e.RemainingLcy), late.Count, late.Sum(e => e.RemainingLcy));
+    }
+    public IReadOnlyList<CvEntry> OpenWithBalance(params CvDocType[] docTypes) =>
+        _rows.Where(e => e.Open && !e.Reversed && e.Remaining != 0m && (docTypes.Length == 0 || docTypes.Contains(e.DocType))).ToList();
+    public IReadOnlyList<CvEntry> OfDocId(int docId, CvSide side) => _rows.Where(e => e.DocId == docId && e.Side == side).ToList();
+    public decimal OpenRemainingOfDocs(ICollection<int> docIds) => _rows.Where(e => docIds.Contains(e.DocId) && e.Open).Sum(e => e.Remaining);
+    public IReadOnlyList<string> OpenCurrencies() => _rows.Where(e => e.Open).Select(e => e.Currency ?? "").Distinct().ToList();
     public IReadOnlyList<CvEntry> UpTo(DateTime key, bool customers, bool vendors, ICollection<string>? currencies) =>
         _rows.Where(e => e.Date <= key && (e.Side == CvSide.Customer ? customers : vendors) && (currencies == null || currencies.Contains(e.Currency)))
             .OrderBy(e => e.Side).ThenBy(e => e.No).ToList();

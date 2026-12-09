@@ -90,6 +90,8 @@ public sealed class PgOrderTable(PgOpContext ctx) : PgDocTable<TradeOrder>(ctx, 
 {
     public IReadOnlyList<TradeOrder> Open() => Query("where status = @o", null, ("o", OpenValue));
     public IReadOnlyList<TradeOrder> OpenOfSide(OrderSide side) => Query("where side = @s and status = @o", null, ("s", Db("side", side)), ("o", OpenValue));
+    public IReadOnlyList<TradeOrder> WithDeliveredNotInvoiced(OrderSide side) =>
+        Query($"where side = @s and id in (select order_id from {Tb("order_line")} where qty_delivered > qty_invoiced)", null, ("s", Db("side", side)));
     public IReadOnlyList<TradeOrder> TouchedByDocs(HashSet<string> docNos)
     {
         var a = docNos.ToArray();
@@ -122,6 +124,8 @@ public sealed class PgDocsTable(PgOpContext ctx) : PgRowTable<GlDoc>(ctx, "gl_do
     public int MaxId() => Scalar("select coalesce(max(id), 0) from " + Table) is { } v ? Convert.ToInt32(v) : 0;
     public IEnumerable<GlDoc> Posted() => Query("where posted");
     public IEnumerable<GlDoc> Unposted() => Query("where not posted");
+    public int CountUnpostedOfKinds(params GlKind[] kinds) =>
+        ScalarInt($"select count(*) from {Table} where not posted and kind = any(@k)", ("k", kinds.Select(k => (string)Db("kind", k)!).ToArray()));
     public int CountPosted() => ScalarInt($"select count(*) from {Table} where posted");
     public int CountUnposted() => ScalarInt($"select count(*) from {Table} where not posted");
     public IEnumerable<GlDoc> PostedOfKind(GlKind kind) => Query("where posted and kind = @k", null, ("k", Db("kind", kind)));

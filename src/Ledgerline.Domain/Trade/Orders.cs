@@ -437,7 +437,7 @@ public static class OrderOps
         var prep = gl.Docs.Posted().Where(d => o.PostedDocs.Contains(d.No) && d.Origin.EndsWith(tag)).Select(d => d.Id).ToHashSet();
         if (prep.Count == 0)
             throw new ArgumentException($"{setup}开了「过账时检查预付款」：{o.No} 的预付款（{o.PrepaymentPct:0.##}%）还没开预付款发票");
-        var unpaid = gl.CvEntries.ScanAll().Where(e => prep.Contains(e.DocId) && e.Open).Sum(e => e.Remaining);
+        var unpaid = gl.CvEntries.OpenRemainingOfDocs(prep.Select(i => (int)i).ToList());
         if (unpaid != 0)
             throw new ArgumentException($"{setup}开了「过账时检查预付款」：{o.No} 的预付款还有 {Math.Abs(unpaid):N2}{(o.Currency == "" ? "" : " " + o.Currency)} 没付清");
     }
