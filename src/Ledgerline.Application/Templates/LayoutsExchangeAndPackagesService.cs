@@ -23,9 +23,8 @@ public sealed class RapidStartConfigPackageService(
             ? $"{rec.Name} 配置包"
             : name.Trim();
 
-        var gl = books.GetLiveBook(bookId);
-        ConfigPackageSnapshot snapshot;
-        lock (gl)
+        ConfigPackageSnapshot snapshot = null!;
+        books.Read(bookId, gl =>
         {
             var accounts = gl.M.Accounts.Select(a => new Account
             {
@@ -108,7 +107,8 @@ public sealed class RapidStartConfigPackageService(
                 FiscalPositions: fiscalPositions,
                 PaymentTerms: paymentTerms,
                 Locations: locations);
-        }
+            return 0;
+        });
 
         return snapshot;
     }

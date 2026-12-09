@@ -30,11 +30,13 @@ public partial class GlBook
     readonly Dictionary<int, List<Ile>> _byItem = new();
 
     /// A new book holds the open company's starter data. A stored book is loaded over it with FromSnapshot by the application.
-    public GlBook(ICompanyCatalog? companies = null, string companyCode = "DEMO")
+    /// seedStarterData = false: only the basic setup (no starter data) — for a book that is loaded over right away (direct mode builds
+    /// a new book for every operation and loads it from the database).
+    public GlBook(ICompanyCatalog? companies = null, string companyCode = "DEMO", bool seedStarterData = true)
     {
         _companies = companies ?? new BasicCompanyCatalog();
         _companyCode = companyCode;
-        Reset(false);
+        Reset(!seedStarterData);
     }
 
     public IReadOnlyList<CompanyDef> Companies => _companies.All;
@@ -173,6 +175,20 @@ public partial class GlBook
     }
 
     /// After loading: next document id, number series per kind, and the per-item entry index.
+    /// The number counters that move forward even when an operation fails and is rolled back (a book kept in memory loses the numbers
+    /// a failed posting used; it does not give them back): document id, document number per kind, transaction number.
+    public sealed record NumberCounters(int DocId, IReadOnlyDictionary<GlKind, int> DocSeq, int LastTxn);
+
+    public NumberCounters Counters() => new(_id, new Dictionary<GlKind, int>(_seq), _lastTxn);
+
+    /// Never lower a counter: the values the store kept from earlier operations (failed ones included) count too.
+    public void RaiseCounters(NumberCounters c)
+    {
+        if (c.DocId > _id) _id = c.DocId;
+        if (c.LastTxn > _lastTxn) _lastTxn = c.LastTxn;
+        foreach (var (k, v) in c.DocSeq) if (v > _seq.GetValueOrDefault(k)) _seq[k] = v;
+    }
+
     void RestoreCounters()
     {
         _id = Docs.MaxId() + 1;

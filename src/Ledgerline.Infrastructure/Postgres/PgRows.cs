@@ -8,11 +8,11 @@ public static class PgRows
     public static string Q(string schema, string table) => "\"" + schema + "\".\"" + table + "\"";
 
     /// 读整张表，按给定列排序（列表顺序靠 pos 列）。
-    public static List<object?[]> ReadAll(NpgsqlConnection conn, string schema, PgTableInfo t, string? orderBy)
+    public static List<object?[]> ReadAll(NpgsqlConnection conn, string schema, PgTableInfo t, string? orderBy, NpgsqlTransaction? tx = null)
     {
         var rows = new List<object?[]>();
         var sql = $"select {t.ColumnList} from {Q(schema, t.Name)}" + (orderBy == null ? "" : " order by " + orderBy);
-        using var cmd = new NpgsqlCommand(sql, conn);
+        using var cmd = new NpgsqlCommand(sql, conn, tx);
         using var r = cmd.ExecuteReader();
         var n = t.Columns.Length;
         while (r.Read())

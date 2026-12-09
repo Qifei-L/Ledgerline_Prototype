@@ -124,6 +124,13 @@ public partial class GlBook
         return Info[accId] = new AccInfo { Kind = kind, IncomeStatement = kind.IsPnl() };
     }
 
+    /// A book kept in memory fills in the default of an account's Info the first time anything asks for it, and keeps it. A book
+    /// built for one operation (direct mode) would lose what a read-only operation filled in, so it fills in all of them when loaded.
+    public void MaterializeAccountInfo()
+    {
+        foreach (var a in M.Accounts.ToList()) InfoOf(a.Id);
+    }
+
     /// 科目类型 of a posting account: the one set on it, else what its code suggests (a book saved before types existed).
     /// Heading and total rows have none.
     public AccKind KindOf(int accId)

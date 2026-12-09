@@ -146,7 +146,7 @@ public static class PlatformApi
                 var uid = PlatformHttp.RequireUserId(http);
                 return exec.Read(new Caller(uid, id, ActorChannel.Api, PlatformHttp.ClientIp(http)), Permissions.GlRead, gl =>
                 {
-                    var rec = mgr.ResolveBook(id, null).Record;
+                    var rec = mgr.ResolveRecord(id, null);
                     return new
                     {
                         bookId = rec.Id,

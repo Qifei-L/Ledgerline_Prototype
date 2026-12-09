@@ -10,6 +10,24 @@
 --   * 数量金额用不限定小数位的 numeric，保证和内存里的小数完全一样；日期用 date，带时刻的用 timestamp，UTC 时刻用 timestamptz。
 --   * 总账分录、商品分录等账本分录表主要是追加；索引只建查询用的几个（单据号、科目、往来方、商品、过账日期）。
 
+-- 直连模式（Ledgerline:Store=direct）的设置缓存版本：写入时只要有"设置类"表发生变化（或整本重写），同一个事务里把 setup_version 加一。
+-- setup_epoch 在 schema 建好时生成一次（删掉重建、改码后新建都会换），进程内的设置缓存按 (schema, epoch, setup_version) 取用。
+-- 这张表不在 BookTables 登记里（不属于账本快照），也不是业务模块表（PostgresBookLifecycle 排除它）。
+create table if not exists book_version (
+    id             smallint primary key check (id = 1),
+    setup_epoch    uuid not null default gen_random_uuid(),
+    setup_version  integer not null default 0
+);
+insert into book_version (id) values (1) on conflict (id) do nothing;
+
+-- 直连模式：号码计数器（单据 id doc_id、交易号 last_txn、各类凭证的流水号 doc_seq:<类型>）上次留下的值。
+-- 操作失败回滚后，号码已经用掉的位置不退回（和一直留在内存里的账本一样），所以失败的操作也把它们写进来；成功的操作写它们当前的值。
+-- 载入时和从分录算出来的值取较大者。这张表不在 BookTables 登记里，也不是业务模块表（PostgresBookLifecycle 排除它）。
+create table if not exists book_counter (
+    name   text primary key,
+    value  integer not null
+);
+
 -- ===================================================================================================
 -- 一、单行表：账本的设置（id 固定为 1）
 -- ===================================================================================================

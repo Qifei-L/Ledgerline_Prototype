@@ -304,7 +304,7 @@ public sealed class JobSchedulerService(
 
     object RunFxAdjustPreview(BackgroundJob job, JsonElement payload)
     {
-        var (rec, _) = books.ResolveBook(job.BookId, null);
+        var rec = books.ResolveRecord(job.BookId, null);
         var endDate = ReadDate(payload, "endDate") ?? DateTime.UtcNow.Date;
         var currencies = ReadStringList(payload, "currencies");
         var customers = ReadBool(payload, "customers") ?? true;
@@ -347,7 +347,7 @@ public sealed class JobSchedulerService(
 
     object RunAdjustCost(BackgroundJob job, JsonElement payload)
     {
-        var (rec, _) = books.ResolveBook(job.BookId, null);
+        var rec = books.ResolveRecord(job.BookId, null);
         var itemFilters = ReadStringList(payload, "items");
 
         // 按排队人的身份走统一入口写账套：权限、记账期间、过账前校验、审计和页面上的“调整成本”一样。
@@ -434,7 +434,7 @@ public sealed class JobSchedulerService(
 
     object RunFaDepreciationPreview(BackgroundJob job, JsonElement payload)
     {
-        var (rec, _) = books.ResolveBook(job.BookId, null);
+        var rec = books.ResolveRecord(job.BookId, null);
         var postingDate = ReadDate(payload, "postingDate") ?? DateTime.UtcNow.Date;
         var depBookCode = ReadString(payload, "bookCode") ?? FixedAssetService.DefaultCompanyBookCode;
         var assetId = ReadInt(payload, "assetId");

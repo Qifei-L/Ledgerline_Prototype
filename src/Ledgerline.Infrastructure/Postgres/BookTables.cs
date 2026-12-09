@@ -69,6 +69,19 @@ public sealed class BookTables
         return rows;
     }
 
+    /// 读一个事务里的表：skip 返回 true 的表不读（调用方已经有它们的行，如直连模式的设置缓存）。
+    public RowSet Read(NpgsqlConnection conn, NpgsqlTransaction? tx, string schema, Func<string, bool>? skip)
+    {
+        var rows = new RowSet();
+        foreach (var n in _names)
+        {
+            if (skip != null && skip(n)) continue;
+            var t = _catalog[n];
+            rows[n] = PgRows.ReadAll(conn, schema, t, OrderBy(t), tx);
+        }
+        return rows;
+    }
+
     /// 列表按 pos 读回（子表按"父主键 + pos"），保证顺序和写进去时一样。
     static string? OrderBy(PgTableInfo t)
     {

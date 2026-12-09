@@ -5,15 +5,23 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 选哪种存储：Ledgerline:Store = json（默认，和以前完全一样）或 postgres（Ledgerline:Postgres:ConnectionString）。
+/// 选哪种存储：Ledgerline:Store = json（默认，和以前完全一样）、postgres（Ledgerline:Postgres:ConnectionString）
+/// 或 direct（同一个连接串；账本不常驻内存，每次操作一个数据库事务，见 DirectBookStore）。
 public static class StoreMode
 {
+    /// 数据放在 PostgreSQL 里（postgres 和 direct 两种）：管理库、模块表、备份等都一样走数据库。
     public static bool IsPostgres(IServiceProvider sp) =>
-        string.Equals(sp.GetService<IConfiguration>()?["Ledgerline:Store"], "postgres", StringComparison.OrdinalIgnoreCase);
+        string.Equals(Mode(sp), "postgres", StringComparison.OrdinalIgnoreCase) || IsDirect(sp);
+
+    /// direct：账本本身也不常驻内存，每次操作载入、写回、提交。
+    public static bool IsDirect(IServiceProvider sp) =>
+        string.Equals(Mode(sp), "direct", StringComparison.OrdinalIgnoreCase);
+
+    static string? Mode(IServiceProvider sp) => sp.GetService<IConfiguration>()?["Ledgerline:Store"];
 
     public static string ConnectionString(IServiceProvider sp) =>
         sp.GetService<IConfiguration>()?["Ledgerline:Postgres:ConnectionString"]
-        ?? throw new InvalidOperationException("Ledgerline:Store=postgres 需要配置 Ledgerline:Postgres:ConnectionString");
+        ?? throw new InvalidOperationException("Ledgerline:Store=postgres / direct 需要配置 Ledgerline:Postgres:ConnectionString");
 
     /// 注册一个存储端口：postgres 模式用 Pg 实现，其余模式用原来的内存实现。
     public static IServiceCollection AddStore<TPort, TMemory, TPg>(this IServiceCollection services)

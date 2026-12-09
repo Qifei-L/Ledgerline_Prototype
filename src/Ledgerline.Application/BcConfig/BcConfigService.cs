@@ -1582,14 +1582,13 @@ public sealed class BcConfigService(
 
     BookBcConfigState SeedBookState(int bookId)
     {
-        var gl = books.GetLiveBook(bookId);
         var bid = BookId.From(bookId);
 
-        HashSet<string> existingDepts;
-        HashSet<string> existingProjects;
-        List<(int Id, string No, string Unit, decimal GrossWeight)> existingItems;
+        HashSet<string> existingDepts = null!;
+        HashSet<string> existingProjects = null!;
+        List<(int Id, string No, string Unit, decimal GrossWeight)> existingItems = null!;
 
-        lock (gl)
+        books.Read(bookId, gl =>
         {
             existingDepts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             existingProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1615,7 +1614,8 @@ public sealed class BcConfigService(
             existingItems = gl.M.Items.ScanAll()
                 .Select(i => (i.Id, string.IsNullOrWhiteSpace(i.No) ? i.Name : i.No, string.IsNullOrWhiteSpace(i.Unit) ? "PCS" : i.Unit.Trim(), i.GrossWeight))
                 .ToList();
-        }
+            return 0;
+        });
 
         // 总账 / 销售 / 采购设置 live in the book itself (BcMaster), written by the template when the book is made.
         var state = new BookBcConfigState();
