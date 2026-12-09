@@ -221,7 +221,7 @@ public static class OrderOps
         Contact? c = null;
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
-            c = GlOps.Named(m.Contacts.ScanAll(), x => x.Name, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
+            c = GlOps.NamedContact(m.Contacts, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
             if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
             if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
         }
@@ -340,7 +340,7 @@ public static class OrderOps
         if (r.PrepaymentPercent != 0) m.RequireTradeFeature(TradeFeature.Prepayment, "订单不能设预付款 %");
         m.CheckCurrency(r.CurrencyCode, "订单");
         var side = OrderText.ParseSide(r.Type);
-        var c = GlOps.Named(m.Contacts.ScanAll(), x => x.Name, r.Contact, side == OrderSide.Sales ? "客户" : "供应商");
+        var c = GlOps.NamedContact(m.Contacts, r.Contact, side == OrderSide.Sales ? "客户" : "供应商");
         if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
         if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
         if (r.Lines.Count == 0) throw new ArgumentException("订单没有行");
@@ -949,7 +949,7 @@ public static class OrderOps
         var contact = 0;
         if (r.Contact != null)
         {
-            var c = GlOps.Named(m.Contacts.ScanAll(), x => x.Name, r.Contact, "往来方");
+            var c = GlOps.NamedContact(m.Contacts, r.Contact, "往来方");
             if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
             if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
             contact = c.Id;

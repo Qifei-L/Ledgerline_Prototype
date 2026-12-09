@@ -34,6 +34,8 @@ public sealed class PgContactTable(PgOpContext ctx) : PgRowTable<Contact>(ctx, "
     public Contact? ByCode(string code) => QueryOne("where code = @c", "pos", ("c", code));
     public Contact? ByCodeIgnoreCase(string code) => QueryOne("where lower(code) = lower(@c)", "pos", ("c", code));
     public Contact? ByNameOrCode(string key) => QueryOne("where name = @k or code = @k", "pos", ("k", key));
+    public Contact? FindNamed(string key) => QueryOne("where name = @k", "pos", ("k", key)) ?? QueryOne("where strpos(name, @k) > 0", "pos", ("k", key));
+    public Contact? ByNameOrCodeIgnoreCase(string key) => QueryOne("where lower(name) = lower(@k) or lower(code) = lower(@k)", "pos", ("k", key));
     public bool AnyName(string name) => Exists("where name = @n", ("n", name));
     public bool AnyCodeIgnoreCase(string code) => Exists("where lower(code) = lower(@c)", ("c", code));
     public IEnumerable<Contact> Customers() => Query("where is_customer");

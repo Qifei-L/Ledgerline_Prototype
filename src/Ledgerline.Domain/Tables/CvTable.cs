@@ -23,6 +23,8 @@ public interface ICvTable : IAppendable
     IReadOnlyList<CvEntry> OfTransactions(HashSet<int> transactionNos);
     /// 某币种、某一方未结清的分录数。
     int CountOpen(string currency, CvSide side);
+    /// 日期不晚于 key、这一方被选中、币种在 currencies 里（null = 不限）的分录，按方、号排。（汇率重估）
+    IReadOnlyList<CvEntry> UpTo(DateTime key, bool customers, bool vendors, ICollection<string>? currencies);
 }
 
 public sealed class MemCvTable : ICvTable
@@ -42,4 +44,7 @@ public sealed class MemCvTable : ICvTable
     public IReadOnlyList<CvEntry> OfParty(CvSide side, int contactId) => _rows.Where(e => e.Side == side && e.ContactId == contactId).ToList();
     public IReadOnlyList<CvEntry> OfTransactions(HashSet<int> transactionNos) => _rows.Where(e => transactionNos.Contains(e.TransactionNo)).ToList();
     public int CountOpen(string currency, CvSide side) => _rows.Count(e => e.Currency == currency && e.Open && e.Side == side);
+    public IReadOnlyList<CvEntry> UpTo(DateTime key, bool customers, bool vendors, ICollection<string>? currencies) =>
+        _rows.Where(e => e.Date <= key && (e.Side == CvSide.Customer ? customers : vendors) && (currencies == null || currencies.Contains(e.Currency)))
+            .OrderBy(e => e.Side).ThenBy(e => e.No).ToList();
 }

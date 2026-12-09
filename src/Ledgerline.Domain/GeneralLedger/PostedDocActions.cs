@@ -408,8 +408,7 @@ public static class PostedDocOps
     static void Keep(GlBook gl, Chain ch)
     {
         var nos = ch.Ops.Where(o => o.Way != ReversalWay.Unapply).Select(o => o.No).ToHashSet();
-        foreach (var o in gl.M.Orders.ScanAll().Where(o => o.PostedDocs.Any(nos.Contains)
-                     || o.Lines.Any(l => l.Receipts.Any(x => nos.Contains(x.DocNo)) || l.Shipments.Any(x => nos.Contains(x.DocNo)))).ToList())
+        foreach (var o in gl.M.Orders.TouchedByDocs(nos).ToList())
         {
             var json = JsonSerializer.Serialize(o);
             gl.OnUndo(() =>

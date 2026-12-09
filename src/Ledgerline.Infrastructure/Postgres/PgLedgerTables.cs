@@ -265,6 +265,10 @@ public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ct
             : Pairs<int, decimal>($"select ile_no, sum(invoiced_qty) from {Table} where invoiced_qty <> 0 and date <= @d group by ile_no order by min(no)", [("d", asOf.Value)]))
         .ToDictionary(x => x.Item1, x => x.Item2);
     public List<int> InvAccounts() => Ints($"select inv_account_id from {Table} group by inv_account_id order by min(no)");
+    public Dictionary<(int Ile, int Acc), decimal> ActualByIleAccount(ICollection<int>? itemIds) =>
+        Triples($"select ile_no, inv_account_id, sum(amount) from {Table} where entry_type <> @t and (@it::int[] is null or item_id = any(@it)) group by ile_no, inv_account_id",
+                ("t", Db("entry_type", ValueEntryType.Variance)), ("it", itemIds?.ToArray()))
+            .ToDictionary(x => (x.Item1, x.Item2), x => x.Item3);
 }
 
 /// 总账分录（gl_entry，主键 no）+ 平行币种金额子表（gl_entry_parallel）。
@@ -430,6 +434,11 @@ public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable
 
     public int CountOpen(string currency, CvSide side) =>
         ScalarInt($"select count(*) from {Table} where currency = @c and coalesce(open, false) and side = @s", ("c", currency), ("s", Db("side", side)));
+
+    public IReadOnlyList<CvEntry> UpTo(DateTime key, bool customers, bool vendors, ICollection<string>? currencies) =>
+        Query("where date <= @d and ((side = @sc and @cu) or (side = @sv and @ve)) and (@cur::text[] is null or currency = any(@cur))",
+            "side, no", ("d", key), ("sc", Db("side", CvSide.Customer)), ("sv", Db("side", CvSide.Vendor)), ("cu", customers), ("ve", vendors),
+            ("cur", currencies?.ToArray()));
 }
 
 /// 明细客户 / 供应商分类账分录（dtl_entry，No = 位置，客户和供应商共用）+ 平行币种子表（dtl_entry_parallel）。
@@ -454,6 +463,9 @@ public sealed class PgDtlTable : PgAppendTable<DtlEntry>, IDtlTable
         ScalarInt($"select count(*) from {Table} where side = @s and contact_id = @c", ("s", Db("side", side)), ("c", contactId));
     public int NextApplicationNo() => ScalarInt($"select coalesce(max(application_no), 0) from {Table}") + 1;
     public bool AnyOfApplication(int applicationNo) => Exists("where application_no = @a", ("a", applicationNo));
+    public Dictionary<int, decimal> LiveApplications(CvSide side, int entryNo) =>
+        Pairs<int, decimal>($"select applied_entry_no, sum(amount) from {Table} where side = @s and entry_no = @e and type = @t and not coalesce(unapplied, false) and applied_entry_no <> 0 group by applied_entry_no",
+            [("s", Db("side", side)), ("e", entryNo), ("t", Db("type", DtlType.Application))]).ToDictionary(x => x.Item1, x => x.Item2);
 }
 
 /// 更改日志（change_log，主键 no，只追加）。M.ChangeLog 在直连操作里换成它（载入后换，见 DirectBookStore）。

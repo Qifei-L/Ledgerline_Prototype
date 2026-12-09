@@ -64,6 +64,10 @@ public interface IContactTable : IRowTable<Contact>
     Contact? ByCodeIgnoreCase(string code);
     /// 名称或编码等于 key 的第一个往来方。
     Contact? ByNameOrCode(string key);
+    /// 名称完全相同的第一个，否则名称包含 key 的第一个（GlOps.Named 的语义）。
+    Contact? FindNamed(string key);
+    /// 名称或编码（忽略大小写）等于 key 的第一个。
+    Contact? ByNameOrCodeIgnoreCase(string key);
     bool AnyName(string name);
     bool AnyCodeIgnoreCase(string code);
     IEnumerable<Contact> Customers();
@@ -80,6 +84,8 @@ public sealed class MemContactTable : MemRowTable<Contact>, IContactTable
     public Contact? ByCode(string code) => Rows.FirstOrDefault(c => c.Code == code);
     public Contact? ByCodeIgnoreCase(string code) => Rows.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
     public Contact? ByNameOrCode(string key) => Rows.FirstOrDefault(c => c.Name == key || c.Code == key);
+    public Contact? FindNamed(string key) => Rows.FirstOrDefault(c => c.Name == key) ?? Rows.FirstOrDefault(c => c.Name.Contains(key));
+    public Contact? ByNameOrCodeIgnoreCase(string key) => Rows.FirstOrDefault(x => x.Name.Equals(key, StringComparison.OrdinalIgnoreCase) || x.Code.Equals(key, StringComparison.OrdinalIgnoreCase));
     public bool AnyName(string name) => Rows.Any(c => c.Name == name);
     public bool AnyCodeIgnoreCase(string code) => Rows.Any(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
     public IEnumerable<Contact> Customers() => Rows.Where(x => x.IsCustomer);

@@ -479,11 +479,12 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         return res;
     }
 
-    protected List<(int, int, decimal)> Triples(string sql)
+    protected List<(int, int, decimal)> Triples(string sql, params (string Name, object? Value)[] args)
     {
         var res = new List<(int, int, decimal)>();
         Flush();
         using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
+        foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         using var r = cmd.ExecuteReader();
         while (r.Read()) res.Add((r.GetInt32(0), r.GetInt32(1), r.GetDecimal(2)));
         return res;

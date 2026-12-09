@@ -86,7 +86,30 @@ public partial class GlBook
     readonly List<ItemApplication> _apps = new();
     bool _appsStale;
     /// 直连载入不再整本重放：用到时才重放一次（Replay 记下的核销只由重放产生）。
-    public List<ItemApplication> Applications { get { if (_appsStale) { _appsStale = false; Replay(); } return _apps; } }
+    /// 核销编号（ItemApplication.No）是读视图里的显示号，不存库：一律按「整本重放」的顺序（商品按重放顺序，同商品按产生顺序）从 1 编。
+    /// 部分重放（过账后只重放受影响的商品）把那些商品的核销追加在最后，所以读的时候（有部分重放过才）整理一次，
+    /// 这样活账本、重启后重放、直连每次新账本读到的号相同，不再随进程的历史而变。
+    public List<ItemApplication> Applications
+    {
+        get
+        {
+            if (_appsStale) { _appsStale = false; _appsReorder = false; Replay(); }
+            else if (_appsReorder) { _appsReorder = false; RenumberApplications(); }
+            return _apps;
+        }
+    }
+    bool _appsReorder;
+
+    void RenumberApplications()
+    {
+        var rank = OrderItemsForReplay(null).Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        var sorted = _apps.Select((a, i) => (a, i))
+            .OrderBy(x => Iles.Find(x.a.InboundIleNo) is { } inb ? rank.GetValueOrDefault(inb.ItemId, int.MaxValue) : int.MaxValue)
+            .ThenBy(x => x.i).Select(x => x.a).ToList();
+        _apps.Clear();
+        _apps.AddRange(sorted);
+        for (var i = 0; i < _apps.Count; i++) _apps[i].No = i + 1;
+    }
     public DateTime AllowFrom { get; set; }
     public DateTime AllowTo { get; set; }
     /// Closed accounting months (format "yyyy-MM"). Posting into any closed month is rejected with PeriodClosedDomainException.
@@ -283,7 +306,7 @@ public partial class GlBook
         foreach (var (kind, n) in Docs.MaxSeqByKind()) _seq[kind] = n;
         _byItem.Clear();
         _apps.Clear();
-        _appsStale = false;
+        _appsStale = false; _appsReorder = false;
         _lazyIles = rowsInStore;
         if (!rowsInStore)
         {
@@ -1331,6 +1354,7 @@ public partial class GlBook
             .GroupBy(v => v.ItemId)
             .ToDictionary(g => g.Key, g => g.OrderBy(v => v.Date).ThenBy(v => v.No).ToList());
         var recordApps = upToDate == null;
+        if (recordApps && itemIds != null && !_appsStale) _appsReorder = true;   // 部分重放：核销编号等读的时候整理（Applications）
         if (recordApps) _apps.RemoveAll(a => Iles.Find(a.InboundIleNo) is { } inb && itemSet.Contains(inb.ItemId));
         var nextAppNo = _apps.Count == 0 ? 1 : _apps.Max(a => a.No) + 1;
         void AddApp(int inb, int outb, decimal qty, decimal cost, bool fillsNeg = false)
@@ -1757,10 +1781,7 @@ public partial class GlBook
     {
         var exp = Replay(items);
         var expItems = exp.Keys.Select(k => Iles.Get(k.Ile).ItemId).ToHashSet();
-        var act = Values.ScanAll()
-            .Where(v => v.EntryType != ValueEntryType.Variance && (items == null || expItems.Contains(v.ItemId)))
-            .GroupBy(v => ((int)v.IleNo, (int)v.InvAccountId))
-            .ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+        var act = Values.ActualByIleAccount(items == null ? null : expItems.Select(i => i.Value).ToList());
         var list = new List<Pending>();
         DateTime? firstOpen = null;
         foreach (var key in exp.Keys.Union(act.Keys).OrderBy(k => k.Item1))
@@ -2021,7 +2042,7 @@ public partial class GlBook
         M.WriteSetupDefaults();
         def.Setups?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
-        Docs.ReplaceAll([]); Entries.ReplaceAll([]); Registers.ReplaceAll([]); Iles.ReplaceAll([]); Values.ReplaceAll([]); _apps.Clear(); _appsStale = false;
+        Docs.ReplaceAll([]); Entries.ReplaceAll([]); Registers.ReplaceAll([]); Iles.ReplaceAll([]); Values.ReplaceAll([]); _apps.Clear(); _appsStale = false; _appsReorder = false;
         ClosedMonths.Clear();
         _seq.Clear(); _byItem.Clear(); _lazyIles = false; _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();

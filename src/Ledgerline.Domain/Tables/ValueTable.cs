@@ -37,6 +37,8 @@ public interface IValueTable : IAppendTable<ValueEntry>
     Dictionary<int, decimal> InvoicedQtyByIle(DateTime? asOf);
     /// 价值分录上出现过的存货科目（去重、按首次出现，含 0）。
     List<int> InvAccounts();
+    /// 每（商品分类账分录、存货科目）的金额合计，不含差异分录；itemIds 不为 null 时只算这些商品的。（成本调整的实际过账额）
+    Dictionary<(int Ile, int Acc), decimal> ActualByIleAccount(ICollection<int>? itemIds);
 }
 
 public sealed class MemValueTable : MemAppendTable<ValueEntry>, IValueTable
@@ -77,4 +79,7 @@ public sealed class MemValueTable : MemAppendTable<ValueEntry>, IValueTable
         return d;
     }
     public List<int> InvAccounts() => Rows.Select(v => (int)v.InvAccountId).Distinct().ToList();
+    public Dictionary<(int Ile, int Acc), decimal> ActualByIleAccount(ICollection<int>? itemIds) =>
+        Rows.Where(v => v.EntryType != ValueEntryType.Variance && (itemIds == null || itemIds.Contains(v.ItemId.Value)))
+            .GroupBy(v => ((int)v.IleNo, (int)v.InvAccountId)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
 }

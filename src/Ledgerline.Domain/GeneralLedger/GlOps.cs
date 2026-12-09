@@ -1,3 +1,4 @@
+using Ledgerline.Domain.Tables;
 using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
@@ -93,6 +94,10 @@ public static class GlOps
     static T Find<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) =>
         list.FirstOrDefault(x => name(x) == key) ?? list.FirstOrDefault(x => name(x).Contains(key))
         ?? throw new ArgumentException($"找不到{what}：{key}");
+
+    /// 往来方按名找：名称完全相同的第一个，否则名称包含 key 的第一个（和 Find 同义，走表的查询，不整表扫描）。
+    public static Contact NamedContact(IContactTable contacts, string key, string what) =>
+        contacts.FindNamed(key) ?? throw new ArgumentException($"找不到{what}：{key}");
 
     public static T Named<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) => Find(list, name, key, what);
 
@@ -825,7 +830,7 @@ public static class GlOps
         if (r.Location != null) d.LocationId = m.RequireLocationId(r.Location, $"单据 {r.Type}");
         if (r.ToLocation != null) d.ToLocationId = m.RequireLocationId(r.ToLocation, "调入仓库");
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt or GlKind.SalesShipment)
-            d.ContactId = ContactId.From(Find(m.Contacts.ScanAll(), c => c.Name, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id);
+            d.ContactId = ContactId.From(NamedContact(m.Contacts, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id);
         if (kind == GlKind.Transfer && (d.ToLocationId == 0 || d.ToLocationId == d.LocationId)) throw new ArgumentException("调入仓库必填，且不能和调出相同");
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt or GlKind.SalesShipment)
         {
@@ -1073,7 +1078,7 @@ public static class GlOps
                 m.Log("默认维度", $"商品 {it.Name}", "部门", od.Dept, r.Dept); m.Log("默认维度", $"商品 {it.Name}", "项目", od.Project, r.Project);
                 gl.ItemDims.Set(it.Id, (r.Dept, r.Project)); break;
             case "contact":
-                var c = Find(m.Contacts.ScanAll(), x => x.Name, r.Key, "往来方"); var oc = gl.ContactDims.Get(c.Id);
+                var c = NamedContact(m.Contacts, r.Key, "往来方"); var oc = gl.ContactDims.Get(c.Id);
                 m.Log("默认维度", $"往来方 {c.Name}", "部门", oc.Dept, r.Dept); m.Log("默认维度", $"往来方 {c.Name}", "项目", oc.Project, r.Project);
                 gl.ContactDims.Set(c.Id, (r.Dept, r.Project)); break;
             default: throw new ArgumentException("table 用 account / item / contact");
