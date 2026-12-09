@@ -188,8 +188,9 @@ public partial class GlBook
         if (scalars) { _id = m.Id; _seq.Clear(); foreach (var (k, v) in m.Seq) _seq[k] = v; _txn = m.Txn; _lastTxn = m.LastTxn; }
         _dtlIdx = null;
         _version++;
-        Applications.Clear();
-        if (Iles.Count > 0) Replay();
+        _apps.Clear(); _appsStale = false;
+        if (_lazyIles) _appsStale = Iles.Count > 0;
+        else if (Iles.Count > 0) Replay();
     }
 
     /// Run a write as one unit: if ANY exception is thrown (ArgumentException, DomainException, or unexpected),

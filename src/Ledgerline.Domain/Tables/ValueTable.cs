@@ -14,6 +14,8 @@ public interface IValueTable : IAppendTable<ValueEntry>
     IReadOnlyList<ValueEntry> OfDocNos(ICollection<string> docNos);
     /// 某商品的价值分录，可限日期（含两端）。
     IReadOnlyList<ValueEntry> OfItem(int itemId, DateTime? from = null, DateTime? to = null);
+    /// 重估分录（日期 ≤ upTo），可限商品（null = 全部）。
+    IReadOnlyList<ValueEntry> Revaluations(ICollection<int>? itemIds, DateTime? upTo);
     /// 日期 ≤ asOf。
     IReadOnlyList<ValueEntry> UpTo(DateTime asOf);
     /// 估值日期 ≤ asOf。
@@ -43,6 +45,8 @@ public sealed class MemValueTable : MemAppendTable<ValueEntry>, IValueTable
     public IReadOnlyList<ValueEntry> OfIlesOrDoc(HashSet<int> ileNos, string docNo) => Rows.Where(v => ileNos.Contains(v.IleNo.Value) || v.DocNo == docNo).ToList();
     public IReadOnlyList<ValueEntry> OfDocNo(string docNo) => Rows.Where(v => v.DocNo == docNo).ToList();
     public IReadOnlyList<ValueEntry> OfDocNos(ICollection<string> docNos) => Rows.Where(v => docNos.Contains(v.DocNo)).ToList();
+    public IReadOnlyList<ValueEntry> Revaluations(ICollection<int>? itemIds, DateTime? upTo) =>
+        Rows.Where(v => v.EntryType == ValueEntryType.Revaluation && (upTo == null || v.Date <= upTo.Value) && (itemIds == null || itemIds.Contains(v.ItemId.Value))).ToList();
     public IReadOnlyList<ValueEntry> OfItem(int itemId, DateTime? from = null, DateTime? to = null) =>
         Rows.Where(v => v.ItemId.Value == itemId && (from == null || v.Date >= from) && (to == null || v.Date <= to)).ToList();
     public IReadOnlyList<ValueEntry> UpTo(DateTime asOf) => Rows.Where(v => v.Date <= asOf).ToList();

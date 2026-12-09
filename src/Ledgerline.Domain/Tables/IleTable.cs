@@ -20,6 +20,10 @@ public interface IIleTable : IAppendTable<Ile>
     bool AnyInboundOfDoc(int docId);
     int CountOfDocNo(string docNo, DateTime? date = null);
     bool AnyOfItem(int itemId);
+    /// 有来源分录（SourceIleNos 非空：装配 / 生产的产出）的分录，按号排。
+    IReadOnlyList<Ile> WithSources();
+    /// 有分录的商品号（去重）。
+    IReadOnlyList<int> ItemIds();
     /// 冲销 / 退回类分录：ApplyFromIle 指向 srcIleNo 的分录。
     IReadOnlyList<Ile> AppliedFrom(int srcIleNo);
     /// 某商品的分录（按 No 排），可限日期（含两端）。
@@ -60,6 +64,8 @@ public sealed class MemIleTable : MemAppendTable<Ile>, IIleTable
     public bool AnyInboundOfDoc(int docId) => Rows.Any(e => e.DocId.Value == docId && e.Qty > 0m);
     public int CountOfDocNo(string docNo, DateTime? date = null) => Rows.Count(e => e.DocNo == docNo && (date == null || e.Date == date));
     public bool AnyOfItem(int itemId) => Rows.Any(e => e.ItemId.Value == itemId);
+    public IReadOnlyList<Ile> WithSources() => Rows.Where(e => e.SourceIleNos is { Count: > 0 }).ToList();
+    public IReadOnlyList<int> ItemIds() => Rows.Select(e => e.ItemId.Value).Distinct().ToList();
     public IReadOnlyList<Ile> AppliedFrom(int srcIleNo) => Rows.Where(e => e.ApplyFromIle == srcIleNo).ToList();
     public IReadOnlyList<Ile> OfItem(int itemId, DateTime? from = null, DateTime? to = null) =>
         Rows.Where(e => e.ItemId.Value == itemId && (from == null || e.Date >= from) && (to == null || e.Date <= to)).ToList();

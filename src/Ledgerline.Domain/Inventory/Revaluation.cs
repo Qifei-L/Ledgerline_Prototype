@@ -239,7 +239,7 @@ public partial class GlBook
     /// Computes open inbound layers / location pools as of a revaluation date, strictly respecting costing method & prior revaluations.
     List<OpenLayerState> ComputeOpenLayersAsOf(Item item, DateTime asOf, int? locationId, int? applyToIleNo)
     {
-        var ilesUpTo = (_byItem.GetValueOrDefault(item.Id) ?? [])
+        var ilesUpTo = (ItemList(item.Id) ?? [])
             .Where(e => e.Date <= asOf.Date)
             .ToList();
         if (ilesUpTo.Count == 0) return [];

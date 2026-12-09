@@ -83,7 +83,10 @@ public partial class GlBook
     public Ledgerline.Domain.Tables.IIleTable Iles { get; private set; } = new Ledgerline.Domain.Tables.MemIleTable();
     public Ledgerline.Domain.Tables.IValueTable Values { get; private set; } = new Ledgerline.Domain.Tables.MemValueTable();
     /// Cost application links between inbound and outbound ILEs (recomputed deterministically by Replay).
-    public List<ItemApplication> Applications { get; } = new();
+    readonly List<ItemApplication> _apps = new();
+    bool _appsStale;
+    /// 直连载入不再整本重放：用到时才重放一次（Replay 记下的核销只由重放产生）。
+    public List<ItemApplication> Applications { get { if (_appsStale) { _appsStale = false; Replay(); } return _apps; } }
     public DateTime AllowFrom { get; set; }
     public DateTime AllowTo { get; set; }
     /// Closed accounting months (format "yyyy-MM"). Posting into any closed month is rejected with PeriodClosedDomainException.
@@ -95,6 +98,14 @@ public partial class GlBook
     readonly Dictionary<GlKind, int> _seq = new();
     /// Each item's ledger entries in (date, entry no.) order, kept sorted on insert.
     readonly Dictionary<int, List<Ile>> _byItem = new();
+    /// 直连载入：_byItem 按商品用到才从库里取（行是这个程序写的、按号排），不整表扫。
+    bool _lazyIles;
+    List<Ile>? ItemList(int id)
+    {
+        if (_byItem.TryGetValue(id, out var l)) return l;
+        if (!_lazyIles) return null;
+        return _byItem[id] = Iles.OfItem(id).OrderBy(e => e.Date).ToList();
+    }
 
     /// A new book holds the open company's starter data. A stored book is loaded over it with FromSnapshot by the application.
     /// seedStarterData = false: only the basic setup (no starter data) — for a book that is loaded over right away (direct mode builds
@@ -271,14 +282,21 @@ public partial class GlBook
         if (!rowsInStore) for (var i = 0; i < M.Items.Count; i++) if (M.Items.At(i).No == "") M.Items.At(i).No = (10001 + i).ToString();
         foreach (var (kind, n) in Docs.MaxSeqByKind()) _seq[kind] = n;
         _byItem.Clear();
-        foreach (var e in Iles.ScanAll()) Index(e);
-        if (!rowsInStore) RecalcRemaining();
-        Applications.Clear();
-        if (Iles.Count > 0) Replay();
+        _apps.Clear();
+        _appsStale = false;
+        _lazyIles = rowsInStore;
+        if (!rowsInStore)
+        {
+            foreach (var e in Iles.ScanAll()) Index(e);
+            RecalcRemaining();
+            if (Iles.Count > 0) Replay();
+        }
+        else _appsStale = Iles.Count > 0;
     }
 
     void Index(Ile e)
     {
+        if (_lazyIles && !_byItem.ContainsKey(e.ItemId)) return;   // 这个商品的列表还没取；取的时候库里已有这行
         if (!_byItem.TryGetValue(e.ItemId, out var list)) _byItem[e.ItemId] = list = new();
         var i = list.Count;
         while (i > 0 && (list[i - 1].Date > e.Date)) i--;
@@ -1234,7 +1252,7 @@ public partial class GlBook
         // Build dependency graph: componentItemId -> parentItemIds (from ILEs with SourceIleNos)
         var dependents = new Dictionary<int, HashSet<int>>();
         var prereqs = new Dictionary<int, HashSet<int>>();
-        foreach (var ile in Iles.ScanAll())
+        foreach (var ile in Iles.WithSources())
         {
             if (ile.SourceIleNos is not { Count: > 0 }) continue;
             foreach (var srcNo in ile.SourceIleNos)
@@ -1252,7 +1270,7 @@ public partial class GlBook
         HashSet<int> scope;
         if (requested == null)
         {
-            scope = _byItem.Keys.ToHashSet();
+            scope = _lazyIles ? Iles.ItemIds().ToHashSet() : _byItem.Keys.ToHashSet();
         }
         else
         {
@@ -1307,20 +1325,18 @@ public partial class GlBook
         decimal Fixed(Ile e, decimal f) => direct.TryGetValue(e.No, out var posted) ? posted : f;
 
         // Index revaluation ValueEntries per item for chronological interleaving
-        var revalsByItem = Values.ScanAll()
-            .Where(v => v.EntryType == ValueEntryType.Revaluation && (upToDate == null || v.Date <= upToDate.Value))
+        var orderedIds = OrderItemsForReplay(itemIds);
+        var itemSet = orderedIds.ToHashSet();
+        var revalsByItem = Values.Revaluations(itemIds == null ? null : itemSet, upToDate)
             .GroupBy(v => v.ItemId)
             .ToDictionary(g => g.Key, g => g.OrderBy(v => v.Date).ThenBy(v => v.No).ToList());
-
-        var orderedIds = OrderItemsForReplay(itemIds);
         var recordApps = upToDate == null;
-        var itemSet = orderedIds.ToHashSet();
-        if (recordApps) Applications.RemoveAll(a => Iles.Find(a.InboundIleNo) is { } inb && itemSet.Contains(inb.ItemId));
-        var nextAppNo = Applications.Count == 0 ? 1 : Applications.Max(a => a.No) + 1;
+        if (recordApps) _apps.RemoveAll(a => Iles.Find(a.InboundIleNo) is { } inb && itemSet.Contains(inb.ItemId));
+        var nextAppNo = _apps.Count == 0 ? 1 : _apps.Max(a => a.No) + 1;
         void AddApp(int inb, int outb, decimal qty, decimal cost, bool fillsNeg = false)
         {
             if (!recordApps || qty <= 0) return;
-            Applications.Add(new ItemApplication { No = nextAppNo++, InboundIleNo = IleNo.From(inb), OutboundIleNo = IleNo.From(outb), Qty = qty, CostAllocated = cost, FillsNegative = fillsNeg });
+            _apps.Add(new ItemApplication { No = nextAppNo++, InboundIleNo = IleNo.From(inb), OutboundIleNo = IleNo.From(outb), Qty = qty, CostAllocated = cost, FillsNegative = fillsNeg });
         }
 
         // Helper: resolve inbound cost from SourceIleNos (assembly/mfg rollup), FixedAmount, ApplyFromIle, or fallback
@@ -1343,7 +1359,7 @@ public partial class GlBook
         foreach (var id in orderedIds)
         {
             var item = M.ItemById(id) ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到商品 #{id}");
-            var g = (_byItem.GetValueOrDefault(id) ?? []).Where(e => upToDate == null || e.Date <= upToDate.Value).ToList();
+            var g = (ItemList(id) ?? []).Where(e => upToDate == null || e.Date <= upToDate.Value).ToList();
             var revals = revalsByItem.GetValueOrDefault(ItemId.From(id)) ?? [];
 
             switch (item.Costing)
@@ -1955,9 +1971,9 @@ public partial class GlBook
     // ---------- views ----------
     public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.BalancesAsOf(asOf);
 
-    public decimal ItemQty(int itemId) => _byItem.GetValueOrDefault(itemId)?.Sum(i => i.Qty) ?? 0;
+    public decimal ItemQty(int itemId) => ItemList(itemId)?.Sum(i => i.Qty) ?? 0;
     public decimal ItemQty(ItemId itemId) => ItemQty(itemId.Value);
-    public IReadOnlyList<Ile> ItemIles(int itemId) => _byItem.GetValueOrDefault(itemId) ?? [];
+    public IReadOnlyList<Ile> ItemIles(int itemId) => ItemList(itemId) ?? [];
     public decimal ItemValue(int itemId) => ItemValues().GetValueOrDefault(itemId);
     public decimal ItemValue(ItemId itemId) => ItemValue(itemId.Value);
 
@@ -2005,9 +2021,9 @@ public partial class GlBook
         M.WriteSetupDefaults();
         def.Setups?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
-        Docs.ReplaceAll([]); Entries.ReplaceAll([]); Registers.ReplaceAll([]); Iles.ReplaceAll([]); Values.ReplaceAll([]); Applications.Clear();
+        Docs.ReplaceAll([]); Entries.ReplaceAll([]); Registers.ReplaceAll([]); Iles.ReplaceAll([]); Values.ReplaceAll([]); _apps.Clear(); _appsStale = false;
         ClosedMonths.Clear();
-        _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
+        _seq.Clear(); _byItem.Clear(); _lazyIles = false; _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
         VatEntries.ReplaceAll([]); VatPeriods.ReplaceAll([]); VatReturns.ReplaceAll([]); WhtEntries.ReplaceAll([]);
         CvEntries.ReplaceAll([]); DtlEntries.ReplaceAll([]); BankEntries.ReplaceAll([]); BankRecs.ReplaceAll([]); Reminders.ReplaceAll([]); FinChargeMemos.ReplaceAll([]); ExchAdjRegisters.ReplaceAll([]);

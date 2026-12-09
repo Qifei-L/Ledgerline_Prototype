@@ -132,6 +132,8 @@ public sealed class PgIleTable(PgOpContext ctx) : PgAppendTable<Ile>(ctx, "ile",
         return ScalarInt($"select count(*) from {Table} {c.Where}", c.Args);
     }
     public bool AnyOfItem(int itemId) => Exists("where item_id = @i", ("i", itemId));
+    public IReadOnlyList<Ile> WithSources() => Query("where source_ile_nos is not null and cardinality(source_ile_nos) > 0");
+    public IReadOnlyList<int> ItemIds() => Ints($"select distinct item_id from {Table} order by item_id");
     public IReadOnlyList<Ile> AppliedFrom(int srcIleNo) => Query("where apply_from_ile = @s", null, ("s", srcIleNo));
     public IReadOnlyList<Ile> OfItem(int itemId, DateTime? from = null, DateTime? to = null)
     {
@@ -199,6 +201,13 @@ public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ct
         Query("where ile_no = any(@i) or doc_no = @d", null, ("i", ileNos.ToArray()), ("d", docNo));
     public IReadOnlyList<ValueEntry> OfDocNo(string docNo) => Query("where doc_no = @d", null, ("d", docNo));
     public IReadOnlyList<ValueEntry> OfDocNos(ICollection<string> docNos) => Query("where doc_no = any(@d)", null, ("d", docNos.ToArray()));
+    public IReadOnlyList<ValueEntry> Revaluations(ICollection<int>? itemIds, DateTime? upTo)
+    {
+        var c = new Conds().Add("entry_type = @@", Db("entry_type", ValueEntryType.Revaluation));
+        if (upTo != null) c.Add("date <= @@", upTo.Value);
+        if (itemIds != null) c.Add("item_id = any(@@)", itemIds.ToArray());
+        return Query(c.Where, null, c.Args);
+    }
     public IReadOnlyList<ValueEntry> OfItem(int itemId, DateTime? from = null, DateTime? to = null)
     {
         var c = new Conds().Add("item_id = @@", itemId);
