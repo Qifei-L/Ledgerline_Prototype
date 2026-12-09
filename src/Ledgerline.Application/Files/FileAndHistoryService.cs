@@ -292,9 +292,9 @@ public sealed class FileCenterService(
         {
             DocFileKinds.Voucher => m.Vouchers.HasNo(no),
             DocFileKinds.Invoice => m.InvoiceDrafts.HasNo(no),
-            DocFileKinds.Order => m.Orders.Any(x => x.No == no),
+            DocFileKinds.Order => m.Orders.HasNo(no),
             DocFileKinds.Note => m.NoteDrafts.HasNo(no),
-            DocFileKinds.ReturnOrder => m.ReturnOrders.Any(x => x.No == no),
+            DocFileKinds.ReturnOrder => m.ReturnOrders.HasNo(no),
             DocFileKinds.BankDoc => m.PaymentDocs.HasNo(no),
             DocFileKinds.BankTransfer => m.TransferDocs.HasNo(no),
             DocFileKinds.Application => m.ApplicationDocs.HasNo(no),
@@ -317,9 +317,9 @@ public sealed class FileCenterService(
         {
             DocFileKinds.Voucher => m.Vouchers.HasNoNotOpen(no),
             DocFileKinds.Invoice => m.InvoiceDrafts.HasNoNotOpen(no),
-            DocFileKinds.Order => m.Orders.Any(x => x.No == no && x.PostedDocs.Count > 0),
+            DocFileKinds.Order => m.Orders.HasNoWithPosting(no),
             DocFileKinds.Note => m.NoteDrafts.HasNoNotOpen(no),
-            DocFileKinds.ReturnOrder => m.ReturnOrders.Any(x => x.No == no && x.PostedDocs.Count > 0),
+            DocFileKinds.ReturnOrder => m.ReturnOrders.HasNoWithPosting(no),
             DocFileKinds.BankDoc => m.PaymentDocs.HasNoNotOpen(no),
             DocFileKinds.BankTransfer => m.TransferDocs.HasNoNotOpen(no),
             DocFileKinds.Application => m.ApplicationDocs.HasNoNotOpen(no),
@@ -358,11 +358,11 @@ public sealed class FileCenterService(
             yield return (DocFileKinds.Voucher, x.No, $"凭证单 {x.No}");
         foreach (var x in m.InvoiceDrafts.OfPostedDocNo(docNo))
             yield return (DocFileKinds.Invoice, x.No, $"{(x.Side == OrderSide.Sales ? "销售发票" : "采购发票")} {x.No}");
-        foreach (var x in m.Orders.Where(x => x.PostedDocs.Contains(docNo)))
+        foreach (var x in m.Orders.OfPostedDocNo(docNo))
             yield return (DocFileKinds.Order, x.No, $"{(x.Side == OrderSide.Sales ? "销售订单" : "采购订单")} {x.No}");
         foreach (var x in m.NoteDrafts.OfPostedDocNo(docNo))
             yield return (DocFileKinds.Note, x.No, $"{x.Kind.Text()} {x.No}");
-        foreach (var x in m.ReturnOrders.Where(x => x.PostedDocs.Contains(docNo)))
+        foreach (var x in m.ReturnOrders.OfPostedDocNo(docNo))
             yield return (DocFileKinds.ReturnOrder, x.No, $"退货订单 {x.No}");
         foreach (var x in m.PaymentDocs.OfPostedDocNo(docNo))
             yield return (DocFileKinds.BankDoc, x.No, $"{(x.Direction == PaymentDirection.Receipt ? "收款单" : "付款单")} {x.No}");

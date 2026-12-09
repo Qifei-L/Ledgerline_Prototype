@@ -88,12 +88,12 @@ public partial class GlBook
             TradeFeature.PaymentTolerance => m.PaymentTolerancePct != 0 || m.MaxPaymentTolerance != 0
                 ? [$"付款容差 {m.PaymentTolerancePct:0.##}% / 最多 {m.MaxPaymentTolerance:N2}（先改成 0）"] : [],
             TradeFeature.Reminders => few(Reminders.Concat(FinChargeMemos).Where(r => !r.Issued).Select(r => $"未发出的 {r.No}")),
-            TradeFeature.Prepayment => few(m.Orders.Where(o => o.Status == OrderStatus.Open && o.PrepaymentPct > 0).Select(o => $"带预付款的未完成订单 {o.No}")),
-            TradeFeature.Orders => few(m.Orders.Where(o => o.Status == OrderStatus.Open).Select(o => $"未完成订单 {o.No}")
+            TradeFeature.Prepayment => few(m.Orders.ScanAll().Where(o => o.Status == OrderStatus.Open && o.PrepaymentPct > 0).Select(o => $"带预付款的未完成订单 {o.No}")),
+            TradeFeature.Orders => few(m.Orders.Open().Select(o => $"未完成订单 {o.No}")
                 .Concat(!s.DefaultShipmentOnInvoice ? ["销售设置「开票时默认自动发货」是关的（关了订单就开不了发票）"] : [])
                 .Concat(!p.ReceiptOnInvoice ? ["采购设置「开票时默认自动收货」是关的（关了订单就开不了发票）"] : [])),
             TradeFeature.PriceLists => m.PriceLines.Count > 0 ? [$"已有 {m.PriceLines.Count} 条价格"] : [],
-            TradeFeature.ReturnOrders => few(m.ReturnOrders.Where(o => o.Status == ReturnOrderStatus.Open).Select(o => $"未完成退货订单 {o.No}")
+            TradeFeature.ReturnOrders => few(m.ReturnOrders.Open().Select(o => $"未完成退货订单 {o.No}")
                 .Concat(!s.ReturnReceiptOnCreditMemo ? ["销售设置「贷项通知单时自动退货收货」是关的"] : [])
                 .Concat(!p.ReturnShipmentOnCreditMemo ? ["采购设置「贷项通知单时自动退货发货」是关的"] : [])),
             _ => []

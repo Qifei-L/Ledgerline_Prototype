@@ -211,7 +211,7 @@ public static class PostedDocOps
 
         // An order invoice: the prepayment it deducted goes back first.
         if (way == ReversalWay.UndoInvoice)
-            foreach (var o in gl.M.Orders.Where(o => o.PostedDocs.Contains(d.No)))
+            foreach (var o in gl.M.Orders.OfPostedDocNo(d.No))
                 foreach (var b in OrderOps.DeductionsOf(gl, o, d).Where(b => ReversedBy(gl, b) == null))
                     Doc(gl, ch, b, $"{d.No} 从 {o.No} 的预付款里扣的", false);
 
@@ -262,11 +262,11 @@ public static class PostedDocOps
             throw new ArgumentException($"{title} 是从生产订单过账的：领料、完工的数量和成本记在生产订单上，这里冲销后生产订单对不上，没有现成的冲销");
         if (d.Origin.StartsWith("直发"))
             throw new ArgumentException($"{title} 是直发单过账的：直发单的状态记在直发单上，这里冲销后直发单对不上，没有现成的冲销");
-        if (m.Orders.FirstOrDefault(o => o.PostedDocs.Contains(d.No)) is { } order && d.Kind is not (GlKind.PurchaseReceipt or GlKind.SalesShipment
+        if (m.Orders.ByPostedDocNo(d.No) is { } order && d.Kind is not (GlKind.PurchaseReceipt or GlKind.SalesShipment
                 or GlKind.SalesInvoice or GlKind.PurchaseInvoice)
             && !(GlBook.IsBill(d) && (d.Origin.EndsWith($"（预付款 {order.No}）") || d.Origin.EndsWith($"（扣预付款 {order.No}）"))))
             throw new ArgumentException($"{title} 是从{order.Side.Text()} {order.No} 过账的：订单上没有现成的冲销");
-        if (m.ReturnOrders.FirstOrDefault(o => o.PostedDocs.Contains(d.No)) is { } ro && d.Kind is not (GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment))
+        if (m.ReturnOrders.ByPostedDocNo(d.No) is { } ro && d.Kind is not (GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment))
             throw new ArgumentException($"{title} 是从退货单 {ro.No} 过账的：退货单上没有现成的冲销");
         var way = Way(gl, d);
         switch (way)
@@ -293,12 +293,12 @@ public static class PostedDocOps
         var m = gl.M;
         return d.Kind switch
         {
-            GlKind.SalesInvoice or GlKind.PurchaseInvoice when m.Orders.Any(o => o.PostedDocs.Contains(d.No))
+            GlKind.SalesInvoice or GlKind.PurchaseInvoice when m.Orders.HasPostedDocNo(d.No)
                 || d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0) => ReversalWay.UndoInvoice,
             GlKind.SalesInvoice or GlKind.PurchaseInvoice => ReversalWay.CreditMemo,
-            GlKind.Journal when GlBook.IsBill(d) && m.Orders.Any(o => o.PostedDocs.Contains(d.No) && d.Origin.EndsWith($"（预付款 {o.No}）"))
+            GlKind.Journal when GlBook.IsBill(d) && m.Orders.OfPostedDocNo(d.No).Any(o => d.Origin.EndsWith($"（预付款 {o.No}）"))
                 => ReversalWay.CancelPrepayment,
-            GlKind.Journal when GlBook.IsBill(d) && m.Orders.Any(o => o.PostedDocs.Contains(d.No) && d.Origin.EndsWith($"（扣预付款 {o.No}）"))
+            GlKind.Journal when GlBook.IsBill(d) && m.Orders.OfPostedDocNo(d.No).Any(o => d.Origin.EndsWith($"（扣预付款 {o.No}）"))
                 => ReversalWay.UndoPrepaymentDeduction,
             GlKind.Journal when GlBook.IsBill(d) => ReversalWay.CancelBill,
             GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote => ReversalWay.ReverseNote,
@@ -308,8 +308,8 @@ public static class PostedDocOps
             GlKind.Journal when gl.CvEntries.OfDoc(d.Id, d.No).Any() || gl.VatEntries.OfDoc(d.Id, d.No).Any()
                 => ReversalWay.ReverseTransaction,
             GlKind.Journal => ReversalWay.Reverse,
-            GlKind.PurchaseReceipt when m.Orders.Any(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == d.No))) => ReversalWay.UndoReceipt,
-            GlKind.SalesShipment when m.Orders.Any(o => o.Lines.Any(l => l.Shipments.Any(x => x.DocNo == d.No))) => ReversalWay.UndoShipment,
+            GlKind.PurchaseReceipt when m.Orders.AnyReceiptDoc(d.No) => ReversalWay.UndoReceipt,
+            GlKind.SalesShipment when m.Orders.AnyShipmentDoc(d.No) => ReversalWay.UndoShipment,
             GlKind.SalesReturnReceipt => ReversalWay.UndoReturnReceipt,
             GlKind.PurchaseReturnShipment => ReversalWay.UndoReturnShipment,
             _ => ReversalWay.Reverse
@@ -408,7 +408,7 @@ public static class PostedDocOps
     static void Keep(GlBook gl, Chain ch)
     {
         var nos = ch.Ops.Where(o => o.Way != ReversalWay.Unapply).Select(o => o.No).ToHashSet();
-        foreach (var o in gl.M.Orders.Where(o => o.PostedDocs.Any(nos.Contains)
+        foreach (var o in gl.M.Orders.ScanAll().Where(o => o.PostedDocs.Any(nos.Contains)
                      || o.Lines.Any(l => l.Receipts.Any(x => nos.Contains(x.DocNo)) || l.Shipments.Any(x => nos.Contains(x.DocNo)))).ToList())
         {
             var json = JsonSerializer.Serialize(o);
@@ -418,7 +418,7 @@ public static class PostedDocOps
                 o.Lines = back.Lines; o.PostedDocs = back.PostedDocs; o.Status = back.Status;
             });
         }
-        foreach (var o in gl.M.ReturnOrders.Where(o => o.Lines.Any(l => l.ReceiptsOrShipments.Any(x => nos.Contains(x.DocNo)))).ToList())
+        foreach (var o in gl.M.ReturnOrders.OfFulfilmentDocs(nos).ToList())
         {
             var json = JsonSerializer.Serialize(o);
             gl.OnUndo(() =>
@@ -496,7 +496,7 @@ public static class PostedDocOps
         no = CorrectionTarget(gl, no);
         if (OpenCorrection(m, no) != null || AppDoc(m, no) != null || gl.Doc(no) is not { } d) return null;
         var t = $"{Title(d)} {d.No}";
-        if (m.Orders.FirstOrDefault(o => o.PostedDocs.Contains(d.No)) is { } od)
+        if (m.Orders.ByPostedDocNo(d.No) is { } od)
             return $"{t} 是从{od.Side.Text()} {od.No} 过账的：订单没有更正草稿，冲销后在订单上重新过账";
         if (d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0))
             return $"{t} 是从收货 / 发货行开的票：发票草稿记不下这种行，冲销后重新从收货 / 发货行开票";
@@ -517,7 +517,7 @@ public static class PostedDocOps
             && d.Lines.All(l => l.AccountId.Value != 0 && l.ItemId.Value == 0 && l.BankAccountId.Value == 0 && l.BankCode == null
                                 && l.VatPostingType == null && l.TaxIds.Count == 0 && l.AccType is null or LineAccountType.GL))
             return null;
-        if (m.ReturnOrders.FirstOrDefault(r => r.PostedDocs.Contains(d.No)) is { } ro)
+        if (m.ReturnOrders.ByPostedDocNo(d.No) is { } ro)
             return $"{t} 是从退货单 {ro.No} 过账的：退货单没有更正草稿，冲销后在退货单上重新过账";
         return $"{t} 没有可以照原样复制的草稿：冲销后直接录一张新单";
     }
@@ -542,7 +542,7 @@ public static class PostedDocOps
 
         var d = gl.Doc(no)!;
         // Posted from an order (receipt, shipment, invoice, prepayment): 冲销, then post again on the order.
-        if (m.Orders.FirstOrDefault(o => o.PostedDocs.Contains(d.No)) is { } od)
+        if (m.Orders.ByPostedDocNo(d.No) is { } od)
             throw new ArgumentException($"{Title(d)} {d.No} 是从{od.Side.Text()} {od.No} 过账的：订单没有更正草稿，冲销后在订单上重新过账");
         if (d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0))
             throw new ArgumentException($"{Title(d)} {d.No} 是从收货 / 发货行开的票：发票草稿记不下这种行，冲销后重新从收货 / 发货行开票");
@@ -652,9 +652,9 @@ public static class PostedDocOps
 
         if (draftNo == null)
         {
-            if (m.Orders.FirstOrDefault(o => o.PostedDocs.Contains(d.No)) is { } o)
+            if (m.Orders.ByPostedDocNo(d.No) is { } o)
                 throw new ArgumentException($"{Title(d)} {d.No} 是从{o.Side.Text()} {o.No} 过账的：订单没有更正草稿，冲销后在订单上重新过账");
-            if (m.ReturnOrders.FirstOrDefault(r => r.PostedDocs.Contains(d.No)) is { } ro)
+            if (m.ReturnOrders.ByPostedDocNo(d.No) is { } ro)
                 throw new ArgumentException($"{Title(d)} {d.No} 是从退货单 {ro.No} 过账的：退货单没有更正草稿，冲销后在退货单上重新过账");
             throw new ArgumentException($"{Title(d)} {d.No} 没有可以照原样复制的草稿：冲销后直接录一张新单");
         }

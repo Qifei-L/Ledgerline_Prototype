@@ -20,7 +20,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
 
     public IReadOnlyList<OrderView> Orders(Caller c, string? type) =>
         exec.Read(c, Permissions.TradeRead, gl =>
-            gl.M.Orders.Where(o => type == null || o.Side == OrderText.ParseSide(type)).Select(o => TradeViews.Order(gl, o)).ToList());
+            gl.M.Orders.ScanAll().Where(o => type == null || o.Side == OrderText.ParseSide(type)).Select(o => TradeViews.Order(gl, o)).ToList());
 
     public OrderView Order(Caller c, string no) =>
         exec.Read(c, Permissions.TradeRead, gl => TradeViews.Order(gl, OrderOps.Order(gl.M, no)));

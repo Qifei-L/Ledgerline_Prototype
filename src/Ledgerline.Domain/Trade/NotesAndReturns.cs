@@ -253,7 +253,8 @@ public partial class BcMaster
 {
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.INoteDraftTable NoteDrafts { get; set; } = new Ledgerline.Domain.Tables.MemNoteDraftTable();
-    public List<ReturnOrder> ReturnOrders { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IReturnOrderTable ReturnOrders { get; set; } = new Ledgerline.Domain.Tables.MemReturnOrderTable();
 }
 
 // ---------- Request DTOs ----------
@@ -1260,15 +1261,11 @@ public static class ReturnOrderOps
 {
     static int NextNo(BcMaster m, ReturnOrderSide side)
     {
-        var prefix = side.Prefix() + "-";
-        return m.ReturnOrders
-            .Where(o => o.No.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Select(o => int.TryParse(o.No[prefix.Length..], out var n) ? n : 0)
-            .DefaultIfEmpty(0).Max() + 1;
+        return m.ReturnOrders.NextSeq(side.Prefix(), true);
     }
 
     public static ReturnOrder Order(BcMaster m, string no) =>
-        m.ReturnOrders.FirstOrDefault(o => o.No.Equals(no, StringComparison.OrdinalIgnoreCase))
+        m.ReturnOrders.ByNo(no, true)
         ?? throw new NotFoundDomainException($"找不到退货订单：{no}");
 
     static ReturnOrder OpenOrder(BcMaster m, string no, ReturnOrderSide? expectedSide = null)
@@ -1843,7 +1840,7 @@ public static class ReturnOrderOps
             throw new ValidationDomainException($"{receiptNo} 本身是撤销单，不能再次撤销");
 
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
-        var orders = gl.M.ReturnOrders.Where(o => o.Lines.Any(l => l.ReceiptsOrShipments.Any(x => x.DocNo.Equals(srr.No, StringComparison.OrdinalIgnoreCase)))).ToList();
+        var orders = gl.M.ReturnOrders.OfFulfilmentDoc(srr.No).ToList();
         var before = orders.Select(o => JsonSerializer.Serialize(o)).ToList();
         try
         {
@@ -1909,7 +1906,7 @@ public static class ReturnOrderOps
             throw new ValidationDomainException($"{shipmentNo} 本身是撤销单，不能再次撤销");
 
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
-        var orders = gl.M.ReturnOrders.Where(o => o.Lines.Any(l => l.ReceiptsOrShipments.Any(x => x.DocNo.Equals(prs.No, StringComparison.OrdinalIgnoreCase)))).ToList();
+        var orders = gl.M.ReturnOrders.OfFulfilmentDoc(prs.No).ToList();
         var before = orders.Select(o => JsonSerializer.Serialize(o)).ToList();
         try
         {

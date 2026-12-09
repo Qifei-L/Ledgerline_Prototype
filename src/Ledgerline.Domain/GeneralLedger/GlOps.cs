@@ -969,9 +969,9 @@ public static class GlOps
         var orig = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (orig.AppliesToDocId != 0) throw new ArgumentException($"{no} 本身是冲销单");
         if (GlBook.IsBill(orig)) throw new ArgumentException($"{no} 是费用单：在单据上点「冲销」，它会同时冲掉往来分录");
-        if (orig.Kind == GlKind.PurchaseReceipt && partialLines == null && gl.M.Orders.Any(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == no))))
+        if (orig.Kind == GlKind.PurchaseReceipt && partialLines == null && gl.M.Orders.AnyReceiptDoc(no))
             throw new ArgumentException($"{no} 是从采购订单收的货：在单据上点「冲销」，它会同时退回订单上的已收货数量");
-        if (orig.Kind == GlKind.SalesShipment && partialLines == null && gl.M.Orders.Any(o => o.Lines.Any(l => l.Shipments.Any(x => x.DocNo == no))))
+        if (orig.Kind == GlKind.SalesShipment && partialLines == null && gl.M.Orders.AnyShipmentDoc(no))
             throw new ArgumentException($"{no} 是从销售订单发的货：在单据上点「冲销」，它会同时退回订单上的已发货数量");
         if (partialLines == null && orig.Kind is not (GlKind.PurchaseReceipt or GlKind.SalesShipment) && gl.CorrectedBy(orig) is { } by)
             throw new ArgumentException($"{no} 已经被 {by.No} 冲过");

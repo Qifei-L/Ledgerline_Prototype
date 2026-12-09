@@ -918,7 +918,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var rows = f.Apply(gl);
             var onPo = new Dictionary<int, decimal>();
             var onSo = new Dictionary<int, decimal>();
-            foreach (var o in gl.M.Orders.Where(o => o.Status == OrderStatus.Open))
+            foreach (var o in gl.M.Orders.Open())
                 foreach (var l in o.Lines.Where(l => l.ItemId != 0 && l.OutstandingQty != 0))
                 {
                     var d = o.Side == OrderSide.Purchase ? onPo : onSo;

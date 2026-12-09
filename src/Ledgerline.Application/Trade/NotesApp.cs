@@ -160,7 +160,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl =>
         {
             ReturnOrderSide? filter = string.IsNullOrWhiteSpace(side) ? null : ReturnOrderText.ParseSide(side);
-            return gl.M.ReturnOrders
+            return gl.M.ReturnOrders.ScanAll()
                 .Where(o => filter == null || o.Side == filter.Value)
                 .OrderByDescending(o => o.Date).ThenByDescending(o => o.Id)
                 .Select(o => ReturnOrderOf(gl, o)).ToList();
@@ -260,7 +260,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             var def = LedgerApp.DefaultPostDateOf(gl);
             var maxDoc = gl.Docs.Where(d => d.Posted).Select(d => d.Date).DefaultIfEmpty(def).Max();
             var date = asOf ?? (maxDoc > def ? maxDoc : def);
-            return new ReturnPageData(gl.Company.Name, gl.M.ReturnOrders.OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList(),
+            return new ReturnPageData(gl.Company.Name, gl.M.ReturnOrders.ScanAll().OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList(),
                 date, gl.ReturnedNotCredited(date), gl.M.Contacts.ToList(),
                 gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList(),
                 gl.M.Items.Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).ToList(), gl.M.Locations.ToList(),

@@ -124,7 +124,8 @@ public class PriceLine
 
 public partial class BcMaster
 {
-    public List<TradeOrder> Orders { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IOrderTable Orders { get; set; } = new Ledgerline.Domain.Tables.MemOrderTable();
     public List<PriceLine> PriceLines { get; set; } = new();
 }
 
@@ -151,13 +152,11 @@ public static class OrderOps
 {
     static int NextNo(BcMaster m, OrderSide side)
     {
-        var prefix = side.Prefix() + "-";
-        return m.Orders.Where(o => o.No.StartsWith(prefix))
-            .Select(o => int.TryParse(o.No[prefix.Length..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
+        return m.Orders.NextSeq(side.Prefix());
     }
 
     public static TradeOrder Order(BcMaster m, string no) =>
-        m.Orders.FirstOrDefault(o => o.No.Equals(no, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"找不到订单：{no}");
+        m.Orders.ByNo(no, true) ?? throw new ArgumentException($"找不到订单：{no}");
 
     static TradeOrder OpenOrder(BcMaster m, string no, OrderSide side)
     {
@@ -330,7 +329,7 @@ public static class OrderOps
 
     /// Quantity still to come in (purchase) or go out (sales) on open orders, for planning.
     public static decimal Outstanding(BcMaster m, OrderSide side, int itemId) =>
-        m.Orders.Where(o => o.Side == side && o.Status == OrderStatus.Open)
+        m.Orders.OpenOfSide(side)
             .SelectMany(o => o.Lines).Where(l => l.ItemId == itemId).Sum(l => l.OutstandingQty);
 
     public static TradeOrder NewOrder(GlBook gl, OrderReq r)
@@ -511,7 +510,7 @@ public static class OrderOps
         var rc = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (rc.Kind != GlKind.PurchaseReceipt || !rc.Posted) throw new ArgumentException($"{no} 不是已过账的采购收货");
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
-        var orders = gl.M.Orders.Where(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == no))).ToList();
+        var orders = gl.M.Orders.OfReceiptDoc(no).ToList();
         var before = orders.Select(o => System.Text.Json.JsonSerializer.Serialize(o)).ToList();
         try
         {
@@ -650,7 +649,7 @@ public static class OrderOps
         var shp = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (shp.Kind != GlKind.SalesShipment || !shp.Posted) throw new ArgumentException($"{no} 不是已过账的销售发货单");
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
-        var orders = gl.M.Orders.Where(o => o.Lines.Any(l => l.Shipments.Any(x => x.DocNo == no))).ToList();
+        var orders = gl.M.Orders.OfShipmentDoc(no).ToList();
         var before = orders.Select(o => System.Text.Json.JsonSerializer.Serialize(o)).ToList();
         try
         {
@@ -799,7 +798,7 @@ public static class OrderOps
         var inv = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (inv.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice) || !inv.Posted) throw new ArgumentException($"{no} 不是已过账的销售或采购发票");
         if (gl.CorrectedBy(inv) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 冲过");
-        var orders = gl.M.Orders.Where(o => o.PostedDocs.Contains(no)).ToList();
+        var orders = gl.M.Orders.OfPostedDocNo(no).ToList();
         foreach (var o in orders)
             if (DeductionsOf(gl, o, inv).FirstOrDefault(b => gl.Entries.OfDoc(b.Id).Any(e => e.ReversalOfNo == 0 && !e.Reversed)) is { } open)
                 throw new ArgumentException($"{no} 从 {o.No} 的预付款里扣过（{open.No}）：要先冲销这张扣预付款的贷项");
@@ -863,7 +862,7 @@ public static class OrderOps
     public static GlRegister UndoPrepaymentDeduction(GlBook gl, string no, string? reasonCode)
     {
         var b = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        var o = gl.M.Orders.FirstOrDefault(x => x.PostedDocs.Contains(no) && GlBook.IsBill(b) && b.Origin.EndsWith($"（扣预付款 {x.No}）"))
+        var o = gl.M.Orders.OfPostedDocNo(no).FirstOrDefault(x => GlBook.IsBill(b) && b.Origin.EndsWith($"（扣预付款 {x.No}）"))
             ?? throw new ArgumentException($"{no} 不是订单扣预付款的贷项");
         var back = new List<(OrderLine Line, decimal Amount)>();
         foreach (var l in b.Lines.Where(l => l.AccType == LineAccountType.GL))
@@ -891,7 +890,7 @@ public static class OrderOps
     public static GlDoc CancelPrepayment(GlBook gl, string no, CancelReq? r)
     {
         var b = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        var o = gl.M.Orders.FirstOrDefault(x => x.PostedDocs.Contains(no) && GlBook.IsBill(b) && b.Origin.EndsWith($"（预付款 {x.No}）"))
+        var o = gl.M.Orders.OfPostedDocNo(no).FirstOrDefault(x => GlBook.IsBill(b) && b.Origin.EndsWith($"（预付款 {x.No}）"))
             ?? throw new ArgumentException($"{no} 不是订单的预付款发票");
         var back = new List<(OrderLine Line, decimal Amount)>();
         foreach (var l in b.Lines.Where(l => l.AccType == LineAccountType.GL))

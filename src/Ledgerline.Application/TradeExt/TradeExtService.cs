@@ -654,7 +654,7 @@ public sealed class TradeExtService(
                 {
                     // Roll back any partially created POs if a later group fails
                     if (gl.M.Orders.Count > ordersBefore)
-                        gl.M.Orders.RemoveRange(ordersBefore, gl.M.Orders.Count - ordersBefore);
+                        gl.M.Orders.RemoveAfter(ordersBefore);
                     throw;
                 }
 
@@ -740,7 +740,7 @@ public sealed class TradeExtService(
                     if (!string.IsNullOrWhiteSpace(req.SalesOrderNo))
                     {
                         soNo = req.SalesOrderNo.Trim();
-                        var existingSo = gl.M.Orders.FirstOrDefault(o => o.No.Equals(soNo, StringComparison.OrdinalIgnoreCase));
+                        var existingSo = gl.M.Orders.ByNo(soNo, true);
                         if (existingSo != null && existingSo.Side != OrderSide.Sales)
                             throw new ArgumentException($"{soNo} 不是销售订单");
                     }
@@ -756,7 +756,7 @@ public sealed class TradeExtService(
                     if (!string.IsNullOrWhiteSpace(req.PurchaseOrderNo))
                     {
                         poNo = req.PurchaseOrderNo.Trim();
-                        var existingPo = gl.M.Orders.FirstOrDefault(o => o.No.Equals(poNo, StringComparison.OrdinalIgnoreCase));
+                        var existingPo = gl.M.Orders.ByNo(poNo, true);
                         if (existingPo != null && existingPo.Side != OrderSide.Purchase)
                             throw new ArgumentException($"{poNo} 不是采购订单");
                     }
@@ -773,7 +773,7 @@ public sealed class TradeExtService(
                 catch
                 {
                     if (gl.M.Orders.Count > ordersBefore)
-                        gl.M.Orders.RemoveRange(ordersBefore, gl.M.Orders.Count - ordersBefore);
+                        gl.M.Orders.RemoveAfter(ordersBefore);
                     throw;
                 }
             }
@@ -827,8 +827,8 @@ public sealed class TradeExtService(
                 var currency = NormalizeBookCurrency(gl, link.Currency);
 
                 // Snapshot matching orders so any rollback restores order quantities too
-                var poOrder = gl.M.Orders.FirstOrDefault(o => o.Side == OrderSide.Purchase && o.No.Equals(link.PurchaseOrderNo, StringComparison.OrdinalIgnoreCase));
-                var soOrder = gl.M.Orders.FirstOrDefault(o => o.Side == OrderSide.Sales && o.No.Equals(link.SalesOrderNo, StringComparison.OrdinalIgnoreCase));
+                var poOrder = gl.M.Orders.ByNo(link.PurchaseOrderNo, true) is { Side: OrderSide.Purchase } po0 ? po0 : null;
+                var soOrder = gl.M.Orders.ByNo(link.SalesOrderNo, true) is { Side: OrderSide.Sales } so0 ? so0 : null;
                 var poSnap = poOrder != null ? JsonSerializer.Serialize(poOrder) : null;
                 var soSnap = soOrder != null ? JsonSerializer.Serialize(soOrder) : null;
 
@@ -1444,7 +1444,7 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             {
-                order = gl.M.Orders.FirstOrDefault(o => o.No.Equals(orderNo, StringComparison.OrdinalIgnoreCase))
+                order = gl.M.Orders.ByNo(orderNo, true)
                     ?? throw new NotFoundDomainException($"找不到订单：{orderNo}");
 
                 var line = order.Lines.FirstOrDefault(l => l.LineNo == req.LineNo)

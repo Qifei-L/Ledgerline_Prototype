@@ -691,7 +691,7 @@ public sealed class ManufacturingService(
 
             if (includeSystemOrders)
             {
-                foreach (var so in gl.M.Orders.Where(o => o.Side == OrderSide.Sales && o.Status == OrderStatus.Open))
+                foreach (var so in gl.M.Orders.OpenOfSide(OrderSide.Sales))
                 {
                     var soDue = so.Date.Date;
                     foreach (var line in so.Lines)
@@ -702,7 +702,7 @@ public sealed class ManufacturingService(
                     }
                 }
 
-                foreach (var po in gl.M.Orders.Where(o => o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open))
+                foreach (var po in gl.M.Orders.OpenOfSide(OrderSide.Purchase))
                 {
                     foreach (var line in po.Lines)
                     {

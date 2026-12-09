@@ -10,6 +10,8 @@ public interface IDocTable<T> : IRowTable<T> where T : class
     bool HasNo(string no);
     /// 有这个单号并且已不是未过账状态。
     bool HasNoNotOpen(string no);
+    /// 有这个单号并且已经产生过凭证。
+    bool HasNoWithPosting(string no);
     /// 过账后生成的凭证号对应的单据（第一条）。
     T? ByPostedDocNo(string docNo, bool ignoreCase = false);
     IReadOnlyList<T> OfPostedDocNo(string docNo);
@@ -26,6 +28,7 @@ public abstract class MemDocTable<T>(Func<T, string> no, Func<T, bool> isOpen, F
     static StringComparison Cmp(bool ic) => ic ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     public T? ByNo(string n, bool ignoreCase = false) => Rows.FirstOrDefault(x => no(x).Equals(n, Cmp(ignoreCase)));
     public bool HasNo(string n) => Rows.Any(x => no(x) == n);
+    public bool HasNoWithPosting(string n) => Rows.Any(x => no(x) == n && postedNos!(x).Any());
     public bool HasNoNotOpen(string n) => Rows.Any(x => no(x) == n && !isOpen(x));
     public T? ByPostedDocNo(string docNo, bool ignoreCase = false) =>
         Rows.FirstOrDefault(x => postedNos!(x).Any(p => p.Equals(docNo, Cmp(ignoreCase))));
@@ -113,4 +116,52 @@ public sealed class MemAssemblyTable : MemRowTable<AssemblyRecord>, IAssemblyTab
 {
     public int NextSeq(string prefix) => NextSeqCore(x => x.No, prefix, false);
     public AssemblyRecord? ByDocNo(string docNo) => Rows.FirstOrDefault(a => a.ConsumptionDocNo == docNo || a.OutputDocNo == docNo);
+}
+
+public interface IOrderTable : IDocTable<TradeOrder>
+{
+    /// 未完成的订单。
+    IReadOnlyList<TradeOrder> Open();
+    /// 某方向、未完成的订单。
+    IReadOnlyList<TradeOrder> OpenOfSide(OrderSide side);
+    /// 过账凭证号或收 / 发货凭证号落在 docNos 里的订单（撤销前备份用）。
+    IReadOnlyList<TradeOrder> TouchedByDocs(HashSet<string> docNos);
+    /// 某收货单对应的订单（行上的收货记录）。
+    IReadOnlyList<TradeOrder> OfReceiptDoc(string docNo);
+    IReadOnlyList<TradeOrder> OfShipmentDoc(string docNo);
+    bool AnyReceiptDoc(string docNo);
+    bool AnyShipmentDoc(string docNo);
+    /// 撤销用：砍掉 count 之后追加的订单。
+    void RemoveAfter(int count);
+}
+public sealed class MemOrderTable() : MemDocTable<TradeOrder>(x => x.No, x => x.Status == OrderStatus.Open, x => x.PostedDocs, null), IOrderTable
+{
+    public IReadOnlyList<TradeOrder> Open() => Rows.Where(o => o.Status == OrderStatus.Open).ToList();
+    public IReadOnlyList<TradeOrder> OpenOfSide(OrderSide side) => Rows.Where(o => o.Side == side && o.Status == OrderStatus.Open).ToList();
+    public IReadOnlyList<TradeOrder> TouchedByDocs(HashSet<string> nos) =>
+        Rows.Where(o => o.PostedDocs.Any(nos.Contains)
+            || o.Lines.Any(l => l.Receipts.Any(x => nos.Contains(x.DocNo)) || l.Shipments.Any(x => nos.Contains(x.DocNo)))).ToList();
+    public IReadOnlyList<TradeOrder> OfReceiptDoc(string no) => Rows.Where(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == no))).ToList();
+    public IReadOnlyList<TradeOrder> OfShipmentDoc(string no) => Rows.Where(o => o.Lines.Any(l => l.Shipments.Any(x => x.DocNo == no))).ToList();
+    public bool AnyReceiptDoc(string no) => Rows.Any(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == no)));
+    public bool AnyShipmentDoc(string no) => Rows.Any(o => o.Lines.Any(l => l.Shipments.Any(x => x.DocNo == no)));
+    public void RemoveAfter(int count) { if (Rows.Count > count) Rows.RemoveRange(count, Rows.Count - count); }
+}
+
+public interface IReturnOrderTable : IDocTable<ReturnOrder>
+{
+    /// 未完成的退货订单。
+    IReadOnlyList<ReturnOrder> Open();
+    /// 过账 / 收发货凭证号落在 docNos 里的退货订单（撤销前备份用）。
+    IReadOnlyList<ReturnOrder> OfFulfilmentDocs(HashSet<string> docNos);
+    /// 某收 / 发货凭证（单号不分大小写）对应的退货订单。
+    IReadOnlyList<ReturnOrder> OfFulfilmentDoc(string docNo);
+}
+public sealed class MemReturnOrderTable() : MemDocTable<ReturnOrder>(x => x.No, x => x.Status == ReturnOrderStatus.Open, x => x.PostedDocs, null), IReturnOrderTable
+{
+    public IReadOnlyList<ReturnOrder> Open() => Rows.Where(o => o.Status == ReturnOrderStatus.Open).ToList();
+    public IReadOnlyList<ReturnOrder> OfFulfilmentDocs(HashSet<string> nos) =>
+        Rows.Where(o => o.Lines.Any(l => l.ReceiptsOrShipments.Any(x => nos.Contains(x.DocNo)))).ToList();
+    public IReadOnlyList<ReturnOrder> OfFulfilmentDoc(string docNo) =>
+        Rows.Where(o => o.Lines.Any(l => l.ReceiptsOrShipments.Any(x => x.DocNo.Equals(docNo, StringComparison.OrdinalIgnoreCase)))).ToList();
 }

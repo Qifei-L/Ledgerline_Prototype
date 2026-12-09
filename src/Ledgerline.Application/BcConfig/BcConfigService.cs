@@ -1407,19 +1407,17 @@ public sealed class BcConfigService(
         // Compute real live metrics from GlBook (the unified entry holds the book)
         LiveBookMetrics metrics;
         {
-            var openSalesOrders = gl.M.Orders.Count(o => o.Side == OrderSide.Sales && o.Status == OrderStatus.Open);
-            var openSalesAmount = gl.M.Orders
-                .Where(o => o.Side == OrderSide.Sales && o.Status == OrderStatus.Open)
+            var openSalesOrders = gl.M.Orders.OpenOfSide(OrderSide.Sales).Count;
+            var openSalesAmount = gl.M.Orders.OpenOfSide(OrderSide.Sales)
                 .SelectMany(o => o.Lines)
                 .Sum(l => (l.Qty - l.QtyInvoiced) * l.Price);
 
-            var openPurchaseOrders = gl.M.Orders.Count(o => o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open);
-            var openPurchaseAmount = gl.M.Orders
-                .Where(o => o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open)
+            var openPurchaseOrders = gl.M.Orders.OpenOfSide(OrderSide.Purchase).Count;
+            var openPurchaseAmount = gl.M.Orders.OpenOfSide(OrderSide.Purchase)
                 .SelectMany(o => o.Lines)
                 .Sum(l => (l.Qty - l.QtyInvoiced) * l.Price);
 
-            var rniLines = gl.M.Orders
+            var rniLines = gl.M.Orders.ScanAll()
                 .Where(o => o.Side == OrderSide.Purchase)
                 .SelectMany(o => o.Lines)
                 .Where(l => l.QtyDelivered > l.QtyInvoiced)
@@ -1427,7 +1425,7 @@ public sealed class BcConfigService(
             var rniCount = rniLines.Count;
             var rniAmount = rniLines.Sum(l => (l.QtyDelivered - l.QtyInvoiced) * l.Price);
 
-            var sniLines = gl.M.Orders
+            var sniLines = gl.M.Orders.ScanAll()
                 .Where(o => o.Side == OrderSide.Sales)
                 .SelectMany(o => o.Lines)
                 .Where(l => l.QtyDelivered > l.QtyInvoiced)
@@ -1456,9 +1454,9 @@ public sealed class BcConfigService(
             var unpostedBankRecs = gl.BankRecs.Count(r => !r.Posted);
             var cashBalance = gl.BankEntries.CashBalanceLcy();
 
-            var toShipOrders = gl.M.Orders.Count(o =>
+            var toShipOrders = gl.M.Orders.ScanAll().Count(o =>
                 o.Side == OrderSide.Sales && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));
-            var toReceiveOrders = gl.M.Orders.Count(o =>
+            var toReceiveOrders = gl.M.Orders.ScanAll().Count(o =>
                 o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));
             var blockedItems = gl.M.Items.Count(i => i.Blocked || i.SalesBlocked || i.PurchaseBlocked);
 

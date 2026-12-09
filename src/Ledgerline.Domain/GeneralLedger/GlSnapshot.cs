@@ -60,7 +60,7 @@ public partial class GlBook
     {
         M = s.M;
         M.NoteDrafts ??= new Tables.MemNoteDraftTable();
-        M.ReturnOrders ??= new();
+        M.ReturnOrders ??= new Tables.MemReturnOrderTable();
         M.WriteSetupDefaults();
         Docs.Clear(); Docs.AddRange(s.Docs);
         Entries.ReplaceAll(s.Entries);
