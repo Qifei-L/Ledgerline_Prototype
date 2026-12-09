@@ -205,7 +205,9 @@ public sealed class BookTables
         // 六、业务单据和草稿
         Top<ApplicationDoc>("application_doc", s => s.M.ApplicationDocs)
             .Kid<ApplicationDocLine>("application_doc_line", d => d.Lines, "doc_id");
-        Top<PaymentDoc>("payment_doc", s => s.M.PaymentDocs).Kid<PaymentLine>("payment_line", d => d.Lines, "doc_id");
+        Top<PaymentDoc>("payment_doc", s => s.M.PaymentDocs)
+            .Kid<PaymentLine>("payment_line", d => d.Lines, "doc_id")
+            .Kid<PaymentApply>("payment_line_apply", l => l.Applies, "doc_id", "line_pos");
         Top<BankTransferDoc>("bank_transfer_doc", s => s.M.TransferDocs);
         Top<VoucherDoc>("voucher_doc", s => s.M.Vouchers)
             .Kid<VoucherLine>("voucher_line", d => d.Lines, "doc_id")

@@ -603,6 +603,12 @@ create table if not exists payment_line (
     project text, posted_entry_no integer,
     primary key (doc_id, pos)
 );
+create table if not exists payment_line_apply (
+    doc_id integer not null, line_pos integer not null, pos integer not null,
+    entry_no integer, amount numeric,
+    primary key (doc_id, line_pos, pos),
+    foreign key (doc_id, line_pos) references payment_line (doc_id, pos) on delete cascade
+);
 
 create table if not exists bank_transfer_doc (
     id integer primary key, pos integer not null, no text, date date, document_date date, from_bank_account_id integer,
@@ -691,7 +697,7 @@ create table if not exists invoice_draft (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, document_date date,
     due_date date, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text, bill_to text,
     location_id integer, currency text, ext_doc_no text, comment text, reason_code text, vat_date date, payment_terms text,
-    dept text, project text, status text, posted_doc_no text, corrects_doc_no text
+    dept text, project text, status text, posted_doc_no text, corrects_doc_no text, parallel_rates jsonb
 );
 create table if not exists invoice_draft_line (
     draft_id integer not null references invoice_draft (id) on delete cascade, pos integer not null,
@@ -712,7 +718,7 @@ create table if not exists note_draft (
     id integer primary key, pos integer not null, no text, kind text, contact_id integer, date date, document_date date,
     location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text,
     bill_to text, ext_doc_no text, applies_to_doc_no text, reason_code text, exact_cost_reversing boolean, dept text,
-    project text, vat_date date, comment text, due_date date, status text, posted_doc_no text, corrects_doc_no text
+    project text, vat_date date, comment text, due_date date, status text, posted_doc_no text, corrects_doc_no text, parallel_rates jsonb
 );
 create table if not exists note_draft_line (
     draft_id integer not null references note_draft (id) on delete cascade, pos integer not null,
