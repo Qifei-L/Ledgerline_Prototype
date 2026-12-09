@@ -1856,7 +1856,7 @@ public static class ReturnOrderOps
                     ? partialLines.ToDictionary(x => x.LineNo, x => x.Qty)
                     : Enumerable.Range(1, srr.Lines.Count).ToDictionary(i => i, i =>
                     {
-                        var ile = gl.Iles[srr.Lines[i - 1].IleNo - 1];
+                        var ile = gl.Iles.Get(srr.Lines[i - 1].IleNo);
                         return ile.Qty - gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty);
                     });
 
@@ -1922,7 +1922,7 @@ public static class ReturnOrderOps
                     ? partialLines.ToDictionary(x => x.LineNo, x => x.Qty)
                     : Enumerable.Range(1, prs.Lines.Count).ToDictionary(i => i, i =>
                     {
-                        var ile = gl.Iles[prs.Lines[i - 1].IleNo - 1];
+                        var ile = gl.Iles.Get(prs.Lines[i - 1].IleNo);
                         return Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
                     });
 

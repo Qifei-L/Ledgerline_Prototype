@@ -1252,7 +1252,7 @@ public sealed class ManufacturingService(
                     {
                         foreach (var ileNo in outIleNos)
                         {
-                            var ile = gl.Iles[ileNo - 1];
+                            var ile = gl.Iles.Get(ileNo);
                             ile.ExtraOutputCost = ile.SourceIleNos is { Count: > 0 }
                                 ? extraCost
                                 : Round(extraCost * (Math.Abs(ile.Qty) / order.QtyCompleted), decimals);

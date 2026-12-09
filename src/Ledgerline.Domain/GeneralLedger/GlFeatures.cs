@@ -372,7 +372,7 @@ public partial class GlBook
         var title = $"{d.Kind.Text()} {d.No}";
         if (d.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) || !d.Posted)
             throw new ArgumentException($"{no} 不是已过账的贷项通知单或借项通知单");
-        if (Iles.Any(i => i.DocId == d.Id))
+        if (Iles.AnyOfDoc(d.Id))
             throw new ArgumentException($"{title} 有商品退回入库 / 出库：没有一种单据能按原成本把这些商品反向出入库，请录一张反向的单据");
         if (Values.Any(v => v.DocNo == d.No && v.ChargeNo == null && !v.IsAdjustment))
             throw new ArgumentException($"{title} 动过存货价值：没有现成的冲销");
@@ -386,7 +386,7 @@ public partial class GlBook
         {
             foreach (var ve in charges)
             {
-                var rv = AddValue(d, Iles[ve.IleNo - 1], ve.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
+                var rv = AddValue(d, Iles.Get(ve.IleNo),ve.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
                 rv.EntryType = ve.EntryType;
                 rv.ChargeNo = ve.ChargeNo;
             }
@@ -425,7 +425,7 @@ public partial class GlBook
     /// Hidden by default: entries marked reversed, and entries of documents that cancel out.
     public bool Hidden(GlEntry e, HashSet<int> cancelled) => e.Reversed || (e.DocId != 0 && cancelled.Contains(e.DocId));
     public bool Hidden(Ile e, HashSet<int> cancelled) => cancelled.Contains(e.DocId);
-    public bool Hidden(ValueEntry v, HashSet<int> cancelled) => v.IleNo >= 1 && v.IleNo <= Iles.Count && cancelled.Contains(Iles[v.IleNo - 1].DocId);
+    public bool Hidden(ValueEntry v, HashSet<int> cancelled) => Iles.Find(v.IleNo) is { } ile && cancelled.Contains(ile.DocId);
 
     // ---------- allocation ----------
     /// Split an amount by percentages; the rounding remainder goes to the last share.

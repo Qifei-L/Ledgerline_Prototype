@@ -1,3 +1,4 @@
+using Ledgerline.Domain.Tables;
 using Ledgerline.Application.BcConfig;
 using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
@@ -73,7 +74,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             var id = item == null ? (int?)null : GlOps.FindItem(gl.M, item).Id;
             return gl.Values.Where(v => (id == null || v.ItemId == id) && (itemLedgerEntry == null || v.IleNo == itemLedgerEntry)
-                    && (doc == null || v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc))
+                    && (doc == null || v.DocNo == doc || gl.Iles.Get(v.IleNo).DocNo == doc))
                 .Select(v => Value(gl, v)).ToList();
         });
 
@@ -82,10 +83,10 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             var itemId = item == null ? (int?)null : GlOps.FindItem(gl.M, item).Id;
             return gl.Applications
-                .Where(a => (itemId == null || gl.Iles[a.InboundIleNo - 1].ItemId == itemId.Value)
+                .Where(a => (itemId == null || gl.Iles.Get(a.InboundIleNo).ItemId == itemId.Value)
                     && (ileNo == null || a.InboundIleNo == ileNo.Value || a.OutboundIleNo == ileNo.Value))
-                .Select(a => new ItemApplicationView(a.No, a.InboundIleNo, gl.Iles[a.InboundIleNo - 1].DocNo,
-                    a.OutboundIleNo, gl.Iles[a.OutboundIleNo - 1].DocNo, gl.M.ItemById(gl.Iles[a.InboundIleNo - 1].ItemId)?.Name,
+                .Select(a => new ItemApplicationView(a.No, a.InboundIleNo, gl.Iles.Get(a.InboundIleNo).DocNo,
+                    a.OutboundIleNo, gl.Iles.Get(a.OutboundIleNo).DocNo, gl.M.ItemById(gl.Iles.Get(a.InboundIleNo).ItemId)?.Name,
                     a.Qty, a.CostAllocated, a.FillsNegative))
                 .ToList();
         });
@@ -97,7 +98,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             var rows = gl.ReceivedNotInvoiced(asOf);
             var (_, interim) = gl.InventoryAccounts();
-            var accruals = gl.Iles.Where(e => e.FromReceipt).Select(e => e.AccrualAccountId).Where(a => a != 0).Distinct().ToList();
+            var accruals = gl.Iles.AccrualAccounts(true);
             return new ReceivedNotInvoicedView(D(asOf),
                 rows.Select(r => new ReceivedNotInvoicedLine(r.Doc.No, D(r.Ile.Date), gl.M.ContactById(r.Doc.ContactId)?.Name,
                     gl.M.ItemById(r.Ile.ItemId)?.Name, IleNo.From(r.Ile.No), r.Qty, r.Invoiced, r.Open, r.ExpectedOpen)).ToList(),
@@ -134,9 +135,9 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var invq = gl.InvoicedQtys(asOf);
             var qty = new Dictionary<(int, int), decimal>();
             var invoiced = new Dictionary<(int, int), decimal>();
-            var locOf = gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
+            var locOf = gl.Iles.ScanAll().ToDictionary(e => e.No, e => (int)e.LocationId);
             (int, int) K(int item, int loc) => (item, byLoc ? loc : 0);
-            foreach (var e in gl.Iles.Where(e => e.Date <= asOf))
+            foreach (var e in gl.Iles.UpTo(asOf))
             {
                 var ek = K(e.ItemId, e.LocationId);
                 qty[ek] = qty.GetValueOrDefault(ek) + e.Qty;
@@ -177,7 +178,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                         break;
                     default:
                         direct[vk] = direct.GetValueOrDefault(vk) + v.ActualAmount;
-                        if (!v.IsAdjustment && v.IleNo.Value >= 1 && gl.Iles[v.IleNo.Value - 1].Qty > 0)
+                        if (!v.IsAdjustment && gl.Iles.Find(v.IleNo.Value) is { Qty: > 0 })
                             inbCost[vk] = inbCost.GetValueOrDefault(vk) + v.ActualAmount;
                         break;
                 }
@@ -218,17 +219,10 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             var rows = gl.ReceivedNotInvoiced(asOf);
             var (_, interim) = gl.InventoryAccounts();
-            var accruals = gl.Iles
-                .Select(e => (int)e.AccrualAccountId)
-                .Where(a => a != 0)
-                .Distinct()
+            var accruals = gl.Iles.AccrualAccounts(false)
                 .OrderBy(a => gl.M.Acc(a)?.Code, StringComparer.Ordinal)
                 .ToList();
-            var receiptAccruals = gl.Iles
-                .Where(e => e.FromReceipt && e.AccrualAccountId != 0)
-                .Select(e => (int)e.AccrualAccountId)
-                .Distinct()
-                .ToList();
+            var receiptAccruals = gl.Iles.AccrualAccounts(true);
             var items = new Dictionary<int, Item>();
             foreach (var r in rows)
                 if (gl.M.ItemById(r.Ile.ItemId) is { } it) items[it.Id] = it;
@@ -264,8 +258,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             {
                 var inv = gl.InvoicedQtys(asOf);
                 var itemIds = rows.Select(r => (int)r.Item.Id).ToHashSet();
-                var iles = gl.Iles.Where(e => e.Date <= asOf && itemIds.Contains(e.ItemId)).ToList();
-                var locOf = gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
+                var iles = gl.Iles.UpTo(asOf).Where(e => itemIds.Contains(e.ItemId)).ToList();
+                var locOf = gl.Iles.ScanAll().ToDictionary(e => e.No, e => (int)e.LocationId);
                 var cells = new Dictionary<(int Loc, int Item), (decimal Qty, decimal Inv, decimal Exp, decimal Act)>();
                 foreach (var e in iles)
                 {
@@ -311,7 +305,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             foreach (var v in rows)
             {
                 var inv = gl.Doc(v.DocNo);
-                var ile = gl.Iles[v.IleNo - 1];
+                var ile = gl.Iles.Get(v.IleNo);
                 var line = inv?.Lines.FirstOrDefault(l => l.ChargeNo == v.ChargeNo && l.Assign.Any(a => a.IleNo == v.IleNo));
                 details[v.No] = new ChargeSpecDetail(inv?.Id, inv == null ? null : gl.M.ContactById(inv.ContactId)?.Name, ile.DocId, ile.DocNo,
                     line == null ? "" : ChargeMethod(line.AssignMethod), line == null ? "" : ChargeBaseText(gl, line, ile));
@@ -351,7 +345,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             _         => $"分配数量 {line.Assign.First(a => a.IleNo == ile.No).Qty:0.#####}"
         };
         if (line.AssignMethod is ChargeAssignMethod.Manual or ChargeAssignMethod.Equally) return text;
-        var total = line.Assign.Sum(a => Weight(gl.Iles[a.IleNo - 1]));
+        var total = line.Assign.Sum(a => Weight(gl.Iles.Get(a.IleNo)));
         return total == 0 ? text : $"{text}，占 {own / total:0.##%}";
     }
 
@@ -760,7 +754,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var i = GlOps.FindItem(gl.M, item);
             return new ItemLedgerView(i.Name, gl.ItemQty(i.Id), gl.ItemValue(i.Id),
                 gl.ItemValueByAccount(i.Id).Where(kv => kv.Value != 0).ToDictionary(kv => gl.M.AccLabel(kv.Key), kv => kv.Value),
-                gl.Iles.Where(e => e.ItemId == i.Id).Select(e =>
+                gl.Iles.OfItem(i.Id).Select(e =>
                 {
                     var vs = gl.Values.Where(v => v.IleNo == e.No).ToList();
                     return new ItemLedgerEntryView(e.No, D(e.Date), e.DocNo, gl.M.LocName(e.LocationId), e.Qty, e.LotNo, e.SerialNo, e.Expiry?.ToString("yyyy-MM-dd"),
@@ -833,7 +827,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     /// 仓库页：仓库（界面只读）、每个仓库每个商品不为零的结存数量、国家/地区、名称表、商品单位（按商品系统号）。
     public LocationListData LocationList(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => new LocationListData(gl.M.Locations.ToList(),
-            gl.Iles.GroupBy(e => (e.LocationId, e.ItemId)).Select(g => ((int)g.Key.LocationId, (int)g.Key.ItemId, g.Sum(e => e.Qty))).Where(x => x.Item3 != 0).ToList(),
+            gl.Iles.NonZeroStock(),
             gl.M.Countries.ToList(), Ledger.NamesView.Of(gl), gl.M.Items.ToDictionary(i => (int)i.Id, i => i.Unit)));
 
     /// 商品分类账列表：按筛选取商品分类账分录（新的在前，已作废的按「显示已冲销」隐藏，界面只读）、分析模式的字段，
@@ -843,8 +837,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             var cancelled = gl.CancelledDocs();
-            var rows = gl.Iles.Where(e => (doc == null || e.DocNo == doc) && (item == null || e.ItemId == item) && (location == null || e.LocationId == location)
-                    && (from == null || e.Date >= from) && (to == null || e.Date <= to))
+            var rows = gl.Iles.Filter(new IleQuery(doc, item, location, from, to))
                 .OrderByDescending(e => e.Date).ThenByDescending(e => e.No).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)).ToList();
             Dictionary<int, decimal> cost = new(), exp = new(), inv = new();
             foreach (var v in gl.Values)
@@ -853,9 +846,9 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 if (v.ExpectedAmount != 0) exp[v.IleNo] = exp.GetValueOrDefault(v.IleNo) + v.ExpectedAmount;
                 if (v.InvoicedQty != 0) inv[v.IleNo] = inv.GetValueOrDefault(v.IleNo) + v.InvoicedQty;
             }
-            var rem = gl.Iles.Where(e => e.Qty > 0).ToDictionary(e => (int)e.No, e => e.Qty);
+            var rem = gl.Iles.Inbound().ToDictionary(e => (int)e.No, e => e.Qty);
             var applied = gl.Applications.GroupBy(a => a.InboundIleNo.Value).ToDictionary(g => g.Key, g => g.Sum(a => a.Qty));
-            foreach (var g in gl.Iles.GroupBy(e => (e.ItemId, e.LocationId)))
+            foreach (var g in gl.Iles.ScanAll().GroupBy(e => (e.ItemId, e.LocationId)))
             {
                 var it = gl.M.ItemById(g.Key.ItemId);
                 if (it != null && it.Costing is CostingMethod.Fifo or CostingMethod.Specific)
@@ -887,15 +880,15 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     public ValueListData ValueList(Caller c, string? doc, int? item, int? ile, string? charge, DateTime? from, DateTime? to) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
-            var iles = ile != null ? new HashSet<int> { ile.Value } : doc == null ? null : gl.Iles.Where(e => e.DocNo == doc).Select(e => (int)e.No).ToHashSet();
+            var iles = ile != null ? new HashSet<int> { ile.Value } : doc == null ? null : gl.Iles.OfDocNo(doc).Select(e => (int)e.No).ToHashSet();
             var cancelled = gl.CancelledDocs();
             var rows = gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || (ile == null && v.DocNo == doc)) && (item == null || v.ItemId == item)
                     && (charge == null || v.ChargeNo == charge) && (from == null || v.Date >= from) && (to == null || v.Date <= to))
                 .OrderByDescending(v => v.Date).ThenByDescending(v => v.No).Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)).ToList();
             Ile? one = null; string? oneItem = null; List<ValueEntry> oneValues = [];
-            if (ile is int n && n >= 1 && n <= gl.Iles.Count)
+            if (ile is int n && gl.Iles.Find(n) is { } found)
             {
-                one = gl.Iles[n - 1];
+                one = found;
                 oneItem = gl.M.ItemById(one.ItemId)?.Name;
                 oneValues = gl.Values.Where(v => v.IleNo == n).ToList();
             }
@@ -940,7 +933,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.M.Items.ToDictionary(i => (int)i.Id, gl.UnitCost),
                 gl.M.Items.ToDictionary(i => (int)i.Id, i => (gl.M.TaxLabels(i.SalesTaxIds), gl.M.TaxLabels(i.PurchaseTaxIds))),
                 onPo, onSo,
-                gl.Iles.GroupBy(e => ((int)e.ItemId, (int)e.LocationId)).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty)),
+                gl.Iles.QtyByItemLocation(),
                 gl.M.Plannings.GroupBy(p => (int)p.ItemId).ToDictionary(g => g.Key, g => g.First().ReorderPoint),
                 gl.M.Locations.Select(l => ((int)l.Id, l.Name)).ToList(),
                 gl.M.CategoryTree(), gl.M.CategoryCounts().Total, gl.M.Items.Count(i => i.Category == null),
@@ -1002,10 +995,10 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             }).ToList();
             var stock = new Dictionary<string, IReadOnlyDictionary<int, decimal>>
             {
-                [""] = gl.Iles.GroupBy(e => (int)e.ItemId.Value).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty)),
+                [""] = gl.Iles.QtyByItem(),
             };
             foreach (var l in gl.M.Locations)
-                stock.TryAdd(l.Name, gl.Iles.Where(e => e.LocationId == l.Id).GroupBy(e => (int)e.ItemId.Value).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty)));
+                stock.TryAdd(l.Name, gl.Iles.QtyByItem(l.Id));
             return new AdjustmentPageData(rows, gl.M.Locations.Select(l => l.Name).ToList(), gl.M.ReasonCodes.ToList(),
                 gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name, stock,
                 gl.M.Items.ToDictionary(i => (int)i.Id, gl.UnitCost));
@@ -1037,7 +1030,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             var loc = gl.M.Locations.FirstOrDefault(l => l.Name == location)?.Id;
             var item = gl.M.ItemById(itemId);
-            return (gl.Iles.Where(e => e.ItemId.Value == itemId && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty),
+            return (gl.Iles.Qty(itemId, loc),
                 item == null ? 0m : gl.UnitCost(item));
         });
 
@@ -1053,10 +1046,10 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             var stock = new Dictionary<string, IReadOnlyDictionary<int, decimal>>
             {
-                [""] = gl.Iles.GroupBy(e => (int)e.ItemId.Value).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty)),
+                [""] = gl.Iles.QtyByItem(),
             };
             foreach (var l in gl.M.Locations)
-                stock.TryAdd(l.Name, gl.Iles.Where(e => e.LocationId == l.Id).GroupBy(e => (int)e.ItemId.Value).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty)));
+                stock.TryAdd(l.Name, gl.Iles.QtyByItem(l.Id));
             return new AssemblyPageData(gl.M.Boms.ToList(), gl.M.Assemblies.OrderByDescending(a => a.Date).ThenByDescending(a => a.No).ToList(),
                 gl.M.Locations.Select(l => l.Name).ToList(),
                 gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
@@ -1096,7 +1089,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             }
             foreach (var v in gl.Values.Where(v => v.IsAdjustment && (item == null || v.ItemId == item)))
             {
-                var src = gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1);
+                var src = gl.Iles.Find(v.IleNo.Value);
                 list.Add(new("已过账", v.Date, v.DocNo, src != null ? $"/gl/doc/{src.DocId}" : null, v.ItemId, "按最新入库成本重算", v.InvAccountId, v.OffsetAccountId, v.Amount, v.IleNo.Value));
             }
             var it = item is { } id ? gl.M.ItemById(id) : null;
@@ -1140,7 +1133,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             {
                 var vals = gl.Values.Where(v => v.DocNo == doc.No).ToList();
                 var ids = vals.Select(v => (int)v.ItemId).Distinct().ToList();
-                var locs = string.Join("、", vals.Select(v => gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1)?.LocationId ?? 0).Distinct()
+                var locs = string.Join("、", vals.Select(v => gl.Iles.Find(v.IleNo.Value)?.LocationId ?? 0).Distinct()
                     .Select(id => gl.M.LocName(id)).Where(n => n.Length > 0));
                 var variance = string.Join("、", vals.Select(v => (int)v.OffsetAccountId).Distinct().Select(a => gl.M.AccLabel(a)));
                 rows.Add(new RevalListRow(null, doc.Id, doc.Date, RevalDraftStatus.Posted.StatusText(), false, locs, doc.ReasonCode ?? "",
@@ -1194,7 +1187,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             if (gl.M.ItemById(itemId) is not { } item) return null;
-            var costByKey = gl.Values.Where(v => v.ItemId == itemId).GroupBy(v => (gl.Iles[v.IleNo - 1].SerialNo ?? gl.Iles[v.IleNo - 1].LotNo, gl.Iles[v.IleNo - 1].LocationId.Value)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+            var costByKey = gl.Values.Where(v => v.ItemId == itemId).GroupBy(v => (gl.Iles.Get(v.IleNo).SerialNo ?? gl.Iles.Get(v.IleNo).LotNo, gl.Iles.Get(v.IleNo).LocationId.Value)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
             var lots = gl.OnHand(itemId).Select(x => new TrackingLot(x.Serial ?? x.Lot ?? "", x.Location, x.Qty, x.Expiry, costByKey.GetValueOrDefault((x.Serial ?? x.Lot, x.Location)))).ToList();
             var rows = gl.ItemIles(itemId).Where(e => e.LotNo != null || e.SerialNo != null).ToList();
             var cost = gl.Values.Where(v => v.ItemId == itemId).GroupBy(v => v.IleNo.Value).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
@@ -1214,7 +1207,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var ids = new Dictionary<int, int>();
             foreach (var v in rows)
             {
-                if (gl.Iles.ElementAtOrDefault(v.IleNo - 1) is { } s && (v.DocNo == s.DocNo || v.IsAdjustment)) ids[v.No] = s.DocId;
+                if (gl.Iles.Find(v.IleNo) is { } s && (v.DocNo == s.DocNo || v.IsAdjustment)) ids[v.No] = s.DocId;
                 else if (!v.IsAdjustment && gl.Doc(v.DocNo) is { } d) ids[v.No] = d.Id;
             }
             return (IReadOnlyDictionary<int, int>)ids;

@@ -33,7 +33,7 @@ public partial class GlBook
     public static readonly int[] InventoryAgingBuckets = [30, 60, 90, 180, 365];
 
     /// The item ledger entry a value entry belongs to; null for one on no entry.
-    Ile? IleOf(ValueEntry v) => v.IleNo > 0 && v.IleNo <= Iles.Count ? Iles[v.IleNo - 1] : null;
+    Ile? IleOf(ValueEntry v) => Iles.Find(v.IleNo);
 
     /// 收发存汇总: per item, opening before the period, receipts and issues in it (by the direction of the item ledger entry the value
     /// belongs to: a cost added later to a receipt is a receipt, a cost added later to a sale is an issue), and the closing.
@@ -43,7 +43,7 @@ public partial class GlBook
         var acc = new Dictionary<int, decimal[]>();
         decimal[] Row(int id) => acc.TryGetValue(id, out var r) ? r : acc[id] = new decimal[6];
 
-        foreach (var e in Iles.Where(e => e.Date <= to))
+        foreach (var e in Iles.UpTo(to))
         {
             var r = Row(e.ItemId);
             if (e.Date < from) r[0] += e.Qty;
@@ -68,7 +68,7 @@ public partial class GlBook
     /// 收发存汇总, so the last balance equals that item's closing there.
     public (decimal OpenQty, decimal OpenValue, List<StockCardLine> Lines) StockCard(int itemId, DateTime from, DateTime to)
     {
-        var openQty = Iles.Where(e => e.ItemId == itemId && e.Date < from).Sum(e => e.Qty);
+        var openQty = Iles.QtyOfItemBefore(itemId, from);
         var openValue = Values.Where(v => v.ItemId == itemId && v.Date < from && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
 
         var vals = Values.Where(v => v.ItemId == itemId && v.Date >= from && v.Date <= to && v.EntryType != ValueEntryType.Variance && IleOf(v) != null).ToList();
@@ -77,11 +77,11 @@ public partial class GlBook
         var ownValue = vals.Where(Own).GroupBy(v => (int)v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
 
         var raw = new List<(DateTime Date, int Order, int IleNo, Ile Ile, string DocNo, int DocId, string What, string? Ref, decimal Qty, decimal Value)>();
-        foreach (var e in Iles.Where(e => e.ItemId == itemId && e.Date >= from && e.Date <= to))
+        foreach (var e in Iles.OfItem(itemId, from, to))
             raw.Add((e.Date, 0, e.No, e, e.DocNo, e.DocId.Value, Doc(e.DocId)?.Kind.Text() ?? "", null, e.Qty, ownValue.GetValueOrDefault(e.No)));
         foreach (var g in vals.Where(v => !Own(v)).GroupBy(v => ((int)v.IleNo, v.DocNo, v.Date)))
         {
-            var e = Iles[g.Key.Item1 - 1];
+            var e = Iles.Get(g.Key.Item1);
             var first = g.First();
             var what = first.EntryType == ValueEntryType.Revaluation ? "存货重估"
                 : first.IsAdjustment ? "调整成本"
@@ -129,8 +129,8 @@ public partial class GlBook
         {
             var bq = new decimal[n];
             var left = r.Qty;
-            var receipts = Iles
-                .Where(e => e.ItemId == r.Item.Id && e.Date <= asOf && e.Qty > 0 && kindOf.GetValueOrDefault(e.DocId.Value) != GlKind.Transfer)
+            var receipts = Iles.OfItem(r.Item.Id, null, asOf)
+                .Where(e => e.Qty > 0 && kindOf.GetValueOrDefault(e.DocId.Value) != GlKind.Transfer)
                 .OrderByDescending(e => e.Date).ThenByDescending(e => e.No);
             foreach (var e in receipts)
             {

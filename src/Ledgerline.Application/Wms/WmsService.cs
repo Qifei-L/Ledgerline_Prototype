@@ -884,8 +884,8 @@ public sealed class WmsService(
             return d.Date;
 
         var defaultDate = DefaultPostingDate(gl, bookId);
-        var latestIle = gl.Iles
-            .Where(e => e.ItemId == itemId && (!requireInRange || gl.InRange(e.Date)))
+        var latestIle = gl.Iles.OfItem(itemId)
+            .Where(e => (!requireInRange || gl.InRange(e.Date)))
             .Select(e => e.Date.Date)
             .DefaultIfEmpty(defaultDate)
             .Max();

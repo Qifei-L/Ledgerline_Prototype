@@ -216,7 +216,7 @@ public static class PostedDocOps
                     Doc(gl, ch, b, $"{d.No} 从 {o.No} 的预付款里扣的", false);
 
         // Documents made from its item ledger entries (invoiced from its receipt / shipment lines, item charges assigned to it).
-        var iles = gl.Iles.Where(i => i.DocId.Value == d.Id).Select(i => i.No).ToHashSet();
+        var iles = gl.Iles.OfDoc(d.Id).Select(i => i.No).ToHashSet();
         if (iles.Count > 0)
         {
             var cancelled = gl.CancelledDocs();
@@ -666,9 +666,9 @@ public static class PostedDocOps
     static List<string> ChargeTargets(GlBook gl, GlLine l)
     {
         var to = new List<string>();
-        foreach (var g in l.Assign.Select(a => gl.Iles[a.IleNo - 1]).GroupBy(e => e.DocId))
+        foreach (var g in l.Assign.Select(a => gl.Iles.Get(a.IleNo)).GroupBy(e => e.DocId))
         {
-            var all = gl.Iles.Where(e => e.DocId == g.Key && e.Qty > 0).Select(e => e.No).ToHashSet();
+            var all = gl.Iles.OfDoc(g.Key.Value).Where(e => e.Qty > 0).Select(e => e.No).ToHashSet();
             if (all.SetEquals(g.Select(e => e.No))) to.Add(g.First().DocNo);
             else to.AddRange(g.Select(e => $"#{e.No}"));
         }

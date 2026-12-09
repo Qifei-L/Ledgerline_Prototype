@@ -125,7 +125,7 @@ public static class WarehouseOps
 
     /// Stock at a location as of a date, per lot / serial (BC: Calculate Inventory).
     static Dictionary<(int Item, string? Lot, string? Serial), decimal> StockAt(GlBook gl, int locationId, DateTime asOf) =>
-        gl.Iles.Where(e => e.LocationId == locationId && e.Date <= asOf)
+        gl.Iles.AtLocation(locationId, asOf)
             .GroupBy(e => ((int)e.ItemId, e.LotNo, e.SerialNo))
             .ToDictionary(g => g.Key, g => g.Sum(e => e.Qty));
 

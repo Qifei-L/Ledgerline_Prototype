@@ -19,8 +19,6 @@ public interface IEntryTable : IAppendTable<GlEntry>
     IReadOnlyList<GlEntry> OfRegisterNo(int registerNo);
     /// No 在 [fromNo, toNo] 的分录（登记簿的 From..To）。
     IReadOnlyList<GlEntry> RangeByNo(int fromNo, int toNo);
-    /// No > count 的分录（试过账、撤销时「标记点之后追加的」）。
-    IReadOnlyList<GlEntry> After(int count);
     /// 某科目的分录，可限日期（含两端），按 No 排。
     IReadOnlyList<GlEntry> OfAccount(int accountId, DateTime? from = null, DateTime? to = null);
     /// 日期在 [from, to] 的分录（null = 不限），可排除年结分录。

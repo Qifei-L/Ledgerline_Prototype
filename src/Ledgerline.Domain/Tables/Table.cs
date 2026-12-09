@@ -25,6 +25,8 @@ public interface IAppendTable<T> : IAppendable where T : class
     IEnumerable<T> ScanAll();
     /// 整表替换（载入快照、重置账本用）。
     void ReplaceAll(IEnumerable<T> rows);
+    /// 标记点之后追加的行（No > count）：试过账、撤销时用。
+    IReadOnlyList<T> After(int count);
 }
 
 /// 把 List 当作可撤销的追加表（还没有换成表对象的集合，过渡用）。

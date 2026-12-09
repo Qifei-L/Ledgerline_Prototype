@@ -521,7 +521,7 @@ public static class OrderOps
                     ? partialLines.ToDictionary(x => x.LineNo, x => x.Qty)
                     : Enumerable.Range(1, rc.Lines.Count).ToDictionary(i => i, i =>
                     {
-                        var ile = gl.Iles[rc.Lines[i - 1].IleNo - 1];
+                        var ile = gl.Iles.Get(rc.Lines[i - 1].IleNo);
                         return ile.Qty - gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty);
                     });
 
@@ -660,7 +660,7 @@ public static class OrderOps
                     ? partialLines.ToDictionary(x => x.LineNo, x => x.Qty)
                     : Enumerable.Range(1, shp.Lines.Count).ToDictionary(i => i, i =>
                     {
-                        var ile = gl.Iles[shp.Lines[i - 1].IleNo - 1];
+                        var ile = gl.Iles.Get(shp.Lines[i - 1].IleNo);
                         return Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
                     });
 

@@ -213,7 +213,7 @@ public static class InvoiceDraftOps
                 {
                     foreach (var a in l.Assignments ?? [])
                     {
-                        if (a.Entry < 1 || a.Entry > gl.Iles.Count) throw new ArgumentException($"第 {n} 行：没有商品分类账分录 {a.Entry}");
+                        if (gl.Iles.Find(a.Entry) == null) throw new ArgumentException($"第 {n} 行：没有商品分类账分录 {a.Entry}");
                         if (a.Qty < 0) throw new ArgumentException($"第 {n} 行：分摊数量不能小于 0");
                     }
                     line.Assignments = (l.Assignments ?? []).Where(a => a.Qty != 0).ToList();
@@ -301,7 +301,7 @@ public static class InvoiceDraftOps
             {
                 var l = doc.Lines[i];
                 if (l.IleNo == 0 || l.ItemId.Value == 0) continue;
-                var open = Math.Abs(gl.Iles[l.IleNo - 1].Qty) - Math.Abs(invoiced.GetValueOrDefault(l.IleNo)) - taken.GetValueOrDefault((doc.No, i + 1));
+                var open = Math.Abs(gl.Iles.Get(l.IleNo).Qty) - Math.Abs(invoiced.GetValueOrDefault(l.IleNo)) - taken.GetValueOrDefault((doc.No, i + 1));
                 if (open > 0) list.Add((doc, i + 1, l, open));
             }
         return list;

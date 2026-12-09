@@ -184,7 +184,7 @@ public static class InventoryCostOps
             var t = rawTarget.Trim();
             if (int.TryParse(t.TrimStart('#'), out var no)) { target.Add(Target(gl, no)); continue; }
             var doc = gl.Doc(t) ?? throw new ArgumentException($"找不到单据：{t}");
-            var iles = gl.Iles.Where(e => e.DocId == doc.Id && e.Qty > 0).Select(e => Target(gl, e.No)).ToList();
+            var iles = gl.Iles.OfDoc(doc.Id).Where(e => e.Qty > 0).Select(e => Target(gl, e.No)).ToList();
             if (iles.Count == 0) throw new ArgumentException($"{t} 没有可以分配附加费的入库商品分类账分录");
             target.AddRange(iles);
         }
@@ -199,7 +199,7 @@ public static class InventoryCostOps
     /// Only inbound purchase entries (posted receipts, or invoices that received the goods) take a purchase item charge here.
     static Ile Target(GlBook gl, int no)
     {
-        var e = no >= 1 && no <= gl.Iles.Count ? gl.Iles[no - 1] : throw new ArgumentException($"没有商品分类账分录 {no}");
+        var e = gl.Iles.Find(no) ?? throw new ArgumentException($"没有商品分类账分录 {no}");
         var doc = gl.Doc(e.DocId);
         if (e.Qty <= 0 || doc == null || doc.Kind is not (GlKind.PurchaseReceipt or GlKind.PurchaseInvoice))
             throw new ArgumentException($"商品分类账分录 {no}（{e.DocNo}）不是采购入库：本原型的采购附加费只分配到采购收货 / 采购发票的入库分录");
@@ -246,7 +246,7 @@ public static class InventoryCostOps
         var idx = (l.ShipmentLine ?? 1) - 1;
         if (idx < 0 || idx >= shp.Lines.Count) throw new ArgumentException($"{shp.No} 没有第 {idx + 1} 行");
         var sl = shp.Lines[idx];
-        var ile = gl.Iles[sl.IleNo - 1];
+        var ile = gl.Iles.Get(sl.IleNo);
         var item = m.ItemById(ile.ItemId)!;
         var open = Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
         var qty = l.Qty > 0 ? l.Qty : open;
@@ -275,7 +275,7 @@ public static class InventoryCostOps
         if (rc.ContactId != d.ContactId) throw new ArgumentException($"{rc.No} 是 {m.ContactById(rc.ContactId)?.Name} 的收货，不能开到别的供应商的发票上");
         if (rc.Currency != d.Currency) throw new ArgumentException($"{rc.No} 的币种和发票不同");
         var invoiced = gl.InvoicedQtys();
-        decimal Open(GlLine x) => gl.Iles[x.IleNo - 1].Qty - invoiced.GetValueOrDefault(x.IleNo) - d.Lines.Where(y => y.ReceiptIleNo == x.IleNo).Sum(y => y.Qty);
+        decimal Open(GlLine x) => gl.Iles.Get(x.IleNo).Qty - invoiced.GetValueOrDefault(x.IleNo) - d.Lines.Where(y => y.ReceiptIleNo == x.IleNo).Sum(y => y.Qty);
         var src = l.ReceiptLine is int n
             ? rc.Lines.ElementAtOrDefault(n - 1) ?? throw new ArgumentException($"{rc.No} 没有第 {n} 行")
             : rc.Lines.FirstOrDefault(x => (l.Item == null || GlOps.FindItem(m, l.Item).Id == x.ItemId) && Open(x) > 0)

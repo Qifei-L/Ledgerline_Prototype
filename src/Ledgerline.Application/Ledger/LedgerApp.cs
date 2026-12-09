@@ -316,8 +316,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public NavigateView Navigate(Caller c, string doc, DateTime? date) =>
         exec.Read(c, Permissions.GlRead, gl => new NavigateView(doc, date?.ToString("yyyy-MM-dd"),
             gl.Entries.OfDocNo(doc).Count(e => date == null || e.Date == date),
-            gl.Iles.Count(e => e.DocNo == doc && (date == null || e.Date == date)),
-            gl.Values.Count(v => v.DocNo == doc || gl.Iles[v.IleNo - 1].DocNo == doc),
+            gl.Iles.CountOfDocNo(doc, date),
+            gl.Values.Count(v => v.DocNo == doc || gl.Iles.Get(v.IleNo).DocNo == doc),
             gl.Entries.OfDocNo(doc).Count(e => gl.M.PartyAccounts().Contains(e.AccountId)),
             gl.VatEntries.Count(v => v.DocNo == doc && (date == null || v.PostingDate == date))));
 
@@ -492,8 +492,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var iles = new Dictionary<int, Ile>();
             foreach (var l in d.Lines)
             {
-                foreach (var a in l.Assign) iles[a.IleNo] = gl.Iles[a.IleNo - 1];
-                if (l.ReceiptIleNo != 0) iles[l.ReceiptIleNo] = gl.Iles[l.ReceiptIleNo - 1];
+                foreach (var a in l.Assign) iles[a.IleNo] = gl.Iles.Get(a.IleNo);
+                if (l.ReceiptIleNo != 0) iles[l.ReceiptIleNo] = gl.Iles.Get(l.ReceiptIleNo);
             }
             var itemIds = d.Lines.Select(l => l.ItemId).Concat(iles.Values.Select(i => i.ItemId)).Where(x => x != 0).Distinct();
             var items = new Dictionary<int, Item>();
@@ -785,7 +785,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var d = gl.Doc(docNo);
             var adj = AdjPrefix + docNo;
             var orig = d == null && docNo.StartsWith(AdjPrefix) ? gl.Doc(docNo[AdjPrefix.Length..]) : null;
-            var iles = gl.Iles.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+            var iles = gl.Iles.OfDocNo(docNo).Where(e => On(e.Date)).ToList();
             var ileNos = iles.Select(e => e.No).ToHashSet();
             var bank = gl.BankEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
             var docEntries = gl.Entries.OfDocNo(docNo);

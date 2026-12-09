@@ -166,7 +166,7 @@ public partial class GlBook
 
     /// An item's stock at a warehouse, all posted item ledger entries counted.
     public decimal OnHand(int itemId, int locationId) =>
-        Iles.Where(e => e.ItemId.Value == itemId && e.LocationId.Value == locationId).Sum(e => e.Qty);
+        Iles.Qty(itemId, locationId);
 
     /// A customer's overdue balance (LCY) on a date, as BC's Balance Due: the remaining amount of every open entry due before it
     /// (invoices and debit notes, less open payments and credit memos).

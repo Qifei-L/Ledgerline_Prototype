@@ -222,10 +222,10 @@ public static class LedgerViews
         gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => Vat(gl, v)).ToList(),
         d.Lines.Select(l => new DocLineView(
             gl.M.ItemById(l.ItemId)?.Name, l.ChargeNo, l.Qty, l.Price,
-            l.ReceiptIleNo == 0 ? null : gl.Iles[l.ReceiptIleNo - 1].DocNo, l.ReceiptIleNo == 0 ? null : l.ReceiptIleNo,
+            l.ReceiptIleNo == 0 ? null : gl.Iles.Get(l.ReceiptIleNo).DocNo, l.ReceiptIleNo == 0 ? null : l.ReceiptIleNo,
             l.ChargeNo == null ? null : InventoryCostOps.MethodText(l.AssignMethod),
-            l.ChargeNo == null ? null : l.Assign.Select(a => new ChargeAssignmentView(a.IleNo.Value, gl.Iles[a.IleNo - 1].DocNo,
-                gl.M.ItemById(gl.Iles[a.IleNo - 1].ItemId)?.Name, a.Qty, a.Amount)).ToList(),
+            l.ChargeNo == null ? null : l.Assign.Select(a => new ChargeAssignmentView(a.IleNo.Value, gl.Iles.Get(a.IleNo).DocNo,
+                gl.M.ItemById(gl.Iles.Get(a.IleNo).ItemId)?.Name, a.Qty, a.Amount)).ToList(),
             l.TaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList(),
             l.LotNo, l.SerialNo, D(l.Expiry), l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.Debit, l.Credit, l.LineDiscountPct)).ToList(),
         gl.Entries.OfDoc(d.Id).Select(e => Entry(gl, e)).ToList(), D(d.DocumentDate ?? d.Date), d.PricesIncludeTax, d.Salesperson, d.ShipTo, d.BillTo);

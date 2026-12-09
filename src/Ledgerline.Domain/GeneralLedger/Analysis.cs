@@ -216,7 +216,7 @@ public static class Analysis
         return page switch
         {
             "items" => ItemFilter.From(filters).Apply(gl),
-            "ile" => gl.Iles.Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
+            "ile" => gl.Iles.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
             "values" => gl.Values.Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)),
             "gl-entries" => gl.Entries.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
             _ => throw new ArgumentException($"没有这个列表：{page}")

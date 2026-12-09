@@ -144,7 +144,7 @@ public partial class GlBook
 
         foreach (var layer in nonZeroLayers)
         {
-            var ile = Iles[layer.IleNo - 1];
+            var ile = Iles.Get(layer.IleNo);
             var ve = AddValue(doc, ile, r.Date.Date, layer.InventoryAccountId, varCell.Id, layer.RevalDelta, adj: false);
             ve.EntryType = ValueEntryType.Revaluation;
             ve.ValuationDate = r.Date.Date;
@@ -206,7 +206,7 @@ public partial class GlBook
         d.RegisterNo = reg.No;
         foreach (var ve in vs)
         {
-            var ile = Iles[ve.IleNo - 1];
+            var ile = Iles.Get(ve.IleNo);
             var rv = AddValue(d, ile, date.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
             rv.EntryType = ValueEntryType.Revaluation;
             rv.ValuationDate = ve.ValuationDate;
@@ -253,8 +253,8 @@ public partial class GlBook
             var drainedByInb = new Dictionary<int, (decimal Qty, decimal Cost)>();
             foreach (var app in Applications)
             {
-                var inb = Iles[app.InboundIleNo - 1];
-                var outb = Iles[app.OutboundIleNo - 1];
+                var inb = Iles.Get(app.InboundIleNo);
+                var outb = Iles.Get(app.OutboundIleNo);
                 if (inb.ItemId != item.Id || inb.Date > asOf.Date || outb.Date > asOf.Date) continue;
                 var cur = drainedByInb.GetValueOrDefault(app.InboundIleNo);
                 drainedByInb[app.InboundIleNo] = (cur.Qty + app.Qty, cur.Cost + app.CostAllocated);

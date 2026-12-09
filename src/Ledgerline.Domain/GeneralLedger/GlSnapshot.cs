@@ -45,7 +45,7 @@ public partial class GlBook
 {
     public GlSnapshot ToSnapshot() => new()
     {
-        M = M, Docs = Docs, Entries = Entries.ScanAll().ToList(), Registers = Registers.ScanAll().ToList(), Iles = Iles, Values = Values,
+        M = M, Docs = Docs, Entries = Entries.ScanAll().ToList(), Registers = Registers.ScanAll().ToList(), Iles = Iles.ScanAll().ToList(), Values = Values,
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
         ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
@@ -65,7 +65,7 @@ public partial class GlBook
         Docs.Clear(); Docs.AddRange(s.Docs);
         Entries.ReplaceAll(s.Entries);
         Registers.ReplaceAll(s.Registers);
-        Iles.Clear(); Iles.AddRange(s.Iles);
+        Iles.ReplaceAll(s.Iles);
         Values.Clear(); Values.AddRange(s.Values);
         AllowFrom = s.AllowFrom; AllowTo = s.AllowTo;
         ClosedMonths.Clear(); foreach (var m in s.ClosedMonths ?? []) ClosedMonths.Add(m);

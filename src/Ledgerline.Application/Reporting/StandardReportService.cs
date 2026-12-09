@@ -1041,13 +1041,13 @@ public sealed class StandardReportService(
             new("unitCost", "Unit Cost", "right", "currency")
         };
 
-        var ileByNo = gl.Iles.ToDictionary(i => i.No);
+        var ileByNo = gl.Iles.ScanAll().ToDictionary(i => i.No);
         var rows = new List<Dictionary<string, object?>>();
         decimal tOpenQ = 0, tOpenV = 0, tIncQ = 0, tIncV = 0, tDecQ = 0, tDecV = 0, tEndQ = 0, tEndV = 0;
 
         foreach (var item in gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal))
         {
-            var iles = gl.Iles.Where(e => e.ItemId == item.Id).ToList();
+            var iles = gl.Iles.OfItem(item.Id).ToList();
             var vals = gl.Values.Where(v => v.ItemId == item.Id).ToList();
 
             var openQ = iles.Where(e => e.Date < from).Sum(e => e.Qty);

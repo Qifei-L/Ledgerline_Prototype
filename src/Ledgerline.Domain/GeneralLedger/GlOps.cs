@@ -338,7 +338,7 @@ public static class GlOps
     public static List<string> ItemUsage(GlBook gl, int itemId)
     {
         var hits = new List<string>();
-        if (gl.Iles.Any(e => e.ItemId.Value == itemId)) hits.Add("商品分类账分录");
+        if (gl.Iles.AnyOfItem(itemId)) hits.Add("商品分类账分录");
         hits.AddRange(gl.Docs.Where(d => d.Lines.Any(l => l.ItemId.Value == itemId)).Select(d => $"单据 {d.No}"));
         static bool Has(object row, int id) => row.GetType().GetProperty("ItemId") is { } p && p.GetIndexParameters().Length == 0
             && (p.GetValue(row) switch { int i => i, ItemId x => x.Value, _ => 0 }) == id;
