@@ -40,9 +40,7 @@
 
 ## 未完成 / 下一步
 B：数据库表对象 + BookCommandExecutor 工作单元；C：范围重放、SQL 读取；D：Version；E：50 万分录规模检查。
-下一步（本轮之后）：DOCS —— Docs（+行）、Orders、各草稿集合（InvoiceDrafts、NoteDrafts、ReturnOrders、InvDocs、Transfers、RevalDrafts、PhysCounts、Assemblies、ApplicationDocs、PaymentDocs、TransferDocs、Vouchers）、VatReturns、BankRecs、Reminders、FinChargeMemos；然后 MASTER-BIG：Items、Contacts、ExchRates、Boms、Plannings、PriceLines、ItemDims、ContactDims。
-做法：同本轮——新建 Tables/XxxTable.cs（接口+Mem 实现，基类 MemAppendTable<T>），脚本批量替换相同调用形状（脚本放仓库外），编译器指出剩余手工修；先 build 测试台再 cmp.sh json。
-注意：Docs 的 Id 不是位置（_id 计数）；草稿编号靠全表 max+1 字符串解析；Orders/ReturnOrders 在 PostedDocActions.cs:408-430 用 JSON 快照做撤销；这些集合里不少地方原地改行（Touch）。
+步骤 A 已全部完成（见文末「步骤 A 完成」）。下一步是步骤 B：数据库表对象 + BookCommandExecutor 工作单元（本文件没有开始它）。
 
 ## 剩余整表扫描（本轮新增）
 - Registers：LedgerApp.cs:369（登记簿列表）、:678（登记簿页，按隐藏判断）、StandardReportService.cs:372（分录登记报表）。
