@@ -52,7 +52,7 @@ public partial class GlBook
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
         VatEntries = VatEntries.ScanAll().ToList(), VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries.ScanAll().ToList(),
-        CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
+        CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries.ScanAll().ToList(), BankRecs = BankRecs, Reminders = Reminders,
         FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters.ScanAll().ToList(), Format = GlSnapshot.CurrentFormat
     };
 
@@ -85,7 +85,7 @@ public partial class GlBook
         WhtEntries.ReplaceAll(s.WhtEntries ?? []);
         CvEntries.Clear(); CvEntries.AddRange(s.CvEntries ?? []);
         DtlEntries.Clear(); DtlEntries.AddRange(s.DtlEntries ?? []);
-        BankEntries.Clear(); BankEntries.AddRange(s.BankEntries ?? []);
+        BankEntries.ReplaceAll(s.BankEntries ?? []);
         BankRecs.Clear(); BankRecs.AddRange(s.BankRecs ?? []);
         Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);
         FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos ?? []);

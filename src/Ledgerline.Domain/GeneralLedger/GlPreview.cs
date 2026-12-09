@@ -39,7 +39,7 @@ public partial class GlBook
             iles = Iles.After(mark.Counts[2]).ToList();
             cv = CvEntries.Skip(mark.Counts[6]).ToList();
             dtl = DtlEntries.Skip(mark.Counts[7]).ToList();
-            bank = BankEntries.Skip(mark.Counts[8]).ToList();
+            bank = BankEntries.After(mark.Counts[8]).ToList();
             Rollback(mark, true);
             _depth--;
             if (_depth == 0) _undo.Clear();

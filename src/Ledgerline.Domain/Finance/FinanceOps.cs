@@ -239,7 +239,7 @@ public static class FinanceOps
         if (r.BankAccountNo != null) b.BankAccountNo = r.BankAccountNo;
         if (r.CurrencyCode != null && r.CurrencyCode != b.Currency)
         {
-            if (gl.BankEntries.Any(e => e.BankAccountId == b.Id)) throw new ArgumentException($"银行账户 {b.Code} 已经有分录，不能改币种");
+            if (gl.BankEntries.AnyOnAccount(b.Id)) throw new ArgumentException($"银行账户 {b.Code} 已经有分录，不能改币种");
             Currency? cur = null;
             if (r.CurrencyCode != "")
                 cur = m.Currencies.FirstOrDefault(x => x.Code == r.CurrencyCode) ?? throw new ArgumentException($"找不到币种：{r.CurrencyCode}");
@@ -260,7 +260,7 @@ public static class FinanceOps
     public static BankAccount RenameBankCode(GlBook gl, int id, string newCode)
     {
         var b = GlOps.RenameCode(gl.M, gl.M.BankAccounts, id, newCode, "银行账户");
-        foreach (var e in gl.BankEntries.Where(x => x.BankAccountId == id)) e.Bank = b.Code;
+        foreach (var e in gl.BankEntries.OfAccount(id)) e.Bank = b.Code;
         foreach (var r in gl.BankRecs.Where(x => x.BankAccountId == id)) r.Bank = b.Code;
         return b;
     }

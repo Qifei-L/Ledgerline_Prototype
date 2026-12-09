@@ -391,7 +391,7 @@ public static class DemoBook
     static void BankStatements(GlBook gl)
     {
         string Lines(string bank, DateTime from, DateTime to, params StmtLineReq[] extra) => System.Text.Json.JsonSerializer.Serialize(
-            gl.BankEntries.Where(e => e.BankAccountId == gl.Bank(bank).Id && e.Open && !e.Reversed && e.Amount != 0 && e.Date >= from && e.Date <= to)
+            gl.BankEntries.OfAccount(gl.Bank(bank).Id).Where(e => e.Open && !e.Reversed && e.Amount != 0 && e.Date >= from && e.Date <= to)
                 .Select(e => new StmtLineReq(e.Date, e.Description, e.Amount, e.DocNo)).Concat(extra).OrderBy(x => x.Date).ToList(),
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
         void Statement(string bank, string no, DateTime from, DateTime to, bool post, params StmtLineReq[] extra)

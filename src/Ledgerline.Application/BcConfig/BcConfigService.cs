@@ -1454,7 +1454,7 @@ public sealed class BcConfigService(
                 !d.Posted && (d.Kind == GlKind.SalesCreditMemo || d.Kind == GlKind.PurchaseCreditMemo));
             var openVatReturns = gl.VatReturns.Count(r => r.Status != VatReturnStatus.Submitted);
             var unpostedBankRecs = gl.BankRecs.Count(r => !r.Posted);
-            var cashBalance = gl.BankEntries.Where(e => !e.Reversed).Sum(e => e.AmountLcy);
+            var cashBalance = gl.BankEntries.CashBalanceLcy();
 
             var toShipOrders = gl.M.Orders.Count(o =>
                 o.Side == OrderSide.Sales && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));

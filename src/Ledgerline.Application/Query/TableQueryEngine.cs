@@ -1014,7 +1014,7 @@ public sealed class DatasetQueryService(
         var lcy = gl.M.Company.Currency;
         var balByBank = new Dictionary<int, (decimal Amt, decimal Lcy)>();
 
-        foreach (var e in gl.BankEntries)
+        foreach (var e in gl.BankEntries.ScanAll())
         {
             var cur = balByBank.GetValueOrDefault(e.BankAccountId);
             balByBank[e.BankAccountId] = (cur.Amt + e.Amount, cur.Lcy + e.AmountLcy);
@@ -1044,7 +1044,7 @@ public sealed class DatasetQueryService(
         var contactById = IndexById(gl.M.Contacts, c => c.Id);
         var lcy = gl.M.Company.Currency;
 
-        return gl.BankEntries.Select(e =>
+        return gl.BankEntries.ScanAll().Select(e =>
         {
             contactById.TryGetValue(e.ContactId, out var contact);
             return Row(

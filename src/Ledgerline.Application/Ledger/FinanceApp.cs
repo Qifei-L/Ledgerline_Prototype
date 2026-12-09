@@ -490,7 +490,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.BankRead, gl =>
         {
             var bankId = bank == null ? (int?)null : gl.Bank(bank).Id;
-            return gl.BankEntries.Where(e => (bankId == null || e.BankAccountId == bankId) && (open == null || e.Open == open))
+            return gl.BankEntries.ScanAll().Where(e => (bankId == null || e.BankAccountId == bankId) && (open == null || e.Open == open))
                 .Select(e => LedgerViews.Bank(gl, e)).ToList();
         });
 
@@ -585,7 +585,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         {
             var b = (int.TryParse(code, out var bid) ? gl.M.BankById(bid) : null) ?? gl.M.BankAccounts.FirstOrDefault(x => x.Code == code);
             if (b == null) return null;
-            return new BankCardData(b, gl.BankEntries.Where(e => e.BankAccountId == b.Id).ToList(),
+            return new BankCardData(b, gl.BankEntries.OfAccount(b.Id).ToList(),
                 gl.Entries.Balance(b.AccountId),
                 gl.BankRecs.Where(r => r.BankAccountId == b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList());
         });
@@ -603,7 +603,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.BankRead, gl =>
         {
             var bankFilterId = bank == null ? (int?)null : gl.M.BankAccounts.FirstOrDefault(b => b.Code == bank || b.Id.ToString() == bank)?.Id;
-            var rows = gl.BankEntries.Where(e => (bankFilterId == null || e.BankAccountId == bankFilterId) && (!openOnly || e.Open) && (from == null || e.Date >= from) && (to == null || e.Date <= to)
+            var rows = gl.BankEntries.ScanAll().Where(e => (bankFilterId == null || e.BankAccountId == bankFilterId) && (!openOnly || e.Open) && (from == null || e.Date >= from) && (to == null || e.Date <= to)
                     && (docNo == null || e.DocNo == docNo) && (docDate == null || e.Date == docDate))
                 .OrderByDescending(e => e.No).ToList();
             var cv = rows.ToDictionary(e => e.No, e => (IReadOnlyList<CvEntry>)gl.CvOfBank(e).ToList());
@@ -670,14 +670,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             {
                 var side = l.AccountType == "vendor" ? CvSide.Vendor : CvSide.Customer;
                 if (pay) foreach (var n in l.AppliesTo) cv[(side, n)] = gl.Cv(side, n);
-                else foreach (var n in l.BankEntryNos) bankEntries[n] = gl.BankEntries[n - 1];
+                else foreach (var n in l.BankEntryNos) bankEntries[n] = gl.BankEntries.Get(n);
             }
             var glAccounts = rec.Lines.Where(l => l.AccountType == "gl").Select(l => l.AccountNo).Distinct()
                 .ToDictionary(code => code, code => gl.M.Accounts.FirstOrDefault(a => a.Code == code)?.Label);
             return new BankRecCardData(rec, gl.BankById(rec.BankAccountId), rec.Posted ? new List<string>() : gl.RecErrors(rec),
                 rec.Lines.ToDictionary(l => l, l => gl.LineDifference(rec, l)),
                 cv, bankEntries, glAccounts,
-                gl.BankEntries.Where(e => e.BankAccountId == rec.BankAccountId && e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount != 0).ToList(),
+                gl.BankEntries.OfAccount(rec.BankAccountId).Where(e => e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount != 0).ToList(),
                 gl.BankBalance(rec.BankAccountId, rec.StatementDate));
         });
 

@@ -787,7 +787,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var orig = d == null && docNo.StartsWith(AdjPrefix) ? gl.Doc(docNo[AdjPrefix.Length..]) : null;
             var iles = gl.Iles.OfDocNo(docNo).Where(e => On(e.Date)).ToList();
             var ileNos = iles.Select(e => e.No).ToHashSet();
-            var bank = gl.BankEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+            var bank = gl.BankEntries.OfDocNo(docNo).Where(e => On(e.Date)).ToList();
             var docEntries = gl.Entries.OfDocNo(docNo);
             return new DocEntriesView(docNo, d?.Id, d?.Kind.Text(), d?.Date, d == null || d.ContactId == 0 ? "" : gl.M.ContactById(d.ContactId)?.Name ?? "",
                 d == null ? 0 : d.Kind == GlKind.Journal ? d.Lines.Sum(l => l.Debit) : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price)),

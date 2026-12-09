@@ -164,7 +164,7 @@ public partial class GlBook
     static Ledgerline.Domain.Tables.IAppendable L<T>(List<T> l) => new Ledgerline.Domain.Tables.ListAppendable<T>(l);
 
     Ledgerline.Domain.Tables.IAppendable[] Appendable() =>
-        [L(Docs), Entries, Iles, Values, Registers, VatEntries, L(CvEntries), L(DtlEntries), L(BankEntries), WhtEntries, L(Reminders), L(FinChargeMemos), L(BankRecs), ExchAdjRegisters];
+        [L(Docs), Entries, Iles, Values, Registers, VatEntries, L(CvEntries), L(DtlEntries), BankEntries, WhtEntries, L(Reminders), L(FinChargeMemos), L(BankRecs), ExchAdjRegisters];
 
     public record BookMark(int[] Counts, int Undo, int Id, Dictionary<GlKind, int> Seq, int Txn, int LastTxn);
 
@@ -623,7 +623,7 @@ public partial class GlBook
             if (e.Reversed) throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No} 已冲销");
             else if (DtlOf(e).Any(x => x.Type != DtlType.InitialEntry && !x.Unapplied && x.ApplicationNo != 0 || x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss && x.ApplicationNo == 0))
                 throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已核销或调整过汇率：先冲销核销再冲销");
-        foreach (var b in BankEntries.Where(b => txns.Contains(b.TransactionNo)))
+        foreach (var b in BankEntries.OfTransactions(txns))
             if (b.StatementStatus == BankStmtStatus.Closed) throw new ArgumentException($"银行分类账分录 #{b.No} 已对账（对账单 {b.StatementNo}），不能冲销");
     }
 

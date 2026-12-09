@@ -181,7 +181,7 @@ public partial class GlBook
         _version++;
         M.EnsureIds();
         // Backfill BankAccountId on older ledger/rec records if loaded from legacy data.
-        foreach (var e in BankEntries) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
+        foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
         foreach (var r in BankRecs) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
         // Older books: give items without a number one, in creation order.
         for (var i = 0; i < M.Items.Count; i++) if (M.Items[i].No == "") M.Items[i].No = (10001 + i).ToString();
@@ -1922,7 +1922,7 @@ public partial class GlBook
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
         VatEntries.ReplaceAll([]); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.ReplaceAll([]);
-        CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.ReplaceAll([]);
+        CvEntries.Clear(); DtlEntries.Clear(); BankEntries.ReplaceAll([]); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.ReplaceAll([]);
         _dtlIdx = null; _undo.Clear();
         ResetFeatures();
         _id = 1;

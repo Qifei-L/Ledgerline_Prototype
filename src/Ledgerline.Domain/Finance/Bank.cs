@@ -104,7 +104,7 @@ public record ManualMatchReq(List<int>? BankEntries = null, string? AccountType 
 
 public partial class GlBook
 {
-    public List<BankEntry> BankEntries { get; } = new();
+    public Ledgerline.Domain.Tables.IBankEntryTable BankEntries { get; } = new Ledgerline.Domain.Tables.MemBankEntryTable();
     public List<BankRec> BankRecs { get; } = new();
 
     public BankAccount BankById(int id) => M.BankById(id) ?? throw new ArgumentException($"找不到银行账户 #{id}");
@@ -140,7 +140,7 @@ public partial class GlBook
         }
         BankEntries.Add(new BankEntry
         {
-            No = BankEntries.Count + 1, BankAccountId = b.Id, Bank = b.Code, Date = g.Date, DocType = docType, DocNo = d.No, DocId = d.Id, Description = g.Memo,
+            No = BankEntries.NextNo, BankAccountId = b.Id, Bank = b.Code, Date = g.Date, DocType = docType, DocNo = d.No, DocId = d.Id, Description = g.Memo,
             Currency = b.Currency, Amount = amount, AmountLcy = dmc, ContactId = g.ContactId, TransactionNo = g.TransactionNo, RegisterNo = g.RegisterNo,
             // An exchange rate adjustment moves only the LCY value: nothing for the bank statement to match (closed at once).
             Open = amount != 0
@@ -156,7 +156,7 @@ public partial class GlBook
         {
             BankEntries.Add(new BankEntry
             {
-                No = BankEntries.Count + 1, BankAccountId = b.Id, Bank = b.Code, Date = date, DocType = docType, DocNo = d.No, DocId = d.Id, Description = memo,
+                No = BankEntries.NextNo, BankAccountId = b.Id, Bank = b.Code, Date = date, DocType = docType, DocNo = d.No, DocId = d.Id, Description = memo,
                 Currency = b.Currency, Amount = amount, AmountLcy = 0, TransactionNo = _txn, RegisterNo = _reg?.No ?? 0
             });
             _bankCtx = null;
@@ -168,11 +168,11 @@ public partial class GlBook
 
     void ReverseBank(HashSet<int> txns)
     {
-        foreach (var e in BankEntries.Where(b => txns.Contains(b.TransactionNo) && !b.Reversed).ToList())
+        foreach (var e in BankEntries.OfTransactions(txns).Where(b => !b.Reversed).ToList())
         {
             BankEntries.Add(new BankEntry
             {
-                No = BankEntries.Count + 1, BankAccountId = e.BankAccountId, Bank = BankCodeOf(e), Date = e.Date, DocType = e.DocType, DocNo = e.DocNo, DocId = e.DocId,
+                No = BankEntries.NextNo, BankAccountId = e.BankAccountId, Bank = BankCodeOf(e), Date = e.Date, DocType = e.DocType, DocNo = e.DocNo, DocId = e.DocId,
                 Description = "冲销 " + e.Description, Currency = e.Currency, Amount = -e.Amount, AmountLcy = -e.AmountLcy, Open = false,
                 ContactId = e.ContactId, TransactionNo = _txn, RegisterNo = _reg?.No ?? 0, Reversed = true, ReversalOfNo = e.No
             });
@@ -181,9 +181,9 @@ public partial class GlBook
     }
 
     public decimal BankBalance(int bankAccountId, DateTime? asOf = null) =>
-        BankEntries.Where(e => e.BankAccountId == bankAccountId && (asOf == null || e.Date <= asOf)).Sum(e => e.Amount);
+        BankEntries.OfAccount(bankAccountId).Where(e => (asOf == null || e.Date <= asOf)).Sum(e => e.Amount);
     public decimal BankBalanceLcy(int bankAccountId, DateTime? asOf = null) =>
-        BankEntries.Where(e => e.BankAccountId == bankAccountId && (asOf == null || e.Date <= asOf)).Sum(e => e.AmountLcy);
+        BankEntries.OfAccount(bankAccountId).Where(e => (asOf == null || e.Date <= asOf)).Sum(e => e.AmountLcy);
 
     public decimal BankBalance(string bank, DateTime? asOf = null) => BankBalance(Bank(bank).Id, asOf);
     public decimal BankBalanceLcy(string bank, DateTime? asOf = null) => BankBalanceLcy(Bank(bank).Id, asOf);
@@ -262,7 +262,7 @@ public partial class GlBook
         var n = 0;
         foreach (var l in rec.Lines.Where(l => l.BankEntryNos.Count == 0))
         {
-            var cand = BankEntries.Where(e => e.BankAccountId == rec.BankAccountId && e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && !taken.Contains(e.No)
+            var cand = BankEntries.OfAccount(rec.BankAccountId).Where(e => e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && !taken.Contains(e.No)
                     && e.Amount == l.Amount && Math.Abs((e.Date - l.Date).Days) <= r.DateTolerance)
                 .OrderByDescending(e => e.DocNo != "" && (l.Description + l.Reference).Contains(e.DocNo))
                 .ThenBy(e => Math.Abs((e.Date - l.Date).Days)).ThenBy(e => e.No).FirstOrDefault();
@@ -285,11 +285,11 @@ public partial class GlBook
         Touch(l);
         if (rec.Type == BankRecType.BankRec)
         {
-            foreach (var old in l.BankEntryNos.Select(x => BankEntries[x - 1])) { Touch(old); old.StatementStatus = BankStmtStatus.Open; old.StatementNo = ""; old.StatementLineNo = 0; }
+            foreach (var old in l.BankEntryNos.Select(x => BankEntries.Get(x))) { Touch(old); old.StatementStatus = BankStmtStatus.Open; old.StatementNo = ""; old.StatementLineNo = 0; }
             var list = new List<int>();
             foreach (var x in r.BankEntries ?? [])
             {
-                var e = BankEntries.ElementAtOrDefault(x - 1) ?? throw new ArgumentException($"没有银行分类账分录 #{x}");
+                var e = BankEntries.Find(x) ?? throw new ArgumentException($"没有银行分类账分录 #{x}");
                 if (e.BankAccountId != rec.BankAccountId || !e.Open || e.Reversed) throw new ArgumentException($"银行分类账分录 #{x} 不是 {BankCodeOf(rec)} 的未对账分录");
                 if (e.StatementStatus != BankStmtStatus.Open) throw new ArgumentException($"银行分类账分录 #{x} 已经匹配到对账单 {e.StatementNo}");
                 Touch(e); e.StatementStatus = BankStmtStatus.Applied; e.StatementNo = rec.StatementNo; e.StatementLineNo = l.LineNo;
@@ -308,7 +308,7 @@ public partial class GlBook
 
     /// What a line still differs by: statement amount − what it is matched to.
     public decimal LineDifference(BankRec rec, BankRecLine l) => rec.Type == BankRecType.BankRec
-        ? l.Amount - l.BankEntryNos.Sum(x => BankEntries[x - 1].Amount)
+        ? l.Amount - l.BankEntryNos.Sum(x => BankEntries.Get(x).Amount)
         : l.AccountNo == "" ? l.Amount : 0;
 
     public List<string> RecErrors(BankRec rec)
@@ -334,7 +334,7 @@ public partial class GlBook
         var b = BankById(rec.BankAccountId);
         if (rec.Type == BankRecType.PaymentRec) PostPaymentRec(rec, b);
         foreach (var l in rec.Lines)
-            foreach (var e in l.BankEntryNos.Select(x => BankEntries[x - 1]))
+            foreach (var e in l.BankEntryNos.Select(x => BankEntries.Get(x)))
             {
                 Touch(e); e.Open = false; e.StatementStatus = BankStmtStatus.Closed; e.StatementNo = rec.StatementNo; e.StatementLineNo = l.LineNo;
             }
@@ -380,7 +380,7 @@ public partial class GlBook
                 n++;
                 continue;
             }
-            if (BankEntries.FirstOrDefault(e => e.BankAccountId == b.Id && e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount == l.Amount
+            if (BankEntries.OfAccount(b.Id).FirstOrDefault(e => e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount == l.Amount
                     && Math.Abs((e.Date - l.Date).Days) <= 3 && rec.Lines.All(x => !x.BankEntryNos.Contains(e.No))) is { } be)
             {
                 Touch(l); l.AccountType = "bank-entry"; l.AccountNo = be.No.ToString(); l.BankEntryNos = [be.No]; l.Confidence = "高"; l.MatchRule = "已过账的银行分录";
@@ -458,7 +458,7 @@ public partial class GlBook
             }
             if (Post(d) is { } err) throw new ArgumentException($"行 {l.LineNo}：{err}");
             Touch(l);
-            l.BankEntryNos = BankEntries.Skip(before).Where(e => e.BankAccountId == b.Id).Select(e => e.No).ToList();
+            l.BankEntryNos = BankEntries.After(before).Where(e => e.BankAccountId == b.Id).Select(e => e.No).ToList();
         }
     }
 }

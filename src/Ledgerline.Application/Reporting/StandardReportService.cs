@@ -1249,7 +1249,7 @@ public sealed class StandardReportService(
         {
             var bal = Round(gl.BankBalance(b.Id, asOf), dec);
             var balLcy = Round(gl.BankBalanceLcy(b.Id, asOf), dec);
-            var open = gl.BankEntries.Count(e => e.BankAccountId == b.Id && e.Open && !e.Reversed && e.Date <= asOf);
+            var open = gl.BankEntries.OfAccount(b.Id).Count(e => e.Open && !e.Reversed && e.Date <= asOf);
             totalLcy += balLcy;
             totalOpen += open;
 
