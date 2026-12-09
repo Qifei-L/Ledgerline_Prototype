@@ -318,3 +318,27 @@ cmp json IDENTICAL；cmp direct IDENTICAL（13 个预期失败，unexpected=0）
 3. `ExchAdjLines`、`PendingAdjustments`：加 SQL（未结分录按币种 / 日期；未调整的价值分录）。
 4. B3 其余：名称 / 码查找、CvEntries / DtlEntries 的内存筛选（角色中心、未结发票、银行匹配、信用额度、预付款）、列表页、全局搜索、报表、ToSummary / ListBooks、试算表。快照导出保留 ScanAll。
 5. 每一步：`dotnet build` 主工程 → 测试台 build → `bash cmp.sh json|direct|postgres` IDENTICAL → Shapes（DIRTYCHECK=1）0 → Extra 一致 → conc2 → 提交（提交说明末尾加 Co-Authored-By 行）。
+
+## 接手第二轮（HEAD 0c46f3f 起；这一节是最新）
+
+### 57bfd04 之后的提交
+- a99e890：B3 过账路径不再整表扫描（往来方按名查询 `GlOps.NamedContact` / `IContactTable.FindNamed`、汇率重估 `ICvTable.UpTo`、`IValueTable.ActualByIleAccount`、核销情况 `IDtlTable.LiveApplications`、`GlBook.AppliedOf / CvOrNull / CvOfBank` 按分录查、核销编号 `ItemApplication.No` 读时按整本重放顺序编号）。
+- 0c46f3f：角色中心数字、未结发票、银行匹配候选、信用额度、预付款检查，账套列表 / 汇总、模块开关改成 SQL。
+
+### 整表扫描日志（LEDGERLINE_SCANLOG=1，harness 120 步 direct；0c46f3f）
+日志现在输出前 3 个非表对象的调用帧（file:line），不再只给一个帧名。57 个站点 / 62 次扫描（修改前后一致）。
+
+**过账路径：空。** （没有任何一次过账 / 订单 / 草稿保存扫描整表。）
+批量写操作（不是过账，本来就要遍历所有往来方 / 商品；记在这里，不算过账路径）：
+- Reminders.cs:62（CreateReminders，contact 1 次）、Reminders.cs:108（CreateFinChargeMemos，contact 1 次）；Warehouse.cs:148（NewCount，item 1 次，盘点单要列出所有商品）；Warehouse.cs:362（Suggest，item_planning 1 次，计划建议要看所有计划参数）。
+
+**读侧（列表 / 报表 / 搜索）13 次：**
+- LedgerApp.cs:368 gl_register（登记簿列表）、LedgerApp.cs:627 value_entry（DocList）
+- InventoryApp.cs:841 value_entry、:849 ile（IleList）、:873 → Analysis.cs:265 value_entry、:266 gl_doc（Analysis.IleSet）、LedgerViews.cs:94 NamesView.Of（item 1、contact 1）
+- InventoryApp.cs:643 → Analysis.cs:385 ItemFilter.Apply（item 1）、:644 → GlBook.cs:2009 ItemValues（value_entry 1）
+- FinanceApp.cs:493 bank_entry、FinanceApp.cs:559 exch_adj_register、FinanceApp.cs:297 → :824 Party（contact 1）
+
+**导出（备份 / 复制 / JSON）45 次：** GlBook.Rows（GlBook.cs:78、:82，GlSnapshot.cs:46 ToSnapshot）：wht_entry、vat_entry、vat_return、vat_return_period、value_entry、ile、gl_register、gl_entry、gl_doc、fin_charge_memo、exch_adj_register、dtl_entry、bank_rec、bank_entry、reminder_doc、item_dim、contact_dim、cv_entry 各 1 次；另外 BookCommandExecutor.cs:72 里 Read lambda 直接显示的 27 次（item 4、ile 2、contact 2，以及 warehouse_transfer、voucher_doc、trade_order、time_register、reval_draft、return_order、price_line、phys_count、payment_doc、note_draft、item_planning、invoice_draft、inv_doc、exch_rate、change_log、bom、bank_transfer_doc、assembly_record、application_doc 各 1）是 harness 取整本快照 JSON（M 里的表 RowTableJson 序列化），属于导出。
+
+### HEAD 0c46f3f 验证
+cmp json / direct / postgres 全部 IDENTICAL（unexpected=0）；Shapes（DIRTYCHECK=1）17782 项 0 不一致、0 dirty-miss；Extra json = direct（77 步）、与参考代码 4 处允许的差别（unexpected 0）；conc2：24 凭证 + 16 发票全部成功、号码无重复、借贷平、分录号连续、预览 12 次 0 错误。120 步 run-ms：json 2.9 秒、direct 17.4 秒（机器忙时波动）、postgres 4.1 秒。

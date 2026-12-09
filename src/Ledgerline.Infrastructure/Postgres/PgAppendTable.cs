@@ -118,13 +118,14 @@ public static class PgScanLog
     public static void ScanAll(string table)
     {
         if (Sink == null) return;
-        var site = new StackTrace(2, true).GetFrames()
-            .Select(f => f.GetMethod())
-            .FirstOrDefault(m => m?.DeclaringType is { } t && t.Namespace is { } ns
+        var frames = new StackTrace(2, true).GetFrames()
+            .Where(f => f.GetMethod()?.DeclaringType is { } t && t.Namespace is { } ns
                 && !ns.StartsWith("Ledgerline.Infrastructure.Postgres", StringComparison.Ordinal)
                 && !ns.StartsWith("Ledgerline.Domain.Tables", StringComparison.Ordinal)
-                && !ns.StartsWith("System", StringComparison.Ordinal));
-        Sink($"[scan-all] {table} <- {site?.DeclaringType?.Name}.{site?.Name}");
+                && !ns.StartsWith("System", StringComparison.Ordinal))
+            .Take(3)
+            .Select(f => $"{f.GetMethod()!.DeclaringType!.Name}.{f.GetMethod()!.Name}@{Path.GetFileName(f.GetFileName())}:{f.GetFileLineNumber()}");
+        Sink($"[scan-all] {table} <- {string.Join(" < ", frames)}");
     }
 }
 
