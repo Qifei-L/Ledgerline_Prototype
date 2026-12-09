@@ -1,6 +1,7 @@
 using System.Data;
 using Ledgerline.Domain.Abstractions.BookStore;
 using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Tables;
 using Ledgerline.Infrastructure.ManagementStore;
 using Ledgerline.Infrastructure.Postgres;
 using Npgsql;
@@ -45,6 +46,10 @@ public sealed class DirectBookStore : IDirectBookStore
     };
 
     static bool IsSetup(string table) => !Live.Contains(table);
+
+    /// 已经换成数据库表对象的表（见 PgLedgerTables.cs）：操作里的账本不整表读它们、也不把它们当快照的一部分保存；
+    /// 它们自己在保存时（Flush）把新增和改动写进库。
+    static readonly HashSet<string> DbBacked = new(StringComparer.Ordinal) { "gl_register" };
 
     /// 一个 schema 的设置缓存：版本和设置类表的行（只读，不改里面的行）。
     sealed record SetupEntry(Guid Epoch, int Version, Dictionary<string, List<object?[]>> Rows);
@@ -124,6 +129,13 @@ public sealed class DirectBookStore : IDirectBookStore
         public Dictionary<string, SetupEntry> Primed { get; } = new(StringComparer.Ordinal);
         /// schema → 号码计数器表载入（或写过）时的内容：下次写计数器只写变了的。
         public Dictionary<string, Dictionary<string, int>> Counters { get; } = new(StringComparer.Ordinal);
+        /// schema → 这次操作里绑到那个 schema 的数据库表对象。
+        public Dictionary<string, PgOpContext> Contexts { get; } = new(StringComparer.Ordinal);
+
+        public void FlushAll()
+        {
+            foreach (var c in Contexts.Values) c.FlushAll();
+        }
         bool _done;
 
         public Op(DirectBookStore owner, bool write)
@@ -142,9 +154,8 @@ public sealed class DirectBookStore : IDirectBookStore
                 }
                 else
                 {
+                    // 只读操作不提交（Dispose 时回滚）。不设 read only：试过账（DryRun）会让数据库表对象把试写的行 Flush 进来，最后一起回滚。
                     Tx = Conn.BeginTransaction(IsolationLevel.RepeatableRead);
-                    using var cmd = new NpgsqlCommand("set transaction read only", Conn, Tx);
-                    cmd.ExecuteNonQuery();
                 }
             }
             catch
@@ -167,6 +178,7 @@ public sealed class DirectBookStore : IDirectBookStore
         public void Commit()
         {
             if (_done) return;
+            FlushAll();
             Tx.Commit();
             _done = true;
             foreach (var (schema, entry) in Primed) PutCache(schema, entry);
@@ -288,21 +300,35 @@ public sealed class DirectBookStore : IDirectBookStore
         SetupEntry? hit;
         lock (CacheLock) hit = Cache.TryGetValue(schema, out var e) && e.Epoch == epoch && e.Version == version ? e : null;
 
-        var rows = tables.Read(conn, tx, schema, hit == null ? null : IsSetup);
+        // 操作里的账本：数据库表对象不整表读；绑好表对象，FromSnapshot 就不会往里灌行。
+        if (op != null)
+        {
+            var ctx = new PgOpContext(conn, tx, schema, _db.BookCatalog);
+            op.Contexts[schema] = ctx;
+            book.UseTables(new GlTableSet { Registers = new PgRegisterTable(ctx) });
+        }
+        var rows = tables.Read(conn, tx, schema, n => (op != null && DbBacked.Contains(n)) || (hit != null && IsSetup(n)));
         if (hit != null)
             foreach (var (name, list) in hit.Rows) rows[name] = list;
         else if (epoch != Guid.Empty)
             PutCache(schema, new SetupEntry(epoch, version,
                 rows.Where(kv => IsSetup(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal)));
 
-        if (rows.Of("book_setting").Count == 0) return false;
+        bool Fail()
+        {
+            // 载入不了（库里没有、旧格式）：数据库表对象不再用，调用方按起始数据重建，保存时整本替换。
+            if (op != null) { book.UnbindTables(); op.Contexts.Remove(schema); }
+            return false;
+        }
+
+        if (rows.Of("book_setting").Count == 0) return Fail();
 
         var snap = tables.Build(rows);
-        if (snap.M.Accounts.Count == 0) return false;
+        if (snap.M.Accounts.Count == 0) return Fail();
         if (snap.Format < GlSnapshot.CurrentFormat)
         {
             Console.WriteLine($"{schema} 用的是旧的快照格式；按初始数据重建。");
-            return false;
+            return Fail();
         }
 
         // 这次操作载入时库里的内容：先从刚拼好的快照取一份行（FromSnapshot 会改快照里的对象）。
@@ -342,11 +368,17 @@ public sealed class DirectBookStore : IDirectBookStore
         var schema = Schema(CurrentCompany);
         _db.EnsureBookSchema(schema);
         var tables = _db.BookTables;
-        var rows = tables.Collect(book.ToSnapshot());
-
-        if (_op.Value is { } op)
+        var op0 = _op.Value;
+        // 操作里：先把数据库表对象的新增和改动写进库，快照里不带它们。
+        if (op0 != null)
         {
-            if (!op.Write) throw new InvalidOperationException("只读操作不能保存账本");
+            if (!op0.Write) throw new InvalidOperationException("只读操作不能保存账本");
+            if (op0.Contexts.TryGetValue(schema, out var ctx0)) ctx0.FlushAll();
+        }
+        var rows = tables.Collect(book.ToSnapshot(skipDbBacked: true));
+
+        if (op0 is { } op)
+        {
             op.Lock(schema);
             Write(op, schema, tables, rows);
             op.Counters[schema] = WriteCounters(op.Conn, op.Tx, schema, CounterMap(book.Counters()),

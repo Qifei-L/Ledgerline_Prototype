@@ -1,0 +1,13 @@
+namespace Ledgerline.Domain.Tables;
+
+/// 标记：这张表对象是数据库实现（直连模式，按需查库、操作结束时写回），不是内存里一整个 List。
+/// 载入快照时（FromSnapshot）不往它里面灌行，导出给存储保存的快照里（ToSnapshot(skipDbBacked: true)）也不带它的行。
+public interface IDbBacked
+{
+}
+
+/// 直连模式一次操作要换上的数据库表对象；null = 这张表还是内存实现。（GlBook.UseTables）
+public sealed class GlTableSet
+{
+    public IRegisterTable? Registers { get; init; }
+}

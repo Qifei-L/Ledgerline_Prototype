@@ -54,6 +54,7 @@ public sealed class MultiBookManager(
         var target = gl.CatalogCode(code);
         if (target == gl.Company.Code && target == store.CurrentCompany) return;
         store.Save(gl);
+        gl.UnbindTables();   // 直连模式：离开的公司的数据库表对象不再用（数据留在库里）；新公司在 TryLoad 里重新绑
         store.CurrentCompany = target;
         gl.UseCompany(target);
         if (!store.TryLoad(gl)) gl.Reset(false);

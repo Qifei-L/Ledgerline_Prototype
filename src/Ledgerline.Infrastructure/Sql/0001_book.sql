@@ -457,6 +457,8 @@ create table if not exists gl_register (
     posted_at_utc timestamptz, posted_by_user_id integer, posted_by text
 );
 
+create index if not exists gl_register_source_ix on gl_register (source_code);
+
 create table if not exists ile (
     no integer primary key, pos integer not null, date date, doc_id integer, doc_no text, item_id integer,
     location_id integer, qty numeric, fixed_amount numeric, apply_from_ile integer, inv_account_id integer,

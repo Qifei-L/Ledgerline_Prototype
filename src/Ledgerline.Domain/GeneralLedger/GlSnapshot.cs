@@ -43,9 +43,9 @@ public class GlSnapshot
 
 public partial class GlBook
 {
-    public GlSnapshot ToSnapshot() => new()
+    public GlSnapshot ToSnapshot(bool skipDbBacked = false) => new()
     {
-        M = M, Docs = Docs.ScanAll().ToList(), Entries = Entries.ScanAll().ToList(), Registers = Registers.ScanAll().ToList(), Iles = Iles.ScanAll().ToList(), Values = Values.ScanAll().ToList(),
+        M = M, Docs = Docs.ScanAll().ToList(), Entries = Entries.ScanAll().ToList(), Registers = Rows(Registers, skipDbBacked), Iles = Iles.ScanAll().ToList(), Values = Values.ScanAll().ToList(),
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
         ItemDims = ItemDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
@@ -64,7 +64,7 @@ public partial class GlBook
         M.WriteSetupDefaults();
         Docs.ReplaceAll(s.Docs);
         Entries.ReplaceAll(s.Entries);
-        Registers.ReplaceAll(s.Registers);
+        Load(Registers, s.Registers);
         Iles.ReplaceAll(s.Iles);
         Values.ReplaceAll(s.Values);
         AllowFrom = s.AllowFrom; AllowTo = s.AllowTo;

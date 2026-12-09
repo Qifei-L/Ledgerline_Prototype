@@ -12,7 +12,29 @@ public partial class GlBook
     public BcMaster M { get; private set; } = null!;
     public Tables.IDocsTable Docs { get; } = new Tables.MemDocsTable();
     public Ledgerline.Domain.Tables.IEntryTable Entries { get; } = new Ledgerline.Domain.Tables.MemEntryTable();
-    public Ledgerline.Domain.Tables.IRegisterTable Registers { get; } = new Ledgerline.Domain.Tables.MemRegisterTable();
+    public Ledgerline.Domain.Tables.IRegisterTable Registers { get; private set; } = new Ledgerline.Domain.Tables.MemRegisterTable();
+
+    /// 直连模式：这次操作里的账本把这些表换成数据库实现（没给的表仍是内存实现）。要在 FromSnapshot 之前调。
+    public void UseTables(Ledgerline.Domain.Tables.GlTableSet set)
+    {
+        if (set.Registers != null) Registers = set.Registers;
+    }
+
+    /// 换回内存实现（空表）：换公司时离开的公司的数据留在库里，新公司没有数据时按起始数据重建用。
+    public void UnbindTables()
+    {
+        if (Registers is Ledgerline.Domain.Tables.IDbBacked) Registers = new Ledgerline.Domain.Tables.MemRegisterTable();
+    }
+
+    /// 载入快照时：数据库实现的表不灌行（它的行在库里，按需查）。
+    static void Load<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, IEnumerable<T> rows) where T : class
+    {
+        if (table is not Ledgerline.Domain.Tables.IDbBacked) table.ReplaceAll(rows);
+    }
+
+    /// 导出快照时：数据库实现的表在 skipDbBacked 时给空（直连存储自己写它们）。
+    static List<T> Rows<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, bool skipDbBacked) where T : class =>
+        skipDbBacked && table is Ledgerline.Domain.Tables.IDbBacked ? new() : table.ScanAll().ToList();
     public Ledgerline.Domain.Tables.IIleTable Iles { get; } = new Ledgerline.Domain.Tables.MemIleTable();
     public Ledgerline.Domain.Tables.IValueTable Values { get; } = new Ledgerline.Domain.Tables.MemValueTable();
     /// Cost application links between inbound and outbound ILEs (recomputed deterministically by Replay).
