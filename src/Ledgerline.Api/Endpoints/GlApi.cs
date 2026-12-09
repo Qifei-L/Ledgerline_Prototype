@@ -73,7 +73,20 @@ public static class GlApi
         api.MapPut("/setup/vendor-groups", (HttpContext http, PartyGroupReq r, SetupApp setup) => ApiExecutor.App(http, c => setup.PutVendorGroup(c, r)));
         api.MapPost("/documents", (HttpContext http, DocReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.Post(c, r)));
         api.MapPost("/documents/{no}/reverse", (HttpContext http, string no, ReverseReq? r, LedgerApp gl) => ApiExecutor.App(http, c => gl.Reverse(c, no, r)));
+        // 冲销 / 更正（任何已过账单据或已过账的核销单）：连锁计划、冲销（连锁一起，要审批时成为待审批）、建更正草稿
+        api.MapGet("/documents/{no}/reversal-plan", (HttpContext http, string no, DateTime? date, PostedDocApp p) => ApiExecutor.App(http, c => p.Plan(c, no, date)));
+        api.MapPost("/documents/{no}/reversal", (HttpContext http, string no, PostedReverseReq? r, PostedDocApp p) => ApiExecutor.App(http, c => p.Reverse(c, no, r)));
+        api.MapPost("/documents/{no}/correction", (HttpContext http, string no, PostedDocApp p) => ApiExecutor.App(http, c => p.StartCorrection(c, no)));
+        api.MapGet("/documents/{no}/actions", (HttpContext http, string no, PostedDocApp p) => ApiExecutor.App(http, c => p.State(c, no)));
         api.MapPost("/adjust-cost", (HttpContext http, AdjustCostReq? r, InventoryApp inv) => ApiExecutor.App(http, c => inv.AdjustCost(c, r)));
+
+        // 凭证单：草稿保存、删除，过账成普通凭证
+        api.MapGet("/vouchers", (HttpContext http, LedgerApp gl) => ApiExecutor.App(http, c => gl.Vouchers(c)));
+        api.MapGet("/vouchers/{no}", (HttpContext http, string no, LedgerApp gl) => ApiExecutor.App(http, c => gl.Voucher(c, no)));
+        api.MapPost("/vouchers", (HttpContext http, VoucherReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.SaveVoucher(c, null, r)));
+        api.MapPut("/vouchers/{no}", (HttpContext http, string no, VoucherReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.SaveVoucher(c, no, r)));
+        api.MapDelete("/vouchers/{no}", (HttpContext http, string no, LedgerApp gl) => ApiExecutor.App(http, c => gl.DeleteVoucher(c, no)));
+        api.MapPost("/vouchers/{no}/post", (HttpContext http, string no, LedgerApp gl) => ApiExecutor.App(http, c => gl.PostVoucher(c, no)));
 
         api.MapGet("/settings", (HttpContext http, LedgerApp gl) => ApiExecutor.App(http, c => gl.Settings(c)));
         api.MapPut("/settings", (HttpContext http, SettingsReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.SetSettings(c, r)));

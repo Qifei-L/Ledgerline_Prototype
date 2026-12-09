@@ -1,0 +1,41 @@
+@* Pick a 部门 or 项目 from the book's dimension values (维度 DEPT / PROJECT, not blocked). Value is the value's name, as the
+   book's entries and default dimensions already hold it; a value saved before that is not in the list (or a code) still shows.
+   Placeholder shows what applies when left empty (e.g. the document's own 部门). *@
+@inject UiBook Book
+@inject Ledgerline.Application.BcConfig.BcConfigService BcConfig
+
+<MudSelect T="string" Value="Current" ValueChanged="Changed" Label="@Label" Placeholder="@Placeholder" Clearable="true" Disabled="Disabled"
+           Variant="Variant.Outlined" Margin="Margin.Dense" Class="@Class">
+    @foreach (var v in Choices())
+    {
+        <MudSelectItem T="string" Value="v.Name">@(v.Code == v.Name || v.Code == "" ? v.Name : $"{v.Code} {v.Name}")</MudSelectItem>
+    }
+</MudSelect>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    /// "DEPT" (部门) or "PROJECT" (项目).
+    [Parameter] public string Dimension { get; set; } = "DEPT";
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    List<(string Code, string Name)> Choices()
+    {
+        var list = BcConfig.DimensionChoices(Book.Me).Where(v => v.Dimension == Dimension).Select(v => (v.Code, v.Name)).ToList();
+        // A value already on the document that the list does not have (typed before, or since blocked): keep it selectable.
+        if (!string.IsNullOrWhiteSpace(Value) && !list.Any(v => Same(v, Value))) list.Insert(0, ("", Value));
+        return list;
+    }
+
+    static bool Same((string Code, string Name) v, string s) =>
+        v.Name.Equals(s, StringComparison.OrdinalIgnoreCase) || v.Code.Equals(s, StringComparison.OrdinalIgnoreCase);
+
+    /// The list entry the value stands for (a code shows as its value's name).
+    string? Current => string.IsNullOrWhiteSpace(Value) ? null
+        : BcConfig.DimensionChoices(Book.Me).Where(v => v.Dimension == Dimension).FirstOrDefault(v => Same((v.Code, v.Name), Value!))?.Name ?? Value;
+
+    Task Changed(string? v) => ValueChanged.InvokeAsync(string.IsNullOrWhiteSpace(v) ? null : v);
+}

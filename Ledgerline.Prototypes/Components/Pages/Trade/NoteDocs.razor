@@ -1,0 +1,1063 @@
+@using Ledgerline.Application.Trade
+@inject UiBook Book
+@inject NotesApp Notes
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
+@inject Ledgerline.Application.Ledger.PostedDocApp Posted
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
+@inject Ledgerline.Application.Ledger.LedgerApp LedgerSvc
+@inject Ledgerline.Application.BcConfig.BcConfigService Config
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+
+@* 贷项通知单 / 借项通知单 (BC: Sales / Purchase Credit Memo, Debit Note): the list and the card of one kind, one side
+   (?side=sales|purchase on the list, /trade/credit-memos|debit-notes/{sales|purchase}/{No} for a card). Used by
+   CreditMemosPage (Debit = false) and DebitNotesPage (Debit = true).
+   The card is saved as a draft automatically while typing (AutoSave → NotesApp.SaveNote); every check happens at 过账
+   (NotesApp.PostNote → NoteOps.PostNoteDraft, the same posting as before). The totals (不含税 / 税额 / 含税合计 / 本位币)
+   come from a trial posting of the draft (NotesApp.NoteTotals → GlBook.DryRun of the same posting). A line's tax left
+   untouched takes the item's / charge's default tax in the domain; the page then shows it with 「商品默认」.
+   Copy from a posted invoice (choosing lines and quantities) makes a new draft (NotesApp.CopyFromInvoice).
+   A posted credit memo can be applied to open invoices (核销). *@
+@{
+    var ctx = Ctx();
+}
+@if (No == null)
+{
+    <PageTitle>@SideText</PageTitle>
+    <ActionBar>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="OpenCopy">从发票复制</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">新建@(SideText)</MudButton>
+    </ActionBar>
+    <DataTable T="NoteRow" Items="@ListRows()" Columns="ListCols" PageKey="@($"trade-{(Debit ? "debit" : "credit")}-{SideKey}")"
+               RowHref="@(r => r.Href)" Empty="@($"还没有{SideText}")" Toolbar="ListBar" />
+}
+else if (Find() is var doc && doc == null && No != "new")
+{
+    <MudAlert Severity="Severity.Warning">找不到@(SideText) @No</MudAlert>
+}
+else
+{
+    var open = doc == null || doc.IsDraft && doc.Status == NoteStatus.Draft.ToString();
+    var title = doc == null ? $"新建{SideText}" : $"{SideText} {doc.No}";
+    var net = open ? Lines().Sum(Amount) : doc!.Lines.Sum(l => l.Amount);
+    var tracked = open && Lines().Any(l => l.Type == "Item" && l.Item?.Tracking is { } t && t != TrackingCode.None);
+    var variants = open && Lines().Any(l => l.Type == "Item" && l.Item != null && VariantsOf(l.Item.Id).Count > 0);
+    <PageTitle>@title</PageTitle>
+    <CardPage Title="@title">
+        <Actions>
+            @if (open)
+            {
+                <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="AfterSave" />
+                @if (doc != null)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除草稿</MudButton>
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
+                           Disabled="@(!Lines().Any())">过账</MudButton>
+            }
+            else if (!Debit && _posted is { Open: true, RemainingAmount: not 0m } pv)
+            {
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" OnClick="@(() => OpenApply(pv.No, pv.ContactId, pv.Contact, pv.AppliesToDocNo, Math.Abs(pv.RemainingAmount ?? 0m)))">核销</MudButton>
+            }
+        </Actions>
+        <ChildContent>
+            @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
+            <CorrectionBanner DraftNo="@_no" />
+            @if (open)
+            {
+                <FastTab Title="常规" Wide="true">
+                    <div class="ll-form-grid">
+                        <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var p in Parties(ctx)) { <MudSelectItem T="string" Value="p.Name">@p.Name</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="过账日期" Required="true" Width="100%" />
+                        <MudSelect T="string" Value="_appliesTo" ValueChanged="PickInvoice" Label="@(Debit ? "参考的原发票" : "冲减的原发票")" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var inv in Invoices(ctx)) { <MudSelectItem T="string" Value="inv.No">@inv.No · @inv.Contact · @inv.Date</MudSelectItem> }
+                        </MudSelect>
+                        <MudSelect T="string" Value="_location" ValueChanged="@(v => { _location = v; _auto?.EditedNow(); })" Label="仓库" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var l in ctx.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
+                        </MudSelect>
+                        <MudSelect T="string" Value="_currency" ValueChanged="@(v => { _currency = v; _auto?.EditedNow(); })" Label="币种" Placeholder="@($"本位币（{ctx.BaseCurrency}）")" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var c in ctx.Currencies.Where(c => c != ctx.BaseCurrency)) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
+                        </MudSelect>
+                        <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
+                        <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="价格含税" Color="Color.Primary" Dense="true" />
+                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="外部单据号" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var r in ctx.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="单据日期" Width="100%" />
+                        <PersonPicker Value="@_person" ValueChanged="@(v => { _person = v; _auto?.EditedNow(); })" Label="@(IsSales ? "销售员" : "采购员")" />
+                        <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="增值税日期" Width="100%" />
+                        @if (Debit)
+                        {
+                            <DateField Value="_due" ValueChanged="@(d => { _due = d; _auto?.EditedNow(); })" Label="到期日" Width="100%" />
+                        }
+                        <DimPicker Dimension="DEPT" Label="部门" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
+                        <DimPicker Dimension="PROJECT" Label="项目" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                        <MudTextField T="string" Value="_comment" ValueChanged="@(v => { _comment = v; _auto?.EditedNow(); })" Label="备注" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        @if (!Debit)
+                        {
+                            <MudCheckBox T="bool" Value="_exact" ValueChanged="@(v => { _exact = v; _auto?.EditedNow(); })" Label="按原成本冲回" Color="Color.Primary" Dense="true" />
+                        }
+                    </div>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
+                        单据日期、增值税日期不填，按过账日期。@(Debit ? $"到期日不填，按{PartyText}的付款条件从单据日期算。" : "")
+                    </MudText>
+                </FastTab>
+                <AddressSection Sales="IsSales" Contact="@_contact" Location="@_location"
+                                ShipTo="@_shipTo" ShipToChanged="@(v => { _shipTo = v; _auto?.EditedNow(); })"
+                                BillTo="@_billTo" BillToChanged="@(v => { _billTo = v; _auto?.EditedNow(); })" />
+            }
+            else
+            {
+                <FastTab Title="常规">
+                    <Field Label="@PartyText" Value="@doc!.Contact" Importance="Importance.Promoted" />
+                    <Field Label="过账日期" Value="@doc.Date" Importance="Importance.Promoted" />
+                    <Field Label="@(Debit ? "参考的原发票" : "冲减的原发票")" Summary="@doc.AppliesToDocNo">
+                        @if (doc.AppliesToDocNo != null) { <MudLink Href="@($"/gl/doc/{doc.AppliesToDocNo}")" Typo="Typo.inherit">@doc.AppliesToDocNo</MudLink> }
+                    </Field>
+                    <Field Label="仓库" Value="@doc.Location" />
+                    <Field Label="币种" Value="@(doc.Currency ?? $"本位币（{ctx.BaseCurrency}）")" />
+                    @if (doc.CurrencyRate != null) { <Field Label="汇率（手填）" Value="@doc.CurrencyRate.Value.ToString("0.######")" /> }
+                    <Field Label="价格含税" Value="@(doc.PricesIncludeTax ? "是" : "否")" />
+                    <Field Label="外部单据号" Value="@doc.ExternalDocumentNo" />
+                    <Field Label="原因代码" Value="@doc.ReasonCode" />
+                    <Field Label="单据日期" Value="@(doc.DocumentDate ?? doc.Date)" />
+                    <Field Label="@(IsSales ? "销售员" : "采购员")" Value="@doc.Salesperson" />
+                    <Field Label="增值税日期" Value="@doc.VatDate" />
+                    @if (Debit) { <Field Label="到期日" Value="@(_posted?.DueDate ?? doc.DueDate)" /> }
+                    <Field Label="部门" Value="@doc.Dept" />
+                    <Field Label="项目" Value="@doc.Project" />
+                    <Field Label="备注" Value="@doc.Comment" />
+                    @if (!Debit) { <Field Label="按原成本冲回" Value="@(doc.ExactCostReversing ? "是" : "否")" /> }
+                    <Field Label="状态" Value="@doc.StatusText" />
+                    <Field Label="过账的单据" Summary="@doc.PostedDocNo">
+                        <MudLink Href="@($"/gl/doc/{doc.PostedDocNo}")" Typo="Typo.inherit">@doc.PostedDocNo</MudLink>
+                    </Field>
+                    @if (!Debit && _posted != null)
+                    {
+                        <Field Label="未核销" Value="@(_posted.Open == true ? Math.Abs(_posted.RemainingAmount ?? 0m).ToString("N2") : "已核销完")" Numeric="true" />
+                    }
+                </FastTab>
+                <AddressSection ReadOnly="true" Sales="IsSales" ShipTo="@doc.ShipTo" BillTo="@doc.BillTo" />
+            }
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Note" No="@_no" />
+        </ChildContent>
+    </CardPage>
+
+    <div class="ll-count-head">
+        <div class="ll-form-sec" style="margin:0">行（@(open ? Lines().Count() : doc!.Lines.Count)）</div>
+        <span class="ll-count-sum">
+            @(InclNow(open, doc) ? "行金额（含税）" : "不含税") <b>@net.ToString("N2")</b>
+            @if (open && InclNow(open, doc) && _totals is { Error: null } tn)
+            {
+                <span>　不含税 <b>@tn.Net.ToString("N2")</b></span>
+            }
+            @if (!open && _posted != null)
+            {
+                <span>@(doc!.PricesIncludeTax ? "" : $"　税额 {(_posted.TotalAmount - net):N2}")　含税合计 <b>@_posted.TotalAmount.ToString("N2")</b> @(_posted.Currency ?? ctx.BaseCurrency)</span>
+                @if (_posted.Currency != null && _posted.TotalAmountLcy is { } lcy) { <span>　本位币 <b>@lcy.ToString("N2")</b> @ctx.BaseCurrency</span> }
+            }
+            else if (open && _totals is { Error: null } t)
+            {
+                <span>　税额 <b>@t.Tax.ToString("N2")</b>　含税合计 <b>@t.Total.ToString("N2")</b> @t.Currency</span>
+                @if (t.TotalLcy is { } lcy) { <span>　本位币 <b>@lcy.ToString("N2")</b> @t.BaseCurrency</span> }
+            }
+            else if (open)
+            {
+                <span style="color:var(--ll-gray-600)">　税额、含税合计在能过账时算出@(_totals?.Error is { } why ? $"（{why}）" : "")</span>
+            }
+        </span>
+    </div>
+    <div class="ll-adj-wrap" @onfocusout="@(() => _auto?.Flush())">
+        <table class="ll-adj-table">
+            <thead>
+                <tr>
+                    <th style="width:36px">行</th>
+                    <th style="width:100px">类型</th>
+                    <th style="min-width:240px">@(Debit ? "商品 / 附加费 / 科目" : "商品 / 科目")</th>
+                    <th style="min-width:150px">说明</th>
+                    @if (tracked) { <th style="width:150px">批号 / 序列号</th> }
+                    @if (variants) { <th style="width:120px">变体</th> }
+                    <th style="width:60px">单位</th>
+                    <th class="num" style="width:100px">数量</th>
+                    <th class="num" style="width:120px">单价</th>
+                    <th class="num" style="width:90px">折扣%</th>
+                    <th style="width:170px">税</th>
+                    <th class="num" style="width:120px">金额</th>
+                    <th style="width:110px">部门</th>
+                    <th style="width:110px">项目</th>
+                    @if (open) { <th style="width:40px"></th> }
+                </tr>
+            </thead>
+            <tbody>
+                @if (open)
+                {
+                    @for (var n = 0; n < _lines.Count; n++)
+                    {
+                        var line = _lines[n];
+                        <tr>
+                            <td class="muted">@(n + 1)</td>
+                            <td>
+                                <MudSelect T="string" Value="line.Type" ValueChanged="@(v => SetType(line, v))" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                           ToStringFunc="TypeText">
+                                    <MudSelectItem T="string" Value="@("Item")">商品</MudSelectItem>
+                                    @if (Debit) { <MudSelectItem T="string" Value="@("Charge")">附加费</MudSelectItem> }
+                                    <MudSelectItem T="string" Value="@("Account")">科目</MudSelectItem>
+                                </MudSelect>
+                            </td>
+                            <td>
+                                @if (line.Type == "Item")
+                                {
+                                    <ItemPicker Value="line.Item" ValueChanged="@(i => PickItem(line, i))" Label="" Class="ll-adj-item" Where="@(i => !i.Blocked)" />
+                                    @if (line.OrigLine >= 0 && _appliesTo != null)
+                                    {
+                                        <div class="muted">@_appliesTo 第 @(line.OrigLine + 1) 行</div>
+                                    }
+                                }
+                                else if (line.Type == "Charge")
+                                {
+                                    <MudSelect T="string" Value="line.Charge" ValueChanged="@(v => PickCharge(line, v))" Placeholder="商品附加费" Clearable="true"
+                                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                                        @foreach (var ch in ctx.Charges) { <MudSelectItem T="string" Value="ch.No">@ch.No @ch.Description</MudSelectItem> }
+                                    </MudSelect>
+                                    @if (!IsSales)
+                                    {
+                                        <MudSelect T="ChargeAssignMethod?" Value="line.AssignMethod" ValueChanged="@(v => { line.AssignMethod = v; _auto?.EditedNow(); })"
+                                                   Placeholder="分摊方式" Clearable="true" ToStringFunc="MethodLabel" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-1">
+                                            @foreach (var am in AssignMethods) { <MudSelectItem T="ChargeAssignMethod?" Value="am">@MethodLabel(am)</MudSelectItem> }
+                                        </MudSelect>
+                                        <MudSelect T="string" SelectedValues="line.AssignTo" SelectedValuesChanged="@(v => { line.AssignTo = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
+                                                   Placeholder="分摊到哪些收货单 / 采购发票" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-1">
+                                            @foreach (var pd in ctx.InboundDocs) { <MudSelectItem T="string" Value="pd.No">@pd.No · @pd.Type · @pd.Contact · @pd.Date</MudSelectItem> }
+                                        </MudSelect>
+                                    }
+                                }
+                                else
+                                {
+                                    <AccountPicker Value="@line.Account" ValueChanged="@(a => PickAccount(line, a))" Label="" Class="ll-adj-item" />
+                                }
+                            </td>
+                            <td>
+                                <MudTextField T="string" Value="line.Description" ValueChanged="@(v => { line.Description = v; _auto?.EditedNow(); })"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </td>
+                            @if (tracked)
+                            {
+                                <td>
+                                    @if (line.Type == "Item" && line.Item?.Tracking is { } t && t != TrackingCode.None)
+                                    {
+                                        <MudTextField T="string" Value="line.Track" ValueChanged="@(v => { line.Track = v; _auto?.EditedNow(); })"
+                                                      Placeholder="@(t == TrackingCode.Serial ? "序列号" : "批号")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                        @if (t == TrackingCode.LotExpiry)
+                                        {
+                                            <DateField Value="line.Expiry" ValueChanged="@(d => { line.Expiry = d; _auto?.EditedNow(); })" Label="到期日期" Width="100%" />
+                                        }
+                                    }
+                                </td>
+                            }
+                            @if (variants)
+                            {
+                                <td>
+                                    @if (line.Type == "Item" && line.Item != null && VariantsOf(line.Item.Id) is { Count: > 0 } vs)
+                                    {
+                                        <MudSelect T="string" Value="line.Variant" ValueChanged="@(v => { line.Variant = v; _auto?.EditedNow(); })" Clearable="true"
+                                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                                            @foreach (var v in vs) { <MudSelectItem T="string" Value="v.Code">@v.Code @v.Description</MudSelectItem> }
+                                        </MudSelect>
+                                    }
+                                </td>
+                            }
+                            <td class="muted">@(line.Type == "Item" ? line.Unit ?? line.Item?.Unit : "")</td>
+                            <td class="num">
+                                @if (line.Type != "Account")
+                                {
+                                    <MudNumericField T="decimal" Value="line.Qty" ValueChanged="@(v => { line.Qty = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                }
+                            </td>
+                            <td class="num">
+                                @if (line.Type != "Account")
+                                {
+                                    <MudNumericField T="decimal?" Value="line.Price" ValueChanged="@(v => { line.Price = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                }
+                            </td>
+                            <td class="num">
+                                @if (line.Type != "Account")
+                                {
+                                    <MudNumericField T="decimal" Value="line.Disc" ValueChanged="@(v => { line.Disc = v; _auto?.Edited(); })" Min="0" Max="100" HideSpinButtons="true" Immediate="true"
+                                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                }
+                            </td>
+                            <td>
+                                <MudSelect T="string" SelectedValues="line.Taxes" SelectedValuesChanged="@(v => PickTaxes(line, v))" MultiSelection="true"
+                                           Placeholder="不带税" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var tx in ctx.Taxes) { <MudSelectItem T="string" Value="tx.Code">@tx.Code @tx.Name</MudSelectItem> }
+                                </MudSelect>
+                                @if (line.TaxFromItem)
+                                {
+                                    <div class="muted">@(line.Type == "Charge" ? "附加费默认的税" : "商品默认的税")</div>
+                                }
+                            </td>
+                            <td class="num">
+                                @if (line.Type != "Account")
+                                {
+                                    @(Amount(line) is var a && a != 0 ? a.ToString("N2") : "")
+                                }
+                                else
+                                {
+                                    <MudNumericField T="decimal?" Value="line.Amount" ValueChanged="@(v => { line.Amount = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                }
+                            </td>
+                            <td>
+                                <DimPicker Dimension="DEPT" Value="@line.Dept" ValueChanged="@(v => { line.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" />
+                            </td>
+                            <td>
+                                <DimPicker Dimension="PROJECT" Value="@line.Project" ValueChanged="@(v => { line.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" />
+                            </td>
+                            <td><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(line))" /></td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    @foreach (var l in doc!.Lines)
+                    {
+                        <tr>
+                            <td class="muted">@l.LineNo</td>
+                            <td>@TypeText(l.LineType)</td>
+                            <td>
+                                @(l.LineType switch { "Item" => l.Item, "Charge" => ChargeText(ctx, l.ChargeNo), _ => l.Account })
+                                @if (l.LineType == "Charge" && (l.AssignMethod != null || l.AssignToDocs.Count > 0))
+                                {
+                                    <div class="muted">@MethodLabel(l.AssignMethod)@(l.AssignToDocs.Count > 0 ? $" · {string.Join("、", l.AssignToDocs)}" : "")</div>
+                                }
+                                @if (l.OrigLine is { } ol && doc.AppliesToDocNo != null) { <div class="muted">@doc.AppliesToDocNo 第 @ol 行</div> }
+                            </td>
+                            <td>@l.Description</td>
+                            <td>@(string.Join(" ", new[] { l.LotNo, l.SerialNo, l.Expiry, l.VariantCode }.Where(x => !string.IsNullOrEmpty(x))))</td>
+                            <td class="muted">@l.UnitOfMeasure</td>
+                            <td class="num">@(l.LineType != "Account" ? l.Qty.ToString("0.###") : "")</td>
+                            <td class="num">@(l.LineType != "Account" ? l.UnitPrice.ToString("N2") : "")</td>
+                            <td class="num">@(l.LineDiscountPct != 0 ? l.LineDiscountPct.ToString("0.##") : "")</td>
+                            <td>@(l.Taxes.Count == 0 ? "不带税" : string.Join("、", l.Taxes))</td>
+                            <td class="num">@l.Amount.ToString("N2")</td>
+                            <td>@l.Dept</td>
+                            <td>@l.Project</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        @if (open)
+        {
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">加一行</MudButton>
+        }
+    </div>
+    @if (open)
+    {
+        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
+            边填边自动存成草稿，过账时才检查。科目、税由您在每行选；商品行、附加费行的税不动时按商品 / 附加费默认的税，清空就是不带税；商品单价不填按价格表取。
+            @if (Debit && !IsSales) { <span>附加费行分摊到已过账的收货单或采购发票上的商品；不选分摊到的单据时，分摊到参考的原发票。</span> }
+            @if (!Debit) { <span>选了冲减的原发票时，过账后自动核销到那张发票。</span> }
+        </MudText>
+    }
+
+    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账@(SideText)</MudText></TitleContent>
+        <DialogContent>
+            @if (_totals is { Error: { } why })
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">过账会被拒绝：@why</MudAlert>
+            }
+            else if (_totals is { } t)
+            {
+                <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 过账@(_contact == null ? "" : $"，{PartyText} {_contact}")：</MudText>
+                <MudText>@Lines().Count() 行，不含税 <b>@t.Net.ToString("N2")</b>，税额 <b>@t.Tax.ToString("N2")</b>，含税合计 <b>@t.Total.ToString("N2")</b> @t.Currency</MudText>
+                @if (t.TotalLcy is { } lcy) { <MudText>本位币 <b>@lcy.ToString("N2")</b> @t.BaseCurrency</MudText> }
+            }
+            <CorrectionBanner DraftNo="@_no" Chain="true" />
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_totals?.Error != null)">过账</MudButton>
+        </DialogActions>
+    </MudDialog>
+}
+
+@* ---------- 从已过账发票复制 ---------- *@
+<MudDialog @bind-Visible="_copyOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">从发票复制成@(SideText)</MudText></TitleContent>
+    <DialogContent>
+        <div class="ll-form-grid">
+            <MudSelect T="string" Value="_copyInvoice" ValueChanged="PickCopyInvoice" Label="已过账的发票" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var inv in Invoices(Ctx())) { <MudSelectItem T="string" Value="inv.No">@inv.No · @inv.Contact · @inv.Date</MudSelectItem> }
+            </MudSelect>
+            <DateField @bind-Value="_copyDate" Label="过账日期" Required="true" Width="100%" />
+            <MudSelect T="string" @bind-Value="_copyReason" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var r in Ctx().ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
+            </MudSelect>
+            <MudTextField T="string" @bind-Value="_copyExt" Label="外部单据号" Placeholder="不填按原发票" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            @if (!Debit)
+            {
+                <MudCheckBox T="bool" @bind-Value="_copyExact" Label="按原成本冲回" Color="Color.Primary" Dense="true" />
+            }
+        </div>
+        @if (_copyLines.Count > 0)
+        {
+            <div class="d-flex align-center justify-space-between mt-3">
+                <MudText Typo="Typo.subtitle2" Style="font-weight:600">选要复制的行和数量</MudText>
+                <MudButton Size="Size.Small" OnClick="FillCopy">全部填入@(Debit ? "开票数量" : "还能冲减的数量")</MudButton>
+            </div>
+            <table class="ll-adj-table">
+                <thead>
+                    <tr>
+                        <th style="width:44px">行</th>
+                        <th>商品</th>
+                        <th class="num" style="width:90px">开票数量</th>
+                        @if (!Debit) { <th class="num" style="width:110px">还能冲减</th> }
+                        <th class="num" style="width:110px">单价</th>
+                        <th style="width:120px">税</th>
+                        <th class="num" style="width:120px">本次数量</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var cl in _copyLines)
+                    {
+                        <tr>
+                            <td class="muted">@cl.Line.LineNo</td>
+                            <td>@cl.Line.Item</td>
+                            <td class="num">@cl.Line.Qty.ToString("0.###")</td>
+                            @if (!Debit) { <td class="num">@cl.Line.Open.ToString("0.###")</td> }
+                            <td class="num">@cl.Line.UnitPrice.ToString("N2")</td>
+                            <td>@(cl.Line.Taxes.Count == 0 ? "不带税" : string.Join("、", cl.Line.Taxes))</td>
+                            <td class="num">
+                                <MudNumericField T="decimal" @bind-Value="cl.Qty" Min="0" Max="@cl.Line.Open" HideSpinButtons="true" Immediate="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else if (_copyInvoice != null)
+        {
+            <MudText Class="mt-3" Style="color:var(--ll-gray-600)">这张发票没有可复制的商品行。</MudText>
+        }
+        @if (_copyErr != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_copyErr</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _copyOpen = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="RunCopy" Disabled="@(_copyInvoice == null)">复制成草稿</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* ---------- 核销（已过账的贷项通知单） ---------- *@
+<MudDialog @bind-Visible="_applyOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">核销 @_applyNo</MudText></TitleContent>
+    <DialogContent>
+        <MudText Class="mb-2">还没核销的金额 <b>@_applyRemaining.ToString("N2")</b>（@_applyContact）</MudText>
+        <MudSelect T="int" @bind-Value="_applyEntry" Label="核销到的发票 / 借项通知单" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   ToStringFunc="@(no => _applyCandidates.FirstOrDefault(e => e.No == no) is { } e ? $"{e.DocNo} · {e.Date:yyyy-MM-dd} · 未结 {Math.Abs(e.Remaining):N2}" : "")">
+            @foreach (var e in _applyCandidates)
+            {
+                <MudSelectItem T="int" Value="@e.No">@e.DocNo · @e.Date.ToString("yyyy-MM-dd") · 未结 @Math.Abs(e.Remaining).ToString("N2")</MudSelectItem>
+            }
+        </MudSelect>
+        <MudNumericField T="decimal?" @bind-Value="_applyAmount" Label="核销金额" Placeholder="不填按能核销的最大金额" Min="0" HideSpinButtons="true"
+                         Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        <DateField @bind-Value="_applyDate" Label="核销日期" Required="true" Width="100%" />
+        @if (_applyCandidates.Count == 0) { <MudText Class="mt-2" Style="color:var(--ll-gray-600)">这个@(PartyText)没有未结清的发票或借项通知单。</MudText> }
+        @if (_applyErr != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_applyErr</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _applyOpen = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="@(_applyEntry == 0)" OnClick="RunApply">核销</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// 借项通知单（true）或贷项通知单（false）。
+    [Parameter] public bool Debit { get; set; }
+    [Parameter] public string? SideSeg { get; set; }
+    [Parameter] public string? No { get; set; }
+
+    /// ?side=sales / ?side=purchase on the list (opened from the 销售 or 采购 menu).
+    string? SideQuery => System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query)["side"];
+    bool IsSales => (_draftSide ?? SideSeg ?? SideQuery) != "purchase";
+    string SideKey => IsSales ? "sales" : "purchase";
+    string KindText => Debit ? "借项通知单" : "贷项通知单";
+    string SideText => (IsSales ? "销售" : "采购") + KindText;
+    string PartyText => IsSales ? "客户" : "供应商";
+    string ListBase => Debit ? "/trade/debit-notes" : "/trade/credit-memos";
+    string CardBase => $"{ListBase}/{SideKey}";
+
+    NoteCardData? _ctx;
+    NoteCardData Ctx() => _ctx ??= Notes.NoteCardPage(Book.Me);
+
+    IEnumerable<PartyPick> Parties(NoteCardData ctx) => ctx.Parties.Where(p => IsSales ? p.IsCustomer : p.IsVendor);
+
+    /// 这一边的已过账发票；选了往来方时只列它的。
+    IEnumerable<NoteInvoicePick> Invoices(NoteCardData ctx) =>
+        ctx.Invoices.Where(i => i.Side == SideKey && (No == null || _contact == null || i.Contact == _contact));
+
+    /// This page's draft (any status), or null (new and not saved yet, or missing).
+    DraftNoteView? Find()
+    {
+        if (_no == null) return null;
+        try { return Notes.NoteDraft(Book.Me, Debit, _no); }
+        catch (Exception) { return null; }
+    }
+
+    static string TypeText(string t) => t switch { "Item" => "商品", "Charge" => "附加费", _ => "科目" };
+
+    static string ChargeText(NoteCardData ctx, string? no) =>
+        no == null ? "" : ctx.Charges.FirstOrDefault(c => c.No == no) is { } c ? $"{c.No} {c.Description}" : no;
+
+    static readonly ChargeAssignMethod?[] AssignMethods = [ChargeAssignMethod.Equally, ChargeAssignMethod.Amount, ChargeAssignMethod.Weight, ChargeAssignMethod.Volume];
+
+    static string MethodLabel(ChargeAssignMethod? m) => m switch
+    {
+        ChargeAssignMethod.Equally => "平均分摊", ChargeAssignMethod.Amount => "按金额分摊", ChargeAssignMethod.Weight => "按重量分摊",
+        ChargeAssignMethod.Volume => "按体积分摊", ChargeAssignMethod.Manual => "逐条分摊", _ => ""
+    };
+
+    /// 商品的变体（账套设置里有的、没冻结的）。
+    List<Ledgerline.Domain.BcConfig.ItemVariant>? _variantList;
+    List<Ledgerline.Domain.BcConfig.ItemVariant> VariantsOf(int itemId)
+    {
+        if (_variantList == null)
+        {
+            try { _variantList = Config.ListItemVariants(Book.Me).Where(v => !v.Blocked).ToList(); }
+            catch (Exception) { _variantList = []; }
+        }
+        return _variantList.Where(v => v.ItemId.Value == itemId).ToList();
+    }
+
+    class LineEdit
+    {
+        /// "Item" / "Account" / "Charge"
+        public string Type { get; set; } = "Item";
+        public Item? Item { get; set; }
+        public string? Account { get; set; }
+        /// 行折扣 %（0 = 没有）。
+        public decimal Disc { get; set; }
+        public string? Charge { get; set; }
+        public ChargeAssignMethod? AssignMethod { get; set; }
+        public List<string> AssignTo { get; set; } = [];
+        public string? Description { get; set; }
+        public string? Track { get; set; }
+        public DateTime? Expiry { get; set; }
+        public string? Unit { get; set; }
+        public string? Variant { get; set; }
+        public decimal Qty { get; set; }
+        public decimal? Price { get; set; }
+        public decimal? Amount { get; set; }
+        public List<string> Taxes { get; set; } = [];
+        /// 会计动过这行的税（之后照选的存，不再按默认）。
+        public bool TaxChosen { get; set; }
+        /// 下次保存时税不传（null），由领域按商品 / 附加费的默认税填。
+        public bool TaxDefault { get; set; }
+        /// 现在的税是按商品 / 附加费默认填的。
+        public bool TaxFromItem { get; set; }
+        /// 原发票上的行（从 0 起，-1 = 没有）和原商品分录号：从发票复制来的行带着。
+        public int OrigLine { get; set; } = -1;
+        public int OrigIleNo { get; set; }
+        public string? Dept { get; set; }
+        public string? Project { get; set; }
+    }
+
+    List<LineEdit> _lines = [new()];
+    DateTime? _date, _vatDate, _due, _docDate;
+    decimal? _rate;
+    bool _incl;
+    string? _person, _shipTo, _billTo;
+    bool InclNow(bool open, DraftNoteView? doc) => open ? _incl : doc?.PricesIncludeTax == true;
+    string? _contact, _location, _currency, _ext, _appliesTo, _reason, _dept, _project, _comment, _err;
+    bool _exact = true;
+    bool _confirm;
+    string? _shown;
+    /// 草稿的方向（打开已有草稿时按草稿，不按地址）。
+    string? _draftSide;
+    /// The draft being edited: from the address, or set when a new one is first saved.
+    string? _no;
+    AutoSave? _auto;
+    NoteTotalsView? _totals;
+    PostedNoteView? _posted;
+
+    protected override void OnParametersSet()
+    {
+        var key = Nav.Uri;
+        if (_shown == key) return;
+        _shown = key; _err = null; _listCols = null; _links = null; _ctx = null; _draftSide = null;
+        _no = No is null or "new" ? null : No;
+        _auto?.Reset();
+        Load();
+    }
+
+    /// 把这张草稿（_no）读到页面上；没有就是空白新单。
+    void Load()
+    {
+        _totals = null; _posted = null;
+        if (Find() is { } d)
+        {
+            _draftSide = d.Side;
+            _date = DateTime.Parse(d.Date);
+            _contact = d.Contact; _location = d.Location; _currency = d.Currency; _ext = d.ExternalDocumentNo; _appliesTo = d.AppliesToDocNo;
+            _reason = d.ReasonCode; _exact = d.ExactCostReversing; _dept = d.Dept; _project = d.Project; _comment = d.Comment;
+            _vatDate = d.VatDate == null ? null : DateTime.Parse(d.VatDate);
+            _due = d.DueDate == null ? null : DateTime.Parse(d.DueDate);
+            _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate); _rate = d.CurrencyRate; _incl = d.PricesIncludeTax; _person = d.Salesperson;
+            _shipTo = d.ShipTo; _billTo = d.BillTo;
+            var items = Inventory.ItemChoices(Book.Me);
+            _lines = d.Lines.Select(l => new LineEdit
+            {
+                Type = l.LineType, Item = l.ItemId is { } iid ? items.FirstOrDefault(i => i.Id == iid) : null, Account = l.AccountId != null ? AccountCode(l) : null,
+                Charge = l.ChargeNo, AssignMethod = l.AssignMethod, AssignTo = l.AssignToDocs.ToList(),
+                Description = l.Description == "" ? null : l.Description, Track = l.LotNo ?? l.SerialNo,
+                Expiry = l.Expiry == null ? null : DateTime.Parse(l.Expiry), Unit = l.UnitOfMeasure, Variant = l.VariantCode,
+                Qty = l.Qty, Price = l.LineType != "Account" ? l.UnitPrice : null, Amount = l.LineType == "Account" ? l.Amount : null, Disc = l.LineDiscountPct,
+                Taxes = l.Taxes.ToList(), OrigLine = l.OrigLine is { } ol ? ol - 1 : -1, OrigIleNo = l.OrigIleNo ?? 0, Dept = l.Dept, Project = l.Project
+            }).ToList();
+            if (d.Status == NoteStatus.Draft.ToString())
+            {
+                _lines.Add(new());
+                LoadTotals();
+            }
+            else if (d.PostedDocNo != null)
+            {
+                try { _posted = Notes.Note(Book.Me, Debit, d.PostedDocNo) as PostedNoteView; }
+                catch (Exception) { _posted = null; }
+            }
+        }
+        else
+        {
+            var ctx = Ctx();
+            _date = ctx.PostDate; _contact = null; _currency = null; _ext = null; _appliesTo = null; _reason = null; _exact = true;
+            _dept = null; _project = null; _comment = null; _vatDate = null; _due = null; _docDate = null; _rate = null; _incl = false; _person = null; _shipTo = null; _billTo = null; _lines = [new()];
+            _location = ctx.DefaultLocation;
+        }
+    }
+
+    /// 草稿行上的科目代码（视图里是「代码 名称」）。
+    static string? AccountCode(DraftNoteLineView l) => l.Account?.Split(' ', 2)[0];
+
+    // ---------- list ----------
+    string _filter = "all";
+    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("draft", "草稿"), ("posted", "已过账"), ("unapplied", "已过账、未核销完")];
+
+    /// 列表的一行：草稿或已过账的通知单。No = 草稿号（直接过账、没有草稿的为过账单号）。
+    public sealed record NoteRow(string No, string Href, string Date, string Status, string? Contact, int ContactId, string? AppliesTo, string? Reason,
+        string? Currency, decimal Net, decimal? Gross, decimal? Remaining, string? PostedNo, string? Ext);
+
+    List<NoteRow> ListRows()
+    {
+        var rows = new List<NoteRow>();
+        foreach (var v in Notes.Notes(Book.Me, Debit, SideKey, null))
+        {
+            if (v is DraftNoteView d)
+                rows.Add(new NoteRow(d.No, $"{CardBase}/{d.No}", d.Date, "草稿", d.Contact, d.ContactId, d.AppliesToDocNo, d.ReasonCode, d.Currency,
+                    d.TotalAmount, null, null, null, d.ExternalDocumentNo));
+            else if (v is PostedNoteView p)
+                rows.Add(new NoteRow(p.DraftNo ?? p.No, p.DraftNo != null ? $"{CardBase}/{p.DraftNo}" : $"/gl/doc/{p.No}", p.Date, "已过账", p.Contact, p.ContactId,
+                    p.AppliesToDocNo, p.ReasonCode, p.Currency, p.Lines.Sum(l => Math.Abs(l.NetAmount)), p.TotalAmount,
+                    Debit ? null : p.Open == true ? Math.Abs(p.RemainingAmount ?? 0m) : 0m, p.No, p.ExternalDocumentNo));
+        }
+        return rows.Where(r => _filter switch
+            {
+                "draft" => r.PostedNo == null,
+                "posted" => r.PostedNo != null,
+                "unapplied" => r.Remaining is > 0m,
+                _ => true
+            })
+            .OrderByDescending(r => r.PostedNo == null).ThenByDescending(r => r.Date).ThenByDescending(r => r.No).ToList();
+    }
+
+    List<(string, Action)> ListActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
+        return l;
+    }
+
+    RenderFragment ListBar => __builder =>
+    {
+        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
+                @foreach (var (key, label) in Filters.Where(f => !Debit || f.Key != "unapplied")) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
+            </MudSelect>
+        </FilterButton>
+    };
+
+    List<DataCol<NoteRow>> ListCols => _listCols ??= Columns();
+    List<DataCol<NoteRow>>? _listCols;
+
+    List<DataCol<NoteRow>> Columns()
+    {
+        var cols = new List<DataCol<NoteRow>>
+        {
+            DataCol<NoteRow>.Text("no", "编号", r => r.No, MinWidth: 90, Href: r => r.Href),
+            DataCol<NoteRow>.Text("date", "过账日期", r => r.Date, MinWidth: 96),
+            DataCol<NoteRow>.Text("contact", PartyText, r => r.Contact ?? "", MinWidth: 140),
+            DataCol<NoteRow>.Text("status", "状态", r => r.Status, MinWidth: 70, Cell: StatusCell),
+            DataCol<NoteRow>.Text("orig", Debit ? "参考的原发票" : "冲减的原发票", r => r.AppliesTo ?? "", Href: r => r.AppliesTo == null ? null : $"/gl/doc/{r.AppliesTo}"),
+            DataCol<NoteRow>.Text("currency", "币种", r => r.Currency ?? ""),
+            DataCol<NoteRow>.Number("net", "不含税", r => r.Net, Format: "N2"),
+            DataCol<NoteRow>.Number("gross", "含税合计", r => r.Gross ?? 0m, Format: "N2", BlankZero: true),
+        };
+        if (!Debit)
+            cols.Add(DataCol<NoteRow>.Number("remaining", "未核销", r => r.Remaining ?? 0m, Format: "N2", BlankZero: true, Cell: ApplyCell));
+        cols.Add(DataCol<NoteRow>.Text("reason", "原因代码", r => r.Reason ?? ""));
+        cols.Add(DataCol<NoteRow>.Text("ext", "外部单据号", r => r.Ext ?? ""));
+        cols.Add(DataCol<NoteRow>.Text("doc", "过账的单据", r => r.PostedNo ?? "", Href: r => r.PostedNo == null ? null : $"/gl/doc/{r.PostedNo}"));
+        cols.Add(DataCol<NoteRow>.Text("corrects", "更正自", r => Links.GetValueOrDefault(r.No) ?? "", MinWidth: 90,
+            Href: r => Links.TryGetValue(r.No, out var o) ? PostedDocActions.PostedHref(o) : null));
+        return cols;
+    }
+
+    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    IReadOnlyDictionary<string, string> Links => _links ??= Posted.CorrectionLinks(Book.Me);
+    IReadOnlyDictionary<string, string>? _links;
+
+    RenderFragment StatusCell(NoteRow r) => __builder =>
+    {
+        <span class="ll-count-tag @(r.PostedNo == null ? "open" : "")">@r.Status</span>
+    };
+
+    RenderFragment ApplyCell(NoteRow r) => __builder =>
+    {
+        @if (r.Remaining is > 0m and var rem)
+        {
+            <span>@rem.ToString("N2")</span>
+            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Class="ml-1"
+                       OnClick="@(() => OpenApply(r.PostedNo!, r.ContactId, r.Contact, r.AppliesTo, rem))">核销</MudButton>
+        }
+    };
+
+    // ---------- card ----------
+    /// Lines with an item, a charge or an account (what the totals, the post button and the confirmation count).
+    IEnumerable<LineEdit> Lines() => _lines.Where(l => l.Type switch { "Item" => l.Item != null, "Charge" => l.Charge != null, _ => l.Account != null });
+
+    /// Lines with anything typed: the draft keeps them all, even without an item, charge, account or amount yet.
+    IEnumerable<LineEdit> Typed() => _lines.Where(l => l.Item != null || l.Account != null || l.Charge != null || l.Qty != 0 || l.Price != null || l.Amount != null
+        || l.Taxes.Count > 0 || l.AssignMethod != null || l.AssignTo.Count > 0 || !string.IsNullOrWhiteSpace(l.Description) || !string.IsNullOrWhiteSpace(l.Track)
+        || !string.IsNullOrWhiteSpace(l.Dept) || !string.IsNullOrWhiteSpace(l.Project));
+
+    static decimal Amount(LineEdit l) => l.Type != "Account" ? Money.Round(l.Qty * (l.Price ?? 0) * (100 - l.Disc) / 100) : l.Amount ?? 0;
+
+    void PickContact(string? name)
+    {
+        _contact = name;
+        // The document takes the party card's currency (BC copies it onto the document); the accountant can still change it.
+        if (name != null && Ctx().Parties.FirstOrDefault(p => p.Name == name) is { } p)
+        {
+            _currency = p.Currency == "" ? null : p.Currency;
+            (_incl, var person) = LedgerSvc.PartyDocDefaults(Book.Me, name, IsSales);
+            _person = person ?? _person;
+            (_, _shipTo, _billTo) = LedgerSvc.DocAddresses(Book.Me, name, _location, IsSales);
+        }
+        if (_appliesTo != null && name != null && Ctx().Invoices.FirstOrDefault(i => i.No == _appliesTo) is { } inv && inv.Contact != name) _appliesTo = null;
+        _auto?.EditedNow();
+    }
+
+    /// 选了原发票：还没选往来方时，往来方、币种、仓库跟那张发票。
+    void PickInvoice(string? no)
+    {
+        _appliesTo = no;
+        if (no != null && Ctx().Invoices.FirstOrDefault(i => i.No == no) is { } inv && _contact == null)
+        {
+            _contact = inv.Contact;
+            _currency = inv.Currency;
+            if (inv.Location != null) _location = inv.Location;
+        }
+        if (no == null) foreach (var l in _lines) { l.OrigLine = -1; l.OrigIleNo = 0; }
+        _auto?.EditedNow();
+    }
+
+    void SetType(LineEdit line, string type)
+    {
+        if (line.Type == type) return;
+        line.Type = type;
+        line.Item = null; line.Account = null; line.Track = null; line.Expiry = null; line.Qty = 0; line.Price = null; line.Amount = null;
+        line.Charge = null; line.AssignMethod = null; line.AssignTo = []; line.Unit = null; line.Variant = null; line.OrigLine = -1; line.OrigIleNo = 0;
+        ResetTax(line);
+        _auto?.EditedNow();
+    }
+
+    /// 换了商品 / 附加费：会计没动过税的，税重新按默认取。
+    void ResetTax(LineEdit line)
+    {
+        if (line.TaxChosen) return;
+        line.Taxes = [];
+        line.TaxFromItem = false;
+        line.TaxDefault = true;
+    }
+
+    void PickTaxes(LineEdit line, IEnumerable<string> codes)
+    {
+        line.Taxes = codes.ToList();
+        line.TaxChosen = true; line.TaxDefault = false; line.TaxFromItem = false;
+        _auto?.EditedNow();
+    }
+
+    void PickCharge(LineEdit line, string? no)
+    {
+        line.Charge = no;
+        if (no != null && line.Qty == 0) line.Qty = 1;
+        ResetTax(line);
+        if (no != null && _lines[^1] == line) _lines.Add(new() { Type = "Charge" });
+        _auto?.EditedNow();
+    }
+
+    void PickItem(LineEdit line, Item? i)
+    {
+        line.Item = i;
+        line.Price = null; line.Track = null; line.Expiry = null; line.Unit = null; line.Variant = null; line.OrigLine = -1; line.OrigIleNo = 0;
+        if (i != null && line.Qty == 0) line.Qty = 1;
+        ResetTax(line);
+        if (i != null && _lines[^1] == line) _lines.Add(new());
+        _auto?.EditedNow();
+    }
+
+    void PickAccount(LineEdit line, string? code)
+    {
+        line.Account = code;
+        if (code != null && _lines[^1] == line) _lines.Add(new() { Type = "Account" });
+        _auto?.EditedNow();
+    }
+
+    /// A blank line holds nothing to save; whatever is still waiting is saved now.
+    void AddLine()
+    {
+        _lines.Add(new() { Type = _lines.LastOrDefault()?.Type ?? "Item" });
+        _auto?.Flush();
+    }
+
+    void RemoveLine(LineEdit line)
+    {
+        _lines.Remove(line);
+        if (_lines.Count == 0) _lines.Add(new());
+        _auto?.EditedNow();
+    }
+
+    NoteDraftReq Req() => new(SideKey, _contact ?? "", _date ?? DateTime.Today, _location, _currency ?? "", _ext, _appliesTo, _reason, _exact,
+        Typed().Select(l =>
+        {
+            var taxes = l.TaxDefault ? null : l.Taxes.ToList();
+            var dept = string.IsNullOrWhiteSpace(l.Dept) ? null : l.Dept;
+            var project = string.IsNullOrWhiteSpace(l.Project) ? null : l.Project;
+            if (l.Type == "Charge")
+                return new NoteDraftLineReq("Charge", Charge: l.Charge, Description: l.Description, Qty: l.Qty, UnitPrice: l.Price, Taxes: taxes,
+                    AssignTo: l.AssignTo.ToList(), AssignMethod: l.AssignMethod ?? ChargeAssignMethod.None, Dept: dept, Project: project,
+                    LineDiscountPct: l.Disc == 0 ? null : l.Disc);
+            if (l.Type == "Account")
+                return new NoteDraftLineReq("Account", Account: l.Account, Description: l.Description, Amount: l.Amount, Taxes: l.Taxes.ToList(),
+                    Dept: dept, Project: project);
+            var t = l.Item?.Tracking ?? TrackingCode.None;
+            var track = l.Track?.Trim();
+            return new NoteDraftLineReq("Item", Item: l.Item is { } it ? (it.No != "" ? it.No : it.Name) : null, Description: l.Description,
+                Qty: l.Qty, UnitPrice: l.Price, Taxes: taxes,
+                Lot: t.UsesLot() && !string.IsNullOrEmpty(track) ? track : null, Serial: t == TrackingCode.Serial && !string.IsNullOrEmpty(track) ? track : null,
+                Expiry: t == TrackingCode.LotExpiry ? l.Expiry : null, UnitOfMeasure: l.Unit, VariantCode: l.Variant,
+                OrigLine: l.OrigLine >= 0 ? l.OrigLine : null, OrigIleNo: l.OrigIleNo != 0 ? l.OrigIleNo : null, Dept: dept, Project: project,
+                LineDiscountPct: l.Disc == 0 ? null : l.Disc);
+        }).ToList(),
+        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo);
+
+    /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address); default prices,
+    /// default taxes and units come back onto the page. Returns null when saved, else the reason.
+    string? SaveDraft()
+    {
+        if (_date == null) return "要填过账日期";
+        var typed = Typed().ToList();
+        DraftNoteView d;
+        try { d = Notes.SaveNote(Book.Me, Debit, _no, Req()); }
+        catch (Exception ex) { return ex.Message; }
+        for (var i = 0; i < typed.Count && i < d.Lines.Count; i++)
+        {
+            var l = typed[i];
+            var saved = d.Lines[i];
+            if (l.Type == "Item" && l.Price == null && l.Item != null) l.Price = saved.UnitPrice;
+            if (l.Type == "Item") l.Unit = saved.UnitOfMeasure;
+            if (l.TaxDefault)
+            {
+                l.Taxes = saved.Taxes.ToList();
+                l.TaxDefault = false;
+                l.TaxFromItem = l.Taxes.Count > 0;
+            }
+        }
+        if (_no == null)
+        {
+            _no = d.No;
+            _auto?.UseUrl($"{CardBase}/{d.No}");
+        }
+        LoadTotals();
+        return null;
+    }
+
+    void AfterSave() => StateHasChanged();
+
+    /// 合计：按草稿试过账一遍（没存过的新单没有）。
+    void LoadTotals()
+    {
+        if (_no is not { } no) { _totals = null; return; }
+        try { _totals = Notes.NoteTotals(Book.Me, no); }
+        catch (Exception ex) { _totals = new NoteTotalsView(ex.Message, 0m, 0m, 0m, "", null, ""); }
+    }
+
+    /// 过账前：先存下还没存的，再按草稿试过账一遍给出确认（不保存）。
+    void AskPost()
+    {
+        _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no == null) return;
+        LoadTotals();
+        _confirm = true;
+    }
+
+    /// 过账: whatever is still waiting is saved first, then the draft posts.
+    void Post()
+    {
+        _confirm = false;
+        _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no is not { } no) return;
+        PostedNoteView posted;
+        try { posted = Notes.PostNote(Book.Me, Debit, no, null); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _auto?.Reset();
+        Snackbar.Add($"{no} 已过账，{KindText} {posted.No}", Severity.Success);
+        Load();
+    }
+
+    async Task Delete()
+    {
+        if (_no is not { } no) return;
+        var ok = await Dialogs.ShowMessageBoxAsync($"删除{SideText}草稿", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        _err = null;
+        try { Notes.DeleteNote(Book.Me, Debit, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _auto?.Reset();
+        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Nav.NavigateTo($"{ListBase}?side={SideKey}");
+    }
+
+    // ---------- 从发票复制 ----------
+    sealed class CopyLine
+    {
+        public required InvoiceCopyLineView Line { get; init; }
+        public decimal Qty { get; set; }
+    }
+
+    bool _copyOpen, _copyExact = true;
+    string? _copyInvoice, _copyReason, _copyExt, _copyErr;
+    DateTime? _copyDate;
+    List<CopyLine> _copyLines = [];
+
+    void OpenCopy()
+    {
+        _ctx = null;
+        _copyErr = null; _copyInvoice = null; _copyReason = null; _copyExt = null; _copyExact = true; _copyLines = [];
+        _copyDate = Ctx().PostDate;
+        _copyOpen = true;
+    }
+
+    void PickCopyInvoice(string? no)
+    {
+        _copyInvoice = no;
+        _copyErr = null;
+        _copyLines = [];
+        if (no == null) return;
+        try
+        {
+            _copyLines = Notes.InvoiceCopyLines(Book.Me, no, Debit).Where(l => Debit || l.Open > 0m).Select(l => new CopyLine { Line = l }).ToList();
+        }
+        catch (Exception ex) { _copyErr = ex.Message; }
+    }
+
+    void FillCopy()
+    {
+        foreach (var cl in _copyLines) cl.Qty = cl.Line.Open;
+    }
+
+    void RunCopy()
+    {
+        _copyErr = null;
+        if (_copyInvoice is not { } inv) return;
+        var picked = _copyLines.Where(l => l.Qty > 0m).Select(l => new GlBook.ReturnLineReq(l.Line.LineNo, l.Qty)).ToList();
+        if (picked.Count == 0) { _copyErr = "要在本次数量里填上要复制的数量"; return; }
+        NoteView v;
+        try
+        {
+            v = Notes.CopyFromInvoice(Book.Me, Debit, new CopyFromInvoiceReq(inv, _copyDate ?? Ctx().PostDate, _copyReason,
+                string.IsNullOrWhiteSpace(_copyExt) ? null : _copyExt.Trim(), _copyExact, picked));
+        }
+        catch (Exception ex) { _copyErr = ex.Message; return; }
+        _copyOpen = false;
+        if (v is DraftNoteView d)
+        {
+            Snackbar.Add($"已从 {inv} 复制成草稿 {d.No}", Severity.Success);
+            Nav.NavigateTo($"{ListBase}/{d.Side}/{d.No}");
+        }
+    }
+
+    // ---------- 核销 ----------
+    sealed record CvPick(int No, string DocNo, DateTime Date, decimal Remaining);
+
+    bool _applyOpen;
+    string _applyNo = "";
+    string? _applyContact;
+    decimal _applyRemaining;
+    List<CvPick> _applyCandidates = [];
+    int _applyEntry;
+    decimal? _applyAmount;
+    DateTime? _applyDate;
+    string? _applyErr;
+
+    void OpenApply(string postedNo, int contactId, string? contact, string? appliesTo, decimal remaining)
+    {
+        _applyErr = null;
+        _applyNo = postedNo;
+        _applyContact = contact;
+        _applyRemaining = remaining;
+        _applyAmount = null;
+        var side = IsSales ? CvSide.Customer : CvSide.Vendor;
+        _applyCandidates = Notes.NotePage(Book.Me, false).OpenEntries
+            .Where(e => e.Side == side && e.ContactId == contactId)
+            .OrderByDescending(e => appliesTo != null && e.DocNo.Equals(appliesTo, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(e => e.Date)
+            .Select(e => new CvPick(e.No, e.DocNo, e.Date, e.Remaining))
+            .ToList();
+        _applyEntry = 0;
+        _applyDate = Ledger.DefaultPostDate(Book.Me);
+        _applyOpen = true;
+    }
+
+    void RunApply()
+    {
+        _applyErr = null;
+        if (_applyEntry <= 0) return;
+        CreditMemoAppliedView applied;
+        try
+        {
+            applied = Notes.ApplyCreditMemo(Book.Me, _applyNo, new ApplyCreditMemoReq(
+                [new ApplyCreditMemoTargetReq(EntryNo: _applyEntry, Amount: _applyAmount)], _applyDate ?? Ledger.DefaultPostDate(Book.Me)));
+        }
+        catch (Exception ex) { _applyErr = ex.Message; return; }
+        _applyOpen = false;
+        var target = _applyCandidates.FirstOrDefault(e => e.No == _applyEntry)?.DocNo;
+        Snackbar.Add($"{_applyNo} 已核销到 {target}（核销号 #{applied.ApplicationNo}）", Severity.Success);
+        if (No != null) Load();
+    }
+}

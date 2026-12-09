@@ -112,7 +112,8 @@ public partial class GlBook
         }
         if (needs != null)
             foreach (var l in d.Lines)
-                if (StockItem(l) is { } item && !needs(l))
+                // A credit memo line taking an invoice off a receipt / shipment (撤销开票) moves no stock.
+                if (StockItem(l) is { } item && !needs(l) && !(d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo && (l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0)))
                     throw new ValidationDomainException(string.Format(why, item.Name));
 
         // 严格采购定价校验: a purchase line's unit price must be the price list's price for the vendor, item, currency, quantity

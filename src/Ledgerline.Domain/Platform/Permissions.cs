@@ -70,11 +70,11 @@ public static class Permissions
 
         new(ArRead, "应收", "read", "查看应收", "查看客户档案、应收分类账与账龄"),
         new(ArWrite, "应收", "write", "录单收款", "新增客户、开具销售发票与直接收款单"),
-        new(ArApply, "应收", "apply", "应收核销", "核销/撤销核销客户往来分录、发出催款单"),
+        new(ArApply, "应收", "apply", "应收核销", "核销/冲销核销客户往来分录、发出催款单"),
 
         new(ApRead, "应付", "read", "查看应付", "查看供应商档案、应付分类账与账龄"),
         new(ApWrite, "应付", "write", "录单付款", "新增供应商、录入采购发票/费用账单与直接付款单"),
-        new(ApApply, "应付", "apply", "应付核销", "核销/撤销核销供应商往来分录"),
+        new(ApApply, "应付", "apply", "应付核销", "核销/冲销核销供应商往来分录"),
 
         new(BankRead, "银行", "read", "查看银行", "查看银行账户、银行流水与余额"),
         new(BankWrite, "银行", "write", "管理银行账户", "新增银行账户、修改账户代码与外币设置"),

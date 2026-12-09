@@ -98,6 +98,8 @@ public class GlLine
     public ItemId ItemId { get; set; }
     public decimal Qty { get; set; }
     public decimal Price { get; set; }
+    /// 行折扣 %（0 = 没有折扣）：行金额 = 数量 × 单价 × (1 − 折扣 %)，过账、算税都用折后金额。
+    public decimal LineDiscountPct { get; set; }
     /// Taxes applied to this line (immutable Tax.Id list: VAT, WHT, compound taxes, fixed taxes, etc.).
     public List<int> TaxIds { get; set; } = new();
     // Journal lines
@@ -144,6 +146,10 @@ public class GlLine
     public string? ChargeNo { get; set; }
     public ChargeAssignMethod AssignMethod { get; set; }
     public List<ChargeAssign> Assign { get; set; } = new();
+    /// Recorded at posting on a 附加费 line: the purchase account its amount went to and the 直接成本应用科目 its assignments
+    /// credited (a reversal posts back to exactly these).
+    public AccountId ChargeAccountId { get; set; }
+    public AccountId DirectCostAppliedId { get; set; }
     /// Invoice line made from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): the receipt's item ledger entry.
     public int ReceiptIleNo { get; set; }
     /// Sales invoice line made from a posted sales shipment line (BC: 获取发货行 / Get Shipment Lines): the shipment's item ledger entry.
@@ -202,11 +208,23 @@ public class GlDoc
     public bool Correction { get; set; }
     /// 增值税日期 (VAT Date): which VAT return period the document's VAT belongs to; blank = the posting date.
     public DateTime? VatDate { get; set; }
-    /// 单据日期 (Document Date): a parallel currency translated at the document date takes its rate; blank = the posting date.
+    /// 单据日期 (Document Date): blank = the posting date. As BC: the due date and payment discount date count from it, the
+    /// customer / vendor ledger entry carries it, a parallel currency translated at the document date takes its rate; the
+    /// posting period checks and the VAT date stay on the posting date.
     public DateTime? DocumentDate { get; set; }
     /// 币种 (blank = LCY) and the rate it posted at: 1 unit = Rate LCY. Line prices are in the document's currency.
     public string Currency { get; set; } = "";
     public decimal Rate { get; set; } = 1;
+    /// 汇率 the accountant typed on the document (null = the 货币汇率表 rate on the posting date). When set, posting takes it
+    /// as Rate for every conversion to LCY.
+    public decimal? EnteredRate { get; set; }
+    /// 价格含税：行金额（数量 × 单价 × (1 − 折扣 %)）是含税价，税从里面倒算出来（false = 不含税，和以前一样）。
+    public bool PricesIncludeTax { get; set; }
+    /// 销售员 / 采购员代码（Salespeople 里的；空 = 没有）。往来分录也带上它。
+    public string? Salesperson { get; set; }
+    /// 地址快照（不影响总账）：销售 = 收货地址 / 开票地址；采购 = 收货（交货）地址 / 供应商地址。空 = 没有。
+    public string? ShipTo { get; set; }
+    public string? BillTo { get; set; }
     /// 付款条件, and what it gave: 到期日, 付款折扣日期, 付款折扣 %.
     public string PaymentTerms { get; set; } = "";
     public DateTime? DueDate { get; set; }

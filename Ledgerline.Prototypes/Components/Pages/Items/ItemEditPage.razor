@@ -3,13 +3,15 @@
 @inject UiBook Book
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
-@inject IJSRuntime JS
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 @* 新建 / 编辑商品, one page for both (BC: the item card). New items may start from a template (category, costing, groups,
-   taxes); saving goes through GlOps.AddItem / SetItem, which log each change, then opens the item's card. *@
+   taxes); saving goes through GlOps.AddItem / SetItem, which log each change, then opens the item's card.
+   Master data is not auto-saved: leaving with changes asks in the app's own dialog (LeaveDialog); closing the tab or
+   refreshing can only use the browser's own prompt (ConfirmExternalNavigation). *@
 <PageTitle>@Title</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="LeaveCheck" />
+<LeaveDialog @ref="_leave" />
 <CardPage Title="@Title" En="Item Card">
     <Actions>
         <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => Nav.NavigateTo(_item == null ? "/gl/items" : $"/gl/items/{_item.Id}"))">取消</MudButton>
@@ -234,6 +236,12 @@
 
     void Save()
     {
+        if (SaveItem() is { } saved) Nav.NavigateTo($"/gl/items/{saved.Id}");
+    }
+
+    /// Save the item (and its 补货 parameters); null with _err set when it cannot be saved.
+    ItemHead? SaveItem()
+    {
         _err = null;
         // Category "" clears it on edit; BaseUnit is what SetItem reads for the unit (Unit only seeds a new item).
         var r = new ItemReq(_name.Trim(), Unit: _unit, BaseUnit: _item == null ? null : _unit,
@@ -257,15 +265,23 @@
             var v = Inventory.SaveItemCard(Book.Me, _item?.Id, r, planning, planningOn && _policy == "none");
             saved = new ItemHead(v.Id, v.No, v.Item, v.Category);
         }
-        catch (Exception ex) when (ex is ArgumentException or Ledgerline.Domain.Platform.DomainException) { _err = ex.Message; return; }
+        catch (Exception ex) when (ex is ArgumentException or Ledgerline.Domain.Platform.DomainException) { _err = ex.Message; return null; }
         _saved = true;
         Snackbar.Add(_item == null ? $"已新建商品 {saved.No} {saved.Name}" : $"已保存商品 {saved.No} {saved.Name}", Severity.Success);
-        Nav.NavigateTo($"/gl/items/{saved.Id}");
+        return saved;
     }
 
+    LeaveDialog? _leave;
+
+    /// Leaving with changes: 保存并离开 (stays here when it cannot be saved, the reason shows on the page),
+    /// 不保存离开, or 取消.
     async Task LeaveCheck(LocationChangingContext ctx)
     {
-        if (!Dirty) return;
-        if (!await JS.InvokeAsync<bool>("confirm", _item == null ? "新商品还没保存，离开后不保留，确定离开？" : "改动还没保存，离开后不保留，确定离开？")) ctx.PreventNavigation();
+        if (!Dirty || _leave == null) return;
+        var choice = await _leave.Ask(_item == null ? "新商品还没保存。" : "改动还没保存。");
+        if (choice == LeaveDialog.LeaveChoice.Discard) return;
+        if (choice == LeaveDialog.LeaveChoice.Save && SaveItem() != null) return;
+        ctx.PreventNavigation();
+        StateHasChanged();
     }
 }

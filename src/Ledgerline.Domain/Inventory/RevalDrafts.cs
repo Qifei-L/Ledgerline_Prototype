@@ -1,0 +1,152 @@
+using Ledgerline.Domain.Platform;
+
+namespace Ledgerline.Domain.GeneralLedger;
+
+// 存货重估草稿 (BC: Revaluation Journal). Saved as a draft (未过账) first like the other inventory documents, edited, then
+// posted through the one revaluation posting GlBook.PostRevaluation: every line with a difference becomes its own
+// revaluation document, all lines together or none. The draft keeps only what the accountant entered (date, location,
+// reason code, variance account, item and new unit cost); stock, old cost and the difference are read live.
+
+public enum RevalDraftStatus { Open, Posted }
+
+/// 存货重估: header for the whole batch, one line per item.
+public class RevalDraft
+{
+    public int Id { get; set; }
+    public string No { get; set; } = "";
+    public DateTime Date { get; set; }
+    /// 仓库; 0 = all locations.
+    public int LocationId { get; set; }
+    public string? ReasonCode { get; set; }
+    /// 重估差异科目 (account code); blank = each item's posting setup.
+    public string? VarianceAccount { get; set; }
+    /// 重估说明（写到重估单据上）、部门、项目、同时更新商品卡片上的标准成本：都交给 GlBook.PostRevaluation。
+    public string? Reason { get; set; }
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    public bool UpdateStandardCost { get; set; }
+    public RevalDraftStatus Status { get; set; }
+    /// The revaluation documents it posted, one per item with a difference (empty while open).
+    public List<string> PostedDocNos { get; set; } = new();
+    public List<RevalDraftLine> Lines { get; set; } = new();
+}
+
+public class RevalDraftLine
+{
+    public int LineNo { get; set; }
+    public int ItemId { get; set; }
+    public decimal NewUnitCost { get; set; }
+    /// 只重估这一条入库分录（商品分录号）；空 = 按仓库重估全部库存。
+    public int? ApplyToIleNo { get; set; }
+}
+
+public partial class BcMaster
+{
+    public List<RevalDraft> RevalDrafts { get; set; } = new();
+}
+
+public record RevalDraftLineReq(string Item, decimal NewUnitCost, int? ApplyToIleNo = null);
+public record RevalDraftReq(DateTime Date, string? Location = null, string? ReasonCode = null, string? VarianceAccount = null,
+    List<RevalDraftLineReq>? Lines = null, string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false);
+
+public static class RevalDraftOps
+{
+    const string Table = "存货重估";
+    const string Prefix = "RV";
+
+    static int NextNo(IEnumerable<string> nos, string prefix) =>
+        nos.Where(x => x.StartsWith(prefix + "-"))
+            .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
+
+    public static string StatusText(this RevalDraftStatus s) => s == RevalDraftStatus.Open ? "未过账" : "已过账";
+
+    /// Save a draft: a new one when no is blank, else replace the open draft's header and lines.
+    public static RevalDraft SaveDraft(BcMaster m, string? no, RevalDraftReq r)
+    {
+        m.RequireModule(BookModule.Inventory);
+        m.RequireInvFeature(InvFeature.Revaluation);
+        var loc = string.IsNullOrWhiteSpace(r.Location) ? 0 : m.RequireLocationId(r.Location, Table).Value;
+        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        var variance = string.IsNullOrWhiteSpace(r.VarianceAccount) ? null : r.VarianceAccount.Trim();
+        if (variance != null) m.AccByCode(variance);
+        var lines = new List<RevalDraftLine>();
+        foreach (var (l, n) in (r.Lines ?? []).Select((l, i) => (l, i + 1)))
+        {
+            var item = GlOps.FindItem(m, l.Item);
+            if (item.Type != ItemType.Inventory) throw new ArgumentException($"第 {n} 行 {item.Name} 不是库存商品");
+            if (l.NewUnitCost < 0) throw new ArgumentException($"第 {n} 行新单位成本不能是负数");
+            if (l.ApplyToIleNo is <= 0) throw new ArgumentException($"第 {n} 行的商品分录号要大于 0");
+            lines.Add(new RevalDraftLine { LineNo = n, ItemId = item.Id, NewUnitCost = l.NewUnitCost, ApplyToIleNo = l.ApplyToIleNo });
+        }
+
+        RevalDraft d;
+        Dictionary<string, string?>? before = null;
+        if (string.IsNullOrWhiteSpace(no))
+        {
+            d = new RevalDraft { Id = m.NextId(), No = $"{Prefix}-{NextNo(m.RevalDrafts.Select(x => x.No), Prefix):000}" };
+            m.RevalDrafts.Add(d);
+        }
+        else
+        {
+            d = OpenDraft(m, no);
+            before = DraftLog.Snap(m, d);
+        }
+        d.Date = r.Date.Date;
+        d.LocationId = loc;
+        d.ReasonCode = r.ReasonCode;
+        d.VarianceAccount = variance;
+        d.Reason = string.IsNullOrWhiteSpace(r.Reason) ? null : r.Reason.Trim();
+        d.Dept = string.IsNullOrWhiteSpace(r.Dept) ? null : r.Dept.Trim();
+        d.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
+        d.UpdateStandardCost = r.UpdateStandardCost;
+        d.Lines = lines;
+        if (before == null) DraftLog.Created(m, Table, d.No);
+        else DraftLog.Changed(m, Table, d.No, before, d);
+        return d;
+    }
+
+    static RevalDraft OpenDraft(BcMaster m, string no)
+    {
+        var d = m.RevalDrafts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到存货重估：{no}");
+        if (d.Status != RevalDraftStatus.Open) throw new ArgumentException($"{no} 已过账");
+        return d;
+    }
+
+    public static RevalDraft DeleteDraft(BcMaster m, string no)
+    {
+        var d = OpenDraft(m, no);
+        m.RevalDrafts.Remove(d);
+        DraftLog.Deleted(m, Table, d.No);
+        return d;
+    }
+
+    /// The revaluation request one draft line posts with (the same request the 新建重估 page built before drafts).
+    public static InventoryRevalReq LineReq(BcMaster m, RevalDraft d, RevalDraftLine l) =>
+        new(m.ItemById(l.ItemId)?.Name ?? throw new ArgumentException($"第 {l.LineNo} 行的商品已不存在"), l.NewUnitCost, d.Date,
+            d.LocationId == 0 ? null : m.LocName(d.LocationId), l.ApplyToIleNo, d.Reason, d.VarianceAccount, d.Dept, d.Project, d.UpdateStandardCost,
+            ReasonCode: d.ReasonCode);
+
+    /// Post every line with a difference through GlBook.PostRevaluation, one revaluation document per item, all or none.
+    /// Lines without a difference are not posted (as on the page before drafts); a line that cannot be revalued stops it all.
+    public static (RevalDraft Draft, List<InventoryRevalResult> Posted) PostDraft(GlBook gl, string no)
+    {
+        var m = gl.M;
+        var d = OpenDraft(m, no);
+        if (d.Lines.Count == 0) throw new ArgumentException($"{d.No} 没有行");
+        var reqs = new List<InventoryRevalReq>();
+        foreach (var l in d.Lines)
+        {
+            var req = LineReq(m, d, l);
+            InventoryRevalPreview p;
+            try { p = gl.PreviewRevaluation(req); }
+            catch (ValidationDomainException ex) { throw new ValidationDomainException($"第 {l.LineNo} 行 {req.Item}：{ex.Message}"); }
+            catch (ArgumentException ex) { throw new ArgumentException($"第 {l.LineNo} 行 {req.Item}：{ex.Message}"); }
+            if (p.RevalAmount != 0) reqs.Add(req);
+        }
+        if (reqs.Count == 0) throw new ArgumentException($"{d.No} 没有有重估差额的行，不用过账");
+        var done = gl.Atomic(() => reqs.Select(gl.PostRevaluation).ToList());
+        d.PostedDocNos = done.Select(x => x.DocNo).ToList();
+        d.Status = RevalDraftStatus.Posted;
+        return (d, done);
+    }
+}

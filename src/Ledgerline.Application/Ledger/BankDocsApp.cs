@@ -1,0 +1,161 @@
+using Ledgerline.Application.Governance;
+using Ledgerline.Application.Platform;
+using Ledgerline.Domain.Approval;
+using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.GeneralLedger;
+
+namespace Ledgerline.Application.Ledger;
+
+/// 收款单 / 付款单：草稿或已过账。Direction 是「收款单」或「付款单」；PostedDocument 是过账出的普通凭证单号（未过账时为 null）；
+/// Total 是各行金额合计；Summary 是各行的往来方 / 科目（列表用）。
+public sealed record PaymentDocView(int Id, string No, string Direction, string Date, int BankAccountId, string? Bank, string? BankCurrency,
+    string? Currency, string Description, string? ExtDocNo, string? ReasonCode, string Status, string? PostedDocument,
+    IReadOnlyList<PaymentLineView> Lines, decimal Total, string Summary, string? DocumentDate = null, decimal? CurrencyRate = null);
+
+/// 收付款单的一行。Type 是 customer / vendor / account，TypeText 是客户 / 供应商 / 科目；Contact 是往来方名称，Account 是科目编号，
+/// AccountLabel 是「编号 名称」；PostedEntryNo 是过账时这行写下的客户 / 供应商分类账分录号（科目行、未过账时为 null）。
+public sealed record PaymentLineView(int LineNo, string Type, string TypeText, int ContactId, string? Contact, string? Account, string? AccountLabel,
+    string Description, string? Dept, string? Project, decimal Amount, int? PostedEntryNo);
+
+/// 转账单：草稿或已过账。AmountIn 只在两个账户币种不同时有。
+public sealed record TransferDocView(int Id, string No, string Date, int FromBankAccountId, string? FromBank, string? FromCurrency,
+    int ToBankAccountId, string? ToBank, string? ToCurrency, decimal Amount, decimal? AmountIn, string Description, string? ReasonCode,
+    string? Dept, string? Project, string Status, string? PostedDocument, string? DocumentDate = null);
+
+/// 收付款单、转账单页（界面只读）：往来方（收款单为客户、付款单为供应商；转账单为空）、银行账户、币种代码、原因代码、本位币。
+public sealed record BankDocsPageData(IReadOnlyList<Contact> Parties, IReadOnlyList<BankAccount> Banks, IReadOnlyList<string> Currencies,
+    IReadOnlyList<GroupCode> ReasonCodes, string BaseCurrency);
+
+/// 银行交易：收款单、付款单、转账单的草稿、过账和预览。每个方法经过 BookCommandExecutor（权限、锁、过账前审批），写操作记审计。
+/// 收款单 / 付款单过账走 GlBook.PostPaymentVoucher（一张单据、一笔银行分录；审批检查和审计动作与直接收付款相同）；
+/// 转账单过账走 GlBook.PostBankTransfer。
+public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService access)
+{
+    static string D(DateTime d) => d.ToString("yyyy-MM-dd");
+
+    static string ReadPerm(PaymentDirection d) => d == PaymentDirection.Receipt ? Permissions.ArRead : Permissions.ApRead;
+    /// The permission the direct payment itself asks for (FinanceApp.DirectPayment).
+    static string WritePerm(PaymentDirection d) => d == PaymentDirection.Receipt ? Permissions.ArWrite : Permissions.ApWrite;
+
+    /// 有科目行的收付款单（存草稿、过账）还要有过账总账的权限。
+    void RequireGlPost(Caller c, bool accountLines)
+    {
+        if (accountLines) access.RequirePermission(c.UserId, c.BookId, Permissions.GlPost);
+    }
+
+    static PaymentDirection DirectionOf(string no) =>
+        BankDocOps.DirectionOf(no) ?? throw new ArgumentException($"找不到收付款单：{no}");
+
+    // ---------- 收款单 / 付款单 ----------
+
+    public IReadOnlyList<PaymentDocView> PaymentDocs(Caller c, PaymentDirection dir) =>
+        exec.Read(c, ReadPerm(dir), gl => gl.M.PaymentDocs.Where(d => d.Direction == dir).Select(d => Payment(gl, d)).ToList());
+
+    public PaymentDocView PaymentDoc(Caller c, string no) =>
+        exec.Read(c, ReadPerm(DirectionOf(no)), gl =>
+            Payment(gl, gl.M.PaymentDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到收付款单：{no}")));
+
+    public PaymentDocView SavePaymentDoc(Caller c, PaymentDirection dir, string? no, PaymentDocReq r) =>
+        exec.Write(c, WritePerm(dir), ApprovalRequirement.Exempt("收付款单草稿"), AuditAction.FinancePaymentDocSaved, gl =>
+        {
+            RequireGlPost(c, (r.Lines ?? []).Any(l => BankDocOps.KindOf(l, dir) == PaymentLineKind.Account));
+            return Payment(gl, BankDocOps.SavePayment(gl.M, dir, no, r));
+        }, v => v.No);
+
+    public DeletedView<string> DeletePaymentDoc(Caller c, string no) =>
+        exec.Write(c, WritePerm(DirectionOf(no)), ApprovalRequirement.Exempt("收付款单草稿"), AuditAction.FinancePaymentDocDeleted,
+            gl => new DeletedView<string>(BankDocOps.DeletePayment(gl.M, no).No), v => v.Deleted);
+
+    /// 过账：一张单据，不核销；审批检查（直接收付款类型、单据合计、草稿编号）和审计动作与直接收付款相同。
+    public PaymentDocView PostPaymentDoc(Caller c, string no) =>
+        exec.Write(c, WritePerm(DirectionOf(no)), ApprovalRequirement.Check(gl => PaymentApproval(gl, no)),
+            AuditAction.FinanceDirectPaymentPosted, gl =>
+            {
+                RequireGlPost(c, BankDocOps.HasAccountLines(gl.M, no));
+                return Payment(gl, BankDocOps.PostPayment(gl, no));
+            }, v => $"{v.No} → {v.PostedDocument}");
+
+    /// 审批按直接收付款查：金额是单据合计，币种是单据的，单号是草稿编号。
+    static PostingApprovalCheck PaymentApproval(GlBook gl, string no)
+    {
+        var r = BankDocOps.PaymentReq(gl.M, no);
+        return FinanceApp.DirectPaymentApproval(gl, new DirectPaymentReq(r.Receipt ? "customer" : "vendor", "", r.Date,
+            r.Lines.Sum(l => l.Amount), r.Bank, r.Description, DocNo: no, CurrencyCode: r.CurrencyCode));
+    }
+
+    /// 过账前的预览：按草稿试过账一遍（同一个过账），算完全部退回，不保存。
+    public PostingPreview PaymentDocPreview(Caller c, string no) =>
+        exec.Read(c, ReadPerm(DirectionOf(no)), gl =>
+            gl.DryRun($"{BankDocOps.TableOf(DirectionOf(no))} {no}", () => gl.PostPaymentVoucher(BankDocOps.PaymentReq(gl.M, no))));
+
+    public BankDocsPageData PaymentPage(Caller c, PaymentDirection dir) =>
+        exec.Read(c, ReadPerm(dir), gl => Page(gl, gl.M.Contacts.Where(x => dir == PaymentDirection.Receipt ? x.IsCustomer : x.IsVendor).ToList()));
+
+    // ---------- 转账单 ----------
+
+    public IReadOnlyList<TransferDocView> TransferDocs(Caller c) =>
+        exec.Read(c, Permissions.BankRead, gl => gl.M.TransferDocs.Select(d => Transfer(gl, d)).ToList());
+
+    public TransferDocView TransferDoc(Caller c, string no) =>
+        exec.Read(c, Permissions.BankRead, gl =>
+            Transfer(gl, gl.M.TransferDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到转账单：{no}")));
+
+    public TransferDocView SaveTransferDoc(Caller c, string? no, TransferDocReq r) =>
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("转账单草稿"), AuditAction.FinanceBankTransferSaved,
+            gl => Transfer(gl, BankDocOps.SaveTransfer(gl.M, no, r)), v => v.No);
+
+    public DeletedView<string> DeleteTransferDoc(Caller c, string no) =>
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("转账单草稿"), AuditAction.FinanceBankTransferDeleted,
+            gl => new DeletedView<string>(BankDocOps.DeleteTransfer(gl.M, no).No), v => v.Deleted);
+
+    /// 过账：一张普通凭证；审批按「直接收付款」类型、转出金额和转出账户的币种查。
+    public TransferDocView PostTransferDoc(Caller c, string no) =>
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Check(gl => TransferApproval(gl, no)),
+            AuditAction.FinanceBankTransferPosted, gl => Transfer(gl, BankDocOps.PostTransfer(gl, no)), v => $"{v.No} → {v.PostedDocument}");
+
+    public PostingPreview TransferDocPreview(Caller c, string no) =>
+        exec.Read(c, Permissions.BankRead, gl =>
+            gl.DryRun($"转账单 {no}", () => gl.PostBankTransfer(BankDocOps.TransferReq(gl.M, no))));
+
+    public BankDocsPageData TransferPage(Caller c) =>
+        exec.Read(c, Permissions.BankRead, gl => Page(gl, []));
+
+    static PostingApprovalCheck TransferApproval(GlBook gl, string no)
+    {
+        var r = BankDocOps.TransferReq(gl.M, no);
+        var cur = gl.Bank(r.FromBank).Currency;
+        return new PostingApprovalCheck(ApprovalDocType.DirectPayment, no, r.Amount, cur == "" ? gl.M.Company.Currency : cur);
+    }
+
+    // ---------- 抄出只读数据 ----------
+
+    static BankDocsPageData Page(GlBook gl, IReadOnlyList<Contact> parties) =>
+        new(parties, gl.M.BankAccounts.ToList(), gl.M.Currencies.Select(x => x.Code).ToList(), gl.M.ReasonCodes.ToList(), gl.M.Company.Currency);
+
+    static PaymentDocView Payment(GlBook gl, PaymentDoc d)
+    {
+        var m = gl.M;
+        var bank = d.BankAccountId == 0 ? null : m.BankById(d.BankAccountId);
+        var lines = BankDocOps.LinesOf(d).Select(l => new PaymentLineView(l.LineNo, l.Kind.KindCode(), l.Kind.KindText(), l.ContactId,
+            l.ContactId == 0 ? null : m.ContactById(l.ContactId)?.Name,
+            l.AccountId == 0 ? null : m.Code(l.AccountId), l.AccountId == 0 ? null : m.AccLabel(l.AccountId),
+            l.Description, l.Dept, l.Project, l.Amount, l.PostedEntryNo == 0 ? null : l.PostedEntryNo)).ToList();
+        var names = lines.Select(l => l.Contact ?? l.AccountLabel).Where(x => x != null).Distinct().ToList();
+        var summary = string.Join("、", names.Take(3)) + (names.Count > 3 ? $" 等 {names.Count} 项" : "");
+        return new(d.Id, d.No, BankDocOps.TableOf(d.Direction), D(d.Date), d.BankAccountId, bank?.Code,
+            bank == null || bank.Currency == "" ? null : bank.Currency, d.Currency == "" ? null : d.Currency,
+            d.Description, d.ExtDocNo == "" ? null : d.ExtDocNo, d.ReasonCode, d.Status.StatusText(),
+            d.PostedDocNo == "" ? null : d.PostedDocNo, lines, lines.Sum(l => l.Amount), summary,
+            d.DocumentDate == null ? null : D(d.DocumentDate.Value), d.CurrencyRate);
+    }
+
+    static TransferDocView Transfer(GlBook gl, BankTransferDoc d)
+    {
+        var from = d.FromBankAccountId == 0 ? null : gl.M.BankById(d.FromBankAccountId);
+        var to = d.ToBankAccountId == 0 ? null : gl.M.BankById(d.ToBankAccountId);
+        return new(d.Id, d.No, D(d.Date), d.FromBankAccountId, from?.Code, from == null || from.Currency == "" ? null : from.Currency,
+            d.ToBankAccountId, to?.Code, to == null || to.Currency == "" ? null : to.Currency, d.Amount, d.AmountIn,
+            d.Description, d.ReasonCode, d.Dept, d.Project, d.Status.StatusText(), d.PostedDocNo == "" ? null : d.PostedDocNo,
+            d.DocumentDate == null ? null : D(d.DocumentDate.Value));
+    }
+}

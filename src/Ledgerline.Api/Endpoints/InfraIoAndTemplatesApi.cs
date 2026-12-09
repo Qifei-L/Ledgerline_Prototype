@@ -145,7 +145,7 @@ public static class InfraIoAndTemplatesApi
             {
                 var uid = PlatformHttp.RequireUserId(http);
                 var entityKind = ParseEnum<ImportEntityKind>(kind, "导入实体类型");
-                return io.Import(uid, bookId, entityKind, req.Content, req.DryRun, PlatformHttp.ClientIp(http));
+                return io.Import(new Caller(uid, bookId, ActorChannel.Api, PlatformHttp.ClientIp(http)), entityKind, req.Content, req.DryRun);
             }));
 
         // ============================================================
@@ -189,7 +189,7 @@ public static class InfraIoAndTemplatesApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return io.ApplyPackage(uid, bookId, req.Package, req.DryRun, PlatformHttp.ClientIp(http));
+                return io.ApplyPackage(new Caller(uid, bookId, ActorChannel.Api, PlatformHttp.ClientIp(http)), req.Package, req.DryRun);
             }));
     }
 

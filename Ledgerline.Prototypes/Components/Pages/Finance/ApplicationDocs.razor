@@ -1,0 +1,468 @@
+@page "/trade/applications"
+@page "/trade/applications/{No}"
+@using Ledgerline.Application.Ledger
+@inject UiBook Book
+@inject FinanceApp Finance
+@inject LedgerApp Ledger
+@inject PostedDocApp Posted
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+
+@* 核销单: the only way to apply customer / vendor ledger entries to each other. The accountant picks the party, the entry
+   that applies (a payment, a credit memo …) and ticks the entries it pays, with an amount or blank = all that is open.
+   Saved as a draft automatically (AutoSave); 过账 flushes, shows what will post, then posts through FinanceApp.PostApplicationDoc
+   (GlBook.PostApplication, the same posting as before). A posted one has 冲销 / 更正 (PostedDocActions); after 冲销 it stays, marked 已冲销.
+   ?side=customer|vendor picks the side of a list or a new one; ?entry={no} on a new one pre-fills the party and the applying entry. *@
+<PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
+@if (No == null)
+{
+    var listSide = SideFromQuery();
+    <PageTitle>@listSide.Text()核销单</PageTitle>
+    <ActionBar>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add"
+                   Href="@($"/trade/applications/new?side={Key(listSide)}")">新建核销单</MudButton>
+    </ActionBar>
+    <DataTable T="ApplicationDocView" Items="@ListRows(listSide)" Columns="ListCols" PageKey="@($"trade-applications-{Key(listSide)}")"
+               RowHref="@(d => $"/trade/applications/{d.No}")" Empty="还没有核销单" Toolbar="ListBar" />
+}
+else if (Find() is var doc && doc == null && No != "new")
+{
+    <MudAlert Severity="Severity.Warning">找不到核销单 @No</MudAlert>
+}
+else
+{
+    var open = doc == null || doc.Status == ApplicationDocStatus.Open.StatusText();
+    var side = doc == null ? _side : SideOf(doc.Side);
+    var title = doc == null ? $"新建{side.Text()}核销单" : $"{side.Text()}核销单 {doc.No}";
+    var contacts = open ? Finance.PartyContacts(Book.Me, side).OrderBy(c => Ui.PartyLabel(c, side)).ToList() : [];
+    var entries = open && _contact is int cid ? Finance.ApplicationEntries(Book.Me, side, cid).ToList() : [];
+    var applying = open ? entries.FirstOrDefault(e => e.No == _entry) ?? (doc?.Entry is { } de && de.No == _entry ? de : null) : doc!.Entry;
+    var rows = open ? Rows(entries, applying, doc) : [];
+    var available = applying == null ? 0 : Math.Abs(applying.Remaining);
+    var total = open ? rows.Where(r => Line(r.No)?.On == true).Sum(r => Line(r.No)!.Amount ?? Math.Abs(r.Remaining)) : 0;
+    <PageTitle>@title</PageTitle>
+    <CardPage Title="@title" En="Application">
+        <Actions>
+            @if (open)
+            {
+                <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
+                @if (doc != null)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除草稿</MudButton>
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
+                           Disabled="@(applying == null || !_lines.Any(l => l.On))">过账</MudButton>
+            }
+            else
+            {
+                <PostedDocActions DocNo="@doc!.No" OnChanged="StateHasChanged" />
+            }
+        </Actions>
+        <ChildContent>
+            @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
+            @if (_correctOf is { } co)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    更正自 <MudLink Href="@PostedDocActions.PostedHref(co.CorrectsNo)" Typo="Typo.inherit">@co.CorrectsNo</MudLink>@(co.Open ? "（过账时会先冲销它）" : "")
+                </MudAlert>
+            }
+            @if (open)
+            {
+                <FastTab Title="常规" Wide="true">
+                    <div class="ll-form-grid">
+                        <MudSelect T="int?" Value="_contact" ValueChanged="PickContact" Label="@side.Text()" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   ToStringFunc="@(id => contacts.FirstOrDefault(c => c.Id == id) is { } c ? Ui.PartyLabel(c, side) : "")">
+                            @foreach (var c in contacts) { <MudSelectItem T="int?" Value="@((int?)c.Id)">@Ui.PartyLabel(c, side)</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="过账日期" Required="true" Width="100%" />
+                        <MudSelect T="int?" Value="_entry" ValueChanged="PickEntry" Label="核销分录" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Disabled="@(_contact == null)" HelperText="用哪一笔去核销：通常是收款、付款或贷项通知单"
+                                   ToStringFunc="@(no => no == null ? "" : applying != null && applying.No == no ? EntryText(applying) : $"#{no}")">
+                            @foreach (var e in entries) { <MudSelectItem T="int?" Value="@((int?)e.No)">@EntryText(e)</MudSelectItem> }
+                        </MudSelect>
+                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="摘要" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </div>
+                </FastTab>
+            }
+            else
+            {
+                <FastTab Title="常规">
+                    <Field Label="@side.Text()" Value="@doc!.Contact" Importance="Importance.Promoted" />
+                    <Field Label="过账日期" Value="@doc.Date" Importance="Importance.Promoted" />
+                    <Field Label="核销分录" Summary="@(doc.Entry == null ? "" : EntryText(doc.Entry))" Importance="Importance.Promoted">
+                        @if (doc.Entry is { } de2) { <MudLink Href="@Ui.EntryLink(side, de2.No)" Typo="Typo.inherit">@EntryText(de2)</MudLink> }
+                    </Field>
+                    <Field Label="摘要" Value="@doc.Memo" />
+                    <Field Label="状态" Value="@doc.Status" />
+                    @if (doc.UnappliedDate != null) { <Field Label="冲销日期" Value="@doc.UnappliedDate" /> }
+                </FastTab>
+            }
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Application" No="@_no" />
+        </ChildContent>
+    </CardPage>
+
+    @if (open)
+    {
+        <div class="ll-count-head">
+            <div class="ll-form-sec" style="margin:0">要核销的分录（@rows.Count）</div>
+            @if (applying != null)
+            {
+                <span class="ll-count-sum">
+                    核销分录可用 <b>@Amt(applying.Currency, available)</b>
+                    　本次核销 <b>@Amt(applying.Currency, total)</b>
+                    　剩余 <b>@Amt(applying.Currency, available - total)</b>
+                </span>
+            }
+        </div>
+        <div class="ll-adj-wrap" @onfocusout="@(() => _auto?.Flush())">
+            <table class="ll-adj-table">
+                <thead>
+                    <tr>
+                        <th style="width:40px"></th>
+                        <th style="width:70px">分录</th>
+                        <th>凭证类型</th>
+                        <th>单据号</th>
+                        <th style="width:100px">过账日期</th>
+                        <th style="width:100px">到期日</th>
+                        <th style="width:70px">币种</th>
+                        <th class="num" style="width:130px">剩余金额</th>
+                        <th class="num" style="width:120px">可享折扣</th>
+                        <th class="num" style="width:150px">核销金额</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in rows)
+                    {
+                        var line = Line(r.No);
+                        <tr>
+                            <td><MudCheckBox T="bool" Value="@(line?.On == true)" ValueChanged="@(v => Tick(r.No, v))" Size="Size.Small" Dense="true" /></td>
+                            <td><MudLink Href="@Ui.EntryLink(side, r.No)">#@r.No</MudLink></td>
+                            <td>@r.DocType</td>
+                            <td>@r.DocNo</td>
+                            <td>@r.Date</td>
+                            <td>@r.DueDate</td>
+                            <td>@r.Currency</td>
+                            <td class="num">@Amt(r.Currency, r.Remaining)</td>
+                            <td class="num">@(r.RemPmtDisc == 0 ? "" : Amt(r.Currency, r.RemPmtDisc))</td>
+                            <td class="num">
+                                <MudNumericField T="decimal?" Value="@line?.Amount" ValueChanged="@(v => SetAmount(r.No, v))" Min="0" HideSpinButtons="true" Immediate="true"
+                                                 Disabled="@(line?.On != true)" Placeholder="@(line?.On == true ? "全部" : "")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </td>
+                        </tr>
+                    }
+                    @if (rows.Count == 0)
+                    {
+                        <tr><td colspan="10" class="muted">@(applying == null ? "先选往来方和核销分录" : "没有方向相反、币种相同的未结清分录")</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
+            边填边自动存成草稿。核销金额不填表示核销这条分录剩余的全部；付款折扣、付款容差和汇兑损益过账时按规则算，过账前可以看到会写的分录。
+        </MudText>
+    }
+    else
+    {
+        <div class="ll-count-head">
+            <div class="ll-form-sec" style="margin:0">核销到的分录（@doc!.Lines.Count）</div>
+        </div>
+        <div class="ll-adj-wrap">
+            <table class="ll-adj-table">
+                <thead>
+                    <tr>
+                        <th style="width:70px">分录</th>
+                        <th>凭证类型</th>
+                        <th>单据号</th>
+                        <th style="width:100px">过账日期</th>
+                        <th style="width:100px">到期日</th>
+                        <th style="width:70px">币种</th>
+                        <th class="num" style="width:130px">填的金额</th>
+                        <th class="num" style="width:130px">核销金额</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in doc.Lines)
+                    {
+                        var cur = l.Entry?.Currency;
+                        <tr>
+                            <td><MudLink Href="@Ui.EntryLink(side, l.EntryNo)">#@l.EntryNo</MudLink></td>
+                            <td>@l.Entry?.DocType</td>
+                            <td>@l.Entry?.DocNo</td>
+                            <td>@l.Entry?.Date</td>
+                            <td>@l.Entry?.DueDate</td>
+                            <td>@cur</td>
+                            <td class="num">@(l.Amount is { } a ? Amt(cur, a) : "全部")</td>
+                            <td class="num">@(l.Applied is { } x ? Amt(cur, x) : "")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账核销单</MudText></TitleContent>
+        <DialogContent>
+            @if (applying != null)
+            {
+                <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 用 @EntryText(applying) 核销 @_lines.Count(l => l.On) 条分录，共 <b>@Amt(applying.Currency, total)</b></MudText>
+            }
+            @if (_correctPlan is { } cp)
+            {
+                <MudText Class="mb-2">这是 @cp.No 的更正单：过账时先冲销 @cp.No（连同下面的各项），再过账这张，一次完成。</MudText>
+                <ChainTable Steps="cp.Steps" />
+                @if (cp.Blocked is { } why) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">不能冲销：@why</MudAlert> }
+            }
+            @if (_postPreview?.Error is { } pe)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">过账会被拒绝：@pe</MudAlert>
+            }
+            else if (_postPreview != null)
+            {
+                <MudText>会写 @_postPreview.Dtl.Count 条明细分录、@_postPreview.Entries.Count 条总账分录。</MudText>
+                <MudButton Class="mt-2" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
+                           OnClick="@(() => { _confirm = false; _preview = _postPreview; })">查看会写的分录</MudButton>
+            }
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_postPreview?.Error != null)">过账</MudButton>
+        </DialogActions>
+    </MudDialog>
+
+}
+
+@code {
+    [Parameter] public string? No { get; set; }
+    /// ?side=customer / ?side=vendor: which side the list shows or a new one is for (销售 or 采购 menu).
+    [SupplyParameterFromQuery(Name = "side")] public string? Side { get; set; }
+    /// ?entry={no} on a new one: the applying entry (and so the party) it starts with.
+    [SupplyParameterFromQuery(Name = "entry")] public int? EntryQuery { get; set; }
+
+    static string Key(CvSide s) => s == CvSide.Customer ? "customer" : "vendor";
+    static CvSide SideOf(string s) => s == "vendor" ? CvSide.Vendor : CvSide.Customer;
+    CvSide SideFromQuery() => Side == "vendor" ? CvSide.Vendor : CvSide.Customer;
+
+    IReadOnlyDictionary<string, int>? _decimals;
+    string Amt(string? cur, decimal v) => Ui.Amt(_decimals ??= Finance.CurrencyDecimals(Book.Me), cur ?? "", v);
+
+    static string EntryText(ApplicationEntryView e) =>
+        $"#{e.No} {e.DocType} {e.DocNo}　剩余 {e.Remaining:N2}{(e.Currency == null ? "" : " " + e.Currency)}";
+
+    /// This page's document, or null (new and not saved yet, or missing).
+    ApplicationDocView? Find()
+    {
+        if (_no == null) return null;
+        try { return Finance.ApplicationDoc(Book.Me, _no); }
+        catch (ArgumentException) { return null; }
+    }
+
+    class LineEdit
+    {
+        public int EntryNo { get; set; }
+        public bool On { get; set; }
+        public decimal? Amount { get; set; }
+    }
+
+    CvSide _side;
+    int? _contact, _entry;
+    DateTime? _date;
+    string? _memo, _err;
+    List<LineEdit> _lines = [];
+    /// Entries a saved line points to (shown even when they are no longer among the open ones).
+    Dictionary<int, ApplicationEntryView> _known = new();
+    bool _confirm;
+    /// 更正单：更正自哪张；过账确认时再列一遍要先冲销的连锁。
+    CorrectionDraftRef? _correctOf;
+    ReversalPlan? _correctPlan;
+    string? _shown;
+    string? _no;
+    AutoSave? _auto;
+    PostingPreview? _preview, _postPreview;
+
+    protected override void OnParametersSet()
+    {
+        var key = Nav.Uri;
+        if (_shown == key) return;
+        _shown = key; _err = null; _preview = null;
+        _no = No is null or "new" ? null : No;
+        _auto?.Reset();
+        _known = new();
+        _correctOf = _no == null ? null : Posted.CorrectionOf(Book.Me, _no);
+        if (Find() is { } d)
+        {
+            _side = SideOf(d.Side);
+            _contact = d.ContactId; _entry = d.Entry?.No; _date = DateTime.Parse(d.Date); _memo = d.Memo;
+            _lines = d.Lines.Select(l => new LineEdit { EntryNo = l.EntryNo, On = true, Amount = l.Amount }).ToList();
+            foreach (var l in d.Lines) if (l.Entry != null) _known[l.EntryNo] = l.Entry;
+        }
+        else
+        {
+            _side = SideFromQuery();
+            _contact = null; _entry = null; _memo = null; _lines = [];
+            _date = Ledger.DefaultPostDate(Book.Me);
+            if (No == "new" && EntryQuery is int eq && Finance.CvEntryCard(Book.Me, _side, eq) is { } card && card.Entry.Open)
+            {
+                _contact = card.Entry.ContactId;
+                _entry = eq;
+            }
+        }
+    }
+
+    // ---------- list ----------
+    string _filter = "all";
+    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账"), ("unapplied", "已冲销")];
+
+    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    IReadOnlyDictionary<string, string> _links = new Dictionary<string, string>();
+
+    List<ApplicationDocView> ListRows(CvSide side)
+    {
+        _links = Posted.CorrectionLinks(Book.Me);
+        return Finance.ApplicationDocs(Book.Me, side)
+            .Where(d => _filter == "all"
+                || _filter == "open" && d.Status == ApplicationDocStatus.Open.StatusText()
+                || _filter == "posted" && d.Status == ApplicationDocStatus.Posted.StatusText()
+                || _filter == "unapplied" && d.Status == ApplicationDocStatus.Unapplied.StatusText())
+            .ToList();
+    }
+
+    List<(string, Action)> ListActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
+        return l;
+    }
+
+    RenderFragment ListBar => __builder =>
+    {
+        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
+                @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
+            </MudSelect>
+        </FilterButton>
+    };
+
+    List<DataCol<ApplicationDocView>> ListCols => _listCols ??=
+    [
+        DataCol<ApplicationDocView>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"/trade/applications/{d.No}"),
+        DataCol<ApplicationDocView>.Text("date", "过账日期", d => d.Date, MinWidth: 96),
+        DataCol<ApplicationDocView>.Text("status", "状态", d => d.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<ApplicationDocView>.Text("party", "往来方", d => d.Contact ?? "", MinWidth: 140),
+        DataCol<ApplicationDocView>.Text("entry", "核销分录", d => d.Entry == null ? "" : $"#{d.Entry.No} {d.Entry.DocType} {d.Entry.DocNo}", MinWidth: 160),
+        DataCol<ApplicationDocView>.Int("lines", "核销到", d => d.Lines.Count),
+        DataCol<ApplicationDocView>.Text("memo", "摘要", d => d.Memo, MaxWidth: 240),
+        DataCol<ApplicationDocView>.Text("corrects", "更正自", d => _links.GetValueOrDefault(d.No) ?? "", MinWidth: 90),
+    ];
+    List<DataCol<ApplicationDocView>>? _listCols;
+
+    RenderFragment StatusCell(ApplicationDocView d) => __builder =>
+    {
+        <span class="ll-count-tag @(d.Status == ApplicationDocStatus.Open.StatusText() ? "open" : "")">@d.Status</span>
+    };
+
+    // ---------- card ----------
+    LineEdit? Line(int entryNo) => _lines.FirstOrDefault(l => l.EntryNo == entryNo);
+
+    /// The party's open entries the applying entry can be applied to (same currency, opposite direction, as the entry card
+    /// listed them), plus any entry a saved line still points to.
+    List<ApplicationEntryView> Rows(List<ApplicationEntryView> entries, ApplicationEntryView? applying, ApplicationDocView? doc)
+    {
+        if (applying == null) return [];
+        var rows = entries.Where(e => e.No != applying.No && e.Currency == applying.Currency && Math.Sign(e.Remaining) == -Math.Sign(applying.Remaining))
+            .OrderBy(e => e.DueDate).ThenBy(e => e.No).ToList();
+        foreach (var l in _lines.Where(l => l.On && rows.All(r => r.No != l.EntryNo)))
+            if ((entries.FirstOrDefault(e => e.No == l.EntryNo) ?? _known.GetValueOrDefault(l.EntryNo)) is { } x) rows.Add(x);
+        return rows;
+    }
+
+    void PickContact(int? id)
+    {
+        if (id == _contact) return;
+        _contact = id; _entry = null; _lines = [];
+        _auto?.EditedNow();
+    }
+
+    void PickEntry(int? no)
+    {
+        if (no == _entry) return;
+        _entry = no; _lines = [];
+        _auto?.EditedNow();
+    }
+
+    void Tick(int entryNo, bool on)
+    {
+        var l = Line(entryNo);
+        if (l == null) _lines.Add(new LineEdit { EntryNo = entryNo, On = on });
+        else { l.On = on; if (!on) l.Amount = null; }
+        _lines.RemoveAll(x => !x.On);
+        _auto?.EditedNow();
+    }
+
+    void SetAmount(int entryNo, decimal? v)
+    {
+        if (Line(entryNo) is not { } l) return;
+        l.Amount = v;
+        _auto?.Edited();
+    }
+
+    ApplicationDocReq Req() => new(Key(_side), _date ?? DateTime.Today, _contact, _entry, _memo,
+        _lines.Where(l => l.On).Select(l => new ApplicationDocLineReq(l.EntryNo, l.Amount)).ToList());
+
+    /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
+    /// Returns null when saved, else the reason.
+    string? SaveDraft()
+    {
+        if (_date == null) return "要填过账日期";
+        ApplicationDocView d;
+        try { d = Finance.SaveApplicationDoc(Book.Me, _no, Req()); }
+        catch (Exception ex) { return ex.Message; }
+        if (_no == null)
+        {
+            _no = d.No;
+            _auto?.UseUrl($"/trade/applications/{d.No}");
+        }
+        return null;
+    }
+
+    /// 过账 asks first: whatever is still waiting is saved, then the posting is worked out (not saved) so the accountant
+    /// sees whether it will go through and what it writes.
+    void AskPost()
+    {
+        _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no is not { } no) return;
+        _postPreview = Finance.ApplicationDocPostingPreview(Book.Me, no, $"核销单 {no}");
+        _correctPlan = _correctOf is { Open: true } co ? Posted.Plan(Book.Me, co.CorrectsNo) : null;
+        _confirm = true;
+    }
+
+    void Post()
+    {
+        _confirm = false;
+        _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no is not { } no) return;
+        try { Finance.PostApplicationDoc(Book.Me, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _auto?.Reset();
+        _correctOf = Posted.CorrectionOf(Book.Me, no);
+        _postPreview = null;
+        Snackbar.Add($"{no} 已过账", Severity.Success);
+    }
+
+    async Task Delete()
+    {
+        if (_no is not { } no) return;
+        var ok = await Dialogs.ShowMessageBoxAsync("删除核销单草稿", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        _err = null;
+        try { Finance.DeleteApplicationDoc(Book.Me, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _auto?.Reset();
+        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Nav.NavigateTo($"/trade/applications?side={Key(_side)}");
+    }
+}

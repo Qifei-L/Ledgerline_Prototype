@@ -130,7 +130,7 @@ public sealed class RateSourceService
                     currenciesAdded++;
                 }
 
-                FinanceOps.PutRates(gl.M, targetCode, [new ExchRateReq(rateDate, rateToLcy, rateToLcy)]);
+                FinanceOps.PutRates(gl.M, targetCode, [new ExchRateReq(rateDate, rateToLcy, rateToLcy)], RateSource.Download);
                 ratesRecorded++;
                 syncedCurrencies.Add(targetCode);
             }

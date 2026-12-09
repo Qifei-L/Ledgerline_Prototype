@@ -47,6 +47,7 @@ public partial class GlBook
     decimal PostChargeLine(GlDoc d, GlLine l, Item pseudo, Contact contact, LineTaxResult calc, decimal net, ref decimal gross)
     {
         var purch = M.Purchase(pseudo, contact);
+        l.ChargeAccountId = AccountId.From(purch.Id);
         var (vat, nd) = PostLineTaxes(d, l, pseudo, calc, purch.Id);
         Gl(d, d.Date, purch, net + nd, $"{pseudo.Name}（附加费）", 0, 0, l, NetF(1, true));
         gross -= net + vat;
@@ -60,6 +61,7 @@ public partial class GlBook
         var assigned = l.Assign.Sum(a => a.Qty);
         if (l.Assign.Count == 0 || assigned != l.Qty) throw new ArgumentException($"附加费 {ch.No} 的数量 {l.Qty:0.#####} 没有全部分配（已分配 {assigned:0.#####}）：BC 要求全部分配后才能开票");
         var dca = M.DirectCostApplied(contact.GenBus, ch.GenProd);
+        l.DirectCostAppliedId = AccountId.From(dca.Id);
         var left = total;
         for (var i = 0; i < l.Assign.Count; i++)
         {
@@ -86,6 +88,127 @@ public partial class GlBook
                 ve.ChargeNo = ch.No;
                 Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), amt, memo, ile.LocationId, item.Id, l);
                 Gl(d, d.Date, dca, -amt, memo, ile.LocationId, item.Id, l);
+            }
+        }
+    }
+
+    /// The credit memo side of a charge line that reverses an invoice's charge line: taxes mirrored, and the purchase account the
+    /// original line posted to credited back (the credit memo's own amount, as every credit memo line).
+    void PostChargeCreditLine(GlDoc d, GlLine l, GlLine ol, GlDoc orig, Item pseudo, LineTaxResult calc, decimal net, ref decimal gross)
+    {
+        if (ol.ChargeAccountId == 0 || ol.Assign.Count == 0)
+            throw new ArgumentException($"{orig.No} 的附加费 {ol.ChargeNo} 过账时没有记下采购科目和分配：不能照原样冲销");
+        l.ChargeAccountId = ol.ChargeAccountId; l.DirectCostAppliedId = ol.DirectCostAppliedId;
+        var (vat, nd) = PostLineTaxes(d, l, pseudo, calc, ol.ChargeAccountId);
+        Gl(d, d.Date, new Cell(ol.ChargeAccountId, $"附加费采购科目（原 {orig.No}）"), -(net + nd), $"{pseudo.Name}（冲附加费）", 0, 0, l, NetF(-1, true));
+        gross += net + vat;
+    }
+
+    /// 冲销 of an invoice's charge lines: on each item ledger entry an assignment went to, a value entry of the same kind, the same
+    /// accounts and charge, with the opposite amount; G/L Cr the entry's inventory account (Standard items: the purchase variance
+    /// account) / Dr the 直接成本应用科目 the original credited. The next 调整成本 carries the reduction on to what was sold.
+    void UnassignCharges(GlDoc d, GlDoc orig, List<(GlLine Line, GlLine Orig)> lines)
+    {
+        var src = Values.Where(v => v.DocNo == orig.No && v.ChargeNo != null && !v.IsAdjustment).ToList();
+        foreach (var (l, ol) in lines)
+        {
+            // The original's value entries are in its charge lines' order, one per assignment line.
+            var at = orig.Lines.TakeWhile(x => x != ol).Where(x => x.ChargeNo != null).Sum(x => x.Assign.Count);
+            for (var i = 0; i < ol.Assign.Count; i++)
+            {
+                var ve = src.ElementAtOrDefault(at + i);
+                var a = ol.Assign[i];
+                if (ve == null || ve.IleNo != a.IleNo || ve.ChargeNo != ol.ChargeNo)
+                    throw new ArgumentException($"{orig.No} 的附加费 {ol.ChargeNo} 找不到它分配时记的价值分录：不能照原样冲销");
+                var ile = Iles[ve.IleNo - 1];
+                var item = M.ItemById(ile.ItemId)!;
+                var dca = ol.DirectCostAppliedId != 0 ? (int)ol.DirectCostAppliedId
+                    : ve.EntryType != ValueEntryType.Variance ? (int)ve.OffsetAccountId
+                    : throw new ArgumentException($"{orig.No} 的附加费 {ol.ChargeNo} 过账时没有记下直接成本应用科目：不能照原样冲销");
+                var memo = $"{item.Name} 冲附加费 {ol.ChargeNo}（{ile.DocNo}，原 {orig.No}）";
+                var rv = AddValue(d, ile, d.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
+                rv.EntryType = ve.EntryType;
+                rv.ChargeNo = ve.ChargeNo;
+                var debitCell = ve.EntryType == ValueEntryType.Variance
+                    ? new Cell(ve.OffsetAccountId, $"标准成本采购价差（原 {orig.No}）")
+                    : new Cell(ve.InvAccountId, InvSource(item, ile, ve.InvAccountId));
+                Gl(d, d.Date, debitCell, -ve.Amount, memo, ile.LocationId, item.Id, l);
+                Gl(d, d.Date, new Cell(dca, $"直接成本应用科目（原 {orig.No}）"), ve.Amount, memo, ile.LocationId, item.Id, l);
+            }
+        }
+    }
+
+    /// 冲销 of an invoice line made from a posted receipt / shipment line (撤销开票): the credit memo side. Purchase: its taxes
+    /// mirrored; returns its cost (net + non-deductible tax). Sales: revenue back off the account the original line posted it to,
+    /// taxes mirrored. The goods stay received / shipped; UninvoiceEntries takes the invoicing off their entry.
+    decimal PostUninvoiceLine(GlDoc d, GlLine l, GlLine ol, GlDoc orig, Item item, LineTaxResult calc, decimal net, ref decimal gross)
+    {
+        if (d.Kind == GlKind.PurchaseCreditMemo)
+        {
+            // The cost goes back at what the invoice put on the receipt's entry: only the same exchange rate gives the same payables amount.
+            if (d.Currency != "" && d.Rate != orig.Rate)
+                throw new ArgumentException($"{orig.No} 是外币发票，{d.Date:yyyy-MM-dd} 的汇率和开票时不同：从收货行开的票要按开票时的成本冲回，请用开票日期冲销");
+            var rile = Iles[ol.ReceiptIleNo - 1];
+            var (vat, nd) = PostLineTaxes(d, l, item, calc, rile.InvAccountId);
+            gross += net + vat;
+            return net + nd;
+        }
+        if (ol.SalesAccountId == 0) throw new ArgumentException($"{orig.No} 的 {item.Name} 过账时没有记下收入科目：不能照原样冲销");
+        l.SalesAccountId = ol.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
+        l.SalesSource = ol.SalesSource + $"（原 {orig.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
+        Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入（发货开票，原 {orig.No}）", 0, item.Id, l, NetF(1));
+        var (svat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
+        gross -= net + svat;
+        return net;
+    }
+
+    /// The cost side of 撤销开票: every value entry the invoice put on the receipt's / shipment's entry (charges aside), mirrored on
+    /// that entry with the G/L it posted: expected cost open again, actual cost and invoiced quantity off. Adjust Cost carries the
+    /// change on to what was sold since.
+    void UninvoiceEntries(GlDoc d, GlDoc orig, List<(GlLine Line, GlLine Orig, decimal Cost)> lines)
+    {
+        var purchase = d.Kind == GlKind.PurchaseCreditMemo;
+        foreach (var g in lines.GroupBy(x => purchase ? (int)x.Orig.ReceiptIleNo : (int)x.Orig.ShipmentIleNo))
+        {
+            var l = g.First().Line;
+            var ile = Iles[g.Key - 1];
+            var item = M.ItemById(ile.ItemId)!;
+            var vs = Values.Where(v => v.DocNo == orig.No && v.IleNo == ile.No && v.ChargeNo == null && !v.IsAdjustment).ToList();
+            if (vs.Count == 0) throw new ArgumentException($"{orig.No} 的 {item.Name} 找不到开票时记在 {ile.DocNo} 上的价值分录：不能照原样冲销");
+            if (purchase && item.Costing == CostingMethod.Standard)
+            {
+                // Standard cost: inventory at standard + the variance = the invoiced cost + the indirect cost, whose account was not recorded.
+                var std = vs.Where(v => v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount - v.ExpectedAmount);
+                var variance = vs.Where(v => v.EntryType == ValueEntryType.Variance).Sum(v => v.Amount);
+                if (std + variance != g.Sum(x => x.Cost))
+                    throw new ArgumentException($"{orig.No} 的 {item.Name} 是标准成本商品，开票时分摊了间接成本：已分摊间接费用科目过账时没有记下，不能照原样冲销");
+            }
+            var memo = $"{item.Name} 冲销开票（{ile.DocNo}，原 {orig.No}）";
+            foreach (var ve in vs)
+            {
+                var rv = AddValue(d, ile, d.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
+                rv.EntryType = ve.EntryType;
+                rv.ExpectedAmount = -ve.ExpectedAmount; rv.ExpectedPostedToGl = -ve.ExpectedPostedToGl; rv.InvoicedQty = -ve.InvoicedQty;
+                switch (ve.EntryType)
+                {
+                    case ValueEntryType.Variance:
+                        Gl(d, d.Date, new Cell(ve.OffsetAccountId, $"开票时的采购价差科目（原 {orig.No}）"), -ve.Amount, memo, ile.LocationId, item.Id, l);
+                        break;
+                    case ValueEntryType.IndirectCost:
+                        Gl(d, d.Date, new Cell(ve.InvAccountId, InvSource(item, ile, ve.InvAccountId)), -ve.Amount, memo, ile.LocationId, item.Id, l);
+                        Gl(d, d.Date, new Cell(ve.OffsetAccountId, $"开票时的已分摊间接费用科目（原 {orig.No}）"), ve.Amount, memo, ile.LocationId, item.Id, l);
+                        break;
+                    default:
+                        if (ve.ExpectedPostedToGl != 0 && ile.InterimAccountId != 0)
+                        {
+                            Gl(d, d.Date, new Cell(ile.InterimAccountId, $"{(purchase ? "收货" : "发货")}时的存货科目（暂估）"), -ve.ExpectedPostedToGl, $"{memo}（预期成本）", ile.LocationId, item.Id, l);
+                            Gl(d, d.Date, new Cell(ile.AccrualAccountId, purchase ? "收货时的存货应计科目（暂估）" : "发货时的发出商品（暂估）"), ve.ExpectedPostedToGl, $"{memo}（预期成本）", ile.LocationId, item.Id, l);
+                        }
+                        var actual = ve.Amount - ve.ExpectedAmount;
+                        Gl(d, d.Date, new Cell(ve.InvAccountId, InvSource(item, ile, ve.InvAccountId)), -actual, memo, ile.LocationId, item.Id, l);
+                        if (!purchase) Gl(d, d.Date, new Cell(ve.OffsetAccountId, $"开票时的销售成本科目（原 {orig.No}）"), actual, memo, ile.LocationId, item.Id, l);
+                        break;
+                }
             }
         }
     }

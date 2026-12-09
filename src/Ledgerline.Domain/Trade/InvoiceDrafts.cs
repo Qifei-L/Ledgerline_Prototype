@@ -1,0 +1,460 @@
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
+
+// 发票草稿 (BC: Sales Invoice / Purchase Invoice before posting): the accountant enters an invoice, it is saved as a draft
+// while typing (lines may still lack an item, account, quantity or price), edited, then posted. Posting goes through the
+// existing invoice postings unchanged, so there stays one way to post an invoice:
+//   商品行、附加费行 → GlOps.Post with a "sale" / "purchase" DocReq (the 销售发票 / 采购发票 the API and MCP post);
+//   科目行 → GlBook.PostBill with a BillReq (费用发票 / 费用账单).
+// A purchase invoice may mix 商品行、附加费行 and 科目行: it then posts through GlOps.Post, its 科目行 posted as a purchase debit
+// note's G/L account lines are; so does a purchase invoice whose 科目行 include a negative amount. A sales invoice keeps 科目行 on their own.
+// 附加费行 (BC: Charge (Item)) only on a purchase invoice: the existing charge posting (InventoryCostOps.ChargeLine) takes
+// purchase invoices / purchase debit notes only, and assigns to posted purchase receipts / invoices, not to this invoice's own lines.
+// The draft keeps its own number (SID- / PID-); the posted invoice gets its own number from the posting.
+
+public enum InvoiceDraftStatus { Open, Posted }
+
+/// 发票草稿：往来方、日期、到期日（空 = 按往来方的付款条件）、仓库、币种、外部单据号、备注和行。
+public class InvoiceDraft
+{
+    public int Id { get; set; }
+    public string No { get; set; } = "";
+    public OrderSide Side { get; set; }
+    /// 0 = 还没选往来方。
+    public int ContactId { get; set; }
+    public DateTime Date { get; set; }
+    /// 单据日期（空 = 过账日期）：到期日、付款折扣日期从它算。
+    public DateTime? DocumentDate { get; set; }
+    public DateTime? DueDate { get; set; }
+    /// 汇率 typed on the draft (foreign currency only; null = the rate table's on the posting date).
+    public decimal? CurrencyRate { get; set; }
+    /// 价格含税：行上的单价 / 金额含税，过账时倒算出税（false = 不含税）。
+    public bool PricesIncludeTax { get; set; }
+    /// 销售员 / 采购员代码（空 = 没有）。
+    public string? Salesperson { get; set; }
+    /// 地址快照：收货地址 / 开票地址（采购：收货地址 / 供应商地址）。
+    public string? ShipTo { get; set; }
+    public string? BillTo { get; set; }
+    public int LocationId { get; set; }
+    /// 币种: blank = LCY.
+    public string Currency { get; set; } = "";
+    public string ExtDocNo { get; set; } = "";
+    public string Comment { get; set; } = "";
+    /// 原因代码、增值税日期（空 = 过账日期）、付款条件（空 = 往来方卡片上的）、部门、项目（行上没填的过账时用它们）。
+    public string? ReasonCode { get; set; }
+    public DateTime? VatDate { get; set; }
+    public string? PaymentTerms { get; set; }
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    public InvoiceDraftStatus Status { get; set; }
+    /// 过账出的发票单号（未过账时为空）。
+    public string PostedDocNo { get; set; } = "";
+    /// 更正自: the posted invoice / bill this draft corrects (its posting first 冲销es it); null = an ordinary draft.
+    public string? CorrectsDocNo { get; set; }
+    public List<InvoiceDraftLine> Lines { get; set; } = new();
+}
+
+/// 发票草稿的一行：商品行（商品、数量、单价）、附加费行（商品附加费、数量、单价、分摊方式、分摊到的收货单 / 发票）
+/// 或科目行（会计选的科目、金额，可以是负数）；税由会计在行上选（不选 = 不带税）。
+public class InvoiceDraftLine
+{
+    public int LineNo { get; set; }
+    /// "Item" / "Account" / "Charge"
+    public string LineType { get; set; } = "Item";
+    public int ItemId { get; set; }
+    public int AccountId { get; set; }
+    /// 附加费行的商品附加费编号（没选为空）。
+    public string? ChargeNo { get; set; }
+    /// 附加费行分摊到的已过账采购收货单 / 采购发票单号（会计选的）。
+    public List<string> AssignToDocs { get; set; } = new();
+    /// 附加费行的分摊方式（None = 没选）。
+    public ChargeAssignMethod AssignMethod { get; set; }
+    public string Description { get; set; } = "";
+    public decimal Qty { get; set; }
+    public decimal UnitPrice { get; set; }
+    /// 行折扣 %（商品行、附加费行；0 = 没有）：Amount = 数量 × 单价 × (1 − 折扣 %)。
+    public decimal LineDiscountPct { get; set; }
+    public decimal Amount { get; set; }
+    public List<int> TaxIds { get; set; } = new();
+    public string? LotNo { get; set; }
+    public string? SerialNo { get; set; }
+    public DateTime? Expiry { get; set; }
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    /// 全额税行的税基（空 = 不另给）。
+    public decimal? VatBaseAmount { get; set; }
+    /// 从已过账的采购收货单（采购发票）/ 销售发货单（销售发票）带入的商品行：来源单号和它的第几行（空 = 不是带入的）。
+    public string? SourceDocNo { get; set; }
+    public int? SourceLineNo { get; set; }
+    /// 附加费行「逐条分摊」：每条入库商品分类账分录分多少数量。
+    public List<AssignReq> Assignments { get; set; } = new();
+}
+
+public partial class BcMaster
+{
+    public List<InvoiceDraft> InvoiceDrafts { get; set; } = new();
+}
+
+/// SourceDoc / SourceLine：从已过账收货单 / 发货单的第几行带入；VatBaseAmount：全额税行的税基；Assignments：附加费逐条分摊。
+public record InvoiceDraftLineReq(string? LineType = null, string? Item = null, string? Account = null, string? Description = null,
+    decimal? Qty = null, decimal? UnitPrice = null, decimal? Amount = null, List<string>? Taxes = null,
+    string? Lot = null, string? Serial = null, DateTime? Expiry = null, string? Dept = null, string? Project = null,
+    string? Charge = null, List<string>? AssignTo = null, ChargeAssignMethod AssignMethod = ChargeAssignMethod.None,
+    decimal? VatBaseAmount = null, string? SourceDoc = null, int? SourceLine = null, List<AssignReq>? Assignments = null,
+    decimal? LineDiscountPct = null);
+
+/// 发票草稿保存：Side = sales / purchase；往来方、行可以先空着，过账时才查。PaymentTermsCode 空 = 往来方卡片上的付款条件。
+public record InvoiceDraftReq(string Side, string? Contact = null, DateTime? Date = null, DateTime? DueDate = null, string? Location = null,
+    string? CurrencyCode = null, string? ExternalDocNo = null, string? Comment = null, List<InvoiceDraftLineReq>? Lines = null,
+    string? ReasonCode = null, DateTime? VatDate = null, string? PaymentTermsCode = null, string? Dept = null, string? Project = null,
+    DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null, string? Salesperson = null,
+    string? ShipTo = null, string? BillTo = null);
+
+public static class InvoiceDraftOps
+{
+    public static string InvoiceText(OrderSide s) => s == OrderSide.Sales ? "销售发票" : "采购发票";
+    public static string DraftPrefix(OrderSide s) => s == OrderSide.Sales ? "SID" : "PID";
+    public static string StatusText(this InvoiceDraftStatus s) => s == InvoiceDraftStatus.Open ? "未过账" : "已过账";
+
+    static string Table(OrderSide s) => InvoiceText(s);
+
+    static int NextNo(BcMaster m, OrderSide side)
+    {
+        var prefix = DraftPrefix(side) + "-";
+        return m.InvoiceDrafts.Where(x => x.No.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(x => int.TryParse(x.No[prefix.Length..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
+    }
+
+    public static InvoiceDraft Draft(BcMaster m, string no) =>
+        m.InvoiceDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase))
+        ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到发票草稿：{no}");
+
+    static InvoiceDraft OpenDraft(BcMaster m, string no)
+    {
+        var d = Draft(m, no);
+        if (d.Status != InvoiceDraftStatus.Open) throw new ArgumentException($"{d.No} 已过账");
+        return d;
+    }
+
+    /// 保存草稿：no 空 = 新建，否则改这张未过账的草稿。往来方、商品、科目、数量、单价、金额都可以先空着（页面边填边存）；
+    /// 填了的要认得出来（往来方是这一边的、商品没冻结、附加费、科目和税种存在）。数量、单价不能是负数；科目行的金额可以是负数
+    /// （比如把已记的费用转进商品成本），过账时由过账去查。商品行没填单价时按价格表取默认价（和贷项通知单一样）；
+    /// 科目、税种、附加费的分摊方式和分摊到的单据从不默认。
+    public static InvoiceDraft SaveDraft(GlBook gl, string? no, InvoiceDraftReq r)
+    {
+        var m = gl.M;
+        var side = OrderText.ParseSide(r.Side);
+        InvoiceDraft? d = null;
+        if (!string.IsNullOrWhiteSpace(no))
+        {
+            d = OpenDraft(m, no);
+            if (d.Side != side) throw new ArgumentException($"{d.No} 是{Table(d.Side)}");
+        }
+        m.CheckCurrency(r.CurrencyCode, Table(side));
+        Contact? c = null;
+        if (!string.IsNullOrWhiteSpace(r.Contact))
+        {
+            c = GlOps.Named(m.Contacts, x => x.Name, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
+            if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
+            if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
+        }
+        var contactId = c?.Id ?? 0;
+        var currency = r.CurrencyCode ?? c?.Currency ?? "";
+        if (currency != "") gl.Cur(currency);
+        var date = (r.Date ?? gl.Today()).Date;
+        var locationId = string.IsNullOrWhiteSpace(r.Location) ? m.DefaultLocationForNew : m.RequireLocationId(r.Location, $"{Table(side)}保存").Value;
+        var decimals = gl.DecimalsOf(currency);
+        var reason = string.IsNullOrWhiteSpace(r.ReasonCode) ? null : r.ReasonCode.Trim();
+        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
+        var terms = string.IsNullOrWhiteSpace(r.PaymentTermsCode) ? null : r.PaymentTermsCode.Trim();
+        if (terms != null) gl.Terms(terms);
+
+        var lines = new List<InvoiceDraftLine>();
+        foreach (var (l, n) in (r.Lines ?? []).Select((l, i) => (l, i + 1)))
+        {
+            var type = LineType(l);
+            if (type == "Charge" && side == OrderSide.Sales) throw new ArgumentException($"第 {n} 行：销售发票不能有附加费行");
+            if (l.Qty is < 0) throw new ArgumentException($"第 {n} 行数量不能小于 0");
+            if (l.UnitPrice is < 0) throw new ArgumentException($"第 {n} 行单价不能小于 0");
+            var taxIds = new List<int>();
+            foreach (var code in (l.Taxes ?? []).Where(x => !string.IsNullOrWhiteSpace(x)))
+            {
+                var t = m.TaxByCode(code.Trim());
+                if (t.Blocked) throw new ArgumentException($"税种 {t.Code} 已冻结");
+                if (!taxIds.Contains(t.Id)) taxIds.Add(t.Id);
+            }
+            var line = new InvoiceDraftLine
+            {
+                LineNo = n, LineType = type, TaxIds = taxIds, Description = l.Description?.Trim() ?? "",
+                Dept = string.IsNullOrWhiteSpace(l.Dept) ? null : l.Dept.Trim(),
+                Project = string.IsNullOrWhiteSpace(l.Project) ? null : l.Project.Trim(),
+                VatBaseAmount = l.VatBaseAmount
+            };
+            if (type == "Account")
+            {
+                line.AccountId = string.IsNullOrWhiteSpace(l.Account) ? 0 : m.AccByCode(l.Account.Trim());
+                line.Qty = 1;
+                line.Amount = l.Amount is decimal a ? Money.Round(a, decimals) : 0;
+                line.UnitPrice = line.Amount;
+            }
+            else if (type == "Charge")
+            {
+                line.ChargeNo = string.IsNullOrWhiteSpace(l.Charge) ? null : m.Charge(l.Charge.Trim()).No;
+                line.Qty = l.Qty ?? 0;
+                line.UnitPrice = l.UnitPrice ?? 0;
+                line.LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct);
+                line.Amount = GlBook.LineAmount(line.Qty, line.UnitPrice, line.LineDiscountPct, decimals);
+                line.AssignToDocs = (l.AssignTo ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList();
+                line.AssignMethod = l.AssignMethod;
+                if (l.AssignMethod == ChargeAssignMethod.Manual)
+                {
+                    foreach (var a in l.Assignments ?? [])
+                    {
+                        if (a.Entry < 1 || a.Entry > gl.Iles.Count) throw new ArgumentException($"第 {n} 行：没有商品分类账分录 {a.Entry}");
+                        if (a.Qty < 0) throw new ArgumentException($"第 {n} 行：分摊数量不能小于 0");
+                    }
+                    line.Assignments = (l.Assignments ?? []).Where(a => a.Qty != 0).ToList();
+                    line.AssignToDocs = [];
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(l.SourceDoc))
+            {
+                // 从收货单 / 发货单带入：商品、批号 / 序列号跟着来源行，数量、单价、税、说明、部门、项目可以改；还剩多少没开票过账时查。
+                var (src, srcLine) = SourceLine(gl, side, l.SourceDoc.Trim(), l.SourceLine ?? 1);
+                line.SourceDocNo = src.No;
+                line.SourceLineNo = l.SourceLine ?? 1;
+                line.ItemId = srcLine.ItemId.Value;
+                line.Qty = l.Qty ?? 0;
+                line.UnitPrice = l.UnitPrice ?? srcLine.Price;
+                line.LineDiscountPct = l.LineDiscountPct != null || l.UnitPrice != null ? GlBook.DiscPct(l.LineDiscountPct) : srcLine.LineDiscountPct;
+                line.Amount = GlBook.LineAmount(line.Qty, line.UnitPrice, line.LineDiscountPct, decimals);
+                line.LotNo = srcLine.LotNo; line.SerialNo = srcLine.SerialNo; line.Expiry = srcLine.Expiry;
+            }
+            else
+            {
+                var item = string.IsNullOrWhiteSpace(l.Item) ? null : GlOps.FindItem(m, l.Item.Trim());
+                var old = d?.Lines.FirstOrDefault(x => x.LineNo == n && x.LineType == "Item");
+                if (item != null && item.Blocked && old?.ItemId != item.Id) throw new ArgumentException($"商品 {item.Name} 已冻结");
+                line.ItemId = item?.Id ?? 0;
+                line.Qty = l.Qty ?? 0;
+                line.UnitPrice = l.UnitPrice
+                    ?? (old != null && old.ItemId == line.ItemId && old.UnitPrice != 0 ? old.UnitPrice : DefaultPrice(gl, side, item, contactId, currency, line.Qty, date));
+                line.LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct);
+                line.Amount = GlBook.LineAmount(line.Qty, line.UnitPrice, line.LineDiscountPct, decimals);
+                line.LotNo = string.IsNullOrWhiteSpace(l.Lot) ? null : l.Lot.Trim();
+                line.SerialNo = string.IsNullOrWhiteSpace(l.Serial) ? null : l.Serial.Trim();
+                line.Expiry = l.Expiry;
+            }
+            lines.Add(line);
+        }
+
+        Dictionary<string, string?>? before = null;
+        if (d == null)
+        {
+            d = new InvoiceDraft { Id = m.NextId(), No = $"{DraftPrefix(side)}-{NextNo(m, side):000}", Side = side, Status = InvoiceDraftStatus.Open };
+            m.InvoiceDrafts.Add(d);
+        }
+        else before = DraftLog.Snap(m, d);
+        d.ContactId = contactId; d.Date = date; d.DueDate = r.DueDate?.Date; d.LocationId = locationId; d.Currency = currency;
+        d.DocumentDate = GlBook.DocDate(r.DocumentDate, date);
+        d.CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency);
+        d.PricesIncludeTax = r.PricesIncludeTax == true;
+        d.Salesperson = GlBook.PersonCode(m, r.Salesperson);
+        d.ShipTo = GlBook.AddressText(r.ShipTo); d.BillTo = GlBook.AddressText(r.BillTo);
+        d.ExtDocNo = r.ExternalDocNo?.Trim() ?? ""; d.Comment = r.Comment?.Trim() ?? "";
+        d.ReasonCode = reason; d.VatDate = r.VatDate?.Date; d.PaymentTerms = terms;
+        d.Dept = string.IsNullOrWhiteSpace(r.Dept) ? null : r.Dept.Trim();
+        d.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
+        d.Lines = lines;
+        if (before == null) DraftLog.Created(m, Table(side), d.No);
+        else DraftLog.Changed(m, Table(side), d.No, before, d);
+        return d;
+    }
+
+    /// The posted purchase receipt (purchase invoice) or sales shipment (sales invoice) a line is brought in from, and its line
+    /// (1-based, as GlOps.Post's ReceiptLine / ShipmentLine count it).
+    static (GlDoc Doc, GlLine Line) SourceLine(GlBook gl, OrderSide side, string no, int lineNo)
+    {
+        var kind = side == OrderSide.Purchase ? GlKind.PurchaseReceipt : GlKind.SalesShipment;
+        var doc = gl.Doc(no);
+        if (doc == null || !doc.Posted || doc.Kind != kind)
+            throw new ArgumentException($"{no} 不是已过账的{(side == OrderSide.Purchase ? "采购收货单" : "销售发货单")}");
+        var line = doc.Lines.ElementAtOrDefault(lineNo - 1) ?? throw new ArgumentException($"{doc.No} 没有第 {lineNo} 行");
+        return (doc, line);
+    }
+
+    /// 还没开票的已过账收货行（采购）/ 发货行（销售）：这个往来方的，按单据、行号；每行剩多少没开票，扣掉别的未过账发票草稿已经带入的数量。
+    public static List<(GlDoc Doc, int LineNo, GlLine Line, decimal Open)> OpenSourceLines(GlBook gl, OrderSide side, int contactId, string? exceptDraftNo)
+    {
+        var kind = side == OrderSide.Purchase ? GlKind.PurchaseReceipt : GlKind.SalesShipment;
+        var invoiced = gl.InvoicedQtys();
+        var taken = gl.M.InvoiceDrafts.Where(x => x.Status == InvoiceDraftStatus.Open && x.Side == side && x.No != exceptDraftNo)
+            .SelectMany(x => x.Lines).Where(x => x.SourceDocNo != null)
+            .GroupBy(x => (x.SourceDocNo!, x.SourceLineNo ?? 1)).ToDictionary(g => g.Key, g => g.Sum(x => x.Qty));
+        var list = new List<(GlDoc, int, GlLine, decimal)>();
+        foreach (var doc in gl.Docs.Where(x => x.Posted && x.Kind == kind && x.ContactId.Value == contactId).OrderBy(x => x.Date).ThenBy(x => x.Id))
+            for (var i = 0; i < doc.Lines.Count; i++)
+            {
+                var l = doc.Lines[i];
+                if (l.IleNo == 0 || l.ItemId.Value == 0) continue;
+                var open = Math.Abs(gl.Iles[l.IleNo - 1].Qty) - Math.Abs(invoiced.GetValueOrDefault(l.IleNo)) - taken.GetValueOrDefault((doc.No, i + 1));
+                if (open > 0) list.Add((doc, i + 1, l, open));
+            }
+        return list;
+    }
+
+    /// 这张草稿过账时走哪条路：true = 费用发票 / 费用账单（只有科目行，PostBill），false = 商品发票（GlOps.Post）。
+    public static bool PostsAsBill(InvoiceDraft d) =>
+        !d.Lines.Any(l => l.LineType is "Item" or "Charge") && !(d.Side == OrderSide.Purchase && d.Lines.Any(l => l.LineType == "Account" && l.Amount < 0));
+
+    static string LineType(InvoiceDraftLineReq l)
+    {
+        if (!string.IsNullOrWhiteSpace(l.LineType))
+            return l.LineType.Trim().ToLowerInvariant() switch
+            {
+                "item" or "商品" => "Item",
+                "account" or "gl" or "g/l" or "科目" or "总账科目" => "Account",
+                "charge" or "itemcharge" or "item-charge" or "附加费" or "商品附加费" => "Charge",
+                _ => throw new ArgumentException($"行类型看不懂：{l.LineType}（Item / Account / Charge）")
+            };
+        if (!string.IsNullOrWhiteSpace(l.Charge) && string.IsNullOrWhiteSpace(l.Item)) return "Charge";
+        return !string.IsNullOrWhiteSpace(l.Account) && string.IsNullOrWhiteSpace(l.Item) ? "Account" : "Item";
+    }
+
+    /// The price an item line starts with when none is typed: the price list, else (sales) the item's price or
+    /// (purchase) the last direct cost / standard cost, as the credit memo draft does; 0 when there is no item yet.
+    static decimal DefaultPrice(GlBook gl, OrderSide side, Item? item, int contactId, string currency, decimal qty, DateTime date)
+    {
+        if (item == null) return 0;
+        var q = qty > 0 ? qty : 1;
+        return side == OrderSide.Sales
+            ? gl.PriceFor(OrderSide.Sales, item, contactId, currency, q, date) ?? gl.EffectivePrice(item)
+            : gl.PriceFor(OrderSide.Purchase, item, contactId, currency, q, date) ?? (gl.LastDirectCost(item) > 0m ? gl.LastDirectCost(item) : item.StandardCost);
+    }
+
+    public static InvoiceDraft DeleteDraft(BcMaster m, string no)
+    {
+        var d = OpenDraft(m, no);
+        m.InvoiceDrafts.Remove(d);
+        DraftLog.Deleted(m, Table(d.Side), d.No);
+        return d;
+    }
+
+    /// 过账前要查的（保存草稿时不查），然后得出过账用的请求：
+    ///   销售发票：商品行 → 销售发票（DocReq，交给 GlOps.Post）；全是科目行 → 费用发票（BillReq，交给 GlBook.PostBill）；
+    ///     科目行和商品行混在一张上不能过账（销售发票在 GlBook.Post 上不收科目行）。
+    ///   采购发票：有商品行 / 附加费行，或有负数科目行 → 采购发票（DocReq，交给 GlOps.Post，科目行按采购借项通知单的科目行过账）；
+    ///     全是科目行且都是正数 → 费用账单（BillReq，交给 GlBook.PostBill，和以前一样）。
+    /// 附加费行的分摊方式、分摊到的单据原样交给 GlOps.Post，由它去查。用于过账前的审批检查和过账本身。
+    public static (DocReq? Doc, BillReq? Bill) PostRequest(BcMaster m, string no)
+    {
+        var d = OpenDraft(m, no);
+        var who = d.Side == OrderSide.Sales ? "客户" : "供应商";
+        var c = m.ContactById(d.ContactId) ?? throw new ArgumentException($"{d.No} 要选{who}");
+        if (d.Lines.Count == 0) throw new ArgumentException($"{d.No} 没有行");
+        var purchase = d.Side == OrderSide.Purchase;
+        var items = d.Lines.Where(l => l.LineType is "Item" or "Charge").ToList();
+        var accounts = d.Lines.Where(l => l.LineType == "Account").ToList();
+        if (!purchase && items.Count > 0 && accounts.Count > 0)
+            throw new ArgumentException($"{d.No} 同时有科目行和商品行：销售发票的科目行要单独开一张发票");
+        var ext = d.ExtDocNo == "" ? null : d.ExtDocNo;
+        if (items.Count > 0 || purchase && accounts.Any(l => l.Amount < 0))
+        {
+            var lines = new List<LineReq>();
+            foreach (var l in d.Lines)
+            {
+                List<string> Taxes() => l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException($"第 {l.LineNo} 行的税种已不存在")).ToList();
+                if (l.LineType == "Account")
+                {
+                    // 采购发票上的科目行（只有采购走到这里）：会计选的科目、金额（可以是负数）、税、部门 / 项目、说明。
+                    if (l.AccountId == 0) throw new ArgumentException($"第 {l.LineNo} 行要选科目");
+                    var code = m.Code(l.AccountId) ?? throw new ArgumentException($"第 {l.LineNo} 行的科目已不存在");
+                    if (l.Amount == 0) throw new ArgumentException($"第 {l.LineNo} 行金额不能为 0");
+                    lines.Add(new LineReq(null, 1, l.Amount, null, code, 0, 0, l.Description == "" ? null : l.Description,
+                        Dept: l.Dept, Project: l.Project, Taxes: Taxes(), VatBaseAmount: l.VatBaseAmount));
+                    continue;
+                }
+                if (l.LineType == "Charge")
+                {
+                    if (d.Side == OrderSide.Sales) throw new ArgumentException($"第 {l.LineNo} 行：销售发票不能有附加费行");
+                    if (string.IsNullOrEmpty(l.ChargeNo)) throw new ArgumentException($"第 {l.LineNo} 行要选商品附加费");
+                    var manual = l.AssignMethod == ChargeAssignMethod.Manual;
+                    if (manual && l.Assignments.Count == 0) throw new ArgumentException($"第 {l.LineNo} 行是逐条分摊：要给每条入库分录填分摊数量");
+                    lines.Add(new LineReq(null, l.Qty, l.UnitPrice, null, null, 0, 0, l.Description == "" ? null : l.Description,
+                        Dept: l.Dept, Project: l.Project, Taxes: Taxes(),
+                        Charge: l.ChargeNo, AssignMethod: manual ? ChargeAssignMethod.None : l.AssignMethod,
+                        AssignTo: manual || l.AssignToDocs.Count == 0 ? null : l.AssignToDocs.ToList(),
+                        Assignments: manual ? l.Assignments.ToList() : null, LineDiscountPct: l.LineDiscountPct));
+                    continue;
+                }
+                var item = m.ItemById(l.ItemId) ?? throw new ArgumentException($"第 {l.LineNo} 行要选商品");
+                if (l.Qty <= 0) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 的数量要大于 0");
+                if (l.UnitPrice <= 0) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 的单价要大于 0");
+                if (l.SourceDocNo != null)
+                {
+                    // 从收货 / 发货行开票：GlOps.Post 引用来源行（不再出入库），还剩多少没开票由它查。
+                    var purchase2 = d.Side == OrderSide.Purchase;
+                    if (purchase2 && l.VatBaseAmount != null) throw new ArgumentException($"第 {l.LineNo} 行是从收货单带入的：不能另填税基");
+                    lines.Add(new LineReq(item.Name, l.Qty, l.UnitPrice, null, null, 0, 0, l.Description == "" ? null : l.Description,
+                        Dept: l.Dept, Project: l.Project, Taxes: Taxes(),
+                        ReceiptNo: purchase2 ? l.SourceDocNo : null, ReceiptLine: purchase2 ? l.SourceLineNo ?? 1 : null,
+                        ShipmentNo: purchase2 ? null : l.SourceDocNo, ShipmentLine: purchase2 ? null : l.SourceLineNo ?? 1,
+                        VatBaseAmount: l.VatBaseAmount, LineDiscountPct: l.LineDiscountPct));
+                    continue;
+                }
+                lines.Add(new LineReq(item.Name, l.Qty, l.UnitPrice, null, null, 0, 0, l.Description == "" ? null : l.Description,
+                    Dept: l.Dept, Project: l.Project, Lot: l.LotNo, Serial: l.SerialNo, Expiry: l.Expiry, Taxes: Taxes(), VatBaseAmount: l.VatBaseAmount,
+                    LineDiscountPct: l.LineDiscountPct));
+            }
+            return (new DocReq(d.Side == OrderSide.Sales ? "sale" : "purchase", d.Date, c.Name, d.LocationId == 0 ? null : m.LocName(d.LocationId), null, lines,
+                Dept: d.Dept, Project: d.Project, ReasonCode: d.ReasonCode, VatDate: d.VatDate, PaymentTermsCode: d.PaymentTerms,
+                CurrencyCode: d.Currency, DueDate: d.DueDate, ExternalDocNo: ext, Comment: d.Comment == "" ? null : d.Comment,
+                DocumentDate: d.DocumentDate, CurrencyRate: d.CurrencyRate, PricesIncludeTax: d.PricesIncludeTax, Salesperson: d.Salesperson, ShipTo: d.ShipTo, BillTo: d.BillTo), null);
+        }
+        // 只有科目行的发票过账成费用发票 / 费用账单：它按往来方卡片上的付款条件、不带增值税日期（PostBill 不收这两项）。
+        if (d.PaymentTerms != null && d.PaymentTerms != c.PaymentTerms)
+            throw new ArgumentException($"{d.No} 只有科目行：这种发票按{who}卡片上的付款条件（{(c.PaymentTerms == "" ? "无" : c.PaymentTerms)}）过账，不能另选付款条件；要改期限请填到期日");
+        if (d.VatDate != null && d.VatDate != d.Date)
+            throw new ArgumentException($"{d.No} 只有科目行：这种发票过账时增值税日期就是过账日期，不能另填");
+        var bill = new List<BillLineReq>();
+        foreach (var l in accounts)
+        {
+            if (l.AccountId == 0) throw new ArgumentException($"第 {l.LineNo} 行要选科目");
+            var code = m.Code(l.AccountId) ?? throw new ArgumentException($"第 {l.LineNo} 行的科目已不存在");
+            if (l.Amount <= 0) throw new ArgumentException($"第 {l.LineNo} 行金额要大于 0");
+            if (d.PricesIncludeTax) GlBook.CheckIncludedTaxes(l.TaxIds.Select(id => m.Tax(id) ?? throw new ArgumentException($"第 {l.LineNo} 行的税种已不存在")));
+            bill.Add(new BillLineReq(code, l.Amount,
+                l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException($"第 {l.LineNo} 行的税种已不存在")).ToList(),
+                l.Description == "" ? null : l.Description, l.Dept, l.Project, l.VatBaseAmount));
+        }
+        return (null, new BillReq(d.Side == OrderSide.Sales ? "customer" : "vendor", c.Name, d.Date, bill, "invoice",
+            CurrencyCode: d.Currency, DueDate: d.DueDate, ExternalDocNo: ext, Dept: d.Dept, Project: d.Project, ReasonCode: d.ReasonCode,
+            DocumentDate: d.DocumentDate, CurrencyRate: d.CurrencyRate, AmountsIncludeTax: d.PricesIncludeTax, Salesperson: d.Salesperson, ShipTo: d.ShipTo, BillTo: d.BillTo));
+    }
+
+    /// 过账：商品发票经 GlOps.Post，费用发票 / 账单经 GlBook.PostBill（都不改）。asBill = 调用方按哪条路准备的（审批、审计）；
+    /// 两次之间草稿被改成另一种时拒绝，请重新过账。
+    public static InvoiceDraft PostDraft(GlBook gl, string no, bool asBill)
+    {
+        var m = gl.M;
+        var d = OpenDraft(m, no);
+        if (d.CorrectsDocNo is { } fix && !gl.InCorrection) return PostedDocOps.PostCorrection(gl, fix, () => PostDraft(gl, no, asBill));
+        var (doc, bill) = PostRequest(m, no);
+        if ((bill != null) != asBill) throw new ArgumentException($"{d.No} 刚被改过，请重新过账");
+        GlDoc posted;
+        if (doc != null)
+        {
+            posted = GlOps.Post(gl, doc);
+            posted.Origin = $"{Table(d.Side)} {d.No}";
+        }
+        else
+        {
+            posted = gl.PostBill(bill!);
+            if (d.Comment != "" && posted.Comment == "") posted.Comment = d.Comment;
+        }
+        d.PostedDocNo = posted.No;
+        d.Status = InvoiceDraftStatus.Posted;
+        return d;
+    }
+}

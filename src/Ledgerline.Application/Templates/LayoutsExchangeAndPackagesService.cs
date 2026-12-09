@@ -113,11 +113,9 @@ public sealed class RapidStartConfigPackageService(
         return snapshot;
     }
 
-    public ConfigPackageApplyResult ApplyPackage(int bookId, ConfigPackageSnapshot pkg, bool dryRun = false)
+    /// 账本由统一入口交来（已加锁、已设操作人，写完由入口保存），这里不取账本、不加锁、不保存。
+    public ConfigPackageApplyResult ApplyPackage(GlBook gl, int bookId, string bookCode, ConfigPackageSnapshot pkg, bool dryRun)
     {
-        var rec = books.FindRecord(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
-
         if (pkg == null)
             throw new ArgumentException("配置包内容不能为空");
 
@@ -131,8 +129,6 @@ public sealed class RapidStartConfigPackageService(
         int locAdded = 0, locSkipped = 0;
         var details = new List<string>();
 
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
         {
             var pkgAccounts = pkg.Accounts ?? [];
             var pkgTaxes = pkg.Taxes ?? [];
@@ -371,15 +367,12 @@ public sealed class RapidStartConfigPackageService(
 
             var totalAdded = accAdded + taxAdded + fpAdded + ptAdded + locAdded;
             if (!dryRun && totalAdded > 0)
-            {
                 gl.M.EnsureIds();
-                books.Save(rec.Id, gl);
-            }
         }
 
         return new ConfigPackageApplyResult(
-            BookId: rec.Id,
-            BookCode: rec.Code,
+            BookId: bookId,
+            BookCode: bookCode,
             PackageCode: pkgCode,
             PackageName: pkgName,
             DryRun: dryRun,

@@ -70,7 +70,8 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     string? Charge = null, ChargeAssignMethod AssignMethod = ChargeAssignMethod.None, List<string>? AssignTo = null, List<AssignReq>? Assignments = null,
     string? ReceiptNo = null, int? ReceiptLine = null, decimal? VatBaseAmount = null,
     string? Bank = null, string? GenPostingType = null, decimal? CostAmount = null,
-    string? ShipmentNo = null, int? ShipmentLine = null, List<int>? SourceIleNos = null, string? OffsetAccount = null);
+    string? ShipmentNo = null, int? ShipmentLine = null, List<int>? SourceIleNos = null, string? OffsetAccount = null,
+    decimal? LineDiscountPct = null);
 public record PartialReturnReq(DateTime Date, List<GlBook.ReturnLineReq> Lines, bool? Correction = null, string? ReasonCode = null);
 public record RenameCodeReq(string Code);
 /// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
@@ -78,7 +79,8 @@ public record AssignReq(int Entry, decimal Qty);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
     string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
     string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null,
-    string? Comment = null);
+    string? Comment = null, DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null,
+    string? Salesperson = null, string? ShipTo = null, string? BillTo = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
@@ -360,7 +362,8 @@ public static class GlOps
     {
         ["PriceLines"] = "价格表", ["Boms"] = "物料清单", ["Assemblies"] = "组装记录", ["PhysCounts"] = "盘点单",
         ["Plannings"] = "补货计划", ["Orders"] = "订单", ["ReturnOrders"] = "退货单", ["NoteDrafts"] = "通知单草稿",
-        [nameof(BcMaster.ItemCharges)] = "商品附加费",
+        [nameof(BcMaster.ItemCharges)] = "商品附加费", [nameof(BcMaster.RevalDrafts)] = "存货重估",
+        [nameof(BcMaster.InvoiceDrafts)] = "发票草稿",
     };
 
     /// 删除商品: only one nothing uses yet — no posted document, ledger entry, order, price, BOM, count or plan line.
@@ -832,6 +835,10 @@ public static class GlOps
         };
         var d = gl.NewDoc(kind, r.Date);
         d.Dept = r.Dept; d.Project = r.Project; d.VatDate = r.VatDate;
+        // 单据日期: blank (or the posting date) = the posting date; the due date below counts from it.
+        d.DocumentDate = GlBook.DocDate(r.DocumentDate, r.Date);
+        d.Salesperson = GlBook.PersonCode(m, r.Salesperson);
+        d.ShipTo = GlBook.AddressText(r.ShipTo); d.BillTo = GlBook.AddressText(r.BillTo);
         if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
         d.ReasonCode = r.ReasonCode;
         if (r.Location != null) d.LocationId = m.RequireLocationId(r.Location, $"单据 {r.Type}");
@@ -845,16 +852,23 @@ public static class GlOps
             var c = m.ContactById(d.ContactId)!;
             d.Currency = r.CurrencyCode ?? c.Currency;
             if (d.Currency != "") gl.Cur(d.Currency);
+            // 汇率 typed on the document (foreign currency only); blank = the rate table's on the posting date.
+            d.EnteredRate = GlBook.EnteredRate(r.CurrencyRate, d.Currency);
+            // 价格含税 (invoices only; receipts / shipments carry no tax). Not given = 不含税, as before.
+            d.PricesIncludeTax = r.PricesIncludeTax == true && kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice;
             d.PaymentTerms = r.PaymentTermsCode ?? c.PaymentTerms;
             d.ExtDocNo = r.ExternalDocNo ?? "";
             d.Comment = r.Comment ?? "";
             if (r.PaymentTermsCode != null && gl.Terms(r.PaymentTermsCode) is { } t)
             {
-                d.DueDate = DateFormula.Calc(t.DueDateCalc, r.Date);
-                if (t.DiscountPct != 0) { d.PmtDiscDate = DateFormula.Calc(t.DiscountDateCalc, r.Date); d.PmtDiscPct = t.DiscountPct; }
+                var from = d.DocumentDate ?? r.Date;
+                d.DueDate = DateFormula.Calc(t.DueDateCalc, from);
+                if (t.DiscountPct != 0) { d.PmtDiscDate = DateFormula.Calc(t.DiscountDateCalc, from); d.PmtDiscPct = t.DiscountPct; }
             }
             if (r.DueDate != null) d.DueDate = r.DueDate;
         }
+        // 备注 on the other kinds too (调拨, 调整, 凭证, ...): the document keeps what was entered.
+        if (r.Comment != null && d.Comment == "") d.Comment = r.Comment;
         foreach (var l in r.Lines)
         {
             if (kind == GlKind.Journal)
@@ -908,6 +922,11 @@ public static class GlOps
                 d.Lines.Add(glLine);
                 continue;
             }
+            if (kind == GlKind.PurchaseInvoice && l.Item == null && l.Account != null && l.Charge == null && l.ReceiptNo == null && l.ShipmentNo == null)
+            {
+                d.Lines.Add(PurchaseAccountLine(m, l));
+                continue;
+            }
             if (l.Charge != null) { d.Lines.Add(InventoryCostOps.ChargeLine(gl, d, l)); continue; }
             if (l.ReceiptNo != null) { d.Lines.Add(InventoryCostOps.ReceiptLine(gl, d, l)); continue; }
             if (l.ShipmentNo != null) { d.Lines.Add(InventoryCostOps.ShipmentLine(gl, d, l)); continue; }
@@ -930,7 +949,8 @@ public static class GlOps
                         : kind is GlKind.SalesInvoice or GlKind.SalesShipment ? gl.PriceFor(OrderSide.Sales, item, d.ContactId, d.Currency, l.Qty, r.Date) ?? gl.EffectivePrice(item)
                         : kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt ? gl.ResolvePurchasePrice(item, d.ContactId, d.Currency, l.Qty, r.Date)
                         : 0,
-                    Dept = l.Dept, Project = l.Project, LotNo = part.Lot, SerialNo = part.Serial, Expiry = part.Expiry,
+                    LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct),
+                    Dept = l.Dept, Project = l.Project, LotNo = part.Lot, SerialNo = part.Serial, Expiry = part.Expiry, Memo = l.Memo ?? "",
                     TaxIds = lineTaxIds.ToList(),
                     VatBase = l.VatBaseAmount,
                     SourceIleNos = l.SourceIleNos,
@@ -942,16 +962,35 @@ public static class GlOps
         return Posted(gl, d);
     }
 
+    /// A G/L account line on a purchase invoice (BC: 采购发票行 类型 = 总账科目): the account, amount (qty × price; the price may be
+    /// negative, crediting the account), tax, dept / project and description, built as a purchase debit note's account line is
+    /// (GlBook.PostCore posts it the same way). Taxes only as given on the line (none given = no tax); nothing is defaulted.
+    static GlLine PurchaseAccountLine(BcMaster m, LineReq l)
+    {
+        var acc = Acc(m, l.Account!);
+        if (l.Qty < 0) throw new ArgumentException($"科目行 {l.Account} 的数量不能小于 0");
+        if (l.Price == 0) throw new ArgumentException($"科目行 {l.Account} 的金额不能为 0");
+        var taxIds = l.Taxes == null && l.Tax == null ? new List<int>() : ResolveLineTaxes(m, l, [], null, TaxUse.Purchase);
+        if (l.Price < 0 && taxIds.Select(id => m.Tax(id)!).FirstOrDefault(t => t.AmountType is TaxAmountType.Fixed or TaxAmountType.FullTax) is { } bad)
+            throw new ArgumentException($"科目行 {l.Account} 是负数金额：税种 {bad.Code} 是{bad.AmountType.Text()}，不能用在负数行上");
+        return new GlLine
+        {
+            AccountId = AccountId.From(acc), Qty = l.Qty == 0 ? 1 : l.Qty, Price = l.Price, LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct),
+            TaxIds = taxIds, VatBase = l.VatBaseAmount,
+            Memo = l.Memo ?? "", Dept = l.Dept, Project = l.Project
+        };
+    }
+
     /// Credit memo for an invoice, reversal for a manual journal, an adjustment, a receipt/shipment or a transfer.
     public static GlDoc Reverse(GlBook gl, string no, ReverseReq? r, List<GlBook.ReturnLineReq>? partialLines = null)
     {
         var orig = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (orig.AppliesToDocId != 0) throw new ArgumentException($"{no} 本身是冲销单");
-        if (GlBook.IsBill(orig)) throw new ArgumentException($"{no} 是费用单：用「取消费用单」，它会同时冲掉往来分录");
+        if (GlBook.IsBill(orig)) throw new ArgumentException($"{no} 是费用单：在单据上点「冲销」，它会同时冲掉往来分录");
         if (orig.Kind == GlKind.PurchaseReceipt && partialLines == null && gl.M.Orders.Any(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == no))))
-            throw new ArgumentException($"{no} 是从采购订单收的货：用「撤销收货」，它会同时退回订单上的已收货数量");
+            throw new ArgumentException($"{no} 是从采购订单收的货：在单据上点「冲销」，它会同时退回订单上的已收货数量");
         if (orig.Kind == GlKind.SalesShipment && partialLines == null && gl.M.Orders.Any(o => o.Lines.Any(l => l.Shipments.Any(x => x.DocNo == no))))
-            throw new ArgumentException($"{no} 是从销售订单发的货：用「撤销发货」，它会同时退回订单上的已发货数量");
+            throw new ArgumentException($"{no} 是从销售订单发的货：在单据上点「冲销」，它会同时退回订单上的已发货数量");
         if (partialLines == null && orig.Kind is not (GlKind.PurchaseReceipt or GlKind.SalesShipment) && gl.CorrectedBy(orig) is { } by)
             throw new ArgumentException($"{no} 已经被 {by.No} 冲过");
         if (r?.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");

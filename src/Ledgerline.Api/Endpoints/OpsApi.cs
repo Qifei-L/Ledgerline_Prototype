@@ -19,6 +19,7 @@ public static class OpsApi
         api.MapGet("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PhysCount(c, no)));
         api.MapPost("/phys-counts", (HttpContext http, PhysCountReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.NewPhysCount(c, r)));
         api.MapPut("/phys-counts/{no}/lines", (HttpContext http, string no, List<PhysCountLineReq> r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetPhysCountLines(c, no, r)));
+        api.MapPut("/phys-counts/{no}/header", (HttpContext http, string no, PhysCountHeaderReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetPhysCountHeader(c, no, r)));
         api.MapDelete("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeletePhysCount(c, no)));
         api.MapPost("/phys-counts/{no}/post", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PostPhysCount(c, no)));
 
@@ -59,6 +60,9 @@ public static class OpsApi
         api.MapGet("/orders", (HttpContext http, string? type, TradeApp t) => ApiExecutor.App(http, c => t.Orders(c, type)));
         api.MapGet("/orders/{no}", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.Order(c, no)));
         api.MapPost("/orders", (HttpContext http, OrderReq r, TradeApp t) => ApiExecutor.App(http, c => t.NewOrder(c, r)));
+        api.MapPut("/orders/{no}", (HttpContext http, string no, OrderDraftReq r, TradeApp t) => ApiExecutor.App(http, c => t.SaveOrder(c, no, r)));
+        api.MapDelete("/orders/{no}", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.DeleteOrder(c, no)));
+        api.MapGet("/orders/{no}/totals", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.OrderTotals(c, no)));
         api.MapPost("/orders/{no}/receive", (HttpContext http, string no, OrderPostReq r, TradeApp t) => ApiExecutor.App(http, c => t.Receive(c, no, r)));
         api.MapPost("/orders/{no}/ship", (HttpContext http, string no, OrderPostReq r, TradeApp t) => ApiExecutor.App(http, c => t.Ship(c, no, r)));
         api.MapPost("/orders/{no}/invoice-shipment", (HttpContext http, string no, OrderPostReq r, TradeApp t) => ApiExecutor.App(http, c => t.InvoiceShipment(c, no, r)));
@@ -68,6 +72,17 @@ public static class OpsApi
         api.MapPost("/orders/{no}/invoice", (HttpContext http, string no, OrderPostReq r, TradeApp t) => ApiExecutor.App(http, c => t.Invoice(c, no, r)));
         api.MapPost("/orders/{no}/prepayment-invoice", (HttpContext http, string no, PrepaymentInvoiceReq r, TradeApp t) => ApiExecutor.App(http, c => t.PrepaymentInvoice(c, no, r)));
         api.MapPost("/documents/{no}/partial-return", (HttpContext http, string no, PartialReturnReq r, TradeApp t) => ApiExecutor.App(http, c => t.PartialReturn(c, no, r)));
+
+        // 发票草稿（销售发票 / 采购发票：草稿 → 过账）
+        api.MapGet("/invoice-drafts", (HttpContext http, string? side, TradeApp t) => ApiExecutor.App(http, c => t.InvoiceDrafts(c, side)));
+        api.MapGet("/invoice-drafts/{no}", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.InvoiceDraft(c, no)));
+        api.MapPost("/invoice-drafts", (HttpContext http, InvoiceDraftReq r, TradeApp t) => ApiExecutor.App(http, c => t.SaveInvoiceDraft(c, null, r)));
+        api.MapPut("/invoice-drafts/{no}", (HttpContext http, string no, InvoiceDraftReq r, TradeApp t) => ApiExecutor.App(http, c => t.SaveInvoiceDraft(c, no, r)));
+        api.MapDelete("/invoice-drafts/{no}", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.DeleteInvoiceDraft(c, no)));
+        api.MapGet("/invoice-drafts/{no}/totals", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.InvoiceDraftTotals(c, no)));
+        api.MapGet("/invoice-source-lines", (HttpContext http, string side, string contact, string? draft, TradeApp t) =>
+            ApiExecutor.App(http, c => t.InvoiceSourceLines(c, side, contact, draft)));
+        api.MapPost("/invoice-drafts/{no}/post", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.PostInvoiceDraft(c, no)));
 
         // 价目表
         api.MapGet("/price-lines", (HttpContext http, string? type, string? item, TradeApp t) => ApiExecutor.App(http, c => t.Prices(c, type, item)));

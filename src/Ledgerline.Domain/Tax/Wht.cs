@@ -70,6 +70,27 @@ public partial class GlBook
         return wht;
     }
 
+    /// 冲销 of a payment with WHT: what we withheld has a 预扣税凭证 given out with its number, which a reversal cannot take back.
+    void CheckWhtReversible(HashSet<int> txns)
+    {
+        if (WhtEntries.FirstOrDefault(w => txns.Contains(w.TransactionNo) && w.CertificateNo != "") is { } w)
+            throw new ArgumentException($"{w.DocNo} 代扣的预扣税已开出预扣税凭证 {w.CertificateNo}：凭证开出后不能冲销");
+    }
+
+    /// The WHT entries of a reversed transaction, mirrored (same date, invoice, tax and form, opposite base and amount), so the
+    /// invoice's WHT still to withhold and the WHT report come back to what they were.
+    void ReverseWht(HashSet<int> txns)
+    {
+        foreach (var w in WhtEntries.Where(w => txns.Contains(w.TransactionNo)).ToList())
+            WhtEntries.Add(new WhtEntry
+            {
+                No = WhtEntries.Count + 1, Date = w.Date, DocNo = w.DocNo, InvoiceNo = w.InvoiceNo, Type = w.Type, ContactId = w.ContactId,
+                VatRegNo = w.VatRegNo, TaxId = w.TaxId, TaxCode = w.TaxCode, RevenueType = w.RevenueType, ReturnForm = w.ReturnForm,
+                Base = -w.Base, Percent = w.Percent, Amount = -w.Amount, AccountId = w.AccountId, RepIndex = w.RepIndex, Tags = w.Tags.ToList(),
+                CertificateNo = w.CertificateNo, TransactionNo = _txn
+            });
+    }
+
     public IEnumerable<WhtEntry> WhtIn(string? form, DateTime from, DateTime to) =>
         WhtEntries.Where(w => w.Date >= from && w.Date <= to && (string.IsNullOrEmpty(form) || w.ReturnForm == form));
 

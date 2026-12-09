@@ -1,0 +1,753 @@
+@page "/trade/orders"
+@page "/trade/orders/{SideSeg}/{No}"
+@using Ledgerline.Application.Trade
+@inject UiBook Book
+@inject TradeApp Trade
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
+@inject Ledgerline.Application.Ledger.LedgerApp LedgerSvc
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+
+@* 销售订单 / 采购订单 (BC: Sales Order / Purchase Order): one page for both sides (?side=sales|purchase on the list,
+   /trade/orders/{sales|purchase}/{No} for a card). The order itself is the draft: saved automatically while typing
+   (AutoSave → TradeApp.SaveOrder), customer / item / quantity may stay empty until something is posted. 收货 / 发货 /
+   开票 / 预付款发票 call the existing TradeApp methods unchanged (冲销 / 更正 of a receipt or shipment: PostedDocActions); their checks (and OrderOps.CheckComplete) run then.
+   Once something is posted, the header's party, currency and warehouse are locked, posted lines keep their item and
+   cannot go below what is already received / shipped or invoiced. *@
+@{
+    var ctx = Ctx();
+}
+@if (No == null)
+{
+    <PageTitle>@SideText</PageTitle>
+    <ActionBar>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">新建@(SideText)</MudButton>
+    </ActionBar>
+    <DataTable T="OrderView" Items="@ListRows()" Columns="ListCols" PageKey="@($"trade-orders-{SideKey}")"
+               RowHref="@(o => $"{CardBase}/{o.No}")" Empty="@($"还没有{SideText}")" Toolbar="ListBar" />
+}
+else if (Find() is var order && order == null && No != "new")
+{
+    <MudAlert Severity="Severity.Warning">找不到@(SideText) @No</MudAlert>
+}
+else
+{
+    var open = order == null || order.Status == OrderStatus.Open.Text();
+    var posted = order != null && Posted(order);
+    var title = order == null ? $"新建{SideText}" : $"{SideText} {order.No}";
+    var total = open ? Lines().Sum(l => Net(l.Qty, l.Price ?? 0, l.Disc)) : order!.Lines.Sum(l => Net(l.Qty, l.Price, l.LineDiscountPct));
+    <PageTitle>@title</PageTitle>
+    <CardPage Title="@title" En="@(IsSales ? "Sales Order" : "Purchase Order")">
+        <Actions>
+            @if (open)
+            {
+                <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
+                @if (order != null && !posted)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除</MudButton>
+                }
+                @if (order != null)
+                {
+                    @if (order.PrepaymentPercent > 0 && Complete(order))
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" OnClick="AskPrepayment">预付款发票</MudButton>
+                    }
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" OnClick="@(() => AskPost(IsSales ? PostMode.Ship : PostMode.Receive))">
+                        @(IsSales ? "发货" : "收货")
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" OnClick="@(() => AskPost(IsSales ? PostMode.InvoiceShipped : PostMode.InvoiceReceived))">
+                        开票
+                    </MudButton>
+                    @if (IsSales && !order.Lines.Any(l => l.QtyDelivered > l.QtyInvoiced))
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => AskPost(PostMode.ShipAndInvoice))">发货并开票</MudButton>
+                    }
+                }
+            }
+        </Actions>
+        <ChildContent>
+            @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
+            @if (open)
+            {
+                <FastTab Title="常规" Wide="true">
+                    <div class="ll-form-grid">
+                        <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true" Disabled="posted"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var p in Parties(ctx)) { <MudSelectItem T="string" Value="p.Name">@p.Name</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="订单日期" Required="true" Width="100%" />
+                        <MudSelect T="string" Value="_location" ValueChanged="@(v => { _location = v; ShipFromLocation(); _auto?.EditedNow(); })" Label="仓库" Clearable="true" Disabled="posted"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var l in ctx.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
+                        </MudSelect>
+                        <MudSelect T="string" Value="_currency" ValueChanged="@(v => { _currency = v; _auto?.EditedNow(); })" Label="币种" Placeholder="本位币" Clearable="true" Disabled="posted"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var c in ctx.Currencies) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
+                        </MudSelect>
+                        <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
+                        <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="价格含税" Color="Color.Primary" Dense="true" Disabled="posted" />
+                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="外部单据号" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField T="string" Value="_comment" ValueChanged="@(v => { _comment = v; _auto?.EditedNow(); })" Label="备注" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudSelect T="string" Value="_terms" ValueChanged="@(v => { _terms = v; _auto?.EditedNow(); })" Label="付款条件" Placeholder="@($"按{PartyText}卡片")" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var t in ctx.PaymentTerms ?? []) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Description</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_due" ValueChanged="@(d => { _due = d; _auto?.EditedNow(); })" Label="到期日" Width="100%" />
+                        <MudNumericField T="decimal" Value="_prepPct" ValueChanged="@(v => { _prepPct = v; _auto?.Edited(); })" Label="预付款 %" Min="0" Max="100" HideSpinButtons="true"
+                                         Disabled="posted" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </div>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
+                        @(_due == null ? "到期日不填，每张发票按付款条件算。" : _terms == null
+                            ? "填了到期日：这张订单开出的发票都用这个到期日，不再按付款条件给现金折扣。"
+                            : "填了到期日：这张订单开出的发票都用这个到期日，现金折扣仍按所选付款条件算。")
+                        @(posted ? "已有过账，预付款 % 不能再改。" : "")
+                    </MudText>
+                </FastTab>
+                <FastTab Title="更多" Expanded="@(_docDate != null)">
+                    <div class="ll-form-grid">
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var r in ctx.ReasonCodes ?? []) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="单据日期" Width="100%" />
+                        <PersonPicker Value="@_person" ValueChanged="@(v => { _person = v; _auto?.EditedNow(); })" Label="@(IsSales ? "销售员" : "采购员")" />
+                        <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="增值税日期" Width="100%" />
+                        <DimPicker Dimension="DEPT" Label="部门" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
+                        <DimPicker Dimension="PROJECT" Label="项目" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                    </div>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
+                        订单过账出的每张收货 / 发货单、发票都带上这些。单据日期、增值税日期不填 = 过账日期，到期日从单据日期算；行上没选部门、项目的，用这里的。
+                    </MudText>
+                </FastTab>
+                <AddressSection Sales="IsSales" Contact="@_contact" Location="@_location"
+                                ShipTo="@_shipTo" ShipToChanged="@(v => { _shipTo = v; _auto?.EditedNow(); })"
+                                BillTo="@_billTo" BillToChanged="@(v => { _billTo = v; _auto?.EditedNow(); })" />
+            }
+            else
+            {
+                <FastTab Title="常规">
+                    <Field Label="@PartyText" Value="@order!.Contact" Importance="Importance.Promoted" />
+                    <Field Label="订单日期" Value="@order.Date" Importance="Importance.Promoted" />
+                    <Field Label="单据日期" Value="@(order.DocumentDate ?? "过账日期")" />
+                    <Field Label="@(IsSales ? "销售员" : "采购员")" Value="@order.Salesperson" />
+                    <Field Label="仓库" Value="@order.Location" />
+                    <Field Label="币种" Value="@(order.Currency ?? "本位币")" />
+                    @if (order.CurrencyRate != null) { <Field Label="汇率（手填）" Value="@order.CurrencyRate.Value.ToString("0.######")" /> }
+                    <Field Label="价格含税" Value="@(order.PricesIncludeTax ? "是" : "否")" />
+                    <Field Label="外部单据号" Value="@order.ExternalDocumentNo" />
+                    <Field Label="备注" Value="@order.Comment" />
+                    @if (order.PrepaymentPercent > 0) { <Field Label="预付款 %" Value="@order.PrepaymentPercent.ToString("0.##")" /> }
+                    <Field Label="付款条件" Value="@order.PaymentTerms" />
+                    <Field Label="到期日" Value="@order.DueDate" />
+                    <Field Label="原因代码" Value="@order.ReasonCode" />
+                    <Field Label="增值税日期" Value="@order.VatDate" />
+                    <Field Label="部门" Value="@order.Dept" />
+                    <Field Label="项目" Value="@order.Project" />
+                    <Field Label="状态" Value="@order.Status" />
+                </FastTab>
+                <AddressSection ReadOnly="true" Sales="IsSales" ShipTo="@order.ShipTo" BillTo="@order.BillTo" />
+            }
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Order" No="@_no" />
+        </ChildContent>
+    </CardPage>
+
+    <div class="ll-count-head">
+        <div class="ll-form-sec" style="margin:0">订单行（@(open ? Lines().Count() : order!.Lines.Count)）</div>
+        <TotalsLine Totals="@(open ? _totals : null)" LineNet="@total" Included="@(open ? _incl : order!.PricesIncludeTax)" />
+    </div>
+    <div class="ll-adj-wrap" @onfocusout="@(() => _auto?.Flush())">
+        <table class="ll-adj-table">
+            <thead>
+                <tr>
+                    <th style="width:36px">行</th>
+                    <th style="min-width:260px">商品</th>
+                    <th class="num" style="width:120px">数量</th>
+                    <th class="num" style="width:130px">单价</th>
+                    <th class="num" style="width:90px">折扣%</th>
+                    <th style="width:180px">税</th>
+                    <th class="num" style="width:130px">金额</th>
+                    <th class="num" style="width:100px">@(IsSales ? "已发货" : "已收货")</th>
+                    <th class="num" style="width:100px">已开票</th>
+                    <th style="width:130px">部门</th>
+                    <th style="width:130px">项目</th>
+                    @if (open) { <th style="width:40px"></th> }
+                </tr>
+            </thead>
+            <tbody>
+                @if (open)
+                {
+                    @for (var n = 0; n < _lines.Count; n++)
+                    {
+                        var line = _lines[n];
+                        <tr>
+                            <td class="muted">@(line.LineNo?.ToString() ?? "")</td>
+                            <td><ItemPicker Value="line.Item" ValueChanged="@(i => Pick(line, i))" Label="" Class="ll-adj-item" Disabled="line.Posted" Where="@(i => !i.Blocked)" /></td>
+                            <td class="num">
+                                <MudNumericField T="decimal" Value="line.Qty" ValueChanged="@(v => { line.Qty = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </td>
+                            <td class="num">
+                                <MudNumericField T="decimal?" Value="line.Price" ValueChanged="@(v => { line.Price = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                                 Disabled="line.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </td>
+                            <td class="num">
+                                <MudNumericField T="decimal" Value="line.Disc" ValueChanged="@(v => { line.Disc = v; _auto?.Edited(); })" Min="0" Max="100" HideSpinButtons="true" Immediate="true"
+                                                 Disabled="line.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </td>
+                            <td>
+                                <MudSelect T="string" SelectedValues="line.Taxes" SelectedValuesChanged="@(v => { line.Taxes = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
+                                           Placeholder="@DefaultTaxText(line.DefaultTaxes)" Disabled="line.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var t in ctx.Taxes) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Name</MudSelectItem> }
+                                </MudSelect>
+                            </td>
+                            <td class="num">@(Net(line.Qty, line.Price ?? 0, line.Disc) is var a && a != 0 ? a.ToString("N2") : "")</td>
+                            <td class="num muted">@(line.Delivered == 0 ? "" : line.Delivered.ToString("0.###"))</td>
+                            <td class="num muted">@(line.Invoiced == 0 ? "" : line.Invoiced.ToString("0.###"))</td>
+                            <td><DimPicker Dimension="DEPT" Value="@line.Dept" ValueChanged="@(v => { line.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" /></td>
+                            <td><DimPicker Dimension="PROJECT" Value="@line.Project" ValueChanged="@(v => { line.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" /></td>
+                            <td>
+                                @if (!line.Posted)
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(line))" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    @foreach (var l in order!.Lines)
+                    {
+                        <tr>
+                            <td class="muted">@l.LineNo</td>
+                            <td>@l.Item</td>
+                            <td class="num">@l.Qty.ToString("0.###")</td>
+                            <td class="num">@l.Price.ToString("N2")</td>
+                            <td class="num">@(l.LineDiscountPct != 0 ? l.LineDiscountPct.ToString("0.##") : "")</td>
+                            <td>@(l.Taxes == null ? DefaultTaxText(l.DefaultTaxes) : string.Join("、", l.Taxes))</td>
+                            <td class="num">@(Net(l.Qty, l.Price, l.LineDiscountPct).ToString("N2"))</td>
+                            <td class="num">@l.QtyDelivered.ToString("0.###")</td>
+                            <td class="num">@l.QtyInvoiced.ToString("0.###")</td>
+                            <td>@l.Dept</td>
+                            <td>@l.Project</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        @if (open)
+        {
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">加一行</MudButton>
+        }
+    </div>
+    @if (open)
+    {
+        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
+            边填边自动存；@(IsSales ? "发货" : "收货")、开票时才检查@(PartyText)、商品和数量。单价不填按价格表取；税不选，开票时按商品默认税（框里灰字就是会用的税）。
+            合计按整张订单一次开票试算，和过账的算法一样。
+        </MudText>
+    }
+
+    @if (order != null)
+    {
+        var docs = Trade.OrderDocs(Book.Me, order.No);
+        <div class="ll-count-head mt-4">
+            <div class="ll-form-sec" style="margin:0">过账的单据（@docs.Count）</div>
+        </div>
+        @if (docs.Count > 0)
+        {
+            <div class="ll-adj-wrap">
+                <table class="ll-adj-table">
+                    <thead>
+                        <tr>
+                            <th style="width:140px">单号</th>
+                            <th style="min-width:160px">类型</th>
+                            <th style="width:110px">日期</th>
+                            <th style="width:120px"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in docs)
+                        {
+                            <tr>
+                                <td><a href="@($"/gl/doc/{d.No}")">@d.No</a></td>
+                                <td>@d.Type</td>
+                                <td>@d.Date</td>
+                                <td>
+                                    @if (d.IsReceiptOrShipment)
+                                    {
+                                        @* 冲销 / 更正：先列出连锁再确认；订单上的已收货 / 已发货数量随冲销退回。 *@
+                                        <PostedDocActions DocNo="@d.No" OnChanged="AfterPosting" />
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+
+    <MudDialog @bind-Visible="_postOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@ModeText(_mode)</MudText></TitleContent>
+        <DialogContent>
+            <div class="ll-form-grid">
+                <DateField @bind-Value="_postDate" Label="过账日期" Required="true" Width="100%" />
+                <MudTextField T="string" @bind-Value="_postExt" Label="外部单据号" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </div>
+            @if (_postLines.Count == 0)
+            {
+                <MudText Class="mt-2">没有可以@(ModeText(_mode))的数量。</MudText>
+            }
+            else
+            {
+                <table class="ll-adj-table mt-2">
+                    <thead>
+                        <tr>
+                            <th style="width:36px">行</th>
+                            <th>商品</th>
+                            <th class="num" style="width:100px">还可以</th>
+                            <th class="num" style="width:120px">本次数量</th>
+                            @if (_postLines.Any(p => p.Tracking != TrackingCode.None)) { <th style="width:140px">批号 / 序列号</th> }
+                            @if (_postLines.Any(p => p.Tracking == TrackingCode.LotExpiry)) { <th style="width:150px">到期日</th> }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in _postLines)
+                        {
+                            <tr>
+                                <td class="muted">@p.LineNo</td>
+                                <td>@p.Item</td>
+                                <td class="num muted">@p.Open.ToString("0.###")</td>
+                                <td class="num">
+                                    <MudNumericField T="decimal" @bind-Value="p.Qty" Min="0" Max="p.Open" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </td>
+                                @if (_postLines.Any(x => x.Tracking != TrackingCode.None))
+                                {
+                                    <td>
+                                        @if (p.Tracking != TrackingCode.None)
+                                        {
+                                            <MudTextField T="string" @bind-Value="p.Track" Placeholder="@(p.Tracking == TrackingCode.Serial ? "序列号" : "批号")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                        }
+                                    </td>
+                                }
+                                @if (_postLines.Any(x => x.Tracking == TrackingCode.LotExpiry))
+                                {
+                                    <td>
+                                        @if (p.Tracking == TrackingCode.LotExpiry)
+                                        {
+                                            <DateField @bind-Value="p.Expiry" Width="100%" />
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _postOpen = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="@(_postLines.Count == 0)" OnClick="Post">@ModeText(_mode)</MudButton>
+        </DialogActions>
+    </MudDialog>
+
+    <MudDialog @bind-Visible="_prepOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">预付款发票</MudText></TitleContent>
+        <DialogContent>
+            <MudText Class="mb-2">按订单的预付款 @_prepPct.ToString("0.##")% 开预付款发票。</MudText>
+            <div class="ll-form-grid">
+                <DateField @bind-Value="_postDate" Label="过账日期" Required="true" Width="100%" />
+                <MudTextField T="string" @bind-Value="_postExt" Label="外部单据号" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </div>
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _prepOpen = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="PostPrepayment">过账</MudButton>
+        </DialogActions>
+    </MudDialog>
+}
+
+@code {
+    [Parameter] public string? SideSeg { get; set; }
+    [Parameter] public string? No { get; set; }
+    /// ?side=sales / ?side=purchase on the list (opened from the 销售 or 采购 menu).
+    [SupplyParameterFromQuery(Name = "side")] public string? SideQuery { get; set; }
+
+    bool IsSales => (SideSeg ?? SideQuery) != "purchase";
+    string SideKey => IsSales ? "sales" : "purchase";
+    string SideText => IsSales ? "销售订单" : "采购订单";
+    string PartyText => IsSales ? "客户" : "供应商";
+    string CardBase => $"/trade/orders/{SideKey}";
+
+    TradeDocPageData Ctx() => Trade.TradeDocPage(Book.Me);
+
+    IEnumerable<PartyPick> Parties(TradeDocPageData ctx) => ctx.Parties.Where(p => IsSales ? p.IsCustomer : p.IsVendor);
+
+    /// This page's order (of this side), or null (new and not saved yet, or missing).
+    OrderView? Find()
+    {
+        if (_no == null) return null;
+        try { return Trade.Order(Book.Me, _no) is { } o && o.Type == SideText ? o : null; }
+        catch (Exception) { return null; }
+    }
+
+    static bool Posted(OrderView o) => o.PostedDocuments.Count > 0 || o.Lines.Any(l => l.QtyDelivered != 0 || l.QtyInvoiced != 0 || l.PrepaidGross != 0);
+
+    /// 开预付款发票前页面要的：往来方、每行商品和数量都有了（预付款发票本身不查这些）。
+    static bool Complete(OrderView o) => o.Contact != "" && o.Lines.Count > 0 && o.Lines.All(l => l.ItemId != 0 && l.Qty > 0);
+
+    /// 行金额（不含税）= 数量 × 单价 × (1 − 折扣 %)；折扣为 0 时就是 数量 × 单价。
+    static decimal Net(decimal qty, decimal price, decimal disc) => disc == 0 ? qty * price : qty * price * (100 - disc) / 100;
+
+    class LineEdit
+    {
+        public int? LineNo { get; set; }
+        public Item? Item { get; set; }
+        public decimal Qty { get; set; }
+        public decimal? Price { get; set; }
+        /// 行折扣 %（0 = 没有）。
+        public decimal Disc { get; set; }
+        public List<string> Taxes { get; set; } = [];
+        public decimal Delivered { get; set; }
+        public decimal Invoiced { get; set; }
+        /// Something was posted on this line: the item stays, the line can't be removed.
+        public bool Posted { get; set; }
+        /// Invoiced or prepaid: price and taxes stay.
+        public bool PriceLocked { get; set; }
+        public string? Dept { get; set; }
+        public string? Project { get; set; }
+        /// 行上没选税时开票会用的税（上次保存时算的）。
+        public IReadOnlyList<string>? DefaultTaxes { get; set; }
+    }
+
+    static string DefaultTaxText(IReadOnlyList<string>? taxes) =>
+        taxes == null ? "按商品默认" : taxes.Count == 0 ? "按商品默认：不带税" : $"按商品默认：{string.Join("、", taxes)}";
+
+    List<LineEdit> _lines = [new()];
+    DateTime? _date, _due, _vatDate, _docDate;
+    decimal? _rate;
+    bool _incl;
+    string? _person, _shipTo, _billTo;
+    string? _contact, _location, _currency, _ext, _comment, _err, _terms, _reason, _dept, _project;
+    decimal _prepPct;
+    DocTotalsView? _totals;
+    string? _shown;
+    /// The order being edited: from the address, or set when a new one is first saved (the address is then
+    /// replaced without a page navigation, so this page keeps No = "new").
+    string? _no;
+    AutoSave? _auto;
+
+    protected override void OnParametersSet()
+    {
+        var key = Nav.Uri;
+        if (_shown == key) return;
+        _shown = key; _err = null; _listCols = null;
+        _no = No is null or "new" ? null : No;
+        _auto?.Reset();
+        if (Find() is { } o) Fill(o);
+        else
+        {
+            var ctx = Ctx();
+            _date = ctx.PostDate; _contact = null; _currency = null; _ext = null; _comment = null; _prepPct = 0; _lines = [new()];
+            _location = ctx.DefaultLocation;
+            _terms = null; _due = null; _reason = null; _vatDate = null; _docDate = null; _rate = null; _incl = false; _person = null; _dept = null; _project = null; _totals = null;
+            _shipTo = null; _billTo = null;
+        }
+    }
+
+    void Fill(OrderView o)
+    {
+        _date = DateTime.Parse(o.Date); _contact = o.Contact == "" ? null : o.Contact; _location = o.Location == "" ? null : o.Location;
+        _currency = o.Currency; _ext = o.ExternalDocumentNo; _comment = o.Comment; _prepPct = o.PrepaymentPercent;
+        _terms = o.PaymentTerms; _due = o.DueDate == null ? null : DateTime.Parse(o.DueDate); _reason = o.ReasonCode;
+        _vatDate = o.VatDate == null ? null : DateTime.Parse(o.VatDate); _dept = o.Dept; _project = o.Project;
+        _docDate = o.DocumentDate == null ? null : DateTime.Parse(o.DocumentDate); _rate = o.CurrencyRate; _incl = o.PricesIncludeTax; _person = o.Salesperson;
+        _shipTo = o.ShipTo; _billTo = o.BillTo;
+        var items = Inventory.ItemChoices(Book.Me);
+        _lines = o.Lines.Select(l => new LineEdit
+        {
+            LineNo = l.LineNo, Item = l.ItemId == 0 ? null : items.FirstOrDefault(i => i.Id == l.ItemId), Qty = l.Qty, Price = l.Price, Disc = l.LineDiscountPct,
+            Taxes = l.Taxes?.ToList() ?? [], Delivered = l.QtyDelivered, Invoiced = l.QtyInvoiced,
+            Posted = l.QtyDelivered != 0 || l.QtyInvoiced != 0 || l.PrepaidGross != 0, PriceLocked = l.QtyInvoiced != 0 || l.PrepaidGross != 0,
+            Dept = l.Dept, Project = l.Project, DefaultTaxes = l.DefaultTaxes
+        }).Append(new LineEdit()).ToList();
+        _totals = o.Status == OrderStatus.Open.Text() ? LoadTotals(o.No) : null;
+    }
+
+    /// 合计：整张订单当一张发票试过账（过账同一算法）；没有权限或算不出来就不显示。
+    DocTotalsView? LoadTotals(string no)
+    {
+        try { return Trade.OrderTotals(Book.Me, no); }
+        catch (Exception) { return null; }
+    }
+
+    // ---------- list ----------
+    string _filter = "all";
+
+    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未完成"), ("done", "已完成")];
+
+    List<OrderView> ListRows() => Trade.Orders(Book.Me, SideKey)
+        .Where(o => _filter == "all" || (o.Status == OrderStatus.Open.Text()) == (_filter == "open"))
+        .OrderByDescending(o => o.Date).ThenByDescending(o => o.No).ToList();
+
+    List<(string, Action)> ListActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
+        return l;
+    }
+
+    RenderFragment ListBar => __builder =>
+    {
+        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
+                @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
+            </MudSelect>
+        </FilterButton>
+    };
+
+    static string Progress(decimal done, decimal of) => $"{done:0.###} / {of:0.###}";
+
+    List<DataCol<OrderView>> ListCols => _listCols ??=
+    [
+        DataCol<OrderView>.Text("no", "编号", o => o.No, MinWidth: 90, Href: o => $"{CardBase}/{o.No}"),
+        DataCol<OrderView>.Text("date", "单据日期", o => o.Date, MinWidth: 96),
+        DataCol<OrderView>.Text("contact", PartyText, o => o.Contact, MinWidth: 140),
+        DataCol<OrderView>.Text("status", "状态", o => o.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<OrderView>.Text("currency", "币种", o => o.Currency ?? ""),
+        DataCol<OrderView>.Number("amount", "金额（不含税）", o => o.Lines.Sum(l => Net(l.Qty, l.Price, l.LineDiscountPct)), Format: "N2"),
+        DataCol<OrderView>.Text("delivered", IsSales ? "已发货 / 订购" : "已收货 / 订购", o => Progress(o.Lines.Sum(l => l.QtyDelivered), o.Lines.Sum(l => l.Qty))),
+        DataCol<OrderView>.Text("invoiced", "已开票 / 订购", o => Progress(o.Lines.Sum(l => l.QtyInvoiced), o.Lines.Sum(l => l.Qty))),
+        DataCol<OrderView>.Text("ext", "外部单据号", o => o.ExternalDocumentNo ?? ""),
+        DataCol<OrderView>.Int("docs", "过账单据数", o => o.PostedDocuments.Count),
+    ];
+    List<DataCol<OrderView>>? _listCols;
+
+    RenderFragment StatusCell(OrderView o) => __builder =>
+    {
+        <span class="ll-count-tag @(o.Status == OrderStatus.Open.Text() ? "open" : "")">@o.Status</span>
+    };
+
+    // ---------- card ----------
+    /// Lines with an item (what the totals count).
+    IEnumerable<LineEdit> Lines() => _lines.Where(l => l.Item != null);
+
+    /// Lines with anything typed: the draft keeps them all, even without an item or quantity yet.
+    IEnumerable<LineEdit> Typed() => _lines.Where(l => l.LineNo != null || l.Item != null || l.Qty != 0 || l.Price != null || l.Taxes.Count > 0
+        || !string.IsNullOrWhiteSpace(l.Dept) || !string.IsNullOrWhiteSpace(l.Project));
+
+    void PickContact(string? name)
+    {
+        _contact = name;
+        // The order takes the party card's currency, payment terms and default dept / project (BC copies them onto the
+        // document); the accountant can still change them.
+        if (name != null && Ctx().Parties.FirstOrDefault(p => p.Name == name) is { } p)
+        {
+            _currency = p.Currency == "" ? null : p.Currency;
+            _terms = p.PaymentTerms == "" ? null : p.PaymentTerms;
+            _dept = p.Dept; _project = p.Project;
+            (_incl, var person) = LedgerSvc.PartyDocDefaults(Book.Me, name, IsSales);
+            _person = person ?? _person;
+            (_, _shipTo, _billTo) = LedgerSvc.DocAddresses(Book.Me, name, _location, IsSales);
+        }
+        _auto?.EditedNow();
+    }
+
+    void Pick(LineEdit line, Item? i)
+    {
+        line.Item = i;
+        line.Price = null;
+        if (i != null && line.Qty == 0) line.Qty = 1;
+        if (i != null && _lines[^1] == line) _lines.Add(new());
+        _auto?.EditedNow();
+    }
+
+    /// A blank line holds nothing to save; whatever is still waiting is saved now.
+    void AddLine()
+    {
+        _lines.Add(new());
+        _auto?.Flush();
+    }
+
+    void RemoveLine(LineEdit line)
+    {
+        _lines.Remove(line);
+        if (_lines.Count == 0) _lines.Add(new());
+        _auto?.EditedNow();
+    }
+
+    OrderDraftReq Req() => new(SideKey, _contact, _date ?? DateTime.Today, _location, _currency ?? "", _ext, _prepPct, _comment,
+        Typed().Select(l => new OrderDraftLineReq(l.LineNo, l.Item?.Name, l.Qty, l.Price, l.Taxes.Count == 0 ? null : l.Taxes.ToList(), l.Dept, l.Project,
+            l.Disc == 0 ? null : l.Disc)).ToList(),
+        _reason, _terms, _due, _vatDate, _dept, _project, DocumentDate: _docDate, CurrencyRate: string.IsNullOrEmpty(_currency) ? null : _rate,
+        PricesIncludeTax: _incl, Salesperson: _person, ShipTo: _shipTo, BillTo: _billTo);
+
+    /// 采购：换仓库时，收货地址还空着就带出这个仓库的地址。
+    void ShipFromLocation()
+    {
+        if (!IsSales && _shipTo == null) _shipTo = LedgerSvc.DocAddresses(Book.Me, _contact, _location, false).ShipTo;
+    }
+
+    /// AutoSave: save the order (the first save creates it and gives the page the order's own address); the saved line
+    /// numbers and default prices come back onto the page. Returns null when saved, else the reason.
+    string? SaveDraft()
+    {
+        if (_date == null) return "要填单据日期";
+        var typed = Typed().ToList();
+        OrderView o;
+        try { o = Trade.SaveOrder(Book.Me, _no, Req()); }
+        catch (Exception ex) { return ex.Message; }
+        for (var i = 0; i < typed.Count && i < o.Lines.Count; i++)
+        {
+            typed[i].LineNo = o.Lines[i].LineNo;
+            typed[i].Price ??= o.Lines[i].Price;
+            typed[i].DefaultTaxes = o.Lines[i].DefaultTaxes;
+        }
+        _totals = LoadTotals(o.No);
+        if (_no == null)
+        {
+            _no = o.No;
+            _auto?.UseUrl($"{CardBase}/{o.No}");
+        }
+        return null;
+    }
+
+    async Task Delete()
+    {
+        if (_no is not { } no) return;
+        var ok = await Dialogs.ShowMessageBoxAsync($"删除{SideText}", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        _err = null;
+        try { Trade.DeleteOrder(Book.Me, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _auto?.Reset();
+        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Nav.NavigateTo($"/trade/orders?side={SideKey}");
+    }
+
+    // ---------- 收货 / 发货 / 开票 ----------
+    enum PostMode { Receive, Ship, InvoiceReceived, InvoiceShipped, ShipAndInvoice }
+
+    static string ModeText(PostMode m) => m switch
+    {
+        PostMode.Receive => "收货",
+        PostMode.Ship => "发货",
+        PostMode.ShipAndInvoice => "发货并开票",
+        _ => "开票"
+    };
+
+    class PostLine
+    {
+        public int LineNo { get; set; }
+        public string Item { get; set; } = "";
+        public decimal Open { get; set; }
+        public decimal Qty { get; set; }
+        public TrackingCode Tracking { get; set; }
+        public string? Track { get; set; }
+        public DateTime? Expiry { get; set; }
+    }
+
+    PostMode _mode;
+    bool _postOpen, _prepOpen;
+    DateTime? _postDate;
+    string? _postExt;
+    List<PostLine> _postLines = [];
+
+    /// Saves whatever is still waiting, then opens the dialog with each line's open quantity
+    /// (默认发货 / 收货数量 = 空白: starts at 0, the accountant fills it in).
+    void AskPost(PostMode mode)
+    {
+        _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (Find() is not { } o) return;
+        var ctx = Ctx();
+        var blank = mode switch
+        {
+            PostMode.Receive => ctx.BlankQtyToReceive,
+            PostMode.Ship or PostMode.ShipAndInvoice => ctx.BlankQtyToShip,
+            _ => false
+        };
+        var items = Inventory.ItemChoices(Book.Me);
+        var tracked = mode is PostMode.Receive or PostMode.Ship;
+        _mode = mode;
+        _postDate = ctx.PostDate;
+        _postExt = null;
+        _postLines = o.Lines.Select(l =>
+        {
+            var open = mode switch
+            {
+                PostMode.Receive or PostMode.Ship => l.Qty - l.QtyDelivered,
+                PostMode.ShipAndInvoice => l.Qty - l.QtyInvoiced,
+                _ => l.QtyDelivered - l.QtyInvoiced
+            };
+            var item = items.FirstOrDefault(i => i.Id == l.ItemId);
+            return new PostLine
+            {
+                LineNo = l.LineNo, Item = l.Item, Open = open, Qty = blank ? 0 : open,
+                Tracking = tracked ? item?.Tracking ?? TrackingCode.None : TrackingCode.None
+            };
+        }).Where(p => p.Open > 0).ToList();
+        _postOpen = true;
+    }
+
+    void Post()
+    {
+        _postOpen = false;
+        _err = null;
+        if (_no is not { } no || _postDate is not { } date) return;
+        var lines = _postLines.Where(p => p.Qty != 0).Select(p =>
+        {
+            var t = p.Track?.Trim();
+            return new OrderQtyReq(p.LineNo, p.Qty,
+                Lot: p.Tracking.UsesLot() && !string.IsNullOrEmpty(t) ? t : null,
+                Serial: p.Tracking == TrackingCode.Serial && !string.IsNullOrEmpty(t) ? t : null,
+                Expiry: p.Tracking == TrackingCode.LotExpiry ? p.Expiry : null);
+        }).ToList();
+        var req = new OrderPostReq(date, lines, string.IsNullOrWhiteSpace(_postExt) ? null : _postExt.Trim());
+        DocRefView d;
+        try
+        {
+            d = _mode switch
+            {
+                PostMode.Receive => Trade.Receive(Book.Me, no, req),
+                PostMode.Ship => Trade.Ship(Book.Me, no, req),
+                PostMode.InvoiceShipped => Trade.InvoiceShipment(Book.Me, no, req),
+                _ => Trade.Invoice(Book.Me, no, req)
+            };
+        }
+        catch (Exception ex) { _err = ex.Message; return; }
+        AfterPosting();
+        Snackbar.Add($"{no} 已{ModeText(_mode)}，单据 {d.No}", Severity.Success);
+    }
+
+    void AskPrepayment()
+    {
+        _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        _postDate = Ctx().PostDate;
+        _postExt = null;
+        _prepOpen = true;
+    }
+
+    void PostPrepayment()
+    {
+        _prepOpen = false;
+        _err = null;
+        if (_no is not { } no || _postDate is not { } date) return;
+        DocRefView d;
+        try { d = Trade.PrepaymentInvoice(Book.Me, no, new PrepaymentInvoiceReq(date, string.IsNullOrWhiteSpace(_postExt) ? null : _postExt.Trim())); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        AfterPosting();
+        Snackbar.Add($"{no} 已开预付款发票 {d.No}", Severity.Success);
+    }
+
+    /// After a posting the order's quantities changed: reload the card from the book.
+    void AfterPosting()
+    {
+        _auto?.Reset();
+        if (Find() is { } o) Fill(o);
+    }
+}

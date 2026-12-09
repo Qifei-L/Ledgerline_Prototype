@@ -10,7 +10,13 @@ namespace Ledgerline.Application.Ledger;
 
 public sealed record CurrencyView(int Id, string Code, string Description, int Decimals, string? UnrealizedGainsAccount, string? RealizedGainsAccount,
     string? UnrealizedLossesAccount, string? RealizedLossesAccount, IReadOnlyList<ExchRateView> Rates);
-public sealed record ExchRateView(string StartingDate, decimal Rate, decimal AdjustmentRate);
+/// 一行汇率：生效日期、中间价（1 外币 = Rate 本位币）、调整汇率、更新时间（账套当地时间，旧汇率为空）、来源（手工 / 自动下载）。
+public sealed record ExchRateView(string StartingDate, decimal Rate, decimal AdjustmentRate, string? UpdatedAt, string Source);
+/// 币种汇率页：本位币、查看日期、每个外币一行（当天生效的汇率；没有汇率时 Rate 为空）。
+public sealed record RateBoardData(string BaseCurrency, DateTime Date, IReadOnlyList<RateBoardRow> Rows);
+public sealed record RateBoardRow(string Code, string Description, decimal? Rate, DateTime? StartingDate, string? UpdatedAt, string? Source);
+/// 币种卡片：币种（汇率新的在前）、未结清客户分录数、供应商分录数、银行账户数。
+public sealed record CurrencyCardData(CurrencyView Currency, int OpenCustomer, int OpenVendor, int Banks);
 public sealed record ParallelCurrencyView(int Slot, string Currency, int Decimals, string Source, string Date, string? RoundingGainAccount, string? RoundingLossAccount);
 public sealed record ParallelTrialBalanceView(string Currency, string From, string To, IReadOnlyList<ParallelBalanceRow> Rows, ParallelTotalView Total);
 public sealed record ParallelTotalView(decimal Opening, decimal Debit, decimal Credit, decimal Closing);
@@ -29,6 +35,14 @@ public sealed record OverdueView(string DocumentNo, string DueDate, decimal Rema
 public sealed record CreditCheckView(string Customer, decimal? CreditLimitLcy, decimal BalanceLcy, decimal AmountLcy, decimal TotalLcy, bool OverLimit,
     bool Warn, bool Block, decimal OverdueLcy, bool OverdueWarn);
 public sealed record ApplicationView(int Application, IReadOnlyList<DtlEntryView> DetailedEntries);
+/// 核销单：往来方、过账日期、摘要、核销分录、要核销到的分录（金额空 = 剩余全部），过账后是哪次核销（Application，未过账为 0）。
+public sealed record ApplicationDocView(int Id, string No, string Side, int? ContactId, string? Contact, string Date, string Memo,
+    ApplicationEntryView? Entry, string Status, string? UnappliedDate, int Application, IReadOnlyList<ApplicationDocLineView> Lines);
+/// 核销单的一行：分录、填的金额（空 = 剩余全部）、过账后实际核销到这条分录的金额。
+public sealed record ApplicationDocLineView(int LineNo, int EntryNo, decimal? Amount, ApplicationEntryView? Entry, decimal? Applied);
+/// 核销单上选分录用：客户 / 供应商分类账分录的单据、日期、到期日、币种、原始和剩余金额、可享付款折扣。
+public sealed record ApplicationEntryView(int No, string DocType, string DocNo, string Date, string DueDate, string? Currency,
+    decimal Amount, decimal Remaining, decimal RemPmtDisc, string? PmtDiscDate, bool Open);
 
 public sealed record ReminderView(string No, string? IssuedNo, string Kind, string? Customer, string? Currency, string PostingDate, string DueDate,
     string Terms, int? Level, bool Issued, decimal Total, int? CustomerEntryNo, IReadOnlyList<ReminderLineView> Lines);
@@ -109,7 +123,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public IReadOnlyList<CurrencyView> Currencies(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.M.Currencies.Select(x => new CurrencyView(x.Id, x.Code, x.Description, x.Decimals,
             gl.M.Code(x.UnrealizedGainsAccId), gl.M.Code(x.RealizedGainsAccId), gl.M.Code(x.UnrealizedLossesAccId), gl.M.Code(x.RealizedLossesAccId),
-            gl.M.ExchRates.Where(r => r.Currency == x.Code).Select(r => new ExchRateView(D(r.StartingDate), r.Rate, r.AdjustmentRate)).ToList())).ToList());
+            gl.M.ExchRates.Where(r => r.Currency == x.Code).Select(r => RateView(c, r)).ToList())).ToList());
 
     public string PutCurrency(Caller c, string code, CurrencyReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.FinanceCurrencySaved,
@@ -117,7 +131,33 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     public IReadOnlyList<ExchRateView> PutRates(Caller c, string code, List<ExchRateReq> r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceExchangeRatesSaved,
-            gl => FinanceOps.PutRates(gl.M, code, r).Select(x => new ExchRateView(D(x.StartingDate), x.Rate, x.AdjustmentRate)).ToList(), _ => code);
+            gl => FinanceOps.PutRates(gl.M, code, r).Select(x => RateView(c, x)).ToList(), _ => code);
+
+    ExchRateView RateView(Caller c, ExchRate r) => new(D(r.StartingDate), r.Rate, r.AdjustmentRate,
+        r.UpdatedAtUtc is DateTime u ? exec.ToBookTime(c.BookId, u).ToString("yyyy-MM-dd HH:mm") : null, r.Source.Text());
+
+    /// 币种汇率页（界面只读）：每个外币在这一天生效的汇率（这天或之前最近的一行），没有就空着。
+    public RateBoardData RateBoard(Caller c, DateTime date) =>
+        exec.Read(c, Permissions.SettingsRead, gl => new RateBoardData(gl.Company.Currency, date.Date, gl.M.Currencies.Select(x =>
+        {
+            var r = gl.M.ExchRates.Where(y => y.Currency == x.Code && y.StartingDate <= date.Date).MaxBy(y => y.StartingDate);
+            var v = r == null ? null : RateView(c, r);
+            return new RateBoardRow(x.Code, x.Description, r?.Rate, r?.StartingDate, v?.UpdatedAt, v?.Source);
+        }).ToList()));
+
+    /// 币种卡片（界面只读）：币种字段和科目代码、历史汇率（生效日期新的在前）、未结清客户 / 供应商分录数、银行账户数。
+    public CurrencyCardData CurrencyCard(Caller c, string code) =>
+        exec.Read(c, Permissions.SettingsRead, gl =>
+        {
+            var x = gl.M.Currencies.FirstOrDefault(y => y.Code == code) ?? throw new ArgumentException($"找不到币种：{code}");
+            var view = new CurrencyView(x.Id, x.Code, x.Description, x.Decimals,
+                gl.M.Code(x.UnrealizedGainsAccId), gl.M.Code(x.RealizedGainsAccId), gl.M.Code(x.UnrealizedLossesAccId), gl.M.Code(x.RealizedLossesAccId),
+                gl.M.ExchRates.Where(r => r.Currency == x.Code).OrderByDescending(r => r.StartingDate).Select(r => RateView(c, r)).ToList());
+            return new CurrencyCardData(view,
+                gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Customer),
+                gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Vendor),
+                gl.M.BankAccounts.Count(b => b.Currency == x.Code));
+        });
 
     // ---------- 平行币种 ----------
 
@@ -217,7 +257,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl => new UnapplyView(gl.Unapply(side, no, r), LedgerViews.Cv(gl, gl.Cv(side, no))), v => $"{side} #{no} application {v.UnappliedApplication}");
 
     public PreviewView UnapplyPreview(Caller c, CvSide side, int no, UnapplyReq? r) =>
-        exec.Read(c, ReadPerm(side), gl => LedgerViews.Preview(gl, gl.DryRun($"撤销核销（分录 #{no}）", () => gl.Unapply(side, no, r))));
+        exec.Read(c, ReadPerm(side), gl => LedgerViews.Preview(gl, gl.DryRun($"冲销核销（分录 #{no}）", () => gl.Unapply(side, no, r))));
 
     public AgingView Aging(Caller c, CvSide side, DateTime? asOf, int? periodDays) =>
         exec.Read(c, ReadPerm(side), gl =>
@@ -261,6 +301,83 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public PreviewView ApplyPreview(Caller c, ApplyReq r) =>
         exec.Read(c, IsCustomerSide(r.Side) ? Permissions.ArRead : Permissions.ApRead,
             gl => LedgerViews.Preview(gl, gl.DryRun($"核销分录 #{r.EntryNo}", () => gl.PostApplication(r))));
+
+    // ---------- 核销单 ----------
+
+    /// 这一边的核销单（新的在前）。
+    public IReadOnlyList<ApplicationDocView> ApplicationDocs(Caller c, CvSide side) =>
+        exec.Read(c, ReadPerm(side), gl => gl.M.ApplicationDocs.Where(d => d.Side == side)
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.No).Select(d => AppDoc(gl, d)).ToList());
+
+    /// 一张核销单；读之前先看它是哪一边的，再按那一边的权限读。
+    public ApplicationDocView ApplicationDoc(Caller c, string no)
+    {
+        var side = AppDocSide(c, no);
+        return exec.Read(c, ReadPerm(side), gl => AppDoc(gl, ApplicationDocOps.Find(gl.M, no)));
+    }
+
+    CvSide AppDocSide(Caller c, string no) => exec.Read(c, Permissions.BooksRead, gl => ApplicationDocOps.Find(gl.M, no).Side);
+
+    /// 存草稿：no 空时新建。保存时只拒绝存不下的；往来方、核销分录和金额过账时才查。
+    public ApplicationDocView SaveApplicationDoc(Caller c, string? no, ApplicationDocReq r) =>
+        exec.Write(c, ApplyPerm(CvText.ParseSide(r.Side)), ApprovalRequirement.Exempt("核销单草稿"), AuditAction.FinanceApplicationDocSaved,
+            gl => AppDoc(gl, ApplicationDocOps.Save(gl.M, no, r)), v => v.No);
+
+    public DeletedView<string> DeleteApplicationDoc(Caller c, string no) =>
+        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt("核销单草稿"), AuditAction.FinanceApplicationDocDeleted,
+            gl => new DeletedView<string>(ApplicationDocOps.Delete(gl.M, no).No), v => v.Deleted);
+
+    /// 过账核销单：和直接核销同一个过账（GlBook.PostApplication）、同样的权限、审批情形和审计动作。
+    public ApplicationDocView PostApplicationDoc(Caller c, string no) =>
+        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceApplicationPosted,
+            gl => AppDoc(gl, ApplicationDocOps.Post(gl, no)), v => $"{v.No} #{v.Entry?.No} application {v.Application}");
+
+    /// 撤销核销单的核销：和直接撤销同一个撤销（GlBook.Unapply）、同样的权限、审批情形和审计动作；单据留着，状态改成已撤销。
+    public ApplicationDocView UnapplyApplicationDoc(Caller c, string no, ApplicationDocUnapplyReq? r) =>
+        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceApplicationUnapplied,
+            gl => AppDoc(gl, ApplicationDocOps.Unapply(gl, no, r)), v => $"{v.No} #{v.Entry?.No} application {v.Application}");
+
+    /// 核销单「过账」前的预览：算出过账会写的分录，不保存。
+    public PostingPreview ApplicationDocPostingPreview(Caller c, string no, string title)
+    {
+        var side = AppDocSide(c, no);
+        return exec.Read(c, ReadPerm(side), gl => gl.DryRun(title, () => gl.PostApplication(ApplicationDocOps.PostReq(gl, no))));
+    }
+
+    /// 核销单「撤销核销」前的预览：算出撤销会写的分录，不保存。
+    public PostingPreview ApplicationDocUnapplyPreview(Caller c, string no, DateTime? date, string title)
+    {
+        var side = AppDocSide(c, no);
+        return exec.Read(c, ReadPerm(side), gl => gl.DryRun(title, () =>
+        {
+            var (s, entryNo) = ApplicationDocOps.UnapplyTarget(gl, no);
+            return gl.Unapply(s, entryNo, new UnapplyReq(date));
+        }));
+    }
+
+    /// 一个往来方未结清的分录（核销单上选核销分录和要核销的分录用），日期早的在前。
+    public IReadOnlyList<ApplicationEntryView> ApplicationEntries(Caller c, CvSide side, int contactId) =>
+        exec.Read(c, ReadPerm(side), gl => gl.CvOf(side).Where(e => e.ContactId == contactId && e.Open)
+            .OrderBy(e => e.Date).ThenBy(e => e.No).Select(AppEntry).ToList());
+
+    /// 这一边由核销单过账的核销：核销号 → 核销单编号（分录卡片上显示单号用）。
+    public IReadOnlyDictionary<int, string> ApplicationDocNos(Caller c, CvSide side) =>
+        exec.Read(c, ReadPerm(side), gl => (IReadOnlyDictionary<int, string>)gl.M.ApplicationDocs
+            .Where(d => d.Side == side && d.Status != ApplicationDocStatus.Open && d.ApplicationNo != 0)
+            .GroupBy(d => d.ApplicationNo).ToDictionary(g => g.Key, g => g.First().No));
+
+    static ApplicationEntryView AppEntry(CvEntry e) => new(e.No, e.DocType.Text(), e.DocNo, D(e.Date), D(e.DueDate),
+        e.Currency == "" ? null : e.Currency, e.Amount, e.Remaining, e.RemPmtDiscPossible, D(e.PmtDiscDate), e.Open);
+
+    static ApplicationDocView AppDoc(GlBook gl, ApplicationDoc d)
+    {
+        ApplicationEntryView? E(int no) => no != 0 && gl.CvOrNull(d.Side, no) is { } e ? AppEntry(e) : null;
+        decimal? Applied(int no) => d.ApplicationNo == 0 || gl.CvOrNull(d.Side, no) is not { } e ? null
+            : Math.Abs(gl.DtlOf(e).Where(x => x.Type == DtlType.Application && x.ApplicationNo == d.ApplicationNo && x.UnappliedByNo != x.No).Sum(x => x.Amount));
+        return new ApplicationDocView(d.Id, d.No, d.Side == CvSide.Customer ? "customer" : "vendor", d.ContactId == 0 ? null : d.ContactId,
+            d.ContactId == 0 ? null : gl.M.ContactById(d.ContactId)?.Name, D(d.Date), d.Memo, E(d.EntryNo), d.Status.StatusText(), D(d.UnappliedDate),
+            d.ApplicationNo, d.Lines.Select(l => new ApplicationDocLineView(l.LineNo, l.EntryNo, l.Amount, E(l.EntryNo), Applied(l.EntryNo))).ToList());
+    }
 
     public PreviewView PaymentPreview(Caller c, WhtPaymentReq r) =>
         exec.Read(c, Permissions.GlRead, gl => LedgerViews.Preview(gl, gl.DryRun($"付款 {r.Invoice}", () => gl.PostPayment(r))));

@@ -62,6 +62,9 @@ public sealed record UpsertUserPostingSetupReq(
     string? PurchaseRespCenter = null,
     string? Notes = null);
 
+/// 维度选择框的一项：Dimension = DEPT / PROJECT，维度值代码、名称。
+public sealed record DimChoiceView(string Dimension, string Code, string Name);
+
 public sealed record UpsertDimensionValueReq(
     string Code,
     string Name,
@@ -520,6 +523,20 @@ public sealed class BcConfigService(
                     .ThenByDescending(d => d.IsGlobal2)
                     .ThenBy(d => d.Code, StringComparer.OrdinalIgnoreCase)
                     .Select(d => d.Clone())
+                    .ToList();
+            }
+        });
+
+    /// 部门 / 项目 的可选值（单据页的维度选择框用，界面只读）：DEPT、PROJECT 两个维度下没冻结的维度值（代码、名称）。
+    public IReadOnlyList<DimChoiceView> DimensionChoices(Caller caller) =>
+        exec.Read(caller, Permissions.BooksRead, gl =>
+        {
+            var state = GetOrSeedState(caller.BookId);
+            lock (state.Sync)
+            {
+                return (IReadOnlyList<DimChoiceView>)state.Dimensions.Values
+                    .Where(d => !d.Blocked && (d.Code.Equals("DEPT", StringComparison.OrdinalIgnoreCase) || d.Code.Equals("PROJECT", StringComparison.OrdinalIgnoreCase)))
+                    .SelectMany(d => d.Values.Where(v => !v.Blocked && v.ValueType == DimensionValueType.Standard).Select(v => new DimChoiceView(d.Code.ToUpperInvariant(), v.Code, v.Name)))
                     .ToList();
             }
         });

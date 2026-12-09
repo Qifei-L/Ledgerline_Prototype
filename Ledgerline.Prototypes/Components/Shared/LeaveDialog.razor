@@ -1,0 +1,46 @@
+@* 离开前问一句（不自动保存的页面用，如商品编辑）：保存并离开 / 不保存离开 / 取消，样子和各页的「过账」确认框一样。
+   用法：<LeaveDialog @ref="_leave" />，在 NavigationLock 的 OnBeforeInternalNavigation 里 await _leave.Ask("……")。
+   关标签页、刷新时浏览器只认它自己的提示框，那个改不了样子。 *@
+<MudDialog Visible="_open" VisibleChanged="Closed" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@Title</MudText></TitleContent>
+    <DialogContent>
+        <MudText>@_message</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Done(LeaveChoice.Stay))">取消</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="@(() => Done(LeaveChoice.Discard))">不保存离开</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Done(LeaveChoice.Save))">保存并离开</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public enum LeaveChoice { Stay, Discard, Save }
+
+    [Parameter] public string Title { get; set; } = "还没保存";
+
+    bool _open;
+    string _message = "";
+    TaskCompletionSource<LeaveChoice>? _answer;
+
+    /// 弹出来，等会计选：保存并离开、不保存离开，或取消（留在这页；点框外、按 Esc 也算取消）。
+    public Task<LeaveChoice> Ask(string message)
+    {
+        _answer?.TrySetResult(LeaveChoice.Stay);
+        _answer = new TaskCompletionSource<LeaveChoice>();
+        _message = message;
+        _open = true;
+        StateHasChanged();
+        return _answer.Task;
+    }
+
+    void Done(LeaveChoice choice)
+    {
+        _open = false;
+        _answer?.TrySetResult(choice);
+    }
+
+    void Closed(bool visible)
+    {
+        if (!visible) Done(LeaveChoice.Stay);
+    }
+}

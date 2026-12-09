@@ -5,7 +5,9 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
-@inject IJSRuntime JS
+
+@* 实物盘点: 新建盘点 generates the count (its rows) at once; the counted quantities typed on an open count save themselves
+   (AutoSave: about a second after typing stops, at once when leaving the box); 过账 saves what is still waiting first. *@
 
 @if (No == null)
 {
@@ -20,17 +22,18 @@
 else if ((_cur = LoadCount()) is { } count)
 {
     var open = count.Open;
-    var dirty = Dirty(count);
     var (lossN, loss, gainN, gain) = Totals(count);
     <PageTitle>盘点 @count.No</PageTitle>
-    <NavigationLock ConfirmExternalNavigation="@(dirty > 0)" OnBeforeInternalNavigation="LeaveCheck" />
     <CardPage Title="@($"盘点 {count.No}")" En="Phys. Inventory">
         <Actions>
+            @if (open)
+            {
+                <AutoSave @ref="_auto" Save="SaveCounted" AfterSave="StateHasChanged" />
+            }
             <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" Href="@($"/items/counts/{count.No}/print")">打印盘点表</MudButton>
             @if (open)
             {
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="@(() => Delete(count))">删除</MudButton>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SaveCounted(count))" Disabled="@(dirty == 0)">保存实盘数</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => _confirm = true)">过账</MudButton>
             }
         </Actions>
@@ -39,11 +42,36 @@ else if ((_cur = LoadCount()) is { } count)
                 <Field Label="盘点日期" Value="@count.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
                 <Field Label="仓库" Value="@count.Location" Importance="Importance.Promoted" />
                 <Field Label="状态" Value="@(open ? "未过账" : "已过账")" />
+                @if (!open)
+                {
+                    <Field Label="对方科目" Value="@(count.OffsetAccount ?? "按存货调整科目")" />
+                    <Field Label="原因代码" Value="@count.ReasonCode" />
+                    <Field Label="部门" Value="@count.Dept" />
+                    <Field Label="项目" Value="@count.Project" />
+                }
                 <Field Label="调整单据" Summary="@count.PostedDocNo">
                     @if (count.PostedDocNo != "") { <MudLink Href="@($"/gl/doc/{count.PostedDocNo}")" Typo="Typo.inherit">@count.PostedDocNo</MudLink> }
                     else if (!open) { <span>没有差异，未生成单据</span> }
                 </Field>
             </FastTab>
+            @if (open)
+            {
+                <FastTab Title="对方科目和其他" Wide="true" Expanded="@(count.OffsetAccount != null || count.ReasonCode != null || count.Dept != null || count.Project != null)">
+                    <div class="ll-form-grid">
+                        <AccountPicker Value="@count.OffsetAccount" ValueChanged="@(v => SaveHeader(count, h => h with { OffsetAccount = v }))" Label="对方科目" />
+                        <MudSelect T="string" Value="@count.ReasonCode" ValueChanged="@(v => SaveHeader(count, h => h with { ReasonCode = v }))" Label="原因代码" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var r in _reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
+                        </MudSelect>
+                        <DimPicker Dimension="DEPT" Label="部门" Value="@count.Dept" ValueChanged="@(v => SaveHeader(count, h => h with { Dept = v }))" />
+                        <DimPicker Dimension="PROJECT" Label="项目" Value="@count.Project" ValueChanged="@(v => SaveHeader(count, h => h with { Project = v }))" />
+                    </div>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
+                        对方科目不选，按一般过账设置的存货调整科目。盘盈行可以填单位成本（入库按它），不填按商品当前单位成本；盘亏行按库存成本出库。
+                    </MudText>
+                </FastTab>
+            }
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.PhysCount" No="@count.No" />
         </ChildContent>
     </CardPage>
 
@@ -55,10 +83,11 @@ else if ((_cur = LoadCount()) is { } count)
         <MudSpacer />
         <MudSwitch T="bool" @bind-Value="_onlyDiff" Label="只看有差异的行" Color="Color.Primary" Dense="true" />
     </div>
-    @if (dirty > 0) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">有 @dirty 行改了还没保存</MudAlert> }
     @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@_err</MudAlert> }
-    <DataTable T="LineRow" Items="@(count.Lines.Where(l => !_onlyDiff || Counted(l) != l.QtyCalculated).ToList())" Columns="LineCols(open)"
-               PageKey="phys-count-lines" Paging="false" Class="ll-count-table" Empty="@(_onlyDiff ? "没有差异的行" : "这张盘点单没有行")" />
+    <div @onfocusout="@(() => _auto?.Flush())">
+        <DataTable T="LineRow" Items="@(count.Lines.Where(l => !_onlyDiff || Counted(l) != l.QtyCalculated).ToList())" Columns="LineCols(open)"
+                   PageKey="phys-count-lines" Paging="false" Class="ll-count-table" Empty="@(_onlyDiff ? "没有差异的行" : "这张盘点单没有行")" />
+    </div>
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账 @count.No</MudText></TitleContent>
@@ -134,13 +163,28 @@ else
             d.Names.Locations.Select(l => (l.Key, l.Value)).ToList(),
             d.CategoryTree.Select(x => (x.Cat.Code, x.Depth)).ToList(),
             d.DefaultLocation);
+        _reasons = Inventory.InvDocPage(Book.Me).ReasonCodes.Select(r => (r.Code, r.Description)).ToList();
+    }
+
+    /// 原因代码（和库存收货单 / 发货单同一份）。
+    List<(string Code, string Text)> _reasons = [];
+
+    /// 表头改一项就存（原因代码、部门、项目、对方科目）。
+    void SaveHeader(CountView c, Func<PhysCountHeaderReq, PhysCountHeaderReq> change)
+    {
+        _err = null;
+        var req = change(new PhysCountHeaderReq(c.ReasonCode, c.Dept, c.Project, c.OffsetAccount));
+        try { Inventory.SetPhysCountHeader(Book.Me, c.No, req); }
+        catch (Exception ex) { _err = ex.Message; }
     }
 
     string LocName(int id) => _look.Locations.FirstOrDefault(l => l.Id == id).Name ?? "";
 
+    AutoSave? _auto;
+
     protected override void OnParametersSet()
     {
-        if (_shown != No) { _counted.Clear(); _err = null; _onlyDiff = false; _shown = No; }
+        if (_shown != No) { _counted.Clear(); _costs.Clear(); _err = null; _onlyDiff = false; _shown = No; _auto?.Reset(); }
     }
 
     // ---------- 列表 ----------
@@ -229,9 +273,11 @@ else
 
     // ---------- 盘点单 ----------
     /// 一行盘点：显示要的文字和单位成本在账套锁内取好；实盘数量以页面上改的为准（_counted）。
+    /// SavedCost：盘盈行存下的单位成本（空 = 按商品当前单位成本）。
     public record LineRow(int LineNo, int ItemId, string ItemText, string? LotNo, string? SerialNo, string Unit,
-        decimal QtyCalculated, decimal QtyCounted, decimal UnitCost);
-    record CountView(string No, DateTime Date, string Location, bool Open, string PostedDocNo, List<LineRow> Lines, bool AnyLot, bool AnySerial);
+        decimal QtyCalculated, decimal QtyCounted, decimal UnitCost, decimal? SavedCost = null);
+    record CountView(string No, DateTime Date, string Location, bool Open, string PostedDocNo, List<LineRow> Lines, bool AnyLot, bool AnySerial,
+        string? ReasonCode, string? Dept, string? Project, string? OffsetAccount);
     CountView? _cur;
 
     CountView? LoadCount()
@@ -242,10 +288,11 @@ else
         {
             var item = d.Items.GetValueOrDefault((int)l.ItemId);
             return new LineRow(l.LineNo, l.ItemId, item is { } i ? $"{i.No} {i.Name}" : $"#{l.ItemId}", l.LotNo, l.SerialNo,
-                item?.Unit ?? "", l.QtyCalculated, l.QtyCounted, UnitCost(d, c, l));
+                item?.Unit ?? "", l.QtyCalculated, l.QtyCounted, UnitCost(d, c, l), l.UnitCost);
         }).ToList();
+        var offset = c.OffsetAccountId == 0 ? null : Inventory.PhysCount(Book.Me, c.No).OffsetAccount;
         return new CountView(c.No, c.Date, d.Names.Loc(c.LocationId), c.Status == PhysCountStatus.Open, c.PostedDocNo, lines,
-            d.AnyLot, d.AnySerial);
+            d.AnyLot, d.AnySerial, c.ReasonCode, c.Dept, c.Project, offset);
     }
 
     List<DataCol<LineRow>> LineCols(bool open) => open ? _openCols ??= MakeLineCols(true) : _postedCols ??= MakeLineCols(false);
@@ -260,12 +307,35 @@ else
         DataCol<LineRow>.Number("calc", "账面数量", l => l.QtyCalculated, Format: "0.###"),
         DataCol<LineRow>.Number("counted", "实盘数量", l => Counted(l), Format: "0.###", Cell: open ? CountCell : null, MinWidth: 110),
         DataCol<LineRow>.Number("diff", "差异", l => Counted(l) - l.QtyCalculated, Format: "0.###", BlankZero: true, Cell: DiffCell),
-        DataCol<LineRow>.Number("cost", "单位成本", l => l.UnitCost, Format: "N2"),
+        DataCol<LineRow>.Number("cost", "单位成本", l => CostOf(l), Format: "N2", Cell: open ? CostCell : null, MinWidth: open ? 120 : 72),
         DataCol<LineRow>.Money("amount", "差异金额", l => LineAmount(l), BlankZero: true, Cell: AmountCell),
     ];
     List<DataCol<LineRow>>? _openCols, _postedCols;
 
     decimal Counted(LineRow l) => _counted.TryGetValue(l.LineNo, out var q) ? q : l.QtyCounted;
+
+    /// 盘盈行填的单位成本（页面上改的优先）；空 = 按商品当前单位成本。
+    decimal? EnteredCost(LineRow l) => _costs.TryGetValue(l.LineNo, out var c) ? c : l.SavedCost;
+
+    /// 估算用的单位成本：盘盈行填了就按填的，否则按当前（已过账的按实际过账的）单位成本。
+    decimal CostOf(LineRow l) => _cur?.Open == true && Counted(l) > l.QtyCalculated && EnteredCost(l) is decimal c ? c : l.UnitCost;
+
+    /// Typed unit costs for surplus lines, not saved yet, by line no (null = cleared).
+    readonly Dictionary<int, decimal?> _costs = new();
+
+    /// 盘盈行可以填单位成本；其他行只显示当前单位成本。
+    RenderFragment CostCell(LineRow l) => __builder =>
+    {
+        if (Counted(l) > l.QtyCalculated)
+        {
+            <input type="number" min="0" step="any" class="ll-count-in" placeholder="@l.UnitCost.ToString("0.####")" value="@(EnteredCost(l)?.ToString("0.####"))"
+                   @oninput="@(e => { _costs[l.LineNo] = decimal.TryParse(e.Value?.ToString(), out var v) && v >= 0 ? v : null; _auto?.Edited(); })" />
+        }
+        else
+        {
+            <span>@l.UnitCost.ToString("N2")</span>
+        }
+    };
 
     /// Open count: today's unit cost. Posted count: the cost the adjustment document actually posted at.
     static decimal UnitCost(Ledgerline.Application.Inventory.PhysCountPageData d, PhysCount c, PhysCountLine l)
@@ -278,7 +348,7 @@ else
         }
         return d.UnitCosts.GetValueOrDefault((int)l.ItemId);
     }
-    static decimal LineAmount(LineRow l, decimal diff) => Money.Round(diff * l.UnitCost);
+    decimal LineAmount(LineRow l, decimal diff) => Money.Round(diff * (diff > 0 && _cur?.Open == true && EnteredCost(l) is decimal c ? c : l.UnitCost));
     decimal LineAmount(LineRow l) => LineAmount(l, Counted(l) - l.QtyCalculated);
 
     (int LossN, decimal Loss, int GainN, decimal Gain) Totals(CountView c)
@@ -292,8 +362,6 @@ else
         }
         return (ln, loss, gn, gain);
     }
-
-    int Dirty(CountView c) => _counted.Count(kv => c.Lines.FirstOrDefault(l => l.LineNo == kv.Key)?.QtyCounted != kv.Value);
 
     RenderFragment DiffCell(LineRow l) => __builder =>
     {
@@ -316,7 +384,11 @@ else
 
     void Typed(LineRow l, string? text)
     {
-        if (decimal.TryParse(text, out var v) && v >= 0) _counted[l.LineNo] = v;
+        if (decimal.TryParse(text, out var v) && v >= 0)
+        {
+            _counted[l.LineNo] = v;
+            _auto?.Edited();
+        }
     }
 
     async Task NextOnEnter(LineRow l, KeyboardEventArgs e)
@@ -326,12 +398,6 @@ else
         var i = shown.IndexOf(l.LineNo);
         if (i >= 0 && i + 1 < shown.Count && _inputs.TryGetValue(shown[i + 1], out var next))
             await next.FocusAsync();
-    }
-
-    async Task LeaveCheck(LocationChangingContext ctx)
-    {
-        if (_cur is not { } c || Dirty(c) == 0) return;
-        if (!await JS.InvokeAsync<bool>("confirm", $"有 {Dirty(c)} 行改了还没保存，确定离开？")) ctx.PreventNavigation();
     }
 
     void OpenNew()
@@ -366,35 +432,43 @@ else
         Nav.NavigateTo($"/items/counts/{c.No}");
     }
 
+    /// Lines whose counted quantity or (surplus) unit cost differs from what is saved; each sends both values as they stand.
     List<PhysCountLineReq> Changes(CountView c) =>
-        _counted.Where(kv => c.Lines.First(l => l.LineNo == kv.Key).QtyCounted != kv.Value).Select(kv => new PhysCountLineReq(kv.Key, kv.Value)).ToList();
+        _counted.Keys.Union(_costs.Keys).Select(n => c.Lines.First(l => l.LineNo == n))
+            .Select(l => (l, Qty: Counted(l), Cost: Counted(l) > l.QtyCalculated ? EnteredCost(l) : null))
+            .Where(x => x.Qty != x.l.QtyCounted || x.Cost != x.l.SavedCost)
+            .Select(x => new PhysCountLineReq(x.l.LineNo, x.Qty, x.Cost)).ToList();
 
-    void SaveCounted(CountView c)
+    /// AutoSave: save the counted quantities typed since the last save. Returns null when saved, else the reason.
+    string? SaveCounted()
     {
-        _err = null;
+        if (LoadCount() is not { } c) return null;
         var changes = Changes(c);
-        try
-        {
-            Inventory.SetPhysCountLines(Book.Me, c.No, changes);
-        }
-        catch (Exception ex) { _err = ex.Message; return; }
+        if (changes.Count == 0) { _counted.Clear(); _costs.Clear(); return null; }
+        try { Inventory.SetPhysCountLines(Book.Me, c.No, changes); }
+        catch (Exception ex) { return ex.Message; }
         _counted.Clear();
-        Snackbar.Add("实盘数量已保存", Severity.Success);
+        _costs.Clear();
+        return null;
     }
 
+    /// 过账: whatever is still waiting is saved first, then the count posts.
     void Post(CountView c)
     {
         _err = null;
         _confirm = false;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
         var changes = Changes(c);
         string postedDocNo;
         try
         {
-            // 没保存的实盘数先存进去，再过账：两步一起，一处出错整笔退回。
+            // 万一还有没存上的实盘数，和过账一起：一处出错整笔退回。
             postedDocNo = Inventory.SaveAndPostPhysCount(Book.Me, c.No, changes).PostedDocument ?? "";
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _counted.Clear();
+        _costs.Clear();
+        _auto?.Reset();
         Snackbar.Add(postedDocNo == "" ? $"{c.No} 已过账，没有差异" : $"{c.No} 已过账，调整单据 {postedDocNo}", Severity.Success);
     }
 
@@ -406,6 +480,7 @@ else
         try { Inventory.DeletePhysCount(Book.Me, c.No); }
         catch (Exception ex) { _err = ex.Message; return; }
         _counted.Clear();
+        _auto?.Reset();
         Snackbar.Add($"已删除 {c.No}", Severity.Success);
         Nav.NavigateTo("/items/counts");
     }

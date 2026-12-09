@@ -1,0 +1,71 @@
+@* 「地址」FastTab of a trade document. Sales: 收货地址 + 开票地址; purchases: 收货地址 (where the goods arrive) + 供应商地址.
+   The text is a snapshot kept on the document: picking an address copies it, and it can be edited by hand. No G/L effect.
+   ReadOnly: the posted / released view, shown only when the document has an address. *@
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
+
+@if (ReadOnly)
+{
+    @if (ShipTo != null || BillTo != null)
+    {
+        <FastTab Title="地址" Expanded="false">
+            <Field Label="@ShipLabel" Summary="@FirstLine(ShipTo)"><span style="white-space:pre-line">@ShipTo</span></Field>
+            <Field Label="@BillLabel"><span style="white-space:pre-line">@BillTo</span></Field>
+        </FastTab>
+    }
+}
+else
+{
+    <FastTab Title="地址" Wide="true" Expanded="@(ShipTo != null || BillTo != null)">
+        <div class="ll-form-grid">
+            <div>
+                <MudTextField T="string" Value="ShipTo" ValueChanged="@(v => SetShip(v))" Label="@ShipLabel" Lines="3"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled" />
+                @if (!Disabled && Choices().Count > 0)
+                {
+                    <MudMenu Label="选地址" Size="Size.Small" Variant="Variant.Text" Dense="true">
+                        @foreach (var (label, text) in Choices())
+                        {
+                            <MudMenuItem OnClick="@(() => SetShip(text))">@label</MudMenuItem>
+                        }
+                    </MudMenu>
+                }
+            </div>
+            <div>
+                <MudTextField T="string" Value="BillTo" ValueChanged="@(v => SetBill(v))" Label="@BillLabel" Lines="3"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled" />
+                @if (!Disabled && Choices().Count > 0)
+                {
+                    <MudMenu Label="选地址" Size="Size.Small" Variant="Variant.Text" Dense="true">
+                        @foreach (var (label, text) in Choices())
+                        {
+                            <MudMenuItem OnClick="@(() => SetBill(text))">@label</MudMenuItem>
+                        }
+                    </MudMenu>
+                }
+            </div>
+        </div>
+    </FastTab>
+}
+
+@code {
+    [Parameter] public bool Sales { get; set; }
+    [Parameter] public string? Contact { get; set; }
+    [Parameter] public string? Location { get; set; }
+    [Parameter] public string? ShipTo { get; set; }
+    [Parameter] public EventCallback<string?> ShipToChanged { get; set; }
+    [Parameter] public string? BillTo { get; set; }
+    [Parameter] public EventCallback<string?> BillToChanged { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    string ShipLabel => "收货地址";
+    string BillLabel => Sales ? "开票地址" : "供应商地址";
+
+    IReadOnlyList<(string Label, string Text)> Choices() => Ledger.DocAddresses(Book.Me, Contact, Location, Sales).Choices;
+
+    static string? FirstLine(string? s) => s?.Split('\n')[0];
+
+    Task SetShip(string? v) => ShipToChanged.InvokeAsync(string.IsNullOrWhiteSpace(v) ? null : v);
+    Task SetBill(string? v) => BillToChanged.InvokeAsync(string.IsNullOrWhiteSpace(v) ? null : v);
+}

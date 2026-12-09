@@ -1,0 +1,194 @@
+@using Ledgerline.Application.Ledger
+@inject PostedDocApp Posted
+@inject LedgerApp Ledger
+@inject UiBook Book
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+@* 已过账单据的两个动作：冲销、更正（docs/architecture-and-roadmap.md §3.3）。单据本身是冲销单、或者已经被冲销时不显示按钮，
+   显示是谁冲销的。冲销先列出整条连锁（从后往前）、冲销日期、原因代码和会写的分录，确认后一起冲销；要审批时成为待审批。
+   更正同样先列出连锁，再建（或打开）照原单复制的更正单，到更正单自己的页面上改、过账。 *@
+<PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
+@if (_state is { } s && !s.IsReversal)
+{
+    @if (s.ReversedByNo is { } by)
+    {
+        <div class="ll-fb-note mt-2">
+            已冲销：@if (s.ReversedByDocId != 0) { <MudLink Href="@($"/gl/doc/{s.ReversedByDocId}")" Typo="Typo.inherit">@by</MudLink> } else { @by }
+        </div>
+    }
+    else
+    {
+        <div class="mt-2 d-flex gap-2">
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="AskReverse">冲销</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="AskCorrect">更正</MudButton>
+        </div>
+        @if (s.ReversalApproval is { } ap) { <div class="ll-fb-note mt-1">@ap</div> }
+        @if (s.OpenCorrection is { } oc)
+        {
+            <div class="ll-fb-note mt-1">有未过账的更正单 <MudLink Href="@DraftHref(oc)" Typo="Typo.inherit">@oc.No</MudLink></div>
+        }
+    }
+}
+
+<MudDialog @bind-Visible="_askReverse" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">冲销 @DocNo</MudText></TitleContent>
+    <DialogContent>
+        @if (_plan is { } p)
+        {
+            <MudText Class="mb-2">原单留着不动，另过一张冲销把它抵掉。@(p.Steps.Count > 1 ? $"挂在它上面的 {p.Steps.Count - 1} 项要一起冲销，按下面的顺序从后往前，一次完成：要么全部冲销，要么都不动。" : "")</MudText>
+            <ChainTable Steps="p.Steps" />
+            @if (p.Blocked is { } why)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">不能冲销：@why</MudAlert>
+            }
+            else
+            {
+                <div class="ll-form-grid mt-3">
+                    @if (p.DateChoosable)
+                    {
+                        <DateField Value="_date" ValueChanged="PickDate" Label="冲销日期" Width="100%" />
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2">按原来的过账日期冲销。</MudText>
+                    }
+                    <MudSelect T="string" @bind-Value="_reason" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               ToStringFunc="@(k => _reasons.FirstOrDefault(x => x.Code == k) is var rc && rc.Code != null ? $"{rc.Code} {rc.Name}" : "")">
+                        @foreach (var (rcode, rname) in _reasons) { <MudSelectItem T="string" Value="@rcode">@($"{rcode} {rname}")</MudSelectItem> }
+                    </MudSelect>
+                </div>
+                @if (p.Preview != null)
+                {
+                    <MudButton Class="mt-2" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
+                               OnClick="@(() => { _askReverse = false; _preview = p.Preview; })">查看会写的分录</MudButton>
+                }
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _askReverse = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" DropShadow="false" OnClick="Reverse" Disabled="@(_plan?.Blocked != null)">冲销</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<MudDialog @bind-Visible="_askCorrect" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">更正 @DocNo</MudText></TitleContent>
+    <DialogContent>
+        @if (_plan is { } p)
+        {
+            @if (_state?.OpenCorrection is { } oc)
+            {
+                <MudText Class="mb-2">已经有一张未过账的更正单 @oc.No，打开它接着改。</MudText>
+            }
+            else
+            {
+                <MudText Class="mb-2">先建一张照原单复制的更正单（草稿），原单不动。在更正单上改好、过账时，先冲销原单（连同下面的各项），再过账更正单，一次完成。删除更正单就什么都不变。</MudText>
+            }
+            <ChainTable Steps="p.Steps" />
+            @if ((p.Blocked ?? _correctBlocked) is { } why)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">不能更正：@why</MudAlert>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _askCorrect = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Correct" Disabled="@(_plan?.Blocked != null || _correctBlocked != null)">
+            @(_state?.OpenCorrection != null ? "打开更正单" : "建更正单")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// 已过账单据号，或已过账的核销单号。
+    [Parameter, EditorRequired] public string DocNo { get; set; } = "";
+    /// 冲销以后（页面重新读单据）。
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    PostedDocState? _state;
+    ReversalPlan? _plan;
+    PostingPreview? _preview;
+    bool _askReverse, _askCorrect;
+    DateTime? _date;
+    string? _reason;
+    List<(string Code, string Name)> _reasons = [];
+    string? _shown;
+    string? _correctBlocked;
+
+    protected override void OnParametersSet()
+    {
+        if (_shown == DocNo) return;
+        _shown = DocNo;
+        Load();
+    }
+
+    void Load()
+    {
+        try { _state = Posted.State(Book.Me, DocNo); }
+        catch (Exception) { _state = null; }
+    }
+
+    void AskReverse()
+    {
+        _reason = null;
+        _date = null;
+        _plan = Posted.Plan(Book.Me, DocNo);
+        _date = _plan.DateChoosable ? _plan.DefaultDate : null;
+        _reasons = Ledger.VoucherPage(Book.Me).ReasonCodes.Select(r => (r.Code, r.Description)).ToList();
+        _askReverse = true;
+    }
+
+    void PickDate(DateTime? d)
+    {
+        _date = d;
+        _plan = Posted.Plan(Book.Me, DocNo, d);
+    }
+
+    void Reverse()
+    {
+        _askReverse = false;
+        PostedReversalView v;
+        try { v = Posted.Reverse(Book.Me, DocNo, new PostedReverseReq(_date, _reason)); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
+        Snackbar.Add(v.Status == "已冲销" ? $"{DocNo} 已冲销" : $"{DocNo} 冲销待审批：批准后再点冲销", v.Status == "已冲销" ? Severity.Success : Severity.Info);
+        Load();
+        OnChanged.InvokeAsync();
+    }
+
+    void AskCorrect()
+    {
+        _plan = Posted.Plan(Book.Me, DocNo);
+        _correctBlocked = Posted.CorrectionBlocked(Book.Me, DocNo);
+        _askCorrect = true;
+    }
+
+    void Correct()
+    {
+        _askCorrect = false;
+        CorrectionDraftRef d;
+        try { d = Posted.StartCorrection(Book.Me, DocNo); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
+        Nav.NavigateTo(DraftHref(d));
+    }
+
+    /// 更正单自己的页面。
+    public static string DraftHref(CorrectionDraftRef d) => d.Kind switch
+    {
+        CorrectionDraftKind.Voucher => $"/gl/vouchers/{d.No}",
+        CorrectionDraftKind.Receipt => $"/bank/receipts/{d.No}",
+        CorrectionDraftKind.Payment => $"/bank/payments/{d.No}",
+        CorrectionDraftKind.BankTransfer => $"/bank/transfers/{d.No}",
+        CorrectionDraftKind.SalesInvoice => $"/trade/invoices/sales/{d.No}",
+        CorrectionDraftKind.PurchaseInvoice => $"/trade/invoices/purchase/{d.No}",
+        CorrectionDraftKind.InvReceipt => $"/items/receipts/{d.No}",
+        CorrectionDraftKind.InvShipment => $"/items/shipments/{d.No}",
+        CorrectionDraftKind.Transfer => $"/items/transfers/{d.No}",
+        CorrectionDraftKind.CreditMemo => $"/trade/credit-memos/{(d.Table.StartsWith("销售") ? "sales" : "purchase")}/{d.No}",
+        CorrectionDraftKind.DebitNote => $"/trade/debit-notes/{(d.Table.StartsWith("销售") ? "sales" : "purchase")}/{d.No}",
+        _ => $"/trade/applications/{d.No}"
+    };
+
+    /// 被更正的已过账单据的页面（核销单在核销单页，其余在单据卡片）。
+    public static string PostedHref(string no) => no.StartsWith("AL-") ? $"/trade/applications/{no}" : $"/gl/doc/{Uri.EscapeDataString(no)}";
+}

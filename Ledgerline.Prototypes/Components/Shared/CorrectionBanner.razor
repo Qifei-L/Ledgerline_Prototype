@@ -1,0 +1,37 @@
+@using Ledgerline.Application.Ledger
+@inject PostedDocApp Posted
+@inject UiBook Book
+
+@* 更正单草稿页上的「更正自 单号（过账时会先冲销它）」；Chain = true 时（放在过账确认里）再列一遍过账时要先冲销的连锁。
+   不是更正单时什么都不显示。 *@
+@if (_ref is { } r)
+{
+    @if (!Chain)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+            更正自 <MudLink Href="@PostedDocActions.PostedHref(r.CorrectsNo)" Typo="Typo.inherit">@r.CorrectsNo</MudLink>@(r.Open ? "（过账时会先冲销它）" : "")
+        </MudAlert>
+    }
+    else if (r.Open && _plan is { } p)
+    {
+        <MudText Class="mb-2">这是 @r.CorrectsNo 的更正单：过账时先冲销 @r.CorrectsNo（连同下面的各项），再过账这张，一次完成。</MudText>
+        <ChainTable Steps="p.Steps" />
+        @if (p.Blocked is { } why) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">不能冲销：@why</MudAlert> }
+    }
+}
+
+@code {
+    /// 草稿号（新建还没存时为 null）。
+    [Parameter] public string? DraftNo { get; set; }
+    /// 过账确认里：列出要先冲销的连锁。
+    [Parameter] public bool Chain { get; set; }
+
+    CorrectionDraftRef? _ref;
+    ReversalPlan? _plan;
+
+    protected override void OnParametersSet()
+    {
+        _ref = string.IsNullOrWhiteSpace(DraftNo) ? null : Posted.CorrectionOf(Book.Me, DraftNo);
+        _plan = Chain && _ref is { Open: true } r ? Posted.Plan(Book.Me, r.CorrectsNo) : null;
+    }
+}

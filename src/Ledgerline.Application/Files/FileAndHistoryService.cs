@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Files;
+using Ledgerline.Domain.GeneralLedger;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.Abstractions.BookStore;
 
@@ -21,6 +22,35 @@ public sealed record RelinkFileReq(
     int? EntityId,
     string? EntityCode,
     List<string>? Tags = null);
+
+/// 单据附件区的一个文件：From = 从哪张单据带过来（只读；null = 这张单据自己的），CanDelete = 现在能不能删。
+public sealed record DocFileView(int Id, string FileName, string ContentType, long SizeBytes, string UploadedBy, DateTime UploadedAtUtc,
+    string? From, bool CanDelete);
+
+/// 一张单据的附件区：自己的文件在前，带过来的在后。CanAdd = 这个人能加附件；Posted = 单据已过账（自己的文件也不能删）。
+public sealed record DocFilesView(IReadOnlyList<DocFileView> Files, bool CanAdd, bool Posted);
+
+/// 单据附件挂在哪类单据上（附件的 EntityType；EntityCode = 单号）。草稿挂草稿号，已过账单据挂过账单号。
+public static class DocFileKinds
+{
+    public const string Voucher = "VOUCHER";
+    public const string Invoice = "INVOICE-DRAFT";
+    public const string Order = "ORDER";
+    public const string Note = "NOTE-DRAFT";
+    public const string ReturnOrder = "RETURN-ORDER";
+    public const string BankDoc = "PAYMENT-DOC";
+    public const string BankTransfer = "BANK-TRANSFER";
+    public const string Application = "APPLICATION";
+    public const string InvDoc = "INV-DOC";
+    public const string Transfer = "TRANSFER";
+    public const string PhysCount = "PHYS-COUNT";
+    public const string Revaluation = "REVALUATION";
+    /// 已过账单据（单据卡片 /gl/doc）。
+    public const string Posted = "GL-DOC";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { Voucher, Invoice, Order, Note, ReturnOrder, BankDoc, BankTransfer, Application, InvDoc, Transfer, PhysCount, Revaluation, Posted };
+}
 
 public sealed record CreateArchiveReq(
     string DocType,
@@ -162,6 +192,8 @@ public sealed class FileCenterService(
             var att = store.FindById(attachmentId);
             if (att == null || att.BookId != caller.BookId)
                 throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
+            if (DocLocked(gl, att.EntityType, att.EntityCode))
+                throw new ArgumentException($"{att.EntityCode} 已过账，它的附件不能改挂到别处（留作审计依据）");
 
             att.EntityType = NormalizeOptionalCode(req.EntityType);
             att.EntityId = req.EntityId;
@@ -178,6 +210,8 @@ public sealed class FileCenterService(
             var att = store.FindById(attachmentId);
             if (att == null || att.BookId != caller.BookId)
                 throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
+            if (DocLocked(gl, att.EntityType, att.EntityCode))
+                throw new ArgumentException($"{att.EntityCode} 已过账，它的附件不能删除（留作审计依据）");
 
             store.Delete(attachmentId);
 
@@ -202,6 +236,147 @@ public sealed class FileCenterService(
                 throw new ArgumentException("entityType 不能为空");
             return store.ListByEntity(caller.BookId, normalizedType, entityId, entityCode?.Trim());
         });
+
+    // ---------- 单据上的附件（单据页面的附件区） ----------
+
+    /// 一张单据的附件：自己的在前，再加带过来的（只读）——已过账单据带上过出它的草稿 / 订单的文件，
+    /// 更正单带上原单（连同过出原单的草稿）的文件。文件不挪，只在列出时按单据的来源找。
+    public DocFilesView DocFiles(Caller caller, string kind, string no) =>
+        exec.Read(caller, Permissions.BooksRead, gl =>
+        {
+            var type = NormalizeDocKind(kind);
+            no = no?.Trim() ?? "";
+            var canWrite = CanWrite(caller);
+            if (no == "") return new DocFilesView([], false, false);
+            var posted = DocLocked(gl, type, no);
+            var files = new List<DocFileView>();
+            var seen = new HashSet<int>();
+            void Add(string t, string code, string? from, bool deletable)
+            {
+                foreach (var a in store.ListByEntity(caller.BookId, t, null, code))
+                    if (seen.Add(a.Id)) files.Add(View(a, from, deletable));
+            }
+            Add(type, no, null, canWrite && !posted);
+            foreach (var (t, code, label) in Inherited(gl, type, no)) Add(t, code, label, false);
+            return new DocFilesView(files, canWrite, posted);
+        });
+
+    /// 给一张单据加附件（草稿或已过账单据都可以加；单据要存在）。
+    public StoredAttachment AddDocFile(Caller caller, string kind, string no, string fileName, string? contentType, byte[] content)
+    {
+        var type = NormalizeDocKind(kind);
+        no = no?.Trim() ?? "";
+        exec.Read(caller, Permissions.BooksRead, gl => DocExists(gl, type, no) ? 0 : throw new NotFoundDomainException($"找不到单据：{no}"));
+        return UploadBytes(caller, fileName, contentType, content, type, null, no);
+    }
+
+    DocFileView View(StoredAttachment a, string? from, bool deletable)
+    {
+        var u = access.FindUser(a.UploadedByUserId);
+        var who = u == null ? "" : u.DisplayName != "" ? u.DisplayName : u.Username;
+        return new DocFileView(a.Id, a.FileName, a.ContentType, a.SizeBytes, who, a.UploadedAtUtc, from, deletable);
+    }
+
+    bool CanWrite(Caller c) => WritePermissions.Any(p => access.HasPermission(c.UserId, c.BookId, p));
+
+    static string NormalizeDocKind(string kind)
+    {
+        var t = NormalizeOptionalCode(kind);
+        return DocFileKinds.All.Contains(t) ? t : throw new ArgumentException($"不认识的单据类型：{kind}");
+    }
+
+    static bool DocExists(GlBook gl, string type, string no)
+    {
+        var m = gl.M;
+        return type switch
+        {
+            DocFileKinds.Voucher => m.Vouchers.Any(x => x.No == no),
+            DocFileKinds.Invoice => m.InvoiceDrafts.Any(x => x.No == no),
+            DocFileKinds.Order => m.Orders.Any(x => x.No == no),
+            DocFileKinds.Note => m.NoteDrafts.Any(x => x.No == no),
+            DocFileKinds.ReturnOrder => m.ReturnOrders.Any(x => x.No == no),
+            DocFileKinds.BankDoc => m.PaymentDocs.Any(x => x.No == no),
+            DocFileKinds.BankTransfer => m.TransferDocs.Any(x => x.No == no),
+            DocFileKinds.Application => m.ApplicationDocs.Any(x => x.No == no),
+            DocFileKinds.InvDoc => m.InvDocs.Any(x => x.No == no),
+            DocFileKinds.Transfer => m.Transfers.Any(x => x.No == no),
+            DocFileKinds.PhysCount => m.PhysCounts.Any(x => x.No == no),
+            DocFileKinds.Revaluation => m.RevalDrafts.Any(x => x.No == no),
+            DocFileKinds.Posted => gl.Doc(no) != null,
+            _ => false
+        };
+    }
+
+    /// 这张单据已经过账（订单、退货订单：已经过出过单据）：它的附件不能删、不能改挂，留作审计依据。
+    /// 不是单据附件的文件（别的 EntityType）不受影响。
+    static bool DocLocked(GlBook gl, string type, string no)
+    {
+        if (string.IsNullOrWhiteSpace(no)) return false;
+        var m = gl.M;
+        return type.ToUpperInvariant() switch
+        {
+            DocFileKinds.Voucher => m.Vouchers.Any(x => x.No == no && x.Status != VoucherStatus.Open),
+            DocFileKinds.Invoice => m.InvoiceDrafts.Any(x => x.No == no && x.Status != InvoiceDraftStatus.Open),
+            DocFileKinds.Order => m.Orders.Any(x => x.No == no && x.PostedDocs.Count > 0),
+            DocFileKinds.Note => m.NoteDrafts.Any(x => x.No == no && x.Status != NoteStatus.Draft),
+            DocFileKinds.ReturnOrder => m.ReturnOrders.Any(x => x.No == no && x.PostedDocs.Count > 0),
+            DocFileKinds.BankDoc => m.PaymentDocs.Any(x => x.No == no && x.Status != BankDocStatus.Open),
+            DocFileKinds.BankTransfer => m.TransferDocs.Any(x => x.No == no && x.Status != BankDocStatus.Open),
+            DocFileKinds.Application => m.ApplicationDocs.Any(x => x.No == no && x.Status != ApplicationDocStatus.Open),
+            DocFileKinds.InvDoc => m.InvDocs.Any(x => x.No == no && x.Status != InvDocStatus.Open),
+            DocFileKinds.Transfer => m.Transfers.Any(x => x.No == no && x.Status != TransferStatus.Open),
+            DocFileKinds.PhysCount => m.PhysCounts.Any(x => x.No == no && x.Status != PhysCountStatus.Open),
+            DocFileKinds.Revaluation => m.RevalDrafts.Any(x => x.No == no && x.Status != RevalDraftStatus.Open),
+            DocFileKinds.Posted => gl.Doc(no) != null,
+            _ => false
+        };
+    }
+
+    /// 带过来的文件在哪：已过账单据 → 过出它的草稿 / 订单；更正单 → 原单（核销单是原核销单）和过出原单的草稿。
+    static IEnumerable<(string Type, string Code, string Label)> Inherited(GlBook gl, string type, string no)
+    {
+        if (type == DocFileKinds.Posted)
+        {
+            foreach (var s in Sources(gl.M, no)) yield return s;
+            yield break;
+        }
+        if (PostedDocOps.CorrectionOf(gl.M, no)?.CorrectsNo is not { } orig) yield break;
+        if (type == DocFileKinds.Application)
+        {
+            yield return (DocFileKinds.Application, orig, $"原单 {orig}");
+            yield break;
+        }
+        yield return (DocFileKinds.Posted, orig, $"原单 {orig}");
+        foreach (var (t, code, label) in Sources(gl.M, orig))
+            if (!(t == type && code == no)) yield return (t, code, $"{label}（原单 {orig}）");
+    }
+
+    /// 过出这张已过账单据的草稿、订单（按草稿上记的过账单号找）。
+    static IEnumerable<(string Type, string Code, string Label)> Sources(BcMaster m, string docNo)
+    {
+        foreach (var x in m.Vouchers.Where(x => x.PostedDocNo == docNo))
+            yield return (DocFileKinds.Voucher, x.No, $"凭证单 {x.No}");
+        foreach (var x in m.InvoiceDrafts.Where(x => x.PostedDocNo == docNo))
+            yield return (DocFileKinds.Invoice, x.No, $"{(x.Side == OrderSide.Sales ? "销售发票" : "采购发票")} {x.No}");
+        foreach (var x in m.Orders.Where(x => x.PostedDocs.Contains(docNo)))
+            yield return (DocFileKinds.Order, x.No, $"{(x.Side == OrderSide.Sales ? "销售订单" : "采购订单")} {x.No}");
+        foreach (var x in m.NoteDrafts.Where(x => x.PostedDocNo == docNo))
+            yield return (DocFileKinds.Note, x.No, $"{x.Kind.Text()} {x.No}");
+        foreach (var x in m.ReturnOrders.Where(x => x.PostedDocs.Contains(docNo)))
+            yield return (DocFileKinds.ReturnOrder, x.No, $"退货订单 {x.No}");
+        foreach (var x in m.PaymentDocs.Where(x => x.PostedDocNo == docNo))
+            yield return (DocFileKinds.BankDoc, x.No, $"{(x.Direction == PaymentDirection.Receipt ? "收款单" : "付款单")} {x.No}");
+        foreach (var x in m.TransferDocs.Where(x => x.PostedDocNo == docNo))
+            yield return (DocFileKinds.BankTransfer, x.No, $"转账单 {x.No}");
+        foreach (var x in m.InvDocs.Where(x => x.PostedDocNo == docNo))
+            yield return (DocFileKinds.InvDoc, x.No, $"{x.Kind.KindText()} {x.No}");
+        foreach (var x in m.Transfers.Where(x => x.ShipDocNo == docNo || x.ReceiveDocNo == docNo))
+            yield return (DocFileKinds.Transfer, x.No, $"调拨单 {x.No}");
+        foreach (var x in m.PhysCounts.Where(x => x.PostedDocNo == docNo))
+            yield return (DocFileKinds.PhysCount, x.No, $"实物盘点 {x.No}");
+        foreach (var x in m.RevalDrafts.Where(x => x.PostedDocNos.Contains(docNo)))
+            yield return (DocFileKinds.Revaluation, x.No, $"存货重估 {x.No}");
+    }
 
     /// 上传、关联、删除文件：先要能看这本账，再要有任一写权限（过账、往来、银行、存货、购销、税务、设置、账套管理）。
     /// 给统一入口的是调用方有的第一个写权限。

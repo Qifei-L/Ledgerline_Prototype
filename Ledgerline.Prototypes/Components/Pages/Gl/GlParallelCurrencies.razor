@@ -1,0 +1,127 @@
+@page "/gl/parallel-currencies"
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
+@inject ISnackbar Snackbar
+
+<PageTitle>平行币种</PageTitle>
+<ActionBar>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="Open"
+               Disabled="@(_rows.Count >= GlBook.MaxParallel)">新增平行币种</MudButton>
+</ActionBar>
+@{ _rows = Load(); }
+<div class="ll-desc">
+    账本除本位币外，每笔分录还同时按这里的币种再记一份（例如集团报告币种），可以在试算平衡表里切换币种查看。
+    新增时，以前已过账的分录也会全部折算一遍。平行币种加上后不能修改，也不能删除；最多 @GlBook.MaxParallel 个。
+</div>
+<DataTable T="Row" Items="_rows" Columns="Cols" PageKey="parallel-currencies" Search="false" Paging="false" Totals="false"
+           Empty="还没有平行币种。点右上角「新增平行币种」添加。" />
+
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">新增平行币种</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="6">
+                <MudSelect T="string" Value="_currency" ValueChanged="CurrencyChanged" Label="币种" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var c in _choices)
+                    {
+                        <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="int?" @bind-Value="_decimals" Label="小数位" Min="0" Max="6" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                 HelperText="不填就用该币种自己的小数位" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudSelect T="string" @bind-Value="_date" Label="用哪天的汇率" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           HelperText="以前已过账的分录一律用过账日期的汇率">
+                    <MudSelectItem T="string" Value="@("posting")">过账日期</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("document")">单据日期</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6"><AccountPicker @bind-Value="_gain" Label="尾差收益科目" /></MudItem>
+            <MudItem xs="6"><AccountPicker @bind-Value="_loss" Label="尾差损失科目" /></MudItem>
+        </MudGrid>
+        <div class="ll-desc" style="margin:10px 0 0">
+            每笔分录按单据自己的币种金额折算成这个币种，折算尾差记入尾差收益 / 损失科目。
+            保存时，以前所有已过账的分录都会重新折算一遍；保存后不能修改，也不能删除。
+            缺哪天的汇率会在保存时提示，请先到「币种」页补上汇率。
+        </div>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save"
+                   Disabled="@(string.IsNullOrWhiteSpace(_currency) || _gain == null || _loss == null)">保存</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    record Row(int Slot, string Currency, int Decimals, string Source, string Date, string Gain, string Loss);
+    record Choice(string Code, string Description, int Decimals);
+
+    List<Row> _rows = [];
+    List<Choice> _choices = [];
+
+    bool _dlg;
+    string? _currency, _gain, _loss, _err;
+    int? _decimals;
+    /// 换算来源固定为单据自己的币种金额（不让选）。
+    const string Source = "transaction";
+    string _date = "posting";
+
+    /// 经应用层取本账簿的平行币种；科目显示为「代码 名称」。
+    List<Row> Load()
+    {
+        var labels = Ledger.AccountChoices(Book.Me, Permissions.BooksRead).ToDictionary(a => a.Code, a => a.Label);
+        string Acc(string? code) => code == null ? "" : labels.GetValueOrDefault(code) ?? code;
+        return Finance.ParallelCurrencies(Book.Me)
+            .Select(p => new Row(p.Slot, p.Currency, p.Decimals, SourceText(p.Source), p.Date, Acc(p.RoundingGainAccount), Acc(p.RoundingLossAccount)))
+            .ToList();
+    }
+
+    /// The backend's source wording (交易币种金额 / 本位币金额) in accountant words.
+    static string SourceText(string s) => s == "本位币金额" ? "按本位币金额折算" : "按单据自己的币种金额折算";
+
+    void Open()
+    {
+        var used = _rows.Select(r => r.Currency).ToHashSet();
+        var baseCur = Book.Company().Currency;
+        _choices = Finance.Currencies(Book.Me).Where(c => c.Code != baseCur && !used.Contains(c.Code))
+            .Select(c => new Choice(c.Code, c.Description, c.Decimals)).ToList();
+        _currency = null; _decimals = null; _gain = null; _loss = null; _err = null;
+        _date = "posting";
+        _dlg = true;
+    }
+
+    void CurrencyChanged(string? code)
+    {
+        _currency = code;
+        _decimals = _choices.FirstOrDefault(c => c.Code == code)?.Decimals;
+    }
+
+    void Save()
+    {
+        _err = null;
+        // The first free position; the accountant never sees it.
+        var used = _rows.Select(r => r.Slot).ToHashSet();
+        var slot = Enumerable.Range(1, GlBook.MaxParallel).FirstOrDefault(i => !used.Contains(i));
+        var r = new ParallelCurrencyReq(slot, _currency ?? "", _decimals, Source, _date, _gain, _loss);
+        try { Finance.AddParallelCurrency(Book.Me, r); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _dlg = false;
+        Snackbar.Add($"已新增平行币种 {r.Currency}", Severity.Success);
+    }
+
+    List<DataCol<Row>>? _cols;
+    List<DataCol<Row>> Cols => _cols ??=
+    [
+        DataCol<Row>.Text("currency", "币种", r => r.Currency, Href: r => $"/gl/tb?currency={Uri.EscapeDataString(r.Currency)}", MinWidth: 80),
+        DataCol<Row>.Int("decimals", "小数位", r => r.Decimals),
+        DataCol<Row>.Text("source", "怎么折算", r => r.Source, MinWidth: 140),
+        DataCol<Row>.Text("date", "用哪天的汇率", r => r.Date, MinWidth: 100),
+        DataCol<Row>.Text("gain", "尾差收益科目", r => r.Gain, MinWidth: 160, MaxWidth: 280),
+        DataCol<Row>.Text("loss", "尾差损失科目", r => r.Loss, MinWidth: 160, MaxWidth: 280),
+    ];
+}

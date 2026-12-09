@@ -31,6 +31,17 @@ public sealed record PeriodWindowView(string From, string To);
 public sealed record ClosedPeriodsView(IReadOnlyList<string> ClosedMonths, string AllowFrom, string AllowTo);
 public sealed record MonthClosedView(string Closed, IReadOnlyList<string> ClosedMonths);
 public sealed record MonthReopenedView(string Reopened, IReadOnlyList<string> ClosedMonths);
+/// 凭证单：草稿或已过账；PostedDocument 是过账出的普通凭证单号（未过账时为 null）。
+public sealed record VoucherView(int Id, string No, string Date, string? ReasonCode, string Memo, string Status, string? PostedDocument,
+    IReadOnlyList<VoucherLineView> Lines, string? VatDate = null, string? Dept = null, string? Project = null, string? DocumentDate = null);
+/// 凭证单的一行：科目代码和「代码 名称」（银行账户行为银行账户代码）、说明、借方、贷方、部门、项目；
+/// 带税行的进项 / 销项（purchase / sale）、税种代码、税基；分摊。
+public sealed record VoucherLineView(int LineNo, string Account, string AccountLabel, string Description, decimal Debit, decimal Credit,
+    string? Dept, string? Project, string? Bank = null, string? TaxType = null, IReadOnlyList<string>? Taxes = null, decimal? VatBaseAmount = null,
+    IReadOnlyList<AllocReq>? Allocations = null);
+/// 凭证单页（界面只读）：原因代码、银行账户（代码、名称、币种）、税种（未冻结）、分摊开没开。
+public sealed record VoucherPageData(List<GroupCode> ReasonCodes, IReadOnlyList<(string Code, string Name, string Currency)>? Banks = null,
+    IReadOnlyList<(string Code, string Name)>? Taxes = null, bool AllocationOn = false);
 
 /// 试算平衡表：给了起止日期是期间表（期初、本期、期末），否则是截至某日的余额表。
 [JsonDerivedType(typeof(PeriodTrialBalanceView))]
@@ -199,6 +210,47 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             gl => LedgerViews.Register(gl, gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account))),
             v => $"{r.Year} → register {v.Register}");
 
+    // ---------- 凭证单（草稿 → 过账成普通凭证） ----------
+
+    public IReadOnlyList<VoucherView> Vouchers(Caller c) =>
+        exec.Read(c, Permissions.GlRead, gl => gl.M.Vouchers.Select(d => Voucher(gl, d)).ToList());
+
+    public VoucherView Voucher(Caller c, string no) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+            Voucher(gl, gl.M.Vouchers.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到凭证单：{no}")));
+
+    /// no = null 新建；否则改这张未过账的凭证单。借贷可以先不平，过账时才查。
+    public VoucherView SaveVoucher(Caller c, string? no, VoucherReq r) =>
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("凭证单草稿"), AuditAction.LedgerVoucherSaved,
+            gl => Voucher(gl, VoucherOps.SaveVoucher(gl.M, no, r)), v => v.No);
+
+    public DeletedView<string> DeleteVoucher(Caller c, string no) =>
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("凭证单草稿"), AuditAction.LedgerVoucherDeleted,
+            gl => new DeletedView<string>(VoucherOps.DeleteVoucher(gl.M, no).No), v => v.Deleted);
+
+    /// 过账：和记账凭证（Post、MCP 记账凭证）同一条路 —— 同一权限、同一审批检查、GlOps.Post。
+    public VoucherView PostVoucher(Caller c, string no) =>
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Check(gl => DocApproval(gl, VoucherOps.PostReq(gl.M, no))),
+            AuditAction.LedgerDocumentPosted, gl => Voucher(gl, VoucherOps.PostVoucher(gl, no)), v => $"{v.No} → {v.PostedDocument}");
+
+    /// 凭证单页（界面只读）：原因代码。
+    public VoucherPageData VoucherPage(Caller c) =>
+        exec.Read(c, Permissions.GlRead, gl => new VoucherPageData(gl.M.ReasonCodes.ToList(),
+            gl.M.BankAccounts.OrderBy(b => b.Code).Select(b => (b.Code, b.Name, b.Currency)).ToList(),
+            gl.M.Taxes.Where(t => !t.Blocked).OrderBy(t => t.Code).Select(t => (t.Code, t.Name)).ToList(),
+            gl.M.ModuleFeatureOn(ModuleFeature.Allocation)));
+
+    static VoucherView Voucher(GlBook gl, VoucherDoc d) => new(d.Id, d.No, D(d.Date), d.ReasonCode, d.Memo, d.Status.StatusText(),
+        d.PostedDocNo == "" ? null : d.PostedDocNo,
+        d.Lines.Select(l => new VoucherLineView(l.LineNo, l.BankAccountId != 0 ? "" : gl.M.Code(l.AccountId) ?? "",
+            l.BankAccountId != 0 ? gl.M.BankById(l.BankAccountId) is { } b ? $"{b.Code} {b.Name}" : $"#{l.BankAccountId}" : gl.M.AccLabel(l.AccountId),
+            l.Description, l.Debit, l.Credit,
+            l.Dept, l.Project, l.BankAccountId != 0 ? gl.M.BankById(l.BankAccountId)?.Code : null,
+            l.TaxType switch { VatEntryType.Purchase => "purchase", VatEntryType.Sale => "sale", _ => null },
+            l.TaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList(), l.VatBaseAmount,
+            l.Allocations.Select(a => new AllocReq(gl.M.Code(a.AccountId) ?? "", a.Percent, a.Dept, a.Project)).ToList())).ToList(),
+        d.VatDate == null ? null : D(d.VatDate.Value), d.Dept, d.Project, d.DocumentDate == null ? null : D(d.DocumentDate.Value));
+
     /// 批量生成演示单据并过账（压力测试用）。
     public object Bulk(Caller c, BulkReq? r) =>
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("批量导入"), AuditAction.LedgerBulkLoaded, gl =>
@@ -304,6 +356,70 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     /// 新单据默认的过账日期：工作日期在允许过账范围里就用它，否则今天，再否则允许过账的最后一天。
     public DateTime DefaultPostDate(Caller c) => exec.Read(c, Permissions.BooksRead, DefaultPostDateOf);
 
+    /// 单据选了往来方后页面带出的默认值（往来方卡片上的）：价格含税、销售员 / 采购员代码。没找到往来方 = 都空。
+    public (bool PricesIncludeTax, string? Person) PartyDocDefaults(Caller c, string? contact, bool sales) =>
+        exec.Read(c, Permissions.BooksRead, gl =>
+        {
+            var p = string.IsNullOrWhiteSpace(contact) ? null
+                : gl.M.Contacts.FirstOrDefault(x => x.Name.Equals(contact.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (p == null) return (false, (string?)null);
+            var side = sales ? p.Cust : p.Vend;
+            return (side.PricesIncludingVat, side.PersonCode == "" ? null : side.PersonCode);
+        });
+
+    /// 单据「地址」区可选的地址（标签、地址文字）。销售：往来方主地址 + 卡片上的收货地址；采购：各仓库地址 + 供应商主地址 + 订单地址。
+    /// ShipTo / BillTo 是选往来方时带出的默认：销售 = 卡片默认收货地址（没有就主地址）/ 主地址；采购 = 所选仓库地址 / 供应商主地址。
+    public (IReadOnlyList<(string Label, string Text)> Choices, string? ShipTo, string? BillTo) DocAddresses(Caller c, string? contact, string? location, bool sales) =>
+        exec.Read(c, Permissions.BooksRead, gl =>
+        {
+            var p = string.IsNullOrWhiteSpace(contact) ? null
+                : gl.M.Contacts.FirstOrDefault(x => x.Name.Equals(contact.Trim(), StringComparison.OrdinalIgnoreCase));
+            var side = p == null ? null : sales ? p.Cust : p.Vend;
+            var main = p == null ? null : AddrText(p.Name, p.Address, p.Address2, p.PostCode, p.City, p.County, p.Country, "", p.Phone);
+            var party = side?.Addresses.Select(a => (Label: $"{a.Code} {a.Name}".Trim(),
+                Text: AddrText(a.Name, a.Address, a.Address2, a.PostCode, a.City, a.County, a.Country, a.Contact, a.Phone)))
+                .Where(x => x.Text != null).Select(x => (x.Label, x.Text!)).ToList() ?? [];
+            var locs = gl.M.Locations.Select(l => (Label: $"仓库 {l.Code}", Code: l.Code, Name: l.Name,
+                Text: AddrText(l.Name, l.Address, l.Address2, l.PostCode, l.City, l.County, l.Country, l.Contact, l.Phone)))
+                .Where(x => x.Text != null).ToList();
+            var choices = new List<(string, string)>();
+            if (main != null) choices.Add((sales ? "客户主地址" : "供应商主地址", main));
+            choices.AddRange(party);
+            if (!sales) choices.AddRange(locs.Select(x => (x.Label, x.Text!)));
+            string? ship, bill = main;
+            if (sales)
+                ship = side != null && side.ShipToCode != "" && side.Addresses.FirstOrDefault(a => a.Code == side.ShipToCode) is { } st
+                    ? AddrText(st.Name, st.Address, st.Address2, st.PostCode, st.City, st.County, st.Country, st.Contact, st.Phone) ?? main
+                    : main;
+            else
+                ship = locs.FirstOrDefault(x => !string.IsNullOrWhiteSpace(location) && (x.Code == location || x.Name == location || $"{x.Code} {x.Name}" == location)).Text;
+            return ((IReadOnlyList<(string, string)>)choices, ship, bill);
+        });
+
+    static string? AddrText(string name, string address, string address2, string postCode, string city, string county, string country, string contact, string phone)
+    {
+        // 只有名称、没有地址的不算地址。
+        if (new[] { address, address2, postCode, city, county }.All(string.IsNullOrWhiteSpace)) return null;
+        var lines = new[] { name, address, address2, string.Join(" ", new[] { postCode, city, county, country }.Where(s => !string.IsNullOrWhiteSpace(s))),
+            string.Join(" ", new[] { contact, phone }.Where(s => !string.IsNullOrWhiteSpace(s))) }
+            .Where(s => !string.IsNullOrWhiteSpace(s));
+        return string.Join("\n", lines);
+    }
+
+    /// 销售员 / 采购员列表（代码、姓名）。
+    public IReadOnlyList<(string Code, string Name)> Salespeople(Caller c) =>
+        exec.Read(c, Permissions.BooksRead, gl => (IReadOnlyList<(string, string)>)gl.M.Salespeople.OrderBy(s => s.Code).Select(s => (s.Code, s.Name)).ToList());
+
+    /// 单据上「1 外币 = x 本位币」显示用：货币汇率表在这天的汇率（本位币、没有币种或没有这天的汇率为 null）和本位币代码。
+    public (decimal? Rate, string BaseCurrency) TableRate(Caller c, string? currency, DateTime date) =>
+        exec.Read(c, Permissions.BooksRead, gl =>
+        {
+            decimal? rate = null;
+            if (!string.IsNullOrEmpty(currency))
+                rate = gl.M.ExchRates.Where(r => r.Currency == currency && r.StartingDate <= date.Date).MaxBy(r => r.StartingDate)?.Rate;
+            return (rate, gl.M.Company.Currency);
+        });
+
     internal static DateTime DefaultPostDateOf(GlBook gl)
     {
         var work = gl.WorkDate.Date;
@@ -359,7 +475,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 receipt ? gl.InvoicedQtys() : new Dictionary<int, decimal>(), invoices, iles, items,
                 gl.M.ItemCharges.GroupBy(x => x.No).ToDictionary(g => g.Key, g => g.First().Description),
                 d.Lines.ToDictionary(l => l, l => gl.M.TaxLabels(l.TaxIds)),
-                d.Lines.Any(l => l.TaxIds.Any(t => gl.M.Tax(t)?.PriceIncluded == true)), gl.DecimalsOf(d.Currency),
+                d.PricesIncludeTax || d.Lines.Any(l => l.TaxIds.Any(t => gl.M.Tax(t)?.PriceIncluded == true)), gl.DecimalsOf(d.Currency),
                 gl.Entries.Where(e => e.DocId == d.Id).ToList(),
                 d.PostedBy == "" ? "—" : d.PostedBy, PostedAtText(c, d.PostedAtUtc));
         });
@@ -395,6 +511,57 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public (DateTime From, DateTime To) PostingWindow(Caller c) =>
         exec.Read(c, Permissions.ReportsRead, gl => (gl.AllowFrom, gl.AllowTo));
 
+    /// 科目明细账页（界面只读）：每个明细科目的期初、期间内逐笔分录和期末。科目：都不给 = 全部明细科目；只给一个 = 这一个；
+    /// 两个都给 = 代码在这个范围里的（按文字比较，同科目范围筛选）。和试算平衡表（TrialBalance）用同样的算法：期初 = gl.Balances(开始日前一天)，
+    /// 本期借贷 = gl.Turnover(from, to, withClosing)，逐笔分录用同样的日期和结转条件筛出；includeZero 为 false 时
+    /// 跳过期初、本期、期末都为零的科目（同试算平衡表的「含零余额」）。
+    public IReadOnlyList<DetailLedgerAccount> DetailLedger(Caller c, DateTime from, DateTime to, string? fromCode, string? toCode, bool withClosing,
+        bool includeZero) =>
+        exec.Read(c, Permissions.ReportsRead, gl =>
+        {
+            var lo = string.IsNullOrWhiteSpace(fromCode) ? null : fromCode.Trim();
+            var hi = string.IsNullOrWhiteSpace(toCode) ? null : toCode.Trim();
+            bool Picked(string code) => (lo, hi) switch
+            {
+                (null, null) => true,
+                (string a, null) => code == a,
+                (null, string b) => code == b,
+                (string a, string b) => GlBook.InTotaling(code, string.CompareOrdinal(a, b) <= 0 ? $"{a}..{b}" : $"{b}..{a}"),
+            };
+            var openMap = gl.Balances(from.AddDays(-1));
+            var (drTurn, crTurn) = gl.Turnover(from, to, withClosing: withClosing);
+            var accounts = gl.M.Accounts
+                .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting && Picked(a.Code))
+                .OrderBy(a => a.Code, StringComparer.Ordinal)
+                .ToList();
+            var ids = accounts.Select(a => (int)a.Id).ToHashSet();
+            var byAccount = gl.Entries
+                .Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing) && ids.Contains((int)e.AccountId))
+                .GroupBy(e => (int)e.AccountId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+            // 单据链接同总账分录表：分录自己的单据；调整成本分录（「调整成本 SI-033」）打开它改的原单据。
+            const string adj = "调整成本 ";
+            int? DocOf(GlEntry e) => (int)e.DocId != 0 ? (int)e.DocId
+                : e.DocNo.StartsWith(adj) && gl.Doc(e.DocNo[adj.Length..]) is { } d ? (int)d.Id : null;
+            var result = new List<DetailLedgerAccount>();
+            foreach (var a in accounts)
+            {
+                var op = openMap.GetValueOrDefault(a.Id);
+                var drT = drTurn.GetValueOrDefault(a.Id);
+                var crT = crTurn.GetValueOrDefault(a.Id);
+                var cl = op + drT - crT;
+                if (!includeZero && op == 0 && drT == 0 && crT == 0 && cl == 0) continue;
+                var run = op;
+                var lines = byAccount.GetValueOrDefault(a.Id)?.Select(e =>
+                {
+                    run += e.Debit - e.Credit;
+                    return new DetailLedgerLine(e.No, e.Date, e.Closing, e.DocNo, DocOf(e), e.Memo, e.Debit, e.Credit, run);
+                }).ToList() ?? [];
+                result.Add(new DetailLedgerAccount(a.Code, a.Name, op, drT, crT, cl, lines));
+            }
+            return result;
+        });
+
     /// 首页 AI 助手的账套概况：科目数、已过账单据数、总账分录数（界面只读）。
     public BookCountsView BookCounts(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => new BookCountsView(gl.M.Accounts.Count, gl.Docs.Count(d => d.Posted), gl.Entries.Count));
@@ -422,18 +589,51 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         });
 
     /// 已过账单据列表：已过账的单据（按过账记录排，已作废的按「显示已冲销」隐藏；item 有值时只要有这个商品的单据，界面只读），
-    /// 往来方名、冲的单据号、冲它的单据号（按单据系统号）。
+    /// 往来方名、冲的单据号、冲它的单据号、金额（按单据系统号）。
     public DocListData DocList(Caller c, int? item) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
             var cancelled = gl.CancelledDocs();
             var rows = gl.Docs.Where(d => d.Posted && (item == null || d.Lines.Any(l => l.ItemId == item)) && (gl.ShowReversed || !cancelled.Contains(d.Id)))
                 .OrderBy(d => d.RegisterNo).ToList();
+            var values = gl.Values.ToLookup(v => v.DocNo);
             return new DocListData(rows,
                 rows.ToDictionary(d => (int)d.Id, d => gl.M.ContactById(d.ContactId)?.Name ?? ""),
                 rows.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No),
-                rows.Select(d => (d, by: gl.CorrectedBy(d))).Where(x => x.by != null).ToDictionary(x => (int)x.d.Id, x => x.by!.No));
+                rows.Select(d => (d, by: gl.CorrectedBy(d))).Where(x => x.by != null).ToDictionary(x => (int)x.d.Id, x => x.by!.No),
+                rows.ToDictionary(d => (int)d.Id, d => gl.M.LocName(d.LocationId)),
+                rows.ToDictionary(d => (int)d.Id, d => DocSource(gl, d)),
+                rows.ToDictionary(d => (int)d.Id, d => DocAmount(d, values[d.No])));
         });
+
+    /// 已过账单据列表的金额：普通凭证是借方合计；库存调整、存货重估、生产领料 / 完工的行上没有单价，金额是本单据自己的价值分录
+    /// 增加合计 + |减少合计|（和原来库存调整单页的「增加金额」「减少金额」同一来源）；仓库调拨一出一进净额为零，取调动的价值（正的一边）；
+    /// 其余单据（发票、贷项 / 借项、收发货、退货收发货）按行 |数量| × 单价。
+    static decimal DocAmount(GlDoc d, IEnumerable<ValueEntry> values) => d.Kind switch
+    {
+        GlKind.Journal => d.Lines.Sum(l => l.Debit),
+        GlKind.Transfer => values.Where(v => v.Amount > 0).Sum(v => v.Amount),
+        GlKind.Adjustment or GlKind.Revaluation or GlKind.ProductionConsumption or GlKind.ProductionOutput
+            => values.Where(v => v.Amount > 0).Sum(v => v.Amount) - values.Where(v => v.Amount < 0).Sum(v => v.Amount),
+        _ => d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price)),
+    };
+
+    /// 已过账单据从哪张单过来的：库存调整看盘点、组装、库存收货单 / 发货单；其余用单据自己记的来源。
+    static DocSourceView DocSource(GlBook gl, GlDoc d)
+    {
+        if (d.Kind == GlKind.Adjustment)
+        {
+            if (gl.M.PhysCounts.FirstOrDefault(x => x.PostedDocNo == d.No) is { } count)
+                return new($"盘点 {count.No}", $"/items/counts/{count.No}");
+            if (gl.M.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) is { } asm)
+                return new($"组装 {asm.No}", "/items/assembly");
+            if (gl.M.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } inv)
+                return inv.Kind == InvDocKind.Receipt
+                    ? new($"收货单 {inv.No}", $"/items/receipts/{inv.No}")
+                    : new($"发货单 {inv.No}", $"/items/shipments/{inv.No}");
+        }
+        return new(d.Origin, null);
+    }
 
     /// 实际过账时刻在账套时区里的时间；旧记录没有记下的显示「—」。
     string PostedAtText(Caller c, DateTime? utc) =>

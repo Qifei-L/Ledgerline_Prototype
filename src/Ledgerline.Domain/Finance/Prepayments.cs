@@ -69,12 +69,12 @@ public partial class GlBook
             var remainingQty = l.Qty - l.QtyInvoiced;
             if (remainingQty <= 0) continue;
             var vat = OrderLineVat(o, l);
-            var fullLineNet = RoundIn(cur, l.Qty * l.Price);
+            var fullLineNet = LineAmount(l.Qty, l.Price, l.LineDiscountPct, DecimalsOf(cur));
             var fullLineGross = GrossOf(o, l, fullLineNet, vat);
             var targetTotalGross = r.Percent is decimal explicitPct
                 ? RoundIn(cur, l.PrepaidGross + fullLineGross * explicitPct / 100m)
                 : RoundIn(cur, fullLineGross * targetPct / 100m);
-            var maxAllowedGross = GrossOf(o, l, RoundIn(cur, remainingQty * l.Price), vat) + l.PrepaidDeducted;
+            var maxAllowedGross = GrossOf(o, l, LineAmount(remainingQty, l.Price, l.LineDiscountPct, DecimalsOf(cur)), vat) + l.PrepaidDeducted;
             var cappedTarget = Math.Min(targetTotalGross, maxAllowedGross);
             var addGross = RoundIn(cur, cappedTarget - l.PrepaidGross);
             if (addGross <= 0m) continue;
@@ -88,7 +88,7 @@ public partial class GlBook
         if (picked.Count == 0) throw new ArgumentException($"{o.No} 当前没有可追加开具的预付款金额");
         var d = PostBill(new BillReq(o.Side == OrderSide.Sales ? "customer" : "vendor", contact.Name, r.Date,
             picked.Select(x => new BillLineReq(acc, x.GrossDoc, x.Vat.Select(id => M.Tax(id)!.Code).ToList(), $"{o.No} 第 {x.Line.LineNo} 行预付款")).ToList(),
-            AmountsIncludeTax: true, CurrencyCode: cur, ExternalDocNo: r.ExternalDocNo, Description: $"预付款发票 {o.No}"));
+            AmountsIncludeTax: true, CurrencyCode: cur, ExternalDocNo: r.ExternalDocNo, Description: $"预付款发票 {o.No}", DocumentDate: o.DocumentDate, CurrencyRate: o.CurrencyRate, Salesperson: o.Salesperson, ShipTo: o.ShipTo, BillTo: o.BillTo));
         d.Origin += $"（预付款 {o.No}）";
         foreach (var x in picked)
         {
@@ -109,7 +109,7 @@ public partial class GlBook
         {
             var left = RoundIn(cur, line.PrepaidGross - line.PrepaidDeducted);
             if (left <= 0) continue;
-            var lineGross = GrossOf(o, line, RoundIn(cur, qty * line.Price), line.PrepaidTaxIds);
+            var lineGross = GrossOf(o, line, LineAmount(qty, line.Price, line.LineDiscountPct, DecimalsOf(cur)), line.PrepaidTaxIds);
             decimal amount;
             if (line.QtyInvoiced >= line.Qty)
             {
@@ -128,7 +128,8 @@ public partial class GlBook
         var contact = M.ContactById(o.ContactId)!;
         var cm = PostBill(new BillReq(o.Side == OrderSide.Sales ? "customer" : "vendor", contact.Name, invoice.Date,
             deduct.Select(x => new BillLineReq(acc, x.GrossDoc, x.Line.PrepaidTaxIds.Select(id => M.Tax(id)!.Code).ToList(), $"{o.No} 第 {x.Line.LineNo} 行按比例扣预付款")).ToList(),
-            "credit", AmountsIncludeTax: true, CurrencyCode: cur, Description: $"扣预付款 {o.No} → {invoice.No}"));
+            "credit", AmountsIncludeTax: true, CurrencyCode: cur, Description: $"扣预付款 {o.No} → {invoice.No}",
+            DocumentDate: invoice.DocumentDate, CurrencyRate: invoice.EnteredRate, Salesperson: invoice.Salesperson, ShipTo: invoice.ShipTo, BillTo: invoice.BillTo));
         cm.Origin += $"（扣预付款 {o.No}）";
         foreach (var (line, gross) in deduct) line.PrepaidDeducted = RoundIn(cur, line.PrepaidDeducted + gross);
         o.PostedDocs.Add(cm.No);
@@ -144,6 +145,8 @@ public partial class GlBook
         var ids = vatIds ?? line.PrepaidTaxIds;
         var vat = ids.Select(id => M.Tax(id)!).ToList();
         if (vat.Count == 0) return net;
+        // 价格含税的订单：行金额本身就是含税金额。
+        if (o.PricesIncludeTax) return RoundIn(o.Currency, net);
         var use = o.Side == OrderSide.Sales ? TaxUse.Sale : TaxUse.Purchase;
         using (Money.Scope(DecimalsOf(o.Currency)))
             return RoundIn(o.Currency, net + TaxEngine.ComputeAll(vat, use, TaxDoc.Invoice, net, 1).Charged);

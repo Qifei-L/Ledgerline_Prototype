@@ -77,6 +77,75 @@ public sealed class NotesApp(BookCommandExecutor exec)
             return PostedOf(gl, doc);
         }, v => $"{no} → {v.No}");
 
+    // ---------- 通知单卡片（页面边填边存，过账时才查） ----------
+
+    /// 一张通知单草稿（还没过账的、已过账的都给），不是这一类时找不到。
+    public DraftNoteView NoteDraft(Caller c, bool isDebitNote, string no) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            var d = NoteOps.Draft(gl.M, no);
+            if (d.Kind.IsDebitNote() != isDebitNote) throw new NotFoundDomainException($"找不到{(isDebitNote ? "借项通知单" : "贷项通知单")}：{no}");
+            return DraftOf(gl, d);
+        });
+
+    /// 保存草稿：no = null 新建；往来方、行可以先不全，过账时才查。
+    public DraftNoteView SaveNote(Caller c, bool isDebitNote, string? no, NoteDraftReq r)
+    {
+        var kind = isDebitNote ? NoteText.ParseDebitSide(r.Side) : NoteText.ParseCreditSide(r.Side);
+        return exec.Write(c, kind.IsSales() ? Permissions.ArWrite : Permissions.ApWrite,
+            ApprovalRequirement.Exempt(isDebitNote ? "借项通知单草稿修改" : "贷项通知单草稿修改"),
+            isDebitNote ? AuditAction.TradeDebitNoteSaved : AuditAction.TradeCreditMemoSaved,
+            gl => DraftOf(gl, NoteOps.SaveNoteDraft(gl, kind, no, r)), v => v.No);
+    }
+
+    /// 草稿的合计：按草稿试过账一遍（和过账同一条路，含更正时先冲销原单），取往来分录上的含税合计；税额 = 含税合计 − 不含税。
+    public NoteTotalsView NoteTotals(Caller c, string no) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            var d = NoteOps.Draft(gl.M, no);
+            var baseCur = gl.M.Company.Currency;
+            var cur = d.Currency == "" ? baseCur : d.Currency;
+            var net = d.Lines.Sum(l => l.Amount);
+            var p = NoteOps.PreviewNoteDraft(gl, no);
+            var cv = p.Error == null ? p.Cv.LastOrDefault() : null;
+            if (cv == null) return new NoteTotalsView(p.Error ?? "试过账没有得出往来分录", net, 0m, net, cur, null, baseCur);
+            var total = Math.Abs(cv.Amount);
+            return new NoteTotalsView(null, net, total - net, total, cur, d.Currency == "" ? null : Math.Abs(cv.AmountLcy), baseCur);
+        });
+
+    /// 通知单卡片要选的（界面只读）。
+    public NoteCardData NoteCardPage(Caller c) =>
+        exec.Read(c, Permissions.TradeRead, gl => new NoteCardData(Parties(gl), gl.M.Locations.Select(l => l.Name).ToList(),
+            gl.M.Currencies.Select(x => x.Code).ToList(), gl.M.Company.Currency, TaxPicks(gl), Reasons(gl),
+            gl.M.ItemCharges.OrderBy(x => x.No).Select(x => new ItemChargePick(x.No, x.Description)).ToList(),
+            gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
+                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+                .Select(d => new InboundDocPick(d.No, d.Kind.Text(), gl.M.ContactById(d.ContactId)?.Name ?? "", D(d.Date))).ToList(),
+            InvoicePicks(gl), LedgerApp.DefaultPostDateOf(gl), DefaultLoc(gl)));
+
+    /// 从已过账发票复制时可选的商品行：贷项通知单 / 退货订单按还能冲减的数量（开票数量减去已冲减 / 已退的），借项通知单按开票数量。
+    public IReadOnlyList<InvoiceCopyLineView> InvoiceCopyLines(Caller c, string invoiceNo, bool forDebitNote) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            var orig = gl.Doc(invoiceNo.Trim()) ?? throw new NotFoundDomainException($"找不到原发票：{invoiceNo}");
+            if (!orig.Posted || orig.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice))
+                throw new ValidationDomainException($"{orig.No} 不是已过账的销售 / 采购发票");
+            var returned = gl.ReturnedQtys(orig);
+            var list = new List<InvoiceCopyLineView>();
+            for (var i = 0; i < orig.Lines.Count; i++)
+            {
+                var ol = orig.Lines[i];
+                if (ol.ChargeNo != null || ol.ItemId == 0) continue;
+                var item = gl.M.ItemById(ol.ItemId);
+                var qty = Math.Abs(ol.Qty);
+                var open = forDebitNote ? qty : qty - returned.GetValueOrDefault(i);
+                var ile = ol.ShipmentIleNo != 0 ? ol.ShipmentIleNo : ol.ReceiptIleNo != 0 ? ol.ReceiptIleNo : ol.IleNo;
+                list.Add(new InvoiceCopyLineView(i + 1, ol.ItemId, item?.Name, item?.Type == ItemType.Inventory, qty, Math.Max(0m, open), ol.Price,
+                    Taxes(gl, ol.TaxIds), ol.LotNo, ol.SerialNo, D(ol.Expiry), ol.UnitOfMeasure ?? item?.Unit, ol.VariantCode, ile));
+            }
+            return list;
+        });
+
     public CreditMemoAppliedView ApplyCreditMemo(Caller c, string no, ApplyCreditMemoReq r) =>
         exec.Write(c, ApplyPermByNo(no), ApprovalRequirement.Exempt("贷项通知单核销"), AuditAction.TradeCreditMemoApplied, gl =>
         {
@@ -102,6 +171,22 @@ public sealed class NotesApp(BookCommandExecutor exec)
     public ReturnOrderView NewReturnOrder(Caller c, ReturnOrderReq r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), AuditAction.TradeReturnOrderCreated,
             gl => ReturnOrderOf(gl, ReturnOrderOps.NewReturnOrder(gl, r)), v => v.No);
+
+    /// 保存退货订单（页面边填边存）：no = null 新建；还没收货 / 发货 / 开贷项过的才能改。往来方、行可以先不全，收货 / 发货 / 开贷项时才查。
+    public ReturnOrderView SaveReturnOrder(Caller c, string? no, ReturnOrderReq r) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), AuditAction.TradeReturnOrderSaved,
+            gl => ReturnOrderOf(gl, ReturnOrderOps.SaveReturnOrder(gl, no, r)), v => v.No);
+
+    /// 删除退货订单：只有还没收货 / 发货 / 开贷项过的。
+    public DeletedView<string> DeleteReturnOrder(Caller c, string no) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), AuditAction.TradeReturnOrderDeleted,
+            gl => new DeletedView<string>(ReturnOrderOps.DeleteReturnOrder(gl.M, no).No), v => v.Deleted);
+
+    /// 退货订单卡片要选的（界面只读）。
+    public ReturnCardData ReturnCardPage(Caller c) =>
+        exec.Read(c, Permissions.TradeRead, gl => new ReturnCardData(Parties(gl), gl.M.Locations.Select(l => l.Name).ToList(),
+            gl.M.Currencies.Select(x => x.Code).ToList(), gl.M.Company.Currency, TaxPicks(gl), Reasons(gl), InvoicePicks(gl),
+            LedgerApp.DefaultPostDateOf(gl), DefaultLoc(gl)));
 
     public ReturnDocView ReceiveReturn(Caller c, string no, ReturnActionReq? r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnFulfillApproval(gl, no, r)), AuditAction.TradeReturnOrderReceived,
@@ -308,6 +393,23 @@ public sealed class NotesApp(BookCommandExecutor exec)
     static List<string> Taxes(GlBook gl, IEnumerable<int> ids) =>
         ids.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList();
 
+    static List<PartyPick> Parties(GlBook gl) => gl.M.Contacts.Where(x => x.IsCustomer || x.IsVendor).OrderBy(x => x.Name)
+        .Select(x => new PartyPick(x.Id, x.Name, x.IsCustomer, x.IsVendor, x.Currency)).ToList();
+
+    static List<TaxPick> TaxPicks(GlBook gl) =>
+        gl.M.Taxes.Where(t => !t.Blocked).OrderBy(t => t.Code).Select(t => new TaxPick(t.Code, t.Name, t.Rate)).ToList();
+
+    static List<ReasonPick> Reasons(GlBook gl) =>
+        gl.M.ReasonCodes.OrderBy(x => x.Code).Select(x => new ReasonPick(x.Code, x.Description)).ToList();
+
+    static List<NoteInvoicePick> InvoicePicks(GlBook gl) =>
+        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+            .Select(d => new NoteInvoicePick(d.No, d.Kind == GlKind.SalesInvoice ? "sales" : "purchase", gl.M.ContactById(d.ContactId)?.Name ?? "",
+                D(d.Date), d.Currency == "" ? null : d.Currency, d.LocationId == 0 ? null : gl.M.LocName(d.LocationId))).ToList();
+
+    static string? DefaultLoc(GlBook gl) => gl.M.DefaultLocationForNew != 0 ? gl.M.LocName(gl.M.DefaultLocationForNew) : null;
+
     static DraftNoteView DraftOf(GlBook gl, NoteDraft n) => new(n.Id, n.No, n.Kind.ToString(), n.Kind.Text(), n.Kind.IsSales() ? "sales" : "purchase",
         n.Status.ToString(), n.Status.Text(), true, n.ContactId.Value, gl.M.ContactById(n.ContactId.Value)?.Name, D(n.Date),
         n.LocationId.IsNone ? null : gl.M.LocName(n.LocationId.Value), n.Currency == "" ? null : n.Currency, n.ExtDocNo == "" ? null : n.ExtDocNo,
@@ -316,7 +418,8 @@ public sealed class NotesApp(BookCommandExecutor exec)
         n.Lines.Select(l => new DraftNoteLineView(l.LineNo, l.LineType, l.ItemId == 0 ? null : l.ItemId, l.ItemId == 0 ? null : gl.M.ItemById(l.ItemId)?.Name,
             l.AccountId == 0 ? null : l.AccountId, l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.ChargeNo, l.Description, l.Qty, l.UnitPrice,
             l.Amount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode, l.AssignToDocs.ToList(), l.AssignMethod == ChargeAssignMethod.None ? null : l.AssignMethod,
-            l.OrigLine < 0 ? null : l.OrigLine + 1, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.Dept, l.Project)).ToList());
+            l.OrigLine < 0 ? null : l.OrigLine + 1, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.Dept, l.Project, l.LineDiscountPct)).ToList(),
+        n.Dept, n.Project, D(n.VatDate), n.Comment == "" ? null : n.Comment, D(n.DueDate), D(n.DocumentDate), n.CurrencyRate, n.PricesIncludeTax, n.Salesperson, n.ShipTo, n.BillTo);
 
     static PostedNoteView PostedOf(GlBook gl, GlDoc d)
     {
@@ -349,8 +452,10 @@ public sealed class NotesApp(BookCommandExecutor exec)
         o.Lines.Select(l => new ReturnOrderLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)?.Name, l.Qty, l.UnitPrice, Taxes(gl, l.TaxIds),
             l.QtyReturned, l.QtyCredited, l.OutstandingToReturn, l.OutstandingToCredit, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.LotNo, l.SerialNo,
             D(l.Expiry), l.UnitOfMeasure, l.VariantCode,
-            l.ReceiptsOrShipments.Select(rf => new ReturnFulfillmentView(rf.DocNo, rf.LineNo, rf.IleNo, rf.Qty, rf.QtyCredited, rf.QtyUndone, rf.OpenToCredit)).ToList()
-        )).ToList());
+            l.ReceiptsOrShipments.Select(rf => new ReturnFulfillmentView(rf.DocNo, rf.LineNo, rf.IleNo, rf.Qty, rf.QtyCredited, rf.QtyUndone, rf.OpenToCredit)).ToList(),
+            l.OrigLine < 0 ? null : l.OrigLine + 1, l.LineDiscountPct
+        )).ToList(),
+        o.Dept, o.Project, D(o.VatDate), o.Comment == "" ? null : o.Comment, o.Editable, D(o.DocumentDate), o.CurrencyRate, o.PricesIncludeTax, o.Salesperson, o.ShipTo, o.BillTo);
 
     static ReturnDocView ReturnDoc(GlBook gl, GlDoc d) =>
         new(d.No, d.Kind.ToString(), d.Kind.Text(), D(d.Date), d.RegisterNo, gl.Entries.Count(e => e.DocId == d.Id));

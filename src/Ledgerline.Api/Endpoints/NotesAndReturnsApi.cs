@@ -33,6 +33,8 @@ public static class NotesAndReturnsApi
             ApiExecutor.App(http, c => n.PostNote(c, isDebitNote: false, no, r)));
         api.MapPost("/credit-memos/{no}/apply", (HttpContext http, string no, ApplyCreditMemoReq r, NotesApp n) =>
             ApiExecutor.App(http, c => n.ApplyCreditMemo(c, no, r)));
+        api.MapGet("/credit-memos/{no}/totals", (HttpContext http, string no, NotesApp n) =>
+            ApiExecutor.App(http, c => n.NoteTotals(c, no)));
 
         // ==================== Debit Notes (SDN / PDN) ====================
 
@@ -50,12 +52,18 @@ public static class NotesAndReturnsApi
             ApiExecutor.App(http, c => n.DeleteNote(c, isDebitNote: true, no)));
         api.MapPost("/debit-notes/{no}/post", (HttpContext http, string no, PostNoteReq? r, NotesApp n) =>
             ApiExecutor.App(http, c => n.PostNote(c, isDebitNote: true, no, r)));
+        api.MapGet("/debit-notes/{no}/totals", (HttpContext http, string no, NotesApp n) =>
+            ApiExecutor.App(http, c => n.NoteTotals(c, no)));
 
         // ==================== Return Orders (SRO / PRO) ====================
 
         api.MapGet("/return-orders", (HttpContext http, string? side, NotesApp n) => ApiExecutor.App(http, c => n.ReturnOrders(c, side)));
         api.MapGet("/return-orders/{no}", (HttpContext http, string no, NotesApp n) => ApiExecutor.App(http, c => n.ReturnOrder(c, no)));
         api.MapPost("/return-orders", (HttpContext http, ReturnOrderReq r, NotesApp n) => ApiExecutor.App(http, c => n.NewReturnOrder(c, r)));
+        api.MapPut("/return-orders/{no}", (HttpContext http, string no, ReturnOrderReq r, NotesApp n) =>
+            ApiExecutor.App(http, c => n.SaveReturnOrder(c, no, r)));
+        api.MapDelete("/return-orders/{no}", (HttpContext http, string no, NotesApp n) =>
+            ApiExecutor.App(http, c => n.DeleteReturnOrder(c, no)));
         api.MapPost("/return-orders/{no}/receive", (HttpContext http, string no, ReturnActionReq? r, NotesApp n) =>
             ApiExecutor.App(http, c => n.ReceiveReturn(c, no, r)));
         api.MapPost("/return-orders/{no}/ship", (HttpContext http, string no, ReturnActionReq? r, NotesApp n) =>

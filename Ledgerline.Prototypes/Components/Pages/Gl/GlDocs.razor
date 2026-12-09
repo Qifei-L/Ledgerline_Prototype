@@ -17,7 +17,7 @@
     DateTime? _from, _to;
 
     // ---- 在账套锁里取出：行，列里要查账本的东西，筛选面板的选项 ----
-    sealed record Extra(string Contact, decimal Amount, string Status);
+    sealed record Extra(string Contact, decimal Amount, string Status, string Location, string Source, string? SourceHref);
     Dictionary<GlDoc, Extra> _x = new(ReferenceEqualityComparer.Instance);
     List<string> _kinds = [];
     List<(int Id, string Name)> _contacts = [];
@@ -33,7 +33,9 @@
             var parts = new List<string>();
             if (d.AppliesToDocId != 0) parts.Add($"冲 {d0.AppliesTo.GetValueOrDefault(d.Id)}");
             if (d0.CorrectedBy.GetValueOrDefault(d.Id) is { } by) parts.Add($"已被 {by} 冲");
-            return new Extra(d0.Contacts.GetValueOrDefault(d.Id) ?? "", Amount(d), string.Join("，", parts));
+            var src = d0.Sources.GetValueOrDefault(d.Id);
+            return new Extra(d0.Contacts.GetValueOrDefault(d.Id) ?? "", d0.Amounts.GetValueOrDefault(d.Id), string.Join("，", parts),
+                d0.Locations.GetValueOrDefault(d.Id) ?? "", src?.Text ?? "", src?.Href);
         }, (IEqualityComparer<GlDoc>)ReferenceEqualityComparer.Instance);
         var names = Ledger.Names(Book.Me);
         _kinds = Ledger.DocList(Book.Me, null).Docs.Select(d => d.Kind.Text()).Distinct().ToList();
@@ -91,10 +93,6 @@
         </FilterButton>
     };
 
-    static decimal Amount(GlDoc d) => d.Kind == GlKind.Journal
-        ? d.Lines.Sum(l => l.Debit)
-        : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price));
-
     string ContactName(int id)
     {
         foreach (var c in _contacts) if (c.Id == id) return c.Name;
@@ -107,6 +105,9 @@
         DataCol<GlDoc>.Text("kind", "类型", d => d.Kind.Text()),
         DataCol<GlDoc>.Date("date", "过账日期", d => d.Date),
         DataCol<GlDoc>.Text("contact", "往来方", d => _x[d].Contact, MinWidth: 120),
+        DataCol<GlDoc>.Text("location", "仓库", d => _x[d].Location),
+        DataCol<GlDoc>.Text("person", "销售员 / 采购员", d => d.Salesperson ?? "", Default: false),
+        DataCol<GlDoc>.Text("source", "来源", d => _x[d].Source, Href: d => _x[d].SourceHref, MinWidth: 120),
         DataCol<GlDoc>.Money("amount", "金额", d => _x[d].Amount, Sum: false),
         DataCol<GlDoc>.Text("status", "状态", d => _x[d].Status),
         DataCol<GlDoc>.Int("register", "记录", d => d.RegisterNo, Format: "'#'0", Href: d => $"/gl/entries?register={d.RegisterNo}", Id: true),

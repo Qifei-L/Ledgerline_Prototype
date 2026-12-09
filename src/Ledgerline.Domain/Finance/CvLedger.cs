@@ -54,6 +54,10 @@ public class CvEntry
     public CvSide Side { get; set; }
     public int ContactId { get; set; }
     public DateTime Date { get; set; }
+    /// 单据日期 (Document Date) of the document that made it; blank = the posting date.
+    public DateTime? DocumentDate { get; set; }
+    /// 销售员 / 采购员代码 of the document that made it (blank = none).
+    public string? Salesperson { get; set; }
     public CvDocType DocType { get; set; }
     public string DocNo { get; set; } = "";
     public int DocId { get; set; }
@@ -130,7 +134,8 @@ public class DtlEntry
 public record ApplyTarget(CvEntry Entry, decimal? Max = null);
 public record ApplyEntryReq(int EntryNo, decimal? Amount = null);
 /// 过账核销 (Post Application): the applying entry and the entries it is applied to (amount = how much of each; blank = all).
-public record ApplyReq(string Side, int EntryNo, List<ApplyEntryReq> Entries, DateTime? Date = null);
+/// Memo (核销单的摘要): added to the posting batch's description (过账批次 / 登记簿上「核销…」那一行后面); blank = as before.
+public record ApplyReq(string Side, int EntryNo, List<ApplyEntryReq> Entries, DateTime? Date = null, string? Memo = null);
 public record UnapplyReq(DateTime? Date = null);
 
 public partial class GlBook
@@ -274,7 +279,8 @@ public partial class GlBook
         var group = side == CvSide.Customer ? c.CustomerGroup ?? "" : c.VendorGroup ?? "";
         var e = new CvEntry
         {
-            No = CvEntries.Count(x => x.Side == side) + 1, Side = side, ContactId = c.Id, Date = d.Date, DocType = type, DocNo = d.No, DocId = d.Id,
+            No = CvEntries.Count(x => x.Side == side) + 1, Side = side, ContactId = c.Id, Date = d.Date, DocumentDate = d.DocumentDate, Salesperson = d.Salesperson,
+            DocType = type, DocNo = d.No, DocId = d.Id,
             ExtDocNo = d.ExtDocNo, Description = description, Currency = d.Currency, Rate = d.Rate, AdjustedRate = d.Rate,
             Amount = amount, AmountLcy = amountLcy, DueDate = due ?? d.Date, PmtDiscDate = discDate, PaymentTerms = d.PaymentTerms,
             AccountId = control.Id, PostingGroup = group, TransactionNo = _txn, RegisterNo = _reg?.No ?? 0
@@ -288,6 +294,8 @@ public partial class GlBook
         }
         CvEntries.Add(e);
         AddDtl(e, DtlType.InitialEntry, d.Date, amount, amountLcy, d.No, type, par: CvInitialParallel(d, control.Id, amount, amountLcy));
+        // Nothing left to pay or apply (a zero-amount document): closed at posting, as BC (Open = remaining ≠ 0).
+        CloseIfZero(e, e, d.Date, 0);
         return e;
     }
 
@@ -527,7 +535,8 @@ public partial class GlBook
         if (targets.Count == 0) throw new ArgumentException("要选至少一条要核销的分录");
         var date = r.Date ?? targets.Select(t => t.Entry.Date).Append(applying.Date).Max();
         CheckPeriodOpen(date);
-        Open($"核销{side.Text()}分录 #{applying.No} {applying.DocNo}", side == CvSide.Customer ? "SALESAPPL" : "PURCHAPPL");
+        Open($"核销{side.Text()}分录 #{applying.No} {applying.DocNo}{(string.IsNullOrWhiteSpace(r.Memo) ? "" : $"：{r.Memo.Trim()}")}",
+            side == CvSide.Customer ? "SALESAPPL" : "PURCHAPPL");
         var d = new GlDoc { Id = 0, No = applying.DocNo, Date = date, ContactId = ContactId.From(applying.ContactId), Kind = GlKind.Journal };
         var app = NextApplicationNo();
         ApplySet(d, applying, targets, date, app);
@@ -558,7 +567,7 @@ public partial class GlBook
         var date = r?.Date ?? dtl.Max(x => x.Date);
         if (date < dtl.Max(x => x.Date)) throw new ArgumentException("撤销日期不能早于核销日期");
         CheckPeriodOpen(date);
-        Open($"撤销核销 #{app}（{side.Text()}）", side == CvSide.Customer ? "UNAPPSALES" : "UNAPPPURCH");
+        Open($"冲销核销 #{app}（{side.Text()}）", side == CvSide.Customer ? "UNAPPSALES" : "UNAPPPURCH");
         var d = new GlDoc { Id = 0, No = dtl[0].DocNo, Date = date, ContactId = ContactId.From(e0.ContactId), Kind = GlKind.Journal };
         foreach (var x in dtl.AsEnumerable().Reverse())
         {
@@ -566,12 +575,12 @@ public partial class GlBook
             var back = AddDtl(e, x.Type, date, -x.Amount, -x.AmountLcy, d.No, x.DocType, x.AppliedEntryNo, app, x.OffsetAccountId, Neg(x.Parallel));
             back.Unapplied = true; back.UnappliedByNo = back.No;
             Touch(x); x.Unapplied = true; x.UnappliedByNo = back.No;
-            if (x.OffsetAccountId != 0) DtlGl(d, date, e, -x.AmountLcy, x.OffsetAccountId, $"撤销核销：{x.Type.Text()} {e.DocNo}", Neg(x.Parallel));
+            if (x.OffsetAccountId != 0) DtlGl(d, date, e, -x.AmountLcy, x.OffsetAccountId, $"冲销核销：{x.Type.Text()} {e.DocNo}", Neg(x.Parallel));
             if (x.RemPmtDiscBefore is { } before) { Touch(e); e.RemPmtDiscPossible = before; }
         }
         foreach (var v in VatEntries.Where(v => v.CvApplicationNo == app && !v.Reversed).ToList())
         {
-            if (v.Closed) throw new ArgumentException($"核销时实现的增值税分录 #{v.No} 已经结算，不能撤销核销");
+            if (v.Closed) throw new ArgumentException($"核销时实现的增值税分录 #{v.No} 已经结算，不能冲销核销");
             CheckVatPeriod(date);
             var u = VatEntries[v.UnrealizedEntryNo - 1];
             var amt = v.Amount + v.NonDeductible;
@@ -610,7 +619,7 @@ public partial class GlBook
         foreach (var e in CvEntries.Where(e => txns.Contains(e.TransactionNo)))
             if (e.Reversed) throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No} 已冲销");
             else if (DtlOf(e).Any(x => x.Type != DtlType.InitialEntry && !x.Unapplied && x.ApplicationNo != 0 || x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss && x.ApplicationNo == 0))
-                throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已核销或调整过汇率：先撤销核销（Unapply）再冲销");
+                throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已核销或调整过汇率：先冲销核销再冲销");
         foreach (var b in BankEntries.Where(b => txns.Contains(b.TransactionNo)))
             if (b.StatementStatus == BankStmtStatus.Closed) throw new ArgumentException($"银行分类账分录 #{b.No} 已对账（对账单 {b.StatementNo}），不能冲销");
     }

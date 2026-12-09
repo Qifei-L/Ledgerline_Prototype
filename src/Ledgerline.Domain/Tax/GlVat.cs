@@ -170,7 +170,17 @@ public partial class GlBook
     {
         var use = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote ? TaxUse.Sale : TaxUse.Purchase;
         var doc = d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo ? TaxDoc.CreditMemo : TaxDoc.Invoice;
-        return TaxEngine.ComputeAll(taxes, use, doc, amount, qty, fullTaxBase: fullTaxBase);
+        if (!d.PricesIncludeTax) return TaxEngine.ComputeAll(taxes, use, doc, amount, qty, fullTaxBase: fullTaxBase);
+        var list = taxes.ToList();
+        CheckIncludedTaxes(list);
+        return TaxEngine.ComputeAll(list, use, doc, amount, qty, amountIncludesTax: true, fullTaxBase: fullTaxBase);
+    }
+
+    /// 价格含税的单据只能倒算按比例的税：定额税、全额税没法从含税价里倒算，过账时拒绝。
+    public static void CheckIncludedTaxes(IEnumerable<Tax> taxes)
+    {
+        if (taxes.FirstOrDefault(t => t.AmountType is TaxAmountType.Fixed or TaxAmountType.FullTax) is { } bad)
+            throw new ArgumentException($"这张单据的价格含税：税种 {bad.Code} 是{bad.AmountType.Text()}，不能从含税价里倒算，请改成价格不含税或换税种");
     }
 
     public static void Distribute(Tax t, TaxCalc c, int g, int lineAccount, string memo, List<(Cell Acc, decimal Amount, string Memo)> gl, List<VatDraft> vat)
@@ -262,6 +272,38 @@ public partial class GlBook
         }
     }
 
+    /// 冲销 of a tax payment (缴税): the settlement entry it wrote and the unrealized tax it realized are its tax entries.
+    void CheckTaxPaymentReversible(HashSet<int> txns)
+    {
+        foreach (var v in VatEntries.Where(v => txns.Contains(v.TransactionNo)))
+        {
+            if (v.Reversed) throw new ArgumentException($"税务分录 #{v.No} 已冲销");
+            if (v.Type != VatEntryType.Settlement && v.UnrealizedEntryNo == 0) throw new ArgumentException($"税务分录 #{v.No} 不是缴税写的分录，不能这样冲销");
+            CheckVatPeriod(v.VatDate);
+        }
+    }
+
+    /// The tax entries of a reversed tax payment: its settlement entry reversed and the entries it closed open again (to be paid
+    /// again); the tax it realized mirrored, and the unrealized entries it came from unrealized again.
+    void ReverseTaxPaymentVat(HashSet<int> txns)
+    {
+        foreach (var v in VatEntries.Where(v => txns.Contains(v.TransactionNo) && !v.Reversed).ToList())
+        {
+            var r = v.Copy();
+            r.No = VatEntries.Count + 1; r.Base = -v.Base; r.Amount = -v.Amount; r.NonDeductible = -v.NonDeductible;
+            r.TransactionNo = _txn; r.RegisterNo = _reg?.No ?? 0; r.Reversed = true; r.ReversalOfNo = v.No; r.ReversedByNo = 0;
+            VatEntries.Add(r);
+            Touch(v); v.Reversed = true; v.ReversedByNo = r.No;
+            if (v.Type == VatEntryType.Settlement)
+                foreach (var o in VatEntries.Where(o => o.ClosedByNo == v.No && o.No != v.No).ToList()) { Touch(o); o.Closed = false; o.ClosedByNo = 0; }
+            else if (v.UnrealizedEntryNo != 0)
+            {
+                var u = VatEntries[v.UnrealizedEntryNo - 1];
+                Touch(u); u.RemainingUnrealizedBase += v.Base; u.RemainingUnrealizedAmount += v.Amount + v.NonDeductible;
+            }
+        }
+    }
+
     // ---------- unrealized VAT ----------
     public static List<(int Acc, decimal Amount, string Memo)> RealizeLines(IEnumerable<VatEntry> pending) => pending.SelectMany(u => new[]
     {
@@ -324,6 +366,19 @@ public partial class GlBook
         }
         Realize(d, "缴税", pending, r.Date);
         return d;
+    }
+
+    /// 冲销 of a tax payment (缴税): its G/L and bank entries reversed entry for entry on their own dates; the tax entries it paid
+    /// open again and the tax it realized unrealized again (ReverseTaxPaymentVat).
+    public GlRegister ReverseTaxPayment(string no, string? reason = null)
+    {
+        var d = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
+        if (d.Kind != GlKind.Journal || !d.Posted || !d.Origin.StartsWith("缴税")) throw new ArgumentException($"{no} 不是已过账的缴税单");
+        var mine = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
+        if (txns.Count != 1 || Entries.Any(e => e.TransactionNo == txns[0] && e.DocId.Value != d.Id))
+            throw new ArgumentException($"缴税 {no} 和别的单据在同一笔交易里过账：不能单独冲销");
+        return ReverseEntries(mine, $"冲销 {d.No}", CorrectionDefault, reason, taxPayment: true);
     }
 
     // ---------- tax statement ----------

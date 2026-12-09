@@ -29,6 +29,23 @@
         showToast('已导出 ' + filename);
     };
 
+    // 1b. Attachment download / open: bytes come from the server as a stream reference (DocAttachments).
+    window.llDownloadFile = async (filename, contentType, streamRef, open) => {
+        const buf = await streamRef.arrayBuffer();
+        const url = URL.createObjectURL(new Blob([buf], { type: contentType || 'application/octet-stream' }));
+        if (open && window.open(url, '_blank')) {
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            return;
+        }
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+
     // 2. Click-to-highlight reading guide on report & COA tables (ignores links/buttons/inputs)
     document.addEventListener('click', (e) => {
         if (e.target.closest('a, button, input, select, textarea, .mud-checkbox, .mud-switch')) return;

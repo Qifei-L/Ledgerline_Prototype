@@ -74,14 +74,19 @@ public sealed record ItemApplicationView(int No, IleNo InboundIleNo, string Inbo
 
 // 实物盘点、组装、补货
 
-public sealed record PhysCountView(int Id, string No, string Date, string Location, string Status, string? PostedDocument, IReadOnlyList<PhysCountLineView> Lines);
-public sealed record PhysCountLineView(int LineNo, string Item, string? Lot, string? Serial, decimal QtyCalculated, decimal QtyCounted, decimal Difference);
+public sealed record PhysCountView(int Id, string No, string Date, string Location, string Status, string? PostedDocument, IReadOnlyList<PhysCountLineView> Lines,
+    string? ReasonCode = null, string? Dept = null, string? Project = null, string? OffsetAccount = null);
+public sealed record PhysCountLineView(int LineNo, string Item, string? Lot, string? Serial, decimal QtyCalculated, decimal QtyCounted, decimal Difference,
+    decimal? UnitCost = null);
 public sealed record InvDocView(int Id, string No, string Kind, string Date, string Location, string? GenBusPostingGroup, string? ReasonCode,
-    string Memo, string Status, string? PostedDocument, IReadOnlyList<InvDocLineView> Lines);
-public sealed record InvDocLineView(int LineNo, int ItemId, string Item, decimal Qty, decimal? UnitCost, string? Lot, string? Serial, string? Expiry);
+    string Memo, string Status, string? PostedDocument, IReadOnlyList<InvDocLineView> Lines, string? Dept = null, string? Project = null,
+    string? DocumentDate = null);
+public sealed record InvDocLineView(int LineNo, int ItemId, string Item, decimal Qty, decimal? UnitCost, string? Lot, string? Serial, string? Expiry,
+    string? Dept = null, string? Project = null);
 public sealed record TransferView(int Id, string No, string ShipmentDate, string? ReceiptDate, string From, string To, string? InTransit,
-    string Memo, string Status, string? ShipDocument, string? ReceiveDocument, IReadOnlyList<TransferLineView> Lines);
-public sealed record TransferLineView(int LineNo, int ItemId, string Item, decimal Qty, string? Lot, string? Serial);
+    string Memo, string Status, string? ShipDocument, string? ReceiveDocument, IReadOnlyList<TransferLineView> Lines,
+    string? ReasonCode = null, string? Dept = null, string? Project = null, string? DocumentDate = null);
+public sealed record TransferLineView(int LineNo, int ItemId, string Item, decimal Qty, string? Lot, string? Serial, string? Dept = null, string? Project = null);
 public sealed record BomView(int Id, string Item, IReadOnlyList<BomLineView> Lines);
 public sealed record BomLineView(string Item, decimal QtyPer);
 public sealed record AssemblyView(int Id, string No, string Date, string Item, decimal Qty, string Location, string ConsumptionDocument, string OutputDocument, decimal Cost);
@@ -161,9 +166,17 @@ public sealed record RevaluationFormData(List<Location> Locations, List<GroupCod
 /// 商品附加费页（界面只读）：附加费、一般产品过账组、税种、按编号的已分配金额和税种文字。
 public sealed record ItemChargeListData(List<ItemCharge> Charges, List<GroupCode> GenProdGroups, List<Tax> Taxes,
     IReadOnlyDictionary<string, decimal> Posted, IReadOnlyDictionary<string, string> TaxLabels);
-/// 存货重估列表的一行（界面只读）：重估单、商品、唯一商品的系统号、仓库、原因、新单位成本、重估金额、差异科目、说明、冲销文字。
-public sealed record RevalListRow(GlDoc Doc, string DocNo, DateTime Date, string Items, int? ItemId, string Locations, string Reason,
-    decimal NewUnitCost, decimal Amount, string Variance, string Origin, string Corr);
+/// 存货重估列表的一行（界面只读）：存货重估的编号（不是从存货重估过账的重估单据为 null）、排序用的系统号、过账日期、状态、
+/// 是否未过账、仓库、原因代码、商品文字和商品系统号、行数、重估金额（未过账为 null）、差异科目、过账单据。
+public sealed record RevalListRow(string? No, int Id, DateTime Date, string Status, bool Open, string Location, string Reason,
+    string Items, IReadOnlyList<int> ItemIds, int Lines, decimal? Amount, string Variance, IReadOnlyList<string> PostedDocuments);
+/// 存货重估（草稿）：过账日期、仓库（null = 全部）、原因代码、重估差异科目代码（null = 按商品过账设置）、状态、过账单据、行。
+public sealed record RevalDraftView(int Id, string No, string Date, string? Location, string? ReasonCode, string? VarianceAccount, string Status,
+    IReadOnlyList<string> PostedDocuments, IReadOnlyList<RevalDraftLineView> Lines,
+    string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false);
+/// 存货重估的一行：商品、新单位成本；过账后它生成的重估单据和重估金额。
+public sealed record RevalDraftLineView(int LineNo, int ItemId, string Item, decimal NewUnitCost, string? PostedDocument, decimal? Amount,
+    int? ApplyToIleNo = null);
 /// 存货明细账（界面只读）：存货商品、选中（或有数据）商品的明细账。
 public sealed record StockCardsData(List<Item> Items, List<(Item Item, (decimal OpenQty, decimal OpenValue, List<StockCardLine> Lines) Card)> Cards);
 /// 库龄分析表（界面只读）：截至日期、库龄行。

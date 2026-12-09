@@ -387,10 +387,12 @@ public partial class GlBook
         CheckPartyBlocked(d, orig, contact);
         var newIles = new List<Ile>();
         decimal gross = 0, grossF = 0;
-        if (d.Kind != GlKind.Journal && d.Currency != "") d.Rate = RateAt(d.Currency, d.Date);
+        if (d.Kind != GlKind.Journal && d.Currency != "") d.Rate = DocRate(d.Currency, d.Date, d.EnteredRate);
         var fcy = d.Kind != GlKind.Journal && d.Currency != "";
         // Charge (Item) lines and lines invoicing/crediting receipts/shipments/returns: their value entries are appended after the new item ledger entries.
         var charges = new List<(GlLine Line, ItemCharge Charge, decimal Total)>();
+        var uncharged = new List<(GlLine Line, GlLine Orig)>();
+        var uninvoiced = new List<(GlLine Line, GlLine Orig, decimal Cost)>();
         var invoiced = new List<(GlLine Line, decimal Actual)>();
         var invoicedShipments = new List<GlLine>();
         var creditedReturnReceipts = new List<GlLine>();
@@ -440,18 +442,19 @@ public partial class GlBook
                 _bankCtx = null;
                 continue;
             }
-            // Standalone G/L Account line on Credit Memo or Debit Note (pure price/rebate/surcharge/fee adjustment, zero inventory movement).
+            // Standalone G/L Account line on Credit Memo or Debit Note (pure price/rebate/surcharge/fee adjustment, zero inventory movement),
+            // and on a Purchase Invoice (posted as on a purchase debit note: the account debited, payables credited; a negative amount credits the account).
             if (l.ItemId == 0 && l.AccountId != 0 && l.ChargeNo == null && l.ReceiptIleNo == 0 && l.ShipmentIleNo == 0
                 && l.ReturnReceiptIleNo == 0 && l.ReturnShipmentIleNo == 0)
             {
-                if (d.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote))
+                if (d.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote or GlKind.PurchaseInvoice))
                     throw new ArgumentException($"{d.Kind.Text()} 不支持总账科目行");
                 if (InfoOf(l.AccountId).Type != AccType.Posting)
                     throw new ArgumentException($"科目 {M.AccLabel(l.AccountId)} 不是过账科目");
                 CheckDirectPosting(l.AccountId);
                 var accTaxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException($"找不到税种 #{id}")).ToList();
                 var qtyEff = l.Qty == 0 ? 1m : Math.Abs(l.Qty);
-                var accAmountF = Money.Round(qtyEff * l.Price, DecimalsOf(d.Currency));
+                var accAmountF = LineAmount(qtyEff, l.Price, l.LineDiscountPct, DecimalsOf(d.Currency));
                 var accAmount = fcy ? ToLcy(accAmountF, d.Rate) : accAmountF;
                 var accCalc = LineTaxes(d, accTaxes, accAmount, qtyEff, l.VatBase);
                 var accNet = accCalc.NetAmount;
@@ -491,9 +494,10 @@ public partial class GlBook
                         break;
                     }
                     case GlKind.PurchaseDebitNote:
+                    case GlKind.PurchaseInvoice:
                     {
                         var (vat, nd) = PostAccountLineTaxes(d, l, label, accCalc, accCalc.FullTax ? 0 : l.AccountId);
-                        if (!accCalc.FullTax) Gl(d, d.Date, cell, accNet + nd, $"{label}（采购借项）", 0, 0, l, netNdF);
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, accNet + nd, $"{label}（{(d.Kind == GlKind.PurchaseInvoice ? "采购" : "采购借项")}）", 0, 0, l, netNdF);
                         gross -= accNet + vat;
                         break;
                     }
@@ -506,7 +510,7 @@ public partial class GlBook
             if (charge == null) CheckBlocked(item, d.Kind);
             var taxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException($"找不到税种 #{id}")).ToList();
             // A foreign-currency document: the line amount (and its tax) in the currency, then in LCY at the document's rate.
-            var amountF = Money.Round(Math.Abs(l.Qty) * l.Price, DecimalsOf(d.Currency));
+            var amountF = LineAmount(Math.Abs(l.Qty), l.Price, l.LineDiscountPct, DecimalsOf(d.Currency));
             var amount = fcy ? ToLcy(amountF, d.Rate) : amountF;
             // The tax engine decides the net amount (price-included peels tax off; full-tax has net 0; supports multi-tax + compound tax).
             var calc = LineTaxes(d, taxes, amount, l.Qty, l.VatBase);
@@ -532,9 +536,25 @@ public partial class GlBook
                     gross += net + vat;
                     continue;
                 }
+                if (d.Kind == GlKind.PurchaseCreditMemo && ol?.ChargeNo != null && orig != null)
+                {
+                    // 冲销 of an invoice's charge line: its amount back off the purchase account, its assignments reversed below.
+                    PostChargeCreditLine(d, l, ol, orig, item, calc, net, ref gross);
+                    uncharged.Add((l, ol));
+                    continue;
+                }
                 if (d.Kind is not (GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote))
                     throw new ArgumentException("本原型只在采购发票、采购借项通知单或销售借项通知单上过账商品附加费行");
                 charges.Add((l, charge, PostChargeLine(d, l, item, contact!, calc, net, ref gross)));
+                continue;
+            }
+            if ((l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0) && d.Kind is GlKind.PurchaseCreditMemo or GlKind.SalesCreditMemo)
+            {
+                // 撤销开票: a credit memo line on the same receipt / shipment entry as the invoice line it reverses.
+                if (ol == null || orig == null || ol.ReceiptIleNo != l.ReceiptIleNo || ol.ShipmentIleNo != l.ShipmentIleNo
+                    || (d.Kind == GlKind.PurchaseCreditMemo ? l.ReceiptIleNo == 0 : l.ShipmentIleNo == 0))
+                    throw new ArgumentException("贷项通知单只能在原发票从同一收货 / 发货行开票的行上撤销开票");
+                uninvoiced.Add((l, ol, PostUninvoiceLine(d, l, ol, orig, item, calc, net, ref gross)));
                 continue;
             }
             if (l.ReceiptIleNo != 0)
@@ -658,7 +678,8 @@ public partial class GlBook
                     // 撤销收货 (Undo Receipt — full or partial quantity): reverses exact proportional expected cost & interim GL.
                     var src = Iles[ol.IleNo - 1];
                     var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
-                    if (srcValues.Any(v => v.ChargeNo != null))
+                    // A charge assigned and since reversed (冲销 of its invoice) nets to 0 and no longer stops the undo.
+                    if (srcValues.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo).Any(g => g.Sum(v => v.Amount) != 0))
                         throw new ArgumentException($"{orig!.No} 的 {item.Name} 已经分摊过附加费，不能撤销收货");
                     var openQty = src.Qty - srcValues.Sum(v => v.InvoicedQty);
                     var undoQty = l.Qty > 0 ? l.Qty : openQty;
@@ -815,6 +836,10 @@ public partial class GlBook
             newIles.Add(ile);
         }
         _calcF = null;
+        // A purchase invoice with G/L account lines (which may be negative): its total may be 0, never below (payables credit, gross ≤ 0).
+        if (d.Kind == GlKind.PurchaseInvoice && (fcy ? grossF : gross) > 0
+            && d.Lines.Any(x => x.ItemId == 0 && x.AccountId != 0 && x.ChargeNo == null && x.ReceiptIleNo == 0))
+            throw new ArgumentException($"{d.Kind.Text()} 合计不能小于 0（科目行的负数金额超过了其他行的合计）");
         if (!fcy && (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote && M.SalesSetup.InvoiceRounding
                      || d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote && M.PurchaseSetup.InvoiceRounding))
             gross = InvoiceRounding(d, contact!, gross);
@@ -890,6 +915,8 @@ public partial class GlBook
         foreach (var l in creditedReturnReceipts) CreditReturnReceipt(d, l);
         foreach (var (l, retNet) in creditedReturnShipments) CreditReturnShipment(d, l, retNet);
         foreach (var (l, ch, total) in charges) AssignCharge(d, contact!, l, ch, total);
+        if (uncharged.Count > 0) UnassignCharges(d, orig!, uncharged);
+        if (uninvoiced.Count > 0) UninvoiceEntries(d, orig!, uninvoiced);
         // A vendor return at a cost different from its price: ONLY the actual difference goes to variance/COGS so the entry balances.
         if (d.Kind == GlKind.PurchaseCreditMemo && newIles.Count > 0)
         {
@@ -952,7 +979,8 @@ public partial class GlBook
             _ => CvDocType.CreditMemo
         };
         var dueType = type == CvDocType.DebitNote ? CvDocType.Invoice : type;
-        var (due, discDate, pct) = d.DueDate != null || d.PmtDiscDate != null ? (d.DueDate ?? d.Date, d.PmtDiscDate, d.PmtDiscPct) : DueDates(contact, d.Date, dueType);
+        var (due, discDate, pct) = d.DueDate != null || d.PmtDiscDate != null ? (d.DueDate ?? d.DocumentDate ?? d.Date, d.PmtDiscDate, d.PmtDiscPct)
+            : DueDates(contact, d.DocumentDate ?? d.Date, dueType);
         if (type is CvDocType.Invoice or CvDocType.DebitNote) { d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = pct; }
         var e = NewCv(side, d, contact, type, grossF, gross, control, $"{d.Kind.Text()} {d.No}", due, discDate, pct);
         if (orig != null && type == CvDocType.CreditMemo
@@ -1652,7 +1680,7 @@ public partial class GlBook
     {
         var map = new Dictionary<int, decimal>();
         foreach (var cm in Docs.Where(x => x.Posted && x.AppliesToDocId == orig.Id
-            && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)))
+            && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x)))
             foreach (var l in cm.Lines.Where(l => l.OrigLine >= 0))
                 map[l.OrigLine] = map.GetValueOrDefault(l.OrigLine) + Math.Abs(l.Qty);
         return map;
@@ -1703,13 +1731,20 @@ public partial class GlBook
 
         var d = NewDoc(kind, date);
         d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = DocId.From(orig.Id);
-        d.Currency = orig.Currency; d.Rate = orig.Rate;
-        d.Lines = picks.Select(p => new GlLine
+        d.Currency = orig.Currency; d.Rate = orig.Rate; d.EnteredRate = orig.EnteredRate; d.PricesIncludeTax = orig.PricesIncludeTax; d.Salesperson = orig.Salesperson;
+        d.ShipTo = orig.ShipTo; d.BillTo = orig.BillTo;
+        d.Lines = picks.Select(p =>
         {
-            ItemId = p.Orig.ItemId, Qty = p.Qty, Price = p.Orig.Price, TaxIds = p.Orig.TaxIds.ToList(),
-            Memo = $"部分退货 {orig.No} 第 {p.Idx + 1} 行", OrigLine = p.Idx,
-            LotNo = p.Orig.LotNo, SerialNo = p.Orig.SerialNo, Expiry = p.Orig.Expiry,
-            Dept = p.Orig.Dept, Project = p.Orig.Project
+            var line = new GlLine
+            {
+                ItemId = p.Orig.ItemId, Qty = p.Qty, Price = p.Orig.Price, LineDiscountPct = p.Orig.LineDiscountPct, TaxIds = p.Orig.TaxIds.ToList(),
+                Memo = $"部分退货 {orig.No} 第 {p.Idx + 1} 行", OrigLine = p.Idx,
+                LotNo = p.Orig.LotNo, SerialNo = p.Orig.SerialNo, Expiry = p.Orig.Expiry,
+                Dept = p.Orig.Dept, Project = p.Orig.Project
+            };
+            // A purchase invoice's G/L account line credits back on its own account (qty = the share of the line).
+            if (IsInvoiceAccountLine(orig, p.Orig)) CopyAccountLine(p.Orig, line, line.Memo);
+            return line;
         }).ToList();
         return d;
     }
@@ -1719,8 +1754,12 @@ public partial class GlBook
     {
         if (orig.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
         {
-            if (partialLines is { Count: > 0 } || orig.Lines.Any(l => l.ChargeNo != null))
-                return PartialCreditMemo(orig, date, partialLines);
+            if (partialLines is { Count: > 0 })
+            {
+                var pcm = PartialCreditMemo(orig, date, partialLines);
+                pcm.Dept = orig.Dept; pcm.Project = orig.Project;
+                return pcm;
+            }
         }
         var kind = orig.Kind switch
         {
@@ -1730,7 +1769,8 @@ public partial class GlBook
         };
         var d = NewDoc(kind, date);
         d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = DocId.From(orig.Id);
-        d.Currency = orig.Currency; d.Rate = orig.Rate;
+        d.Currency = orig.Currency; d.Rate = orig.Rate; d.EnteredRate = orig.EnteredRate; d.PricesIncludeTax = orig.PricesIncludeTax; d.Salesperson = orig.Salesperson;
+        d.ShipTo = orig.ShipTo; d.BillTo = orig.BillTo;
         if (orig.Kind == GlKind.Transfer) { d.LocationId = orig.ToLocationId; d.ToLocationId = orig.LocationId; }
         if (partialLines is { Count: > 0 } && orig.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment or GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment)
         {
@@ -1742,24 +1782,63 @@ public partial class GlBook
                 var l = orig.Lines[idx];
                 return new GlLine
                 {
-                    ItemId = l.ItemId, Qty = p.Qty, Price = l.Price, TaxIds = l.TaxIds.ToList(),
+                    ItemId = l.ItemId, Qty = p.Qty, Price = l.Price, LineDiscountPct = l.LineDiscountPct, TaxIds = l.TaxIds.ToList(),
                     Memo = $"部分撤销 {orig.No} 第 {p.LineNo} 行", OrigLine = idx,
                     LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
                 };
             }).ToList();
             return d;
         }
-        d.Lines = orig.Lines.Select((l, i) => new GlLine
+        d.Lines = orig.Lines.Select((l, i) =>
         {
-            ItemId = l.ItemId, Qty = kind == GlKind.Adjustment ? -l.Qty : l.Qty, Price = l.Price, TaxIds = l.TaxIds.ToList(),
-            AccountId = l.AccountId, Debit = l.Credit, Credit = l.Debit, Memo = "冲销 " + orig.No, OrigLine = i,
-            LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
+            var line = new GlLine
+            {
+                ItemId = l.ItemId, Qty = kind == GlKind.Adjustment ? -l.Qty : l.Qty, Price = l.Price, LineDiscountPct = l.LineDiscountPct, TaxIds = l.TaxIds.ToList(),
+                AccountId = l.AccountId, Debit = l.Credit, Credit = l.Debit, Memo = "冲销 " + orig.No, OrigLine = i,
+                LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry,
+                // A bank line reverses on the same bank account (not the first bank on that G/L account), in the bank's currency.
+                BankAccountId = l.BankAccountId, BankCode = l.BankCode, BankAmount = -l.BankAmount,
+                AccType = l.AccType == LineAccountType.Bank ? l.AccType : null, AccNo = l.AccType == LineAccountType.Bank ? l.AccNo : null,
+                AmountFcy = l.BankAccountId != 0 || l.BankCode != null ? -l.AmountFcy : null,
+                // Item and charge lines keep their dimensions; a charge line is reversed with its assignments (PostCore, from the original).
+                Dept = l.Dept, Project = l.Project,
+                ChargeId = l.ChargeId, ChargeNo = l.ChargeNo, AssignMethod = l.AssignMethod
+            };
+            if (IsInvoiceAccountLine(orig, l)) CopyAccountLine(l, line, line.Memo);
+            return line;
         }).ToList();
+        d.Dept = orig.Dept; d.Project = orig.Project;
         return d;
     }
 
+    /// 撤销开票: the credit memo for an invoice with lines made from posted receipt / shipment lines. Those lines stay on their
+    /// receipt / shipment entry, so posting it takes the invoicing off (the goods stay received / shipped, not invoiced).
+    public GlDoc UninvoiceMemo(GlDoc orig, DateTime date)
+    {
+        var d = Correction(orig, date);
+        foreach (var l in d.Lines.Where(l => l.OrigLine >= 0))
+        {
+            l.ReceiptIleNo = orig.Lines[l.OrigLine].ReceiptIleNo;
+            l.ShipmentIleNo = orig.Lines[l.OrigLine].ShipmentIleNo;
+        }
+        return d;
+    }
+
+    /// A G/L account line on a purchase invoice (no item, no charge, not from a receipt).
+    static bool IsInvoiceAccountLine(GlDoc orig, GlLine l) =>
+        orig.Kind == GlKind.PurchaseInvoice && l.ItemId == 0 && l.AccountId != 0 && l.ChargeNo == null && l.ReceiptIleNo == 0;
+
+    /// A credit memo line reversing an invoice's G/L account line: the same account, amount with its sign, taxes and full-tax
+    /// base, dept / project, and the line's description after the reversal note.
+    static void CopyAccountLine(GlLine l, GlLine line, string note)
+    {
+        line.AccountId = l.AccountId; line.Price = l.Price; line.LineDiscountPct = l.LineDiscountPct; line.TaxIds = l.TaxIds.ToList(); line.VatBase = l.VatBase;
+        line.Dept = l.Dept; line.Project = l.Project;
+        line.Memo = string.IsNullOrWhiteSpace(l.Memo) ? note : $"{note} {l.Memo}";
+    }
+
     public GlDoc? CorrectedBy(GlDoc d) => Docs.FirstOrDefault(x => x.Posted && x.AppliesToDocId == d.Id
-        && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote));
+        && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x));
 
     // ---------- views ----------
     public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.Where(e => e.Date <= asOf)

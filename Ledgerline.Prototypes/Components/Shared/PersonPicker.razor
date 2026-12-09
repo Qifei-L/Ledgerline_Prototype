@@ -1,0 +1,27 @@
+@* 销售员 / 采购员: pick one of the book's Salespeople (代码 姓名). Value is the code; a code no longer in the list still shows. *@
+@inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
+
+<MudSelect T="string" Value="Value" ValueChanged="Changed" Label="@Label" Clearable="true" Disabled="Disabled"
+           Variant="Variant.Outlined" Margin="Margin.Dense">
+    @foreach (var (code, name) in Choices())
+    {
+        <MudSelectItem T="string" Value="code">@(name == "" ? code : $"{code} {name}")</MudSelectItem>
+    }
+</MudSelect>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "销售员";
+    [Parameter] public bool Disabled { get; set; }
+
+    List<(string Code, string Name)> Choices()
+    {
+        var list = Ledger.Salespeople(Book.Me).ToList();
+        if (!string.IsNullOrWhiteSpace(Value) && list.All(x => x.Code != Value)) list.Insert(0, (Value, ""));
+        return list;
+    }
+
+    Task Changed(string? v) => ValueChanged.InvokeAsync(string.IsNullOrWhiteSpace(v) ? null : v);
+}

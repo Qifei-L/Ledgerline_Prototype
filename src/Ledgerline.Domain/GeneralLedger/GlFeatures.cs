@@ -184,7 +184,9 @@ public partial class GlBook
         return ReverseEntries(es, $"冲销过账记录 #{regNo}", correction ?? CorrectionDefault, reason);
     }
 
-    GlRegister ReverseEntries(List<GlEntry> es, string what, bool correction, string? reason) => Atomic(() =>
+    /// notes: a credit memo / debit note's own transaction may be reversed too (ReverseNote); taxPayment: the tax entries are a
+    /// tax payment's (ReverseTaxPayment checks and mirrors them); after: more mirroring inside the same register (value entries).
+    GlRegister ReverseEntries(List<GlEntry> es, string what, bool correction, string? reason, bool notes = false, bool taxPayment = false, Action? after = null) => Atomic(() =>
     {
         if (reason != null && M.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
         if (es.Count == 0) throw new ArgumentException("没有可冲的分录");
@@ -192,14 +194,15 @@ public partial class GlBook
         if (es.Any(x => x.ReversalOfNo != 0)) throw new ArgumentException("冲销分录本身不能再冲");
         if (es.Any(x => x.Closing)) throw new ArgumentException("结转分录不能冲销");
         var kinds = es.Select(x => Doc(x.DocId)?.Kind).Distinct().ToList();
-        if (kinds.Any(k => k != GlKind.Journal))
+        if (kinds.Any(k => k != GlKind.Journal && !(notes && k is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)))
             throw new ArgumentException("只有普通凭证或收付款单产生的分录能冲销；销售、采购单据要开贷项，成本调整不能冲");
         foreach (var dt in es.Select(x => x.Date).Distinct())
             CheckPeriodOpen(dt);
         foreach (var acc in es.Select(x => (int)x.AccountId).Distinct()) CheckPostable(acc);
         var txns = es.Select(x => x.TransactionNo).ToHashSet();
-        CheckVatReversible(txns);
+        if (taxPayment) CheckTaxPaymentReversible(txns); else CheckVatReversible(txns);
         CheckCvReversible(txns);
+        CheckWhtReversible(txns);
         var reg = Open(what, "REVERSAL");
         foreach (var x in es)
         {
@@ -219,19 +222,60 @@ public partial class GlBook
             x.Reversed = true;
             x.ReversedByNo = Entries.Count;
         }
-        ReverseVat(txns);
+        if (taxPayment) ReverseTaxPaymentVat(txns); else ReverseVat(txns);
         ReverseCv(txns);
         ReverseBank(txns);
+        ReverseWht(txns);
+        after?.Invoke();
         Close();
         return reg;
     });
+
+    /// 冲销 of a posted credit memo / debit note (BC has none: it is corrected by the opposite document; here, as a journal
+    /// transaction): its transaction reversed entry for entry on their own dates (G/L, tax, the customer / vendor entry), and the
+    /// item charges a purchase debit note assigned taken back off the entries they went to (value entries of the same kind and
+    /// accounts, opposite amount; Adjust Cost carries it on). A note that moved goods in or out is not reversed this way.
+    public GlRegister ReverseNote(string no, string? reason = null)
+    {
+        var d = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
+        var title = $"{d.Kind.Text()} {d.No}";
+        if (d.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) || !d.Posted)
+            throw new ArgumentException($"{no} 不是已过账的贷项通知单或借项通知单");
+        if (Iles.Any(i => i.DocId == d.Id))
+            throw new ArgumentException($"{title} 有商品退回入库 / 出库：没有一种单据能按原成本把这些商品反向出入库，请录一张反向的单据");
+        if (Values.Any(v => v.DocNo == d.No && v.ChargeNo == null && !v.IsAdjustment))
+            throw new ArgumentException($"{title} 动过存货价值：没有现成的冲销");
+        var mine = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        if (mine.Count == 0) throw new ArgumentException($"{title} 没有分录");
+        var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
+        if (txns.Count != 1 || Entries.Any(e => e.TransactionNo == txns[0] && e.DocId.Value != d.Id))
+            throw new ArgumentException($"{title} 和别的单据在同一笔交易里过账：不能单独冲销");
+        var charges = Values.Where(v => v.DocNo == d.No && v.ChargeNo != null && !v.IsAdjustment).ToList();
+        return ReverseEntries(mine, $"冲销 {d.No}", CorrectionDefault, reason, notes: true, after: () =>
+        {
+            foreach (var ve in charges)
+            {
+                var rv = AddValue(d, Iles[ve.IleNo - 1], ve.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
+                rv.EntryType = ve.EntryType;
+                rv.ChargeNo = ve.ChargeNo;
+            }
+        });
+    }
+
+    /// Every entry a document posted (not its reversals) is reversed: a 冲销 by transaction (ReverseTransaction / ReverseNote) did it.
+    public bool EntriesReversed(GlDoc d)
+    {
+        var es = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        return es.Count > 0 && es.All(e => e.Reversed);
+    }
 
     // ---------- hiding reversed pairs ----------
     /// Documents that cancel out: a correction that fully cancels its original (all lines, full quantity), and that original.
     public HashSet<int> CancelledDocs()
     {
         var set = new HashSet<int>();
-        var fixesOf = Docs.Where(x => x.Posted && x.AppliesToDocId != 0).ToLookup(x => x.AppliesToDocId);
+        // A credit memo that was itself reversed (ReverseNote) corrects nothing any more.
+        var fixesOf = Docs.Where(x => x.Posted && x.AppliesToDocId != 0 && !EntriesReversed(x)).ToLookup(x => x.AppliesToDocId);
         foreach (var o in Docs.Where(d => d.Posted && d.AppliesToDocId == 0))
         {
             var fixes = fixesOf[DocId.From(o.Id)].ToList();

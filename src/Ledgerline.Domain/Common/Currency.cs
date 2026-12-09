@@ -24,6 +24,18 @@ public class ExchRate
     public DateTime StartingDate { get; set; }
     public decimal Rate { get; set; }
     public decimal AdjustmentRate { get; set; }
+    /// 更新时间 (UTC): when this rate was last saved; empty on rates saved before the field existed.
+    public DateTime? UpdatedAtUtc { get; set; }
+    /// 来源: entered by hand or downloaded by the automatic rate update (rates saved before the field existed read 手工).
+    public RateSource Source { get; set; }
+}
+
+/// 汇率来源：手工录入 / 自动下载。
+public enum RateSource { Manual, Download }
+
+public static class RateSourceText
+{
+    public static string Text(this RateSource s) => s == RateSource.Download ? "自动下载" : "手工";
 }
 
 /// 付款条件 (Payment Terms): due date and payment discount date are date formulas from the document date.
@@ -124,6 +136,35 @@ public partial class GlBook
           ?? throw new ArgumentException($"{code} 在 {date:yyyy-MM-dd} 没有汇率（货币汇率表里要有这天或之前的一行）");
 
     public decimal RateAt(string code, DateTime date) => code == "" ? 1 : RateRow(code, date)!.Rate;
+
+    /// 销售员 / 采购员 on a document: one of the book's Salespeople (by code); blank = none.
+    public static string? PersonCode(BcMaster m, string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return null;
+        var s = m.Salespeople.FirstOrDefault(x => x.Code.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException($"找不到销售员 / 采购员：{code.Trim()}");
+        return s.Code;
+    }
+
+    /// 地址快照 typed or picked on a document: trimmed text; blank = none.
+    public static string? AddressText(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    /// 行折扣 % typed on a line: 0–100; null = 0.
+    public static decimal DiscPct(decimal? pct) =>
+        pct is null or 0 ? 0 : pct is > 0 and <= 100 ? pct.Value : throw new ArgumentException("行折扣 % 要在 0 到 100 之间");
+
+    /// 行金额 = 数量 × 单价 × (1 − 折扣 %)，按币种小数位舍入（折扣为 0 时和以前的 数量 × 单价 完全一样）。
+    public static decimal LineAmount(decimal qty, decimal price, decimal discPct, int decimals) =>
+        Money.Round(discPct == 0 ? qty * price : qty * price * (100 - discPct) / 100, decimals);
+
+    /// 汇率 typed on a document: kept only on a foreign-currency document; must be above 0. Null = the rate table's.
+    public static decimal? EnteredRate(decimal? rate, string currency) =>
+        currency == "" || rate == null ? null
+        : rate > 0 ? rate : throw new ArgumentException("汇率要大于 0");
+
+    /// The rate a document posts at: the one typed on it, else the rate table's on the date.
+    public decimal DocRate(string currency, DateTime date, decimal? entered) =>
+        currency == "" ? 1 : EnteredRate(entered, currency) ?? RateAt(currency, date);
     public decimal AdjRateAt(string code, DateTime date) => code == "" ? 1 : RateRow(code, date)!.AdjustmentRate;
 
     /// An amount in a currency, in LCY at a rate.
@@ -131,6 +172,10 @@ public partial class GlBook
 
     public PaymentTerms? Terms(string code) => code == "" ? null
         : M.PaymentTermsList.FirstOrDefault(t => t.Code == code) ?? throw new ArgumentException($"找不到付款条件：{code}");
+
+    /// 单据日期 as a document stores it: blank when none is given or it is the posting date (then it is the posting date).
+    public static DateTime? DocDate(DateTime? documentDate, DateTime postingDate) =>
+        documentDate is { } dd && dd.Date != postingDate.Date ? dd.Date : null;
 
     /// Due date, payment discount date and discount % from a contact's payment terms (invoices only).
     internal (DateTime Due, DateTime? DiscDate, decimal DiscPct) DueDates(Contact c, DateTime date, CvDocType type)

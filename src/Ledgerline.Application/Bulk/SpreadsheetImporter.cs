@@ -12,21 +12,14 @@ using Microsoft.Extensions.Configuration;
 namespace Ledgerline.Application.Bulk;
 
 /// Batch importer supporting RFC 4180 CSV and Excel SpreadsheetML XML for Accounts, Contacts, Items, ExchangeRates, and OpeningBalances.
-/// 只做技术活：权限和审计在应用层 InfraIoApp 里。
-public sealed class SpreadsheetImporter(
-    MultiBookManager books) : ISpreadsheetImporter
+/// 只做技术活：权限和审计在应用层 InfraIoApp 里。读文件（Parse）不碰账本；写账本（Apply）只用统一入口交来的账本，
+/// 自己不取账本、不加锁、不保存。
+public sealed class SpreadsheetImporter : ISpreadsheetImporter
 {
     const int MaxPreviewLines = 50;
 
-    public SpreadsheetImportResult Import(
-        int bookId,
-        ImportEntityKind kind,
-        string content,
-        bool dryRun = true)
+    public IReadOnlyList<SpreadsheetRow> Parse(string content)
     {
-        _ = books.FindRecord(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
-
         if (string.IsNullOrWhiteSpace(content))
             throw new ArgumentException("导入内容不能为空");
 
@@ -34,26 +27,21 @@ public sealed class SpreadsheetImporter(
         if (rows.Count == 0)
             throw new ArgumentException("未解析到任何数据行（请确认包含表头行和至少一行数据）");
 
-        var gl = books.GetLiveBook(bookId);
-        SpreadsheetImportResult result;
+        return rows.Select(r => new SpreadsheetRow(r.RowNumber, r.Values)).ToList();
+    }
 
-        lock (gl)
+    public SpreadsheetImportResult Apply(GlBook gl, ImportEntityKind kind, IReadOnlyList<SpreadsheetRow> rows, bool dryRun)
+    {
+        var parsed = rows.Select(r => new ParsedRow(r.RowNumber, r.Values)).ToList();
+        return kind switch
         {
-            result = kind switch
-            {
-                ImportEntityKind.Accounts => ImportAccounts(gl, rows, dryRun),
-                ImportEntityKind.Contacts => ImportContacts(gl, rows, dryRun),
-                ImportEntityKind.Items => ImportItems(gl, rows, dryRun),
-                ImportEntityKind.ExchangeRates => ImportExchangeRates(gl, rows, dryRun),
-                ImportEntityKind.OpeningBalances => ImportOpeningBalances(gl, rows, dryRun),
-                _ => throw new ArgumentException($"不支持的导入类型：{kind}")
-            };
-
-            if (!dryRun && result.ImportedCount > 0)
-                books.Save(bookId, gl);
-        }
-
-        return result;
+            ImportEntityKind.Accounts => ImportAccounts(gl, parsed, dryRun),
+            ImportEntityKind.Contacts => ImportContacts(gl, parsed, dryRun),
+            ImportEntityKind.Items => ImportItems(gl, parsed, dryRun),
+            ImportEntityKind.ExchangeRates => ImportExchangeRates(gl, parsed, dryRun),
+            ImportEntityKind.OpeningBalances => ImportOpeningBalances(gl, parsed, dryRun),
+            _ => throw new ArgumentException($"不支持的导入类型：{kind}")
+        };
     }
 
     // =========================================================================
@@ -902,7 +890,7 @@ public sealed class SpreadsheetImporter(
             list.Add(line);
     }
 
-    sealed record ParsedRow(int RowNumber, Dictionary<string, string> Values)
+    sealed record ParsedRow(int RowNumber, IReadOnlyDictionary<string, string> Values)
     {
         public string? Get(params string[] aliases)
         {

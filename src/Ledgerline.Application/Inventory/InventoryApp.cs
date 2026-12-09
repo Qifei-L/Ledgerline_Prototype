@@ -391,13 +391,31 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return gl.PostRevaluation(r);
         }, v => v.DocNo);
 
-    /// 一次过账几行重估（新建重估页）：一起成功或一起不过账，每行一张重估单据。
-    public List<InventoryRevalResult> PostRevaluations(Caller c, IReadOnlyList<InventoryRevalReq> lines) =>
+    // ---------- 存货重估草稿（存货重估页：先存草稿，再过账；过账走上面同一个 PostRevaluation） ----------
+
+    public RevalDraftView RevalDraft(Caller c, string no) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return RevalDraft(gl, gl.M.RevalDrafts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到存货重估：{no}"));
+        });
+
+    /// no = null 新建；否则改这张未过账的存货重估。
+    public RevalDraftView SaveRevalDraft(Caller c, string? no, RevalDraftReq r) =>
+        exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryRevaluationDraftSaved,
+            gl => RevalDraft(gl, RevalDraftOps.SaveDraft(gl.M, no, r)), v => v.No);
+
+    public DeletedView<string> DeleteRevalDraft(Caller c, string no) =>
+        exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryRevaluationDraftDeleted,
+            gl => new DeletedView<string>(RevalDraftOps.DeleteDraft(gl.M, no).No), v => v.Deleted);
+
+    /// 过账存货重估：和直接过账重估同一权限、同一审批口径、同一审计动作；有差额的行各生成一张重估单据，一起成功或一起不过账。
+    public RevalDraftView PostRevalDraft(Caller c, string no) =>
         exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryRevaluationPosted, gl =>
         {
             gl.M.RequireModule(BookModule.Inventory);
-            return gl.Atomic(() => lines.Select(gl.PostRevaluation).ToList());
-        }, v => string.Join(",", v.Select(x => x.DocNo)));
+            return RevalDraft(gl, RevalDraftOps.PostDraft(gl, no).Draft);
+        }, v => string.Join(",", v.PostedDocuments));
 
     // ---------- 实物盘点 ----------
 
@@ -423,6 +441,14 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             gl.M.RequireModule(BookModule.Inventory);
             return Count(gl, gl.Atomic(() => WarehouseOps.SetCounted(gl, no, r)));
+        }, v => v.No);
+
+    /// 盘点单表头：原因代码、部门、项目、对方科目（草稿保存，过账时才检查）。
+    public PhysCountView SetPhysCountHeader(Caller c, string no, PhysCountHeaderReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存盘点"), AuditAction.InventoryPhysCountCounted, gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Count(gl, gl.Atomic(() => WarehouseOps.SetCountHeader(gl, no, r)));
         }, v => v.No);
 
     public DeletedView<string> DeletePhysCount(Caller c, string no) =>
@@ -1089,25 +1115,38 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             gl.Values.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount)),
             gl.M.ItemCharges.ToDictionary(x => x.No, x => gl.M.TaxLabels(x.TaxIds))));
 
-    /// 存货重估列表：每张已过账的重估单一行（新的在前，界面只读）：商品、仓库、原因、新单位成本、重估金额（净额）、差异科目、说明、冲销文字。
+    /// 存货重估列表（界面只读，新的在前）：每张存货重估（草稿，未过账或已过账）一行；不是从存货重估过账的重估单据（如经接口直接过账的）
+    /// 也各列一行、算已过账。商品、仓库、原因代码、重估金额（已过账的，按过账单据记的价值合计）、差异科目、过账单据。
     public IReadOnlyList<RevalListRow> RevaluationList(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => gl.Docs
-            .Where(d => d.Posted && d.Kind == GlKind.Revaluation)
-            .Select(d =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            string ItemText(int id) => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : "";
+            var rows = new List<RevalListRow>();
+            var fromDrafts = new HashSet<string>();
+            foreach (var d in gl.M.RevalDrafts)
             {
-                var vals = gl.Values.Where(v => v.DocNo == d.No).ToList();
+                var ids = d.Lines.Select(l => l.ItemId).Where(id => id != 0).Distinct().ToList();
+                var vals = gl.Values.Where(v => d.PostedDocNos.Contains(v.DocNo)).ToList();
+                fromDrafts.UnionWith(d.PostedDocNos);
+                var variance = d.Status == RevalDraftStatus.Posted
+                    ? string.Join("、", vals.Select(v => (int)v.OffsetAccountId).Distinct().Select(a => gl.M.AccLabel(a)))
+                    : d.VarianceAccount is { } code && gl.M.Accounts.FirstOrDefault(a => a.Code == code) is { } acc ? acc.Label : "";
+                rows.Add(new RevalListRow(d.No, d.Id, d.Date, d.Status.StatusText(), d.Status == RevalDraftStatus.Open,
+                    d.LocationId == 0 ? "" : gl.M.LocName(d.LocationId), d.ReasonCode ?? "", string.Join("、", ids.Select(ItemText)), ids,
+                    d.Lines.Count, d.Status == RevalDraftStatus.Posted ? vals.Sum(v => v.Amount) : null, variance, d.PostedDocNos.ToList()));
+            }
+            foreach (var doc in gl.Docs.Where(x => x.Posted && x.Kind == GlKind.Revaluation && !fromDrafts.Contains(x.No)))
+            {
+                var vals = gl.Values.Where(v => v.DocNo == doc.No).ToList();
                 var ids = vals.Select(v => (int)v.ItemId).Distinct().ToList();
-                var items = string.Join("、", ids.Select(id => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : ""));
                 var locs = string.Join("、", vals.Select(v => gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1)?.LocationId ?? 0).Distinct()
                     .Select(id => gl.M.LocName(id)).Where(n => n.Length > 0));
                 var variance = string.Join("、", vals.Select(v => (int)v.OffsetAccountId).Distinct().Select(a => gl.M.AccLabel(a)));
-                var corr = d.AppliesToDocId != 0 ? "冲销单" : gl.CorrectedBy(d) is { } by ? $"已被 {by.No} 冲销" : "";
-                return new RevalListRow(d, d.No, d.Date, items, ids.Count == 1 ? ids[0] : null, locs, d.ReasonCode ?? "",
-                    vals.Select(v => v.RevalUnitCost ?? 0m).FirstOrDefault(),
-                    vals.Sum(v => v.Amount), variance, d.Origin ?? "", corr);
-            })
-            .OrderByDescending(r => r.Date).ThenByDescending(r => r.Doc.Id)
-            .ToList());
+                rows.Add(new RevalListRow(null, doc.Id, doc.Date, RevalDraftStatus.Posted.StatusText(), false, locs, doc.ReasonCode ?? "",
+                    string.Join("、", ids.Select(ItemText)), ids, ids.Count, vals.Sum(v => v.Amount), variance, [doc.No]));
+            }
+            return (IReadOnlyList<RevalListRow>)rows.OrderByDescending(r => r.Date).ThenByDescending(r => r.Id).ToList();
+        });
 
     /// 收发存汇总表：期间内每个商品的期初、收入、发出、期末（界面只读）。
     public List<MovementRow> InventoryMovement(Caller c, DateTime from, DateTime to) =>
@@ -1226,12 +1265,27 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     static InvDocView InvDoc(GlBook gl, InvDoc d) => new(d.Id, d.No, d.Kind.KindText(), D(d.Date), gl.M.LocName(d.LocationId), Blank(d.GenBus),
         d.ReasonCode, d.Memo, d.Status.StatusText(), Blank(d.PostedDocNo),
-        d.Lines.Select(l => new InvDocLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)!.Name, l.Qty, l.UnitCost, l.LotNo, l.SerialNo, l.Expiry?.ToString("yyyy-MM-dd"))).ToList());
+        d.Lines.Select(l => new InvDocLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)?.Name ?? "", l.Qty, l.UnitCost, l.LotNo, l.SerialNo, l.Expiry?.ToString("yyyy-MM-dd"),
+            l.Dept, l.Project)).ToList(), d.Dept, d.Project, d.DocumentDate?.ToString("yyyy-MM-dd"));
+
+    /// 存货重估草稿：录入的内容；过账后每行带上它生成的重估单据和重估金额（这张单据记的价值合计）。
+    static RevalDraftView RevalDraft(GlBook gl, RevalDraft d)
+    {
+        var posted = d.PostedDocNos.ToHashSet();
+        var byItem = gl.Values.Where(v => posted.Contains(v.DocNo)).GroupBy(v => (int)v.ItemId)
+            .ToDictionary(g => g.Key, g => (Doc: g.First().DocNo, Amount: g.Sum(v => v.Amount)));
+        return new(d.Id, d.No, D(d.Date), d.LocationId == 0 ? null : gl.M.LocName(d.LocationId), d.ReasonCode, d.VarianceAccount,
+            d.Status.StatusText(), d.PostedDocNos.ToList(),
+            d.Lines.Select(l => new RevalDraftLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId) is { } i ? $"{i.No} {i.Name}" : "", l.NewUnitCost,
+                byItem.TryGetValue(l.ItemId, out var p) ? p.Doc : null, byItem.TryGetValue(l.ItemId, out p) ? p.Amount : null, l.ApplyToIleNo)).ToList(),
+            d.Reason, d.Dept, d.Project, d.UpdateStandardCost);
+    }
 
     static TransferView Transfer(GlBook gl, TransferDoc t) => new(t.Id, t.No, D(t.Date), t.ReceiptDate?.ToString("yyyy-MM-dd"),
         gl.M.LocName(t.FromLocationId), gl.M.LocName(t.ToLocationId), t.InTransitLocationId == 0 ? null : gl.M.LocName(t.InTransitLocationId),
         t.Memo, t.Status.StatusText(), Blank(t.ShipDocNo), Blank(t.ReceiveDocNo),
-        t.Lines.Select(l => new TransferLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)!.Name, l.Qty, l.LotNo, l.SerialNo)).ToList());
+        t.Lines.Select(l => new TransferLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)?.Name ?? "", l.Qty, l.LotNo, l.SerialNo, l.Dept, l.Project)).ToList(),
+        t.ReasonCode, t.Dept, t.Project, t.DocumentDate?.ToString("yyyy-MM-dd"));
 
     InvFeaturesView Features(GlBook gl, int bookId) => new(gl.M.CurrentInvLevel.ToString(), gl.M.CurrentInvLevel.Text(),
         Enum.GetValues<InvFeature>().Select(f => new InvFeatureView(f.ToString(), f.Text(), gl.M.InvFeatureOn(f),
@@ -1243,7 +1297,9 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     static PhysCountView Count(GlBook gl, PhysCount x) => new(x.Id, x.No, D(x.Date), gl.M.LocName(x.LocationId),
         x.Status == PhysCountStatus.Open ? "未过账" : "已过账", x.PostedDocNo == "" ? null : x.PostedDocNo,
-        x.Lines.Select(l => new PhysCountLineView(l.LineNo, gl.M.ItemById(l.ItemId)!.Name, l.LotNo, l.SerialNo, l.QtyCalculated, l.QtyCounted, l.Difference)).ToList());
+        x.Lines.Select(l => new PhysCountLineView(l.LineNo, gl.M.ItemById(l.ItemId)!.Name, l.LotNo, l.SerialNo, l.QtyCalculated, l.QtyCounted, l.Difference,
+            l.UnitCost)).ToList(),
+        x.ReasonCode, x.Dept, x.Project, x.OffsetAccountId == 0 ? null : gl.M.Code(x.OffsetAccountId));
 
     static BomView Bom(GlBook gl, Bom b) => new(b.Id, gl.M.ItemById(b.ParentItemId)!.Name,
         b.Lines.Select(l => new BomLineView(gl.M.ItemById(l.ItemId)!.Name, l.QtyPer)).ToList());

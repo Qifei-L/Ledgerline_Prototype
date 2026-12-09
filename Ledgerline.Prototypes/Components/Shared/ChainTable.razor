@@ -1,0 +1,40 @@
+@* 冲销 / 更正 的连锁清单：按执行顺序（从后往前，要冲销的单据本身在最后），每项的类型、单号（可点开）、日期、金额和为什么在里面。 *@
+<div class="ll-adj-wrap">
+    <table class="ll-adj-table">
+        <thead>
+            <tr>
+                <th style="width:40px">顺序</th>
+                <th style="width:110px">类型</th>
+                <th style="width:120px">单号</th>
+                <th style="width:100px">日期</th>
+                <th class="num" style="width:120px">金额</th>
+                <th>为什么一起冲销</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var s in Steps)
+            {
+                <tr>
+                    <td>@s.Seq</td>
+                    <td>@s.Kind</td>
+                    <td>
+                        @if (s.DocId != 0) { <MudLink Href="@($"/gl/doc/{s.DocId}")" Target="_blank">@s.No</MudLink> }
+                        else if (s.AppDocNo != null) { <MudLink Href="@($"/trade/applications/{s.AppDocNo}")" Target="_blank">@s.No</MudLink> }
+                        else { @s.No }
+                    </td>
+                    <td>@(s.Date == default ? "" : s.Date.ToString("yyyy-MM-dd"))</td>
+                    <td class="num">@s.Amount.ToString("N2")</td>
+                    <td>@s.Why</td>
+                </tr>
+            }
+            @if (Steps.Count == 0)
+            {
+                <tr><td colspan="6" class="muted">—</td></tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ChainStep> Steps { get; set; } = [];
+}

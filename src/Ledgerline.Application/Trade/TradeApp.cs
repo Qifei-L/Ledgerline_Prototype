@@ -1,5 +1,7 @@
 using Ledgerline.Application.Governance;
+using Ledgerline.Application.Ledger;
 using Ledgerline.Application.Platform;
+using Ledgerline.Domain.BcConfig;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.GeneralLedger;
@@ -26,6 +28,90 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public OrderView NewOrder(Caller c, OrderReq r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("订单草稿"), AuditAction.TradeOrderCreated,
             gl => TradeViews.Order(gl, OrderOps.NewOrder(gl, r)), v => v.No);
+
+    /// 订单草稿保存（页面边填边存）：no = null 新建；往来方、商品、数量可以先空着，收货 / 发货 / 开票时才查。
+    public OrderView SaveOrder(Caller c, string? no, OrderDraftReq r) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("订单草稿"), AuditAction.TradeOrderSaved,
+            gl => TradeViews.Order(gl, OrderOps.SaveOrder(gl, no, r)), v => v.No);
+
+    /// 删除订单：只有还没过账任何东西的。
+    public DeletedView<string> DeleteOrder(Caller c, string no) =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("订单草稿"), AuditAction.TradeOrderDeleted,
+            gl => new DeletedView<string>(OrderOps.DeleteOrder(gl.M, no).No), v => v.Deleted);
+
+    /// 订单过账出的单据（按过账顺序），标出收货单 / 发货单上还有没有可撤销（没开票）的数量。
+    public IReadOnlyList<OrderDocView> OrderDocs(Caller c, string no) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            var o = OrderOps.Order(gl.M, no);
+            var fulfil = o.Lines.SelectMany(l => l.Receipts.Select(x => (x.DocNo, Open: x.Qty > x.QtyInvoiced))
+                .Concat(l.Shipments.Select(x => (x.DocNo, Open: x.Qty > x.QtyInvoiced)))).ToList();
+            return o.PostedDocs.Distinct().Select(n => gl.Doc(n) is { } d
+                    ? new OrderDocView(d.No, Ref(d).Type, D(d.Date), d.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment,
+                        fulfil.Any(f => f.DocNo == d.No && f.Open))
+                    : new OrderDocView(n, "", "", false, false))
+                .ToList();
+        });
+
+    /// 订单页、发票页（界面只读）：往来方、仓库、币种、税种、默认仓库、默认过账日期、默认收发货数量是不是空白。
+    public TradeDocPageData TradeDocPage(Caller c) =>
+        exec.Read(c, Permissions.TradeRead, gl => new TradeDocPageData(
+            gl.M.Contacts.Where(x => x.IsCustomer || x.IsVendor).OrderBy(x => x.Name)
+                .Select(x => new PartyPick(x.Id, x.Name, x.IsCustomer, x.IsVendor, x.Currency, x.PaymentTerms,
+                    gl.ContactDims.GetValueOrDefault(x.Id).Dept, gl.ContactDims.GetValueOrDefault(x.Id).Project)).ToList(),
+            gl.M.Locations.Select(l => l.Name).ToList(),
+            gl.M.Currencies.Select(x => x.Code).ToList(),
+            gl.M.Taxes.Where(t => !t.Blocked).OrderBy(t => t.Code).Select(t => new TaxPick(t.Code, t.Name, t.Rate, t.AmountType == TaxAmountType.FullTax)).ToList(),
+            gl.M.DefaultLocationForNew != 0 ? gl.M.LocName(gl.M.DefaultLocationForNew) : null,
+            LedgerApp.DefaultPostDateOf(gl),
+            gl.M.SalesSetup.DefaultQtyToShip == DefaultQtyMode.Blank,
+            gl.M.PurchaseSetup.DefaultQtyToReceive == DefaultQtyMode.Blank,
+            gl.M.ReasonCodes.OrderBy(x => x.Code).Select(x => new CodePick(x.Code, x.Description)).ToList(),
+            gl.M.PaymentTermsList.OrderBy(x => x.Code).Select(x => new CodePick(x.Code, x.Description)).ToList()));
+
+    /// 采购发票附加费行要选的（界面只读）：商品附加费、可以分摊附加费的已过账采购收货单 / 采购发票（有入库数量的，新的在前）、
+    /// 逐条分摊用的入库分录（同样只取采购收货 / 采购发票的入库分录）。
+    public InvoiceChargePageData InvoiceChargePage(Caller c) =>
+        exec.Read(c, Permissions.TradeRead, gl => new InvoiceChargePageData(
+            gl.M.ItemCharges.OrderBy(x => x.No).Select(x => new ItemChargePick(x.No, x.Description)).ToList(),
+            gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
+                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+                .Select(d => new InboundDocPick(d.No, d.Kind.Text(), gl.M.ContactById(d.ContactId)?.Name ?? "", D(d.Date))).ToList(),
+            gl.Iles.Where(e => e.Qty > 0m && gl.Doc(e.DocId) is { Posted: true, Kind: GlKind.PurchaseReceipt or GlKind.PurchaseInvoice })
+                .OrderByDescending(e => e.No)
+                .Select(e => new InboundEntryPick(e.No, e.DocNo, gl.M.ItemById(e.ItemId)?.Name ?? "", e.Qty, D(e.Date))).ToList()));
+
+    /// 从收货单 / 发货单带入（界面只读）：这个往来方还没开票的已过账采购收货行（purchase）/ 销售发货行（sales），
+    /// 扣掉别的未过账发票草稿已经带入的数量。
+    public IReadOnlyList<SourceLinePick> InvoiceSourceLines(Caller c, string side, string contact, string? draftNo) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            var ct = GlOps.Named(gl.M.Contacts, x => x.Name, contact, "往来方");
+            return InvoiceDraftOps.OpenSourceLines(gl, OrderText.ParseSide(side), ct.Id, draftNo)
+                .Select(x => new SourceLinePick(x.Doc.No, x.LineNo, D(x.Doc.Date), gl.M.ItemById(x.Line.ItemId)?.Name ?? "",
+                    x.Line.LotNo ?? x.Line.SerialNo, x.Open, x.Line.Price)).ToList();
+        });
+
+    /// 订单合计：整张订单当一张发票试过账（不真过账），税额、含税合计和过账的算法一样；订单还不完整时给出原因。
+    public DocTotalsView OrderTotals(Caller c, string no) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            var o = OrderOps.Order(gl.M, no);
+            return TradeViews.Totals(gl, o.Currency, o.Lines.Sum(l => Money.Round(l.Qty * l.Price)),
+                () => GlOps.Post(gl, OrderOps.TotalsRequest(gl, o)));
+        });
+
+    /// 发票草稿的合计（界面只读）：按过账同一算法试过账算出的不含税金额、税额、含税合计（外币另给本位币）。
+    public DocTotalsView InvoiceDraftTotals(Caller c, string no) =>
+        exec.Read(c, InvoiceWritePermByNo(no), gl =>
+        {
+            var d = InvoiceDraftOps.Draft(gl.M, no);
+            return TradeViews.Totals(gl, d.Currency, d.Lines.Sum(l => l.Amount), () =>
+            {
+                var (doc, bill) = InvoiceDraftOps.PostRequest(gl.M, no);
+                return doc != null ? GlOps.Post(gl, doc) : gl.PostBill(bill!);
+            });
+        });
 
     public DocRefView Receive(Caller c, string no, OrderPostReq r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReceiveApproval(gl, no, r)), AuditAction.TradeOrderReceived,
@@ -63,6 +149,44 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public DocRefView PartialReturn(Caller c, string no, PartialReturnReq r) =>
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeDocumentPartiallyReturned,
             gl => Ref(GlOps.PartialCreditMemo(gl, no, r)), v => $"{no} → {v.No}");
+
+    // ---------- 发票草稿（销售发票 / 采购发票：草稿 → 过账） ----------
+
+    public IReadOnlyList<InvoiceDraftView> InvoiceDrafts(Caller c, string? side) =>
+        exec.Read(c, Permissions.TradeRead, gl => gl.M.InvoiceDrafts
+            .Where(d => side == null || d.Side == OrderText.ParseSide(side)).Select(d => TradeViews.InvoiceDraft(gl, d)).ToList());
+
+    public InvoiceDraftView InvoiceDraft(Caller c, string no) =>
+        exec.Read(c, Permissions.TradeRead, gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.Draft(gl.M, no)));
+
+    /// no = null 新建；否则改这张未过账的草稿。往来方、行可以先不全，过账时才查。
+    public InvoiceDraftView SaveInvoiceDraft(Caller c, string? no, InvoiceDraftReq r) =>
+        exec.Write(c, InvoiceWritePerm(r.Side), ApprovalRequirement.Exempt("发票草稿"), AuditAction.TradeInvoiceDraftSaved,
+            gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.SaveDraft(gl, no, r)), v => v.No);
+
+    public DeletedView<string> DeleteInvoiceDraft(Caller c, string no) =>
+        exec.Write(c, InvoiceWritePermByNo(no), ApprovalRequirement.Exempt("发票草稿"), AuditAction.TradeInvoiceDraftDeleted,
+            gl => new DeletedView<string>(InvoiceDraftOps.DeleteDraft(gl.M, no).No), v => v.Deleted);
+
+    /// 过账：和直接过账发票同一条路——商品发票与 LedgerApp.Post（销售 / 采购发票）同一权限、同一审批检查（DocApproval）、
+    /// 同一审计动作、GlOps.Post；科目行发票与 PostBill 同一权限、审批检查（BillApproval）、审计动作、GlBook.PostBill。
+    public InvoiceDraftView PostInvoiceDraft(Caller c, string no)
+    {
+        var perm = InvoiceWritePermByNo(no);
+        var asBill = exec.Read(c, perm, gl => InvoiceDraftOps.PostRequest(gl.M, no).Bill != null);
+        return asBill
+            ? exec.Write(c, perm, ApprovalRequirement.Check(gl => BillApproval(gl, InvoiceDraftOps.PostRequest(gl.M, no).Bill
+                    ?? throw new ArgumentException($"{no} 刚被改过，请重新过账"))),
+                AuditAction.TradeBillPosted, gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.PostDraft(gl, no, true)), v => $"{v.No} → {v.PostedDocument}")
+            : exec.Write(c, perm, ApprovalRequirement.Check(gl => LedgerApp.DocApproval(gl, InvoiceDraftOps.PostRequest(gl.M, no).Doc
+                    ?? throw new ArgumentException($"{no} 刚被改过，请重新过账"))),
+                AuditAction.LedgerDocumentPosted, gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.PostDraft(gl, no, false)), v => $"{v.No} → {v.PostedDocument}");
+    }
+
+    static string InvoiceWritePerm(string side) => OrderText.ParseSide(side) == OrderSide.Sales ? Permissions.ArWrite : Permissions.ApWrite;
+
+    static string InvoiceWritePermByNo(string no) =>
+        no.StartsWith(InvoiceDraftOps.DraftPrefix(OrderSide.Sales) + "-", StringComparison.OrdinalIgnoreCase) ? Permissions.ArWrite : Permissions.ApWrite;
 
     // ---------- 价目表 ----------
 

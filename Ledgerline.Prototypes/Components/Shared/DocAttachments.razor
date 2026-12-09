@@ -1,0 +1,152 @@
+@using Ledgerline.Application.Files
+@using Microsoft.AspNetCore.Components.Forms
+@inject UiBook Book
+@inject FileCenterService Files
+@inject IDialogService Dialogs
+@inject IJSRuntime JS
+
+@* 单据的附件区（收起）：本单的文件 + 带过来的文件（已过账单据带上过出它的草稿的文件，更正单带上原单的文件，都只读）。
+   加、删都经 FileCenterService（权限、审计在那里）；已过账的单据，文件只能加不能删。还没有单号的新单不能加。 *@
+<FastTab Title="@($"附件（{_view?.Files.Count ?? 0}）")" Wide="true" Expanded="false">
+    @if (string.IsNullOrWhiteSpace(No))
+    {
+        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">填了内容、生成草稿后可以加附件</MudText>
+        <div class="mt-1">
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.AttachFile" Disabled="true">加附件</MudButton>
+        </div>
+    }
+    else
+    {
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@_err</MudAlert> }
+        @if (_view is { } v)
+        {
+            @if (v.Files.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Style="color:var(--ll-gray-600)">还没有附件</MudText>
+            }
+            else
+            {
+                <table class="ll-mini-table">
+                    <thead>
+                        <tr>
+                            <th>文件</th>
+                            <th class="num" style="width:90px">大小</th>
+                            <th style="width:110px">上传人</th>
+                            <th style="width:130px">上传时间</th>
+                            <th style="width:150px">来自</th>
+                            <th style="width:96px"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var f in v.Files)
+                        {
+                            <tr>
+                                <td><MudLink OnClick="@(() => Get(f, false))" Typo="Typo.inherit">@f.FileName</MudLink></td>
+                                <td class="num">@SizeText(f.SizeBytes)</td>
+                                <td>@f.UploadedBy</td>
+                                <td>@f.UploadedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>@(f.From ?? "本单")</td>
+                                <td>
+                                    @if (CanOpen(f.ContentType))
+                                    {
+                                        <MudIconButton Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" title="打开" OnClick="@(() => Get(f, true))" />
+                                    }
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" title="下载" OnClick="@(() => Get(f, false))" />
+                                    @if (f.CanDelete)
+                                    {
+                                        <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" title="删除" OnClick="@(() => Delete(f))" />
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            @if (v.CanAdd)
+            {
+                <div class="mt-2">
+                    <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="Upload" MaximumFileCount="20" Disabled="_busy">
+                        <ActivatorContent>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.AttachFile" Disabled="_busy">加附件</MudButton>
+                        </ActivatorContent>
+                    </MudFileUpload>
+                </div>
+            }
+            <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="d-block mt-1">
+                @(v.Posted ? "单据已过账：可以再加附件（比如签字回单），已有的附件不能删。" : $"每个文件最大 {FileCenterService.MaxFileSizeBytes / (1024 * 1024)} MB，可以一次选几个。")
+            </MudText>
+        }
+    }
+</FastTab>
+
+@code {
+    /// 单据类型（DocFileKinds 里的一个）。
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    /// 单号（草稿号或过账单号）；新单还没存时为 null。
+    [Parameter] public string? No { get; set; }
+
+    DocFilesView? _view;
+    string? _err;
+    bool _busy;
+
+    protected override void OnParametersSet() => Load();
+
+    void Load()
+    {
+        if (string.IsNullOrWhiteSpace(No)) { _view = null; return; }
+        try { _view = Files.DocFiles(Book.Me, Kind, No); }
+        catch (Exception ex) { _view = null; _err = ex.Message; }
+    }
+
+    async Task Upload(IReadOnlyList<IBrowserFile>? picked)
+    {
+        if (picked == null || picked.Count == 0 || No == null) return;
+        _busy = true; _err = null;
+        var errors = new List<string>();
+        foreach (var f in picked)
+        {
+            if (f.Size > FileCenterService.MaxFileSizeBytes)
+            {
+                errors.Add($"{f.Name}：超过 {FileCenterService.MaxFileSizeBytes / (1024 * 1024)} MB");
+                continue;
+            }
+            try
+            {
+                using var ms = new MemoryStream();
+                await using (var s = f.OpenReadStream(FileCenterService.MaxFileSizeBytes)) await s.CopyToAsync(ms);
+                Files.AddDocFile(Book.Me, Kind, No, f.Name, f.ContentType, ms.ToArray());
+            }
+            catch (Exception ex) { errors.Add($"{f.Name}：{ex.Message}"); }
+        }
+        _busy = false;
+        if (errors.Count > 0) _err = "没加上：" + string.Join("；", errors);
+        Load();
+    }
+
+    async Task Get(DocFileView f, bool open)
+    {
+        _err = null;
+        try
+        {
+            var (meta, content) = Files.Download(Book.Me, f.Id);
+            using var stream = new MemoryStream(content);
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("llDownloadFile", meta.FileName, meta.ContentType, streamRef, open);
+        }
+        catch (Exception ex) { _err = ex.Message; }
+    }
+
+    async Task Delete(DocFileView f)
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("删除附件", $"删除 {f.FileName}？", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        _err = null;
+        try { Files.Delete(Book.Me, f.Id); }
+        catch (Exception ex) { _err = ex.Message; }
+        Load();
+    }
+
+    static bool CanOpen(string type) => type == "application/pdf" || type.StartsWith("image/") || type == "text/plain";
+
+    static string SizeText(long b) => b >= 1024 * 1024 ? $"{b / 1024d / 1024d:0.0} MB" : b >= 1024 ? $"{b / 1024d:0} KB" : $"{b} B";
+}

@@ -14,7 +14,8 @@ public record BillLineReq(string Account, decimal Amount, List<string>? Taxes = 
 /// WHT on a vendor bill is withheld when the bill is paid (as on a purchase invoice).
 public record BillReq(string Side, string Contact, DateTime Date, List<BillLineReq> Lines, string? DocType = null,
     bool AmountsIncludeTax = false, string? CurrencyCode = null, DateTime? DueDate = null, string? ExternalDocNo = null,
-    string? Description = null, string? Dept = null, string? Project = null, string? ReasonCode = null);
+    string? Description = null, string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? DocumentDate = null,
+    decimal? CurrencyRate = null, string? Salesperson = null, string? ShipTo = null, string? BillTo = null);
 /// BC Update Document: the fields of a posted invoice that can still change (and its open ledger entry with them).
 public record UpdateDocReq(string? ExternalDocNo = null, DateTime? DueDate = null, DateTime? PmtDiscountDate = null);
 public record CancelReq(DateTime? Date = null, string? ReasonCode = null);
@@ -51,6 +52,9 @@ public partial class GlBook
         var d = NewDoc(GlKind.Journal, r.Date);
         d.ContactId = ContactId.From(contact.Id);
         d.ExtDocNo = r.ExternalDocNo ?? "";
+        d.DocumentDate = DocDate(r.DocumentDate, r.Date);
+        d.Salesperson = PersonCode(M, r.Salesperson);
+        d.ShipTo = AddressText(r.ShipTo); d.BillTo = AddressText(r.BillTo);
         d.Origin = (side, type) switch
         {
             (CvSide.Vendor, BillDocType.Invoice) => $"{BillOrigin} {contact.Name}",
@@ -59,7 +63,8 @@ public partial class GlBook
             _ => $"{CustBillCreditOrigin} {contact.Name}"
         };
         d.Currency = cur;
-        d.Rate = RateAt(cur, r.Date);
+        d.EnteredRate = EnteredRate(r.CurrencyRate, cur);
+        d.Rate = DocRate(cur, r.Date, d.EnteredRate);
         d.PaymentTerms = contact.PaymentTerms;
         d.Dept = r.Dept; d.Project = r.Project; d.ReasonCode = r.ReasonCode;
 
@@ -149,8 +154,9 @@ public partial class GlBook
         decimal discPct = 0;
         if (type == BillDocType.Invoice && due == null && Terms(contact.PaymentTerms) is { } t2)
         {
-            due = DateFormula.Calc(t2.DueDateCalc, r.Date);
-            if (t2.DiscountPct != 0) { discDate = DateFormula.Calc(t2.DiscountDateCalc, r.Date); discPct = t2.DiscountPct; }
+            var from = d.DocumentDate ?? r.Date;
+            due = DateFormula.Calc(t2.DueDateCalc, from);
+            if (t2.DiscountPct != 0) { discDate = DateFormula.Calc(t2.DiscountDateCalc, from); discPct = t2.DiscountPct; }
         }
         d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = discPct;
         var cvType = type == BillDocType.Invoice ? CvDocType.Invoice : CvDocType.CreditMemo;
@@ -169,7 +175,7 @@ public partial class GlBook
         var side = IsCustomerBill(orig) ? CvSide.Customer : CvSide.Vendor;
         var entry = CvEntries.FirstOrDefault(e => e.Side == side && e.DocId == orig.Id && e.DocNo == orig.No)
             ?? throw new ArgumentException($"{no} 没有{side.Text()}分类账分录");
-        if (Math.Abs(entry.Remaining) != Math.Abs(entry.Amount)) throw new ArgumentException($"{no} 已经核销过（剩余 {entry.Remaining:N2}），先撤销核销再取消");
+        if (Math.Abs(entry.Remaining) != Math.Abs(entry.Amount)) throw new ArgumentException($"{no} 已经核销过（剩余 {entry.Remaining:N2}），先冲销核销再取消");
         var contact = M.ContactById(orig.ContactId)!;
         var lines = orig.Lines.Where(l => l.AccType == LineAccountType.GL).Select(l =>
         {
@@ -181,7 +187,7 @@ public partial class GlBook
         }).ToList();
         var cm = PostBill(new BillReq(side == CvSide.Customer ? "customer" : "vendor", contact.Name, r?.Date ?? orig.Date, lines, "credit",
             AmountsIncludeTax: true, CurrencyCode: orig.Currency, ExternalDocNo: orig.ExtDocNo == "" ? null : orig.ExtDocNo,
-            Description: $"取消 {orig.No}", Dept: orig.Dept, Project: orig.Project, ReasonCode: r?.ReasonCode));
+            Description: $"取消 {orig.No}", Dept: orig.Dept, Project: orig.Project, ReasonCode: r?.ReasonCode, CurrencyRate: orig.EnteredRate, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo));
         cm.AppliesToDocId = DocId.From(orig.Id);
         var e = CvEntries.First(x => x.Side == side && x.DocId == cm.Id && x.DocNo == cm.No);
         ApplySet(cm, e, [new ApplyTarget(entry)], cm.Date, NextApplicationNo());
@@ -198,8 +204,8 @@ public partial class GlBook
         if (entries.Count == 0) throw new ArgumentException($"{no} 不是发票或费用单，没有可更新的字段");
         if ((r.DueDate != null || r.PmtDiscountDate != null) && entries.Any(e => !e.Open))
             throw new ArgumentException($"{no} 已经结清，到期日和折扣日期不能再改");
-        if (r.PmtDiscountDate is { } pd && pd < d.Date) throw new ArgumentException("付款折扣日期早于单据日期");
-        if (r.DueDate is { } due && due < d.Date) throw new ArgumentException("到期日早于单据日期");
+        if (r.PmtDiscountDate is { } pd && pd < (d.DocumentDate ?? d.Date)) throw new ArgumentException("付款折扣日期早于单据日期");
+        if (r.DueDate is { } due && due < (d.DocumentDate ?? d.Date)) throw new ArgumentException("到期日早于单据日期");
         if (r.ExternalDocNo != null) { d.ExtDocNo = r.ExternalDocNo; foreach (var e in entries) e.ExtDocNo = r.ExternalDocNo; }
         if (r.DueDate is { } dd) { d.DueDate = dd; foreach (var e in entries) e.DueDate = dd; }
         if (r.PmtDiscountDate is { } p) { d.PmtDiscDate = p; foreach (var e in entries) e.PmtDiscDate = p; }
@@ -221,11 +227,16 @@ public static class BillOps
         var cm = GlOps.Reverse(gl, no, new ReverseReq(r?.Date, null, r?.ReasonCode));
         var draft = new DocReq(orig.Kind == GlKind.SalesInvoice ? "sale" : "purchase", r?.Date ?? orig.Date,
             m.ContactById(orig.ContactId)?.Name, m.LocName(orig.LocationId), null,
-            orig.Lines.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, l.Qty, l.Price, null, null, 0, 0, null,
+            orig.Lines.Select(l => l.ItemId == 0 && l.AccountId != 0
+                // A purchase invoice's G/L account line comes back as an account line (account, amount with its sign, taxes, description).
+                ? new LineReq(null, l.Qty, l.Price, null, m.Code(l.AccountId), 0, 0, l.Memo == "" ? null : l.Memo,
+                    l.Dept, l.Project, Taxes: l.TaxIds.Select(id => m.Tax(id)!.Code).ToList(), LineDiscountPct: l.LineDiscountPct)
+                : new LineReq(m.ItemById(l.ItemId)!.Name, l.Qty, l.Price, null, null, 0, 0, null,
                 l.Dept, l.Project, Lot: l.LotNo, Serial: l.SerialNo, Expiry: l.Expiry,
-                Taxes: l.TaxIds.Select(id => m.Tax(id)!.Code).ToList())).ToList(),
+                Taxes: l.TaxIds.Select(id => m.Tax(id)!.Code).ToList(), LineDiscountPct: l.LineDiscountPct)).ToList(),
             orig.Dept, orig.Project, null, null, orig.Currency == "" ? null : orig.Currency, orig.PaymentTerms == "" ? null : orig.PaymentTerms,
-            null, orig.ExtDocNo == "" ? null : orig.ExtDocNo);
+            null, orig.ExtDocNo == "" ? null : orig.ExtDocNo, DocumentDate: orig.DocumentDate, CurrencyRate: orig.EnteredRate,
+            PricesIncludeTax: orig.PricesIncludeTax, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo);
         return (cm, draft);
     }
 }

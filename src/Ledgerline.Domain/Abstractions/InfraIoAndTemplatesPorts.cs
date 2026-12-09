@@ -151,15 +151,19 @@ public sealed record SpreadsheetImportResult(
     List<ImportRowError> Errors,
     List<string> PreviewLines);
 
+/// 从导入文件里读出的一行：表格里的行号，和「规整后的表头 → 单元格」。只是文件内容，不碰账本。
+public sealed record SpreadsheetRow(int RowNumber, IReadOnlyDictionary<string, string> Values);
+
 /// Validates and imports CSV (RFC 4180) or Excel SpreadsheetML XML batches into a book.
-/// 只做技术活，不查权限、不记审计（在应用层做）。
+/// 只做技术活，不查权限、不记审计（在应用层做）。读文件和写账本分开：
+/// Parse 只读文件内容；Apply 拿到的是统一入口交来的账本（锁、操作人、保存、审计都由入口负责）。
 public interface ISpreadsheetImporter
 {
-    SpreadsheetImportResult Import(
-        int bookId,
-        ImportEntityKind kind,
-        string content,
-        bool dryRun = true);
+    /// 把 CSV / Excel XML 内容读成数据行（不碰账本）。内容为空或读不出数据行时抛 ArgumentException。
+    IReadOnlyList<SpreadsheetRow> Parse(string content);
+
+    /// 把读好的数据行写进这本账（dryRun 时只校验、出预览，不改账本）。
+    SpreadsheetImportResult Apply(GlBook gl, ImportEntityKind kind, IReadOnlyList<SpreadsheetRow> rows, bool dryRun);
 }
 
 // =============================================================================
@@ -228,5 +232,7 @@ public sealed record ConfigPackageApplyResult(
 public interface IConfigPackageService
 {
     ConfigPackageSnapshot ExportBookPackage(int bookId, string packageCode, string name);
-    ConfigPackageApplyResult ApplyPackage(int bookId, ConfigPackageSnapshot pkg, bool dryRun = false);
+
+    /// 把配置包应用到统一入口交来的账本（dryRun 时只出预览，不改账本）。锁、操作人、保存、审计都由入口负责。
+    ConfigPackageApplyResult ApplyPackage(GlBook gl, int bookId, string bookCode, ConfigPackageSnapshot pkg, bool dryRun);
 }

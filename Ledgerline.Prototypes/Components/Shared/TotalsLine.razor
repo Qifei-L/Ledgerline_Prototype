@@ -1,0 +1,34 @@
+@* A document's totals as posting would make them (Ledgerline.Application.Trade.DocTotalsView, from a trial posting):
+   不含税金额, 税额, 含税合计; a foreign-currency document also in 本位币. Without totals (posted, or not computed) only the
+   lines' amount; when the document cannot post yet, the reason is the tooltip and only the lines' amount shows. *@
+<span class="ll-count-sum">
+    @if (Totals is not { } t)
+    {
+        <span>@(Included ? "金额（含税）" : "金额（不含税）") <b>@LineNet.ToString("N2")</b></span>
+    }
+    else if (t.Error != null)
+    {
+        <span title="@t.Error">行金额合计 <b>@t.LineNet.ToString("N2")</b>@Cur(t)　<span class="muted">税额、含税合计：单据能过账时显示</span></span>
+    }
+    else if (t.Currency == null)
+    {
+        <span>不含税金额 <b>@(t.NetLcy?.ToString("N2"))</b>　税额 <b>@(t.TaxLcy?.ToString("N2"))</b>　含税合计 <b>@(t.GrossLcy?.ToString("N2"))</b></span>
+    }
+    else
+    {
+        <span>
+            行金额合计 <b>@t.LineNet.ToString("N2")</b>@Cur(t)　含税合计 <b>@(t.Gross?.ToString("N2"))</b>@Cur(t)
+            　本位币：不含税 <b>@(t.NetLcy?.ToString("N2"))</b>　税额 <b>@(t.TaxLcy?.ToString("N2"))</b>　含税 <b>@(t.GrossLcy?.ToString("N2"))</b>
+        </span>
+    }
+</span>
+
+@code {
+    [Parameter] public Ledgerline.Application.Trade.DocTotalsView? Totals { get; set; }
+    /// Shown when there are no totals: the lines' amount before tax.
+    [Parameter] public decimal LineNet { get; set; }
+    /// 价格含税的单据：行金额是含税的。
+    [Parameter] public bool Included { get; set; }
+
+    static string Cur(Ledgerline.Application.Trade.DocTotalsView t) => t.Currency == null ? "" : $" {t.Currency}";
+}

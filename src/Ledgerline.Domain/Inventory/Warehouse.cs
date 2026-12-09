@@ -17,6 +17,12 @@ public class PhysCount
     public PhysCountStatus Status { get; set; }
     /// The adjustment document the count posted (blank while open, or when nothing differed).
     public string PostedDocNo { get; set; } = "";
+    /// 原因代码、部门、项目：带到盘点生成的调整单据上。
+    public string? ReasonCode { get; set; }
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    /// 对方科目（盘盈盘亏记到哪个科目），会计选；0 = 按一般过账设置的存货调整科目。
+    public int OffsetAccountId { get; set; }
     public List<PhysCountLine> Lines { get; set; } = new();
 }
 
@@ -28,6 +34,8 @@ public class PhysCountLine
     public string? SerialNo { get; set; }
     public decimal QtyCalculated { get; set; }
     public decimal QtyCounted { get; set; }
+    /// 盘盈行的单位成本（入库按它）；空 = 按商品当前单位成本。盘亏行按库存成本出库，不用它。
+    public decimal? UnitCost { get; set; }
     public decimal Difference => QtyCounted - QtyCalculated;
 }
 
@@ -91,7 +99,10 @@ public partial class BcMaster
 }
 
 public record PhysCountReq(DateTime Date, string Location, List<string>? Items = null, bool IncludeZero = false);
-public record PhysCountLineReq(int LineNo, decimal QtyCounted);
+/// UnitCost：盘盈行的单位成本，空 = 按商品当前单位成本。
+public record PhysCountLineReq(int LineNo, decimal QtyCounted, decimal? UnitCost = null);
+/// 盘点单表头：原因代码、部门、项目、对方科目（科目代码，空 = 按一般过账设置的存货调整科目）。
+public record PhysCountHeaderReq(string? ReasonCode = null, string? Dept = null, string? Project = null, string? OffsetAccount = null);
 public record BomReq(string Item, List<BomLineReq> Lines);
 public record BomLineReq(string Item, decimal QtyPer);
 public record AssemblyComponentTrackReq(string Item, string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null);
@@ -159,10 +170,29 @@ public static class WarehouseOps
         foreach (var l in lines)
         {
             if (l.QtyCounted < 0) throw new ArgumentException("实盘数量不能小于 0");
+            if (l.UnitCost < 0) throw new ArgumentException("单位成本不能是负数");
             var line = c.Lines.FirstOrDefault(x => x.LineNo == l.LineNo) ?? throw new ArgumentException($"{no} 没有第 {l.LineNo} 行");
             line.QtyCounted = l.QtyCounted;
+            line.UnitCost = l.UnitCost;
         }
         DraftLog.Changed(gl.M, "盘点单", c.No, before, c);
+        return c;
+    }
+
+    /// 盘点单表头：原因代码、部门、项目、对方科目。保存时只查原因代码和科目存在；过账时由 GlOps 按调整单据检查。
+    public static PhysCount SetCountHeader(GlBook gl, string no, PhysCountHeaderReq r)
+    {
+        var m = gl.M;
+        var c = OpenCount(m, no);
+        var reason = string.IsNullOrWhiteSpace(r.ReasonCode) ? null : r.ReasonCode.Trim();
+        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
+        var offset = string.IsNullOrWhiteSpace(r.OffsetAccount) ? 0 : m.AccByCode(r.OffsetAccount.Trim());
+        var before = DraftLog.Snap(m, c);
+        c.ReasonCode = reason;
+        c.Dept = string.IsNullOrWhiteSpace(r.Dept) ? null : r.Dept.Trim();
+        c.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
+        c.OffsetAccountId = offset;
+        DraftLog.Changed(m, "盘点单", c.No, before, c);
         return c;
     }
 
@@ -183,9 +213,13 @@ public static class WarehouseOps
         var diffs = c.Lines.Where(l => l.Difference != 0).ToList();
         if (diffs.Count > 0)
         {
+            var offset = c.OffsetAccountId == 0 ? null : m.Code(c.OffsetAccountId);
             var req = new DocReq("adjustment", c.Date, null, m.LocName(c.LocationId), null,
                 diffs.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, l.Difference, 0, null, null, 0, 0, $"盘点 {c.No}",
-                    Lot: l.LotNo, Serial: l.SerialNo)).ToList());
+                    Lot: l.LotNo, Serial: l.SerialNo,
+                    CostAmount: l.Difference > 0 && l.UnitCost is decimal uc ? uc * l.Difference : null,
+                    OffsetAccount: offset)).ToList(),
+                Dept: c.Dept, Project: c.Project, ReasonCode: c.ReasonCode);
             var d = GlOps.Post(gl, req);
             d.Origin = $"盘点 {c.No}";
             c.PostedDocNo = d.No;

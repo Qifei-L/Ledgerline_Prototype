@@ -1,0 +1,130 @@
+@implements IDisposable
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+@* 草稿单据的自动保存（凭证单、收货单 / 发货单、调拨单、实物盘点、存货重估共用）。页面每改一处调 Edited()：停手约一秒后存；
+   离开字段、加行删行、选了下拉框调 EditedNow()（或 Flush()）马上存；在应用里离开页面前也先存；过账前页面先 Flush()。
+   存什么由页面的 Save 决定（经应用层写草稿），这里只管什么时候存，并在按钮旁显示「正在保存… / 已保存 / 保存失败：…」。
+   新单据第一次存下后，页面调 UseUrl 把地址换成草稿自己的地址：不走页面跳转，焦点、滚动位置和已输入的内容都不动。 *@
+@if (_state != SaveState.Idle)
+{
+    <span class="ll-autosave @(_state == SaveState.Failed ? "ll-neg" : "")" title="@_error">@Text</span>
+}
+
+@code {
+    /// 存一次草稿：成功（或没有要存的）返回 null，失败返回给会计看的原因。
+    [Parameter, EditorRequired] public Func<string?> Save { get; set; } = default!;
+    /// 每次存完调用（页面借此刷新：新单号、状态等）。
+    [Parameter] public EventCallback AfterSave { get; set; }
+    /// 停手多久后保存（毫秒）。
+    [Parameter] public int DelayMs { get; set; } = 1000;
+
+    enum SaveState { Idle, Pending, Saved, Failed }
+
+    SaveState _state;
+    string? _error;
+    bool _dirty;
+    System.Threading.Timer? _timer;
+    IDisposable? _leaving;
+
+    string Text => _state switch
+    {
+        SaveState.Pending => "正在保存…",
+        SaveState.Saved => "已保存",
+        SaveState.Failed => $"保存失败：{_error}",
+        _ => ""
+    };
+
+    /// 有没有改了还没存的。
+    public bool Dirty => _dirty;
+
+    /// 上次没存上的原因（存上了为 null）。
+    public string? Error => _state == SaveState.Failed ? _error : null;
+
+    /// 改了一处（还在输入）：停手 DelayMs 后保存。
+    public void Edited()
+    {
+        _dirty = true;
+        _state = SaveState.Pending;
+        _timer?.Dispose();
+        _timer = new System.Threading.Timer(_ => _ = InvokeAsync(FromTimer), null, DelayMs, Timeout.Infinite);
+        StateHasChanged();
+    }
+
+    /// 改了一处，马上保存（选了下拉框、加行删行）。
+    public void EditedNow()
+    {
+        _dirty = true;
+        Flush();
+    }
+
+    /// 有没存的就马上存；返回存好了没有（没有要存的也算存好）。过账前、离开字段时调。
+    public bool Flush()
+    {
+        _timer?.Dispose();
+        _timer = null;
+        if (!_dirty) return true;
+        _dirty = false;
+        string? err;
+        try { err = Save(); }
+        catch (Exception ex) { err = ex.Message; }
+        _error = err;
+        _state = err == null ? SaveState.Saved : SaveState.Failed;
+        if (err != null) _dirty = true;
+        StateHasChanged();
+        return err == null;
+    }
+
+    /// 换了一张单据（或刚过账、删除）：不再有要存的，状态清空。
+    public void Reset()
+    {
+        _timer?.Dispose();
+        _timer = null;
+        _dirty = false;
+        _state = SaveState.Idle;
+        _error = null;
+        StateHasChanged();
+    }
+
+    /// 新草稿存下后，把浏览器地址换成它自己的地址（不跳转页面）。
+    public void UseUrl(string url) => _ = ReplaceUrl(url);
+
+    async Task ReplaceUrl(string url)
+    {
+        try { await JS.InvokeVoidAsync("llReplaceUrl", Nav.ToAbsoluteUri(url).ToString()); }
+        catch (Exception) { /* 页面已关：地址不用换了 */ }
+    }
+
+    async Task FromTimer()
+    {
+        if (!_dirty) return;
+        Flush();
+        await AfterSave.InvokeAsync();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // 在应用里离开（点链接、返回）：先把没存的存下，不拦、不问。
+        if (firstRender) _leaving = Nav.RegisterLocationChangingHandler(Leaving);
+    }
+
+    async ValueTask Leaving(LocationChangingContext ctx)
+    {
+        if (!_dirty) return;
+        Flush();
+        await AfterSave.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        _leaving?.Dispose();
+        _timer?.Dispose();
+        _timer = null;
+        // 关掉标签页、断线时还有没存的（停手不到一秒）：最后存一次。
+        if (_dirty)
+        {
+            try { _dirty = false; Save(); }
+            catch (Exception) { }
+        }
+    }
+}

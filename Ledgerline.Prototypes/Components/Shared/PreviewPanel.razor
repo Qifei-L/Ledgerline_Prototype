@@ -41,7 +41,7 @@
                         @{ var names = Ledger.Names(Book.Me, Permissions.BooksRead); var accLabels = Preview.Dtl.Select(d => d.OffsetAccountId).Distinct().Where(id => id != 0).ToDictionary(id => id, id => names.Acc(id)); }
                         @foreach (var x in Preview.Dtl)
                         {
-                            <tr><td>@x.Side.Text()</td><td>#@x.EntryNo</td><td>@x.Type.Text()@(x.Unapplied ? "（撤销）" : "")</td><td>@x.DocNo</td><td>@x.Currency</td>
+                            <tr><td>@x.Side.Text()</td><td>#@x.EntryNo</td><td>@x.Type.Text()@(x.Unapplied ? "（冲销）" : "")</td><td>@x.DocNo</td><td>@x.Currency</td>
                                 <td style="text-align:right">@x.Amount.ToString("N2")</td><td style="text-align:right">@x.AmountLcy.ToString("N2")</td>
                                 <td>@(x.AppliedEntryNo == 0 ? "" : $"#{x.AppliedEntryNo}")</td><td>@(x.OffsetAccountId == 0 ? "" : accLabels[x.OffsetAccountId])</td></tr>
                         }

@@ -25,6 +25,7 @@
                     </Field>
                 }
                 <Field Label="过账日期" Value="@d.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
+                @if (d.DocumentDate != null && d.DocumentDate != d.Date) { <Field Label="单据日期" Value="@d.DocumentDate.Value.ToString("yyyy-MM-dd")" /> }
                 @if (d.VatDate != null && d.VatDate != d.Date) { <Field Label="增值税日期" Value="@d.VatDate.Value.ToString("yyyy-MM-dd")" /> }
                 @if (d.ExtDocNo != "") { <Field Label="@(sale ? "外部单据号" : receipt ? "供应商送货单号" : "供应商发票号")" Value="@d.ExtDocNo" /> }
                 @if (d.Kind == GlKind.Transfer)
@@ -38,8 +39,10 @@
                 @if (d.Dept != null) { <Field Label="部门" Value="@d.Dept" /> }
                 @if (d.Project != null) { <Field Label="项目" Value="@d.Project" /> }
                 @if (d.ReasonCode != null) { <Field Label="原因代码" Value="@d.ReasonCode" /> }
+                @if (d.Salesperson != null) { <Field Label="@(sale ? "销售员" : "采购员")" Value="@d.Salesperson" /> }
                 @if (d.Origin != "") { <Field Label="来源" Value="@d.Origin" /> }
             </FastTab>
+            <AddressSection ReadOnly="true" Sales="sale" ShipTo="@d.ShipTo" BillTo="@d.BillTo" />
             <FastTab Title="行" Wide="true">
                 @if (d.Kind == GlKind.Journal)
                 {
@@ -67,7 +70,8 @@
             {
                 <FastTab Title="开票明细">
                     <Field Label="币种" Value="@(d.Currency == "" ? $"{v.BaseCurrency}（本位币）" : d.Currency)" />
-                    @if (d.Currency != "") { <Field Label="汇率" Value="@($"1 {d.Currency} = {d.Rate:0.######} {v.BaseCurrency}")" Tip="行上的单价是外币；总账按这个汇率折成本位币" /> }
+                    @if (d.Currency != "") { <Field Label="@(d.EnteredRate != null ? "汇率（手填）" : "汇率")" Value="@($"1 {d.Currency} = {d.Rate:0.######} {v.BaseCurrency}")" Tip="行上的单价是外币；总账按这个汇率折成本位币" /> }
+                    @if (d.PricesIncludeTax) { <Field Label="价格含税" Value="是" Tip="行上的单价、行金额含税，税从里面倒算" /> }
                     @if (d.PaymentTerms != "") { <Field Label="付款条件" Value="@d.PaymentTerms" /> }
                     @if (d.DueDate != null) { <Field Label="到期日" Value="@d.DueDate.Value.ToString("yyyy-MM-dd")" /> }
                     @if (d.PmtDiscDate != null) { <Field Label="付款折扣日期" Value="@d.PmtDiscDate.Value.ToString("yyyy-MM-dd")" /> }
@@ -85,6 +89,7 @@
                     <MudLink OnClick="@(() => DocNavPopup.Open(d.No, d.Date))" Typo="Typo.inherit">查找分录</MudLink>
                 </Field>
             </FastTab>
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Posted" No="@d.No" />
         </ChildContent>
         <FactBoxes>
             <CardFactBox Title="过账">
@@ -101,14 +106,7 @@
                 <div class="ll-fb-links">
                     <MudLink OnClick="@(() => DocNavPopup.Open(d.No, d.Date))" Typo="Typo.inherit">查找分录</MudLink>
                 </div>
-                @if (d.AppliesToDocId == 0 && v.CorrectedBy == null && d.Origin == "" && !receipt && d.Lines.All(l => l.ChargeNo == null && l.ReceiptIleNo == 0))
-                {
-                    <div class="mt-2">
-                        <MudButton OnClick="@(() => Preview(d.Id))" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">
-                            预览@(d.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销" })过账
-                        </MudButton>
-                    </div>
-                }
+                <PostedDocActions DocNo="@d.No" OnChanged="StateHasChanged" />
             </CardFactBox>
         </FactBoxes>
     </CardPage>
@@ -153,8 +151,9 @@ else
             l.ChargeNo ?? (l.ItemId != 0 ? ItemOf(l.ItemId)?.No : names.AccountCodes.GetValueOrDefault(l.AccountId)) ?? "",
             l.ChargeNo != null ? "/items/charges" : l.ItemId != 0 ? $"/gl/items/{l.ItemId}" : null,
             l.ChargeNo != null
-                ? (card.ChargeDescriptions.GetValueOrDefault(l.ChargeNo) ?? l.Memo)
-                : l.ItemId != 0 ? IName(l.ItemId)
+                ? (card.ChargeDescriptions.GetValueOrDefault(l.ChargeNo) is { } cd
+                    ? (string.IsNullOrWhiteSpace(l.Memo) ? cd : $"{cd} · {l.Memo}") : l.Memo)
+                : l.ItemId != 0 ? (string.IsNullOrWhiteSpace(l.Memo) ? IName(l.ItemId) : $"{IName(l.ItemId)} · {l.Memo}")
                 : (string.IsNullOrWhiteSpace(l.Memo) ? names.Acc(l.AccountId) : $"{names.Acc(l.AccountId)} · {l.Memo}"),
             ItemOf(l.ItemId)?.Unit ?? "",
             l.ReceiptIleNo == 0 ? "" : card.Iles[l.ReceiptIleNo].DocNo,
@@ -191,10 +190,6 @@ else
             $"{es.FirstOrDefault()?.No} – {es.LastOrDefault()?.No}", es.Sum(e => e.Debit),
             card.PostedBy, card.PostedAt);
     }
-
-    /// 冲销预览：试过账一遍再全部退回，不保存。
-    void Preview(int docId) =>
-        _preview = Ledger.CorrectionPreview(Book.Me, docId);
 
     static string En(GlKind k) => k switch
     {
@@ -265,7 +260,8 @@ else
             DataCol<ItemRow>.Text("receipt", "收货单", r => r.Receipt, MinWidth: 80,
                 Href: r => r.ReceiptHref, Default: d.Lines.Any(l => l.ReceiptIleNo != 0)),
             DataCol<ItemRow>.Number("price", included ? "单价（含税）" : "单价（不含税）", r => r.L.Price, Format: "N2"),
-            DataCol<ItemRow>.Number("amount", included ? "行金额（含税）" : "行金额（不含税）", r => Money.Round(r.L.Qty * r.L.Price, dec), Format: "N2", Sum: true),
+            DataCol<ItemRow>.Number("disc", "折扣%", r => r.L.LineDiscountPct, Format: "0.##", Default: d.Lines.Any(l => l.LineDiscountPct != 0)),
+            DataCol<ItemRow>.Number("amount", included ? "行金额（含税）" : "行金额（不含税）", r => GlBook.LineAmount(Math.Abs(r.L.Qty), r.L.Price, r.L.LineDiscountPct, dec) * Math.Sign(r.L.Qty), Format: "N2", Sum: true),
             DataCol<ItemRow>.Text("tax", "税种", r => r.Tax, Default: d.Kind is not (GlKind.Adjustment or GlKind.Transfer or GlKind.PurchaseReceipt)),
             DataCol<ItemRow>.Text("lot", "批号 / 序列号", r => r.L.LotNo ?? r.L.SerialNo ?? "", Default: d.Lines.Any(l => l.LotNo != null || l.SerialNo != null)),
             DataCol<ItemRow>.Text("dept", "部门", r => r.L.Dept ?? "", Default: false),

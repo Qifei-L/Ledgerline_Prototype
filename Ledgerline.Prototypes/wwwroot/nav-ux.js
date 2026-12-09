@@ -1,3 +1,9 @@
+// AutoSave: a new draft gets its own address without a page navigation (that would move focus and scroll to the top).
+// Blazor's own history state is kept, so back / forward keep working.
+window.llReplaceUrl = function (url) {
+    history.replaceState(history.state, '', url);
+};
+
 // Top nav menus open on hover by CSS; this only nudges a menu left when it would run past the window's right edge.
 (function () {
     let last = null;

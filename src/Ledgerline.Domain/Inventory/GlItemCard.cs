@@ -54,7 +54,7 @@ public partial class GlBook
         foreach (var d in Docs.Where(d => d.Posted && d.Date >= from && d.Date <= to))
             foreach (var l in d.Lines.Where(l => l.ItemId == i.Id))
             {
-                var net = Money.Round(Math.Abs(l.Qty) * l.Price);
+                var net = LineAmount(Math.Abs(l.Qty), l.Price, l.LineDiscountPct, Money.Decimals);
                 switch (d.Kind)
                 {
                     case GlKind.SalesInvoice: sales += net; sold += l.Qty; saleDocs.Add(d.Id); break;

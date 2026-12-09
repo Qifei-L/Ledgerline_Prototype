@@ -4,6 +4,7 @@
 @inject DocNavPopup DocNavPopup
 @inject UiBook Book
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
+@inject Ledgerline.Application.Ledger.FinReportApp FinReports
 
 @* Top navigation: module tabs whose menus open on hover by CSS alone (no server round trip), each menu laid out in columns,
    with the module's recently visited pages on top. A tab click opens the module's first page. AI 对话 (the home page) comes first. *@
@@ -99,6 +100,18 @@
                     <div class="ll-menu-grp">@g.Key</div>
                     @foreach (var p in g)
                     {
+                        @* 财务报表: each of the book's reports by its own name, in the book's order, instead of the one list link. *@
+                        if (p.Path == FinReportsPath && FinReportLinks() is { Count: > 0 } reps)
+                        {
+                            foreach (var r in reps)
+                            {
+                                var href = $"{FinReportsPath}/{Uri.EscapeDataString(r.Name)}";
+                                <a href="@href" class="ll-mega-link @(IsAt(href) ? "active" : "")" title="@(r.Description != "" ? r.Description : p.What)">
+                                    <MudIcon Icon="@p.Icon" Class="ll-mega-icon" />@r.Name
+                                </a>
+                            }
+                            continue;
+                        }
                         <a href="@p.Path" class="ll-mega-link @(p == Current ? "active" : "") @(PageMap.IsTodo(p) ? "todo" : "")" title="@(PageMap.IsTodo(p) ? "未做：" + p.What : p.What)">
                             <MudIcon Icon="@p.Icon" Class="ll-mega-icon" />@p.Name
                         </a>
@@ -107,6 +120,32 @@
             }
         </div>
     };
+
+    const string FinReportsPath = "/gl/financial-reports";
+    List<Ledgerline.Application.Ledger.FinReportView>? _finReports;
+    int? _finReportsBook;
+
+    /// The current book's financial reports for the 总账 menu, read once per book: on the first render that needs them, and again
+    /// only when the selected book is a different one. Empty (the menu then keeps the one 财务报表 link) without ReportsRead or when
+    /// the book has no reports.
+    List<Ledgerline.Application.Ledger.FinReportView> FinReportLinks()
+    {
+        try
+        {
+            if (!Book.SignedIn) return [];
+            var book = Book.Me.BookId;
+            if (_finReports == null || _finReportsBook != book)
+            {
+                _finReportsBook = book;
+                _finReports = Book.Can(Permissions.ReportsRead) ? FinReports.Reports(Book.Me).ToList() : [];
+            }
+            return _finReports;
+        }
+        catch (Exception) { return []; }
+    }
+
+    /// The address is this link's (report names compare unescaped).
+    bool IsAt(string href) => Uri.UnescapeDataString(PageMap.PathOf(Nav.Uri)) == Uri.UnescapeDataString(href);
 
     record ItemHit(int Id, string No, string Name, string Barcode);
     record Hit(PageInfo? Page, string? Doc, ItemHit? Item = null);

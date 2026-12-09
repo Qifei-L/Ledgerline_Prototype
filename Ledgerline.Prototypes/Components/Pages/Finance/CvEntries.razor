@@ -122,6 +122,8 @@
     [
         DataCol<CvEntry>.Int("no", "分录号", e => e.No, Href: e => Ui.EntryLink(side, e.No), Id: true),
         DataCol<CvEntry>.Date("date", "过账日期", e => e.Date),
+        DataCol<CvEntry>.Date("docDate", "单据日期", e => e.DocumentDate ?? e.Date, Default: false),
+        DataCol<CvEntry>.Text("person", "销售员 / 采购员", e => e.Salesperson ?? "", Default: false),
         DataCol<CvEntry>.Text("docType", "凭证类型", e => e.DocType.Text(), MinWidth: 70),
         DataCol<CvEntry>.Text("docNo", "单据号", e => e.DocNo, MinWidth: 90, Href: e => _x[e].DocHref),
         DataCol<CvEntry>.Text("name", side.Text(), e => _x[e].Name, MinWidth: 140, Href: e => $"{Ui.PartyPath(side)}/{e.ContactId}"),

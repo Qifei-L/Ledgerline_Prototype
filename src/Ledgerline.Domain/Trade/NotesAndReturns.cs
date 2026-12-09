@@ -88,14 +88,34 @@ public class NoteDraft
     public NoteDocKind Kind { get; set; }
     public ContactId ContactId { get; set; }
     public DateTime Date { get; set; }
+    /// 单据日期（空 = 过账日期）：借项通知单的到期日从它算。
+    public DateTime? DocumentDate { get; set; }
     public LocationId LocationId { get; set; }
     public string Currency { get; set; } = "";
+    /// 汇率（外币才有；空 = 过账日期的汇率表汇率）。
+    public decimal? CurrencyRate { get; set; }
+    /// 价格含税（过账时倒算税；false = 不含税）。
+    public bool PricesIncludeTax { get; set; }
+    /// 销售员 / 采购员代码（空 = 没有）。
+    public string? Salesperson { get; set; }
+    /// 地址快照：收货地址 / 开票地址（采购：收货地址 / 供应商地址）。
+    public string? ShipTo { get; set; }
+    public string? BillTo { get; set; }
     public string ExtDocNo { get; set; } = "";
     public string AppliesToDocNo { get; set; } = "";
     public string ReasonCode { get; set; } = "";
     public bool ExactCostReversing { get; set; } = true;
+    /// 单据上的部门 / 项目（覆盖默认）、增值税日期（空 = 过账日期）、备注：过账时带到单据上。
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    public DateTime? VatDate { get; set; }
+    public string Comment { get; set; } = "";
+    /// 到期日（只用于借项通知单；空 = 按往来方的付款条件算）。
+    public DateTime? DueDate { get; set; }
     public NoteStatus Status { get; set; } = NoteStatus.Draft;
     public string PostedDocNo { get; set; } = "";
+    /// 更正自: the posted note this draft corrects (posting it 冲销es that note first, in the same write).
+    public string? CorrectsDocNo { get; set; }
     public List<NoteDraftLine> Lines { get; set; } = new();
 }
 
@@ -110,6 +130,8 @@ public class NoteDraftLine
     public string Description { get; set; } = "";
     public decimal Qty { get; set; } = 1m;
     public decimal UnitPrice { get; set; }
+    /// 行折扣 %（商品行、附加费行；0 = 没有）。
+    public decimal LineDiscountPct { get; set; }
     public decimal Amount { get; set; }
     public List<int> TaxIds { get; set; } = new();
     public string? LotNo { get; set; }
@@ -172,6 +194,8 @@ public class ReturnOrderLine
     public int ItemId { get; set; }
     public decimal Qty { get; set; }
     public decimal UnitPrice { get; set; }
+    /// 行折扣 %（0 = 没有）。
+    public decimal LineDiscountPct { get; set; }
     public List<int> TaxIds { get; set; } = new();
     public decimal QtyReturned { get; set; }
     public decimal QtyCredited { get; set; }
@@ -194,15 +218,33 @@ public class ReturnOrder
     public ReturnOrderSide Side { get; set; }
     public ContactId ContactId { get; set; }
     public DateTime Date { get; set; }
+    /// 单据日期（空 = 过账日期）：收货 / 发货 / 开贷项过账出的单据都带上。
+    public DateTime? DocumentDate { get; set; }
     public LocationId LocationId { get; set; }
     public string Currency { get; set; } = "";
+    /// 汇率（外币才有；空 = 各次过账日期的汇率表汇率）。
+    public decimal? CurrencyRate { get; set; }
+    /// 价格含税（贷项过账时倒算税；false = 不含税）。
+    public bool PricesIncludeTax { get; set; }
+    /// 销售员 / 采购员代码（空 = 没有）：收货 / 发货 / 贷项的单据都带上它。
+    public string? Salesperson { get; set; }
+    /// 地址快照：收货地址 / 开票地址（采购：收货地址 / 供应商地址）；收货 / 发货 / 贷项的单据都带上。
+    public string? ShipTo { get; set; }
+    public string? BillTo { get; set; }
     public string ExtDocNo { get; set; } = "";
     public string OrigInvoiceNo { get; set; } = "";
     public string ReasonCode { get; set; } = "";
     public bool ExactCostReversing { get; set; } = true;
+    /// 单据上的部门 / 项目、增值税日期（只用于开出的贷项通知单）、备注：收货 / 发货 / 开贷项过账时带到单据上。
+    public string? Dept { get; set; }
+    public string? Project { get; set; }
+    public DateTime? VatDate { get; set; }
+    public string Comment { get; set; } = "";
     public ReturnOrderStatus Status { get; set; } = ReturnOrderStatus.Open;
     public List<ReturnOrderLine> Lines { get; set; } = new();
     public List<string> PostedDocs { get; set; } = new();
+    /// 还没收货 / 发货 / 开贷项过：还能改、能删。
+    [JsonIgnore] public bool Editable => PostedDocs.Count == 0 && Lines.All(l => l.QtyReturned == 0m && l.QtyCredited == 0m);
 }
 
 public partial class BcMaster
@@ -233,7 +275,8 @@ public record NoteDraftLineReq(
     int? OrigLine = null,
     int? OrigIleNo = null,
     string? Dept = null,
-    string? Project = null);
+    string? Project = null,
+    decimal? LineDiscountPct = null);
 
 public record NoteDraftReq(
     string Side,
@@ -246,7 +289,18 @@ public record NoteDraftReq(
     string? ReasonCode = null,
     bool ExactCostReversing = true,
     List<NoteDraftLineReq>? Lines = null,
-    bool PostImmediately = false);
+    bool PostImmediately = false,
+    string? Dept = null,
+    string? Project = null,
+    DateTime? VatDate = null,
+    string? Comment = null,
+    DateTime? DueDate = null,
+    DateTime? DocumentDate = null,
+    decimal? CurrencyRate = null,
+    bool? PricesIncludeTax = null,
+    string? Salesperson = null,
+    string? ShipTo = null,
+    string? BillTo = null);
 
 public record CopyFromInvoiceReq(
     string InvoiceNo,
@@ -281,7 +335,9 @@ public record ReturnOrderLineReq(
     string? Serial = null,
     DateTime? Expiry = null,
     string? UnitOfMeasure = null,
-    string? VariantCode = null);
+    string? VariantCode = null,
+    int? OrigLine = null,
+    decimal? LineDiscountPct = null);
 
 public record ReturnOrderReq(
     string Side,
@@ -293,7 +349,17 @@ public record ReturnOrderReq(
     string? OrigInvoiceNo = null,
     string? ReasonCode = null,
     bool ExactCostReversing = true,
-    List<ReturnOrderLineReq>? Lines = null);
+    List<ReturnOrderLineReq>? Lines = null,
+    string? Dept = null,
+    string? Project = null,
+    DateTime? VatDate = null,
+    string? Comment = null,
+    DateTime? DocumentDate = null,
+    decimal? CurrencyRate = null,
+    bool? PricesIncludeTax = null,
+    string? Salesperson = null,
+    string? ShipTo = null,
+    string? BillTo = null);
 
 public record ReturnActionLineReq(
     int LineNo,
@@ -321,9 +387,206 @@ public static class NoteOps
             .DefaultIfEmpty(0).Max() + 1;
     }
 
+    /// 更正 of a posted note: a new draft copied from the draft it was posted from (same kind, party, date, invoice and lines).
+    public static NoteDraft CopyForCorrection(BcMaster m, NoteDraft src, string correctsNo)
+    {
+        var x = JsonSerializer.Deserialize<NoteDraft>(JsonSerializer.Serialize(src))!;
+        x.Id = m.NextId();
+        x.No = $"{src.Kind.DraftPrefix()}-{NextDraftNo(m, src.Kind):000}";
+        x.Status = NoteStatus.Draft;
+        x.PostedDocNo = "";
+        x.CorrectsDocNo = correctsNo;
+        m.NoteDrafts.Add(x);
+        DraftLog.Created(m, x.Kind.Text(), x.No);
+        return x;
+    }
+
     public static NoteDraft Draft(BcMaster m, string no) =>
         m.NoteDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase))
         ?? throw new NotFoundDomainException($"找不到单据草稿：{no}");
+
+    /// 原因代码要是账套里有的（空 = 不填），和其他单据一样。
+    internal static void RequireReason(BcMaster m, string? code)
+    {
+        if (!string.IsNullOrWhiteSpace(code) && m.ReasonCodes.All(x => x.Code != code.Trim()))
+            throw new ArgumentException($"找不到原因代码：{code.Trim()}");
+    }
+
+    static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// 保存草稿（页面边填边存）：no 空 = 新建，否则改这张还没过账的草稿。往来方、行上的商品 / 科目 / 附加费、数量、单价、金额
+    /// 都可以先空着，过账时才查（CheckForPost）；填了的要认得出来（往来方是这一边的、原发票、原因代码、仓库、币种、科目、税种、附加费存在）。
+    /// 数量、单价、金额不能是负数。商品行没填单价时按价格表取默认价；税没给（null）时按商品 / 附加费的默认税（和 BuildLines 一样），
+    /// 给了空列表就是不带税。
+    public static NoteDraft SaveNoteDraft(GlBook gl, NoteDocKind kind, string? no, NoteDraftReq r)
+    {
+        var m = gl.M;
+        NoteDraft? draft = null;
+        if (!string.IsNullOrWhiteSpace(no))
+        {
+            draft = Draft(m, no);
+            if (draft.Status != NoteStatus.Draft)
+                throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以修改");
+            if (draft.Kind != kind) throw new ValidationDomainException($"{draft.No} 是{draft.Kind.Text()}");
+        }
+        var isSales = kind.IsSales();
+        var contact = string.IsNullOrWhiteSpace(r.Contact) ? null : ResolveContact(m, r.Contact.Trim(), isSales);
+        var date = (r.Date ?? draft?.Date ?? gl.Today()).Date;
+        var currency = r.CurrencyCode ?? contact?.Currency ?? "";
+        if (currency != "") gl.Cur(currency);
+        if (!string.IsNullOrWhiteSpace(r.AppliesToDocNo)) ValidateReferenceInvoice(gl, kind, r.AppliesToDocNo.Trim());
+        RequireReason(m, r.ReasonCode);
+        var locId = string.IsNullOrWhiteSpace(r.Location)
+            ? (m.DefaultLocationForNew != 0 ? LocationId.From(m.DefaultLocationForNew) : LocationId.None)
+            : m.RequireLocationId(r.Location, $"{kind.Text()}保存");
+        var lines = DraftLines(gl, kind, contact, date, currency, r.Lines ?? [], draft);
+
+        Dictionary<string, string?>? before = null;
+        if (draft == null)
+        {
+            draft = new NoteDraft { Id = m.NextId(), No = $"{kind.DraftPrefix()}-{NextDraftNo(m, kind):000}", Kind = kind, Status = NoteStatus.Draft };
+            m.NoteDrafts.Add(draft);
+        }
+        else before = DraftLog.Snap(m, draft);
+        draft.ContactId = contact == null ? ContactId.None : ContactId.From(contact.Id);
+        draft.Date = date;
+        draft.DocumentDate = GlBook.DocDate(r.DocumentDate, date);
+        draft.LocationId = locId;
+        draft.Currency = currency;
+        draft.CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency);
+        draft.PricesIncludeTax = r.PricesIncludeTax == true;
+        draft.Salesperson = GlBook.PersonCode(m, r.Salesperson);
+        draft.ShipTo = GlBook.AddressText(r.ShipTo); draft.BillTo = GlBook.AddressText(r.BillTo);
+        draft.ExtDocNo = r.ExternalDocNo?.Trim() ?? "";
+        draft.AppliesToDocNo = r.AppliesToDocNo?.Trim() ?? "";
+        draft.ReasonCode = r.ReasonCode?.Trim() ?? "";
+        draft.ExactCostReversing = r.ExactCostReversing;
+        draft.Dept = Blank(r.Dept);
+        draft.Project = Blank(r.Project);
+        draft.VatDate = r.VatDate?.Date;
+        draft.Comment = r.Comment?.Trim() ?? "";
+        draft.DueDate = kind.IsDebitNote() ? r.DueDate?.Date : null;
+        draft.Lines = lines;
+        if (before == null) DraftLog.Created(m, kind.Text(), draft.No);
+        else DraftLog.Changed(m, kind.Text(), draft.No, before, draft);
+        return draft;
+    }
+
+    /// 草稿行（宽松）：没选的商品 / 科目 / 附加费记 0 / 空，过账时再查。
+    static List<NoteDraftLine> DraftLines(GlBook gl, NoteDocKind kind, Contact? contact, DateTime date, string currency, List<NoteDraftLineReq> reqLines, NoteDraft? old)
+    {
+        var m = gl.M;
+        var isSales = kind.IsSales();
+        var use = isSales ? TaxUse.Sale : TaxUse.Purchase;
+        var decimals = gl.DecimalsOf(currency);
+        var built = new List<NoteDraftLine>();
+        foreach (var l in reqLines)
+        {
+            var n = built.Count + 1;
+            var type = InferLineType(l);
+            if (type == "Charge" && !kind.IsDebitNote())
+                throw new ValidationDomainException($"第 {n} 行：商品附加费行只能用在借项通知单上");
+            if (l.Qty is < 0) throw new ValidationDomainException($"第 {n} 行数量不能小于 0");
+            if (l.UnitPrice is < 0) throw new ValidationDomainException($"第 {n} 行单价不能小于 0");
+            if (l.Amount is < 0) throw new ValidationDomainException($"第 {n} 行金额不能小于 0");
+            var given = l.Taxes != null ? ResolveExplicitTaxes(m, l.Taxes) : null;
+            var line = new NoteDraftLine
+            {
+                LineNo = n, LineType = type, Description = l.Description?.Trim() ?? "",
+                Dept = Blank(l.Dept), Project = Blank(l.Project)
+            };
+            if (type == "Account")
+            {
+                line.AccountId = string.IsNullOrWhiteSpace(l.Account) ? 0 : m.AccByCode(l.Account.Trim());
+                line.Qty = 1m;
+                line.Amount = Money.Round(l.Amount ?? 0m, decimals);
+                line.UnitPrice = line.Amount;
+                line.TaxIds = given ?? new List<int>();
+            }
+            else if (type == "Charge")
+            {
+                var ch = string.IsNullOrWhiteSpace(l.Charge) ? null : m.Charge(l.Charge.Trim());
+                line.ChargeNo = ch?.No;
+                line.Qty = l.Qty ?? 0m;
+                line.UnitPrice = l.UnitPrice ?? 0m;
+                line.LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct);
+                line.Amount = GlBook.LineAmount(line.Qty, line.UnitPrice, line.LineDiscountPct, decimals);
+                line.TaxIds = given ?? (ch == null ? new List<int>() : m.ResolveTaxes(ch.TaxIds, contact, use).Select(t => t.Id).ToList());
+                line.AssignToDocs = (l.AssignTo ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList();
+                line.AssignMethod = l.AssignMethod;
+            }
+            else
+            {
+                var item = string.IsNullOrWhiteSpace(l.Item) ? null : GlOps.FindItem(m, l.Item.Trim());
+                var was = old?.Lines.FirstOrDefault(x => x.LineNo == n && x.LineType == "Item");
+                line.ItemId = item?.Id ?? 0;
+                line.Qty = l.Qty ?? 0m;
+                line.UnitPrice = l.UnitPrice
+                    ?? (was != null && was.ItemId == line.ItemId && was.UnitPrice != 0m ? was.UnitPrice : DefaultPrice(gl, isSales, item, contact, currency, line.Qty, date));
+                line.LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct);
+                line.Amount = GlBook.LineAmount(line.Qty, line.UnitPrice, line.LineDiscountPct, decimals);
+                line.TaxIds = given ?? (item == null ? new List<int>()
+                    : m.ResolveTaxes(isSales ? item.SalesTaxIds : item.PurchaseTaxIds, contact, use).Select(t => t.Id).ToList());
+                line.LotNo = Blank(l.Lot);
+                line.SerialNo = Blank(l.Serial);
+                line.Expiry = l.Expiry;
+                line.UnitOfMeasure = Blank(l.UnitOfMeasure) ?? item?.Unit;
+                line.VariantCode = Blank(l.VariantCode);
+                line.OrigLine = item == null ? -1 : l.OrigLine ?? -1;
+                line.OrigIleNo = item == null ? 0 : l.OrigIleNo ?? 0;
+            }
+            built.Add(line);
+        }
+        return built;
+    }
+
+    /// 商品行没填单价时的默认价：价格表，否则（销售）商品价、（采购）最近直接成本 / 标准成本，和 BuildLines 一样；没选商品为 0。
+    static decimal DefaultPrice(GlBook gl, bool isSales, Item? item, Contact? contact, string currency, decimal qty, DateTime date)
+    {
+        if (item == null) return 0m;
+        var q = qty > 0m ? qty : 1m;
+        var cid = contact?.Id ?? 0;
+        return isSales
+            ? gl.PriceFor(OrderSide.Sales, item, cid, currency, q, date) ?? gl.EffectivePrice(item)
+            : gl.PriceFor(OrderSide.Purchase, item, cid, currency, q, date) ?? (gl.LastDirectCost(item) > 0m ? gl.LastDirectCost(item) : item.StandardCost);
+    }
+
+    /// 过账前要查的（保存草稿时不查）：往来方、至少一行、每行选了商品 / 科目 / 附加费且数量、金额大于 0、科目是过账科目、
+    /// 原因代码存在、有存货商品的贷项通知单要有仓库。
+    static void CheckForPost(GlBook gl, NoteDraft d, string? reasonOverride)
+    {
+        var m = gl.M;
+        var who = d.Kind.IsSales() ? "客户" : "供应商";
+        if (d.ContactId.IsNone || m.ContactById(d.ContactId) == null) throw new ValidationDomainException($"{d.No} 要选{who}");
+        if (d.Lines.Count == 0) throw new ValidationDomainException($"{d.No} 没有明细行，不能过账");
+        foreach (var l in d.Lines)
+        {
+            var n = l.LineNo;
+            if (l.LineType == "Account")
+            {
+                if (l.AccountId == 0) throw new ValidationDomainException($"第 {n} 行要选科目");
+                if (gl.InfoOf(l.AccountId).Type != AccType.Posting) throw new ValidationDomainException($"第 {n} 行的科目 {m.AccLabel(l.AccountId)} 不是过账科目");
+                if (l.Amount <= 0m) throw new ValidationDomainException($"第 {n} 行金额必须大于 0");
+            }
+            else if (l.LineType == "Charge")
+            {
+                if (!d.Kind.IsDebitNote()) throw new ValidationDomainException($"第 {n} 行：商品附加费行只能用在借项通知单上");
+                if (string.IsNullOrEmpty(l.ChargeNo)) throw new ValidationDomainException($"第 {n} 行要选商品附加费");
+                if (l.Qty <= 0m) throw new ValidationDomainException($"第 {n} 行数量必须大于 0");
+                if (l.Amount <= 0m) throw new ValidationDomainException($"第 {n} 行附加费金额必须大于 0");
+            }
+            else
+            {
+                var item = m.ItemById(l.ItemId) ?? throw new ValidationDomainException($"第 {n} 行要选商品");
+                if (l.Qty <= 0m) throw new ValidationDomainException($"第 {n} 行商品 {item.Name} 的数量必须大于 0");
+                if (l.Amount <= 0m) throw new ValidationDomainException($"第 {n} 行商品 {item.Name} 的金额必须大于 0");
+            }
+        }
+        RequireReason(m, string.IsNullOrWhiteSpace(reasonOverride) ? d.ReasonCode : reasonOverride);
+        if (!d.Kind.IsDebitNote() && d.LocationId.IsNone
+            && d.Lines.Any(l => l.LineType == "Item" && m.ItemById(l.ItemId)?.Type == ItemType.Inventory))
+            throw new ValidationDomainException($"{d.No} 有存货商品行，要选仓库");
+    }
 
     static Contact ResolveContact(BcMaster m, string key, bool isSales)
     {
@@ -524,6 +787,7 @@ public static class NoteOps
 
         if (!string.IsNullOrWhiteSpace(r.AppliesToDocNo))
             ValidateReferenceInvoice(gl, kind, r.AppliesToDocNo.Trim());
+        RequireReason(m, r.ReasonCode);
 
         var lines = BuildLines(gl, kind, contact, date, currency, reqLines);
         var locId = ResolveNoteLocation(m, kind, r.Location, lines);
@@ -535,12 +799,22 @@ public static class NoteOps
             Kind = kind,
             ContactId = ContactId.From(contact.Id),
             Date = date,
+            DocumentDate = GlBook.DocDate(r.DocumentDate, date),
             LocationId = locId,
             Currency = currency,
+            CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency),
+            PricesIncludeTax = r.PricesIncludeTax == true,
+            Salesperson = GlBook.PersonCode(m, r.Salesperson),
+            ShipTo = GlBook.AddressText(r.ShipTo), BillTo = GlBook.AddressText(r.BillTo),
             ExtDocNo = r.ExternalDocNo?.Trim() ?? "",
             AppliesToDocNo = r.AppliesToDocNo?.Trim() ?? "",
             ReasonCode = r.ReasonCode?.Trim() ?? "",
             ExactCostReversing = r.ExactCostReversing,
+            Dept = Blank(r.Dept),
+            Project = Blank(r.Project),
+            VatDate = r.VatDate?.Date,
+            Comment = r.Comment?.Trim() ?? "",
+            DueDate = kind.IsDebitNote() ? r.DueDate?.Date : null,
             Status = NoteStatus.Draft,
             Lines = lines
         };
@@ -563,6 +837,7 @@ public static class NoteOps
     {
         var m = gl.M;
         var orig = ValidateReferenceInvoice(gl, kind, r.InvoiceNo.Trim());
+        RequireReason(m, r.ReasonCode);
         var date = (r.Date ?? gl.Today()).Date;
         var decimals = gl.DecimalsOf(orig.Currency);
         var returned = kind.IsDebitNote() ? new Dictionary<int, decimal>() : gl.ReturnedQtys(orig);
@@ -614,9 +889,12 @@ public static class NoteOps
             Date = date,
             LocationId = LocationId.From(orig.LocationId),
             Currency = orig.Currency,
+            PricesIncludeTax = orig.PricesIncludeTax,
+            Salesperson = orig.Salesperson,
+            ShipTo = orig.ShipTo, BillTo = orig.BillTo,
             ExtDocNo = r.ExternalDocNo?.Trim() ?? orig.ExtDocNo,
             AppliesToDocNo = orig.No,
-            ReasonCode = r.ReasonCode?.Trim() ?? (kind.IsDebitNote() ? "PRICE-ADJ" : "RETURN"),
+            ReasonCode = r.ReasonCode?.Trim() ?? "",
             ExactCostReversing = r.ExactCostReversing,
             Status = NoteStatus.Draft,
             Lines = picks.Select((p, idx) =>
@@ -633,7 +911,8 @@ public static class NoteOps
                     Description = item.Name,
                     Qty = p.Qty,
                     UnitPrice = p.Orig.Price,
-                    Amount = Money.Round(p.Qty * p.Orig.Price, decimals),
+                    LineDiscountPct = p.Orig.LineDiscountPct,
+                    Amount = GlBook.LineAmount(p.Qty, p.Orig.Price, p.Orig.LineDiscountPct, decimals),
                     TaxIds = p.Orig.TaxIds.ToList(),
                     LotNo = p.Orig.LotNo,
                     SerialNo = p.Orig.SerialNo,
@@ -669,6 +948,7 @@ public static class NoteOps
         if (reqLines.Count == 0) throw new ValidationDomainException($"{draft.Kind.Text()}至少需要一行明细");
         if (!string.IsNullOrWhiteSpace(r.AppliesToDocNo))
             ValidateReferenceInvoice(gl, draft.Kind, r.AppliesToDocNo.Trim());
+        RequireReason(m, r.ReasonCode);
 
         var lines = BuildLines(gl, draft.Kind, contact, date, currency, reqLines);
         var locId = ResolveNoteLocation(m, draft.Kind, r.Location, lines);
@@ -676,12 +956,22 @@ public static class NoteOps
         var before = DraftLog.Snap(m, draft);
         draft.ContactId = ContactId.From(contact.Id);
         draft.Date = date;
+        draft.DocumentDate = GlBook.DocDate(r.DocumentDate, date);
         draft.LocationId = locId;
         draft.Currency = currency;
+        draft.CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency);
+        draft.PricesIncludeTax = r.PricesIncludeTax == true;
+        draft.Salesperson = GlBook.PersonCode(m, r.Salesperson);
+        draft.ShipTo = GlBook.AddressText(r.ShipTo); draft.BillTo = GlBook.AddressText(r.BillTo);
         draft.ExtDocNo = r.ExternalDocNo?.Trim() ?? "";
         draft.AppliesToDocNo = r.AppliesToDocNo?.Trim() ?? "";
         draft.ReasonCode = r.ReasonCode?.Trim() ?? "";
         draft.ExactCostReversing = r.ExactCostReversing;
+        draft.Dept = Blank(r.Dept);
+        draft.Project = Blank(r.Project);
+        draft.VatDate = r.VatDate?.Date;
+        draft.Comment = r.Comment?.Trim() ?? "";
+        draft.DueDate = draft.Kind.IsDebitNote() ? r.DueDate?.Date : null;
         draft.Lines = lines;
         DraftLog.Changed(m, draft.Kind.Text(), draft.No, before, draft);
         return draft;
@@ -702,25 +992,71 @@ public static class NoteOps
         var draft = Draft(m, no);
         if (draft.Status != NoteStatus.Draft)
             throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，不能重复过账");
-        if (draft.Lines.Count == 0)
-            throw new ValidationDomainException($"{draft.No} 没有明细行，不能过账");
+        CheckForPost(gl, draft, r?.ReasonCode);
+        if (draft.CorrectsDocNo is { } fix && !gl.InCorrection) return PostedDocOps.PostCorrection(gl, fix, () => PostNoteDraft(gl, no, r));
 
         var before = JsonSerializer.Serialize(draft);
         try
         {
             return gl.Atomic(() =>
             {
+                var d = PostDoc(gl, draft, r);
+                draft.Status = NoteStatus.Posted;
+                draft.PostedDocNo = d.No;
+                draft.Date = d.Date;
+                return (draft, d);
+            });
+        }
+        catch
+        {
+            var back = JsonSerializer.Deserialize<NoteDraft>(before)!;
+            draft.Status = back.Status;
+            draft.PostedDocNo = back.PostedDocNo;
+            draft.Date = back.Date;
+            throw;
+        }
+    }
+
+    /// 试过账一遍（不保存）：更正草稿连同先冲销原单一起试；给页面算税额、含税合计、本位币金额，和过账用同一条路。
+    public static PostingPreview PreviewNoteDraft(GlBook gl, string no)
+    {
+        var draft = Draft(gl.M, no);
+        if (draft.Status != NoteStatus.Draft)
+            throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}");
+        return gl.DryRun($"{draft.Kind.Text()} {draft.No}", () =>
+        {
+            CheckForPost(gl, draft, null);
+            return draft.CorrectsDocNo is { } fix
+                ? PostedDocOps.PostCorrection(gl, fix, () => PostDoc(gl, draft, null))
+                : PostDoc(gl, draft, null);
+        });
+    }
+
+    /// 按草稿生成并过账通知单（GlBook.Post），不动草稿本身。
+    static GlDoc PostDoc(GlBook gl, NoteDraft draft, PostNoteReq? r)
+    {
+                var m = gl.M;
                 var glKind = draft.Kind.ToGlKind();
                 var postDate = (r?.Date ?? draft.Date).Date;
                 var d = gl.NewDoc(glKind, postDate);
                 d.ContactId = draft.ContactId;
                 d.LocationId = draft.LocationId;
                 d.Currency = draft.Currency;
+                d.EnteredRate = GlBook.EnteredRate(draft.CurrencyRate, draft.Currency);
+                d.PricesIncludeTax = draft.PricesIncludeTax;
+                d.Salesperson = draft.Salesperson;
+                d.ShipTo = draft.ShipTo; d.BillTo = draft.BillTo;
                 d.ExtDocNo = string.IsNullOrWhiteSpace(r?.ExternalDocNo) ? draft.ExtDocNo : r.ExternalDocNo.Trim();
                 var reason = string.IsNullOrWhiteSpace(r?.ReasonCode) ? draft.ReasonCode : r.ReasonCode.Trim();
                 d.ReasonCode = reason == "" ? null : reason;
                 d.OriginalDocNo = draft.AppliesToDocNo;
                 d.Origin = $"{draft.Kind.Text()} {draft.No}";
+                d.Dept = draft.Dept;
+                d.Project = draft.Project;
+                d.VatDate = draft.VatDate;
+                d.Comment = draft.Comment;
+                d.DocumentDate = GlBook.DocDate(draft.DocumentDate, postDate);
+                if (draft.Kind.IsDebitNote() && draft.DueDate != null) d.DueDate = draft.DueDate;
 
                 GlDoc? orig = null;
                 if (!string.IsNullOrWhiteSpace(draft.AppliesToDocNo))
@@ -763,7 +1099,7 @@ public static class NoteOps
                                 Item: null, Qty: l.Qty, Price: l.UnitPrice, Tax: null, Account: null, Debit: 0, Credit: 0,
                                 Memo: l.Description, Dept: l.Dept, Project: l.Project,
                                 Taxes: l.TaxIds.Select(id => m.Tax(id)!.Code).ToList(),
-                                Charge: ch.No, AssignMethod: l.AssignMethod, AssignTo: assignTo));
+                                Charge: ch.No, AssignMethod: l.AssignMethod, AssignTo: assignTo, LineDiscountPct: l.LineDiscountPct));
                             chargeLine.Memo = l.Description;
                             d.Lines.Add(chargeLine);
                         }
@@ -775,6 +1111,7 @@ public static class NoteOps
                                 ChargeNo = ch.No,
                                 Qty = l.Qty,
                                 Price = l.UnitPrice,
+                                LineDiscountPct = l.LineDiscountPct,
                                 TaxIds = l.TaxIds.ToList(),
                                 Memo = l.Description,
                                 Dept = l.Dept,
@@ -805,6 +1142,7 @@ public static class NoteOps
                                 ItemId = ItemId.From(item.Id),
                                 Qty = part.Qty,
                                 Price = l.UnitPrice,
+                                LineDiscountPct = l.LineDiscountPct,
                                 TaxIds = l.TaxIds.ToList(),
                                 Memo = l.Description,
                                 LotNo = part.Lot,
@@ -825,6 +1163,7 @@ public static class NoteOps
                             ItemId = ItemId.From(item.Id),
                             Qty = l.Qty,
                             Price = l.UnitPrice,
+                            LineDiscountPct = l.LineDiscountPct,
                             TaxIds = l.TaxIds.ToList(),
                             Memo = l.Description,
                             LotNo = l.LotNo,
@@ -845,21 +1184,7 @@ public static class NoteOps
                     gl.Docs.Remove(d);
                     throw new ValidationDomainException(err);
                 }
-
-                draft.Status = NoteStatus.Posted;
-                draft.PostedDocNo = d.No;
-                draft.Date = d.Date;
-                return (draft, d);
-            });
-        }
-        catch
-        {
-            var back = JsonSerializer.Deserialize<NoteDraft>(before)!;
-            draft.Status = back.Status;
-            draft.PostedDocNo = back.PostedDocNo;
-            draft.Date = back.Date;
-            throw;
-        }
+                return d;
     }
 
     public static (int ApplicationNo, CvEntry CreditMemoEntry) ApplyCreditMemo(GlBook gl, string docNo, ApplyCreditMemoReq r)
@@ -920,7 +1245,7 @@ public static class NoteOps
         {
             if (l.Amount is > 0m) return l.Amount.Value;
             var qty = l.Qty is > 0m ? l.Qty.Value : 1m;
-            return Math.Abs(qty * (l.UnitPrice ?? 0m));
+            return Math.Abs(qty * (l.UnitPrice ?? 0m) * (100m - (l.LineDiscountPct ?? 0m)) / 100m);
         });
 }
 
@@ -991,6 +1316,7 @@ public static class ReturnOrderOps
         var isSales = side == ReturnOrderSide.SalesReturn;
         var use = isSales ? TaxUse.Sale : TaxUse.Purchase;
         var date = (r.Date ?? gl.Today()).Date;
+        NoteOps.RequireReason(m, r.ReasonCode);
 
         GlDoc? orig = null;
         if (!string.IsNullOrWhiteSpace(r.OrigInvoiceNo))
@@ -1053,6 +1379,7 @@ public static class ReturnOrderOps
                     ItemId = item.Id,
                     Qty = rem,
                     UnitPrice = ol.Price,
+                    LineDiscountPct = ol.LineDiscountPct,
                     TaxIds = ol.TaxIds.ToList(),
                     OrigIleNo = origIleNo,
                     OrigLine = i,
@@ -1115,6 +1442,7 @@ public static class ReturnOrderOps
                     ItemId = item.Id,
                     Qty = rl.Qty,
                     UnitPrice = price,
+                    LineDiscountPct = rl.LineDiscountPct != null || rl.UnitPrice != null ? GlBook.DiscPct(rl.LineDiscountPct) : matchedOl?.LineDiscountPct ?? 0,
                     TaxIds = taxIds,
                     OrigIleNo = origIleNo,
                     OrigLine = matchedIdx,
@@ -1134,12 +1462,22 @@ public static class ReturnOrderOps
             Side = side,
             ContactId = ContactId.From(contact.Id),
             Date = date,
+            DocumentDate = r.DocumentDate?.Date,
             LocationId = locId,
             Currency = currency,
+            CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency),
+            PricesIncludeTax = r.PricesIncludeTax ?? orig?.PricesIncludeTax ?? false,
+            Salesperson = r.Salesperson != null ? GlBook.PersonCode(m, r.Salesperson) : orig?.Salesperson,
+            ShipTo = r.ShipTo != null ? GlBook.AddressText(r.ShipTo) : orig?.ShipTo,
+            BillTo = r.BillTo != null ? GlBook.AddressText(r.BillTo) : orig?.BillTo,
             ExtDocNo = r.ExternalDocNo?.Trim() ?? orig?.ExtDocNo ?? "",
             OrigInvoiceNo = orig?.No ?? "",
-            ReasonCode = r.ReasonCode?.Trim() ?? "RETURN",
+            ReasonCode = r.ReasonCode?.Trim() ?? "",
             ExactCostReversing = r.ExactCostReversing,
+            Dept = string.IsNullOrWhiteSpace(r.Dept) ? null : r.Dept.Trim(),
+            Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim(),
+            VatDate = r.VatDate?.Date,
+            Comment = r.Comment?.Trim() ?? "",
             Status = ReturnOrderStatus.Open,
             Lines = orderLines
         };
@@ -1148,11 +1486,188 @@ public static class ReturnOrderOps
         return order;
     }
 
+    /// 保存退货订单（页面边填边存）：no 空 = 新建，否则改这张还没收货 / 发货 / 开贷项过的退货订单。往来方、商品、数量可以先空着，
+    /// 收货 / 发货 / 开贷项时才查（CheckForAction）；填了的要认得出来（原发票是这一边的已过账发票、往来方、仓库、币种、原因代码、
+    /// 存货商品、税种）。行上给了原发票行（OrigLine，从 0 起）时按那一行带出原商品分录号、单价、税；没给时和 NewReturnOrder 一样
+    /// 按商品找原发票上的第一行。单价没填：原发票行的单价，否则价格表 / 默认价；税没给（null）：原发票行的税，否则商品的默认税。
+    public static ReturnOrder SaveReturnOrder(GlBook gl, string? no, ReturnOrderReq r)
+    {
+        var m = gl.M;
+        var side = ReturnOrderText.ParseSide(r.Side);
+        ReturnOrder? o = null;
+        if (!string.IsNullOrWhiteSpace(no))
+        {
+            o = Order(m, no);
+            if (o.Side != side) throw new ValidationDomainException($"{o.No} 是{o.Side.Text()}");
+            if (!o.Editable) throw new ValidationDomainException($"{o.No} 已经收货 / 发货或开过贷项，不能再改");
+        }
+        else m.RequireTradeFeature(TradeFeature.ReturnOrders, "直接开贷项通知单");
+        var isSales = side == ReturnOrderSide.SalesReturn;
+        var use = isSales ? TaxUse.Sale : TaxUse.Purchase;
+        var date = (r.Date ?? o?.Date ?? gl.Today()).Date;
+        NoteOps.RequireReason(m, r.ReasonCode);
+
+        GlDoc? orig = null;
+        if (!string.IsNullOrWhiteSpace(r.OrigInvoiceNo))
+        {
+            orig = gl.Doc(r.OrigInvoiceNo.Trim()) ?? throw new NotFoundDomainException($"找不到原发票：{r.OrigInvoiceNo}");
+            if (!orig.Posted) throw new ValidationDomainException($"原发票 {orig.No} 尚未过账");
+            var expectedKind = isSales ? GlKind.SalesInvoice : GlKind.PurchaseInvoice;
+            if (orig.Kind != expectedKind)
+                throw new ValidationDomainException($"{side.Text()}只能关联{expectedKind.Text()}（{orig.No} 是{orig.Kind.Text()}）");
+        }
+
+        Contact? contact = null;
+        if (!string.IsNullOrWhiteSpace(r.Contact))
+        {
+            var key = r.Contact.Trim();
+            contact = m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
+                          || c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
+                      ?? GlOps.Named(m.Contacts, c => c.Name, key, isSales ? "客户" : "供应商");
+            if (isSales && !contact.IsCustomer) throw new ValidationDomainException($"{contact.Name} 不是客户");
+            if (!isSales && !contact.IsVendor) throw new ValidationDomainException($"{contact.Name} 不是供应商");
+        }
+
+        var currency = r.CurrencyCode ?? orig?.Currency ?? contact?.Currency ?? "";
+        if (currency != "") gl.Cur(currency);
+        var locId = !string.IsNullOrWhiteSpace(r.Location)
+            ? m.RequireLocationId(r.Location, $"{side.Text()}保存")
+            : m.DefaultLocationForNew != 0 ? LocationId.From(m.DefaultLocationForNew) : LocationId.None;
+
+        var lines = new List<ReturnOrderLine>();
+        foreach (var rl in r.Lines ?? [])
+        {
+            var n = lines.Count + 1;
+            if (rl.Qty < 0m) throw new ValidationDomainException($"第 {n} 行退货数量不能小于 0");
+            if (rl.UnitPrice is < 0m) throw new ValidationDomainException($"第 {n} 行单价不能小于 0");
+            var item = string.IsNullOrWhiteSpace(rl.Item) ? null : GlOps.FindItem(m, rl.Item.Trim());
+            if (item != null && item.Type != ItemType.Inventory)
+                throw new ValidationDomainException($"{item.Name} 不是库存商品：退货订单仅处理库存商品退货（非库存折让请使用贷项通知单）");
+            var was = o?.Lines.FirstOrDefault(x => x.LineNo == n);
+
+            var matchedIdx = -1;
+            GlLine? matchedOl = null;
+            if (orig != null && item != null)
+            {
+                if (rl.OrigLine is int oi && oi >= 0 && oi < orig.Lines.Count && orig.Lines[oi].ItemId == item.Id && orig.Lines[oi].ChargeNo == null)
+                {
+                    matchedIdx = oi;
+                    matchedOl = orig.Lines[oi];
+                }
+                else if (rl.OrigLine == null)
+                {
+                    for (var i = 0; i < orig.Lines.Count; i++)
+                    {
+                        var ol = orig.Lines[i];
+                        if (ol.ItemId != item.Id || ol.ChargeNo != null) continue;
+                        if (rl.Serial != null && !string.Equals(ol.SerialNo, rl.Serial, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (rl.Lot != null && !string.Equals(ol.LotNo, rl.Lot, StringComparison.OrdinalIgnoreCase)) continue;
+                        matchedIdx = i;
+                        matchedOl = ol;
+                        break;
+                    }
+                }
+            }
+
+            var origIleNo = item == null ? 0 : rl.OrigIleNo ?? (matchedOl != null
+                ? (matchedOl.ShipmentIleNo != 0 ? matchedOl.ShipmentIleNo
+                    : matchedOl.ReceiptIleNo != 0 ? matchedOl.ReceiptIleNo
+                    : matchedOl.IleNo)
+                : 0);
+            var qtyForPrice = rl.Qty > 0m ? rl.Qty : 1m;
+            var price = item == null ? 0m
+                : rl.UnitPrice
+                  ?? (was != null && was.ItemId == item.Id && was.UnitPrice != 0m ? was.UnitPrice : (decimal?)null)
+                  ?? matchedOl?.Price
+                  ?? (isSales
+                      ? gl.PriceFor(OrderSide.Sales, item, contact?.Id ?? 0, currency, qtyForPrice, date) ?? gl.EffectivePrice(item)
+                      : gl.ResolvePurchasePrice(item, contact?.Id ?? 0, currency, qtyForPrice, date));
+            var taxIds = rl.Taxes != null
+                ? rl.Taxes.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => m.TaxByCode(x.Trim()).Id).Distinct().ToList()
+                : item == null ? new List<int>()
+                : matchedOl != null ? matchedOl.TaxIds.ToList()
+                : m.ResolveTaxes(isSales ? item.SalesTaxIds : item.PurchaseTaxIds, contact, use).Select(t => t.Id).ToList();
+
+            lines.Add(new ReturnOrderLine
+            {
+                LineNo = n,
+                ItemId = item?.Id ?? 0,
+                Qty = rl.Qty,
+                UnitPrice = price,
+                LineDiscountPct = rl.LineDiscountPct != null || rl.UnitPrice != null ? GlBook.DiscPct(rl.LineDiscountPct) : matchedOl?.LineDiscountPct ?? 0,
+                TaxIds = taxIds,
+                OrigIleNo = origIleNo,
+                OrigLine = matchedIdx,
+                LotNo = string.IsNullOrWhiteSpace(rl.Lot) ? null : rl.Lot.Trim(),
+                SerialNo = string.IsNullOrWhiteSpace(rl.Serial) ? null : rl.Serial.Trim(),
+                Expiry = rl.Expiry,
+                UnitOfMeasure = string.IsNullOrWhiteSpace(rl.UnitOfMeasure) ? item?.Unit : rl.UnitOfMeasure.Trim(),
+                VariantCode = string.IsNullOrWhiteSpace(rl.VariantCode) ? null : rl.VariantCode.Trim()
+            });
+        }
+
+        Dictionary<string, string?>? before = null;
+        if (o == null)
+        {
+            o = new ReturnOrder { Id = m.NextId(), No = $"{side.Prefix()}-{NextNo(m, side):000}", Side = side, Status = ReturnOrderStatus.Open };
+            m.ReturnOrders.Add(o);
+        }
+        else before = DraftLog.Snap(m, o);
+        o.ContactId = contact == null ? ContactId.None : ContactId.From(contact.Id);
+        o.Date = date;
+        o.DocumentDate = r.DocumentDate?.Date;
+        o.LocationId = locId;
+        o.Currency = currency;
+        o.CurrencyRate = GlBook.EnteredRate(r.CurrencyRate, currency);
+        o.PricesIncludeTax = r.PricesIncludeTax == true;
+        o.Salesperson = GlBook.PersonCode(m, r.Salesperson);
+        o.ShipTo = GlBook.AddressText(r.ShipTo); o.BillTo = GlBook.AddressText(r.BillTo);
+        o.ExtDocNo = r.ExternalDocNo?.Trim() ?? "";
+        o.OrigInvoiceNo = orig?.No ?? "";
+        o.ReasonCode = r.ReasonCode?.Trim() ?? "";
+        o.ExactCostReversing = r.ExactCostReversing;
+        o.Dept = string.IsNullOrWhiteSpace(r.Dept) ? null : r.Dept.Trim();
+        o.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
+        o.VatDate = r.VatDate?.Date;
+        o.Comment = r.Comment?.Trim() ?? "";
+        o.Lines = lines;
+        if (before == null) DraftLog.Created(m, "退货订单", o.No);
+        else DraftLog.Changed(m, "退货订单", o.No, before, o);
+        return o;
+    }
+
+    /// 删除退货订单：只有还没收货 / 发货 / 开贷项过的。
+    public static ReturnOrder DeleteReturnOrder(BcMaster m, string no)
+    {
+        var o = Order(m, no);
+        if (!o.Editable) throw new ValidationDomainException($"{o.No} 已经收货 / 发货或开过贷项，不能删除");
+        m.ReturnOrders.Remove(o);
+        DraftLog.Deleted(m, "退货订单", o.No);
+        return o;
+    }
+
+    /// 收货 / 发货 / 开贷项前要查的（保存时不查）：往来方、仓库、至少一行、每行选了商品且数量大于 0、单价不小于 0、原因代码存在。
+    static void CheckForAction(GlBook gl, ReturnOrder o, string? reasonOverride)
+    {
+        var m = gl.M;
+        if (o.ContactId.IsNone || m.ContactById(o.ContactId) == null)
+            throw new ValidationDomainException($"{o.No} 要选{(o.Side == ReturnOrderSide.SalesReturn ? "客户" : "供应商")}");
+        if (o.LocationId.IsNone) throw new ValidationDomainException($"{o.No} 要选仓库");
+        if (o.Lines.Count == 0) throw new ValidationDomainException($"{o.No} 没有退货行");
+        foreach (var l in o.Lines)
+        {
+            var item = m.ItemById(l.ItemId) ?? throw new ValidationDomainException($"第 {l.LineNo} 行要选商品");
+            if (l.Qty <= 0m) throw new ValidationDomainException($"第 {l.LineNo} 行 {item.Name} 的退货数量必须大于 0");
+        }
+        NoteOps.RequireReason(m, string.IsNullOrWhiteSpace(reasonOverride) ? o.ReasonCode : reasonOverride);
+    }
+
     /// Sales Return Order -> posts Sales Return Receipt (SRR-xxx): inbound inventory + expected cost (DR 1409 / CR 1406).
     public static GlDoc ReceiveSalesReturn(GlBook gl, string no, ReturnActionReq? r = null)
     {
         var m = gl.M;
         var o = OpenOrder(m, no, ReturnOrderSide.SalesReturn);
+        CheckForAction(gl, o, r?.ReasonCode);
         var picks = Pick(o, r?.Lines, l => l.Qty - l.QtyReturned, "退货收货");
         if (picks.Count == 0) throw new ValidationDomainException($"{o.No} 没有待收货的退货行");
 
@@ -1160,9 +1675,16 @@ public static class ReturnOrderOps
         {
             var postDate = (r?.Date ?? gl.Today()).Date;
             var d = gl.NewDoc(GlKind.SalesReturnReceipt, postDate);
+            d.DocumentDate = GlBook.DocDate(o.DocumentDate, postDate);
             d.ContactId = o.ContactId;
             d.LocationId = o.LocationId;
             d.Currency = o.Currency;
+            d.EnteredRate = GlBook.EnteredRate(o.CurrencyRate, o.Currency);
+            d.Salesperson = o.Salesperson;
+            d.ShipTo = o.ShipTo; d.BillTo = o.BillTo;
+            d.Dept = o.Dept;
+            d.Project = o.Project;
+            d.Comment = o.Comment;
             d.ExtDocNo = string.IsNullOrWhiteSpace(r?.ExternalDocNo) ? o.ExtDocNo : r.ExternalDocNo.Trim();
             var reason = string.IsNullOrWhiteSpace(r?.ReasonCode) ? o.ReasonCode : r.ReasonCode.Trim();
             d.ReasonCode = reason == "" ? null : reason;
@@ -1185,7 +1707,7 @@ public static class ReturnOrderOps
                     {
                         ItemId = ItemId.From(item.Id),
                         Qty = part.Qty,
-                        Price = line.UnitPrice,
+                        Price = line.UnitPrice, LineDiscountPct = line.LineDiscountPct,
                         Memo = $"{o.No} 第 {line.LineNo} 行",
                         LotNo = part.Lot,
                         SerialNo = part.Serial,
@@ -1228,6 +1750,7 @@ public static class ReturnOrderOps
     {
         var m = gl.M;
         var o = OpenOrder(m, no, ReturnOrderSide.PurchaseReturn);
+        CheckForAction(gl, o, r?.ReasonCode);
         var picks = Pick(o, r?.Lines, l => l.Qty - l.QtyReturned, "退货发货");
         if (picks.Count == 0) throw new ValidationDomainException($"{o.No} 没有待发货的退货行");
 
@@ -1235,9 +1758,16 @@ public static class ReturnOrderOps
         {
             var postDate = (r?.Date ?? gl.Today()).Date;
             var d = gl.NewDoc(GlKind.PurchaseReturnShipment, postDate);
+            d.DocumentDate = GlBook.DocDate(o.DocumentDate, postDate);
             d.ContactId = o.ContactId;
             d.LocationId = o.LocationId;
             d.Currency = o.Currency;
+            d.EnteredRate = GlBook.EnteredRate(o.CurrencyRate, o.Currency);
+            d.Salesperson = o.Salesperson;
+            d.ShipTo = o.ShipTo; d.BillTo = o.BillTo;
+            d.Dept = o.Dept;
+            d.Project = o.Project;
+            d.Comment = o.Comment;
             d.ExtDocNo = string.IsNullOrWhiteSpace(r?.ExternalDocNo) ? o.ExtDocNo : r.ExternalDocNo.Trim();
             var reason = string.IsNullOrWhiteSpace(r?.ReasonCode) ? o.ReasonCode : r.ReasonCode.Trim();
             d.ReasonCode = reason == "" ? null : reason;
@@ -1260,7 +1790,7 @@ public static class ReturnOrderOps
                     {
                         ItemId = ItemId.From(item.Id),
                         Qty = part.Qty,
-                        Price = line.UnitPrice,
+                        Price = line.UnitPrice, LineDiscountPct = line.LineDiscountPct,
                         Memo = $"{o.No} 第 {line.LineNo} 行",
                         LotNo = part.Lot,
                         SerialNo = part.Serial,
@@ -1435,6 +1965,7 @@ public static class ReturnOrderOps
     {
         var m = gl.M;
         var o = OpenOrder(m, no);
+        CheckForAction(gl, o, r?.ReasonCode);
         var picks = Pick(o, r?.Lines, l => l.QtyReturned - l.QtyCredited, "开具贷项");
         if (picks.Count == 0)
             throw new ValidationDomainException($"{o.No} 没有已退货且尚未开具贷项的数量");
@@ -1444,9 +1975,18 @@ public static class ReturnOrderOps
             var isSales = o.Side == ReturnOrderSide.SalesReturn;
             var postDate = (r?.Date ?? gl.Today()).Date;
             var d = gl.NewDoc(isSales ? GlKind.SalesCreditMemo : GlKind.PurchaseCreditMemo, postDate);
+            d.DocumentDate = GlBook.DocDate(o.DocumentDate, postDate);
             d.ContactId = o.ContactId;
             d.LocationId = o.LocationId;
             d.Currency = o.Currency;
+            d.EnteredRate = GlBook.EnteredRate(o.CurrencyRate, o.Currency);
+            d.Salesperson = o.Salesperson;
+            d.ShipTo = o.ShipTo; d.BillTo = o.BillTo;
+            d.PricesIncludeTax = o.PricesIncludeTax;
+            d.Dept = o.Dept;
+            d.Project = o.Project;
+            d.VatDate = o.VatDate;
+            d.Comment = o.Comment;
             d.ExtDocNo = string.IsNullOrWhiteSpace(r?.ExternalDocNo) ? o.ExtDocNo : r.ExternalDocNo.Trim();
             var reason = string.IsNullOrWhiteSpace(r?.ReasonCode) ? o.ReasonCode : r.ReasonCode.Trim();
             d.ReasonCode = reason == "" ? null : reason;
@@ -1468,7 +2008,7 @@ public static class ReturnOrderOps
                     {
                         ItemId = ItemId.From(line.ItemId),
                         Qty = take,
-                        Price = line.UnitPrice,
+                        Price = line.UnitPrice, LineDiscountPct = line.LineDiscountPct,
                         TaxIds = line.TaxIds.ToList(),
                         Memo = $"{o.No} 第 {line.LineNo} 行",
                         OrigLine = d.AppliesToDocId != 0 ? line.OrigLine : -1,
@@ -1502,13 +2042,13 @@ public static class ReturnOrderOps
     public static decimal EstimateActionAmount(ReturnOrder o, ReturnActionReq? r, Func<ReturnOrderLine, decimal> openQty)
     {
         if (r?.Lines == null || r.Lines.Count == 0)
-            return o.Lines.Sum(l => Math.Max(0m, openQty(l)) * l.UnitPrice);
+            return o.Lines.Sum(l => Math.Max(0m, openQty(l)) * l.UnitPrice * (100m - l.LineDiscountPct) / 100m);
         decimal total = 0m;
         foreach (var g in r.Lines)
         {
             if (g.Qty <= 0m) continue;
             var l = o.Lines.FirstOrDefault(x => x.LineNo == g.LineNo);
-            if (l != null) total += g.Qty * l.UnitPrice;
+            if (l != null) total += g.Qty * l.UnitPrice * (100m - l.LineDiscountPct) / 100m;
         }
         return total;
     }

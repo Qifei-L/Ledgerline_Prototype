@@ -1,0 +1,566 @@
+@page "/gl/vouchers"
+@page "/gl/vouchers/{No}"
+@using Ledgerline.Application.Ledger
+@inject UiBook Book
+@inject LedgerApp Ledger
+@inject PostedDocApp Posted
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+
+@* 凭证单: the accountant enters a voucher, saved as a draft automatically while typing (AutoSave; 借贷可以先不平, a line
+   may lack its account or amount for now), edits it, then 过账 posts it as one 普通凭证 (LedgerApp.PostVoucher →
+   GlOps.Post, the same posting the MCP 记账凭证 uses). The accountant picks every account; nothing is defaulted.
+   /new opens a blank page; the draft is created on the first edit and the address becomes the draft's own. *@
+@{
+    var ctx = Load();
+}
+@if (No == null)
+{
+    <PageTitle>凭证单</PageTitle>
+    <ActionBar>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/gl/vouchers/new">新建凭证单</MudButton>
+    </ActionBar>
+    <ListViews Page="gl-vouchers" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
+    <DataTable T="VoucherView" Items="@ListRows()" Columns="ListCols" PageKey="gl-vouchers"
+               RowHref="@(d => $"/gl/vouchers/{d.No}")" Empty="还没有凭证单" Toolbar="ListBar" />
+}
+else if (Find() is var doc && doc == null && No != "new")
+{
+    <MudAlert Severity="Severity.Warning">找不到凭证单 @No</MudAlert>
+}
+else
+{
+    var open = doc == null || doc.Status == VoucherStatus.Open.StatusText();
+    var title = doc == null ? "新建凭证单" : $"凭证单 {doc.No}";
+    var (dr, cr) = open ? (Lines().Sum(l => l.Debit ?? 0), Lines().Sum(l => l.Credit ?? 0)) : (doc!.Lines.Sum(l => l.Debit), doc.Lines.Sum(l => l.Credit));
+    <PageTitle>@title</PageTitle>
+    <CardPage Title="@title" En="Voucher">
+        <Actions>
+            @if (open)
+            {
+                <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
+                @if (doc != null)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除草稿</MudButton>
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
+                           Disabled="@(!Lines().Any())">过账</MudButton>
+            }
+        </Actions>
+        <ChildContent>
+            @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
+            <CorrectionBanner DraftNo="@_no" />
+            @if (open)
+            {
+                <FastTab Title="常规" Wide="true">
+                    <div class="ll-form-grid">
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="过账日期" Required="true" Width="100%" />
+                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="摘要" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      HelperText="行上没填说明的，过账时用摘要" />
+                    </div>
+                </FastTab>
+                <FastTab Title="更多" Wide="true" Expanded="@(_reason != null || _vatDate != null || _docDate != null || _dept != null || _project != null)">
+                    <div class="ll-form-grid">
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var r in ctx.Reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="单据日期" Width="100%" />
+                        <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="增值税日期" Width="100%" />
+                        <DimPicker Dimension="DEPT" Label="部门" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
+                        <DimPicker Dimension="PROJECT" Label="项目" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                    </div>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">增值税日期不填按过账日期；行上没选部门、项目的，过账时用这里的。</MudText>
+                </FastTab>
+            }
+            else
+            {
+                <FastTab Title="常规">
+                    <Field Label="过账日期" Value="@doc!.Date" Importance="Importance.Promoted" />
+                    <Field Label="摘要" Value="@doc.Memo" Importance="Importance.Promoted" />
+                    <Field Label="原因代码" Value="@doc.ReasonCode" />
+                    <Field Label="单据日期" Value="@(doc.DocumentDate ?? doc.Date)" />
+                    <Field Label="增值税日期" Value="@doc.VatDate" />
+                    <Field Label="部门" Value="@doc.Dept" />
+                    <Field Label="项目" Value="@doc.Project" />
+                    <Field Label="状态" Value="@doc.Status" />
+                    <Field Label="过账单据" Summary="@doc.PostedDocument">
+                        <MudLink Href="@($"/gl/doc/{doc.PostedDocument}")" Typo="Typo.inherit">@doc.PostedDocument</MudLink>
+                    </Field>
+                </FastTab>
+            }
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Voucher" No="@_no" />
+        </ChildContent>
+    </CardPage>
+
+    <div class="ll-count-head">
+        <div class="ll-form-sec" style="margin:0">分录行（@(open ? Lines().Count() : doc!.Lines.Count)）</div>
+        <span class="ll-count-sum">
+            借方合计 <b>@dr.ToString("N2")</b>
+            　贷方合计 <b>@cr.ToString("N2")</b>
+            　@(dr == cr ? "借贷平衡" : "差额") @if (dr != cr) { <b>@((dr - cr).ToString("N2"))</b> }
+        </span>
+    </div>
+    <div class="ll-adj-wrap" @onfocusout="@(() => _auto?.Flush())">
+        <table class="ll-adj-table">
+            <thead>
+                <tr>
+                    <th style="width:36px">行</th>
+                    <th style="width:110px">类型</th>
+                    <th style="min-width:260px">科目 / 银行账户</th>
+                    <th style="min-width:180px">说明</th>
+                    <th style="width:130px">部门</th>
+                    <th style="width:130px">项目</th>
+                    <th class="num" style="width:140px">借方</th>
+                    <th class="num" style="width:140px">贷方</th>
+                    @if (open) { <th style="width:76px"></th> }
+                </tr>
+            </thead>
+            <tbody>
+                @if (open)
+                {
+                    @for (var n = 0; n < _lines.Count; n++)
+                    {
+                        var line = _lines[n];
+                        <tr>
+                            <td class="muted">@(n + 1)</td>
+                            <td>
+                                <MudSelect T="bool" Value="line.IsBank" ValueChanged="@(v => SetBank(line, v))" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem T="bool" Value="false">科目</MudSelectItem>
+                                    <MudSelectItem T="bool" Value="true">银行账户</MudSelectItem>
+                                </MudSelect>
+                            </td>
+                            <td>
+                                @if (line.IsBank)
+                                {
+                                    <MudSelect T="string" Value="line.Bank" ValueChanged="@(v => PickBank(line, v))" Placeholder="银行账户" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                        @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@b.Code @(b.Name != b.Code ? b.Name : "") @(b.Currency != "" ? $"（{b.Currency}）" : "")</MudSelectItem> }
+                                    </MudSelect>
+                                }
+                                else
+                                {
+                                    <AccountPicker Value="@line.Account" ValueChanged="@(a => PickAccount(line, a))" Label="" Class="ll-adj-item" />
+                                }
+                                @if (DetailText(line) is { } detail) { <div class="muted">@detail</div> }
+                            </td>
+                            <td>
+                                <MudTextField T="string" Value="line.Description" ValueChanged="@(v => { line.Description = v; _auto?.EditedNow(); })"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@(_memo ?? "")" />
+                            </td>
+                            <td>
+                                <DimPicker Dimension="DEPT" Value="@line.Dept" ValueChanged="@(v => { line.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" />
+                            </td>
+                            <td>
+                                <DimPicker Dimension="PROJECT" Value="@line.Project" ValueChanged="@(v => { line.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" />
+                            </td>
+                            <td class="num">
+                                <MudNumericField T="decimal?" Value="line.Debit" ValueChanged="@(v => SetDebit(line, v))" Min="0" HideSpinButtons="true" Immediate="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </td>
+                            <td class="num">
+                                <MudNumericField T="decimal?" Value="line.Credit" ValueChanged="@(v => SetCredit(line, v))" Min="0" HideSpinButtons="true" Immediate="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </td>
+                            <td>
+                                @if (!line.IsBank)
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" title="税 / 分摊" OnClick="@(() => OpenDetail(line))" />
+                                }
+                                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(line))" />
+                            </td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    @foreach (var l in doc!.Lines)
+                    {
+                        <tr>
+                            <td class="muted">@l.LineNo</td>
+                            <td>@(l.Bank != null ? "银行账户" : "科目")</td>
+                            <td>
+                                @l.AccountLabel
+                                @if (PostedDetail(l) is { } pd) { <div class="muted">@pd</div> }
+                            </td>
+                            <td>@(l.Description == "" ? doc.Memo : l.Description)</td>
+                            <td>@l.Dept</td>
+                            <td>@l.Project</td>
+                            <td class="num">@(l.Debit == 0 ? "" : l.Debit.ToString("N2"))</td>
+                            <td class="num">@(l.Credit == 0 ? "" : l.Credit.ToString("N2"))</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        @if (open)
+        {
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">加一行</MudButton>
+        }
+    </div>
+    @if (open)
+    {
+        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
+            边填边自动存成草稿，借贷可以先不平；过账时要借贷相等、至少两行、每行有科目和金额，过账后才进总账。
+        </MudText>
+    }
+
+    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账凭证单</MudText></TitleContent>
+        <DialogContent>
+            <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 过账：</MudText>
+            <MudText>@Lines().Count() 行，借方合计 <b>@dr.ToString("N2")</b>，贷方合计 <b>@cr.ToString("N2")</b></MudText>
+            <CorrectionBanner DraftNo="@_no" Chain="true" />
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">过账</MudButton>
+        </DialogActions>
+    </MudDialog>
+
+    @* 一行的税和分摊：带税（进项 / 销项、税种、全额税的税基）或分摊到几个科目，二选一。 *@
+    <MudDialog @bind-Visible="_detailOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">第 @(_detail == null ? 0 : _lines.IndexOf(_detail) + 1) 行：税和分摊</MudText></TitleContent>
+        <DialogContent>
+            @if (_detail is { } dl)
+            {
+                <div class="ll-form-sec">带税</div>
+                <div class="ll-form-grid">
+                    <MudSelect T="string" Value="dl.TaxType" ValueChanged="@(v => { dl.TaxType = v; if (v == null) { dl.Taxes = []; dl.VatBase = null; } _auto?.EditedNow(); })"
+                               Label="进项 / 销项" Placeholder="不带税" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="string" Value="@("purchase")">进项（采购）</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("sale")">销项（销售）</MudSelectItem>
+                    </MudSelect>
+                    <MudSelect T="string" SelectedValues="dl.Taxes" SelectedValuesChanged="@(v => { dl.Taxes = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
+                               Label="税种" Disabled="@(dl.TaxType == null)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var t in ctx.Taxes) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Name</MudSelectItem> }
+                    </MudSelect>
+                    <MudNumericField T="decimal?" Value="dl.VatBase" ValueChanged="@(v => { dl.VatBase = v; _auto?.Edited(); })" Label="税基（全额税行）" Disabled="@(dl.TaxType == null)"
+                                     HideSpinButtons="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </div>
+                <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">带税行的金额按税种拆出税额记到税的科目；全额税行（整笔都是税）要填它对应的税基。</MudText>
+                @if (ctx.AllocationOn)
+                {
+                    <div class="ll-form-sec mt-3">分摊</div>
+                    @foreach (var a in dl.Allocs)
+                    {
+                        <div class="ll-form-grid">
+                            <AccountPicker Value="@a.Account" ValueChanged="@(v => { a.Account = v; _auto?.EditedNow(); })" Label="分摊科目" />
+                            <MudNumericField T="decimal" Value="a.Percent" ValueChanged="@(v => { a.Percent = v; _auto?.Edited(); })" Label="%" HideSpinButtons="true" Immediate="true"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <DimPicker Dimension="DEPT" Label="部门" Value="@a.Dept" ValueChanged="@(v => { a.Dept = v; _auto?.EditedNow(); })" />
+                            <DimPicker Dimension="PROJECT" Label="项目" Value="@a.Project" ValueChanged="@(v => { a.Project = v; _auto?.EditedNow(); })" />
+                        </div>
+                        <MudButton Size="Size.Small" OnClick="@(() => { dl.Allocs.Remove(a); _auto?.EditedNow(); })">去掉这份</MudButton>
+                    }
+                    <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" Disabled="@(dl.TaxType != null)"
+                               OnClick="@(() => { dl.Allocs.Add(new()); StateHasChanged(); })">加一份分摊</MudButton>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="d-block">
+                        分摊后这一行按各份的科目、百分比、部门、项目拆成几行过账（合计 @dl.Allocs.Sum(x => x.Percent).ToString("0.##")%）；带税行不能分摊。
+                    </MudText>
+                }
+            }
+        </DialogContent>
+        <DialogActions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => { _detailOpen = false; _auto?.Flush(); })">完成</MudButton>
+        </DialogActions>
+    </MudDialog>
+}
+
+@code {
+    [Parameter] public string? No { get; set; }
+
+    record Ctx(List<(string Code, string Text)> Reasons, IReadOnlyList<(string Code, string Name, string Currency)> Banks,
+        IReadOnlyList<(string Code, string Name)> Taxes, bool AllocationOn);
+
+    /// 原因代码、银行账户、税种、分摊开没开，经应用层取好。
+    Ctx Load()
+    {
+        var d = Ledger.VoucherPage(Book.Me);
+        return new(d.ReasonCodes.Select(r => (r.Code, r.Description)).ToList(), d.Banks ?? [], d.Taxes ?? [], d.AllocationOn);
+    }
+
+    /// This page's voucher, or null (new and not saved yet, or missing).
+    VoucherView? Find()
+    {
+        if (_no == null) return null;
+        try { return Ledger.Voucher(Book.Me, _no); }
+        catch (ArgumentException) { return null; }
+    }
+
+    class LineEdit
+    {
+        /// 银行账户行（否则科目行）。
+        public bool IsBank { get; set; }
+        public string? Account { get; set; }
+        public string? Bank { get; set; }
+        public string? Description { get; set; }
+        public string? Dept { get; set; }
+        public string? Project { get; set; }
+        public decimal? Debit { get; set; }
+        public decimal? Credit { get; set; }
+        /// 带税："purchase" / "sale"（null = 不带税）、税种代码、全额税的税基。
+        public string? TaxType { get; set; }
+        public List<string> Taxes { get; set; } = [];
+        public decimal? VatBase { get; set; }
+        public List<AllocEdit> Allocs { get; set; } = [];
+    }
+
+    class AllocEdit
+    {
+        public string? Account { get; set; }
+        public decimal Percent { get; set; }
+        public string? Dept { get; set; }
+        public string? Project { get; set; }
+    }
+
+    List<LineEdit> _lines = [new()];
+    DateTime? _date, _vatDate, _docDate;
+    string? _reason, _memo, _err, _dept, _project;
+    bool _confirm, _detailOpen;
+    LineEdit? _detail;
+    string? _shown, _posted;
+    /// The draft being edited: from the address, or set when a new one is first saved (the address is then
+    /// replaced without a page navigation, so this page keeps No = "new").
+    string? _no;
+    AutoSave? _auto;
+
+    protected override void OnParametersSet()
+    {
+        var key = Nav.Uri;
+        if (_shown == key) return;
+        _shown = key; _err = null;
+        _no = No is null or "new" ? null : No;
+        _auto?.Reset();
+        if (Find() is { } d)
+        {
+            _date = DateTime.Parse(d.Date); _reason = d.ReasonCode; _memo = d.Memo;
+            _vatDate = d.VatDate == null ? null : DateTime.Parse(d.VatDate); _dept = d.Dept; _project = d.Project;
+            _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate);
+            _lines = d.Lines.Select(l => new LineEdit
+            {
+                IsBank = l.Bank != null, Bank = l.Bank,
+                Account = l.Account == "" ? null : l.Account, Description = l.Description, Dept = l.Dept, Project = l.Project,
+                Debit = l.Debit == 0 ? null : l.Debit, Credit = l.Credit == 0 ? null : l.Credit,
+                TaxType = l.TaxType, Taxes = l.Taxes?.ToList() ?? [], VatBase = l.VatBaseAmount,
+                Allocs = (l.Allocations ?? []).Select(a => new AllocEdit { Account = a.Account == "" ? null : a.Account, Percent = a.Percent, Dept = a.Dept, Project = a.Project }).ToList()
+            }).Append(new LineEdit()).ToList();
+        }
+        else
+        {
+            _date = Ledger.DefaultPostDate(Book.Me); _reason = null; _memo = null; _lines = [new()];
+            _vatDate = null; _docDate = null; _dept = null; _project = null;
+        }
+    }
+
+    // ---------- list ----------
+    string _filter = "all";
+    DateTime? _fFrom, _fTo;
+
+    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账")];
+
+    static readonly (string, Dictionary<string, string>)[] ListPresets =
+    [
+        ("全部", new()),
+        ("未过账", new() { ["status"] = "open" }),
+        ("已过账", new() { ["status"] = "posted" }),
+    ];
+
+    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    IReadOnlyDictionary<string, string> _links = new Dictionary<string, string>();
+
+    List<VoucherView> ListRows()
+    {
+        _links = Posted.CorrectionLinks(Book.Me);
+        return Ledger.Vouchers(Book.Me)
+            .Where(d => _filter == "all" || (d.Status == VoucherStatus.Open.StatusText()) == (_filter == "open"))
+            .Where(d => (_fFrom == null || DateTime.Parse(d.Date) >= _fFrom) && (_fTo == null || DateTime.Parse(d.Date) <= _fTo))
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.No).ToList();
+    }
+
+    Dictionary<string, string> ListDict()
+    {
+        var d = new Dictionary<string, string>();
+        if (_filter != "all") d["status"] = _filter;
+        ViewDict.PutRange(d, _fFrom, _fTo);
+        return d;
+    }
+
+    void UseListView(Dictionary<string, string> d)
+    {
+        _filter = ViewDict.Str(d, "status") ?? "all";
+        (_fFrom, _fTo) = ViewDict.Range(d);
+    }
+
+    List<(string, Action)> ListActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
+        if (_fFrom != null || _fTo != null) l.Add(($"过账日期 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        return l;
+    }
+
+    RenderFragment ListBar => __builder =>
+    {
+        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
+                @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter Label="过账日期" @bind-From="_fFrom" @bind-To="_fTo" />
+        </FilterButton>
+    };
+
+    List<DataCol<VoucherView>> ListCols => _listCols ??=
+    [
+        DataCol<VoucherView>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"/gl/vouchers/{d.No}"),
+        DataCol<VoucherView>.Text("date", "过账日期", d => d.Date, MinWidth: 96),
+        DataCol<VoucherView>.Text("status", "状态", d => d.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<VoucherView>.Text("memo", "摘要", d => d.Memo, MaxWidth: 240),
+        DataCol<VoucherView>.Text("reason", "原因代码", d => d.ReasonCode ?? ""),
+        DataCol<VoucherView>.Int("lines", "行数", d => d.Lines.Count),
+        DataCol<VoucherView>.Number("debit", "借方合计", d => d.Lines.Sum(l => l.Debit), Format: "N2"),
+        DataCol<VoucherView>.Number("credit", "贷方合计", d => d.Lines.Sum(l => l.Credit), Format: "N2"),
+        DataCol<VoucherView>.Text("doc", "过账单据", d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
+        DataCol<VoucherView>.Text("corrects", "更正自", d => _links.GetValueOrDefault(d.No) ?? "", MinWidth: 90,
+            Href: d => _links.TryGetValue(d.No, out var o) ? PostedDocActions.PostedHref(o) : null),
+    ];
+    List<DataCol<VoucherView>>? _listCols;
+
+    RenderFragment StatusCell(VoucherView d) => __builder =>
+    {
+        <span class="ll-count-tag @(d.Status == VoucherStatus.Open.StatusText() ? "open" : "")">@d.Status</span>
+    };
+
+    // ---------- card ----------
+    /// Lines with an account or a bank account (what the totals, the post button and the confirmation count).
+    IEnumerable<LineEdit> Lines() => _lines.Where(l => l.IsBank ? l.Bank != null : l.Account != null);
+
+    /// Lines with anything typed: the draft keeps them all, even without an account or amount yet.
+    IEnumerable<LineEdit> Typed() => _lines.Where(l => l.Account != null || l.Bank != null || l.Debit != null || l.Credit != null
+        || !string.IsNullOrWhiteSpace(l.Description) || !string.IsNullOrWhiteSpace(l.Dept) || !string.IsNullOrWhiteSpace(l.Project)
+        || l.TaxType != null || l.Taxes.Count > 0 || l.Allocs.Count > 0);
+
+    void PickAccount(LineEdit line, string? code)
+    {
+        line.Account = code;
+        if (code != null && _lines[^1] == line) _lines.Add(new());
+        _auto?.EditedNow();
+    }
+
+    void PickBank(LineEdit line, string? code)
+    {
+        line.Bank = code;
+        if (code != null && _lines[^1] == line) _lines.Add(new());
+        _auto?.EditedNow();
+    }
+
+    /// 科目行 ↔ 银行账户行：换类型时清掉另一种的科目 / 银行账户和只属于科目行的税、分摊。
+    void SetBank(LineEdit line, bool bank)
+    {
+        if (line.IsBank == bank) return;
+        line.IsBank = bank;
+        line.Account = null; line.Bank = null;
+        if (bank) { line.TaxType = null; line.Taxes = []; line.VatBase = null; line.Allocs = []; }
+        _auto?.EditedNow();
+    }
+
+    void OpenDetail(LineEdit line)
+    {
+        _detail = line;
+        _detailOpen = true;
+    }
+
+    /// 行下方的一句：带了什么税、分摊成几份。
+    static string? DetailText(LineEdit l) =>
+        l.TaxType != null ? $"{(l.TaxType == "sale" ? "销项" : "进项")} {string.Join("、", l.Taxes)}{(l.VatBase is decimal b ? $" · 税基 {b:N2}" : "")}"
+        : l.Allocs.Count > 0 ? $"分摊 {l.Allocs.Count} 份（{l.Allocs.Sum(a => a.Percent):0.##}%）"
+        : null;
+
+    static string? PostedDetail(VoucherLineView l) =>
+        l.TaxType != null ? $"{(l.TaxType == "sale" ? "销项" : "进项")} {string.Join("、", l.Taxes ?? [])}{(l.VatBaseAmount is decimal b ? $" · 税基 {b:N2}" : "")}"
+        : l.Allocations is { Count: > 0 } al ? "分摊：" + string.Join("；", al.Select(a => $"{a.Account} {a.Percent:0.##}%{(a.Dept == null ? "" : " " + a.Dept)}{(a.Project == null ? "" : " " + a.Project)}"))
+        : null;
+
+    /// 一行只记一边：填了借方就清掉贷方，反之亦然。
+    void SetDebit(LineEdit line, decimal? v)
+    {
+        line.Debit = v;
+        if (v is > 0) line.Credit = null;
+        _auto?.Edited();
+    }
+
+    void SetCredit(LineEdit line, decimal? v)
+    {
+        line.Credit = v;
+        if (v is > 0) line.Debit = null;
+        _auto?.Edited();
+    }
+
+    /// A blank line holds nothing to save; whatever is still waiting is saved now.
+    void AddLine()
+    {
+        _lines.Add(new());
+        _auto?.Flush();
+    }
+
+    void RemoveLine(LineEdit line)
+    {
+        _lines.Remove(line);
+        _auto?.EditedNow();
+    }
+
+    VoucherReq Req() => new(_date ?? DateTime.Today, _memo, _reason,
+        Typed().Select(l => new VoucherLineReq(l.IsBank ? "" : l.Account ?? "", l.Debit ?? 0, l.Credit ?? 0, l.Description, l.Dept, l.Project,
+            l.IsBank ? l.Bank : null, l.IsBank ? null : l.TaxType, l.IsBank || l.TaxType == null ? null : l.Taxes.ToList(),
+            l.IsBank || l.TaxType == null ? null : l.VatBase,
+            l.IsBank ? null : l.Allocs.Select(a => new AllocReq(a.Account ?? "", a.Percent, a.Dept, a.Project)).ToList())).ToList(),
+        _vatDate, _dept, _project, _docDate);
+
+    /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
+    /// Returns null when saved, else the reason.
+    string? SaveDraft()
+    {
+        if (_date == null) return "要填过账日期";
+        VoucherView d;
+        try { d = Ledger.SaveVoucher(Book.Me, _no, Req()); }
+        catch (Exception ex) { return ex.Message; }
+        if (_no == null)
+        {
+            _no = d.No;
+            _auto?.UseUrl($"/gl/vouchers/{d.No}");
+        }
+        return null;
+    }
+
+    void AskPost()
+    {
+        _err = null;
+        _confirm = true;
+    }
+
+    /// 过账: whatever is still waiting is saved first, then the draft posts.
+    void Post()
+    {
+        _confirm = false;
+        _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no is not { } no) return;
+        try { var d = Ledger.PostVoucher(Book.Me, no); _posted = d.PostedDocument; }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _auto?.Reset();
+        Snackbar.Add($"{no} 已过账，凭证 {_posted}", Severity.Success);
+    }
+
+    async Task Delete()
+    {
+        if (_no is not { } no) return;
+        var ok = await Dialogs.ShowMessageBoxAsync("删除凭证单草稿", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        _err = null;
+        try { Ledger.DeleteVoucher(Book.Me, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _auto?.Reset();
+        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Nav.NavigateTo("/gl/vouchers");
+    }
+}

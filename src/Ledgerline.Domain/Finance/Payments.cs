@@ -7,12 +7,25 @@ namespace Ledgerline.Domain.GeneralLedger;
 /// or cash paid to vendor (debits payables, credits bank).
 public record DirectPaymentReq(string Side, string Contact, DateTime Date, decimal Amount, string? Bank = null,
     string? Description = null, string? DocNo = null, string? CurrencyCode = null, string? AppliesToDocNo = null,
-    List<int>? AppliesToEntries = null, string? Dept = null, string? Project = null, string? ReasonCode = null);
+    List<int>? AppliesToEntries = null, string? Dept = null, string? Project = null, string? ReasonCode = null, decimal? CurrencyRate = null);
+
+/// One line of a 收款单 / 付款单: Side = the customer / vendor it pays (Code = its code or name), or null for a G/L account
+/// (Code = the account code). Amount is in the document's currency, positive.
+public record PaymentVoucherLine(CvSide? Side, string Code, decimal Amount, string? Description = null, string? Dept = null, string? Project = null);
+
+/// 收款单 (Receipt: money in) or 付款单 (money out) with lines, all against one bank account in one currency.
+public record PaymentVoucherReq(bool Receipt, DateTime Date, string Bank, string? CurrencyCode, List<PaymentVoucherLine> Lines,
+    string? Description = null, string? ExtDocNo = null, string? DocNo = null, string? ReasonCode = null, DateTime? DocumentDate = null,
+    decimal? CurrencyRate = null);
+
+/// The posted document and, per line in order, the customer / vendor ledger entry it wrote (0 on a G/L account line).
+public record PaymentVoucherPosted(GlDoc Doc, IReadOnlyList<int> EntryNos);
 
 /// Direct G/L expense bill (vendor) or non-item invoice (customer), posting directly to a G/L account + AR/AP ledger.
 public record DirectBillReq(string Side, string Contact, DateTime Date, string Account, decimal Amount,
     string? Description = null, string? ExternalDocNo = null, string? DocNo = null, string? CurrencyCode = null,
-    DateTime? DueDate = null, string? Dept = null, string? Project = null, string? ReasonCode = null);
+    DateTime? DueDate = null, string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? DocumentDate = null,
+    decimal? CurrencyRate = null, string? Salesperson = null);
 
 public partial class GlBook
 {
@@ -145,7 +158,8 @@ public partial class GlBook
         d.ContactId = ContactId.From(contact.Id);
         d.Origin = side == CvSide.Customer ? $"收款单 {contact.Name}" : $"付款单 {contact.Name}";
         d.Currency = cur;
-        d.Rate = RateAt(cur, r.Date);
+        d.EnteredRate = EnteredRate(r.CurrencyRate, cur);
+        d.Rate = DocRate(cur, r.Date, d.EnteredRate);
         d.Dept = r.Dept;
         d.Project = r.Project;
         d.ReasonCode = r.ReasonCode;
@@ -181,6 +195,116 @@ public partial class GlBook
         return d;
     });
 
+    /// 收款单 / 付款单 with lines: one bank account, one currency, one posted document. Each line is a customer (收款单) or
+    /// vendor (付款单) payment, written like PostDirectPayment writes one (receivables / payables line, a payment ledger entry
+    /// in the document's currency, the party set to 自动核销最早 applied to its oldest open entries), or an amount straight to
+    /// a G/L account the accountant chose (no tax). The bank account gets ONE line, the total, so one bank ledger entry.
+    /// EntryNos: the ledger entry each line wrote (0 on an account line), in line order.
+    public PaymentVoucherPosted PostPaymentVoucher(PaymentVoucherReq r) => Atomic(() =>
+    {
+        if (r.Lines.Count == 0) throw new ArgumentException("至少要有一行");
+        var bank = Bank(r.Bank);
+        var cur = r.CurrencyCode ?? bank.Currency;
+        if (cur != "") Cur(cur);
+        if (bank.Currency != "" && bank.Currency != cur)
+            throw new ArgumentException($"银行账户 {bank.Code} 是 {bank.Currency} 户，不能过 {Show(cur)} 收付款");
+        if (r.ReasonCode != null && M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        var partySide = r.Receipt ? CvSide.Customer : CvSide.Vendor;
+        var table = r.Receipt ? "收款单" : "付款单";
+
+        var d = NewDoc(GlKind.Journal, r.Date);
+        if (r.DocNo != null) d.No = r.DocNo;
+        d.Currency = cur;
+        d.EnteredRate = EnteredRate(r.CurrencyRate, cur);
+        d.Rate = DocRate(cur, r.Date, d.EnteredRate);
+        d.ExtDocNo = r.ExtDocNo ?? "";
+        d.ReasonCode = r.ReasonCode;
+        d.DocumentDate = DocDate(r.DocumentDate, r.Date);
+        var s = r.Receipt ? -1 : 1; // a receipt credits AR / the account and debits the bank; a payment the other way round
+
+        // 1. The lines: a party line as the direct payment writes it, an account line as a plain amount.
+        var parties = new List<(int Index, Contact Contact, Cell Control, decimal A, decimal ALcy, string Memo)>();
+        decimal totalA = 0, totalLcy = 0;
+        foreach (var (l, n) in r.Lines.Select((l, i) => (l, i + 1)))
+        {
+            if (l.Amount <= 0) throw new ArgumentException($"第 {n} 行金额必须大于 0");
+            var a = RoundIn(cur, l.Amount);
+            var aLcy = ToLcy(a, d.Rate);
+            totalA += a;
+            totalLcy += aLcy;
+            if (l.Side is { } side)
+            {
+                if (side != partySide) throw new ArgumentException($"第 {n} 行：{table}的往来行只能是{partySide.Text()}");
+                var contact = M.Contacts.FirstOrDefault(c => c.Name == l.Code || c.Code == l.Code)
+                    ?? throw new ArgumentException($"第 {n} 行找不到{side.Text()}：{l.Code}");
+                if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"第 {n} 行：{contact.Name} 不是客户");
+                if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"第 {n} 行：{contact.Name} 不是供应商");
+                var control = side == CvSide.Customer ? M.Receivables(contact) : M.Payables(contact);
+                var memo = l.Description ?? r.Description ?? $"{table} {contact.Name}";
+                // The party's own 部门 / 项目 when the line has none (the direct payment gets them through its document's party).
+                var cd = ContactDims.GetValueOrDefault(contact.Id);
+                d.Lines.Add(new GlLine
+                {
+                    AccountId = AccountId.From(control.Id), Debit = s * aLcy > 0 ? s * aLcy : 0, Credit = s * aLcy < 0 ? -s * aLcy : 0,
+                    Memo = memo, Dept = l.Dept ?? cd.Dept, Project = l.Project ?? cd.Project, ReasonCode = r.ReasonCode,
+                    AccType = side == CvSide.Customer ? LineAccountType.Customer : LineAccountType.Vendor, AccNo = contact.Name, AmountFcy = s * a
+                });
+                parties.Add((n - 1, contact, control, a, aLcy, memo));
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(l.Code)) throw new ArgumentException($"第 {n} 行要选科目");
+                var accId = M.AccByCode(l.Code);
+                if (BankOfAccount(accId) is { } ba)
+                    throw new ArgumentException($"第 {n} 行科目 {M.AccLabel(accId)} 是银行账户 {ba.Code} 的科目：银行账户之间的钱请用转账单");
+                if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException($"第 {n} 行科目 {M.AccLabel(accId)} 不是过账科目");
+                CheckDirectPosting(accId);
+                d.Lines.Add(new GlLine
+                {
+                    AccountId = AccountId.From(accId), Debit = s * aLcy > 0 ? s * aLcy : 0, Credit = s * aLcy < 0 ? -s * aLcy : 0,
+                    Memo = l.Description ?? r.Description ?? table, Dept = l.Dept, Project = l.Project, ReasonCode = r.ReasonCode,
+                    AccType = LineAccountType.GL, AccNo = M.Code(accId), AmountFcy = s * a
+                });
+            }
+        }
+
+        // One party on the whole document: it is the document's party, as on the direct payment.
+        var only = parties.Select(p => p.Contact).DistinctBy(c => c.Id).ToList();
+        if (only.Count == 1) d.ContactId = ContactId.From(only[0].Id);
+        d.Origin = only.Count == 1 ? $"{table} {only[0].Name}" : table;
+
+        // 2. The bank: one line for the total (in the bank's currency on its bank ledger entry).
+        // 部门 / 项目 only when every line has the same.
+        var depts = d.Lines.Select(x => x.Dept).Distinct().ToList();
+        var projects = d.Lines.Select(x => x.Project).Distinct().ToList();
+        d.Lines.Add(new GlLine
+        {
+            AccountId = AccountId.From(bank.AccountId), Debit = -s * totalLcy > 0 ? -s * totalLcy : 0, Credit = -s * totalLcy < 0 ? s * totalLcy : 0,
+            Memo = r.Description ?? d.Origin, Dept = depts.Count == 1 ? depts[0] : null, Project = projects.Count == 1 ? projects[0] : null,
+            ReasonCode = r.ReasonCode,
+            BankAccountId = BankAccountId.From(bank.Id), BankCode = bank.Code, BankAmount = bank.Currency == "" ? -s * totalLcy : -s * totalA,
+            AccType = LineAccountType.Bank, AccNo = bank.Code
+        });
+
+        // 3. After the lines: each party line's payment entry, applied to the oldest open entries when its party says so.
+        var entryNos = new int[r.Lines.Count];
+        _hook = doc =>
+        {
+            foreach (var p in parties)
+            {
+                var n = NewCv(partySide, doc, p.Contact, CvDocType.Payment, s * p.A, s * p.ALcy, p.Control, p.Memo);
+                entryNos[p.Index] = n.No;
+                if (!p.Contact.ApplyToOldest) continue;
+                var targets = CvEntries.Where(e => e.Side == partySide && e.ContactId == p.Contact.Id && e.Open && e.Currency == cur
+                    && Math.Sign(e.Remaining) == (partySide == CvSide.Customer ? 1 : -1)).OrderBy(e => e.DueDate).ThenBy(e => e.No)
+                    .Select(e => new ApplyTarget(e)).ToList();
+                if (targets.Count > 0) ApplySet(doc, n, targets, r.Date, NextApplicationNo());
+            }
+        };
+        if (Post(d) is { } err) throw new ArgumentException(err);
+        return new PaymentVoucherPosted(d, entryNos);
+    });
+
     /// Direct G/L expense bill (vendor) or non-item invoice (customer), writing the G/L entries and AR/AP ledger entry.
     public GlDoc PostDirectBill(DirectBillReq r) => Atomic(() =>
     {
@@ -199,19 +323,23 @@ public partial class GlBook
         d.ExtDocNo = r.ExternalDocNo ?? "";
         d.Origin = side == CvSide.Vendor ? $"费用账单 {contact.Name}" : $"费用发票 {contact.Name}";
         d.Currency = cur;
-        d.Rate = RateAt(cur, r.Date);
+        d.EnteredRate = EnteredRate(r.CurrencyRate, cur);
+        d.Rate = DocRate(cur, r.Date, d.EnteredRate);
         d.PaymentTerms = contact.PaymentTerms;
         d.Dept = r.Dept;
         d.Project = r.Project;
         d.ReasonCode = r.ReasonCode;
+        d.DocumentDate = DocDate(r.DocumentDate, r.Date);
+        d.Salesperson = PersonCode(M, r.Salesperson);
 
         DateTime? due = r.DueDate;
         DateTime? discDate = null;
         decimal discPct = 0;
         if (due == null && Terms(contact.PaymentTerms) is { } t)
         {
-            due = DateFormula.Calc(t.DueDateCalc, r.Date);
-            if (t.DiscountPct != 0) { discDate = DateFormula.Calc(t.DiscountDateCalc, r.Date); discPct = t.DiscountPct; }
+            var from = d.DocumentDate ?? r.Date;
+            due = DateFormula.Calc(t.DueDateCalc, from);
+            if (t.DiscountPct != 0) { discDate = DateFormula.Calc(t.DiscountDateCalc, from); discPct = t.DiscountPct; }
         }
         d.DueDate = due;
         d.PmtDiscDate = discDate;

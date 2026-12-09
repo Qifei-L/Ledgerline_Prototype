@@ -6,8 +6,8 @@
    离开这页时整页刷新一次，菜单跟着变。 *@
 <PageTitle>开发者模式</PageTitle>
 <div class="ll-dev">
-    <div class="ll-dev-note">勾上的未做页面会出现在菜单、搜索和设置里（标“未做”），没勾的都藏起来。勾好后离开这页就生效。</div>
-    @foreach (var g in PageMap.Todos.GroupBy(p => p.Module))
+    <div class="ll-dev-note">勾上的页面会出现在菜单、搜索和设置里，没勾的都藏起来。没做的标“未做”，做好的标“已完成”，只做了一部分的标“做了一半”，定了不做的标“不做”、不能勾。勾好后离开这页就生效。</div>
+    @foreach (var g in PageMap.Optional.GroupBy(p => p.Module))
     {
         var all = g.All(PageMap.IsShown);
         var some = g.Any(PageMap.IsShown);
@@ -18,8 +18,11 @@
             <div class="ll-dev-items">
                 @foreach (var p in g)
                 {
-                    <MudCheckBox T="bool" Value="PageMap.IsShown(p)" ValueChanged="@(on => Set([p], on))"
-                                 Color="Color.Primary" Dense="true" Label="@p.Name" title="@p.What" />
+                    var dropped = PageMap.DroppedNote(p);
+                    var half = PageMap.HalfDoneNote(p);
+                    <MudCheckBox T="bool" Value="PageMap.IsShown(p)" ValueChanged="@(on => Set([p], on))" Disabled="@(dropped != null)"
+                                 Color="Color.Primary" Dense="true" title="@p.What"
+                                 Label="@(dropped != null ? $"{p.Name}（不做：{dropped}）" : half != null ? $"{p.Name}（做了一半：{half}）" : PageMap.IsDevOnly(p) ? p.Name + "（已完成）" : p.Name)" />
                 }
             </div>
         </section>

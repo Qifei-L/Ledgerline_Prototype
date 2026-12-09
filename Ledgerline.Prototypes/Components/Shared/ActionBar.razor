@@ -1,7 +1,7 @@
 @* Page title from the page map: Chinese name large, BC English name small beside it, a one-line description under it; filters on the right. *@
 @inject NavigationManager Nav
 
-@{ var info = PageMap.Page(PageMap.PathOf(Nav.Uri)); }
+@{ var info = PageMap.Page(PageMap.KeyOf(Nav.Uri)); }
 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap" Class="mt-1 mb-3">
     <div>
         <span class="ll-title">@(info?.Name ?? Title)</span>

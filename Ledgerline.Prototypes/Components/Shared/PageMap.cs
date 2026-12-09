@@ -12,11 +12,31 @@ public static class PageMap
 
     /// 开发者模式（设置 › 公司与系统 › 开发者模式）：逐项勾选要显示的占位页面；没勾的都藏起来，
     /// 只剩藏起来的页面的模块和设置区也一起藏。Whole-app: the prototype has one user.
-    public static bool IsShown(PageInfo p) => !IsTodo(p) || _shown.Contains(p.Path);
+    public static bool IsShown(PageInfo p) => !IsOptional(p) || (_shown.Contains(p.Path) && !Dropped.ContainsKey(p.Path));
+
+    /// 定了不做的占位页面，和替代的做法：开发者模式里标“不做”，不能勾，也不进菜单。
+    static readonly Dictionary<string, string> Dropped = new()
+    {
+        ["/todo/gl-journals"] = "用凭证单",
+        ["/todo/gl-recurring"] = "以后用后台任务队列",
+        ["/todo/gl-standard-journals"] = "用复制单据",
+        ["/todo/allocation-accounts"] = "以后加在凭证单上",
+        ["/todo/cash-receipts"] = "用收款单",
+        ["/todo/payment-journals"] = "用付款单",
+        ["/todo/posted-sales-shipments"] = "用已过账单据按类型筛",
+        ["/todo/posted-sales-invoices"] = "用已过账单据按类型筛",
+        ["/todo/posted-return-receipts"] = "用已过账单据按类型筛",
+        ["/todo/posted-purchase-receipts"] = "用已过账单据按类型筛",
+        ["/todo/posted-purchase-invoices"] = "用已过账单据按类型筛",
+        ["/todo/posted-return-shipments"] = "用已过账单据按类型筛",
+        ["/todo/sales-archive"] = "变更日志已记",
+        ["/todo/purchase-archive"] = "变更日志已记",
+    };
+    public static string? DroppedNote(PageInfo p) => Dropped.GetValueOrDefault(p.Path);
 
     public static void SetShown(IEnumerable<PageInfo> pages, bool on)
     {
-        foreach (var p in pages.Where(IsTodo))
+        foreach (var p in pages.Where(p => IsOptional(p) && !Dropped.ContainsKey(p.Path)))
             if (on) _shown.Add(p.Path); else _shown.Remove(p.Path);
         _visible = null; _modules = null;
     }
@@ -24,8 +44,19 @@ public static class PageMap
     /// A top-menu module (not a settings area).
     public static bool IsTopModule(string module) => AllModules.Contains(module);
 
-    /// Placeholder pages, for the 开发者模式 list.
-    public static IEnumerable<PageInfo> Todos => Everything.Where(IsTodo);
+    /// 做好了、但平时不放在菜单里的页面（审计、排查用）：和占位页面一样在开发者模式里勾选才显示，那里标“已完成”。
+    static readonly HashSet<string> DevOnly = ["/gl/registers"];
+    public static bool IsDevOnly(PageInfo p) => DevOnly.Contains(p.Path);
+    /// 只做了一半的页面，和还差什么：先收进开发者模式，那里标“做了一半”，勾了才显示。
+    static readonly Dictionary<string, string> HalfDone = new()
+    {
+        ["/gl/budget-matrix"] = "能对比，还不能编预算",
+    };
+    public static string? HalfDoneNote(PageInfo p) => HalfDone.GetValueOrDefault(p.Path);
+    static bool IsOptional(PageInfo p) => IsTodo(p) || IsDevOnly(p) || HalfDone.ContainsKey(p.Path);
+
+    /// Pages listed on the 开发者模式 page: placeholders and the finished pages kept out of the menu.
+    public static IEnumerable<PageInfo> Optional => Everything.Where(IsOptional);
 
     static readonly HashSet<string> _shown = [];
     static List<PageInfo>? _visible;
@@ -51,14 +82,14 @@ public static class PageMap
         new("总账", "账簿", "/gl/coa", "科目表", "Chart of Accounts", "科目层级、发生额与余额钻取", Icons.Material.Outlined.AccountTree),
         new("总账", "账簿", "/todo/gl-account-categories", "科目类别", "G/L Account Categories", "科目的大类、小类，财务报表按类别取数", Icons.Material.Outlined.Category),
         new("总账", "账簿", "/gl/entries", "总账分录", "General Ledger Entries", "只追加的总账明细与多维筛选", Icons.Material.Outlined.ListAlt),
-        new("总账", "账簿", "/gl", "已过账单据", "Posted Documents", "已过账单据清单与详情", Icons.Material.Outlined.Description),
         new("总账", "账簿", "/gl/registers", "总账登记簿", "G/L Registers", "每次过账生成的分录区间", Icons.Material.Outlined.Book),
+        new("总账", "日记账", "/gl/vouchers", "凭证单", "Vouchers", "手工录入记账凭证：草稿、修改、过账", Icons.Material.Outlined.EditNote),
         new("总账", "日记账", "/todo/gl-journals", "一般日记账", "General Journals", "手工录入总账凭证，批量过账", Icons.Material.Outlined.EditNote),
         new("总账", "日记账", "/todo/gl-recurring", "周期性日记账", "Recurring General Journals", "按固定周期重复生成的凭证（摊销、计提）", Icons.Material.Outlined.EventRepeat),
         new("总账", "日记账", "/todo/gl-standard-journals", "标准日记账", "Standard General Journals", "常用凭证存成模板，下次调出来用", Icons.Material.Outlined.ContentCopy),
         new("总账", "日记账", "/todo/allocation-accounts", "分配科目", "Allocation Accounts", "一笔费用按固定比例或按余额自动分到几个科目、部门", Icons.Material.Outlined.CallSplit),
         new("总账", "报表", "/gl/tb", "试算平衡", "Trial Balance", "期初、本期与期末三栏试算平衡表", Icons.Material.Outlined.Balance),
-        new("总账", "报表", "/todo/gl-detail-tb", "科目明细账", "Detail Trial Balance", "一个或多个科目逐笔发生额与余额", Icons.Material.Outlined.MenuBook),
+        new("总账", "报表", "/gl/detail-ledger", "科目明细账", "Detail Trial Balance", "一个或多个科目逐笔发生额与余额", Icons.Material.Outlined.MenuBook),
         new("总账", "报表", "/gl/financial-reports", "财务报表", "Financial Reports", "资产负债表、利润表等可钻取报表", Icons.Material.Outlined.Assessment),
         new("总账", "报表", "/gl/by-dimension", "按维度看余额", "G/L Balance by Dimension", "按部门、项目或月份交叉汇总", Icons.Material.Outlined.TableChart),
         new("总账", "报表", "/gl/budget-matrix", "余额 / 预算", "G/L Balance/Budget", "按月对比实际发生额与预算", Icons.Material.Outlined.CompareArrows),
@@ -80,30 +111,31 @@ public static class PageMap
         new("总账", "预算", "/todo/gl-budgets", "总账预算", "G/L Budgets", "按科目、月份和维度编制预算", Icons.Material.Outlined.Savings),
         new("总账", "期末", "/todo/gl-periods", "会计期间", "Accounting Periods", "会计年度与期间的开立、关闭", Icons.Material.Outlined.CalendarMonth),
         new("总账", "期末", "/gl/close", "结转损益", "Close Income Statement", "年度损益结转至未分配利润", Icons.Material.Outlined.Lock),
-        new("总账", "外币", "/gl/currencies", "币种", "Currencies", "外币汇率表与汇兑损益科目", Icons.Material.Outlined.CurrencyExchange),
+        new("总账", "外币", "/gl/currencies", "币种汇率", "Currencies", "外币汇率表与汇兑损益科目", Icons.Material.Outlined.CurrencyExchange),
         new("总账", "外币", "/gl/exch-adjust", "汇率调整", "Exch. Rate Adjustment", "重估未结清外币往来与银行余额", Icons.Material.Outlined.Autorenew),
         new("总账", "外币", "/gl/exch-adjust-registers", "汇率调整登记", "Exch. Rate Adjmt. Registers", "历次汇率重估基数与损益记录", Icons.Material.Outlined.History),
         new("总账", "外币", "/todo/exch-rate-services", "汇率自动更新", "Exch. Rate Update Services", "从央行或汇率网站定时拉取汇率", Icons.Material.Outlined.CloudDownload),
-        new("总账", "外币", "/todo/parallel-currencies", "平行币种", "Additional Reporting Currency", "账本另用一种或多种币种同时记账，如集团报告币种", Icons.Material.Outlined.Layers),
-        new("总账", "外币", "/todo/parallel-tb", "平行币种试算平衡", "Trial Balance (ACY)", "按平行币种看的试算平衡", Icons.Material.Outlined.Balance),
+        new("总账", "外币", "/gl/parallel-currencies", "平行币种", "Additional Reporting Currency", "账本另用一种或多种币种同时记账，如集团报告币种", Icons.Material.Outlined.Layers),
         new("总账", "外币", "/todo/fcy-balance", "外币余额", "Foreign Currency Balance", "各币种的往来、银行、科目外币余额和本位币折算", Icons.Material.Outlined.AccountBalance),
         new("总账", "工具", "/gl/navigate", "查找分录", "Find Entries", "按单据号定位各分类账分录", Icons.Material.Outlined.ManageSearch),
+        new("总账", "工具", "/gl", "已过账单据", "Posted Documents", "已过账单据清单与详情", Icons.Material.Outlined.Description),
         new("总账", "工具", "/gl/change-log", "变更日志", "Change Log Entries", "主数据与配置字段修改审计", Icons.Material.Outlined.ManageHistory),
         new("总账", "工具", "/todo/audit-file-export", "审计文件导出", "Audit File Export (SAF-T)", "按税务审计标准导出总账、往来和单据数据", Icons.Material.Outlined.FileDownload),
         // 销售
         new("销售", "客户", "/ar/customers", "客户", "Customers", "客户主数据、余额与信用概况", Icons.Material.Outlined.Person),
         new("销售", "客户", "/todo/customer-invoice-discounts", "客户发票折扣", "Customer Invoice Discounts", "按单据总金额给客户的折扣", Icons.Material.Outlined.Loyalty),
         new("销售", "单据", "/todo/sales-quotes", "销售报价单", "Sales Quotes", "给客户的报价，可转成销售订单", Icons.Material.Outlined.RequestQuote),
-        new("销售", "单据", "/todo/sales-orders", "销售订单", "Sales Orders", "客户订单：发货、开票，可分批", Icons.Material.Outlined.ShoppingBag),
+        new("销售", "单据", "/trade/orders?side=sales", "销售订单", "Sales Orders", "客户订单：发货、开票，可分批", Icons.Material.Outlined.ShoppingBag),
         new("销售", "单据", "/todo/sales-blanket", "一揽子销售订单", "Blanket Sales Orders", "长期框架订单，按需分批转成销售订单", Icons.Material.Outlined.Inventory),
-        new("销售", "单据", "/todo/sales-invoices", "销售发票", "Sales Invoices", "直接开票：草稿、过账", Icons.Material.Outlined.Receipt),
+        new("销售", "单据", "/trade/invoices?side=sales", "销售发票", "Sales Invoices", "直接开票：草稿、过账", Icons.Material.Outlined.Receipt),
         new("销售", "单据", "/todo/standard-sales-codes", "标准销售代码", "Standard Sales Codes", "给客户固定的常用行，开单时一键带出", Icons.Material.Outlined.PlaylistAdd),
         new("销售", "已过账", "/todo/posted-sales-shipments", "已过账销售发货单", "Posted Sales Shipments", "订单发货后生成的发货记录", Icons.Material.Outlined.LocalShipping),
-        new("销售", "已过账", "/todo/posted-sales-invoices", "已过账销售发票", "Posted Sales Invoices", "已过账的销售发票，可开贷项冲销", Icons.Material.Outlined.ReceiptLong),
+        new("销售", "已过账", "/todo/posted-sales-invoices", "已过账销售发票", "Posted Sales Invoices", "已过账的销售发票，可冲销或更正", Icons.Material.Outlined.ReceiptLong),
         new("销售", "已过账", "/todo/sales-archive", "销售单据存档", "Archived Sales Documents", "报价单、订单每次修改或打印留下的历史版本", Icons.Material.Outlined.History),
         new("销售", "已过账", "/todo/posted-return-receipts", "已过账退货收货单", "Posted Return Receipts", "销售退货收回商品的记录", Icons.Material.Outlined.AssignmentReturned),
         new("销售", "收款", "/todo/cash-receipts", "收款日记账", "Cash Receipt Journals", "登记客户收款并核销发票", Icons.Material.Outlined.Payments),
         new("销售", "收款", "/todo/direct-debit", "直接借记", "Direct Debit Collections", "经客户授权，从客户账户直接扣款", Icons.Material.Outlined.AccountBalanceWallet),
+        new("销售", "收款", "/trade/applications?side=customer", "核销单", "Apply Customer Entries", "客户收款、贷项和发票互相核销：草稿、过账、冲销、更正", Icons.Material.Outlined.Link),
         new("销售", "账簿", "/ar/entries", "客户分类账分录", "Customer Ledger Entries", "客户发票、贷项、收款与未结余额", Icons.Material.Outlined.ReceiptLong),
         new("销售", "账簿", "/ar/detailed", "明细客户分类账分录", "Detailed Cust. Ledg. Entries", "核销、折扣、容差与汇兑明细", Icons.Material.Outlined.FormatListBulleted),
         new("销售", "退货与调整", "/trade/credit-memos?side=sales", "销售贷项通知单", "Credit Memos", "销售贷项通知单：草稿、过账与核销", Icons.Material.Outlined.ReceiptLong),
@@ -133,18 +165,19 @@ public static class PageMap
         new("采购", "供应商", "/ap/vendors", "供应商", "Vendors", "供应商主数据与应付余额概况", Icons.Material.Outlined.Store),
         new("采购", "供应商", "/todo/vendor-invoice-discounts", "供应商发票折扣", "Vendor Invoice Discounts", "按单据总金额从供应商拿到的折扣", Icons.Material.Outlined.Loyalty),
         new("采购", "单据", "/todo/purchase-quotes", "采购报价单", "Purchase Quotes", "向供应商询价，可转成采购订单", Icons.Material.Outlined.RequestQuote),
-        new("采购", "单据", "/todo/purchase-orders", "采购订单", "Purchase Orders", "向供应商下单：收货、开票，可分批", Icons.Material.Outlined.ShoppingCart),
+        new("采购", "单据", "/trade/orders?side=purchase", "采购订单", "Purchase Orders", "向供应商下单：收货、开票，可分批", Icons.Material.Outlined.ShoppingCart),
         new("采购", "单据", "/todo/purchase-blanket", "一揽子采购订单", "Blanket Purchase Orders", "长期框架订单，按需分批转成采购订单", Icons.Material.Outlined.Inventory),
-        new("采购", "单据", "/todo/purchase-invoices", "采购发票", "Purchase Invoices", "直接登记供应商发票：草稿、过账", Icons.Material.Outlined.Receipt),
+        new("采购", "单据", "/trade/invoices?side=purchase", "采购发票", "Purchase Invoices", "直接登记供应商发票：草稿、过账", Icons.Material.Outlined.Receipt),
         new("采购", "单据", "/todo/standard-purchase-codes", "标准采购代码", "Standard Purchase Codes", "给供应商固定的常用行，开单时一键带出", Icons.Material.Outlined.PlaylistAdd),
         new("采购", "单据", "/todo/requisitions", "采购申请工作表", "Requisition Worksheet", "汇总补货和申请，批量生成采购订单", Icons.Material.Outlined.PlaylistAddCheck),
         new("采购", "已过账", "/todo/posted-purchase-receipts", "已过账采购收货单", "Posted Purchase Receipts", "订单收货后生成的收货记录", Icons.Material.Outlined.MoveToInbox),
-        new("采购", "已过账", "/todo/posted-purchase-invoices", "已过账采购发票", "Posted Purchase Invoices", "已过账的采购发票，可开贷项冲销", Icons.Material.Outlined.ReceiptLong),
+        new("采购", "已过账", "/todo/posted-purchase-invoices", "已过账采购发票", "Posted Purchase Invoices", "已过账的采购发票，可冲销或更正", Icons.Material.Outlined.ReceiptLong),
         new("采购", "已过账", "/todo/purchase-archive", "采购单据存档", "Archived Purchase Documents", "报价单、订单每次修改或打印留下的历史版本", Icons.Material.Outlined.History),
         new("采购", "已过账", "/todo/posted-return-shipments", "已过账退货发货单", "Posted Return Shipments", "采购退货退回商品的记录", Icons.Material.Outlined.AssignmentReturn),
         new("采购", "付款", "/todo/payment-journals", "付款日记账", "Payment Journals", "登记供应商付款并核销发票", Icons.Material.Outlined.Payments),
         new("采购", "付款", "/todo/suggest-payments", "建议供应商付款", "Suggest Vendor Payments", "按到期日和折扣日挑出该付的发票", Icons.Material.Outlined.EventAvailable),
         new("采购", "付款", "/todo/payment-export", "付款文件导出", "Payment Export", "付款生成银行可导入的文件，管理供应商收款账号", Icons.Material.Outlined.FileDownload),
+        new("采购", "付款", "/trade/applications?side=vendor", "核销单", "Apply Vendor Entries", "供应商付款、贷项和发票互相核销：草稿、过账、冲销、更正", Icons.Material.Outlined.Link),
         new("采购", "账簿", "/ap/entries", "供应商分类账分录", "Vendor Ledger Entries", "供应商发票、贷项、付款与未结余额", Icons.Material.Outlined.ReceiptLong),
         new("采购", "账簿", "/ap/detailed", "明细供应商分类账分录", "Detailed Vendor Ledg. Entries", "核销、折扣、容差与汇兑明细", Icons.Material.Outlined.FormatListBulleted),
         new("采购", "退货与调整", "/trade/credit-memos?side=purchase", "采购贷项通知单", "Credit Memos", "采购贷项通知单：草稿、过账与核销", Icons.Material.Outlined.ReceiptLong),
@@ -162,6 +195,9 @@ public static class PageMap
         new("银行", "银行账户", "/bank/entries", "银行账户分类账分录", "Bank Account Ledger Entries", "银行收支流水与对账状态", Icons.Material.Outlined.ReceiptLong),
         new("银行", "银行账户", "/todo/check-entries", "支票分类账分录", "Check Ledger Entries", "开出支票的登记、作废和兑付状态", Icons.Material.Outlined.Money),
         new("银行", "银行账户", "/todo/bank-deposits", "银行存款单", "Bank Deposits", "几张收款合成一笔存入银行", Icons.Material.Outlined.AccountBalanceWallet),
+        new("银行", "银行交易", "/bank/receipts", "收款单", "Receipts", "收客户的钱：草稿、过账，过账后去核销", Icons.Material.Outlined.Download),
+        new("银行", "银行交易", "/bank/payments", "付款单", "Payments", "付供应商的钱：草稿、过账，过账后去核销", Icons.Material.Outlined.Upload),
+        new("银行", "银行交易", "/bank/transfers", "转账单", "Bank Transfers", "两个银行账户之间转钱", Icons.Material.Outlined.SwapHoriz),
         new("银行", "对账", "/bank/reconciliations", "银行对账", "Bank Acc. Reconciliations", "银行对账单自动/手动勾兑与过账", Icons.Material.Outlined.FactCheck),
         new("银行", "对账", "/todo/payment-reconciliations", "付款对账日记账", "Payment Reconciliation Journals", "导入银行流水，自动匹配客户收款、供应商付款并过账", Icons.Material.Outlined.Rule),
         new("银行", "报表", "/todo/bank-detail-tb", "银行账户明细账", "Bank Acc. - Detail Trial Bal.", "每个银行账户期初、逐笔收支和期末余额", Icons.Material.Outlined.MenuBook),
@@ -184,7 +220,6 @@ public static class PageMap
         new("存货", "仓库作业", "/items/receipts", "库存收货单", "Invt. Receipts", "非采购入库：草稿、过账，科目由单头业务过账组决定", Icons.Material.Outlined.MoveToInbox),
         new("存货", "仓库作业", "/items/shipments", "库存发货单", "Invt. Shipments", "非销售出库：领用、报损，草稿、过账", Icons.Material.Outlined.Outbox),
         new("存货", "仓库作业", "/items/transfers", "调拨单", "Transfer Orders", "仓库之间移库：一步直接过账，或发货—在途—收货两步", Icons.Material.Outlined.CompareArrows),
-        new("存货", "仓库作业", "/items/adjustments", "库存调整单", "Item Journal", "直接增减商品数量：盘盈盘亏、报损、领用", Icons.Material.Outlined.PlaylistAdd),
         new("存货", "仓库作业", "/todo/item-reclass", "重分类日记账", "Item Reclass. Journal", "改批号、到期日或仓库，不改数量和成本", Icons.Material.Outlined.DriveFileMove),
         new("存货", "仓库作业", "/items/counts","实物盘点", "Phys. Inventory", "按日期算账面数量，录入实盘数量，过账差异", Icons.Material.Outlined.Checklist),
         new("存货", "仓库作业", "/todo/counting-periods", "循环盘点周期", "Phys. Invt. Counting Periods", "按 ABC 分类定期抽盘", Icons.Material.Outlined.EventRepeat),
@@ -202,8 +237,7 @@ public static class PageMap
         new("存货", "账簿", "/todo/item-tracing", "商品追溯", "Item Tracing", "查一个批号/序列号用到了哪里、从哪里来", Icons.Material.Outlined.TravelExplore),
         new("存货", "报表", "/gl/inventory-movement", "收发存汇总", "Inventory Movement", "期间内各商品期初、收入、发出、期末的数量和金额", Icons.Material.Outlined.SyncAlt),
         new("存货", "报表", "/gl/stock-card", "存货明细账", "Item Stock Card", "一个商品逐笔收、发、结存的数量和金额", Icons.Material.Outlined.MenuBook),
-        new("存货", "报表", "/gl/inventory-valuation", "存货估值", "Inventory Valuation", "截至指定日期的预期与实际存货成本", Icons.Material.Outlined.Inventory),
-        new("存货", "报表", "/gl/inventory-cost-spec", "存货估值—成本构成", "Invt. Valuation - Cost Spec.", "按直接/间接/重估/差异拆解存货成本", Icons.Material.Outlined.Layers),
+        new("存货", "报表", "/gl/inventory-valuation", "存货估值", "Inventory Valuation", "截至指定日期的存货成本：汇总看预期与实际成本，按成本构成看直接/间接/重估/差异", Icons.Material.Outlined.Inventory),
         new("存货", "报表", "/gl/received-not-invoiced", "收货未开票", "Received Not Invoiced", "已收货未开票数量与暂估成本核对", Icons.Material.Outlined.PendingActions),
         new("存货", "报表", "/todo/shipped-not-invoiced", "发货未开票", "Shipped Not Invoiced", "已发货未开票数量与暂估销售成本核对", Icons.Material.Outlined.PendingActions),
         new("存货", "报表", "/todo/inventory-gl-reconcile", "存货与总账核对", "Inventory to G/L Reconcile", "按存货科目对比存货子账与总账余额", Icons.Material.Outlined.Rule),
@@ -362,10 +396,17 @@ public static class PageMap
     static readonly (string Prefix, string Parent, string Label)[] Details =
     [
         ("/gl/financial-reports/", "/gl/financial-reports", "报表"), ("/gl/fr-drill/", "/gl/financial-reports", "钻取"),
-        ("/gl/doc/", "/gl", "单据"), ("/gl/items/", "/gl/items", "商品"), ("/items/counts/", "/items/counts", "盘点单"), ("/items/adjustments/", "/items/adjustments", "调整单"), ("/items/receipts/", "/items/receipts", "收货单"), ("/items/shipments/", "/items/shipments", "发货单"), ("/items/transfers/", "/items/transfers", "调拨单"),("/items/revaluation/", "/items/revaluation", "重估"), ("/gl/tracking/", "/gl/tracking", "商品"),
+        ("/gl/doc/", "/gl", "单据"), ("/gl/vouchers/", "/gl/vouchers", "凭证单"),
+        ("/trade/orders/sales/", "/trade/orders?side=sales", "销售订单"), ("/trade/orders/purchase/", "/trade/orders?side=purchase", "采购订单"),
+        ("/trade/invoices/sales/", "/trade/invoices?side=sales", "销售发票"), ("/trade/invoices/purchase/", "/trade/invoices?side=purchase", "采购发票"), ("/gl/items/", "/gl/items", "商品"), ("/items/counts/", "/items/counts", "盘点单"), ("/items/receipts/", "/items/receipts", "收货单"), ("/items/shipments/", "/items/shipments", "发货单"), ("/items/transfers/", "/items/transfers", "调拨单"),("/items/revaluation/", "/items/revaluation", "重估"), ("/gl/tracking/", "/gl/tracking", "商品"),
+        ("/trade/credit-memos/sales/", "/trade/credit-memos?side=sales", "销售贷项通知单"), ("/trade/credit-memos/purchase/", "/trade/credit-memos?side=purchase", "采购贷项通知单"),
+        ("/trade/debit-notes/sales/", "/trade/debit-notes?side=sales", "销售借项通知单"), ("/trade/debit-notes/purchase/", "/trade/debit-notes?side=purchase", "采购借项通知单"),
+        ("/trade/return-orders/sales/", "/trade/return-orders?side=sales", "销售退货订单"), ("/trade/return-orders/purchase/", "/trade/return-orders?side=purchase", "采购退货订单"),
         ("/tax/returns/", "/tax/returns", "申报"),
+        ("/trade/applications/", "/trade/applications", "核销单"),
         ("/ar/customers/", "/ar/customers", "客户"), ("/ar/entries/", "/ar/entries", "分录"), ("/ap/vendors/", "/ap/vendors", "供应商"),
         ("/ap/entries/", "/ap/entries", "分录"), ("/bank/accounts/", "/bank/accounts", "银行账户"), ("/bank/reconciliations/", "/bank/reconciliations", "对账单"),
+        ("/bank/receipts/", "/bank/receipts", "收款单"), ("/bank/payments/", "/bank/payments", "付款单"), ("/bank/transfers/", "/bank/transfers", "转账单"),
     ];
 
     public static string PathOf(string uri)

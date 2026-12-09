@@ -176,6 +176,52 @@ public partial class GlBook
         return new InventoryRevalResult(doc.No, reg.No, preview, veNos);
     });
 
+    /// 冲销 of a posted 存货重估: a revaluation document applied to it, with on each entry it revalued a revaluation value entry of
+    /// the opposite amount (same accounts, valuation date and unit cost), and its G/L mirrored (inventory / the variance account it
+    /// used). Adjust Cost carries it on to what was sold since. Refused for a standard-cost item (the standard cost it replaced
+    /// was not kept) and while a later revaluation of the item stands (it was worked out on top of this one).
+    public GlDoc ReverseRevaluation(string no, DateTime date, string? reasonCode = null) => Atomic(() =>
+    {
+        var orig = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
+        if (orig.Kind != GlKind.Revaluation || !orig.Posted) throw new ArgumentException($"{no} 不是已过账的存货重估");
+        if (CorrectedBy(orig) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 冲销");
+        if (reasonCode != null && M.ReasonCodes.All(x => x.Code != reasonCode)) throw new ArgumentException($"找不到原因代码：{reasonCode}");
+        var vs = Values.Where(v => v.DocNo == orig.No && v.EntryType == ValueEntryType.Revaluation && !v.IsAdjustment).ToList();
+        var item = vs.Count > 0 ? M.ItemById(vs[0].ItemId)! : null;
+        if (item == null || item.Costing == CostingMethod.Standard)
+            throw new ArgumentException($"{no} 改的是标准成本：改之前的标准成本没有记下，不能照原样冲销");
+        var cancelled = CancelledDocs();
+        if (Values.FirstOrDefault(v => v.EntryType == ValueEntryType.Revaluation && v.ItemId == item.Id && v.No > vs.Max(x => x.No)
+                && v.DocNo != orig.No && Doc(v.DocNo) is { } later && !cancelled.Contains(later.Id) && later.AppliesToDocId == 0) is { } lv)
+            throw new ArgumentException($"{item.Name} 后面还有存货重估 {lv.DocNo}：它是在这次重估的基础上算的，先冲销它");
+        CheckPeriodOpen(date.Date);
+
+        var d = NewDoc(GlKind.Revaluation, date.Date);
+        d.AppliesToDocId = DocId.From(orig.Id);
+        d.Dept = orig.Dept; d.Project = orig.Project;
+        d.ReasonCode = reasonCode;
+        d.Origin = $"冲销存货重估 {orig.No}";
+        Docs.Add(d);
+        var reg = Open($"冲销存货重估 {orig.No}", "REVAL");
+        d.RegisterNo = reg.No;
+        foreach (var ve in vs)
+        {
+            var ile = Iles[ve.IleNo - 1];
+            var rv = AddValue(d, ile, date.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
+            rv.EntryType = ValueEntryType.Revaluation;
+            rv.ValuationDate = ve.ValuationDate;
+            rv.RevalUnitCost = ve.RevalUnitCost;
+            var memo = $"{item.Name} 冲销存货重估 {orig.No}";
+            Gl(d, date.Date, new Cell(ve.InvAccountId, InvSource(item, ile, ve.InvAccountId)), -ve.Amount, memo, ile.LocationId, item.Id);
+            Gl(d, date.Date, new Cell(ve.OffsetAccountId, $"重估差异科目（原 {orig.No}）"), ve.Amount, memo, ile.LocationId, item.Id);
+        }
+        d.Posted = true;
+        StampPosted(d);
+        Close();
+        _version++;
+        return d;
+    });
+
     Cell ResolveRevalVarianceCell(Item item, string? varianceAccountCode)
     {
         if (!string.IsNullOrWhiteSpace(varianceAccountCode))

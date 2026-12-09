@@ -40,7 +40,8 @@ public static class FinanceOps
         return c;
     }
 
-    public static List<ExchRate> PutRates(BcMaster m, string code, List<ExchRateReq> rows)
+    /// Saves rates; each saved row gets 更新时间 (now, UTC) and 来源 (手工 unless the automatic rate update saves it).
+    public static List<ExchRate> PutRates(BcMaster m, string code, List<ExchRateReq> rows, RateSource source = RateSource.Manual)
     {
         var cur = m.Currencies.FirstOrDefault(c => c.Code == code) ?? throw new ArgumentException($"找不到币种：{code}");
         foreach (var x in rows)
@@ -48,9 +49,11 @@ public static class FinanceOps
             if (x.Rate <= 0 || x.AdjustmentRate <= 0) throw new ArgumentException("汇率要大于 0");
             var old = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == x.StartingDate);
             m.ExchRates.RemoveAll(y => y.Currency == code && y.StartingDate == x.StartingDate);
-            m.ExchRates.Add(new ExchRate { CurrencyId = cur.Id, Currency = code, StartingDate = x.StartingDate, Rate = x.Rate, AdjustmentRate = x.AdjustmentRate ?? x.Rate });
+            m.ExchRates.Add(new ExchRate { CurrencyId = cur.Id, Currency = code, StartingDate = x.StartingDate, Rate = x.Rate, AdjustmentRate = x.AdjustmentRate ?? x.Rate,
+                UpdatedAtUtc = DateTime.UtcNow, Source = source });
             m.Log("货币汇率", $"{code} {x.StartingDate:yyyy-MM-dd}", "汇率", old?.Rate.ToString("0.######"), $"{x.Rate:0.######}（调整 {x.AdjustmentRate ?? x.Rate:0.######}）",
                 old == null ? "新增" : "修改");
+            m.Log("货币汇率", $"{code} {x.StartingDate:yyyy-MM-dd}", "来源", old?.Source.Text(), source.Text(), old == null ? "新增" : "修改");
         }
         m.ExchRates.Sort((a, b) => a.Currency != b.Currency ? string.CompareOrdinal(a.Currency, b.Currency) : a.StartingDate.CompareTo(b.StartingDate));
         return m.ExchRates.Where(x => x.Currency == code).ToList();

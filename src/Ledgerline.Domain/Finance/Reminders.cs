@@ -198,4 +198,37 @@ public partial class GlBook
         Touch(doc); doc.Issued = true; doc.IssuedNo = issuedNo; doc.PostingDate = date;
         return doc;
     });
+
+    /// 冲销 of an issued 催款单 / 财务费用通知单: its fee / interest transaction reversed entry for entry on its own date (G/L and the
+    /// customer entry), and the invoices it reminded back to the level / last interest date they had before it. Only the latest
+    /// one on those invoices can be reversed (an earlier one's level is what a later one built on).
+    public GlRegister ReverseIssued(string issuedNo, string? reason = null)
+    {
+        var doc = Reminders.Concat(FinChargeMemos).FirstOrDefault(x => x.Issued && x.IssuedNo == issuedNo)
+            ?? throw new ArgumentException($"找不到已发出的催款单 / 财务费用通知单：{issuedNo}");
+        var d = Doc(issuedNo) ?? throw new ArgumentException($"{issuedNo} 没有过账（金额为 0），没有可冲销的分录");
+        var what = doc.FinCharge ? "财务费用通知单" : "催款单";
+        var list = doc.FinCharge ? FinChargeMemos : Reminders;
+        var entryNos = doc.Lines.Where(l => l.EntryNo != 0).Select(l => l.EntryNo).ToHashSet();
+        bool Reversed(ReminderDoc x) => Doc(x.IssuedNo) is { } xd && EntriesReversed(xd);
+        if (list.FirstOrDefault(x => x != doc && x.Issued && list.IndexOf(x) > list.IndexOf(doc) && !Reversed(x)
+                && x.Lines.Any(l => entryNos.Contains(l.EntryNo))) is { } later)
+            throw new ArgumentException($"后面还有{what} {later.IssuedNo} 催过同样的发票：先冲销它");
+        var mine = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        return Atomic(() =>
+        {
+            var reg = ReverseEntries(mine, $"冲销 {issuedNo}", CorrectionDefault, reason);
+            foreach (var no in entryNos)
+            {
+                var e = Cv(CvSide.Customer, no);
+                // What the invoice had before: the previous issued one (not reversed) that included it.
+                var prev = list.LastOrDefault(x => x != doc && x.Issued && list.IndexOf(x) < list.IndexOf(doc) && !Reversed(x)
+                    && x.Lines.Any(l => l.EntryNo == no));
+                Touch(e);
+                if (doc.FinCharge) e.LastFinChargeDate = prev?.DocumentDate;
+                else { e.LastReminderLevel = Math.Max(0, e.LastReminderLevel - 1); e.LastReminderDue = prev?.DueDate; }
+            }
+            return reg;
+        });
+    }
 }

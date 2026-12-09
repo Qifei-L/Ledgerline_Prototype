@@ -165,7 +165,8 @@ public static class InventoryCostOps
         var contact = m.ContactById(d.ContactId)!;
         var line = new GlLine
         {
-            ChargeId = ch.Id, ChargeNo = ch.No, Qty = l.Qty, Price = l.Price, Dept = l.Dept, Project = l.Project,
+            ChargeId = ch.Id, ChargeNo = ch.No, Qty = l.Qty, Price = l.Price, LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct),
+            Dept = l.Dept, Project = l.Project, Memo = l.Memo ?? "",
             TaxIds = GlOps.ResolveLineTaxes(m, l, ch.TaxIds, contact, TaxUse.Purchase)
         };
         if (l.Assignments is { Count: > 0 } given)
@@ -255,7 +256,8 @@ public static class InventoryCostOps
         return new GlLine
         {
             ItemId = ItemId.From(item.Id), Qty = qty, Price = price, ShipmentIleNo = ile.No,
-            Dept = l.Dept ?? sl.Dept, Project = l.Project ?? sl.Project,
+            LineDiscountPct = l.LineDiscountPct != null || l.Price > 0 ? GlBook.DiscPct(l.LineDiscountPct) : sl.LineDiscountPct,
+            Dept = l.Dept ?? sl.Dept, Project = l.Project ?? sl.Project, Memo = l.Memo ?? "",
             LotNo = ile.LotNo, SerialNo = ile.SerialNo, Expiry = ile.Expiry,
             TaxIds = GlOps.ResolveLineTaxes(m, l, item.SalesTaxIds, contact, TaxUse.Sale),
             VatBase = l.VatBaseAmount
@@ -286,7 +288,8 @@ public static class InventoryCostOps
         return new GlLine
         {
             ItemId = ItemId.From(item.Id), Qty = qty, Price = l.Price != 0 ? l.Price : src.Price, ReceiptIleNo = src.IleNo,
-            LotNo = src.LotNo, SerialNo = src.SerialNo, Expiry = src.Expiry, Dept = l.Dept, Project = l.Project,
+            LineDiscountPct = l.LineDiscountPct != null || l.Price != 0 ? GlBook.DiscPct(l.LineDiscountPct) : src.LineDiscountPct,
+            LotNo = src.LotNo, SerialNo = src.SerialNo, Expiry = src.Expiry, Dept = l.Dept, Project = l.Project, Memo = l.Memo ?? "",
             TaxIds = GlOps.ResolveLineTaxes(m, l, item.PurchaseTaxIds, contact, TaxUse.Purchase)
         };
     }
