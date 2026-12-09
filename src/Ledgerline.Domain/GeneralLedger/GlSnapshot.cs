@@ -56,17 +56,18 @@ public partial class GlBook
         FinChargeMemos = FinChargeMemos.ScanAll().ToList(), ExchAdjRegisters = Rows(ExchAdjRegisters, skipDbBacked), Format = GlSnapshot.CurrentFormat
     };
 
-    public void FromSnapshot(GlSnapshot s)
+    /// rowsInStore：直连存储载入时用——数据库表对象的行本来就在库里，不往里灌（也不清）。其余调用（恢复备份、复制账套）要把快照里的行写进表。
+    public void FromSnapshot(GlSnapshot s, bool rowsInStore = false)
     {
         M = s.M;
         M.NoteDrafts ??= new Tables.MemNoteDraftTable();
         M.ReturnOrders ??= new Tables.MemReturnOrderTable();
         M.WriteSetupDefaults();
         Docs.ReplaceAll(s.Docs);
-        Load(Entries, s.Entries);
-        Load(Registers, s.Registers);
-        Load(Iles, s.Iles);
-        Load(Values, s.Values);
+        Load(Entries, s.Entries, rowsInStore);
+        Load(Registers, s.Registers, rowsInStore);
+        Load(Iles, s.Iles, rowsInStore);
+        Load(Values, s.Values, rowsInStore);
         AllowFrom = s.AllowFrom; AllowTo = s.AllowTo;
         ClosedMonths.Clear(); foreach (var m in s.ClosedMonths ?? []) ClosedMonths.Add(m);
         Info.Clear(); foreach (var (k, v) in s.Info) Info[k] = v;
@@ -79,17 +80,17 @@ public partial class GlBook
         Views.Clear(); Views.AddRange(s.Views ?? []);
         Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
         ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
-        Load(VatEntries, s.VatEntries ?? []);
+        Load(VatEntries, s.VatEntries ?? [], rowsInStore);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.ReplaceAll(s.VatReturns ?? []);
-        Load(WhtEntries, s.WhtEntries ?? []);
-        if (CvEntries is not Tables.IDbBacked) CvEntries.ReplaceAll(s.CvEntries ?? []);
-        Load(DtlEntries, s.DtlEntries ?? []);
-        Load(BankEntries, s.BankEntries ?? []);
+        Load(WhtEntries, s.WhtEntries ?? [], rowsInStore);
+        if (!(rowsInStore && CvEntries is Tables.IDbBacked)) CvEntries.ReplaceAll(s.CvEntries ?? []);
+        Load(DtlEntries, s.DtlEntries ?? [], rowsInStore);
+        Load(BankEntries, s.BankEntries ?? [], rowsInStore);
         BankRecs.ReplaceAll(s.BankRecs ?? []);
         Reminders.ReplaceAll(s.Reminders ?? []);
         FinChargeMemos.ReplaceAll(s.FinChargeMemos ?? []);
-        Load(ExchAdjRegisters, s.ExchAdjRegisters ?? []);
+        Load(ExchAdjRegisters, s.ExchAdjRegisters ?? [], rowsInStore);
         _undo.Clear();
         using var _ = Money.Scope(M.Company.AmountDecimals);
         RestoreCounters();

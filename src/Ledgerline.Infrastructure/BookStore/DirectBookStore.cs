@@ -346,7 +346,7 @@ public sealed class DirectBookStore : IDirectBookStore
 
         // 这次操作载入时库里的内容：先从刚拼好的快照取一份行（FromSnapshot 会改快照里的对象）。
         if (op != null) op.Baseline[schema] = tables.Collect(snap);
-        book.FromSnapshot(snap);
+        book.FromSnapshot(snap, rowsInStore: op != null);
         // 以前的操作（失败的也算）留下的号码计数器：不低于它们。
         var counters = ReadCounters(conn, tx, schema);
         book.RaiseCounters(CountersOf(counters));
@@ -389,6 +389,8 @@ public sealed class DirectBookStore : IDirectBookStore
             if (op0.Contexts.TryGetValue(schema, out var ctx0)) ctx0.FlushAll();
         }
         var rows = tables.Collect(book.ToSnapshot(skipDbBacked: true));
+        // M.Clock 是操作期间临时盖上的"现在"（BookCommandExecutor 用完恢复）；活账本上它永远不会留下，所以也不存进库。
+        foreach (var r in rows.Of("book_setting")) r[tables.Info("book_setting").Index("clock")] = null;
 
         if (op0 is { } op)
         {

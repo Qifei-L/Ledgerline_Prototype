@@ -45,9 +45,9 @@ public partial class GlBook
     }
 
     /// 载入快照时：数据库实现的表不灌行（它的行在库里，按需查）。
-    static void Load<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, IEnumerable<T> rows) where T : class
+    static void Load<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, IEnumerable<T> rows, bool rowsInStore) where T : class
     {
-        if (table is not Ledgerline.Domain.Tables.IDbBacked) table.ReplaceAll(rows);
+        if (!(rowsInStore && table is Ledgerline.Domain.Tables.IDbBacked)) table.ReplaceAll(rows);
     }
 
     /// 导出快照时：数据库实现的表在 skipDbBacked 时给空（直连存储自己写它们）。
