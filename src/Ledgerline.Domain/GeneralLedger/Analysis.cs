@@ -217,7 +217,7 @@ public static class Analysis
         {
             "items" => ItemFilter.From(filters).Apply(gl),
             "ile" => gl.Iles.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
-            "values" => gl.Values.Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)),
+            "values" => gl.Values.ScanAll().Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)),
             "gl-entries" => gl.Entries.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
             _ => throw new ArgumentException($"没有这个列表：{page}")
         };
@@ -262,7 +262,7 @@ public static class Analysis
 
     static AnaSet IleSet(GlBook gl)
     {
-        var cost = gl.Values.GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+        var cost = gl.Values.ScanAll().GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
         var kinds = gl.Docs.ToDictionary(d => d.Id, d => d.Kind.Text());
         var cats = CatPaths(gl);
         Ile E(object o) => (Ile)o;

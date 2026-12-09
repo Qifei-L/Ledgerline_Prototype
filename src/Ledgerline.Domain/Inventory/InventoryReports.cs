@@ -50,7 +50,7 @@ public partial class GlBook
             else if (e.Qty < 0) r[4] -= e.Qty;
             else r[2] += e.Qty;
         }
-        foreach (var v in Values.Where(v => v.Date <= to && v.EntryType != ValueEntryType.Variance))
+        foreach (var v in Values.UpTo(to).Where(v => v.EntryType != ValueEntryType.Variance))
         {
             var r = Row(v.ItemId);
             if (v.Date < from) r[1] += v.Amount;
@@ -69,9 +69,9 @@ public partial class GlBook
     public (decimal OpenQty, decimal OpenValue, List<StockCardLine> Lines) StockCard(int itemId, DateTime from, DateTime to)
     {
         var openQty = Iles.QtyOfItemBefore(itemId, from);
-        var openValue = Values.Where(v => v.ItemId == itemId && v.Date < from && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
+        var openValue = Values.OfItem(itemId).Where(v => v.Date < from && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
 
-        var vals = Values.Where(v => v.ItemId == itemId && v.Date >= from && v.Date <= to && v.EntryType != ValueEntryType.Variance && IleOf(v) != null).ToList();
+        var vals = Values.OfItem(itemId).Where(v => v.Date >= from && v.Date <= to && v.EntryType != ValueEntryType.Variance && IleOf(v) != null).ToList();
         // A value entry posted by the entry's own document on the entry's own date is that movement's value; anything else is a later posting.
         bool Own(ValueEntry v) { var e = IleOf(v)!; return v.DocNo == e.DocNo && v.Date == e.Date; }
         var ownValue = vals.Where(Own).GroupBy(v => (int)v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
@@ -175,7 +175,7 @@ public partial class GlBook
         }
 
         var kindOf = Docs.ToDictionary(d => d.Id, d => d.Kind);
-        foreach (var v in Values.Where(v => v.Date >= from && v.Date <= to && v.EntryType != ValueEntryType.Variance))
+        foreach (var v in Values.Between(from, to).Where(v => v.EntryType != ValueEntryType.Variance))
         {
             if (IleOf(v) is not { } e) continue;
             var kind = kindOf.GetValueOrDefault(e.DocId.Value, GlKind.Journal);

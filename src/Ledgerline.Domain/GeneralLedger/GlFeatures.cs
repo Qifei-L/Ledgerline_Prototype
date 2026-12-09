@@ -374,14 +374,14 @@ public partial class GlBook
             throw new ArgumentException($"{no} 不是已过账的贷项通知单或借项通知单");
         if (Iles.AnyOfDoc(d.Id))
             throw new ArgumentException($"{title} 有商品退回入库 / 出库：没有一种单据能按原成本把这些商品反向出入库，请录一张反向的单据");
-        if (Values.Any(v => v.DocNo == d.No && v.ChargeNo == null && !v.IsAdjustment))
+        if (Values.OfDocNo(d.No).Any(v => v.ChargeNo == null && !v.IsAdjustment))
             throw new ArgumentException($"{title} 动过存货价值：没有现成的冲销");
         var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         if (mine.Count == 0) throw new ArgumentException($"{title} 没有分录");
         var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
         if (txns.Count != 1 || Entries.AnyOtherDocInTransaction(txns[0], d.Id))
             throw new ArgumentException($"{title} 和别的单据在同一笔交易里过账：不能单独冲销");
-        var charges = Values.Where(v => v.DocNo == d.No && v.ChargeNo != null && !v.IsAdjustment).ToList();
+        var charges = Values.OfDocNo(d.No).Where(v => v.ChargeNo != null && !v.IsAdjustment).ToList();
         return ReverseEntries(mine, $"冲销 {d.No}", CorrectionDefault, reason, notes: true, after: () =>
         {
             foreach (var ve in charges)

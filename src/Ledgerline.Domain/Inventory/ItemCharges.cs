@@ -111,7 +111,7 @@ public partial class GlBook
     /// account) / Dr the 直接成本应用科目 the original credited. The next 调整成本 carries the reduction on to what was sold.
     void UnassignCharges(GlDoc d, GlDoc orig, List<(GlLine Line, GlLine Orig)> lines)
     {
-        var src = Values.Where(v => v.DocNo == orig.No && v.ChargeNo != null && !v.IsAdjustment).ToList();
+        var src = Values.OfDocNo(orig.No).Where(v => v.ChargeNo != null && !v.IsAdjustment).ToList();
         foreach (var (l, ol) in lines)
         {
             // The original's value entries are in its charge lines' order, one per assignment line.
@@ -175,7 +175,7 @@ public partial class GlBook
             var l = g.First().Line;
             var ile = Iles.Get(g.Key);
             var item = M.ItemById(ile.ItemId)!;
-            var vs = Values.Where(v => v.DocNo == orig.No && v.IleNo == ile.No && v.ChargeNo == null && !v.IsAdjustment).ToList();
+            var vs = Values.OfDocNo(orig.No).Where(v => v.IleNo == ile.No && v.ChargeNo == null && !v.IsAdjustment).ToList();
             if (vs.Count == 0) throw new ArgumentException($"{orig.No} 的 {item.Name} 找不到开票时记在 {ile.DocNo} 上的价值分录：不能照原样冲销");
             if (purchase && item.Costing == CostingMethod.Standard)
             {
@@ -218,64 +218,52 @@ public partial class GlBook
     (decimal Expected, decimal Gl) UndoneReceiptExpected(int srcIleNo, DateTime? asOf = null)
     {
         decimal exp = 0, gl = 0;
-        foreach (var v in Values)
-        {
-            if (asOf is DateTime d && v.Date > d) continue;
-            var e = Iles.Get(v.IleNo);
-            if (e.FromReceipt && e.Qty < 0 && e.ApplyFromIle == srcIleNo)
+        foreach (var e in Iles.AppliedFrom(srcIleNo).Where(e => e.FromReceipt && e.Qty < 0))
+            foreach (var v in Values.OfIle(e.No))
             {
+                if (asOf is DateTime d && v.Date > d) continue;
                 exp += v.ExpectedAmount;
                 gl += v.ExpectedPostedToGl;
             }
-        }
         return (exp, gl);
     }
 
     (decimal Expected, decimal Gl) UndoneShipmentExpected(int srcIleNo, DateTime? asOf = null)
     {
         decimal exp = 0, gl = 0;
-        foreach (var v in Values)
-        {
-            if (asOf is DateTime d && v.Date > d) continue;
-            var e = Iles.Get(v.IleNo);
-            if (e.FromShipment && e.Qty > 0 && e.ApplyFromIle == srcIleNo)
+        foreach (var e in Iles.AppliedFrom(srcIleNo).Where(e => e.FromShipment && e.Qty > 0))
+            foreach (var v in Values.OfIle(e.No))
             {
+                if (asOf is DateTime d && v.Date > d) continue;
                 exp += v.ExpectedAmount;
                 gl += v.ExpectedPostedToGl;
             }
-        }
         return (exp, gl);
     }
 
     (decimal Expected, decimal Gl) UndoneReturnReceiptExpected(int srcIleNo, DateTime? asOf = null)
     {
         decimal exp = 0, gl = 0;
-        foreach (var v in Values)
-        {
-            if (asOf is DateTime d && v.Date > d) continue;
-            var e = Iles.Get(v.IleNo);
-            if (e.FromReturnReceipt && e.Qty < 0 && e.ApplyFromIle == srcIleNo)
+        foreach (var e in Iles.AppliedFrom(srcIleNo).Where(e => e.FromReturnReceipt && e.Qty < 0))
+            foreach (var v in Values.OfIle(e.No))
             {
+                if (asOf is DateTime d && v.Date > d) continue;
                 exp += v.ExpectedAmount;
                 gl += v.ExpectedPostedToGl;
             }
-        }
         return (exp, gl);
     }
 
     (decimal Expected, decimal Gl) UndoneReturnShipmentExpected(int srcIleNo, DateTime? asOf = null)
     {
         decimal exp = 0, gl = 0;
-        foreach (var v in Values)
-        {
-            if (asOf is DateTime d && v.Date > d) continue;
-            var e = Iles.Get(v.IleNo);
-            if (e.FromReturnShipment && e.Qty > 0 && e.ApplyFromIle == srcIleNo)
+        foreach (var e in Iles.AppliedFrom(srcIleNo).Where(e => e.FromReturnShipment && e.Qty > 0))
+            foreach (var v in Values.OfIle(e.No))
             {
+                if (asOf is DateTime d && v.Date > d) continue;
                 exp += v.ExpectedAmount;
                 gl += v.ExpectedPostedToGl;
             }
-        }
         return (exp, gl);
     }
 
@@ -295,7 +283,7 @@ public partial class GlBook
             var undoQty = -ile.Qty;
             ve.InvoicedQty = ile.Qty;
             var src = Iles.Get(ile.ApplyFromIle);
-            var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+            var srcValues = Values.OfIle(src.No).ToList();
             var srcOpen = src.Qty - srcValues.Sum(v => v.InvoicedQty);
             var undonePrev = UndoneReceiptExpected(src.No);
             var srcGlOpen = srcValues.Sum(v => v.ExpectedPostedToGl) + undonePrev.Gl;
@@ -320,7 +308,7 @@ public partial class GlBook
             // Undo Sales Shipment (full or partial)
             var amount = ile.FixedAmount ?? 0m; // positive value restoring stock
             var src = Iles.Get(ile.ApplyFromIle);
-            var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+            var srcValues = Values.OfIle(src.No).ToList();
             var srcOpen = Math.Abs(src.Qty) - Math.Abs(srcValues.Sum(v => v.InvoicedQty));
             var undonePrev = UndoneShipmentExpected(src.No);
             var srcGlOpen = srcValues.Sum(v => v.ExpectedPostedToGl) + undonePrev.Gl; // negative on outbound
@@ -377,7 +365,7 @@ public partial class GlBook
     {
         var ile = Iles.Get(l.ShipmentIleNo);
         var item = M.ItemById(ile.ItemId)!;
-        var vs = Values.Where(v => v.IleNo == ile.No && v.EntryType != ValueEntryType.Variance).ToList();
+        var vs = Values.OfIle(ile.No).Where(v => v.EntryType != ValueEntryType.Variance).ToList();
         var open = Math.Abs(ile.Qty) - Math.Abs(vs.Sum(v => v.InvoicedQty));
         if (l.Qty > open)
             throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 没开票，不能开 {l.Qty:0.####}");
@@ -419,7 +407,7 @@ public partial class GlBook
     {
         var ile = Iles.Get(l.ReceiptIleNo);
         var item = M.ItemById(ile.ItemId)!;
-        var vs = Values.Where(v => v.IleNo == ile.No).ToList();
+        var vs = Values.OfIle(ile.No).ToList();
         var open = ile.Qty - vs.Sum(v => v.InvoicedQty);
         if (l.Qty > open) throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.###} 没开票，不能开 {l.Qty:0.###}");
         var undone = UndoneReceiptExpected(ile.No);
@@ -474,7 +462,7 @@ public partial class GlBook
             var amount = ile.FixedAmount ?? 0m; // negative reversing stock value
             var undoQty = -ile.Qty;
             var src = Iles.Get(ile.ApplyFromIle);
-            var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+            var srcValues = Values.OfIle(src.No).ToList();
             var srcOpen = src.Qty - srcValues.Sum(v => v.InvoicedQty);
             var undonePrev = UndoneReturnReceiptExpected(src.No);
             var srcGlOpen = srcValues.Sum(v => v.ExpectedPostedToGl) + undonePrev.Gl; // positive on inbound return receipt
@@ -523,7 +511,7 @@ public partial class GlBook
             // Undo Purchase Return Shipment (full or partial)
             var amount = ile.FixedAmount ?? 0m; // positive restoring stock value
             var src = Iles.Get(ile.ApplyFromIle);
-            var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+            var srcValues = Values.OfIle(src.No).ToList();
             var srcOpen = Math.Abs(src.Qty) - Math.Abs(srcValues.Sum(v => v.InvoicedQty));
             var undonePrev = UndoneReturnShipmentExpected(src.No);
             var srcGlOpen = srcValues.Sum(v => v.ExpectedPostedToGl) + undonePrev.Gl; // negative on outbound return shipment
@@ -589,7 +577,7 @@ public partial class GlBook
         if (!ile.FromReturnReceipt || ile.Qty <= 0)
             throw new ArgumentException($"分录 #{ile.No}（{ile.DocNo}）不是销售退货收货分录");
         var item = M.ItemById(ile.ItemId)!;
-        var vs = Values.Where(v => v.IleNo == ile.No && v.EntryType != ValueEntryType.Variance).ToList();
+        var vs = Values.OfIle(ile.No).Where(v => v.EntryType != ValueEntryType.Variance).ToList();
         var open = ile.Qty - vs.Sum(v => v.InvoicedQty);
         if (l.Qty <= 0 || l.Qty > open)
             throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 未开贷项，不能开 {l.Qty:0.####}");
@@ -631,7 +619,7 @@ public partial class GlBook
         if (!ile.FromReturnShipment || ile.Qty >= 0)
             throw new ArgumentException($"分录 #{ile.No}（{ile.DocNo}）不是采购退货发货分录");
         var item = M.ItemById(ile.ItemId)!;
-        var vs = Values.Where(v => v.IleNo == ile.No && v.EntryType != ValueEntryType.Variance).ToList();
+        var vs = Values.OfIle(ile.No).Where(v => v.EntryType != ValueEntryType.Variance).ToList();
         var open = Math.Abs(ile.Qty) - Math.Abs(vs.Sum(v => v.InvoicedQty));
         if (l.Qty <= 0 || l.Qty > open)
             throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 未开贷项，不能开 {l.Qty:0.####}");
@@ -657,7 +645,7 @@ public partial class GlBook
         var indShare = 0m;
         if (ile.ApplyFromIle != 0 && Iles.Get(ile.ApplyFromIle) is { Qty: > 0 } src)
         {
-            var srcInd = Values.Where(v => v.IleNo == src.No && v.EntryType == ValueEntryType.IndirectCost).Sum(v => v.Amount);
+            var srcInd = Values.OfIle(src.No).Where(v => v.EntryType == ValueEntryType.IndirectCost).Sum(v => v.Amount);
             if (srcInd != 0)
             {
                 indShare = RoundLcy(srcInd * l.Qty / src.Qty);
@@ -683,13 +671,13 @@ public partial class GlBook
     Dictionary<int, decimal> DirectCosts()
     {
         if (_directVersion != _version || _directCount > Values.Count) { _direct = new(); _indirect = new(); _directCount = 0; _directVersion = _version; }
-        for (; _directCount < Values.Count; _directCount++)
+        foreach (var v in Values.After(_directCount))
         {
-            var v = Values[_directCount];
             if (v.IsAdjustment || v.EntryType is not (ValueEntryType.DirectCost or ValueEntryType.IndirectCost)) continue;
             _direct[v.IleNo] = _direct.GetValueOrDefault(v.IleNo) + v.Amount;
             if (v.EntryType == ValueEntryType.IndirectCost) _indirect[v.IleNo] = _indirect.GetValueOrDefault(v.IleNo) + v.Amount;
         }
+        _directCount = Values.Count;
         return _direct;
     }
 
@@ -700,17 +688,14 @@ public partial class GlBook
     /// 已开票数量 per item ledger entry: a receipt's from its value entries; everything else is invoiced when posted.
     public Dictionary<int, decimal> InvoicedQtys(DateTime? asOf = null)
     {
-        var d = new Dictionary<int, decimal>();
-        foreach (var v in Values)
-            if (v.InvoicedQty != 0 && (asOf == null || v.Date <= asOf)) d[v.IleNo] = d.GetValueOrDefault(v.IleNo) + v.InvoicedQty;
-        return d;
+        return Values.InvoicedQtyByIle(asOf);
     }
 
     /// 收货未开票 (Received Not Invoiced) as of a date (accounts for partial/full undo receipts).
     public List<RniRow> ReceivedNotInvoiced(DateTime asOf)
     {
         var inv = InvoicedQtys(asOf);
-        var exp = Values.Where(v => v.Date <= asOf && v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
+        var exp = Values.UpTo(asOf).Where(v => v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
         return Iles.FromOrigin(IleOrigin.Receipt, asOf)
             .Select(e =>
             {
@@ -724,7 +709,7 @@ public partial class GlBook
     public List<SniRow> ShippedNotInvoiced(DateTime asOf)
     {
         var inv = InvoicedQtys(asOf);
-        var exp = Values.Where(v => v.Date <= asOf && v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
+        var exp = Values.UpTo(asOf).Where(v => v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
         return Iles.FromOrigin(IleOrigin.Shipment, asOf)
             .Select(e =>
             {
@@ -739,7 +724,7 @@ public partial class GlBook
     public List<RncRow> ReturnedNotCredited(DateTime asOf)
     {
         var inv = InvoicedQtys(asOf);
-        var exp = Values.Where(v => v.Date <= asOf && v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
+        var exp = Values.UpTo(asOf).Where(v => v.ExpectedAmount != 0).GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedAmount));
         var rows = new List<RncRow>();
         foreach (var e in Iles.FromOrigin(IleOrigin.ReturnReceipt, asOf))
         {
@@ -763,13 +748,13 @@ public partial class GlBook
     public List<InvGlReconRow> InventoryGlReconciliation(DateTime asOf)
     {
         var (invAccs, interimAccs) = InventoryAccounts();
-        var subActualByAcc = Values
-            .Where(v => v.Date <= asOf && v.EntryType != ValueEntryType.Variance && v.InvAccountId != 0)
+        var subActualByAcc = Values.UpTo(asOf)
+            .Where(v => v.EntryType != ValueEntryType.Variance && v.InvAccountId != 0)
             .GroupBy(v => v.InvAccountId)
             .ToDictionary(g => g.Key, g => g.Sum(v => v.ActualAmount));
 
-        var subInterimByAcc = Values
-            .Where(v => v.Date <= asOf && v.ExpectedPostedToGl != 0)
+        var subInterimByAcc = Values.UpTo(asOf)
+            .Where(v => v.ExpectedPostedToGl != 0)
             .GroupBy(v => Iles.Get(v.IleNo).InterimAccountId)
             .Where(g => g.Key != 0)
             .ToDictionary(g => g.Key, g => g.Sum(v => v.ExpectedPostedToGl));
@@ -804,7 +789,7 @@ public partial class GlBook
         }
         var exp = new Dictionary<int, decimal>();
         var act = new Dictionary<int, decimal>();
-        foreach (var v in Values.Where(v => v.Date <= asOf && v.EntryType != ValueEntryType.Variance))
+        foreach (var v in Values.UpTo(asOf).Where(v => v.EntryType != ValueEntryType.Variance))
         {
             exp[v.ItemId] = exp.GetValueOrDefault(v.ItemId) + v.ExpectedAmount;
             act[v.ItemId] = act.GetValueOrDefault(v.ItemId) + v.ActualAmount;
@@ -815,13 +800,13 @@ public partial class GlBook
     }
 
     /// Expected cost posted to G/L up to a date (what the interim accounts should hold).
-    public decimal ExpectedPostedToGl(DateTime asOf) => Values.Where(v => v.Date <= asOf).Sum(v => v.ExpectedPostedToGl);
+    public decimal ExpectedPostedToGl(DateTime asOf) => Values.UpTo(asOf).Sum(v => v.ExpectedPostedToGl);
 
     /// The inventory G/L accounts: the posting setup's inventory accounts (and any an entry used), and the interim accounts.
     public (List<int> Inventory, List<int> Interim) InventoryAccounts()
     {
         var interim = M.InventorySetups.Select(s => s.InterimAccountId).Concat(Iles.InterimAccounts()).Where(a => a != 0).Distinct().ToList();
-        var inv = M.InventorySetups.Select(s => s.InventoryAccountId).Concat(Values.Select(v => (int)v.InvAccountId)).Where(a => a != 0 && !interim.Contains(a))
+        var inv = M.InventorySetups.Select(s => s.InventoryAccountId).Concat(Values.InvAccounts()).Where(a => a != 0 && !interim.Contains(a))
             .Distinct().OrderBy(a => M.Acc(a)?.Code).ToList();
         return (inv, interim.OrderBy(a => M.Acc(a)?.Code).ToList());
     }
@@ -832,7 +817,7 @@ public partial class GlBook
     /// and later cost adjustments, from its value entries.
     public List<LandedRow> LandedCosts(string? docNo = null)
     {
-        var byIle = Values.ToLookup(v => v.IleNo);
+        var byIle = Values.ScanAll().ToLookup(v => v.IleNo);
         var list = new List<LandedRow>();
         foreach (var e in Iles.WithFixedAmount(docNo))
         {

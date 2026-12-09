@@ -57,7 +57,7 @@ public static class InventoryCostOps
         var c = m.ItemCharges.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到商品附加费 #{id}");
         var used = new List<string>();
         used.AddRange(gl.Docs.Where(d => d.Lines.Any(l => l.ChargeId == id || l.ChargeNo == c.No)).Select(d => $"单据 {d.No}"));
-        if (gl.Values.Any(v => v.ChargeNo == c.No)) used.Add("价值分录");
+        if (gl.Values.AnyOfCharge(c.No)) used.Add("价值分录");
         used.AddRange(m.NoteDrafts.Where(d => d.Lines.Any(l => l.ChargeNo == c.No)).Select(d => $"通知单草稿 {d.No}"));
         if (used.Count > 0)
             throw new ArgumentException($"商品附加费 {c.No} 已经用过，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
@@ -248,7 +248,7 @@ public static class InventoryCostOps
         var sl = shp.Lines[idx];
         var ile = gl.Iles.Get(sl.IleNo);
         var item = m.ItemById(ile.ItemId)!;
-        var open = Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
+        var open = Math.Abs(ile.Qty) - Math.Abs(gl.Values.OfIle(ile.No).Sum(v => v.InvoicedQty));
         var qty = l.Qty > 0 ? l.Qty : open;
         if (qty <= 0 || qty > open) throw new ArgumentException($"{shp.No} 第 {idx + 1} 行剩 {open:0.####} 未开票，不能开 {qty:0.####}");
         var contact = m.ContactById(d.ContactId)!;

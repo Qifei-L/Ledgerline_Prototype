@@ -1048,7 +1048,7 @@ public sealed class StandardReportService(
         foreach (var item in gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal))
         {
             var iles = gl.Iles.OfItem(item.Id).ToList();
-            var vals = gl.Values.Where(v => v.ItemId == item.Id).ToList();
+            var vals = gl.Values.OfItem(item.Id).ToList();
 
             var openQ = iles.Where(e => e.Date < from).Sum(e => e.Qty);
             var openV = Round(vals.Where(v => v.ValuationDate < from).Sum(v => v.Amount), dec);
@@ -1114,7 +1114,7 @@ public sealed class StandardReportService(
             new("pendingAdjustment", "Pending Cost Adj.", "right", "currency")
         };
 
-        var valsUpTo = gl.Values.Where(v => v.Date <= asOf).ToList();
+        var valsUpTo = gl.Values.UpTo(asOf).ToList();
         var pendingByAcc = gl.PendingAdjustments()
             .GroupBy(p => p.Acc).ToDictionary(g => g.Key, g => g.Sum(p => p.Diff));
 
@@ -1509,8 +1509,7 @@ public sealed class StandardReportService(
         int tCnt = 0;
         decimal tAct = 0, tExp = 0, tPosted = 0, tUnposted = 0;
 
-        foreach (var g in gl.Values
-                     .Where(v => v.Date >= from && v.Date <= to)
+        foreach (var g in gl.Values.Between(from, to)
                      .GroupBy(v => (v.ItemId, v.InvAccountId)))
         {
             var item = gl.M.ItemById(g.Key.ItemId);

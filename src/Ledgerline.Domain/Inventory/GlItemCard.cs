@@ -79,7 +79,7 @@ public partial class GlBook
                 }
             }
         // COGS: value entries (including later cost adjustments) of the sales documents' item ledger entries.
-        var cogs = -Values.Where(v => v.ItemId == i.Id && saleDocs.Contains(Iles.Get(v.IleNo).DocId)).Sum(v => v.Amount);
+        var cogs = -Values.OfItem(i.Id).Where(v => saleDocs.Contains(Iles.Get(v.IleNo).DocId)).Sum(v => v.Amount);
         return new(sales, cogs, sold, bought);
     }
 }

@@ -89,7 +89,7 @@ public static class DemoBook
         // Adjust Cost now: the 2025-12-05 sale's difference lands on the first allowed date, 2026-01-01.
         var before = gl.Values.Count;
         gl.AdjustCost();
-        var adj = gl.Values.Skip(before).FirstOrDefault(v => v.ValuationDate.Year == 2025);
+        var adj = gl.Values.After(before).FirstOrDefault(v => v.ValuationDate.Year == 2025);
         if (adj != null) gl.Notes.Add($"2025-12-05 那笔白银销售的成本差额 {adj.Amount:N2}，2026 年调整成本时记在 {adj.Date:yyyy-MM-dd}（2025 年已关账）。");
 
         // ---------- 2026 ----------

@@ -1144,8 +1144,8 @@ public sealed class ManufacturingService(
                             consumedDocNo = conDoc.No;
                             newIleNos.AddRange(conDoc.Lines.Select(l => l.IleNo).Where(n => n > 0).Distinct());
                             realMaterialCost = Round(
-                                -gl.Values
-                                    .Where(v => v.DocNo == conDoc.No && !v.IsAdjustment && v.EntryType != ValueEntryType.Variance)
+                                -gl.Values.OfDocNo(conDoc.No)
+                                    .Where(v => !v.IsAdjustment && v.EntryType != ValueEntryType.Variance)
                                     .Sum(v => v.Amount),
                                 decimals);
                         }

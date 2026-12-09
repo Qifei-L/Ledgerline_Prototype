@@ -289,7 +289,7 @@ public static class WarehouseOps
             use.Origin = $"组装消耗 {no}";
             var consumedIleNos = use.Lines.Select(l => l.IleNo).Where(n => n > 0).Distinct().ToList();
             // What the components cost leaving stock: the value entries the consumption just posted.
-            var total = -gl.Values.Where(v => v.DocNo == use.No && !v.IsAdjustment && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
+            var total = -gl.Values.OfDocNo(use.No).Where(v => !v.IsAdjustment && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
             var made = GlOps.Post(gl, new DocReq("adjustment", r.Date, null, location, null,
                 [new LineReq(parent.Name, r.Qty, 0, null, null, 0, 0, $"组装 {no} 产出",
                     Lot: r.Lot, Serial: r.Serial, Expiry: r.Expiry, Tracking: r.OutputTracking,

@@ -317,7 +317,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl => new NavigateView(doc, date?.ToString("yyyy-MM-dd"),
             gl.Entries.OfDocNo(doc).Count(e => date == null || e.Date == date),
             gl.Iles.CountOfDocNo(doc, date),
-            gl.Values.Count(v => v.DocNo == doc || gl.Iles.Get(v.IleNo).DocNo == doc),
+            gl.Values.OfIlesOrDoc(gl.Iles.OfDocNo(doc).Select(e => e.No).ToHashSet(), doc).Count,
             gl.Entries.OfDocNo(doc).Count(e => gl.M.PartyAccounts().Contains(e.AccountId)),
             gl.VatEntries.Count(v => v.DocNo == doc && (date == null || v.PostingDate == date))));
 
@@ -625,7 +625,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var cancelled = gl.CancelledDocs();
             var rows = gl.Docs.Where(d => d.Posted && (item == null || d.Lines.Any(l => l.ItemId == item)) && (gl.ShowReversed || !cancelled.Contains(d.Id)))
                 .OrderBy(d => d.RegisterNo).ToList();
-            var values = gl.Values.ToLookup(v => v.DocNo);
+            var values = gl.Values.ScanAll().ToLookup(v => v.DocNo);
             return new DocListData(rows,
                 rows.ToDictionary(d => (int)d.Id, d => gl.M.ContactById(d.ContactId)?.Name ?? ""),
                 rows.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No),
@@ -803,9 +803,9 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 gl.VatEntries.Where(v => v.DocNo == docNo && On(v.PostingDate)).ToList(),
                 gl.WhtEntries.Where(w => w.DocNo == docNo && On(w.Date)).ToList(),
                 iles,
-                gl.Values.Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && On(v.Date))).ToList(),
+                gl.Values.OfIlesOrDoc(ileNos, docNo).Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && On(v.Date))).ToList(),
                 bank.ToDictionary(e => e.No, gl.BankCodeOf),
-                iles.ToDictionary(e => (int)e.No, e => gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.Amount)));
+                iles.ToDictionary(e => (int)e.No, e => gl.Values.OfIle(e.No).Sum(v => v.Amount)));
         });
 
     /// 选科目用：全部科目（按代码排），标出能不能直接过账。

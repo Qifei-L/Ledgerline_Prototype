@@ -1857,7 +1857,7 @@ public static class ReturnOrderOps
                     : Enumerable.Range(1, srr.Lines.Count).ToDictionary(i => i, i =>
                     {
                         var ile = gl.Iles.Get(srr.Lines[i - 1].IleNo);
-                        return ile.Qty - gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty);
+                        return ile.Qty - gl.Values.OfIle(ile.No).Sum(v => v.InvoicedQty);
                     });
 
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0m)
@@ -1923,7 +1923,7 @@ public static class ReturnOrderOps
                     : Enumerable.Range(1, prs.Lines.Count).ToDictionary(i => i, i =>
                     {
                         var ile = gl.Iles.Get(prs.Lines[i - 1].IleNo);
-                        return Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
+                        return Math.Abs(ile.Qty) - Math.Abs(gl.Values.OfIle(ile.No).Sum(v => v.InvoicedQty));
                     });
 
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0m)

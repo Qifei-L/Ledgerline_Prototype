@@ -522,7 +522,7 @@ public static class OrderOps
                     : Enumerable.Range(1, rc.Lines.Count).ToDictionary(i => i, i =>
                     {
                         var ile = gl.Iles.Get(rc.Lines[i - 1].IleNo);
-                        return ile.Qty - gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty);
+                        return ile.Qty - gl.Values.OfIle(ile.No).Sum(v => v.InvoicedQty);
                     });
 
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0)
@@ -661,7 +661,7 @@ public static class OrderOps
                     : Enumerable.Range(1, shp.Lines.Count).ToDictionary(i => i, i =>
                     {
                         var ile = gl.Iles.Get(shp.Lines[i - 1].IleNo);
-                        return Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
+                        return Math.Abs(ile.Qty) - Math.Abs(gl.Values.OfIle(ile.No).Sum(v => v.InvoicedQty));
                     });
 
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0)
