@@ -93,7 +93,7 @@ public partial class GlBook
         Load(ExchAdjRegisters, s.ExchAdjRegisters ?? [], rowsInStore);
         _undo.Clear();
         using var _ = Money.Scope(M.Company.AmountDecimals);
-        RestoreCounters();
+        RestoreCounters(rowsInStore);
         FinReports.Seed(this);
     }
 }

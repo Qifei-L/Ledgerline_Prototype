@@ -256,7 +256,7 @@ MASTER-BIG：Items、Contacts（+ 子表）、ExchRates、Boms、Plannings、Pri
 json 2.3–5.5 秒（机器忙时波动）、postgres 约 3–4 秒、direct 约 20–27 秒。direct 比上一批（15 秒）慢，因为 Entries / Cv / Dtl 换成数据库表后，载入时的 RestoreCounters 里的 ScanAll（见上）要把它们整表读进来，B3 做掉载入时的扫描才会降下来。
 
 ### 开放问题（file:line）
-1. 载入时 RestoreCounters 里的整表扫描（GlBook.cs:232-251，Index/RecalcRemaining/Replay/BankEntries 补 BankAccountId）：direct 模式没必要：_byItem 可以按商品懒建；RecalcRemaining 和库里存的值应该一致（可只在 DEBUG 检查）；BankAccountId 补全是老数据升级，可改成一条 SQL `exists(... bank_account_id = 0 and bank <> '')`；Replay 见下一条。
+1. 载入时 RestoreCounters 里的整表扫描（GlBook.cs:232-251；已做：直连载入时跳过 BankEntries 补账户号和 RecalcRemaining（`rowsInStore`），还剩 Iles.ScanAll 建 _byItem 和 Replay；Index/RecalcRemaining/Replay/BankEntries 补 BankAccountId）：direct 模式没必要：_byItem 可以按商品懒建；RecalcRemaining 和库里存的值应该一致（可只在 DEBUG 检查）；BankAccountId 补全是老数据升级，可改成一条 SQL `exists(... bank_account_id = 0 and bank <> '')`；Replay 见下一条。
 2. Replay（GlBook.cs，名字 Replay / OrderItemsForReplay）：每次整本重放。要先弄清它改了哪些行的哪些字段（ILE 的 ExtraOutputCost、价值分录金额、Applications 列表），才能按商品收窄；载入时重放的结果应该等于库里存的（可以先试"载入时不重放"，用 harness + extra 验证）。
 3. PgDtlTable / PgCvTable 的 OfSide 等"按方整表"的查询形状，调用方（BcConfigService 角色中心、NotesApp 未结发票、BankImportAndMatchService、ExchAdjust、SetupChecks 信用额度、Orders 预付款、TradeFeatures）还是 ScanAll 后在内存里筛，要换成 SQL（按 open、按到期日、按币种……）。
 4. direct 模式下 M.Items / M.Contacts 的 ById 缓存、`BcMaster.EnsureIds`（拼接所有主数据表 ScanAll）每次载入都跑。

@@ -229,7 +229,8 @@ public partial class GlBook
         foreach (var (k, v) in c.DocSeq) if (v > _seq.GetValueOrDefault(k)) _seq[k] = v;
     }
 
-    void RestoreCounters()
+    /// rowsInStore（直连存储载入）：行是这个程序自己写进库的，客户 / 供应商分录的剩余金额和银行分录的账户号不用再重算 / 补一遍（老数据导入走 rowsInStore = false，照旧补）。
+    void RestoreCounters(bool rowsInStore = false)
     {
         _id = Docs.MaxId() + 1;
         _lastTxn = Entries.MaxTransactionNo();
@@ -237,7 +238,7 @@ public partial class GlBook
         _version++;
         M.EnsureIds();
         // Backfill BankAccountId on older ledger/rec records if loaded from legacy data.
-        foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
+        if (!rowsInStore) foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
         foreach (var r in BankRecs.ScanAll()) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
         // Older books: give items without a number one, in creation order.
         for (var i = 0; i < M.Items.Count; i++) if (M.Items.At(i).No == "") M.Items.At(i).No = (10001 + i).ToString();
@@ -245,7 +246,7 @@ public partial class GlBook
             if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
         _byItem.Clear();
         foreach (var e in Iles.ScanAll()) Index(e);
-        RecalcRemaining();
+        if (!rowsInStore) RecalcRemaining();
         Applications.Clear();
         if (Iles.Count > 0) Replay();
     }
