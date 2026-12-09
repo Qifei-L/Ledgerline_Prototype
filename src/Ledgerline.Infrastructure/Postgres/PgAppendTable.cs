@@ -21,7 +21,6 @@ public sealed class PgOpContext(NpgsqlConnection conn, NpgsqlTransaction tx, str
     {
         foreach (var t in _tables) t.FlushFull();
     }
-
     /// 业务代码在原地修改一行之前调 Touch（GlBook.Touch），这里记下"这一行可能变了"；之后的 Flush 只比较这些行和新增的行。
     public void MarkDirty(object row)
     {
@@ -153,12 +152,18 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
     int? _count;
     bool _cleared;
 
-    protected PgAppendTable(PgOpContext ctx, string table, Func<T, int> noOf, string[]? skip = null)
+    readonly string _keyCol;
+    readonly int _off;
+
+    /// keyColumn / keyOffset：行号对应的列（缺省 no；cv_entry 的号在每一方各自编，位置用 pos 列，号 = pos + 1）。
+    protected PgAppendTable(PgOpContext ctx, string table, Func<T, int> noOf, string[]? skip = null, string keyColumn = "no", int keyOffset = 0)
     {
         Ctx = ctx;
         Info = ctx.Catalog[table];
         Map = new PgMap<T>(Info, skip: skip);
         _noOf = noOf;
+        _keyCol = keyColumn;
+        _off = keyOffset;
         _posIdx = Info.TryIndex("pos") ?? -1;
         ctx.Add(this);
     }
@@ -176,17 +181,24 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
 
     int ReadCount()
     {
-        using var cmd = new NpgsqlCommand($"select coalesce(max(no), 0) from {Q}", Ctx.Conn, Ctx.Tx);
+        using var cmd = new NpgsqlCommand($"select coalesce(max(\"{_keyCol}\") + {_off}, 0) from {Q}", Ctx.Conn, Ctx.Tx);
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
 
-    public void Add(T row)
+    public virtual void Add(T row)
     {
         var no = _noOf(row);
         _count = Math.Max(Count, no);
         _loaded[no] = row;
+        Registered(row, no);
         _pending.Add(row);
     }
+
+    /// 子类要按别的键记行（如 cv_entry 的"一方 + 号"）时用：一行进了身份表（新增或载入）。
+    protected virtual void Registered(T row, int key) { }
+
+    /// 身份表里这个号的行（没载入过 = null）。
+    protected T? LoadedAt(int key) => _loaded.GetValueOrDefault(key);
 
     public void MarkDirty(object row)
     {
@@ -200,7 +212,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         if (no < 1) return null;
         if (_loaded.TryGetValue(no, out var hit)) return hit;
         if (no > Count) return null;
-        return Query($"where no = {no}").FirstOrDefault();
+        return Query($"where \"{_keyCol}\" = {no - _off}").FirstOrDefault();
     }
 
     public T? Last() => Count == 0 ? null : Find(Count);
@@ -214,7 +226,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         return Query("");
     }
 
-    public IReadOnlyList<T> After(int count) => Query($"where no > {count}");
+    public IReadOnlyList<T> After(int count) => Query($"where \"{_keyCol}\" > {count - _off}");
 
     public void ReplaceAll(IEnumerable<T> rows)
     {
@@ -237,7 +249,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         _dirty.RemoveWhere(r => _noOf(r) > count);
         foreach (var k in _kidRows)
             foreach (var no in k.Keys.Where(n => n > count).ToList()) k.Remove(no);
-        Exec($"delete from {Q} where no > {count}");   // 子表靠 on delete cascade 跟着删
+        Exec($"delete from {Q} where \"{_keyCol}\" > {count - _off}");   // 子表靠 on delete cascade 跟着删
         _count = count;
     }
 
@@ -256,7 +268,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
     List<T> QueryCore(string where, string? order, int? limit, int? offset, (string Name, object? Value)[] args)
     {
         Flush();
-        var sql = $"select {Info.ColumnList} from {Q} {where} order by {order ?? "no"}" + (limit is { } lim ? $" limit {lim}" : "") + (offset is > 0 ? $" offset {offset}" : "");
+        var sql = $"select {Info.ColumnList} from {Q} {where} order by {order ?? "\"" + _keyCol + "\""}" + (limit is { } lim ? $" limit {lim}" : "") + (offset is > 0 ? $" offset {offset}" : "");
         var rows = new List<object?[]>();
         using (var cmd = new NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx))
         {
@@ -281,8 +293,8 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
     {
         _incomingKids = null;
         if (_children.Count == 0 || rows.Count == 0) return;
-        var noIdx = Info.Index("no");
-        var fresh = rows.Select(r => Convert.ToInt32(r[noIdx])).Where(n => !_loaded.ContainsKey(n)).Distinct().ToArray();
+        var noIdx = Info.Index(_keyCol);
+        var fresh = rows.Select(r => Convert.ToInt32(r[noIdx]) + _off).Where(n => !_loaded.ContainsKey(n)).Distinct().ToArray();
         if (fresh.Length == 0) return;
         var res = fresh.ToDictionary(n => n, _ => new List<object?[]>[_children.Count]);
         for (var c = 0; c < _children.Count; c++)
@@ -307,10 +319,11 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
 
     T Identity(object?[] row)
     {
-        var no = Convert.ToInt32(row[Info.Index("no")]);
+        var no = Convert.ToInt32(row[Info.Index(_keyCol)]) + _off;
         if (_loaded.TryGetValue(no, out var hit)) return hit;
         var obj = Map.FromRow(row);
         _loaded[no] = obj;
+        Registered(obj, no);
         _rows[no] = row;
         if (_children.Count > 0)
         {

@@ -18,6 +18,8 @@ public partial class GlBook
     public void UseTables(Ledgerline.Domain.Tables.GlTableSet set)
     {
         if (set.Entries != null) Entries = set.Entries;
+        if (set.CvEntries != null) CvEntries = set.CvEntries;
+        if (set.DtlEntries != null) DtlEntries = set.DtlEntries;
         if (set.Registers != null) Registers = set.Registers;
         if (set.ExchAdjRegisters != null) ExchAdjRegisters = set.ExchAdjRegisters;
         if (set.WhtEntries != null) WhtEntries = set.WhtEntries;
@@ -31,6 +33,8 @@ public partial class GlBook
     public void UnbindTables()
     {
         if (Entries is Ledgerline.Domain.Tables.IDbBacked) Entries = new Ledgerline.Domain.Tables.MemEntryTable();
+        if (CvEntries is Ledgerline.Domain.Tables.IDbBacked) CvEntries = new Ledgerline.Domain.Tables.MemCvTable();
+        if (DtlEntries is Ledgerline.Domain.Tables.IDbBacked) DtlEntries = new Ledgerline.Domain.Tables.MemDtlTable();
         if (Registers is Ledgerline.Domain.Tables.IDbBacked) Registers = new Ledgerline.Domain.Tables.MemRegisterTable();
         if (ExchAdjRegisters is Ledgerline.Domain.Tables.IDbBacked) ExchAdjRegisters = new Ledgerline.Domain.Tables.MemExchAdjTable();
         if (WhtEntries is Ledgerline.Domain.Tables.IDbBacked) WhtEntries = new Ledgerline.Domain.Tables.MemWhtTable();

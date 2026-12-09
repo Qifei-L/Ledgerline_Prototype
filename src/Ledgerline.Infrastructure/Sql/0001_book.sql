@@ -543,6 +543,9 @@ create table if not exists cv_entry (
 create index if not exists cv_entry_contact_ix on cv_entry (contact_id, side);
 create index if not exists cv_entry_doc_ix on cv_entry (doc_no);
 create index if not exists cv_entry_open_ix on cv_entry (contact_id) where open;
+create unique index if not exists cv_entry_pos_ix on cv_entry (pos);
+create index if not exists cv_entry_side_ix on cv_entry (side, pos);
+create index if not exists cv_entry_txn_ix on cv_entry (transaction_no);
 
 create table if not exists dtl_entry (
     no integer not null, pos integer not null, side text not null, entry_no integer, type text, date date, doc_type text,
@@ -554,6 +557,8 @@ create table if not exists dtl_entry (
 );
 create index if not exists dtl_entry_entry_ix on dtl_entry (side, entry_no);
 create index if not exists dtl_entry_application_ix on dtl_entry (application_no);
+create unique index if not exists dtl_entry_no_ix on dtl_entry (no);
+create index if not exists dtl_entry_party_ix on dtl_entry (side, contact_id);
 
 create table if not exists dtl_entry_parallel (
     side text not null, entry_no integer not null, slot integer not null, pos integer not null,
@@ -561,6 +566,8 @@ create table if not exists dtl_entry_parallel (
     primary key (side, entry_no, slot),
     foreign key (side, entry_no) references dtl_entry (side, no) on delete cascade
 );
+
+create index if not exists dtl_entry_parallel_entry_ix on dtl_entry_parallel (entry_no);
 
 create table if not exists bank_entry (
     no integer primary key, pos integer not null, bank_account_id integer, bank text, date date, doc_type text,

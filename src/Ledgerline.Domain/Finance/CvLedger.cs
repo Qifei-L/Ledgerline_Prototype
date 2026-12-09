@@ -140,8 +140,8 @@ public record UnapplyReq(DateTime? Date = null);
 
 public partial class GlBook
 {
-    public Ledgerline.Domain.Tables.ICvTable CvEntries { get; } = new Ledgerline.Domain.Tables.MemCvTable();
-    public Ledgerline.Domain.Tables.IDtlTable DtlEntries { get; } = new Ledgerline.Domain.Tables.MemDtlTable();
+    public Ledgerline.Domain.Tables.ICvTable CvEntries { get; private set; } = new Ledgerline.Domain.Tables.MemCvTable();
+    public Ledgerline.Domain.Tables.IDtlTable DtlEntries { get; private set; } = new Ledgerline.Domain.Tables.MemDtlTable();
 
     // ---------- undo: everything a posting changes in place can be put back if it fails (or was only a preview) ----------
     readonly List<Action> _undo = new();

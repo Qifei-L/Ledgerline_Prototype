@@ -52,7 +52,7 @@ public partial class GlBook
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
         VatEntries = Rows(VatEntries, skipDbBacked), VatPeriods = VatPeriods, VatReturns = VatReturns.ScanAll().ToList(), WhtEntries = Rows(WhtEntries, skipDbBacked),
-        CvEntries = CvEntries.ScanAll().ToList(), DtlEntries = DtlEntries.ScanAll().ToList(), BankEntries = Rows(BankEntries, skipDbBacked), BankRecs = BankRecs.ScanAll().ToList(), Reminders = Reminders.ScanAll().ToList(),
+        CvEntries = skipDbBacked && CvEntries is Tables.IDbBacked ? new() : CvEntries.ScanAll().ToList(), DtlEntries = Rows(DtlEntries, skipDbBacked), BankEntries = Rows(BankEntries, skipDbBacked), BankRecs = BankRecs.ScanAll().ToList(), Reminders = Reminders.ScanAll().ToList(),
         FinChargeMemos = FinChargeMemos.ScanAll().ToList(), ExchAdjRegisters = Rows(ExchAdjRegisters, skipDbBacked), Format = GlSnapshot.CurrentFormat
     };
 
@@ -83,8 +83,8 @@ public partial class GlBook
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.ReplaceAll(s.VatReturns ?? []);
         Load(WhtEntries, s.WhtEntries ?? []);
-        CvEntries.ReplaceAll(s.CvEntries ?? []);
-        DtlEntries.ReplaceAll(s.DtlEntries ?? []);
+        if (CvEntries is not Tables.IDbBacked) CvEntries.ReplaceAll(s.CvEntries ?? []);
+        Load(DtlEntries, s.DtlEntries ?? []);
         Load(BankEntries, s.BankEntries ?? []);
         BankRecs.ReplaceAll(s.BankRecs ?? []);
         Reminders.ReplaceAll(s.Reminders ?? []);

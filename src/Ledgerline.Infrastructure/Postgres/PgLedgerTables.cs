@@ -374,3 +374,75 @@ public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
     public int CountOfSourceOrReason(string code, bool reason) =>
         ScalarInt($"select count(*) from {Table} where {(reason ? "reason_code" : "source_code")} = @c", ("c", code));
 }
+
+/// 客户 / 供应商分类账分录（cv_entry）。号在每一方各自编（主键 side + no），所以"位置"用 pos 列（号 = pos + 1）：
+/// Count / After / TrimTo 是按位置；Find(side, no) 先查身份表（一方 + 号）再查库。索引：cv_entry_pos_ix (pos)、cv_entry_side_ix (side, pos)、
+/// cv_entry_contact_ix (contact_id, side)、cv_entry_doc_ix (doc_no)、cv_entry_txn_ix (transaction_no)、cv_entry_open_ix (contact_id) where open。
+public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable
+{
+    readonly Dictionary<CvEntry, int> _pos;
+    readonly Dictionary<(CvSide, int), CvEntry> _bySideNo = new();
+
+    public static PgCvTable Create(PgOpContext ctx) => new(ctx, new(ReferenceEqualityComparer.Instance));
+
+    PgCvTable(PgOpContext ctx, Dictionary<CvEntry, int> pos) : base(ctx, "cv_entry", r => pos[r], keyColumn: "pos", keyOffset: 1) => _pos = pos;
+
+    public override void Add(CvEntry row)
+    {
+        _pos[row] = Count + 1;
+        base.Add(row);
+    }
+
+    protected override void Registered(CvEntry row, int key)
+    {
+        _pos[row] = key;
+        _bySideNo[(row.Side, row.No)] = row;
+    }
+
+    public CvEntry? Find(CvSide side, int no)
+    {
+        if (_bySideNo.TryGetValue((side, no), out var hit) && _pos.TryGetValue(hit, out var p) && ReferenceEquals(LoadedAt(p), hit)) return hit;
+        return QueryOne("where side = @s and no = @n", "pos", ("s", Db("side", side)), ("n", no));
+    }
+
+    public int NextNo(CvSide side) => ScalarInt($"select coalesce(max(no), 0) from {Table} where side = @s", ("s", Db("side", side))) + 1;
+    public IReadOnlyList<CvEntry> OfSide(CvSide side) => Query("where side = @s", null, ("s", Db("side", side)));
+
+    public IReadOnlyList<CvEntry> OfDoc(int docId, string docNo, CvSide? side = null) =>
+        side == null
+            ? Query("where doc_id = @i and doc_no = @n", null, ("i", docId), ("n", docNo))
+            : Query("where doc_id = @i and doc_no = @n and side = @s", null, ("i", docId), ("n", docNo), ("s", Db("side", side.Value)));
+
+    public IReadOnlyList<CvEntry> OfParty(CvSide side, int contactId) =>
+        Query("where side = @s and contact_id = @c", null, ("s", Db("side", side)), ("c", contactId));
+
+    public IReadOnlyList<CvEntry> OfTransactions(HashSet<int> transactionNos) =>
+        Query("where transaction_no = any(@t)", null, ("t", transactionNos.ToArray()));
+
+    public int CountOpen(string currency, CvSide side) =>
+        ScalarInt($"select count(*) from {Table} where currency = @c and coalesce(open, false) and side = @s", ("c", currency), ("s", Db("side", side)));
+}
+
+/// 明细客户 / 供应商分类账分录（dtl_entry，No = 位置，客户和供应商共用）+ 平行币种子表（dtl_entry_parallel）。
+/// 索引：dtl_entry_no_ix (no)、dtl_entry_entry_ix (side, entry_no)、dtl_entry_application_ix (application_no)、dtl_entry_party_ix (side, contact_id)。
+public sealed class PgDtlTable : PgAppendTable<DtlEntry>, IDtlTable
+{
+    public PgDtlTable(PgOpContext ctx) : base(ctx, "dtl_entry", r => r.No, skip: [nameof(DtlEntry.Parallel)])
+    {
+        var info = ctx.Catalog["dtl_entry_parallel"];
+        var side = info.Index("side");
+        var entry = info.Index("entry_no");
+        AddChild(new PgSlotChild<DtlEntry>(info, "entry_no",
+            (row, p, no) => { row[side] = Db("side", p.Side); row[entry] = no; },
+            e => e.Parallel, (e, d) => e.Parallel = d));
+    }
+
+    public DtlEntry Get(int no) => GetOrThrow(no);
+    public IReadOnlyList<DtlEntry> OfSide(CvSide side) => Query("where side = @s", null, ("s", Db("side", side)));
+    public IReadOnlyList<DtlEntry> OfApplication(CvSide side, int applicationNo) =>
+        Query("where side = @s and application_no = @a", null, ("s", Db("side", side)), ("a", applicationNo));
+    public int CountOfParty(CvSide side, int contactId) =>
+        ScalarInt($"select count(*) from {Table} where side = @s and contact_id = @c", ("s", Db("side", side)), ("c", contactId));
+    public int NextApplicationNo() => ScalarInt($"select coalesce(max(application_no), 0) from {Table}") + 1;
+    public bool AnyOfApplication(int applicationNo) => Exists("where application_no = @a", ("a", applicationNo));
+}
