@@ -310,8 +310,8 @@ public static class DemoBook
     {
         var m = gl.M;
         DateTime d(int mo, int dd) => D(2026, mo, dd);
-        string Si(int mo, int dd, string who) => gl.Docs.First(x => x.Posted && x.Kind == GlKind.SalesInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
-        string Pi(int mo, int dd, string who) => gl.Docs.First(x => x.Posted && x.Kind == GlKind.PurchaseInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
+        string Si(int mo, int dd, string who) => gl.Docs.Posted().First(x => x.Kind == GlKind.SalesInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
+        string Pi(int mo, int dd, string who) => gl.Docs.Posted().First(x => x.Kind == GlKind.PurchaseInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
 
         // 1. USD rates (the rate on each date; the adjustment rate is the same).
         gl.M.Clock = d(8, 1).AddHours(9);
@@ -409,7 +409,7 @@ public static class DemoBook
 
         // USD, November: the bank file in CSV; the payment reconciliation journal matches Lakeside and Global Freight by name / doc. no.
         gl.NewRec(new("中行美元户", "2026-11", D(2026, 11, 30), gl.Bank("中行美元户").BalanceLastStatement + 6000 - 3000 - 15, "payment"));
-        var si = gl.Docs.Where(x => x.Posted && x.Kind == GlKind.SalesInvoice && x.ContactId == gl.M.Contacts.First(c => c.Name == "Lakeside Engineering Inc.").Id).OrderBy(x => x.Date).First().No;
+        var si = gl.Docs.Posted().Where(x => x.Kind == GlKind.SalesInvoice && x.ContactId == gl.M.Contacts.First(c => c.Name == "Lakeside Engineering Inc.").Id).OrderBy(x => x.Date).First().No;
         gl.ImportStatement("中行美元户", "2026-11", $"""
             date,description,amount,reference,name
             2026-11-15,LAKESIDE ENGINEERING INC PAYMENT {si} BALANCE,6000.00,TT2611150012,Lakeside Engineering Inc.

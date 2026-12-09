@@ -10,7 +10,7 @@ public partial class GlBook
 {
     /// Business Central master data and posting setup. Read at posting time; changes affect new postings only.
     public BcMaster M { get; private set; } = null!;
-    public List<GlDoc> Docs { get; } = new();
+    public Tables.IDocsTable Docs { get; } = new Tables.MemDocsTable();
     public Ledgerline.Domain.Tables.IEntryTable Entries { get; } = new Ledgerline.Domain.Tables.MemEntryTable();
     public Ledgerline.Domain.Tables.IRegisterTable Registers { get; } = new Ledgerline.Domain.Tables.MemRegisterTable();
     public Ledgerline.Domain.Tables.IIleTable Iles { get; } = new Ledgerline.Domain.Tables.MemIleTable();
@@ -41,8 +41,8 @@ public partial class GlBook
     /// The open company's code in the catalog (the key the application stores this book's snapshot under).
     public string CompanyCode => _companyCode;
 
-    public GlDoc? Doc(string no) => Docs.FirstOrDefault(d => d.No.Equals(no, StringComparison.OrdinalIgnoreCase));
-    public GlDoc? Doc(int id) => Docs.FirstOrDefault(d => d.Id == id);
+    public GlDoc? Doc(string no) => Docs.ByNo(no);
+    public GlDoc? Doc(int id) => Docs.ById(id);
     public GlDoc? Doc(DocId id) => Doc(id.Value);
     public Ile? Ile(IleNo no) => Iles.Find(no.Value);
     public decimal RoundLcy(decimal v) => Money.Round(v, M.Company.AmountDecimals);
@@ -175,17 +175,17 @@ public partial class GlBook
     /// After loading: next document id, number series per kind, and the per-item entry index.
     void RestoreCounters()
     {
-        _id = Docs.Select(d => d.Id).DefaultIfEmpty(0).Max() + 1;
+        _id = Docs.MaxId() + 1;
         _lastTxn = Entries.MaxTransactionNo();
         _seq.Clear();
         _version++;
         M.EnsureIds();
         // Backfill BankAccountId on older ledger/rec records if loaded from legacy data.
         foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
-        foreach (var r in BankRecs) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
+        foreach (var r in BankRecs.ScanAll()) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
         // Older books: give items without a number one, in creation order.
         for (var i = 0; i < M.Items.Count; i++) if (M.Items[i].No == "") M.Items[i].No = (10001 + i).ToString();
-        foreach (var d in Docs)
+        foreach (var d in Docs.ScanAll())
             if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
         _byItem.Clear();
         foreach (var e in Iles.ScanAll()) Index(e);
@@ -1708,8 +1708,7 @@ public partial class GlBook
     public Dictionary<int, decimal> ReturnedQtys(GlDoc orig)
     {
         var map = new Dictionary<int, decimal>();
-        foreach (var cm in Docs.Where(x => x.Posted && x.AppliesToDocId == orig.Id
-            && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x)))
+        foreach (var cm in Docs.PostedAppliedTo(orig.Id).Where(x => x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x)))
             foreach (var l in cm.Lines.Where(l => l.OrigLine >= 0))
                 map[l.OrigLine] = map.GetValueOrDefault(l.OrigLine) + Math.Abs(l.Qty);
         return map;
@@ -1868,8 +1867,7 @@ public partial class GlBook
         line.Memo = string.IsNullOrWhiteSpace(l.Memo) ? note : $"{note} {l.Memo}";
     }
 
-    public GlDoc? CorrectedBy(GlDoc d) => Docs.FirstOrDefault(x => x.Posted && x.AppliesToDocId == d.Id
-        && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x));
+    public GlDoc? CorrectedBy(GlDoc d) => Docs.PostedAppliedTo(d.Id).FirstOrDefault(x => x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x));
 
     // ---------- views ----------
     public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.BalancesAsOf(asOf);
@@ -1917,12 +1915,12 @@ public partial class GlBook
         M.WriteSetupDefaults();
         def.Setups?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
-        Docs.Clear(); Entries.ReplaceAll([]); Registers.ReplaceAll([]); Iles.ReplaceAll([]); Values.ReplaceAll([]); Applications.Clear();
+        Docs.ReplaceAll([]); Entries.ReplaceAll([]); Registers.ReplaceAll([]); Iles.ReplaceAll([]); Values.ReplaceAll([]); Applications.Clear();
         ClosedMonths.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
-        VatEntries.ReplaceAll([]); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.ReplaceAll([]);
-        CvEntries.ReplaceAll([]); DtlEntries.ReplaceAll([]); BankEntries.ReplaceAll([]); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.ReplaceAll([]);
+        VatEntries.ReplaceAll([]); VatPeriods.Clear(); VatReturns.ReplaceAll([]); WhtEntries.ReplaceAll([]);
+        CvEntries.ReplaceAll([]); DtlEntries.ReplaceAll([]); BankEntries.ReplaceAll([]); BankRecs.ReplaceAll([]); Reminders.ReplaceAll([]); FinChargeMemos.ReplaceAll([]); ExchAdjRegisters.ReplaceAll([]);
         _dtlIdx = null; _undo.Clear();
         ResetFeatures();
         _id = 1;

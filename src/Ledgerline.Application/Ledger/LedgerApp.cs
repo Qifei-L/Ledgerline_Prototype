@@ -359,7 +359,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         });
 
     public IReadOnlyList<DocRowView> Documents(Caller c) =>
-        exec.Read(c, Permissions.GlRead, gl => gl.Docs.Where(d => d.Posted)
+        exec.Read(c, Permissions.GlRead, gl => gl.Docs.Posted()
             .Select(d => new DocRowView(d.No, d.Kind.Text(), D(d.Date), gl.CorrectedBy(d)?.No)).ToList());
 
     public DocView Document(Caller c, string no) =>
@@ -499,7 +499,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var items = new Dictionary<int, Item>();
             foreach (var x in itemIds) if (gl.M.ItemById(x) is { } it) items[x] = it;
             var invoices = receipt
-                ? d.Lines.Select(l => l.IleNo).Distinct().ToDictionary(n => n, n => string.Join("、", gl.Docs.Where(x => x.Posted && x.Lines.Any(y => y.ReceiptIleNo == n)).Select(x => x.No)))
+                ? d.Lines.Select(l => l.IleNo).Distinct().ToDictionary(n => n, n => string.Join("、", gl.Docs.Posted().Where(x => x.Lines.Any(y => y.ReceiptIleNo == n)).Select(x => x.No)))
                 : new Dictionary<int, string>();
             return new DocCardData(d, d.ContactId != 0 ? gl.M.ContactById(d.ContactId) : null,
                 d.AppliesToDocId != 0 ? gl.Doc(d.AppliesToDocId)?.No : null, gl.CorrectedBy(d),
@@ -593,11 +593,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     /// 首页 AI 助手的账套概况：科目数、已过账单据数、总账分录数（界面只读）。
     public BookCountsView BookCounts(Caller c) =>
-        exec.Read(c, Permissions.BooksRead, gl => new BookCountsView(gl.M.Accounts.Count, gl.Docs.Count(d => d.Posted), gl.Entries.Count));
+        exec.Read(c, Permissions.BooksRead, gl => new BookCountsView(gl.M.Accounts.Count, gl.Docs.CountPosted(), gl.Entries.Count));
 
     /// 首页 AI 助手：账套里全部单据的单号（认出回答里的单号用，界面只读）。
     public IReadOnlyList<string> DocNumbers(Caller c) =>
-        exec.Read(c, Permissions.BooksRead, gl => gl.Docs.Select(d => d.No).ToList());
+        exec.Read(c, Permissions.BooksRead, gl => gl.Docs.ScanAll().Select(d => d.No).ToList());
 
     /// 首页 AI 助手的「@」提示：按输入找单据（新的在前）、客户、供应商、商品，各取前几条（界面只读）。
     public IReadOnlyList<MentionView> Mentions(Caller c, string q, int nDoc, int nParty, int nItem) =>
@@ -605,7 +605,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         {
             bool Hit(string s) => q == "" || s.Contains(q, StringComparison.OrdinalIgnoreCase);
             var list = new List<MentionView>();
-            list.AddRange(gl.Docs.Where(d => d.No != "" && Hit(d.No))
+            list.AddRange(gl.Docs.ScanAll().Where(d => d.No != "" && Hit(d.No))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).Take(nDoc)
                 .Select(d => new MentionView(d.Kind.Text(), d.No, d.Date.ToString("yyyy-MM-dd"), d.No)));
             list.AddRange(gl.M.Contacts.Where(x => x.IsCustomer && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
@@ -623,7 +623,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl =>
         {
             var cancelled = gl.CancelledDocs();
-            var rows = gl.Docs.Where(d => d.Posted && (item == null || d.Lines.Any(l => l.ItemId == item)) && (gl.ShowReversed || !cancelled.Contains(d.Id)))
+            var rows = gl.Docs.Posted().Where(d => (item == null || d.Lines.Any(l => l.ItemId == item)) && (gl.ShowReversed || !cancelled.Contains(d.Id)))
                 .OrderBy(d => d.RegisterNo).ToList();
             var values = gl.Values.ScanAll().ToLookup(v => v.DocNo);
             return new DocListData(rows,
@@ -755,8 +755,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, readPermission, gl =>
         {
             var byNo = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var d in gl.Docs) byNo.TryAdd(d.No, d.Id);
-            return new DocRefsView(gl.Docs.Select(d => (int)d.Id).ToHashSet(), byNo);
+            foreach (var d in gl.Docs.ScanAll()) byNo.TryAdd(d.No, d.Id);
+            return new DocRefsView(gl.Docs.ScanAll().Select(d => (int)d.Id).ToHashSet(), byNo);
         });
 
     const string AdjPrefix = "调整成本 ";
@@ -766,7 +766,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl =>
         {
             string Party(int id) => id == 0 ? "" : gl.M.ContactById(id)?.Name ?? "";
-            var posted = gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.RegisterNo).ToList();
+            var posted = gl.Docs.Posted().OrderByDescending(d => d.RegisterNo).ToList();
             var map = new Dictionary<string, DocCandView>(StringComparer.OrdinalIgnoreCase);
             foreach (var d in posted)
                 map.TryAdd(d.No, new(d.No, d.Kind.Text(), d.Date, Party(d.ContactId)));

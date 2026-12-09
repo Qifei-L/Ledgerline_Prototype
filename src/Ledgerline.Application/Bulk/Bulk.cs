@@ -89,7 +89,7 @@ public static class Bulk
         return new
         {
             postMs, perDocMs = Math.Round((double)postMs / Math.Max(1, docs.Count), 3), failedExamples = failed,
-            documents = gl.Docs.Count(d => d.Posted), glEntries = gl.Entries.Count, itemLedgerEntries = gl.Iles.Count,
+            documents = gl.Docs.CountPosted(), glEntries = gl.Entries.Count, itemLedgerEntries = gl.Iles.Count,
             valueEntries = gl.Values.Count, pendingAdjustments = pending, pendingCheckMs = sw.ElapsedMilliseconds
         };
     }

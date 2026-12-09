@@ -207,7 +207,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             gl => gl.CreateVatPeriods(r.Year).Select(Period).ToList(), _ => $"{r.Year}");
 
     public IReadOnlyList<VatReturnView> Returns(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.Select(Return).ToList());
+        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.ScanAll().Select(Return).ToList());
 
     public VatReturnView Return(Caller c, string no) =>
         exec.Read(c, Permissions.TaxRead, gl => Return(gl.Return(no)));
@@ -312,14 +312,14 @@ public sealed class TaxApp(BookCommandExecutor exec)
     public VatReturnCardData? ReturnCard(Caller c, string no) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
-            if (gl.VatReturns.FirstOrDefault(r => r.No == no) is not { } r) return null;
+            if (gl.VatReturns.ByNo(no) is not { } r) return null;
             return new VatReturnCardData(r, gl.VatPeriods.FirstOrDefault(x => x.No == r.PeriodNo), gl.StatementLines(r.Template, r.Statement),
                 gl.VatEntries.VatDateBetween(r.Start, r.End).Where(v => v.Type != VatEntryType.Settlement).ToList(), gl.Company.Currency);
         });
 
     /// 增值税申报列表：新的在前（界面只读）。
     public IReadOnlyList<VatReturn> ReturnList(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.OrderByDescending(r => r.Start).ToList());
+        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.ScanAll().OrderByDescending(r => r.Start).ToList());
 
     /// 增值税申报期间列表：新的在前（界面只读），以及每个期间里未结的增值税分录条数（按期间编号）。
     public VatPeriodListData PeriodList(Caller c) =>

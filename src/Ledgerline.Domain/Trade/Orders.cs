@@ -433,7 +433,7 @@ public static class OrderOps
         if (!on || o.PrepaymentPct <= 0) return;
         var setup = o.Side == OrderSide.Sales ? "销售设置" : "采购设置";
         var tag = $"（预付款 {o.No}）";
-        var prep = gl.Docs.Where(d => d.Posted && o.PostedDocs.Contains(d.No) && d.Origin.EndsWith(tag)).Select(d => d.Id).ToHashSet();
+        var prep = gl.Docs.Posted().Where(d => o.PostedDocs.Contains(d.No) && d.Origin.EndsWith(tag)).Select(d => d.Id).ToHashSet();
         if (prep.Count == 0)
             throw new ArgumentException($"{setup}开了「过账时检查预付款」：{o.No} 的预付款（{o.PrepaymentPct:0.##}%）还没开预付款发票");
         var unpaid = gl.CvEntries.ScanAll().Where(e => prep.Contains(e.DocId) && e.Open).Sum(e => e.Remaining);
@@ -983,8 +983,8 @@ public partial class GlBook
         // Vendor-specific most recent posted purchase price (converting currency if needed)
         if (vendorId != 0)
         {
-            var vendorDoc = Docs
-                .Where(d => d.Posted && d.ContactId == vendorId && d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt)
+            var vendorDoc = Docs.Posted()
+                .Where(d => d.ContactId == vendorId && d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt)
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
                 .Select(d => new { Doc = d, Line = d.Lines.FirstOrDefault(l => l.ItemId == item.Id && l.Price > 0) })
                 .FirstOrDefault(x => x.Line != null);

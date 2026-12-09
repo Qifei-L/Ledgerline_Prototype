@@ -114,7 +114,7 @@ public partial class GlBook
     /// arrival. Value per bucket is its quantity at the item's unit cost on that date; the buckets add up to 存货估值's value.
     public List<StockAgingRow> InventoryAging(DateTime asOf)
     {
-        var kindOf = Docs.ToDictionary(d => d.Id, d => d.Kind);
+        var kindOf = Docs.ScanAll().ToDictionary(d => d.Id, d => d.Kind);
         var n = InventoryAgingBuckets.Length + 1;
         int Bucket(DateTime received)
         {
@@ -162,7 +162,7 @@ public partial class GlBook
         var revenue = new Dictionary<int, decimal>();
         var cost = new Dictionary<int, decimal>();
 
-        foreach (var d in Docs.Where(d => d.Posted && d.Date >= from && d.Date <= to
+        foreach (var d in Docs.Posted().Where(d => d.Date >= from && d.Date <= to
                      && d.Kind is GlKind.SalesInvoice or GlKind.SalesDebitNote or GlKind.SalesCreditMemo))
         {
             var sign = d.Kind == GlKind.SalesCreditMemo ? -1m : 1m;
@@ -174,7 +174,7 @@ public partial class GlBook
             }
         }
 
-        var kindOf = Docs.ToDictionary(d => d.Id, d => d.Kind);
+        var kindOf = Docs.ScanAll().ToDictionary(d => d.Id, d => d.Kind);
         foreach (var v in Values.Between(from, to).Where(v => v.EntryType != ValueEntryType.Variance))
         {
             if (IleOf(v) is not { } e) continue;

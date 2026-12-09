@@ -103,7 +103,7 @@ public static class AiAndMcpApi
                         systemBuilder.AppendLine($"--- Active Book Context (#{rec.Id} {rec.Code}) ---");
                         systemBuilder.AppendLine($"Company: {rec.Name} | Country: {rec.Country} | Base Currency: {rec.Currency}");
                         systemBuilder.AppendLine($"Allowed Posting Period: {gl.AllowFrom:yyyy-MM-dd} .. {gl.AllowTo:yyyy-MM-dd} | Work Date: {gl.WorkDate:yyyy-MM-dd}");
-                        systemBuilder.AppendLine($"Accounts: {gl.M.Accounts.Count}, Posted Docs: {gl.Docs.Count(d => d.Posted)}, G/L Entries: {gl.Entries.Count}, Taxes: {string.Join(", ", gl.M.Taxes.Select(t => t.Code))}");
+                        systemBuilder.AppendLine($"Accounts: {gl.M.Accounts.Count}, Posted Docs: {gl.Docs.CountPosted()}, G/L Entries: {gl.Entries.Count}, Taxes: {string.Join(", ", gl.M.Taxes.Select(t => t.Code))}");
                         return 0;
                     });
                 }

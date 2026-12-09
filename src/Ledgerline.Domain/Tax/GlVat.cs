@@ -140,7 +140,7 @@ public partial class GlBook
 {
     public Ledgerline.Domain.Tables.IVatTable VatEntries { get; } = new Ledgerline.Domain.Tables.MemVatTable();
     public List<VatReturnPeriod> VatPeriods { get; } = new();
-    public List<VatReturn> VatReturns { get; } = new();
+    public Tables.IVatReturnTable VatReturns { get; } = new Tables.MemVatReturnTable();
 
     DateTime Now => BookNow;
 
@@ -483,8 +483,7 @@ public partial class GlBook
     /// amounts in LCY, and in another currency only when it was filed in it (returns made before the 申报币种 was removed).
     decimal CarriedBox(string template, string name, DateTime from, string box, string? currency)
     {
-        var prev = VatReturns.Where(r => r.Template == template && r.Statement == name && r.Status == VatReturnStatus.Submitted && r.End < from)
-            .OrderByDescending(r => r.End).FirstOrDefault();
+        var prev = VatReturns.LastSubmittedBefore(template, name, from);
         var line = prev?.Lines.FirstOrDefault(x => x.BoxNo == box);
         if (line == null) return 0;
         if (currency == null || line.AmountLcy == 0) return line.AmountLcy;
@@ -530,7 +529,7 @@ public partial class GlBook
     }
 
     public VatReturnPeriod VatPeriod(string no) => VatPeriods.FirstOrDefault(p => p.No == no) ?? throw new ArgumentException($"没有增值税申报期间：{no}");
-    public VatReturn Return(string no) => VatReturns.FirstOrDefault(r => r.No == no) ?? throw new ArgumentException($"没有增值税申报：{no}");
+    public VatReturn Return(string no) => VatReturns.ByNo(no) ?? throw new ArgumentException($"没有增值税申报：{no}");
 
     public VatReturn CreateVatReturn(string periodNo, string? template = null, string? statement = null)
     {

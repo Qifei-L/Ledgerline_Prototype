@@ -1447,11 +1447,11 @@ public sealed class BcConfigService(
                 .Where(e => e.Side == CvSide.Vendor && e.Open && !e.Reversed)
                 .Sum(e => e.RemainingLcy));
 
-            var unpostedDrafts = gl.Docs.Count(d => !d.Posted);
-            var unpostedReturns = gl.Docs.Count(d =>
+            var unpostedDrafts = gl.Docs.CountUnposted();
+            var unpostedReturns = gl.Docs.ScanAll().Count(d =>
                 !d.Posted && (d.Kind == GlKind.SalesCreditMemo || d.Kind == GlKind.PurchaseCreditMemo));
-            var openVatReturns = gl.VatReturns.Count(r => r.Status != VatReturnStatus.Submitted);
-            var unpostedBankRecs = gl.BankRecs.Count(r => !r.Posted);
+            var openVatReturns = gl.VatReturns.NotSubmitted().Count();
+            var unpostedBankRecs = gl.BankRecs.CountUnposted();
             var cashBalance = gl.BankEntries.CashBalanceLcy();
 
             var toShipOrders = gl.M.Orders.ScanAll().Count(o =>

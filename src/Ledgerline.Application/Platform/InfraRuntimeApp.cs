@@ -188,7 +188,7 @@ public sealed class InfraRuntimeApp(
             finally { targetGl.M.Actor = prevActor; }
             books.Save(created.Id, targetGl);
 
-            postedDocs = targetGl.Docs.Count(d => d.Posted);
+            postedDocs = targetGl.Docs.CountPosted();
             entries = targetGl.Entries.Count;
         }
 

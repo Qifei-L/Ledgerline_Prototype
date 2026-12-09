@@ -407,14 +407,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     // ---------- 催款单 / 财务费用通知单 ----------
 
     public IReadOnlyList<ReminderView> Reminders(Caller c) =>
-        exec.Read(c, Permissions.ArRead, gl => gl.Reminders.Select(r => Reminder(gl, r)).ToList());
+        exec.Read(c, Permissions.ArRead, gl => gl.Reminders.ScanAll().Select(r => Reminder(gl, r)).ToList());
 
     public IReadOnlyList<ReminderView> CreateReminders(Caller c, CreateRemindersReq r) =>
         exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt("催款与计息"), AuditAction.FinanceRemindersCreated,
             gl => gl.CreateReminders(r).Select(x => Reminder(gl, x)).ToList(), v => string.Join(", ", v.Select(x => x.No)));
 
     public IReadOnlyList<ReminderView> FinChargeMemos(Caller c) =>
-        exec.Read(c, Permissions.ArRead, gl => gl.FinChargeMemos.Select(r => Reminder(gl, r)).ToList());
+        exec.Read(c, Permissions.ArRead, gl => gl.FinChargeMemos.ScanAll().Select(r => Reminder(gl, r)).ToList());
 
     public IReadOnlyList<ReminderView> CreateFinChargeMemos(Caller c, CreateRemindersReq r) =>
         exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt("催款与计息"), AuditAction.FinanceFinanceChargeMemosCreated,
@@ -495,7 +495,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         });
 
     public IReadOnlyList<BankRecView> BankRecs(Caller c) =>
-        exec.Read(c, Permissions.BankRead, gl => gl.BankRecs.Select(r => Rec(gl, r)).ToList());
+        exec.Read(c, Permissions.BankRead, gl => gl.BankRecs.ScanAll().Select(r => Rec(gl, r)).ToList());
 
     public BankRecView NewRec(Caller c, BankRecReq r) =>
         exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceBankRecCreated,
@@ -587,7 +587,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             if (b == null) return null;
             return new BankCardData(b, gl.BankEntries.OfAccount(b.Id).ToList(),
                 gl.Entries.Balance(b.AccountId),
-                gl.BankRecs.Where(r => r.BankAccountId == b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList());
+                gl.BankRecs.OfBankAccount(b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList());
         });
 
     /// 银行账户列表：账户、余额（原币 / 本位币），按总账科目核对（科目、总账余额、银行分录本位币合计）。
@@ -651,7 +651,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public BankRecListData BankRecList(Caller c) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
-            var recs = gl.BankRecs.OrderBy(r => r.Posted).ThenByDescending(r => r.StatementDate).ToList();
+            var recs = gl.BankRecs.ScanAll().OrderBy(r => r.Posted).ThenByDescending(r => r.StatementDate).ToList();
             return new BankRecListData(recs,
                 recs.ToDictionary(r => r, r => gl.BankCodeOf(r)),
                 recs.ToDictionary(r => r, r => r.Lines.Count(l => gl.LineDifference(r, l) != 0)));
@@ -661,7 +661,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public BankRecCardData? BankRecCard(Caller c, string bank, string no) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
-            var rec = gl.BankRecs.FirstOrDefault(r => (gl.BankCodeOf(r) == bank || r.BankAccountId.ToString() == bank) && r.StatementNo == no);
+            var rec = gl.BankRecs.OfStatementNo(no).FirstOrDefault(r => gl.BankCodeOf(r) == bank || r.BankAccountId.ToString() == bank);
             if (rec == null) return null;
             var cv = new Dictionary<(CvSide, int), CvEntry>();
             var bankEntries = new Dictionary<int, BankEntry>();
@@ -708,7 +708,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             var agent = m.ShippingAgents.FirstOrDefault(a => a.Code == s.ShippingAgent);
             return new PartyCardData(x, asOf, gl.Stats(side, x.Id, asOf), entries.Count, entries.Count(e => e.Open),
                 gl.DtlEntries.CountOfParty(side, x.Id), gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == x.Id),
-                gl.Reminders.Count(r => r.Issued && r.ContactId == x.Id), gl.FinChargeMemos.Count(r => r.Issued && r.ContactId == x.Id),
+                gl.Reminders.CountIssuedOfContact(x.Id), gl.FinChargeMemos.CountIssuedOfContact(x.Id),
                 dims.Dept, dims.Project, m.Company.Currency,
                 group, group == null ? "" : m.AccLabel(group.AccountId), accCodes,
                 m.PaymentTermsList.FirstOrDefault(t => t.Code == x.PaymentTerms), m.Salespeople.FirstOrDefault(p => p.Code == s.PersonCode),
@@ -748,7 +748,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 催款单 / 财务费用通知单页：已有的单据（新的在前，界面只读）。
     public IReadOnlyList<ReminderDoc> ReminderDocs(Caller c, bool finCharge) =>
-        exec.Read(c, Permissions.ArRead, gl => (finCharge ? gl.FinChargeMemos : gl.Reminders).OrderByDescending(r => r.PostingDate).ToList());
+        exec.Read(c, Permissions.ArRead, gl => (finCharge ? gl.FinChargeMemos : gl.Reminders).ScanAll().OrderByDescending(r => r.PostingDate).ToList());
 
     /// 「预览创建」：截至这天会创建哪些催款单 / 财务费用通知单，算完退回，不保存。
     public IReadOnlyList<ReminderDoc> SuggestReminderDocs(Caller c, bool finCharge, DateTime asOf) =>

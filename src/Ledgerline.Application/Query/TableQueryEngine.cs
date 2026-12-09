@@ -807,7 +807,7 @@ public sealed class DatasetQueryService(
         var lcy = gl.M.Company.Currency;
         var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
 
-        return gl.Docs.Select(d =>
+        return gl.Docs.ScanAll().Select(d =>
         {
             contactById.TryGetValue(d.ContactId, out var contact);
             var total = d.Kind == GlKind.Journal

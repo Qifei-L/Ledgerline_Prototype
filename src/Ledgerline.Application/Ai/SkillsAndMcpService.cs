@@ -496,7 +496,7 @@ public sealed class McpDispatcherService(
                 counts = new
                 {
                     accounts = gl.M.Accounts.Count,
-                    postedDocs = gl.Docs.Count(d => d.Posted),
+                    postedDocs = gl.Docs.CountPosted(),
                     glEntries = gl.Entries.Count,
                     registers = gl.Registers.Count,
                     vatEntries = gl.VatEntries.Count,

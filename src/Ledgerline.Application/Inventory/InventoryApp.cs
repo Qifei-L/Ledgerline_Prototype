@@ -974,7 +974,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     public AdjustmentPageData AdjustmentPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
-            var docs = gl.Docs.Where(d => d.Kind == GlKind.Adjustment && d.Posted).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
+            var docs = gl.Docs.PostedOfKind(GlKind.Adjustment).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
             var rows = docs.Select(d =>
             {
                 var count = gl.M.PhysCounts.ByPostedDocNo(d.No);
@@ -1126,7 +1126,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                     d.LocationId == 0 ? "" : gl.M.LocName(d.LocationId), d.ReasonCode ?? "", string.Join("、", ids.Select(ItemText)), ids,
                     d.Lines.Count, d.Status == RevalDraftStatus.Posted ? vals.Sum(v => v.Amount) : null, variance, d.PostedDocNos.ToList()));
             }
-            foreach (var doc in gl.Docs.Where(x => x.Posted && x.Kind == GlKind.Revaluation && !fromDrafts.Contains(x.No)))
+            foreach (var doc in gl.Docs.Posted().Where(x => x.Kind == GlKind.Revaluation && !fromDrafts.Contains(x.No)))
             {
                 var vals = gl.Values.OfDocNo(doc.No).ToList();
                 var ids = vals.Select(v => (int)v.ItemId).Distinct().ToList();

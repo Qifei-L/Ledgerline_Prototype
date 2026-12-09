@@ -295,7 +295,7 @@ public static class InvoiceDraftOps
             .SelectMany(x => x.Lines).Where(x => x.SourceDocNo != null)
             .GroupBy(x => (x.SourceDocNo!, x.SourceLineNo ?? 1)).ToDictionary(g => g.Key, g => g.Sum(x => x.Qty));
         var list = new List<(GlDoc, int, GlLine, decimal)>();
-        foreach (var doc in gl.Docs.Where(x => x.Posted && x.Kind == kind && x.ContactId.Value == contactId).OrderBy(x => x.Date).ThenBy(x => x.Id))
+        foreach (var doc in gl.Docs.Posted().Where(x => x.Kind == kind && x.ContactId.Value == contactId).OrderBy(x => x.Date).ThenBy(x => x.Id))
             for (var i = 0; i < doc.Lines.Count; i++)
             {
                 var l = doc.Lines[i];

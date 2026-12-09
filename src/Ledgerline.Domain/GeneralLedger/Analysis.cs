@@ -263,7 +263,7 @@ public static class Analysis
     static AnaSet IleSet(GlBook gl)
     {
         var cost = gl.Values.ScanAll().GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-        var kinds = gl.Docs.ToDictionary(d => d.Id, d => d.Kind.Text());
+        var kinds = gl.Docs.ScanAll().ToDictionary(d => d.Id, d => d.Kind.Text());
         var cats = CatPaths(gl);
         Ile E(object o) => (Ile)o;
         return new AnaSet

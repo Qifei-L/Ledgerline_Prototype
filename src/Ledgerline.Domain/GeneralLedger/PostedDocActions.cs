@@ -76,7 +76,7 @@ public static class PostedDocOps
             return ($"过账记录 #{r.RegisterNo}", 0);
         if (d.Kind == GlKind.Journal) return null;
         if (!gl.CancelledDocs().Contains(d.Id)) return null;
-        var fix = gl.Docs.LastOrDefault(x => x.Posted && x.AppliesToDocId.Value == d.Id);
+        var fix = gl.Docs.PostedAppliedTo(d.Id).LastOrDefault();
         return fix == null ? null : (fix.No, fix.Id);
     }
 
@@ -220,7 +220,7 @@ public static class PostedDocOps
         if (iles.Count > 0)
         {
             var cancelled = gl.CancelledDocs();
-            foreach (var x in gl.Docs.Where(x => x.Posted && x.Id != d.Id && x.AppliesToDocId.Value != d.Id && !cancelled.Contains(x.Id)
+            foreach (var x in gl.Docs.Posted().Where(x => x.Id != d.Id && x.AppliesToDocId.Value != d.Id && !cancelled.Contains(x.Id)
                          && x.Lines.Any(l => iles.Contains(l.ReceiptIleNo) || iles.Contains(l.ShipmentIleNo) || iles.Contains(l.ReturnReceiptIleNo)
                                              || iles.Contains(l.ReturnShipmentIleNo) || l.Assign.Any(a => iles.Contains(a.IleNo)))).ToList())
                 Doc(gl, ch, x, x.Lines.Any(l => l.Assign.Any(a => iles.Contains(a.IleNo))) ? $"附加费分配到了 {d.No}" : $"从 {d.No} 开的票", false);
@@ -273,7 +273,7 @@ public static class PostedDocOps
         {
             case ReversalWay.CreditMemo:
             case ReversalWay.UndoInvoice:
-                if (gl.Docs.FirstOrDefault(x => x.Posted && x.AppliesToDocId.Value == d.Id && !gl.EntriesReversed(x)) is { } fix)
+                if (gl.Docs.PostedAppliedTo(d.Id).FirstOrDefault(x => !gl.EntriesReversed(x)) is { } fix)
                     throw new ArgumentException($"{title} 已经开过 {fix.Kind.Text()} {fix.No}：不能再整张冲销");
                 break;
             case ReversalWay.CancelBill:
@@ -304,7 +304,7 @@ public static class PostedDocOps
             GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote => ReversalWay.ReverseNote,
             GlKind.Revaluation => ReversalWay.ReverseRevaluation,
             GlKind.Journal when d.Origin.StartsWith("缴税") => ReversalWay.ReverseTaxPayment,
-            GlKind.Journal when gl.Reminders.Concat(gl.FinChargeMemos).Any(x => x.Issued && x.IssuedNo == d.No) => ReversalWay.ReverseReminder,
+            GlKind.Journal when (gl.Reminders.ByIssuedNo(d.No) != null || gl.FinChargeMemos.ByIssuedNo(d.No) != null) => ReversalWay.ReverseReminder,
             GlKind.Journal when gl.CvEntries.OfDoc(d.Id, d.No).Any() || gl.VatEntries.OfDoc(d.Id, d.No).Any()
                 => ReversalWay.ReverseTransaction,
             GlKind.Journal => ReversalWay.Reverse,

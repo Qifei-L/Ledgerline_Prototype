@@ -87,7 +87,7 @@ public partial class GlBook
             TradeFeature.PaymentDiscount => few(m.PaymentTermsList.Where(t => t.DiscountPct != 0).Select(t => $"付款条件 {t.Code}（折扣 {t.DiscountPct:0.##}%）")),
             TradeFeature.PaymentTolerance => m.PaymentTolerancePct != 0 || m.MaxPaymentTolerance != 0
                 ? [$"付款容差 {m.PaymentTolerancePct:0.##}% / 最多 {m.MaxPaymentTolerance:N2}（先改成 0）"] : [],
-            TradeFeature.Reminders => few(Reminders.Concat(FinChargeMemos).Where(r => !r.Issued).Select(r => $"未发出的 {r.No}")),
+            TradeFeature.Reminders => few(Reminders.Unissued().Concat(FinChargeMemos.Unissued()).Select(r => $"未发出的 {r.No}")),
             TradeFeature.Prepayment => few(m.Orders.ScanAll().Where(o => o.Status == OrderStatus.Open && o.PrepaymentPct > 0).Select(o => $"带预付款的未完成订单 {o.No}")),
             TradeFeature.Orders => few(m.Orders.Open().Select(o => $"未完成订单 {o.No}")
                 .Concat(!s.DefaultShipmentOnInvoice ? ["销售设置「开票时默认自动发货」是关的（关了订单就开不了发票）"] : [])

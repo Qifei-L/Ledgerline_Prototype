@@ -1,0 +1,119 @@
+using Ledgerline.Domain.GeneralLedger;
+
+namespace Ledgerline.Domain.Tables;
+
+/// 账簿级、可撤销的行表：试过账失败 / 预览时把追加的行砍回去。行靠 No / Id 找，不是位置。
+public interface IUndoRowTable<T> : IRowTable<T>, IAppendable where T : class
+{
+    new int Count { get; }
+}
+
+public abstract class MemUndoRowTable<T> : MemRowTable<T>, IUndoRowTable<T> where T : class
+{
+    public void TrimTo(int count) { while (Rows.Count > count) Rows.RemoveAt(Rows.Count - 1); }
+}
+
+/// 过账凭证（GlDoc）。Id 是计数器，不是位置。
+public interface IDocsTable : IUndoRowTable<GlDoc>
+{
+    bool Contains(GlDoc d);
+    GlDoc? ById(int id);
+    /// 按单号（不分大小写）。
+    GlDoc? ByNo(string no);
+    /// 最大的 Id（载入时恢复计数器）；没有返回 0。
+    int MaxId();
+    /// 已过账的凭证（按追加顺序）。
+    IEnumerable<GlDoc> Posted();
+    IEnumerable<GlDoc> Unposted();
+    int CountPosted();
+    int CountUnposted();
+    IEnumerable<GlDoc> PostedOfKind(GlKind kind);
+    /// 已过账、日期在 [from, to] 的凭证。
+    IEnumerable<GlDoc> PostedBetween(DateTime from, DateTime to);
+    /// 已过账、更正 / 冲销了凭证 id 的凭证。
+    IEnumerable<GlDoc> PostedAppliedTo(int id);
+    /// 已过账、更正了别的凭证的（AppliesToDocId 不为 0）。
+    IEnumerable<GlDoc> PostedCorrections();
+    /// 已过账、不是更正单的（AppliesToDocId 为 0）。
+    IEnumerable<GlDoc> PostedOriginals();
+}
+
+public sealed class MemDocsTable : MemUndoRowTable<GlDoc>, IDocsTable
+{
+    public bool Contains(GlDoc d) => Rows.Contains(d);
+    public GlDoc? ById(int id) => Rows.FirstOrDefault(d => d.Id == id);
+    public GlDoc? ByNo(string no) => Rows.FirstOrDefault(d => d.No.Equals(no, StringComparison.OrdinalIgnoreCase));
+    public int MaxId() => Rows.Select(d => d.Id).DefaultIfEmpty(0).Max();
+    public IEnumerable<GlDoc> Posted() => Rows.Where(d => d.Posted);
+    public IEnumerable<GlDoc> Unposted() => Rows.Where(d => !d.Posted);
+    public int CountPosted() => Rows.Count(d => d.Posted);
+    public int CountUnposted() => Rows.Count(d => !d.Posted);
+    public IEnumerable<GlDoc> PostedOfKind(GlKind kind) => Rows.Where(x => x.Posted && x.Kind == kind);
+    public IEnumerable<GlDoc> PostedBetween(DateTime from, DateTime to) => Rows.Where(d => d.Posted && d.Date >= from && d.Date <= to);
+    public IEnumerable<GlDoc> PostedAppliedTo(int id) => Rows.Where(x => x.Posted && x.AppliesToDocId.Value == id);
+    public IEnumerable<GlDoc> PostedCorrections() => Rows.Where(x => x.Posted && x.AppliesToDocId != 0);
+    public IEnumerable<GlDoc> PostedOriginals() => Rows.Where(d => d.Posted && d.AppliesToDocId == 0);
+}
+
+public interface IVatReturnTable : IRowTable<VatReturn>
+{
+    VatReturn? ByNo(string no);
+    IEnumerable<VatReturn> NotSubmitted();
+    /// 同一模板、同一报表、早于 from 结束的最近一份已提交申报表；没有返回 null。
+    VatReturn? LastSubmittedBefore(string template, string statement, DateTime from);
+}
+public sealed class MemVatReturnTable : MemRowTable<VatReturn>, IVatReturnTable
+{
+    public VatReturn? ByNo(string no) => Rows.FirstOrDefault(r => r.No == no);
+    public IEnumerable<VatReturn> NotSubmitted() => Rows.Where(r => r.Status != VatReturnStatus.Submitted);
+    public VatReturn? LastSubmittedBefore(string template, string statement, DateTime from) =>
+        Rows.Where(r => r.Template == template && r.Statement == statement && r.Status == VatReturnStatus.Submitted && r.End < from)
+            .OrderByDescending(r => r.End).FirstOrDefault();
+}
+
+public interface IBankRecTable : IUndoRowTable<BankRec>
+{
+    /// 某银行账户、某对账单号（可限类型）的对账单。
+    BankRec? ByStatement(int bankAccountId, string no, BankRecType? type);
+    /// 某对账单号的对账单（任何银行）。
+    IReadOnlyList<BankRec> OfStatementNo(string no);
+    IEnumerable<BankRec> OfBankAccount(int bankAccountId);
+    int CountOfBankAccount(int bankAccountId);
+    int CountUnposted();
+}
+public sealed class MemBankRecTable : MemUndoRowTable<BankRec>, IBankRecTable
+{
+    public BankRec? ByStatement(int id, string no, BankRecType? type) => Rows.FirstOrDefault(r => r.BankAccountId == id && r.StatementNo == no && (type == null || r.Type == type));
+    public IReadOnlyList<BankRec> OfStatementNo(string no) => Rows.Where(r => r.StatementNo == no).ToList();
+    public IEnumerable<BankRec> OfBankAccount(int id) => Rows.Where(x => x.BankAccountId == id);
+    public int CountOfBankAccount(int id) => Rows.Count(x => x.BankAccountId == id);
+    public int CountUnposted() => Rows.Count(r => !r.Posted);
+}
+
+/// 催款单 / 财务费用通知单（两张表各一个对象）。
+public interface IReminderTable : IUndoRowTable<ReminderDoc>
+{
+    /// 这个客户有没有还没发出的单。
+    bool AnyUnissuedOf(int contactId);
+    /// 单号或发出后的凭证号等于 no 的单。
+    ReminderDoc? ByNoOrIssuedNo(string no);
+    ReminderDoc? ByIssuedNo(string issuedNo);
+    int CountIssued();
+    int CountIssuedOfContact(int contactId);
+    IEnumerable<ReminderDoc> Unissued();
+    /// 排在 doc 后面、已发出的单（追加顺序）。
+    IEnumerable<ReminderDoc> IssuedAfter(ReminderDoc doc);
+    /// 排在 doc 前面、已发出的单（追加顺序）。
+    IEnumerable<ReminderDoc> IssuedBefore(ReminderDoc doc);
+}
+public sealed class MemReminderTable : MemUndoRowTable<ReminderDoc>, IReminderTable
+{
+    public bool AnyUnissuedOf(int contactId) => Rows.Any(x => !x.Issued && x.ContactId == contactId);
+    public ReminderDoc? ByNoOrIssuedNo(string no) => Rows.FirstOrDefault(x => x.No == no || x.IssuedNo == no);
+    public ReminderDoc? ByIssuedNo(string issuedNo) => Rows.FirstOrDefault(x => x.Issued && x.IssuedNo == issuedNo);
+    public int CountIssued() => Rows.Count(x => x.Issued);
+    public int CountIssuedOfContact(int contactId) => Rows.Count(r => r.Issued && r.ContactId == contactId);
+    public IEnumerable<ReminderDoc> Unissued() => Rows.Where(r => !r.Issued);
+    public IEnumerable<ReminderDoc> IssuedAfter(ReminderDoc doc) { var i = Rows.IndexOf(doc); return Rows.Where(x => x != doc && x.Issued && Rows.IndexOf(x) > i); }
+    public IEnumerable<ReminderDoc> IssuedBefore(ReminderDoc doc) { var i = Rows.IndexOf(doc); return Rows.Where(x => x != doc && x.Issued && Rows.IndexOf(x) < i); }
+}

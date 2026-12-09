@@ -74,7 +74,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public InvoiceChargePageData InvoiceChargePage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new InvoiceChargePageData(
             gl.M.ItemCharges.OrderBy(x => x.No).Select(x => new ItemChargePick(x.No, x.Description)).ToList(),
-            gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.AnyInboundOfDoc(d.Id))
+            gl.Docs.Posted().Where(d => d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.AnyInboundOfDoc(d.Id))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
                 .Select(d => new InboundDocPick(d.No, d.Kind.Text(), gl.M.ContactById(d.ContactId)?.Name ?? "", D(d.Date))).ToList(),
             gl.Iles.Inbound().Where(e => gl.Doc(e.DocId) is { Posted: true, Kind: GlKind.PurchaseReceipt or GlKind.PurchaseInvoice })

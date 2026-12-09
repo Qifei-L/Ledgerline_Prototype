@@ -94,7 +94,7 @@ public sealed class GlobalSearchService(
             // Posted Documents
             if (canGl && Wants(KindDocument))
             {
-                foreach (var d in gl.Docs)
+                foreach (var d in gl.Docs.ScanAll())
                 {
                     if (!d.Posted) continue;
                     contactsById.TryGetValue(d.ContactId, out var contact);

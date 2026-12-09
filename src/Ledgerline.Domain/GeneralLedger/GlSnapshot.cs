@@ -45,15 +45,15 @@ public partial class GlBook
 {
     public GlSnapshot ToSnapshot() => new()
     {
-        M = M, Docs = Docs, Entries = Entries.ScanAll().ToList(), Registers = Registers.ScanAll().ToList(), Iles = Iles.ScanAll().ToList(), Values = Values.ScanAll().ToList(),
+        M = M, Docs = Docs.ScanAll().ToList(), Entries = Entries.ScanAll().ToList(), Registers = Registers.ScanAll().ToList(), Iles = Iles.ScanAll().ToList(), Values = Values.ScanAll().ToList(),
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
         ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = VatEntries.ScanAll().ToList(), VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries.ScanAll().ToList(),
-        CvEntries = CvEntries.ScanAll().ToList(), DtlEntries = DtlEntries.ScanAll().ToList(), BankEntries = BankEntries.ScanAll().ToList(), BankRecs = BankRecs, Reminders = Reminders,
-        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters.ScanAll().ToList(), Format = GlSnapshot.CurrentFormat
+        VatEntries = VatEntries.ScanAll().ToList(), VatPeriods = VatPeriods, VatReturns = VatReturns.ScanAll().ToList(), WhtEntries = WhtEntries.ScanAll().ToList(),
+        CvEntries = CvEntries.ScanAll().ToList(), DtlEntries = DtlEntries.ScanAll().ToList(), BankEntries = BankEntries.ScanAll().ToList(), BankRecs = BankRecs.ScanAll().ToList(), Reminders = Reminders.ScanAll().ToList(),
+        FinChargeMemos = FinChargeMemos.ScanAll().ToList(), ExchAdjRegisters = ExchAdjRegisters.ScanAll().ToList(), Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -62,7 +62,7 @@ public partial class GlBook
         M.NoteDrafts ??= new Tables.MemNoteDraftTable();
         M.ReturnOrders ??= new Tables.MemReturnOrderTable();
         M.WriteSetupDefaults();
-        Docs.Clear(); Docs.AddRange(s.Docs);
+        Docs.ReplaceAll(s.Docs);
         Entries.ReplaceAll(s.Entries);
         Registers.ReplaceAll(s.Registers);
         Iles.ReplaceAll(s.Iles);
@@ -81,14 +81,14 @@ public partial class GlBook
         ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
         VatEntries.ReplaceAll(s.VatEntries ?? []);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
-        VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
+        VatReturns.ReplaceAll(s.VatReturns ?? []);
         WhtEntries.ReplaceAll(s.WhtEntries ?? []);
         CvEntries.ReplaceAll(s.CvEntries ?? []);
         DtlEntries.ReplaceAll(s.DtlEntries ?? []);
         BankEntries.ReplaceAll(s.BankEntries ?? []);
-        BankRecs.Clear(); BankRecs.AddRange(s.BankRecs ?? []);
-        Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);
-        FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos ?? []);
+        BankRecs.ReplaceAll(s.BankRecs ?? []);
+        Reminders.ReplaceAll(s.Reminders ?? []);
+        FinChargeMemos.ReplaceAll(s.FinChargeMemos ?? []);
         ExchAdjRegisters.ReplaceAll(s.ExchAdjRegisters ?? []);
         _undo.Clear();
         using var _ = Money.Scope(M.Company.AmountDecimals);

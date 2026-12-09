@@ -119,7 +119,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => new NoteCardData(Parties(gl), gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.Currencies.Select(x => x.Code).ToList(), gl.M.Company.Currency, TaxPicks(gl), Reasons(gl),
             gl.M.ItemCharges.OrderBy(x => x.No).Select(x => new ItemChargePick(x.No, x.Description)).ToList(),
-            gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.AnyInboundOfDoc(d.Id))
+            gl.Docs.Posted().Where(d => d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.AnyInboundOfDoc(d.Id))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
                 .Select(d => new InboundDocPick(d.No, d.Kind.Text(), gl.M.ContactById(d.ContactId)?.Name ?? "", D(d.Date))).ToList(),
             InvoicePicks(gl), LedgerApp.DefaultPostDateOf(gl), DefaultLoc(gl)));
@@ -232,16 +232,16 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl =>
         {
             var drafts = gl.M.NoteDrafts.ScanAll().Where(n => n.Kind.IsDebitNote() == isDebitNote && n.Status == NoteStatus.Draft).ToList();
-            var posted = gl.Docs.Where(d => d.Posted && (isDebitNote
+            var posted = gl.Docs.Posted().Where(d => (isDebitNote
                 ? d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote
                 : d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo)).ToList();
             var cv = new Dictionary<int, CvEntry>();
             foreach (var d in posted)
                 if (gl.CvEntries.OfDoc(d.Id, d.No).FirstOrDefault() is { } e) cv[d.Id] = e;
             var appliesTo = posted.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No);
-            var invoices = gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+            var invoices = gl.Docs.Posted().Where(d => d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
-            var inbound = gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice
+            var inbound = gl.Docs.Posted().Where(d => d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice
                     && gl.Iles.AnyInboundOfDoc(d.Id))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
             var accounts = gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal).ToList();
@@ -258,11 +258,11 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl =>
         {
             var def = LedgerApp.DefaultPostDateOf(gl);
-            var maxDoc = gl.Docs.Where(d => d.Posted).Select(d => d.Date).DefaultIfEmpty(def).Max();
+            var maxDoc = gl.Docs.Posted().Select(d => d.Date).DefaultIfEmpty(def).Max();
             var date = asOf ?? (maxDoc > def ? maxDoc : def);
             return new ReturnPageData(gl.Company.Name, gl.M.ReturnOrders.ScanAll().OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList(),
                 date, gl.ReturnedNotCredited(date), gl.M.Contacts.ToList(),
-                gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList(),
+                gl.Docs.Posted().OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList(),
                 gl.M.Items.Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).ToList(), gl.M.Locations.ToList(),
                 gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name ?? "",
                 NamesView.Of(gl), gl.M.Items.ToDictionary(i => (int)i.Id, i => i.No));
@@ -360,7 +360,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         }
         if (includePosted)
         {
-            var posted = gl.Docs
+            var posted = gl.Docs.ScanAll()
                 .Where(d => d.Posted
                     && (isDebitNote
                         ? d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote
@@ -404,7 +404,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         gl.M.ReasonCodes.OrderBy(x => x.Code).Select(x => new ReasonPick(x.Code, x.Description)).ToList();
 
     static List<NoteInvoicePick> InvoicePicks(GlBook gl) =>
-        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+        gl.Docs.Posted().Where(d => d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
             .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
             .Select(d => new NoteInvoicePick(d.No, d.Kind == GlKind.SalesInvoice ? "sales" : "purchase", gl.M.ContactById(d.ContactId)?.Name ?? "",
                 D(d.Date), d.Currency == "" ? null : d.Currency, d.LocationId == 0 ? null : gl.M.LocName(d.LocationId))).ToList();

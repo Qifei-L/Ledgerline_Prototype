@@ -261,7 +261,7 @@ public static class FinanceOps
     {
         var b = GlOps.RenameCode(gl.M, gl.M.BankAccounts, id, newCode, "银行账户");
         foreach (var e in gl.BankEntries.OfAccount(id)) e.Bank = b.Code;
-        foreach (var r in gl.BankRecs.Where(x => x.BankAccountId == id)) r.Bank = b.Code;
+        foreach (var r in gl.BankRecs.OfBankAccount(id)) r.Bank = b.Code;
         return b;
     }
 }

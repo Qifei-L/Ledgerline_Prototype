@@ -534,7 +534,7 @@ public sealed class MultiBookManager(
         decimal totalDebit;
         lock (gl)
         {
-            postedDocs = gl.Docs.Count(d => d.Posted);
+            postedDocs = gl.Docs.CountPosted();
             entries = gl.Entries.Count;
             taxes = gl.M.Taxes.Count;
             contacts = gl.M.Contacts.Count;

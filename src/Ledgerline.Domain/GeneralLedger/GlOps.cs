@@ -339,7 +339,7 @@ public static class GlOps
     {
         var hits = new List<string>();
         if (gl.Iles.AnyOfItem(itemId)) hits.Add("商品分类账分录");
-        hits.AddRange(gl.Docs.Where(d => d.Lines.Any(l => l.ItemId.Value == itemId)).Select(d => $"单据 {d.No}"));
+        hits.AddRange(gl.Docs.ScanAll().Where(d => d.Lines.Any(l => l.ItemId.Value == itemId)).Select(d => $"单据 {d.No}"));
         static bool Has(object row, int id) => row.GetType().GetProperty("ItemId") is { } p && p.GetIndexParameters().Length == 0
             && (p.GetValue(row) switch { int i => i, ItemId x => x.Value, _ => 0 }) == id;
         static string Key(object row) => (row.GetType().GetProperty("No") ?? row.GetType().GetProperty("Code"))?.GetValue(row)?.ToString() ?? "";

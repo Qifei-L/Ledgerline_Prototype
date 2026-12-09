@@ -112,7 +112,7 @@ public partial class GlBook
             ModuleFeature.Withholding => few(m.Taxes.Where(t => t.IsWithholding && !t.Blocked).Select(t => $"预扣税税码 {t.Code}（先冻结）")),
             ModuleFeature.TaxMapping => few(m.FiscalPositions.Select(p => $"税务映射规则 {p.Code}")),
             ModuleFeature.ReverseCharge => few(m.Taxes.Where(t => t.IsReverseCharge && !t.Blocked).Select(t => $"反向征税税码 {t.Code}（先冻结）")),
-            ModuleFeature.VatReturns => few(VatReturns.Where(r => r.Status != VatReturnStatus.Submitted).Select(r => $"未提交的申报表 {r.No}")),
+            ModuleFeature.VatReturns => few(VatReturns.NotSubmitted().Select(r => $"未提交的申报表 {r.No}")),
             ModuleFeature.Assembly => m.Boms.Count > 0 ? [$"已有 {m.Boms.Count} 个组装物料清单"] : [],
             _ => []
         };

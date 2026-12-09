@@ -155,7 +155,7 @@ public static class PlatformApi
                         currency = gl.Company.Currency,
                         allowFrom = gl.AllowFrom,
                         allowTo = gl.AllowTo,
-                        postedDocs = gl.Docs.Count(d => d.Posted),
+                        postedDocs = gl.Docs.CountPosted(),
                         entries = gl.Entries.Count,
                         totalDebit = gl.Entries.Totals().Debit,
                         totalCredit = gl.Entries.Totals().Credit,

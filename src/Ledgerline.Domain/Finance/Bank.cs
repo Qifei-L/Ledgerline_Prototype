@@ -105,7 +105,7 @@ public record ManualMatchReq(List<int>? BankEntries = null, string? AccountType 
 public partial class GlBook
 {
     public Ledgerline.Domain.Tables.IBankEntryTable BankEntries { get; } = new Ledgerline.Domain.Tables.MemBankEntryTable();
-    public List<BankRec> BankRecs { get; } = new();
+    public Tables.IBankRecTable BankRecs { get; } = new Tables.MemBankRecTable();
 
     public BankAccount BankById(int id) => M.BankById(id) ?? throw new ArgumentException($"找不到银行账户 #{id}");
 
@@ -192,7 +192,7 @@ public partial class GlBook
     public BankRec Rec(string bank, string no, BankRecType? type = null)
     {
         var b = Bank(bank);
-        return BankRecs.FirstOrDefault(r => r.BankAccountId == b.Id && r.StatementNo == no && (type == null || r.Type == type))
+        return BankRecs.ByStatement(b.Id, no, type)
             ?? throw new ArgumentException($"没有对账单：{b.Code} {no}");
     }
 
@@ -202,9 +202,9 @@ public partial class GlBook
         M.RequireModule(BookModule.BankRec);
         var b = Bank(r.Bank);
         var type = r.Type is "payment" or "付款对账" ? BankRecType.PaymentRec : BankRecType.BankRec;
-        if (BankRecs.Any(x => x.BankAccountId == b.Id && !x.Posted)) throw new ArgumentException($"银行账户 {b.Code} 已经有一张没过账的对账单");
-        var no = r.StatementNo ?? (int.TryParse(b.LastStatementNo, out var n) ? (n + 1).ToString() : (BankRecs.Count(x => x.BankAccountId == b.Id) + 1).ToString());
-        if (BankRecs.Any(x => x.BankAccountId == b.Id && x.StatementNo == no)) throw new ArgumentException($"对账单号 {no} 已经用过");
+        if (BankRecs.OfBankAccount(b.Id).Any(x => !x.Posted)) throw new ArgumentException($"银行账户 {b.Code} 已经有一张没过账的对账单");
+        var no = r.StatementNo ?? (int.TryParse(b.LastStatementNo, out var n) ? (n + 1).ToString() : (BankRecs.CountOfBankAccount(b.Id) + 1).ToString());
+        if (BankRecs.ByStatement(b.Id, no, null) != null) throw new ArgumentException($"对账单号 {no} 已经用过");
         var rec = new BankRec
         {
             Type = type, BankAccountId = b.Id, Bank = b.Code, StatementNo = no, StatementDate = r.StatementDate ?? Today(),

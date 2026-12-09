@@ -56,7 +56,7 @@ public static class InventoryCostOps
         var m = gl.M;
         var c = m.ItemCharges.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到商品附加费 #{id}");
         var used = new List<string>();
-        used.AddRange(gl.Docs.Where(d => d.Lines.Any(l => l.ChargeId == id || l.ChargeNo == c.No)).Select(d => $"单据 {d.No}"));
+        used.AddRange(gl.Docs.ScanAll().Where(d => d.Lines.Any(l => l.ChargeId == id || l.ChargeNo == c.No)).Select(d => $"单据 {d.No}"));
         if (gl.Values.AnyOfCharge(c.No)) used.Add("价值分录");
         used.AddRange(m.NoteDrafts.ScanAll().Where(d => d.Lines.Any(l => l.ChargeNo == c.No)).Select(d => $"通知单草稿 {d.No}"));
         if (used.Count > 0)

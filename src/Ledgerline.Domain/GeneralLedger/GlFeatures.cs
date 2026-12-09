@@ -406,8 +406,8 @@ public partial class GlBook
     {
         var set = new HashSet<int>();
         // A credit memo that was itself reversed (ReverseNote) corrects nothing any more.
-        var fixesOf = Docs.Where(x => x.Posted && x.AppliesToDocId != 0 && !EntriesReversed(x)).ToLookup(x => x.AppliesToDocId);
-        foreach (var o in Docs.Where(d => d.Posted && d.AppliesToDocId == 0))
+        var fixesOf = Docs.PostedCorrections().Where(x => !EntriesReversed(x)).ToLookup(x => x.AppliesToDocId);
+        foreach (var o in Docs.PostedOriginals())
         {
             var fixes = fixesOf[DocId.From(o.Id)].ToList();
             if (fixes.Count == 0) continue;

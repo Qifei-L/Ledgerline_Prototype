@@ -62,7 +62,7 @@ public static class InventoryCostDemo
     public static void NovemberDecember(GlBook gl)
     {
         var m = gl.M;
-        var rc = gl.Docs.First(d => d.Posted && d.Kind == GlKind.PurchaseReceipt && d.ExtDocNo == "OSM-DN-2610").No;
+        var rc = gl.Docs.Posted().First(d => d.Kind == GlKind.PurchaseReceipt && d.ExtDocNo == "OSM-DN-2610").No;
         GlOps.Post(gl, new("sale", D(2026, 11, 10), "Pacific Trading", "主仓库", null, [L(Cr, 25, 4800), L(Ss, 15, 10500)], ExternalDocNo: "PT-PO-1110"));
         GlOps.Post(gl, new("purchase", D(2026, 11, 12), Forwarder, "主仓库", null,
             [new(null, 1, 15000, "ZERO", null, 0, 0, null, Charge: "FREIGHT", AssignMethod: ChargeAssignMethod.Weight, AssignTo: [rc])],

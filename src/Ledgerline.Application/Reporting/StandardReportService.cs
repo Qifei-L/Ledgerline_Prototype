@@ -1193,7 +1193,7 @@ public sealed class StandardReportService(
             var rows = new List<Dictionary<string, object?>>();
             decimal tEnd = 0, tGl = 0, tDiff = 0;
 
-            foreach (var rec in gl.BankRecs.OrderBy(r => r.Bank).ThenBy(r => r.StatementNo))
+            foreach (var rec in gl.BankRecs.ScanAll().OrderBy(r => r.Bank).ThenBy(r => r.StatementNo))
             {
                 var linesTotal = Round(rec.Lines.Sum(l => l.Amount), dec);
                 var glBal = Round(gl.BankBalanceLcy(rec.BankAccountId, rec.StatementDate), dec);

@@ -27,7 +27,7 @@ public partial class GlBook
     {
         if (_lastCost != null && _lastCostKey == (Docs.Count, Registers.Count, _version)) return _lastCost;
         var d = new Dictionary<int, decimal>();
-        foreach (var doc in Docs.Where(x => x.Posted && x.Kind == GlKind.PurchaseInvoice).OrderBy(x => x.Date).ThenBy(x => x.RegisterNo))
+        foreach (var doc in Docs.PostedOfKind(GlKind.PurchaseInvoice).OrderBy(x => x.Date).ThenBy(x => x.RegisterNo))
             foreach (var l in doc.Lines) d[l.ItemId] = l.Price;
         _lastCostKey = (Docs.Count, Registers.Count, _version);
         return _lastCost = d;
@@ -66,7 +66,7 @@ public partial class GlBook
     {
         decimal sales = 0, sold = 0, bought = 0;
         var saleDocs = new HashSet<int>();
-        foreach (var d in Docs.Where(d => d.Posted && d.Date >= from && d.Date <= to))
+        foreach (var d in Docs.PostedBetween(from, to))
             foreach (var l in d.Lines.Where(l => l.ItemId == i.Id))
             {
                 var net = LineAmount(Math.Abs(l.Qty), l.Price, l.LineDiscountPct, Money.Decimals);

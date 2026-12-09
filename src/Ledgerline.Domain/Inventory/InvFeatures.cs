@@ -83,9 +83,9 @@ public partial class GlBook
         {
             InvFeature.MultiLocation => m.Locations.Count > 1 ? [$"已有 {m.Locations.Count} 个仓库：{string.Join("、", few(m.Locations.Select(l => l.Name)))}"] : [],
             InvFeature.ItemTracking => few(m.Items.Where(i => i.Tracking != TrackingCode.None).Select(i => $"商品 {i.Name}（{i.Tracking.Text()}）")),
-            InvFeature.Variants => few(Docs.Where(d => !d.Posted).SelectMany(d => d.Lines).Where(l => !string.IsNullOrEmpty(l.VariantCode))
+            InvFeature.Variants => few(Docs.Unposted().SelectMany(d => d.Lines).Where(l => !string.IsNullOrEmpty(l.VariantCode))
                 .Select(l => $"未过账单据行变体 {l.VariantCode}").Distinct()),
-            InvFeature.ItemCharges => Docs.Any(d => d.Lines.Any(l => l.ChargeNo != null)) ? ["已有单据用了附加费"] : [],
+            InvFeature.ItemCharges => Docs.ScanAll().Any(d => d.Lines.Any(l => l.ChargeNo != null)) ? ["已有单据用了附加费"] : [],
             InvFeature.CostingMethods => few(m.Items.Where(i => i.Costing != CostingMethod.Average).Select(i => $"商品 {i.Name}（{i.Costing.Text()}）")
                 .Concat(m.Templates.Where(t => t.Costing != CostingMethod.Average).Select(t => $"商品模板 {t.Code}（{t.Costing.Text()}）"))
                 .Concat(m.InvSetup.DefaultCostingMethod != CostingMethod.Average ? [$"存货设置默认成本核算方法（{m.InvSetup.DefaultCostingMethod.Text()}）"] : [])),
