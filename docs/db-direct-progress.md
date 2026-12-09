@@ -13,9 +13,12 @@
 |---|---|
 | Entries（总账分录） | 完成，harness 一致 |
 | Registers、Iles、Values、WhtEntries、ExchAdjRegisters、VatEntries、BankEntries、CvEntries、DtlEntries | 完成，harness 一致（06fdbe6、29c4aee、a213ce3、cb58928、d7ed575、5b316ca、b8cb830） |
-| ChangeLog、TimeRegister | 跳过：它们是 BcMaster（M）里的 List，随 M 整体 JSON 序列化，改成接口会改 JSON 形状；留到 M 的序列化处理时一起做 |
-| Docs、Orders、各草稿、VatReturns、BankRecs、Reminders、FinChargeMemos… | 未做 |
-| Items、Contacts、ExchRates、Boms、Plannings、PriceLines、ItemDims、ContactDims | 未做 |
+| ChangeLog、TimeRegister | 完成（752795e）：属性带 [JsonConverter(typeof(RowTableJson))]，JSON 仍是原来的数组 |
+| 11 种草稿 / 单据（凭证、核销、收付款、转账、库存单、调拨、重估、盘点、装配、发票草稿、通知单草稿） | 完成（2f7fca1） |
+| Orders、ReturnOrders | 完成（79f9a1d） |
+| Docs、VatReturns、BankRecs、Reminders、FinChargeMemos | 完成（b2e93d6） |
+| Items、Contacts、ExchRates、Boms、Plannings、PriceLines | 完成（0ffe603） |
+| ItemDims、ContactDims | 完成（752795e），IDimTable |
 
 代码：src/Ledgerline.Domain/Tables/（Table.cs、EntryTable.cs）；GlBook.Entries 是 IEntryTable。
 
@@ -64,3 +67,98 @@ B：数据库表对象 + BookCommandExecutor 工作单元；C：范围重放、S
 - 注意：CvEntries 的 No 是每一方各自编号（不是位置），所以 ICvTable 不继承 IAppendTable，Find(side,no)/NextNo(side)；DtlEntries 的 No 是位置。
 - DtlOf 的 _dtlIdx 缓存和 DirectCosts 的增量缓存都改用 After(count)。
 - 仍未做：ChangeLog、TimeRegister（见上表）。
+
+## 步骤 A 完成
+
+### 做法（本轮新增）
+- M（BcMaster）里的表（草稿、订单、主数据、ChangeLog、TimeRegister）：属性类型改成接口，加 `[JsonConverter(typeof(RowTableJson))]`（Tables/RowTable.cs）。转换器把表写成和原来 List 完全相同的数组，读回时按接口找 Mem 实现并 ReplaceAll。JSON 形状没变（测试台逐字节一致）。
+- Postgres 映射（BookTables.cs）：新增 `Top<T>(table, Func<GlSnapshot, IRowTable<T>>)` 重载：读时 ScanAll().ToList()，写回 ReplaceAll。
+- GlBook 级的表（Docs、VatReturns、BankRecs、Reminders、FinChargeMemos）：快照导出 ScanAll().ToList()，载入 ReplaceAll。Docs、BankRecs、Reminders、FinChargeMemos 仍在撤销用的 Appendable() 里（IUndoRowTable，TrimTo）。
+- 反射式检查：GlOps.AccountUsage（:170 起）和 GlOps.ItemUsage（:346 起）遍历 `typeof(BcMaster).GetProperties()` 的每个集合属性。表对象不是 IEnumerable，所以加了非泛型 `IRowScan.ScanRows()`，这两处走它（整表扫描，数据库模式要换成按表查引用）。测试台没有覆盖这两个检查；改动是机械的，行为应不变，但没有输出证明。
+- 测试台 Steps.cs:221、:239 改成 `.ScanAll().First(...)`，转储内容不变。
+
+### 全部表对象（src/Ledgerline.Domain/Tables/）
+Table.cs（IAppendTable、MemAppendTable）、RowTable.cs（IRowTable、MemRowTable、IRowScan、RowTableJson）。
+- 追加型（行号 = 位置）：Entries、Registers、Iles、Values、WhtEntries、ExchAdjRegisters、VatEntries、BankEntries、DtlEntries；CvEntries（每方各自编号，ICvTable）。
+- 账簿级可撤销行表（BookDocTables.cs，IUndoRowTable）：Docs（IDocsTable，Id 是计数器）、BankRecs、Reminders、FinChargeMemos（两个 IReminderTable 对象）。VatReturns（IVatReturnTable）。ChangeLog、TimeRegister（BookDocTables.cs）。
+- 单号型单据表（DocTable.cs，IDocTable<T>：ByNo/HasNo/HasNoNotOpen/ByPostedDocNo/OfPostedDocNo/HasPostedDocNo/Corrections/NextSeq）：Vouchers、PaymentDocs、TransferDocs（银行转账）、InvDocs、PhysCounts、RevalDrafts、InvoiceDrafts（+OpenOfSide）、NoteDrafts、ApplicationDocs（+OfSide、PostedOfApplication）、Transfers（ITransferOrderTable：ShippedBy、ReceivedBy、ByShipDocNo、AnyShipDocNo、OfShipOrReceiveDocNo、AnyOpenAtLocation、AnyShipped）、Orders（IOrderTable：HasNoWithPosting、Open、OpenOfSide、TouchedByDocs、OfReceiptDoc、OfShipmentDoc、AnyReceiptDoc、AnyShipmentDoc、RemoveAfter）、ReturnOrders（IReturnOrderTable：Open、OfFulfilmentDocs、OfFulfilmentDoc）、Assemblies（IAssemblyTable：NextSeq、ByDocNo）。
+- 主数据（MasterTables.cs）：Items（ById/ByName 带缓存，Changed()）、Contacts、ExchRates、Boms、Plannings、PriceLines（BestPrice、LastMatching）。
+- DimTable.cs：ItemDims、ContactDims（IDimTable，按 Id 一行）。
+
+### 剩余 ScanAll() 站点（file:line；共 228 处，不含 Tables/ 内部）
+用途分类：列表页 / 选择框（Where、OrderBy、Select）；GlOps.Named / Find / RenameCode 按名称找（带中文错误消息）；TableQueryEngine 的 IndexById（查询引擎行）；GlobalSearchService 全局搜索；角色中心数字（BcConfigService）；快照导出（GlSnapshot.cs，必须）；BcMaster.EnsureIds 拼接主数据；反射式用途检查。
+- Contacts（62）：BankImportAndMatchService.cs:309、SpreadsheetImporter.cs:132、SpreadsheetImporter.cs:133、FixedAssetService.cs:2230、InventoryApp.cs:1063、FinanceApp.cs:647、FinanceApp.cs:715、FinanceApp.cs:824、LedgerApp.cs:610、LedgerApp.cs:612、LedgerViews.cs:96、SetupApp.cs:32、SetupApp.cs:99、SetupApp.cs:114、ProjectAndResourceService.cs:1528、GlobalSearchService.cs:72、GlobalSearchService.cs:134、TableQueryEngine.cs:773、TableQueryEngine.cs:806、TableQueryEngine.cs:845、TableQueryEngine.cs:923、TableQueryEngine.cs:955、TableQueryEngine.cs:981、TableQueryEngine.cs:1044、StandardReportService.cs:560、DemoBook.cs:273、DemoBook.cs:274、DemoBook.cs:275、DemoBook.cs:276、DemoBook.cs:412、PartyCards.cs:45、PartyCards.cs:180、NotesApp.cs:249、NotesApp.cs:264、TradeApp.cs:89、TradeApp.cs:200、TradeExtService.cs:1672、TradeExtService.cs:1674、BcMaster.cs:772、BcMaster.cs:794、ModuleFeatures.cs:111、Bank.cs:445、PartyCard.cs:394、PartyCard.cs:407、PartyCard.cs:476、Reminders.cs:62、Reminders.cs:108、GlOps.cs:207、GlOps.cs:828、GlOps.cs:1076、Warehouse.cs:334、InvoiceDrafts.cs:159、NotesAndReturns.cs:596、NotesAndReturns.cs:598、NotesAndReturns.cs:1337、NotesAndReturns.cs:1339、NotesAndReturns.cs:1526、NotesAndReturns.cs:1528、Orders.cs:224、Orders.cs:343、Orders.cs:952、TradeFeatures.cs:84
+- Items（46）：BcConfigService.cs:1461、BcConfigService.cs:1615、SpreadsheetImporter.cs:285、InventoryApp.cs:51、InventoryApp.cs:245、InventoryApp.cs:804、InventoryApp.cs:829、InventoryApp.cs:902、InventoryApp.cs:929、InventoryApp.cs:930、InventoryApp.cs:931、InventoryApp.cs:936、InventoryApp.cs:967、InventoryApp.cs:967、InventoryApp.cs:1001、InventoryApp.cs:1010、InventoryApp.cs:1021、InventoryApp.cs:1053、InventoryApp.cs:1063、InventoryApp.cs:1100、InventoryApp.cs:1173、LedgerApp.cs:614、LedgerApp.cs:850、LedgerViews.cs:97、ManufacturingService.cs:661、ManufacturingService.cs:1487、ManufacturingService.cs:1698、ProjectAndResourceService.cs:805、GlobalSearchService.cs:180、TableQueryEngine.cs:881、NotesApp.cs:250、NotesApp.cs:266、NotesApp.cs:268、TradeApp.cs:201、TradeExtService.cs:1687、WmsService.cs:1130、BcMaster.cs:672、BcMaster.cs:772、BcMaster.cs:796、Analysis.cs:385、GlOps.cs:208、GlOps.cs:556、InvFeatures.cs:85、InvFeatures.cs:89、Warehouse.cs:148、SnapshotUpgradeRunner.cs:149
+- CvEntries（16）：BankImportAndMatchService.cs:306、BcConfigService.cs:1436、BcConfigService.cs:1439、BcConfigService.cs:1443、BcConfigService.cs:1446、TableQueryEngine.cs:984、NotesApp.cs:248、CvApplied.cs:23、CvLedger.cs:232、ExchAdjust.cs:103、ExchAdjust.cs:140、GlSnapshot.cs:55、Parallel.cs:447、SetupChecks.cs:155、Orders.cs:440、TradeFeatures.cs:86
+- Docs（16）：BcConfigService.cs:1451、LedgerApp.cs:599、LedgerApp.cs:607、LedgerApp.cs:757、LedgerApp.cs:758、GlobalSearchService.cs:97、TableQueryEngine.cs:810、NotesApp.cs:363、Analysis.cs:266、GlBook.cs:188、GlOps.cs:342、GlSnapshot.cs:48、InventoryCostOps.cs:59、InventoryReports.cs:117、InventoryReports.cs:177、InvFeatures.cs:88
+- Values（11）：InventoryApp.cs:76、InventoryApp.cs:841、InventoryApp.cs:1106、LedgerApp.cs:627、Analysis.cs:220、Analysis.cs:265、GlBook.cs:1227、GlBook.cs:1661、GlBook.cs:1889、GlSnapshot.cs:48、ItemCharges.cs:820
+- Iles（8）：InventoryApp.cs:138、InventoryApp.cs:262、InventoryApp.cs:849、StandardReportService.cs:1044、Analysis.cs:219、GlBook.cs:191、GlBook.cs:1154、GlSnapshot.cs:48
+- Orders（7）：BcConfigService.cs:1420、BcConfigService.cs:1428、BcConfigService.cs:1457、BcConfigService.cs:1459、TradeApp.cs:23、PostedDocActions.cs:411、TradeFeatures.cs:91
+- PhysCounts（6）：InventoryApp.cs:415、InventoryApp.cs:960、InventoryApp.cs:963、InventoryApp.cs:968、InventoryApp.cs:968、InvFeatures.cs:92
+- BankEntries（6）：FinanceApp.cs:493、FinanceApp.cs:606、TableQueryEngine.cs:1017、TableQueryEngine.cs:1047、GlBook.cs:184、GlSnapshot.cs:55
+- Plannings（5）：InventoryApp.cs:566、InventoryApp.cs:934、InventoryApp.cs:1059、ManufacturingService.cs:685、Warehouse.cs:362
+- BankRecs（5）：FinanceApp.cs:498、FinanceApp.cs:654、StandardReportService.cs:1196、GlBook.cs:185、GlSnapshot.cs:55
+- Entries（5）：FinReportApp.cs:249、TableQueryEngine.cs:776、Analysis.cs:221、GlSnapshot.cs:48、Parallel.cs:393
+- Registers（4）：LedgerApp.cs:368、LedgerApp.cs:677、StandardReportService.cs:372、GlSnapshot.cs:48
+- ItemDims（3）：BcConfigService.cs:1604、ModuleFeatures.cs:109、GlSnapshot.cs:50
+- ContactDims（3）：BcConfigService.cs:1609、ModuleFeatures.cs:110、GlSnapshot.cs:51
+- Boms（3）：InventoryApp.cs:537、InventoryApp.cs:722、InventoryApp.cs:1050
+- ExchAdjRegisters（3）：FinanceApp.cs:559、FinanceApp.cs:804、GlSnapshot.cs:56
+- VatReturns（3）：TaxApp.cs:210、TaxApp.cs:322、GlSnapshot.cs:54
+- VatEntries（3）：TableQueryEngine.cs:926、GlSnapshot.cs:54、Parallel.cs:461
+- NoteDrafts（3）：NotesApp.cs:234、NotesApp.cs:354、InventoryCostOps.cs:61
+- DtlEntries（3）：CvApplied.cs:31、GlSnapshot.cs:55、Parallel.cs:448
+- Assemblies（2）：InventoryApp.cs:554、InventoryApp.cs:1050
+- Reminders（2）：FinanceApp.cs:410、GlSnapshot.cs:55
+- FinChargeMemos（2）：FinanceApp.cs:417、GlSnapshot.cs:56
+- WhtEntries（2）：TableQueryEngine.cs:957、GlSnapshot.cs:54
+- ReturnOrders（2）：NotesApp.cs:163、NotesApp.cs:263
+- PriceLines（2）：TradeApp.cs:194、TradeApp.cs:200
+- InvDocs（1）：InventoryApp.cs:475
+- Transfers（1）：InventoryApp.cs:501
+- RevalDrafts（1）：InventoryApp.cs:1117
+- PaymentDocs（1）：BankDocsApp.cs:67
+- TransferDocs（1）：BankDocsApp.cs:144
+- ApplicationDocs（1）：FinanceApp.cs:387
+- Vouchers（1）：LedgerApp.cs:241
+- ChangeLog（1）：StandardReportService.cs:1630
+- InvoiceDrafts（1）：TradeApp.cs:156
+- ExchRates（1）：BcMaster.cs:803
+
+### 原地修改路径（数据库实现必须逐表跟踪；内存里靠对象引用，数据库里要 Touch / Update）
+行号是步骤 A 之前盘点时的位置（文件名为准，行号可能偏几行）。
+- GlEntry：Reversed、ReversedByNo（GlFeatures.cs:354-356）；Parallel 金额（Parallel.cs:265、344）。
+- CvEntry：Remaining、RemainingLcy（CvLedger.cs:305-307，载入时 RecalcRemaining :233）；Open、ClosedByNo、ClosedAt、ClosedByAmount（:494-496）；Reopen（:598）；RemPmtDiscPossible（:480、579、647）；Reversed（:647）；LastReminderLevel、LastReminderDue、LastFinChargeDate（Reminders.cs:194-197、227-230）。
+- DtlEntry：Unapplied、UnappliedByNo（CvLedger.cs:576-577）；Parallel（Parallel.cs:414-418）。
+- VatEntry：Reversed、ReversedByNo（GlVat.cs:297-298、324；CvLedger.cs:594）；Closed、ClosedByNo（GlVat.cs:326、394、632）；RemainingUnrealizedBase/Amount（GlVat.cs:176、294、330、351；CvLedger.cs:519-520、595）；ParBase、ParAmount、ParNonDeductible（Parallel.cs:262-267）。VatPeriods（GlBook 里的 List，不是表对象）：Status=Closed（GlVat.cs:634）。
+- BankEntry：Reversed、Open（Bank.cs:179）；Open、StatementStatus、StatementNo、StatementLineNo（Bank.cs:271、288、295、339）。BankAccount（主数据，不是大表）：LastStatementNo、BalanceLastStatement（Bank.cs:341）。
+- ValueEntry：新行刚建后立刻设 InvoicedQty、ExpectedAmount、ExpectedPostedToGl、IleQty、ExpectedCost（GlBook.cs:889、916；ItemCharges.cs:191、294-302、328-330、392、435、482-484、531-533、604、645）。
+- Ile：ExtraOutputCost 原地改（ManufacturingService.cs:1255）；重算成本由 Replay 删了再插（GlBook.cs:1196-1223）。
+- GlDoc：Posted=true（GlBook.cs:956；Revaluation.cs:171、218）；失败时 Posted=false（GlBook.cs:334、342）；PostedAtUtc、PostedBy、PostedByUserId（StampPosted GlBook.cs:90-95）；行字段 NetAmount、IleNo、SalesAccountId、CogsAccountId、来源（Post 过程中 GlBook.cs ~477、534、549、634、688、851）。
+- TimeRegister：LastAt、Postings++（GlBook.cs:83-86，TimeRegister.OfUserDate 取到的行）。
+- BankRec：Lines 整个替换（Bank.cs:227+）；Posted=true（:342）；行字段 BankEntryNos、AccountType、AccountNo、Confidence、MatchRule（:270、285、376-386、460）；FinanceOps.cs:264 批量改 Bank 代码。
+- ReminderDoc / FinChargeMemo：EntryNo（Reminders.cs:187）；Issued、IssuedNo、PostingDate（:198）。注意 IssuedAfter / IssuedBefore 按追加顺序（位置）判断先后。
+- ApplicationDoc：Touch 在 PostedDocActions.cs:368；Status Posted→Unapplied（ApplicationDocs.cs:157、183）。
+- Item（主数据）：StandardCost（Revaluation.cs:166-168，Touch）；改名、删除后要调 Items.Changed()（缓存）；ItemApp / GlOps 里按字段原地改（Name、No、Category…）。Contact：PartyCard.cs 里按字段原地改。ExchRate：FinanceOps.cs:52-57 原地改 Rate，:76 Sort（按币种+生效日排序，数据库实现按需要排序）。PriceLine：Orders.cs ~930 原地改（UpdatePrice）；删除用 Remove。Bom / ItemPlanning：Warehouse.cs 原地改行。
+- TradeOrder / OrderLine：QtyInvoiced、QtyDelivered（Orders.cs:598-599、739-740、768、830-840）；Receipts / Shipments Add / RemoveAt（493、545、635、684）；PostedDocs.Add（Orders.cs:499、550、600、641、689、741、769、843、909；Prepayments.cs:98、135；NotesAndReturns.cs:1751、1834、1885、1951、2043；TradeExtService.cs:1858）；Status（Orders.cs:398、552、691、845）；失败时用 JSON 副本整体还原 Lines / PostedDocs / Status（Orders.cs:460、562、701、855、884、916；PostedDocActions.cs:408-430 Keep；TradeExtService.cs:1866 RestoreOrderSnapshot）。Orders.RemoveAfter(count) 靠追加顺序（TradeExtService.cs:657、776）。
+- ReturnOrder：ReceiptsOrShipments.Add（NotesAndReturns.cs:1732、1815）；Status（1289、1880、1892、1946、1958、2038）；Keep 里同样 JSON 副本。
+- 各草稿：状态 → Posted（InvoiceDrafts.cs:459；NotesAndReturns.cs:1005；InvDocs.cs:250、362、379、393；RevalDrafts.cs:149；Warehouse.cs:227；ApplicationDocs.cs:157；BankDocs.cs:345、424；Vouchers.cs:218）；草稿整体原地编辑（`Lines = lines` 等：InvoiceDrafts.cs:269；NotesAndReturns.cs:469、976、1634；Orders.cs:303；InvDocs.cs:165、302；Vouchers.cs:113；BankDocs.cs:275；ApplicationDocs.cs:112；RevalDrafts.cs:102）。DraftLog.Snap/Changed 在这些写入前后抓前后值。
+- 全部 Touch 位置（撤销用 MemberwiseClone）：Bank.cs 179、227、270、271、285、288、295、339、341、342、376、386、460；CvLedger.cs 305、480、495、519、577、579、594、595、598、647；Reminders.cs 187、194、198、227；GlFeatures.cs 354；Parallel.cs 265、344、414；PostedDocActions.cs 368；Revaluation.cs 166；GlVat.cs 324、326、330、632、634。OnUndo：Parallel.cs:334；PostedDocActions.cs:415、424。
+- 默认维度（IDimTable）：整行 Set（GlOps.SetDefaultDims、PartyCard.cs、InventoryApp、SetupApp）；GlOps.cs:378 删除商品时 Remove。
+
+### 取号的地方（数据库实现：max + 1，在账簿 advisory lock 内）
+- 位置 = 号（Count + 1）：Entries（GlBook.cs:230）、Registers（:256）、Iles（~615）、Values（1083-1094）、BankEntries（Bank.cs:143/159/175）、WhtEntries（Payments.cs:116）、VatEntries（GlVat.cs:181）、ExchAdjRegisters（ExchAdjust.cs:262）、DtlEntries（CvLedger.cs:310）、ChangeLog（BcMaster.cs:647，现为 ChangeLog.NextNo()）。
+- 每方各自编号：CvEntries.NextNo(side)（CvLedger.cs:284、636）。
+- 核销号：DtlEntries.NextApplicationNo()（CvLedger.cs:347，被 Bank.cs:456、Bills.cs:196、CvLedger.cs:543/645、Payments.cs:104/194/305/312、Prepayments.cs:139、GlBook.cs:1017 用）。ItemApplication.No = Applications.Max(No)+1（GlBook.cs:~1223，GlBook 内存里的 List，不是表）。
+- 凭证 Id：`_id++`（GlBook.cs:206，载入时 Docs.MaxId()+1 在 :178）；凭证单号 NextNo(GlKind)（GlBook.cs:169，靠 `_seq` 字典，载入时扫 Docs 重建 :188）；交易号 `_txn = ++_lastTxn`（GlBook.cs:246，载入时取 Entries 最大交易号）。
+- 草稿 / 订单 No = 「前缀-序号」：表的 NextSeq(prefix, ignoreCase)：ApplicationDocs（ApplicationDocs.cs:100）、PaymentDocs（BankDocs.cs:260）、TransferDocs（BankDocs.cs:367）、Vouchers（Vouchers.cs:99）、InvDocs（InvDocs.cs:151）、Transfers（InvDocs.cs:290）、RevalDrafts（RevalDrafts.cs:87）、PhysCounts（Warehouse.cs:147）、Assemblies（Warehouse.cs:280）、InvoiceDrafts（InvoiceDrafts.cs:127，忽略大小写）、NoteDrafts（NotesAndReturns.cs:388，忽略大小写）、ReturnOrders（NotesAndReturns.cs:1264，忽略大小写）、Orders（Orders.cs:156，区分大小写）。
+- 这些行的数值 Id：`m.NextId()`（BcMaster.NextIdValue++，主数据与单据共用一个计数器；EnsureIds 在载入时把它抬到所有 Id 之上）。
+- 商品号 Items.NextNo()（BcMaster.NextItemNo，GlOps.cs:462）；往来方编号 PartyCardOps.NextNo(m, cust)（PartyCard.cs:473，扫全部 Contacts；GlOps.cs:414-415）。
+- 号码段服务（INoSeriesStore）在账簿之外，不动。
+
+### 没做到的 / 要注意
+- 遗留的静态 NextNo(IEnumerable<string>…) 小函数还在几个文件里（已无调用），没有清理。
+- Items 的 ById/ByName 缓存在 MemItemTable 里；Contacts.ById 是线性查找（和以前 List 一样），数据库实现按主键查。
+- IssuedAfter/IssuedBefore 用 Rows.IndexOf（位置）；数据库实现要用 No 排序。
+- BcMaster.EnsureIds（BcMaster.cs ~770-805）拼接了所有主数据表（含 Items、Contacts 的 ScanAll）。
+- 步骤 B 没有开始。
