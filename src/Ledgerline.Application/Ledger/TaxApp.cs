@@ -254,7 +254,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
     public TaxListData TaxList(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => new TaxListData(gl.M.Taxes.ToList(),
             gl.M.Taxes.ToDictionary(t => (int)t.Id, t => GlOps.RepText(gl.M, t.Repartition)),
-            gl.M.Taxes.ToDictionary(t => (int)t.Id, t => gl.VatEntries.Count(e => e.TaxId == t.Id) + gl.WhtEntries.Count(e => e.TaxId == t.Id)),
+            gl.M.Taxes.ToDictionary(t => (int)t.Id, t => gl.VatEntries.Count(e => e.TaxId == t.Id) + gl.WhtEntries.CountOfTax(t.Id)),
             gl.M.Taxes.SelectMany(t => t.Repartition).Select(r => (int)r.AccountId).Where(a => a != 0).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a))));
 
     /// 增值税分录列表页：按筛选取增值税分录（界面只读）。从增值税报表行钻取时（template / name / line / from / to 都有）
@@ -307,7 +307,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
 
     /// 预扣税页默认看的日期：最后一条预扣税分录的日期，没有时为允许过账的第一天。
     public DateTime WhtLastDate(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.WhtEntries.Select(w => (DateTime?)w.Date).Max() ?? gl.AllowFrom);
+        exec.Read(c, Permissions.TaxRead, gl => gl.WhtEntries.MaxDate() ?? gl.AllowFrom);
 
     /// 增值税申报卡片：申报（界面只读）、它的申报期间、报表行、期间内的增值税分录（不含结算）、本位币；没有时为 null。
     public VatReturnCardData? ReturnCard(Caller c, string no) =>

@@ -43,7 +43,7 @@ public static class WhtText
 
 public partial class GlBook
 {
-    public List<WhtEntry> WhtEntries { get; } = new();
+    public Ledgerline.Domain.Tables.IWhtTable WhtEntries { get; } = new Ledgerline.Domain.Tables.MemWhtTable();
 
     static string PayOrigin(GlDoc inv) => $"{(inv.Kind == GlKind.SalesInvoice || IsCustomerBill(inv) ? "收款" : "付款")} {inv.No}";
 
@@ -73,7 +73,7 @@ public partial class GlBook
     /// 冲销 of a payment with WHT: what we withheld has a 预扣税凭证 given out with its number, which a reversal cannot take back.
     void CheckWhtReversible(HashSet<int> txns)
     {
-        if (WhtEntries.FirstOrDefault(w => txns.Contains(w.TransactionNo) && w.CertificateNo != "") is { } w)
+        if (WhtEntries.OfTransactions(txns).FirstOrDefault(w => w.CertificateNo != "") is { } w)
             throw new ArgumentException($"{w.DocNo} 代扣的预扣税已开出预扣税凭证 {w.CertificateNo}：凭证开出后不能冲销");
     }
 
@@ -81,10 +81,10 @@ public partial class GlBook
     /// invoice's WHT still to withhold and the WHT report come back to what they were.
     void ReverseWht(HashSet<int> txns)
     {
-        foreach (var w in WhtEntries.Where(w => txns.Contains(w.TransactionNo)).ToList())
+        foreach (var w in WhtEntries.OfTransactions(txns))
             WhtEntries.Add(new WhtEntry
             {
-                No = WhtEntries.Count + 1, Date = w.Date, DocNo = w.DocNo, InvoiceNo = w.InvoiceNo, Type = w.Type, ContactId = w.ContactId,
+                No = WhtEntries.NextNo, Date = w.Date, DocNo = w.DocNo, InvoiceNo = w.InvoiceNo, Type = w.Type, ContactId = w.ContactId,
                 VatRegNo = w.VatRegNo, TaxId = w.TaxId, TaxCode = w.TaxCode, RevenueType = w.RevenueType, ReturnForm = w.ReturnForm,
                 Base = -w.Base, Percent = w.Percent, Amount = -w.Amount, AccountId = w.AccountId, RepIndex = w.RepIndex, Tags = w.Tags.ToList(),
                 CertificateNo = w.CertificateNo, TransactionNo = _txn
@@ -92,7 +92,7 @@ public partial class GlBook
     }
 
     public IEnumerable<WhtEntry> WhtIn(string? form, DateTime from, DateTime to) =>
-        WhtEntries.Where(w => w.Date >= from && w.Date <= to && (string.IsNullOrEmpty(form) || w.ReturnForm == form));
+        WhtEntries.Between(from, to, form);
 
     public List<WhtFormLine> WhtReport(string? form, DateTime from, DateTime to) => WhtIn(form, from, to)
         .GroupBy(w => (w.ReturnForm, w.RevenueType, w.Percent))

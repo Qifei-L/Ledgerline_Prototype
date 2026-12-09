@@ -954,7 +954,7 @@ public sealed class DatasetQueryService(
     {
         var contactById = IndexById(gl.M.Contacts, c => c.Id);
 
-        return gl.WhtEntries.Select(w =>
+        return gl.WhtEntries.ScanAll().Select(w =>
         {
             contactById.TryGetValue(w.ContactId, out var contact);
             return Row(

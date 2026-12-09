@@ -65,7 +65,7 @@ public partial class GlBook
         if (all.Count > 0 && o.Currency != "") throw new ArgumentException("外币发票的预扣税暂不支持");
         foreach (var (w, p) in all)
         {
-            var done = WhtEntries.Where(x => x.InvoiceNo == inv.No && x.TaxId == w.Id && x.RepIndex == p.Index).ToList();
+            var done = WhtEntries.OfInvoice(inv.No, w.Id, p.Index).ToList();
             var amt = closes ? p.Amount - done.Sum(x => x.Amount) : Money.Round(p.Amount * settled / Math.Abs(o.Amount));
             var bas = closes ? p.Base - done.Sum(x => x.Base) : Money.Round(p.Base * settled / Math.Abs(o.Amount));
             if (amt != 0 || bas != 0) wht.Add((w, p with { Base = bas, Amount = amt }));
@@ -109,11 +109,11 @@ public partial class GlBook
         var txn = Entries.OfDoc(d.Id).First().TransactionNo;
         foreach (var (w, p) in wht)
         {
-            var cert = sale ? "" : WhtEntries.LastOrDefault(x => x.TransactionNo == txn && x.TaxId == w.Id)?.CertificateNo
-                ?? $"{w.ReturnForm}-{r.Date:yyyyMM}-{WhtEntries.Where(x => x.Type == WhtEntryType.Purchase && x.ReturnForm == w.ReturnForm && x.Date.Year == r.Date.Year && x.Date.Month == r.Date.Month).Select(x => x.CertificateNo).Distinct().Count() + 1:000}";
+            var cert = sale ? "" : WhtEntries.LastOfTransaction(txn, w.Id)?.CertificateNo
+                ?? $"{w.ReturnForm}-{r.Date:yyyyMM}-{WhtEntries.PurchaseCertificateCount(w.ReturnForm, r.Date.Year, r.Date.Month) + 1:000}";
             WhtEntries.Add(new WhtEntry
             {
-                No = WhtEntries.Count + 1, Date = r.Date, DocNo = d.No, InvoiceNo = inv.No, Type = sale ? WhtEntryType.Sale : WhtEntryType.Purchase,
+                No = WhtEntries.NextNo, Date = r.Date, DocNo = d.No, InvoiceNo = inv.No, Type = sale ? WhtEntryType.Sale : WhtEntryType.Purchase,
                 ContactId = contact.Id, VatRegNo = contact.VatRegNo, TaxId = w.Id, TaxCode = w.Code, RevenueType = w.RevenueType,
                 ReturnForm = sale ? "被代扣" : w.ReturnForm, Base = p.Base, Percent = w.Rate * 100, Amount = p.Amount, AccountId = p.Rep.AccountId,
                 RepIndex = p.Index, Tags = p.Rep.Tags.ToList(), CertificateNo = cert, TransactionNo = txn

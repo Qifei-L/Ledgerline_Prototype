@@ -439,7 +439,7 @@ public partial class GlBook
                 : CodeMatch(TaxCodeOf(v), l.TaxCodes)));
 
     public IEnumerable<WhtEntry> LineWhtEntries(VatStatementLine l, DateTime from, DateTime to) => l.Type != VatStmtLineType.TagTotaling ? [] :
-        WhtEntries.Where(w => w.Date >= from && w.Date <= to && TagMatch(w.Tags, l.Tags)
+        WhtEntries.Between(from, to).Where(w => TagMatch(w.Tags, l.Tags)
             && (l.PostingType == null || (l.PostingType == VatEntryType.Sale) == (w.Type == WhtEntryType.Sale)));
 
     /// 增值税报表 in LCY (slot null) or in one parallel currency: then each tax entry's own amount in it (translated at posting, at

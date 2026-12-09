@@ -801,7 +801,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 gl.DtlEntries.Where(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)).ToList(),
                 bank,
                 gl.VatEntries.Where(v => v.DocNo == docNo && On(v.PostingDate)).ToList(),
-                gl.WhtEntries.Where(w => w.DocNo == docNo && On(w.Date)).ToList(),
+                gl.WhtEntries.OfDocNo(docNo).Where(w => On(w.Date)).ToList(),
                 iles,
                 gl.Values.OfIlesOrDoc(ileNos, docNo).Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && On(v.Date))).ToList(),
                 bank.ToDictionary(e => e.No, gl.BankCodeOf),

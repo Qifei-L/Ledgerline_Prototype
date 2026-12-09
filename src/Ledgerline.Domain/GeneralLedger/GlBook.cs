@@ -1921,8 +1921,8 @@ public partial class GlBook
         ClosedMonths.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
-        VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.Clear();
-        CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.Clear();
+        VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.ReplaceAll([]);
+        CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.ReplaceAll([]);
         _dtlIdx = null; _undo.Clear();
         ResetFeatures();
         _id = 1;

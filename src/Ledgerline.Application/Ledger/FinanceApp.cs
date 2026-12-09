@@ -556,7 +556,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl => Snapshot.CopyAll(gl.AdjustExchRates(r)), v => string.Join(", ", v.Select(x => x.DocNo).Distinct()));
 
     public IReadOnlyList<ExchAdjRegister> ExchAdjRegisters(Caller c) =>
-        exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.ExchAdjRegisters));
+        exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.ExchAdjRegisters.ScanAll().ToList()));
 
     // ---------- 界面 ----------
 
@@ -794,14 +794,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             }
             int PostAcc(string type, int acc) => type == "银行账户" ? acc : gl.InfoOf(acc).FxValuationAccountId;
             var key = end.Date;
-            var run = gl.ExchAdjRegisters.Where(x => x.EndDate == key).Select(x => x.RegisterNo).Distinct().Count() + 1;
+            var run = gl.ExchAdjRegisters.RunCount(key) + 1;
             var doc = $"FXV-{key:yyyyMMdd}{(run == 1 ? "" : $"-{run}")}";
             var list = new List<ExchAdjListRow>();
             foreach (var p in gl.PendingExchAdj(new ExchAdjReq(key)))
                 list.Add(new("待重估", doc, 0, 0, key, key, key.AddDays(1), p.AccountType, p.Group, p.Currency, p.ValuedIn, Acc(p.PostAccountId),
                     Offset(p.Currency == "" ? p.ValuedIn : p.Currency, p.Now), p.Lines.Sum(l => l.Remaining), p.Lines.Sum(l => l.RemainingLcy), p.Rate,
                     p.Now, p.Posted, p.Now - p.Posted, p.Lines.Count));
-            foreach (var r in gl.ExchAdjRegisters.OrderByDescending(r => r.No))
+            foreach (var r in gl.ExchAdjRegisters.ScanAll().OrderByDescending(r => r.No))
                 list.Add(new("已过账", r.DocNo, r.RegisterNo, r.ReversalRegisterNo, r.PostingDate, r.EndDate, r.ReversalDate, r.AccountType, r.Group, r.Currency,
                     r.ValuedIn == "" ? gl.M.Company.Currency : r.ValuedIn, Acc(PostAcc(r.AccountType, r.AccountId)),
                     Offset(r.Currency == "" ? r.ValuedIn : r.Currency, r.AdjustedAmount), r.AdjustedBase, r.AdjustedBaseLcy, r.Rate,

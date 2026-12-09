@@ -51,9 +51,9 @@ public partial class GlBook
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
+        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries.ScanAll().ToList(),
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
-        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, Format = GlSnapshot.CurrentFormat
+        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters.ScanAll().ToList(), Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -82,14 +82,14 @@ public partial class GlBook
         VatEntries.Clear(); VatEntries.AddRange(s.VatEntries ?? []);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
-        WhtEntries.Clear(); WhtEntries.AddRange(s.WhtEntries ?? []);
+        WhtEntries.ReplaceAll(s.WhtEntries ?? []);
         CvEntries.Clear(); CvEntries.AddRange(s.CvEntries ?? []);
         DtlEntries.Clear(); DtlEntries.AddRange(s.DtlEntries ?? []);
         BankEntries.Clear(); BankEntries.AddRange(s.BankEntries ?? []);
         BankRecs.Clear(); BankRecs.AddRange(s.BankRecs ?? []);
         Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);
         FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos ?? []);
-        ExchAdjRegisters.Clear(); ExchAdjRegisters.AddRange(s.ExchAdjRegisters ?? []);
+        ExchAdjRegisters.ReplaceAll(s.ExchAdjRegisters ?? []);
         _undo.Clear();
         using var _ = Money.Scope(M.Company.AmountDecimals);
         RestoreCounters();

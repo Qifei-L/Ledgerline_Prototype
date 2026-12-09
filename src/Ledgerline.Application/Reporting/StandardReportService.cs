@@ -1567,7 +1567,7 @@ public sealed class StandardReportService(
 
         var glEntries = gl.Entries.Between(from, to).ToList();
         var vatEntries = gl.VatEntries.Where(v => v.Type != VatEntryType.Settlement && v.VatDate >= from && v.VatDate <= to).ToList();
-        var whtEntries = gl.WhtEntries.Where(w => w.Date >= from && w.Date <= to).ToList();
+        var whtEntries = gl.WhtEntries.Between(from, to).ToList();
 
         var glAmt = Round(glEntries.Sum(e => e.Debit), dec);
         var vatAmt = Round(vatEntries.Sum(v => Math.Abs(v.Amount)), dec);
