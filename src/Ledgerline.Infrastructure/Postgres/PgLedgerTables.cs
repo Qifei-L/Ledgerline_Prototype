@@ -83,6 +83,17 @@ public sealed class PgBankEntryTable(PgOpContext ctx) : PgAppendTable<BankEntry>
     public IReadOnlyList<BankEntry> OfDocNo(string docNo) => Query("where doc_no = @n", null, ("n", docNo));
     public IReadOnlyList<BankEntry> OfTransactions(HashSet<int> transactionNos) =>
         Query("where transaction_no = any(@t)", null, ("t", transactionNos.ToArray()));
+    public IReadOnlyList<BankEntry> Filter(int? bankAccountId, bool? open, DateTime? from, DateTime? to, string? docNo, DateTime? docDate)
+    {
+        var c = new Conds();
+        if (bankAccountId != null) c.Add("bank_account_id = @@", bankAccountId.Value);
+        if (open != null) c.Add("open = @@", open.Value);
+        if (from != null) c.Add("date >= @@", from.Value);
+        if (to != null) c.Add("date <= @@", to.Value);
+        if (docNo != null) c.Add("doc_no = @@", docNo);
+        if (docDate != null) c.Add("date = @@", docDate.Value);
+        return Query(c.Where, null, c.Args);
+    }
     public decimal Balance(int bankAccountId, DateTime? asOf = null) => Sum("amount", bankAccountId, asOf);
     public decimal BalanceLcy(int bankAccountId, DateTime? asOf = null) => Sum("amount_lcy", bankAccountId, asOf);
     decimal Sum(string column, int bankAccountId, DateTime? asOf) =>
@@ -256,6 +267,15 @@ public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ct
     }
     public ValueEntry? FirstDirectWithQty(int itemId) =>
         QueryOne("where item_id = @i and entry_type = @t and ile_qty > 0", "no", ("i", itemId), ("t", Db("entry_type", ValueEntryType.DirectCost)));
+    public (Dictionary<int, decimal> Cost, Dictionary<int, decimal> Expected, Dictionary<int, decimal> Invoiced) SumsByIle(ICollection<int> ileNos)
+    {
+        var l = ileNos.ToArray();
+        // 键的出现顺序、「有一条不为 0 就有这个键（合计可以是 0）」都和内存实现一致。
+        var a = IntDecDec($"select ile_no, coalesce(sum(amount), 0), 0 from {Table} where ile_no = any(@l) group by ile_no order by min(no)", ("l", l));
+        var b = IntDecDec($"select ile_no, coalesce(sum(expected_amount), 0), 0 from {Table} where ile_no = any(@l) and coalesce(expected_amount, 0) <> 0 group by ile_no order by min(no)", ("l", l));
+        var d = IntDecDec($"select ile_no, coalesce(sum(invoiced_qty), 0), 0 from {Table} where ile_no = any(@l) and coalesce(invoiced_qty, 0) <> 0 group by ile_no order by min(no)", ("l", l));
+        return (a.ToDictionary(x => x.Item1, x => x.Item2), b.ToDictionary(x => x.Item1, x => x.Item2), d.ToDictionary(x => x.Item1, x => x.Item2));
+    }
     public Dictionary<int, decimal> AmountByItem() =>
         Pairs<int, decimal>($"select item_id, sum(amount) from {Table} where entry_type <> @t group by item_id order by min(no)", [("t", Db("entry_type", ValueEntryType.Variance))])
             .ToDictionary(x => x.Item1, x => x.Item2);

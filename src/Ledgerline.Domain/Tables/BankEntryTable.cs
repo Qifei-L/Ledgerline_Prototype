@@ -16,6 +16,8 @@ public interface IBankEntryTable : IAppendTable<BankEntry>
     decimal BalanceLcy(int bankAccountId, DateTime? asOf = null);
     /// 所有银行账户未冲销分录的本位币合计。
     decimal CashBalanceLcy();
+    /// 列表页：按银行账户（null = 不限）、未结（open = null 不限）、日期、单号、日期等于 docDate 筛选，按 No 排。
+    IReadOnlyList<BankEntry> Filter(int? bankAccountId, bool? open, DateTime? from, DateTime? to, string? docNo, DateTime? docDate);
 }
 
 public sealed class MemBankEntryTable : MemAppendTable<BankEntry>, IBankEntryTable
@@ -26,5 +28,8 @@ public sealed class MemBankEntryTable : MemAppendTable<BankEntry>, IBankEntryTab
     public IReadOnlyList<BankEntry> OfTransactions(HashSet<int> transactionNos) => Rows.Where(b => transactionNos.Contains(b.TransactionNo)).ToList();
     public decimal Balance(int bankAccountId, DateTime? asOf = null) => Rows.Where(e => e.BankAccountId == bankAccountId && (asOf == null || e.Date <= asOf)).Sum(e => e.Amount);
     public decimal BalanceLcy(int bankAccountId, DateTime? asOf = null) => Rows.Where(e => e.BankAccountId == bankAccountId && (asOf == null || e.Date <= asOf)).Sum(e => e.AmountLcy);
+    public IReadOnlyList<BankEntry> Filter(int? bankAccountId, bool? open, DateTime? from, DateTime? to, string? docNo, DateTime? docDate) =>
+        Rows.Where(e => (bankAccountId == null || e.BankAccountId == bankAccountId) && (open == null || e.Open == open) && (from == null || e.Date >= from) && (to == null || e.Date <= to)
+            && (docNo == null || e.DocNo == docNo) && (docDate == null || e.Date == docDate)).ToList();
     public decimal CashBalanceLcy() => Rows.Where(e => !e.Reversed).Sum(e => e.AmountLcy);
 }

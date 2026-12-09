@@ -39,10 +39,23 @@ public interface IValueTable : IAppendTable<ValueEntry>
     List<int> InvAccounts();
     /// 每（商品分类账分录、存货科目）的金额合计，不含差异分录；itemIds 不为 null 时只算这些商品的。（成本调整的实际过账额）
     Dictionary<(int Ile, int Acc), decimal> ActualByIleAccount(ICollection<int>? itemIds);
+    /// 这些商品分类账分录的成本合计、预期成本合计（只含不为 0 的）、已开票数量合计（只含不为 0 的），按分录号。
+    (Dictionary<int, decimal> Cost, Dictionary<int, decimal> Expected, Dictionary<int, decimal> Invoiced) SumsByIle(ICollection<int> ileNos);
 }
 
 public sealed class MemValueTable : MemAppendTable<ValueEntry>, IValueTable
 {
+    public (Dictionary<int, decimal> Cost, Dictionary<int, decimal> Expected, Dictionary<int, decimal> Invoiced) SumsByIle(ICollection<int> ileNos)
+    {
+        Dictionary<int, decimal> cost = new(), exp = new(), inv = new();
+        foreach (var v in Rows.Where(v => ileNos.Contains(v.IleNo.Value)))
+        {
+            cost[v.IleNo] = cost.GetValueOrDefault(v.IleNo) + v.Amount;
+            if (v.ExpectedAmount != 0) exp[v.IleNo] = exp.GetValueOrDefault(v.IleNo) + v.ExpectedAmount;
+            if (v.InvoicedQty != 0) inv[v.IleNo] = inv.GetValueOrDefault(v.IleNo) + v.InvoicedQty;
+        }
+        return (cost, exp, inv);
+    }
     public IReadOnlyList<ValueEntry> OfIle(int ileNo) => Rows.Where(v => v.IleNo.Value == ileNo).ToList();
     public IReadOnlyList<ValueEntry> OfIlesOrDoc(HashSet<int> ileNos, string docNo) => Rows.Where(v => ileNos.Contains(v.IleNo.Value) || v.DocNo == docNo).ToList();
     public IReadOnlyList<ValueEntry> OfDocNo(string docNo) => Rows.Where(v => v.DocNo == docNo).ToList();

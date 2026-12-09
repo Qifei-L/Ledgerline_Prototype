@@ -2005,10 +2005,7 @@ public partial class GlBook
     public Dictionary<int, decimal> ItemValues()
     {
         if (_valueByItem != null && _valueKey == (Values.Count, _version)) return _valueByItem;
-        var d = new Dictionary<int, decimal>();
-        foreach (var v in Values.ScanAll())
-            if (v.EntryType != ValueEntryType.Variance)
-                d[v.ItemId] = d.GetValueOrDefault(v.ItemId) + v.Amount;
+        var d = Values.AmountByItem();
         _valueKey = (Values.Count, _version);
         return _valueByItem = d;
     }

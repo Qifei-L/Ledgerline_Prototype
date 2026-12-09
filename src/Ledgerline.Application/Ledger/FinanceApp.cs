@@ -490,7 +490,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.BankRead, gl =>
         {
             var bankId = bank == null ? (int?)null : gl.Bank(bank).Id;
-            return gl.BankEntries.ScanAll().Where(e => (bankId == null || e.BankAccountId == bankId) && (open == null || e.Open == open))
+            return gl.BankEntries.Filter(bankId, open, null, null, null, null)
                 .Select(e => LedgerViews.Bank(gl, e)).ToList();
         });
 
@@ -603,8 +603,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.BankRead, gl =>
         {
             var bankFilterId = bank == null ? (int?)null : gl.M.BankAccounts.FirstOrDefault(b => b.Code == bank || b.Id.ToString() == bank)?.Id;
-            var rows = gl.BankEntries.ScanAll().Where(e => (bankFilterId == null || e.BankAccountId == bankFilterId) && (!openOnly || e.Open) && (from == null || e.Date >= from) && (to == null || e.Date <= to)
-                    && (docNo == null || e.DocNo == docNo) && (docDate == null || e.Date == docDate))
+            var rows = gl.BankEntries.Filter(bankFilterId, openOnly ? true : null, from, to, docNo, docDate)
                 .OrderByDescending(e => e.No).ToList();
             var cv = rows.ToDictionary(e => e.No, e => (IReadOnlyList<CvEntry>)gl.CvOfBank(e).ToList());
             var applied = cv.Values.SelectMany(x => x).DistinctBy(e => (e.Side, e.No))

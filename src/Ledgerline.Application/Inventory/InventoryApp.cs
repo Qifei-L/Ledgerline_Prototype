@@ -835,23 +835,29 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             var cancelled = gl.CancelledDocs();
-            var rows = gl.Iles.Filter(new IleQuery(doc, item, location, from, to))
-                .OrderByDescending(e => e.Date).ThenByDescending(e => e.No).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)).ToList();
-            Dictionary<int, decimal> cost = new(), exp = new(), inv = new();
-            foreach (var v in gl.Values.ScanAll())
+            var queried = gl.Iles.Filter(new IleQuery(doc, item, location, from, to));
+            var rows = queried.OrderByDescending(e => e.Date).ThenByDescending(e => e.No).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)).ToList();
+            // 只算筛出来的这些分录（含被隐藏的已作废分录）要用的：成本 / 预期 / 已开票数量按分录号在数据库里汇总；剩余数量要同商品的全部分录
+            // （先进先出 / 指定成本读成本应用记录，平均 / 标准成本按仓库先进先出冲减），所以只取这些商品的分录。
+            var (cost, exp, inv) = gl.Values.SumsByIle(queried.Select(e => (int)e.No).Append(0).ToHashSet());   // 0 = 没有商品分类账分录的价值分录（原来的合计里有这一项）
+            var byItem = new Dictionary<int, List<Ile>>();
+            void LoadItem(int itemId) { if (!byItem.ContainsKey(itemId)) byItem[itemId] = gl.Iles.OfItem(itemId).ToList(); }
+            foreach (var itemId in queried.Select(e => (int)e.ItemId).Distinct().ToList()) LoadItem(itemId);
+            for (var grew = true; grew;)
             {
-                cost[v.IleNo] = cost.GetValueOrDefault(v.IleNo) + v.Amount;
-                if (v.ExpectedAmount != 0) exp[v.IleNo] = exp.GetValueOrDefault(v.IleNo) + v.ExpectedAmount;
-                if (v.InvoicedQty != 0) inv[v.IleNo] = inv.GetValueOrDefault(v.IleNo) + v.InvoicedQty;
+                grew = false;
+                foreach (var e in byItem.Values.SelectMany(x => x).Where(e => e.ApplyFromIle != 0).ToList())
+                    if (gl.Iles.Find(e.ApplyFromIle) is { } src && !byItem.ContainsKey(src.ItemId)) { LoadItem(src.ItemId); grew = true; }
             }
-            var rem = gl.Iles.Inbound().ToDictionary(e => (int)e.No, e => e.Qty);
-            var applied = gl.Applications.GroupBy(a => a.InboundIleNo.Value).ToDictionary(g => g.Key, g => g.Sum(a => a.Qty));
-            foreach (var g in gl.Iles.ScanAll().GroupBy(e => (e.ItemId, e.LocationId)))
+            var scope = byItem.Values.SelectMany(x => x).ToList();
+            var rem = scope.OrderBy(e => e.No).Where(e => e.Qty > 0m).ToDictionary(e => (int)e.No, e => e.Qty);
+            var applied = new Lazy<Dictionary<int, decimal>>(() => gl.Applications.GroupBy(a => a.InboundIleNo.Value).ToDictionary(g => g.Key, g => g.Sum(a => a.Qty)));
+            foreach (var g in scope.OrderBy(e => e.No).GroupBy(e => (e.ItemId, e.LocationId)))
             {
                 var it = gl.M.ItemById(g.Key.ItemId);
                 if (it != null && it.Costing is CostingMethod.Fifo or CostingMethod.Specific)
                 {
-                    foreach (var e in g.Where(e => e.Qty > 0)) rem[e.No] = e.Qty - applied.GetValueOrDefault(e.No);
+                    foreach (var e in g.Where(e => e.Qty > 0)) rem[e.No] = e.Qty - applied.Value.GetValueOrDefault(e.No);
                     continue;
                 }
                 var open = new List<Ile>();
