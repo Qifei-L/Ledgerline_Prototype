@@ -40,6 +40,11 @@ public interface IDocsTable : IUndoRowTable<GlDoc>
     IEnumerable<GlDoc> PostedOriginals();
     /// 每种凭证最大的序号（单号最后一段能解析成正整数的）；载入时恢复凭证号计数器。
     Dictionary<GlKind, int> MaxSeqByKind();
+    /// 单号不为空且含 q（不分大小写；q 为空 = 全部）的凭证，日期新的在前（同日 Id 大的在前），取前 take 个。
+    IReadOnlyList<GlDoc> SearchNo(string q, int take);
+    /// 全局搜索的候选：已过账、单号 / 标题（「种类名称 单号」）/ 外部单号 / 来源 / 种类 / 往来方名称和编码 / 原因代码里含搜索词（或多词搜索时每个词）的凭证；
+    /// 允许多给，不会少给。kindTexts = 每种凭证的中文名称（标题用）。
+    IEnumerable<GlDoc> PostedSearchCandidates(string term, string[] tokens, IReadOnlyList<(GlKind Kind, string Text)> kindTexts);
 }
 
 public sealed class MemDocsTable : MemUndoRowTable<GlDoc>, IDocsTable
@@ -48,6 +53,9 @@ public sealed class MemDocsTable : MemUndoRowTable<GlDoc>, IDocsTable
     public GlDoc? ById(int id) => Rows.FirstOrDefault(d => d.Id == id);
     public GlDoc? ByNo(string no) => Rows.FirstOrDefault(d => d.No.Equals(no, StringComparison.OrdinalIgnoreCase));
     public int MaxId() => Rows.Select(d => d.Id).DefaultIfEmpty(0).Max();
+    public IEnumerable<GlDoc> PostedSearchCandidates(string term, string[] tokens, IReadOnlyList<(GlKind Kind, string Text)> kindTexts) => Rows.Where(d => d.Posted);
+    public IReadOnlyList<GlDoc> SearchNo(string q, int take) =>
+        Rows.Where(d => d.No != "" && (q == "" || d.No.Contains(q, StringComparison.OrdinalIgnoreCase))).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).Take(take).ToList();
     public IEnumerable<GlDoc> Posted() => Rows.Where(d => d.Posted);
     public IEnumerable<GlDoc> Unposted() => Rows.Where(d => !d.Posted);
     public int CountPosted() => Rows.Count(d => d.Posted);

@@ -20,6 +20,14 @@ public sealed class PgItemTable(PgOpContext ctx) : PgRowTable<Item>(ctx, "item")
     public int CountBlocked() => ScalarInt($"select count(*) from {Table} where coalesce(blocked, false) or coalesce(sales_blocked, false) or coalesce(purchase_blocked, false)");
     public Item At(int position) => QueryPage("", "pos", position, 1).FirstOrDefault() ?? throw new ArgumentOutOfRangeException(nameof(position));
     public IEnumerable<Item> OfCategoryId(int categoryId) => Query("where category_id = @c", null, ("c", categoryId));
+    public IEnumerable<Item> SearchCandidates(string term, string[] tokens)
+    {
+        if (!SearchPrefilter.CanUse(term)) return ScanAll();
+        var (w, args) = PgSearch.Where("lower(concat_ws(chr(1), no, name, category, unit, gen_prod, inv_group))", term, tokens);
+        return Query("where " + w, null, args);
+    }
+    public IReadOnlyList<Item> Search(string q, int take) =>
+        QueryPage("where @q = '' or strpos(lower(no), lower(@q)) > 0 or strpos(lower(name), lower(@q)) > 0", "pos", 0, take, ("q", q));
     public IEnumerable<Item> Inventory() => Query("where type = @t", null, ("t", Db("type", ItemType.Inventory)));
     public string NextNo() =>
         (Math.Max(10000, Scalar($"select coalesce(max(case when no ~ '^[0-9]{{1,17}}$' then no::bigint else 0 end), 0) from {Table}") is { } v ? Convert.ToInt64(v) : 0) + 1).ToString();
@@ -40,6 +48,14 @@ public sealed class PgContactTable(PgOpContext ctx) : PgRowTable<Contact>(ctx, "
     public bool AnyName(string name) => Exists("where name = @n", ("n", name));
     public bool AnyCodeIgnoreCase(string code) => Exists("where lower(code) = lower(@c)", ("c", code));
     public IEnumerable<Contact> Customers() => Query("where is_customer");
+    public IEnumerable<Contact> SearchCandidates(string term, string[] tokens)
+    {
+        if (!SearchPrefilter.CanUse(term)) return ScanAll();
+        var (w, args) = PgSearch.Where("lower(concat_ws(chr(1), code, name, search_name, name2, vat_reg_no, city, country, email, phone))", term, tokens);
+        return Query("where " + w, null, args);
+    }
+    public IReadOnlyList<Contact> Search(bool customer, string q, int take) =>
+        QueryPage($"where {(customer ? "is_customer" : "is_vendor")} and (@q = '' or strpos(lower(code), lower(@q)) > 0 or strpos(lower(name), lower(@q)) > 0)", "pos", 0, take, ("q", q));
     public IEnumerable<Contact> Vendors() => Query("where is_vendor");
     public IEnumerable<Contact> Parties() => Query("where is_customer or is_vendor");
 }

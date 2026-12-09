@@ -26,6 +26,10 @@ public interface IItemTable : IRowTable<Item>
     string NextNo();
     /// 删除或改名之后调用：按 Id / 名称的缓存重建。
     void Changed();
+    /// 编号或名称含 q（不分大小写；q 为空 = 全部）的商品，按追加顺序取前 take 个。
+    IReadOnlyList<Item> Search(string q, int take);
+    /// 全局搜索的候选：编号、名称、分类、单位、产品组、库存组里含搜索词（或多词搜索时每个词）的商品；允许多给（由打分再筛），不会少给。
+    IEnumerable<Item> SearchCandidates(string term, string[] tokens);
 }
 
 public sealed class MemItemTable : MemRowTable<Item>, IItemTable
@@ -55,6 +59,9 @@ public sealed class MemItemTable : MemRowTable<Item>, IItemTable
     public string NextNo() =>
         (Math.Max(10000, Rows.Select(i => long.TryParse(i.No, out var n) ? n : 0).DefaultIfEmpty(0).Max()) + 1).ToString();
     public void Changed() { _byId = null; _byName = null; _idxCount = -1; }
+    public IEnumerable<Item> SearchCandidates(string term, string[] tokens) => Rows;
+    public IReadOnlyList<Item> Search(string q, int take) =>
+        Rows.Where(i => q == "" || i.No.Contains(q, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(take).ToList();
 }
 
 /// 往来方（客户 / 供应商共用一张表）。
@@ -77,6 +84,10 @@ public interface IContactTable : IRowTable<Contact>
     IEnumerable<Contact> Vendors();
     /// 客户或供应商（至少是一边）。
     IEnumerable<Contact> Parties();
+    /// 编码或名称含 q（不分大小写；q 为空 = 全部）的客户（customer = true）或供应商，按追加顺序取前 take 个。
+    IReadOnlyList<Contact> Search(bool customer, string q, int take);
+    /// 全局搜索的候选：编码、名称、检索名、名称 2、税号、城市、国家、邮箱、电话里含搜索词（或多词搜索时每个词）的往来方；允许多给，不会少给。
+    IEnumerable<Contact> SearchCandidates(string term, string[] tokens);
 }
 
 public sealed class MemContactTable : MemRowTable<Contact>, IContactTable
@@ -92,6 +103,9 @@ public sealed class MemContactTable : MemRowTable<Contact>, IContactTable
     public bool AnyName(string name) => Rows.Any(c => c.Name == name);
     public bool AnyCodeIgnoreCase(string code) => Rows.Any(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
     public IEnumerable<Contact> Customers() => Rows.Where(x => x.IsCustomer);
+    public IEnumerable<Contact> SearchCandidates(string term, string[] tokens) => Rows;
+    public IReadOnlyList<Contact> Search(bool customer, string q, int take) =>
+        Rows.Where(x => (customer ? x.IsCustomer : x.IsVendor) && (q == "" || x.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || x.Name.Contains(q, StringComparison.OrdinalIgnoreCase))).Take(take).ToList();
     public IEnumerable<Contact> Vendors() => Rows.Where(x => x.IsVendor);
     public IEnumerable<Contact> Parties() => Rows.Where(x => x.IsCustomer || x.IsVendor);
 }

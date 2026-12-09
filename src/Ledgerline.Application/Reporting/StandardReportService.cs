@@ -258,19 +258,20 @@ public sealed class StandardReportService(
         var totals = new Dictionary<string, object?> { ["opening"] = 0m, ["endingBalance"] = 0m };
         foreach (var p in periods) totals[p.Key] = 0m;
 
+        // 按科目 / 期间在数据库里汇总：期初 = 期间开始前的余额，每个月 = 当月净发生额。
+        var openBy = gl.Entries.BalancesAsOf(startMonth.AddTicks(-1));
+        var netBy = periods.Select(p => gl.Entries.NetByAccount(p.Start, p.End, true)).ToList();
         foreach (var acc in gl.M.Accounts
                      .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
                      .OrderBy(a => a.Code, StringComparer.Ordinal))
         {
-            var accEntries = gl.Entries.OfAccount(acc.Id).ToList();
-            var open = Round(accEntries.Where(e => e.Date < startMonth).Sum(e => e.Debit - e.Credit), dec);
+            var open = Round(openBy.GetValueOrDefault(acc.Id), dec);
             var periodVals = new decimal[periods.Count];
             var anyActivity = open != 0;
 
             for (var i = 0; i < periods.Count; i++)
             {
-                var p = periods[i];
-                var v = Round(accEntries.Where(e => e.Date >= p.Start && e.Date <= p.End).Sum(e => e.Debit - e.Credit), dec);
+                var v = Round(netBy[i].GetValueOrDefault(acc.Id), dec);
                 periodVals[i] = v;
                 if (v != 0) anyActivity = true;
             }

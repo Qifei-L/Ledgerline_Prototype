@@ -68,9 +68,12 @@ public sealed class GlobalSearchService(
         {
             if (term.Length == 0) return true;
             var lcy = gl.M.Company.Currency;
-            var contactsById = new Dictionary<int, Contact>();
-            foreach (var c in gl.M.Contacts.ScanAll())
-                contactsById[c.Id] = c;
+            var contactsById = new Dictionary<int, Contact?>();
+            Contact? ContactOf(int id)
+            {
+                if (!contactsById.TryGetValue(id, out var c)) contactsById[id] = c = gl.M.ContactById(id);
+                return c;
+            }
 
             // Accounts
             if (canGl && Wants(KindAccount))
@@ -94,10 +97,11 @@ public sealed class GlobalSearchService(
             // Posted Documents
             if (canGl && Wants(KindDocument))
             {
-                foreach (var d in gl.Docs.ScanAll())
+                var kindTexts = Enum.GetValues<GlKind>().Select(k => (k, k.Text())).ToList();
+                foreach (var d in gl.Docs.PostedSearchCandidates(term, tokens, kindTexts))
                 {
                     if (!d.Posted) continue;
-                    contactsById.TryGetValue(d.ContactId, out var contact);
+                    var contact = ContactOf(d.ContactId);
                     var title = $"{d.Kind.Text()} {d.No}";
                     var score = ComputeScore(
                         term,
@@ -131,7 +135,7 @@ public sealed class GlobalSearchService(
             // Contacts (Customers / Vendors)
             if ((canAr || canAp) && Wants(KindContact))
             {
-                foreach (var c in gl.M.Contacts.ScanAll())
+                foreach (var c in gl.M.Contacts.SearchCandidates(term, tokens))
                 {
                     if (!(canAr && canAp) && !((canAr && c.IsCustomer) || (canAp && c.IsVendor)))
                         continue;
@@ -177,7 +181,7 @@ public sealed class GlobalSearchService(
             // Items
             if (canInventory && Wants(KindItem))
             {
-                foreach (var item in gl.M.Items.ScanAll())
+                foreach (var item in gl.M.Items.SearchCandidates(term, tokens))
                 {
                     var score = ComputeScore(
                         term,

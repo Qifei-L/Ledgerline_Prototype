@@ -122,6 +122,18 @@ public sealed class PgDocsTable(PgOpContext ctx) : PgRowTable<GlDoc>(ctx, "gl_do
     public GlDoc? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
     public GlDoc? ByNo(string no) => QueryOne("where lower(no) = lower(@n)", "pos", ("n", no));
     public int MaxId() => Scalar("select coalesce(max(id), 0) from " + Table) is { } v ? Convert.ToInt32(v) : 0;
+    public IEnumerable<GlDoc> PostedSearchCandidates(string term, string[] tokens, IReadOnlyList<(GlKind Kind, string Text)> kindTexts)
+    {
+        if (!SearchPrefilter.CanUse(term)) return Query("where posted");
+        var hay = "lower(concat_ws(chr(1), (select kt.t from unnest(@ks, @ts) as kt(k, t) where kt.k = kind) || ' ' || no, no, ext_doc_no, origin, kind, "
+            + $"(select concat_ws(chr(1), c.name, c.code) from {Tb("contact")} c where c.id = contact_id), reason_code))";
+        var (w, args) = PgSearch.Where(hay, term, tokens);
+        var ks = kindTexts.Select(k => (string)Db("kind", k.Kind)!).ToArray();
+        var ts = kindTexts.Select(k => k.Text).ToArray();
+        return Query("where posted and " + w, null, args.Append(("ks", (object?)ks)).Append(("ts", (object?)ts)).ToArray());
+    }
+    public IReadOnlyList<GlDoc> SearchNo(string q, int take) =>
+        QueryPage("where no <> '' and (@q = '' or strpos(lower(no), lower(@q)) > 0)", "date desc, id desc", 0, take, ("q", q));
     public IEnumerable<GlDoc> Posted() => Query("where posted");
     public IEnumerable<GlDoc> Unposted() => Query("where not posted");
     public int CountUnpostedOfKinds(params GlKind[] kinds) =>

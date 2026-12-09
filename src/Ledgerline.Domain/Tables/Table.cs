@@ -52,3 +52,9 @@ public abstract class MemAppendTable<T> : IAppendTable<T> where T : class
     /// 标记点之后追加的行（试过账、撤销用）。
     public IReadOnlyList<T> After(int count) => Rows.Skip(count).ToList();
 }
+
+/// 全局搜索在数据库里先筛候选用的辅助：只有搜索词里没有「大小写不同的非 ASCII 字母」才能让数据库按小写比较（数据库的小写只管 ASCII），否则不预筛。
+public static class SearchPrefilter
+{
+    public static bool CanUse(string term) => !term.Any(ch => ch > 127 && char.IsLetter(ch) && char.ToLowerInvariant(ch) != char.ToUpperInvariant(ch));
+}

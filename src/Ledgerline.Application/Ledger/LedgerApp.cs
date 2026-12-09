@@ -602,16 +602,14 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public IReadOnlyList<MentionView> Mentions(Caller c, string q, int nDoc, int nParty, int nItem) =>
         exec.Read(c, Permissions.BooksRead, gl =>
         {
-            bool Hit(string s) => q == "" || s.Contains(q, StringComparison.OrdinalIgnoreCase);
             var list = new List<MentionView>();
-            list.AddRange(gl.Docs.ScanAll().Where(d => d.No != "" && Hit(d.No))
-                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).Take(nDoc)
+            list.AddRange(gl.Docs.SearchNo(q, nDoc)
                 .Select(d => new MentionView(d.Kind.Text(), d.No, d.Date.ToString("yyyy-MM-dd"), d.No)));
-            list.AddRange(gl.M.Contacts.ScanAll().Where(x => x.IsCustomer && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
+            list.AddRange(gl.M.Contacts.Search(true, q, nParty)
                 .Select(x => new MentionView("客户", x.Code, x.Name, $"{x.Code} {x.Name}")));
-            list.AddRange(gl.M.Contacts.ScanAll().Where(x => x.IsVendor && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
+            list.AddRange(gl.M.Contacts.Search(false, q, nParty)
                 .Select(x => new MentionView("供应商", x.Code, x.Name, $"{x.Code} {x.Name}")));
-            list.AddRange(gl.M.Items.ScanAll().Where(i => Hit(i.No) || Hit(i.Name)).Take(nItem)
+            list.AddRange(gl.M.Items.Search(q, nItem)
                 .Select(i => new MentionView("商品", i.No, i.Name, $"{i.No} {i.Name}")));
             return (IReadOnlyList<MentionView>)list;
         });
@@ -624,25 +622,24 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var cancelled = gl.CancelledDocs();
             var rows = gl.Docs.Posted().Where(d => (item == null || d.Lines.Any(l => l.ItemId == item)) && (gl.ShowReversed || !cancelled.Contains(d.Id)))
                 .OrderBy(d => d.RegisterNo).ToList();
-            var values = gl.Values.ScanAll().ToLookup(v => v.DocNo);
             return new DocListData(rows,
                 rows.ToDictionary(d => (int)d.Id, d => gl.M.ContactById(d.ContactId)?.Name ?? ""),
                 rows.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No),
                 rows.Select(d => (d, by: gl.CorrectedBy(d))).Where(x => x.by != null).ToDictionary(x => (int)x.d.Id, x => x.by!.No),
                 rows.ToDictionary(d => (int)d.Id, d => gl.M.LocName(d.LocationId)),
                 rows.ToDictionary(d => (int)d.Id, d => DocSource(gl, d)),
-                rows.ToDictionary(d => (int)d.Id, d => DocAmount(d, values[d.No])));
+                rows.ToDictionary(d => (int)d.Id, d => DocAmount(d, () => gl.Values.OfDocNo(d.No))));
         });
 
     /// 已过账单据列表的金额：普通凭证是借方合计；库存调整、存货重估、生产领料 / 完工的行上没有单价，金额是本单据自己的价值分录
     /// 增加合计 + |减少合计|（和原来库存调整单页的「增加金额」「减少金额」同一来源）；仓库调拨一出一进净额为零，取调动的价值（正的一边）；
     /// 其余单据（发票、贷项 / 借项、收发货、退货收发货）按行 |数量| × 单价。
-    static decimal DocAmount(GlDoc d, IEnumerable<ValueEntry> values) => d.Kind switch
+    static decimal DocAmount(GlDoc d, Func<IEnumerable<ValueEntry>> valuesOf) => d.Kind switch
     {
         GlKind.Journal => d.Lines.Sum(l => l.Debit),
-        GlKind.Transfer => values.Where(v => v.Amount > 0).Sum(v => v.Amount),
+        GlKind.Transfer => valuesOf().Where(v => v.Amount > 0).Sum(v => v.Amount),
         GlKind.Adjustment or GlKind.Revaluation or GlKind.ProductionConsumption or GlKind.ProductionOutput
-            => values.Where(v => v.Amount > 0).Sum(v => v.Amount) - values.Where(v => v.Amount < 0).Sum(v => v.Amount),
+            => valuesOf().Where(v => v.Amount > 0).Sum(v => v.Amount) - valuesOf().Where(v => v.Amount < 0).Sum(v => v.Amount),
         _ => d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price)),
     };
 
