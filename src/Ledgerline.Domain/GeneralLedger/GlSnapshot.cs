@@ -45,7 +45,7 @@ public partial class GlBook
 {
     public GlSnapshot ToSnapshot(bool skipDbBacked = false) => new()
     {
-        M = M, Docs = Docs.ScanAll().ToList(), Entries = Entries.ScanAll().ToList(), Registers = Rows(Registers, skipDbBacked), Iles = Rows(Iles, skipDbBacked), Values = Rows(Values, skipDbBacked),
+        M = M, Docs = Docs.ScanAll().ToList(), Entries = Rows(Entries, skipDbBacked), Registers = Rows(Registers, skipDbBacked), Iles = Rows(Iles, skipDbBacked), Values = Rows(Values, skipDbBacked),
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
         ItemDims = ItemDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
@@ -63,7 +63,7 @@ public partial class GlBook
         M.ReturnOrders ??= new Tables.MemReturnOrderTable();
         M.WriteSetupDefaults();
         Docs.ReplaceAll(s.Docs);
-        Entries.ReplaceAll(s.Entries);
+        Load(Entries, s.Entries);
         Load(Registers, s.Registers);
         Load(Iles, s.Iles);
         Load(Values, s.Values);

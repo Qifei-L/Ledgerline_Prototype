@@ -168,6 +168,7 @@ public partial class GlBook
             && x.Currency == cur);
         if (last != null)
         {
+            Dirty(last);
             last.Base += v.Base; last.Amount += v.Amount; last.NonDeductible += v.NonDeductible;
             last.BaseFcy += fb; last.AmountFcy += fa; last.NonDeductibleFcy += fn;
             last.ParBase = ParPlus(last.ParBase, par.Base); last.ParAmount = ParPlus(last.ParAmount, par.Amount);

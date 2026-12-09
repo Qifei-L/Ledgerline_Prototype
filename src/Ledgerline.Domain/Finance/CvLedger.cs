@@ -148,9 +148,13 @@ public partial class GlBook
     int _depth;
     static readonly MethodInfo Mwc = typeof(object).GetMethod("MemberwiseClone", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
+    /// 直连模式：被 Touch 的行告诉数据库表对象"这一行可能变了"（见 PgAppendTable 的脏行）。
+    public Action<object>? OnTouched { get; set; }
+
     /// Remember an object's fields before changing them.
     internal void Touch<T>(T o) where T : class
     {
+        OnTouched?.Invoke(o);
         var copy = (T)Mwc.Invoke(o, null)!;
         _undo.Add(() =>
         {
@@ -158,6 +162,9 @@ public partial class GlBook
                 if (p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0) p.SetValue(o, p.GetValue(copy));
         });
     }
+
+    /// 原地改一行但不要撤销记录（它是这次过账里刚新增的，撤销靠裁掉追加的行）：只告诉数据库表对象这一行变了。
+    internal void Dirty(object o) => OnTouched?.Invoke(o);
 
     internal void OnUndo(Action a) => _undo.Add(a);
 

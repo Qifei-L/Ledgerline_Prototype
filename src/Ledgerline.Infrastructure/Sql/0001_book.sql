@@ -444,6 +444,15 @@ create index if not exists gl_entry_doc_ix on gl_entry (doc_id);
 create index if not exists gl_entry_contact_ix on gl_entry (contact_id);
 create index if not exists gl_entry_date_ix on gl_entry (date);
 create index if not exists gl_entry_txn_ix on gl_entry (transaction_no);
+create index if not exists gl_entry_register_ix on gl_entry (register_no);
+create index if not exists gl_entry_docno_ix on gl_entry (doc_no);
+create index if not exists gl_entry_docno_lower_ix on gl_entry (lower(doc_no));
+create index if not exists gl_entry_source_ix on gl_entry (source_code);
+create index if not exists gl_entry_reason_ix on gl_entry (reason_code) where reason_code is not null;
+create index if not exists gl_entry_dept_ix on gl_entry (dept) where dept is not null;
+create index if not exists gl_entry_project_ix on gl_entry (project) where project is not null;
+create index if not exists gl_entry_closing_ix on gl_entry (date) where closing;
+create index if not exists gl_entry_nodoc_ix on gl_entry (no) where doc_id = 0;
 
 -- 平行币种金额：每个平行币种槽位一行
 create table if not exists gl_entry_parallel (

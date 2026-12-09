@@ -11,12 +11,13 @@ public partial class GlBook
     /// Business Central master data and posting setup. Read at posting time; changes affect new postings only.
     public BcMaster M { get; private set; } = null!;
     public Tables.IDocsTable Docs { get; } = new Tables.MemDocsTable();
-    public Ledgerline.Domain.Tables.IEntryTable Entries { get; } = new Ledgerline.Domain.Tables.MemEntryTable();
+    public Ledgerline.Domain.Tables.IEntryTable Entries { get; private set; } = new Ledgerline.Domain.Tables.MemEntryTable();
     public Ledgerline.Domain.Tables.IRegisterTable Registers { get; private set; } = new Ledgerline.Domain.Tables.MemRegisterTable();
 
     /// 直连模式：这次操作里的账本把这些表换成数据库实现（没给的表仍是内存实现）。要在 FromSnapshot 之前调。
     public void UseTables(Ledgerline.Domain.Tables.GlTableSet set)
     {
+        if (set.Entries != null) Entries = set.Entries;
         if (set.Registers != null) Registers = set.Registers;
         if (set.ExchAdjRegisters != null) ExchAdjRegisters = set.ExchAdjRegisters;
         if (set.WhtEntries != null) WhtEntries = set.WhtEntries;
@@ -29,6 +30,7 @@ public partial class GlBook
     /// 换回内存实现（空表）：换公司时离开的公司的数据留在库里，新公司没有数据时按起始数据重建用。
     public void UnbindTables()
     {
+        if (Entries is Ledgerline.Domain.Tables.IDbBacked) Entries = new Ledgerline.Domain.Tables.MemEntryTable();
         if (Registers is Ledgerline.Domain.Tables.IDbBacked) Registers = new Ledgerline.Domain.Tables.MemRegisterTable();
         if (ExchAdjRegisters is Ledgerline.Domain.Tables.IDbBacked) ExchAdjRegisters = new Ledgerline.Domain.Tables.MemExchAdjTable();
         if (WhtEntries is Ledgerline.Domain.Tables.IDbBacked) WhtEntries = new Ledgerline.Domain.Tables.MemWhtTable();

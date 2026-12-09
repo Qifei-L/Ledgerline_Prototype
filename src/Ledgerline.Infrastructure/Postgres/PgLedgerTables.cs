@@ -257,3 +257,120 @@ public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ct
         .ToDictionary(x => x.Item1, x => x.Item2);
     public List<int> InvAccounts() => Ints($"select inv_account_id from {Table} group by inv_account_id order by min(no)");
 }
+
+/// 总账分录（gl_entry，主键 no）+ 平行币种金额子表（gl_entry_parallel）。
+/// 索引：gl_entry_account_ix (account_id, date)、gl_entry_doc_ix (doc_id)、gl_entry_docno_ix (doc_no)、gl_entry_docno_lower_ix (lower(doc_no))、
+/// gl_entry_txn_ix (transaction_no)、gl_entry_register_ix (register_no)、gl_entry_date_ix (date)、gl_entry_source_ix (source_code)、
+/// gl_entry_reason_ix (reason_code)、gl_entry_dept_ix (dept)、gl_entry_project_ix (project)、gl_entry_closing_ix (date) where closing。
+public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
+{
+    public PgEntryTable(PgOpContext ctx) : base(ctx, "gl_entry", r => r.No, skip: [nameof(GlEntry.Parallel)])
+    {
+        AddChild(new PgSlotChild<GlEntry>(ctx.Catalog["gl_entry_parallel"], "entry_no",
+            (row, _, no) => row[ctx.Catalog["gl_entry_parallel"].Index("entry_no")] = no,
+            e => e.Parallel, (e, d) => e.Parallel = d));
+    }
+
+    public IReadOnlyList<GlEntry> OfDoc(int docId) => Query("where doc_id = @d", null, ("d", docId));
+    public IReadOnlyList<GlEntry> OfDocNo(string docNo) => Query("where doc_no = @n", null, ("n", docNo));
+    public IReadOnlyList<GlEntry> OfTransaction(int transactionNo) => Query("where transaction_no = @t", null, ("t", transactionNo));
+    public IReadOnlyList<GlEntry> OfRegisterNo(int registerNo) => Query("where register_no = @r", null, ("r", registerNo));
+    /// 和内存实现一样：跳过 max(0, from-1) 行，取 max(0, to-from+1) 行（from 小于 1 时多取几行）。
+    public IReadOnlyList<GlEntry> RangeByNo(int fromNo, int toNo)
+    {
+        var skip = Math.Max(0, fromNo - 1);
+        var take = Math.Max(0, toNo - fromNo + 1);
+        return take == 0 ? [] : Query("where no > @s and no <= @e", null, ("s", skip), ("e", skip + take));
+    }
+
+    public IReadOnlyList<GlEntry> OfAccount(int accountId, DateTime? from = null, DateTime? to = null)
+    {
+        var c = new Conds().Add("account_id = @@", accountId);
+        if (from != null) c.Add("date >= @@", from.Value);
+        if (to != null) c.Add("date <= @@", to.Value);
+        return Query(c.Where, null, c.Args);
+    }
+
+    public IReadOnlyList<GlEntry> Between(DateTime? from, DateTime? to, bool withClosing = true)
+    {
+        var c = new Conds();
+        if (from != null) c.Add("date >= @@", from.Value);
+        if (to != null) c.Add("date <= @@", to.Value);
+        if (!withClosing) c.Raw("not coalesce(closing, false)");
+        return Query(c.Where, null, c.Args);
+    }
+
+    static Conds FilterConds(EntryQuery f)
+    {
+        var c = new Conds();
+        if (f.AccountId != null) c.Add("account_id = @@", f.AccountId.Value);
+        if (f.DocNo != null) c.Add("doc_no = @@", f.DocNo);
+        if (f.From != null) c.Add("date >= @@", f.From.Value);
+        if (f.To != null) c.Add("date <= @@", f.To.Value);
+        if (f.Dept != null) c.Add("dept = @@", f.Dept);
+        if (f.Project != null) c.Add("project = @@", f.Project);
+        if (f.SourceCode != null) c.Add("source_code = @@", f.SourceCode);
+        if (f.ReasonCode != null) c.Add("reason_code = @@", f.ReasonCode);
+        return c;
+    }
+
+    public IReadOnlyList<GlEntry> Filter(EntryQuery f, int skip = 0, int? take = null)
+    {
+        var c = FilterConds(f);
+        return QueryPage(c.Where, "no", skip, take, c.Args);
+    }
+
+    public int CountOf(EntryQuery f)
+    {
+        var c = FilterConds(f);
+        return ScalarInt($"select count(*) from {Table} {c.Where}", c.Args);
+    }
+
+    public IReadOnlyList<GlEntry> WithoutDoc() => Query("where doc_id = 0", "no desc");
+
+    public HashSet<int> FullyReversedDocs() =>
+        Ints($"select doc_id from {Table} where doc_id <> 0 group by doc_id having bool_and(coalesce(reversed, false)) order by min(no)").ToHashSet();
+
+    public string? FindDocNo(string docNo) =>
+        QueryOne("where lower(doc_no) = lower(@n)", "no", ("n", docNo))?.DocNo;
+
+    public bool AnyOnAccount(int accountId) => Exists("where account_id = @a", ("a", accountId));
+    public bool AnyClosing(int year) => Exists("where coalesce(closing, false) and extract(year from date) = @y", ("y", (decimal)year));
+    public bool AnyClosingOn(DateTime date) => Exists("where coalesce(closing, false) and date = @d", ("d", date));
+    public bool AnyOtherDocInTransaction(int transactionNo, int docId) =>
+        Exists("where transaction_no = @t and doc_id <> @d", ("t", transactionNo), ("d", docId));
+
+    public decimal Balance(int accountId, DateTime? asOf = null) =>
+        asOf == null
+            ? ScalarDecimal($"select coalesce(sum(debit - credit), 0) from {Table} where account_id = @a", ("a", accountId))
+            : ScalarDecimal($"select coalesce(sum(debit - credit), 0) from {Table} where account_id = @a and date <= @d", ("a", accountId), ("d", asOf.Value));
+
+    public Dictionary<int, decimal> BalancesAsOf(DateTime asOf) =>
+        Pairs<int, decimal>($"select account_id, sum(debit - credit) from {Table} where date <= @d group by account_id order by min(no)", [("d", asOf)])
+            .ToDictionary(x => x.Item1, x => x.Item2);
+
+    public (Dictionary<int, decimal> Debit, Dictionary<int, decimal> Credit) TurnoverByAccount(DateTime from, DateTime to, bool withClosing)
+    {
+        var rows = IntDecDec($"select account_id, sum(debit), sum(credit) from {Table} where date >= @f and date <= @t {(withClosing ? "" : "and not coalesce(closing, false)")} group by account_id order by min(no)",
+            ("f", from), ("t", to));
+        return (rows.ToDictionary(x => x.Item1, x => x.Item2), rows.ToDictionary(x => x.Item1, x => x.Item3));
+    }
+
+    public Dictionary<int, decimal> NetByAccount(DateTime from, DateTime to, bool withClosing) =>
+        Pairs<int, decimal>($"select account_id, sum(debit - credit) from {Table} where date >= @f and date <= @t {(withClosing ? "" : "and not coalesce(closing, false)")} group by account_id order by min(no)",
+            [("f", from), ("t", to)]).ToDictionary(x => x.Item1, x => x.Item2);
+
+    public (decimal Debit, decimal Credit) Totals()
+    {
+        var r = IntDecDec($"select 0, coalesce(sum(debit), 0), coalesce(sum(credit), 0) from {Table}");
+        return (r[0].Item2, r[0].Item3);
+    }
+
+    public DateTime? MaxDate() => Scalar($"select max(date) from {Table}") is { } d ? Convert.ToDateTime(d) : null;
+    public IReadOnlyList<string> DistinctDepts() => Strings($"select dept from {Table} where dept is not null group by dept order by min(no)");
+    public IReadOnlyList<string> DistinctProjects() => Strings($"select project from {Table} where project is not null group by project order by min(no)");
+    public IReadOnlyList<int> DistinctYears() => Ints($"select extract(year from date)::int from {Table} group by 1 order by min(no)");
+    public int MaxTransactionNo() => ScalarInt($"select coalesce(max(transaction_no), 0) from {Table}");
+    public int CountOfSourceOrReason(string code, bool reason) =>
+        ScalarInt($"select count(*) from {Table} where {(reason ? "reason_code" : "source_code")} = @c", ("c", code));
+}

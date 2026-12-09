@@ -9,6 +9,7 @@ public interface IDbBacked
 /// 直连模式一次操作要换上的数据库表对象；null = 这张表还是内存实现。（GlBook.UseTables）
 public sealed class GlTableSet
 {
+    public IEntryTable? Entries { get; init; }
     public IRegisterTable? Registers { get; init; }
     public IExchAdjTable? ExchAdjRegisters { get; init; }
     public IWhtTable? WhtEntries { get; init; }

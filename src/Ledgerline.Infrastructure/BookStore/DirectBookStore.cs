@@ -49,7 +49,7 @@ public sealed class DirectBookStore : IDirectBookStore
 
     /// 已经换成数据库表对象的表（见 PgLedgerTables.cs）：操作里的账本不整表读它们、也不把它们当快照的一部分保存；
     /// 它们自己在保存时（Flush）把新增和改动写进库。
-    static readonly HashSet<string> DbBacked = new(StringComparer.Ordinal) { "gl_register", "exch_adj_register", "wht_entry", "vat_entry", "bank_entry", "ile", "value_entry" };
+    static readonly HashSet<string> DbBacked = new(StringComparer.Ordinal) { "gl_entry", "gl_entry_parallel", "gl_register", "exch_adj_register", "wht_entry", "vat_entry", "bank_entry", "ile", "value_entry" };
 
     /// 一个 schema 的设置缓存：版本和设置类表的行（只读，不改里面的行）。
     sealed record SetupEntry(Guid Epoch, int Version, Dictionary<string, List<object?[]>> Rows);
@@ -305,8 +305,10 @@ public sealed class DirectBookStore : IDirectBookStore
         {
             var ctx = new PgOpContext(conn, tx, schema, _db.BookCatalog);
             op.Contexts[schema] = ctx;
+            book.OnTouched = o => { foreach (var c in op.Contexts.Values) c.MarkDirty(o); };
             book.UseTables(new GlTableSet
             {
+                Entries = new PgEntryTable(ctx),
                 Registers = new PgRegisterTable(ctx),
                 ExchAdjRegisters = new PgExchAdjTable(ctx),
                 WhtEntries = new PgWhtTable(ctx),
