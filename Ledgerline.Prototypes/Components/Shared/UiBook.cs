@@ -7,15 +7,58 @@ namespace Ledgerline.Prototypes.Components.Shared;
 
 /// 页面读写账套的唯一入口：页面不直接拿 GlBook，也不自己 lock / Save，一律经统一入口
 /// （有效用户、权限、账套锁、账套时钟、过账期间、审批、保存、审计）。
-/// 原型页面没有登录，按管理员读写；账套是页面共用的那本账（启动时登记的账套，切换公司只换内容）。
-/// 以后有了登录只改这里的 Me。
-public sealed class UiBook(BookCommandExecutor exec, MultiBookManager books, IUserStore users, GlBook shared)
+/// 谁：登录的用户（cookie）。哪本账：这个用户选的公司（存在他的"默认账套"偏好里），
+/// 没选或已无权打开时取他能打开的第一本。每个用户各开各的账套，互不影响。
+public sealed class UiBook(BookCommandExecutor exec, AccessControlService access, UserPreferenceService prefs,
+    Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider auth)
 {
     Caller? _me;
+    int? _uid;
+    bool _uidRead;
+
+    /// 登录的用户号；没登录返回 null。
+    public int? UserId
+    {
+        get
+        {
+            if (!_uidRead) { _uid = UiAuth.UserId(auth.GetAuthenticationStateAsync().GetAwaiter().GetResult().User); _uidRead = true; }
+            return _uid;
+        }
+    }
+
+    public bool SignedIn => UserId != null && access.FindUser(UserId.Value) is { IsActive: true };
+
+    /// 显示用的名字：姓名，没有就用用户名。
+    public string UserName() => UserId is int uid && access.FindUser(uid) is { } u ? (u.DisplayName != "" ? u.DisplayName : u.Username) : "";
+
+    /// 这个用户能打开的公司（账套），不含已归档的。
+    public IReadOnlyList<UserBookAccessView> Books() =>
+        UserId is int uid ? access.GetUserBookAccess(uid).Where(b => b.Status == nameof(BookStatus.Active)).ToList() : [];
 
     /// 页面的调用方：谁、哪个账套。也用于直接调应用层方法（LedgerApp、FinanceApp ……）。
-    public Caller Me => _me ??= new Caller(BcUiHelper.ResolveAdminUserId(users),
-        books.BookIdOf(shared) ?? throw new InvalidOperationException("页面共用的账本没有登记成账套"));
+    public Caller Me => _me ??= ResolveMe();
+
+    Caller ResolveMe()
+    {
+        var uid = UserId ?? throw new UnauthorizedDomainException("请先登录");
+        var mine = Books();
+        var pick = prefs.GetEffective(uid).Global.DefaultBookId;
+        var book = mine.FirstOrDefault(b => b.BookId == pick) ?? mine.FirstOrDefault(b => b.IsDefault) ?? mine.FirstOrDefault()
+            ?? throw new ForbiddenDomainException("你还没有可以打开的公司，请联系管理员");
+        return new Caller(uid, book.BookId);
+    }
+
+    /// 换公司：记成这个用户的默认账套，页面整页刷新后生效。
+    public void OpenBook(int bookId)
+    {
+        var uid = UserId ?? throw new UnauthorizedDomainException("请先登录");
+        if (!access.CanAccessBook(uid, bookId)) throw new ForbiddenDomainException("没有这个公司的权限");
+        prefs.UpdateGlobal(uid, new UpdatePreferencesReq(DefaultBookId: bookId));
+        _me = null;
+    }
+
+    /// 当前用户在当前账套有没有这项权限（菜单、按钮用来决定显不显示）。
+    public bool Can(string permission) => SignedIn && access.HasPermission(Me.UserId, Me.BookId, permission);
 
     /// 读：在账套锁内取出页面要显示的东西。
     public T Read<T>(string permission, Func<GlBook, T> query) => exec.Read(Me, permission, query);

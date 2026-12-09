@@ -9,11 +9,24 @@
 <MudDialogProvider />
 <MudSnackbarProvider />
 
-@{
+@if (_gate == Gate.Out)
+{
+    @* not signed in: OnInitialized already sent the browser to /login *@
+}
+else if (_gate == Gate.NoBook)
+{
+    <div class="ll-login">
+        <div class="ll-login-card">
+            <div class="ll-login-brand"><span class="ll-brand-mark">L</span><span class="ll-brand-text">Ledgerline</span></div>
+            <MudText Class="mb-4">@_user，你还没有可以打开的公司，请联系管理员把你加到公司里。</MudText>
+            <form method="post" action="/ui/logout"><AntiforgeryToken /><MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined">退出登录</MudButton></form>
+        </div>
+    </div>
+}
+else
+{
     var path = PageMap.PathOf(Nav.Uri);
     var (cur, detail) = PageMap.Resolve(PageMap.KeyOf(Nav.Uri), CrumbName);
-    var module = cur?.Module;
-}
 <MudLayout>
     <MudAppBar Elevation="0" Dense="true" Class="ll-appbar">
         <a href="/" class="ll-brand">
@@ -21,17 +34,30 @@
             <span class="ll-brand-text">Ledgerline</span>
         </a>
         <TopNav Current="cur">
-        @* 公司 (BC: one company per country): switching saves this company's book and opens the other one, for every open page. *@
+        @* 公司 = 账套: only the companies this user may open; the choice is the user's own, other users keep theirs. *@
         <div class="ll-company-sel mr-2" style="width:236px">
-            <MudSelect T="string" Value="@Book.Read(Permissions.BooksRead, gl => gl.Company.Code)" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
+            <MudSelect T="int" Value="@Book.Me.BookId" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
                        Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Business" IconSize="Size.Small" aria-label="公司">
-                @foreach (var c in Ledgerline.Prototypes.Demo.Companies.All)
+                @foreach (var b in Book.Books())
                 {
-                    <MudSelectItem T="string" Value="@c.Code">@c.Name · @c.Currency</MudSelectItem>
+                    <MudSelectItem T="int" Value="@b.BookId">@b.BookName · @b.Currency</MudSelectItem>
                 }
             </MudSelect>
         </div>
         </TopNav>
+        @* 当前用户：我的设置、退出登录（退出是普通表单提交，由服务器清掉 cookie）。 *@
+        <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="ml-2" Dense="true">
+            <ActivatorContent>
+                <span class="ll-user-chip"><MudIcon Icon="@Icons.Material.Outlined.AccountCircle" Size="Size.Small" />@_user</span>
+            </ActivatorContent>
+            <ChildContent>
+                <MudMenuItem Href="/settings/my">我的设置</MudMenuItem>
+                <form method="post" action="/ui/logout" class="ll-logout">
+                    <AntiforgeryToken />
+                    <button type="submit">退出登录</button>
+                </form>
+            </ChildContent>
+        </MudMenu>
     </MudAppBar>
 
     <MudMainContent Class="ll-main-full">
@@ -54,6 +80,7 @@
 </MudLayout>
 
 <DocNavDialog />
+}
 
 <div id="blazor-error-ui" data-nosnippet>
     出错了。<a href="." class="reload">重新加载</a>
@@ -104,7 +131,24 @@
         }
     };
 
-    protected override void OnInitialized() => Nav.LocationChanged += Changed;
+    enum Gate { Ok, Out, NoBook }
+    Gate _gate;
+    string _user = "";
+
+    /// 没登录：整页跳到登录页，登录后回到原来的地址。登录了但没有能打开的公司：只给一句话和退出按钮。
+    protected override void OnInitialized()
+    {
+        Nav.LocationChanged += Changed;
+        if (!Book.SignedIn)
+        {
+            _gate = Gate.Out;
+            var back = Nav.ToBaseRelativePath(Nav.Uri);
+            Nav.NavigateTo("/login" + (back == "" ? "" : "?returnUrl=" + Uri.EscapeDataString("/" + back)), forceLoad: true);
+            return;
+        }
+        _user = Book.UserName();
+        if (Book.Books().Count == 0) _gate = Gate.NoBook;
+    }
 
     /// Breadcrumb label of a detail page keyed by an internal id: the record's No. and name, as on its card.
     string? CrumbName(string prefix, int id) => Book.Read(Permissions.BooksRead, gl => prefix switch
@@ -120,9 +164,9 @@
     void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         InvokeAsync(StateHasChanged);
 
-    void SwitchCompany(string code)
+    void SwitchCompany(int bookId)
     {
-        Book.Write(Permissions.BooksRead, ApprovalRequirement.Exempt("切换页面上的公司，不过账"), AuditAction.UiCompanyOpened, gl => gl.OpenCompany(code), code);
+        Book.OpenBook(bookId);
         Nav.NavigateTo(Nav.Uri, forceLoad: true);
     }
 

@@ -10,7 +10,6 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Ledgerline.Domain\Ledgerline.Domain.csproj" />
-    <ProjectReference Include="..\Ledgerline.Application\Ledgerline.Application.csproj" />
   </ItemGroup>
 
 </Project>

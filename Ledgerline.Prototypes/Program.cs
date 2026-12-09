@@ -1,6 +1,7 @@
 using Ledgerline.Api;
 using Ledgerline.Infrastructure;
 using Ledgerline.Prototypes.Components;
+using Ledgerline.Prototypes.Components.Shared;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,6 +15,22 @@ builder.Services.AddTransient<MudBlazor.MudLocalizer, Ledgerline.Prototypes.Comp
 
 // Layered Ledgerline ERP core (Domain + Application + Infrastructure)
 builder.Services.AddLedgerlineCore();
+// 登录：页面用 cookie，接口（/api，或带 Authorization 头的请求）仍只认令牌，所以 cookie 打不开接口。
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddAuthentication(o => o.DefaultScheme = UiAuth.Pick)
+    .AddPolicyScheme(UiAuth.Pick, null, o => o.ForwardDefaultSelector = ctx =>
+        ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Headers.ContainsKey("Authorization")
+            ? Ledgerline.Infrastructure.Platform.LedgerlineAuthSchemes.Bearer : UiAuth.Cookie)
+    .AddCookie(UiAuth.Cookie, o =>
+    {
+        o.Cookie.Name = "ll.ui";
+        o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Lax;
+        o.LoginPath = "/login";
+        o.ExpireTimeSpan = TimeSpan.FromHours(12);
+        o.SlidingExpiration = true;
+        o.Events.OnValidatePrincipal = UiAuth.Validate;
+    });
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
 
 var app = builder.Build();
@@ -23,5 +40,6 @@ app.UseLedgerlinePlatform();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapLedgerlineApi();
+UiAuth.Map(app);
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();

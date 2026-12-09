@@ -1494,6 +1494,19 @@ h1:focus { outline: none; }
 .ll-dev { max-width: 1100px; }
 .ll-dev-note { color: var(--ll-gray-600); margin: 4px 0 12px 12px; line-height: 1.7; }
 .ll-dev-group { margin-bottom: 14px; }
-.ll-dev-head .mud-typography { font-weight: 600; color: var(--ll-ink); }
+.ll-dev-head .mud-typography { font-weight: 600; color: var(--ll-text); }
 .ll-dev-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); padding-left: 28px; }
-.ll-xfer-mode { color: var(--ll-gray-600); font-size: var(--ll-fs-sm); }
+.ll-xfer-mode { color: var(--ll-muted); font-size: var(--ll-fs-sm); }
+
+/* ---------- 登录、当前用户 ---------- */
+.ll-login { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--ll-bg); }
+.ll-login-card { width: 360px; background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 12px; padding: 32px 28px; box-shadow: var(--ll-shadow-sm); }
+.ll-login-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 24px; }
+.ll-login-field { display: block; margin-bottom: 14px; }
+.ll-login-field span { display: block; color: var(--ll-muted); font-size: var(--ll-fs-sm); margin-bottom: 4px; }
+.ll-login-field input { width: 100%; box-sizing: border-box; border: 1px solid var(--ll-border); border-radius: 8px; padding: 8px 10px; font-size: var(--ll-fs-base); color: var(--ll-text); background: var(--ll-surface); outline: none; }
+.ll-login-field input:focus { border-color: var(--ll-accent); }
+.ll-login-err { color: var(--ll-danger); font-size: var(--ll-fs-sm); margin-bottom: 8px; }
+.ll-user-chip { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--ll-text); font-size: var(--ll-fs-sm); white-space: nowrap; }
+.ll-logout button { width: 100%; text-align: left; background: none; border: 0; padding: 6px 16px; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-text); cursor: pointer; }
+.ll-logout button:hover { background: var(--ll-surface-subtle); }

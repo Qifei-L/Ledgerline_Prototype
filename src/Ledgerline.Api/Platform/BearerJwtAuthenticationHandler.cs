@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Ledgerline.Infrastructure.Platform;
+namespace Ledgerline.Api.Platform;
 
 public static class LedgerlineAuthSchemes
 {

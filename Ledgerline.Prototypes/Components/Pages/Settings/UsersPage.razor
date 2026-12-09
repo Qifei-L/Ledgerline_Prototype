@@ -1,0 +1,201 @@
+@page "/settings/users"
+@inject UiBook Book
+@inject AccessControlService Access
+@inject MultiBookManager Books
+@inject ISnackbar Snackbar
+
+<PageTitle>用户</PageTitle>
+<ActionBar>
+    @if (_canManage)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
+    }
+</ActionBar>
+@if (_denied != null)
+{
+    <MudAlert Severity="Severity.Info" Dense="true">@_denied</MudAlert>
+}
+else
+{
+    <DataTable T="Row" Items="_rows" Columns="Cols" PageKey="users" />
+}
+
+@* One user: account fields, and the role in each company (none = can't open it). Saved through AccessControlService, which checks
+   the permission in each company and writes the security log. *@
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? "新建用户" : $"用户 {_row.U.Username}")</MudText></TitleContent>
+    <DialogContent>
+        <div class="ll-form-grid two">
+            @if (_row == null)
+            {
+                <MudTextField @bind-Value="_f.Username" Label="用户名" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+            <MudTextField @bind-Value="_f.Name" Label="姓名" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="_f.Email" Label="邮箱" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="_f.Password" Label="@(_row == null ? "初始密码" : "重设密码（不改就空着）")" InputType="InputType.Password"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="至少 8 位" />
+        </div>
+        <div class="d-flex gap-6 mt-2">
+            @if (_row != null) { <MudSwitch T="bool" @bind-Value="_f.Active" Label="启用" Color="Color.Primary" /> }
+            @if (_iAmSuper) { <MudSwitch T="bool" @bind-Value="_f.Super" Label="超级管理员（能打开所有公司）" Color="Color.Primary" /> }
+        </div>
+        <div class="ll-form-sec">在各公司的角色</div>
+        <table class="ll-mini-table">
+            <thead><tr><th>公司</th><th>角色</th></tr></thead>
+            <tbody>
+                @foreach (var b in _books)
+                {
+                    <tr>
+                        <td>@b.Name</td>
+                        <td style="width:220px">
+                            <MudSelect T="string" Value="@_f.Roles.GetValueOrDefault(b.Id, "")" ValueChanged="@(v => _f.Roles[b.Id] = v)" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined">
+                                <MudSelectItem T="string" Value="@("")">不能打开</MudSelectItem>
+                                @foreach (var r in _roles) { <MudSelectItem T="string" Value="r.Code">@r.Name</MudSelectItem> }
+                            </MudSelect>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">保存</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// 一行：账号，以及它在每本账套里的角色代码和名称。
+    record Row(UserView U, Dictionary<int, (string Code, string Name)> Roles, string Here, string Others);
+    sealed record BookItem(int Id, string Code, string Name);
+
+    List<Row> _rows = [];
+    List<BookItem> _books = [];
+    List<RoleDefinition> _roles = [];
+    string? _denied;
+    bool _canManage, _iAmSuper;
+
+    protected override void OnInitialized() => Load();
+
+    void Load()
+    {
+        var me = Book.Me;
+        _canManage = Access.HasPermission(me.UserId, me.BookId, Permissions.UsersManage);
+        _iAmSuper = Access.FindUser(me.UserId)?.IsSuperAdmin == true;
+        _roles = Access.ListRoles().OrderBy(r => r.Id).ToList();
+        try
+        {
+            var users = Access.ListUsers(me.UserId, me.BookId);
+            _books = Books.ListBooks(me.UserId).Select(b => new BookItem(b.Id, b.Code, b.Name)).ToList();
+            var roles = new Dictionary<int, Dictionary<int, (string, string)>>();
+            foreach (var b in _books)
+            {
+                // a company where I may not see the members is left out of everyone's list
+                if (!Access.HasPermission(me.UserId, b.Id, Permissions.UsersRead)) continue;
+                foreach (var m in Access.ListBookMembers(me.UserId, b.Id))
+                    (roles.TryGetValue(m.UserId, out var d) ? d : roles[m.UserId] = new())[b.Id] = (m.RoleCode, m.RoleName);
+            }
+            _books = _books.Where(b => Access.HasPermission(me.UserId, b.Id, Permissions.UsersRead)).ToList();
+            _rows = users.OrderBy(u => u.Id).Select(u =>
+            {
+                var r = roles.GetValueOrDefault(u.Id) ?? new();
+                var here = u.IsSuperAdmin ? "超级管理员" : r.TryGetValue(me.BookId, out var h) ? h.Name : "";
+                var others = string.Join("；", _books.Where(b => b.Id != me.BookId && r.ContainsKey(b.Id)).Select(b => $"{b.Code} {r[b.Id].Name}"));
+                return new Row(u, r, here, others);
+            }).ToList();
+        }
+        catch (ForbiddenDomainException) { _denied = "你没有查看用户的权限。"; }
+    }
+
+    List<DataCol<Row>> Cols => _cols ??=
+    [
+        DataCol<Row>.Text("user", "用户名", r => r.U.Username, MinWidth: 100),
+        DataCol<Row>.Text("name", "姓名", r => r.U.DisplayName, MinWidth: 140),
+        DataCol<Row>.Text("email", "邮箱", r => r.U.Email, MinWidth: 160),
+        DataCol<Row>.Text("here", "本公司角色", r => r.Here, MinWidth: 110),
+        DataCol<Row>.Text("others", "其他公司", r => r.Others, MinWidth: 160),
+        DataCol<Row>.Text("status", "状态", r => r.U.IsActive ? "启用" : "停用", MinWidth: 50),
+        DataCol<Row>.Text("last", "最后登录", r => r.U.LastLoginAtUtc == null ? "" : r.U.LastLoginAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), MinWidth: 120),
+        DataCol<Row>.Text("edit", "", r => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
+    ];
+    List<DataCol<Row>>? _cols;
+
+    RenderFragment EditCell(Row r) => __builder =>
+    {
+        @if (_canManage) { <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(r))" /> }
+    };
+
+    class Form
+    {
+        public string Username { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+        public bool Active { get; set; } = true;
+        public bool Super { get; set; }
+        public Dictionary<int, string> Roles { get; set; } = new();
+    }
+
+    bool _dlg;
+    Row? _row;
+    Form _f = new();
+    string? _err;
+
+    void Open(Row? r)
+    {
+        _err = null; _row = r;
+        _f = r == null
+            ? new Form { Roles = new() { [Book.Me.BookId] = "viewer" } }
+            : new Form { Name = r.U.DisplayName, Email = r.U.Email, Active = r.U.IsActive, Super = r.U.IsSuperAdmin, Roles = r.Roles.ToDictionary(x => x.Key, x => x.Value.Code) };
+        _dlg = true;
+    }
+
+    void Save()
+    {
+        _err = null;
+        var me = Book.Me;
+        var id = 0;
+        try
+        {
+            if (_row == null)
+            {
+                id = Access.CreateUser(me.UserId, me.BookId, new CreateUserReq(_f.Username, _f.Email, _f.Password,
+                    string.IsNullOrWhiteSpace(_f.Name) ? null : _f.Name, IsSuperAdmin: _iAmSuper && _f.Super)).Id;
+            }
+            else
+            {
+                id = _row.U.Id;
+                Access.UpdateUser(me.UserId, me.BookId, id, new UpdateUserReq(_f.Name, _f.Email, _f.Active, _iAmSuper ? _f.Super : null));
+                if (_f.Password != "") Access.AdminResetPassword(me.UserId, me.BookId, id, _f.Password);
+            }
+            // roles: only the companies whose choice changed
+            var old = _row?.Roles ?? new();
+            foreach (var b in _books)
+            {
+                var was = old.TryGetValue(b.Id, out var o) ? o.Code : "";
+                var now = _f.Roles.GetValueOrDefault(b.Id, "");
+                if (now == was) continue;
+                if (now == "") Access.RemoveBookMember(me.UserId, b.Id, id);
+                else Access.AssignBookMember(me.UserId, b.Id, id, new AssignMemberReq(now));
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or DomainException)
+        {
+            _err = ex.Message;
+            Load();
+            // the account was made but a role failed: the dialog goes on as that user's edit, not a second "new"
+            if (_row == null && id > 0 && _rows.FirstOrDefault(x => x.U.Id == id) is { } made)
+            {
+                _row = made;
+                _f.Password = "";
+                _f.Roles = made.Roles.ToDictionary(x => x.Key, x => x.Value.Code).Concat(_f.Roles.Where(x => !made.Roles.ContainsKey(x.Key)))
+                    .ToDictionary(x => x.Key, x => x.Value);
+            }
+            return;
+        }
+        _dlg = false;
+        Snackbar.Add(_row == null ? $"已新建用户 {_f.Username}" : $"已保存 {_row.U.Username}", Severity.Success);
+        Load();
+    }
+}
