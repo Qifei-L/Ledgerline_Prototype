@@ -366,7 +366,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl => LedgerViews.Doc(gl, gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}")));
 
     public IReadOnlyList<RegisterRowView> Registers(Caller c) =>
-        exec.Read(c, Permissions.GlRead, gl => gl.Registers.Select(r => new RegisterRowView(r.No, r.What, r.SourceCode, r.From, r.To)).ToList());
+        exec.Read(c, Permissions.GlRead, gl => gl.Registers.ScanAll().Select(r => new RegisterRowView(r.No, r.What, r.SourceCode, r.From, r.To)).ToList());
 
     // ---------- 界面 ----------
 
@@ -675,7 +675,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var cancelled = gl.CancelledDocs();
             IReadOnlyList<GlEntry> Es(GlRegister r) => gl.Entries.RangeByNo(r.From, r.To);
             // A register is hidden when every entry in it is hidden (a reversed batch and its reversal).
-            var regs = gl.Registers.Where(r => gl.ShowReversed || r.To < r.From ||
+            var regs = gl.Registers.ScanAll().Where(r => gl.ShowReversed || r.To < r.From ||
                 !gl.Entries.RangeByNo(r.From, r.To).All(e => gl.Hidden(e, cancelled))).ToList();
             string Reversal(GlRegister r)
             {
@@ -704,7 +704,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         {
             var n = NamesView.Of(gl);
             string Retained() { try { return n.Acc(gl.RetainedEarningsId); } catch (ArgumentException) { return "（未设 4104）"; } }
-            var runs = gl.Registers.Where(r => r.SourceCode == "CLOSEINC")
+            var runs = gl.Registers.OfSource("CLOSEINC")
                 .Select(r => (Reg: r, Lines: gl.Entries.RangeByNo(r.From, r.To).ToList())).Where(x => x.Lines.Count > 0).ToList();
             var list = new List<CloseListRow>();
             foreach (var year in gl.Entries.DistinctYears())

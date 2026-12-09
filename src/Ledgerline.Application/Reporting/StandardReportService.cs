@@ -369,7 +369,7 @@ public sealed class StandardReportService(
         int totalEntries = 0;
         decimal tDr = 0, tCr = 0;
 
-        foreach (var r in gl.Registers.OrderBy(x => x.No))
+        foreach (var r in gl.Registers.ScanAll().OrderBy(x => x.No))
         {
             var es = gl.Entries.OfRegisterNo(r.No);
             var dt = es.Count > 0 ? es[0].Date : (DateTime?)null;

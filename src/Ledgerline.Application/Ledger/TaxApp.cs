@@ -246,7 +246,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             : exec.Read(c, Permissions.TaxRead, gl => Settle(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, false)));
 
     public IReadOnlyList<RegisterView> Settlements(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.Registers.Where(x => x.SourceCode == "VATSTMT").Select(x => LedgerViews.Register(gl, x)).ToList());
+        exec.Read(c, Permissions.TaxRead, gl => gl.Registers.OfSource("VATSTMT").Select(x => LedgerViews.Register(gl, x)).ToList());
 
     // ---------- 界面 ----------
 
@@ -284,7 +284,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
         {
             var def = (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed) ?? gl.VatPeriods.LastOrDefault())?.No ?? "";
             var per = gl.VatPeriods.FirstOrDefault(p => p.No == period);
-            var regs = gl.Registers.Where(x => x.SourceCode == "VATSTMT").OrderByDescending(x => x.No).ToList();
+            var regs = gl.Registers.OfSource("VATSTMT").OrderByDescending(x => x.No).ToList();
             return new VatSettlementPageData(gl.VatPeriods.OrderByDescending(p => p.Start).ToList(), def, per,
                 per == null ? null : gl.SettleVat(per.Start, per.End, per.End, null, false),
                 gl.M.AccLabel(gl.M.Vat.SettlementAccountId), gl.M.Vat.SettlementAccountId,

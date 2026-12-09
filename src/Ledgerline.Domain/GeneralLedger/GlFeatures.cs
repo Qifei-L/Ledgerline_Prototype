@@ -309,7 +309,7 @@ public partial class GlBook
 
     public GlRegister ReverseRegister(int regNo, bool? correction = null, string? reason = null)
     {
-        var r = Registers.FirstOrDefault(x => x.No == regNo) ?? throw new ArgumentException($"没有过账记录 #{regNo}");
+        var r = Registers.Find(regNo) ?? throw new ArgumentException($"没有过账记录 #{regNo}");
         // Lines a parallel currency added later gave the register are kept after it (same register no.).
         var es = Entries.RangeByNo(r.From, r.To).Concat(Entries.OfRegisterNo(regNo).Where(e => e.No > r.To)).ToList();
         return ReverseEntries(es, $"冲销过账记录 #{regNo}", correction ?? CorrectionDefault, reason);
@@ -445,7 +445,7 @@ public partial class GlBook
     {
         var date = new DateTime(year, 12, 31);
         CheckPeriodOpen(date);
-        var runs = Registers.Count(r => r.SourceCode == "CLOSEINC" && Entries.RangeByNo(r.From, r.To).Any(e => e.Date.Year == year));
+        var runs = Registers.OfSource("CLOSEINC").Count(r =>Entries.RangeByNo(r.From, r.To).Any(e => e.Date.Year == year));
         // In LCY and in each parallel currency: an account with a balance in either is closed.
         var slots = M.ParallelCurrencies.Select(p => p.Slot).ToList();
         var bal = Entries.Between(new DateTime(year, 1, 1), new DateTime(year, 12, 31)).Where(e => InfoOf(e.AccountId).IncomeStatement)

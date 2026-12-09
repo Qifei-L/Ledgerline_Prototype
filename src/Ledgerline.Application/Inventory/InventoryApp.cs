@@ -797,7 +797,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var e0 = gl.Entries.Count;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var n = gl.AdjustCost(r?.Items is { Count: > 0 } its ? its.Select(x => GlOps.FindItem(gl.M, x).Id).ToHashSet() : null);
-            return new AdjustCostView(sw.ElapsedMilliseconds, n, gl.Entries.Count - e0, n == 0 ? null : gl.Registers.Last().No);
+            return new AdjustCostView(sw.ElapsedMilliseconds, n, gl.Entries.Count - e0, n == 0 ? null : gl.Registers.Last()!.No);
         }, v => v.Register?.ToString() ?? "");
 
     /// 库存调整单页的「过账」：调整单不走审批；整张单一处出错整笔退回。返回单号。

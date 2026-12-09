@@ -33,3 +33,20 @@ public sealed class ListAppendable<T>(List<T> list) : IAppendable
     public int Count => list.Count;
     public void TrimTo(int count) { while (list.Count > count) list.RemoveAt(list.Count - 1); }
 }
+
+/// 内存实现的公共部分：一个 List，位置 = 号。各表的内存实现继承它，再加自己的查询形状。
+public abstract class MemAppendTable<T> : IAppendTable<T> where T : class
+{
+    protected readonly List<T> Rows = new();
+    public int Count => Rows.Count;
+    public void Add(T row) => Rows.Add(row);
+    public T? Find(int no) => no >= 1 && no <= Rows.Count ? Rows[no - 1] : null;
+    /// 按号取一行；号不在范围内抛 ArgumentOutOfRangeException（和以前 List 下标一样）。
+    public T Get(int no) => Rows[no - 1];
+    public T? Last() => Rows.Count == 0 ? null : Rows[^1];
+    public IEnumerable<T> ScanAll() => Rows;
+    public void ReplaceAll(IEnumerable<T> rows) { Rows.Clear(); Rows.AddRange(rows); }
+    public void TrimTo(int count) { while (Rows.Count > count) Rows.RemoveAt(Rows.Count - 1); }
+    /// 标记点之后追加的行（试过账、撤销用）。
+    public IReadOnlyList<T> After(int count) => Rows.Skip(count).ToList();
+}

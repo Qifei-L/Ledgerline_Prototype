@@ -391,7 +391,6 @@ public partial class GlBook
         var s = p.Slot;
         // 整表扫描（剩余）：新增平行币种要给全部历史补金额。
         var original = Entries.ScanAll().ToList();
-        var regs = Registers.ToDictionary(x => x.No);
         // 1. Lines: translated, a reversal mirrored, a valuation 0; closings come last.
         foreach (var e in original)
         {

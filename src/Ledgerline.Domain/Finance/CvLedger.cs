@@ -164,7 +164,7 @@ public partial class GlBook
     static Ledgerline.Domain.Tables.IAppendable L<T>(List<T> l) => new Ledgerline.Domain.Tables.ListAppendable<T>(l);
 
     Ledgerline.Domain.Tables.IAppendable[] Appendable() =>
-        [L(Docs), Entries, L(Iles), L(Values), L(Registers), L(VatEntries), L(CvEntries), L(DtlEntries), L(BankEntries), L(WhtEntries), L(Reminders), L(FinChargeMemos), L(BankRecs), L(ExchAdjRegisters)];
+        [L(Docs), Entries, L(Iles), L(Values), Registers, L(VatEntries), L(CvEntries), L(DtlEntries), L(BankEntries), L(WhtEntries), L(Reminders), L(FinChargeMemos), L(BankRecs), L(ExchAdjRegisters)];
 
     public record BookMark(int[] Counts, int Undo, int Id, Dictionary<GlKind, int> Seq, int Txn, int LastTxn);
 

@@ -12,7 +12,7 @@ public partial class GlBook
     public BcMaster M { get; private set; } = null!;
     public List<GlDoc> Docs { get; } = new();
     public Ledgerline.Domain.Tables.IEntryTable Entries { get; } = new Ledgerline.Domain.Tables.MemEntryTable();
-    public List<GlRegister> Registers { get; } = new();
+    public Ledgerline.Domain.Tables.IRegisterTable Registers { get; } = new Ledgerline.Domain.Tables.MemRegisterTable();
     public List<Ile> Iles { get; } = new();
     public List<ValueEntry> Values { get; } = new();
     /// Cost application links between inbound and outbound ILEs (recomputed deterministically by Replay).
@@ -253,7 +253,7 @@ public partial class GlBook
         _cvGlUsed.Clear();
         return _reg = new GlRegister
         {
-            No = Registers.Count + 1, What = what, From = Entries.Count + 1, SourceCode = sourceCode,
+            No = Registers.NextNo, What = what, From = Entries.Count + 1, SourceCode = sourceCode,
             PostedAtUtc = DateTime.UtcNow, PostedByUserId = M.Actor?.UserId, PostedBy = M.Actor?.Name ?? ""
         };
     }
@@ -1919,7 +1919,7 @@ public partial class GlBook
         M.WriteSetupDefaults();
         def.Setups?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
-        Docs.Clear(); Entries.ReplaceAll([]); Registers.Clear(); Iles.Clear(); Values.Clear(); Applications.Clear();
+        Docs.Clear(); Entries.ReplaceAll([]); Registers.ReplaceAll([]); Iles.Clear(); Values.Clear(); Applications.Clear();
         ClosedMonths.Clear();
         _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
